@@ -311,10 +311,12 @@ export const simulateCapture = (
  *   sections of at most `SAFE_SECTION` lines. An enemy who cuts the far side then opens one
  *   section, or the two either side of the cell where a pillar meets it, rather than the whole
  *   claim. The search prices pillars from the border profile, so the far side sits shallower and
- *   the claim shrinks to fit the budget; a wall whose real pillars cost more is not proposed, and
- *   nor is one too narrow to split, which a single cut would open whole. Pillars are part of the
- *   wall, spliced in after the far side cell they leave from, so the lobby cuts them into legs with
- *   the rest (see `withPillars`).
+ *   the claim shrinks to fit the budget; a wall whose real pillars cost more is not proposed.
+ *   Pillars are part of the wall, spliced in after the far side cell they leave from, so the lobby
+ *   cuts them into legs with the rest (see `withPillars`). The guarantee is checked, not assumed:
+ *   a safe wall is proposed only if, for every pixel the team paints, taking that one pixel still
+ *   leaves ground enclosed (`survivesOneCut`), which also catches cuts where two narrow stretches
+ *   meet, or where an inlet is too narrow to split at all.
  *
  * Every candidate costs O(1) through prefix sums, and O(pillars) more in `safe`, so the full arena
  * searches in well under a second in every mode. Up to `KEEP` candidates are then filled within
@@ -658,18 +660,13 @@ const wallOf = ({ front, from, to, far }: Candidate): ArenaPixel[] => {
  * pillar starts on the territory and climbs to the far side. Either way every cell touches the
  * team when its turn comes, so `pairLines` cuts it like any other wall. A line where the territory
  * does not come before the claim's deepest border gets no pillar.
- *
- * Null when one cut could still open the whole claim. A cut opens one section, or the two either
- * side of a pillar, and never reaches past a stretch's closed ends; so some ground stays only
- * while the sections outnumber what the worst stretch can lose at once. A stretch too narrow to
- * split is a single section, as is the whole claim of a wall that is all one such stretch.
  */
 const withPillars = (
   map: TerritoryMap,
   team: TerritoryTeam,
   wall: readonly ArenaPixel[],
   { front, from, to }: Candidate,
-): ArenaPixel[] | null => {
+): ArenaPixel[] => {
   const { border, cell, locate } = front
   // Pillars stay within `boundsOf`, which reaches the deepest border between the legs.
   let back = 0
@@ -694,28 +691,18 @@ const withPillars = (
   // Each stretch runs between two closed lines: a leg's, or one where the far side meets the
   // team's solid territory. A speck of the team's inward of the wall leaves the stretch open.
   let closed = from
-  let sections = 0
-  let worstLoss = 0
   for (let line = from + 1; line <= to; line++) {
     const depth = deepest.get(line)?.[1] ?? back
     if (line < to && depth + 1 < back && !solid(line, depth + 1)) continue
-    if (line - closed > 1) {
-      const count = pillarCount(closed, line)
-      let stretch = 1
-      for (let k = 0; k < count; k++) {
-        const on = pillarLine(closed, line, k, count)
-        const pillar = pillarFrom(on)
-        const at = deepest.get(on)?.[0]
-        if (at === undefined || pillar.length === 0) continue
-        after.set(at, pillar)
-        stretch++
-      }
-      sections += stretch
-      worstLoss = Math.max(worstLoss, Math.min(2, stretch))
+    const count = pillarCount(closed, line)
+    for (let k = 0; k < count; k++) {
+      const on = pillarLine(closed, line, k, count)
+      const pillar = pillarFrom(on)
+      const at = deepest.get(on)?.[0]
+      if (at !== undefined && pillar.length > 0) after.set(at, pillar)
     }
     closed = line
   }
-  if (sections <= worstLoss) return null
   return wall.flatMap((pixel, index) => [pixel, ...(after.get(index) ?? [])])
 }
 
@@ -751,14 +738,18 @@ const WALL = 2
  * What a wall encloses within `bounds`, which hold the wall and the border it closes against. A fill
  * from the bounds' rim, through cells neither the team's nor the wall's in all eight directions,
  * marks what stays open. Any way out of the bounds crosses the rim, so the rest is enclosed exactly.
- * Returns the cells the team would win, and whether a pixel ends up the team's.
+ * Returns the cells the team would win, whether a pixel ends up the team's, and `survivesOneCut`.
  */
 const enclosure = (
   map: TerritoryMap,
   team: TerritoryTeam,
   bounds: Box,
   wall: readonly ArenaPixel[],
-): { readonly won: number; readonly holds: (pixel: ArenaPixel) => boolean } => {
+): {
+  readonly won: number
+  readonly holds: (pixel: ArenaPixel) => boolean
+  readonly survivesOneCut: (cells: readonly ArenaPixel[]) => boolean
+} => {
   const { x0, y0, x1, y1 } = bounds
   const width = x1 - x0 + 1
   const index = (x: number, y: number) => (y - y0) * width + x - x0
@@ -791,7 +782,50 @@ const enclosure = (
     for (let x = x0; x <= x1; x++) if (state[index(x, y)] === 0 && !owns(map, team, { x, y })) won++
   const holds = ({ x, y }: ArenaPixel) =>
     x >= x0 && x <= x1 && y >= y0 && y <= y1 && state[index(x, y)] !== OPEN
-  return { won, holds }
+  /**
+   * Whether some ground stays enclosed whichever one of the wall's `cells` an enemy takes before
+   * the wall closes. Labels each region of enclosed ground, which meet nowhere in all eight
+   * directions, so they only join through a taken cell. A taken cell lets the open fill in where it
+   * touches open ground or the rim, and then opens exactly the regions it touches.
+   */
+  const survivesOneCut = (cells: readonly ArenaPixel[]): boolean => {
+    const enclosed = (x: number, y: number) =>
+      state[index(x, y)] === 0 && !owns(map, team, { x, y })
+    const region = new Int32Array(state.length)
+    let regions = 0
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        if (region[index(x, y)] !== 0 || !enclosed(x, y)) continue
+        regions++
+        region[index(x, y)] = regions
+        const queue = [index(x, y)]
+        while (queue.length > 0) {
+          const at = queue.pop() as number
+          const cx = x0 + (at % width)
+          const cy = y0 + Math.floor(at / width)
+          for (let ny = Math.max(y0, cy - 1); ny <= Math.min(y1, cy + 1); ny++)
+            for (let nx = Math.max(x0, cx - 1); nx <= Math.min(x1, cx + 1); nx++) {
+              const next = index(nx, ny)
+              if (region[next] !== 0 || !enclosed(nx, ny)) continue
+              region[next] = regions
+              queue.push(next)
+            }
+        }
+      }
+    if (regions === 0) return false
+    return cells.every(({ x, y }) => {
+      let open = x === x0 || x === x1 || y === y0 || y === y1
+      const opened = new Set<number>()
+      for (let ny = Math.max(y0, y - 1); ny <= Math.min(y1, y + 1); ny++)
+        for (let nx = Math.max(x0, x - 1); nx <= Math.min(x1, x + 1); nx++) {
+          const at = index(nx, ny)
+          if (state[at] === OPEN) open = true
+          else if ((region[at] as number) > 0) opened.add(region[at] as number)
+        }
+      return !open || opened.size < regions
+    })
+  }
+  return { won, holds, survivesOneCut }
 }
 
 /**
@@ -909,10 +943,9 @@ export const borderBoxPlanner: CapturePlanner = ({
     // A chamfer can trade the team's cells for ones to paint; keep the square wall past the budget.
     const chamfered =
       mode === 'max-capture' ? square : shaped(chamferWall(wallOf(candidate), map.size), candidate)
-    const wall = chamfered !== null && unpainted(chamfered).length <= budget ? chamfered : square
-    // A safe wall one cut could open whole is no safe wall. A pillar that reaches past the border
-    // the search priced can also take it over budget.
-    if (wall === null || (mode === 'safe' && unpainted(wall).length > budget)) return
+    const wall = unpainted(chamfered).length <= budget ? chamfered : square
+    // A pillar that reaches past the border the search priced can take a safe wall over budget.
+    if (mode === 'safe' && unpainted(wall).length > budget) return
     const { won, holds } = enclosure(map, team, bounds, wall)
     if (won === 0 || (focus !== undefined && !holds(focus))) return
     walls.push({ candidate, wall, bounds, score: won * candidate.reach })
@@ -963,11 +996,19 @@ export const borderBoxPlanner: CapturePlanner = ({
     filled.length = 0
     search(shortSpans(budget))
   }
+  // A safe wall must keep some ground whichever pixel of it one cut takes. Checked, not assumed:
+  // only for the few walls that would be proposed, against every pixel the team paints.
+  const holdsUnderOneCut = ({ wall, bounds }: (typeof walls)[number]) =>
+    mode !== 'safe' || enclosure(map, team, bounds, wall).survivesOneCut(unpainted(wall))
   // Best enclosure first, each wall kept unless it overlaps one already kept.
   walls.sort((a, b) => b.score - a.score)
   const chosen: typeof walls = []
   for (const wall of walls)
-    if (chosen.length < PROPOSALS && !chosen.some((other) => overlaps(other.bounds, wall.bounds)))
+    if (
+      chosen.length < PROPOSALS &&
+      !chosen.some((other) => overlaps(other.bounds, wall.bounds)) &&
+      holdsUnderOneCut(wall)
+    )
       chosen.push(wall)
   return chosen.map(({ candidate, wall }) => {
     const { front, from, to, far } = candidate

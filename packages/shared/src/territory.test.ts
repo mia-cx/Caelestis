@@ -434,25 +434,39 @@ describe('borderBoxPlanner modes', () => {
     expect(keptAfterOneCut(safe)).toBeGreaterThan(keptAfterOneCut(balanced) * 4)
   })
 
-  it('proposes no safe wall that a single cut loses whole', () => {
-    // A three-column inlet in Green's border, too narrow to split into sections.
-    const inlet = greenWhere(60, (x, y) => y >= (x >= 28 && x <= 30 ? 13 : 1))
+  /** Every safe plan around `focus` keeps enclosed ground whichever one pixel an enemy cuts. */
+  const expectEveryCutLeavesGround = (map: TerritoryMap, focus: ArenaPixel): void => {
     const plans = borderBoxPlanner({
-      map: inlet,
+      map,
       team: GREEN,
       painters: 1,
       guards: 0,
       charges: 60,
-      focus: { x: 29, y: 6 },
+      focus,
       mode: 'safe',
     })
     for (const plan of plans) {
-      const { painted } = simulateCapture(inlet, GREEN, plan)
-      const toPaint = plan.wall.filter(({ x, y }) => inlet.owner[y * 60 + x] !== GREEN)
-      const kept = toPaint.map((cut) => simulateCapture(inlet, GREEN, plan, [cut]).gained)
+      const { painted } = simulateCapture(map, GREEN, plan)
+      const toPaint = plan.wall.filter(({ x, y }) => map.owner[y * map.size + x] !== GREEN)
+      const kept = toPaint.map((cut) => simulateCapture(map, GREEN, plan, [cut]).gained)
       // Whatever the enemy cuts, some enclosed ground stays beyond the wall's own pixels.
       expect(Math.min(...kept)).toBeGreaterThan(painted)
     }
+  }
+
+  it('proposes no safe wall that one cut loses whole, in an inlet too narrow to split', () => {
+    const inlet = greenWhere(60, (x, y) => y >= (x >= 28 && x <= 30 ? 13 : 1))
+    expectEveryCutLeavesGround(inlet, { x: 29, y: 6 })
+  })
+
+  it('proposes no safe wall that one cut loses whole, where two inlets meet at one pixel', () => {
+    // Two narrow inlets either side of a one-pixel spur of Green's, with Blue along the top
+    // edge: the far side caps the spur, so a cut there opens both inlets at once.
+    const depth = (x: number) =>
+      x === 29 ? 2 : x >= 27 && x <= 32 ? 21 : x >= 22 && x <= 36 ? 9 : 25
+    const inlets = greenWhere(60, (x, y) => y >= depth(x))
+    for (let x = 0; x <= 29; x++) inlets.owner[x] = 0
+    expectEveryCutLeavesGround(inlets, { x: 28, y: 11 })
   })
 
   it('finds a wall on a frontage narrower than the budget, in every mode', () => {
