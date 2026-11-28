@@ -263,7 +263,7 @@
               {#if member.length > 0 && !member.vacant}
                 <span class="ready" class:done={ready} aria-label={`${member.drafted} of ${member.length} pixels drafted`}>{#if ready}<Icon name="check" size="0.875rem" />{/if}{member.drafted}/{member.length}</span>
               {/if}
-              {#if member.me && member.length > 0 && model.phase !== 'done'}
+              {#if member.me && member.length > 0 && model.phase !== 'done' && model.canShowLine}
                 <Button label="Show my line" kind="ghost" size="compact" iconOnly onclick={() => onIntent({ type: 'show-line' })}><Icon name="flyTo" size="0.875rem" /></Button>
               {/if}
               <!-- The closer keeps their place: their row doesn't move, and moves step over it. -->

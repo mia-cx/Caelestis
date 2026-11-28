@@ -67,7 +67,7 @@ import {
 import { log, warn } from './debug.js'
 import { comparisonDraftPixelAt, nativeDraftPixelAt } from './draft-pixels.js'
 import { eventTeam, eventTeamUnjoined, readEventTeam } from './event-team.js'
-import { getMap, type MapLike, onMapAttached } from './map-handle.js'
+import { getMap, type MapLike, mapCaptureMissed, onMapAttached } from './map-handle.js'
 import { requestMapFrame, viewportCentre } from './map-view.js'
 import {
   type CaptureView,
@@ -534,14 +534,21 @@ export const captureItems = (): readonly CaptureItem[] => {
   ])
 }
 
-/** Fly the map to a box of world pixels, with room around a thin line. */
-const flyTo = (rect: { x: number; y: number; w: number; h: number }): void =>
-  navigateTo({
-    x: rect.x + rect.w / 2,
-    y: rect.y + rect.h / 2,
-    width: Math.max(rect.w, 40),
-    height: Math.max(rect.h, 40),
-  })
+/**
+ * Fly the map to a box of world pixels, with room around a thin line. Never by reloading: that
+ * would close this tab's sockets and could drop its place in a lobby.
+ */
+const flyTo = (rect: { x: number; y: number; w: number; h: number }): void => {
+  navigateTo(
+    {
+      x: rect.x + rect.w / 2,
+      y: rect.y + rect.h / 2,
+      width: Math.max(rect.w, 40),
+      height: Math.max(rect.h, 40),
+    },
+    { reload: false },
+  )
+}
 
 /** Wplace's live territory map. */
 const loadTerritory = async (): Promise<TerritoryMap | null> => {
@@ -980,6 +987,8 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     collapsed: cardCollapsed(),
     canRun,
     canOpen: view.canWrite,
+    // Without the map, flying to the line would reload the page and drop this tab's place.
+    canShowLine: getMap() !== null,
     painters: run?.painters ?? saved.painters,
     maxPainters: MAX_CAPTURE_PAINTERS,
     guards: run === null ? 0 : captureGuardCount(run),
@@ -1335,10 +1344,15 @@ const tick = (): void => {
   render()
 }
 
-/** Whether the event arena fills enough of the map's view to be what the painter is looking at. */
+/**
+ * Whether the event arena fills enough of the map's view to be what the painter is looking at, or,
+ * when Caelestis started too late to find the map, whether it can't tell.
+ */
 const arenaInView = (): boolean => {
   const map = getMap()
-  if (map === null) return false
+  // Started after Wplace built its map: the card can't tell where the painter looks, but joining,
+  // the countdown and the slot need no map, so it shows rather than hide for the whole session.
+  if (map === null) return mapCaptureMissed()
   const { clientWidth, clientHeight } = map.getCanvas()
   const a = latLngToCanvasPixel(map.unproject([0, 0]))
   const b = latLngToCanvasPixel(map.unproject([clientWidth, clientHeight]))
