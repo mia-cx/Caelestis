@@ -981,8 +981,10 @@ const slotKey = (view: Shown): string | null => {
 }
 
 /**
- * Slots, by `slotKey`, that have fired or passed. A slot is over once, whatever a later clock
- * sample says: a quicker round trip can move a server's clock and put a slot back in the future.
+ * Slots, by `slotKey`, whose timer has fired: each is attempted once, whatever a later clock sample
+ * says, since a quicker round trip can move a server's clock and put a slot back in the future. A
+ * slot never attempted stays eligible and is judged again on every sample, as a slow first reply
+ * from a reconnecting server can make a slot still ahead look past.
  */
 const spent = new Set<string>()
 
@@ -1051,7 +1053,8 @@ const armSlot = (view: Shown): void => {
     // This slot is behind the tab now; its beeps have played out, and the next slot may arm.
     if (armed === entry) armed = null
     try {
-      if (still && autoPaintOn()) press()
+      // Nothing is pressed once the event is over, even in the moment before the card cleans up.
+      if (still && autoPaintOn() && territoryEventLive(Date.now())) press()
     } finally {
       armNextSlot()
     }
@@ -1523,19 +1526,17 @@ const ensureElement = (): CaelestisElement<'caelestis-capture-run'> => {
 
 /**
  * Sync with every server whose countdown holds this painter's slot and whose clock this tab doesn't
- * know yet, as one that just reconnected, whichever lobby the card shows. A slot found behind a
- * known clock is spent for good. While no slot is armed, arm the earliest one still ahead on its
- * own server's clock; another countdown waits its turn.
+ * know yet, as one that just reconnected, whichever lobby the card shows. While no slot is armed,
+ * arm the earliest one still ahead on its own server's clock; another countdown waits its turn.
+ * Once the event is over, nothing arms.
  */
 const armNextSlot = (): void => {
+  if (!territoryEventLive(Date.now())) return
   const held = eventViews().flatMap((view) => {
     const key = slotKey(view)
-    return key === null || spent.has(key) ? [] : [{ view, key, at: slotAhead(view) }]
+    return key === null || spent.has(key) ? [] : [{ view, at: slotAhead(view) }]
   })
-  for (const { view, key, at } of held) {
-    if (view.clockOffset === null) syncCaptureClock(view.server)
-    else if (at === null) spent.add(key)
-  }
+  for (const { view } of held) if (view.clockOffset === null) syncCaptureClock(view.server)
   if (armed !== null) return
   const next = held
     .filter((slot): slot is (typeof held)[number] & { at: number } => slot.at !== null)

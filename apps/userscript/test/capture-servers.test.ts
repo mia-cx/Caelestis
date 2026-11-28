@@ -391,12 +391,21 @@ describe('slots in countdowns on two servers, with Paint at my capture slot on',
   /** When this painter's slot on South comes, on the tab's real clock, from when it is armed. */
   const SLOT_IN_MS = 1_500
 
+  /** The tab's monotonic clock, as `localClock` reads it. */
+  const clock = () => performance.timeOrigin + performance.now()
+  /** Wait for a fresh millisecond on the real clock, so a sample sent now has the quickest trip. */
+  const freshMillisecond = () => {
+    while (clock() % 1 > 0.1) {
+      // Wait for the start of a millisecond.
+    }
+  }
+
   /**
    * Counting down on South, with this painter's slot a moment away on the tab's real clock: South's
    * clock syncs and the slot is armed. A slot spins out its last milliseconds on that clock, so it
-   * runs for real here.
+   * runs for real here. Without `southCounts`, South has no lobby.
    */
-  const armedOnSouth = async () => {
+  const armedOnSouth = async ({ southCounts = true } = {}) => {
     const { north, south } = await load({ realClock: true })
     ;(await import('../src/settings.js')).setState({ simulatedInput: { 'capture-paint': true } })
     const now = Math.round(performance.timeOrigin + performance.now())
@@ -431,8 +440,10 @@ describe('slots in countdowns on two servers, with Paint at my capture slot on',
         await vi.advanceTimersByTimeAsync(100)
       }
     }
-    await receive(south, [startedOn(southLobby, cyOnSouth, SOUTH_SESSION, now + SLOT_IN_MS)])
-    await sync(south)
+    if (southCounts) {
+      await receive(south, [startedOn(southLobby, cyOnSouth, SOUTH_SESSION, now + SLOT_IN_MS)])
+      await sync(south)
+    }
     /** North hands back this painter's place in a countdown of its own, their slot at `slotAt`. */
     const restoreNorth = (slotAt: number) =>
       receive(north, [startedOn(northLobby, beaOnNorth, SELF_SESSION, now + slotAt)])
@@ -440,7 +451,7 @@ describe('slots in countdowns on two servers, with Paint at my capture slot on',
     const pastSlots = () => vi.advanceTimersByTimeAsync(SLOT_IN_MS + 1_000)
     const timing = (socket: FakeWebSocket) =>
       lobbyEvents(socket).filter(({ type }) => type === 'capture-timing')
-    return { north, south, sync, restoreNorth, pastSlots, timing }
+    return { north, south, now, sync, restoreNorth, pastSlots, timing }
   }
 
   it('keeps the armed slot while the other server’s clock is still syncing', async () => {
@@ -495,15 +506,55 @@ describe('slots in countdowns on two servers, with Paint at my capture slot on',
     await pastSlots()
     expect(timing(south)).toHaveLength(1)
     // A round trip quicker than any before reads South's clock 800 ms behind: the slot that fired
-    // looks ahead again. A ping's send time is whole milliseconds, so it waits for a fresh one.
+    // looks ahead again.
     const SHIFT_MS = 800
-    const clock = () => performance.timeOrigin + performance.now()
-    while (clock() % 1 > 0.1) {
-      // Wait for the start of a millisecond on the real clock.
-    }
+    freshMillisecond()
     const sent = Math.floor(clock())
     south.receive({ type: 'clock', sent, at: sent - SHIFT_MS })
     await vi.advanceTimersByTimeAsync(SHIFT_MS + 1_000)
     expect(timing(south)).toHaveLength(1)
+  })
+
+  it('judges again a slot a slow first clock reply put behind, and fires it once', async () => {
+    const { north, restoreNorth, timing } = await armedOnSouth({ southCounts: false })
+    // North hands back a slot a second away. Its first clock reply is slow: the server's stamp
+    // reads two seconds on, so the slot looks a second behind.
+    await restoreNorth(1_000)
+    await vi.advanceTimersByTimeAsync(300)
+    const [ping] = lobbyEvents(north).filter(
+      (event): event is { type: 'clock'; sent: number } => event.type === 'clock',
+    )
+    if (ping === undefined) throw new Error('Expected North to ask for its clock')
+    const later = performance.now() + 1
+    while (performance.now() < later) {
+      // Answer a real millisecond on, so the round trip reads above zero.
+    }
+    north.receive({ type: 'clock', sent: ping.sent, at: ping.sent + 2_000 })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(timing(north)).toEqual([])
+    // A quicker round trip reads North's clock right: the slot is ahead again, and fires once.
+    freshMillisecond()
+    const sent = Math.floor(clock())
+    north.receive({ type: 'clock', sent, at: sent })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(timing(north)).toEqual([expect.objectContaining({ type: 'capture-timing' })])
+  })
+
+  it('presses nothing once the event is over, as the armed lobby goes at the boundary', async () => {
+    const { north, south, now, sync, restoreNorth, timing } = await armedOnSouth()
+    // North's slot comes before South's armed one, on a confirmed clock: it waits its turn.
+    const NORTH_SLOT_MS = 700
+    await restoreNorth(NORTH_SLOT_MS)
+    await sync(north)
+    // Moments before North's slot, the event ends and South's lobby goes with it: the hand-over
+    // would reach North's slot inside its last milliseconds, before the card cleans up.
+    while (clock() < now + NORTH_SLOT_MS - 15) {
+      // Wait on the real clock.
+    }
+    vi.setSystemTime(TERRITORY_EVENT.endsAt)
+    await receive(south, [])
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(timing(north)).toEqual([])
+    expect(timing(south)).toEqual([])
   })
 })
