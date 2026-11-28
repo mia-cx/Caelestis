@@ -35,13 +35,13 @@ export class FakeWebSocket extends EventTarget {
   }
 
   /** Open and say the session is ready; `canWrite` is what the server says about writing. */
-  open(canWrite?: boolean): void {
+  open(canWrite?: boolean, sessionId = SELF_SESSION): void {
     this.protocol = PRESENCE_PROTOCOL_V1
     this.readyState = FakeWebSocket.OPEN
     this.dispatchEvent(new Event('open'))
     this.receive({
       type: 'presence-ready',
-      sessionId: SELF_SESSION,
+      sessionId,
       online: 1,
       peers: [],
       regions: [],

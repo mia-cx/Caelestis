@@ -125,7 +125,7 @@ it('opens every new lobby with the settings its host last chose, after a reload 
 
   socket = await reload()
   socket.receive({ type: 'capture-runs', runs: [] })
-  intent({ type: 'open' })
+  intent({ type: 'open', server: 'https://presence.test' })
   await vi.advanceTimersByTimeAsync(0)
   // Guards are saved as chosen; the server lets at most half the lobby guard. Settings this painter
   // never chose keep their defaults.
@@ -278,8 +278,9 @@ describe('hosting', () => {
     const newer = '018f0000-0000-7000-8000-000000000002'
     const biggest = '018f0000-0000-7000-8000-000000000003'
     await receive(socket, [of(newer, cy, 1), of(biggest, cy, 3), of(older, bea, 1)])
-    expect(model()).toMatchObject({ phase: 'list', canOpen: true })
-    expect(model()?.lobbies.map(({ id, name, members }) => [id, name, members])).toEqual([
+    expect(model()).toMatchObject({ phase: 'list', servers: [{ canOpen: true }] })
+    const [server] = model()?.servers ?? []
+    expect(server?.lobbies.map(({ id, name, members }) => [id, name, members])).toEqual([
       [biggest, 'Cy', 3],
       [older, 'Bea', 1],
       [newer, 'Cy', 1],

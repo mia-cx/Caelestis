@@ -82,7 +82,7 @@ import {
   syncCaptureClock,
 } from './presence-client.js'
 import { presenceCss } from './presence-colour.js'
-import { hasServerAdminToken } from './server-connections.js'
+import { hasServerAdminToken, serverLabel } from './server-connections.js'
 import { getState, onStateChange } from './settings.js'
 import { LOCAL_KEY_PREFIX, storedValue, storeValue } from './stored-values.js'
 import { navigateTo } from './templates/navigate.js'
@@ -139,10 +139,19 @@ let proposals: readonly Proposal[] = []
 let message: string | undefined
 let element: CaelestisElement<'caelestis-capture-run'> | null = null
 let timer: ReturnType<typeof setInterval> | null = null
-/** Run id and member index whose slot this tab has already acted on, or armed. */
-let armedSlot: string | null = null
-/** Cancels the armed slot's beeps and Paint, when the run restarts, changes or closes. */
-let disarm: () => void = () => {}
+/** An armed slot: its server, the run, place and start it was armed for, and what cancels it. */
+interface Armed {
+  readonly server: string
+  readonly key: string
+  readonly disarm: () => void
+}
+
+/**
+ * The one slot this tab is armed for. A tab has one native draft, and Paint submits all of it, so
+ * it serves one wall at a time: the first slot armed keeps the tab, whichever lobby the card shows,
+ * until it fires or the tab no longer holds its place. Only then may the next slot arm.
+ */
+let armed: Armed | null = null
 /** When this tab last reported its drafted count, so drafting never floods the socket. */
 let draftedSentAt = Number.NEGATIVE_INFINITY
 /** The place, as server, lobby, session and cut, this tab last said has a Ready button. */
@@ -171,20 +180,81 @@ const eventViews = (): Shown[] =>
         ) ?? null,
     }))
 
+/** The server whose lobby this tab shows, so a lobby on another server never takes the card over. */
+let lobbyServer: string | null = null
+
+/**
+ * This painter's part in a started lobby: `ahead` while their own slot is ahead on the server's
+ * clock or they guard an anchor, which is watched for as long as the lobby lasts; `over` once their
+ * slot has passed, or when they have none; `unknown` while the server's clock is not yet synced,
+ * since this tab's own clock can be seconds off it.
+ */
+const partIn = (view: Shown): 'ahead' | 'over' | 'unknown' => {
+  const { run, clockOffset } = view
+  const mine = memberIndex(view)
+  if (run?.startsAt == null || mine < 0) return 'over'
+  if (isCaptureGuard(run, mine)) return 'ahead'
+  // An empty leg or a reserve place has no slot.
+  const slot = (captureLines(run)[mine]?.length ?? 0) > 0 ? captureSlot(run, mine) : null
+  if (slot === null) return 'over'
+  if (clockOffset === null) return 'unknown'
+  return slot > localClock() + clockOffset ? 'ahead' : 'over'
+}
+
 /**
  * The event server this tab coordinates on: the one whose lobby it is in, else one it can open a
- * lobby on, else the first. A tab is in one lobby at a time; outside one, the card lists the
- * lobbies of every event server.
+ * lobby on, else the first. A tab is in one lobby at a time, and everything about it goes to that
+ * lobby's server; outside one, the card lists the lobbies of every event server.
+ *
+ * A lobby where this painter still has a slot ahead or an anchor to guard wins over the lobby this
+ * tab showed, so a server that reconnects and hands back a started place still gets its slot
+ * painted; otherwise the one already shown stays. Until that server's clock is synced, its lobby
+ * is shown, so its clock is synced and a slot that is still ahead can be armed, but only for now:
+ * the lobby this tab remembers showing stays its choice until the sync settles it.
  */
 const active = (): Shown | null => {
   const views = eventViews()
-  return (
-    views.find((view) => view.run !== null) ??
-    views.find((view) => view.canWrite) ??
-    views[0] ??
-    null
-  )
+  const inLobby = views.filter((view) => view.run !== null)
+  const parts = new Map(inLobby.map((view) => [view, partIn(view)]))
+  const ahead = inLobby.filter((view) => parts.get(view) === 'ahead')
+  const unknown = inLobby.filter((view) => parts.get(view) === 'unknown')
+  const pool = ahead.length > 0 ? ahead : unknown.length > 0 ? unknown : inLobby
+  const shown = pool.find((view) => view.server.url === lobbyServer) ?? pool[0]
+  if (shown === undefined || parts.get(shown) !== 'unknown') lobbyServer = shown?.server.url ?? null
+  return shown ?? views.find((view) => view.canWrite) ?? views[0] ?? null
 }
+
+/** The lobbies this tab has left for being in another, so each leave goes once. */
+const leftForAnother = new Set<string>()
+
+/**
+ * Leave every lobby but the one this tab shows, should it be in two: a server it reconnects to
+ * can give back a place it held there after it joined a lobby elsewhere. A started lobby holds
+ * its members, so only one still gathering is left: a countdown handed back this way, while this
+ * painter's slot or anchor is still ahead of them, is shown, and the lobby this tab joined
+ * meanwhile is the one it leaves. One whose part for them is over leaves the shown lobby be. While
+ * a started lobby's clock is not yet synced, whether their part is over is unknown, so nothing is
+ * left until the sync answers.
+ */
+const leaveOtherLobbies = (shown: Shown | null): void => {
+  const views = eventViews()
+  if (views.some((view) => partIn(view) === 'unknown')) return
+  for (const view of views) {
+    const { run } = view
+    if (run === null || run.startsAt !== null || view.server.url === shown?.server.url) continue
+    const key = `${view.server.url}:${run.id}:${view.sessionId}`
+    if (leftForAnother.has(key)) continue
+    leftForAnother.add(key)
+    sendCapture(view.server, { type: 'capture-leave' })
+  }
+}
+
+/**
+ * A server's name as the panel shows it now. A presence socket keeps the server it opened with, so
+ * a rename since then is read from the settings.
+ */
+const currentLabel = ({ server }: Shown): string =>
+  serverLabel(getState().servers.find(({ url }) => url === server.url) ?? server)
 
 /** Whether this tab runs the lobby it is in: as its host, or as an administrator. */
 const runsLobby = (view: Shown): boolean =>
@@ -901,20 +971,75 @@ const reportSlot = async (
 /** Whether this tab's painter switched on "Paint at my capture slot" in Dangerous settings. */
 const autoPaintOn = (): boolean => getState().simulatedInput['capture-paint'] === true
 
+/** The slot a view holds: its server, lobby, cut, place and start, or null with none to paint. */
+const slotKey = (view: Shown): string | null => {
+  const { run } = view
+  const mine = memberIndex(view)
+  // Only a member with pixels to place is armed; an empty leg has nothing to submit.
+  if (run?.startsAt == null || mine < 0 || (captureLines(run)[mine]?.length ?? 0) === 0) return null
+  return `${view.server.url}:${run.id}:${run.cut}:${mine}:${run.startsAt}`
+}
+
+/**
+ * Slots, by `slotKey`, whose timer has fired: each is attempted once, whatever a later clock sample
+ * says, since a quicker round trip can move a server's clock and put a slot back in the future. A
+ * slot never attempted stays eligible and is judged again on every sample, as a slow first reply
+ * from a reconnecting server can make a slot still ahead look past.
+ */
+const spent = new Set<string>()
+
+/**
+ * When this painter's slot in a view's lobby comes, on this tab's clock, while it is still ahead
+ * on a server clock this tab knows; null otherwise.
+ */
+const slotAhead = (view: Shown): number | null => {
+  const { run } = view
+  if (run === null || slotKey(view) === null) return null
+  const slot = captureSlot(run, memberIndex(view))
+  const at = slot === null ? null : localTime(view, slot)
+  return at !== null && at > localClock() ? at : null
+}
+
+/**
+ * Cancel the armed slot if this tab no longer holds its place, and hand the tab to the next slot
+ * at once; with `all`, as the event ends, cancel it in any case.
+ */
+const disarmLeft = (all = false): void => {
+  if (armed === null) return
+  const { server, key, disarm } = armed
+  const view = eventViews().find((shown) => shown.server.url === server)
+  if (all) disarm()
+  else if (view === undefined || slotKey(view) !== key) {
+    disarm()
+    armNextSlot()
+  }
+}
+
+/**
+ * With Paint at my capture slot on, whether this painter's slot in a view's lobby is still ahead
+ * while this tab is armed for their slot in another: it presses Paint for that one alone.
+ */
+const pressesElsewhere = (view: Shown): boolean =>
+  autoPaintOn() && armed !== null && armed.server !== view.server.url && slotAhead(view) !== null
+
 /**
  * Arm this painter's slot: schedule the beeps, and at the slot press Paint if the switch is on
  * then. A timeout wakes it shortly before and it waits out the rest precisely, because timers in a
- * busy page fire late. At the deadline it checks again that the run, this painter's place in it and
- * the switch are all as they were, and skips a slot a suspended tab woke too late for.
+ * busy page fire late. At the deadline it checks again that this painter still holds the place on
+ * that server, whichever lobby the card shows, and that the switch is on, and skips a slot a
+ * suspended tab woke too late for. As it fires it hands the tab to the next slot, there and then,
+ * so a slot only milliseconds behind it still gets armed. A slot already within those last
+ * milliseconds is waited out at once rather than on a timer that could wake too late.
  */
-const armSlot = (view: Shown, run: CaptureRun, index: number): void => {
-  const key = `${view.server.url}:${run.id}:${index}:${run.startsAt}`
-  if (armedSlot === key) return
+const armSlot = (view: Shown): void => {
+  const server = view.server.url
+  const key = slotKey(view)
+  const { run } = view
+  if (key === null || run === null || armed !== null) return
+  const index = memberIndex(view)
   const slot = captureSlot(run, index)
   const at = slot === null ? null : localTime(view, slot)
   if (slot === null || at === null) return
-  disarm()
-  armedSlot = key
   const lead = captureLead(run)
   const go = run.startsAt === null ? null : localTime(view, run.startsAt - lead)
   const silenceCues = scheduleCaptureCues(slotCues(at, go ?? at - lead))
@@ -922,15 +1047,19 @@ const armSlot = (view: Shown, run: CaptureRun, index: number): void => {
     while (localClock() < at) {
       // Spin out the last few milliseconds; the page is about to paint anyway.
     }
-    const now = active()
-    const still =
-      armedSlot === key &&
-      now !== null &&
-      now.server.url === view.server.url &&
-      now.run?.id === run.id &&
-      now.run.startsAt === run.startsAt &&
-      memberIndex(now) === index
-    if (!still || !autoPaintOn()) return
+    spent.add(key)
+    const now = eventViews().find((shown) => shown.server.url === server)
+    const still = armed === entry && now !== undefined && slotKey(now) === key
+    // This slot is behind the tab now; its beeps have played out, and the next slot may arm.
+    if (armed === entry) armed = null
+    try {
+      // Nothing is pressed once the event is over, even in the moment before the card cleans up.
+      if (still && autoPaintOn() && territoryEventLive(Date.now())) press()
+    } finally {
+      armNextSlot()
+    }
+  }
+  const press = () => {
     const clickedAt = localClock()
     const late = clickedAt - at
     if (late > MISSED_SLOT_MS) {
@@ -956,18 +1085,27 @@ const armSlot = (view: Shown, run: CaptureRun, index: number): void => {
       void reportSlot(view, run.id, slot, Promise.resolve(skipped), late, wplaceRttMs)
       return
     }
+    // Scanning the draft takes time; the event can end during it, and then nothing is pressed.
+    if (!territoryEventLive(Date.now())) return
     const paint = timedPress(submitWorldPaintDraft)
     if (paint === null) message = 'Paint was not ready at your slot.'
     render()
     void reportSlot(view, run.id, slot, paint, late, wplaceRttMs)
   }
-  const timeout = setTimeout(fire, Math.max(0, at - localClock() - SPIN_MS))
-  disarm = () => {
-    clearTimeout(timeout)
-    silenceCues()
-    armedSlot = null
-    disarm = () => {}
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  const entry: Armed = {
+    server,
+    key,
+    disarm: () => {
+      clearTimeout(timeout)
+      silenceCues()
+      if (armed === entry) armed = null
+    },
   }
+  armed = entry
+  const wait = at - localClock() - SPIN_MS
+  if (wait <= 0) fire()
+  else timeout = setTimeout(fire, wait)
 }
 
 const phaseOf = (view: Shown | null): CaptureRunModel['phase'] => {
@@ -980,14 +1118,17 @@ const phaseOf = (view: Shown | null): CaptureRunModel['phase'] => {
 }
 
 /**
- * The card for the active server: this painter's lobby, or else the team's lobbies to join and
- * New lobby. A painter who can't write sees the card only while there is a lobby to see.
+ * The card for the active server: this painter's lobby, or else every event server's lobbies to
+ * join and New lobby on each they can write to. A painter who can't write sees the card only while
+ * there is a lobby to see.
  */
 const model = (view: Shown | null): CaptureRunModel | null => {
   if (view === null) return null
   const run = view.run
   const canRun = runsLobby(view)
-  if (run === null && !view.canWrite && lobbiesOf(eventViews()).length === 0) return null
+  const views = eventViews()
+  const servers = run === null ? serversOf(views) : []
+  if (run === null && servers.length === 0) return null
   const mine = memberIndex(view)
   const phase = phaseOf(view)
   const lines = run === null ? [] : captureLines(run)
@@ -1005,9 +1146,12 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     phase,
     collapsed: cardCollapsed(),
     canRun,
-    canOpen: view.canWrite,
     // Without the map, flying to the line would reload the page and drop this tab's place.
     canShowLine: getMap() !== null,
+    servers,
+    named: views.length > 1,
+    pressesElsewhere: run !== null && pressesElsewhere(view),
+    server: run === null ? null : currentLabel(view),
     painters: run?.painters ?? saved.painters,
     maxPainters: MAX_CAPTURE_PAINTERS,
     guards: run === null ? 0 : captureGuardCount(run),
@@ -1021,7 +1165,6 @@ const model = (view: Shown | null): CaptureRunModel | null => {
       run !== null && run.startsAt !== null && mine >= 0 && isCaptureGuard(run, mine)
         ? anchor
         : null,
-    lobbies: run === null ? lobbiesOf(eventViews()) : [],
     members: (run === null ? [] : captureEveryone(run)).map((member, index) => {
       // Past the places, those waiting for the next lock-in: no leg, role or slot yet.
       const placed = run !== null && index < run.members.length
@@ -1098,30 +1241,36 @@ const vacancyMessage = (run: CaptureRun | null, canRun: boolean): string | undef
 }
 
 /**
- * The lobbies of every event server, for the list: those whose countdown has not started first,
- * then those to watch, each the largest first, and lobbies of one size in the order they opened.
+ * Each event server's lobbies, for the list: those whose countdown has not started first, then
+ * those to watch, each the largest first, and lobbies of one size in the order they opened. A
+ * server this painter can't write to shows only while it has a lobby.
  */
-const lobbiesOf = (views: readonly Shown[]): CaptureRunModel['lobbies'] =>
+const serversOf = (views: readonly Shown[]): CaptureRunModel['servers'] =>
   views
-    .flatMap((view) =>
-      view.runs.map((run) => ({
-        id: run.id,
-        name: captureEveryone(run)[captureHostIndex(run)]?.painter.displayName ?? 'Lobby',
-        // Those waiting for a lock-in count; places left empty since one don't, nor watchers.
-        members: captureEveryone(run).filter(({ left }) => left !== true).length,
-        started: run.startsAt !== null,
-        canJoin: view.canWrite && run.startsAt === null,
-        canWatch: view.canWrite,
-      })),
-    )
-    // Largest first; at the same size, the older lobby first, across servers too: lobby ids are
-    // UUIDv7, so they sort by when the lobby was opened.
-    .sort(
-      (a, b) =>
-        Number(a.started) - Number(b.started) ||
-        b.members - a.members ||
-        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-    )
+    .map((view) => ({
+      id: view.server.url,
+      name: currentLabel(view),
+      canOpen: view.canWrite,
+      lobbies: view.runs
+        .map((run) => ({
+          id: run.id,
+          name: captureEveryone(run)[captureHostIndex(run)]?.painter.displayName ?? 'Lobby',
+          // Those waiting for a lock-in count; places left empty since one don't, nor watchers.
+          members: captureEveryone(run).filter(({ left }) => left !== true).length,
+          started: run.startsAt !== null,
+          canJoin: view.canWrite && run.startsAt === null,
+          canWatch: view.canWrite,
+        }))
+        // Largest first; at the same size, the older lobby first: lobby ids are UUIDv7, so they
+        // sort by when the lobby was opened.
+        .sort(
+          (a, b) =>
+            Number(a.started) - Number(b.started) ||
+            b.members - a.members ||
+            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        ),
+    }))
+    .filter(({ canOpen, lobbies }) => canOpen || lobbies.length > 0)
 
 const handleIntent = (intent: CaptureRunIntent): void => {
   const view = active()
@@ -1165,8 +1314,11 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       // The lobby is for this painter's team.
       void refreshTeam()
         .then((team) => {
-          // The painter chose this server; a change while Wplace answered drops it.
-          if (active()?.server.url !== server.url) return
+          // The painter chose this server while in no lobby; a change while Wplace answered
+          // drops it.
+          const views = eventViews()
+          const chosen = views.find(({ server }) => server.url === intent.server)
+          if (chosen?.canWrite !== true || views.some(({ run }) => run !== null)) return
           setPresenceTeam(team)
           if (team === null)
             message = eventTeamUnjoined()
@@ -1174,7 +1326,7 @@ const handleIntent = (intent: CaptureRunIntent): void => {
               : "Caelestis hasn't read your event team yet. Paint one pixel in the arena, then try again."
           else {
             primeCaptureAudio()
-            sendCapture(server, { type: 'capture-new', ...savedLobbySettings() })
+            sendCapture(chosen.server, { type: 'capture-new', ...savedLobbySettings() })
           }
         })
         .catch(() => {
@@ -1374,6 +1526,26 @@ const ensureElement = (): CaelestisElement<'caelestis-capture-run'> => {
   return created
 }
 
+/**
+ * Sync with every server whose countdown holds this painter's slot and whose clock this tab doesn't
+ * know yet, as one that just reconnected, whichever lobby the card shows. While no slot is armed,
+ * arm the earliest one still ahead on its own server's clock; another countdown waits its turn.
+ * Once the event is over, nothing arms.
+ */
+const armNextSlot = (): void => {
+  if (!territoryEventLive(Date.now())) return
+  const held = eventViews().flatMap((view) => {
+    const key = slotKey(view)
+    return key === null || spent.has(key) ? [] : [{ view, at: slotAhead(view) }]
+  })
+  for (const { view } of held) if (view.clockOffset === null) syncCaptureClock(view.server)
+  if (armed !== null) return
+  const next = held
+    .filter((slot): slot is (typeof held)[number] & { at: number } => slot.at !== null)
+    .sort((a, b) => a.at - b.at)[0]
+  if (next !== undefined) armSlot(next.view)
+}
+
 /** Keep the member's readiness, clock and slot current; runs while the card is shown. */
 const tick = (): void => {
   const view = active()
@@ -1420,9 +1592,8 @@ const tick = (): void => {
         sendCapture(view.server, { type: 'capture-drafted', run: id, drafted, covered, cut })
       }
     }
-    // Only a member with pixels to place is armed; an empty leg has nothing to submit.
-    if (run.startsAt !== null && (line?.length ?? 0) > 0) armSlot(view, run, mine)
   }
+  armNextSlot()
   syncPlanning()
   watchAnchor(view, run, view === null ? -1 : memberIndex(view))
   if (view !== null) {
@@ -1468,7 +1639,7 @@ const render = (): void => {
   if (!territoryEventLive(Date.now())) {
     // The event is over: nothing plans, waits for a slot or watches an anchor any more.
     stopPlanning()
-    disarm()
+    disarmLeft(true)
     watchAnchor(null, null, -1)
   }
   const next = territoryEventLive(Date.now()) ? model(active()) : null
@@ -1496,7 +1667,9 @@ export const installCaptureRuns = (): void => {
     if (view !== null && run !== null && key !== lastRun && run.startsAt !== null)
       syncCaptureClock(view.server)
     lastRun = key
-    if (run === null) disarm()
+    // Only a place this tab no longer holds loses its slot; the card showing another lobby doesn't.
+    disarmLeft()
+    leaveOtherLobbies(view)
     syncPlanning()
     watchAnchor(view, run, view === null ? -1 : memberIndex(view))
     render()

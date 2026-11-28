@@ -70,6 +70,18 @@ export interface CaptureLobby {
   readonly canWatch: boolean
 }
 
+/** An event server in the list, with its lobbies; one the painter can't write to has some. */
+export interface CaptureServer {
+  /** Stable key for the group, and the server `open` names. */
+  readonly id: string
+  /** Its display name, as the panel shows it. */
+  readonly name: string
+  /** This painter can open a lobby on it. */
+  readonly canOpen: boolean
+  /** Its lobbies: those whose countdown has not started first, then those to watch, each largest first. */
+  readonly lobbies: readonly CaptureLobby[]
+}
+
 export interface CaptureProposal {
   readonly id: string
   /** Where the wall goes, e.g. "Into purple, on the canvas edge". */
@@ -100,12 +112,22 @@ export interface CaptureRunModel {
   readonly collapsed: boolean
   /** This painter runs the lobby they are in, as its host or an administrator. */
   readonly canRun: boolean
-  /** This painter can open a lobby. */
-  readonly canOpen: boolean
   /** Show my line can fly the map: Caelestis found Wplace's map, so it needn't reload the page. */
   readonly canShowLine: boolean
-  /** Outside a lobby: the team's lobbies, open ones first, each largest first. */
-  readonly lobbies: readonly CaptureLobby[]
+  /** Outside a lobby: each event server with lobbies to join or room to open one, in the panel's order. */
+  readonly servers: readonly CaptureServer[]
+  /**
+   * More than one event server is connected, so the card names each one: over its lobbies in the
+   * list, and in the bar while in a lobby. A connected server with nothing to show still counts.
+   */
+  readonly named: boolean
+  /** In a lobby: the name of its server. */
+  readonly server: string | null
+  /**
+   * With Paint at my capture slot on, this painter's slot here overlaps one in another lobby this
+   * tab is armed for first. A tab has one draft, so it presses Paint for that slot alone.
+   */
+  readonly pressesElsewhere: boolean
   /** The painters the lobby plans for, within 1 to `maxPainters`. */
   readonly painters: number
   readonly maxPainters: number
@@ -172,8 +194,8 @@ export type CaptureRunIntent =
   | { readonly type: 'set-plan-mode'; readonly mode: CapturePlanMode }
   /** Press or release this painter's Ready. */
   | { readonly type: 'set-ready'; readonly ready: boolean }
-  /** Open a lobby and join it. */
-  | { readonly type: 'open' }
+  /** Open a lobby on a server, by its `CaptureServer` id, and join it. */
+  | { readonly type: 'open'; readonly server: string }
   /** Paint in lobby `id`, or without one, switch from watching this lobby to painting in it. */
   | { readonly type: 'join'; readonly id?: string }
   /** Watch lobby `id`, or without one, step back from painting in this lobby to watching it. */

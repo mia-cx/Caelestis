@@ -321,9 +321,13 @@ it('lists the team’s lobbies to a painter in none, and joins the one they choo
   socket.receive({ type: 'capture-runs', runs: [theirs, started] })
   expect(card().model).toMatchObject({
     phase: 'list',
-    lobbies: [
-      { id: 'run', name: other.displayName, members: 2, started: false, canJoin: true },
-      { id: 'started', started: true, canJoin: false, canWatch: true },
+    servers: [
+      {
+        lobbies: [
+          { id: 'run', name: other.displayName, members: 2, started: false, canJoin: true },
+          { id: 'started', started: true, canJoin: false, canWatch: true },
+        ],
+      },
     ],
   })
   intent({ type: 'join', id: 'run' })

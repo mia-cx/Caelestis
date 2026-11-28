@@ -1,7 +1,12 @@
 import { flushSync, mount, tick, unmount } from 'svelte'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import CaptureRun from '../src/capture/CaptureRun.svelte'
-import type { CaptureRunIntent, CaptureRunMember, CaptureRunModel } from '../src/capture/model.js'
+import type {
+  CaptureRunIntent,
+  CaptureRunMember,
+  CaptureRunModel,
+  CaptureServer,
+} from '../src/capture/model.js'
 
 const ada = {
   id: 'a',
@@ -24,9 +29,11 @@ const counting = {
   phase: 'countdown',
   collapsed: false,
   canRun: false,
-  canOpen: true,
   canShowLine: true,
-  lobbies: [],
+  servers: [],
+  named: false,
+  pressesElsewhere: false,
+  server: null,
   painters: 2,
   maxPainters: 8,
   guards: 0,
@@ -128,7 +135,7 @@ describe('the card collapsing to its bar', () => {
     expect(clock?.textContent).toMatch(/00:0[34]\.\d{3}/)
   })
 
-  it('counts the open lobbies in the list', () => {
+  it('counts the open lobbies in the list, on every server', () => {
     const lobby = {
       id: 'one',
       name: 'Ada',
@@ -139,9 +146,20 @@ describe('the card collapsing to its bar', () => {
     }
     const list = { ...counting, phase: 'list', collapsed: true, members: [], role: null } as const
     // A lobby counting down is listed to watch, but isn't open.
-    const started = { ...lobby, id: 'two', started: true, canJoin: false }
-    expect(bar(render({ ...list, lobbies: [lobby, started] }))?.textContent).toContain('1 open')
-    expect(bar(render({ ...list, lobbies: [started] }))?.textContent).toContain('None open')
+    const started = { ...lobby, id: 'three', started: true, canJoin: false }
+    const server = { id: 'https://a.test', name: 'North', canOpen: true, lobbies: [lobby, started] }
+    const other = { ...server, id: 'https://b.test', lobbies: [{ ...lobby, id: 'two' }] }
+    expect(bar(render({ ...list, servers: [server, other] }))?.textContent).toContain('2 open')
+    expect(
+      bar(render({ ...list, servers: [{ ...server, lobbies: [started] }] }))?.textContent,
+    ).toContain('None open')
+  })
+
+  it("names the lobby's server in the bar while more than one is connected", () => {
+    expect(bar(render({ ...gathering, named: true, server: 'North' }))?.textContent).toContain(
+      'North · 2 painters',
+    )
+    expect(bar(render({ ...gathering, server: 'North' }))?.textContent).not.toContain('North')
   })
 })
 
@@ -158,6 +176,16 @@ describe('capture lobby countdown', () => {
     expect(slot.querySelector('[role="status"]')?.textContent).toContain('Paint now')
     expect(slot.querySelector('.big')?.textContent).toBe('00:00.000')
   })
+})
+
+it('says on this painter’s own row when this tab presses Paint for their slot in another lobby', () => {
+  const row = (model: CaptureRunModel) =>
+    [...render(model).querySelectorAll('.members li')].map((li) => li.textContent)
+  expect(row({ ...counting, pressesElsewhere: true })).toEqual([
+    expect.not.stringContaining('No auto-paint'),
+    expect.stringContaining('No auto-paint'),
+  ])
+  expect(row(counting).join()).not.toContain('No auto-paint')
 })
 
 it("gives a reserve no steps to reach a leg they don't have", () => {
@@ -179,15 +207,21 @@ it('tells a guard whose anchor was cut to repaint, once their slot has passed', 
 })
 
 describe('the lobby list', () => {
+  const north = {
+    id: 'https://north.test',
+    name: 'North',
+    canOpen: true,
+    lobbies: [
+      { id: 'one', name: 'Ada', members: 3, started: false, canJoin: true, canWatch: true },
+      { id: 'two', name: 'Cy', members: 1, started: false, canJoin: false, canWatch: false },
+    ],
+  } satisfies CaptureServer
   const listing = {
     ...counting,
     phase: 'list',
     members: [],
     role: null,
-    lobbies: [
-      { id: 'one', name: 'Ada', members: 3, started: false, canJoin: true, canWatch: true },
-      { id: 'two', name: 'Cy', members: 1, started: false, canJoin: false, canWatch: false },
-    ],
+    servers: [north],
   } satisfies CaptureRunModel
   const joinButton = (row: Element | undefined) =>
     [...(row?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.startsWith('Join'))
@@ -197,6 +231,8 @@ describe('the lobby list', () => {
   it('joins or watches a lobby from its row, and opens a new one for a painter who can write', () => {
     const intents: CaptureRunIntent[] = []
     const card = render(listing, intents)
+    // One server needs no heading naming it.
+    expect(card.querySelector('h3')).toBeNull()
     const rows = [...card.querySelectorAll('.lobbies li')]
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringContaining('3 painters'),
@@ -211,9 +247,52 @@ describe('the lobby list', () => {
     expect(joinButton(rows[1])?.disabled).toBe(true)
     expect(watchButton(rows[1])?.disabled).toBe(true)
     button(card, 'New lobby')?.click()
-    expect(intents.at(-1)).toEqual({ type: 'open' })
+    expect(intents.at(-1)).toEqual({ type: 'open', server: 'https://north.test' })
 
-    expect(button(render({ ...listing, canOpen: false }), 'New lobby')).toBeNull()
+    const unwritable = render({ ...listing, servers: [{ ...north, canOpen: false }] })
+    expect(button(unwritable, 'New lobby')).toBeNull()
+  })
+
+  it("lists each server's lobbies under its name, with New lobby on each it can write to", () => {
+    const intents: CaptureRunIntent[] = []
+    const south = {
+      id: 'https://south.test',
+      name: 'South',
+      canOpen: true,
+      lobbies: [
+        { id: 'three', name: 'Bea', members: 2, started: false, canJoin: true, canWatch: true },
+        // A lobby counting down is watched from its own server's group too.
+        { id: 'four', name: 'Di', members: 4, started: true, canJoin: false, canWatch: true },
+      ],
+    }
+    const card = render({ ...listing, named: true, servers: [north, south] }, intents)
+    const groups = [...card.querySelectorAll('h3')].map((heading) => ({
+      name: heading.textContent,
+      lobbies: [...(heading.parentElement?.querySelectorAll('.lobbies li') ?? [])].map(
+        (row) => row.querySelector('.plan-label')?.textContent,
+      ),
+    }))
+    expect(groups).toEqual([
+      { name: 'North', lobbies: ['Ada', 'Cy'] },
+      { name: 'South', lobbies: ['Bea', 'Di'] },
+    ])
+    button(card, 'Join Bea')?.click()
+    button(card, 'Watch Di')?.click()
+    button(card, 'New lobby on South')?.click()
+    expect(intents).toEqual([
+      { type: 'join', id: 'three' },
+      { type: 'watch', id: 'four' },
+      { type: 'open', server: 'https://south.test' },
+    ])
+    expect(button(card, 'New lobby on North')).not.toBeNull()
+  })
+
+  it('names the one server with lobbies when another connected server has nothing to show', () => {
+    const card = render({ ...listing, named: true })
+    expect([...card.querySelectorAll('h3')].map((heading) => heading.textContent)).toEqual([
+      'North',
+    ])
+    expect(button(card, 'New lobby on North')).not.toBeNull()
   })
 
   it('offers a lobby counting down to watch alone', () => {
@@ -225,7 +304,10 @@ describe('the lobby list', () => {
       canJoin: false,
       canWatch: true,
     }
-    const row = render({ ...listing, lobbies: [started] }).querySelector('.lobbies li') ?? undefined
+    const row =
+      render({ ...listing, servers: [{ ...north, lobbies: [started] }] }).querySelector(
+        '.lobbies li',
+      ) ?? undefined
     expect(row?.textContent).toContain('4 painters · Started')
     expect(joinButton(row)).toBeUndefined()
     expect(watchButton(row)?.disabled).toBe(false)

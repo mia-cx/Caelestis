@@ -38,6 +38,10 @@
 
   const gathering = $derived(model.phase === 'gathering')
   const listing = $derived(model.phase === 'list')
+  /** Lobbies to join on every server; those counting down are listed to watch, but aren't open. */
+  const open = $derived(
+    model.servers.reduce((sum, { lobbies }) => sum + lobbies.filter((lobby) => !lobby.started).length, 0),
+  )
   const painters = (n: number): string => `${n} ${n === 1 ? 'painter' : 'painters'}`
   const needs = (n: number): string => `Needs ${n} more ${n === 1 ? 'painter' : 'painters'}`
   /**
@@ -61,6 +65,8 @@
         : member.ready === 'no-button' && model.waitForReady
           ? 'No Ready button'
           : '',
+      // This tab presses Paint for its slot in another lobby; this one it leaves to the painter.
+      member.me && model.pressesElsewhere ? 'No auto-paint' : '',
     ].filter(Boolean)
   /** This painter's Ready, while they paint at a slot and their tab's lobby has Ready; else null. */
   const myReady = $derived.by(() => {
@@ -211,8 +217,6 @@
 
   /** The bar's line under the title: open lobbies, or the lobby's size and, once locked, readiness. */
   const summary = $derived.by(() => {
-    // Lobbies counting down are listed to watch, but aren't open.
-    const open = model.lobbies.filter((lobby) => !lobby.started).length
     if (listing) return [open === 0 ? 'None open' : `${open} open`]
     // A place left empty is nobody in the lobby.
     const size = painters(model.members.filter((member) => !member.vacant).length)
@@ -273,7 +277,7 @@
       <span class="mark"><Icon name="painters" size="1.125rem" /></span>
       <span class="heading">
         <span class="title"><span id="capture-run-title">{listing ? 'Capture lobbies' : 'Capture lobby'}</span><span class="chevron"><Icon name="expandMore" /></span></span>
-        <span class="summary">{@render parts(summary)}</span>
+        <span class="summary">{#if !listing && model.named && model.server !== null}<span class="part server-name" title={model.server}>{model.server}</span>{' · '}{/if}{@render parts(summary)}</span>
       </span>
     </button>
   </h2>
@@ -302,20 +306,30 @@
 
   <div class="body" id="capture-run-body" hidden={model.collapsed}>
     {#if listing}
-      {#if model.lobbies.length > 0}
-        <ul class="lobbies" aria-label="Open lobbies">
-          {#each model.lobbies as lobby (lobby.id)}
-            <li>
-              <span class="plan">
-                <span class="plan-label">{lobby.name}</span>
-                <span class="plan-stats">{@render parts([painters(lobby.members), ...(lobby.started ? ['Started'] : [])])}</span>
-              </span>
-              <Button label="Watch" size="compact" disabled={!lobby.canWatch} onclick={() => onIntent({ type: 'watch', id: lobby.id })}>Watch<span class="hidden"> {lobby.name}</span></Button>
-              {#if !lobby.started}<Button label="Join" size="compact" kind="primary" disabled={!lobby.canJoin} onclick={() => onIntent({ type: 'join', id: lobby.id })}>Join<span class="hidden"> {lobby.name}</span></Button>{/if}
-            </li>
-          {/each}
-        </ul>
-      {/if}
+      {#each model.servers as server (server.id)}
+        <div class="server">
+          {#if model.named}<h3 class="separator" title={server.name}>{server.name}</h3>{/if}
+          {#if server.lobbies.length > 0}
+            <ul class="lobbies" aria-label={model.named ? `Open lobbies on ${server.name}` : 'Open lobbies'}>
+              {#each server.lobbies as lobby (lobby.id)}
+                <li>
+                  <span class="plan">
+                    <span class="plan-label">{lobby.name}</span>
+                    <span class="plan-stats">{@render parts([painters(lobby.members), ...(lobby.started ? ['Started'] : [])])}</span>
+                  </span>
+                  <Button label="Watch" size="compact" disabled={!lobby.canWatch} onclick={() => onIntent({ type: 'watch', id: lobby.id })}>Watch<span class="hidden">{` ${lobby.name}`}</span></Button>
+                  {#if !lobby.started}<Button label="Join" size="compact" kind="primary" disabled={!lobby.canJoin} onclick={() => onIntent({ type: 'join', id: lobby.id })}>Join<span class="hidden">{` ${lobby.name}`}</span></Button>{/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          {#if server.canOpen}
+            <div class="actions">
+              <Button label="New lobby" kind={open > 0 ? 'default' : 'primary'} size="small" onclick={() => onIntent({ type: 'open', server: server.id })}>New lobby{#if model.named}<span class="hidden">{` on ${server.name}`}</span>{/if}</Button>
+            </div>
+          {/if}
+        </div>
+      {/each}
     {:else}
       {#if model.canRun && gathering}
         <div class="settings">
@@ -456,7 +470,7 @@
                     <span class="plan-stats">Gains {proposal.gained.toLocaleString()} · paints {proposal.pixels.toLocaleString()}</span>
                     {#if proposal.needs > 0}<span class="plan-stats">{needs(proposal.needs)}</span>{/if}
                   </span>
-                  <Button label="Lock in" size="compact" disabled={proposal.needs > 0} onclick={() => onIntent({ type: 'lock', id: proposal.id })}>Lock in<span class="hidden"> {proposal.label}</span></Button>
+                  <Button label="Lock in" size="compact" disabled={proposal.needs > 0} onclick={() => onIntent({ type: 'lock', id: proposal.id })}>Lock in<span class="hidden">{` ${proposal.label}`}</span></Button>
                 </li>
               {/each}
             </ul>
@@ -465,20 +479,16 @@
       {/if}
     {/if}
 
-    {#if listing ? model.canOpen : gathering || model.phase === 'done' || model.canRun || watching}
+    {#if !listing && (gathering || model.phase === 'done' || model.canRun || watching)}
       <footer>
-        {#if listing}
-          <Button label="New lobby" kind={model.lobbies.some((lobby) => !lobby.started) ? 'default' : 'primary'} size="small" onclick={() => onIntent({ type: 'open' })} />
-        {:else}
-          <!-- A watcher holds no place, so they leave even mid-countdown. -->
-          {#if !counting || watching}<Button label="Leave" kind="ghost" size="small" onclick={() => onIntent({ type: 'leave' })} />{/if}
-          {#if model.canRun}
-            <span class="end">
-              <Button label="Close lobby" kind="danger-ghost" size="small" onclick={() => onIntent({ type: 'close' })} />
-              {#if gathering && model.locked}<Button label="Start countdown" kind="primary" size="small" disabled={!model.canStart} onclick={() => onIntent({ type: 'go' })} />{/if}
-              {#if model.phase === 'done'}<Button label="Plan next shape" kind="primary" size="small" onclick={() => onIntent({ type: 'unlock' })} />{/if}
-            </span>
-          {/if}
+        <!-- A watcher holds no place, so they leave even mid-countdown. -->
+        {#if !counting || watching}<Button label="Leave" kind="ghost" size="small" onclick={() => onIntent({ type: 'leave' })} />{/if}
+        {#if model.canRun}
+          <span class="end">
+            <Button label="Close lobby" kind="danger-ghost" size="small" onclick={() => onIntent({ type: 'close' })} />
+            {#if gathering && model.locked}<Button label="Start countdown" kind="primary" size="small" disabled={!model.canStart} onclick={() => onIntent({ type: 'go' })} />{/if}
+            {#if model.phase === 'done'}<Button label="Plan next shape" kind="primary" size="small" onclick={() => onIntent({ type: 'unlock' })} />{/if}
+          </span>
         {/if}
       </footer>
     {/if}
@@ -519,7 +529,7 @@
   /* Collapsed to the bar alone, the card frames it evenly. */
   .card.bare { padding-block-end: 0.25rem; }
   p { margin: 0; }
-  h2 { margin: 0; font: inherit; }
+  h2, h3 { margin: 0; font: inherit; }
   .body { display: flex; flex-direction: column; gap: 0.5rem; }
 
   /* The bar's button spans the card, so the whole bar toggles it; the settings use the same row. */
@@ -551,6 +561,8 @@
   .mark { display: grid; flex: none; place-items: center; }
   .summary { color: var(--caelestis-muted-text); font-size: 0.75rem; line-height: 1.3; font-variant-numeric: tabular-nums; }
   .part { white-space: nowrap; }
+  /* A long server name gives way to the lobby's size rather than widening the card. */
+  .server-name { display: inline-block; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
   .chevron { display: grid; flex: none; place-items: center; color: var(--caelestis-muted-text); }
   [aria-expanded='true'] .chevron { rotate: 180deg; }
   @media (prefers-reduced-motion: no-preference) {
@@ -642,7 +654,11 @@
   .steps { display: flex; flex-direction: column; gap: 0.375rem; margin: 0; padding-inline-start: 1.25rem; }
   .steps li::marker { color: var(--caelestis-muted-text); font-variant-numeric: tabular-nums; }
 
-  footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
+  footer, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
+  .server { display: flex; flex-direction: column; gap: 0.5rem; }
+  /* Each server's lobbies under its name, a rule between one server and the next. */
+  .server + .server { padding-block-start: 0.5rem; border-block-start: 1px solid var(--caelestis-border); }
+  .separator { overflow: hidden; color: var(--caelestis-muted-text); font: 600 0.75rem/1.3 var(--caelestis-font); text-overflow: ellipsis; white-space: nowrap; }
   .end { display: flex; gap: 0.375rem; margin-inline-start: auto; }
 
   /*
