@@ -305,4 +305,27 @@ describe('hosting', () => {
     await receive(socket, [beas])
     expect(model()).toMatchObject({ canRun: true })
   })
+
+  it('offers Take host to an administrator painting in a lobby they don’t host, and switches', async () => {
+    let socket = await load()
+    await receive(socket, [beas])
+    expect(model()?.canTakeHost).toBe(false)
+    socket = await reload('admin')
+    const me = { sessionId: SELF_SESSION, painter, drafted: 0, joined: 1 }
+    // Waiting for the next lock-in, they can take host; watching, or once hosting, they can't.
+    const locked = { ...beas, members: [member('b')], waiting: [me], wall: [0, 0], cut: 1 }
+    await receive(socket, [locked])
+    expect(model()?.canTakeHost).toBe(true)
+    intent({ type: 'take-host' })
+    intent({ type: 'switch', id: 'b'.repeat(16), waiting: SELF_SESSION })
+    expect(sent(socket, 'capture-take-host')).toEqual([{ type: 'capture-take-host' }])
+    expect(sent(socket, 'capture-switch')).toEqual([
+      { type: 'capture-switch', member: 'b'.repeat(16), waiting: SELF_SESSION },
+    ])
+    await receive(socket, [{ ...locked, host: SELF_SESSION }])
+    expect(model()?.canTakeHost).toBe(false)
+    const { waiting: _, ...watched } = locked
+    await receive(socket, [{ ...watched, watching: [{ sessionId: SELF_SESSION, painter }] }])
+    expect(model()?.canTakeHost).toBe(false)
+  })
 })

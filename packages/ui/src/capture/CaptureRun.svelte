@@ -97,22 +97,34 @@
   const othersPaint = $derived(model.members.filter((member) => !member.vacant).length > 1)
   const canWatch = $derived(!counting && othersPaint)
   /** Whoever runs the lobby acts on anyone else in it from their row, except mid-countdown. */
-  const actsOn = (row: { readonly me: boolean; readonly vacant?: boolean }): boolean =>
-    model.canRun && !counting && !row.me && row.vacant !== true
+  const actsOn = (row: { readonly me: boolean }): boolean => model.canRun && !counting && !row.me
+  /** Those waiting for the next lock-in, whom whoever runs the lobby can switch into a place. */
+  const switchable = $derived(model.canRun && gathering && model.locked ? model.members.filter((member) => member.waiting) : [])
 
+  /** A menu choice: an intent, or none for Switch with…, which lists those waiting instead. */
   interface MenuAction {
     readonly label: string
-    readonly intent: CaptureRunIntent
+    readonly intent?: CaptureRunIntent
   }
-  /** What whoever runs the lobby can do to a member: their seat, hosting, watching, or out. */
-  const memberActions = (member: CaptureRunMember): MenuAction[] => [
-    ...(ordered(member) ? [{ label: 'Give closing leg', intent: { type: 'closer', id: member.id } } as const] : []),
-    ...(member.hosts ? [] : [{ label: 'Make host', intent: { type: 'make-host', id: member.id } } as const]),
-    ...(othersPaint ? [{ label: 'Move to watching', intent: { type: 'sideline', id: member.id } } as const] : []),
-    { label: 'Kick', intent: { type: 'kick', id: member.id } },
-  ]
-  const watcherActions = (watcher: CaptureRunWatcher): MenuAction[] => [{ label: 'Kick', intent: { type: 'kick', id: watcher.id } }]
-  /** A row's name and actions, as the lobby stands now; none once nobody can act on it. */
+  const switchTo = (member: CaptureRunMember, waiting: CaptureRunMember): CaptureRunIntent => ({ type: 'switch', id: member.id, waiting: waiting.id })
+  /** A place's switch: straight to the one painter waiting, or a choice between several. */
+  const switchActions = (member: CaptureRunMember): MenuAction[] => {
+    if (member.waiting || switchable.length === 0) return []
+    const [only] = switchable
+    return switchable.length === 1 && only !== undefined ? [{ label: `Switch with ${only.name}`, intent: switchTo(member, only) }] : [{ label: 'Switch with…' }]
+  }
+  /** What whoever runs the lobby can do to a member: their seat, hosting, watching, or out. A place left empty can only be filled. */
+  const memberActions = (member: CaptureRunMember): MenuAction[] =>
+    !actsOn(member) ? []
+    : member.vacant ? switchActions(member)
+    : [
+        ...switchActions(member),
+        ...(ordered(member) ? [{ label: 'Give closing leg', intent: { type: 'closer', id: member.id } } as const] : []),
+        ...(member.hosts ? [] : [{ label: 'Make host', intent: { type: 'make-host', id: member.id } } as const]),
+        ...(othersPaint ? [{ label: 'Move to watching', intent: { type: 'sideline', id: member.id } } as const] : []),
+        { label: 'Kick', intent: { type: 'kick', id: member.id } },
+      ]
+  const watcherActions = (watcher: CaptureRunWatcher): MenuAction[] => (actsOn(watcher) ? [{ label: 'Kick', intent: { type: 'kick', id: watcher.id } }] : [])
   /**
    * A row by its section and id: a painter who stepped back to watch after a lock-in has a watcher
    * row and the place they left under the same id.
@@ -121,13 +133,19 @@
     readonly section: 'members' | 'watchers'
     readonly id: string
   }
+  /** The menu shows a row's actions, or after Switch with…, those waiting to switch in. */
+  let picking = $state(false)
+  /** A row's menu, as the lobby stands now: its name, and its choices; none once nobody can act on it. */
   const rowMenu = (key: RowKey | null): { readonly name: string; readonly actions: readonly MenuAction[] } | null => {
-    if (key?.section === 'members') {
-      const member = model.members.find((row) => row.id === key.id)
-      return member !== undefined && actsOn(member) ? { name: member.name, actions: memberActions(member) } : null
-    }
-    const watcher = model.watchers.find((row) => row.id === key?.id)
-    return watcher !== undefined && actsOn(watcher) ? { name: watcher.name, actions: watcherActions(watcher) } : null
+    const member = key?.section === 'members' ? model.members.find((row) => row.id === key.id) : undefined
+    const watcher = key?.section === 'watchers' ? model.watchers.find((row) => row.id === key.id) : undefined
+    const row = member ?? watcher
+    const actions =
+      member !== undefined && picking ? switchable.map((waiting) => ({ label: waiting.name, intent: switchTo(member, waiting) }))
+      : member !== undefined ? memberActions(member)
+      : watcher !== undefined ? watcherActions(watcher)
+      : []
+    return row === undefined || actions.length === 0 ? null : { name: row.name, actions }
   }
 
   /** One menu serves every row: it shows the actions of the row whose button opened it. */
@@ -152,15 +170,22 @@
     if (menuOpenFor(key)) return closeMenu(true)
     menuFor = key
     menuTrigger = trigger
+    picking = false
     await tick()
     if (!menuOpen) menu.showPopover()
     stopAnchor()
     stopAnchor = anchorPopover(menu, { anchor: () => trigger.getBoundingClientRect(), align: 'end', gap: 4 }).stop
     menu.querySelector<HTMLButtonElement>('button')?.focus()
   }
-  const choose = (intent: CaptureRunIntent): void => {
-    closeMenu(true)
-    onIntent(intent)
+  const choose = async ({ intent }: MenuAction): Promise<void> => {
+    if (intent !== undefined) {
+      closeMenu(true)
+      return onIntent(intent)
+    }
+    // The same menu lists who to switch in, first one focused, as the menu opened.
+    picking = true
+    await tick()
+    menu.querySelector<HTMLButtonElement>('button')?.focus()
   }
   const menuKeydown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') {
@@ -401,7 +426,8 @@
         <ol class="members" aria-label="Paint order">
           {#each model.members as member, index (member.id)}
             {@const ready = member.length > 0 && member.drafted >= member.length}
-            <li class:me={member.me} class:tools={ordered(member) || actsOn(member) || (member.me && canWatch)}>
+            {@const actions = memberActions(member).length > 0}
+            <li class:me={member.me} class:tools={ordered(member) || actions || (member.me && canWatch)}>
               {#if member.guard}<span class="place" aria-label="Anchor guard" title="Anchor guard">G</span>{:else if member.waiting}<span class="place"></span>{:else}<span class="place">{index + 1}</span>{/if}
               <span class="swatch" style:background-color={member.colour} aria-hidden="true"></span>
               <span class="who">
@@ -414,7 +440,7 @@
               {#if member.me && member.length > 0 && model.phase !== 'done' && model.canShowLine}
                 <Button label="Show my line" kind="ghost" size="compact" iconOnly onclick={() => onIntent({ type: 'show-line' })}><Icon name="flyTo" size="0.875rem" /></Button>
               {/if}
-              {#if ordered(member) || actsOn(member) || (member.me && canWatch)}
+              {#if ordered(member) || actions || (member.me && canWatch)}
                 <span class="order">
                   {#if member.me && canWatch}<Button label="Watch" kind="ghost" size="compact" iconOnly onclick={() => onIntent({ type: 'watch' })}><Icon name="eye" size="0.875rem" /></Button>{/if}
                   <!-- The closer keeps their place: their row doesn't move, and moves step over it. -->
@@ -423,7 +449,7 @@
                     <Button label={`Move ${member.name} up`} kind="ghost" size="compact" iconOnly disabled={place === 0} onclick={() => onIntent({ type: 'move', id: member.id, by: -1 })}><Icon name="expandLess" size="0.875rem" /></Button>
                     <Button label={`Move ${member.name} down`} kind="ghost" size="compact" iconOnly disabled={place === movable.length - 1} onclick={() => onIntent({ type: 'move', id: member.id, by: 1 })}><Icon name="expandMore" size="0.875rem" /></Button>
                   {/if}
-                  {#if actsOn(member)}{@render more({ section: 'members', id: member.id }, member.name)}{/if}
+                  {#if actions}{@render more({ section: 'members', id: member.id }, member.name)}{/if}
                 </span>
               {/if}
             </li>
@@ -507,6 +533,7 @@
       <footer>
         <!-- A watcher holds no place, so they leave even mid-countdown. -->
         {#if !counting || watching}<Button label="Leave" kind="ghost" size="small" onclick={() => onIntent({ type: 'leave' })} />{/if}
+        {#if model.canTakeHost}<Button label="Take host" kind="ghost" size="small" onclick={() => onIntent({ type: 'take-host' })} />{/if}
         {#if model.canRun}
           <span class="end">
             <Button label="Close lobby" kind="danger-ghost" size="small" onclick={() => onIntent({ type: 'close' })} />
@@ -518,9 +545,10 @@
     {/if}
   </div>
 
-  <div bind:this={menu} id={menuId} class="row-menu caelestis-menu caelestis-dropdown" popover="auto" role="menu" aria-label={shownMenu === null ? 'Actions' : `Actions for ${shownMenu.name}`} tabindex="-1" onbeforetoggle={(event) => (menuOpen = event.newState === 'open')} onkeydown={menuKeydown}>
-    {#each shownMenu?.actions ?? [] as action (action.label)}
-      <button class="caelestis-menu-item" class:danger={action.intent.type === 'kick'} type="button" role="menuitem" tabindex="-1" onclick={() => choose(action.intent)}>{action.label}</button>
+  <div bind:this={menu} id={menuId} class="row-menu caelestis-menu caelestis-dropdown" popover="auto" role="menu" aria-label={shownMenu === null ? 'Actions' : picking ? `Switch ${shownMenu.name} with` : `Actions for ${shownMenu.name}`} tabindex="-1" onbeforetoggle={(event) => { menuOpen = event.newState === 'open'; if (!menuOpen) picking = false }} onkeydown={menuKeydown}>
+    <!-- By position: two painters waiting can share a name. -->
+    {#each shownMenu?.actions ?? [] as action, index (index)}
+      <button class="caelestis-menu-item" class:danger={action.intent?.type === 'kick'} type="button" role="menuitem" tabindex="-1" onclick={() => void choose(action)}>{action.label}</button>
     {/each}
   </div>
 

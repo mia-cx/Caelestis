@@ -1243,6 +1243,12 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     phase,
     collapsed: cardCollapsed(),
     canRun,
+    // Watchers never host, so only from a place or a spot among those waiting.
+    canTakeHost:
+      run !== null &&
+      hasServerAdminToken(view.server) &&
+      captureEveryone(run)[host]?.sessionId !== view.sessionId &&
+      captureEveryone(run).some((member) => ownSeat(view, member)),
     // Without the map, flying to the line would reload the page and drop this tab's place.
     canShowLine: getMap() !== null,
     servers,
@@ -1339,9 +1345,10 @@ const model = (view: Shown | null): CaptureRunModel | null => {
 /** Why the countdown can't start yet, when someone left a part the lock-in gave them. */
 const vacancyMessage = (run: CaptureRun | null, canRun: boolean): string | undefined => {
   if (run === null || !captureVacant(run)) return undefined
-  return canRun
+  if (!canRun) return 'Someone left. Waiting for the host to lock in again.'
+  return run.waiting === undefined
     ? 'Someone left. Cancel the proposed shape and lock in again.'
-    : 'Someone left. Waiting for the host to lock in again.'
+    : 'Someone left. Switch in a waiting painter, or cancel the proposed shape and lock in again.'
 }
 
 /**
@@ -1465,6 +1472,12 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       break
     case 'make-host':
       sendCapture(server, { type: 'capture-host', member: intent.id })
+      break
+    case 'switch':
+      sendCapture(server, { type: 'capture-switch', member: intent.id, waiting: intent.waiting })
+      break
+    case 'take-host':
+      sendCapture(server, { type: 'capture-take-host' })
       break
     case 'move':
       sendCapture(server, { type: 'capture-move', member: intent.id, by: intent.by })

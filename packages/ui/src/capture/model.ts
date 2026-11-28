@@ -124,6 +124,8 @@ export interface CaptureRunModel {
   readonly collapsed: boolean
   /** This painter runs the lobby they are in, as its host or an administrator. */
   readonly canRun: boolean
+  /** An administrator painting in the lobby, placed or waiting, who doesn't host it. */
+  readonly canTakeHost: boolean
   /** Show my line can fly the map: Caelestis found Wplace's map, so it needn't reload the page. */
   readonly canShowLine: boolean
   /** Outside a lobby: each event server with lobbies to join or room to open one, in the panel's order. */
@@ -225,6 +227,13 @@ export type CaptureRunIntent =
   | { readonly type: 'kick'; readonly id: string }
   | { readonly type: 'sideline'; readonly id: string }
   | { readonly type: 'make-host'; readonly id: string }
+  /**
+   * After a lock-in, for whoever runs the lobby: give member `id`'s place, held or left empty, to
+   * `waiting`, who waits for the next lock-in.
+   */
+  | { readonly type: 'switch'; readonly id: string; readonly waiting: string }
+  /** An administrator makes themselves the lobby's host. */
+  | { readonly type: 'take-host' }
   /** Move a member one place earlier (-1) or later (1) in the order. */
   | { readonly type: 'move'; readonly id: string; readonly by: -1 | 1 }
   /** Give a member the closing leg: they become the closer. */

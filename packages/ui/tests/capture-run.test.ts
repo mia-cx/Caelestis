@@ -29,6 +29,7 @@ const counting = {
   phase: 'countdown',
   collapsed: false,
   canRun: false,
+  canTakeHost: false,
   canShowLine: true,
   servers: [],
   named: false,
@@ -725,9 +726,60 @@ describe('whoever runs a lobby', () => {
     expect(rows[2]?.textContent).toContain('Waiting')
     // The bar counts who is in the lobby: the empty place is nobody.
     expect(card.querySelector('h2 button')?.textContent).toContain('2 painters')
-    expect(button(card, 'Actions for Ada')).toBeNull()
+    // The empty place can only be filled.
+    expect(await actionsFor(card, 'Ada')).toEqual(['Switch with Wren'])
     expect(await actionsFor(card, 'Wren')).not.toContain('Give closing leg')
     for (const name of ['Ada', 'Wren']) expect(button(card, `Move ${name} up`)).toBeNull()
+  })
+})
+
+describe('switching a place with a waiting painter', () => {
+  const wren = { ...ada, id: 'w', name: 'Wren', drafted: 0, length: 0, waiting: true }
+  const cy = { ...wren, id: 'c', name: 'Cy' }
+  const left = { ...ada, id: 'l', name: 'Lee', drafted: 0, vacant: true }
+
+  it('switches straight to the one painter waiting, on a held place or an empty one', async () => {
+    const intents: CaptureRunIntent[] = []
+    const card = render({ ...gathering, members: [ada, left, bea, wren] }, intents)
+    expect((await actionsFor(card, 'Ada'))[0]).toBe('Switch with Wren')
+    expect(await actionsFor(card, 'Lee')).toEqual(['Switch with Wren'])
+    expect(await actionsFor(card, 'Wren')).not.toContain('Switch with Wren')
+    await choose(card, 'Lee', 'Switch with Wren')
+    expect(intents).toEqual([{ type: 'switch', id: 'l', waiting: 'w' }])
+  })
+
+  it('lists those waiting to choose from when there are several', async () => {
+    const intents: CaptureRunIntent[] = []
+    const card = render({ ...gathering, members: [ada, bea, wren, cy] }, intents)
+    await choose(card, 'Ada', 'Switch with…')
+    await tick()
+    const menu = card.querySelector('[role="menu"][aria-label="Switch Ada with"]')
+    const items = [...(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])]
+    expect(items.map((item) => item.textContent)).toEqual(['Wren', 'Cy'])
+    expect(document.activeElement).toBe(items[0])
+    items[1]?.click()
+    expect(intents).toEqual([{ type: 'switch', id: 'a', waiting: 'c' }])
+    // Opened again, the menu starts from the row's actions.
+    expect((await actionsFor(card, 'Ada'))[0]).toBe('Switch with…')
+  })
+
+  it('is only for whoever runs the lobby, with a wall locked in, before the countdown', async () => {
+    const members = [ada, left, bea, wren]
+    expect(await actionsFor(render({ ...gathering, members, locked: false }), 'Ada')).not.toContain(
+      'Switch with Wren',
+    )
+    expect(button(render({ ...gathering, members, locked: false }), 'Actions for Lee')).toBeNull()
+    expect(button(render({ ...gathering, members, canRun: false }), 'Actions for Lee')).toBeNull()
+    expect(button(render({ ...counting, members, canRun: true }), 'Actions for Lee')).toBeNull()
+  })
+})
+
+describe('Take host', () => {
+  it('shows only when the painter can take it, and asks for it', () => {
+    const intents: CaptureRunIntent[] = []
+    button(render({ ...gathering, canTakeHost: true }, intents), 'Take host')?.click()
+    expect(intents).toEqual([{ type: 'take-host' }])
+    expect(button(render(gathering), 'Take host')).toBeNull()
   })
 })
 
