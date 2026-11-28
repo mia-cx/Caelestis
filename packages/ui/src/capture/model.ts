@@ -114,12 +114,14 @@ export interface CaptureRunModel {
   readonly canRun: boolean
   /** Show my line can fly the map: Caelestis found Wplace's map, so it needn't reload the page. */
   readonly canShowLine: boolean
-  /**
-   * Outside a lobby: each event server with lobbies to join or room to open one, in the panel's
-   * order. With more than one, the card heads each server's lobbies with its name.
-   */
+  /** Outside a lobby: each event server with lobbies to join or room to open one, in the panel's order. */
   readonly servers: readonly CaptureServer[]
-  /** In a lobby, while more than one event server is connected: the name of the lobby's server. */
+  /**
+   * More than one event server is connected, so the card names each one: over its lobbies in the
+   * list, and in the bar while in a lobby. A connected server with nothing to show still counts.
+   */
+  readonly named: boolean
+  /** In a lobby: the name of its server. */
   readonly server: string | null
   /** The painters the lobby plans for, within 1 to `maxPainters`. */
   readonly painters: number

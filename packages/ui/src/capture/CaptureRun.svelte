@@ -38,8 +38,6 @@
 
   const gathering = $derived(model.phase === 'gathering')
   const listing = $derived(model.phase === 'list')
-  /** With more than one event server, each server's lobbies sit under its name. */
-  const grouped = $derived(model.servers.length > 1)
   /** Lobbies to join on every server; those counting down are listed to watch, but aren't open. */
   const open = $derived(
     model.servers.reduce((sum, { lobbies }) => sum + lobbies.filter((lobby) => !lobby.started).length, 0),
@@ -277,7 +275,7 @@
       <span class="mark"><Icon name="painters" size="1.125rem" /></span>
       <span class="heading">
         <span class="title"><span id="capture-run-title">{listing ? 'Capture lobbies' : 'Capture lobby'}</span><span class="chevron"><Icon name="expandMore" /></span></span>
-        <span class="summary">{#if !listing && model.server !== null}<span class="part server-name" title={model.server}>{model.server}</span>{' · '}{/if}{@render parts(summary)}</span>
+        <span class="summary">{#if !listing && model.named && model.server !== null}<span class="part server-name" title={model.server}>{model.server}</span>{' · '}{/if}{@render parts(summary)}</span>
       </span>
     </button>
   </h2>
@@ -308,9 +306,9 @@
     {#if listing}
       {#each model.servers as server (server.id)}
         <div class="server">
-          {#if grouped}<h3 class="separator" title={server.name}>{server.name}</h3>{/if}
+          {#if model.named}<h3 class="separator" title={server.name}>{server.name}</h3>{/if}
           {#if server.lobbies.length > 0}
-            <ul class="lobbies" aria-label={grouped ? `Open lobbies on ${server.name}` : 'Open lobbies'}>
+            <ul class="lobbies" aria-label={model.named ? `Open lobbies on ${server.name}` : 'Open lobbies'}>
               {#each server.lobbies as lobby (lobby.id)}
                 <li>
                   <span class="plan">
@@ -325,7 +323,7 @@
           {/if}
           {#if server.canOpen}
             <div class="actions">
-              <Button label="New lobby" kind={open > 0 ? 'default' : 'primary'} size="small" onclick={() => onIntent({ type: 'open', server: server.id })}>New lobby{#if grouped}<span class="hidden">{` on ${server.name}`}</span>{/if}</Button>
+              <Button label="New lobby" kind={open > 0 ? 'default' : 'primary'} size="small" onclick={() => onIntent({ type: 'open', server: server.id })}>New lobby{#if model.named}<span class="hidden">{` on ${server.name}`}</span>{/if}</Button>
             </div>
           {/if}
         </div>

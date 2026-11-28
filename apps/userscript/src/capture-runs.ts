@@ -175,14 +175,26 @@ const eventViews = (): Shown[] =>
 let lobbyServer: string | null = null
 
 /**
+ * Whether a view's lobby is counting down: started, and its last slot not yet behind it. Before
+ * this tab's clock is synced with a server that just came back, the local clock stands in.
+ */
+const countingDown = ({ run, clockOffset }: Shown): boolean =>
+  run?.startsAt != null &&
+  (captureEndsAt(run) ?? run.startsAt) + DONE_AFTER_MS > localClock() + (clockOffset ?? 0)
+
+/**
  * The event server this tab coordinates on: the one whose lobby it is in, else one it can open a
  * lobby on, else the first. A tab is in one lobby at a time, and everything about it goes to that
- * lobby's server; outside one, the card lists the lobbies of every event server.
+ * lobby's server; outside one, the card lists the lobbies of every event server. A countdown wins
+ * over the lobby this tab showed, so a server that reconnects and hands back a started place still
+ * gets its slot painted; between lobbies alike, the one already shown stays.
  */
 const active = (): Shown | null => {
   const views = eventViews()
   const inLobby = views.filter((view) => view.run !== null)
-  const shown = inLobby.find((view) => view.server.url === lobbyServer) ?? inLobby[0]
+  const counting = inLobby.filter(countingDown)
+  const pool = counting.length > 0 ? counting : inLobby
+  const shown = pool.find((view) => view.server.url === lobbyServer) ?? pool[0]
   lobbyServer = shown?.server.url ?? null
   return shown ?? views.find((view) => view.canWrite) ?? views[0] ?? null
 }
@@ -193,7 +205,8 @@ const leftForAnother = new Set<string>()
 /**
  * Leave every lobby but the one this tab shows, should it be in two: a server it reconnects to
  * can give back a place it held there after it joined a lobby elsewhere. A started lobby holds
- * its members, so only one still gathering is left.
+ * its members, so only one still gathering is left: a countdown handed back this way is shown,
+ * and the lobby this tab joined meanwhile is the one it leaves.
  */
 const leaveOtherLobbies = (shown: Shown | null): void => {
   for (const view of eventViews()) {
@@ -205,6 +218,13 @@ const leaveOtherLobbies = (shown: Shown | null): void => {
     sendCapture(view.server, { type: 'capture-leave' })
   }
 }
+
+/**
+ * A server's name as the panel shows it now. A presence socket keeps the server it opened with, so
+ * a rename since then is read from the settings.
+ */
+const currentLabel = ({ server }: Shown): string =>
+  serverLabel(getState().servers.find(({ url }) => url === server.url) ?? server)
 
 /** Whether this tab runs the lobby it is in: as its host, or as an administrator. */
 const runsLobby = (view: Shown): boolean =>
@@ -1031,7 +1051,8 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     // Without the map, flying to the line would reload the page and drop this tab's place.
     canShowLine: getMap() !== null,
     servers,
-    server: run !== null && views.length > 1 ? serverLabel(view.server) : null,
+    named: views.length > 1,
+    server: run === null ? null : currentLabel(view),
     painters: run?.painters ?? saved.painters,
     maxPainters: MAX_CAPTURE_PAINTERS,
     guards: run === null ? 0 : captureGuardCount(run),
@@ -1129,7 +1150,7 @@ const serversOf = (views: readonly Shown[]): CaptureRunModel['servers'] =>
   views
     .map((view) => ({
       id: view.server.url,
-      name: serverLabel(view.server),
+      name: currentLabel(view),
       canOpen: view.canWrite,
       lobbies: view.runs
         .map((run) => ({

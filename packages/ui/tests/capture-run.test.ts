@@ -31,6 +31,7 @@ const counting = {
   canRun: false,
   canShowLine: true,
   servers: [],
+  named: false,
   server: null,
   painters: 2,
   maxPainters: 8,
@@ -153,10 +154,11 @@ describe('the card collapsing to its bar', () => {
     ).toContain('None open')
   })
 
-  it("names the lobby's server in the bar", () => {
-    expect(bar(render({ ...gathering, server: 'North' }))?.textContent).toContain(
+  it("names the lobby's server in the bar while more than one is connected", () => {
+    expect(bar(render({ ...gathering, named: true, server: 'North' }))?.textContent).toContain(
       'North · 2 painters',
     )
+    expect(bar(render({ ...gathering, server: 'North' }))?.textContent).not.toContain('North')
   })
 })
 
@@ -252,7 +254,7 @@ describe('the lobby list', () => {
         { id: 'four', name: 'Di', members: 4, started: true, canJoin: false, canWatch: true },
       ],
     }
-    const card = render({ ...listing, servers: [north, south] }, intents)
+    const card = render({ ...listing, named: true, servers: [north, south] }, intents)
     const groups = [...card.querySelectorAll('h3')].map((heading) => ({
       name: heading.textContent,
       lobbies: [...(heading.parentElement?.querySelectorAll('.lobbies li') ?? [])].map(
@@ -270,6 +272,14 @@ describe('the lobby list', () => {
       { type: 'join', id: 'three' },
       { type: 'watch', id: 'four' },
       { type: 'open', server: 'https://south.test' },
+    ])
+    expect(button(card, 'New lobby on North')).not.toBeNull()
+  })
+
+  it('names the one server with lobbies when another connected server has nothing to show', () => {
+    const card = render({ ...listing, named: true })
+    expect([...card.querySelectorAll('h3')].map((heading) => heading.textContent)).toEqual([
+      'North',
     ])
     expect(button(card, 'New lobby on North')).not.toBeNull()
   })

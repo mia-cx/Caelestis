@@ -18,9 +18,13 @@ vi.mock('../src/event-team.js', () => ({
   installEventTeam: () => {},
 }))
 vi.mock('../src/capture-planning.js', () => ({ planProposals: async () => [] }))
+const audio = vi.hoisted(() => ({ cues: [] as unknown[] }))
 vi.mock('../src/capture-cues.js', () => ({
   primeCaptureAudio: () => {},
-  scheduleCaptureCues: () => () => {},
+  scheduleCaptureCues: (cues: unknown[]) => {
+    audio.cues = cues
+    return () => {}
+  },
 }))
 // A map looking at the arena, so the capture card shows.
 vi.mock('../src/map-handle.js', async (importOriginal) => {
@@ -47,8 +51,24 @@ const SOUTH = 'https://south.test'
 /** This tab's session on South; North gives it `SELF_SESSION`. */
 const SOUTH_SESSION = 'c'.repeat(16)
 
+const southServer = {
+  url: SOUTH,
+  info: {
+    id: uuidV7(),
+    name: 'South',
+    auth: 'none' as const,
+    presence: 1 as const,
+    capture: 1 as const,
+  },
+  token: 'report-token',
+  status: 'connected' as const,
+  isAdmin: false,
+  season: 1,
+}
+
 const teardown: (() => void)[] = []
 afterEach(() => {
+  audio.cues = []
   for (const undo of teardown.splice(0).reverse()) undo()
   vi.clearAllTimers()
   vi.useRealTimers()
@@ -56,7 +76,8 @@ afterEach(() => {
   FakeWebSocket.instances = []
 })
 
-const load = async () => {
+/** Both servers connected; `southCanWrite` is what South's ready event says about writing. */
+const load = async ({ southCanWrite = true } = {}) => {
   ;(await import('../src/settings.js')).loadState()
   const {
     presence,
@@ -69,24 +90,17 @@ const load = async () => {
     canWrite: true,
   })
   teardown.push(dispose)
-  state.upsertServer({
-    url: SOUTH,
-    info: { id: uuidV7(), name: 'South', auth: 'none', presence: 1, capture: 1 },
-    token: 'report-token',
-    status: 'connected',
-    isAdmin: false,
-    season: 1,
-  })
+  state.upsertServer(southServer)
   teardown.push(() => state.removeServer(SOUTH))
   await vi.advanceTimersByTimeAsync(0)
   const south = FakeWebSocket.instances[1]
   if (south === undefined) throw new Error('Expected a socket for South')
-  south.open(true, SOUTH_SESSION)
+  south.open(southCanWrite, SOUTH_SESSION)
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
   const { installCaptureRuns } = await import('../src/capture-runs.js')
   installCaptureRuns()
   await vi.advanceTimersByTimeAsync(0)
-  return { presence, north, south }
+  return { presence, state, north, south }
 }
 
 const card = () =>
@@ -159,6 +173,15 @@ describe('outside a lobby', () => {
     ])
   })
 
+  it('names the servers while a connected one has nothing to show', async () => {
+    const { north, south } = await load({ southCanWrite: false })
+    await receive(north, [northLobby])
+    await receive(south, [])
+    // South has no lobby and this painter can't open one there, so only North is listed.
+    expect(card()?.model?.servers.map(({ id }) => id)).toEqual([NORTH])
+    expect(card()?.model?.named).toBe(true)
+  })
+
   it('opens a new lobby on the server chosen', async () => {
     const { north, south } = await load()
     await receive(north, [])
@@ -167,6 +190,20 @@ describe('outside a lobby', () => {
     expect(lobbyEvents(south).map(({ type }) => type)).toEqual(['capture-new'])
     expect(lobbyEvents(north)).toEqual([])
   })
+})
+
+it("shows a server's current name, in the list and in its lobby", async () => {
+  const { state, north, south } = await load()
+  await receive(north, [])
+  await receive(south, [southLobby])
+  state.upsertServer({ ...southServer, info: { ...southServer.info, name: 'South event' } })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(card()?.model?.servers.map(({ name }) => name)).toEqual(['Presence test', 'South event'])
+  const me = { sessionId: SOUTH_SESSION, painter, drafted: 0, joined: 1 }
+  await receive(south, [lobbyOf(southLobby.id, cyOnSouth, [me])])
+  expect(card()?.model).toMatchObject({ phase: 'gathering', server: 'South event' })
+  // The rename kept South's socket.
+  expect(FakeWebSocket.instances).toHaveLength(2)
 })
 
 it("sends a lobby's drafted counts, Ready and events only to its server", async () => {
@@ -224,4 +261,38 @@ it('keeps the lobby it shows and leaves another server that seats it again', asy
   expect(card()?.model?.members.map(({ name }) => name)).toEqual(['Cy', 'Mia'])
   expect(lobbyEvents(north).map(({ type }) => type)).toEqual(['capture-leave'])
   expect(lobbyEvents(south).map(({ type }) => type)).not.toContain('capture-leave')
+})
+
+it('arms a countdown a reconnecting server hands back, and leaves the lobby joined meanwhile', async () => {
+  const { north, south } = await load()
+  const now = Math.round(performance.timeOrigin + performance.now())
+  const wall = [10, 10, 11, 10, 12, 10, 13, 10]
+  /** Bea's lobby counting down, with this painter's place held by `sessionId`. */
+  const started = (sessionId: string) => ({
+    ...lobbyOf(northLobby.id, beaOnNorth, [{ sessionId, painter, drafted: 2, joined: 1 }], wall),
+    startsAt: now + 20_000,
+  })
+  await receive(north, [started(SELF_SESSION)])
+  // North drops mid-countdown, and the painter joins Cy's lobby on South meanwhile.
+  north.close()
+  await vi.advanceTimersByTimeAsync(0)
+  const me = { sessionId: SOUTH_SESSION, painter, drafted: 0, joined: 1 }
+  await receive(south, [lobbyOf(southLobby.id, cyOnSouth, [me])])
+  expect(card()?.model).toMatchObject({ phase: 'gathering', server: 'South' })
+
+  // North comes back on a new session, and hands back the place its countdown kept.
+  await vi.advanceTimersByTimeAsync(2_000)
+  const back = FakeWebSocket.instances[2]
+  if (back === undefined) throw new Error('Expected North to reconnect')
+  const session = 'g'.repeat(16)
+  back.open(true, session)
+  const at = Math.round(performance.timeOrigin + performance.now())
+  back.receive({ type: 'clock', sent: at, at })
+  await receive(back, [started(session)])
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(card()?.model).toMatchObject({ phase: 'countdown', server: 'Presence test' })
+  // The painter's slot on North is armed: its beeps are scheduled.
+  expect(audio.cues).not.toEqual([])
+  expect(lobbyEvents(south).map(({ type }) => type)).toContain('capture-leave')
+  expect(lobbyEvents(back).map(({ type }) => type)).not.toContain('capture-leave')
 })
