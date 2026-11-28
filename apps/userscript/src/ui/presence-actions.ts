@@ -148,8 +148,9 @@ export const presenceSummaryModel = (): PresenceSummaryModel | undefined => {
   }
 }
 
-const flyToRect = (rect: PresenceRect): void =>
+const flyToRect = (rect: PresenceRect): void => {
   navigateTo({ x: rect.x + rect.w / 2, y: rect.y + rect.h / 2, width: rect.w, height: rect.h })
+}
 
 /**
  * Take the map to where a painter is. Presence is read again here, not from the rendered row,
