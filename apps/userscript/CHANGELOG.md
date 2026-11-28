@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.8.7
+
+### Patch Changes
+
+- 0fd8ace: Painters can watch a capture lobby without painting in it, and its host or an administrator can kick a member, move them to watching, or make them host.
+
 ## 1.8.6
 
 ### Patch Changes
