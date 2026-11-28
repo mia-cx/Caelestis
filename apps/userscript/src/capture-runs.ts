@@ -505,14 +505,21 @@ export const captureItems = (): readonly CaptureItem[] => {
   ])
 }
 
-/** Fly the map to a box of world pixels, with room around a thin line. */
-const flyTo = (rect: { x: number; y: number; w: number; h: number }): void =>
-  navigateTo({
-    x: rect.x + rect.w / 2,
-    y: rect.y + rect.h / 2,
-    width: Math.max(rect.w, 40),
-    height: Math.max(rect.h, 40),
-  })
+/**
+ * Fly the map to a box of world pixels, with room around a thin line. Never by reloading: that
+ * would close this tab's sockets and could drop its place in a lobby.
+ */
+const flyTo = (rect: { x: number; y: number; w: number; h: number }): void => {
+  navigateTo(
+    {
+      x: rect.x + rect.w / 2,
+      y: rect.y + rect.h / 2,
+      width: Math.max(rect.w, 40),
+      height: Math.max(rect.h, 40),
+    },
+    { reload: false },
+  )
+}
 
 /** Wplace's live territory map. */
 const loadTerritory = async (): Promise<TerritoryMap | null> => {
@@ -1120,8 +1127,7 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       const mine = memberIndex(view)
       const line = run === null || mine < 0 ? undefined : captureLines(run)[mine]
       const box = line === undefined ? null : pixelMask(linePixels(line))?.rect
-      // The map can go before the click lands; a reload would drop this tab's place in the lobby.
-      if (box != null && getMap() !== null) flyTo(box)
+      if (box != null) flyTo(box)
       break
     }
     case 'go':
