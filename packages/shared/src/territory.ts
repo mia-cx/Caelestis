@@ -761,18 +761,23 @@ const floodBox = (
   value: number,
 ): number => {
   let count = stack.length
+  // Runs once per cell of every fill and region, so it is kept free of calls.
   while (stack.length > 0) {
     const at = stack.pop() as number
     const cx = at % width
     const cy = (at - cx) / width
-    for (let ny = Math.max(0, cy - 1); ny <= Math.min(height - 1, cy + 1); ny++)
-      for (let nx = Math.max(0, cx - 1); nx <= Math.min(width - 1, cx + 1); nx++) {
-        const next = ny * width + nx
+    const left = cx > 0 ? -1 : 0
+    const right = cx < width - 1 ? 1 : 0
+    for (let dy = cy > 0 ? -1 : 0; dy <= (cy < height - 1 ? 1 : 0); dy++) {
+      const row = at + dy * width
+      for (let dx = left; dx <= right; dx++) {
+        const next = row + dx
         if (state[next] !== 0 || mark[next] !== 0) continue
         mark[next] = value
         stack.push(next)
         count++
       }
+    }
   }
   return count
 }
@@ -853,12 +858,12 @@ const edgeQueue = () => {
       pending++
       nearest = Math.min(nearest, distance)
     },
-    /** The next cell and its distance to the edge, or null when none waits. */
-    pop: (): readonly [number, number] | null => {
-      if (pending === 0) return null
+    /** The next cell nearest the edge, or -1 when none waits. */
+    pop: (): number => {
+      if (pending === 0) return -1
       while ((waiting[nearest]?.length ?? 0) === 0) nearest++
       pending--
-      return [(waiting[nearest] as number[]).pop() as number, nearest]
+      return (waiting[nearest] as number[]).pop() as number
     },
     clear: () => {
       for (const distance of used) (waiting[distance] as number[]).length = 0
@@ -866,8 +871,26 @@ const edgeQueue = () => {
       pending = 0
       nearest = Number.MAX_SAFE_INTEGER
     },
+    /** Moves every waiting cell onto `stack`, emptying the queue. */
+    drain: (stack: number[]) => {
+      for (const distance of used) {
+        const queue = waiting[distance] as number[]
+        for (const at of queue) stack.push(at)
+        queue.length = 0
+      }
+      used.length = 0
+      pending = 0
+      nearest = Number.MAX_SAFE_INTEGER
+    },
   }
 }
+
+/**
+ * Cells a search past the candidates' boxes takes nearest the arena edge first. Open ground has
+ * mostly reached the edge by then; past it, the search is most likely walking a pocket whole, and
+ * a plain stack does that at a fraction of the cost.
+ */
+const EDGE_FIRST_CELLS = 4096
 
 /**
  * Checks safe walls against the whole claim they make, as `simulateCapture` counts it and the
@@ -915,45 +938,94 @@ const safeChecker = (map: TerritoryMap, team: TerritoryTeam, boxes: readonly Box
         if ((nx !== x || ny !== y) && visit(ny * size + nx) === true) return
   }
 
-  // Ground past the union, by arena index: `OPEN_GROUND`, a pocket's number, or 0 unsearched.
+  /**
+   * Ground past the union, by arena index: the number of the stretch a search found it in, from
+   * 1, or 0 unsearched. A stretch is open once its search reaches the arena edge or open ground,
+   * which leaves the rest of it unsearched; otherwise it is a pocket, walked whole.
+   */
   let beyond: Int32Array | null = null
-  const pockets: { readonly cells: number; readonly ports: readonly number[] }[] = [
-    { cells: 0, ports: [] },
+  // The cells a walk has queued past its first `EDGE_FIRST_CELLS`.
+  let stack: Int32Array | null = null
+  const stretches: { open: boolean; cells: number; readonly ports: number[] }[] = [
+    { open: false, cells: 0, ports: [] },
   ]
   // Searches past the union run inside searches of it, so each keeps its own queue.
   const beyondQueue = edgeQueue()
   const unionQueue = edgeQueue()
-  /** The label of the ground past the union at `start`, searching it first if needed. */
+  const drained: number[] = []
+  /**
+   * The ground past the union at `start`: `OPEN_GROUND`, or a pocket's number in `stretches`,
+   * searching it first if needed.
+   */
   const beyondLabel = (start: number): number => {
     beyond ??= new Int32Array(size * size)
+    stack ??= new Int32Array(size * size)
     const labels = beyond
+    const pending = stack
     const known = labels[start] as number
-    if (known !== 0) return known
-    const reached = [start]
-    const ports: number[] = []
-    labels[start] = SEARCHING
+    if (known !== 0)
+      return (stretches[known] as (typeof stretches)[number]).open ? OPEN_GROUND : known
+    const id = stretches.length
+    const stretch = { open: false, cells: 1, ports: [] as number[] }
+    stretches.push(stretch)
+    labels[start] = id
     beyondQueue.push(start, toEdge(start))
     let open = false
-    for (let next = beyondQueue.pop(); next !== null && !open; next = beyondQueue.pop()) {
-      if (next[1] === 0) open = true
-      neighbours(next[0], (cell) => {
-        if (owner[cell] === team) return
-        if (unionIndex(cell) >= 0) {
-          ports.push(cell)
-          return
+    let taken = 0
+    let top = 0
+    // Nearest the edge first for `EDGE_FIRST_CELLS` cells, then a plain stack. A pocket is walked
+    // whole, so this loop runs once per cell of it: kept free of calls past the first cells.
+    for (;;) {
+      let at: number
+      taken++
+      if (taken <= EDGE_FIRST_CELLS) at = beyondQueue.pop()
+      else {
+        if (taken === EDGE_FIRST_CELLS + 1) {
+          beyondQueue.drain(drained)
+          for (const cell of drained) pending[top++] = cell
+          drained.length = 0
         }
-        if (labels[cell] === OPEN_GROUND) open = true
-        if (labels[cell] !== 0) return open
-        labels[cell] = SEARCHING
-        reached.push(cell)
-        beyondQueue.push(cell, toEdge(cell))
-      })
+        at = top > 0 ? (pending[--top] as number) : -1
+      }
+      if (at < 0) break
+      const x = at % size
+      const y = (at - x) / size
+      if (x === 0 || y === 0 || x === size - 1 || y === size - 1) {
+        open = true
+        break
+      }
+      for (let ny = y - 1; ny <= y + 1 && !open; ny++)
+        for (let nx = x - 1; nx <= x + 1; nx++) {
+          const cell = ny * size + nx
+          if (owner[cell] === team) continue
+          if (
+            nx >= ux0 &&
+            nx <= ux1 &&
+            ny >= uy0 &&
+            ny <= uy1 &&
+            union[(ny - uy0) * uWidth + nx - ux0] === 1
+          ) {
+            stretch.ports.push(cell)
+            continue
+          }
+          const label = labels[cell] as number
+          if (label === id) continue
+          if (label !== 0) {
+            // Another stretch it touches is the same ground, so it can only be open ground.
+            open = true
+            break
+          }
+          labels[cell] = id
+          stretch.cells++
+          if (taken < EDGE_FIRST_CELLS)
+            beyondQueue.push(cell, Math.min(nx, ny, size - 1 - nx, size - 1 - ny))
+          else pending[top++] = cell
+        }
+      if (open) break
     }
     beyondQueue.clear()
-    const label = open ? OPEN_GROUND : pockets.length
-    if (!open) pockets.push({ cells: reached.length, ports })
-    for (const cell of reached) labels[cell] = label
-    return label
+    stretch.open = open
+    return open ? OPEN_GROUND : id
   }
 
   // Per check, the union's cells a search labelled, valid while `seen` holds the check's number.
@@ -1033,15 +1105,15 @@ const safeChecker = (map: TerritoryMap, team: TerritoryTeam, boxes: readonly Box
         if (label === OPEN_GROUND || joined.get(label) === OPEN_GROUND) open = true
         else if (!joined.has(label) && !pocketsReached.includes(label)) {
           pocketsReached.push(label)
-          const pocket = pockets[label] as (typeof pockets)[number]
+          const pocket = stretches[label] as (typeof stretches)[number]
           cells += pocket.cells
           for (const port of pocket.ports) reach(port)
         }
       }
       step(start)
-      for (let next = unionQueue.pop(); next !== null && !open; next = unionQueue.pop()) {
-        if (next[1] === 0) open = true
-        neighbours(next[0], (cell) => {
+      for (let next = unionQueue.pop(); next >= 0 && !open; next = unionQueue.pop()) {
+        if (toEdge(next) === 0) open = true
+        neighbours(next, (cell) => {
           step(cell)
           return open
         })
@@ -1067,16 +1139,23 @@ const safeChecker = (map: TerritoryMap, team: TerritoryTeam, boxes: readonly Box
       }
       return groupOf(cell)
     }
-    // Each painted pixel's neighbours, and with them every part the wall touches.
+    // Each painted pixel's neighbours, and with them every part the wall touches. Most neighbours
+    // lie in the box, read straight from its state.
     const touched = painted.map(({ x, y }) => {
-      const parts = new Set<number>()
-      let open = Math.min(x, y, size - 1 - x, size - 1 - y) === 0
-      neighbours(y * size + x, (cell) => {
-        const part = partOf(cell)
-        if (part === OPEN_GROUND) open = true
-        else if (part !== null && part > 0) parts.add(part)
-        return undefined
-      })
+      const parts: number[] = []
+      let open = x === 0 || y === 0 || x === size - 1 || y === size - 1
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(size - 1, y + 1); ny++)
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(size - 1, x + 1); nx++) {
+          let part: number | null
+          if (nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1) {
+            const local = (ny - y0) * width + nx - x0
+            const cell = state[local]
+            part =
+              cell === 0 ? (region[local] as number) : cell === OPEN ? partOf(ny * size + nx) : null
+          } else part = partOf(ny * size + nx)
+          if (part === OPEN_GROUND) open = true
+          else if (part !== null && part > 0 && !parts.includes(part)) parts.push(part)
+        }
       return { parts, open }
     })
     // The claim: every enclosed region in the box, and every sealed group the wall touches.
@@ -1192,7 +1271,14 @@ export const borderBoxPlanner: CapturePlanner = ({
   // Both ends' recesses come out of what the wall itself may cost.
   const budget = Math.max(0, painters * charges - 2 * CAPTURE_RECESS)
   const unpainted = (wall: readonly ArenaPixel[]) => wall.filter((cell) => !owns(map, team, cell))
-  const walls: { candidate: Candidate; wall: ArenaPixel[]; bounds: Box; score: number }[] = []
+  const walls: {
+    candidate: Candidate
+    wall: ArenaPixel[]
+    bounds: Box
+    score: number
+    /** In `safe`, the fill's `state`, which the cut check reads; null otherwise. */
+    state: Uint8Array | null
+  }[] = []
   const filled: Candidate[] = []
   // Closed walls that overlap no earlier one: the distinct proposals found so far.
   const distinct: Box[] = []
@@ -1214,9 +1300,15 @@ export const borderBoxPlanner: CapturePlanner = ({
     const wall = unpainted(chamfered).length <= budget ? chamfered : square
     // A pillar that reaches past the border the search priced can take a safe wall over budget.
     if (mode === 'safe' && unpainted(wall).length > budget) return
-    const { won, holds } = enclosure(map, team, bounds, wall)
+    const { won, holds, state } = enclosure(map, team, bounds, wall)
     if (won === 0 || (focus !== undefined && !holds(focus))) return
-    walls.push({ candidate, wall, bounds, score: won * candidate.reach })
+    walls.push({
+      candidate,
+      wall,
+      bounds,
+      score: won * candidate.reach,
+      state: mode === 'safe' ? state : null,
+    })
     if (!distinct.some((other) => overlaps(other, bounds))) distinct.push(bounds)
   }
   /**
@@ -1277,9 +1369,8 @@ export const borderBoxPlanner: CapturePlanner = ({
     for (const wall of walls) {
       if (chosen.length === PROPOSALS) break
       if (chosen.some((other) => overlaps(other.bounds, wall.bounds))) continue
-      if (claimUnderOneCut !== null) {
-        const { state } = enclosure(map, team, wall.bounds, wall.wall)
-        const { claim, kept } = claimUnderOneCut(wall.bounds, state, unpainted(wall.wall))
+      if (claimUnderOneCut !== null && wall.state !== null) {
+        const { claim, kept } = claimUnderOneCut(wall.bounds, wall.state, unpainted(wall.wall))
         if (claim === 0 || kept < SAFE_KEEP * claim) continue
       }
       chosen.push(wall)
