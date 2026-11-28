@@ -1,5 +1,12 @@
 # @caelestis/backend
 
+## 1.7.6
+
+### Patch Changes
+
+- 972cb8b: After a lock-in, a capture lobby's host or an administrator can switch a waiting painter into any place, an empty one too, without cutting the wall again.
+- 972cb8b: An administrator painting in a capture lobby can take host.
+
 ## 1.7.5
 
 ### Patch Changes
