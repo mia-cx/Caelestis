@@ -3,6 +3,7 @@ import {
   type CaptureClientEvent,
   type CaptureRun,
   type CaptureSettings,
+  captureCoordinatorIndex,
   captureEveryone,
   captureGuardCount,
   captureHostIndex,
@@ -1196,6 +1197,207 @@ describe('acting on another member', () => {
   })
 })
 
+const switching = (member: number, waiting: number): Event => ({
+  type: 'capture-switch',
+  member: `s${member}`,
+  waiting: `s${waiting}`,
+})
+
+/**
+ * Painters 2 and 3 and the closer on a 90-pixel wall, painter 4 guarding, all drafted and Ready
+ * with Wait for Ready on; painter 5 joined since and waits.
+ */
+const lockedWithWaiting = () => {
+  let runs = apply(opened([2, 3, 4], { guards: 1 }), {
+    type: 'capture-settings',
+    waitForReady: true,
+  })
+  runs = draftAll(apply(runs, lock(90, [[0, 1]])))
+  runs = [1, 2, 3, 4].reduce((held, id) => press(held, id), runs)
+  return press(join(runs, actor(5)), 5, false)
+}
+const readies = (runs: readonly CaptureRun[]) => only(runs).members.map(({ ready }) => ready)
+const closer = (runs: readonly CaptureRun[]) =>
+  only(runs).members[captureCoordinatorIndex(only(runs))]?.painter.wplaceUserId
+
+describe('switching a place with a waiting painter', () => {
+  it('seats them in that place alone: everyone else keeps their leg, draft, Ready and order', () => {
+    const before = lockedWithWaiting()
+    expect(order(before)).toEqual([2, 3, 1, 4])
+    const runs = apply(before, switching(3, 5))
+    expect(order(runs)).toEqual([2, 5, 1, 4])
+    expect(waiting(runs)).toEqual([3])
+    expect(legs(runs)).toEqual(legs(before))
+    expect(drafted(runs)).toEqual([30, 0, 30, 1])
+    expect(readies(runs)).toEqual([true, false, true, true])
+    expect(only(runs).cut).toBe(only(before).cut)
+    expect(only(runs).wall).toEqual(only(before).wall)
+    // Switching back undoes it, but for the draft and Ready of the place that moved.
+    const back = apply(runs, switching(5, 3))
+    expect(order(back)).toEqual([2, 3, 1, 4])
+    expect(waiting(back)).toEqual([5])
+    expect(drafted(back)).toEqual([30, 0, 30, 1])
+  })
+
+  it('hands over the closing leg or a guard zone with its place, and hosting stays', () => {
+    const admin = actor(9, 'admin')
+    let runs = apply(watch(lockedWithWaiting(), admin), switching(1, 5), admin)
+    expect(closer(runs)).toBe(5)
+    expect(order(runs)).toEqual([2, 3, 5, 4])
+    expect(host(runs)).toBe(1)
+    runs = apply(runs, switching(4, 1), admin)
+    expect(isCaptureGuard(only(runs), 3)).toBe(true)
+    expect(order(runs)).toEqual([2, 3, 5, 1])
+    expect(waiting(runs)).toEqual([4])
+    // A closer waiting since they left before the lock-in closes from no other place than the last.
+    let lobby = apply(leaveCaptures(opened([2, 3]), 's1', 0) ?? [], lock(60), actor(2))
+    lobby = watch(join(lobby, again(1)), admin)
+    lobby = apply(lobby, { type: 'capture-switch', member: 's2', waiting: 's1b' }, admin)
+    expect(order(lobby)).toEqual([1, 3])
+    expect(closer(lobby)).toBe(3)
+  })
+
+  it('fills a place left empty, so the countdown can start without a re-cut', () => {
+    let runs = leaveCaptures(lockedWithWaiting(), 's3', 0) ?? []
+    expect(captureVacant(only(runs))).toBe(true)
+    runs = apply(runs, switching(3, 5))
+    expect(order(runs)).toEqual([2, 5, 1, 4])
+    expect(waiting(runs)).toEqual([])
+    expect(captureVacant(only(runs))).toBe(false)
+    runs = press(report(runs, 5, 30), 5)
+    expect(go(runs)).not.toBeNull()
+    // The closing leg's empty place passes it on too.
+    runs = join(leaveCaptures(runs, 's1', 0) ?? [], actor(6))
+    expect(host(runs)).toBe(2)
+    runs = apply(runs, switching(1, 6), actor(2))
+    expect(closer(runs)).toBe(6)
+  })
+
+  it('is for the host and an administrator, and never out of a place they hold', () => {
+    const admin = actor(9, 'admin')
+    const runs = watch(lockedWithWaiting(), admin)
+    expect(apply(runs, switching(3, 5), actor(2))).toBe(runs)
+    expect(apply(runs, switching(3, 5), actor(5))).toBe(runs)
+    expect(order(apply(runs, switching(3, 5), admin))).toEqual([2, 5, 1, 4])
+    expect(order(apply(runs, switching(3, 5)))).toEqual([2, 5, 1, 4])
+    expect(apply(runs, switching(1, 5))).toBe(runs)
+    // Only a waiting painter takes a place, and only after a lock-in.
+    expect(apply(runs, switching(3, 2))).toBe(runs)
+    expect(apply(runs, switching(3, 9))).toBe(runs)
+    const gathering = opened([2, 3])
+    expect(apply(gathering, switching(3, 2))).toBe(gathering)
+  })
+
+  it('ignores a draft or Ready a painter sent from a place a switch has since taken them from', () => {
+    const admin = actor(9, 'admin')
+    const before = watch(lockedWithWaiting(), admin)
+    const first = only(before).members[0]?.seat ?? 0
+    let runs = apply(before, switching(2, 5), admin)
+    // Painter 2 waits, then takes painter 3's leg, at the same cut.
+    runs = apply(runs, switching(3, 2), admin)
+    expect(order(runs)).toEqual([5, 2, 1, 4])
+    const { id: run, cut } = only(runs)
+    // Sent from their first place, which they no longer hold.
+    const stale = [
+      { type: 'capture-drafted', run, drafted: 30, cut, seat: first },
+      { type: 'capture-ready', run, cut, ready: true, seat: first },
+    ] as const satisfies readonly Event[]
+    for (const event of stale) expect(apply(runs, event, actor(2))).toBe(runs)
+    runs = report(runs, 5, 30)
+    runs = press(runs, 5)
+    expect(go(runs)).toBeNull()
+    // From the seat they hold now, it counts; so does a report from a tab that names no seat.
+    const seat = only(runs).members[1]?.seat ?? 0
+    const now = apply(runs, { type: 'capture-drafted', run, drafted: 30, cut, seat }, actor(2))
+    expect(drafted(now)[1]).toBe(30)
+    expect(
+      readies(apply(runs, { type: 'capture-ready', run, cut, ready: true, seat }, actor(2)))[1],
+    ).toBe(true)
+    expect(
+      drafted(apply(runs, { type: 'capture-drafted', run, drafted: 30, cut }, actor(2)))[1],
+    ).toBe(30)
+  })
+
+  it('counts a seat each time a painter is seated: by a lock-in, a switch, or a new session', () => {
+    const seats = (runs: readonly CaptureRun[]) =>
+      captureEveryone(only(runs)).map(({ painter, seat }) => [painter.wplaceUserId, seat ?? 0])
+    let runs = join(apply(opened([2]), lock(40)), actor(3))
+    expect(seats(runs)).toEqual([
+      [2, 0],
+      [1, 0],
+      [3, 0],
+    ])
+    runs = apply(apply(runs, { type: 'capture-unlock' }), lock(60))
+    expect(seats(runs)).toEqual([
+      [2, 0],
+      [3, 1],
+      [1, 0],
+    ])
+    runs = join(runs, actor(4))
+    runs = apply(runs, switching(2, 4))
+    expect(seats(runs)).toEqual([
+      [4, 1],
+      [3, 1],
+      [1, 0],
+      [2, 1],
+    ])
+    runs = apply(runs, { type: 'capture-join', run: only(runs).id }, again(3))
+    expect(seats(runs)[1]).toEqual([3, 2])
+  })
+
+  it('ignores a Ready from before a painter was switched out and back into the same place', () => {
+    const admin = actor(9, 'admin')
+    const before = watch(lockedWithWaiting(), admin)
+    const { id: run, cut } = only(before)
+    const seat = only(before).members[1]?.seat ?? 0
+    let runs = apply(apply(before, switching(3, 5), admin), switching(5, 3), admin)
+    expect(order(runs)).toEqual([2, 3, 1, 4])
+    expect(only(runs).cut).toBe(cut)
+    runs = report(runs, 3, 30)
+    // Pressed while they first held the place, it arrives only now.
+    const stale: Event = { type: 'capture-ready', run, cut, ready: true, seat }
+    expect(apply(runs, stale, actor(3))).toBe(runs)
+    expect(go(runs)).toBeNull()
+    const now = only(runs).members[1]?.seat ?? 0
+    expect(now).not.toBe(seat)
+    expect(go(apply(runs, { ...stale, seat: now }, actor(3)))).not.toBeNull()
+  })
+
+  it('waits for the next round once the countdown starts', () => {
+    const runs = apply(lockedWithWaiting(), { type: 'capture-go' })
+    const startsAt = only(runs).startsAt ?? 0
+    expect(apply(runs, switching(3, 5), actor(1), startsAt)).toBe(runs)
+    expect(apply(runs, switching(3, 5), actor(1), startsAt + 10_000)).toBe(runs)
+  })
+})
+
+describe('taking host', () => {
+  const take: Event = { type: 'capture-take-host' }
+
+  it('is for an administrator painting in the lobby, placed or waiting', () => {
+    const admin = actor(9, 'admin')
+    const runs = apply(opened([2]), lock(40))
+    expect(host(apply(join(runs, admin), take, admin))).toBe(9)
+    expect(host(apply(join(opened([2]), admin), take, admin))).toBe(9)
+    // Works during the countdown too: hosting moves no place.
+    const started = apply(draftAll(apply(join(opened([2]), admin), lock(60))), {
+      type: 'capture-go',
+    })
+    expect(host(apply(started, take, admin, (only(started).startsAt ?? 0) - 1))).toBe(9)
+  })
+
+  it('is refused to a watching administrator, a painter, and the host it already is', () => {
+    const admin = actor(9, 'admin')
+    const watched = watch(opened([2]), admin)
+    expect(apply(watched, take, admin)).toBe(watched)
+    const runs = opened([2])
+    expect(apply(runs, take, actor(2))).toBe(runs)
+    expect(apply(runs, take)).toBe(runs)
+    const hosting = apply(join(runs, admin), take, admin)
+    expect(apply(hosting, take, admin)).toBe(hosting)
+  })
+})
+
 describe('a tab on userscript 1.8.2', () => {
   /** A start time, so slots can be compared before the countdown would start. */
   const STARTS_AT = 1_000_000
@@ -1247,6 +1449,16 @@ describe('a tab on userscript 1.8.2', () => {
     expect(agreed(runs)).not.toContain('s5')
   })
 
+  it('derives the server’s legs and slots after a switch, into a held place and an empty one', () => {
+    let runs = apply(lockedWithWaiting(), switching(3, 5))
+    // Places carry a seat count, which the old tab passes over.
+    expect(only(runs).members[1]?.seat).toBe(1)
+    expect(agreed(runs)).toEqual(['s2', 's5', 's1', 's4'])
+    runs = join(leaveCaptures(runs, 's2', 0) ?? [], actor(6))
+    runs = apply(runs, switching(2, 6))
+    expect(agreed(runs)).toEqual(['s6', 's5', 's1', 's4'])
+  })
+
   it('derives the server’s legs and slots from a lobby with coverage and Ready', () => {
     let runs = opened([2, 3], { guards: 1 })
     runs = apply(runs, { type: 'capture-settings', waitForReady: true })
@@ -1281,6 +1493,23 @@ describe('a tab on userscript 1.8.5', () => {
     expect(latest.captureReady(old)).toBe(captureReady(server))
     expect(latest.captureReady(old)).toBe(true)
     expect(latest.captureHostIndex(old)).toBe(captureHostIndex(server))
+  })
+
+  it('sees who a switch seated, who waits, the closer, and what the start waits for', () => {
+    const admin = actor(9, 'admin')
+    const runs = apply(watch(lockedWithWaiting(), admin), switching(1, 5), admin)
+    const old = decoded(runs)
+    const server = only(runs)
+    expect(captureEveryone(server).filter(({ seat }) => seat !== undefined)).toHaveLength(2)
+    const sessions = (members: readonly { readonly sessionId: string }[]) =>
+      members.map(({ sessionId }) => sessionId)
+    expect(sessions(latest.captureEveryone(old))).toEqual(sessions(captureEveryone(server)))
+    expect(sessions(old.waiting ?? [])).toEqual(['s1'])
+    expect(latest.captureCoordinatorIndex(old)).toBe(captureCoordinatorIndex(server))
+    expect(latest.captureHostIndex(old)).toBe(captureHostIndex(server))
+    // The seated painter has drafted nothing and isn't Ready, as on the server.
+    expect(latest.captureReady(old)).toBe(captureReady(server))
+    expect(latest.captureReady(old)).toBe(false)
   })
 })
 

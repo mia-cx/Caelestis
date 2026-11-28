@@ -260,6 +260,8 @@ const CaptureLead = integerBetween(MIN_CAPTURE_LEAD_MS, MAX_CAPTURE_LEAD_MS).che
 const CaptureCoverage = boundedString(MAX_CAPTURE_COVERAGE_LENGTH).check(
   Schema.isPattern(/^[A-Za-z0-9+/]*={0,2}$/),
 )
+/** How many times a lobby member was seated; see `CaptureMember.seat` in shared. */
+const CaptureSeat = integerBetween(0, Number.MAX_SAFE_INTEGER)
 
 const CaptureMember = Schema.Struct({
   sessionId: PresenceSessionId,
@@ -270,6 +272,8 @@ const CaptureMember = Schema.Struct({
   ready: Schema.optionalKey(Schema.Boolean),
   joined: Schema.optionalKey(integerBetween(0, Number.MAX_SAFE_INTEGER)),
   left: Schema.optionalKey(Schema.Literal(true)),
+  // Missing until first counted; tabs that predate it pass it through unread.
+  seat: Schema.optionalKey(CaptureSeat),
   // Kept by the server, which strips it before sending.
   client: Schema.optionalKey(Schema.String),
 })
@@ -335,6 +339,13 @@ export const PresenceClientEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal('capture-kick'), member: PresenceSessionId }),
   Schema.Struct({ type: Schema.Literal('capture-sideline'), member: PresenceSessionId }),
   Schema.Struct({ type: Schema.Literal('capture-host'), member: PresenceSessionId }),
+  // A server that predates them drops both events, as it drops any it can't decode.
+  Schema.Struct({
+    type: Schema.Literal('capture-switch'),
+    member: PresenceSessionId,
+    waiting: PresenceSessionId,
+  }),
+  Schema.Struct({ type: Schema.Literal('capture-take-host') }),
   Schema.Struct({
     type: Schema.Literal('capture-settings'),
     painters: Schema.optionalKey(CaptureSettings.painters),
@@ -363,12 +374,15 @@ export const PresenceClientEvent = Schema.Union([
     // Missing from tabs that predate it; a server that predates it drops the key.
     covered: Schema.optionalKey(CaptureCoverage),
     cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
+    // Missing from tabs that predate it; a server that predates it drops the key.
+    seat: Schema.optionalKey(CaptureSeat),
   }),
   Schema.Struct({
     type: Schema.Literal('capture-ready'),
     run: Identifier,
     cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
     ready: Schema.Boolean,
+    seat: Schema.optionalKey(CaptureSeat),
   }),
   Schema.Struct({ type: Schema.Literal('capture-go') }),
   Schema.Struct({ type: Schema.Literal('capture-close') }),

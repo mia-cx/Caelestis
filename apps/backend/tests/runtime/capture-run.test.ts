@@ -374,6 +374,62 @@ it('lets painters watch a lobby, and its host or an administrator kick, move and
   expect(members()).toEqual([painter.sessionId])
 })
 
+it('lets the host switch a waiting painter into a place, and an administrator take host', async () => {
+  const server = await start()
+  const host = await server.painter(GREEN)
+  const painter = await server.painter(GREEN)
+  const late = await server.painter(GREEN)
+  const admin = await server.admin(GREEN)
+  host.send({ type: 'capture-new', ...SETTINGS })
+  await vi.waitFor(() => expect(host.run()).toBeDefined())
+  const id = host.run()?.id ?? ''
+  painter.send({ type: 'capture-join', run: id })
+  await vi.waitFor(() => expect(host.run()?.members).toHaveLength(2))
+  host.send({ type: 'capture-lock', wall: wall(120), guardZones: [] })
+  await vi.waitFor(() => expect(host.run()?.wall).toHaveLength(240))
+  host.send({ type: 'capture-drafted', run: id, drafted: 60, cut: host.run()?.cut ?? 0 })
+  late.send({ type: 'capture-join', run: id })
+  admin.send({ type: 'capture-join', run: id })
+  // The lobby as the host hears it.
+  const lobby = () => host.runs().find((run) => run.id === id)
+  const seats = () => lobby()?.members.map(({ sessionId }) => sessionId)
+  const waits = () => (lobby()?.waiting ?? []).map(({ sessionId }) => sessionId)
+  await vi.waitFor(() => expect(waits()).toEqual([late.sessionId, admin.sessionId]))
+  const { cut } = lobby() ?? { cut: -1 }
+
+  // Only whoever runs the lobby switches.
+  painter.send({ type: 'capture-switch', member: painter.sessionId, waiting: late.sessionId })
+  await settle()
+  expect(seats()).toEqual([painter.sessionId, host.sessionId])
+  host.send({ type: 'capture-switch', member: painter.sessionId, waiting: late.sessionId })
+  await vi.waitFor(() => expect(seats()).toEqual([late.sessionId, host.sessionId]))
+  expect(waits()).toEqual([painter.sessionId, admin.sessionId])
+  // The host's leg and draft stay, with the same cut, so their report still counts.
+  expect(lobby()?.members.map(({ drafted }) => drafted)).toEqual([0, 60])
+  expect(lobby()?.cut).toBe(cut)
+  // A Ready sent from where they waited is from a seat they no longer hold.
+  const seat = lobby()?.members[0]?.seat ?? 0
+  expect(seat).toBeGreaterThan(0)
+  late.send({ type: 'capture-ready', run: id, cut, ready: true, seat: seat - 1 })
+  late.send({ type: 'capture-drafted', run: id, drafted: 60, cut, seat })
+  await vi.waitFor(() => expect(lobby()?.members[0]?.drafted).toBe(60))
+  expect(lobby()?.members[0]?.ready).toBeUndefined()
+
+  // A painter can't take host; the waiting administrator can.
+  late.send({ type: 'capture-take-host' })
+  await settle()
+  expect(lobby()?.host).toBe(host.sessionId)
+  admin.send({ type: 'capture-take-host' })
+  await vi.waitFor(() => expect(lobby()?.host).toBe(admin.sessionId))
+
+  // Once the countdown starts, nobody switches.
+  admin.send({ type: 'capture-go' })
+  await vi.waitFor(() => expect(lobby()?.startsAt).not.toBeNull())
+  admin.send({ type: 'capture-switch', member: late.sessionId, waiting: painter.sessionId })
+  await settle()
+  expect(seats()).toEqual([late.sessionId, host.sessionId])
+})
+
 it('lets a painter host a lobby, passing it on when they disconnect', async () => {
   const server = await start()
   const host = await server.painter(GREEN)

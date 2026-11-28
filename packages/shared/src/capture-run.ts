@@ -98,6 +98,15 @@ export interface CaptureMember {
    */
   readonly left?: true
   /**
+   * Counts the times this painter was seated: switched into a place or out to wait, given one by a
+   * lock-in, or taken over by a new session. A switch moves a painter without a re-cut, so the cut
+   * alone can't tell a draft or Ready report about their old place from one about their new one;
+   * reports name the seat they were sent from, and the server ignores one from an earlier seat.
+   * Missing until first counted, which reads as 0; tabs that predate it ignore it and send reports
+   * without it, which count as before.
+   */
+  readonly seat?: number
+  /**
    * The browser the place belongs to, as the server hashes its client id: only a session from
    * that browser takes the place over. The server keeps it and strips it before sending lobbies.
    */
@@ -266,6 +275,14 @@ export type CaptureClientEvent =
   | { readonly type: 'capture-kick'; readonly member: string }
   | { readonly type: 'capture-sideline'; readonly member: string }
   | { readonly type: 'capture-host'; readonly member: string }
+  /**
+   * After a lock-in and before the countdown, whoever runs the lobby gives `member`'s place, held
+   * or left empty, to `waiting`, who waits for the next lock-in. They take it as it stands: its
+   * leg or guard zone, its turn, and the closing leg if it has it. Whoever held it waits instead.
+   */
+  | { readonly type: 'capture-switch'; readonly member: string; readonly waiting: string }
+  /** An administrator painting in the lobby, placed or waiting, makes themselves its host. */
+  | { readonly type: 'capture-take-host' }
   /** Only the settings the host changed, so edits to different settings never undo each other. */
   | {
       readonly type: 'capture-settings'
@@ -294,6 +311,8 @@ export type CaptureClientEvent =
       readonly drafted: number
       readonly covered?: string
       readonly cut: number
+      /** The sender's `CaptureMember.seat` when they sent it; missing from tabs that predate it. */
+      readonly seat?: number
     }
   /**
    * Press or release Ready on cut `cut` of lobby `run`. A tab with a Ready button says so on its
@@ -305,6 +324,8 @@ export type CaptureClientEvent =
       readonly run: string
       readonly cut: number
       readonly ready: boolean
+      /** As on `capture-drafted`. */
+      readonly seat?: number
     }
   | { readonly type: 'capture-go' }
   | { readonly type: 'capture-close' }
@@ -693,6 +714,7 @@ const isMember = (value: unknown): value is CaptureMember =>
   isSafeInteger(value.drafted) &&
   (value.joined === undefined || isSafeInteger(value.joined)) &&
   (value.left === undefined || value.left === true) &&
+  (value.seat === undefined || isSafeInteger(value.seat)) &&
   // Only bounded here: `captureCoverage` ignores one that doesn't fit the wall.
   (value.covered === undefined ||
     (typeof value.covered === 'string' && value.covered.length <= MAX_CAPTURE_COVERAGE_LENGTH)) &&

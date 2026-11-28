@@ -65,18 +65,23 @@ export class FakeWebSocket extends EventTarget {
 /**
  * Install presence against one connected server under fake timers and open its socket. `capture`
  * makes the server an event server, `scope` signs this tab in with a token of that scope, and
- * `canWrite` is what the ready event says about writing. Call `dispose` after the test.
+ * `canWrite` is what the ready event says about writing. `now` sets the clock before the socket
+ * sends anything: setting it back afterwards would leave sends stamped in the future, which hold
+ * the send budget until the clock catches up with them. Call `dispose` after the test.
  */
 export const connectPresence = async ({
   capture,
   scope,
   canWrite,
+  now,
 }: {
   readonly capture?: 1
   readonly scope?: 'report' | 'admin'
   readonly canWrite?: boolean | undefined
+  readonly now?: number
 } = {}) => {
   vi.useFakeTimers()
+  if (now !== undefined) vi.setSystemTime(now)
   vi.stubGlobal('WebSocket', FakeWebSocket)
   vi.stubGlobal(
     'fetch',

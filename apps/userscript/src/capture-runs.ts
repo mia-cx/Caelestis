@@ -1,6 +1,7 @@
 import plannerSource from 'worker:capture-planner'
 import {
   CAPTURE_PLAN_MODES,
+  type CaptureMember,
   type CapturePlanMode,
   type CaptureRun,
   type CaptureSettings,
@@ -159,7 +160,7 @@ interface Armed {
 let armed: Armed | null = null
 /** When this tab last reported its drafted count, so drafting never floods the socket. */
 let draftedSentAt = Number.NEGATIVE_INFINITY
-/** The place, as server, lobby, session and cut, this tab last said has a Ready button. */
+/** The place, as server, lobby, session, cut and seat, this tab last said has a Ready button. */
 let readySaid: string | null = null
 let teamTriedAt = Number.NEGATIVE_INFINITY
 let joinedRun: string | null = null
@@ -273,6 +274,10 @@ const runsLobby = (view: Shown): boolean =>
  */
 const memberIndex = (view: Shown): number =>
   view.run?.members.findIndex((member) => ownSeat(view, member)) ?? -1
+
+/** This tab's entry in its lobby, placed or waiting; none outside one and while it watches. */
+const ownEntry = (view: Shown): CaptureMember | undefined =>
+  view.run === null ? undefined : captureEveryone(view.run).find((member) => ownSeat(view, member))
 
 /**
  * Whether a place is this tab's own: its session holds it and hasn't left it. A place left behind,
@@ -1243,6 +1248,12 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     phase,
     collapsed: cardCollapsed(),
     canRun,
+    // Watchers never host, so only from a place or a spot among those waiting.
+    canTakeHost:
+      run !== null &&
+      hasServerAdminToken(view.server) &&
+      captureEveryone(run)[host]?.sessionId !== view.sessionId &&
+      captureEveryone(run).some((member) => ownSeat(view, member)),
     // Without the map, flying to the line would reload the page and drop this tab's place.
     canShowLine: getMap() !== null,
     servers,
@@ -1339,9 +1350,10 @@ const model = (view: Shown | null): CaptureRunModel | null => {
 /** Why the countdown can't start yet, when someone left a part the lock-in gave them. */
 const vacancyMessage = (run: CaptureRun | null, canRun: boolean): string | undefined => {
   if (run === null || !captureVacant(run)) return undefined
-  return canRun
+  if (!canRun) return 'Someone left. Waiting for the host to lock in again.'
+  return run.waiting === undefined
     ? 'Someone left. Cancel the proposed shape and lock in again.'
-    : 'Someone left. Waiting for the host to lock in again.'
+    : 'Someone left. Switch in a waiting painter, or cancel the proposed shape and lock in again.'
 }
 
 /**
@@ -1412,6 +1424,8 @@ const handleIntent = (intent: CaptureRunIntent): void => {
           run: run.id,
           cut: run.cut,
           ready: intent.ready,
+          // From the seat this tab shows, so a press a switch overtakes counts for nobody.
+          seat: ownEntry(view)?.seat ?? 0,
         })
       break
     case 'open': {
@@ -1465,6 +1479,12 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       break
     case 'make-host':
       sendCapture(server, { type: 'capture-host', member: intent.id })
+      break
+    case 'switch':
+      sendCapture(server, { type: 'capture-switch', member: intent.id, waiting: intent.waiting })
+      break
+    case 'take-host':
+      sendCapture(server, { type: 'capture-take-host' })
       break
     case 'move':
       sendCapture(server, { type: 'capture-move', member: intent.id, by: intent.by })
@@ -1672,17 +1692,20 @@ const tick = (): void => {
     // has it, and before any draft report, so a report can never complete the wall while the lobby
     // still takes this tab for one without the button. A server that predates Ready ignores it,
     // and the button stays hidden.
-    const placed = captureEveryone(run).find((member) => ownSeat(view, member))
-    const place = `${view.server.url}:${run.id}:${view.sessionId}:${run.cut}`
+    const placed = ownEntry(view)
+    // Keyed by seat too: a switch out and back can drop an announcement sent from the old seat.
+    const said = `${view.server.url}:${run.id}:${view.sessionId}:${run.cut}:${placed?.seat ?? 0}`
     // A watcher has no place to say it of.
     if (
       placed !== undefined &&
       placed.ready === undefined &&
       run.startsAt === null &&
-      readySaid !== place
+      readySaid !== said
     ) {
-      readySaid = place
-      sendCapture(view.server, { type: 'capture-ready', run: run.id, cut: run.cut, ready: false })
+      readySaid = said
+      const { id, cut } = run
+      const seat = placed.seat ?? 0
+      sendCapture(view.server, { type: 'capture-ready', run: id, cut, ready: false, seat })
     }
     // Report whatever the lobby does not already say, including after the server resets it for a
     // re-cut leg; the report interval keeps a report still in flight from repeating often.
@@ -1697,7 +1720,8 @@ const tick = (): void => {
       if ((drafted !== own.drafted || covered !== own.covered) && due) {
         draftedSentAt = localClock()
         const { id, cut } = run
-        sendCapture(view.server, { type: 'capture-drafted', run: id, drafted, covered, cut })
+        const seat = own.seat ?? 0
+        sendCapture(view.server, { type: 'capture-drafted', run: id, drafted, covered, cut, seat })
       }
     }
   }
