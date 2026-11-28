@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.8.10
+
+### Patch Changes
+
+- cf0ec69: Capture lobby hosts can draw a wall of their own and lock it in beside the planned ones.
+
 ## 1.8.9
 
 ### Patch Changes
