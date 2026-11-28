@@ -464,7 +464,7 @@ describe('borderBoxPlanner modes', () => {
     // A spur of Green's and a deep notch near the focus: walls of the usual widths close but
     // one cut opens them, and a narrow wall beside the spur survives.
     const start = (x: number) => (x >= 26 && x <= 33 ? 1 : x === 41 ? 35 : 7)
-    const notched = greenWhere(2000, (x, y) => y >= start(x))
+    const notched = greenWhere(60, (x, y) => y >= start(x))
     const plans = expectEveryCutLeavesGround(notched, { x: 25, y: 2 })
     expect(plans.length).toBeGreaterThan(0)
   })
