@@ -70,13 +70,22 @@ const online = (
   ...extra: (readonly [string, ReturnType<typeof owner>])[]
 ) => new Map([...ids.map((id) => [`s${id}`, owner(id)] as const), ...extra])
 
+/** Every session in `runs`, and `by`'s, connected: as the room has them unless a case says not. */
+const allOnline = (runs: readonly CaptureRun[], by: CaptureActor) =>
+  new Map(
+    [...runs.flatMap((run) => [...captureEveryone(run), ...captureWatching(run)]), by].map(
+      ({ sessionId, painter }) => [sessionId, owner(painter.wplaceUserId)] as const,
+    ),
+  )
+
 let ids = 0
 const apply = (
   runs: readonly CaptureRun[],
   event: Event,
   by: CaptureActor = actor(COORDINATOR),
   now = 0,
-) => applyCaptureEvent(runs, event, by, now, () => `run${++ids}`)
+  connected = allOnline(runs, by),
+) => applyCaptureEvent(runs, event, by, now, () => `run${++ids}`, connected)
 
 /** One lobby the coordinator opened, joined by `joiners` in that order, then given its guards. */
 const opened = (
@@ -1122,6 +1131,23 @@ describe('acting on another member', () => {
     expect(order(runs)).toEqual([2])
     expect(apply(runs, sideline(2), admin)).toBe(runs)
     expect(connectedCaptures(runs, online([2, 9, 1]))).toHaveLength(1)
+  })
+
+  it('keeps the last connected painter once another disconnected from a finished lobby', () => {
+    const admin = actor(9, 'admin')
+    let runs = apply(draftAll(apply(opened([2]), lock(40))), { type: 'capture-go' })
+    runs = watch(runs, admin)
+    const after = (only(runs).startsAt ?? 0) + 1
+    // Painter 2's tab closes: a started lobby keeps their place, but they no longer paint in it.
+    const without2 = online([1, 9])
+    runs = connectedCaptures(runs, without2)
+    expect(order(runs)).toEqual([2, 1])
+    expect(apply(runs, sideline(1), admin, after, without2)).toBe(runs)
+    const stepBack: Event = { type: 'capture-watch', run: only(runs).id }
+    expect(apply(runs, stepBack, actor(1), after, without2)).toBe(runs)
+    // With painter 2 still connected, the same move goes through and the lobby stays.
+    const moved = apply(runs, sideline(1), admin, after, online([1, 2, 9]))
+    expect(connectedCaptures(moved, online([1, 2, 9]))).toHaveLength(1)
   })
 
   it('keeps a full lobby within what clients accept when its move would add a watcher', () => {
