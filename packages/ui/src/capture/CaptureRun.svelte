@@ -14,7 +14,7 @@
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { anchorPopover } from '../foundations/popover.js'
   import Toggle from '../foundations/Toggle.svelte'
-  import type { CaptureRunIntent, CaptureRunMember, CaptureRunModel, CaptureRunWatcher } from './model.js'
+  import type { CaptureProposal, CaptureRunIntent, CaptureRunMember, CaptureRunModel, CaptureRunWatcher } from './model.js'
 
   let { model, onIntent }: { model: CaptureRunModel; onIntent: (intent: CaptureRunIntent) => void } =
     $props()
@@ -44,6 +44,17 @@
   )
   const painters = (n: number): string => `${n} ${n === 1 ? 'painter' : 'painters'}`
   const needs = (n: number): string => `Needs ${n} more ${n === 1 ? 'painter' : 'painters'}`
+  const over = (n: number): string => `Too long: ${n.toLocaleString()} ${n === 1 ? 'pixel' : 'pixels'} over`
+  /** Whether Lock in takes a proposal: planned for what is on screen, and every check passes. */
+  const lockable = (proposal: CaptureProposal): boolean =>
+    !proposal.planning &&
+    proposal.needs === 0 &&
+    proposal.refused === 0 &&
+    proposal.over === 0 &&
+    !proposal.spread &&
+    proposal.gained > 0
+  const refused = (n: number): string =>
+    n === 1 ? "1 pixel won't touch your territory" : `${n.toLocaleString()} pixels won't touch your territory`
   /**
    * What a member's row says under their name, e.g. "Host · Closes wall · Ready". Each part stays
    * whole: a narrow row wraps between them rather than hiding Ready.
@@ -456,24 +467,37 @@
         </div>
       {/if}
 
-      {#if model.canRun && gathering && (model.locked || model.proposals.length > 0)}
+      {#if model.canRun && gathering}
         <div class="plans">
           {#if model.locked}
             {#if model.needs > 0}<p class="plan-stats">{needs(model.needs)}</p>{/if}
             <Button label="Cancel proposed shape" size="small" onclick={() => onIntent({ type: 'unlock' })} />
           {:else}
-            <ul aria-label="Proposals">
-              {#each model.proposals as proposal (proposal.id)}
-                <li>
-                  <span class="plan">
-                    <span class="plan-label">{proposal.label}</span>
-                    <span class="plan-stats">Gains {proposal.gained.toLocaleString()} · paints {proposal.pixels.toLocaleString()}</span>
-                    {#if proposal.needs > 0}<span class="plan-stats">{needs(proposal.needs)}</span>{/if}
-                  </span>
-                  <Button label="Lock in" size="compact" disabled={proposal.needs > 0} onclick={() => onIntent({ type: 'lock', id: proposal.id })}>Lock in<span class="hidden">{` ${proposal.label}`}</span></Button>
-                </li>
-              {/each}
-            </ul>
+            {#if model.proposals.length > 0}
+              <ul aria-label="Proposals">
+                {#each model.proposals as proposal (proposal.id)}
+                  <li class:own={proposal.own}>
+                    <span class="plan">
+                      <span class="plan-label">{proposal.label}</span>
+                      {#if proposal.planning}
+                        <span class="plan-stats">Planning…</span>
+                      {:else}
+                        <span class="plan-stats">Gains {proposal.gained.toLocaleString()} · paints {proposal.pixels.toLocaleString()}</span>
+                        {#if proposal.refused > 0}<span class="plan-stats refused">{refused(proposal.refused)}</span>{/if}
+                        {#if proposal.over > 0}<span class="plan-stats refused">{over(proposal.over)}</span>{/if}
+                        {#if proposal.spread}<span class="plan-stats refused">Too spread out: draw it in a smaller area</span>{/if}
+                        {#if proposal.needs > 0}<span class="plan-stats">{needs(proposal.needs)}</span>{/if}
+                      {/if}
+                    </span>
+                    {#if proposal.own}<Button label="Redraw" size="compact" kind="ghost" onclick={() => onIntent({ type: 'draw-wall' })} />{/if}
+                    <Button label="Lock in" size="compact" disabled={!lockable(proposal)} onclick={() => onIntent({ type: 'lock', id: proposal.id })}>Lock in<span class="hidden">{` ${proposal.label}`}</span></Button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            {#if !model.proposals.some((proposal) => proposal.own)}
+              <Button label="Draw a wall" size="small" onclick={() => onIntent({ type: 'draw-wall' })} />
+            {/if}
           {/if}
         </div>
       {/if}
@@ -648,6 +672,11 @@
   .plan { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
   .plan-label { font-weight: 600; overflow-wrap: anywhere; }
   .plan-stats { color: var(--caelestis-muted-text); font-size: 0.75rem; }
+  .plan-stats.refused { color: var(--caelestis-danger); }
+  /* Two buttons leave the drawn wall's name no room beside them: they go on a line under it. */
+  .plans li.own { flex-wrap: wrap; row-gap: 0.25rem; }
+  .plans li.own .plan { flex: 1 0 100%; }
+  .plans li.own :global(button:first-of-type) { margin-inline-start: auto; }
 
   .message { color: var(--caelestis-muted-text); overflow-wrap: anywhere; }
 

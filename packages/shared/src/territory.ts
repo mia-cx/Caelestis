@@ -1405,18 +1405,12 @@ export const borderBoxPlanner: CapturePlanner = ({
           })
     // Where the wall's end crosses the team's cells, the painter starts past them: the anchor's
     // cells start on the owned cell beside that first pixel and run back over them to the end.
-    // `held` guards share the anchor, nearest first, `GUARD_MARGIN` cells each.
-    const anchor = (end: readonly ArenaPixel[], inward: number, held: number) => {
-      const cells = GUARD_MARGIN * held
-      const first = end.findIndex((pixel) => !owns(map, team, pixel))
-      const crossed = end.slice(0, Math.max(0, first)).reverse()
-      const near = [...crossed, ...along(inward > 0 ? from : to, inward, cells)]
-      return { held, cells, near, next: 0, strip: [] as ArenaPixel[] }
+    const near = (end: 0 | 1, cells: number) => {
+      const side = end === 0 ? wall : [...wall].reverse()
+      const first = side.findIndex((pixel) => !owns(map, team, pixel))
+      const crossed = side.slice(0, Math.max(0, first)).reverse()
+      return [...crossed, ...along(end === 0 ? from : to, end === 0 ? 1 : -1, cells)]
     }
-    const anchors = [
-      anchor(wall, 1, Math.max(1, Math.ceil(guards / 2))),
-      anchor([...wall].reverse(), -1, Math.max(1, Math.floor(guards / 2))),
-    ] as const
     // The `CAPTURE_RECESS` team cells nearest the first pixel painted from an end, deepest first:
     // the cells the wall crosses before it, and the team's cells deeper along the end's own line,
     // from the border, or past the far side where that leg is empty.
@@ -1437,35 +1431,52 @@ export const borderBoxPlanner: CapturePlanner = ({
       .filter((pixel) => !inA.has(key(pixel)))
       .reverse()
     const open = [...recessA, ...unpainted(wall), ...recessB]
-    // A guard's cells are never another's. The anchors claim their nearest cells in turn, so where
-    // their strips meet, neither takes every cell the other's guards need.
-    const taken = new Set<number>()
-    for (let claimed = true; claimed; ) {
-      claimed = false
-      for (const end of anchors) {
-        while (end.strip.length < end.cells && end.next < end.near.length) {
-          const pixel = end.near[end.next++] as ArenaPixel
-          if (taken.has(key(pixel))) continue
-          taken.add(key(pixel))
-          end.strip.push(pixel)
-          claimed = true
-          break
-        }
-      }
-    }
-    const [atA, atB] = anchors.map(({ strip, held }) =>
-      Array.from({ length: held }, (_, k) =>
-        strip.slice(
-          Math.floor((k * strip.length) / held),
-          Math.floor(((k + 1) * strip.length) / held),
-        ),
-      ),
-    ) as [ArenaPixel[][], ArenaPixel[][]]
-    // Guards alternate A, B, A, B; a lone guard holds both anchors.
-    const guardZones =
-      guards === 1
-        ? [[...(atA[0] ?? []), ...(atB[0] ?? [])]]
-        : Array.from({ length: guards }, (_, k) => (k % 2 === 0 ? atA : atB)[k >> 1] ?? [])
+    const guardZones = guardZonesNear(near, guards, map.size)
     return { lines: pairLines(open, painters, charges), wall: open, guardZones }
   })
+}
+
+/**
+ * Each guard's zone, from the team's cells near each anchor: `near(end, cells)` lists up to
+ * `cells` of them for anchor A (0) or B (1), nearest first. Guards alternate A, B, A, B, and a
+ * lone guard holds both anchors. An anchor's guards share its strip, `GUARD_MARGIN` cells each.
+ */
+export const guardZonesNear = (
+  near: (end: 0 | 1, cells: number) => readonly ArenaPixel[],
+  guards: number,
+  size: number,
+): ArenaPixel[][] => {
+  const key = ({ x, y }: ArenaPixel) => y * size + x
+  const anchors = ([0, 1] as const).map((end) => {
+    const held = Math.max(1, end === 0 ? Math.ceil(guards / 2) : Math.floor(guards / 2))
+    const cells = GUARD_MARGIN * held
+    return { held, cells, near: near(end, cells), next: 0, strip: [] as ArenaPixel[] }
+  })
+  // A guard's cells are never another's. The anchors claim their nearest cells in turn, so where
+  // their strips meet, neither takes every cell the other's guards need.
+  const taken = new Set<number>()
+  for (let claimed = true; claimed; ) {
+    claimed = false
+    for (const end of anchors) {
+      while (end.strip.length < end.cells && end.next < end.near.length) {
+        const pixel = end.near[end.next++] as ArenaPixel
+        if (taken.has(key(pixel))) continue
+        taken.add(key(pixel))
+        end.strip.push(pixel)
+        claimed = true
+        break
+      }
+    }
+  }
+  const [atA, atB] = anchors.map(({ strip, held }) =>
+    Array.from({ length: held }, (_, k) =>
+      strip.slice(
+        Math.floor((k * strip.length) / held),
+        Math.floor(((k + 1) * strip.length) / held),
+      ),
+    ),
+  ) as [ArenaPixel[][], ArenaPixel[][]]
+  return guards === 1
+    ? [[...(atA[0] ?? []), ...(atB[0] ?? [])]]
+    : Array.from({ length: guards }, (_, k) => (k % 2 === 0 ? atA : atB)[k >> 1] ?? [])
 }

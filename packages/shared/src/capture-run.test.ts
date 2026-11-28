@@ -8,6 +8,7 @@ import {
   captureLead,
   captureLines,
   captureLinesDrafted,
+  captureLockLimit,
   captureReady,
   captureShortfall,
   captureSlot,
@@ -239,6 +240,24 @@ it('fits the largest lock-in in one presence message', () => {
     guardZones: Array.from({ length: MAX_CAPTURE_PAINTERS }, () => line(MAX_CAPTURE_LINE_PIXELS)),
   })
   expect(lockIn.length).toBeLessThanOrEqual(MAX_PRESENCE_MESSAGE_CODE_UNITS)
+})
+
+it("tells why a lock-in is past the wire's bounds, as the lobby's own check decides", () => {
+  const locked = (pixels: readonly number[], guardZones: readonly (readonly number[])[] = []) =>
+    decodeCaptureRun({ ...lobby(4, [0, 0], 0), wall: pixels, guardZones }) !== null
+  const fits = wall(MAX_CAPTURE_WALL_PIXELS)
+  expect(captureLockLimit(fits, [])).toEqual({ over: 0, spread: false })
+  expect(locked(fits)).toBe(true)
+  // Four pixels past the cap, though 17 painters would have the charges for them.
+  const long = wall(MAX_CAPTURE_WALL_PIXELS + 4)
+  expect(captureLockLimit(long, [])).toEqual({ over: 4, spread: false })
+  expect(locked(long)).toBe(false)
+  // Few pixels, but spread over a box past the compact bounds; a guard zone counts the same.
+  const spread = [0, 0, 600, 600]
+  expect(captureLockLimit(spread, [])).toEqual({ over: 0, spread: true })
+  expect(locked(spread)).toBe(false)
+  expect(captureLockLimit([0, 0], [spread])).toEqual({ over: 0, spread: true })
+  expect(locked([0, 0], [spread])).toBe(false)
 })
 
 it('decodes a lobby stored before its opener or lead was recorded', () => {

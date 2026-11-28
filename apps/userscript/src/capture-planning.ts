@@ -2,8 +2,11 @@ import {
   type ArenaPixel,
   arenaToWorld,
   borderBoxPlanner,
+  type CaptureDistribution,
   type CapturePlanMode,
   decodePng,
+  drawnWall,
+  MAX_CAPTURE_LINE_PIXELS,
   NO_TEAM,
   PALETTE_RGB,
   type RegionShapePixels,
@@ -13,6 +16,7 @@ import {
   type TerritoryMap,
   type TerritoryTeam,
   territoryMapFromImage,
+  worldToArena,
 } from '@caelestis/shared'
 import { enclosedArea } from './capture-scene.js'
 
@@ -27,9 +31,19 @@ export interface PlanRequest {
   readonly team: TerritoryTeam
   readonly painters: number
   readonly guards: number
-  /** The arena pixel every proposal must hold: where the administrator centres the map. */
-  readonly focus: ArenaPixel
+  /**
+   * The arena pixel every planned proposal must hold: where the host centres the map. Without one,
+   * as with the map centred off the arena, only the drawn wall is planned.
+   */
+  readonly focus?: ArenaPixel
   readonly mode: CapturePlanMode
+  /** A wall the host drew, as flat world coordinates, and how the lobby would cut it now. */
+  readonly drawn?: {
+    readonly pixels: readonly number[]
+    /** Members who paint the wall or stand by: `capturePainterCount`. */
+    readonly painters: number
+    readonly distribution: CaptureDistribution
+  }
 }
 
 export interface PlannedProposal {
@@ -42,6 +56,10 @@ export interface PlannedProposal {
   /** Each guard's zone, likewise. */
   readonly guardZones: readonly (readonly number[])[]
   readonly area: RegionShapePixels | null
+  /** The host drew it. */
+  readonly own: boolean
+  /** Pixels Wplace would refuse in slot order; always 0 for the planner's own walls. */
+  readonly refused: number
 }
 
 const toWorld = (line: readonly ArenaPixel[]): number[] =>
@@ -51,13 +69,14 @@ const toWorld = (line: readonly ArenaPixel[]): number[] =>
   })
 
 /**
- * The team a wall mostly cuts into, and whether it runs along the canvas edge. The team's own
- * pixels on it, its anchors' recesses, cut into nobody.
+ * The team a wall mostly cuts into, and whether it runs along the canvas edge, after `lead`. The
+ * team's own pixels on it, its anchors' recesses, cut into nobody.
  */
 export const proposalLabel = (
   map: TerritoryMap,
   team: TerritoryTeam,
   wall: readonly ArenaPixel[],
+  lead = 'Into',
 ): string => {
   const counts = new Map<number, number>()
   let edge = false
@@ -73,12 +92,44 @@ export const proposalLabel = (
     enemy === undefined
       ? 'open ground'
       : (TERRITORY_TEAMS[enemy as TerritoryTeam]?.key ?? 'open ground')
-  return `Into ${name}${edge ? ', on the canvas edge' : ''}`
+  return `${lead} ${name}${edge ? ', on the canvas edge' : ''}`
 }
 
 /**
- * Plan from a snapshot. The planner's shape is its defence; one simulation per plan only confirms
- * that it closes, and serves its score and hatched area.
+ * The host's drawn wall as a proposal, refused pixels and all, so the card can say why it can't
+ * be locked in.
+ */
+const drawnProposal = (
+  map: TerritoryMap,
+  team: TerritoryTeam,
+  guards: number,
+  { pixels, painters, distribution }: NonNullable<PlanRequest['drawn']>,
+): PlannedProposal => {
+  const drawn: ArenaPixel[] = []
+  for (let at = 0; at + 1 < pixels.length; at += 2) {
+    const local = worldToArena({ x: pixels[at] as number, y: pixels[at + 1] as number })
+    if (local !== null) drawn.push(local)
+  }
+  const charges = MAX_CAPTURE_LINE_PIXELS
+  const plan = drawnWall({ map, team, drawn, painters, guards, distribution, charges })
+  const { outcome } = plan
+  const wall = toWorld(plan.wall)
+  return {
+    label: proposalLabel(map, team, plan.wall, 'Your wall into'),
+    gained: outcome.gained,
+    pixels: outcome.painted + outcome.refused,
+    wall,
+    guardZones: plan.guardZones.map(toWorld),
+    area: enclosedArea(map, team, [wall], outcome.map),
+    own: true,
+    refused: outcome.refused,
+  }
+}
+
+/**
+ * Plan from a snapshot: the host's drawn wall first, when there is one, then the planner's. The
+ * planner's shape is its defence; one simulation per plan only confirms that it closes, and serves
+ * its score and hatched area.
  */
 export const planProposals = async ({
   snapshot,
@@ -87,23 +138,33 @@ export const planProposals = async ({
   guards,
   focus,
   mode,
+  drawn,
 }: PlanRequest): Promise<PlannedProposal[]> => {
   const map = territoryMapFromImage(await decodePng(snapshot), PALETTE_RGB)
   const charges = TERRITORY_CHARGES
-  const plans = borderBoxPlanner({ map, team, painters, guards, charges, focus, mode })
-  return plans.flatMap((plan) => {
-    const outcome = simulateCapture(map, team, plan)
-    if (outcome.refused > 0 || outcome.gained <= 0) return []
-    const wall = toWorld(plan.wall)
-    return [
-      {
-        label: proposalLabel(map, team, plan.wall),
-        gained: outcome.gained,
-        pixels: outcome.painted,
-        wall,
-        guardZones: plan.guardZones.map(toWorld),
-        area: enclosedArea(map, team, [wall], outcome.map),
-      },
-    ]
-  })
+  const plans =
+    focus === undefined
+      ? []
+      : borderBoxPlanner({ map, team, painters, guards, charges, focus, mode })
+  const own = drawn === undefined ? [] : [drawnProposal(map, team, guards, drawn)]
+  return [
+    ...own,
+    ...plans.flatMap((plan) => {
+      const outcome = simulateCapture(map, team, plan)
+      if (outcome.refused > 0 || outcome.gained <= 0) return []
+      const wall = toWorld(plan.wall)
+      return [
+        {
+          label: proposalLabel(map, team, plan.wall),
+          gained: outcome.gained,
+          pixels: outcome.painted,
+          wall,
+          guardZones: plan.guardZones.map(toWorld),
+          area: enclosedArea(map, team, [wall], outcome.map),
+          own: false,
+          refused: 0,
+        },
+      ]
+    }),
+  ]
 }

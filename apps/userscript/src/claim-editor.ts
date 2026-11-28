@@ -76,18 +76,23 @@ export interface ClaimEditorHost {
 }
 
 export interface ClaimCaptureHost {
-  /** Capture new art, or update parts of an existing template. Enter runs the matching action. */
-  readonly purpose: 'capture' | 'update'
   /**
-   * Capture the art under the selection mask, then download it or add it as a template. Resolves
-   * to null when done, which leaves capture mode, or to a message that keeps the selection open.
-   * The signal aborts when the editor closes. The host must discard cancelled work, including
-   * any temporary template admission, before it can start placement or download a file.
+   * Capture new art, update parts of an existing template, or draw a capture lobby's wall. Enter
+   * runs the matching action.
+   */
+  readonly purpose: 'capture' | 'update' | 'wall'
+  /**
+   * Capture the art under the selection mask, then download it or add it as a template, or take
+   * it as the wall. Resolves to null when done, which leaves capture mode, or to a message that
+   * keeps the selection open. The signal aborts when the editor closes. The host must discard
+   * cancelled work, including any temporary template admission, before it can start placement or
+   * download a file. `document` is the selection's shapes, to open again later.
    */
   readonly capture: (
     selection: RegionShapePixels,
     action: CaptureAction,
     signal: AbortSignal,
+    document: RegionDocument,
   ) => Promise<string | null>
 }
 
@@ -388,7 +393,7 @@ const capture = async (action: CaptureAction): Promise<void> => {
   notify()
   let failure: string | null
   try {
-    failure = await target.capture(selection, action, controller.signal)
+    failure = await target.capture(selection, action, controller.signal, { items: s.items })
   } catch (thrown) {
     failure = errorText(thrown)
   }
@@ -410,7 +415,8 @@ const capture = async (action: CaptureAction): Promise<void> => {
  * set releases everything. Removed shapes are simply absent from what is written.
  */
 const confirm = async (): Promise<void> => {
-  if (captureHost !== null) return capture(captureHost.purpose === 'update' ? 'update' : 'template')
+  if (captureHost !== null)
+    return capture(captureHost.purpose === 'capture' ? 'template' : captureHost.purpose)
   const s = editor
   const target = host
   if (s === null || s.pending || target === null) return
@@ -616,12 +622,17 @@ export const startClaimMode = (initialTool?: ClaimTool): void => {
 }
 
 /**
- * Enter capture mode with the rectangle in hand and nothing loaded. False while the editor is
- * already open, so unsaved claims or another capture are never thrown away.
+ * Enter capture mode with nothing loaded and the rectangle in hand, or for a wall, the pencil and
+ * the wall's `initial` shapes. False while the editor is already open, so unsaved claims or
+ * another capture are never thrown away.
  */
-export const startCaptureMode = (target: ClaimCaptureHost): boolean => {
+export const startCaptureMode = (target: ClaimCaptureHost, initial?: RegionDocument): boolean => {
   if (host === null || editor !== null) return false
-  enter('rectangle', [], target)
+  enter(
+    target.purpose === 'wall' ? 'pencil' : 'rectangle',
+    initial === undefined ? [] : [{ id: '', document: initial }],
+    target,
+  )
   return true
 }
 
