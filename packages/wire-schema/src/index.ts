@@ -260,8 +260,8 @@ const CaptureLead = integerBetween(MIN_CAPTURE_LEAD_MS, MAX_CAPTURE_LEAD_MS).che
 const CaptureCoverage = boundedString(MAX_CAPTURE_COVERAGE_LENGTH).check(
   Schema.isPattern(/^[A-Za-z0-9+/]*={0,2}$/),
 )
-/** A member's index among everyone in a lobby, its places then those waiting. */
-const CapturePlace = integerBetween(0, MAX_CAPTURE_MEMBERS - 1)
+/** How many times a lobby member was seated; see `CaptureMember.seat` in shared. */
+const CaptureSeat = integerBetween(0, Number.MAX_SAFE_INTEGER)
 
 const CaptureMember = Schema.Struct({
   sessionId: PresenceSessionId,
@@ -272,6 +272,8 @@ const CaptureMember = Schema.Struct({
   ready: Schema.optionalKey(Schema.Boolean),
   joined: Schema.optionalKey(integerBetween(0, Number.MAX_SAFE_INTEGER)),
   left: Schema.optionalKey(Schema.Literal(true)),
+  // Missing until first counted; tabs that predate it pass it through unread.
+  seat: Schema.optionalKey(CaptureSeat),
   // Kept by the server, which strips it before sending.
   client: Schema.optionalKey(Schema.String),
 })
@@ -373,14 +375,14 @@ export const PresenceClientEvent = Schema.Union([
     covered: Schema.optionalKey(CaptureCoverage),
     cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
     // Missing from tabs that predate it; a server that predates it drops the key.
-    place: Schema.optionalKey(CapturePlace),
+    seat: Schema.optionalKey(CaptureSeat),
   }),
   Schema.Struct({
     type: Schema.Literal('capture-ready'),
     run: Identifier,
     cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
     ready: Schema.Boolean,
-    place: Schema.optionalKey(CapturePlace),
+    seat: Schema.optionalKey(CaptureSeat),
   }),
   Schema.Struct({ type: Schema.Literal('capture-go') }),
   Schema.Struct({ type: Schema.Literal('capture-close') }),

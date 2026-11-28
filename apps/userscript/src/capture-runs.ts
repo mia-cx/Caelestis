@@ -1,6 +1,7 @@
 import plannerSource from 'worker:capture-planner'
 import {
   CAPTURE_PLAN_MODES,
+  type CaptureMember,
   type CapturePlanMode,
   type CaptureRun,
   type CaptureSettings,
@@ -274,12 +275,9 @@ const runsLobby = (view: Shown): boolean =>
 const memberIndex = (view: Shown): number =>
   view.run?.members.findIndex((member) => ownSeat(view, member)) ?? -1
 
-/**
- * This tab's index in `captureEveryone` of its lobby, placed or waiting, as its draft and Ready
- * reports name it; -1 outside one and while it watches.
- */
-const ownPlace = (view: Shown): number =>
-  view.run === null ? -1 : captureEveryone(view.run).findIndex((member) => ownSeat(view, member))
+/** This tab's entry in its lobby, placed or waiting; none outside one and while it watches. */
+const ownEntry = (view: Shown): CaptureMember | undefined =>
+  view.run === null ? undefined : captureEveryone(view.run).find((member) => ownSeat(view, member))
 
 /**
  * Whether a place is this tab's own: its session holds it and hasn't left it. A place left behind,
@@ -1426,7 +1424,8 @@ const handleIntent = (intent: CaptureRunIntent): void => {
           run: run.id,
           cut: run.cut,
           ready: intent.ready,
-          place: ownPlace(view),
+          // From the seat this tab shows, so a press a switch overtakes counts for nobody.
+          seat: ownEntry(view)?.seat ?? 0,
         })
       break
     case 'open': {
@@ -1693,8 +1692,7 @@ const tick = (): void => {
     // has it, and before any draft report, so a report can never complete the wall while the lobby
     // still takes this tab for one without the button. A server that predates Ready ignores it,
     // and the button stays hidden.
-    const at = ownPlace(view)
-    const placed = captureEveryone(run)[at]
+    const placed = ownEntry(view)
     const said = `${view.server.url}:${run.id}:${view.sessionId}:${run.cut}`
     // A watcher has no place to say it of.
     if (
@@ -1705,7 +1703,8 @@ const tick = (): void => {
     ) {
       readySaid = said
       const { id, cut } = run
-      sendCapture(view.server, { type: 'capture-ready', run: id, cut, ready: false, place: at })
+      const seat = placed.seat ?? 0
+      sendCapture(view.server, { type: 'capture-ready', run: id, cut, ready: false, seat })
     }
     // Report whatever the lobby does not already say, including after the server resets it for a
     // re-cut leg; the report interval keeps a report still in flight from repeating often.
@@ -1720,15 +1719,8 @@ const tick = (): void => {
       if ((drafted !== own.drafted || covered !== own.covered) && due) {
         draftedSentAt = localClock()
         const { id, cut } = run
-        const report = {
-          type: 'capture-drafted',
-          run: id,
-          drafted,
-          covered,
-          cut,
-          place: mine,
-        } as const
-        sendCapture(view.server, report)
+        const seat = own.seat ?? 0
+        sendCapture(view.server, { type: 'capture-drafted', run: id, drafted, covered, cut, seat })
       }
     }
   }

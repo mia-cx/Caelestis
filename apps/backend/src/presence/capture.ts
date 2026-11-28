@@ -196,10 +196,10 @@ const applyOwnEvent = (
         (entry) => entry.sessionId === sessionId && entry.left !== true,
       )
       const current = run.members[member]
-      // A report measured in another lobby, before the last re-cut, or in a place a switch has
+      // A report measured in another lobby, before the last re-cut, or from a seat a switch has
       // since moved them from, is about a leg this member no longer has; a coverage that doesn't
       // fit the wall says nothing about it.
-      if (current === undefined || !reportsOn(run, event, member)) return run
+      if (current === undefined || !reportsOn(run, event, current)) return run
       const { drafted } = event
       const covered = isCaptureCoverage(run, event.covered) ? event.covered : current.covered
       if (current.drafted === drafted && current.covered === covered) return run
@@ -216,7 +216,7 @@ const applyOwnEvent = (
       const current = everyone[place]
       if (
         current === undefined ||
-        !reportsOn(run, event, place) ||
+        !reportsOn(run, event, current) ||
         run.startsAt !== null ||
         current.ready === event.ready
       )
@@ -340,18 +340,23 @@ const applyOwnEvent = (
 }
 
 /**
- * Whether a draft or Ready report is about the place its sender holds now, at index `place` in
- * `captureEveryone`: sent in this lobby, on its current cut and, from a tab that names it, in that
- * place.
+ * Whether a draft or Ready report is about where `member` sits now: sent in this lobby, on its
+ * current cut and, from a tab that names it, from their current seat.
  */
 const reportsOn = (
   run: CaptureRun,
-  report: { readonly run: string; readonly cut: number; readonly place?: number },
-  place: number,
+  report: { readonly run: string; readonly cut: number; readonly seat?: number },
+  member: CaptureMember,
 ): boolean =>
   report.run === run.id &&
   report.cut === run.cut &&
-  (report.place === undefined || report.place === place)
+  (report.seat === undefined || report.seat === (member.seat ?? 0))
+
+/** A member seated anew, so reports from where they sat before no longer count. */
+const seatedAgain = (member: CaptureMember): CaptureMember => ({
+  ...member,
+  seat: (member.seat ?? 0) + 1,
+})
 
 /** Whether a session paints in a lobby, rather than having left it once it finished. */
 const memberOf = (run: CaptureRun, sessionId: string): boolean =>
@@ -413,7 +418,7 @@ const reseated = (
   const member = captureEveryone(run)[place]
   if (member === undefined) return run
   const { left: _, ready: __, ...back } = run.startsAt === null ? undrafted(member) : member
-  const seat = { ...back, sessionId, ...(readies ? { ready: false } : {}) }
+  const seat = seatedAgain({ ...back, sessionId, ...(readies ? { ready: false } : {}) })
   const host = run.host === member.sessionId ? { host: sessionId } : {}
   const spot = place - run.members.length
   return spot < 0
@@ -434,7 +439,10 @@ const withWaiting = (
 const seatedAll = (
   { waiting = [], ...run }: CaptureRun,
   members: readonly CaptureMember[] = run.members,
-): CaptureRun => ({ ...run, members: [...members.filter(({ left }) => left !== true), ...waiting] })
+): CaptureRun => ({
+  ...run,
+  members: [...members.filter(({ left }) => left !== true), ...waiting.map(seatedAgain)],
+})
 
 /**
  * The lobby with a new member. Before a lock-in they take their part when it is cut; after one,
@@ -489,11 +497,11 @@ const switched = (run: CaptureRun, member: string, waiting: string, by: string):
     (outgoing.sessionId === by && outgoing.left !== true)
   )
     return run
-  const members = run.members.with(seat, undrafted(incoming))
+  const members = run.members.with(seat, seatedAgain(undrafted(incoming)))
   const rest =
     outgoing.left === true
       ? (run.waiting ?? []).toSpliced(spot, 1)
-      : (run.waiting ?? []).with(spot, undrafted(outgoing))
+      : (run.waiting ?? []).with(spot, seatedAgain(undrafted(outgoing)))
   // The closing leg belongs to its place. A closer waiting since they left before the lock-in
   // would otherwise close from the place they take, so it passes to whoever holds it now.
   const closes = [outgoing, incoming].some(
