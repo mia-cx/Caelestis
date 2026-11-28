@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.8.12
+
+### Patch Changes
+
+- 84266be: Presence keeps sending when the computer's clock jumps backwards, instead of stalling lobby actions and reports.
+
 ## 1.8.11
 
 ### Patch Changes
