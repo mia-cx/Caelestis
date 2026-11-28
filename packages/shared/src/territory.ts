@@ -110,8 +110,8 @@ export const territoryMapFromImage = (
  * The pixels a group paints, one line per painter in paint order, and each guard's zone. Painters
  * go in pairs from the wall's two anchors: lines 1 and 2 start inside the territory at anchors A
  * and B (see `CAPTURE_RECESS`), and every later line continues from the line two before it, so
- * each pixel is placed next to territory the team holds when its turn comes. The last one or two
- * lines close the middle.
+ * each pixel touches territory the team holds when its turn comes: the border, or a pixel placed
+ * before it. The last one or two lines close the middle.
  */
 export interface CapturePlan {
   readonly lines: readonly (readonly ArenaPixel[])[]
@@ -127,6 +127,15 @@ export interface CapturePlan {
   readonly guardZones: readonly (readonly ArenaPixel[])[]
 }
 
+/**
+ * How a plan trades ground for defence. `max-capture` encloses the most for the budget;
+ * `balanced` gives some up for walls that are harder to take back; `safe` also ties the far side
+ * to the border with pillars, so one cut opens one section rather than the whole claim.
+ */
+export const CAPTURE_PLAN_MODES = ['max-capture', 'balanced', 'safe'] as const
+
+export type CapturePlanMode = (typeof CAPTURE_PLAN_MODES)[number]
+
 /** What a planner is asked: the live map, whose side we are on, and the group's budget. */
 export interface CaptureRequest {
   readonly map: TerritoryMap
@@ -139,6 +148,8 @@ export interface CaptureRequest {
   readonly charges: number
   /** When set, only boxes holding this arena pixel are proposed. */
   readonly focus?: ArenaPixel
+  /** `balanced` when unset. */
+  readonly mode?: CapturePlanMode
 }
 
 /**
@@ -239,11 +250,16 @@ const dropIslands = (owner: Uint8Array, size: number, team: TerritoryTeam): void
     if (owner[at] === team && linked[at] === 0) owner[at] = NO_TEAM
 }
 
-/** Paint a plan in order on a copy of the map, then apply enclosure and the home-link rule. */
+/**
+ * Paint a plan in order on a copy of the map, then apply enclosure and the home-link rule. Each of
+ * `cuts` is a pixel an enemy takes once the plan is painted and before the wall closes, so a test
+ * can measure what one cut costs a claim.
+ */
 export const simulateCapture = (
   map: TerritoryMap,
   team: TerritoryTeam,
   plan: Pick<CapturePlan, 'lines'>,
+  cuts: readonly ArenaPixel[] = [],
 ): CaptureOutcome => {
   const { size } = map
   const owner = map.owner.slice()
@@ -260,6 +276,7 @@ export const simulateCapture = (
         painted++
       } else refused++
     }
+  for (const { x, y } of cuts) owner[y * size + x] = NO_TEAM
   enclose(owner, size, team)
   dropIslands(owner, size, team)
   return { painted, held, refused, gained: countTeam(owner, team) - before, map: { size, owner } }
@@ -321,6 +338,30 @@ export const GUARD_MARGIN = 15
 export const CAPTURE_RECESS = 3
 /** Proposals returned: the best few distinct walls. */
 const PROPOSALS = 3
+/**
+ * The widest section of far side between two of a safe wall's pillars: one painter's charges. The
+ * search then settles on sections about as deep as they are wide, and an enemy who cuts the far
+ * side opens one of them.
+ */
+const SAFE_SECTION = TERRITORY_CHARGES
+/**
+ * The fewest sections a stretch of far side is split into. A cut where a pillar meets the far side
+ * opens the sections either side of it, so with three a single cut always leaves one standing.
+ */
+const SAFE_SECTIONS = 3
+
+/**
+ * Pillars across a stretch of far side that is closed at lines `from` and `to`, by a leg or by the
+ * territory: none where the sections would be under two lines wide.
+ */
+const pillarCount = (from: number, to: number): number => {
+  const sections = Math.max(SAFE_SECTIONS, Math.ceil((to - from) / SAFE_SECTION))
+  return to - from < 2 * sections ? 0 : sections - 1
+}
+
+/** The line of pillar `k` of `count`, spaced evenly between `from` and `to`. */
+const pillarLine = (from: number, to: number, k: number, count: number): number =>
+  from + Math.round(((k + 1) * (to - from)) / (count + 1))
 
 type Facing = 'left' | 'right' | 'top' | 'bottom'
 
@@ -428,13 +469,20 @@ interface Candidate {
   readonly score: number
 }
 
-/** Every wall the budget can pay for that may hold `focus` when set, best estimate first. */
+/**
+ * Every wall the budget can pay for that may hold `focus` when set, best estimate first. `mode`
+ * decides whether contact scales the score and corners are chamfered (both but in `max-capture`),
+ * and whether the budget also pays for pillars (`safe`).
+ */
 const bestWalls = (
   map: TerritoryMap,
   team: TerritoryTeam,
   budget: number,
+  mode: CapturePlanMode,
   focus?: ArenaPixel,
 ): Candidate[] => {
+  const square = mode === 'max-capture'
+  const pillared = mode === 'safe'
   const { size } = map
   const spans = new Set<number>()
   for (let k = 0; k < SIDE_LENGTHS; k++)
@@ -470,9 +518,13 @@ const bestWalls = (
       // The corners `chamferWall` will cut: away from the edge, with `CHAMFER` straight cells on
       // the leg and on the far side, past corner A's staircase for corner B. Neither may cut the
       // focus out.
-      const cutA = legA > CHAMFER && to - from >= CHAMFER && far > 0 && from > 0
+      const cutA = !square && legA > CHAMFER && to - from >= CHAMFER && far > 0 && from > 0
       const cutB =
-        legB > CHAMFER && to - from >= (cutA ? 2 : 1) * CHAMFER && far > 0 && to < size - 1
+        !square &&
+        legB > CHAMFER &&
+        to - from >= (cutA ? 2 : 1) * CHAMFER &&
+        far > 0 &&
+        to < size - 1
       const near = (end: number) => Math.abs(focusLine - end) + focusDepth - far <= CHAMFER
       // The focus may lie on the wall itself; the fill after the search confirms it is held.
       if (
@@ -485,10 +537,19 @@ const bestWalls = (
           (cutB && near(to)))
       )
         return -1
-      const cost =
+      const walled =
         (legA > 0 ? need(from, from + 1, far, a) : 0) +
         (legB > 0 ? need(to, to + 1, far, b) : 0) +
         need(from + 1, to, far, far + 1)
+      // A pillar runs from just past the far side to the border on its own line.
+      let pillars = 0
+      const count = pillared ? pillarCount(from, to) : 0
+      for (let k = 0; k < count; k++) {
+        const line = pillarLine(from, to, k, count)
+        const end = border[line] as number
+        if (end > far + 1) pillars += need(line, line + 1, far + 1, end)
+      }
+      const cost = walled + pillars
       if (cost <= 0 || cost > budget) return -1
       // On every line between the legs, what lies from the far side to the border, less what the
       // chamfered corners give up.
@@ -502,8 +563,8 @@ const bestWalls = (
         (far === 0 ? to - from - 1 : 0) + (from === 0 ? legA : 0) + (to === size - 1 ? legB : 0)
       // The border's length from anchor A to anchor B, the wall's cells the team holds, the edge.
       const held = to - from + (steps[to] as number) - (steps[from] as number)
-      const contact = held + length - cost + edge
-      const reach = Math.min(1, contact / (CONTACT_TARGET * budget))
+      const contact = held + length - walled + edge
+      const reach = square ? 1 : Math.min(1, contact / (CONTACT_TARGET * budget))
       const score = gain * reach
       if (score > 0) found.push({ front, from, to, far, reach, score })
       return cost
@@ -512,16 +573,21 @@ const bestWalls = (
       for (let from = 0; from + span <= size; from++) {
         const to = from + span - 1
         if (gaps[to + 1] !== gaps[from]) continue
-        // The far side sits where legs that end on the border at their own lines spend the budget.
-        // Past the nearer border that leg is empty, and the other spends it all.
+        // The far side sits where legs that end on the border at their own lines spend the budget,
+        // with any pillars, each a cell shorter than a leg. Past the nearer border that leg is
+        // empty, and the other spends it all.
         const a = border[from] as number
         const b = border[to] as number
         const legs = budget - (span - 2)
-        const even = Math.ceil((a + b - legs) / 2)
+        const count = pillared ? pillarCount(from, to) : 0
+        let depths = a + b
+        for (let k = 0; k < count; k++)
+          depths += (border[pillarLine(from, to, k, count)] as number) - 1
+        const even = Math.ceil((depths - legs) / (2 + count))
         const far = Math.max(0, even < Math.min(a, b) ? even : Math.max(a, b) - legs)
         const cost = consider(from, to, far)
         // The team's specks on the wall cost nothing; spend what they save on longer legs.
-        const spare = Math.floor((budget - cost) / 2)
+        const spare = Math.floor((budget - cost) / (2 + count))
         if (cost >= 0 && far > 0 && spare > 0) consider(from, to, Math.max(0, far - spare))
       }
   }
@@ -539,6 +605,60 @@ const wallOf = ({ front, from, to, far }: Candidate): ArenaPixel[] => {
   for (let line = from; line <= to; line++) wall.push(cell(line, far))
   for (let depth = far + 1; depth < (border[to] as number); depth++) wall.push(cell(to, depth))
   return wall
+}
+
+/**
+ * A safe wall: pillars spaced along each open stretch of far side, where the cell inward of the
+ * wall is not the team's, each from the wall's deepest cell on its line inward to the territory,
+ * spliced in right after that cell. Painted from anchor A, each pillar cell touches the one before
+ * it and the far side resumes beside the cell the pillar left from; painted from anchor B, the
+ * pillar starts on the territory and climbs to the far side. Either way every cell touches the
+ * team when its turn comes, so `pairLines` cuts it like any other wall. A line where the territory
+ * does not come before the claim's deepest border gets no pillar.
+ */
+const withPillars = (
+  map: TerritoryMap,
+  team: TerritoryTeam,
+  wall: readonly ArenaPixel[],
+  { front, from, to }: Candidate,
+): ArenaPixel[] => {
+  const { border, cell, locate } = front
+  // Pillars stay within `boundsOf`, which reaches the deepest border between the legs.
+  let back = 0
+  for (let line = from; line <= to; line++) back = Math.max(back, (border[line] as number) + 1)
+  // Per line between the legs, the wall's deepest cell there and its index.
+  const deepest = new Map<number, readonly [number, number]>()
+  wall.forEach((pixel, index) => {
+    const [line, depth] = locate(pixel)
+    if (line > from && line < to && depth >= (deepest.get(line)?.[1] ?? -1))
+      deepest.set(line, [index, depth])
+  })
+  // The team's solid territory on `line`, at or past its border: specks before it don't hold.
+  const solid = (line: number, depth: number) =>
+    depth >= (border[line] as number) && owns(map, team, cell(line, depth))
+  const pillarFrom = (line: number): ArenaPixel[] => {
+    const pillar: ArenaPixel[] = []
+    let depth = (deepest.get(line)?.[1] ?? back) + 1
+    for (; depth < back && !solid(line, depth); depth++) pillar.push(cell(line, depth))
+    return depth < back ? pillar : []
+  }
+  const after = new Map<number, ArenaPixel[]>()
+  // Each stretch runs between two closed lines: a leg's, or one where the far side meets the
+  // team's solid territory. A speck of the team's inward of the wall leaves the stretch open.
+  let closed = from
+  for (let line = from + 1; line <= to; line++) {
+    const depth = deepest.get(line)?.[1] ?? back
+    if (line < to && depth + 1 < back && !solid(line, depth + 1)) continue
+    const count = pillarCount(closed, line)
+    for (let k = 0; k < count; k++) {
+      const on = pillarLine(closed, line, k, count)
+      const pillar = pillarFrom(on)
+      const at = deepest.get(on)?.[0]
+      if (at !== undefined && pillar.length > 0) after.set(at, pillar)
+    }
+    closed = line
+  }
+  return wall.flatMap((pixel, index) => [pixel, ...(after.get(index) ?? [])])
 }
 
 interface Box {
@@ -695,7 +815,8 @@ const overlaps = (a: Box, b: Box): boolean =>
 /**
  * The default planner: the best few distinct walls against the team's border, each chamfered where
  * the budget allows and ranked by what it encloses, split into paired lines, with guard zones on
- * the team's cells beside each anchor. With a focus, a wall that does not hold it is skipped.
+ * the team's cells beside each anchor. With a focus, a wall that does not hold it is skipped. In
+ * `max-capture` corners stay square; in `safe` the wall also has pillars.
  */
 export const borderBoxPlanner: CapturePlanner = ({
   map,
@@ -704,7 +825,10 @@ export const borderBoxPlanner: CapturePlanner = ({
   guards,
   charges,
   focus,
+  mode = 'balanced',
 }) => {
+  const shaped = (wall: ArenaPixel[], candidate: Candidate) =>
+    mode === 'safe' ? withPillars(map, team, wall, candidate) : wall
   // Both ends' recesses come out of what the wall itself may cost.
   const budget = Math.max(0, painters * charges - 2 * CAPTURE_RECESS)
   const unpainted = (wall: readonly ArenaPixel[]) => wall.filter((cell) => !owns(map, team, cell))
@@ -723,10 +847,13 @@ export const borderBoxPlanner: CapturePlanner = ({
   const fill = (candidate: Candidate) => {
     filled.push(candidate)
     const bounds = boxOf(candidate)
-    const square = wallOf(candidate)
+    const square = shaped(wallOf(candidate), candidate)
     // A chamfer can trade the team's cells for ones to paint; keep the square wall past the budget.
-    const chamfered = chamferWall(square, map.size)
+    const chamfered =
+      mode === 'max-capture' ? square : shaped(chamferWall(wallOf(candidate), map.size), candidate)
     const wall = unpainted(chamfered).length <= budget ? chamfered : square
+    // A pillar that reaches past the border the search priced can take a safe wall over budget.
+    if (mode === 'safe' && unpainted(wall).length > budget) return
     const { won, holds } = enclosure(map, team, bounds, wall)
     if (won === 0 || (focus !== undefined && !holds(focus))) return
     walls.push({ candidate, wall, bounds, score: won * candidate.reach })
@@ -766,7 +893,7 @@ export const borderBoxPlanner: CapturePlanner = ({
     // Waiting walls collect in round order; their turn comes best estimate first again.
     return crowded.sort((a, b) => b.score - a.score)
   }
-  rounds(rounds(bestWalls(map, team, budget, focus), true), false)
+  rounds(rounds(bestWalls(map, team, budget, mode, focus), true), false)
   // Best enclosure first, each wall kept unless it overlaps one already kept.
   walls.sort((a, b) => b.score - a.score)
   const chosen: typeof walls = []

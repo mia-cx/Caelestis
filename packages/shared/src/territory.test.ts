@@ -5,6 +5,7 @@ import {
   borderBoxPlanner,
   CAPTURE_RECESS,
   type CapturePlan,
+  type CapturePlanMode,
   chamferWall,
   NO_TEAM,
   pairLines,
@@ -393,6 +394,51 @@ describe('borderBoxPlanner', () => {
     expect(
       borderBoxPlanner({ map: quadrantMap(), team: GREEN, painters: 1, guards: 0, charges: 2 }),
     ).toEqual([])
+  })
+})
+
+describe('borderBoxPlanner modes', () => {
+  // Green's straight top border at y 100, open ground in front of it.
+  const map = greenWhere(200, (_, y) => y >= 100)
+  const request = { map, team: GREEN, painters: 6, guards: 0, charges: 60 } as const
+  const best = (mode: CapturePlanMode): CapturePlan => {
+    const [plan] = borderBoxPlanner({ ...request, mode })
+    if (plan === undefined) throw new Error(`Expected a ${mode} plan`)
+    return plan
+  }
+
+  /** The least the plan keeps when an enemy takes any one pixel of its far side before it closes. */
+  const keptAfterOneCut = (plan: CapturePlan): number => {
+    const far = Math.min(...plan.wall.map(({ y }) => y))
+    const farSide = plan.wall.filter(({ y }) => y === far)
+    expect(farSide.length).toBeGreaterThan(0)
+    return Math.min(...farSide.map((cut) => simulateCapture(map, GREEN, plan, [cut]).gained))
+  }
+
+  it('gains at least as much with max capture as balanced, from the same budget', () => {
+    const max = simulateCapture(map, GREEN, best('max-capture'))
+    const balanced = simulateCapture(map, GREEN, best('balanced'))
+    expect(max.refused).toBe(0)
+    expect(max.gained).toBeGreaterThanOrEqual(balanced.gained)
+    expect(max.painted).toBeLessThanOrEqual(6 * 60)
+  })
+
+  it('keeps more territory with safe than balanced when one cut opens the far side', () => {
+    const safe = best('safe')
+    const balanced = best('balanced')
+    const painted = simulateCapture(map, GREEN, safe)
+    expect(painted.refused).toBe(0)
+    expect(painted.painted).toBeLessThanOrEqual(6 * 60)
+    // A cut anywhere on balanced's far side opens the whole claim; safe loses at most two sections.
+    expect(keptAfterOneCut(safe)).toBeGreaterThan(keptAfterOneCut(balanced) * 4)
+  })
+
+  it('paints a safe wall in order however the lobby cuts it into legs', () => {
+    const { wall } = best('safe')
+    for (const legs of [1, 2, 3, 6, 9]) {
+      const lines = pairLines(wall, legs, wall.length)
+      expect(simulateCapture(map, GREEN, { lines }).refused).toBe(0)
+    }
   })
 })
 

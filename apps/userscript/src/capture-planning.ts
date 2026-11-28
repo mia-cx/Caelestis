@@ -2,6 +2,7 @@ import {
   type ArenaPixel,
   arenaToWorld,
   borderBoxPlanner,
+  type CapturePlanMode,
   decodePng,
   NO_TEAM,
   PALETTE_RGB,
@@ -28,6 +29,7 @@ export interface PlanRequest {
   readonly guards: number
   /** The arena pixel every proposal must hold: where the administrator centres the map. */
   readonly focus: ArenaPixel
+  readonly mode: CapturePlanMode
 }
 
 export interface PlannedProposal {
@@ -84,9 +86,11 @@ export const planProposals = async ({
   painters,
   guards,
   focus,
+  mode,
 }: PlanRequest): Promise<PlannedProposal[]> => {
   const map = territoryMapFromImage(await decodePng(snapshot), PALETTE_RGB)
-  const plans = borderBoxPlanner({ map, team, painters, guards, charges: TERRITORY_CHARGES, focus })
+  const charges = TERRITORY_CHARGES
+  const plans = borderBoxPlanner({ map, team, painters, guards, charges, focus, mode })
   return plans.flatMap((plan) => {
     const outcome = simulateCapture(map, team, plan)
     if (outcome.refused > 0 || outcome.gained <= 0) return []

@@ -9,6 +9,8 @@
  * on anyone else in it.
  */
 
+import type { CapturePlanMode } from '@caelestis/shared'
+
 export interface CaptureRunMember {
   /** Stable key for the row: the member's session. */
   readonly id: string
@@ -118,6 +120,8 @@ export interface CaptureRunModel {
   readonly leadMs: number
   /** Start countdown also waits for every member whose tab has Ready to press it. */
   readonly waitForReady: boolean
+  /** How this tab plans the proposals it shows: this painter's own choice, never the lobby's. */
+  readonly planMode: CapturePlanMode
   /**
    * For a guard once the countdown has started: whether their anchor still belongs to the team.
    * `cut` also plays an alarm; the guard repaints it from their zone.
@@ -165,6 +169,7 @@ export type CaptureRunIntent =
   | { readonly type: 'set-lead'; readonly leadMs: number }
   | { readonly type: 'set-distribution'; readonly distribution: 'even' | 'reserve' }
   | { readonly type: 'set-wait-for-ready'; readonly waitForReady: boolean }
+  | { readonly type: 'set-plan-mode'; readonly mode: CapturePlanMode }
   /** Press or release this painter's Ready. */
   | { readonly type: 'set-ready'; readonly ready: boolean }
   /** Open a lobby and join it. */
