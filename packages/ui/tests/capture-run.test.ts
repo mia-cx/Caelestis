@@ -507,6 +507,9 @@ describe('whoever runs a lobby', () => {
       needs: 0,
       own: false,
       refused: 0,
+      over: 0,
+      spread: false,
+      planning: false,
     }
     const card = render(
       {
@@ -541,6 +544,9 @@ describe('whoever runs a lobby', () => {
       needs: 0,
       own: true,
       refused: 0,
+      over: 0,
+      spread: false,
+      planning: false,
     }
     const card = render({ ...planning, proposals: [own] }, intents)
     // The drawn wall's row has Redraw, so there is no second way to draw one.
@@ -561,6 +567,19 @@ describe('whoever runs a lobby', () => {
     const long = render({ ...planning, proposals: [{ ...own, needs: 1 }] })
     expect(long.textContent).toContain('Needs 1 more painter')
     expect(button(long, `Lock in ${own.label}`)?.disabled).toBe(true)
+    // Past what a lock-in carries, whoever joins: too many pixels, or spread too far.
+    const over = render({ ...planning, proposals: [{ ...own, over: 4 }] })
+    expect(over.textContent).toContain('Too long: 4 pixels over')
+    expect(button(over, `Lock in ${own.label}`)?.disabled).toBe(true)
+    const spread = render({ ...planning, proposals: [{ ...own, spread: true }] })
+    expect(spread.textContent).toContain('Too spread out: draw it in a smaller area')
+    expect(button(spread, `Lock in ${own.label}`)?.disabled).toBe(true)
+    // Just redrawn: the numbers are the old drawing's until its plan lands, so it can't lock in.
+    const redrawn = render({ ...planning, proposals: [{ ...own, planning: true }] })
+    expect(redrawn.textContent).toContain('Planning…')
+    expect(redrawn.textContent).not.toContain('Gains')
+    expect(button(redrawn, `Lock in ${own.label}`)?.disabled).toBe(true)
+    expect(button(redrawn, 'Redraw')?.disabled).toBe(false)
     // Painters who don't run the lobby can't draw one.
     expect(button(render({ ...planning, canRun: false }), 'Draw a wall')).toBeNull()
   })

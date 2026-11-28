@@ -31,8 +31,11 @@ export interface PlanRequest {
   readonly team: TerritoryTeam
   readonly painters: number
   readonly guards: number
-  /** The arena pixel every proposal must hold: where the administrator centres the map. */
-  readonly focus: ArenaPixel
+  /**
+   * The arena pixel every planned proposal must hold: where the host centres the map. Without one,
+   * as with the map centred off the arena, only the drawn wall is planned.
+   */
+  readonly focus?: ArenaPixel
   readonly mode: CapturePlanMode
   /** A wall the host drew, as flat world coordinates, and how the lobby would cut it now. */
   readonly drawn?: {
@@ -139,7 +142,10 @@ export const planProposals = async ({
 }: PlanRequest): Promise<PlannedProposal[]> => {
   const map = territoryMapFromImage(await decodePng(snapshot), PALETTE_RGB)
   const charges = TERRITORY_CHARGES
-  const plans = borderBoxPlanner({ map, team, painters, guards, charges, focus, mode })
+  const plans =
+    focus === undefined
+      ? []
+      : borderBoxPlanner({ map, team, painters, guards, charges, focus, mode })
   const own = drawn === undefined ? [] : [drawnProposal(map, team, guards, drawn)]
   return [
     ...own,

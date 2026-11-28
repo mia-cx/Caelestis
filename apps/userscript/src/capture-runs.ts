@@ -14,6 +14,7 @@ import {
   captureLead,
   captureLines,
   captureLinesDrafted,
+  captureLockLimit,
   capturePainterCount,
   capturePaints,
   captureReady,
@@ -135,6 +136,8 @@ const ARENA_VIEW_SHARE = 0.25
 interface Proposal extends PlannedProposal {
   /** The wall's two anchors, so it names the same shape across passes. */
   readonly id: string
+  /** The drawing and leg split it was planned for: see `drawnCut`. */
+  readonly cut: string
 }
 
 let proposals: readonly Proposal[] = []
@@ -722,6 +725,19 @@ const maskPixels = ({ rect, mask }: RegionShapePixels): number[] => {
   return pixels
 }
 
+/** The lobby's drawn wall, or null when its host drew none. */
+const drawnFor = (run: CaptureRun): typeof drawn => (drawn?.run === run.id ? drawn : null)
+
+/**
+ * What a drawn wall's plan holds for: the drawing, and how the lobby would cut it into legs. A
+ * redraw, a join or a new Legs choice changes it, and the plan on screen is stale until the next.
+ */
+const drawnCut = (run: CaptureRun): string =>
+  `${capturePainterCount(run)}|${run.distribution}|${drawnFor(run)?.version ?? 0}`
+
+/** Whether a proposal was planned for the lobby as it is: always, but for a stale drawn wall. */
+const current = (run: CaptureRun, { own, cut }: Proposal): boolean => !own || cut === drawnCut(run)
+
 /** While the host draws a wall, the editor has the map and the card steps aside. */
 let drawing = false
 
@@ -861,10 +877,12 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
   if (planBusy) return
   planBusy = true
   try {
-    // Plans hold the pixel at the middle of the view, so panning picks the stretch of border.
+    // Plans hold the pixel at the middle of the view, so panning picks the stretch of border. The
+    // drawn wall holds its own pixels, so it plans wherever the map is centred.
     const centre = viewportCentre()
     const focus = centre === null ? null : worldToArena(centre)
-    if (focus === null) {
+    const own = drawnFor(run)
+    if (focus === null && own === null) {
       proposals = []
       planInputs = ''
       message = 'Centre the map on the arena where you want a wall.'
@@ -877,9 +895,9 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
     const guards = captureGuardCount(run)
     const mode = savedPlanMode()
     // The drawn wall is cut as the lobby would cut it now, so a join or a new Legs choice re-plans.
-    const own = drawn?.run === run.id ? drawn : null
-    const cut = `${capturePainterCount(run)}|${run.distribution}|${own?.version ?? 0}`
-    const inputs = `${run.painters}|${guards}|${mode}|${focus.x},${focus.y}|${snapshot.hash}|${cut}`
+    const cut = drawnCut(run)
+    const at = focus === null ? 'off' : `${focus.x},${focus.y}`
+    const inputs = `${run.painters}|${guards}|${mode}|${at}|${snapshot.hash}|${cut}`
     if (inputs === planInputs) {
       // The map came back unchanged after a failed read: the plan on screen stands again.
       if (message === PLANNING_FAILED) {
@@ -894,7 +912,7 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
       team: run.team,
       painters: run.painters,
       guards,
-      focus,
+      ...(focus === null ? {} : { focus }),
       mode,
       ...(own === null
         ? {}
@@ -911,8 +929,9 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
     // Only a finished plan counts as done, so a failed one runs again on the next pass.
     planInputs = inputs
     proposalsRun = run.id
-    proposals = planned.map((proposal) => ({ ...proposal, id: proposalId(proposal) }))
-    message = planMessage()
+    proposals = planned.map((proposal) => ({ ...proposal, id: proposalId(proposal), cut }))
+    // Off the arena only the drawn wall is planned, and it is on screen.
+    message = focus === null ? undefined : planMessage()
     log(
       'capture proposals',
       proposals.map(({ label, gained, pixels }) => ({ label, gained, pixels })),
@@ -1283,15 +1302,20 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     proposals:
       run === null || run.wall !== null
         ? []
-        : proposalsFor(run).map(({ id, label, gained, pixels, wall, own, refused }) => ({
-            id,
-            label,
-            gained,
-            pixels,
-            needs: captureShortfall(wall.length / 2, capturePainterCount(run)),
-            own,
-            refused,
-          })),
+        : proposalsFor(run).map((proposal) => {
+            const { id, label, gained, pixels, wall, guardZones, own, refused } = proposal
+            return {
+              id,
+              label,
+              gained,
+              pixels,
+              needs: captureShortfall(wall.length / 2, capturePainterCount(run)),
+              own,
+              refused,
+              ...captureLockLimit(wall, guardZones),
+              planning: !current(run, proposal),
+            }
+          }),
     locked: run?.wall != null,
     needs: run?.wall == null ? 0 : captureShortfall(run.wall.length / 2, capturePainterCount(run)),
     canStart: canRun && run !== null && captureReady(run),
@@ -1443,8 +1467,9 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       sendCapture(server, { type: 'capture-closer', member: intent.id })
       break
     case 'lock': {
-      const chosen = proposals.find(({ id }) => id === intent.id)
-      if (chosen !== undefined)
+      // A drawn wall planned for an earlier drawing or leg split waits for its next plan.
+      const chosen = run === null ? undefined : proposalsFor(run).find(({ id }) => id === intent.id)
+      if (chosen !== undefined && run !== null && current(run, chosen))
         sendCapture(server, {
           type: 'capture-lock',
           wall: chosen.wall,

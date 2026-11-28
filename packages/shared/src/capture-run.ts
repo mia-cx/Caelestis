@@ -660,6 +660,24 @@ export const isCompactCaptureLine = (line: readonly number[]): boolean => {
   return w <= MAX_CAPTURE_LINE_SPAN && h <= MAX_CAPTURE_LINE_SPAN && w * h <= MAX_CAPTURE_LINE_AREA
 }
 
+/**
+ * How a lock-in's wall and guard zones exceed what `capture-lock` carries, whoever is in the
+ * lobby: `over` pixels past `MAX_CAPTURE_WALL_PIXELS`, and whether any of them, or a zone past its
+ * own pixels, `spread`s over a box past the compact bounds. Zero and false when it fits.
+ */
+export const captureLockLimit = (
+  wall: readonly number[],
+  guardZones: readonly (readonly number[])[],
+): { readonly over: number; readonly spread: boolean } => ({
+  over: Math.max(0, wall.length / 2 - MAX_CAPTURE_WALL_PIXELS),
+  spread:
+    !isCompactCaptureLine(wall) ||
+    guardZones.length > MAX_CAPTURE_PAINTERS ||
+    guardZones.some(
+      (zone) => zone.length > 2 * MAX_CAPTURE_LINE_PIXELS || !isCompactCaptureLine(zone),
+    ),
+})
+
 const isLine = (value: unknown, pixels: number): value is readonly number[] =>
   Array.isArray(value) &&
   value.length % 2 === 0 &&

@@ -52,6 +52,8 @@ const useWall = async (
   editor.open = false
   for (const listener of editor.changed) listener()
 }
+/** Where the map is centred, in arena pixels; the view keeps a quarter of the arena either way. */
+const view = vi.hoisted(() => ({ centre: { x: 500, y: 500 } }))
 // A map looking at the arena, so the capture card shows.
 vi.mock('../src/map-handle.js', async (importOriginal) => {
   const { canvasPixelToLatLng, TERRITORY_ARENA, TILE_SIZE } = await import('@caelestis/shared')
@@ -60,7 +62,7 @@ vi.mock('../src/map-handle.js', async (importOriginal) => {
   const map = {
     getCanvas: () => ({ clientWidth: 1_000, clientHeight: 1_000 }),
     unproject: ([x, y]: [number, number]) => canvasPixelToLatLng({ x: left + x, y: top + y }),
-    getCenter: () => canvasPixelToLatLng({ x: left + 500, y: top + 500 }),
+    getCenter: () => canvasPixelToLatLng({ x: left + view.centre.x, y: top + view.centre.y }),
     triggerRepaint: () => {},
     on: () => {},
     off: () => {},
@@ -80,6 +82,7 @@ afterEach(() => {
   editor.opened = []
   editor.open = false
   editor.changed = []
+  view.centre = { x: 500, y: 500 }
   vi.clearAllTimers()
   vi.unstubAllGlobals()
   vi.useRealTimers()
@@ -97,7 +100,7 @@ const snapshot = async (): Promise<Uint8Array> => {
   return encodeIndexedPng(size, size, indices)
 }
 
-const lobby = (wall: readonly number[] | null) => ({
+const lobby = (wall: readonly number[] | null, painters = 2) => ({
   id: 'run',
   team: 0,
   opener: 0,
@@ -109,9 +112,10 @@ const lobby = (wall: readonly number[] | null) => ({
   startsAt: null,
   staggerMs: 500,
   cut: 0,
-  members: [SELF_SESSION, TEAMMATE].map((sessionId, index) => ({
-    sessionId,
-    painter: index === 0 ? painter : other,
+  members: Array.from({ length: painters }, (_, index) => ({
+    sessionId:
+      index === 0 ? SELF_SESSION : index === 1 ? TEAMMATE : index.toString(16).padStart(16, 'd'),
+    painter: index === 0 ? painter : { ...other, wplaceUserId: other.wplaceUserId + index },
     drafted: 0,
   })),
   wall,
@@ -158,19 +162,21 @@ const selection = (pixels: readonly number[]) => {
   return { rect, mask, count: pixels.length / 2 }
 }
 
-/** Until the planner offers the drawn wall. */
-const planned = () =>
-  vi.waitFor(() => expect(card().model?.proposals.some(({ own }) => own)).toBe(true), {
-    timeout: 20_000,
-    interval: 100,
-  })
-
 /** Decoding and simulating the whole arena twice is real work on a loaded machine. */
 const ARENA_WORK_MS = 20_000
 
-it('locks in a drawn wall through capture-lock, cut into legs like a proposal', {
-  timeout: ARENA_WORK_MS,
-}, async () => {
+/** Until the planner offers the drawn wall, planned for what is on screen now. */
+const planned = () =>
+  vi.waitFor(
+    () => expect(card().model?.proposals.some(({ own, planning }) => own && !planning)).toBe(true),
+    { timeout: ARENA_WORK_MS, interval: 100 },
+  )
+
+/** A hook out of Blue's border, drawn bottom row first: 21 pixels around 9 by 5. */
+const HOOK = world([110, BORDER], [110, BORDER + 5], [100, BORDER + 5], [100, BORDER])
+
+/** This tab hosting a lobby of `painters` on an event server, planning against Blue's border. */
+const hosting = async (painters = 2) => {
   const connected = await connectPresence({ capture: 1, scope: 'report' })
   dispose = connected.dispose
   const { socket } = connected
@@ -186,19 +192,32 @@ it('locks in a drawn wall through capture-lock, cut into legs like a proposal', 
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
   const { installCaptureRuns } = await import('../src/capture-runs.js')
   installCaptureRuns()
-  socket.receive({ type: 'capture-runs', runs: [lobby(null)] })
+  socket.receive({ type: 'capture-runs', runs: [lobby(null, painters)] })
   await vi.advanceTimersByTimeAsync(0)
+  return socket
+}
 
+/** Draw a wall in the editor and use it; it opens on `shapes` when there is one to redraw. */
+const draw = async (pixels: readonly number[], shapes: RegionDocument = { items: [] }) => {
+  intent({ type: 'draw-wall' })
+  const opened = editor.opened.at(-1)
+  if (opened === undefined) throw new Error('Expected the editor to open')
+  await useWall(opened.host as ClaimCaptureHost, pixels, shapes)
+  return opened
+}
+
+it('locks in a drawn wall through capture-lock, cut into legs like a proposal', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const socket = await hosting()
   intent({ type: 'draw-wall' })
   const [opened] = editor.opened
   if (opened === undefined) throw new Error('Expected the editor to open')
   expect(opened.initial).toBeUndefined()
-  // A hook out of Blue's border, drawn bottom row first: 21 pixels around 9 by 5.
-  const hook = world([110, BORDER], [110, BORDER + 5], [100, BORDER + 5], [100, BORDER])
   const shapes: RegionDocument = { items: [] }
   // The editor has the map while the host draws.
   expect(document.getElementById('caelestis-capture-run')).toBeNull()
-  await useWall(opened.host as ClaimCaptureHost, hook, shapes)
+  await useWall(opened.host as ClaimCaptureHost, HOOK, shapes)
   // Decoding the snapshot takes real time, past the fake clock.
   await planned()
   expect(card().model?.proposals[0]).toEqual({
@@ -209,6 +228,9 @@ it('locks in a drawn wall through capture-lock, cut into legs like a proposal', 
     needs: 0,
     own: true,
     refused: 0,
+    over: 0,
+    spread: false,
+    planning: false,
   })
   intent({ type: 'lock', id: 'drawn' })
   const [lock] = sent(socket, 'capture-lock')
@@ -229,4 +251,45 @@ it('locks in a drawn wall through capture-lock, cut into legs like a proposal', 
   expect(card().model?.proposals[0]).toMatchObject({ id: 'drawn', own: true })
   intent({ type: 'draw-wall' })
   expect(editor.opened[1]?.initial).toBe(shapes)
+})
+
+it("won't lock in the last drawing's wall until the redrawn one is planned", {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const socket = await hosting()
+  await draw(HOOK)
+  await planned()
+  // Twice as wide: the old plan is still on screen the moment the host uses it.
+  const wide = world([120, BORDER], [120, BORDER + 5], [100, BORDER + 5], [100, BORDER])
+  await draw(wide)
+  expect(card().model?.proposals[0]).toMatchObject({ id: 'drawn', planning: true })
+  intent({ type: 'lock', id: 'drawn' })
+  expect(sent(socket, 'capture-lock')).toEqual([])
+  await planned()
+  intent({ type: 'lock', id: 'drawn' })
+  expect(sent(socket, 'capture-lock')[0]?.wall).toHaveLength(2 * (31 + 6))
+  // A teammate joining re-cuts the legs, so the plan for two painters can't lock in either.
+  socket.receive({ type: 'capture-runs', runs: [lobby(null, 3)] })
+  expect(card().model?.proposals[0]).toMatchObject({ planning: true })
+})
+
+it('says how far a drawn wall runs past what a lock-in carries, however many join', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  // Seventeen painters have the charges for 977 pixels; a lock-in carries 960.
+  await hosting(17)
+  await draw(world([100, BORDER], [100, BORDER + 480], [110, BORDER + 480], [110, BORDER]))
+  await planned()
+  expect(card().model?.proposals[0]).toMatchObject({ needs: 0, refused: 0, over: 17 })
+})
+
+it('keeps the drawn wall while the map is centred off the arena', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  // Centred just past the arena's top edge, with most of the view still on it.
+  view.centre = { x: 500, y: -50 }
+  await hosting()
+  await draw(HOOK)
+  await planned()
+  expect(card().model?.proposals[0]).toMatchObject({ id: 'drawn', gained: 21 + 45 })
 })

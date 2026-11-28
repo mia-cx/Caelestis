@@ -14,7 +14,7 @@
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { anchorPopover } from '../foundations/popover.js'
   import Toggle from '../foundations/Toggle.svelte'
-  import type { CaptureRunIntent, CaptureRunMember, CaptureRunModel, CaptureRunWatcher } from './model.js'
+  import type { CaptureProposal, CaptureRunIntent, CaptureRunMember, CaptureRunModel, CaptureRunWatcher } from './model.js'
 
   let { model, onIntent }: { model: CaptureRunModel; onIntent: (intent: CaptureRunIntent) => void } =
     $props()
@@ -44,6 +44,15 @@
   )
   const painters = (n: number): string => `${n} ${n === 1 ? 'painter' : 'painters'}`
   const needs = (n: number): string => `Needs ${n} more ${n === 1 ? 'painter' : 'painters'}`
+  const over = (n: number): string => `Too long: ${n.toLocaleString()} ${n === 1 ? 'pixel' : 'pixels'} over`
+  /** Whether Lock in takes a proposal: planned for what is on screen, and every check passes. */
+  const lockable = (proposal: CaptureProposal): boolean =>
+    !proposal.planning &&
+    proposal.needs === 0 &&
+    proposal.refused === 0 &&
+    proposal.over === 0 &&
+    !proposal.spread &&
+    proposal.gained > 0
   const refused = (n: number): string =>
     n === 1 ? "1 pixel won't touch your territory" : `${n.toLocaleString()} pixels won't touch your territory`
   /**
@@ -470,12 +479,18 @@
                   <li class:own={proposal.own}>
                     <span class="plan">
                       <span class="plan-label">{proposal.label}</span>
-                      <span class="plan-stats">Gains {proposal.gained.toLocaleString()} · paints {proposal.pixels.toLocaleString()}</span>
-                      {#if proposal.refused > 0}<span class="plan-stats refused">{refused(proposal.refused)}</span>{/if}
-                      {#if proposal.needs > 0}<span class="plan-stats">{needs(proposal.needs)}</span>{/if}
+                      {#if proposal.planning}
+                        <span class="plan-stats">Planning…</span>
+                      {:else}
+                        <span class="plan-stats">Gains {proposal.gained.toLocaleString()} · paints {proposal.pixels.toLocaleString()}</span>
+                        {#if proposal.refused > 0}<span class="plan-stats refused">{refused(proposal.refused)}</span>{/if}
+                        {#if proposal.over > 0}<span class="plan-stats refused">{over(proposal.over)}</span>{/if}
+                        {#if proposal.spread}<span class="plan-stats refused">Too spread out: draw it in a smaller area</span>{/if}
+                        {#if proposal.needs > 0}<span class="plan-stats">{needs(proposal.needs)}</span>{/if}
+                      {/if}
                     </span>
                     {#if proposal.own}<Button label="Redraw" size="compact" kind="ghost" onclick={() => onIntent({ type: 'draw-wall' })} />{/if}
-                    <Button label="Lock in" size="compact" disabled={proposal.needs > 0 || proposal.refused > 0 || proposal.gained <= 0} onclick={() => onIntent({ type: 'lock', id: proposal.id })}>Lock in<span class="hidden">{` ${proposal.label}`}</span></Button>
+                    <Button label="Lock in" size="compact" disabled={!lockable(proposal)} onclick={() => onIntent({ type: 'lock', id: proposal.id })}>Lock in<span class="hidden">{` ${proposal.label}`}</span></Button>
                   </li>
                 {/each}
               </ul>
