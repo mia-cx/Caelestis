@@ -75,6 +75,8 @@ export interface CaptureRunModel {
   readonly canRun: boolean
   /** This painter can open a lobby. */
   readonly canOpen: boolean
+  /** Show my line can fly the map: Caelestis found Wplace's map, so it needn't reload the page. */
+  readonly canShowLine: boolean
   /** Outside a lobby: the team's lobbies whose countdown has not started, largest first. */
   readonly lobbies: readonly CaptureLobby[]
   /** The painters the lobby plans for, within 1 to `maxPainters`. */

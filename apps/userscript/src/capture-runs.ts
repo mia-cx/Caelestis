@@ -947,6 +947,8 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     collapsed: cardCollapsed(),
     canRun,
     canOpen: view.canWrite,
+    // Without the map, flying to the line would reload the page and drop this tab's place.
+    canShowLine: getMap() !== null,
     painters: run?.painters ?? saved.painters,
     maxPainters: MAX_CAPTURE_PAINTERS,
     guards: run === null ? 0 : captureGuardCount(run),
@@ -1118,7 +1120,8 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       const mine = memberIndex(view)
       const line = run === null || mine < 0 ? undefined : captureLines(run)[mine]
       const box = line === undefined ? null : pixelMask(linePixels(line))?.rect
-      if (box != null) flyTo(box)
+      // The map can go before the click lands; a reload would drop this tab's place in the lobby.
+      if (box != null && getMap() !== null) flyTo(box)
       break
     }
     case 'go':

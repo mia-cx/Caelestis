@@ -24,6 +24,7 @@ const counting = {
   collapsed: false,
   canRun: false,
   canOpen: true,
+  canShowLine: true,
   lobbies: [],
   painters: 2,
   maxPainters: 8,
@@ -354,5 +355,17 @@ describe('whoever runs a lobby', () => {
       expect(button(card, `Give ${name} the closing leg`)).toBeNull()
       expect(button(card, `Move ${name} up`)).toBeNull()
     }
+  })
+})
+
+describe('Show my line', () => {
+  it('appears only once Caelestis can fly the map without reloading the page', () => {
+    const intents: CaptureRunIntent[] = []
+    const card = render({ ...counting, phase: 'gathering' }, intents)
+    button(card, 'Show my line')?.click()
+    expect(intents).toEqual([{ type: 'show-line' }])
+    expect(
+      button(render({ ...counting, phase: 'gathering', canShowLine: false }), 'Show my line'),
+    ).toBeNull()
   })
 })
