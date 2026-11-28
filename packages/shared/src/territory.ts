@@ -741,6 +741,8 @@ const owns = (map: TerritoryMap, team: TerritoryTeam, { x, y }: ArenaPixel): boo
 
 const OPEN = 1
 const WALL = 2
+/** A cell of the team's own, which the fill never crosses. */
+const HELD = 3
 
 /**
  * What a wall encloses within `bounds`, which hold the wall and the border it closes against. A fill
@@ -760,34 +762,52 @@ const enclosure = (
 } => {
   const { x0, y0, x1, y1 } = bounds
   const width = x1 - x0 + 1
+  const height = y1 - y0 + 1
   const index = (x: number, y: number) => (y - y0) * width + x - x0
-  const state = new Uint8Array(width * (y1 - y0 + 1))
-  for (const { x, y } of wall) state[index(x, y)] = WALL
-  const stack: number[] = []
-  const seed = (x: number, y: number) => {
-    const at = index(x, y)
-    if (state[at] !== 0 || owns(map, team, { x, y })) return
-    state[at] = OPEN
-    stack.push(at)
-  }
-  for (let x = x0; x <= x1; x++) {
-    seed(x, y0)
-    seed(x, y1)
-  }
-  for (let y = y0; y <= y1; y++) {
-    seed(x0, y)
-    seed(x1, y)
-  }
-  while (stack.length > 0) {
-    const at = stack.pop() as number
-    const x = x0 + (at % width)
-    const y = y0 + Math.floor(at / width)
-    for (let ny = Math.max(y0, y - 1); ny <= Math.min(y1, y + 1); ny++)
-      for (let nx = Math.max(x0, x - 1); nx <= Math.min(x1, x + 1); nx++) seed(nx, ny)
-  }
-  let won = 0
+  // Cells are 0 until marked: the team's, the wall's, then what the fill reaches. 0 is enclosed.
+  const state = new Uint8Array(width * height)
   for (let y = y0; y <= y1; y++)
-    for (let x = x0; x <= x1; x++) if (state[index(x, y)] === 0 && !owns(map, team, { x, y })) won++
+    for (let x = x0; x <= x1; x++)
+      if (map.owner[y * map.size + x] === team) state[index(x, y)] = HELD
+  for (const { x, y } of wall) state[index(x, y)] = WALL
+  /**
+   * Floods `mark` over the unmarked cells eight-connected to those `stack` holds, which already
+   * carry it, and returns how many cells it marked, those included.
+   */
+  const flood = (stack: number[], mark: Uint8Array | Int32Array, value: number): number => {
+    let count = stack.length
+    while (stack.length > 0) {
+      const at = stack.pop() as number
+      const cx = at % width
+      const cy = (at - cx) / width
+      for (let ny = Math.max(0, cy - 1); ny <= Math.min(height - 1, cy + 1); ny++)
+        for (let nx = Math.max(0, cx - 1); nx <= Math.min(width - 1, cx + 1); nx++) {
+          const next = ny * width + nx
+          if (state[next] !== 0 || mark[next] !== 0) continue
+          mark[next] = value
+          stack.push(next)
+          count++
+        }
+    }
+    return count
+  }
+  const rim: number[] = []
+  const seed = (at: number) => {
+    if (state[at] !== 0) return
+    state[at] = OPEN
+    rim.push(at)
+  }
+  for (let x = 0; x < width; x++) {
+    seed(x)
+    seed((height - 1) * width + x)
+  }
+  for (let y = 0; y < height; y++) {
+    seed(y * width)
+    seed(y * width + width - 1)
+  }
+  flood(rim, state, OPEN)
+  let won = 0
+  for (const cell of state) if (cell === 0) won++
   const holds = ({ x, y }: ArenaPixel) =>
     x >= x0 && x <= x1 && y >= y0 && y <= y1 && state[index(x, y)] !== OPEN
   /**
@@ -797,32 +817,14 @@ const enclosure = (
    * where it touches open ground or the rim, and then opens exactly the regions it touches.
    */
   const keptAfterOneCut = (cells: readonly ArenaPixel[]): number => {
-    const enclosed = (x: number, y: number) =>
-      state[index(x, y)] === 0 && !owns(map, team, { x, y })
     const region = new Int32Array(state.length)
     // Cells per region, by label from 1.
     const sizes = [0]
-    for (let y = y0; y <= y1; y++)
-      for (let x = x0; x <= x1; x++) {
-        if (region[index(x, y)] !== 0 || !enclosed(x, y)) continue
-        const label = sizes.length
-        sizes.push(1)
-        region[index(x, y)] = label
-        const queue = [index(x, y)]
-        while (queue.length > 0) {
-          const at = queue.pop() as number
-          const cx = x0 + (at % width)
-          const cy = y0 + Math.floor(at / width)
-          for (let ny = Math.max(y0, cy - 1); ny <= Math.min(y1, cy + 1); ny++)
-            for (let nx = Math.max(x0, cx - 1); nx <= Math.min(x1, cx + 1); nx++) {
-              const next = index(nx, ny)
-              if (region[next] !== 0 || !enclosed(nx, ny)) continue
-              region[next] = label
-              sizes[label] = (sizes[label] as number) + 1
-              queue.push(next)
-            }
-        }
-      }
+    for (let at = 0; at < state.length; at++) {
+      if (state[at] !== 0 || region[at] !== 0) continue
+      region[at] = sizes.length
+      sizes.push(flood([at], region, sizes.length))
+    }
     let kept = won
     for (const { x, y } of cells) {
       let open = x === x0 || x === x1 || y === y0 || y === y1
