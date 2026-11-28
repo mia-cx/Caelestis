@@ -3,6 +3,7 @@ import {
   type ArenaPixel,
   arenaToWorld,
   borderBoxPlanner,
+  CAPTURE_PLAN_MODES,
   CAPTURE_RECESS,
   type CapturePlan,
   type CapturePlanMode,
@@ -431,6 +432,48 @@ describe('borderBoxPlanner modes', () => {
     expect(painted.painted).toBeLessThanOrEqual(6 * 60)
     // A cut anywhere on balanced's far side opens the whole claim; safe loses at most two sections.
     expect(keptAfterOneCut(safe)).toBeGreaterThan(keptAfterOneCut(balanced) * 4)
+  })
+
+  it('proposes no safe wall that a single cut loses whole', () => {
+    // A three-column inlet in Green's border, too narrow to split into sections.
+    const inlet = greenWhere(60, (x, y) => y >= (x >= 28 && x <= 30 ? 13 : 1))
+    const plans = borderBoxPlanner({
+      map: inlet,
+      team: GREEN,
+      painters: 1,
+      guards: 0,
+      charges: 60,
+      focus: { x: 29, y: 6 },
+      mode: 'safe',
+    })
+    for (const plan of plans) {
+      const { painted } = simulateCapture(inlet, GREEN, plan)
+      const toPaint = plan.wall.filter(({ x, y }) => inlet.owner[y * 60 + x] !== GREEN)
+      const kept = toPaint.map((cut) => simulateCapture(inlet, GREEN, plan, [cut]).gained)
+      // Whatever the enemy cuts, some enclosed ground stays beyond the wall's own pixels.
+      expect(Math.min(...kept)).toBeGreaterThan(painted)
+    }
+  })
+
+  it('finds a wall on a frontage narrower than the budget, in every mode', () => {
+    // Green holds a 90 px wide corner of the full arena; 16 painters could pay for a far wider wall.
+    const corner = greenWhere(2000, (x, y) => x >= 1910 && y >= 1890)
+    const focus = { x: 1970, y: 1870 }
+    for (const mode of CAPTURE_PLAN_MODES) {
+      const [plan] = borderBoxPlanner({
+        map: corner,
+        team: GREEN,
+        painters: 16,
+        guards: 0,
+        charges: 60,
+        focus,
+        mode,
+      })
+      if (plan === undefined) throw new Error(`Expected a ${mode} plan`)
+      const outcome = simulateCapture(corner, GREEN, plan)
+      expect(outcome.refused).toBe(0)
+      expect(outcome.map.owner[focus.y * 2000 + focus.x]).toBe(GREEN)
+    }
   })
 
   it('paints a safe wall in order however the lobby cuts it into legs', () => {
