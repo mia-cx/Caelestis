@@ -764,7 +764,8 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
       focus,
       mode,
     })
-    if (planningFor !== bound) return
+    // A plan for a mode the host has since left is stale: the next pass plans the new one.
+    if (planningFor !== bound || mode !== savedPlanMode()) return
     // Only a finished plan counts as done, so a failed one runs again on the next pass.
     planInputs = inputs
     proposalsRun = run.id
@@ -1333,10 +1334,14 @@ const savedPlanMode = (): CapturePlanMode => {
   }
 }
 
-/** Plan with `mode` from now on; the proposals planned with the last one go. */
+/**
+ * Plan with `mode` from now on. The proposals planned with the last one go, and so does the record
+ * of what they were planned from, so the next pass plans even when the host switched back.
+ */
 const choosePlanMode = (mode: CapturePlanMode): void => {
   planModeChoice = mode
   proposals = []
+  planInputs = ''
   try {
     storeValue(PLAN_MODE_KEY, JSON.stringify(mode))
   } catch (error) {

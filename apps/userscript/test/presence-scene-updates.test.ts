@@ -9,7 +9,12 @@ import { connectPresence, FakeWebSocket, SELF_SESSION } from './presence-socket.
 const painter = { wplaceUserId: 42, displayName: 'Mia' }
 const other = { wplaceUserId: 7, displayName: 'Other painter' }
 
-const planner = vi.hoisted(() => ({ plans: [] as PlannedProposal[], modes: [] as string[] }))
+const planner = vi.hoisted(() => ({
+  plans: [] as PlannedProposal[],
+  modes: [] as string[],
+  /** While set, a plan waits for it before answering, as a slow worker would. */
+  held: null as Promise<void> | null,
+}))
 
 setFlagsFromString('--expose-gc')
 const collect: () => void = runInNewContext('gc')
@@ -22,7 +27,9 @@ vi.mock('../src/wplace-account.js', () => ({
 vi.mock('../src/capture-planning.js', () => ({
   planProposals: async ({ mode }: { mode: string }) => {
     planner.modes.push(mode)
-    return planner.plans
+    const { plans } = planner
+    await planner.held
+    return plans
   },
 }))
 // A map looking at the arena's top-left corner, so the capture card shows and plans focus there.
@@ -239,6 +246,45 @@ it("locks in a proposal's wall and guard zones for the lobby", async () => {
   expect(sent(socket, 'capture-lock')).toEqual([
     { type: 'capture-lock', wall: top.wall, guardZones: [] },
   ])
+})
+
+/** A host planning in Balanced, whatever an earlier test saved. */
+const planningBalanced = async () => {
+  localStorage.removeItem('caelestis.capture-lobby.plan')
+  planner.modes = []
+  planner.held = null
+  return planning()
+}
+
+it('plans again when the host switches mode and back before the next pass', async () => {
+  await planningBalanced()
+  intent({ type: 'set-plan-mode', mode: 'safe' })
+  intent({ type: 'set-plan-mode', mode: 'balanced' })
+  expect(card().model?.proposals).toEqual([])
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(card().model?.proposals).toHaveLength(2)
+})
+
+it('drops a plan that finishes after the host chose another mode, and plans the new one', async () => {
+  const { top } = await planningBalanced()
+  let release = () => {}
+  planner.held = new Promise((done) => {
+    release = done
+  })
+  // A Safe pass starts and hangs; the host picks Max capture while it runs.
+  intent({ type: 'set-plan-mode', mode: 'safe' })
+  await vi.advanceTimersByTimeAsync(600)
+  expect(planner.modes).toEqual(['balanced', 'safe'])
+  intent({ type: 'set-plan-mode', mode: 'max-capture' })
+  planner.plans = [top]
+  planner.held = null
+  release()
+  await vi.advanceTimersByTimeAsync(0)
+  // The Safe walls never come back on screen, so they can't be locked in.
+  expect(card().model?.proposals).toEqual([])
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(planner.modes.at(-1)).toBe('max-capture')
+  expect(card().model?.proposals.map(({ id }) => id)).toEqual(['10,10:13,10'])
 })
 
 it('plans again with the plan mode the host picks, kept in their browser and not sent', async () => {
