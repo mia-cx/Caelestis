@@ -137,8 +137,10 @@ describe('the card collapsing to its bar', () => {
       canWatch: true,
     }
     const list = { ...counting, phase: 'list', collapsed: true, members: [], role: null } as const
-    expect(bar(render({ ...list, lobbies: [lobby] }))?.textContent).toContain('1 open')
-    expect(bar(render({ ...list, lobbies: [] }))?.textContent).toContain('None open')
+    // A lobby counting down is listed to watch, but isn't open.
+    const started = { ...lobby, id: 'two', started: true, canJoin: false }
+    expect(bar(render({ ...list, lobbies: [lobby, started] }))?.textContent).toContain('1 open')
+    expect(bar(render({ ...list, lobbies: [started] }))?.textContent).toContain('None open')
   })
 })
 

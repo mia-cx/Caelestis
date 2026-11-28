@@ -84,21 +84,33 @@
     { label: 'Kick', intent: { type: 'kick', id: member.id } },
   ]
   const watcherActions = (watcher: CaptureRunWatcher): MenuAction[] => [{ label: 'Kick', intent: { type: 'kick', id: watcher.id } }]
+  /** A row's name and actions, as the lobby stands now; none once nobody can act on it. */
+  const rowMenu = (id: string | null): { readonly name: string; readonly actions: readonly MenuAction[] } | null => {
+    const member = model.members.find((row) => row.id === id)
+    if (member !== undefined) return actsOn(member) ? { name: member.name, actions: memberActions(member) } : null
+    const watcher = model.watchers.find((row) => row.id === id)
+    return watcher !== undefined && actsOn(watcher) ? { name: watcher.name, actions: watcherActions(watcher) } : null
+  }
 
-  /** One menu serves every row: it holds the actions of the row whose button opened it. */
+  /** One menu serves every row: it shows the actions of the row whose button opened it. */
   const menuId = $props.id()
   let menu: HTMLDivElement
   let menuTrigger: HTMLButtonElement | null = null
-  let menuFor = $state<{ readonly id: string; readonly name: string; readonly actions: readonly MenuAction[] } | null>(null)
+  let menuFor = $state<string | null>(null)
   let menuOpen = $state(false)
+  const shownMenu = $derived(rowMenu(menuFor))
   let stopAnchor = (): void => {}
   const closeMenu = (restoreFocus = false): void => {
     if (menuOpen) menu.hidePopover()
     if (restoreFocus) menuTrigger?.focus()
   }
-  const toggleMenu = async (id: string, name: string, actions: readonly MenuAction[], trigger: HTMLButtonElement): Promise<void> => {
-    if (menuOpen && menuFor?.id === id) return closeMenu(true)
-    menuFor = { id, name, actions }
+  // A row that leaves, or that nobody can act on any more, takes its open menu with it.
+  $effect(() => {
+    if (menuOpen && shownMenu === null) closeMenu()
+  })
+  const toggleMenu = async (id: string, trigger: HTMLButtonElement): Promise<void> => {
+    if (menuOpen && menuFor === id) return closeMenu(true)
+    menuFor = id
     menuTrigger = trigger
     await tick()
     if (!menuOpen) menu.showPopover()
@@ -176,7 +188,9 @@
 
   /** The bar's line under the title: open lobbies, or the lobby's size and, once locked, readiness. */
   const summary = $derived.by(() => {
-    if (listing) return [model.lobbies.length === 0 ? 'None open' : `${model.lobbies.length} open`]
+    // Lobbies counting down are listed to watch, but aren't open.
+    const open = model.lobbies.filter((lobby) => !lobby.started).length
+    if (listing) return [open === 0 ? 'None open' : `${open} open`]
     // A place left empty is nobody in the lobby.
     const size = painters(model.members.filter((member) => !member.vacant).length)
     // The legs Start countdown waits on: guards and reserves don't hold it.
@@ -222,8 +236,8 @@
 {/snippet}
 
 <!-- A row's actions for whoever runs the lobby, in the shared menu. -->
-{#snippet more(id: string, name: string, actions: readonly MenuAction[])}
-  <Button label={`Actions for ${name}`} kind="ghost" size="compact" iconOnly popup="menu" popoverTarget={menuId} expanded={menuOpen && menuFor?.id === id} onclick={(event) => { event.preventDefault(); void toggleMenu(id, name, actions, event.currentTarget as HTMLButtonElement) }}><Icon name="kebab" size="0.875rem" /></Button>
+{#snippet more(id: string, name: string)}
+  <Button label={`Actions for ${name}`} kind="ghost" size="compact" iconOnly popup="menu" popoverTarget={menuId} expanded={menuOpen && menuFor === id} onclick={(event) => { event.preventDefault(); void toggleMenu(id, event.currentTarget as HTMLButtonElement) }}><Icon name="kebab" size="0.875rem" /></Button>
 {/snippet}
 
 <MenuStyles />
@@ -346,14 +360,14 @@
               {/if}
               {#if ordered(member) || actsOn(member) || (member.me && canWatch)}
                 <span class="order">
-                  {#if member.me && canWatch}<Button label="Watch" kind="ghost" size="compact" onclick={() => onIntent({ type: 'watch' })} />{/if}
+                  {#if member.me && canWatch}<Button label="Watch" kind="ghost" size="compact" iconOnly onclick={() => onIntent({ type: 'watch' })}><Icon name="eye" size="0.875rem" /></Button>{/if}
                   <!-- The closer keeps their place: their row doesn't move, and moves step over it. -->
                   {#if ordered(member)}
                     {@const place = movable.indexOf(member)}
                     <Button label={`Move ${member.name} up`} kind="ghost" size="compact" iconOnly disabled={place === 0} onclick={() => onIntent({ type: 'move', id: member.id, by: -1 })}><Icon name="expandLess" size="0.875rem" /></Button>
                     <Button label={`Move ${member.name} down`} kind="ghost" size="compact" iconOnly disabled={place === movable.length - 1} onclick={() => onIntent({ type: 'move', id: member.id, by: 1 })}><Icon name="expandMore" size="0.875rem" /></Button>
                   {/if}
-                  {#if actsOn(member)}{@render more(member.id, member.name, memberActions(member))}{/if}
+                  {#if actsOn(member)}{@render more(member.id, member.name)}{/if}
                 </span>
               {/if}
             </li>
@@ -366,14 +380,14 @@
           <h3 class="group" id="capture-run-watching">Watching ({model.watchers.length})</h3>
           <ul class="members" aria-labelledby="capture-run-watching">
             {#each model.watchers as watcher (watcher.id)}
-              <li class:me={watcher.me} class:tools={actsOn(watcher) || (watcher.me && gathering)}>
+              <li class:me={watcher.me}>
                 <span class="place"></span>
                 <span class="swatch" style:background-color={watcher.colour} aria-hidden="true"></span>
                 <span class="who"><span class="name" title={watcher.name}>{watcher.name}{#if watcher.me}<span class="you">· You</span>{/if}</span></span>
                 {#if (watcher.me && gathering) || actsOn(watcher)}
                   <span class="order">
                     {#if watcher.me && gathering}<Button label="Join" kind="ghost" size="compact" onclick={() => onIntent({ type: 'join' })} />{/if}
-                    {#if actsOn(watcher)}{@render more(watcher.id, watcher.name, watcherActions(watcher))}{/if}
+                    {#if actsOn(watcher)}{@render more(watcher.id, watcher.name)}{/if}
                   </span>
                 {/if}
               </li>
@@ -439,8 +453,8 @@
     {/if}
   </div>
 
-  <div bind:this={menu} id={menuId} class="row-menu caelestis-menu caelestis-dropdown" popover="auto" role="menu" aria-label={menuFor === null ? 'Actions' : `Actions for ${menuFor.name}`} tabindex="-1" onbeforetoggle={(event) => (menuOpen = event.newState === 'open')} onkeydown={menuKeydown}>
-    {#each menuFor?.actions ?? [] as action (action.label)}
+  <div bind:this={menu} id={menuId} class="row-menu caelestis-menu caelestis-dropdown" popover="auto" role="menu" aria-label={shownMenu === null ? 'Actions' : `Actions for ${shownMenu.name}`} tabindex="-1" onbeforetoggle={(event) => (menuOpen = event.newState === 'open')} onkeydown={menuKeydown}>
+    {#each shownMenu?.actions ?? [] as action (action.label)}
       <button class="caelestis-menu-item" class:danger={action.intent.type === 'kick'} type="button" role="menuitem" tabindex="-1" onclick={() => choose(action.intent)}>{action.label}</button>
     {/each}
   </div>
