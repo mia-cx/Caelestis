@@ -1,5 +1,7 @@
 import plannerSource from 'worker:capture-planner'
 import {
+  CAPTURE_PLAN_MODES,
+  type CapturePlanMode,
   type CaptureRun,
   type CaptureSettings,
   type CaptureTimingReport,
@@ -743,7 +745,8 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
     if (snapshot === null || planningFor !== bound) return
     // Plans hold a zone for each guard the lobby has now, which can be fewer than its setting.
     const guards = captureGuardCount(run)
-    const inputs = `${run.painters}|${guards}|${focus.x},${focus.y}|${snapshot.hash}`
+    const mode = savedPlanMode()
+    const inputs = `${run.painters}|${guards}|${mode}|${focus.x},${focus.y}|${snapshot.hash}`
     if (inputs === planInputs) {
       // The map came back unchanged after a failed read: the plan on screen stands again.
       if (message === PLANNING_FAILED) {
@@ -759,8 +762,10 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
       painters: run.painters,
       guards,
       focus,
+      mode,
     })
-    if (planningFor !== bound) return
+    // A plan for a mode the host has since left is stale: the next pass plans the new one.
+    if (planningFor !== bound || mode !== savedPlanMode()) return
     // Only a finished plan counts as done, so a failed one runs again on the next pass.
     planInputs = inputs
     proposalsRun = run.id
@@ -1011,6 +1016,7 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     leadMs: run === null ? saved.leadMs : captureLead(run),
     distribution: run?.distribution ?? saved.distribution,
     waitForReady: run === null ? saved.waitForReady : run.waitForReady === true,
+    planMode: savedPlanMode(),
     anchor:
       run !== null && run.startsAt !== null && mine >= 0 && isCaptureGuard(run, mine)
         ? anchor
@@ -1142,6 +1148,9 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       break
     case 'set-wait-for-ready':
       changeSettings(view, { waitForReady: intent.waitForReady })
+      break
+    case 'set-plan-mode':
+      choosePlanMode(intent.mode)
       break
     case 'set-ready':
       if (run !== null)
@@ -1302,6 +1311,41 @@ const saveLobbySettings = (change: Partial<CaptureSettings>): void => {
     } catch (error) {
       warn('could not save a capture lobby setting', String(error))
     }
+  }
+}
+
+/**
+ * How this browser plans walls, kept beside the lobby settings. Only the tab that plans reads it,
+ * so it is never sent: every member sees the wall locked in, not the mode that drew it.
+ */
+const PLAN_MODE_KEY = 'caelestis.capture-lobby.plan'
+
+/** The choice made in this tab, for when storage refuses it. */
+let planModeChoice: CapturePlanMode | null = null
+
+/** The plan mode as this painter last chose it, or balanced. */
+const savedPlanMode = (): CapturePlanMode => {
+  if (planModeChoice !== null) return planModeChoice
+  try {
+    const stored: unknown = JSON.parse(storedValue(PLAN_MODE_KEY) ?? 'null')
+    return CAPTURE_PLAN_MODES.find((mode) => mode === stored) ?? 'balanced'
+  } catch {
+    return 'balanced'
+  }
+}
+
+/**
+ * Plan with `mode` from now on. The proposals planned with the last one go, and so does the record
+ * of what they were planned from, so the next pass plans even when the host switched back.
+ */
+const choosePlanMode = (mode: CapturePlanMode): void => {
+  planModeChoice = mode
+  proposals = []
+  planInputs = ''
+  try {
+    storeValue(PLAN_MODE_KEY, JSON.stringify(mode))
+  } catch (error) {
+    warn('could not save the capture plan mode', String(error))
   }
 }
 

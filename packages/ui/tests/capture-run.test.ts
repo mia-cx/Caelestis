@@ -35,6 +35,7 @@ const counting = {
   leadMs: 10_000,
   distribution: 'even',
   waitForReady: false,
+  planMode: 'balanced',
   anchor: null,
   members: [ada, bea],
   watchers: [],
@@ -354,13 +355,31 @@ describe('whoever runs a lobby', () => {
     const settings = [...card.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find(
       (element) => element.textContent?.includes('Settings'),
     )
-    expect(settings?.textContent).toContain('2 painters · 1 guard · Reserve · 500 ms · 10 s')
+    expect(settings?.textContent).toContain(
+      'Balanced · 2 painters · 1 guard · Reserve · 500 ms · 10 s',
+    )
     const grid = card.querySelector<HTMLElement>(`#${settings?.getAttribute('aria-controls')}`)
     expect(grid?.hidden).toBe(true)
     settings?.click()
     flushSync()
     expect(settings?.getAttribute('aria-expanded')).toBe('true')
     expect(grid?.hidden).toBe(false)
+  })
+
+  it('chooses how proposals are planned, with a hint for the choice', () => {
+    const intents: CaptureRunIntent[] = []
+    const card = render({ ...gathering, planMode: 'safe' }, intents)
+    const plan = card.querySelector<HTMLElement>(
+      '[role="group"][aria-labelledby="capture-run-plan"]',
+    )
+    const pressed = plan?.querySelector('[aria-pressed="true"]')
+    expect(pressed?.textContent?.trim()).toBe('Safe')
+    expect(card.querySelector(`#${plan?.getAttribute('aria-describedby')}`)?.textContent).toBe(
+      'Pillars, so one cut costs one section.',
+    )
+    button(card, 'Max capture')?.click()
+    expect(intents).toEqual([{ type: 'set-plan-mode', mode: 'max-capture' }])
+    expect(button(render({ ...gathering, canRun: false }), 'Max capture')).toBeNull()
   })
 
   it('steps the stagger by 50 ms within its bounds until the countdown', () => {

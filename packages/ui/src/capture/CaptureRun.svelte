@@ -6,6 +6,7 @@
     MAX_CAPTURE_STAGGER_MS,
     MIN_CAPTURE_LEAD_MS,
     MIN_CAPTURE_STAGGER_MS,
+    type CapturePlanMode,
   } from '@caelestis/shared'
   import { tick } from 'svelte'
   import Button from '../foundations/Button.svelte'
@@ -23,6 +24,14 @@
     { id: 'even', label: 'Even' },
     { id: 'reserve', label: 'Reserve' },
   ] as const
+
+  /** How proposals trade ground for defence, with the hint shown under the choice. */
+  const PLANS = [
+    { id: 'max-capture', label: 'Max capture', hint: 'Encloses the most ground.' },
+    { id: 'balanced', label: 'Balanced', hint: 'Less ground, harder to win back.' },
+    { id: 'safe', label: 'Safe', hint: 'Pillars, so one cut costs one section.' },
+  ] as const satisfies readonly { id: CapturePlanMode; label: string; hint: string }[]
+  const plan = $derived(PLANS.find(({ id }) => id === model.planMode) ?? PLANS[1])
 
   /** Whole seconds left at which the countdown is announced; it stays silent in between. */
   const ANNOUNCED_SECONDS = [1, 2, 3, 5, 10] as const
@@ -225,6 +234,7 @@
   let settingsOpen = $state(false)
   const guards = (n: number): string => `${n} ${n === 1 ? 'guard' : 'guards'}`
   const settingsSummary = $derived([
+    plan.label,
     painters(model.painters),
     guards(model.guards),
     DISTRIBUTIONS.find(({ id }) => id === model.distribution)?.label ?? '',
@@ -316,6 +326,13 @@
             </span>
           </button>
           <div class="grid" id="capture-run-settings" hidden={!settingsOpen}>
+            <span class="label" id="capture-run-plan">Plan</span>
+            <div class="choices plans-choice" role="group" aria-labelledby="capture-run-plan" aria-describedby="capture-run-plan-hint">
+              {#each PLANS as option (option.id)}
+                <Button label={option.label} size="small" pressed={model.planMode === option.id} onclick={() => onIntent({ type: 'set-plan-mode', mode: option.id })} />
+              {/each}
+            </div>
+            <p class="hint" id="capture-run-plan-hint">{plan.hint}</p>
             <label for="capture-run-painters">Painters</label>
             <div class="stepper">
               <Button label="Fewer painters" kind="ghost" size="small" iconOnly disabled={model.painters <= 1} onclick={() => setPainters(model.painters - 1)}><Icon name="remove" /></Button>
@@ -557,6 +574,10 @@
   .grid .stepper output.wide { inline-size: 4.5rem; }
   .body[hidden], .grid[hidden] { display: none; }
   .stepper, .choices { display: flex; align-items: center; gap: 0.125rem; }
+  /* Three names don't fit the value column: the plan takes the full width, its hint under it. */
+  .grid :is(.plans-choice, .hint) { grid-column: 1 / -1; }
+  .plans-choice > :global(button) { flex: 1 1 auto; }
+  .hint { margin-block-start: -0.25rem; color: var(--caelestis-muted-text); font-size: 0.75rem; line-height: 1.3; }
   .switch { display: flex; align-items: center; min-block-size: 2rem; cursor: pointer; }
   .stepper input {
     inline-size: 3rem;

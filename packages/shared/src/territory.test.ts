@@ -3,8 +3,10 @@ import {
   type ArenaPixel,
   arenaToWorld,
   borderBoxPlanner,
+  CAPTURE_PLAN_MODES,
   CAPTURE_RECESS,
   type CapturePlan,
+  type CapturePlanMode,
   chamferWall,
   NO_TEAM,
   pairLines,
@@ -393,6 +395,151 @@ describe('borderBoxPlanner', () => {
     expect(
       borderBoxPlanner({ map: quadrantMap(), team: GREEN, painters: 1, guards: 0, charges: 2 }),
     ).toEqual([])
+  })
+})
+
+describe('borderBoxPlanner modes', () => {
+  // Green's straight top border at y 100, open ground in front of it.
+  const map = greenWhere(200, (_, y) => y >= 100)
+  const request = { map, team: GREEN, painters: 6, guards: 0, charges: 60 } as const
+  const best = (mode: CapturePlanMode): CapturePlan => {
+    const [plan] = borderBoxPlanner({ ...request, mode })
+    if (plan === undefined) throw new Error(`Expected a ${mode} plan`)
+    return plan
+  }
+
+  /** The least the plan keeps when an enemy takes any one pixel of its far side before it closes. */
+  const keptAfterOneCut = (plan: CapturePlan): number => {
+    const far = Math.min(...plan.wall.map(({ y }) => y))
+    const farSide = plan.wall.filter(({ y }) => y === far)
+    expect(farSide.length).toBeGreaterThan(0)
+    return Math.min(...farSide.map((cut) => simulateCapture(map, GREEN, plan, [cut]).gained))
+  }
+
+  it('gains at least as much with max capture as balanced, from the same budget', () => {
+    const max = simulateCapture(map, GREEN, best('max-capture'))
+    const balanced = simulateCapture(map, GREEN, best('balanced'))
+    expect(max.refused).toBe(0)
+    expect(max.gained).toBeGreaterThanOrEqual(balanced.gained)
+    expect(max.painted).toBeLessThanOrEqual(6 * 60)
+  })
+
+  it('keeps more territory with safe than balanced when one cut opens the far side', () => {
+    const safe = best('safe')
+    const balanced = best('balanced')
+    const painted = simulateCapture(map, GREEN, safe)
+    expect(painted.refused).toBe(0)
+    expect(painted.painted).toBeLessThanOrEqual(6 * 60)
+    // A cut anywhere on balanced's far side opens the whole claim; safe loses at most two sections.
+    expect(keptAfterOneCut(safe)).toBeGreaterThan(keptAfterOneCut(balanced) * 4)
+  })
+
+  /**
+   * Every safe plan around `focus` keeps at least a quarter of its enclosed ground whichever one
+   * pixel an enemy cuts before it closes.
+   */
+  const expectEveryCutLeavesGround = (map: TerritoryMap, focus: ArenaPixel, painters = 1) => {
+    const plans = borderBoxPlanner({
+      map,
+      team: GREEN,
+      painters,
+      guards: 0,
+      charges: 60,
+      focus,
+      mode: 'safe',
+    })
+    for (const plan of plans) {
+      const { painted, gained } = simulateCapture(map, GREEN, plan)
+      const toPaint = plan.wall.filter(({ x, y }) => map.owner[y * map.size + x] !== GREEN)
+      // What stays enclosed beyond the wall, which loses the one cut pixel.
+      const kept = toPaint.map(
+        (cut) => simulateCapture(map, GREEN, plan, [cut]).gained - (painted - 1),
+      )
+      expect(Math.min(...kept)).toBeGreaterThanOrEqual((gained - painted) / 4)
+    }
+    return plans
+  }
+
+  it('checks every safe wall it could propose, finding one that ranks twentieth in a notch', () => {
+    // A notch eleven columns wide and 61 deep in Green's border: the first safe wall that
+    // survives every single cut comes twentieth by enclosure.
+    const notch = greenWhere(150, (x, y) => y >= (x >= 88 && x <= 98 ? 131 : 70))
+    expect(expectEveryCutLeavesGround(notch, { x: 98, y: 103 }, 2).length).toBeGreaterThan(0)
+  })
+
+  it('tries narrower safe walls when every wall of the usual widths fails the cut check', () => {
+    // A spur of Green's and a deep notch near the focus: walls of the usual widths close but
+    // one cut opens them, and a narrow wall beside the spur survives.
+    const start = (x: number) => (x >= 26 && x <= 33 ? 1 : x === 41 ? 35 : 7)
+    const notched = greenWhere(60, (x, y) => y >= start(x))
+    const plans = expectEveryCutLeavesGround(notched, { x: 25, y: 2 })
+    expect(plans.length).toBeGreaterThan(0)
+  })
+
+  it('measures the quarter against the whole claim, a sealed pocket past the wall’s box included', () => {
+    // A chamber under Green's border, joined to the open ground by a three-pixel channel: a wall
+    // across the channel's mouth seals the chamber too, so a cut there loses far more than the
+    // ground near the wall.
+    const chamber = greenWhere(300, (_, y) => y >= 120)
+    const give = (x0: number, x1: number, y0: number, y1: number, owner: number) => {
+      for (let y = y0; y <= y1; y++)
+        for (let x = x0; x <= x1; x++) chamber.owner[y * 300 + x] = owner
+    }
+    give(4, 200, 132, 172, NO_TEAM)
+    give(12, 14, 120, 132, NO_TEAM)
+    give(12, 14, 135, 172, GREEN)
+    expect(expectEveryCutLeavesGround(chamber, { x: 12, y: 114 }, 2).length).toBeGreaterThan(0)
+  })
+
+  it('proposes no safe wall whose worst cut keeps under a quarter of the claim', () => {
+    // A deep pocket under one stretch of Green's border makes one section far larger than the
+    // others: a cut beside it opens most of the claim, though a sliver stays.
+    const pocket = greenWhere(200, (x, y) => y >= (x >= 60 && x < 80 ? 190 : 96))
+    expectEveryCutLeavesGround(pocket, { x: 62, y: 93 }, 3)
+  })
+
+  it('proposes no safe wall that one cut loses whole, in an inlet too narrow to split', () => {
+    const inlet = greenWhere(60, (x, y) => y >= (x >= 28 && x <= 30 ? 13 : 1))
+    expectEveryCutLeavesGround(inlet, { x: 29, y: 6 })
+  })
+
+  it('proposes no safe wall that one cut loses whole, where two inlets meet at one pixel', () => {
+    // Two narrow inlets either side of a one-pixel spur of Green's, with Blue along the top
+    // edge: the far side caps the spur, so a cut there opens both inlets at once.
+    const depth = (x: number) =>
+      x === 29 ? 2 : x >= 27 && x <= 32 ? 21 : x >= 22 && x <= 36 ? 9 : 25
+    const inlets = greenWhere(60, (x, y) => y >= depth(x))
+    for (let x = 0; x <= 29; x++) inlets.owner[x] = 0
+    expectEveryCutLeavesGround(inlets, { x: 28, y: 11 })
+  })
+
+  it('finds a wall on a frontage narrower than the budget, in every mode', () => {
+    // Green holds a 90 px wide corner of the full arena; 16 painters could pay for a far wider wall.
+    const corner = greenWhere(2000, (x, y) => x >= 1910 && y >= 1890)
+    const focus = { x: 1970, y: 1870 }
+    for (const mode of CAPTURE_PLAN_MODES) {
+      const [plan] = borderBoxPlanner({
+        map: corner,
+        team: GREEN,
+        painters: 16,
+        guards: 0,
+        charges: 60,
+        focus,
+        mode,
+      })
+      if (plan === undefined) throw new Error(`Expected a ${mode} plan`)
+      const outcome = simulateCapture(corner, GREEN, plan)
+      expect(outcome.refused).toBe(0)
+      expect(outcome.map.owner[focus.y * 2000 + focus.x]).toBe(GREEN)
+    }
+  })
+
+  it('paints a safe wall in order however the lobby cuts it into legs', () => {
+    const { wall } = best('safe')
+    for (const legs of [1, 2, 3, 6, 9]) {
+      const lines = pairLines(wall, legs, wall.length)
+      expect(simulateCapture(map, GREEN, { lines }).refused).toBe(0)
+    }
   })
 })
 
