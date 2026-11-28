@@ -3,6 +3,7 @@ import {
   captureEndsAt,
   captureSlot,
   TERRITORY_EVENT,
+  TERRITORY_TEAMS,
   uuidV7,
 } from '@caelestis/shared'
 import type { CaptureRunIntent, CaptureRunModel } from '@caelestis/ui/elements'
@@ -24,6 +25,29 @@ vi.mock('../src/event-team.js', () => ({
   installEventTeam: () => {},
 }))
 vi.mock('../src/capture-planning.js', () => ({ planProposals: async () => [] }))
+/** Hooks into Wplace's open draft and its Paint button, for tests that need them. */
+const native = vi.hoisted(() => ({
+  pixel: null as (() => number) | null,
+  presses: 0,
+}))
+vi.mock('../src/draft-pixels.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/draft-pixels.js')>()
+  return {
+    ...actual,
+    nativeDraftPixelAt: (...args: Parameters<typeof actual.nativeDraftPixelAt>) =>
+      native.pixel?.() ?? actual.nativeDraftPixelAt(...args),
+  }
+})
+vi.mock('../src/wplace-paint.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/wplace-paint.js')>()
+  return {
+    ...actual,
+    submitWorldPaintDraft: () => {
+      native.presses++
+      return actual.submitWorldPaintDraft()
+    },
+  }
+})
 const audio = vi.hoisted(() => ({ cues: [] as unknown[] }))
 vi.mock('../src/capture-cues.js', () => ({
   primeCaptureAudio: () => {},
@@ -556,5 +580,21 @@ describe('slots in countdowns on two servers, with Paint at my capture slot on',
     await vi.advanceTimersByTimeAsync(1_000)
     expect(timing(north)).toEqual([])
     expect(timing(south)).toEqual([])
+  })
+
+  it('presses nothing when the event ends while the slot scans the draft', async () => {
+    const { pastSlots } = await armedOnSouth()
+    native.presses = 0
+    // The draft holds the wall; scanning it runs past the event's end.
+    native.pixel = () => {
+      vi.setSystemTime(TERRITORY_EVENT.endsAt)
+      return TERRITORY_TEAMS[0].colour
+    }
+    try {
+      await pastSlots()
+    } finally {
+      native.pixel = null
+    }
+    expect(native.presses).toBe(0)
   })
 })

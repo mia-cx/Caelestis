@@ -1085,6 +1085,8 @@ const armSlot = (view: Shown): void => {
       void reportSlot(view, run.id, slot, Promise.resolve(skipped), late, wplaceRttMs)
       return
     }
+    // Scanning the draft takes time; the event can end during it, and then nothing is pressed.
+    if (!territoryEventLive(Date.now())) return
     const paint = timedPress(submitWorldPaintDraft)
     if (paint === null) message = 'Paint was not ready at your slot.'
     render()
