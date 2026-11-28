@@ -306,6 +306,30 @@ describe('hosting', () => {
     expect(model()).toMatchObject({ canRun: true })
   })
 
+  it('names the place its Ready is about, so one sent before a switch can’t land on the next', async () => {
+    const socket = await load()
+    const me = { sessionId: SELF_SESSION, painter, drafted: 0, joined: 1 }
+    const locked = { ...beas, members: [member('b')], waiting: [me], wall: [0, 0], cut: 1 }
+    await receive(socket, [locked])
+    await vi.advanceTimersByTimeAsync(1_000)
+    // Waiting, after everyone placed: the tab says it has no Ready button there.
+    expect(sent(socket, 'capture-ready')).toEqual([
+      { type: 'capture-ready', run: 'run', cut: 1, ready: false, place: 1 },
+    ])
+    // Switched into the first place, at the same cut.
+    await receive(socket, [
+      { ...locked, members: [{ ...me, ready: false }], waiting: [member('b')] },
+    ])
+    intent({ type: 'set-ready', ready: true })
+    expect(sent(socket, 'capture-ready').at(-1)).toEqual({
+      type: 'capture-ready',
+      run: 'run',
+      cut: 1,
+      ready: true,
+      place: 0,
+    })
+  })
+
   it('offers Take host to an administrator painting in a lobby they don’t host, and switches', async () => {
     let socket = await load()
     await receive(socket, [beas])

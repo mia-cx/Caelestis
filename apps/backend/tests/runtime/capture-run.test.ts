@@ -407,8 +407,11 @@ it('lets the host switch a waiting painter into a place, and an administrator ta
   // The host's leg and draft stay, with the same cut, so their report still counts.
   expect(lobby()?.members.map(({ drafted }) => drafted)).toEqual([0, 60])
   expect(lobby()?.cut).toBe(cut)
-  late.send({ type: 'capture-drafted', run: id, drafted: 60, cut })
+  // A Ready sent from where they waited is about a place they no longer hold.
+  late.send({ type: 'capture-ready', run: id, cut, ready: true, place: 2 })
+  late.send({ type: 'capture-drafted', run: id, drafted: 60, cut, place: 0 })
   await vi.waitFor(() => expect(lobby()?.members[0]?.drafted).toBe(60))
+  expect(lobby()?.members[0]?.ready).toBeUndefined()
 
   // A painter can't take host; the waiting administrator can.
   late.send({ type: 'capture-take-host' })

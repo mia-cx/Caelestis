@@ -1288,6 +1288,33 @@ describe('switching a place with a waiting painter', () => {
     expect(apply(gathering, switching(3, 2))).toBe(gathering)
   })
 
+  it('ignores a draft or Ready a painter sent for a place a switch has since taken them from', () => {
+    const admin = actor(9, 'admin')
+    let runs = apply(watch(lockedWithWaiting(), admin), switching(2, 5), admin)
+    // Painter 2 waits, then takes painter 3's leg, at the same cut.
+    runs = apply(runs, switching(3, 2), admin)
+    expect(order(runs)).toEqual([5, 2, 1, 4])
+    const { id: run, cut } = only(runs)
+    // Sent from their first place, which they no longer hold.
+    const stale = [
+      { type: 'capture-drafted', run, drafted: 30, cut, place: 0 },
+      { type: 'capture-ready', run, cut, ready: true, place: 0 },
+    ] as const satisfies readonly Event[]
+    for (const event of stale) expect(apply(runs, event, actor(2))).toBe(runs)
+    runs = report(runs, 5, 30)
+    runs = press(runs, 5)
+    expect(go(runs)).toBeNull()
+    // About the place they hold now, it counts; so does a report from a tab that names no place.
+    const now = apply(runs, { type: 'capture-drafted', run, drafted: 30, cut, place: 1 }, actor(2))
+    expect(drafted(now)[1]).toBe(30)
+    expect(
+      readies(apply(runs, { type: 'capture-ready', run, cut, ready: true, place: 1 }, actor(2)))[1],
+    ).toBe(true)
+    expect(
+      drafted(apply(runs, { type: 'capture-drafted', run, drafted: 30, cut }, actor(2)))[1],
+    ).toBe(30)
+  })
+
   it('waits for the next round once the countdown starts', () => {
     const runs = apply(lockedWithWaiting(), { type: 'capture-go' })
     const startsAt = only(runs).startsAt ?? 0

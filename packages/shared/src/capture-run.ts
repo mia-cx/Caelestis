@@ -302,6 +302,13 @@ export type CaptureClientEvent =
       readonly drafted: number
       readonly covered?: string
       readonly cut: number
+      /**
+       * The place the report is about: the sender's index in `captureEveryone` when they sent it.
+       * A switch moves a painter to another place without a re-cut, so the cut alone can't tell a
+       * report about their old leg from one about their new one; the server ignores a report about
+       * a place they no longer hold. Missing from tabs that predate it, whose reports count as before.
+       */
+      readonly place?: number
     }
   /**
    * Press or release Ready on cut `cut` of lobby `run`. A tab with a Ready button says so on its
@@ -313,6 +320,8 @@ export type CaptureClientEvent =
       readonly run: string
       readonly cut: number
       readonly ready: boolean
+      /** As on `capture-drafted`. */
+      readonly place?: number
     }
   | { readonly type: 'capture-go' }
   | { readonly type: 'capture-close' }

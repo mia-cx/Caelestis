@@ -196,9 +196,10 @@ const applyOwnEvent = (
         (entry) => entry.sessionId === sessionId && entry.left !== true,
       )
       const current = run.members[member]
-      // A report measured in another lobby, or before the last re-cut, is about a leg this member
-      // no longer has; a coverage that doesn't fit the wall says nothing about it.
-      if (current === undefined || event.run !== run.id || event.cut !== run.cut) return run
+      // A report measured in another lobby, before the last re-cut, or in a place a switch has
+      // since moved them from, is about a leg this member no longer has; a coverage that doesn't
+      // fit the wall says nothing about it.
+      if (current === undefined || !reportsOn(run, event, member)) return run
       const { drafted } = event
       const covered = isCaptureCoverage(run, event.covered) ? event.covered : current.covered
       if (current.drafted === drafted && current.covered === covered) return run
@@ -215,8 +216,7 @@ const applyOwnEvent = (
       const current = everyone[place]
       if (
         current === undefined ||
-        event.run !== run.id ||
-        event.cut !== run.cut ||
+        !reportsOn(run, event, place) ||
         run.startsAt !== null ||
         current.ready === event.ready
       )
@@ -338,6 +338,20 @@ const applyOwnEvent = (
       return captureReady(run) ? { ...run, startsAt: now + captureLead(run) } : run
   }
 }
+
+/**
+ * Whether a draft or Ready report is about the place its sender holds now, at index `place` in
+ * `captureEveryone`: sent in this lobby, on its current cut and, from a tab that names it, in that
+ * place.
+ */
+const reportsOn = (
+  run: CaptureRun,
+  report: { readonly run: string; readonly cut: number; readonly place?: number },
+  place: number,
+): boolean =>
+  report.run === run.id &&
+  report.cut === run.cut &&
+  (report.place === undefined || report.place === place)
 
 /** Whether a session paints in a lobby, rather than having left it once it finished. */
 const memberOf = (run: CaptureRun, sessionId: string): boolean =>
