@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.8.5
+
+### Patch Changes
+
+- 20af783: The territory event's Paint panel always shows Erase, without a Dangerous setting to turn on.
+
 ## 1.8.4
 
 ### Patch Changes
