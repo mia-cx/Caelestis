@@ -192,15 +192,19 @@ const sameDraft = (left: PresenceDraft | null, right: PresenceDraft | null): boo
 const sameRects = (left: readonly PresenceRect[], right: readonly PresenceRect[]): boolean =>
   left.length === right.length && left.every((rect, index) => sameRect(rect, right[index] ?? null))
 
-/** Messages sent in the last second, pruned; what the server's rate limit counts. */
-const recentSends = (connection: Connection, at = Date.now()): number[] => {
+/**
+ * Messages sent in the last second, pruned; what the server's rate limit counts. Stamped with the
+ * monotonic `localClock()`: a wall clock stepped backwards would make every earlier send look
+ * future, so none would age out and the outbox would stall for as long as the step.
+ */
+const recentSends = (connection: Connection, at = localClock()): number[] => {
   connection.sentAt = connection.sentAt.filter((sent) => at - sent < RATE_WINDOW_MS)
   return connection.sentAt
 }
 
 /** Milliseconds until the socket may send again: zero while it is under its budget. */
 const sendWait = (connection: Connection): number => {
-  const at = Date.now()
+  const at = localClock()
   const recent = recentSends(connection, at)
   return recent.length < SEND_BUDGET ? 0 : (recent[0] as number) + RATE_WINDOW_MS - at
 }
@@ -214,7 +218,7 @@ const send = (connection: Connection, event: PresenceClientEvent): boolean => {
   const socket = connection.socket
   if (socket === null || socket.readyState !== WebSocket.OPEN) return false
   if (sendWait(connection) > 0) return false
-  connection.sentAt.push(Date.now())
+  connection.sentAt.push(localClock())
   try {
     measureProfile('Presence send', () => {
       const payload = JSON.stringify(event)
@@ -321,7 +325,7 @@ const channels = (connection: Connection, at: number) => {
 const flush = (connection: Connection): void => {
   connection.flushTimer = null
   if (connection.socket?.readyState !== WebSocket.OPEN) return
-  const at = Date.now()
+  const at = localClock()
   const { viewport, draft, quickClaims, team } = channels(connection, at)
   const sendViewport = viewport.dirty && viewport.wait === 0
   const sendDraft = draft.dirty && draft.wait === 0
@@ -369,7 +373,7 @@ const flush = (connection: Connection): void => {
 const scheduleFlush = (connection: Connection): void => {
   if (connection.flushTimer !== null) return
   const wait = Math.min(
-    ...Object.values(channels(connection, Date.now())).map((channel) =>
+    ...Object.values(channels(connection, localClock())).map((channel) =>
       channel.dirty ? channel.wait : Number.POSITIVE_INFINITY,
     ),
   )
