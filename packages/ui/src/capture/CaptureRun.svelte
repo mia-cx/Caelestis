@@ -110,15 +110,26 @@
     readonly label: string
     readonly intent?: CaptureRunIntent
   }
-  const SWITCH = 'switch'
-  const switchTo = (member: CaptureRunMember, waiting: CaptureRunMember): CaptureRunIntent => ({ type: 'switch', id: member.id, waiting: waiting.id })
-  /** A place's switch: straight to the one painter waiting, or a choice between several. */
+  /** Switching in a waiting painter, keyed by them: their own choice, in the list or straight from the actions. */
+  const switchTo = (member: CaptureRunMember, waiting: CaptureRunMember): MenuAction => ({
+    key: waiting.id,
+    label: waiting.name,
+    intent: { type: 'switch', id: member.id, waiting: waiting.id },
+  })
+  /** Whether a row is a place whoever runs the lobby can switch a waiting painter into. */
+  const switchesIn = (member: CaptureRunMember): boolean => actsOn(member) && !member.waiting && switchable.length > 0
+  /**
+   * A place's switch: straight to the one painter waiting, or a choice between several. The straight
+   * one is that painter's, so it never passes to whoever waits once they're gone.
+   */
   const switchActions = (member: CaptureRunMember): MenuAction[] => {
-    if (member.waiting || switchable.length === 0) return []
+    if (!switchesIn(member)) return []
     const [only] = switchable
-    return switchable.length === 1 && only !== undefined
-      ? [{ key: SWITCH, label: `Switch with ${only.name}`, intent: switchTo(member, only) }]
-      : [{ key: SWITCH, label: 'Switch with…' }]
+    if (switchable.length === 1 && only !== undefined) {
+      const straight = switchTo(member, only)
+      return [{ ...straight, label: `Switch with ${straight.label}` }]
+    }
+    return [{ key: 'switch', label: 'Switch with…' }]
   }
   const act = (intent: CaptureRunIntent & { readonly id: string }, label: string): MenuAction => ({ key: intent.type, label, intent })
   /** What whoever runs the lobby can do to a member: their seat, hosting, watching, or out. A place left empty can only be filled. */
@@ -149,9 +160,8 @@
     const watcher = key?.section === 'watchers' ? model.watchers.find((row) => row.id === key.id) : undefined
     const row = member ?? watcher
     // The list of those waiting lasts only while the place still offers its switch.
-    const switches = member !== undefined && memberActions(member).some(({ key }) => key === SWITCH)
     const actions =
-      member !== undefined && picking ? (switches ? switchable.map((waiting) => ({ key: waiting.id, label: waiting.name, intent: switchTo(member, waiting) })) : [])
+      member !== undefined && picking ? (switchesIn(member) ? switchable.map((waiting) => switchTo(member, waiting)) : [])
       : member !== undefined ? memberActions(member)
       : watcher !== undefined ? watcherActions(watcher)
       : []

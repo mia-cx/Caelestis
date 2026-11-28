@@ -151,3 +151,32 @@ it('keeps focus on its painter when someone listed before them stops waiting', a
   expect(document.activeElement?.textContent).toBe('Cy')
   expect(menu?.hasAttribute(OPEN)).toBe(true)
 })
+
+it('closes a one-click switch, back to its row, once its painter is seated elsewhere', async () => {
+  const intents: unknown[] = []
+  const dan = row('d', 'Dan')
+  const props = $state({
+    model: lobby([ada, bea, dan, wren]),
+    onIntent: (intent: unknown) => intents.push(intent),
+  })
+  const target = document.body.appendChild(document.createElement('div'))
+  mounted.push(mount(CaptureRun, { target, props }))
+  flushSync()
+  const trigger = target.querySelector<HTMLButtonElement>('button[aria-label="Actions for Ada"]')
+  trigger?.click()
+  await tick()
+  const menu = target.querySelector<HTMLElement>('[role="menu"]')
+  expect(document.activeElement?.textContent).toBe('Switch with Wren')
+  // Another administrator switched Wren into Dan's place: Dan is now the one waiting.
+  props.model = lobby([
+    ada,
+    bea,
+    { ...wren, waiting: false, length: 40 },
+    { ...dan, waiting: true, length: 0 },
+  ])
+  flushSync()
+  // Never left on Switch with Dan, where Enter would seat someone the host didn't choose.
+  expect(document.activeElement).toBe(trigger)
+  expect(menu?.hasAttribute(OPEN)).toBe(false)
+  expect(intents).toEqual([])
+})
