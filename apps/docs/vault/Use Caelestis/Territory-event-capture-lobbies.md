@@ -25,7 +25,7 @@ Centre the map just outside your team's border where you want the wall. Proposal
 
 | Setting | What to choose |
 | --- | --- |
-| **Plan** | **Max capture** encloses the most ground for your painters' charges. **Balanced**, the default, gives up a little ground for walls that are harder to take back. **Safe** adds pillars from the wall's far side back to your territory, so an enemy who cuts the far side opens one section instead of the whole claim; pillars cost pixels, so the claim is smaller. |
+| **Plan** | **Max capture** encloses the most ground for your painters' charges. **Balanced**, the default, gives up a little ground for walls that are harder to take back. **Safe** adds pillars from the wall's far side back to your territory, so an enemy who cuts the far side opens one section instead of the whole claim. Safe only proposes a wall that keeps at least a quarter of its claim after the worst single cut. Pillars cost pixels, so the claim is smaller. |
 | **Painters** | Size the proposed wall for 1–16 painters. This isn't a limit on who can join. |
 | **Anchor guards** | Assign up to half the lobby, rounded down, to protect the wall ends. One guard covers both ends; additional guards alternate ends and have separate zones. |
 | **Legs** | **Even** divides the wall among all non-guards. **Reserve** uses the fewest painters who can cover it; the rest stand by without a leg or slot. |

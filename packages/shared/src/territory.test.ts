@@ -434,25 +434,47 @@ describe('borderBoxPlanner modes', () => {
     expect(keptAfterOneCut(safe)).toBeGreaterThan(keptAfterOneCut(balanced) * 4)
   })
 
-  /** Every safe plan around `focus` keeps enclosed ground whichever one pixel an enemy cuts. */
-  const expectEveryCutLeavesGround = (map: TerritoryMap, focus: ArenaPixel): void => {
+  /**
+   * Every safe plan around `focus` keeps at least a quarter of its enclosed ground whichever one
+   * pixel an enemy cuts before it closes.
+   */
+  const expectEveryCutLeavesGround = (map: TerritoryMap, focus: ArenaPixel, painters = 1) => {
     const plans = borderBoxPlanner({
       map,
       team: GREEN,
-      painters: 1,
+      painters,
       guards: 0,
       charges: 60,
       focus,
       mode: 'safe',
     })
     for (const plan of plans) {
-      const { painted } = simulateCapture(map, GREEN, plan)
+      const { painted, gained } = simulateCapture(map, GREEN, plan)
       const toPaint = plan.wall.filter(({ x, y }) => map.owner[y * map.size + x] !== GREEN)
-      const kept = toPaint.map((cut) => simulateCapture(map, GREEN, plan, [cut]).gained)
-      // Whatever the enemy cuts, some enclosed ground stays beyond the wall's own pixels.
-      expect(Math.min(...kept)).toBeGreaterThan(painted)
+      // What stays enclosed beyond the wall, which loses the one cut pixel.
+      const kept = toPaint.map(
+        (cut) => simulateCapture(map, GREEN, plan, [cut]).gained - (painted - 1),
+      )
+      expect(Math.min(...kept)).toBeGreaterThanOrEqual((gained - painted) / 4)
     }
+    return plans
   }
+
+  it('tries narrower safe walls when every wall of the usual widths fails the cut check', () => {
+    // A spur of Green's and a deep notch near the focus: walls of the usual widths close but
+    // one cut opens them, and a narrow wall beside the spur survives.
+    const start = (x: number) => (x >= 26 && x <= 33 ? 1 : x === 41 ? 35 : 7)
+    const notched = greenWhere(2000, (x, y) => y >= start(x))
+    const plans = expectEveryCutLeavesGround(notched, { x: 25, y: 2 })
+    expect(plans.length).toBeGreaterThan(0)
+  })
+
+  it('proposes no safe wall whose worst cut keeps under a quarter of the claim', () => {
+    // A deep pocket under one stretch of Green's border makes one section far larger than the
+    // others: a cut beside it opens most of the claim, though a sliver stays.
+    const pocket = greenWhere(200, (x, y) => y >= (x >= 60 && x < 80 ? 190 : 96))
+    expectEveryCutLeavesGround(pocket, { x: 62, y: 93 }, 3)
+  })
 
   it('proposes no safe wall that one cut loses whole, in an inlet too narrow to split', () => {
     const inlet = greenWhere(60, (x, y) => y >= (x >= 28 && x <= 30 ? 13 : 1))
