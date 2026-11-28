@@ -160,7 +160,7 @@ interface Armed {
 let armed: Armed | null = null
 /** When this tab last reported its drafted count, so drafting never floods the socket. */
 let draftedSentAt = Number.NEGATIVE_INFINITY
-/** The place, as server, lobby, session and cut, this tab last said has a Ready button. */
+/** The place, as server, lobby, session, cut and seat, this tab last said has a Ready button. */
 let readySaid: string | null = null
 let teamTriedAt = Number.NEGATIVE_INFINITY
 let joinedRun: string | null = null
@@ -1693,7 +1693,8 @@ const tick = (): void => {
     // still takes this tab for one without the button. A server that predates Ready ignores it,
     // and the button stays hidden.
     const placed = ownEntry(view)
-    const said = `${view.server.url}:${run.id}:${view.sessionId}:${run.cut}`
+    // Keyed by seat too: a switch out and back can drop an announcement sent from the old seat.
+    const said = `${view.server.url}:${run.id}:${view.sessionId}:${run.cut}:${placed?.seat ?? 0}`
     // A watcher has no place to say it of.
     if (
       placed !== undefined &&

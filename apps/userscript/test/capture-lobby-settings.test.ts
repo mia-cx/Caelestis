@@ -58,9 +58,10 @@ afterEach(() => {
 /** A page load: stored settings read, then a painter connected to an event server. */
 const load = async (scope: 'report' | 'admin' = 'report') => {
   ;(await import('../src/settings.js')).loadState()
-  const connected = await connectPresence({ capture: 1, scope, canWrite: true })
+  // An hour into the event, from before the socket sends anything.
+  const now = TERRITORY_EVENT.startsAt + 3_600_000
+  const connected = await connectPresence({ capture: 1, scope, canWrite: true, now })
   dispose = connected.dispose
-  vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
   const { installCaptureRuns } = await import('../src/capture-runs.js')
   installCaptureRuns()
   return connected.socket
@@ -328,6 +329,26 @@ describe('hosting', () => {
       ready: true,
       seat: 1,
     })
+  })
+
+  it('says again that it has a Ready button when switched out and back before the server heard it', async () => {
+    const socket = await load()
+    const me = { sessionId: SELF_SESSION, painter, drafted: 0, joined: 1, seat: 1 }
+    const locked = { ...beas, members: [me, member('b')], wall: [0, 0, 1, 0], cut: 1 }
+    await receive(socket, [locked])
+    await vi.advanceTimersByTimeAsync(1_000)
+    const said = (seat: number) => ({
+      type: 'capture-ready',
+      run: 'run',
+      cut: 1,
+      ready: false,
+      seat,
+    })
+    expect(sent(socket, 'capture-ready')).toEqual([said(1)])
+    // Switched out and back at the same cut: the server dropped that word as from seat 1.
+    await receive(socket, [{ ...locked, members: [{ ...me, seat: 3 }, member('b')] }])
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(sent(socket, 'capture-ready')).toEqual([said(1), said(3)])
   })
 
   it('offers Take host to an administrator painting in a lobby they don’t host, and switches', async () => {
