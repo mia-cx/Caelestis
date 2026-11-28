@@ -139,12 +139,19 @@ let proposals: readonly Proposal[] = []
 let message: string | undefined
 let element: CaelestisElement<'caelestis-capture-run'> | null = null
 let timer: ReturnType<typeof setInterval> | null = null
+/** An armed slot: its server, the run, place and start it was armed for, and what cancels it. */
+interface Armed {
+  readonly server: string
+  readonly key: string
+  readonly disarm: () => void
+}
+
 /**
- * Each server's armed slot, by server: the run, place and start it was armed for, and what cancels
- * its beeps and Paint. A slot is this tab's on its own server, whichever lobby the card shows, and
- * is cancelled only once the tab no longer holds that place there.
+ * The one slot this tab is armed for. A tab has one native draft, and Paint submits all of it, so
+ * it serves one wall at a time: the first slot armed keeps the tab, whichever lobby the card shows,
+ * until it fires or the tab no longer holds its place. Only then may the next slot arm.
  */
-const armed = new Map<string, { readonly key: string; readonly disarm: () => void }>()
+let armed: Armed | null = null
 /** When this tab last reported its drafted count, so drafting never floods the socket. */
 let draftedSentAt = Number.NEGATIVE_INFINITY
 /** The place, as server, lobby, session and cut, this tab last said has a Ready button. */
@@ -973,30 +980,49 @@ const slotKey = (view: Shown): string | null => {
   return `${view.server.url}:${run.id}:${mine}:${run.startsAt}`
 }
 
-/** Cancel the armed slots of places this tab no longer holds, or all of them. */
-const disarmLeft = (all = false): void => {
-  const views = eventViews()
-  for (const [server, { key, disarm }] of armed) {
-    const view = views.find((shown) => shown.server.url === server)
-    if (all || view === undefined || slotKey(view) !== key) disarm()
-  }
+/**
+ * When this painter's slot in a view's lobby comes, on this tab's clock, while it is still ahead
+ * on a server clock this tab knows; null otherwise.
+ */
+const slotAhead = (view: Shown): number | null => {
+  const { run } = view
+  if (run === null || slotKey(view) === null) return null
+  const slot = captureSlot(run, memberIndex(view))
+  const at = slot === null ? null : localTime(view, slot)
+  return at !== null && at > localClock() ? at : null
 }
+
+/** Cancel the armed slot if this tab no longer holds its place, or in any case with `all`. */
+const disarmLeft = (all = false): void => {
+  if (armed === null) return
+  const { server, key, disarm } = armed
+  const view = eventViews().find((shown) => shown.server.url === server)
+  if (all || view === undefined || slotKey(view) !== key) disarm()
+}
+
+/**
+ * With Paint at my capture slot on, whether this painter's slot in a view's lobby is still ahead
+ * while this tab is armed for their slot in another: it presses Paint for that one alone.
+ */
+const pressesElsewhere = (view: Shown): boolean =>
+  autoPaintOn() && armed !== null && armed.server !== view.server.url && slotAhead(view) !== null
 
 /**
  * Arm this painter's slot: schedule the beeps, and at the slot press Paint if the switch is on
  * then. A timeout wakes it shortly before and it waits out the rest precisely, because timers in a
  * busy page fire late. At the deadline it checks again that this painter still holds the place on
  * that server, whichever lobby the card shows, and that the switch is on, and skips a slot a
- * suspended tab woke too late for.
+ * suspended tab woke too late for. Once it has fired, the tab is free to arm the next slot.
  */
-const armSlot = (view: Shown, run: CaptureRun, index: number): void => {
+const armSlot = (view: Shown): void => {
   const server = view.server.url
   const key = slotKey(view)
-  if (key === null || armed.get(server)?.key === key) return
+  const { run } = view
+  if (key === null || run === null || armed !== null) return
+  const index = memberIndex(view)
   const slot = captureSlot(run, index)
   const at = slot === null ? null : localTime(view, slot)
   if (slot === null || at === null) return
-  armed.get(server)?.disarm()
   const lead = captureLead(run)
   const go = run.startsAt === null ? null : localTime(view, run.startsAt - lead)
   const silenceCues = scheduleCaptureCues(slotCues(at, go ?? at - lead))
@@ -1005,7 +1031,9 @@ const armSlot = (view: Shown, run: CaptureRun, index: number): void => {
       // Spin out the last few milliseconds; the page is about to paint anyway.
     }
     const now = eventViews().find((shown) => shown.server.url === server)
-    const still = armed.get(server)?.key === key && now !== undefined && slotKey(now) === key
+    const still = armed === entry && now !== undefined && slotKey(now) === key
+    // This slot is behind the tab now; its beeps have played out, and the next slot may arm.
+    if (armed === entry) armed = null
     if (!still || !autoPaintOn()) return
     const clickedAt = localClock()
     const late = clickedAt - at
@@ -1038,15 +1066,16 @@ const armSlot = (view: Shown, run: CaptureRun, index: number): void => {
     void reportSlot(view, run.id, slot, paint, late, wplaceRttMs)
   }
   const timeout = setTimeout(fire, Math.max(0, at - localClock() - SPIN_MS))
-  const entry = {
+  const entry: Armed = {
+    server,
     key,
     disarm: () => {
       clearTimeout(timeout)
       silenceCues()
-      if (armed.get(server) === entry) armed.delete(server)
+      if (armed === entry) armed = null
     },
   }
-  armed.set(server, entry)
+  armed = entry
 }
 
 const phaseOf = (view: Shown | null): CaptureRunModel['phase'] => {
@@ -1091,6 +1120,7 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     canShowLine: getMap() !== null,
     servers,
     named: views.length > 1,
+    pressesElsewhere: run !== null && pressesElsewhere(view),
     server: run === null ? null : currentLabel(view),
     painters: run?.painters ?? saved.painters,
     maxPainters: MAX_CAPTURE_PAINTERS,
@@ -1467,17 +1497,19 @@ const ensureElement = (): CaelestisElement<'caelestis-capture-run'> => {
 }
 
 /**
- * Arm this painter's slot on every server whose countdown holds one, whichever lobby the card
- * shows, syncing first with each server whose clock this tab doesn't know yet, as one that just
- * reconnected: a slot is armed on its own server's clock.
+ * Sync with every server whose countdown holds this painter's slot and whose clock this tab doesn't
+ * know yet, as one that just reconnected, whichever lobby the card shows. While no slot is armed,
+ * arm the earliest one still ahead on its own server's clock; another countdown waits its turn.
  */
-const armEverySlot = (): void => {
-  for (const view of eventViews()) {
-    const { run } = view
-    if (run?.startsAt == null || slotKey(view) === null) continue
-    if (view.clockOffset === null) syncCaptureClock(view.server)
-    else armSlot(view, run, memberIndex(view))
-  }
+const armNextSlot = (): void => {
+  const held = eventViews().filter((view) => slotKey(view) !== null)
+  for (const view of held) if (view.clockOffset === null) syncCaptureClock(view.server)
+  if (armed !== null) return
+  const next = held
+    .map((view) => ({ view, at: slotAhead(view) }))
+    .filter((slot): slot is { view: Shown; at: number } => slot.at !== null)
+    .sort((a, b) => a.at - b.at)[0]
+  if (next !== undefined) armSlot(next.view)
 }
 
 /** Keep the member's readiness, clock and slot current; runs while the card is shown. */
@@ -1527,7 +1559,7 @@ const tick = (): void => {
       }
     }
   }
-  armEverySlot()
+  armNextSlot()
   syncPlanning()
   watchAnchor(view, run, view === null ? -1 : memberIndex(view))
   if (view !== null) {

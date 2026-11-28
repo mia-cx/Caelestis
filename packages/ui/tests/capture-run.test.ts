@@ -32,6 +32,7 @@ const counting = {
   canShowLine: true,
   servers: [],
   named: false,
+  pressesElsewhere: false,
   server: null,
   painters: 2,
   maxPainters: 8,
@@ -175,6 +176,16 @@ describe('capture lobby countdown', () => {
     expect(slot.querySelector('[role="status"]')?.textContent).toContain('Paint now')
     expect(slot.querySelector('.big')?.textContent).toBe('00:00.000')
   })
+})
+
+it('says on this painter’s own row when this tab presses Paint for their slot in another lobby', () => {
+  const row = (model: CaptureRunModel) =>
+    [...render(model).querySelectorAll('.members li')].map((li) => li.textContent)
+  expect(row({ ...counting, pressesElsewhere: true })).toEqual([
+    expect.not.stringContaining('No auto-paint'),
+    expect.stringContaining('No auto-paint'),
+  ])
+  expect(row(counting).join()).not.toContain('No auto-paint')
 })
 
 it("gives a reserve no steps to reach a leg they don't have", () => {

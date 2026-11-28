@@ -65,6 +65,8 @@
         : member.ready === 'no-button' && model.waitForReady
           ? 'No Ready button'
           : '',
+      // This tab presses Paint for its slot in another lobby; this one it leaves to the painter.
+      member.me && model.pressesElsewhere ? 'No auto-paint' : '',
     ].filter(Boolean)
   /** This painter's Ready, while they paint at a slot and their tab's lobby has Ready; else null. */
   const myReady = $derived.by(() => {
