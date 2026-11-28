@@ -1,5 +1,5 @@
-import { flushSync, mount, unmount } from 'svelte'
-import { afterEach, describe, expect, it } from 'vitest'
+import { flushSync, mount, tick, unmount } from 'svelte'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import CaptureRun from '../src/capture/CaptureRun.svelte'
 import type { CaptureRunIntent, CaptureRunMember, CaptureRunModel } from '../src/capture/model.js'
 
@@ -37,6 +37,7 @@ const counting = {
   waitForReady: false,
   anchor: null,
   members: [ada, bea],
+  watchers: [],
   role: 'painter',
   proposals: [],
   locked: true,
@@ -71,6 +72,32 @@ const button = (card: HTMLElement, label: string) =>
     (element) => (element.getAttribute('aria-label') ?? element.textContent?.trim()) === label,
   ) ?? null
 
+// Happy DOM has no top layer; real popover placement is a browser contract.
+const showPopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover')
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'showPopover', { configurable: true, value() {} })
+})
+afterAll(() => {
+  if (showPopover !== undefined)
+    Object.defineProperty(HTMLElement.prototype, 'showPopover', showPopover)
+  else Reflect.deleteProperty(HTMLElement.prototype, 'showPopover')
+})
+
+/** Open a row's actions from its menu button, and read the menu's choices. */
+const actionsFor = async (card: HTMLElement, name: string) => {
+  button(card, `Actions for ${name}`)?.click()
+  await tick()
+  const menu = card.querySelector(`[role="menu"][aria-label="Actions for ${name}"]`)
+  return [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map((item) => item.textContent)
+}
+
+/** Pick one of a row's actions from its menu. */
+const choose = async (card: HTMLElement, name: string, action: string) => {
+  await actionsFor(card, name)
+  const items = card.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')
+  ;[...items].find((item) => item.textContent === action)?.click()
+}
+
 describe('the card collapsing to its bar', () => {
   const bar = (card: HTMLElement) =>
     card.querySelector<HTMLButtonElement>('h2 button[aria-expanded]') ?? null
@@ -101,7 +128,14 @@ describe('the card collapsing to its bar', () => {
   })
 
   it('counts the open lobbies in the list', () => {
-    const lobby = { id: 'one', name: 'Ada', members: 3, canJoin: true }
+    const lobby = {
+      id: 'one',
+      name: 'Ada',
+      members: 3,
+      started: false,
+      canJoin: true,
+      canWatch: true,
+    }
     const list = { ...counting, phase: 'list', collapsed: true, members: [], role: null } as const
     expect(bar(render({ ...list, lobbies: [lobby] }))?.textContent).toContain('1 open')
     expect(bar(render({ ...list, lobbies: [] }))?.textContent).toContain('None open')
@@ -148,12 +182,16 @@ describe('the lobby list', () => {
     members: [],
     role: null,
     lobbies: [
-      { id: 'one', name: 'Ada', members: 3, canJoin: true },
-      { id: 'two', name: 'Cy', members: 1, canJoin: false },
+      { id: 'one', name: 'Ada', members: 3, started: false, canJoin: true, canWatch: true },
+      { id: 'two', name: 'Cy', members: 1, started: false, canJoin: false, canWatch: false },
     ],
   } satisfies CaptureRunModel
+  const joinButton = (row: Element | undefined) =>
+    [...(row?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.startsWith('Join'))
+  const watchButton = (row: Element | undefined) =>
+    [...(row?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.startsWith('Watch'))
 
-  it('joins a lobby from its row, and opens a new one for a painter who can write', () => {
+  it('joins or watches a lobby from its row, and opens a new one for a painter who can write', () => {
     const intents: CaptureRunIntent[] = []
     const card = render(listing, intents)
     const rows = [...card.querySelectorAll('.lobbies li')]
@@ -161,13 +199,77 @@ describe('the lobby list', () => {
       expect.stringContaining('3 painters'),
       expect.stringContaining('1 painter'),
     ])
-    rows[0]?.querySelector('button')?.click()
-    expect(intents).toEqual([{ type: 'join', id: 'one' }])
-    expect(rows[1]?.querySelector('button')?.disabled).toBe(true)
+    joinButton(rows[0])?.click()
+    watchButton(rows[0])?.click()
+    expect(intents).toEqual([
+      { type: 'join', id: 'one' },
+      { type: 'watch', id: 'one' },
+    ])
+    expect(joinButton(rows[1])?.disabled).toBe(true)
+    expect(watchButton(rows[1])?.disabled).toBe(true)
     button(card, 'New lobby')?.click()
     expect(intents.at(-1)).toEqual({ type: 'open' })
 
     expect(button(render({ ...listing, canOpen: false }), 'New lobby')).toBeNull()
+  })
+
+  it('offers a lobby counting down to watch alone', () => {
+    const started = {
+      id: 'go',
+      name: 'Di',
+      members: 4,
+      started: true,
+      canJoin: false,
+      canWatch: true,
+    }
+    const row = render({ ...listing, lobbies: [started] }).querySelector('.lobbies li') ?? undefined
+    expect(row?.textContent).toContain('4 painters · Started')
+    expect(joinButton(row)).toBeUndefined()
+    expect(watchButton(row)?.disabled).toBe(false)
+  })
+})
+
+describe('watching', () => {
+  const wren = { id: 'w', name: 'Wren', colour: 'green', me: false }
+  const viewer = {
+    ...counting,
+    phase: 'gathering',
+    members: [ada, { ...bea, me: false }],
+    role: null,
+  } as const
+
+  it('steps a painter back to watch from their own row, unless they paint alone or it counts down', () => {
+    const intents: CaptureRunIntent[] = []
+    button(render(gathering, intents), 'Watch')?.click()
+    expect(intents).toEqual([{ type: 'watch' }])
+    expect(button(render({ ...gathering, members: [bea] }), 'Watch')).toBeNull()
+    expect(button(render(counting), 'Watch')).toBeNull()
+  })
+
+  it('lists who watches apart from the paint order, and joins this painter from their row', () => {
+    const intents: CaptureRunIntent[] = []
+    const card = render(
+      { ...viewer, watchers: [wren, { ...wren, id: 'me', name: 'Me', me: true }] },
+      intents,
+    )
+    const group = card.querySelector('[aria-labelledby="capture-run-watching"]')
+    expect(card.querySelector('#capture-run-watching')?.textContent).toBe('Watching (2)')
+    expect(
+      [...(group?.querySelectorAll('li') ?? [])].map((row) => row.textContent?.trim()),
+    ).toEqual(['Wren', expect.stringContaining('Me· You')])
+    // Nobody watching counts toward the lobby's painters.
+    expect(card.querySelector('h2 button')?.textContent).toContain('2 painters')
+    button(card, 'Join')?.click()
+    expect(intents).toEqual([{ type: 'join' }])
+  })
+
+  it('lets a watcher leave mid-countdown, where a painter can’t', () => {
+    const me = { ...wren, me: true }
+    expect(
+      button(render({ ...viewer, phase: 'countdown', watchers: [me] }), 'Leave'),
+    ).not.toBeNull()
+    expect(button(render({ ...viewer, phase: 'countdown', watchers: [me] }), 'Join')).toBeNull()
+    expect(button(render(counting), 'Leave')).toBeNull()
   })
 })
 
@@ -384,22 +486,50 @@ describe('whoever runs a lobby', () => {
     expect(button(card, 'Move Gil down')?.disabled).toBe(true)
   })
 
-  it('lets the host give the closing leg to any other member, and painters not at all', () => {
-    const members = [ada, { ...bea, closes: true }, { ...ada, id: 'g', name: 'Gil', guard: true }]
+  it('lets the host give the closing leg to any other member, and painters not at all', async () => {
+    const members = [
+      ada,
+      { ...bea, me: false, closes: true },
+      { ...ada, id: 'g', name: 'Gil', guard: true },
+    ]
     const intents: CaptureRunIntent[] = []
     const card = render({ ...gathering, guards: 1, members }, intents)
-    expect(button(card, 'Give Bea the closing leg')).toBeNull()
-    button(card, 'Give Ada the closing leg')?.click()
-    button(card, 'Give Gil the closing leg')?.click()
+    expect(await actionsFor(card, 'Bea')).not.toContain('Give closing leg')
+    await choose(card, 'Ada', 'Give closing leg')
+    await choose(card, 'Gil', 'Give closing leg')
     expect(intents).toEqual([
       { type: 'closer', id: 'a' },
       { type: 'closer', id: 'g' },
     ])
     const painter = render({ ...gathering, canRun: false, members })
-    expect(button(painter, 'Give Ada the closing leg')).toBeNull()
+    expect(button(painter, 'Actions for Ada')).toBeNull()
   })
 
-  it('shows an empty place as left and a late joiner as waiting, with nothing to change on either', () => {
+  it('kicks anyone else, moves a member to watching, and makes them host, from their row', async () => {
+    const watcher = { id: 'w', name: 'Wren', colour: 'green', me: false }
+    const intents: CaptureRunIntent[] = []
+    const card = render({ ...gathering, watchers: [watcher] }, intents)
+    expect(await actionsFor(card, 'Ada')).toEqual([
+      'Give closing leg',
+      'Make host',
+      'Move to watching',
+      'Kick',
+    ])
+    await choose(card, 'Ada', 'Make host')
+    await choose(card, 'Ada', 'Move to watching')
+    expect(await actionsFor(card, 'Wren')).toEqual(['Kick'])
+    await choose(card, 'Wren', 'Kick')
+    expect(intents).toEqual([
+      { type: 'make-host', id: 'a' },
+      { type: 'sideline', id: 'a' },
+      { type: 'kick', id: 'w' },
+    ])
+    // Never on this painter's own row, and nobody's while the countdown runs.
+    expect(button(card, 'Actions for Bea')).toBeNull()
+    expect(button(render({ ...counting, canRun: true }), 'Actions for Ada')).toBeNull()
+  })
+
+  it('shows an empty place as left and a late joiner as waiting, with no seat to change on either', async () => {
     const members = [
       { ...ada, drafted: 0, vacant: true },
       { ...bea, closes: true },
@@ -412,10 +542,9 @@ describe('whoever runs a lobby', () => {
     expect(rows[2]?.textContent).toContain('Waiting')
     // The bar counts who is in the lobby: the empty place is nobody.
     expect(card.querySelector('h2 button')?.textContent).toContain('2 painters')
-    for (const name of ['Ada', 'Wren']) {
-      expect(button(card, `Give ${name} the closing leg`)).toBeNull()
-      expect(button(card, `Move ${name} up`)).toBeNull()
-    }
+    expect(button(card, 'Actions for Ada')).toBeNull()
+    expect(await actionsFor(card, 'Wren')).not.toContain('Give closing leg')
+    for (const name of ['Ada', 'Wren']) expect(button(card, `Move ${name} up`)).toBeNull()
   })
 })
 

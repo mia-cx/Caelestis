@@ -13,6 +13,8 @@ A capture lobby helps your team paint a wall in one timed sequence. Each painter
 2. Move the map over the event arena. The lobby card appears near the top left only while the event is live and the arena is in view.
 3. Lobbies are listed largest first, by their host's name and painter count. Choose **Join** before a lobby's countdown starts. You can be in one lobby at a time.
 
+To follow a lobby without painting, choose **Watch** instead, also once its countdown has started. You see its members and its wall like everyone in it, under **Watching**, but you never count as a painter and nothing waits for you. Choose **Join** on your row to paint, or **Watch** on your painter row to step back, any time but during the countdown. A painter on an older Caelestis doesn't see who's watching.
+
 You see your own team's lobbies and painters. Administrators see painters from every team, but still see only their team's lobbies. **Nearby painters** shows each painter's team. Dark diagonal stripes distinguish other painters' drafts from territory that's already painted.
 
 ## Host a lobby and plan a wall
@@ -32,7 +34,9 @@ Centre the map just outside your team's border where you want the wall. Proposal
 
 Your browser remembers these settings for your next lobby. Choose **Lock in** beside a proposal to assign one leg per wall painter, at most 60 pixels each. **Needs N more painters** means the wall is too long for the current group. Wait for more painters or choose a shorter wall.
 
-The host starts with the closing leg. Before the countdown, use **Give closing leg** on someone else's row to swap roles. Their row now says **Closes wall**, and you stay host. Use **Cancel proposed shape** to discard the wall and choose another without closing the lobby.
+The host starts with the closing leg. Before the countdown, open the actions on someone else's row and choose **Give closing leg** to swap roles. Their row now says **Closes wall**, and you stay host. Use **Cancel proposed shape** to discard the wall and choose another without closing the lobby.
+
+The same actions hold **Make host**, to hand the lobby to another painter, **Move to watching**, and **Kick**. A kicked painter can join again. Moving or kicking someone works like them leaving: before a lock-in the wall is cut again, and after one their leg stays empty until you lock in again. During the countdown, nobody with a slot can be moved or kicked until the wall is closed.
 
 ## Draft your line and paint at zero
 
@@ -48,4 +52,4 @@ On the arena, `B` opens **Paint** and `Shift+B` opens **Swap shade**. Pressing t
 
 ## Capture again or leave
 
-After **Capture finished**, the host can choose **Plan next shape** to keep the same lobby, settings and remaining members for another wall. Choose **Leave** before the countdown or after it finishes. **Close lobby** ends the lobby for everyone.
+After **Capture finished**, the host can choose **Plan next shape** to keep the same lobby, settings and remaining members for another wall. Choose **Leave** before the countdown or after it finishes; a watcher can leave at any time. **Close lobby** ends the lobby for everyone.

@@ -4,8 +4,9 @@
  * loop.
  *
  * The userscript owns the lobbies and builds this model; the card renders it and emits intents.
- * One card serves every member: the lobby's host, or an administrator in it, also edits its
- * settings, orders members, gives the closing leg, locks in a wall, starts and closes.
+ * One card serves every member and watcher: the lobby's host, or an administrator in it, also edits
+ * its settings, orders members, gives the closing leg, locks in a wall, starts and closes, and acts
+ * on anyone else in it.
  */
 
 export interface CaptureRunMember {
@@ -41,14 +42,27 @@ export interface CaptureRunMember {
   readonly waiting: boolean
 }
 
+/** Someone watching the lobby: they see it and its wall, but paint in it nowhere. */
+export interface CaptureRunWatcher {
+  readonly id: string
+  readonly name: string
+  readonly colour: string
+  /** This tab's painter. */
+  readonly me: boolean
+}
+
 /** A lobby in the list, for painters outside every lobby. */
 export interface CaptureLobby {
   readonly id: string
   /** Its host's name. */
   readonly name: string
   readonly members: number
+  /** Its countdown has started: it can be watched, not joined. */
+  readonly started: boolean
   /** False once its countdown has started or this painter cannot write. */
   readonly canJoin: boolean
+  /** False when this painter cannot write. */
+  readonly canWatch: boolean
 }
 
 export interface CaptureProposal {
@@ -85,7 +99,7 @@ export interface CaptureRunModel {
   readonly canOpen: boolean
   /** Show my line can fly the map: Caelestis found Wplace's map, so it needn't reload the page. */
   readonly canShowLine: boolean
-  /** Outside a lobby: the team's lobbies whose countdown has not started, largest first. */
+  /** Outside a lobby: the team's lobbies, open ones first, each largest first. */
   readonly lobbies: readonly CaptureLobby[]
   /** The painters the lobby plans for, within 1 to `maxPainters`. */
   readonly painters: number
@@ -108,6 +122,8 @@ export interface CaptureRunModel {
   readonly anchor: 'intact' | 'cut' | null
   /** In paint order. */
   readonly members: readonly CaptureRunMember[]
+  /** Who watches the lobby, in the order they started; this painter too while they watch. */
+  readonly watchers: readonly CaptureRunWatcher[]
   /** This painter's part in the lobby: building the wall in turn, guarding an anchor, or neither. */
   readonly role: 'painter' | 'guard' | 'reserve' | null
   /** For whoever runs the lobby: walls planned live from the map, best first, until one is locked in. */
@@ -150,8 +166,18 @@ export type CaptureRunIntent =
   | { readonly type: 'set-ready'; readonly ready: boolean }
   /** Open a lobby and join it. */
   | { readonly type: 'open' }
-  | { readonly type: 'join'; readonly id: string }
+  /** Paint in lobby `id`, or without one, switch from watching this lobby to painting in it. */
+  | { readonly type: 'join'; readonly id?: string }
+  /** Watch lobby `id`, or without one, step back from painting in this lobby to watching it. */
+  | { readonly type: 'watch'; readonly id?: string }
   | { readonly type: 'leave' }
+  /**
+   * For whoever runs the lobby, on someone else in it: take them out of the lobby, move them to
+   * watching, or make them host.
+   */
+  | { readonly type: 'kick'; readonly id: string }
+  | { readonly type: 'sideline'; readonly id: string }
+  | { readonly type: 'make-host'; readonly id: string }
   /** Move a member one place earlier (-1) or later (1) in the order. */
   | { readonly type: 'move'; readonly id: string; readonly by: -1 | 1 }
   /** Give a member the closing leg: they become the closer. */

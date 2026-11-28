@@ -7,10 +7,13 @@
     MIN_CAPTURE_LEAD_MS,
     MIN_CAPTURE_STAGGER_MS,
   } from '@caelestis/shared'
+  import { tick } from 'svelte'
   import Button from '../foundations/Button.svelte'
   import Icon from '../foundations/Icon.svelte'
+  import MenuStyles from '../foundations/MenuStyles.svelte'
+  import { anchorPopover } from '../foundations/popover.js'
   import Toggle from '../foundations/Toggle.svelte'
-  import type { CaptureRunIntent, CaptureRunMember, CaptureRunModel } from './model.js'
+  import type { CaptureRunIntent, CaptureRunMember, CaptureRunModel, CaptureRunWatcher } from './model.js'
 
   let { model, onIntent }: { model: CaptureRunModel; onIntent: (intent: CaptureRunIntent) => void } =
     $props()
@@ -60,6 +63,73 @@
   /** The rows the host can move; the closer's place is fixed. */
   const movable = $derived(model.members.filter((member) => !member.closes && seated(member)))
   const counting = $derived(model.phase === 'countdown')
+  /** Rows the host orders: seated, and not the closer, whose place is fixed. */
+  const ordered = (member: CaptureRunMember): boolean => model.canRun && gathering && !member.closes && seated(member)
+  const watching = $derived(model.watchers.some((watcher) => watcher.me))
+  /** This painter can step back to watch, except mid-countdown and as the last painter left. */
+  const canWatch = $derived(!counting && model.members.filter((member) => !member.vacant).length > 1)
+  /** Whoever runs the lobby acts on anyone else in it from their row, except mid-countdown. */
+  const actsOn = (row: { readonly me: boolean; readonly vacant?: boolean }): boolean =>
+    model.canRun && !counting && !row.me && row.vacant !== true
+
+  interface MenuAction {
+    readonly label: string
+    readonly intent: CaptureRunIntent
+  }
+  /** What whoever runs the lobby can do to a member: their seat, hosting, watching, or out. */
+  const memberActions = (member: CaptureRunMember): MenuAction[] => [
+    ...(ordered(member) ? [{ label: 'Give closing leg', intent: { type: 'closer', id: member.id } } as const] : []),
+    ...(member.hosts ? [] : [{ label: 'Make host', intent: { type: 'make-host', id: member.id } } as const]),
+    { label: 'Move to watching', intent: { type: 'sideline', id: member.id } },
+    { label: 'Kick', intent: { type: 'kick', id: member.id } },
+  ]
+  const watcherActions = (watcher: CaptureRunWatcher): MenuAction[] => [{ label: 'Kick', intent: { type: 'kick', id: watcher.id } }]
+
+  /** One menu serves every row: it holds the actions of the row whose button opened it. */
+  const menuId = $props.id()
+  let menu: HTMLDivElement
+  let menuTrigger: HTMLButtonElement | null = null
+  let menuFor = $state<{ readonly id: string; readonly name: string; readonly actions: readonly MenuAction[] } | null>(null)
+  let menuOpen = $state(false)
+  let stopAnchor = (): void => {}
+  const closeMenu = (restoreFocus = false): void => {
+    if (menuOpen) menu.hidePopover()
+    if (restoreFocus) menuTrigger?.focus()
+  }
+  const toggleMenu = async (id: string, name: string, actions: readonly MenuAction[], trigger: HTMLButtonElement): Promise<void> => {
+    if (menuOpen && menuFor?.id === id) return closeMenu(true)
+    menuFor = { id, name, actions }
+    menuTrigger = trigger
+    await tick()
+    if (!menuOpen) menu.showPopover()
+    stopAnchor()
+    stopAnchor = anchorPopover(menu, { anchor: () => trigger.getBoundingClientRect(), align: 'end', gap: 4 }).stop
+    menu.querySelector<HTMLButtonElement>('button')?.focus()
+  }
+  const choose = (intent: CaptureRunIntent): void => {
+    closeMenu(true)
+    onIntent(intent)
+  }
+  const menuKeydown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeMenu(true)
+      return
+    }
+    if (event.key === 'Tab') return closeMenu(true)
+    const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button')]
+    const index = buttons.findIndex((button) => button === event.target)
+    const next =
+      event.key === 'ArrowDown' ? (index + 1) % buttons.length
+      : event.key === 'ArrowUp' ? (index - 1 + buttons.length) % buttons.length
+      : event.key === 'Home' ? 0
+      : event.key === 'End' ? buttons.length - 1
+      : null
+    if (next === null) return
+    event.preventDefault()
+    buttons[next]?.focus()
+  }
   const ordinal = new Intl.PluralRules('en', { type: 'ordinal' })
   const SUFFIX: Partial<Record<Intl.LDMLPluralRule, string>> = { one: 'st', two: 'nd', few: 'rd' }
   const nth = (n: number): string => `${n}${SUFFIX[ordinal.select(n)] ?? 'th'}`
@@ -151,6 +221,13 @@
   {#each values as value, index (index)}{#if index > 0}{' · '}{/if}<span class="part">{value}</span>{/each}
 {/snippet}
 
+<!-- A row's actions for whoever runs the lobby, in the shared menu. -->
+{#snippet more(id: string, name: string, actions: readonly MenuAction[])}
+  <Button label={`Actions for ${name}`} kind="ghost" size="compact" iconOnly popup="menu" popoverTarget={menuId} expanded={menuOpen && menuFor?.id === id} onclick={(event) => { event.preventDefault(); void toggleMenu(id, name, actions, event.currentTarget as HTMLButtonElement) }}><Icon name="kebab" size="0.875rem" /></Button>
+{/snippet}
+
+<MenuStyles />
+
 <section class="card caelestis-surface" class:bare={model.collapsed && !glance && !model.message} aria-labelledby="capture-run-title">
   <!-- The bar: it stays when the card collapses, and toggles the rest. -->
   <h2 class="bar">
@@ -193,9 +270,10 @@
             <li>
               <span class="plan">
                 <span class="plan-label">{lobby.name}</span>
-                <span class="plan-stats">{painters(lobby.members)}</span>
+                <span class="plan-stats">{@render parts([painters(lobby.members), ...(lobby.started ? ['Started'] : [])])}</span>
               </span>
-              <Button label="Join" size="compact" kind="primary" disabled={!lobby.canJoin} onclick={() => onIntent({ type: 'join', id: lobby.id })}>Join<span class="hidden"> {lobby.name}</span></Button>
+              <Button label="Watch" size="compact" disabled={!lobby.canWatch} onclick={() => onIntent({ type: 'watch', id: lobby.id })}>Watch<span class="hidden"> {lobby.name}</span></Button>
+              {#if !lobby.started}<Button label="Join" size="compact" kind="primary" disabled={!lobby.canJoin} onclick={() => onIntent({ type: 'join', id: lobby.id })}>Join<span class="hidden"> {lobby.name}</span></Button>{/if}
             </li>
           {/each}
         </ul>
@@ -253,7 +331,7 @@
         <ol class="members" aria-label="Paint order">
           {#each model.members as member, index (member.id)}
             {@const ready = member.length > 0 && member.drafted >= member.length}
-            <li class:me={member.me} class:ordered={model.canRun && gathering && !member.closes && seated(member)}>
+            <li class:me={member.me} class:tools={ordered(member) || actsOn(member) || (member.me && canWatch)}>
               {#if member.guard}<span class="place" aria-label="Anchor guard" title="Anchor guard">G</span>{:else if member.waiting}<span class="place"></span>{:else}<span class="place">{index + 1}</span>{/if}
               <span class="swatch" style:background-color={member.colour} aria-hidden="true"></span>
               <span class="who">
@@ -266,18 +344,42 @@
               {#if member.me && member.length > 0 && model.phase !== 'done' && model.canShowLine}
                 <Button label="Show my line" kind="ghost" size="compact" iconOnly onclick={() => onIntent({ type: 'show-line' })}><Icon name="flyTo" size="0.875rem" /></Button>
               {/if}
-              <!-- The closer keeps their place: their row doesn't move, and moves step over it. -->
-              {#if model.canRun && gathering && !member.closes && seated(member)}
-                {@const place = movable.indexOf(member)}
+              {#if ordered(member) || actsOn(member) || (member.me && canWatch)}
                 <span class="order">
-                  <Button label={`Give ${member.name} the closing leg`} title="Give closing leg" kind="ghost" size="compact" iconOnly onclick={() => onIntent({ type: 'closer', id: member.id })}><Icon name="flag" size="0.875rem" /></Button>
-                  <Button label={`Move ${member.name} up`} kind="ghost" size="compact" iconOnly disabled={place === 0} onclick={() => onIntent({ type: 'move', id: member.id, by: -1 })}><Icon name="expandLess" size="0.875rem" /></Button>
-                  <Button label={`Move ${member.name} down`} kind="ghost" size="compact" iconOnly disabled={place === movable.length - 1} onclick={() => onIntent({ type: 'move', id: member.id, by: 1 })}><Icon name="expandMore" size="0.875rem" /></Button>
+                  {#if member.me && canWatch}<Button label="Watch" kind="ghost" size="compact" onclick={() => onIntent({ type: 'watch' })} />{/if}
+                  <!-- The closer keeps their place: their row doesn't move, and moves step over it. -->
+                  {#if ordered(member)}
+                    {@const place = movable.indexOf(member)}
+                    <Button label={`Move ${member.name} up`} kind="ghost" size="compact" iconOnly disabled={place === 0} onclick={() => onIntent({ type: 'move', id: member.id, by: -1 })}><Icon name="expandLess" size="0.875rem" /></Button>
+                    <Button label={`Move ${member.name} down`} kind="ghost" size="compact" iconOnly disabled={place === movable.length - 1} onclick={() => onIntent({ type: 'move', id: member.id, by: 1 })}><Icon name="expandMore" size="0.875rem" /></Button>
+                  {/if}
+                  {#if actsOn(member)}{@render more(member.id, member.name, memberActions(member))}{/if}
                 </span>
               {/if}
             </li>
           {/each}
         </ol>
+      {/if}
+
+      {#if model.watchers.length > 0}
+        <div class="watching">
+          <h3 class="group" id="capture-run-watching">Watching ({model.watchers.length})</h3>
+          <ul class="members" aria-labelledby="capture-run-watching">
+            {#each model.watchers as watcher (watcher.id)}
+              <li class:me={watcher.me} class:tools={actsOn(watcher) || (watcher.me && gathering)}>
+                <span class="place"></span>
+                <span class="swatch" style:background-color={watcher.colour} aria-hidden="true"></span>
+                <span class="who"><span class="name" title={watcher.name}>{watcher.name}{#if watcher.me}<span class="you">· You</span>{/if}</span></span>
+                {#if (watcher.me && gathering) || actsOn(watcher)}
+                  <span class="order">
+                    {#if watcher.me && gathering}<Button label="Join" kind="ghost" size="compact" onclick={() => onIntent({ type: 'join' })} />{/if}
+                    {#if actsOn(watcher)}{@render more(watcher.id, watcher.name, watcherActions(watcher))}{/if}
+                  </span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        </div>
       {/if}
 
       {#if (model.role === 'painter' || model.role === 'guard') && gathering && model.locked}
@@ -318,12 +420,13 @@
       {/if}
     {/if}
 
-    {#if listing ? model.canOpen : gathering || model.phase === 'done' || model.canRun}
+    {#if listing ? model.canOpen : gathering || model.phase === 'done' || model.canRun || watching}
       <footer>
         {#if listing}
-          <Button label="New lobby" kind={model.lobbies.length > 0 ? 'default' : 'primary'} size="small" onclick={() => onIntent({ type: 'open' })} />
+          <Button label="New lobby" kind={model.lobbies.some((lobby) => !lobby.started) ? 'default' : 'primary'} size="small" onclick={() => onIntent({ type: 'open' })} />
         {:else}
-          {#if model.phase !== 'countdown'}<Button label="Leave" kind="ghost" size="small" onclick={() => onIntent({ type: 'leave' })} />{/if}
+          <!-- A watcher holds no place, so they leave even mid-countdown. -->
+          {#if !counting || watching}<Button label="Leave" kind="ghost" size="small" onclick={() => onIntent({ type: 'leave' })} />{/if}
           {#if model.canRun}
             <span class="end">
               <Button label="Close lobby" kind="danger-ghost" size="small" onclick={() => onIntent({ type: 'close' })} />
@@ -334,6 +437,12 @@
         {/if}
       </footer>
     {/if}
+  </div>
+
+  <div bind:this={menu} id={menuId} class="row-menu caelestis-menu caelestis-dropdown" popover="auto" role="menu" aria-label={menuFor === null ? 'Actions' : `Actions for ${menuFor.name}`} tabindex="-1" onbeforetoggle={(event) => (menuOpen = event.newState === 'open')} onkeydown={menuKeydown}>
+    {#each menuFor?.actions ?? [] as action (action.label)}
+      <button class="caelestis-menu-item" class:danger={action.intent.type === 'kick'} type="button" role="menuitem" tabindex="-1" onclick={() => choose(action.intent)}>{action.label}</button>
+    {/each}
   </div>
 
   <!-- Mounted for the card's lifetime so changes are announced; not atomic, so a countdown tick
@@ -464,7 +573,13 @@
   .role { color: var(--caelestis-muted-text); font-size: 0.75rem; line-height: 1.2; }
   .ready { display: inline-flex; align-items: center; gap: 0.125rem; color: var(--caelestis-muted-text); }
   .ready.done { color: var(--caelestis-success); }
-  .order { display: inline-flex; }
+  .order { display: inline-flex; align-items: center; }
+
+  .watching { display: flex; flex-direction: column; gap: 0.125rem; }
+  .group { margin: 0; padding-inline: 0.375rem; color: var(--caelestis-muted-text); font: 600 0.75rem/1.5 var(--caelestis-font); }
+  .row-menu { inline-size: 11rem; }
+  .row-menu button { inline-size: 100%; }
+  .row-menu button.danger { color: var(--caelestis-danger); }
 
   .plans { display: flex; flex-direction: column; align-items: start; gap: 0.375rem; padding-block-start: 0.5rem; border-block-start: 1px solid var(--caelestis-border); }
   .plans ul { align-self: stretch; }
@@ -496,11 +611,12 @@
     .switch { min-block-size: 2.75rem; }
     .grid .stepper output.wide { inline-size: 4rem; }
     .stepper { gap: 0; }
-    .members li.ordered { flex-wrap: wrap; row-gap: 0; padding-block-start: 0.375rem; }
-    .members li.ordered .who { flex: 1 0 calc(100% - 2.75rem); }
+    .members li.tools { flex-wrap: wrap; row-gap: 0; padding-block-start: 0.375rem; }
+    .members li.tools .who { flex: 1 0 calc(100% - 2.75rem); }
     /* The second line: readiness under the name, the buttons at the end. */
-    .members li.ordered .ready { margin-inline-start: 2.75rem; }
-    .members li.ordered .order { margin-inline-start: auto; }
+    .members li.tools .ready { margin-inline-start: 2.75rem; }
+    .members li.tools .order { margin-inline-start: auto; }
+    .row-menu button { min-block-size: 2.75rem; }
   }
 
   .hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

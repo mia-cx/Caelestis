@@ -11,6 +11,13 @@
     size?: 'compact' | 'small' | 'normal'
     pressed?: boolean
     popup?: 'dialog' | 'menu' | undefined
+    /** Whether the popup it opens is open, for a button with `popup`. */
+    expanded?: boolean | undefined
+    /**
+     * The id of the popover it opens, so a click on it never light-dismisses that popover first; the
+     * caller still shows and hides it, after `event.preventDefault()`.
+     */
+    popoverTarget?: string | undefined
     disabled?: boolean
     ariaDisabled?: boolean
     iconOnly?: boolean
@@ -28,6 +35,8 @@
     size = 'normal',
     pressed,
     popup,
+    expanded,
+    popoverTarget,
     disabled = false,
     ariaDisabled = false,
     iconOnly = false,
@@ -57,6 +66,8 @@
   aria-label={iconOnly ? label : undefined}
   aria-pressed={pressed}
   aria-haspopup={popup}
+  aria-expanded={expanded}
+  popovertarget={popoverTarget}
   onclick={(event) => { if (!disabled && !ariaDisabled) onclick?.(event) }}
 >
   {#if children !== undefined}{@render children()}{:else}{label}{/if}

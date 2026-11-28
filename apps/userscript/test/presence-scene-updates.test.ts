@@ -255,9 +255,48 @@ it('lists the team’s lobbies to a painter in none, and joins the one they choo
   socket.receive({ type: 'capture-runs', runs: [theirs, started] })
   expect(card().model).toMatchObject({
     phase: 'list',
-    lobbies: [{ id: 'run', name: other.displayName, members: 2, canJoin: true }],
+    lobbies: [
+      { id: 'run', name: other.displayName, members: 2, started: false, canJoin: true },
+      { id: 'started', started: true, canJoin: false, canWatch: true },
+    ],
   })
   intent({ type: 'join', id: 'run' })
+  expect(sent(socket, 'capture-join')).toEqual([{ type: 'capture-join', run: 'run' }])
+  intent({ type: 'watch', id: 'started' })
+  expect(sent(socket, 'capture-watch')).toEqual([{ type: 'capture-watch', run: 'started' }])
+})
+
+it('shows a watcher the lobby and every leg as someone else’s, and joins it from watching', async () => {
+  const { socket } = await connect({ capture: 1, canWrite: true })
+  vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
+  const { captureItems, installCaptureRuns } = await import('../src/capture-runs.js')
+  installCaptureRuns()
+  const wall = [10, 10, 11, 10, 12, 10, 13, 10]
+  const painted = lobby(wall, 2)
+  const teammates = [TEAMMATE, 'e'.repeat(16)].map((sessionId) => ({
+    sessionId,
+    painter: other,
+    drafted: 2,
+  }))
+  const watched = {
+    ...painted,
+    host: TEAMMATE,
+    members: teammates,
+    watching: [{ sessionId: SELF_SESSION, painter }],
+  }
+  socket.receive({ type: 'capture-runs', runs: [watched] })
+  expect(card().model).toMatchObject({
+    phase: 'gathering',
+    canRun: false,
+    role: null,
+    members: [{ me: false }, { me: false }],
+    watchers: [{ id: SELF_SESSION, name: painter.displayName, me: true }],
+  })
+  expect(captureItems().map((item) => item.kind)).toEqual(['ready', 'ready'])
+  await vi.advanceTimersByTimeAsync(500)
+  // A watcher has no place to report a draft or a Ready button for.
+  expect([...sent(socket, 'capture-drafted'), ...sent(socket, 'capture-ready')]).toEqual([])
+  intent({ type: 'join' })
   expect(sent(socket, 'capture-join')).toEqual([{ type: 'capture-join', run: 'run' }])
 })
 
