@@ -82,7 +82,7 @@ import {
   syncCaptureClock,
 } from './presence-client.js'
 import { presenceCss } from './presence-colour.js'
-import { hasServerAdminToken } from './server-connections.js'
+import { hasServerAdminToken, serverLabel } from './server-connections.js'
 import { getState, onStateChange } from './settings.js'
 import { LOCAL_KEY_PREFIX, storedValue, storeValue } from './stored-values.js'
 import { navigateTo } from './templates/navigate.js'
@@ -171,19 +171,39 @@ const eventViews = (): Shown[] =>
         ) ?? null,
     }))
 
+/** The server whose lobby this tab shows, so a lobby on another server never takes the card over. */
+let lobbyServer: string | null = null
+
 /**
  * The event server this tab coordinates on: the one whose lobby it is in, else one it can open a
- * lobby on, else the first. A tab is in one lobby at a time; outside one, the card lists the
- * lobbies of every event server.
+ * lobby on, else the first. A tab is in one lobby at a time, and everything about it goes to that
+ * lobby's server; outside one, the card lists the lobbies of every event server.
  */
 const active = (): Shown | null => {
   const views = eventViews()
-  return (
-    views.find((view) => view.run !== null) ??
-    views.find((view) => view.canWrite) ??
-    views[0] ??
-    null
-  )
+  const inLobby = views.filter((view) => view.run !== null)
+  const shown = inLobby.find((view) => view.server.url === lobbyServer) ?? inLobby[0]
+  lobbyServer = shown?.server.url ?? null
+  return shown ?? views.find((view) => view.canWrite) ?? views[0] ?? null
+}
+
+/** The lobbies this tab has left for being in another, so each leave goes once. */
+const leftForAnother = new Set<string>()
+
+/**
+ * Leave every lobby but the one this tab shows, should it be in two: a server it reconnects to
+ * can give back a place it held there after it joined a lobby elsewhere. A started lobby holds
+ * its members, so only one still gathering is left.
+ */
+const leaveOtherLobbies = (shown: Shown | null): void => {
+  for (const view of eventViews()) {
+    const { run } = view
+    if (run === null || run.startsAt !== null || view.server.url === shown?.server.url) continue
+    const key = `${view.server.url}:${run.id}:${view.sessionId}`
+    if (leftForAnother.has(key)) continue
+    leftForAnother.add(key)
+    sendCapture(view.server, { type: 'capture-leave' })
+  }
 }
 
 /** Whether this tab runs the lobby it is in: as its host, or as an administrator. */
@@ -980,14 +1000,17 @@ const phaseOf = (view: Shown | null): CaptureRunModel['phase'] => {
 }
 
 /**
- * The card for the active server: this painter's lobby, or else the team's lobbies to join and
- * New lobby. A painter who can't write sees the card only while there is a lobby to see.
+ * The card for the active server: this painter's lobby, or else every event server's lobbies to
+ * join and New lobby on each they can write to. A painter who can't write sees the card only while
+ * there is a lobby to see.
  */
 const model = (view: Shown | null): CaptureRunModel | null => {
   if (view === null) return null
   const run = view.run
   const canRun = runsLobby(view)
-  if (run === null && !view.canWrite && lobbiesOf(eventViews()).length === 0) return null
+  const views = eventViews()
+  const servers = run === null ? serversOf(views) : []
+  if (run === null && servers.length === 0) return null
   const mine = memberIndex(view)
   const phase = phaseOf(view)
   const lines = run === null ? [] : captureLines(run)
@@ -1005,9 +1028,10 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     phase,
     collapsed: cardCollapsed(),
     canRun,
-    canOpen: view.canWrite,
     // Without the map, flying to the line would reload the page and drop this tab's place.
     canShowLine: getMap() !== null,
+    servers,
+    server: run !== null && views.length > 1 ? serverLabel(view.server) : null,
     painters: run?.painters ?? saved.painters,
     maxPainters: MAX_CAPTURE_PAINTERS,
     guards: run === null ? 0 : captureGuardCount(run),
@@ -1021,7 +1045,6 @@ const model = (view: Shown | null): CaptureRunModel | null => {
       run !== null && run.startsAt !== null && mine >= 0 && isCaptureGuard(run, mine)
         ? anchor
         : null,
-    lobbies: run === null ? lobbiesOf(eventViews()) : [],
     members: (run === null ? [] : captureEveryone(run)).map((member, index) => {
       // Past the places, those waiting for the next lock-in: no leg, role or slot yet.
       const placed = run !== null && index < run.members.length
@@ -1098,30 +1121,36 @@ const vacancyMessage = (run: CaptureRun | null, canRun: boolean): string | undef
 }
 
 /**
- * The lobbies of every event server, for the list: those whose countdown has not started first,
- * then those to watch, each the largest first, and lobbies of one size in the order they opened.
+ * Each event server's lobbies, for the list: those whose countdown has not started first, then
+ * those to watch, each the largest first, and lobbies of one size in the order they opened. A
+ * server this painter can't write to shows only while it has a lobby.
  */
-const lobbiesOf = (views: readonly Shown[]): CaptureRunModel['lobbies'] =>
+const serversOf = (views: readonly Shown[]): CaptureRunModel['servers'] =>
   views
-    .flatMap((view) =>
-      view.runs.map((run) => ({
-        id: run.id,
-        name: captureEveryone(run)[captureHostIndex(run)]?.painter.displayName ?? 'Lobby',
-        // Those waiting for a lock-in count; places left empty since one don't, nor watchers.
-        members: captureEveryone(run).filter(({ left }) => left !== true).length,
-        started: run.startsAt !== null,
-        canJoin: view.canWrite && run.startsAt === null,
-        canWatch: view.canWrite,
-      })),
-    )
-    // Largest first; at the same size, the older lobby first, across servers too: lobby ids are
-    // UUIDv7, so they sort by when the lobby was opened.
-    .sort(
-      (a, b) =>
-        Number(a.started) - Number(b.started) ||
-        b.members - a.members ||
-        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-    )
+    .map((view) => ({
+      id: view.server.url,
+      name: serverLabel(view.server),
+      canOpen: view.canWrite,
+      lobbies: view.runs
+        .map((run) => ({
+          id: run.id,
+          name: captureEveryone(run)[captureHostIndex(run)]?.painter.displayName ?? 'Lobby',
+          // Those waiting for a lock-in count; places left empty since one don't, nor watchers.
+          members: captureEveryone(run).filter(({ left }) => left !== true).length,
+          started: run.startsAt !== null,
+          canJoin: view.canWrite && run.startsAt === null,
+          canWatch: view.canWrite,
+        }))
+        // Largest first; at the same size, the older lobby first: lobby ids are UUIDv7, so they
+        // sort by when the lobby was opened.
+        .sort(
+          (a, b) =>
+            Number(a.started) - Number(b.started) ||
+            b.members - a.members ||
+            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        ),
+    }))
+    .filter(({ canOpen, lobbies }) => canOpen || lobbies.length > 0)
 
 const handleIntent = (intent: CaptureRunIntent): void => {
   const view = active()
@@ -1165,8 +1194,11 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       // The lobby is for this painter's team.
       void refreshTeam()
         .then((team) => {
-          // The painter chose this server; a change while Wplace answered drops it.
-          if (active()?.server.url !== server.url) return
+          // The painter chose this server while in no lobby; a change while Wplace answered
+          // drops it.
+          const views = eventViews()
+          const chosen = views.find(({ server }) => server.url === intent.server)
+          if (chosen?.canWrite !== true || views.some(({ run }) => run !== null)) return
           setPresenceTeam(team)
           if (team === null)
             message = eventTeamUnjoined()
@@ -1174,7 +1206,7 @@ const handleIntent = (intent: CaptureRunIntent): void => {
               : "Caelestis hasn't read your event team yet. Paint one pixel in the arena, then try again."
           else {
             primeCaptureAudio()
-            sendCapture(server, { type: 'capture-new', ...savedLobbySettings() })
+            sendCapture(chosen.server, { type: 'capture-new', ...savedLobbySettings() })
           }
         })
         .catch(() => {
@@ -1497,6 +1529,7 @@ export const installCaptureRuns = (): void => {
       syncCaptureClock(view.server)
     lastRun = key
     if (run === null) disarm()
+    leaveOtherLobbies(view)
     syncPlanning()
     watchAnchor(view, run, view === null ? -1 : memberIndex(view))
     render()

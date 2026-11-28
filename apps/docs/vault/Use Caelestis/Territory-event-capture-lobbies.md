@@ -11,7 +11,7 @@ A capture lobby helps your team paint a wall in one timed sequence. Each painter
 
 1. Join a team in Wplace. [Connect to your group's event server](Connect-to-a-server) with a **Report** token, in the browser where you plan to play.
 2. Move the map over the event arena. The lobby card appears near the top left only while the event is live and the arena is in view.
-3. Lobbies are listed largest first, by their host's name and painter count. Choose **Join** before a lobby's countdown starts. You can be in one lobby at a time.
+3. Lobbies are listed largest first, by their host's name and painter count. Connected to more than one event server? Each server's lobbies are listed under its name. Choose **Join** before a lobby's countdown starts. You can be in one lobby at a time.
 
 To follow a lobby without painting, choose **Watch** instead, also once its countdown has started. You see its members and its wall like everyone in it, under **Watching**, but you never count as a painter and nothing waits for you. Choose **Join** on your row to paint, or **Watch** on your painter row to step back, any time but during the countdown. A painter on an older Caelestis doesn't see who's watching.
 
@@ -19,7 +19,7 @@ You see your own team's lobbies and painters. Administrators see painters from e
 
 ## Host a lobby and plan a wall
 
-Choose **New lobby**. You host it, and your row says **Host**. Only the host runs the lobby; administrators can also run any lobby they join. If you leave, the member who has been in the lobby longest becomes host.
+Choose **New lobby**, under the server you want when you're connected to several. You host it, and your row says **Host**. Only the host runs the lobby; administrators can also run any lobby they join. If you leave, the member who has been in the lobby longest becomes host.
 
 Centre the map just outside your team's border where you want the wall. Proposals update as you move. Each shows how much territory you'd gain and how many pixels you'd paint.
 
