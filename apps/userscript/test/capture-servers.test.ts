@@ -1,4 +1,10 @@
-import { TERRITORY_EVENT, uuidV7 } from '@caelestis/shared'
+import {
+  type CaptureRun,
+  captureEndsAt,
+  captureSlot,
+  TERRITORY_EVENT,
+  uuidV7,
+} from '@caelestis/shared'
 import type { CaptureRunIntent, CaptureRunModel } from '@caelestis/ui/elements'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectPresence, FakeWebSocket, SELF_SESSION } from './presence-socket.js'
@@ -263,36 +269,73 @@ it('keeps the lobby it shows and leaves another server that seats it again', asy
   expect(lobbyEvents(south).map(({ type }) => type)).not.toContain('capture-leave')
 })
 
-it('arms a countdown a reconnecting server hands back, and leaves the lobby joined meanwhile', async () => {
-  const { north, south } = await load()
-  const now = Math.round(performance.timeOrigin + performance.now())
-  const wall = [10, 10, 11, 10, 12, 10, 13, 10]
-  /** Bea's lobby counting down, with this painter's place held by `sessionId`. */
-  const started = (sessionId: string) => ({
-    ...lobbyOf(northLobby.id, beaOnNorth, [{ sessionId, painter, drafted: 2, joined: 1 }], wall),
-    startsAt: now + 20_000,
-  })
-  await receive(north, [started(SELF_SESSION)])
-  // North drops mid-countdown, and the painter joins Cy's lobby on South meanwhile.
-  north.close()
-  await vi.advanceTimersByTimeAsync(0)
-  const me = { sessionId: SOUTH_SESSION, painter, drafted: 0, joined: 1 }
-  await receive(south, [lobbyOf(southLobby.id, cyOnSouth, [me])])
-  expect(card()?.model).toMatchObject({ phase: 'gathering', server: 'South' })
+describe('a countdown a reconnecting server hands back', () => {
+  /** How long North is gone before it reconnects. */
+  const AWAY_MS = 2_000
 
-  // North comes back on a new session, and hands back the place its countdown kept.
-  await vi.advanceTimersByTimeAsync(2_000)
-  const back = FakeWebSocket.instances[2]
-  if (back === undefined) throw new Error('Expected North to reconnect')
-  const session = 'g'.repeat(16)
-  back.open(true, session)
-  const at = Math.round(performance.timeOrigin + performance.now())
-  back.receive({ type: 'clock', sent: at, at })
-  await receive(back, [started(session)])
-  await vi.advanceTimersByTimeAsync(1_000)
-  expect(card()?.model).toMatchObject({ phase: 'countdown', server: 'Presence test' })
-  // The painter's slot on North is armed: its beeps are scheduled.
-  expect(audio.cues).not.toEqual([])
-  expect(lobbyEvents(south).map(({ type }) => type)).toContain('capture-leave')
-  expect(lobbyEvents(back).map(({ type }) => type)).not.toContain('capture-leave')
+  /**
+   * Bea's lobby on North counts down with this painter's place in it; North drops, and the painter
+   * joins Cy's lobby on South meanwhile. North then comes back on a new session and hands the
+   * place back, `slotIn` ms before this painter's slot (negative: after it), with the closing leg
+   * still ahead.
+   */
+  const restore = async (slotIn: number) => {
+    const { north, south } = await load()
+    const now = Math.round(performance.timeOrigin + performance.now())
+    // Four painters two seconds apart, so this painter's slot comes well before the closing leg.
+    const wall = Array.from({ length: 8 }, (_, x) => [10 + x, 10]).flat()
+    const others = ['h', 'i'].map((id, index) => ({
+      sessionId: id.repeat(16),
+      painter: { wplaceUserId: 20 + index, displayName: `Painter ${index}` },
+      drafted: 2,
+      joined: 2 + index,
+    }))
+    const started = (sessionId: string, startsAt: number): CaptureRun => ({
+      ...(lobbyOf(
+        northLobby.id,
+        beaOnNorth,
+        [{ sessionId, painter, drafted: 2, joined: 1 }, ...others],
+        wall,
+      ) as CaptureRun),
+      painters: 4,
+      staggerMs: 2_000,
+      startsAt,
+    })
+    const at0 = started(SELF_SESSION, 0)
+    const startsAt = now + AWAY_MS + slotIn - (captureSlot(at0, 1) ?? 0)
+    const run = started(SELF_SESSION, startsAt)
+    expect(captureEndsAt(run)).toBeGreaterThan(now + AWAY_MS)
+    await receive(north, [run])
+    north.close()
+    await vi.advanceTimersByTimeAsync(0)
+    const me = { sessionId: SOUTH_SESSION, painter, drafted: 0, joined: 1 }
+    await receive(south, [lobbyOf(southLobby.id, cyOnSouth, [me])])
+    expect(card()?.model).toMatchObject({ phase: 'gathering', server: 'South' })
+
+    await vi.advanceTimersByTimeAsync(AWAY_MS)
+    const back = FakeWebSocket.instances[2]
+    if (back === undefined) throw new Error('Expected North to reconnect')
+    const session = 'g'.repeat(16)
+    back.open(true, session)
+    const at = Math.round(performance.timeOrigin + performance.now())
+    back.receive({ type: 'clock', sent: at, at })
+    await receive(back, [started(session, startsAt)])
+    await vi.advanceTimersByTimeAsync(500)
+    return { south, back }
+  }
+
+  it("is shown and armed while this painter's slot is ahead, leaving the lobby joined meanwhile", async () => {
+    const { south, back } = await restore(5_000)
+    expect(card()?.model).toMatchObject({ phase: 'countdown', server: 'Presence test' })
+    // The painter's slot on North is armed: its beeps are scheduled.
+    expect(audio.cues).not.toEqual([])
+    expect(lobbyEvents(south).map(({ type }) => type)).toContain('capture-leave')
+    expect(lobbyEvents(back).map(({ type }) => type)).not.toContain('capture-leave')
+  })
+
+  it("leaves the lobby joined meanwhile be once this painter's slot has passed", async () => {
+    const { south } = await restore(-1_000)
+    expect(card()?.model).toMatchObject({ phase: 'gathering', server: 'South' })
+    expect(lobbyEvents(south).map(({ type }) => type)).not.toContain('capture-leave')
+  })
 })

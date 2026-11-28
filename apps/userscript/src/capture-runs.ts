@@ -175,25 +175,33 @@ const eventViews = (): Shown[] =>
 let lobbyServer: string | null = null
 
 /**
- * Whether a view's lobby is counting down: started, and its last slot not yet behind it. Before
+ * Whether this painter still has a part to play in a started lobby: their own slot is ahead on the
+ * server's clock, or they guard an anchor, which is watched for as long as the lobby lasts. Before
  * this tab's clock is synced with a server that just came back, the local clock stands in.
  */
-const countingDown = ({ run, clockOffset }: Shown): boolean =>
-  run?.startsAt != null &&
-  (captureEndsAt(run) ?? run.startsAt) + DONE_AFTER_MS > localClock() + (clockOffset ?? 0)
+const dutyAhead = (view: Shown): boolean => {
+  const { run, clockOffset } = view
+  const mine = memberIndex(view)
+  if (run?.startsAt == null || mine < 0) return false
+  if (isCaptureGuard(run, mine)) return true
+  // An empty leg or a reserve place has no slot.
+  const slot = (captureLines(run)[mine]?.length ?? 0) > 0 ? captureSlot(run, mine) : null
+  return slot !== null && slot > localClock() + (clockOffset ?? 0)
+}
 
 /**
  * The event server this tab coordinates on: the one whose lobby it is in, else one it can open a
  * lobby on, else the first. A tab is in one lobby at a time, and everything about it goes to that
- * lobby's server; outside one, the card lists the lobbies of every event server. A countdown wins
- * over the lobby this tab showed, so a server that reconnects and hands back a started place still
- * gets its slot painted; between lobbies alike, the one already shown stays.
+ * lobby's server; outside one, the card lists the lobbies of every event server. A lobby where this
+ * painter still has a slot ahead or an anchor to guard wins over the lobby this tab showed, so a
+ * server that reconnects and hands back a started place still gets its slot painted; otherwise
+ * the one already shown stays.
  */
 const active = (): Shown | null => {
   const views = eventViews()
   const inLobby = views.filter((view) => view.run !== null)
-  const counting = inLobby.filter(countingDown)
-  const pool = counting.length > 0 ? counting : inLobby
+  const due = inLobby.filter(dutyAhead)
+  const pool = due.length > 0 ? due : inLobby
   const shown = pool.find((view) => view.server.url === lobbyServer) ?? pool[0]
   lobbyServer = shown?.server.url ?? null
   return shown ?? views.find((view) => view.canWrite) ?? views[0] ?? null
@@ -205,8 +213,9 @@ const leftForAnother = new Set<string>()
 /**
  * Leave every lobby but the one this tab shows, should it be in two: a server it reconnects to
  * can give back a place it held there after it joined a lobby elsewhere. A started lobby holds
- * its members, so only one still gathering is left: a countdown handed back this way is shown,
- * and the lobby this tab joined meanwhile is the one it leaves.
+ * its members, so only one still gathering is left: a countdown handed back this way, while this
+ * painter's slot or anchor is still ahead of them, is shown, and the lobby this tab joined
+ * meanwhile is the one it leaves. One whose part for them is over leaves the shown lobby be.
  */
 const leaveOtherLobbies = (shown: Shown | null): void => {
   for (const view of eventViews()) {
