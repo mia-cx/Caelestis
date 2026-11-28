@@ -1,4 +1,4 @@
-import { MAX_PRESENCE_MESSAGES_PER_SECOND } from '@caelestis/shared'
+import { MAX_PRESENCE_MESSAGES_PER_SECOND, PRESENCE_QUICK_CLAIMS_MIN_MS } from '@caelestis/shared'
 import { afterEach, expect, it, vi } from 'vitest'
 import { connectPresence, FakeWebSocket } from './presence-socket.js'
 
@@ -36,4 +36,18 @@ it('keeps sending after the system clock steps backwards', async () => {
   vi.setSystemTime(Date.now() - HOUR_MS)
   await vi.advanceTimersByTimeAsync(2_000)
   expect(socket.sent.length).toBeGreaterThan(before)
+})
+
+it('keeps sending quick-claim updates after the system clock steps backwards', async () => {
+  const connected = await connectPresence({ canWrite: true })
+  dispose = connected.dispose
+  const { presence, socket } = connected
+  const rect = (x: number) => ({ x, y: 10, w: 4, h: 3 })
+  presence.setPresenceQuickClaims([rect(0)])
+  await vi.advanceTimersByTimeAsync(0)
+  // The wall clock jumps an hour back before the next change, which waits its minimum gap.
+  vi.setSystemTime(Date.now() - HOUR_MS)
+  presence.setPresenceQuickClaims([rect(0), rect(10)])
+  await vi.advanceTimersByTimeAsync(PRESENCE_QUICK_CLAIMS_MIN_MS * 2)
+  expect(socket.quickClaims()).toEqual([[rect(0)], [rect(0), rect(10)]])
 })
