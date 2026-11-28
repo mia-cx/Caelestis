@@ -21,7 +21,7 @@ MARIADB_PASSWORD=replace-with-the-generated-password
 Start the containers and check their health.
 
 ~~~sh
-docker compose -f compose.yaml -f deploy/compose/mariadb.yaml up --build -d --wait
+docker compose -f compose.yaml -f deploy/compose/mariadb.yaml up -d --wait
 docker compose -f compose.yaml -f deploy/compose/mariadb.yaml ps
 ~~~
 

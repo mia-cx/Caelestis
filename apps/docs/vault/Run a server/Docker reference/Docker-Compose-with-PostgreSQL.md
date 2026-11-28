@@ -21,7 +21,7 @@ POSTGRES_PASSWORD=replace-with-the-generated-password
 Start the containers and check their health.
 
 ~~~sh
-docker compose -f compose.yaml -f deploy/compose/postgres.yaml up --build -d --wait
+docker compose -f compose.yaml -f deploy/compose/postgres.yaml up -d --wait
 docker compose -f compose.yaml -f deploy/compose/postgres.yaml ps
 ~~~
 

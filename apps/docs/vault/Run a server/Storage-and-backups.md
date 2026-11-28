@@ -137,7 +137,7 @@ docker compose run --rm --no-deps -T --entrypoint tar backend \
   -C /data -xf - < /path/to/backup/data.tar
 docker compose run --rm --no-deps -T --entrypoint tar backend \
   -C /objects -xf - < /path/to/backup/objects.tar
-docker compose up -d --no-build --wait
+docker compose up -d --wait
 ~~~
 
 Use the backed-up configuration and image references. Do not extract over a running server or nonempty volumes. Leftover files may not belong to the backup.

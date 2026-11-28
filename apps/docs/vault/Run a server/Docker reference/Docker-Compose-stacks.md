@@ -41,7 +41,7 @@ On Windows, use semicolons instead of colons between paths.
 Start the stack and inspect its status and logs.
 
 ~~~sh
-docker compose up --build -d --wait
+docker compose up -d --wait
 docker compose ps
 docker compose logs -f
 ~~~
@@ -49,7 +49,7 @@ docker compose logs -f
 You can also pass the same files on each command line.
 
 ~~~sh
-docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml up --build -d --wait
+docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml up -d --wait
 ~~~
 
 ## Test a stack over HTTPS
@@ -60,12 +60,11 @@ For a temporary public test address, include `deploy/compose/cloudflared.yaml` i
 
 | Task | Command, with your configured file list |
 | --- | --- |
-| Start or rebuild from source | `docker compose up --build -d --wait` |
+| Start | `docker compose up -d --wait` |
 | Check health | `docker compose ps` |
 | Follow logs | `docker compose logs -f` |
 | Stop and keep data | `docker compose down` |
-| Pull configured release images | `docker compose pull` |
-| Start pulled images | `docker compose up -d --no-build --wait` |
+| Update to the configured images | `docker compose pull`, then start |
 
 Do not use `down --volumes` unless you want to delete the stack's data.
 

@@ -2,15 +2,15 @@
 title: Deployment and upgrades
 ---
 
-Update the backend and frontend together. Use the image references from one server release, or build both from the same checkout.
+Update the backend and frontend together. Compose runs the `latest` images unless `.env` pins one server release's pair or images built from a checkout.
 
 ## Before an update
 
-Stop application writes and take a matching database-and-object backup. Save the current image references or source commit with it.
+Stop application writes and take a matching database-and-object backup. Save the current image references with it.
 
 [Storage and backups](Storage-and-backups) explains what each stack needs.
 
-## Docker from source
+## Docker
 
 In the checkout, stop the applications. Add the `-f` files your stack uses, such as a database or S3 overlay, to every `docker compose` command below. Without them, the applications restart with the default stores.
 
@@ -18,29 +18,27 @@ In the checkout, stop the applications. Add the `-f` files your stack uses, such
 docker compose stop backend frontend
 ~~~
 
-Take the backup, then update to the source version you intend to run. Build and start both applications from that version.
+Take the backup. If `.env` pins a release, put the target release's image references there; see [Container images](Container-images) for finding them. Then pull the images and start the stack.
 
 ~~~sh
-docker compose up --build -d --wait
+docker compose pull
+docker compose up -d --wait
 docker compose ps
 docker compose logs --tail=100 backend frontend
 ~~~
 
 Do not change database or object-storage adapters as part of a normal version update.
 
-## Docker with release images
+The backend acquires ownership and applies migrations before accepting traffic.
 
-After the backup, put the target release's image references in `.env`. Pull that pair and start the stack.
+## Docker from a checkout
+
+When `.env` names locally built images, rebuild both from the source version you intend to run, then start the stack as above without `docker compose pull`.
 
 ~~~sh
-docker compose pull
-docker compose up -d --no-build --wait
-docker compose ps
+docker build --target backend -t miacx/caelestis-backend:local .
+docker build --target frontend -t miacx/caelestis-frontend:local .
 ~~~
-
-Keep any database and S3 overlays in the file list. See [Container images](Container-images) for finding the references.
-
-The backend acquires ownership and applies migrations before accepting traffic.
 
 ## Helm
 
