@@ -460,6 +460,13 @@ describe('borderBoxPlanner modes', () => {
     return plans
   }
 
+  it('checks every safe wall it could propose, finding one that ranks twentieth in a notch', () => {
+    // A notch eleven columns wide and 61 deep in Green's border: the first safe wall that
+    // survives every single cut comes twentieth by enclosure.
+    const notch = greenWhere(150, (x, y) => y >= (x >= 88 && x <= 98 ? 131 : 70))
+    expect(expectEveryCutLeavesGround(notch, { x: 98, y: 103 }, 2).length).toBeGreaterThan(0)
+  })
+
   it('tries narrower safe walls when every wall of the usual widths fails the cut check', () => {
     // A spur of Green's and a deep notch near the focus: walls of the usual widths close but
     // one cut opens them, and a narrow wall beside the spur survives.
