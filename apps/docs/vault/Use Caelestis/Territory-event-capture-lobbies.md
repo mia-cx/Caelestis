@@ -25,6 +25,7 @@ Centre the map just outside your team's border where you want the wall. Proposal
 
 | Setting | What to choose |
 | --- | --- |
+| **Plan** | **Max capture** encloses the most ground for your painters' charges. **Balanced**, the default, gives up a little ground for walls that are harder to take back. **Safe** adds pillars from the wall's far side back to your territory, so an enemy who cuts the far side opens one section instead of the whole claim; pillars cost pixels, so the claim is smaller. |
 | **Painters** | Size the proposed wall for 1–16 painters. This isn't a limit on who can join. |
 | **Anchor guards** | Assign up to half the lobby, rounded down, to protect the wall ends. One guard covers both ends; additional guards alternate ends and have separate zones. |
 | **Legs** | **Even** divides the wall among all non-guards. **Reserve** uses the fewest painters who can cover it; the rest stand by without a leg or slot. |
@@ -32,7 +33,7 @@ Centre the map just outside your team's border where you want the wall. Proposal
 | **Countdown** | Allow 3–30 seconds from **Start countdown** to the first slot. |
 | **Wait for Ready** | Hold **Start countdown** until everyone who paints at a slot, guards included, has chosen **Ready**. A painter on an older Caelestis has no Ready button: their row says **No Ready button**, and the start doesn't wait for them. Off by default. |
 
-Your browser remembers these settings for your next lobby. Choose **Lock in** beside a proposal to assign one leg per wall painter, at most 60 pixels each. **Needs N more painters** means the wall is too long for the current group. Wait for more painters or choose a shorter wall.
+Your browser remembers these settings for your next lobby. **Plan** only changes the proposals you see, so other members don't see it. Choose **Lock in** beside a proposal to assign one leg per wall painter, at most 60 pixels each. **Needs N more painters** means the wall is too long for the current group. Wait for more painters or choose a shorter wall.
 
 The host starts with the closing leg. Before the countdown, open the actions on someone else's row and choose **Give closing leg** to swap roles. Their row now says **Closes wall**, and you stay host. Use **Cancel proposed shape** to discard the wall and choose another without closing the lobby.
 

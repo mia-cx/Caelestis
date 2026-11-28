@@ -9,7 +9,7 @@ import { connectPresence, FakeWebSocket, SELF_SESSION } from './presence-socket.
 const painter = { wplaceUserId: 42, displayName: 'Mia' }
 const other = { wplaceUserId: 7, displayName: 'Other painter' }
 
-const planner = vi.hoisted(() => ({ plans: [] as PlannedProposal[] }))
+const planner = vi.hoisted(() => ({ plans: [] as PlannedProposal[], modes: [] as string[] }))
 
 setFlagsFromString('--expose-gc')
 const collect: () => void = runInNewContext('gc')
@@ -19,7 +19,12 @@ vi.mock('../src/wplace-account.js', () => ({
   loadAccount: async () => undefined,
 }))
 // The planner reads Wplace's territory snapshot; these tests give it the plans it finds instead.
-vi.mock('../src/capture-planning.js', () => ({ planProposals: async () => planner.plans }))
+vi.mock('../src/capture-planning.js', () => ({
+  planProposals: async ({ mode }: { mode: string }) => {
+    planner.modes.push(mode)
+    return planner.plans
+  },
+}))
 // A map looking at the arena's top-left corner, so the capture card shows and plans focus there.
 vi.mock('../src/map-handle.js', async (importOriginal) => {
   const { canvasPixelToLatLng, TERRITORY_ARENA, TILE_SIZE } = await import('@caelestis/shared')
@@ -234,6 +239,21 @@ it("locks in a proposal's wall and guard zones for the lobby", async () => {
   expect(sent(socket, 'capture-lock')).toEqual([
     { type: 'capture-lock', wall: top.wall, guardZones: [] },
   ])
+})
+
+it('plans again with the plan mode the host picks, kept in their browser and not sent', async () => {
+  planner.modes = []
+  const { socket } = await planning()
+  expect(planner.modes).toEqual(['balanced'])
+  intent({ type: 'set-plan-mode', mode: 'safe' })
+  // The old mode's proposals go at once; the next pass plans with the new one.
+  expect(card().model).toMatchObject({ planMode: 'safe', proposals: [] })
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(planner.modes).toEqual(['balanced', 'safe'])
+  expect(card().model?.proposals).toHaveLength(2)
+  expect(sent(socket, 'capture-settings')).toEqual([])
+  const { storedValue } = await import('../src/stored-values.js')
+  expect(storedValue('caelestis.capture-lobby.plan')).toBe('"safe"')
 })
 
 it('lists the team’s lobbies to a painter in none, and joins the one they choose', async () => {

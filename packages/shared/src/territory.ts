@@ -303,12 +303,24 @@ export const simulateCapture = (
  *   count and about 300 px less area, and the worst bite one enemy painter can take falls from
  *   about 930 to 630. Corners on the arena edge are reachable from one side only and stay square.
  *
- * Every candidate costs O(1) through prefix sums, so the full arena searches in well under a
- * second. Up to `KEEP` candidates are then filled within their own bounds to count what they
- * enclose, best estimate first and one per stretch of border each round; until there are enough
- * distinct walls to propose, candidates apart from every closed wall go before those overlapping
- * one. Of the walls that close and hold the focus, the best enclosure goes first and each later
- * one is kept unless it overlaps one already kept.
+ * Those two make the `balanced` mode. The request's `mode` can also ask for:
+ * - `max-capture`: the most area for the budget. Contact does not scale the score, and corners
+ *   stay square, since a staircase gives up area.
+ * - `safe`: `balanced` plus pillars, straight struts from the far side inward to the team's
+ *   territory along their own lines, spaced along each open stretch of far side in at least three
+ *   sections of at most `SAFE_SECTION` lines. An enemy who cuts the far side then opens one
+ *   section, or the two either side of the cell where a pillar meets it, rather than the whole
+ *   claim. The search prices pillars from the border profile, so the far side sits shallower and
+ *   the claim shrinks to fit the budget; a wall whose real pillars cost more is not proposed.
+ *   Pillars are part of the wall, spliced in after the far side cell they leave from, so the lobby
+ *   cuts them into legs with the rest (see `withPillars`).
+ *
+ * Every candidate costs O(1) through prefix sums, and O(pillars) more in `safe`, so the full arena
+ * searches in well under a second in every mode. Up to `KEEP` candidates are then filled within
+ * their own bounds to count what they enclose, best estimate first and one per stretch of border
+ * each round; until there are enough distinct walls to propose, candidates apart from every closed
+ * wall go before those overlapping one. Of the walls that close and hold the focus, the best
+ * enclosure goes first and each later one is kept unless it overlaps one already kept.
  */
 
 /** A border starts where at least this many of the team's pixels run in a row. */
