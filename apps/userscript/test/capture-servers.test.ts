@@ -82,8 +82,12 @@ afterEach(() => {
   FakeWebSocket.instances = []
 })
 
-/** Both servers connected; `southCanWrite` is what South's ready event says about writing. */
-const load = async ({ southCanWrite = true } = {}) => {
+/**
+ * Both servers connected; `southCanWrite` is what South's ready event says about writing. With
+ * `realClock`, the tab's monotonic clock runs for real, because a slot spins out its last
+ * milliseconds on it; timers and the date stay fake.
+ */
+const load = async ({ southCanWrite = true, realClock = false } = {}) => {
   ;(await import('../src/settings.js')).loadState()
   const {
     presence,
@@ -96,6 +100,12 @@ const load = async ({ southCanWrite = true } = {}) => {
     canWrite: true,
   })
   teardown.push(dispose)
+  if (realClock) {
+    vi.useRealTimers()
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    })
+  }
   state.upsertServer(southServer)
   teardown.push(() => state.removeServer(SOUTH))
   await vi.advanceTimersByTimeAsync(0)
@@ -164,18 +174,34 @@ describe('outside a lobby', () => {
   it("lists each event server's lobbies under its name, with New lobby on each", async () => {
     const { north, south } = await load()
     await receive(north, [northLobby])
-    await receive(south, [southLobby])
+    // A lobby counting down on South is listed there to watch, after the one open to join.
+    const counting = {
+      ...lobbyOf('018f0000-0000-7000-8000-000000000003', {
+        ...cyOnSouth,
+        sessionId: 'j'.repeat(16),
+      }),
+      startsAt: TERRITORY_EVENT.startsAt,
+    }
+    await receive(south, [counting, southLobby])
     expect(card()?.model).toMatchObject({ phase: 'list', server: null })
     expect(
       card()?.model?.servers.map(({ id, name, canOpen, lobbies }) => ({
         id,
         name,
         canOpen,
-        lobbies: lobbies.map(({ name }) => name),
+        lobbies: lobbies.map(({ id, started }) => [id, started]),
       })),
     ).toEqual([
-      { id: NORTH, name: 'Presence test', canOpen: true, lobbies: ['Bea'] },
-      { id: SOUTH, name: 'South', canOpen: true, lobbies: ['Cy'] },
+      { id: NORTH, name: 'Presence test', canOpen: true, lobbies: [[northLobby.id, false]] },
+      {
+        id: SOUTH,
+        name: 'South',
+        canOpen: true,
+        lobbies: [
+          [southLobby.id, false],
+          [counting.id, true],
+        ],
+      },
     ])
   })
 
@@ -359,4 +385,48 @@ describe('a countdown a reconnecting server hands back', () => {
     expect(card()?.model).toMatchObject({ phase: 'gathering', server: 'South' })
     expect(lobbyEvents(south).map(({ type }) => type)).not.toContain('capture-leave')
   })
+})
+
+it('keeps an armed slot while another server hands back a countdown its clock is still syncing', async () => {
+  const { north, south } = await load({ realClock: true })
+  ;(await import('../src/settings.js')).setState({ simulatedInput: { 'capture-paint': true } })
+  const now = Math.round(performance.timeOrigin + performance.now())
+  const wall = [10, 10, 11, 10, 12, 10, 13, 10]
+  const startedOn = (
+    lobby: typeof southLobby,
+    host: typeof cyOnSouth,
+    sessionId: string,
+    slotAt: number,
+  ): CaptureRun => {
+    const run = lobbyOf(lobby.id, host, [{ sessionId, painter, drafted: 2, joined: 1 }], wall)
+    const at0 = { ...(run as CaptureRun), startsAt: 0 }
+    return { ...(run as CaptureRun), startsAt: slotAt - (captureSlot(at0, 1) ?? 0) }
+  }
+  /** Answer every clock ping `socket` sent since the last call, on a clock in step with this tab's. */
+  const answered = new Map<FakeWebSocket, number>()
+  const answer = (socket: FakeWebSocket) => {
+    const pings = lobbyEvents(socket).filter(
+      (event): event is { type: 'clock'; sent: number } => event.type === 'clock',
+    )
+    for (const { sent } of pings.slice(answered.get(socket) ?? 0))
+      socket.receive({ type: 'clock', sent, at: sent })
+    answered.set(socket, pings.length)
+  }
+  // Counting down on South, with this painter's slot a moment away on the tab's real clock: South's
+  // clock syncs and the slot is armed.
+  const SLOT_IN_MS = 1_500
+  await receive(south, [startedOn(southLobby, cyOnSouth, SOUTH_SESSION, now + SLOT_IN_MS)])
+  for (let step = 0; step < 5; step++) {
+    answer(south)
+    await vi.advanceTimersByTimeAsync(100)
+  }
+  // North hands back a place in a countdown of its own, and never answers its clock pings.
+  await receive(north, [startedOn(northLobby, beaOnNorth, SELF_SESSION, now + 20_000)])
+  // Past the slot, then a second for the report's turn in South's send budget.
+  await vi.advanceTimersByTimeAsync(SLOT_IN_MS + 1_000)
+  // South's slot fired: with nothing drafted, it reports so to South.
+  expect(lobbyEvents(south)).toContainEqual(
+    expect.objectContaining({ type: 'capture-timing', status: 'nothing-drafted' }),
+  )
+  expect(lobbyEvents(north).map(({ type }) => type)).toContain('clock')
 })
