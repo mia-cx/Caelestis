@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.8.6
+
+### Patch Changes
+
+- 48f723e: The capture lobby card shows in browsers whose userscript manager starts Caelestis after Wplace has loaded, such as Edge and Firefox on Android.
+
 ## 1.8.5
 
 ### Patch Changes
