@@ -1056,6 +1056,14 @@ describe('switching between painting and watching', () => {
     expect(watchers(runs)).toEqual([3])
   })
 
+  it('takes no draft or Ready for the empty place a painter stepped back from', () => {
+    let runs = apply([], { type: 'capture-new', ...SETTINGS, waitForReady: true }, current(1))
+    runs = watch(apply(join(join(runs, current(2)), current(3)), lock(60)), current(3))
+    expect(captureWatching(only(runs)).map(({ sessionId }) => sessionId)).toEqual(['s3'])
+    expect(press(runs, 3)).toBe(runs)
+    expect(report(runs, 3, 20, covering(60, 0, 60))).toBe(runs)
+  })
+
   it('passes hosting on, holds a place through the countdown, and keeps the last painter', () => {
     let runs = watch(opened([2]), actor(1))
     expect(host(runs)).toBe(2)
@@ -1106,6 +1114,27 @@ describe('acting on another member', () => {
     // A watcher goes the same way, at any time.
     runs = watch(runs, actor(5))
     expect(watchers(apply(runs, kick(5)))).toEqual([])
+  })
+
+  it('never moves the last painter to watching, which would close the lobby', () => {
+    const admin = actor(9, 'admin')
+    const runs = watch(watch(opened([2]), admin), actor(1))
+    expect(order(runs)).toEqual([2])
+    expect(apply(runs, sideline(2), admin)).toBe(runs)
+    expect(connectedCaptures(runs, online([2, 9, 1]))).toHaveLength(1)
+  })
+
+  it('keeps a full lobby within what clients accept when its move would add a watcher', () => {
+    let runs = apply(opened([2]), lock(40))
+    for (let id = 3; id <= MAX_CAPTURE_MEMBERS; id++) runs = join(runs, actor(id))
+    expect(captureEveryone(only(runs))).toHaveLength(MAX_CAPTURE_MEMBERS)
+    // After a lock-in the place stays behind as well as the watcher: one entry too many.
+    expect(apply(runs, sideline(2))).toBe(runs)
+    // One waiting for a lock-in leaves no place behind, so it moves.
+    const moved = apply(runs, sideline(MAX_CAPTURE_MEMBERS))
+    expect(captureEveryone(only(moved)).length + captureWatching(only(moved)).length).toBe(
+      MAX_CAPTURE_MEMBERS,
+    )
   })
 
   it('moves a painter to watching by the leave rules, but not a watcher', () => {

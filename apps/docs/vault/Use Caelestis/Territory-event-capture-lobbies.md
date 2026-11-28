@@ -36,7 +36,7 @@ Your browser remembers these settings for your next lobby. Choose **Lock in** be
 
 The host starts with the closing leg. Before the countdown, open the actions on someone else's row and choose **Give closing leg** to swap roles. Their row now says **Closes wall**, and you stay host. Use **Cancel proposed shape** to discard the wall and choose another without closing the lobby.
 
-The same actions hold **Make host**, to hand the lobby to another painter, **Move to watching**, and **Kick**. A kicked painter can join again. Moving or kicking someone works like them leaving: before a lock-in the wall is cut again, and after one their leg stays empty until you lock in again. During the countdown, nobody with a slot can be moved or kicked until the wall is closed.
+The same actions hold **Make host**, to hand the lobby to another painter, **Move to watching**, unless they're the last painter left, and **Kick**. A kicked painter can join again. Moving or kicking someone works like them leaving: before a lock-in the wall is cut again, and after one their leg stays empty until you lock in again. During the countdown, nobody with a slot can be moved or kicked until the wall is closed.
 
 ## Draft your line and paint at zero
 

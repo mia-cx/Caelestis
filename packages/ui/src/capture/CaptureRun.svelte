@@ -67,7 +67,9 @@
   const ordered = (member: CaptureRunMember): boolean => model.canRun && gathering && !member.closes && seated(member)
   const watching = $derived(model.watchers.some((watcher) => watcher.me))
   /** This painter can step back to watch, except mid-countdown and as the last painter left. */
-  const canWatch = $derived(!counting && model.members.filter((member) => !member.vacant).length > 1)
+  /** Someone else still paints besides any one painter: nobody leaves the lobby without painters. */
+  const othersPaint = $derived(model.members.filter((member) => !member.vacant).length > 1)
+  const canWatch = $derived(!counting && othersPaint)
   /** Whoever runs the lobby acts on anyone else in it from their row, except mid-countdown. */
   const actsOn = (row: { readonly me: boolean; readonly vacant?: boolean }): boolean =>
     model.canRun && !counting && !row.me && row.vacant !== true
@@ -80,15 +82,25 @@
   const memberActions = (member: CaptureRunMember): MenuAction[] => [
     ...(ordered(member) ? [{ label: 'Give closing leg', intent: { type: 'closer', id: member.id } } as const] : []),
     ...(member.hosts ? [] : [{ label: 'Make host', intent: { type: 'make-host', id: member.id } } as const]),
-    { label: 'Move to watching', intent: { type: 'sideline', id: member.id } },
+    ...(othersPaint ? [{ label: 'Move to watching', intent: { type: 'sideline', id: member.id } } as const] : []),
     { label: 'Kick', intent: { type: 'kick', id: member.id } },
   ]
   const watcherActions = (watcher: CaptureRunWatcher): MenuAction[] => [{ label: 'Kick', intent: { type: 'kick', id: watcher.id } }]
   /** A row's name and actions, as the lobby stands now; none once nobody can act on it. */
-  const rowMenu = (id: string | null): { readonly name: string; readonly actions: readonly MenuAction[] } | null => {
-    const member = model.members.find((row) => row.id === id)
-    if (member !== undefined) return actsOn(member) ? { name: member.name, actions: memberActions(member) } : null
-    const watcher = model.watchers.find((row) => row.id === id)
+  /**
+   * A row by its section and id: a painter who stepped back to watch after a lock-in has a watcher
+   * row and the place they left under the same id.
+   */
+  interface RowKey {
+    readonly section: 'members' | 'watchers'
+    readonly id: string
+  }
+  const rowMenu = (key: RowKey | null): { readonly name: string; readonly actions: readonly MenuAction[] } | null => {
+    if (key?.section === 'members') {
+      const member = model.members.find((row) => row.id === key.id)
+      return member !== undefined && actsOn(member) ? { name: member.name, actions: memberActions(member) } : null
+    }
+    const watcher = model.watchers.find((row) => row.id === key?.id)
     return watcher !== undefined && actsOn(watcher) ? { name: watcher.name, actions: watcherActions(watcher) } : null
   }
 
@@ -96,9 +108,11 @@
   const menuId = $props.id()
   let menu: HTMLDivElement
   let menuTrigger: HTMLButtonElement | null = null
-  let menuFor = $state<string | null>(null)
+  let menuFor = $state<RowKey | null>(null)
   let menuOpen = $state(false)
   const shownMenu = $derived(rowMenu(menuFor))
+  const menuOpenFor = (key: RowKey): boolean =>
+    menuOpen && menuFor?.section === key.section && menuFor.id === key.id
   let stopAnchor = (): void => {}
   const closeMenu = (restoreFocus = false): void => {
     if (menuOpen) menu.hidePopover()
@@ -108,9 +122,9 @@
   $effect(() => {
     if (menuOpen && shownMenu === null) closeMenu()
   })
-  const toggleMenu = async (id: string, trigger: HTMLButtonElement): Promise<void> => {
-    if (menuOpen && menuFor === id) return closeMenu(true)
-    menuFor = id
+  const toggleMenu = async (key: RowKey, trigger: HTMLButtonElement): Promise<void> => {
+    if (menuOpenFor(key)) return closeMenu(true)
+    menuFor = key
     menuTrigger = trigger
     await tick()
     if (!menuOpen) menu.showPopover()
@@ -236,8 +250,8 @@
 {/snippet}
 
 <!-- A row's actions for whoever runs the lobby, in the shared menu. -->
-{#snippet more(id: string, name: string)}
-  <Button label={`Actions for ${name}`} kind="ghost" size="compact" iconOnly popup="menu" popoverTarget={menuId} expanded={menuOpen && menuFor === id} onclick={(event) => { event.preventDefault(); void toggleMenu(id, event.currentTarget as HTMLButtonElement) }}><Icon name="kebab" size="0.875rem" /></Button>
+{#snippet more(key: RowKey, name: string)}
+  <Button label={`Actions for ${name}`} kind="ghost" size="compact" iconOnly popup="menu" popoverTarget={menuId} expanded={menuOpenFor(key)} onclick={(event) => { event.preventDefault(); void toggleMenu(key, event.currentTarget as HTMLButtonElement) }}><Icon name="kebab" size="0.875rem" /></Button>
 {/snippet}
 
 <MenuStyles />
@@ -367,7 +381,7 @@
                     <Button label={`Move ${member.name} up`} kind="ghost" size="compact" iconOnly disabled={place === 0} onclick={() => onIntent({ type: 'move', id: member.id, by: -1 })}><Icon name="expandLess" size="0.875rem" /></Button>
                     <Button label={`Move ${member.name} down`} kind="ghost" size="compact" iconOnly disabled={place === movable.length - 1} onclick={() => onIntent({ type: 'move', id: member.id, by: 1 })}><Icon name="expandMore" size="0.875rem" /></Button>
                   {/if}
-                  {#if actsOn(member)}{@render more(member.id, member.name)}{/if}
+                  {#if actsOn(member)}{@render more({ section: 'members', id: member.id }, member.name)}{/if}
                 </span>
               {/if}
             </li>
@@ -387,7 +401,7 @@
                 {#if (watcher.me && gathering) || actsOn(watcher)}
                   <span class="order">
                     {#if watcher.me && gathering}<Button label="Join" kind="ghost" size="compact" onclick={() => onIntent({ type: 'join' })} />{/if}
-                    {#if actsOn(watcher)}{@render more(watcher.id, watcher.name)}{/if}
+                    {#if actsOn(watcher)}{@render more({ section: 'watchers', id: watcher.id }, watcher.name)}{/if}
                   </span>
                 {/if}
               </li>

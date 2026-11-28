@@ -195,7 +195,14 @@ const runsLobby = (view: Shown): boolean =>
  * it watches: it then sees every leg as someone else's.
  */
 const memberIndex = (view: Shown): number =>
-  view.run?.members.findIndex((member) => member.sessionId === view.sessionId) ?? -1
+  view.run?.members.findIndex((member) => ownSeat(view, member)) ?? -1
+
+/**
+ * Whether a place is this tab's own: its session holds it and hasn't left it. A place left behind,
+ * as by stepping back to watch after a lock-in, is nobody's until someone joins into it.
+ */
+const ownSeat = (view: Shown, member: { sessionId: string; left?: true }): boolean =>
+  member.sessionId === view.sessionId && member.left !== true
 
 /** Local `localClock()` time of a server time, once this tab's clock is synced. */
 const localTime = (view: Shown, serverTime: number): number | null =>
@@ -1028,12 +1035,13 @@ const model = (view: Shown | null): CaptureRunModel | null => {
               ? 'ready'
               : 'unready',
         length: (lines[index]?.length ?? 0) / 2,
-        me: member.sessionId === view.sessionId,
+        me: ownSeat(view, member),
         guard: placed && isCaptureGuard(run, index),
         reserve: placed && isCaptureReserve(run, index),
         closes: index === closer,
         hosts: index === host,
-        vacant: member.left === true && run?.startsAt === null,
+        // Also once the countdown has started: nobody acts on a place its painter left.
+        vacant: member.left === true,
         waiting: !placed,
       }
     }),
@@ -1340,7 +1348,7 @@ const tick = (): void => {
     // has it, and before any draft report, so a report can never complete the wall while the lobby
     // still takes this tab for one without the button. A server that predates Ready ignores it,
     // and the button stays hidden.
-    const placed = captureEveryone(run).find(({ sessionId }) => sessionId === view.sessionId)
+    const placed = captureEveryone(run).find((member) => ownSeat(view, member))
     const place = `${view.server.url}:${run.id}:${view.sessionId}:${run.cut}`
     // A watcher has no place to say it of.
     if (

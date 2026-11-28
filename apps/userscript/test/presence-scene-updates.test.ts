@@ -266,6 +266,31 @@ it('lists the team’s lobbies to a painter in none, and joins the one they choo
   expect(sent(socket, 'capture-watch')).toEqual([{ type: 'capture-watch', run: 'started' }])
 })
 
+it('treats the place a painter stepped back from as nobody’s, not theirs', async () => {
+  const { socket } = await connect({ capture: 1, canWrite: true })
+  vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
+  const { captureItems, installCaptureRuns } = await import('../src/capture-runs.js')
+  installCaptureRuns()
+  // This painter stepped back to watch after the lock-in: their place stays behind, empty.
+  const locked = lobby([10, 10, 11, 10, 12, 10, 13, 10], 2)
+  const [seat, teammate] = locked.members
+  const watched = {
+    ...locked,
+    host: TEAMMATE,
+    members: [{ ...seat, left: true }, teammate],
+    watching: [{ sessionId: SELF_SESSION, painter }],
+  }
+  socket.receive({ type: 'capture-runs', runs: [watched] })
+  expect(card().model).toMatchObject({
+    role: null,
+    members: [{ me: false, vacant: true }, { me: false }],
+    watchers: [{ me: true }],
+  })
+  expect(captureItems().map((item) => item.kind)).not.toContain('todo')
+  await vi.advanceTimersByTimeAsync(1_500)
+  expect([...sent(socket, 'capture-drafted'), ...sent(socket, 'capture-ready')]).toEqual([])
+})
+
 it('shows a watcher the lobby and every leg as someone else’s, and joins it from watching', async () => {
   const { socket } = await connect({ capture: 1, canWrite: true })
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)

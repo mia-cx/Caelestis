@@ -507,6 +507,23 @@ describe('whoever runs a lobby', () => {
     expect(button(painter, 'Actions for Ada')).toBeNull()
   })
 
+  it('opens a watcher’s own menu from the watcher row, beside the place they left', async () => {
+    const wren = { id: 'w', name: 'Wren', colour: 'green', me: false }
+    const left = { ...ada, id: 'w', name: 'Wren', drafted: 0, vacant: true }
+    const card = render({ ...gathering, members: [ada, left, bea], watchers: [wren] })
+    expect(await actionsFor(card, 'Wren')).toEqual(['Kick'])
+  })
+
+  it('never offers to move the last painter to watching', async () => {
+    // An administrator watching the lobby, with one painter left in it.
+    const me = { id: 'me', name: 'Me', colour: 'green', me: true }
+    const card = render({ ...gathering, members: [ada], watchers: [me] })
+    expect(await actionsFor(card, 'Ada')).not.toContain('Move to watching')
+    expect(await actionsFor(render({ ...gathering, watchers: [me] }), 'Ada')).toContain(
+      'Move to watching',
+    )
+  })
+
   it('kicks anyone else, moves a member to watching, and makes them host, from their row', async () => {
     const watcher = { id: 'w', name: 'Wren', colour: 'green', me: false }
     const intents: CaptureRunIntent[] = []

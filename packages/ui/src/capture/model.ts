@@ -36,7 +36,10 @@ export interface CaptureRunMember {
   readonly closes: boolean
   /** The lobby's host, who runs it; at first its opener, who also closes. */
   readonly hosts: boolean
-  /** They left the place the lock-in gave them, before the countdown: it stays empty. */
+  /**
+   * They left the place the lock-in gave them: before the countdown it stays empty, and after the
+   * closing leg it keeps their leg. Either way nobody acts on it, and the painter may watch on.
+   */
   readonly vacant: boolean
   /** They joined after the lock-in and wait for the next, with no leg or place yet. */
   readonly waiting: boolean

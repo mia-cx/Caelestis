@@ -182,7 +182,10 @@ const applyOwnEvent = (
     case 'capture-leave':
       return leaveCapture(run, sessionId, now)
     case 'capture-drafted': {
-      const member = run.members.findIndex((entry) => entry.sessionId === sessionId)
+      // A place its session left, as one stepping back to watch does, is theirs no longer.
+      const member = run.members.findIndex(
+        (entry) => entry.sessionId === sessionId && entry.left !== true,
+      )
       const current = run.members[member]
       // A report measured in another lobby, or before the last re-cut, is about a leg this member
       // no longer has; a coverage that doesn't fit the wall says nothing about it.
@@ -197,7 +200,9 @@ const applyOwnEvent = (
     case 'capture-ready': {
       // Anyone in the lobby, so a painter waiting for a lock-in can say their tab has the button.
       const everyone = captureEveryone(run)
-      const place = everyone.findIndex((entry) => entry.sessionId === sessionId)
+      const place = everyone.findIndex(
+        (entry) => entry.sessionId === sessionId && entry.left !== true,
+      )
       const current = everyone[place]
       if (
         current === undefined ||
@@ -222,12 +227,15 @@ const applyOwnEvent = (
       const member = captureEveryone(run).find(
         (entry) => entry.sessionId === event.member && entry.left !== true,
       )
-      if (!hosting || member === undefined || member.sessionId === sessionId) return run
+      // Never the last painter, as for stepping back: a lobby nobody paints in closes.
+      if (!hosting || member === undefined || member.sessionId === sessionId || present(run) === 1)
+        return run
       const left = leaveCapture(run, member.sessionId, now)
+      if (left === run) return run
       const { sessionId: id, painter, client } = member
-      return left === run
-        ? run
-        : watchedBy(left, { sessionId: id, painter, ...(client ? { client } : {}) })
+      // After a lock-in the place stays behind, so the move adds an entry clients must accept.
+      const watched = watchedBy(left, { sessionId: id, painter, ...(client ? { client } : {}) })
+      return fits(watched) ? watched : run
     }
     case 'capture-host':
       return hosting &&
