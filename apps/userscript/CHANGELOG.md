@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.8.9
+
+### Patch Changes
+
+- fd7899f: The capture card lists lobbies from every connected event server under each server's name, and New lobby opens one on the server you choose.
+
 ## 1.8.8
 
 ### Patch Changes
