@@ -178,6 +178,8 @@ const planning = async () => {
       y === 50
         ? { rect: { x: 10, y, w: 4, h: 3 }, mask: new Uint8Array(12).fill(1), count: 12 }
         : null,
+    own: false,
+    refused: 0,
   })
   const [top, bottom] = [wall(10), wall(50)]
   planner.plans = [top, bottom]

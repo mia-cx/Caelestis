@@ -33,6 +33,8 @@ Centre the map just outside your team's border where you want the wall. Proposal
 | **Countdown** | Allow 3–30 seconds from **Start countdown** to the first slot. |
 | **Wait for Ready** | Hold **Start countdown** until everyone who paints at a slot, guards included, has chosen **Ready**. A painter on an older Caelestis has no Ready button: their row says **No Ready button**, and the start doesn't wait for them. Off by default. |
 
+To place the wall yourself, choose **Draw a wall** under the proposals. Draw on the map with the claim tools, from your territory out and back to it, then choose **Use wall**. Your wall heads the proposals with what it would gain and paint; choose **Redraw** to change it. Caelestis fills a pencil's diagonal steps, reaches each end 3 pixels into your territory, and gives guards their zones, as it does for its own walls. It can't be locked in while it gains nothing or while any pixel won't touch your territory when its turn comes, as when the wall reaches your territory at one end only.
+
 Your browser remembers these settings for your next lobby. **Plan** only changes the proposals you see, so other members don't see it. Choose **Lock in** beside a proposal to assign one leg per wall painter, at most 60 pixels each. **Needs N more painters** means the wall is too long for the current group. Wait for more painters or choose a shorter wall.
 
 The host starts with the closing leg. Before the countdown, open the actions on someone else's row and choose **Give closing leg** to swap roles. Their row now says **Closes wall**, and you stay host. Use **Cancel proposed shape** to discard the wall and choose another without closing the lobby.

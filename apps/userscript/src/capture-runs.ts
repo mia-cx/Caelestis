@@ -35,6 +35,7 @@ import {
   normaliseCaptureSettings,
   PALETTE_RGB,
   packBits,
+  type RegionDocument,
   type RegionShapePixels,
   TERRITORY_ARENA,
   TERRITORY_TEAMS,
@@ -67,6 +68,7 @@ import {
   wholeMs,
   wplaceRtt,
 } from './capture-timing.js'
+import { startCaptureMode } from './claim-editor.js'
 import { log, warn } from './debug.js'
 import { comparisonDraftPixelAt, nativeDraftPixelAt } from './draft-pixels.js'
 import { eventTeam, eventTeamUnjoined, readEventTeam } from './event-team.js'
@@ -701,6 +703,48 @@ const watchAnchor = (view: Shown | null, run: CaptureRun | null, index: number):
 /** How often live planning checks where the map is centred; it re-plans only when that moved. */
 const PLAN_INTERVAL_MS = 500
 
+/**
+ * The wall this tab's host drew for a lobby, as flat world coordinates, and its shapes to open
+ * again. Planning offers it beside its own walls while that lobby plans; `version` counts redraws.
+ */
+let drawn: {
+  readonly run: string
+  readonly pixels: readonly number[]
+  readonly document: RegionDocument
+  readonly version: number
+} | null = null
+
+/** A selection mask's pixels as flat world coordinates. */
+const maskPixels = ({ rect, mask }: RegionShapePixels): number[] => {
+  const pixels: number[] = []
+  for (let at = 0; at < mask.length; at++)
+    if (mask[at] === 1) pixels.push(rect.x + (at % rect.w), rect.y + Math.floor(at / rect.w))
+  return pixels
+}
+
+/** Open the editor on the lobby's drawn wall, or a blank one; Use wall offers what was drawn. */
+const drawWall = (run: CaptureRun): void => {
+  const lobby = run.id
+  const opened = startCaptureMode(
+    {
+      purpose: 'wall',
+      capture: async (selection, _action, _signal, document) => {
+        drawn = {
+          run: lobby,
+          pixels: maskPixels(selection),
+          document,
+          version: (drawn?.version ?? 0) + 1,
+        }
+        // The next pass plans with it rather than waiting for the map or the view to change.
+        planInputs = ''
+        return null
+      },
+    },
+    drawn?.run === lobby ? drawn.document : undefined,
+  )
+  if (!opened) message = 'Finish or cancel the open editor first.'
+}
+
 /** The server and run live planning works for, or null when it is not planning. */
 type Planning = { readonly server: string; readonly run: string }
 let planningFor: Planning | null = null
@@ -767,9 +811,12 @@ const runPlanner = async (request: PlanRequest): Promise<PlannedProposal[]> => {
   return reply.proposals
 }
 
-/** A proposal's id: its wall's two anchors, so it names the same shape across passes. */
-const proposalId = ({ wall }: PlannedProposal): string =>
-  `${wall[0]},${wall[1]}:${wall.at(-2)},${wall.at(-1)}`
+/**
+ * A proposal's id: its wall's two anchors, so it names the same shape across passes. The drawn
+ * wall is one shape however it is redrawn.
+ */
+const proposalId = ({ wall, own }: PlannedProposal): string =>
+  own ? 'drawn' : `${wall[0]},${wall[1]}:${wall.at(-2)},${wall.at(-1)}`
 
 /** Wplace's map, read again only once Wplace has refreshed it, and not soon after a failure. */
 const plannedSnapshot = async (): Promise<typeof snapshotRead> => {
@@ -794,7 +841,9 @@ const PLANNING_FAILED = 'Planning failed. It tries again shortly.'
 
 /** What the card says about the proposals planning last made. */
 const planMessage = (): string | undefined =>
-  proposals.length === 0 ? 'No wall fits here. Centre the map just outside your border.' : undefined
+  proposals.length === 0
+    ? 'No wall fits here. Centre the map just outside your border, or draw one.'
+    : undefined
 
 /** One pass: re-plan the run if the map or where it is centred changed since the last plan. */
 const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
@@ -816,7 +865,10 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
     // Plans hold a zone for each guard the lobby has now, which can be fewer than its setting.
     const guards = captureGuardCount(run)
     const mode = savedPlanMode()
-    const inputs = `${run.painters}|${guards}|${mode}|${focus.x},${focus.y}|${snapshot.hash}`
+    // The drawn wall is cut as the lobby would cut it now, so a join or a new Legs choice re-plans.
+    const own = drawn?.run === run.id ? drawn : null
+    const cut = `${capturePainterCount(run)}|${run.distribution}|${own?.version ?? 0}`
+    const inputs = `${run.painters}|${guards}|${mode}|${focus.x},${focus.y}|${snapshot.hash}|${cut}`
     if (inputs === planInputs) {
       // The map came back unchanged after a failed read: the plan on screen stands again.
       if (message === PLANNING_FAILED) {
@@ -833,6 +885,15 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
       guards,
       focus,
       mode,
+      ...(own === null
+        ? {}
+        : {
+            drawn: {
+              pixels: own.pixels,
+              painters: capturePainterCount(run),
+              distribution: run.distribution,
+            },
+          }),
     })
     // A plan for a mode the host has since left is stale: the next pass plans the new one.
     if (planningFor !== bound || mode !== savedPlanMode()) return
@@ -1211,12 +1272,14 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     proposals:
       run === null || run.wall !== null
         ? []
-        : proposalsFor(run).map(({ id, label, gained, pixels, wall }) => ({
+        : proposalsFor(run).map(({ id, label, gained, pixels, wall, own, refused }) => ({
             id,
             label,
             gained,
             pixels,
             needs: captureShortfall(wall.length / 2, capturePainterCount(run)),
+            own,
+            refused,
           })),
     locked: run?.wall != null,
     needs: run?.wall == null ? 0 : captureShortfall(run.wall.length / 2, capturePainterCount(run)),
@@ -1380,6 +1443,9 @@ const handleIntent = (intent: CaptureRunIntent): void => {
     }
     case 'unlock':
       sendCapture(server, { type: 'capture-unlock' })
+      break
+    case 'draw-wall':
+      if (run !== null) drawWall(run)
       break
     case 'show-line': {
       const mine = memberIndex(view)

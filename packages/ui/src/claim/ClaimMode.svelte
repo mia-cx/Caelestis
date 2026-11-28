@@ -23,6 +23,7 @@
   const LONG_PRESS_MS = 400
 
   const capture = $derived(model.purpose !== 'claim')
+  const wall = $derived(model.purpose === 'wall')
   const hint = $derived(model.message || claimModeHint(model.purpose, model.items, model.tool))
   const current = $derived(claimToolEntry(model.tool))
   const corners = $derived(current.options.find((option) => option === 'sides' || option === 'points'))
@@ -93,8 +94,8 @@
 
 <svelte:window onkeydowncapture={onWindowKeydown} />
 
-<div class="mode" aria-label={capture ? 'Capture mode' : 'Claim mode'}>
-  <nav class="drawer caelestis-surface" aria-label={capture ? 'Selection tools' : 'Claim tools'}>
+<div class="mode" aria-label={wall ? 'Wall mode' : capture ? 'Capture mode' : 'Claim mode'}>
+  <nav class="drawer caelestis-surface" aria-label={wall ? 'Wall tools' : capture ? 'Selection tools' : 'Claim tools'}>
     {#each CLAIM_TOOL_GROUPS as group (group.id)}
       {@const entry = shownIn(group)}
       <div class="slot">
@@ -143,7 +144,7 @@
     {/each}
   </nav>
 
-  <div class="bar caelestis-surface" role="toolbar" aria-label={capture ? 'Capture' : 'Claims'}>
+  <div class="bar caelestis-surface" role="toolbar" aria-label={wall ? 'Wall' : capture ? 'Capture' : 'Claims'}>
     <div class="row">
       <div class="group tool-group" aria-label="Tool">
         <span class="tool-name"><Icon name={current.icon} size="1rem" />{current.label}</span>
@@ -183,7 +184,7 @@
         {/if}
       </div>
 
-      <div class="group status" aria-label={capture ? 'Selection' : 'Claims'}>
+      <div class="group status" aria-label={wall ? 'Wall' : capture ? 'Selection' : 'Claims'}>
         <span class="count">{model.items} {model.items === 1 ? 'shape' : 'shapes'}</span>
         <span class="dot" aria-hidden="true"></span>
         <span class="count">{model.pixels.toLocaleString()} px</span>
@@ -193,7 +194,10 @@
       </div>
 
       <div class="group actions">
-        {#if model.purpose === 'update'}
+        {#if wall}
+          <Button label="Cancel" size="compact" kind="ghost" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
+          <Button label="Use wall" size="compact" kind="primary" disabled={model.pending || model.pixels === 0} onclick={() => onIntent({ type: 'capture', action: 'wall' })} />
+        {:else if model.purpose === 'update'}
           <Button label="Cancel" size="compact" kind="ghost" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
           <Button label="Update template" size="compact" kind="primary" disabled={model.pending || model.pixels === 0} onclick={() => onIntent({ type: 'capture', action: 'update' })} />
         {:else if capture}

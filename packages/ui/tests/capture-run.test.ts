@@ -500,7 +500,14 @@ describe('whoever runs a lobby', () => {
 
   it('locks in a proposal that fits, and says how many painters one that does not needs', () => {
     const intents: CaptureRunIntent[] = []
-    const proposal = { label: 'Into purple', gained: 900, pixels: 120, needs: 0 }
+    const proposal = {
+      label: 'Into purple',
+      gained: 900,
+      pixels: 120,
+      needs: 0,
+      own: false,
+      refused: 0,
+    }
     const card = render(
       {
         ...gathering,
@@ -519,6 +526,43 @@ describe('whoever runs a lobby', () => {
     expect(intents).toEqual([{ type: 'lock', id: 'fits' }])
     // Nothing is locked in yet, so there is no countdown to start.
     expect(button(card, 'Start countdown')).toBeNull()
+  })
+
+  it('offers the host a wall of their own to draw, redraw and lock in once it joins up', () => {
+    const intents: CaptureRunIntent[] = []
+    const planning = { ...gathering, locked: false }
+    // Before anything is drawn, even where no proposal fits.
+    button(render(planning, intents), 'Draw a wall')?.click()
+    const own = {
+      id: 'drawn',
+      label: 'Your wall into open ground',
+      gained: 300,
+      pixels: 60,
+      needs: 0,
+      own: true,
+      refused: 0,
+    }
+    const card = render({ ...planning, proposals: [own] }, intents)
+    // The drawn wall's row has Redraw, so there is no second way to draw one.
+    expect(button(card, 'Draw a wall')).toBeNull()
+    button(card, 'Redraw')?.click()
+    button(card, `Lock in ${own.label}`)?.click()
+    expect(intents).toEqual([
+      { type: 'draw-wall' },
+      { type: 'draw-wall' },
+      { type: 'lock', id: 'drawn' },
+    ])
+    // Pixels that won't join up, or a wall that gains nothing, keep it from locking in.
+    const loose = render({ ...planning, proposals: [{ ...own, refused: 12 }] })
+    expect(loose.textContent).toContain("12 pixels won't touch your territory")
+    expect(button(loose, `Lock in ${own.label}`)?.disabled).toBe(true)
+    const empty = render({ ...planning, proposals: [{ ...own, gained: 0 }] })
+    expect(button(empty, `Lock in ${own.label}`)?.disabled).toBe(true)
+    const long = render({ ...planning, proposals: [{ ...own, needs: 1 }] })
+    expect(long.textContent).toContain('Needs 1 more painter')
+    expect(button(long, `Lock in ${own.label}`)?.disabled).toBe(true)
+    // Painters who don't run the lobby can't draw one.
+    expect(button(render({ ...planning, canRun: false }), 'Draw a wall')).toBeNull()
   })
 
   it('cancels the locked shape, and starts the countdown only once every leg is drafted', () => {

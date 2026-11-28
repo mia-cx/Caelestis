@@ -91,6 +91,10 @@ export interface CaptureProposal {
   readonly pixels: number
   /** More painters the lobby needs before every leg fits a painter's charges; 0 to lock in. */
   readonly needs: number
+  /** The host drew it: Redraw opens it in the editor again. */
+  readonly own: boolean
+  /** Pixels Wplace would refuse when their slot comes, as they touch no territory then. */
+  readonly refused: number
 }
 
 export type CapturePhase =
@@ -155,7 +159,11 @@ export interface CaptureRunModel {
   readonly watchers: readonly CaptureRunWatcher[]
   /** This painter's part in the lobby: building the wall in turn, guarding an anchor, or neither. */
   readonly role: 'painter' | 'guard' | 'reserve' | null
-  /** For whoever runs the lobby: walls planned live from the map, best first, until one is locked in. */
+  /**
+   * For whoever runs the lobby: walls planned live from the map, best first, until one is locked
+   * in, after the wall they drew, if any. Lock in takes one that gains ground, fits the painters'
+   * charges, and paints with nothing refused.
+   */
   readonly proposals: readonly CaptureProposal[]
   /** A wall is locked in and cut into legs. */
   readonly locked: boolean
@@ -218,6 +226,8 @@ export type CaptureRunIntent =
    */
   | { readonly type: 'lock'; readonly id: string }
   | { readonly type: 'unlock' }
+  /** Draw a wall on the map to offer with the proposals, or redraw the one drawn. */
+  | { readonly type: 'draw-wall' }
   /** Fly the map to this painter's leg. */
   | { readonly type: 'show-line' }
   /** Start the countdown. */

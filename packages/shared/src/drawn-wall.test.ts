@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest'
+import { type DrawnWallRequest, drawnWall } from './drawn-wall.js'
+import { type ArenaPixel, CAPTURE_RECESS, NO_TEAM, type TerritoryMap } from './territory.js'
+
+const GREEN = 2
+const SIZE = 40
+
+/** Green holds the arena's bottom half, from y 20 down. */
+const halfMap = (): TerritoryMap => {
+  const owner = new Uint8Array(SIZE * SIZE).fill(NO_TEAM)
+  owner.fill(GREEN, 20 * SIZE)
+  return { size: SIZE, owner }
+}
+
+/** The pixels from one point to the next along a row or column, each corner once. */
+const path = (...corners: [number, number][]): ArenaPixel[] =>
+  corners.flatMap(([x, y], index) => {
+    const [nx, ny] = corners[index + 1] ?? [x, y]
+    const steps = Math.max(Math.abs(nx - x), Math.abs(ny - y))
+    const last = index === corners.length - 1 ? 1 : 0
+    return Array.from({ length: steps + last }, (_, k) => ({
+      x: x + Math.sign(nx - x) * k,
+      y: y + Math.sign(ny - y) * k,
+    }))
+  })
+
+const plan = (drawn: readonly ArenaPixel[], change: Partial<DrawnWallRequest> = {}) =>
+  drawnWall({
+    map: halfMap(),
+    team: GREEN,
+    drawn,
+    painters: 2,
+    guards: 0,
+    distribution: 'even',
+    charges: 60,
+    ...change,
+  })
+
+/** A hook out of Green's border, from x 10 to x 15, four pixels tall. */
+const HOOK = path([10, 19], [10, 15], [15, 15], [15, 19])
+
+const sideBySide = (a: ArenaPixel, b: ArenaPixel) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1
+
+describe('drawnWall', () => {
+  it('reads a drawn line from the end listed first, reaching into the territory at both', () => {
+    const { wall, outcome } = plan(HOOK)
+    const down = (x: number) => [22, 21, 20].map((y) => ({ x, y }))
+    expect(wall).toEqual([...down(10), ...HOOK, ...down(15).reverse()])
+    expect(plan([...HOOK].reverse()).wall).toEqual([
+      ...down(15),
+      ...[...HOOK].reverse(),
+      ...down(10).reverse(),
+    ])
+    // The hook's 14 pixels and the 4 by 4 they enclose; the recesses are Green's already.
+    expect(outcome).toMatchObject({ painted: 14, held: 2 * CAPTURE_RECESS, refused: 0, gained: 30 })
+  })
+
+  it('walks a drawing whose pixels arrive in any order from one anchor to the other', () => {
+    const shuffled = [...HOOK].sort(
+      (a, b) => ((a.x * 7 + a.y * 13) % 11) - ((b.x * 7 + b.y * 13) % 11),
+    )
+    const { wall, outcome } = plan(shuffled)
+    for (let k = 1; k < wall.length; k++)
+      expect(sideBySide(wall[k - 1] as ArenaPixel, wall[k] as ArenaPixel)).toBe(true)
+    expect(outcome).toMatchObject({ refused: 0, gained: 30 })
+  })
+
+  it("fills a pencil's diagonal steps, which Wplace would refuse, with their corners", () => {
+    // A tent drawn with diagonal steps only, as a one-pixel pencil draws a slant.
+    const tent = [
+      ...Array.from({ length: 5 }, (_, k) => ({ x: 10 + k, y: 19 - k })),
+      ...Array.from({ length: 4 }, (_, k) => ({ x: 15 + k, y: 16 + k })),
+    ]
+    const { wall, outcome } = plan(tent)
+    // Eight steps, the two either side of the peak sharing one corner.
+    expect(wall).toHaveLength(tent.length + 7 + 2 * CAPTURE_RECESS)
+    expect(outcome).toMatchObject({ painted: tent.length + 7, refused: 0 })
+    expect(outcome.gained).toBeGreaterThan(outcome.painted)
+  })
+
+  it('reaches into the territory along the stroke the host drew there', () => {
+    // The stroke starts inside Green and turns before it leaves.
+    const { wall } = plan([...path([12, 21], [10, 21], [10, 20]), ...HOOK])
+    expect(wall.slice(0, CAPTURE_RECESS)).toEqual([
+      { x: 11, y: 21 },
+      { x: 10, y: 21 },
+      { x: 10, y: 20 },
+    ])
+  })
+
+  it('refuses the far end of a wall that reaches the territory once, in slot order', () => {
+    // A spur out and along: one painter paints it all from the border, two start it from both ends.
+    const spur = path([10, 19], [10, 15], [15, 15])
+    expect(plan(spur, { painters: 1 }).outcome.refused).toBe(0)
+    const { lines, outcome } = plan(spur, { painters: 2 })
+    // The second leg starts at the loose end: all of it but the pixel beside the first leg.
+    expect(outcome.refused).toBe((lines[1]?.length ?? 0) - 1)
+  })
+
+  it('gains nothing from a drawing inside the territory', () => {
+    expect(plan(path([10, 25], [15, 25])).outcome).toMatchObject({
+      painted: 0,
+      refused: 0,
+      gained: 0,
+    })
+  })
+
+  it("starts each guard's zone on the team's border beside its anchor, no two sharing a cell", () => {
+    const { lines, guardZones } = plan(HOOK, { painters: 2, guards: 2 })
+    const cells = guardZones.flat().map(({ x, y }) => y * SIZE + x)
+    expect(new Set(cells).size).toBe(cells.length)
+    guardZones.forEach((zone, k) => {
+      expect(zone.length).toBeGreaterThan(0)
+      expect(sideBySide(zone[0] as ArenaPixel, lines[k % 2]?.[CAPTURE_RECESS] as ArenaPixel)).toBe(
+        true,
+      )
+      for (const { y } of zone) expect(y).toBeGreaterThanOrEqual(20)
+    })
+    // A lone guard holds both anchors.
+    const [lone] = plan(HOOK, { guards: 1 }).guardZones
+    expect(lone?.some(({ x }) => x <= 10) && lone.some(({ x }) => x >= 15)).toBe(true)
+  })
+
+  it('cuts a wall past the charges into as many legs as it needs, each within them', () => {
+    // 20 pixels over one painter with 10 charges: two legs, as the lobby cuts it once one more joins.
+    const { lines, outcome } = plan(HOOK, { painters: 1, charges: 10 })
+    expect(lines.map((line) => line.length)).toEqual([10, 10])
+    expect(outcome).toMatchObject({ refused: 0, gained: 30 })
+    // Reserve cuts the fewest legs that fit.
+    expect(plan(HOOK, { painters: 4, distribution: 'reserve' }).lines).toHaveLength(1)
+  })
+})
