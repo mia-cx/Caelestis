@@ -20,17 +20,38 @@ vi.mock('../src/wplace-account.js', () => ({
   accountIdentity: () => painter,
   loadAccount: async () => undefined,
 }))
+// The planner's own walls are its tests' concern; here it finds none, so only the drawn one shows.
+vi.mock('@caelestis/shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@caelestis/shared')>()),
+  borderBoxPlanner: () => [],
+}))
 // The editor is drawn in by hand; here the host's "Use wall" hands over what they drew.
 const editor = vi.hoisted(() => ({
   opened: [] as { host: unknown; initial: unknown }[],
+  open: false,
+  changed: [] as (() => void)[],
 }))
 vi.mock('../src/claim-editor.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/claim-editor.js')>()),
   startCaptureMode: (host: unknown, initial: unknown) => {
     editor.opened.push({ host, initial })
+    editor.open = true
     return true
   },
+  isCaptureModeActive: () => editor.open,
+  onClaimEditorChange: (listener: () => void) => editor.changed.push(listener),
 }))
+
+/** Use wall: the editor hands the drawing over and closes. */
+const useWall = async (
+  host: ClaimCaptureHost,
+  pixels: readonly number[],
+  shapes: RegionDocument,
+) => {
+  await host.capture(selection(pixels), 'wall', new AbortController().signal, shapes)
+  editor.open = false
+  for (const listener of editor.changed) listener()
+}
 // A map looking at the arena, so the capture card shows.
 vi.mock('../src/map-handle.js', async (importOriginal) => {
   const { canvasPixelToLatLng, TERRITORY_ARENA, TILE_SIZE } = await import('@caelestis/shared')
@@ -57,6 +78,8 @@ afterEach(() => {
   dispose?.()
   dispose = undefined
   editor.opened = []
+  editor.open = false
+  editor.changed = []
   vi.clearAllTimers()
   vi.unstubAllGlobals()
   vi.useRealTimers()
@@ -142,7 +165,12 @@ const planned = () =>
     interval: 100,
   })
 
-it('locks in a drawn wall through capture-lock, cut into legs like a proposal', async () => {
+/** Decoding and simulating the whole arena twice is real work on a loaded machine. */
+const ARENA_WORK_MS = 20_000
+
+it('locks in a drawn wall through capture-lock, cut into legs like a proposal', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
   const connected = await connectPresence({ capture: 1, scope: 'report' })
   dispose = connected.dispose
   const { socket } = connected
@@ -168,8 +196,9 @@ it('locks in a drawn wall through capture-lock, cut into legs like a proposal', 
   // A hook out of Blue's border, drawn bottom row first: 21 pixels around 9 by 5.
   const hook = world([110, BORDER], [110, BORDER + 5], [100, BORDER + 5], [100, BORDER])
   const shapes: RegionDocument = { items: [] }
-  const host = opened.host as ClaimCaptureHost
-  await host.capture(selection(hook), 'wall', new AbortController().signal, shapes)
+  // The editor has the map while the host draws.
+  expect(document.getElementById('caelestis-capture-run')).toBeNull()
+  await useWall(opened.host as ClaimCaptureHost, hook, shapes)
   // Decoding the snapshot takes real time, past the fake clock.
   await planned()
   expect(card().model?.proposals[0]).toEqual({

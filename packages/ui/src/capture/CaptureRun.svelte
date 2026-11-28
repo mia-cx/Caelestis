@@ -658,6 +658,10 @@
   .plan-label { font-weight: 600; overflow-wrap: anywhere; }
   .plan-stats { color: var(--caelestis-muted-text); font-size: 0.75rem; }
   .plan-stats.refused { color: var(--caelestis-danger); }
+  /* Two buttons leave the drawn wall's name no room beside them: they go on a line under it. */
+  .plans li.own { flex-wrap: wrap; row-gap: 0.25rem; }
+  .plans li.own .plan { flex: 1 0 100%; }
+  .plans li.own :global(button:first-of-type) { margin-inline-start: auto; }
 
   .message { color: var(--caelestis-muted-text); overflow-wrap: anywhere; }
 
@@ -692,10 +696,6 @@
     .members li.tools .ready { margin-inline-start: 2.75rem; }
     .members li.tools .order { margin-inline-start: auto; }
     .row-menu button { min-block-size: 2.75rem; }
-    /* The drawn wall's two buttons go under its name, as an ordered member row's do. */
-    .plans li.own { flex-wrap: wrap; }
-    .plans li.own .plan { flex: 1 0 100%; }
-    .plans li.own :global(button:first-of-type) { margin-inline-start: auto; }
   }
 
   .hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

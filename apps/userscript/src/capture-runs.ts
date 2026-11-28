@@ -68,7 +68,7 @@ import {
   wholeMs,
   wplaceRtt,
 } from './capture-timing.js'
-import { startCaptureMode } from './claim-editor.js'
+import { isCaptureModeActive, onClaimEditorChange, startCaptureMode } from './claim-editor.js'
 import { log, warn } from './debug.js'
 import { comparisonDraftPixelAt, nativeDraftPixelAt } from './draft-pixels.js'
 import { eventTeam, eventTeamUnjoined, readEventTeam } from './event-team.js'
@@ -722,6 +722,16 @@ const maskPixels = ({ rect, mask }: RegionShapePixels): number[] => {
   return pixels
 }
 
+/** While the host draws a wall, the editor has the map and the card steps aside. */
+let drawing = false
+
+/** Bring the card back once the wall editor closes, by Use wall or Cancel. */
+const syncDrawing = (): void => {
+  if (!drawing || isCaptureModeActive()) return
+  drawing = false
+  render()
+}
+
 /** Open the editor on the lobby's drawn wall, or a blank one; Use wall offers what was drawn. */
 const drawWall = (run: CaptureRun): void => {
   const lobby = run.id
@@ -742,7 +752,8 @@ const drawWall = (run: CaptureRun): void => {
     },
     drawn?.run === lobby ? drawn.document : undefined,
   )
-  if (!opened) message = 'Finish or cancel the open editor first.'
+  if (opened) drawing = true
+  else message = 'Finish or cancel the open editor first.'
 }
 
 /** The server and run live planning works for, or null when it is not planning. */
@@ -1698,8 +1709,9 @@ const removeElement = (): void => {
 }
 
 /**
- * Show the card only while the event runs and its arena is in view. Panning away hides the card but
- * keeps the run ticking, so a member's slot and a guard's watch never depend on where they look.
+ * Show the card only while the event runs, its arena is in view, and the host isn't drawing a wall.
+ * Panning away hides the card but keeps the run ticking, so a member's slot and a guard's watch
+ * never depend on where they look.
  */
 const render = (): void => {
   if (!territoryEventLive(Date.now())) {
@@ -1716,7 +1728,7 @@ const render = (): void => {
     return
   }
   timer ??= setInterval(tick, TICK_MS)
-  if (arenaInView()) ensureElement().model = next
+  if (arenaInView() && !drawing) ensureElement().model = next
   else removeElement()
 }
 
@@ -1741,6 +1753,7 @@ export const installCaptureRuns = (): void => {
     render()
   })
   onStateChange(render)
+  onClaimEditorChange(syncDrawing)
   // The account can load after the last presence change; the team is read once it has, whether
   // or not anything else changes.
   setInterval(syncTeam, TEAM_RETRY_MS)
