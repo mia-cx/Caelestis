@@ -400,6 +400,12 @@ const SAFE_SECTIONS = 3
  * quarter allows for uneven sections while still meaning one cut costs one part of the claim.
  */
 const SAFE_KEEP = 0.25
+/**
+ * The most walls one selection checks against every single cut. Each check fills and labels the
+ * wall's bounds, so where wall after wall fails, the cap keeps planning from stalling the host's
+ * tab. On the live arena a selection rarely needs more: 2 of 252 sampled requests reached it.
+ */
+const SAFE_CHECKS = 16
 
 /**
  * Pillars across a stretch of far side that is closed at lines `from` and `to`, by a leg or by the
@@ -1009,21 +1015,28 @@ export const borderBoxPlanner: CapturePlanner = ({
   // A safe wall must keep `SAFE_KEEP` of its ground whichever pixel of it one cut takes. Checked,
   // not assumed: only for the few walls that would be proposed, against every pixel the team paints.
   const holdsUnderOneCut = ({ wall, bounds }: (typeof walls)[number]) => {
-    if (mode !== 'safe') return true
     const { won, keptAfterOneCut } = enclosure(map, team, bounds, wall)
     return keptAfterOneCut(unpainted(wall)) >= SAFE_KEEP * won
   }
-  // Best enclosure first, each wall kept unless it overlaps one already kept or fails its mode.
+  /**
+   * Best enclosure first, each wall kept unless it overlaps one already kept or, in `safe`, fails
+   * its cut check. At most `SAFE_CHECKS` walls are checked, so walls that keep failing cost a
+   * bounded time.
+   */
   const choose = (): typeof walls => {
     walls.sort((a, b) => b.score - a.score)
     const chosen: typeof walls = []
-    for (const wall of walls)
-      if (
-        chosen.length < PROPOSALS &&
-        !chosen.some((other) => overlaps(other.bounds, wall.bounds)) &&
-        holdsUnderOneCut(wall)
-      )
-        chosen.push(wall)
+    let checks = 0
+    for (const wall of walls) {
+      if (chosen.length === PROPOSALS) break
+      if (chosen.some((other) => overlaps(other.bounds, wall.bounds))) continue
+      if (mode === 'safe') {
+        if (checks === SAFE_CHECKS) break
+        checks++
+        if (!holdsUnderOneCut(wall)) continue
+      }
+      chosen.push(wall)
+    }
     return chosen
   }
   search(sideSpans(budget))
