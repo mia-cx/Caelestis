@@ -476,4 +476,34 @@ describe('slots in countdowns on two servers, with Paint at my capture slot on',
     expect(timing(south)).toEqual([expect.objectContaining({ type: 'capture-timing' })])
     expect(timing(north)).toEqual([expect.objectContaining({ type: 'capture-timing' })])
   })
+
+  it('hands the tab to a slot milliseconds behind as the armed one fires, not on the next tick', async () => {
+    const { north, south, sync, restoreNorth, timing } = await armedOnSouth()
+    // North's slot comes 20 ms after South's: well inside one 100 ms tick.
+    await restoreNorth(SLOT_IN_MS + 20)
+    await sync(north)
+    // Run one timer at a time, up to the one that fires South's slot.
+    for (let step = 0; step < 500 && timing(south).length === 0; step++)
+      await vi.advanceTimersToNextTimerAsync()
+    expect(timing(south)).toHaveLength(1)
+    // North was armed and fired in the same moment, with no tick between.
+    expect(timing(north)).toEqual([expect.objectContaining({ type: 'capture-timing' })])
+  })
+
+  it('never fires a slot again when a quicker clock sample puts it back in the future', async () => {
+    const { south, pastSlots, timing } = await armedOnSouth()
+    await pastSlots()
+    expect(timing(south)).toHaveLength(1)
+    // A round trip quicker than any before reads South's clock 800 ms behind: the slot that fired
+    // looks ahead again. A ping's send time is whole milliseconds, so it waits for a fresh one.
+    const SHIFT_MS = 800
+    const clock = () => performance.timeOrigin + performance.now()
+    while (clock() % 1 > 0.1) {
+      // Wait for the start of a millisecond on the real clock.
+    }
+    const sent = Math.floor(clock())
+    south.receive({ type: 'clock', sent, at: sent - SHIFT_MS })
+    await vi.advanceTimersByTimeAsync(SHIFT_MS + 1_000)
+    expect(timing(south)).toHaveLength(1)
+  })
 })

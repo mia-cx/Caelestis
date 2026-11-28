@@ -971,14 +971,20 @@ const reportSlot = async (
 /** Whether this tab's painter switched on "Paint at my capture slot" in Dangerous settings. */
 const autoPaintOn = (): boolean => getState().simulatedInput['capture-paint'] === true
 
-/** The slot a view holds: its server, lobby, place and start, or null with none to paint. */
+/** The slot a view holds: its server, lobby, cut, place and start, or null with none to paint. */
 const slotKey = (view: Shown): string | null => {
   const { run } = view
   const mine = memberIndex(view)
   // Only a member with pixels to place is armed; an empty leg has nothing to submit.
   if (run?.startsAt == null || mine < 0 || (captureLines(run)[mine]?.length ?? 0) === 0) return null
-  return `${view.server.url}:${run.id}:${mine}:${run.startsAt}`
+  return `${view.server.url}:${run.id}:${run.cut}:${mine}:${run.startsAt}`
 }
+
+/**
+ * Slots, by `slotKey`, that have fired or passed. A slot is over once, whatever a later clock
+ * sample says: a quicker round trip can move a server's clock and put a slot back in the future.
+ */
+const spent = new Set<string>()
 
 /**
  * When this painter's slot in a view's lobby comes, on this tab's clock, while it is still ahead
@@ -992,12 +998,19 @@ const slotAhead = (view: Shown): number | null => {
   return at !== null && at > localClock() ? at : null
 }
 
-/** Cancel the armed slot if this tab no longer holds its place, or in any case with `all`. */
+/**
+ * Cancel the armed slot if this tab no longer holds its place, and hand the tab to the next slot
+ * at once; with `all`, as the event ends, cancel it in any case.
+ */
 const disarmLeft = (all = false): void => {
   if (armed === null) return
   const { server, key, disarm } = armed
   const view = eventViews().find((shown) => shown.server.url === server)
-  if (all || view === undefined || slotKey(view) !== key) disarm()
+  if (all) disarm()
+  else if (view === undefined || slotKey(view) !== key) {
+    disarm()
+    armNextSlot()
+  }
 }
 
 /**
@@ -1012,7 +1025,9 @@ const pressesElsewhere = (view: Shown): boolean =>
  * then. A timeout wakes it shortly before and it waits out the rest precisely, because timers in a
  * busy page fire late. At the deadline it checks again that this painter still holds the place on
  * that server, whichever lobby the card shows, and that the switch is on, and skips a slot a
- * suspended tab woke too late for. Once it has fired, the tab is free to arm the next slot.
+ * suspended tab woke too late for. As it fires it hands the tab to the next slot, there and then,
+ * so a slot only milliseconds behind it still gets armed. A slot already within those last
+ * milliseconds is waited out at once rather than on a timer that could wake too late.
  */
 const armSlot = (view: Shown): void => {
   const server = view.server.url
@@ -1030,11 +1045,18 @@ const armSlot = (view: Shown): void => {
     while (localClock() < at) {
       // Spin out the last few milliseconds; the page is about to paint anyway.
     }
+    spent.add(key)
     const now = eventViews().find((shown) => shown.server.url === server)
     const still = armed === entry && now !== undefined && slotKey(now) === key
     // This slot is behind the tab now; its beeps have played out, and the next slot may arm.
     if (armed === entry) armed = null
-    if (!still || !autoPaintOn()) return
+    try {
+      if (still && autoPaintOn()) press()
+    } finally {
+      armNextSlot()
+    }
+  }
+  const press = () => {
     const clickedAt = localClock()
     const late = clickedAt - at
     if (late > MISSED_SLOT_MS) {
@@ -1065,7 +1087,7 @@ const armSlot = (view: Shown): void => {
     render()
     void reportSlot(view, run.id, slot, paint, late, wplaceRttMs)
   }
-  const timeout = setTimeout(fire, Math.max(0, at - localClock() - SPIN_MS))
+  let timeout: ReturnType<typeof setTimeout> | undefined
   const entry: Armed = {
     server,
     key,
@@ -1076,6 +1098,9 @@ const armSlot = (view: Shown): void => {
     },
   }
   armed = entry
+  const wait = at - localClock() - SPIN_MS
+  if (wait <= 0) fire()
+  else timeout = setTimeout(fire, wait)
 }
 
 const phaseOf = (view: Shown | null): CaptureRunModel['phase'] => {
@@ -1498,16 +1523,22 @@ const ensureElement = (): CaelestisElement<'caelestis-capture-run'> => {
 
 /**
  * Sync with every server whose countdown holds this painter's slot and whose clock this tab doesn't
- * know yet, as one that just reconnected, whichever lobby the card shows. While no slot is armed,
- * arm the earliest one still ahead on its own server's clock; another countdown waits its turn.
+ * know yet, as one that just reconnected, whichever lobby the card shows. A slot found behind a
+ * known clock is spent for good. While no slot is armed, arm the earliest one still ahead on its
+ * own server's clock; another countdown waits its turn.
  */
 const armNextSlot = (): void => {
-  const held = eventViews().filter((view) => slotKey(view) !== null)
-  for (const view of held) if (view.clockOffset === null) syncCaptureClock(view.server)
+  const held = eventViews().flatMap((view) => {
+    const key = slotKey(view)
+    return key === null || spent.has(key) ? [] : [{ view, key, at: slotAhead(view) }]
+  })
+  for (const { view, key, at } of held) {
+    if (view.clockOffset === null) syncCaptureClock(view.server)
+    else if (at === null) spent.add(key)
+  }
   if (armed !== null) return
   const next = held
-    .map((view) => ({ view, at: slotAhead(view) }))
-    .filter((slot): slot is { view: Shown; at: number } => slot.at !== null)
+    .filter((slot): slot is (typeof held)[number] & { at: number } => slot.at !== null)
     .sort((a, b) => a.at - b.at)[0]
   if (next !== undefined) armSlot(next.view)
 }
