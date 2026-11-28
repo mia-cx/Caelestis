@@ -101,30 +101,38 @@
   /** Those waiting for the next lock-in, whom whoever runs the lobby can switch into a place. */
   const switchable = $derived(model.canRun && gathering && model.locked ? model.members.filter((member) => member.waiting) : [])
 
-  /** A menu choice: an intent, or none for Switch with…, which lists those waiting instead. */
+  /**
+   * A menu choice: an intent, or none for Switch with…, which lists those waiting instead. Its key
+   * names what it does, or in that list whom it switches in, so its button keeps to it.
+   */
   interface MenuAction {
+    readonly key: string
     readonly label: string
     readonly intent?: CaptureRunIntent
   }
+  const SWITCH = 'switch'
   const switchTo = (member: CaptureRunMember, waiting: CaptureRunMember): CaptureRunIntent => ({ type: 'switch', id: member.id, waiting: waiting.id })
   /** A place's switch: straight to the one painter waiting, or a choice between several. */
   const switchActions = (member: CaptureRunMember): MenuAction[] => {
     if (member.waiting || switchable.length === 0) return []
     const [only] = switchable
-    return switchable.length === 1 && only !== undefined ? [{ label: `Switch with ${only.name}`, intent: switchTo(member, only) }] : [{ label: 'Switch with…' }]
+    return switchable.length === 1 && only !== undefined
+      ? [{ key: SWITCH, label: `Switch with ${only.name}`, intent: switchTo(member, only) }]
+      : [{ key: SWITCH, label: 'Switch with…' }]
   }
+  const act = (intent: CaptureRunIntent & { readonly id: string }, label: string): MenuAction => ({ key: intent.type, label, intent })
   /** What whoever runs the lobby can do to a member: their seat, hosting, watching, or out. A place left empty can only be filled. */
   const memberActions = (member: CaptureRunMember): MenuAction[] =>
     !actsOn(member) ? []
     : member.vacant ? switchActions(member)
     : [
         ...switchActions(member),
-        ...(ordered(member) ? [{ label: 'Give closing leg', intent: { type: 'closer', id: member.id } } as const] : []),
-        ...(member.hosts ? [] : [{ label: 'Make host', intent: { type: 'make-host', id: member.id } } as const]),
-        ...(othersPaint ? [{ label: 'Move to watching', intent: { type: 'sideline', id: member.id } } as const] : []),
-        { label: 'Kick', intent: { type: 'kick', id: member.id } },
+        ...(ordered(member) ? [act({ type: 'closer', id: member.id }, 'Give closing leg')] : []),
+        ...(member.hosts ? [] : [act({ type: 'make-host', id: member.id }, 'Make host')]),
+        ...(othersPaint ? [act({ type: 'sideline', id: member.id }, 'Move to watching')] : []),
+        act({ type: 'kick', id: member.id }, 'Kick'),
       ]
-  const watcherActions = (watcher: CaptureRunWatcher): MenuAction[] => (actsOn(watcher) ? [{ label: 'Kick', intent: { type: 'kick', id: watcher.id } }] : [])
+  const watcherActions = (watcher: CaptureRunWatcher): MenuAction[] => (actsOn(watcher) ? [act({ type: 'kick', id: watcher.id }, 'Kick')] : [])
   /**
    * A row by its section and id: a painter who stepped back to watch after a lock-in has a watcher
    * row and the place they left under the same id.
@@ -140,8 +148,10 @@
     const member = key?.section === 'members' ? model.members.find((row) => row.id === key.id) : undefined
     const watcher = key?.section === 'watchers' ? model.watchers.find((row) => row.id === key.id) : undefined
     const row = member ?? watcher
+    // The list of those waiting lasts only while the place still offers its switch.
+    const switches = member !== undefined && memberActions(member).some(({ key }) => key === SWITCH)
     const actions =
-      member !== undefined && picking ? switchable.map((waiting) => ({ label: waiting.name, intent: switchTo(member, waiting) }))
+      member !== undefined && picking ? (switches ? switchable.map((waiting) => ({ key: waiting.id, label: waiting.name, intent: switchTo(member, waiting) })) : [])
       : member !== undefined ? memberActions(member)
       : watcher !== undefined ? watcherActions(watcher)
       : []
@@ -162,9 +172,14 @@
     if (menuOpen) menu.hidePopover()
     if (restoreFocus) menuTrigger?.focus()
   }
-  // A row that leaves, or that nobody can act on any more, takes its open menu with it.
+  /** The choice that has focus, by key, so the menu knows when the lobby takes it away. */
+  let focused = $state<string | null>(null)
+  // A row that leaves, or that nobody can act on any more, takes its open menu with it. So does a
+  // choice that had focus, back to its row, so Enter never acts on whoever took its place.
   $effect(() => {
-    if (menuOpen && shownMenu === null) closeMenu()
+    if (!menuOpen) return
+    const gone = focused !== null && !(shownMenu?.actions.some(({ key }) => key === focused) ?? false)
+    if (shownMenu === null || gone) closeMenu(gone)
   })
   const toggleMenu = async (key: RowKey, trigger: HTMLButtonElement): Promise<void> => {
     if (menuOpenFor(key)) return closeMenu(true)
@@ -182,7 +197,9 @@
       closeMenu(true)
       return onIntent(intent)
     }
-    // The same menu lists who to switch in, first one focused, as the menu opened.
+    // The same menu lists who to switch in, first one focused, as the menu opened. Switch with…
+    // goes with it, as a choice the list replaces rather than one the lobby took away.
+    focused = null
     picking = true
     await tick()
     menu.querySelector<HTMLButtonElement>('button')?.focus()
@@ -545,10 +562,10 @@
     {/if}
   </div>
 
-  <div bind:this={menu} id={menuId} class="row-menu caelestis-menu caelestis-dropdown" popover="auto" role="menu" aria-label={shownMenu === null ? 'Actions' : picking ? `Switch ${shownMenu.name} with` : `Actions for ${shownMenu.name}`} tabindex="-1" onbeforetoggle={(event) => { menuOpen = event.newState === 'open'; if (!menuOpen) picking = false }} onkeydown={menuKeydown}>
-    <!-- By position: two painters waiting can share a name. -->
-    {#each shownMenu?.actions ?? [] as action, index (index)}
-      <button class="caelestis-menu-item" class:danger={action.intent?.type === 'kick'} type="button" role="menuitem" tabindex="-1" onclick={() => void choose(action)}>{action.label}</button>
+  <div bind:this={menu} id={menuId} class="row-menu caelestis-menu caelestis-dropdown" popover="auto" role="menu" aria-label={shownMenu === null ? 'Actions' : picking ? `Switch ${shownMenu.name} with` : `Actions for ${shownMenu.name}`} tabindex="-1" onbeforetoggle={(event) => { menuOpen = event.newState === 'open'; if (!menuOpen) { picking = false; focused = null } }} onkeydown={menuKeydown}>
+    <!-- By what each does or whom it switches in, never position: a button stays with its painter. -->
+    {#each shownMenu?.actions ?? [] as action (action.key)}
+      <button class="caelestis-menu-item" class:danger={action.intent?.type === 'kick'} type="button" role="menuitem" tabindex="-1" onfocus={() => (focused = action.key)} onclick={() => void choose(action)}>{action.label}</button>
     {/each}
   </div>
 
