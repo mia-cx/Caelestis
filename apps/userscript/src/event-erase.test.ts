@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { installEventErase } from './event-erase.js'
-import { setState } from './settings.js'
 
 vi.mock('./alliance-editor-dom.js', () => ({
   activeAllianceEditorStage: () => null,
@@ -9,7 +8,6 @@ vi.mock('./alliance-editor-dom.js', () => ({
 
 afterEach(() => {
   localStorage.clear()
-  setState({ simulatedInput: {} })
   document.body.replaceChildren()
 })
 
@@ -27,13 +25,13 @@ const openEventPanel = (): HTMLCanvasElement => {
 const eraseButton = (): HTMLButtonElement | null =>
   document.querySelector<HTMLButtonElement>('button[aria-label="Eraser"]')
 
-it("presses Wplace's eraser key from the event panel only while its switch is on", async () => {
-  installEventErase()
-  const canvas = openEventPanel()
-  setState({ simulatedInput: {} })
-  expect(eraseButton()).toBeNull()
+/** Wplace's saved controls, as its settings write them. */
+const bind = (bindings: Record<string, string[]>): void =>
+  localStorage.setItem('wplace:controls:v1', JSON.stringify({ bindings }))
 
-  setState({ simulatedInput: { 'event-erase': true } })
+it("presses Wplace's eraser key from the event panel, with no switch to turn on", async () => {
+  const canvas = openEventPanel()
+  installEventErase()
   const button = eraseButton()
   expect(button?.nextElementSibling?.textContent).toBe('CancelPaint')
   expect(button?.getAttribute('aria-pressed')).toBe('false')
@@ -47,69 +45,36 @@ it("presses Wplace's eraser key from the event panel only while its switch is on
   canvas.style.cursor = 'var(--cursor-eraser)'
   await Promise.resolve()
   expect(button?.getAttribute('aria-pressed')).toBe('true')
-
-  canvas.style.cursor = 'var(--cursor-pencil)'
-  await Promise.resolve()
-  setState({ simulatedInput: {} })
-  expect(eraseButton()).toBeNull()
 })
 
-it('stays until the painter leaves an eraser it turned on, after its switch goes off', async () => {
-  installEventErase()
-  const canvas = openEventPanel()
-  setState({ simulatedInput: { 'event-erase': true } })
-  const keys: string[] = []
-  document.addEventListener('keydown', (event) => keys.push(event.code))
-  eraseButton()?.click()
-  canvas.style.cursor = 'var(--cursor-eraser)'
-  await Promise.resolve()
-
-  setState({ simulatedInput: {} })
-  expect(keys).toEqual(['KeyE'])
-  eraseButton()?.click()
-  expect(keys).toEqual(['KeyE', 'KeyE'])
-  canvas.style.cursor = 'var(--cursor-pencil)'
-  await Promise.resolve()
-  expect(eraseButton()).toBeNull()
-})
-
-it("presses the painter's own eraser key, never one on Paint Hold's, and hides when only a mouse button erases", () => {
-  installEventErase()
+it("presses the painter's own eraser key, never one on Paint Hold's", () => {
+  bind({ 'paint.eraser': ['MouseBack', 'Shift+Space', 'Shift+X'] })
   openEventPanel()
+  installEventErase()
   const keys: KeyboardEvent[] = []
   document.addEventListener('keydown', (event) => keys.push(event))
-  localStorage.setItem(
-    'wplace:controls:v1',
-    JSON.stringify({ bindings: { 'paint.eraser': ['MouseBack', 'Shift+Space', 'Shift+X'] } }),
-  )
-  setState({ simulatedInput: { 'event-erase': true } })
   eraseButton()?.click()
   expect(keys.map(({ code, key, shiftKey }) => ({ code, key, shiftKey }))).toEqual([
     { code: 'KeyX', key: 'X', shiftKey: true },
   ])
+})
 
-  localStorage.setItem(
-    'wplace:controls:v1',
-    JSON.stringify({ bindings: { 'paint.eraser': ['MouseBack'] } }),
-  )
-  setState({ simulatedInput: {} })
-  setState({ simulatedInput: { 'event-erase': true } })
+it('hides when only a mouse button erases', () => {
+  bind({ 'paint.eraser': ['MouseBack'] })
+  openEventPanel()
+  installEventErase()
   expect(eraseButton()).toBeNull()
 })
 
 it('taps an eraser on Space once Paint Hold is on another key, releasing it at once', () => {
-  installEventErase()
+  bind({ 'paint-hold': ['J'], 'paint.eraser': ['Space'] })
   openEventPanel()
+  installEventErase()
   const keys: string[] = []
   for (const type of ['keydown', 'keyup'])
     document.addEventListener(type, (event) =>
       keys.push(`${type}:${(event as KeyboardEvent).code}`),
     )
-  localStorage.setItem(
-    'wplace:controls:v1',
-    JSON.stringify({ bindings: { 'paint-hold': ['J'], 'paint.eraser': ['Space'] } }),
-  )
-  setState({ simulatedInput: { 'event-erase': true } })
   eraseButton()?.click()
   expect(keys).toEqual(['keydown:Space', 'keyup:Space'])
 })
