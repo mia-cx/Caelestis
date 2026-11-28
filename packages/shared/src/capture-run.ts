@@ -266,6 +266,14 @@ export type CaptureClientEvent =
   | { readonly type: 'capture-kick'; readonly member: string }
   | { readonly type: 'capture-sideline'; readonly member: string }
   | { readonly type: 'capture-host'; readonly member: string }
+  /**
+   * After a lock-in and before the countdown, whoever runs the lobby gives `member`'s place, held
+   * or left empty, to `waiting`, who waits for the next lock-in. They take it as it stands: its
+   * leg or guard zone, its turn, and the closing leg if it has it. Whoever held it waits instead.
+   */
+  | { readonly type: 'capture-switch'; readonly member: string; readonly waiting: string }
+  /** An administrator painting in the lobby, placed or waiting, makes themselves its host. */
+  | { readonly type: 'capture-take-host' }
   /** Only the settings the host changed, so edits to different settings never undo each other. */
   | {
       readonly type: 'capture-settings'

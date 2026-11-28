@@ -335,6 +335,13 @@ export const PresenceClientEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal('capture-kick'), member: PresenceSessionId }),
   Schema.Struct({ type: Schema.Literal('capture-sideline'), member: PresenceSessionId }),
   Schema.Struct({ type: Schema.Literal('capture-host'), member: PresenceSessionId }),
+  // A server that predates them drops both events, as it drops any it can't decode.
+  Schema.Struct({
+    type: Schema.Literal('capture-switch'),
+    member: PresenceSessionId,
+    waiting: PresenceSessionId,
+  }),
+  Schema.Struct({ type: Schema.Literal('capture-take-host') }),
   Schema.Struct({
     type: Schema.Literal('capture-settings'),
     painters: Schema.optionalKey(CaptureSettings.painters),

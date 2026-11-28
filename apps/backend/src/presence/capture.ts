@@ -64,7 +64,7 @@ type RunEvent = Exclude<
 >
 type OwnEvent = Exclude<
   RunEvent,
-  { readonly type: 'capture-new' | 'capture-join' | 'capture-watch' }
+  { readonly type: 'capture-new' | 'capture-join' | 'capture-watch' | 'capture-take-host' }
 >
 
 /**
@@ -73,8 +73,9 @@ type OwnEvent = Exclude<
  * opens, joins, watches and leaves lobbies, and switches between painting and watching in theirs;
  * members report what they have drafted and press Ready. The lobby's host, and an administrator in
  * it (watching too), run it: edit the settings, order members, give the closing leg, lock in a
- * wall, start and close, and act on anyone else in it: kick them, move them to watching, or make
- * them host. Nobody joins a lobby whose countdown has started, though anyone may watch it, and
+ * wall, start and close, and act on anyone else in it: kick them, move them to watching, make
+ * them host, or after a lock-in switch a place with a painter waiting for the next. An
+ * administrator painting in the lobby can also take it over as its host. Nobody joins a lobby whose countdown has started, though anyone may watch it, and
  * nobody leaves a place in one before its closing leg is painted, whether they leave, step back to
  * watching, or are kicked or moved: taking them out then would only leave a hole in the wall.
  * `connected` holds the team's connected sessions, as `connectedCaptures` reads them.
@@ -162,10 +163,15 @@ export const applyCaptureEvent = (
   }
   const own = runs.find((run) => memberOf(run, actor.sessionId) || watches(run, actor.sessionId))
   if (own === undefined) return runs
-  const hosting =
-    satisfiesScope(actor.scope, 'admin') ||
-    captureEveryone(own)[captureHostIndex(own)]?.sessionId === actor.sessionId
-  const next = applyOwnEvent(own, event, actor.sessionId, hosting, now, connected)
+  const admin = satisfiesScope(actor.scope, 'admin')
+  const hosts = captureEveryone(own)[captureHostIndex(own)]?.sessionId === actor.sessionId
+  const next =
+    event.type === 'capture-take-host'
+      ? // A watcher never hosts, so an administrator joins the lobby before taking it.
+        admin && !hosts && memberOf(own, actor.sessionId)
+        ? { ...own, host: actor.sessionId }
+        : own
+      : applyOwnEvent(own, event, actor.sessionId, admin || hosts, now, connected)
   if (next === own) return runs
   return next === null
     ? runs.filter((run) => run !== own)
@@ -324,6 +330,8 @@ const applyOwnEvent = (
     }
     case 'capture-unlock':
       return run.wall === null ? run : unlocked(run)
+    case 'capture-switch':
+      return switched(run, event.member, event.waiting, sessionId)
     case 'capture-go':
       // Members report what they drafted, so this holds honest clients to the wall; a client that
       // lies about its draft can still start short.
@@ -444,6 +452,43 @@ const withoutMembers = (run: CaptureRun, gone: (member: CaptureMember) => boolea
   if (members.every(({ left }) => left === true))
     return unlocked(withWaiting({ ...run, members }, waiting))
   return hosted(withWaiting({ ...run, members }, waiting))
+}
+
+/**
+ * The lobby with painter `waiting`, who waits for the next lock-in, in the place held by `member`
+ * or left empty by them: the same leg or guard zone, turn and, if the place has it, the closing
+ * leg. Like a takeover, they start with nothing drafted and not Ready. The painter who held the
+ * place takes their spot among those waiting, so switching back undoes it; an empty place's
+ * painter has gone. Nobody else's leg, draft, Ready or order changes, and the cut stays, so their
+ * reports still count. Nobody switches out of a place they hold themselves, as nobody acts on
+ * their own row. The same object without a locked wall, or without both painters.
+ */
+const switched = (run: CaptureRun, member: string, waiting: string, by: string): CaptureRun => {
+  const seat = run.members.findIndex(({ sessionId }) => sessionId === member)
+  const spot = (run.waiting ?? []).findIndex(({ sessionId }) => sessionId === waiting)
+  const outgoing = run.members[seat]
+  const incoming = run.waiting?.[spot]
+  if (
+    run.wall === null ||
+    outgoing === undefined ||
+    incoming === undefined ||
+    (outgoing.sessionId === by && outgoing.left !== true)
+  )
+    return run
+  const members = run.members.with(seat, undrafted(incoming))
+  const rest =
+    outgoing.left === true
+      ? (run.waiting ?? []).toSpliced(spot, 1)
+      : (run.waiting ?? []).with(spot, undrafted(outgoing))
+  // The closing leg belongs to its place. A closer waiting since they left before the lock-in
+  // would otherwise close from the place they take, so it passes to whoever holds it now.
+  const closes = [outgoing, incoming].some(
+    ({ painter }) => painter.wplaceUserId === run.coordinator,
+  )
+  const coordinator = closes
+    ? (members[captureLegCount(run) - 1]?.painter.wplaceUserId ?? run.coordinator)
+    : run.coordinator
+  return withWaiting({ ...run, coordinator, members }, rest)
 }
 
 /**
