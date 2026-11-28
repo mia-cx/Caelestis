@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.8.8
+
+### Patch Changes
+
+- d127d00: Capture lobby hosts can plan walls for Max capture, Balanced or Safe, which adds pillars so one cut loses one section.
+
 ## 1.8.7
 
 ### Patch Changes
