@@ -1,5 +1,4 @@
-import { onStateChange } from './settings.js'
-import { eraserKey, forwardEraserKey, simulatedInputAllowed } from './simulated-input.js'
+import { eraserKey, forwardEraserKey } from './simulated-input.js'
 import { onWplaceLayoutChange } from './ui/wplace-rail.js'
 import { arenaPaintActions, MAP_CANVAS, worldEraserActive } from './wplace-dom.js'
 import { wplaceLabel } from './wplace-messages.js'
@@ -14,9 +13,8 @@ import { onPaintSelectionChange } from './wplace-paint.js'
  * needs. This button presses that key. The painter's own taps on the map then erase through
  * Wplace's trusted click handler.
  *
- * The key is untrusted. Wplace records no Pawtect flag for it today, but could start, so the button
- * shows only while its Dangerous settings switch is on, and while the eraser it turned on is still
- * on: a painter who switches it off mid-draft can still tap back to the pencil. It presses the
+ * The key is untrusted, but Wplace's eraser shortcut checks no trust and records no Pawtect flag,
+ * so the button is always there; it presses nothing until the painter taps it. It presses the
  * painter's own eraser key, and hides when they bound the eraser to mouse buttons alone. It wears
  * Wplace's own button classes and eraser icon, and shows pressed while the map's cursor is
  * Wplace's eraser.
@@ -33,9 +31,7 @@ const ICON = {
 let button: HTMLButtonElement | null = null
 let icon: SVGPathElement | null = null
 let watchedCanvas: Element | null = null
-/** Whether this button last turned the eraser on, so it owes the painter a way back. */
-let turnedOn = false
-const cursorWatch = new MutationObserver(() => sync())
+const cursorWatch = new MutationObserver(() => showPressed())
 
 const showPressed = (): void => {
   const on = worldEraserActive()
@@ -58,9 +54,7 @@ const createButton = (): HTMLButtonElement => {
   svg.append(icon)
   created.append(svg)
   created.addEventListener('click', () => {
-    if (!shown()) return
-    const wasOn = worldEraserActive()
-    if (forwardEraserKey()) turnedOn = !wasOn
+    forwardEraserKey()
   })
   return created
 }
@@ -72,14 +66,9 @@ const watchCursor = (canvas: Element | null): void => {
   if (canvas !== null) cursorWatch.observe(canvas, { attributeFilter: ['style'] })
 }
 
-/** Whether the button may show: switched on, or needed to leave an eraser it turned on. */
-const shown = (): boolean =>
-  eraserKey() !== null &&
-  (simulatedInputAllowed('event-erase') || (turnedOn && worldEraserActive()))
-
 /** Put the button beside the open event panel's Cancel and Paint, or take it away. */
 const sync = (): void => {
-  const actions = shown() ? arenaPaintActions() : null
+  const actions = eraserKey() === null ? null : arenaPaintActions()
   if (actions === null) {
     button?.remove()
     watchCursor(null)
@@ -95,6 +84,5 @@ const sync = (): void => {
 export const installEventErase = (): void => {
   onPaintSelectionChange(sync)
   onWplaceLayoutChange(sync)
-  onStateChange(sync)
   sync()
 }
