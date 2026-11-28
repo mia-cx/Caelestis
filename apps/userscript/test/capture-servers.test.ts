@@ -276,12 +276,13 @@ describe('a countdown a reconnecting server hands back', () => {
   /**
    * Bea's lobby on North counts down with this painter's place in it; North drops, and the painter
    * joins Cy's lobby on South meanwhile. North then comes back on a new session and hands the
-   * place back, `slotIn` ms before this painter's slot (negative: after it), with the closing leg
-   * still ahead.
+   * place back, `slotIn` ms before this painter's slot on North's clock (negative: after it), with
+   * the closing leg still ahead. This tab's clock runs `skewMs` ahead of North's. The lobby arrives
+   * before any clock sample; `sync` then answers the tab's clock pings until it stops sending them.
    */
-  const restore = async (slotIn: number) => {
+  const restore = async (slotIn: number, skewMs: number) => {
     const { north, south } = await load()
-    const now = Math.round(performance.timeOrigin + performance.now())
+    const now = Math.round(performance.timeOrigin + performance.now()) - skewMs
     // Four painters two seconds apart, so this painter's slot comes well before the closing leg.
     const wall = Array.from({ length: 8 }, (_, x) => [10 + x, 10]).flat()
     const others = ['h', 'i'].map((id, index) => ({
@@ -317,15 +318,32 @@ describe('a countdown a reconnecting server hands back', () => {
     if (back === undefined) throw new Error('Expected North to reconnect')
     const session = 'g'.repeat(16)
     back.open(true, session)
-    const at = Math.round(performance.timeOrigin + performance.now())
-    back.receive({ type: 'clock', sent: at, at })
     await receive(back, [started(session, startsAt)])
-    await vi.advanceTimersByTimeAsync(500)
-    return { south, back }
+    const sync = async () => {
+      let answered = 0
+      for (let step = 0; step < 40; step++) {
+        const pings = lobbyEvents(back).filter(
+          (event): event is { type: 'clock'; sent: number } => event.type === 'clock',
+        )
+        for (const { sent } of pings.slice(answered))
+          back.receive({ type: 'clock', sent, at: sent - skewMs })
+        answered = pings.length
+        await vi.advanceTimersByTimeAsync(100)
+      }
+    }
+    return { south, back, sync }
   }
 
-  it("is shown and armed while this painter's slot is ahead, leaving the lobby joined meanwhile", async () => {
-    const { south, back } = await restore(5_000)
+  /** This tab's clock against North's in the reconnect Pullfrog reproduced: six seconds ahead. */
+  const TAB_AHEAD_MS = 6_000
+
+  it("is armed while this painter's slot is ahead on its server's clock, leaving the lobby joined meanwhile", async () => {
+    // Five seconds ahead on North's clock is a second behind on this tab's.
+    const { south, back, sync } = await restore(5_000, TAB_AHEAD_MS)
+    // Nothing is decided on this tab's clock: North's is synced first, and South is not left yet.
+    expect(lobbyEvents(south).map(({ type }) => type)).not.toContain('capture-leave')
+    await sync()
+    expect(lobbyEvents(back).map(({ type }) => type)).toContain('clock')
     expect(card()?.model).toMatchObject({ phase: 'countdown', server: 'Presence test' })
     // The painter's slot on North is armed: its beeps are scheduled.
     expect(audio.cues).not.toEqual([])
@@ -333,8 +351,11 @@ describe('a countdown a reconnecting server hands back', () => {
     expect(lobbyEvents(back).map(({ type }) => type)).not.toContain('capture-leave')
   })
 
-  it("leaves the lobby joined meanwhile be once this painter's slot has passed", async () => {
-    const { south } = await restore(-1_000)
+  it("leaves the lobby joined meanwhile be once this painter's slot has passed on its server's clock", async () => {
+    // A second past on North's clock is five seconds ahead on a tab six seconds behind it.
+    const { south, sync } = await restore(-1_000, -TAB_AHEAD_MS)
+    expect(lobbyEvents(south).map(({ type }) => type)).not.toContain('capture-leave')
+    await sync()
     expect(card()?.model).toMatchObject({ phase: 'gathering', server: 'South' })
     expect(lobbyEvents(south).map(({ type }) => type)).not.toContain('capture-leave')
   })
