@@ -469,6 +469,21 @@ describe('borderBoxPlanner modes', () => {
     expect(plans.length).toBeGreaterThan(0)
   })
 
+  it('measures the quarter against the whole claim, a sealed pocket past the wall’s box included', () => {
+    // A chamber under Green's border, joined to the open ground by a three-pixel channel: a wall
+    // across the channel's mouth seals the chamber too, so a cut there loses far more than the
+    // ground near the wall.
+    const chamber = greenWhere(300, (_, y) => y >= 120)
+    const give = (x0: number, x1: number, y0: number, y1: number, owner: number) => {
+      for (let y = y0; y <= y1; y++)
+        for (let x = x0; x <= x1; x++) chamber.owner[y * 300 + x] = owner
+    }
+    give(4, 200, 132, 172, NO_TEAM)
+    give(12, 14, 120, 132, NO_TEAM)
+    give(12, 14, 135, 172, GREEN)
+    expect(expectEveryCutLeavesGround(chamber, { x: 12, y: 114 }, 2).length).toBeGreaterThan(0)
+  })
+
   it('proposes no safe wall whose worst cut keeps under a quarter of the claim', () => {
     // A deep pocket under one stretch of Green's border makes one section far larger than the
     // others: a cut beside it opens most of the claim, though a sliver stays.

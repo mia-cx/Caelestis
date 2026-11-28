@@ -315,9 +315,11 @@ export const simulateCapture = (
  *   Pillars are part of the wall, spliced in after the far side cell they leave from, so the lobby
  *   cuts them into legs with the rest (see `withPillars`). The guarantee is checked, not assumed:
  *   a safe wall is proposed only if, for every pixel the team paints, taking that one pixel still
- *   leaves at least `SAFE_KEEP`, a quarter, of its ground enclosed (`keptAfterOneCut`). That also
- *   rules out cuts where two narrow stretches meet, an inlet too narrow to split, and sections so
- *   uneven that the worst cut opens nearly all of the claim.
+ *   leaves at least `SAFE_KEEP`, a quarter, of its claim enclosed (`claimUnderOneCut`). The claim
+ *   is the whole of what the wall encloses, as `simulateCapture` counts it and the lobby shows it,
+ *   including a pocket sealed past the wall's box. That also rules out cuts where two narrow
+ *   stretches meet, an inlet too narrow to split, and sections so uneven that the worst cut opens
+ *   nearly all of the claim. At most `SAFE_CHECKS` walls are checked per selection.
  *
  * Every candidate costs O(1) through prefix sums, and O(pillars) more in `safe`, so the full arena
  * searches in well under a second in every mode. Up to `KEEP` candidates are then filled within
@@ -395,7 +397,7 @@ const SAFE_SECTION = TERRITORY_CHARGES
  */
 const SAFE_SECTIONS = 3
 /**
- * The share of its enclosed ground a safe wall keeps after the worst single cut. With
+ * The share of its whole claim a safe wall keeps after the worst single cut. With
  * `SAFE_SECTIONS` sections, a cut where a pillar meets the far side keeps about a third, so a
  * quarter allows for uneven sections while still meaning one cut costs one part of the claim.
  */
@@ -754,7 +756,7 @@ const HELD = 3
  * What a wall encloses within `bounds`, which hold the wall and the border it closes against. A fill
  * from the bounds' rim, through cells neither the team's nor the wall's in all eight directions,
  * marks what stays open. Any way out of the bounds crosses the rim, so the rest is enclosed exactly.
- * Returns the cells the team would win, whether a pixel ends up the team's, and `keptAfterOneCut`.
+ * Returns the cells the team would win, whether a pixel ends up the team's, and `claimUnderOneCut`.
  */
 const enclosure = (
   map: TerritoryMap,
@@ -764,7 +766,10 @@ const enclosure = (
 ): {
   readonly won: number
   readonly holds: (pixel: ArenaPixel) => boolean
-  readonly keptAfterOneCut: (cells: readonly ArenaPixel[]) => number
+  readonly claimUnderOneCut: (cells: readonly ArenaPixel[]) => {
+    readonly claim: number
+    readonly kept: number
+  }
 } => {
   const { x0, y0, x1, y1 } = bounds
   const width = x1 - x0 + 1
@@ -817,38 +822,144 @@ const enclosure = (
   const holds = ({ x, y }: ArenaPixel) =>
     x >= x0 && x <= x1 && y >= y0 && y <= y1 && state[index(x, y)] !== OPEN
   /**
-   * The least enclosed ground that stays enclosed whichever one of the wall's `cells` an enemy
-   * takes before the wall closes. Labels each region of enclosed ground, which meet nowhere in all
-   * eight directions, so they only join through a taken cell. A taken cell lets the open fill in
-   * where it touches open ground or the rim, and then opens exactly the regions it touches.
+   * The whole claim the wall makes, as `simulateCapture` counts it, and the least of it that stays
+   * enclosed whichever one of the wall's `cells` an enemy takes before the wall closes.
+   *
+   * The rim fill above takes all ground past the box for open, which also misses a pocket the wall
+   * seals outside the box, through a channel the box's open ground leads into. So each stretch of
+   * open ground on the rim is followed out of the box, nearest the arena edge first: one that
+   * reaches the edge is open, and one that runs out of cells is a pocket, and part of the claim.
+   * Open ground mostly reaches the edge in a straight run, and a pocket costs only its own size.
+   *
+   * Then each region of enclosed ground, pockets included, gets a label. Regions meet nowhere in
+   * all eight directions, so they only join through a taken cell. A taken cell lets the open fill
+   * in where it touches open ground or the arena edge, and then opens exactly the regions it
+   * touches.
    */
-  const keptAfterOneCut = (cells: readonly ArenaPixel[]): number => {
+  const claimUnderOneCut = (
+    cells: readonly ArenaPixel[],
+  ): { readonly claim: number; readonly kept: number } => {
+    const { size, owner } = map
+    // Per cell: a region's label from 1, `OPEN_GROUND`, `SEARCHING`, or 0 for neither yet. Inside
+    // the box by its index; past the box, by arena index, only for cells a search reached.
+    const OPEN_GROUND = -1
+    const SEARCHING = -2
     const region = new Int32Array(state.length)
-    // Cells per region, by label from 1.
+    const past = new Map<number, number>()
+    const inBox = (x: number, y: number) => x >= x0 && x <= x1 && y >= y0 && y <= y1
+    const labelOf = (x: number, y: number): number =>
+      inBox(x, y) ? (region[index(x, y)] as number) : (past.get(y * size + x) ?? 0)
+    const label = (x: number, y: number, value: number) => {
+      if (inBox(x, y)) region[index(x, y)] = value
+      else past.set(y * size + x, value)
+    }
+    // Ground the rim fill left open in the box, or ground of no team's past it; walls are boxed.
+    const passable = (x: number, y: number) =>
+      inBox(x, y) ? state[index(x, y)] === OPEN : owner[y * size + x] !== team
+    const toEdge = (x: number, y: number) => Math.min(x, y, size - 1 - x, size - 1 - y)
+    // Cells waiting to be searched, by their distance to the arena edge, and the distances used.
+    const waiting: number[][] = []
+    const used: number[] = []
+    const wait = (at: number, distance: number) => {
+      const queue = waiting[distance] ?? []
+      waiting[distance] = queue
+      if (queue.length === 0) used.push(distance)
+      queue.push(at)
+    }
     const sizes = [0]
+    /** Follow the ground eight-connected to (`x`, `y`), and label it open or a new pocket. */
+    const resolve = (x: number, y: number) => {
+      const reached = [y * size + x]
+      label(x, y, SEARCHING)
+      let nearest = toEdge(x, y)
+      wait(y * size + x, nearest)
+      let pending = 1
+      let open = false
+      while (pending > 0 && !open) {
+        while ((waiting[nearest]?.length ?? 0) === 0) nearest++
+        const at = (waiting[nearest] as number[]).pop() as number
+        pending--
+        if (nearest === 0) open = true
+        const cx = at % size
+        const cy = (at - cx) / size
+        for (let ny = Math.max(0, cy - 1); !open && ny <= Math.min(size - 1, cy + 1); ny++)
+          for (let nx = Math.max(0, cx - 1); !open && nx <= Math.min(size - 1, cx + 1); nx++) {
+            if (!passable(nx, ny)) continue
+            const known = labelOf(nx, ny)
+            if (known === OPEN_GROUND) open = true
+            if (known !== 0) continue
+            label(nx, ny, SEARCHING)
+            reached.push(ny * size + nx)
+            const distance = toEdge(nx, ny)
+            wait(ny * size + nx, distance)
+            pending++
+            nearest = Math.min(nearest, distance)
+          }
+      }
+      for (const distance of used) (waiting[distance] as number[]).length = 0
+      used.length = 0
+      const value = open ? OPEN_GROUND : sizes.length
+      if (!open) sizes.push(reached.length)
+      const inside: number[] = []
+      for (const at of reached) {
+        const cx = at % size
+        const cy = (at - cx) / size
+        label(cx, cy, value)
+        if (open && inBox(cx, cy)) inside.push(index(cx, cy))
+      }
+      // Open ground is open throughout: label the rest of it in the box at once, so the rim's
+      // other cells need no search of their own.
+      while (inside.length > 0) {
+        const at = inside.pop() as number
+        const cx = at % width
+        const cy = (at - cx) / width
+        for (let ny = Math.max(0, cy - 1); ny <= Math.min(height - 1, cy + 1); ny++)
+          for (let nx = Math.max(0, cx - 1); nx <= Math.min(width - 1, cx + 1); nx++) {
+            const next = ny * width + nx
+            if (state[next] !== OPEN || region[next] !== 0) continue
+            region[next] = OPEN_GROUND
+            inside.push(next)
+          }
+      }
+    }
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++)
+        if ((x === x0 || x === x1 || y === y0 || y === y1) && state[index(x, y)] === OPEN)
+          if (labelOf(x, y) === 0) resolve(x, y)
     for (let at = 0; at < state.length; at++) {
       if (state[at] !== 0 || region[at] !== 0) continue
       region[at] = sizes.length
       sizes.push(flood([at], region, sizes.length))
     }
-    let kept = won
+    const claim = sizes.reduce((sum, cells) => sum + cells, 0)
+    let kept = claim
     for (const { x, y } of cells) {
-      let open = x === x0 || x === x1 || y === y0 || y === y1
+      let open = toEdge(x, y) === 0
       const opened = new Set<number>()
-      for (let ny = Math.max(y0, y - 1); ny <= Math.min(y1, y + 1); ny++)
-        for (let nx = Math.max(x0, x - 1); nx <= Math.min(x1, x + 1); nx++) {
-          const at = index(nx, ny)
-          if (state[at] === OPEN) open = true
-          else if ((region[at] as number) > 0) opened.add(region[at] as number)
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(size - 1, y + 1); ny++)
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(size - 1, x + 1); nx++) {
+          const enclosed = inBox(nx, ny) && state[index(nx, ny)] === 0
+          if (!enclosed && !passable(nx, ny)) continue
+          if (!enclosed && labelOf(nx, ny) === 0) {
+            // Open ground in the box a search ended early in is open; past the box, find out.
+            if (inBox(nx, ny)) {
+              open = true
+              continue
+            }
+            resolve(nx, ny)
+          }
+          const known = labelOf(nx, ny)
+          if (known === OPEN_GROUND) open = true
+          else if (known > 0) opened.add(known)
         }
       if (!open) continue
       let lost = 0
-      for (const label of opened) lost += sizes[label] as number
-      kept = Math.min(kept, won - lost)
+      for (const id of opened) lost += sizes[id] as number
+      kept = Math.min(kept, claim - lost)
     }
-    return kept
+    return { claim, kept }
   }
-  return { won, holds, keptAfterOneCut }
+  return { won, holds, claimUnderOneCut }
 }
 
 /**
@@ -1015,8 +1126,8 @@ export const borderBoxPlanner: CapturePlanner = ({
   // A safe wall must keep `SAFE_KEEP` of its ground whichever pixel of it one cut takes. Checked,
   // not assumed: only for the few walls that would be proposed, against every pixel the team paints.
   const holdsUnderOneCut = ({ wall, bounds }: (typeof walls)[number]) => {
-    const { won, keptAfterOneCut } = enclosure(map, team, bounds, wall)
-    return keptAfterOneCut(unpainted(wall)) >= SAFE_KEEP * won
+    const { claim, kept } = enclosure(map, team, bounds, wall).claimUnderOneCut(unpainted(wall))
+    return claim > 0 && kept >= SAFE_KEEP * claim
   }
   /**
    * Best enclosure first, each wall kept unless it overlaps one already kept or, in `safe`, fails
