@@ -52,6 +52,13 @@ const useWall = async (
   editor.open = false
   for (const listener of editor.changed) listener()
 }
+/**
+ * Wplace's territory snapshot: how often it was fetched, and while `held` is set, an answer that
+ * waits for it, as a slow network would.
+ */
+const network = vi.hoisted(() => ({ snapshots: 0, held: null as Promise<void> | null }))
+/** How far ahead the lobby's clock runs, for the test that lets Wplace's map go stale. */
+const ahead = { ms: 0 }
 /** Where the map is centred, in arena pixels; the view keeps a quarter of the arena either way. */
 const view = vi.hoisted(() => ({ centre: { x: 500, y: 500 } }))
 // A map looking at the arena, so the capture card shows.
@@ -83,6 +90,10 @@ afterEach(() => {
   editor.open = false
   editor.changed = []
   view.centre = { x: 500, y: 500 }
+  network.snapshots = 0
+  network.held = null
+  ahead.ms = 0
+  vi.doUnmock('../src/presence-client.js')
   vi.clearAllTimers()
   vi.unstubAllGlobals()
   vi.useRealTimers()
@@ -183,11 +194,12 @@ const hosting = async (painters = 2) => {
   const png = await snapshot()
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string) =>
-      String(url).endsWith('/territory/snapshot')
-        ? new Response(png.slice())
-        : Response.json({ regions: [] }),
-    ),
+    vi.fn(async (url: string) => {
+      if (!String(url).endsWith('/territory/snapshot')) return Response.json({ regions: [] })
+      network.snapshots++
+      await network.held
+      return new Response(png.slice())
+    }),
   )
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
   const { installCaptureRuns } = await import('../src/capture-runs.js')
@@ -292,4 +304,38 @@ it('keeps the drawn wall while the map is centred off the arena', {
   await draw(HOOK)
   await planned()
   expect(card().model?.proposals[0]).toMatchObject({ id: 'drawn', gained: 21 + 45 })
+})
+
+it('plans a redraw saved while the map loads, and locks in nothing older', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  // Only the lobby reads this clock; the socket keeps its own, so its pacing is untouched.
+  vi.doMock('../src/presence-client.js', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../src/presence-client.js')>()
+    return { ...original, localClock: () => original.localClock() + ahead.ms }
+  })
+  const socket = await hosting()
+  const { captureItems } = await import('../src/capture-runs.js')
+  await draw(HOOK)
+  await planned()
+  // Wplace refreshes its map: the next pass reads it again, and the answer is slow to come.
+  let release = () => {}
+  network.held = new Promise((done) => {
+    release = done
+  })
+  ahead.ms = 6_000
+  const fetched = network.snapshots
+  await vi.advanceTimersByTimeAsync(600)
+  expect(network.snapshots).toBe(fetched + 1)
+  // The host saves a wider wall while that pass waits with the hook.
+  const wide = world([120, BORDER], [120, BORDER + 5], [100, BORDER + 5], [100, BORDER])
+  await draw(wide)
+  // The hook's plan is stale: the card waits, and the map shows no outline of it.
+  expect(card().model?.proposals[0]).toMatchObject({ planning: true })
+  expect(captureItems()).toEqual([])
+  release()
+  await planned()
+  intent({ type: 'lock', id: 'drawn' })
+  expect(sent(socket, 'capture-lock')).toHaveLength(1)
+  expect(sent(socket, 'capture-lock')[0]?.wall).toHaveLength(2 * (31 + 6))
 })

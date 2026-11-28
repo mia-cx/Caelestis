@@ -558,7 +558,10 @@ const itemsOf = (proposal: Proposal, team: TerritoryTeam, colour: Rgb): readonly
  */
 const candidateItems = (run: CaptureRun, colour: Rgb): readonly CaptureItem[] => {
   if (run.startsAt !== null || run.wall !== null) return candidatesBuilt(NO_ITEMS, () => NO_ITEMS)
-  const shown = proposalsFor(run).map((proposal) => itemsOf(proposal, run.team, colour))
+  // A drawn wall planned for an earlier drawing or leg split shows nothing until its next plan.
+  const shown = proposalsFor(run)
+    .filter((proposal) => current(run, proposal))
+    .map((proposal) => itemsOf(proposal, run.team, colour))
   return candidatesBuilt(shown, () => shown.flat())
 }
 
@@ -729,14 +732,16 @@ const maskPixels = ({ rect, mask }: RegionShapePixels): number[] => {
 const drawnFor = (run: CaptureRun): typeof drawn => (drawn?.run === run.id ? drawn : null)
 
 /**
- * What a drawn wall's plan holds for: the drawing, and how the lobby would cut it into legs. A
- * redraw, a join or a new Legs choice changes it, and the plan on screen is stale until the next.
+ * What a drawn wall's plan holds for: the drawing `own`, and how the lobby would cut it into legs.
+ * A redraw, a join or a new Legs choice changes it, and the plan on screen is stale until the
+ * next. A pass takes `own` once and plans and publishes under the cut of that same drawing.
  */
-const drawnCut = (run: CaptureRun): string =>
-  `${capturePainterCount(run)}|${run.distribution}|${drawnFor(run)?.version ?? 0}`
+const drawnCut = (run: CaptureRun, own: typeof drawn): string =>
+  `${capturePainterCount(run)}|${run.distribution}|${own?.version ?? 0}`
 
 /** Whether a proposal was planned for the lobby as it is: always, but for a stale drawn wall. */
-const current = (run: CaptureRun, { own, cut }: Proposal): boolean => !own || cut === drawnCut(run)
+const current = (run: CaptureRun, { own, cut }: Proposal): boolean =>
+  !own || cut === drawnCut(run, drawnFor(run))
 
 /** While the host draws a wall, the editor has the map and the card steps aside. */
 let drawing = false
@@ -894,8 +899,9 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
     // Plans hold a zone for each guard the lobby has now, which can be fewer than its setting.
     const guards = captureGuardCount(run)
     const mode = savedPlanMode()
-    // The drawn wall is cut as the lobby would cut it now, so a join or a new Legs choice re-plans.
-    const cut = drawnCut(run)
+    // The drawn wall is cut as the lobby would cut it, so a join or a new Legs choice re-plans. The
+    // cut is the drawing this pass read, so a redraw while it waits for the map leaves it stale.
+    const cut = drawnCut(run, own)
     const at = focus === null ? 'off' : `${focus.x},${focus.y}`
     const inputs = `${run.painters}|${guards}|${mode}|${at}|${snapshot.hash}|${cut}`
     if (inputs === planInputs) {
