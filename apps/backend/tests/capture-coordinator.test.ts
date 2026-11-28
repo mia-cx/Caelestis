@@ -7,8 +7,10 @@ import {
   captureGuardCount,
   captureHostIndex,
   captureLines,
+  captureReady,
   captureSlot,
   captureVacant,
+  captureWatching,
   isCaptureGuard,
   isCaptureReserve,
   MAX_CAPTURE_MEMBERS,
@@ -27,6 +29,7 @@ import {
   sentCaptures,
 } from '../src/presence/capture.js'
 import * as released from './support/released-capture-run.js'
+import * as latest from './support/released-capture-run-1.8.5.js'
 
 type Event = Exclude<
   CaptureClientEvent,
@@ -67,13 +70,22 @@ const online = (
   ...extra: (readonly [string, ReturnType<typeof owner>])[]
 ) => new Map([...ids.map((id) => [`s${id}`, owner(id)] as const), ...extra])
 
+/** Every session in `runs`, and `by`'s, connected: as the room has them unless a case says not. */
+const allOnline = (runs: readonly CaptureRun[], by: CaptureActor) =>
+  new Map(
+    [...runs.flatMap((run) => [...captureEveryone(run), ...captureWatching(run)]), by].map(
+      ({ sessionId, painter }) => [sessionId, owner(painter.wplaceUserId)] as const,
+    ),
+  )
+
 let ids = 0
 const apply = (
   runs: readonly CaptureRun[],
   event: Event,
   by: CaptureActor = actor(COORDINATOR),
   now = 0,
-) => applyCaptureEvent(runs, event, by, now, () => `run${++ids}`)
+  connected = allOnline(runs, by),
+) => applyCaptureEvent(runs, event, by, now, () => `run${++ids}`, connected)
 
 /** One lobby the coordinator opened, joined by `joiners` in that order, then given its guards. */
 const opened = (
@@ -973,6 +985,217 @@ describe('Ready', () => {
   })
 })
 
+const watchers = (runs: readonly CaptureRun[], at = 0) =>
+  captureWatching(runs[at] ?? only(runs)).map(({ painter }) => painter.wplaceUserId)
+const watch = (runs: readonly CaptureRun[], by: CaptureActor, now = 0, at = 0) =>
+  apply(runs, { type: 'capture-watch', run: runs[at]?.id ?? '' }, by, now)
+const join = (runs: readonly CaptureRun[], by: CaptureActor, now = 0) =>
+  apply(runs, { type: 'capture-join', run: only(runs).id }, by, now)
+
+describe('watching', () => {
+  it('counts, cuts, seats and waits for no watcher', () => {
+    let runs = apply([], { type: 'capture-new', ...SETTINGS, waitForReady: true }, current(1))
+    runs = watch(join(runs, current(2)), current(5))
+    expect(watchers(runs)).toEqual([5])
+    expect(order(runs)).toEqual([2, 1])
+    runs = draftAll(apply(runs, lock(40)))
+    // Start countdown waits for the painters' Ready, never the watcher's.
+    expect(legs(runs)).toEqual([20, 20])
+    expect(go(runs)).toBeNull()
+    runs = press(press(runs, 1), 2)
+    expect(go(runs)).not.toBeNull()
+    // A lock-in seats only those waiting, never a watcher.
+    runs = apply(apply(runs, { type: 'capture-unlock' }), lock(40))
+    expect(order(runs)).toEqual([2, 1])
+    expect(watchers(runs)).toEqual([5])
+    // A watcher's draft or Ready reaches nothing.
+    expect(press(runs, 5)).toBe(runs)
+    expect(report(runs, 5, 20, covering(40, 0, 40))).toBe(runs)
+  })
+
+  it('may start on a lobby counting down, and leave it at any time', () => {
+    let runs = apply(draftAll(apply(opened([2]), lock(40))), { type: 'capture-go' })
+    const during = only(runs).startsAt ?? 0
+    expect(join(runs, actor(5), during)).toBe(runs)
+    runs = watch(runs, actor(5), during)
+    expect(watchers(runs)).toEqual([5])
+    expect(watchers(leaveCaptures(runs, 's5', during) ?? [])).toEqual([])
+  })
+
+  it('keeps a session in one lobby: watching leaves its other, opening or joining stops watching', () => {
+    let runs = opened([2])
+    runs = apply(runs, { type: 'capture-new', ...SETTINGS }, actor(3))
+    runs = watch(runs, actor(2), 0, 1)
+    expect(order([runs[0] as CaptureRun])).toEqual([1])
+    expect(watchers(runs, 1)).toEqual([2])
+    runs = apply(runs, { type: 'capture-join', run: runs[0]?.id ?? '' }, actor(2))
+    expect(watchers(runs, 1)).toEqual([])
+    runs = watch(runs, actor(4), 0, 1)
+    runs = apply(runs, { type: 'capture-new', ...SETTINGS }, actor(4))
+    expect(runs.map((run) => captureWatching(run).length)).toEqual([0, 0, 0])
+  })
+
+  it('never keeps a lobby open, ends with its session, and follows a reconnect from its browser', () => {
+    let runs = watch(opened([2]), actor(5))
+    const back = connectedCaptures(runs, online([1, 2], ['s5b', owner(5)]))
+    expect(captureWatching(only(back))[0]?.sessionId).toBe('s5b')
+    expect(watchers(connectedCaptures(runs, online([1, 2])))).toEqual([])
+    expect(connectedCaptures(runs, online([5]))).toEqual([])
+    // Nobody but the server sees which browser a watcher's spot belongs to.
+    runs = sentCaptures(runs)
+    expect(captureWatching(only(runs))[0]).not.toHaveProperty('client')
+  })
+
+  it('refuses a watcher past the most a lobby sends', () => {
+    let runs = opened([])
+    for (let id = 2; id <= MAX_CAPTURE_MEMBERS; id++) runs = watch(runs, actor(id))
+    expect(watchers(runs)).toHaveLength(MAX_CAPTURE_MEMBERS - 1)
+    expect(watch(runs, actor(MAX_CAPTURE_MEMBERS + 1))).toBe(runs)
+    expect(join(runs, actor(MAX_CAPTURE_MEMBERS + 1))).toBe(runs)
+  })
+})
+
+describe('switching between painting and watching', () => {
+  it('takes a painter’s place out as leaving would: re-cut before a lock-in, empty after', () => {
+    let runs = watch(opened([2, 3]), actor(2))
+    expect(order(runs)).toEqual([3, 1])
+    expect(watchers(runs)).toEqual([2])
+    runs = watch(apply(join(runs, actor(2)), lock(60)), actor(3))
+    expect(captureVacant(only(runs))).toBe(true)
+    expect(watchers(runs)).toEqual([3])
+  })
+
+  it('takes no draft or Ready for the empty place a painter stepped back from', () => {
+    let runs = apply([], { type: 'capture-new', ...SETTINGS, waitForReady: true }, current(1))
+    runs = watch(apply(join(join(runs, current(2)), current(3)), lock(60)), current(3))
+    expect(captureWatching(only(runs)).map(({ sessionId }) => sessionId)).toEqual(['s3'])
+    expect(press(runs, 3)).toBe(runs)
+    expect(report(runs, 3, 20, covering(60, 0, 60))).toBe(runs)
+  })
+
+  it('passes hosting on, holds a place through the countdown, and keeps the last painter', () => {
+    let runs = watch(opened([2]), actor(1))
+    expect(host(runs)).toBe(2)
+    expect(watch(runs, actor(2))).toBe(runs)
+    runs = draftAll(apply(join(runs, actor(3)), lock(40), actor(2)))
+    runs = apply(runs, { type: 'capture-go' }, actor(2))
+    const during = only(runs).startsAt ?? 0
+    expect(watch(runs, actor(3), during)).toBe(runs)
+    expect(watchers(watch(runs, actor(3), during + 1))).toEqual([1, 3])
+  })
+
+  it('joins a watcher as anyone new: a part before a lock-in, waiting after, their empty place back', () => {
+    let runs = watch(opened([2]), actor(5))
+    runs = join(runs, actor(5))
+    expect(order(runs)).toEqual([2, 5, 1])
+    runs = apply(watch(runs, actor(5)), lock(40))
+    expect(waiting(join(runs, actor(5)))).toEqual([5])
+    // A painter who stepped back after the lock-in takes their own place back.
+    runs = watch(runs, actor(2))
+    expect(order(join(runs, actor(2)))).toEqual([2, 1])
+    expect(captureVacant(only(join(runs, actor(2))))).toBe(false)
+  })
+})
+
+describe('acting on another member', () => {
+  const kick = (member: number): Event => ({ type: 'capture-kick', member: `s${member}` })
+  const sideline = (member: number): Event => ({ type: 'capture-sideline', member: `s${member}` })
+  const makeHost = (member: number): Event => ({ type: 'capture-host', member: `s${member}` })
+
+  it('is for the host and an administrator, watching too, and never on themselves', () => {
+    const admin = actor(9, 'admin')
+    const runs = watch(opened([2, 3]), admin)
+    for (const event of [kick(3), sideline(3), makeHost(3)])
+      expect(apply(runs, event, actor(2))).toBe(runs)
+    expect(order(apply(runs, kick(3)))).toEqual([2, 1])
+    expect(order(apply(runs, kick(3), admin))).toEqual([2, 1])
+    expect(apply(runs, kick(1))).toBe(runs)
+    expect(apply(runs, sideline(1))).toBe(runs)
+    expect(host(apply(runs, makeHost(2), admin))).toBe(2)
+    expect(apply(runs, makeHost(9), admin)).toBe(runs)
+  })
+
+  it('kicks by the leave rules, and the kicked painter joins again into their place', () => {
+    let runs = apply(opened([2, 3]), lock(60))
+    runs = apply(runs, kick(2))
+    expect(captureVacant(only(runs))).toBe(true)
+    expect(captureVacant(only(join(runs, actor(2))))).toBe(false)
+    // A watcher goes the same way, at any time.
+    runs = watch(runs, actor(5))
+    expect(watchers(apply(runs, kick(5)))).toEqual([])
+  })
+
+  it('never moves the last painter to watching, which would close the lobby', () => {
+    const admin = actor(9, 'admin')
+    const runs = watch(watch(opened([2]), admin), actor(1))
+    expect(order(runs)).toEqual([2])
+    expect(apply(runs, sideline(2), admin)).toBe(runs)
+    expect(connectedCaptures(runs, online([2, 9, 1]))).toHaveLength(1)
+  })
+
+  it('keeps the last connected painter once another disconnected from a finished lobby', () => {
+    const admin = actor(9, 'admin')
+    let runs = apply(draftAll(apply(opened([2]), lock(40))), { type: 'capture-go' })
+    runs = watch(runs, admin)
+    const after = (only(runs).startsAt ?? 0) + 1
+    // Painter 2's tab closes: a started lobby keeps their place, but they no longer paint in it.
+    const without2 = online([1, 9])
+    runs = connectedCaptures(runs, without2)
+    expect(order(runs)).toEqual([2, 1])
+    expect(apply(runs, sideline(1), admin, after, without2)).toBe(runs)
+    const stepBack: Event = { type: 'capture-watch', run: only(runs).id }
+    expect(apply(runs, stepBack, actor(1), after, without2)).toBe(runs)
+    // With painter 2 still connected, the same move goes through and the lobby stays.
+    const moved = apply(runs, sideline(1), admin, after, online([1, 2, 9]))
+    expect(connectedCaptures(moved, online([1, 2, 9]))).toHaveLength(1)
+  })
+
+  it('keeps a full lobby within what clients accept when its move would add a watcher', () => {
+    let runs = apply(opened([2]), lock(40))
+    for (let id = 3; id <= MAX_CAPTURE_MEMBERS; id++) runs = join(runs, actor(id))
+    expect(captureEveryone(only(runs))).toHaveLength(MAX_CAPTURE_MEMBERS)
+    // After a lock-in the place stays behind as well as the watcher: one entry too many.
+    expect(apply(runs, sideline(2))).toBe(runs)
+    // One waiting for a lock-in leaves no place behind, so it moves.
+    const moved = apply(runs, sideline(MAX_CAPTURE_MEMBERS))
+    expect(captureEveryone(only(moved)).length + captureWatching(only(moved)).length).toBe(
+      MAX_CAPTURE_MEMBERS,
+    )
+  })
+
+  it('moves a painter to watching by the leave rules, but not a watcher', () => {
+    let runs = apply(opened([2, 3]), sideline(2))
+    expect(order(runs)).toEqual([3, 1])
+    expect(watchers(runs)).toEqual([2])
+    expect(apply(runs, sideline(2))).toBe(runs)
+    // One waiting for a lock-in moves too.
+    runs = apply(join(apply(runs, lock(40)), actor(4)), sideline(4))
+    expect(watchers(runs)).toEqual([2, 4])
+  })
+
+  it('leaves a placed painter be until the closing leg is painted, but not a waiting one or a watcher', () => {
+    let runs = apply(draftAll(apply(opened([2]), lock(40))), { type: 'capture-go' })
+    const during = only(runs).startsAt ?? 0
+    runs = watch(runs, actor(5), during)
+    for (const event of [kick(2), sideline(2)])
+      expect(apply(runs, event, actor(1), during)).toBe(runs)
+    expect(watchers(apply(runs, kick(5), actor(1), during))).toEqual([])
+    const after = apply(runs, sideline(2), actor(1), during + 1)
+    expect(only(after).members.map(({ left }) => left)).toEqual([true, undefined])
+    expect(watchers(after)).toEqual([5, 2])
+  })
+
+  it('hands hosting to a painter, waiting ones too, but never to a watcher', () => {
+    let runs = watch(opened([2]), actor(5))
+    expect(host(apply(runs, makeHost(2)))).toBe(2)
+    expect(apply(runs, makeHost(5))).toBe(runs)
+    runs = apply(join(apply(runs, lock(40)), actor(3)), makeHost(3))
+    expect(host(runs)).toBe(3)
+    // The old host runs it no more.
+    expect(apply(runs, { type: 'capture-unlock' })).toBe(runs)
+  })
+})
+
 describe('a tab on userscript 1.8.2', () => {
   /** A start time, so slots can be compared before the countdown would start. */
   const STARTS_AT = 1_000_000
@@ -1017,6 +1240,13 @@ describe('a tab on userscript 1.8.2', () => {
     expect(agreed(runs)).toContain('s5')
   })
 
+  it('derives the server’s legs and slots from a lobby with watchers, and never sees them', () => {
+    let runs = watch(opened([2, 3], { guards: 1 }), actor(5))
+    runs = draftAll(apply(runs, lock(40, [[0, 1]])))
+    expect(agreed(runs)).toHaveLength(3)
+    expect(agreed(runs)).not.toContain('s5')
+  })
+
   it('derives the server’s legs and slots from a lobby with coverage and Ready', () => {
     let runs = opened([2, 3], { guards: 1 })
     runs = apply(runs, { type: 'capture-settings', waitForReady: true })
@@ -1024,6 +1254,33 @@ describe('a tab on userscript 1.8.2', () => {
     runs = press(press(runs, 1), 2, false)
     expect(only(runs).members.some(({ covered }) => covered !== undefined)).toBe(true)
     expect(agreed(runs)).toHaveLength(3)
+  })
+})
+
+describe('a tab on userscript 1.8.5', () => {
+  const decoded = (runs: readonly CaptureRun[]) => {
+    const [sent] = JSON.parse(JSON.stringify(sentCaptures(runs)))
+    const old = latest.decodeCaptureRun(sent)
+    if (old === null) throw new Error('The old tab refused the lobby')
+    return old
+  }
+
+  it('counts, seats and waits for nobody watching, and a watcher finds itself in no lobby', () => {
+    let runs = apply([], { type: 'capture-new', ...SETTINGS, waitForReady: true }, current(1))
+    runs = watch(join(runs, current(2)), current(5))
+    runs = draftAll(join(apply(runs, lock(40)), current(3)))
+    runs = press(press(runs, 1), 2)
+    const old = decoded(runs)
+    const server = only(runs)
+    expect(latest.captureEveryone(old).map(({ sessionId }) => sessionId)).toEqual([
+      's2',
+      's1',
+      's3',
+    ])
+    expect(latest.captureEveryone(old).some(({ sessionId }) => sessionId === 's5')).toBe(false)
+    expect(latest.captureReady(old)).toBe(captureReady(server))
+    expect(latest.captureReady(old)).toBe(true)
+    expect(latest.captureHostIndex(old)).toBe(captureHostIndex(server))
   })
 })
 

@@ -20,6 +20,7 @@ import {
   captureStep,
   captureSteps,
   captureVacant,
+  captureWatching,
   DEFAULT_CAPTURE_SETTINGS,
   decodePng,
   GUARD_MARGIN,
@@ -147,7 +148,7 @@ let readySaid: string | null = null
 let teamTriedAt = Number.NEGATIVE_INFINITY
 let joinedRun: string | null = null
 
-/** An event server's lobbies, with the one this tab's session is in. */
+/** An event server's lobbies, with the one this tab's session paints in or watches. */
 interface Shown extends CaptureView {
   readonly run: CaptureRun | null
 }
@@ -160,8 +161,11 @@ const eventViews = (): Shown[] =>
       ...view,
       run:
         // A member who left a finished lobby keeps their place in it but is no longer in it.
-        view.runs.find((run) =>
-          captureEveryone(run).some(({ sessionId, left }) => sessionId === view.sessionId && !left),
+        view.runs.find(
+          (run) =>
+            captureEveryone(run).some(
+              ({ sessionId, left }) => sessionId === view.sessionId && !left,
+            ) || captureWatching(run).some(({ sessionId }) => sessionId === view.sessionId),
         ) ?? null,
     }))
 
@@ -186,9 +190,19 @@ const runsLobby = (view: Shown): boolean =>
   (hasServerAdminToken(view.server) ||
     captureEveryone(view.run)[captureHostIndex(view.run)]?.sessionId === view.sessionId)
 
-/** This tab's place in its lobby, or -1 outside one and while it waits for the next lock-in. */
+/**
+ * This tab's place in its lobby, or -1 outside one, while it waits for the next lock-in, and while
+ * it watches: it then sees every leg as someone else's.
+ */
 const memberIndex = (view: Shown): number =>
-  view.run?.members.findIndex((member) => member.sessionId === view.sessionId) ?? -1
+  view.run?.members.findIndex((member) => ownSeat(view, member)) ?? -1
+
+/**
+ * Whether a place is this tab's own: its session holds it and hasn't left it. A place left behind,
+ * as by stepping back to watch after a lock-in, is nobody's until someone joins into it.
+ */
+const ownSeat = (view: Shown, member: { sessionId: string; left?: true }): boolean =>
+  member.sessionId === view.sessionId && member.left !== true
 
 /** Local `localClock()` time of a server time, once this tab's clock is synced. */
 const localTime = (view: Shown, serverTime: number): number | null =>
@@ -1021,15 +1035,22 @@ const model = (view: Shown | null): CaptureRunModel | null => {
               ? 'ready'
               : 'unready',
         length: (lines[index]?.length ?? 0) / 2,
-        me: member.sessionId === view.sessionId,
+        me: ownSeat(view, member),
         guard: placed && isCaptureGuard(run, index),
         reserve: placed && isCaptureReserve(run, index),
         closes: index === closer,
         hosts: index === host,
-        vacant: member.left === true && run?.startsAt === null,
+        // Also once the countdown has started: nobody acts on a place its painter left.
+        vacant: member.left === true,
         waiting: !placed,
       }
     }),
+    watchers: (run === null ? [] : captureWatching(run)).map(({ sessionId, painter }) => ({
+      id: sessionId,
+      name: painter.displayName,
+      colour: presenceCss(painter.wplaceUserId),
+      me: sessionId === view.sessionId,
+    })),
     role:
       run === null || mine < 0
         ? null
@@ -1071,25 +1092,30 @@ const vacancyMessage = (run: CaptureRun | null, canRun: boolean): string | undef
 }
 
 /**
- * The lobbies of every event server whose countdown has not started, for the list: the largest
- * first, and lobbies of one size in the order they opened.
+ * The lobbies of every event server, for the list: those whose countdown has not started first,
+ * then those to watch, each the largest first, and lobbies of one size in the order they opened.
  */
 const lobbiesOf = (views: readonly Shown[]): CaptureRunModel['lobbies'] =>
   views
     .flatMap((view) =>
-      view.runs
-        .filter((run) => run.startsAt === null)
-        .map((run) => ({
-          id: run.id,
-          name: captureEveryone(run)[captureHostIndex(run)]?.painter.displayName ?? 'Lobby',
-          // Those waiting for a lock-in count; places left empty since one don't.
-          members: captureEveryone(run).filter(({ left }) => left !== true).length,
-          canJoin: view.canWrite,
-        })),
+      view.runs.map((run) => ({
+        id: run.id,
+        name: captureEveryone(run)[captureHostIndex(run)]?.painter.displayName ?? 'Lobby',
+        // Those waiting for a lock-in count; places left empty since one don't, nor watchers.
+        members: captureEveryone(run).filter(({ left }) => left !== true).length,
+        started: run.startsAt !== null,
+        canJoin: view.canWrite && run.startsAt === null,
+        canWatch: view.canWrite,
+      })),
     )
     // Largest first; at the same size, the older lobby first, across servers too: lobby ids are
     // UUIDv7, so they sort by when the lobby was opened.
-    .sort((a, b) => b.members - a.members || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .sort(
+      (a, b) =>
+        Number(a.started) - Number(b.started) ||
+        b.members - a.members ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    )
 
 const handleIntent = (intent: CaptureRunIntent): void => {
   const view = active()
@@ -1148,17 +1174,32 @@ const handleIntent = (intent: CaptureRunIntent): void => {
         .finally(render)
       break
     }
-    case 'join': {
+    case 'join':
+    case 'watch': {
       // The session's reported team picks the lobbies; the id stops a join to one since closed.
-      const chosen = eventViews().find((shown) => shown.runs.some(({ id }) => id === intent.id))
-      if (chosen === undefined) break
+      // Without one, the painter switches in their own lobby.
+      const id = intent.id ?? run?.id
+      const chosen = eventViews().find((shown) => shown.runs.some((lobby) => lobby.id === id))
+      if (chosen === undefined || id === undefined) break
       primeCaptureAudio()
-      sendCapture(chosen.server, { type: 'capture-join', run: intent.id })
+      sendCapture(chosen.server, {
+        type: intent.type === 'join' ? 'capture-join' : 'capture-watch',
+        run: id,
+      })
       syncCaptureClock(chosen.server)
       break
     }
     case 'leave':
       sendCapture(server, { type: 'capture-leave' })
+      break
+    case 'kick':
+      sendCapture(server, { type: 'capture-kick', member: intent.id })
+      break
+    case 'sideline':
+      sendCapture(server, { type: 'capture-sideline', member: intent.id })
+      break
+    case 'make-host':
+      sendCapture(server, { type: 'capture-host', member: intent.id })
       break
     case 'move':
       sendCapture(server, { type: 'capture-move', member: intent.id, by: intent.by })
@@ -1307,9 +1348,15 @@ const tick = (): void => {
     // has it, and before any draft report, so a report can never complete the wall while the lobby
     // still takes this tab for one without the button. A server that predates Ready ignores it,
     // and the button stays hidden.
-    const placed = captureEveryone(run).find(({ sessionId }) => sessionId === view.sessionId)
+    const placed = captureEveryone(run).find((member) => ownSeat(view, member))
     const place = `${view.server.url}:${run.id}:${view.sessionId}:${run.cut}`
-    if (placed?.ready === undefined && run.startsAt === null && readySaid !== place) {
+    // A watcher has no place to say it of.
+    if (
+      placed !== undefined &&
+      placed.ready === undefined &&
+      run.startsAt === null &&
+      readySaid !== place
+    ) {
       readySaid = place
       sendCapture(view.server, { type: 'capture-ready', run: run.id, cut: run.cut, ready: false })
     }

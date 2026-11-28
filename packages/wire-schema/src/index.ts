@@ -274,6 +274,12 @@ const CaptureMember = Schema.Struct({
   client: Schema.optionalKey(Schema.String),
 })
 
+const CaptureWatcher = Schema.Struct({
+  sessionId: PresenceSessionId,
+  painter: PresenceIdentity,
+  client: Schema.optionalKey(Schema.String),
+})
+
 export const CaptureRun = Schema.Struct({
   id: Identifier,
   team: TerritoryTeam,
@@ -288,6 +294,9 @@ export const CaptureRun = Schema.Struct({
   // Joined after the lock-in. Missing while nobody waits; clients before it drop the key, so
   // `members` alone cuts their legs the same as the server's.
   waiting: Schema.optionalKey(boundedArray(CaptureMember, MAX_CAPTURE_MEMBERS)),
+  // Watching rather than painting. Missing while nobody watches; clients before it drop the key
+  // and never see them, so nothing they count includes them.
+  watching: Schema.optionalKey(boundedArray(CaptureWatcher, MAX_CAPTURE_MEMBERS)),
   wall: Schema.NullOr(CaptureWall),
   guardZones: CaptureGuardZones,
   startsAt: Schema.NullOr(Epoch),
@@ -297,8 +306,13 @@ export const CaptureRun = Schema.Struct({
 }).pipe(
   Schema.check(
     booleanFilter(
-      (run: { readonly members: readonly unknown[]; readonly waiting?: readonly unknown[] }) =>
-        run.members.length + (run.waiting?.length ?? 0) <= MAX_CAPTURE_MEMBERS,
+      (run: {
+        readonly members: readonly unknown[]
+        readonly waiting?: readonly unknown[]
+        readonly watching?: readonly unknown[]
+      }) =>
+        run.members.length + (run.waiting?.length ?? 0) + (run.watching?.length ?? 0) <=
+        MAX_CAPTURE_MEMBERS,
       `a capture lobby holds at most ${MAX_CAPTURE_MEMBERS} members`,
     ),
   ),
@@ -316,7 +330,11 @@ export const PresenceClientEvent = Schema.Union([
     waitForReady: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({ type: Schema.Literal('capture-join'), run: Identifier }),
+  Schema.Struct({ type: Schema.Literal('capture-watch'), run: Identifier }),
   Schema.Struct({ type: Schema.Literal('capture-leave') }),
+  Schema.Struct({ type: Schema.Literal('capture-kick'), member: PresenceSessionId }),
+  Schema.Struct({ type: Schema.Literal('capture-sideline'), member: PresenceSessionId }),
+  Schema.Struct({ type: Schema.Literal('capture-host'), member: PresenceSessionId }),
   Schema.Struct({
     type: Schema.Literal('capture-settings'),
     painters: Schema.optionalKey(CaptureSettings.painters),

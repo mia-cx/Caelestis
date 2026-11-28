@@ -17,6 +17,8 @@ import { isWorkIdentity } from './work.js'
  * hands out legs: a painter who joins afterwards waits in `waiting`, without one, until the next
  * lock-in, and one who leaves before the countdown leaves their place empty. `members` holds exactly
  * the places the lock-in gave out, so a client that predates `waiting` derives the same legs.
+ * Painters may also watch a lobby instead, in `watching`: they see it and its wall but have no place,
+ * and nothing in the lobby counts or waits for them.
  * Painters go in pairs from the wall's two anchors: painter `i` (from 0) paints leg `i` at `startsAt + floor(i / 2) * staggerMs`, on the server's clock, which
  * each client estimates with `clock` round trips. The lobby's coordinator always paints in the last
  * step while a member, so the closing leg, and the captured area, is theirs: the painter who opened
@@ -102,6 +104,17 @@ export interface CaptureMember {
   readonly client?: string
 }
 
+/**
+ * Someone watching a lobby: they see it, its members and its wall, but never paint in it, and no
+ * count, cut or Ready includes them.
+ */
+export interface CaptureWatcher {
+  readonly sessionId: string
+  readonly painter: PainterIdentity
+  /** The browser the spot belongs to, as on `CaptureMember`; stripped before sending. */
+  readonly client?: string
+}
+
 export interface CaptureRun {
   readonly id: string
   /** The event team the lobby is for: its opener's. Only that team's sessions hear of it. */
@@ -142,6 +155,11 @@ export interface CaptureRun {
    * the next lock-in seats them. Missing while nobody waits.
    */
   readonly waiting?: readonly CaptureMember[]
+  /**
+   * Who watches the lobby, in the order they started. Missing while nobody watches; clients before
+   * it drop the key and never see them.
+   */
+  readonly watching?: readonly CaptureWatcher[]
   /**
    * The locked-in wall: its pixels to paint from anchor A to anchor B, as flat world coordinates
    * `[x0, y0, x1, y1, …]`. Null while the host is still choosing.
@@ -236,8 +254,18 @@ export type CaptureClientEvent =
       readonly distribution?: CaptureDistribution
       readonly waitForReady?: boolean
     }
+  /** Paint in lobby `run`: join it, or from watching it, join as anyone new would. */
   | { readonly type: 'capture-join'; readonly run: string }
+  /** Watch lobby `run`: from outside it, or by stepping back from a place in it. */
+  | { readonly type: 'capture-watch'; readonly run: string }
   | { readonly type: 'capture-leave' }
+  /**
+   * Whoever runs the lobby acts on another member: `capture-kick` takes them out of the lobby,
+   * `capture-sideline` moves a painter to watching, and `capture-host` makes a painter the host.
+   */
+  | { readonly type: 'capture-kick'; readonly member: string }
+  | { readonly type: 'capture-sideline'; readonly member: string }
+  | { readonly type: 'capture-host'; readonly member: string }
   /** Only the settings the host changed, so edits to different settings never undo each other. */
   | {
       readonly type: 'capture-settings'
@@ -365,6 +393,9 @@ export type CaptureServerEvent =
 /** Everyone in the lobby: its places in paint order, then those waiting for the next lock-in. */
 export const captureEveryone = (run: CaptureRun): readonly CaptureMember[] =>
   run.waiting === undefined ? run.members : [...run.members, ...run.waiting]
+
+/** Everyone watching the lobby rather than painting in it. */
+export const captureWatching = (run: CaptureRun): readonly CaptureWatcher[] => run.watching ?? []
 
 /** The most anchor guards a lobby of this size sets: half of it, rounded down. */
 export const maxCaptureGuards = (run: CaptureRun): number =>
@@ -649,6 +680,12 @@ const isMember = (value: unknown): value is CaptureMember =>
     (typeof value.covered === 'string' && value.covered.length <= MAX_CAPTURE_COVERAGE_LENGTH)) &&
   (value.ready === undefined || typeof value.ready === 'boolean')
 
+const isWatcher = (value: unknown): value is CaptureWatcher =>
+  isRecord(value) &&
+  typeof value.sessionId === 'string' &&
+  value.sessionId.length <= 64 &&
+  isWorkIdentity(value.painter)
+
 /** A lobby from a server, which is untrusted input. Null when malformed. */
 export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
   if (!isRecord(value)) return null
@@ -669,6 +706,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     leadMs,
     cut,
     waiting,
+    watching,
     waitForReady,
   } = value
   if (
@@ -697,6 +735,13 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
       (Array.isArray(waiting) &&
         members.length + waiting.length <= MAX_CAPTURE_MEMBERS &&
         waiting.every(isMember))
+    ) ||
+    !(
+      watching === undefined ||
+      (Array.isArray(watching) &&
+        members.length + (Array.isArray(waiting) ? waiting.length : 0) + watching.length <=
+          MAX_CAPTURE_MEMBERS &&
+        watching.every(isWatcher))
     )
   )
     return null
@@ -718,5 +763,6 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     ...(leadMs === undefined ? {} : { leadMs }),
     cut,
     ...(waiting === undefined ? {} : { waiting }),
+    ...(watching === undefined ? {} : { watching }),
   }
 }

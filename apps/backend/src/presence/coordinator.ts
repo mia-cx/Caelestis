@@ -820,7 +820,9 @@ export class PresenceCoordinator<Client> {
         client: attachment.clientHash,
         readies: attachment.captureReady === true,
       }
-      this.updateCapture(team, (runs) => applyCaptureEvent(runs, event, actor, Date.now(), uuidV7))
+      this.updateCapture(team, (runs, connected) =>
+        applyCaptureEvent(runs, event, actor, Date.now(), uuidV7, connected),
+      )
       return
     }
     // Anonymous sessions are read scope, so the early return above keeps their quick claims out.

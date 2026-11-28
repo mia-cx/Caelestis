@@ -330,6 +330,50 @@ it('lets the host give the closing leg to another member', async () => {
   await vi.waitFor(() => expect(closer()).toBe(painter.sessionId))
 })
 
+it('lets painters watch a lobby, and its host or an administrator kick, move and hand over', async () => {
+  const server = await start()
+  const host = await server.painter(GREEN)
+  const painter = await server.painter(GREEN)
+  const viewer = await server.painter(GREEN)
+  const admin = await server.admin(GREEN)
+  host.send({ type: 'capture-new', ...SETTINGS })
+  await vi.waitFor(() => expect(host.run()).toBeDefined())
+  const id = host.run()?.id ?? ''
+  painter.send({ type: 'capture-join', run: id })
+  viewer.send({ type: 'capture-watch', run: id })
+  admin.send({ type: 'capture-watch', run: id })
+  // The lobby as the watching administrator hears it.
+  const lobby = () => admin.runs().find((run) => run.id === id)
+  const watching = () => (lobby()?.watching ?? []).map(({ sessionId }) => sessionId)
+  const members = () => lobby()?.members.map(({ sessionId }) => sessionId)
+  await vi.waitFor(() => expect(watching()).toEqual([viewer.sessionId, admin.sessionId]))
+  expect(members()).toEqual([painter.sessionId, host.sessionId])
+  expect(lobby()?.watching?.[0]).not.toHaveProperty('client')
+
+  // A painter can't act on anyone; the watching administrator and the host can.
+  painter.send({ type: 'capture-kick', member: host.sessionId })
+  await settle()
+  expect(members()).toHaveLength(2)
+  admin.send({ type: 'capture-kick', member: painter.sessionId })
+  await vi.waitFor(() => expect(members()).toEqual([host.sessionId]))
+  painter.send({ type: 'capture-join', run: id })
+  await vi.waitFor(() => expect(members()).toHaveLength(2))
+  host.send({ type: 'capture-sideline', member: painter.sessionId })
+  await vi.waitFor(() => expect(watching()).toContain(painter.sessionId))
+  expect(members()).toEqual([host.sessionId])
+
+  // From watching, a painter joins as anyone new, and the host hands them the lobby.
+  painter.send({ type: 'capture-join', run: id })
+  await vi.waitFor(() => expect(members()).toHaveLength(2))
+  host.send({ type: 'capture-host', member: painter.sessionId })
+  await vi.waitFor(() => expect(lobby()?.host).toBe(painter.sessionId))
+  // The old host steps back to watch; a watcher's tab closing takes them out.
+  host.send({ type: 'capture-watch', run: id })
+  viewer.close()
+  await vi.waitFor(() => expect(watching()).toEqual([admin.sessionId, host.sessionId]))
+  expect(members()).toEqual([painter.sessionId])
+})
+
 it('lets a painter host a lobby, passing it on when they disconnect', async () => {
   const server = await start()
   const host = await server.painter(GREEN)
