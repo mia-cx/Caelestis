@@ -380,6 +380,13 @@ export const LATENCY_REPORT_GAP_MS = 60_000
  * something new.
  */
 export const LATENCY_REPORT_MS = 5 * 60_000
+/**
+ * How long a reported round trip orders a lobby: as long as the tab counts its samples, plus the
+ * minute a report may trail the last one. A tab reports every five minutes while it measures
+ * anything, so an older value is from one that has stopped measuring. The tab sends a fresh one
+ * on joining a lobby once the last it reported is this old.
+ */
+export const LATENCY_FRESH_MS = LATENCY_REPORT_MS + LATENCY_REPORT_GAP_MS
 
 /**
  * What became of a paint request Wplace sent: its HTTP status, or `no-response` (it never

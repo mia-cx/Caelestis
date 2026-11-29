@@ -2,8 +2,8 @@ import {
   type CaptureRun,
   captureEndsAt,
   decodePresenceDraftMask,
+  LATENCY_FRESH_MS,
   LATENCY_REPORT_GAP_MS,
-  LATENCY_REPORT_MS,
   MAX_PRESENCE_MASK_BITS,
   MAX_PRESENCE_MESSAGE_CODE_UNITS,
   MAX_PRESENCE_MESSAGES_PER_SECOND,
@@ -71,19 +71,12 @@ interface Attachment extends PresenceConnection {
   readonly captureReady?: true
   /**
    * On an event server, the round trip to Wplace the session last reported and when it arrived,
-   * for ordering a lobby by latency while it is fresh (`RTT_FRESH_MS`). Kept on the socket only,
-   * never sent to anyone.
+   * for ordering a lobby by latency while it is fresh (`LATENCY_FRESH_MS`). Kept on the socket
+   * only, never sent to anyone.
    */
   readonly wplaceRttMs?: number
   readonly wplaceRttAt?: number
 }
-
-/**
- * How long a reported round trip orders a lobby: as long as the tab counts its samples, plus the
- * minute a report may trail the last one. A tab reports every five minutes while it measures
- * anything, so an older value is from one that has stopped measuring.
- */
-const RTT_FRESH_MS = LATENCY_REPORT_MS + LATENCY_REPORT_GAP_MS
 
 /**
  * The socket's presence attachment, or null when it holds none. A hibernated socket can outlive
@@ -259,7 +252,7 @@ export class PresenceCoordinator<Client> {
           .map(({ held }) => {
             const { wplaceRttMs, wplaceRttAt = Number.NEGATIVE_INFINITY } = held
             // A stale round trip orders nothing, as though never measured.
-            const fresh = wplaceRttMs !== undefined && readAt - wplaceRttAt <= RTT_FRESH_MS
+            const fresh = wplaceRttMs !== undefined && readAt - wplaceRttAt <= LATENCY_FRESH_MS
             return [
               held.sessionId,
               {

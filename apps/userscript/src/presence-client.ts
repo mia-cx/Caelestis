@@ -127,7 +127,7 @@ interface Connection {
   /** When each message of the last second went, for the shared send budget. */
   sentAt: number[]
   /** Capture and clock messages waiting for budget, in order. */
-  outbox: (() => PresenceClientEvent)[]
+  outbox: Outgoing[]
   outboxTimer: ReturnType<typeof setTimeout> | null
   attempts: number
   reconnectTimer: ReturnType<typeof setTimeout> | null
@@ -254,20 +254,27 @@ const armHeartbeat = (connection: Connection): void => {
 }
 
 /**
- * Queue a capture or clock message, built when it actually goes so a clock ping carries its true
- * send time, and drain the queue as the budget allows.
+ * A queued message: built when it actually goes, so a clock ping carries its true send time, and
+ * `sent` told the `localClock()` time the socket sent it.
  */
-const enqueue = (connection: Connection, build: () => PresenceClientEvent): void => {
-  connection.outbox.push(build)
+interface Outgoing {
+  readonly build: () => PresenceClientEvent
+  readonly sent?: ((at: number) => void) | undefined
+}
+
+/** Queue a capture or clock message, and drain the queue as the budget allows. */
+const enqueue = (connection: Connection, outgoing: Outgoing): void => {
+  connection.outbox.push(outgoing)
   drain(connection)
 }
 
 const drain = (connection: Connection): void => {
   if (connection.outboxTimer !== null) return
   while (connection.outbox.length > 0 && isOpen(connection)) {
-    const next = connection.outbox[0] as () => PresenceClientEvent
-    if (!send(connection, next())) break
+    const next = connection.outbox[0] as Outgoing
+    if (!send(connection, next.build())) break
     connection.outbox.shift()
+    next.sent?.(localClock())
   }
   if (connection.outbox.length === 0 || !isOpen(connection)) return
   connection.outboxTimer = setTimeout(() => {
@@ -731,17 +738,24 @@ export const captureViews = (): readonly CaptureView[] =>
 const connectionFor = (server: ServerConnection): Connection | undefined =>
   [...connections.values()].find((connection) => connection.server.url === server.url)
 
-/** Send a capture event on a server's presence socket. False when it has none open. */
-export const sendCapture = (server: ServerConnection, event: CaptureClientEvent): boolean => {
+/**
+ * Send a capture event on a server's presence socket, which may hold it while over its send
+ * budget; `sent` hears the `localClock()` time it actually went. False when it has none open.
+ */
+export const sendCapture = (
+  server: ServerConnection,
+  event: CaptureClientEvent,
+  sent?: (at: number) => void,
+): boolean => {
   const connection = connectionFor(server)
   if (connection === undefined || !isOpen(connection)) return false
   // The server acts on the lobbies of the team the session reported, so the team goes first.
   const { team } = local
   if (team !== null && connection.sent.team !== team) {
     connection.sent.team = team
-    enqueue(connection, () => ({ type: 'presence-update', team, captureReady: true }))
+    enqueue(connection, { build: () => ({ type: 'presence-update', team, captureReady: true }) })
   }
-  enqueue(connection, () => event)
+  enqueue(connection, { build: () => event, sent })
   return true
 }
 
@@ -759,7 +773,7 @@ export const syncCaptureClock = (server: ServerConnection): void => {
   for (let ping = 0; ping < CLOCK_PINGS; ping++)
     setTimeout(() => {
       if (isOpen(connection))
-        enqueue(connection, () => ({ type: 'clock', sent: Math.round(localClock()) }))
+        enqueue(connection, { build: () => ({ type: 'clock', sent: Math.round(localClock()) }) })
     }, ping * CLOCK_PING_GAP_MS)
 }
 

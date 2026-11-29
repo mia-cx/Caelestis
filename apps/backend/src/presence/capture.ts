@@ -700,42 +700,44 @@ const withMembers = (run: CaptureRun, members: readonly CaptureMember[]): Captur
 
 /**
  * The lobby with the painters who have a leg ordered by their session's latest round trip to
- * Wplace, slowest first and those with none last, ties as they stood. They are sorted as the re-cut
- * seats them: empty places gone and those waiting given places, so whoever ends up with a leg is
- * in order. The closer keeps the closing leg, and guards and reserves keep their places. Every
- * place records the round trip it was ordered by. A new order re-cuts the wall as a move does; the
- * same order only updates what each place records, and the same object when that is unchanged too.
+ * Wplace, slowest first and those with none last, ties as they stood. A re-order first does
+ * everything a move does: those waiting take places, empty places go, and the wall is re-cut, or
+ * unlocked when its guards no longer fit. Only then are that lobby's leg holders sorted, so the
+ * painters sorted are the ones who end up with a leg, and pressing again changes nothing. The
+ * closer keeps the closing leg, and guards and reserves keep their places. Every place records the
+ * round trip it was ordered by. The same object when nothing changes.
  */
 const byLatency = (
   run: CaptureRun,
   connected: ReadonlyMap<string, CaptureSeatOwner>,
 ): CaptureRun => {
   const rtt = ({ sessionId }: CaptureMember) => connected.get(sessionId)?.wplaceRttMs
-  const seated = pinCoordinator(seatedAll(run))
-  const closer = captureCoordinatorIndex(seated)
-  const legs = captureLegCount(seated)
-  const places = seated.members.flatMap((_, index) =>
+  const settles = run.waiting !== undefined || run.members.some(({ left }) => left === true)
+  const settled = settles ? withMembers(run, run.members) : run
+  const closer = captureCoordinatorIndex(settled)
+  const legs = captureLegCount(settled)
+  const places = settled.members.flatMap((_, index) =>
     index < legs && index !== closer ? [index] : [],
   )
   // Every round trip is at least 0, so a painter with none sorts after all of them.
   const sorted = places
-    .flatMap((index) => seated.members[index] ?? [])
+    .flatMap((index) => settled.members[index] ?? [])
     .toSorted((a, b) => (rtt(b) ?? -1) - (rtt(a) ?? -1))
-  const ordered = seated.members.map((member, index) => sorted[places.indexOf(index)] ?? member)
-  const members = ordered.map(({ wplaceRttMs: _, ...member }): CaptureMember => {
-    const ms = rtt(member)
-    return ms === undefined ? member : { ...member, wplaceRttMs: ms }
+  const members = settled.members.map((member, index): CaptureMember => {
+    const { wplaceRttMs: _, ...place } = sorted[places.indexOf(index)] ?? member
+    const ms = rtt(place)
+    return ms === undefined ? place : { ...place, wplaceRttMs: ms }
   })
-  const same =
-    run.waiting === undefined &&
-    members.length === run.members.length &&
-    members.every((member, index) => member.sessionId === run.members[index]?.sessionId)
-  // Those waiting are among `members` now, so they aren't seated a second time.
-  if (!same) return withMembers(withWaiting(run, []), members)
-  const recorded = members.every(
-    (member, index) => member.wplaceRttMs === run.members[index]?.wplaceRttMs,
+  const moved = members.some(
+    (member, index) => member.sessionId !== settled.members[index]?.sessionId,
   )
-  return recorded ? run : { ...run, members }
+  // Settling re-cut the lobby already, so nothing is drafted to keep and its new order needs no
+  // second re-cut: legs, roles and the closer's place all stand, as only leg holders move.
+  if (moved) return settled === run ? recut({ ...run, members }) : { ...settled, members }
+  const recorded = members.every(
+    (member, index) => member.wplaceRttMs === settled.members[index]?.wplaceRttMs,
+  )
+  return recorded ? settled : { ...settled, members }
 }
 
 /**

@@ -1473,6 +1473,29 @@ describe('ordering by latency', () => {
     expect(byLatency(sorted, rtts)).toBe(sorted)
   })
 
+  it('sorts the legs of the lobby that dropping an empty guard place unlocks', () => {
+    const zones = [
+      [0, 1],
+      [2, 1],
+      [4, 1],
+      [6, 1],
+    ]
+    const locked = apply(
+      opened([2, 3, 4, 5, 6, 7, 8], { guards: 4, distribution: 'reserve' }),
+      lock(150, zones),
+    )
+    // Three legs, the closer's last, one reserve, then four guards.
+    const [first, second, , reserve] = order(locked)
+    const guard = order(locked).at(-1) ?? 0
+    const runs = leaveCaptures(locked, `s${guard}`, 0) ?? []
+    const rtts = { [first ?? 0]: 200, [second ?? 0]: 100, [reserve ?? 0]: 900 }
+    // Seven places hold at most three guards, so the wall unlocks and the reserve gets a leg.
+    const sorted = byLatency(runs, rtts)
+    expect(only(sorted).wall).toBeNull()
+    expect(order(sorted).slice(0, 3)).toEqual([reserve, first, second])
+    expect(byLatency(sorted, rtts)).toBe(sorted)
+  })
+
   it('is for the host and an administrator in the lobby, watching too, before the countdown', () => {
     const runs = opened([2, 3])
     const rtts = { 2: 50, 3: 300 }
