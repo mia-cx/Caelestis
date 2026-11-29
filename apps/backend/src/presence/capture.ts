@@ -13,6 +13,7 @@ import {
   captureHostIndex,
   captureLead,
   captureLegCount,
+  captureLockLimit,
   capturePainterCount,
   captureReady,
   captureShortfall,
@@ -25,6 +26,7 @@ import {
   MAX_CAPTURE_MEMBERS,
   maxCaptureGuards,
   moveCaptureMember,
+  NARROW_CAPTURE_BOUNDS,
   type PainterIdentity,
   type Scope,
   satisfiesScope,
@@ -59,29 +61,51 @@ export interface CaptureSeatOwner {
   readonly spurs?: boolean
   /** The session's tab reads the steps of a countdown started with no wall (`captureSteps`). */
   readonly steps?: boolean
+  /** The session's tab reads lobbies past userscript 1.9.1's bounds (`captureWide`). */
+  readonly wide?: boolean
   readonly wplaceRttMs?: number
+}
+
+/** The most painters and guards, and pixels in a wall, that userscript 1.9.1 and older decode. */
+/**
+ * Whether tabs from userscript 1.9.1 and older can read a lobby. Such a tab refuses the whole list
+ * of lobbies over one past these bounds, and reconnects for it again, so it is sent only the
+ * lobbies within them (`sentCaptures`) and holds a place in no other (`holders`).
+ */
+const narrow = (run: CaptureRun): boolean => {
+  const { painters } = NARROW_CAPTURE_BOUNDS
+  const { over, spread } = captureLockLimit(
+    captureWall(run) ?? [],
+    run.guardZones,
+    NARROW_CAPTURE_BOUNDS,
+  )
+  return run.painters <= painters && run.guards <= painters && over === 0 && !spread
 }
 
 /**
  * The connected sessions whose tabs can hold a place in `run`: all of them, but in a lobby with a
  * spur locked in only those that read one, and in a countdown started with no wall only those that
- * read its steps. A tab that predates spurs sees such a lobby still choosing, with no leg, zone or
+ * read its steps, and in a lobby past userscript 1.9.1's bounds only those that read it (`narrow`).
+ * A tab that predates spurs sees such a lobby still choosing, with no leg, zone or
  * Ready button to act on, and one that predates steps counts down to the wrong slot, so there it
  * holds a place no more than a session that is gone, and it watches instead.
  */
 const holders = (
   run: CaptureRun,
   connected: ReadonlyMap<string, CaptureSeatOwner>,
-): ReadonlyMap<string, CaptureSeatOwner> =>
-  run.spur === undefined && run.steps === undefined
+): ReadonlyMap<string, CaptureSeatOwner> => {
+  const wide = !narrow(run)
+  return run.spur === undefined && run.steps === undefined && !wide
     ? connected
     : new Map(
         [...connected].filter(
-          ([, { spurs, steps }]) =>
-            (run.spur === undefined || spurs === true) &&
-            (run.steps === undefined || steps === true),
+          ([, owner]) =>
+            (run.spur === undefined || owner.spurs === true) &&
+            (run.steps === undefined || owner.steps === true) &&
+            (!wide || owner.wide === true),
         ),
       )
+}
 
 type RunEvent = Exclude<
   CaptureClientEvent,
@@ -378,7 +402,15 @@ const applyOwnEvent = (
         captureShortfall(pixels.length / 2, capturePainterCount(next)) > 0
       )
         return run
-      return recut(next)
+      // A tab that can't read the wall would hold a leg it never sees: those tabs watch instead,
+      // and the host locks in again for who is left.
+      const placed = recut(next)
+      const able = holders(placed, connected)
+      const unable = run.members.filter(({ sessionId }) => !able.has(sessionId))
+      if (unable.length === 0) return placed
+      // Never every painter: the lobby would close.
+      const moved = watchedInstead(run, unable, now)
+      return painted(moved, connected) && fits(moved) ? moved : run
     }
     case 'capture-unlock':
       return captureWall(run) === null ? run : unlocked(run)
@@ -413,10 +445,7 @@ const startedFree = (
 ): CaptureRun => {
   const able = new Map([...connected].filter(([, { steps }]) => steps === true))
   const old = run.members.filter(({ sessionId }) => !able.has(sessionId))
-  const lobby = old.reduce((next, { sessionId, painter, client }) => {
-    const left = leaveCapture(next, sessionId, now)
-    return watchedBy(left, { sessionId, painter, ...(client ? { client } : {}) })
-  }, run)
+  const lobby = watchedInstead(run, old, now)
   if (!painted(lobby, able) || !fits(lobby)) return run
   if (old.length > 0 || groups === undefined) return lobby
   const group = new Map(groups.flatMap((ids, step) => ids.map((id) => [id, step] as const)))
@@ -425,6 +454,17 @@ const startedFree = (
   const steps = raw.map((step) => rank.get(step) ?? 0)
   return { ...lobby, steps, startsAt: now + captureLead(lobby) }
 }
+
+/** The lobby with `members` out of their places and watching it, as when stepping back to watch. */
+const watchedInstead = (
+  run: CaptureRun,
+  members: readonly CaptureMember[],
+  now: number,
+): CaptureRun =>
+  members.reduce((next, { sessionId, painter, client }) => {
+    const left = leaveCapture(next, sessionId, now)
+    return watchedBy(left, { sessionId, painter, ...(client ? { client } : {}) })
+  }, run)
 
 /**
  * Whether a draft or Ready report is about where `member` sits now: sent in this lobby, on its
@@ -880,16 +920,21 @@ const pinCoordinator = (run: CaptureRun): CaptureRun => {
   return { ...run, members: [...others.slice(0, last), coordinator, ...others.slice(last)] }
 }
 
-/** The lobbies as sessions receive them: without the browser each place or watcher belongs to. */
-export const sentCaptures = (runs: readonly CaptureRun[]): readonly CaptureRun[] => {
+/**
+ * The lobbies as sessions receive them: without the browser each place or watcher belongs to, and
+ * for a tab that doesn't read wide lobbies, only the narrow ones.
+ */
+export const sentCaptures = (runs: readonly CaptureRun[], wide = true): readonly CaptureRun[] => {
   const sent = <T extends CaptureWatcher>(entries: readonly T[]) =>
     entries.map(({ client: _, ...entry }) => entry)
-  return runs.map(({ waiting, watching, ...run }) => ({
-    ...run,
-    members: sent(run.members),
-    ...(waiting === undefined ? {} : { waiting: sent(waiting) }),
-    ...(watching === undefined ? {} : { watching: sent(watching) }),
-  }))
+  return runs
+    .filter((run) => wide || narrow(run))
+    .map(({ waiting, watching, ...run }) => ({
+      ...run,
+      members: sent(run.members),
+      ...(waiting === undefined ? {} : { waiting: sent(waiting) }),
+      ...(watching === undefined ? {} : { watching: sent(watching) }),
+    }))
 }
 
 /** The lobbies that started their countdown between `before` and `after`. */

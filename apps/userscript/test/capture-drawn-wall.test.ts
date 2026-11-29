@@ -203,9 +203,16 @@ const planned = () =>
 /** A hook out of Blue's border, drawn bottom row first: 21 pixels around 9 by 5. */
 const HOOK = world([110, BORDER], [110, BORDER + 5], [100, BORDER + 5], [100, BORDER])
 
-/** This tab hosting a lobby of `painters` on an event server, planning against Blue's border. */
-const hosting = async (painters = 2) => {
-  const connected = await connectPresence({ capture: 1, scope: 'report' })
+/**
+ * This tab hosting a lobby of `painters` on an event server, planning against Blue's border; one
+ * advertising `capturePainters`, or one before 64 painters without it.
+ */
+const hosting = async (painters = 2, capturePainters?: number) => {
+  const connected = await connectPresence({
+    capture: 1,
+    scope: 'report',
+    ...(capturePainters === undefined ? {} : { capturePainters }),
+  })
   dispose = connected.dispose
   const { socket } = connected
   const png = await snapshot()
@@ -404,14 +411,39 @@ it("won't lock in the last drawing's wall until the redrawn one is planned", {
   expect(card().model?.proposals[0]).toMatchObject({ planning: true })
 })
 
-it('says how far a drawn wall runs past what a lock-in carries, however many join', {
+it('says how far a drawn wall runs past what an older server takes, however many join', {
   timeout: ARENA_WORK_MS,
 }, async () => {
-  // Seventeen painters have the charges for 977 pixels; a lock-in carries 960.
+  // Seventeen painters have the charges for 977 pixels; a server before 64 painters takes 960.
   await hosting(17)
   await draw(world([100, BORDER], [100, BORDER + 480], [110, BORDER + 480], [110, BORDER]))
   await planned()
   expect(card().model?.proposals[0]).toMatchObject({ needs: 0, refused: 0, over: 17 })
+})
+
+it('locks in a drawn wall far past what a plan sizes, given the painters to carry it', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  // Sixty-five painters have the charges for this 3,877-pixel wall.
+  const socket = await hosting(65, 64)
+  const deep = BORDER + 960
+  await draw(
+    world(
+      [100, BORDER],
+      [100, deep],
+      [110, deep],
+      [110, BORDER],
+      [120, BORDER],
+      [120, deep],
+      [130, deep],
+      [130, BORDER],
+    ),
+  )
+  await planned()
+  expect(card().model?.proposals[0]).toMatchObject({ pixels: 3_877 - 6, needs: 0, over: 0 })
+  intent({ type: 'lock', id: 'drawn' })
+  const [lock] = sent(socket, 'capture-lock')
+  expect(lock?.wall).toHaveLength(2 * 3_877)
 })
 
 it('keeps the drawn wall while the map is centred off the arena', {

@@ -44,14 +44,16 @@ import { isWorkIdentity } from './work.js'
  */
 
 /** The most painters a lobby plans its wall for, and the most anchor guards it sets. */
-export const MAX_CAPTURE_PAINTERS = 16
-/** The widest and tallest box a line's pixels may span, and its largest area, in pixels. */
-export const MAX_CAPTURE_LINE_SPAN = 1_024
-export const MAX_CAPTURE_LINE_AREA = 1 << 18
+export const MAX_CAPTURE_PAINTERS = 64
+/** The widest and tallest box a line's pixels may span, in pixels: the whole event arena. */
+export const MAX_CAPTURE_LINE_SPAN = 2_048
 /** Pixels in one leg: a painter's full charges in the territory event. */
 export const MAX_CAPTURE_LINE_PIXELS = 60
-/** Pixels in a locked wall: the most a full plan paints. */
-export const MAX_CAPTURE_WALL_PIXELS = MAX_CAPTURE_PAINTERS * MAX_CAPTURE_LINE_PIXELS
+/**
+ * Pixels in a locked wall. Far past what the planner sizes for `MAX_CAPTURE_PAINTERS`: a drawn
+ * wall only needs enough painters in the lobby to carry it, and this bounds what the wire takes.
+ */
+export const MAX_CAPTURE_WALL_PIXELS = 8_192
 /** The longest `covered` a member reports: a bit for each pixel of the largest wall, in base64. */
 export const MAX_CAPTURE_COVERAGE_LENGTH = Math.ceil(Math.ceil(MAX_CAPTURE_WALL_PIXELS / 8) / 3) * 4
 /** Members in one lobby: everyone a room can hold. */
@@ -780,7 +782,11 @@ export const captureCoordinatorIndex = (run: CaptureRun): number =>
  * but a wall or a lone guard's zone spans both ends, so the bound is on the box's sides and area
  * rather than the line's length. It caps what a client allocates to draw a line from a server.
  */
-export const isCompactCaptureLine = (line: readonly number[]): boolean => {
+export const isCompactCaptureLine = (
+  line: readonly number[],
+  span = MAX_CAPTURE_LINE_SPAN,
+  area = span * span,
+): boolean => {
   if (line.length === 0) return true
   let minX = Number.POSITIVE_INFINITY
   let minY = Number.POSITIVE_INFINITY
@@ -796,24 +802,56 @@ export const isCompactCaptureLine = (line: readonly number[]): boolean => {
   }
   const w = maxX - minX + 1
   const h = maxY - minY + 1
-  return w <= MAX_CAPTURE_LINE_SPAN && h <= MAX_CAPTURE_LINE_SPAN && w * h <= MAX_CAPTURE_LINE_AREA
+  return w <= span && h <= span && w * h <= area
 }
 
 /**
- * How a lock-in's wall and guard zones exceed what `capture-lock` carries, whoever is in the
- * lobby: `over` pixels past `MAX_CAPTURE_WALL_PIXELS`, and whether any of them, or a zone past its
- * own pixels, `spread`s over a box past the compact bounds. Zero and false when it fits.
+ * What a lobby may hold: the painters it plans for and the guards it sets, at most `painters`
+ * each, a wall of up to `wallPixels`, and every line within a `span`-sided box of `area`.
+ */
+export interface CaptureBounds {
+  readonly painters: number
+  readonly wallPixels: number
+  readonly span: number
+  readonly area: number
+}
+
+/** What a lobby holds now. */
+export const CAPTURE_BOUNDS: CaptureBounds = {
+  painters: MAX_CAPTURE_PAINTERS,
+  wallPixels: MAX_CAPTURE_WALL_PIXELS,
+  span: MAX_CAPTURE_LINE_SPAN,
+  area: MAX_CAPTURE_LINE_SPAN * MAX_CAPTURE_LINE_SPAN,
+}
+
+/**
+ * What a lobby held before 64 painters: what backend 1.8 and older take, and userscript 1.9.1 and
+ * older read.
+ */
+export const NARROW_CAPTURE_BOUNDS: CaptureBounds = {
+  painters: 16,
+  wallPixels: 16 * MAX_CAPTURE_LINE_PIXELS,
+  span: 1_024,
+  area: 1 << 18,
+}
+
+/**
+ * How a lock-in's wall and guard zones exceed what `capture-lock` carries within `bounds`, whoever
+ * is in the lobby: `over` pixels past its wall's bound, and whether any of them, or a zone past
+ * its own pixels, `spread`s over a box past the compact bounds. Zero and false when it fits.
  */
 export const captureLockLimit = (
   wall: readonly number[],
   guardZones: readonly (readonly number[])[],
+  { painters, wallPixels, span, area }: CaptureBounds = CAPTURE_BOUNDS,
 ): { readonly over: number; readonly spread: boolean } => ({
-  over: Math.max(0, wall.length / 2 - MAX_CAPTURE_WALL_PIXELS),
+  over: Math.max(0, wall.length / 2 - wallPixels),
   spread:
-    !isCompactCaptureLine(wall) ||
-    guardZones.length > MAX_CAPTURE_PAINTERS ||
+    !isCompactCaptureLine(wall, span, area) ||
+    guardZones.length > painters ||
     guardZones.some(
-      (zone) => zone.length > 2 * MAX_CAPTURE_LINE_PIXELS || !isCompactCaptureLine(zone),
+      (zone) =>
+        zone.length > 2 * MAX_CAPTURE_LINE_PIXELS || !isCompactCaptureLine(zone, span, area),
     ),
 })
 

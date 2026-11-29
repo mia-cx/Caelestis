@@ -71,11 +71,13 @@ export class FakeWebSocket extends EventTarget {
  */
 export const connectPresence = async ({
   capture,
+  capturePainters,
   scope,
   canWrite,
   now,
 }: {
   readonly capture?: 1
+  readonly capturePainters?: number
   readonly scope?: 'report' | 'admin'
   readonly canWrite?: boolean | undefined
   readonly now?: number
@@ -97,6 +99,7 @@ export const connectPresence = async ({
       auth: 'none' as const,
       presence: 1 as const,
       ...(capture === undefined ? {} : { capture }),
+      ...(capturePainters === undefined ? {} : { capturePainters }),
     },
     token: scope === undefined ? null : `${scope}-token`,
     status: 'connected' as const,

@@ -64,6 +64,7 @@ const owner = (id: number, client = `browser${id}`, readies = false): CaptureSea
   readies,
   spurs: true,
   steps: true,
+  wide: true,
 })
 
 /** `actor(id)` from a tab that said, with its team, that it has a Ready button. */
@@ -1749,13 +1750,15 @@ describe('a tab on userscript 1.8.5', () => {
         .filter(({ left }) => left !== true)
         .map(({ sessionId }) => sessionId)
 
-    it('watches once Lock in takes the spur, its place left for the host to fill', () => {
+    it('watches when Lock in would give it the spur, and the host locks in for who is left', () => {
       const connected = online([1, 2], old(3))
-      const runs = settle(opened([2, 3]), spur(40), actor(COORDINATOR), connected)
+      const moved = settle(opened([2, 3]), spur(40), actor(COORDINATOR), connected)
+      expect(only(moved).spur).toBeUndefined()
+      expect(watchers(moved)).toEqual([3])
+      const runs = settle(moved, spur(40), actor(COORDINATOR), connected)
       expect(only(runs).spur).toEqual(wall(40))
-      expect(watchers(runs)).toEqual([3])
       expect(sessions(runs)).toEqual(['s2', 's1'])
-      expect(captureVacant(only(runs))).toBe(true)
+      expect(captureVacant(only(runs))).toBe(false)
       // A two-ended wall seats them as ever.
       const walled = settle(opened([2, 3]), lock(40), actor(COORDINATOR), connected)
       expect(sessions(walled)).toContain('s3')
@@ -1894,5 +1897,60 @@ describe('a countdown with no wall', () => {
     expect(only(next).startsAt).toBeNull()
     expect(only(next).steps).toBeUndefined()
     expect(decodeCaptureRun(only(runs))?.steps).toEqual(only(runs).steps)
+  })
+})
+
+describe('a lobby past 16 painters', () => {
+  // Userscript 1.9.1 and older refuse a whole list of lobbies over one past their bounds.
+  const wide = () => apply(opened([2, 3]), { type: 'capture-settings', painters: 20 })
+
+  it('is sent only to tabs that read it', () => {
+    const runs = [...wide(), ...opened([4])]
+    expect(sentCaptures(runs).map(({ painters }) => painters)).toEqual([20, 3])
+    expect(sentCaptures(runs, false).map(({ painters }) => painters)).toEqual([3])
+  })
+
+  it('moves a tab that can’t read a wide wall to watching before locking it in', () => {
+    // Painters set to 16, with 17 in the lobby: a 1,000-pixel wall is past older tabs' bounds.
+    const runs = opened(
+      Array.from({ length: 16 }, (_, at) => at + 2),
+      { painters: 16 },
+    )
+    const old = new Map([
+      ...allOnline(runs, actor(1)),
+      ['s2', { ...owner(2), wide: false }] as const,
+    ])
+    const moved = apply(runs, lock(1_000), actor(COORDINATOR), 0, old)
+    expect(only(moved).wall).toBeNull()
+    expect(captureWatching(only(moved)).map(({ sessionId }) => sessionId)).toEqual(['s2'])
+  })
+
+  it('never closes the lobby by moving its every painter out', () => {
+    // An administrator who reads spurs watches a lobby whose only painter's tab predates them.
+    const runs = apply(
+      opened([]),
+      { type: 'capture-watch', run: only(opened([])).id },
+      actor(9, 'admin'),
+    )
+    const connected = new Map([
+      ['s1', { ...owner(1), spurs: false }] as const,
+      ['s9', owner(9)] as const,
+    ])
+    const locked = apply(
+      runs,
+      { type: 'capture-lock', spur: wall(40), guardZones: [] },
+      actor(9, 'admin'),
+      0,
+      connected,
+    )
+    expect(locked).toBe(runs)
+  })
+
+  it('moves a tab that can’t read it to watching', () => {
+    const runs = wide()
+    const old = new Map([...online([1, 3]), ['s2', { ...owner(2), wide: false }] as const])
+    const kept = connectedCaptures(runs, old)
+    expect(order(kept)).toEqual([3, 1])
+    expect(captureWatching(only(kept)).map(({ sessionId }) => sessionId)).toEqual(['s2'])
   })
 })
