@@ -1,5 +1,12 @@
 # @caelestis/backend
 
+## 1.7.8
+
+### Patch Changes
+
+- e384d04: Event servers no longer log `capture-slot` lines.
+- d1a596e: Added anonymised usage metrics like "unique user count".
+
 ## 1.7.7
 
 ### Patch Changes
