@@ -1586,7 +1586,10 @@ const armNextSlot = (): void => {
     // A better clock moved the slot: its beeps and hand-over move with the card. Still ahead, it
     // keeps the tab; already past, it is over, and the next slot may arm.
     current.disarm()
-    if (at > localClock()) return armSlot(view)
+    if (at > localClock()) {
+      armSlot(view)
+      return
+    }
     spent.add(current.key)
   }
   const next = held
