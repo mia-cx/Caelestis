@@ -3,6 +3,7 @@ import { packBits } from './bitmask.js'
 import {
   CAPTURE_LEAD_MS,
   type CaptureRun,
+  captureAnchorInset,
   captureEndsAt,
   captureGuardCount,
   captureLead,
@@ -23,6 +24,7 @@ import {
   normaliseCaptureSettings,
 } from './capture-run.js'
 import { MAX_PRESENCE_MESSAGE_CODE_UNITS } from './presence.js'
+import { CAPTURE_ANCHOR_INSET } from './territory.js'
 import { WORLD_PIXELS } from './tiles.js'
 
 const member = (id: number, drafted = 0) => ({
@@ -271,6 +273,13 @@ it('decodes a lobby stored before its opener or lead was recorded', () => {
   expect(decodeCaptureRun(withLead)).toEqual(withLead)
 })
 
+it("decodes a lobby's anchor inset, and reads one stored without it at the default depth", () => {
+  const run = lobby(40, [0, 0])
+  expect(captureAnchorInset(run)).toBe(CAPTURE_ANCHOR_INSET)
+  const deeper = decodeCaptureRun({ ...run, anchorInset: 7 })
+  expect(deeper === null ? null : captureAnchorInset(deeper)).toBe(7)
+})
+
 it('decodes who waits for the next lock-in, up to the most members a lobby holds', () => {
   const run: CaptureRun = { ...lobby(40, [0, 0]), waiting: [member(3)] }
   expect(decodeCaptureRun(JSON.parse(JSON.stringify(run)))).toEqual(run)
@@ -309,6 +318,7 @@ describe('normaliseCaptureSettings', () => {
         leadMs: 5_000,
         distribution: 'reserve',
         waitForReady: 'yes',
+        anchorInset: 12,
       }),
     ).toEqual({
       painters: MAX_CAPTURE_PAINTERS,
@@ -317,7 +327,10 @@ describe('normaliseCaptureSettings', () => {
       leadMs: 5_000,
       distribution: 'reserve',
       waitForReady: false,
+      anchorInset: 10,
     })
     expect(normaliseCaptureSettings({ waitForReady: true }).waitForReady).toBe(true)
+    // Saved before the inset was a setting: the default depth.
+    expect(normaliseCaptureSettings({}).anchorInset).toBe(3)
   })
 })

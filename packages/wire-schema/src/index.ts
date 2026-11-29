@@ -7,6 +7,7 @@ import {
   isRegionDocument,
   isRegionItem,
   isRegionShape,
+  MAX_CAPTURE_ANCHOR_INSET,
   MAX_CAPTURE_COVERAGE_LENGTH,
   MAX_CAPTURE_LEAD_MS,
   MAX_CAPTURE_LINE_PIXELS,
@@ -39,6 +40,7 @@ import {
   MAX_REGION_SHAPE_EXTENT,
   MAX_STROKE_WIDTH,
   MAX_TILE_OFFERS,
+  MIN_CAPTURE_ANCHOR_INSET,
   MIN_CAPTURE_LEAD_MS,
   MIN_CAPTURE_STAGGER_MS,
   MIN_REGION_SHAPE_CORNERS,
@@ -256,6 +258,9 @@ const CaptureLead = integerBetween(MIN_CAPTURE_LEAD_MS, MAX_CAPTURE_LEAD_MS).che
   ),
 )
 
+/** Cells each end of a lobby's wall reaches into the team's territory. */
+const CaptureAnchorInset = integerBetween(MIN_CAPTURE_ANCHOR_INSET, MAX_CAPTURE_ANCHOR_INSET)
+
 /** A member's drafted pixels of the wall, as packed bits; the lobby checks it fits the wall. */
 const CaptureCoverage = boundedString(MAX_CAPTURE_COVERAGE_LENGTH).check(
   Schema.isPattern(/^[A-Za-z0-9+/]*={0,2}$/),
@@ -308,6 +313,8 @@ export const CaptureRun = Schema.Struct({
   startsAt: Schema.NullOr(Epoch),
   // Missing on a lobby stored before runners could set it.
   leadMs: Schema.optionalKey(CaptureLead),
+  // Missing on a lobby stored before hosts could set it, which reaches 3 px in.
+  anchorInset: Schema.optionalKey(CaptureAnchorInset),
   cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
 }).pipe(
   Schema.check(
@@ -334,6 +341,7 @@ export const PresenceClientEvent = Schema.Union([
     leadMs: Schema.optionalKey(CaptureLead),
     distribution: Schema.optionalKey(CaptureSettings.distribution),
     waitForReady: Schema.optionalKey(Schema.Boolean),
+    anchorInset: Schema.optionalKey(CaptureAnchorInset),
   }),
   Schema.Struct({ type: Schema.Literal('capture-join'), run: Identifier }),
   Schema.Struct({ type: Schema.Literal('capture-watch'), run: Identifier }),
@@ -356,6 +364,7 @@ export const PresenceClientEvent = Schema.Union([
     leadMs: Schema.optionalKey(CaptureLead),
     distribution: Schema.optionalKey(CaptureSettings.distribution),
     waitForReady: Schema.optionalKey(Schema.Boolean),
+    anchorInset: Schema.optionalKey(CaptureAnchorInset),
   }),
   Schema.Struct({
     type: Schema.Literal('capture-move'),

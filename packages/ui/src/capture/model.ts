@@ -156,6 +156,8 @@ export interface CaptureRunModel {
   readonly leadMs: number
   /** Start countdown also waits for every member whose tab has Ready to press it. */
   readonly waitForReady: boolean
+  /** Pixels each wall end reaches into the team's territory, within the shared inset bounds. */
+  readonly anchorInset: number
   /** How this tab plans the proposals it shows: this painter's own choice, never the lobby's. */
   readonly planMode: CapturePlanMode
   /**
@@ -210,6 +212,7 @@ export type CaptureRunIntent =
   | { readonly type: 'set-lead'; readonly leadMs: number }
   | { readonly type: 'set-distribution'; readonly distribution: 'even' | 'reserve' }
   | { readonly type: 'set-wait-for-ready'; readonly waitForReady: boolean }
+  | { readonly type: 'set-anchor-inset'; readonly anchorInset: number }
   | { readonly type: 'set-plan-mode'; readonly mode: CapturePlanMode }
   /** Press or release this painter's Ready. */
   | { readonly type: 'set-ready'; readonly ready: boolean }

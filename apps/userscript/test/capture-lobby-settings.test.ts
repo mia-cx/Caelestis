@@ -113,10 +113,12 @@ it('opens every new lobby with the settings its host last chose, after a reload 
   intent({ type: 'set-lead', leadMs: 4_000 })
   intent({ type: 'set-guards', guards: 2 })
   intent({ type: 'set-wait-for-ready', waitForReady: true })
+  intent({ type: 'set-anchor-inset', anchorInset: 6 })
   expect(sent(socket, 'capture-settings')).toEqual([
     { type: 'capture-settings', leadMs: 4_000 },
     { type: 'capture-settings', guards: 2 },
     { type: 'capture-settings', waitForReady: true },
+    { type: 'capture-settings', anchorInset: 6 },
   ])
   // After this tab's last save, the other tab saves an unrelated setting, writing back its copy
   // of the state.
@@ -139,6 +141,7 @@ it('opens every new lobby with the settings its host last chose, after a reload 
       leadMs: 4_000,
       distribution: 'even',
       waitForReady: true,
+      anchorInset: 6,
     },
   ])
   // The team goes first, saying this tab has a Ready button, so the lobby waits for its place.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type DrawnWallRequest, drawnWall } from './drawn-wall.js'
-import { type ArenaPixel, CAPTURE_RECESS, NO_TEAM, type TerritoryMap } from './territory.js'
+import { type ArenaPixel, CAPTURE_ANCHOR_INSET, NO_TEAM, type TerritoryMap } from './territory.js'
 
 const GREEN = 2
 const SIZE = 40
@@ -52,7 +52,19 @@ describe('drawnWall', () => {
       ...down(10).reverse(),
     ])
     // The hook's 14 pixels and the 4 by 4 they enclose; the recesses are Green's already.
-    expect(outcome).toMatchObject({ painted: 14, held: 2 * CAPTURE_RECESS, refused: 0, gained: 30 })
+    expect(outcome).toMatchObject({
+      painted: 14,
+      held: 2 * CAPTURE_ANCHOR_INSET,
+      refused: 0,
+      gained: 30,
+    })
+  })
+
+  it.each([0, 6])('reaches %i cells into the territory at each end of a drawn wall', (inset) => {
+    const { wall, outcome } = plan(HOOK, { inset })
+    const down = (x: number) => Array.from({ length: inset }, (_, k) => ({ x, y: 19 + inset - k }))
+    expect(wall).toEqual([...down(10), ...HOOK, ...down(15).reverse()])
+    expect(outcome).toMatchObject({ painted: 14, held: 2 * inset, refused: 0, gained: 30 })
   })
 
   it('walks a drawing whose pixels arrive in any order from one anchor to the other', () => {
@@ -73,7 +85,7 @@ describe('drawnWall', () => {
     ]
     const { wall, outcome } = plan(tent)
     // Eight steps, the two either side of the peak sharing one corner.
-    expect(wall).toHaveLength(tent.length + 7 + 2 * CAPTURE_RECESS)
+    expect(wall).toHaveLength(tent.length + 7 + 2 * CAPTURE_ANCHOR_INSET)
     expect(outcome).toMatchObject({ painted: tent.length + 7, refused: 0 })
     expect(outcome.gained).toBeGreaterThan(outcome.painted)
   })
@@ -81,7 +93,7 @@ describe('drawnWall', () => {
   it('reaches into the territory along the stroke the host drew there', () => {
     // The stroke starts inside Green and turns before it leaves.
     const { wall } = plan([...path([12, 21], [10, 21], [10, 20]), ...HOOK])
-    expect(wall.slice(0, CAPTURE_RECESS)).toEqual([
+    expect(wall.slice(0, CAPTURE_ANCHOR_INSET)).toEqual([
       { x: 11, y: 21 },
       { x: 10, y: 21 },
       { x: 10, y: 20 },
@@ -111,9 +123,9 @@ describe('drawnWall', () => {
     expect(new Set(cells).size).toBe(cells.length)
     guardZones.forEach((zone, k) => {
       expect(zone.length).toBeGreaterThan(0)
-      expect(sideBySide(zone[0] as ArenaPixel, lines[k % 2]?.[CAPTURE_RECESS] as ArenaPixel)).toBe(
-        true,
-      )
+      expect(
+        sideBySide(zone[0] as ArenaPixel, lines[k % 2]?.[CAPTURE_ANCHOR_INSET] as ArenaPixel),
+      ).toBe(true)
       for (const { y } of zone) expect(y).toBeGreaterThanOrEqual(20)
     })
     // A lone guard holds both anchors.

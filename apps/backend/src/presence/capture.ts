@@ -4,6 +4,7 @@ import {
   type CaptureMember,
   type CaptureRun,
   type CaptureWatcher,
+  captureAnchorInset,
   captureCoordinatorIndex,
   captureEndsAt,
   captureEveryone,
@@ -102,7 +103,7 @@ export const applyCaptureEvent = (
     const left = leaveCaptures(runs, actor.sessionId, now)
     if (left === null) return runs
     const { painters, staggerMs, guards = 0, leadMs = CAPTURE_LEAD_MS } = event
-    const { distribution = 'even', waitForReady = false } = event
+    const { distribution = 'even', waitForReady = false, anchorInset } = event
     const opened: CaptureRun = {
       id: newId(),
       team: actor.team,
@@ -120,6 +121,8 @@ export const applyCaptureEvent = (
       startsAt: null,
       staggerMs,
       leadMs,
+      // A tab that predates it sends none, and its lobby reaches the default depth.
+      ...(anchorInset === undefined ? {} : { anchorInset }),
       cut: 0,
     }
     return [...left, opened]
@@ -262,6 +265,7 @@ const applyOwnEvent = (
     case 'capture-settings': {
       const { painters = run.painters, staggerMs = run.staggerMs } = event
       const { distribution = run.distribution, leadMs = captureLead(run) } = event
+      const { anchorInset = captureAnchorInset(run) } = event
       const { waitForReady: _, ...rest } = run
       const waitForReady = event.waitForReady ?? run.waitForReady === true
       // At most half the lobby guards.
@@ -275,9 +279,15 @@ const applyOwnEvent = (
         leadMs,
         distribution,
         ...(waitForReady ? { waitForReady } : {}),
+        anchorInset,
       }
-      // The locked wall was planned for the old size: back to choosing.
-      if (painters !== run.painters || guards !== run.guards) return unlocked(next)
+      // The locked wall was planned for the old size or depth: back to choosing.
+      if (
+        painters !== run.painters ||
+        guards !== run.guards ||
+        anchorInset !== captureAnchorInset(run)
+      )
+        return unlocked(next)
       // The same wall, cut into a different number of legs.
       if (distribution !== run.distribution) return recut(next)
       const same =

@@ -1,7 +1,7 @@
 import {
   arenaToWorld,
   borderBoxPlanner,
-  CAPTURE_RECESS,
+  CAPTURE_ANCHOR_INSET,
   type CaptureRun,
   GUARD_MARGIN,
   NO_TEAM,
@@ -109,20 +109,27 @@ describe('the guard’s anchor', () => {
 
   it('watches the recess and the first pixels painted from each anchor', () => {
     const watched = anchorWatch(run, guard, GUARD_MARGIN)
-    const deepest = CAPTURE_RECESS + GUARD_MARGIN - 1
+    const deepest = CAPTURE_ANCHOR_INSET + GUARD_MARGIN - 1
     expect(watched).toContainEqual(at(0))
     expect(watched).toContainEqual(at(deepest))
     expect(watched).toContainEqual(at(39 - deepest))
     expect(watched).not.toContainEqual(at(deepest + 1))
   })
 
-  it('boxes the first pixel painted from each anchor, past the recess', () => {
-    const centres = anchorRects(run, guard, GUARD_MARGIN).map(({ x, y }) => ({
-      x: x + GUARD_MARGIN,
-      y: y + GUARD_MARGIN,
-    }))
-    expect(centres).toEqual([at(CAPTURE_RECESS), at(39 - CAPTURE_RECESS)])
-  })
+  it.each([
+    [undefined, CAPTURE_ANCHOR_INSET],
+    [6, 6],
+  ])(
+    'boxes the first pixel painted from each anchor, past an inset of %s',
+    (anchorInset, depth) => {
+      const inset = { ...run, ...(anchorInset === undefined ? {} : { anchorInset }) }
+      const centres = anchorRects(inset, guard, GUARD_MARGIN).map(({ x, y }) => ({
+        x: x + GUARD_MARGIN,
+        y: y + GUARD_MARGIN,
+      }))
+      expect(centres).toEqual([at(depth), at(39 - depth)])
+    },
+  )
 
   it("holds every cell of each guard's zone, also where the border steps", () => {
     // Green's top border steps 15 rows every two columns.

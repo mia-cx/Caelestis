@@ -3,6 +3,7 @@ import {
   type CaptureClientEvent,
   type CaptureRun,
   type CaptureSettings,
+  captureAnchorInset,
   captureCoordinatorIndex,
   captureEveryone,
   captureGuardCount,
@@ -341,6 +342,19 @@ describe('settings', () => {
       staggerMs: 100,
     })
     expect(started).toBe(runs)
+  })
+
+  it('keep the anchor inset an older tab never sends at the default, and a new one drops the wall', () => {
+    // A tab that predates the inset opens without it: its lobby reaches the default depth.
+    let runs = apply(opened([2]), lock(40))
+    expect(only(runs).anchorInset).toBeUndefined()
+    expect(captureAnchorInset(only(runs))).toBe(3)
+    runs = apply(runs, { type: 'capture-settings', anchorInset: 3 })
+    expect(only(runs).wall).toEqual(wall(40))
+    // The locked wall reaches the old depth: back to choosing.
+    runs = apply(runs, { type: 'capture-settings', anchorInset: 6 })
+    expect(only(runs)).toMatchObject({ anchorInset: 6, wall: null })
+    expect(only(opened([], { anchorInset: 0 })).anchorInset).toBe(0)
   })
 
   it('change only the one the host sent, so edits made before an update arrives both hold', () => {

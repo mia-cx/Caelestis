@@ -1,8 +1,8 @@
 import {
   type ArenaPixel,
   arenaToWorld,
-  CAPTURE_RECESS,
   type CaptureRun,
+  captureAnchorInset,
   captureGuardCount,
   captureLines,
   capturePainterCount,
@@ -173,7 +173,7 @@ export const caterpillarFrames = (path: readonly Pixel[], line: readonly Pixel[]
  */
 const heldEnds = (run: CaptureRun, index: number, depth: number): Pixel[][] => {
   const wall = linePixels(run.wall ?? [])
-  const cells = CAPTURE_RECESS + depth
+  const cells = captureAnchorInset(run) + depth
   const ends = [wall.slice(0, cells), wall.slice(-cells).reverse()].filter((end) => end.length > 0)
   const guard = index - capturePainterCount(run)
   return captureGuardCount(run) === 1 ? ends : ends.slice(guard % 2, (guard % 2) + 1)
