@@ -113,6 +113,8 @@ const TICK_MS = 100
 const DONE_AFTER_MS = 3_000
 /** Room to schedule a cue that is due now, so Web Audio does not drop it as already past. */
 const CUE_LEAD_MS = 20
+/** How far a better clock sample must move an armed slot before its beeps move with it. */
+const CUE_RETIME_MS = 20
 /** The most often a member reports their drafted count; the latest count goes each time. */
 const DRAFTED_REPORT_MS = 1_000
 /** How long a failed team lookup waits before trying again. */
@@ -133,10 +135,14 @@ let proposals: readonly Proposal[] = []
 let message: string | undefined
 let element: CaelestisElement<'caelestis-capture-run'> | null = null
 let timer: ReturnType<typeof setInterval> | null = null
-/** An armed slot: its server, the run, place and start it was armed for, and what cancels it. */
+/**
+ * An armed slot: its server, the run, place and start it was armed for, when it comes on this
+ * tab's clock, and what cancels it.
+ */
 interface Armed {
   readonly server: string
   readonly key: string
+  readonly at: number
   readonly disarm: () => void
 }
 
@@ -213,7 +219,11 @@ const active = (): Shown | null => {
   const ahead = inLobby.filter((view) => parts.get(view) === 'ahead')
   const unknown = inLobby.filter((view) => parts.get(view) === 'unknown')
   const pool = ahead.length > 0 ? ahead : unknown.length > 0 ? unknown : inLobby
-  const shown = pool.find((view) => view.server.url === lobbyServer) ?? pool[0]
+  // The card counts down to the slot the tab beeps for, whichever lobby it showed before.
+  const shown =
+    pool.find((view) => view.server.url === armed?.server) ??
+    pool.find((view) => view.server.url === lobbyServer) ??
+    pool[0]
   if (shown === undefined || parts.get(shown) !== 'unknown') lobbyServer = shown?.server.url ?? null
   return shown ?? views.find((view) => view.canWrite) ?? views[0] ?? null
 }
@@ -996,25 +1006,27 @@ const CUE_CROWDED_MS = 400
 /**
  * One painter's beeps: when Go starts the countdown, then 5, 3, 2 and 1 seconds before their own
  * slot, then the tone to paint. A tick within a second of Go is left out: with a three-second
- * countdown, the first painter's opening cue is their 3.
+ * countdown, the first painter's opening cue is their 3. Without `opening`, as when a slot is armed
+ * again on a better clock, the cue that starts the countdown has already played.
  */
-const slotCues = (slot: number, go: number): CaptureCue[] => {
+const slotCues = (slot: number, go: number, opening = true): CaptureCue[] => {
   const now = localClock()
   // Go reaches this tab a moment after the server stamped it; the opening cue plays on arrival,
   // unless the tab woke too late for it to come before the slot.
-  const opening = Math.max(go, now + CUE_LEAD_MS)
+  const start = Math.max(go, now + CUE_LEAD_MS)
   const later = [
     ...TICK_SECONDS.map((seconds) => ({
       at: slot - seconds * 1_000,
       tone: 'tick' as const,
       // Spaced from when Go was stamped, so a tab Go reached late still hears its later ticks.
-    })).filter(({ at }) => at > opening && at >= go + CUE_GAP_MS),
+    })).filter(({ at }) => at > start && at >= go + CUE_GAP_MS),
     ...(slot > now ? [{ at: slot, tone: 'go' as const }] : []),
   ]
   // An opening cue that arrives so late it would run into the next cue is left out: the next cue
   // starts the count instead.
-  const crowded = later.some(({ at }) => at - opening < CUE_CROWDED_MS)
-  return [...(opening < slot && !crowded ? [{ at: opening, tone: 'tick' as const }] : []), ...later]
+  const crowded = later.some(({ at }) => at - start < CUE_CROWDED_MS)
+  const cue = opening && start < slot && !crowded
+  return [...(cue ? [{ at: start, tone: 'tick' as const }] : []), ...later]
 }
 
 /** The slot a view holds: its server, lobby, cut, place and start, or null with none to paint. */
@@ -1033,6 +1045,8 @@ const slotKey = (view: Shown): string | null => {
  * from a reconnecting server can make a slot still ahead look past.
  */
 const spent = new Set<string>()
+/** Slots, by `slotKey`, whose countdown has had its opening cue, so arming one again never repeats it. */
+const opened = new Set<string>()
 
 /**
  * When this painter's slot in a view's lobby comes, on this tab's clock, while it is still ahead
@@ -1063,7 +1077,8 @@ const disarmLeft = (all = false): void => {
 
 /**
  * Arm this painter's slot: schedule its beeps, and at the slot hand the tab to the next slot still
- * ahead, so a later countdown on another server beeps in turn.
+ * ahead, so a later countdown on another server beeps in turn. A better clock sample that moves the
+ * slot arms it again, so the beeps keep to the card's countdown.
  */
 const armSlot = (view: Shown): void => {
   const server = view.server.url
@@ -1075,7 +1090,8 @@ const armSlot = (view: Shown): void => {
   if (slot === null || at === null) return
   const lead = captureLead(run)
   const go = run.startsAt === null ? null : localTime(view, run.startsAt - lead)
-  const silenceCues = scheduleCaptureCues(slotCues(at, go ?? at - lead))
+  const silenceCues = scheduleCaptureCues(slotCues(at, go ?? at - lead, !opened.has(key)))
+  opened.add(key)
   const fire = () => {
     spent.add(key)
     // This slot is behind the tab now; its beeps have played out, and the next slot may arm.
@@ -1086,6 +1102,7 @@ const armSlot = (view: Shown): void => {
   const entry: Armed = {
     server,
     key,
+    at,
     disarm: () => {
       clearTimeout(timeout)
       silenceCues()
@@ -1556,7 +1573,14 @@ const armNextSlot = (): void => {
     return key === null || spent.has(key) ? [] : [{ view, at: slotAhead(view) }]
   })
   for (const { view } of held) if (view.clockOffset === null) syncCaptureClock(view.server)
-  if (armed !== null) return
+  const current = armed
+  if (current !== null) {
+    const view = eventViews().find(({ server }) => server.url === current.server)
+    const at = view === undefined ? null : slotAhead(view)
+    // The slot is still ahead, but on a better clock: its beeps and hand-over move with the card.
+    if (at === null || Math.abs(at - current.at) <= CUE_RETIME_MS) return
+    current.disarm()
+  }
   const next = held
     .filter((slot): slot is (typeof held)[number] & { at: number } => slot.at !== null)
     .sort((a, b) => a.at - b.at)[0]

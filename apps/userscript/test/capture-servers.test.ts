@@ -399,6 +399,8 @@ describe('a countdown a reconnecting server hands back', () => {
 describe('slots in countdowns on two servers', () => {
   /** When this painter's slot on South comes, on the tab's real clock, from when it is armed. */
   const SLOT_IN_MS = 1_500
+  /** How soon after arming the opening cue plays: at once, as the countdown's Go has passed. */
+  const CUE_OPENING_WINDOW_MS = 300
 
   /** The tab's monotonic clock, as `localClock` reads it. */
   const clock = () => performance.timeOrigin + performance.now()
@@ -428,9 +430,12 @@ describe('slots in countdowns on two servers', () => {
       const at0 = { ...(run as CaptureRun), startsAt: 0 }
       return { ...(run as CaptureRun), startsAt: slotAt - (captureSlot(at0, 1) ?? 0) }
     }
-    /** Answer the clock pings `socket` sends for a moment, on a clock in step with this tab's. */
+    /**
+     * Answer the clock pings each socket sends for a moment, on a clock in step with this tab's,
+     * every socket's in the same moment.
+     */
     const answered = new Map<FakeWebSocket, number>()
-    const sync = async (socket: FakeWebSocket) => {
+    const sync = async (...sockets: FakeWebSocket[]) => {
       for (let step = 0; step < 5; step++) {
         // A ping carries its send time rounded to the millisecond, and the tab drops a sample whose
         // round trip reads below zero: each answer comes at least a real millisecond later.
@@ -438,17 +443,22 @@ describe('slots in countdowns on two servers', () => {
         while (performance.now() < later) {
           // Wait out the rounding on the real clock.
         }
-        const pings = lobbyEvents(socket).filter(
-          (event): event is { type: 'clock'; sent: number } => event.type === 'clock',
-        )
-        for (const { sent } of pings.slice(answered.get(socket) ?? 0))
-          socket.receive({ type: 'clock', sent, at: sent })
-        answered.set(socket, pings.length)
+        for (const socket of sockets) {
+          const pings = lobbyEvents(socket).filter(
+            (event): event is { type: 'clock'; sent: number } => event.type === 'clock',
+          )
+          for (const { sent } of pings.slice(answered.get(socket) ?? 0))
+            socket.receive({ type: 'clock', sent, at: sent })
+          answered.set(socket, pings.length)
+        }
         await vi.advanceTimersByTimeAsync(100)
       }
     }
+    /** South counts down, with this painter's slot `SLOT_IN_MS` away. */
+    const startSouth = () =>
+      receive(south, [startedOn(southLobby, cyOnSouth, SOUTH_SESSION, now + SLOT_IN_MS)])
     if (southCounts) {
-      await receive(south, [startedOn(southLobby, cyOnSouth, SOUTH_SESSION, now + SLOT_IN_MS)])
+      await startSouth()
       await sync(south)
     }
     /** North hands back this painter's place in a countdown of its own, their slot at `slotAt`. */
@@ -465,7 +475,7 @@ describe('slots in countdowns on two servers', () => {
         slotIn: Math.round(((cues.find(({ tone }) => tone === 'go')?.at ?? 0) - now) / 100) * 100,
         silenced,
       }))
-    return { north, south, now, sync, restoreNorth, pastSlots, armed }
+    return { north, south, now, sync, startSouth, restoreNorth, pastSlots, armed }
   }
 
   it('keeps the armed slot while the other server’s clock is still syncing', async () => {
@@ -484,6 +494,39 @@ describe('slots in countdowns on two servers', () => {
     await restoreNorth(SLOT_IN_MS / 2)
     await sync(north)
     expect(armed()).toEqual([{ slotIn: SLOT_IN_MS, silenced: false }])
+  })
+
+  it('counts down on the card to the slot it beeps for, when both clocks settle together', async () => {
+    const { north, south, sync, startSouth, restoreNorth, armed } = await armedOnSouth({
+      southCounts: false,
+    })
+    // South's countdown shows first; North hands back a slot a second earlier. Neither clock is
+    // known until both settle in the same moment.
+    await startSouth()
+    await restoreNorth(SLOT_IN_MS - 1_000)
+    await sync(south, north)
+    expect(armed()).toEqual([{ slotIn: SLOT_IN_MS - 1_000, silenced: false }])
+    expect(card()?.model).toMatchObject({ phase: 'countdown', server: 'Presence test' })
+  })
+
+  it('moves the beeps with a better clock sample that moves the slot, without a second opening', async () => {
+    const { south, now, armed } = await armedOnSouth()
+    /** The cues an arming scheduled within its first moments: the countdown's opening cue. */
+    const openings = (index: number) =>
+      audio.armed[index]?.cues.filter(({ at }) => at - now < CUE_OPENING_WINDOW_MS) ?? []
+    expect(openings(0)).toHaveLength(1)
+    // A round trip quicker than any before reads South's clock 800 ms behind: the slot comes
+    // 800 ms later on this tab's clock, as the card shows.
+    const SHIFT_MS = 800
+    freshMillisecond()
+    const sent = Math.floor(clock())
+    south.receive({ type: 'clock', sent, at: sent - SHIFT_MS })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(armed()).toEqual([
+      { slotIn: SLOT_IN_MS, silenced: true },
+      { slotIn: SLOT_IN_MS + SHIFT_MS, silenced: false },
+    ])
+    expect(openings(1)).toEqual([])
   })
 
   it('arms the next slot still ahead once the armed one has passed', async () => {
