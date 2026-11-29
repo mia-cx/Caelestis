@@ -33,13 +33,13 @@ git pull
 If `.env` pins a release, put the target release's image references there; see [Container images](Container-images) for finding them. Then pull the images and start the stack.
 
 ~~~sh
-docker compose pull
-docker compose up -d --wait --force-recreate
+docker compose pull backend frontend
+docker compose up -d --wait backend frontend
 docker compose ps
 docker compose logs --tail=100 backend frontend
 ~~~
 
-Compose fetches a newer `latest` on any `docker compose up`, so starting the stack is an update whenever a new release is out. To restart after a configuration change without updating, add `--pull never`, or pin both images in `.env`.
+Naming `backend frontend` leaves the database, object store and any tunnel running as they are; a recreated Quick Tunnel would get a new URL. Compose fetches a newer `latest` on any `docker compose up`, so starting the stack is an update whenever a new release is out. To restart after a configuration change without updating, add `--pull never`, or pin both images in `.env`.
 
 Do not change database or object-storage adapters as part of a normal version update.
 
