@@ -1049,14 +1049,19 @@ const spent = new Set<string>()
 const opened = new Set<string>()
 
 /**
- * When this painter's slot in a view's lobby comes, on this tab's clock, while it is still ahead
- * on a server clock this tab knows; null otherwise.
+ * When this painter's slot in a view's lobby comes, on this tab's clock; null without a slot or a
+ * server clock this tab knows.
  */
-const slotAhead = (view: Shown): number | null => {
+const slotAt = (view: Shown): number | null => {
   const { run } = view
   if (run === null || slotKey(view) === null) return null
   const slot = captureSlot(run, memberIndex(view))
-  const at = slot === null ? null : localTime(view, slot)
+  return slot === null ? null : localTime(view, slot)
+}
+
+/** `slotAt`, while that slot is still ahead; null otherwise. */
+const slotAhead = (view: Shown): number | null => {
+  const at = slotAt(view)
   return at !== null && at > localClock() ? at : null
 }
 
@@ -1576,10 +1581,13 @@ const armNextSlot = (): void => {
   const current = armed
   if (current !== null) {
     const view = eventViews().find(({ server }) => server.url === current.server)
-    const at = view === undefined ? null : slotAhead(view)
-    // The slot is still ahead, but on a better clock: its beeps and hand-over move with the card.
-    if (at === null || Math.abs(at - current.at) <= CUE_RETIME_MS) return
+    const at = view === undefined ? null : slotAt(view)
+    if (view === undefined || at === null || Math.abs(at - current.at) <= CUE_RETIME_MS) return
+    // A better clock moved the slot: its beeps and hand-over move with the card. Still ahead, it
+    // keeps the tab; already past, it is over, and the next slot may arm.
     current.disarm()
+    if (at > localClock()) return armSlot(view)
+    spent.add(current.key)
   }
   const next = held
     .filter((slot): slot is (typeof held)[number] & { at: number } => slot.at !== null)

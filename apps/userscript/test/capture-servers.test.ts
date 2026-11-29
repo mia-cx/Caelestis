@@ -529,6 +529,34 @@ describe('slots in countdowns on two servers', () => {
     expect(openings(1)).toEqual([])
   })
 
+  it('keeps the armed wall when a clock correction moves its slot behind another', async () => {
+    const { north, south, sync, restoreNorth, armed } = await armedOnSouth()
+    // North's slot comes half a second after South's, on a confirmed clock, and waits its turn.
+    await restoreNorth(SLOT_IN_MS + 500)
+    await sync(north)
+    // A quicker round trip moves South's slot 800 ms later, past North's: South keeps the tab.
+    const SHIFT_MS = 800
+    freshMillisecond()
+    const sent = Math.floor(clock())
+    south.receive({ type: 'clock', sent, at: sent - SHIFT_MS })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(armed()).toEqual([
+      { slotIn: SLOT_IN_MS, silenced: true },
+      { slotIn: SLOT_IN_MS + SHIFT_MS, silenced: false },
+    ])
+    expect(card()?.model).toMatchObject({ phase: 'countdown', server: 'South' })
+  })
+
+  it('silences a slot a clock correction puts in the past, and never arms it again', async () => {
+    const { south, armed } = await armedOnSouth()
+    // A quicker round trip reads South's clock two seconds ahead: the slot has already passed.
+    freshMillisecond()
+    const sent = Math.floor(clock())
+    south.receive({ type: 'clock', sent, at: sent + 2_000 })
+    await vi.advanceTimersByTimeAsync(SLOT_IN_MS + 1_000)
+    expect(armed()).toEqual([{ slotIn: SLOT_IN_MS, silenced: true }])
+  })
+
   it('arms the next slot still ahead once the armed one has passed', async () => {
     const { north, sync, restoreNorth, pastSlots, armed } = await armedOnSouth()
     // North's slot comes half a second after South's, on a confirmed clock.
