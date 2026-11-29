@@ -304,5 +304,5 @@ export type ClaimModeIntent =
   | { readonly type: 'confirm' }
   | { readonly type: 'capture'; readonly action: CaptureAction }
   | { readonly type: 'cancel' }
-  /** Wall mode: drop the whole drawn wall, the one the lobby holds too, and close. */
+  /** Wall mode: drop the whole drawn wall, the one the proposals offer too, and close. */
   | { readonly type: 'remove-wall' }

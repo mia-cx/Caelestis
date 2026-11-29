@@ -549,12 +549,7 @@ it('sends every member a spur locked in from one anchor, with no wall beside it'
   await vi.waitFor(() =>
     expect(member.run()).toMatchObject({ wall: null, spur: wall(60), recess: [3, 0] }),
   )
-  // An unlock scoped to an earlier cut leaves it standing; one scoped to this cut unlocks it.
-  const { cut = 0 } = member.run() ?? {}
-  host.send({ type: 'capture-unlock', cut: cut - 1 })
-  await settle()
-  expect(member.run()?.spur).toEqual(wall(60))
-  host.send({ type: 'capture-unlock', cut })
+  host.send({ type: 'capture-unlock' })
   await vi.waitFor(() => expect(member.run()?.spur).toBeUndefined())
 })
 

@@ -51,7 +51,6 @@ const counting = {
   role: 'painter',
   proposals: [],
   locked: true,
-  lockedOwn: false,
   needs: 0,
   canStart: false,
   mySlotAt: null,
@@ -607,15 +606,9 @@ describe('whoever runs a lobby', () => {
     const waiting = render(gathering, intents)
     expect(button(waiting, 'Start countdown')?.disabled).toBe(true)
     button(waiting, 'Cancel proposed shape')?.click()
-    // A planner's wall has no drawing to remove.
-    expect(button(waiting, 'Remove wall')).toBeNull()
     const ready = render({ ...gathering, canStart: true }, intents)
     button(ready, 'Start countdown')?.click()
-    button(render({ ...gathering, lockedOwn: true }, intents), 'Remove wall')?.click()
-    expect(intents).toEqual([{ type: 'unlock' }, { type: 'go' }, { type: 'remove-wall' }])
-    // Once the countdown starts, the wall stays.
-    const started = { ...counting, canRun: true, lockedOwn: true }
-    expect(button(render(started), 'Remove wall')).toBeNull()
+    expect(intents).toEqual([{ type: 'unlock' }, { type: 'go' }])
   })
 
   it('offers the host the next shape once the capture has finished, and painters not', () => {

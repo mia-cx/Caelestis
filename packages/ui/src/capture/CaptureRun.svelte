@@ -542,10 +542,7 @@
         <div class="plans">
           {#if model.locked}
             {#if model.needs > 0}<p class="plan-stats">{needs(model.needs)}</p>{/if}
-            <div class="actions">
-              <Button label="Cancel proposed shape" size="small" onclick={() => onIntent({ type: 'unlock' })} />
-              {#if model.lockedOwn}<Button label="Remove wall" kind="danger-ghost" size="small" onclick={() => onIntent({ type: 'remove-wall' })} />{/if}
-            </div>
+            <Button label="Cancel proposed shape" size="small" onclick={() => onIntent({ type: 'unlock' })} />
           {:else}
             {#if model.proposals.length > 0}
               <ul aria-label="Proposals">

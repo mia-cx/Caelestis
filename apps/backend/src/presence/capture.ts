@@ -372,7 +372,7 @@ const applyOwnEvent = (
       return recut(next)
     }
     case 'capture-unlock':
-      return captureWall(run) === null || (event.cut ?? run.cut) !== run.cut ? run : unlocked(run)
+      return captureWall(run) === null ? run : unlocked(run)
     case 'capture-switch':
       return switched(run, event.member, event.waiting, sessionId)
     case 'capture-go':

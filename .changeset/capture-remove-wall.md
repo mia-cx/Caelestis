@@ -2,4 +2,4 @@
 "@caelestis/userscript": patch
 ---
 
-Remove wall drops a capture lobby's drawn wall before the countdown, in the wall editor, among the proposals, or once locked in.
+Remove wall drops a capture lobby's drawn wall before Lock in, in the wall editor or on its row among the proposals.

@@ -392,11 +392,7 @@ export const PresenceClientEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal('capture-lock'), wall: CaptureWall, ...CaptureLock }),
   // A server that predates it can't decode a lock without `wall`, and drops it.
   Schema.Struct({ type: Schema.Literal('capture-lock'), spur: CaptureWall, ...CaptureLock }),
-  Schema.Struct({
-    type: Schema.Literal('capture-unlock'),
-    // Missing from tabs that predate it; a server that predates it drops the key.
-    cut: Schema.optionalKey(integerBetween(0, Number.MAX_SAFE_INTEGER)),
-  }),
+  Schema.Struct({ type: Schema.Literal('capture-unlock') }),
   Schema.Struct({
     type: Schema.Literal('capture-drafted'),
     run: Identifier,

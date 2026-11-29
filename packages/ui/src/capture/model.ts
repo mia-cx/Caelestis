@@ -182,8 +182,6 @@ export interface CaptureRunModel {
   readonly proposals: readonly CaptureProposal[]
   /** A wall is locked in and cut into legs. */
   readonly locked: boolean
-  /** The wall locked in is the one this host drew, so Remove wall can take it back out. */
-  readonly lockedOwn: boolean
   /** With a wall locked in, the painters still needed before every leg fits; 0 when none. */
   readonly needs: number
   /**
@@ -261,10 +259,7 @@ export type CaptureRunIntent =
   | { readonly type: 'unlock' }
   /** Draw a wall on the map to offer with the proposals, or redraw the one drawn. */
   | { readonly type: 'draw-wall' }
-  /**
-   * Drop the wall drawn, before the countdown: from the proposals, or once locked in, back to
-   * choosing as `unlock` does.
-   */
+  /** Drop the wall drawn and its proposal, in this tab only; it never unlocks a wall. */
   | { readonly type: 'remove-wall' }
   /** Fly the map to this painter's leg. */
   | { readonly type: 'show-line' }

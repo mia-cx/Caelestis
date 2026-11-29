@@ -71,7 +71,7 @@ Before the countdown you can choose **Join** on your watcher row or the eye (**W
 
 A wall that comes back to your territory is painted from both ends at once, in pairs. One that touches your territory at one end only is painted out from that end, one leg per step, so it takes longer, and it spends one inset rather than two. A wall that touches your territory nowhere reads **Doesn’t touch your territory** and can’t be locked in. A one-ended wall needs an event server on this version of Caelestis or later; an older one ignores its **Lock in**.
 
-**Remove wall** drops your drawn wall altogether: in the editor, on its row in the proposals, or after **Lock in**, where it sends the lobby back to choosing a wall like **Cancel proposed shape**. To remove only part of it, use the editor’s **Eraser**.
+**Remove wall** drops your drawn wall altogether, in the editor or on its row in the proposals. Once it is locked in, choose **Cancel proposed shape** first, then **Remove wall** on its row. To remove only part of it, use the editor’s **Eraser**.
 
 ## Order painters and switch places
 
