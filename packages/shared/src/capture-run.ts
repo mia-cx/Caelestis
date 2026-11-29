@@ -387,7 +387,12 @@ export type CaptureClientEvent =
       readonly anchorInset?: number
       readonly recess?: readonly [number, number]
     }
-  | { readonly type: 'capture-unlock' }
+  /**
+   * Unlock the lobby's wall, back to choosing. With `cut`, only the lock-in that cut holds: the
+   * server ignores it once a later lock-in or re-cut has moved the lobby on. Tabs that predate it
+   * send none, and unlock whatever wall the lobby holds.
+   */
+  | { readonly type: 'capture-unlock'; readonly cut?: number }
   /** What this member has drafted on cut `cut` of lobby `run`; see `CaptureMember`. */
   | {
       readonly type: 'capture-drafted'

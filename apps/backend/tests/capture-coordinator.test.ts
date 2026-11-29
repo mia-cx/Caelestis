@@ -404,6 +404,17 @@ describe('settings', () => {
     expect(only(choosing)).not.toHaveProperty('recess')
   })
 
+  it('unlock only the lock-in a scoped unlock names, and any wall for one that names none', () => {
+    const drawing = apply(opened([2]), lock(40))
+    const { cut } = only(drawing)
+    expect(only(apply(drawing, { type: 'capture-unlock', cut })).wall).toBeNull()
+    // A later lock-in moved the lobby on, so an unlock of the earlier one leaves it standing.
+    const replaced = apply(drawing, lock(60))
+    expect(apply(replaced, { type: 'capture-unlock', cut })).toBe(replaced)
+    // Tabs that predate it unlock whatever the lobby holds.
+    expect(only(apply(replaced, { type: 'capture-unlock' })).wall).toBeNull()
+  })
+
   it('change only the one the host sent, so edits made before an update arrives both hold', () => {
     let runs = opened([2])
     runs = apply(runs, { type: 'capture-settings', painters: 6 })
