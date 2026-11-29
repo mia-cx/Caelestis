@@ -9,10 +9,10 @@ Update the backend and frontend together. Compose runs the `latest` images unles
 Stop application writes and take a matching database-and-object backup. Save the digests of the images the stack is running with it, since `latest` moves on:
 
 ~~~sh
-docker image inspect --format '{{index .RepoDigests 0}}' $(docker compose images -q backend frontend)
+docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' $(docker compose images -q backend frontend)
 ~~~
 
-Images built from a checkout have no digest. Keep those images under their own tag instead.
+An image built from a checkout has no digest, so its local image ID is recorded instead. Keep that image, since only this host has it.
 
 [Storage and backups](Storage-and-backups) explains what each stack needs.
 

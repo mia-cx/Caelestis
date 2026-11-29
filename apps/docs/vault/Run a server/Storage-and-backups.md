@@ -83,7 +83,7 @@ docker compose run --rm --no-deps -T --entrypoint tar backend \
 docker compose run --rm --no-deps -T --entrypoint tar backend \
   -C /objects -cf - . > "$backup_dir/objects.tar" &&
 git rev-parse HEAD > "$backup_dir/source-commit.txt" &&
-docker image inspect --format '{{index .RepoDigests 0}}' \
+docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' \
   $(docker compose images -q backend frontend) > "$backup_dir/images.txt" &&
 echo "Backup complete: $backup_dir"
 ~~~
