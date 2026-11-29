@@ -425,7 +425,7 @@ it('locks in a drawn wall far past what a plan sizes, given the painters to carr
   timeout: ARENA_WORK_MS,
 }, async () => {
   // Sixty-five painters have the charges for this 3,877-pixel wall.
-  await hosting(65, 64)
+  const socket = await hosting(65, 64)
   const deep = BORDER + 960
   await draw(
     world(
@@ -441,6 +441,9 @@ it('locks in a drawn wall far past what a plan sizes, given the painters to carr
   )
   await planned()
   expect(card().model?.proposals[0]).toMatchObject({ pixels: 3_877 - 6, needs: 0, over: 0 })
+  intent({ type: 'lock', id: 'drawn' })
+  const [lock] = sent(socket, 'capture-lock')
+  expect(lock?.wall).toHaveLength(2 * 3_877)
 })
 
 it('keeps the drawn wall while the map is centred off the arena', {
