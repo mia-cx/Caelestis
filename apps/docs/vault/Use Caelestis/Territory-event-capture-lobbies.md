@@ -90,7 +90,7 @@ The host’s map has to show everyone’s drafts. If it can’t, the card says w
 
    ![After ordering, Wren has 82 ms, Robin 4 ms, and Finch keeps the closing leg despite a higher latency.](images/capture/order-after.png)
 
-2. Open the actions menu on a painter’s row. The host starts with the closing leg. **Give closing leg** swaps the closing role without transferring the lobby. To get it back, choose **Take closing leg** on the closer’s row. **Make host** hands over control. **Move to watching** removes the painter from the order; it’s unavailable for the last painter. **Kick** removes someone from the lobby, but they can join again. You can’t remove someone with a slot during the countdown.
+2. Open the actions menu on a painter’s row. The host starts with the closing leg. **Give closing leg** swaps the closing role without transferring the lobby. To get it back, choose **Give closing leg** in the menu on your own row. **Make host** hands over control. **Move to watching** removes the painter from the order; it’s unavailable for the last painter. **Kick** removes someone from the lobby, but they can join again. You can’t remove someone with a slot during the countdown.
 
    ![The painter’s menu offers Give closing leg, Make host, Move to watching and Kick.](images/capture/painter-actions.png)
 

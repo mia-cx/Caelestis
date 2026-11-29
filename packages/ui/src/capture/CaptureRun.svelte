@@ -97,8 +97,6 @@
   const counting = $derived(model.phase === 'countdown')
   /** Rows the host orders: seated, and not the closer, whose place is fixed. */
   const ordered = (member: CaptureRunMember): boolean => model.canRun && gathering && !member.closes && seated(member)
-  /** Whoever runs the lobby takes the closing leg back from the closer's row, from a place of their own. */
-  const myRow = $derived(model.members.find((member) => member.me))
   const watching = $derived(model.watchers.some((watcher) => watcher.me))
   /** This painter can step back to watch, except mid-countdown and as the last painter left. */
   /** Someone else still paints besides any one painter: nobody leaves the lobby without painters. */
@@ -140,17 +138,24 @@
     return [{ key: 'switch', label: 'Switch with…' }]
   }
   const act = (intent: CaptureRunIntent & { readonly id: string }, label: string): MenuAction => ({ key: intent.type, label, intent })
+  /**
+   * Whoever runs the lobby acts on their own row too: giving themselves the closing leg, and an
+   * administrator who doesn't host making themselves host. Watching and leaving have their own buttons.
+   */
+  const ownActions = (member: CaptureRunMember): MenuAction[] =>
+    !model.canRun || counting || !member.me ? []
+    : [
+        ...(ordered(member) ? [act({ type: 'closer', id: member.id }, 'Give closing leg')] : []),
+        ...(model.canTakeHost && !member.hosts ? [{ key: 'take-host', label: 'Make host', intent: { type: 'take-host' } } as const] : []),
+      ]
   /** What whoever runs the lobby can do to a member: their seat, hosting, watching, or out. A place left empty can only be filled. */
-  /** The closer's row, left empty too, lets whoever runs the lobby take the leg into their own place. */
-  const takeClose = (member: CaptureRunMember): MenuAction[] =>
-    member.closes && myRow !== undefined && ordered(myRow) ? [act({ type: 'closer', id: myRow.id }, 'Take closing leg')] : []
   const memberActions = (member: CaptureRunMember): MenuAction[] =>
-    !actsOn(member) ? []
-    : member.vacant ? [...switchActions(member), ...takeClose(member)]
+    member.me ? ownActions(member)
+    : !actsOn(member) ? []
+    : member.vacant ? switchActions(member)
     : [
         ...switchActions(member),
         ...(ordered(member) ? [act({ type: 'closer', id: member.id }, 'Give closing leg')] : []),
-        ...takeClose(member),
         ...(member.hosts ? [] : [act({ type: 'make-host', id: member.id }, 'Make host')]),
         ...(othersPaint ? [act({ type: 'sideline', id: member.id }, 'Move to watching')] : []),
         act({ type: 'kick', id: member.id }, 'Kick'),
