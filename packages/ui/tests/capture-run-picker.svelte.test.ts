@@ -55,6 +55,7 @@ const lobby = (members: readonly CaptureRunMember[]): CaptureRunModel => ({
   role: 'painter',
   proposals: [],
   locked: true,
+  lockedOwn: false,
   needs: 0,
   canStart: false,
   mySlotAt: null,

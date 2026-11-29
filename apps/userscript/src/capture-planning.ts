@@ -53,8 +53,13 @@ export interface PlannedProposal {
   readonly label: string
   readonly gained: number
   readonly pixels: number
-  /** The wall's pixels to paint from anchor A to anchor B, as flat world coordinates. */
+  /** The wall's pixels to paint from anchor A to anchor B, or out from A, as flat world coordinates. */
   readonly wall: readonly number[]
+  /**
+   * The wall's ends that reach the team's territory: 2 for the planner's, and for a drawn wall
+   * as `DrawnWall` counts them. A wall with 1 locks in as a spur.
+   */
+  readonly anchors: 0 | 1 | 2
   /** How many of `wall`'s cells each end's recess holds, A then B. */
   readonly recess: readonly [number, number]
   /** Each guard's zone, likewise. */
@@ -124,6 +129,7 @@ const drawnProposal = (
     gained: outcome.gained,
     pixels: outcome.painted + outcome.refused,
     wall,
+    anchors: plan.anchors,
     recess: plan.recess,
     guardZones: plan.guardZones.map(toWorld),
     area: enclosedArea(map, team, [wall], outcome.map),
@@ -166,6 +172,7 @@ export const planProposals = async ({
           gained: outcome.gained,
           pixels: outcome.painted,
           wall,
+          anchors: 2 as const,
           recess: plan.recess,
           guardZones: plan.guardZones.map(toWorld),
           area: enclosedArea(map, team, [wall], outcome.map),

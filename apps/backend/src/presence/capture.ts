@@ -17,6 +17,7 @@ import {
   captureReady,
   captureShortfall,
   captureStep,
+  captureWall,
   captureWatching,
   isCaptureCoverage,
   isCaptureGuard,
@@ -331,21 +332,24 @@ const applyOwnEvent = (
       return withMembers({ ...run, coordinator: incoming.painter.wplaceUserId }, members)
     }
     case 'capture-lock': {
-      const { wall, guardZones, anchorInset = CAPTURE_ANCHOR_INSET, recess } = event
-      const { recess: _, ...seated } = seatedAll(run)
-      const next = { ...seated, wall, guardZones, ...(recess === undefined ? {} : { recess }) }
+      const { guardZones, anchorInset = CAPTURE_ANCHOR_INSET, recess } = event
+      const { recess: _, spur: __, ...seated } = seatedAll(run)
+      // A spur locks with no `wall`, so tabs that predate it see the lobby still choosing.
+      const locked = 'spur' in event ? { wall: null, spur: event.spur } : { wall: event.wall }
+      const pixels = 'spur' in event ? event.spur : event.wall
+      const next = { ...seated, ...locked, guardZones, ...(recess === undefined ? {} : { recess }) }
       // Every leg must fit a painter's charges, every guard the lobby has needs its zone, and a
       // wall planned before the inset last changed reaches the wrong depth.
       if (
         anchorInset !== captureAnchorInset(run) ||
         guardZones.length !== captureGuardCount(next) ||
-        captureShortfall(wall.length / 2, capturePainterCount(next)) > 0
+        captureShortfall(pixels.length / 2, capturePainterCount(next)) > 0
       )
         return run
       return recut(next)
     }
     case 'capture-unlock':
-      return run.wall === null ? run : unlocked(run)
+      return captureWall(run) === null ? run : unlocked(run)
     case 'capture-switch':
       return switched(run, event.member, event.waiting, sessionId)
     case 'capture-go':
@@ -465,7 +469,7 @@ const seatedAll = (
  * they wait without a leg until the next, and nobody else's leg, role or draft changes.
  */
 const joinedBy = (run: CaptureRun, member: CaptureMember): CaptureRun =>
-  run.wall === null
+  captureWall(run) === null
     ? withMembers(run, [...run.members, member])
     : withWaiting(run, [...(run.waiting ?? []), member])
 
@@ -476,7 +480,7 @@ const joinedBy = (run: CaptureRun, member: CaptureMember): CaptureRun =>
  * the host locks in again.
  */
 const withoutMembers = (run: CaptureRun, gone: (member: CaptureMember) => boolean): CaptureRun => {
-  if (run.wall === null)
+  if (captureWall(run) === null)
     return withMembers(
       run,
       run.members.filter((member) => !gone(member)),
@@ -507,7 +511,7 @@ const switched = (run: CaptureRun, member: string, waiting: string, by: string):
   const outgoing = run.members[seat]
   const incoming = run.waiting?.[spot]
   if (
-    run.wall === null ||
+    captureWall(run) === null ||
     outgoing === undefined ||
     incoming === undefined ||
     (outgoing.sessionId === by && outgoing.left !== true)
@@ -556,7 +560,7 @@ const nextRound = (run: CaptureRun): CaptureRun => unlocked({ ...run, startsAt: 
 
 /** The lobby back to choosing: no wall, places left empty gone, and nobody waiting. */
 const unlocked = (run: CaptureRun): CaptureRun => {
-  const { recess: _, ...rest } = seatedAll(run)
+  const { recess: _, spur: __, ...rest } = seatedAll(run)
   return recut(hosted({ ...rest, wall: null, guardZones: [] }))
 }
 
@@ -708,7 +712,8 @@ const withMembers = (run: CaptureRun, members: readonly CaptureMember[]): Captur
     next.members.every((member, index) => member.sessionId === run.members[index]?.sessionId)
   if (same) return next
   // The locked guard zones were planned for as many guards as the lobby had: back to choosing.
-  if (run.wall !== null && captureGuardCount(next) !== captureGuardCount(run)) return unlocked(next)
+  if (captureWall(run) !== null && captureGuardCount(next) !== captureGuardCount(run))
+    return unlocked(next)
   return recut(next)
 }
 

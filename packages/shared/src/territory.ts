@@ -1259,6 +1259,28 @@ export const pairLines = <Pixel>(
   return lines
 }
 
+/**
+ * A one-ended wall as one line per painter, one after another from its only anchor, A: each line
+ * takes the next cells along, so it starts beside the line before it. Shared as `pairLines`
+ * shares a wall, at most `charges` each, and always `painters` lines.
+ */
+export const chainLines = <Pixel>(
+  wall: readonly Pixel[],
+  painters: number,
+  charges: number,
+): Pixel[][] => {
+  const base = Math.floor(wall.length / painters)
+  const extra = wall.length % painters
+  const lines: Pixel[][] = []
+  let from = 0
+  for (let k = 0; k < painters; k++) {
+    const share = Math.min(charges, base + (k < extra ? 1 : 0))
+    lines.push(wall.slice(from, from + share))
+    from += share
+  }
+  return lines
+}
+
 const overlaps = (a: Box, b: Box): boolean =>
   a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1
 
@@ -1458,15 +1480,18 @@ export const borderBoxPlanner: CapturePlanner = ({
  * Each guard's zone, from the team's cells near each anchor: `near(end, cells)` lists up to
  * `cells` of them for anchor A (0) or B (1), nearest first. Guards alternate A, B, A, B, and a
  * lone guard holds both anchors. An anchor's guards share its strip, `GUARD_MARGIN` cells each.
+ * A one-ended wall (`ends` 1) has anchor A alone, and every guard holds it.
  */
 export const guardZonesNear = (
   near: (end: 0 | 1, cells: number) => readonly ArenaPixel[],
   guards: number,
   size: number,
+  ends: 1 | 2 = 2,
 ): ArenaPixel[][] => {
   const key = ({ x, y }: ArenaPixel) => y * size + x
-  const anchors = ([0, 1] as const).map((end) => {
-    const held = Math.max(1, end === 0 ? Math.ceil(guards / 2) : Math.floor(guards / 2))
+  const anchors = (ends === 1 ? ([0] as const) : ([0, 1] as const)).map((end) => {
+    const share = ends === 1 ? guards : end === 0 ? Math.ceil(guards / 2) : Math.floor(guards / 2)
+    const held = Math.max(1, share)
     const cells = GUARD_MARGIN * held
     return { held, cells, near: near(end, cells), next: 0, strip: [] as ArenaPixel[] }
   })
@@ -1493,7 +1518,8 @@ export const guardZonesNear = (
         Math.floor(((k + 1) * strip.length) / held),
       ),
     ),
-  ) as [ArenaPixel[][], ArenaPixel[][]]
+  ) as [ArenaPixel[][], ArenaPixel[][] | undefined]
+  if (atB === undefined) return Array.from({ length: guards }, (_, k) => atA[k] ?? [])
   return guards === 1
     ? [[...(atA[0] ?? []), ...(atB[0] ?? [])]]
     : Array.from({ length: guards }, (_, k) => (k % 2 === 0 ? atA : atB)[k >> 1] ?? [])

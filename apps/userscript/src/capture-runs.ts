@@ -24,6 +24,7 @@ import {
   captureStep,
   captureSteps,
   captureVacant,
+  captureWall,
   captureWatching,
   DEFAULT_CAPTURE_SETTINGS,
   decodePng,
@@ -375,7 +376,7 @@ const coveredPixels = (run: CaptureRun): ReadonlySet<string> => {
   const known = lobbyCovered.get(run)
   if (known !== undefined) return known
   const coverage = captureCoverage(run)
-  const pixels = linePixels(run.wall ?? []).filter((_, at) => coverage[at] !== 0)
+  const pixels = linePixels(captureWall(run) ?? []).filter((_, at) => coverage[at] !== 0)
   const covered = new Set(pixels.map(({ x, y }) => `${x},${y}`))
   lobbyCovered.set(run, covered)
   return covered
@@ -423,7 +424,7 @@ let planFailed: { readonly key: string; readonly at: number } | null = null
 let demoStep = 0
 
 const planKey = (run: CaptureRun, mine: number): string =>
-  `${run.id}:${(captureLines(run)[mine] ?? []).join(',')}:${run.wall?.join(',')}`
+  `${run.id}:${(captureLines(run)[mine] ?? []).join(',')}:${captureWall(run)?.join(',')}`
 
 /** Read the map for a locked wall once, for its enclosed area and this painter's demo. */
 const loadPlanView = (run: CaptureRun, mine: number): void => {
@@ -446,7 +447,7 @@ const loadPlanView = (run: CaptureRun, mine: number): void => {
       const first = line[0]
       planView = {
         key,
-        area: enclosedArea(map, team, [run.wall ?? []]),
+        area: enclosedArea(map, team, [captureWall(run) ?? []]),
         demo: first === undefined ? [] : caterpillarFrames(approachPath(map, team, first), line),
       }
       demoStep = 0
@@ -556,7 +557,8 @@ const itemsOf = (proposal: Proposal, team: TerritoryTeam, colour: Rgb): readonly
  * held until the next time plans show.
  */
 const candidateItems = (run: CaptureRun, colour: Rgb): readonly CaptureItem[] => {
-  if (run.startsAt !== null || run.wall !== null) return candidatesBuilt(NO_ITEMS, () => NO_ITEMS)
+  if (run.startsAt !== null || captureWall(run) !== null)
+    return candidatesBuilt(NO_ITEMS, () => NO_ITEMS)
   // A drawn wall planned for an earlier drawing or leg split shows nothing until its next plan.
   const shown = proposalsFor(run)
     .filter((proposal) => current(run, proposal))
@@ -589,7 +591,7 @@ export const captureItems = (): readonly CaptureItem[] => {
   const { colour, dark } = teamShades(run.team)
   // A locked wall hides the candidates, and this lets their masks go.
   const candidates = candidateItems(run, colour)
-  if (run.wall === null) return candidates
+  if (captureWall(run) === null) return candidates
   const mine = memberIndex(view)
   const lines = captureLines(run)
   const key = `${planView?.key ?? ''}|${captureLinesDrafted(run).join(',')}`
@@ -714,13 +716,15 @@ const PLAN_INTERVAL_MS = 500
 
 /**
  * The wall this tab's host drew for a lobby, as flat world coordinates, and its shapes to open
- * again. Planning offers it beside its own walls while that lobby plans; `version` counts redraws.
+ * again. Planning offers it beside its own walls while that lobby plans; `version` counts redraws,
+ * and `locked` holds the wall this tab last locked in from it.
  */
 let drawn: {
   readonly run: string
   readonly pixels: readonly number[]
   readonly document: RegionDocument
   readonly version: number
+  readonly locked?: readonly number[]
 } | null = null
 
 /** A selection mask's pixels as flat world coordinates. */
@@ -756,12 +760,39 @@ const syncDrawing = (): void => {
   render()
 }
 
+/** Whether the lobby's locked wall is the one this tab locked in from its drawing. */
+const lockedDrawn = (run: CaptureRun): boolean => {
+  const locked = drawnFor(run)?.locked
+  const wall = captureWall(run)
+  return (
+    locked !== undefined &&
+    wall !== null &&
+    locked.length === wall.length &&
+    locked.every((n, at) => n === wall[at])
+  )
+}
+
+/**
+ * Remove wall: forget the lobby's drawing, and while the wall locked in is the drawn one, unlock
+ * it, as Cancel proposed shape does, so the lobby goes back to choosing.
+ */
+const removeWall = (server: Shown['server'], run: CaptureRun): void => {
+  if (run.startsAt !== null) return
+  if (lockedDrawn(run)) sendCapture(server, { type: 'capture-unlock' })
+  if (drawnFor(run) === null) return
+  drawn = null
+  proposals = proposals.filter(({ own }) => !own)
+  // The next pass plans without it rather than waiting for the map or the view to change.
+  planInputs = ''
+}
+
 /** Open the editor on the lobby's drawn wall, or a blank one; Use wall offers what was drawn. */
-const drawWall = (run: CaptureRun): void => {
+const drawWall = (server: Shown['server'], run: CaptureRun): void => {
   const lobby = run.id
   const opened = startCaptureMode(
     {
       purpose: 'wall',
+      remove: () => removeWall(server, run),
       capture: async (selection, _action, _signal, document) => {
         drawn = {
           run: lobby,
@@ -962,7 +993,7 @@ const plansFor = (view: Shown | null): view is Shown & { readonly run: CaptureRu
   view !== null &&
   view.run !== null &&
   view.run.startsAt === null &&
-  view.run.wall === null &&
+  captureWall(view.run) === null &&
   runsLobby(view)
 
 /**
@@ -1152,7 +1183,8 @@ const model = (view: Shown | null): CaptureRunModel | null => {
   const phase = phaseOf(view)
   const lines = run === null ? [] : captureLines(run)
   // A wall shorter than the group leaves a leg empty: that member has nothing to paint.
-  const idle = run !== null && run.wall !== null && (lines[mine]?.length ?? 0) === 0
+  const wall = run === null ? null : captureWall(run)
+  const idle = wall !== null && (lines[mine]?.length ?? 0) === 0
   const slot = run !== null && mine >= 0 && !idle ? captureSlot(run, mine) : null
   const slotAt = slot === null ? null : localTime(view, slot)
   const startAt = run?.startsAt == null ? null : localTime(view, run.startsAt)
@@ -1235,7 +1267,7 @@ const model = (view: Shown | null): CaptureRunModel | null => {
             ? 'reserve'
             : 'painter',
     proposals:
-      run === null || run.wall !== null
+      run === null || wall !== null
         ? []
         : proposalsFor(run).map((proposal) => {
             const { id, label, gained, pixels, wall, guardZones, own, refused } = proposal
@@ -1247,12 +1279,17 @@ const model = (view: Shown | null): CaptureRunModel | null => {
               needs: captureShortfall(wall.length / 2, capturePainterCount(run)),
               own,
               refused,
+              detached: proposal.anchors === 0,
               ...captureLockLimit(wall, guardZones),
               planning: !current(run, proposal),
             }
           }),
-    locked: run?.wall != null,
-    needs: run?.wall == null ? 0 : captureShortfall(run.wall.length / 2, capturePainterCount(run)),
+    locked: wall !== null,
+    lockedOwn: run !== null && lockedDrawn(run),
+    needs:
+      run === null || wall === null
+        ? 0
+        : captureShortfall(wall.length / 2, capturePainterCount(run)),
     canStart: canRun && run !== null && captureReady(run),
     mySlotAt: phase === 'countdown' && slotAt !== null ? slotAt - performance.timeOrigin : null,
     myTurn:
@@ -1419,22 +1456,30 @@ const handleIntent = (intent: CaptureRunIntent): void => {
     case 'lock': {
       // A drawn wall planned for an earlier drawing or leg split waits for its next plan.
       const chosen = run === null ? undefined : proposalsFor(run).find(({ id }) => id === intent.id)
-      if (chosen !== undefined && run !== null && current(run, chosen))
-        sendCapture(server, {
-          type: 'capture-lock',
-          wall: chosen.wall,
-          guardZones: chosen.guardZones,
-          // The server refuses a wall planned before the host's last inset change.
-          anchorInset: chosen.inset,
-          recess: chosen.recess,
-        })
+      if (chosen === undefined || run === null || !current(run, chosen)) break
+      // The server refuses a wall planned before the host's last inset change.
+      const lock = {
+        guardZones: chosen.guardZones,
+        anchorInset: chosen.inset,
+        recess: chosen.recess,
+      }
+      sendCapture(
+        server,
+        chosen.anchors === 1
+          ? { type: 'capture-lock', spur: chosen.wall, ...lock }
+          : { type: 'capture-lock', wall: chosen.wall, ...lock },
+      )
+      if (chosen.own && drawn !== null) drawn = { ...drawn, locked: chosen.wall }
       break
     }
     case 'unlock':
       sendCapture(server, { type: 'capture-unlock' })
       break
     case 'draw-wall':
-      if (run !== null) drawWall(run)
+      if (run !== null) drawWall(server, run)
+      break
+    case 'remove-wall':
+      if (run !== null) removeWall(server, run)
       break
     case 'show-line': {
       const mine = memberIndex(view)
@@ -1655,9 +1700,10 @@ const tick = (): void => {
     // count of this painter's own leg is what tabs before `covered` read.
     if (line !== undefined && run.startsAt === null) refreshHeldMap()
     const own = run.members[mine]
-    if (own !== undefined && run.wall !== null && run.startsAt === null) {
+    const wall = captureWall(run)
+    if (own !== undefined && wall !== null && run.startsAt === null) {
       const drafted = line === undefined ? 0 : draftedOn(run.team, line)
-      const covered = coveredOn(run.team, run.wall)
+      const covered = coveredOn(run.team, wall)
       const due = localClock() - draftedSentAt >= DRAFTED_REPORT_MS
       if ((drafted !== own.drafted || covered !== own.covered) && due) {
         draftedSentAt = localClock()
@@ -1671,7 +1717,7 @@ const tick = (): void => {
   syncPlanning()
   watchAnchor(view, run, view === null ? -1 : memberIndex(view))
   if (view !== null) {
-    if (run?.wall != null) loadPlanView(run, memberIndex(view))
+    if (run != null && captureWall(run) !== null) loadPlanView(run, memberIndex(view))
     if (demoPlaying(view) && !reducedMotion()) {
       demoStep++
       requestMapFrame()

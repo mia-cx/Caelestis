@@ -532,6 +532,22 @@ it("sends every member the host's anchor inset, within its bounds", async () => 
   await vi.waitFor(() => expect(member.run()).toMatchObject({ wall: wall(60), recess: [0, 0] }))
 })
 
+it('sends every member a spur locked in from one anchor, with no wall beside it', async () => {
+  const server = await start()
+  const host = await server.painter(GREEN)
+  const member = await server.painter(GREEN)
+  host.send({ type: 'capture-new', ...SETTINGS })
+  await vi.waitFor(() => expect(host.run()).toBeDefined())
+  member.send({ type: 'capture-join', run: host.run()?.id ?? '' })
+  await vi.waitFor(() => expect(member.run()?.members).toHaveLength(2))
+  host.send({ type: 'capture-lock', spur: wall(60), guardZones: [], recess: [3, 0] })
+  await vi.waitFor(() =>
+    expect(member.run()).toMatchObject({ wall: null, spur: wall(60), recess: [3, 0] }),
+  )
+  host.send({ type: 'capture-unlock' })
+  await vi.waitFor(() => expect(member.run()?.spur).toBeUndefined())
+})
+
 it('lets a kept event-runner token open and host a lobby like any painter', async () => {
   const server = await start()
   const runner = await server.legacyRunner(GREEN)

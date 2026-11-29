@@ -100,6 +100,8 @@ export interface CaptureProposal {
   readonly own: boolean
   /** Pixels Wplace would refuse when their slot comes, as they touch no territory then. */
   readonly refused: number
+  /** The host drew it touching the team's territory nowhere, so Wplace refuses all of it. */
+  readonly detached: boolean
   /**
    * Past what a lock-in carries, however many join: `over` pixels too many, or `spread` over too
    * large an area.
@@ -180,6 +182,8 @@ export interface CaptureRunModel {
   readonly proposals: readonly CaptureProposal[]
   /** A wall is locked in and cut into legs. */
   readonly locked: boolean
+  /** The wall locked in is the one this host drew, so Remove wall can take it back out. */
+  readonly lockedOwn: boolean
   /** With a wall locked in, the painters still needed before every leg fits; 0 when none. */
   readonly needs: number
   /**
@@ -193,9 +197,12 @@ export interface CaptureRunModel {
    * its own, shown as `mm:ss.mmm`.
    */
   readonly mySlotAt: number | null
-  /** This painter's countdown step, from 1, while they paint the wall; pairs share a step. */
+  /**
+   * This painter's countdown step, from 1, while they paint the wall; pairs share a step, and on
+   * a wall drawn out from the territory at one end each leg has its own.
+   */
   readonly myTurn: number | null
-  /** Countdown steps the wall takes: the painters in pairs. */
+  /** Countdown steps the wall takes: the painters in pairs, or one by one out from one end. */
   readonly turns: number
   /** When the first painter paints, as a `performance.now()` time, while counting down. */
   readonly startsAt: number | null
@@ -254,6 +261,11 @@ export type CaptureRunIntent =
   | { readonly type: 'unlock' }
   /** Draw a wall on the map to offer with the proposals, or redraw the one drawn. */
   | { readonly type: 'draw-wall' }
+  /**
+   * Drop the wall drawn, before the countdown: from the proposals, or once locked in, back to
+   * choosing as `unlock` does.
+   */
+  | { readonly type: 'remove-wall' }
   /** Fly the map to this painter's leg. */
   | { readonly type: 'show-line' }
   /** Start the countdown. */

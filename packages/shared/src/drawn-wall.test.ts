@@ -43,8 +43,10 @@ const sideBySide = (a: ArenaPixel, b: ArenaPixel) => Math.abs(a.x - b.x) + Math.
 
 describe('drawnWall', () => {
   it('reads a drawn line from the end listed first, reaching into the territory at both', () => {
-    const { wall, outcome } = plan(HOOK)
+    const { anchors, recess, wall, outcome } = plan(HOOK)
     const down = (x: number) => [22, 21, 20].map((y) => ({ x, y }))
+    expect(anchors).toBe(2)
+    expect(recess).toEqual([CAPTURE_ANCHOR_INSET, CAPTURE_ANCHOR_INSET])
     expect(wall).toEqual([...down(10), ...HOOK, ...down(15).reverse()])
     expect(plan([...HOOK].reverse()).wall).toEqual([
       ...down(15),
@@ -114,13 +116,44 @@ describe('drawnWall', () => {
     ])
   })
 
-  it('refuses the far end of a wall that reaches the territory once, in slot order', () => {
-    // A spur out and along: one painter paints it all from the border, two start it from both ends.
+  it('paints a wall that reaches the territory at one end out from it, leg after leg', () => {
+    // A spur out and along, listed loose end first: A is still the end at the border.
     const spur = path([10, 19], [10, 15], [15, 15])
-    expect(plan(spur, { painters: 1 }).outcome.refused).toBe(0)
-    const { lines, outcome } = plan(spur, { painters: 2 })
-    // The second leg starts at the loose end: all of it but the pixel beside the first leg.
-    expect(outcome.refused).toBe((lines[1]?.length ?? 0) - 1)
+    const { anchors, wall, recess, lines, outcome } = plan([...spur].reverse(), { charges: 5 })
+    expect(anchors).toBe(1)
+    // One recess, so the budget pays for one inset; the loose end holds none.
+    expect(recess).toEqual([CAPTURE_ANCHOR_INSET, 0])
+    expect(wall).toEqual([{ x: 10, y: 22 }, { x: 10, y: 21 }, { x: 10, y: 20 }, ...spur])
+    // Each leg picks up where the one before it ended, so nothing is refused.
+    expect(lines.flat()).toEqual(wall)
+    expect(lines.map((line) => line.length)).toEqual([5, 4, 4])
+    expect(outcome).toMatchObject({ painted: spur.length, refused: 0 })
+  })
+
+  it("starts every guard's zone at a one-ended wall's anchor, none at its loose end", () => {
+    // The loose end stops a row short of the border, 25 columns along from A.
+    const spur = path([10, 19], [10, 15], [35, 15], [35, 18])
+    const { anchors, lines, guardZones } = plan(spur, { guards: 2 })
+    expect(anchors).toBe(1)
+    expect(guardZones).toHaveLength(2)
+    expect(
+      sideBySide(guardZones[0]?.[0] as ArenaPixel, lines[0]?.[CAPTURE_ANCHOR_INSET] as ArenaPixel),
+    ).toBe(true)
+    // The second guard takes the next cells of A's strip.
+    expect(guardZones[1]?.length).toBeGreaterThan(0)
+    const cells = guardZones.flat()
+    expect(new Set(cells.map(({ x, y }) => y * SIZE + x)).size).toBe(cells.length)
+    for (const { x, y } of cells) {
+      expect(y).toBeGreaterThanOrEqual(20)
+      expect(Math.abs(x - 35)).toBeGreaterThan(3)
+    }
+  })
+
+  it('reads a wall touching the territory nowhere as having no anchor, refusing all of it', () => {
+    const { anchors, recess, outcome } = plan(path([10, 15], [15, 15]))
+    expect(anchors).toBe(0)
+    expect(recess).toEqual([0, 0])
+    expect(outcome).toMatchObject({ painted: 0, refused: 6, gained: 0 })
   })
 
   it('gains nothing from a drawing inside the territory', () => {

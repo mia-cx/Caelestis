@@ -263,6 +263,7 @@ it('locks in a drawn wall through capture-lock, cut into legs like a proposal', 
     needs: 0,
     own: true,
     refused: 0,
+    detached: false,
     over: 0,
     spread: false,
     planning: false,
@@ -271,13 +272,15 @@ it('locks in a drawn wall through capture-lock, cut into legs like a proposal', 
   const [lock] = sent(socket, 'capture-lock')
   // The mask reads row by row, so A is the hook's left end. Each end reaches three rows into
   // Blue's territory, deepest first at A and last at B.
-  expect(lock).toMatchObject({ type: 'capture-lock', guardZones: [] })
+  expect(lock).toMatchObject({ type: 'capture-lock', guardZones: [], recess: [3, 3] })
+  expect(lock).not.toHaveProperty('spur')
   expect(lock.wall).toHaveLength(2 * (21 + 6))
   expect(lock.wall.slice(0, 6)).toEqual(world([100, BORDER - 3], [100, BORDER - 1]))
   expect(lock.wall.slice(-6)).toEqual(world([110, BORDER - 1], [110, BORDER - 3]))
 
-  // The lobby cuts it like any wall: 27 pixels into a leg for each painter.
+  // The lobby cuts it like any wall: 27 pixels into a leg for each painter, both at once.
   socket.receive({ type: 'capture-runs', runs: [lobby(lock.wall)] })
+  expect(card().model).toMatchObject({ turns: 1, lockedOwn: true })
   expect(card().model?.members.map(({ length }) => length)).toEqual([14, 13])
 
   // Cancel proposed shape plans again with the drawn wall, and Redraw opens it as it was.
@@ -286,6 +289,80 @@ it('locks in a drawn wall through capture-lock, cut into legs like a proposal', 
   expect(card().model?.proposals[0]).toMatchObject({ id: 'drawn', own: true })
   intent({ type: 'draw-wall' })
   expect(editor.opened[1]?.initial).toBe(shapes)
+})
+
+/** A spur out of Blue's border and along, touching it at its start alone: 16 pixels. */
+const SPUR = world([100, BORDER], [100, BORDER + 5], [110, BORDER + 5])
+
+it('locks in a wall that touches the territory at one end as a spur, painted out from it', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const socket = await hosting()
+  await draw(SPUR)
+  await planned()
+  expect(card().model?.proposals[0]).toMatchObject({ pixels: 16, refused: 0, detached: false })
+  intent({ type: 'lock', id: 'drawn' })
+  const [lock] = sent(socket, 'capture-lock')
+  // One recess, at A, so the wall pays for one inset; B's end is loose and holds none.
+  expect(lock).toMatchObject({ recess: [3, 0], guardZones: [] })
+  expect(lock).not.toHaveProperty('wall')
+  expect(lock.spur).toEqual([...world([100, BORDER - 3], [100, BORDER - 1]), ...SPUR])
+
+  // Its legs follow one another out from A, one step each.
+  socket.receive({ type: 'capture-runs', runs: [{ ...lobby(null), spur: lock.spur }] })
+  expect(card().model).toMatchObject({ locked: true, lockedOwn: true, turns: 2, myTurn: 1 })
+  expect(card().model?.members.map(({ length }) => length)).toEqual([10, 9])
+})
+
+it('refuses a drawn wall that touches the territory nowhere', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  await hosting()
+  await draw(world([100, BORDER + 5], [110, BORDER + 5]))
+  await planned()
+  expect(card().model?.proposals[0]).toMatchObject({ detached: true, refused: 11 })
+})
+
+it('removes the drawn wall from the editor, the proposals, and a locked lobby', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const socket = await hosting()
+  const drawn = () => card().model?.proposals.some(({ own }) => own)
+  const closeEditor = () => {
+    editor.open = false
+    for (const listener of editor.changed) listener()
+  }
+  // From the editor, opened by Redraw: the drawing goes, and the next one starts blank.
+  await draw(HOOK)
+  await planned()
+  intent({ type: 'draw-wall' })
+  const redrawing = editor.opened.at(-1)
+  if (redrawing === undefined) throw new Error('Expected the editor to open')
+  ;(redrawing.host as ClaimCaptureHost).remove?.()
+  closeEditor()
+  expect(drawn()).toBe(false)
+  intent({ type: 'draw-wall' })
+  expect(editor.opened.at(-1)?.initial).toBeUndefined()
+  closeEditor()
+
+  // From its proposal row.
+  await draw(HOOK)
+  await planned()
+  intent({ type: 'remove-wall' })
+  expect(drawn()).toBe(false)
+  expect(sent(socket, 'capture-unlock')).toEqual([])
+
+  // Locked in: back to choosing, as Cancel proposed shape does, with the drawing gone.
+  await draw(HOOK)
+  await planned()
+  intent({ type: 'lock', id: 'drawn' })
+  const [lock] = sent(socket, 'capture-lock')
+  socket.receive({ type: 'capture-runs', runs: [lobby(lock.wall)] })
+  intent({ type: 'remove-wall' })
+  expect(sent(socket, 'capture-unlock')).toEqual([{ type: 'capture-unlock' }])
+  socket.receive({ type: 'capture-runs', runs: [lobby(null)] })
+  await vi.advanceTimersByTimeAsync(600)
+  expect(drawn()).toBe(false)
 })
 
 it("won't lock in the last drawing's wall until the redrawn one is planned", {

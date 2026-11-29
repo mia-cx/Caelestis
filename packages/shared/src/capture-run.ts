@@ -4,6 +4,7 @@ import { MAX_PRESENCE_SUBSCRIBERS } from './presence.js'
 import type { PainterIdentity } from './telemetry.js'
 import {
   CAPTURE_ANCHOR_INSET,
+  chainLines,
   MAX_CAPTURE_ANCHOR_INSET,
   MIN_CAPTURE_ANCHOR_INSET,
   pairLines,
@@ -26,7 +27,8 @@ import { isWorkIdentity } from './work.js'
  * Painters may also watch a lobby instead, in `watching`: they see it and its wall but have no place,
  * and nothing in the lobby counts or waits for them.
  * Painters go in pairs from the wall's two anchors: painter `i` (from 0) paints leg `i` at `startsAt + floor(i / 2) * staggerMs`, on the server's clock, which
- * each client estimates with `clock` round trips. The lobby's coordinator always paints in the last
+ * each client estimates with `clock` round trips. A `spur`, which has anchor A alone, goes one
+ * painter at a time out from it: leg `i` at `startsAt + i * staggerMs`. The lobby's coordinator always paints in the last
  * step while a member, so the closing leg, and the captured area, is theirs: the painter who opened
  * it, until whoever runs the lobby hands the closing leg to another member. The host and the closer
  * start as the same painter but are separate roles: handing over one leaves the other.
@@ -37,7 +39,8 @@ import { isWorkIdentity } from './work.js'
  * The last `guards` members, at most half the lobby, are anchor guards, outside the stagger: each
  * paints a zone that thickens the wall where one end meets the team's territory, at `startsAt`
  * with the first painter, then watches that anchor and repaints it if an enemy cuts it. Guards
- * alternate between anchors A and B, each with their own zone; a lone guard holds both.
+ * alternate between anchors A and B, each with their own zone; a lone guard holds both. A spur's
+ * guards all hold A.
  */
 
 /** The most painters a lobby plans its wall for, and the most anchor guards it sets. */
@@ -186,6 +189,13 @@ export interface CaptureRun {
    * `[x0, y0, x1, y1, …]`. Null while the host is still choosing.
    */
   readonly wall: readonly number[] | null
+  /**
+   * A locked-in wall that reaches the team's territory at anchor A alone, in place of `wall`, flat
+   * like it: its legs follow one another out from A, one step each (`chainLines`), and its guards
+   * all hold A. `wall` stays null beside it, so a tab that predates it sees a lobby still choosing
+   * and derives no legs or slots it would paint wrong. `captureWall` reads either.
+   */
+  readonly spur?: readonly number[]
   /** The locked-in wall's guard zones, one per `guards`, flat like `wall`. */
   readonly guardZones: readonly (readonly number[])[]
   readonly startsAt: number | null
@@ -203,8 +213,8 @@ export interface CaptureRun {
   readonly anchorInset?: number
   /**
    * How many of the locked wall's cells each end's recess holds, A then B: the inset, or fewer
-   * where the team's cells ran out. Missing on a wall locked by a tab before it;
-   * `captureRecess` reads both ends as the inset.
+   * where the team's cells ran out, and 0 at B for a `spur`. Missing on a wall locked by a tab
+   * before it; `captureRecess` reads both ends as the inset.
    */
   readonly recess?: readonly [number, number]
   /**
@@ -284,9 +294,21 @@ export const captureLead = (run: CaptureRun): number => run.leadMs ?? CAPTURE_LE
 export const captureAnchorInset = (run: CaptureRun): number =>
   run.anchorInset ?? CAPTURE_ANCHOR_INSET
 
-/** How many of the locked wall's cells each end's recess holds, A then B. */
-export const captureRecess = (run: CaptureRun): readonly [number, number] =>
-  run.recess ?? [captureAnchorInset(run), captureAnchorInset(run)]
+/**
+ * The locked-in wall, from anchor A, whether it reaches the territory at both ends (`wall`) or at
+ * A alone (`spur`); null while the host is still choosing.
+ */
+export const captureWall = (run: CaptureRun): readonly number[] | null =>
+  run.wall ?? run.spur ?? null
+
+/** Whether the locked wall reaches the territory at anchor A alone: see `CaptureRun.spur`. */
+export const captureOneEnded = (run: CaptureRun): boolean => run.spur !== undefined
+
+/** How many of the locked wall's cells each end's recess holds, A then B; a spur's B holds none. */
+export const captureRecess = (run: CaptureRun): readonly [number, number] => {
+  const [a, b] = run.recess ?? [captureAnchorInset(run), captureAnchorInset(run)]
+  return captureOneEnded(run) ? [a, 0] : [a, b]
+}
 
 /**
  * Capture events act on the lobbies of the team the session last reported in `presence-update`.
@@ -346,12 +368,21 @@ export type CaptureClientEvent =
   /** Give a member the closing leg: they become the coordinator. */
   | { readonly type: 'capture-closer'; readonly member: string }
   /**
-   * Lock in a planned wall, from anchor A to anchor B, its guard zones, and the anchor inset and
-   * recesses it was planned with. Tabs before them send neither, for a wall planned at 3 px.
+   * Lock in a planned wall, from anchor A to anchor B, or a drawn `spur` out from A alone, its
+   * guard zones, and the anchor inset and recesses it was planned with. Tabs before them send
+   * neither, for a wall planned at 3 px. A server that predates `spur` can't decode a lock without
+   * `wall`, and drops it.
    */
   | {
       readonly type: 'capture-lock'
       readonly wall: readonly number[]
+      readonly guardZones: readonly (readonly number[])[]
+      readonly anchorInset?: number
+      readonly recess?: readonly [number, number]
+    }
+  | {
+      readonly type: 'capture-lock'
+      readonly spur: readonly number[]
       readonly guardZones: readonly (readonly number[])[]
       readonly anchorInset?: number
       readonly recess?: readonly [number, number]
@@ -472,8 +503,9 @@ export const capturePainterCount = (run: CaptureRun): number =>
  */
 export const captureLegCount = (run: CaptureRun): number => {
   const painting = capturePainterCount(run)
-  if (run.distribution === 'even' || run.wall === null) return painting
-  const fewest = Math.ceil(run.wall.length / 2 / MAX_CAPTURE_LINE_PIXELS)
+  const wall = captureWall(run)
+  if (run.distribution === 'even' || wall === null) return painting
+  const fewest = Math.ceil(wall.length / 2 / MAX_CAPTURE_LINE_PIXELS)
   return Math.min(painting, Math.max(1, fewest))
 }
 
@@ -485,12 +517,16 @@ export const isCaptureGuard = (run: CaptureRun, index: number): boolean =>
 export const isCaptureReserve = (run: CaptureRun, index: number): boolean =>
   index >= captureLegCount(run) && !isCaptureGuard(run, index)
 
-/** The countdown step member `index` paints at: pairs share one, guards paint with the first. */
+/**
+ * The countdown step member `index` paints at: pairs share one, a spur's legs take one each, and
+ * guards paint with the first.
+ */
 export const captureStep = (run: CaptureRun, index: number): number =>
-  isCaptureGuard(run, index) ? 0 : Math.floor(index / 2)
+  isCaptureGuard(run, index) ? 0 : captureOneEnded(run) ? index : Math.floor(index / 2)
 
-/** Countdown steps the wall's legs take, the first pair's included. */
-export const captureSteps = (run: CaptureRun): number => Math.ceil(captureLegCount(run) / 2)
+/** Countdown steps the wall's legs take, the first included. */
+export const captureSteps = (run: CaptureRun): number =>
+  captureOneEnded(run) ? captureLegCount(run) : Math.ceil(captureLegCount(run) / 2)
 
 /**
  * When member `index` paints, on the server's clock; null until the countdown starts, and for a
@@ -511,13 +547,17 @@ export const captureShortfall = (pixels: number, painters: number): number =>
 
 const derivedLegs = new WeakMap<CaptureRun, readonly (readonly number[])[]>()
 
-/** Each leg as the indices of its pixels in the wall, cut with `pairLines`; see `captureLines`. */
+/**
+ * Each leg as the indices of its pixels in the wall, cut with `pairLines`, or a spur's with
+ * `chainLines`; see `captureLines`.
+ */
 const captureLegs = (run: CaptureRun): readonly (readonly number[])[] => {
   const known = derivedLegs.get(run)
   if (known !== undefined) return known
-  const pixels = Array.from({ length: (run.wall?.length ?? 0) / 2 }, (_, at) => at)
-  const legs =
-    run.wall === null ? [] : pairLines(pixels, captureLegCount(run), MAX_CAPTURE_LINE_PIXELS)
+  const wall = captureWall(run)
+  const pixels = Array.from({ length: (wall?.length ?? 0) / 2 }, (_, at) => at)
+  const cut = captureOneEnded(run) ? chainLines : pairLines
+  const legs = wall === null ? [] : cut(pixels, captureLegCount(run), MAX_CAPTURE_LINE_PIXELS)
   derivedLegs.set(run, legs)
   return legs
 }
@@ -526,14 +566,15 @@ const derivedLines = new WeakMap<CaptureRun, readonly (readonly number[])[]>()
 
 /**
  * Each member's line, in member order: the locked wall cut into `captureLegCount` legs with
- * `pairLines`, an empty line for each reserve, then each guard's zone. Empty until a wall is
- * locked in. A wall too long for the painters leaves its middle uncut; `captureShortfall` says how
+ * `pairLines` or, for a spur, `chainLines`, an empty line for each reserve, then each guard's
+ * zone. Empty until a wall is locked in. A wall too long for the painters leaves its middle, or a
+ * spur its far end, uncut; `captureShortfall` says how
  * many more it needs.
  */
 export const captureLines = (run: CaptureRun): readonly (readonly number[])[] => {
   const known = derivedLines.get(run)
   if (known !== undefined) return known
-  const { wall } = run
+  const wall = captureWall(run)
   let lines: (readonly number[])[] = []
   if (wall !== null) {
     const legs = captureLegs(run).map((leg) =>
@@ -589,7 +630,7 @@ const derivedCoverage = new WeakMap<CaptureRun, Uint8Array>()
 export const captureCoverage = (run: CaptureRun): Uint8Array => {
   const known = derivedCoverage.get(run)
   if (known !== undefined) return known
-  const pixels = (run.wall?.length ?? 0) / 2
+  const pixels = (captureWall(run)?.length ?? 0) / 2
   const coverage = new Uint8Array(pixels)
   const legs = captureLegs(run)
   run.members.forEach((member, index) => {
@@ -621,7 +662,7 @@ export const captureLinesDrafted = (run: CaptureRun): readonly number[] => {
 
 /** Whether every pixel of the locked wall is drafted, by whoever, or already the team's. */
 export const captureWallDrafted = (run: CaptureRun): boolean =>
-  run.wall !== null && captureCoverage(run).every((bit) => bit !== 0)
+  captureWall(run) !== null && captureCoverage(run).every((bit) => bit !== 0)
 
 /**
  * Whether Start countdown waits for member `index` to press Ready: Wait for Ready is on, they paint
@@ -635,8 +676,10 @@ export const captureMembersReady = (run: CaptureRun): boolean =>
   run.members.every((member, index) => member.ready === true || !captureAwaitsReady(run, index))
 
 /** Whether `covered` is a coverage of the lobby's locked wall: a bit for each of its pixels. */
-export const isCaptureCoverage = (run: CaptureRun, covered: unknown): covered is string =>
-  run.wall !== null && isPackedBits(covered, run.wall.length / 2)
+export const isCaptureCoverage = (run: CaptureRun, covered: unknown): covered is string => {
+  const wall = captureWall(run)
+  return wall !== null && isPackedBits(covered, wall.length / 2)
+}
 
 /**
  * Whether someone left a leg or guard zone the lock-in gave them, before the countdown. Nobody else
@@ -644,7 +687,7 @@ export const isCaptureCoverage = (run: CaptureRun, covered: unknown): covered is
  */
 export const captureVacant = (run: CaptureRun): boolean =>
   run.startsAt === null &&
-  run.wall !== null &&
+  captureWall(run) !== null &&
   run.members.some((member, index) => member.left === true && !isCaptureReserve(run, index))
 
 /**
@@ -652,13 +695,17 @@ export const captureVacant = (run: CaptureRun): boolean =>
  * has left theirs, someone who paints at a slot has drafted every pixel of it, and with Wait for
  * Ready on, everyone it waits for has pressed Ready.
  */
-export const captureReady = (run: CaptureRun): boolean =>
-  run.startsAt === null &&
-  run.wall !== null &&
-  captureShortfall(run.wall.length / 2, capturePainterCount(run)) === 0 &&
-  !captureVacant(run) &&
-  captureWallDrafted(run) &&
-  captureMembersReady(run)
+export const captureReady = (run: CaptureRun): boolean => {
+  const wall = captureWall(run)
+  return (
+    run.startsAt === null &&
+    wall !== null &&
+    captureShortfall(wall.length / 2, capturePainterCount(run)) === 0 &&
+    !captureVacant(run) &&
+    captureWallDrafted(run) &&
+    captureMembersReady(run)
+  )
+}
 
 /**
  * The host's index in `captureEveryone`, or -1 when nobody eligible is in the lobby: the recorded
@@ -780,6 +827,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     distribution,
     members,
     wall,
+    spur,
     guardZones,
     startsAt,
     staggerMs,
@@ -804,6 +852,8 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     members.length > MAX_CAPTURE_MEMBERS ||
     !members.every(isMember) ||
     !(wall === null || isLine(wall, MAX_CAPTURE_WALL_PIXELS)) ||
+    // A lobby locks one wall: a spur stands in for `wall`, never beside it.
+    !(spur === undefined || (wall === null && isLine(spur, MAX_CAPTURE_WALL_PIXELS))) ||
     !Array.isArray(guardZones) ||
     guardZones.length > MAX_CAPTURE_PAINTERS ||
     !guardZones.every((zone) => isLine(zone, MAX_CAPTURE_LINE_PIXELS)) ||
@@ -841,6 +891,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     ...(waitForReady === undefined ? {} : { waitForReady }),
     members,
     wall,
+    ...(spur === undefined ? {} : { spur }),
     guardZones,
     startsAt,
     staggerMs,

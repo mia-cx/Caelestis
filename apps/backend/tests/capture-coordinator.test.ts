@@ -13,6 +13,7 @@ import {
   captureSlot,
   captureVacant,
   captureWatching,
+  decodeCaptureRun,
   isCaptureGuard,
   isCaptureReserve,
   MAX_CAPTURE_MEMBERS,
@@ -370,6 +371,34 @@ describe('settings', () => {
     expect(only(runs).recess).toBeUndefined()
     // An older tab's lock at the default still holds.
     expect(only(apply(runs, lock(40))).wall).toEqual(wall(40))
+  })
+
+  it('lock in a spur out from one anchor, legs one step apart, and unlock it whole', () => {
+    const spur = (pixels: number, guardZones: number[][] = []): Event => ({
+      type: 'capture-lock',
+      spur: wall(pixels),
+      guardZones,
+      anchorInset: 3,
+      recess: [3, 0],
+    })
+    let runs = apply(opened([2, 3, 4], { guards: 1 }), spur(90, [[0, 1]]))
+    expect(only(runs)).toMatchObject({ wall: null, spur: wall(90), recess: [3, 0] })
+    // Each leg after the one before it, the guard with the first.
+    const run = { ...only(runs), startsAt: 0 }
+    expect([0, 1, 2, 3].map((index) => captureSlot(run, index))).toEqual([0, 500, 1_000, 0])
+    expect(legs(runs)).toEqual([30, 30, 30, 1])
+    // Every leg must still fit a painter's charges.
+    expect(apply(runs, spur(200, [[0, 1]]))).toBe(runs)
+    // A tab gets it as it was locked.
+    const [sent] = JSON.parse(JSON.stringify(sentCaptures(runs)))
+    expect(decodeCaptureRun(sent)).toEqual(only(sentCaptures(runs)))
+    runs = apply(draftAll(runs), { type: 'capture-go' })
+    expect(only(runs).startsAt).not.toBeNull()
+    // Unlocking drops the spur and its recess with it.
+    const choosing = apply(apply(opened([2]), spur(40)), { type: 'capture-unlock' })
+    expect(only(choosing)).toMatchObject({ wall: null, guardZones: [] })
+    expect(only(choosing)).not.toHaveProperty('spur')
+    expect(only(choosing)).not.toHaveProperty('recess')
   })
 
   it('change only the one the host sent, so edits made before an update arrives both hold', () => {
@@ -1600,6 +1629,24 @@ describe('a tab on userscript 1.8.2', () => {
     runs = press(press(runs, 1), 2, false)
     expect(only(runs).members.some(({ covered }) => covered !== undefined)).toBe(true)
     expect(agreed(runs)).toHaveLength(3)
+  })
+
+  it('sees a lobby with a spur locked in as still choosing, so it derives no leg to paint', () => {
+    let runs = opened([2, 3], { guards: 1 })
+    runs = apply(runs, {
+      type: 'capture-lock',
+      spur: wall(40),
+      guardZones: [[0, 1]],
+      anchorInset: 3,
+      recess: [3, 0],
+    })
+    const [sent] = JSON.parse(JSON.stringify(sentCaptures([{ ...only(runs), startsAt: 1_000 }])))
+    const old = released.decodeCaptureRun(sent)
+    if (old === null) throw new Error('The old tab refused the lobby')
+    expect(old.wall).toBeNull()
+    expect(released.captureLines(old)).toEqual([])
+    // The server's own legs, which only a tab that reads the spur paints.
+    expect(captureLines(only(runs)).slice(0, 2)).not.toEqual([[], []])
   })
 
   it('derives the server’s legs and slots from a lobby ordered by latency', () => {

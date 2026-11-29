@@ -94,6 +94,8 @@ export interface ClaimCaptureHost {
     signal: AbortSignal,
     document: RegionDocument,
   ) => Promise<string | null>
+  /** Wall mode's Remove wall: drop the wall drawn so far, and the one drawn before. It then closes. */
+  readonly remove?: () => void
 }
 
 let host: ClaimEditorHost | null = null
@@ -481,6 +483,10 @@ export const handleClaimModeIntent = (intent: ClaimModeIntent): void => {
       void capture(intent.action)
       return
     case 'cancel':
+      stopClaimMode()
+      return
+    case 'remove-wall':
+      captureHost?.remove?.()
       stopClaimMode()
       return
   }

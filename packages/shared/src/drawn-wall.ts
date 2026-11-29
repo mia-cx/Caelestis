@@ -4,6 +4,7 @@ import {
   CAPTURE_ANCHOR_INSET,
   type CaptureOutcome,
   type CapturePlan,
+  chainLines,
   guardZonesNear,
   pairLines,
   simulateCapture,
@@ -32,6 +33,13 @@ export interface DrawnWallRequest {
 }
 
 export interface DrawnWall extends CapturePlan {
+  /**
+   * The drawing's ends that reach the team's territory. With 2, the wall runs from anchor A to
+   * anchor B and is painted in pairs from both, as the planner's are. With 1, it reaches out from
+   * A alone, B's recess is empty, and its lines follow one another out from A (`chainLines`). With
+   * 0, Wplace refuses all of it.
+   */
+  readonly anchors: 0 | 1 | 2
   /** Painting `lines` in slot order; `refused` counts the pixels Wplace would refuse. */
   readonly outcome: CaptureOutcome
 }
@@ -45,8 +53,8 @@ const SIDES = [
 const AROUND = [...SIDES, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const
 
 /**
- * The host's drawing as a wall from anchor A to anchor B, with each end's recess and the guards'
- * zones, cut into legs as the lobby would cut it now and painted leg by leg.
+ * The host's drawing as a wall from anchor A to anchor B, or out from A alone, with each anchor's
+ * recess and the guards' zones, cut into legs as the lobby would cut it now and painted leg by leg.
  *
  * - A pencil steps diagonally, and Wplace takes a pixel only beside the team's territory, so a
  *   diagonal step gets the corner pixel between its two cells.
@@ -55,11 +63,14 @@ const AROUND = [...SIDES, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const
  *   and A is the one `drawn` lists first. Pixels are ordered by how much nearer A they are than
  *   B, along the drawing, so a line reads from A to B and each pixel of a thicker stroke comes
  *   after one beside it nearer its own end.
- * - Each end then reaches `inset` cells into the territory, through drawn cells first,
+ * - A drawing whose far end, along it, touches no territory has anchor A alone: the drawn pixel
+ *   beside the territory furthest from that end. Pixels are ordered by how far they are from A,
+ *   so each comes after one beside it, and the legs follow one another out from A.
+ * - Each anchor then reaches `inset` cells into the territory, through drawn cells first,
  *   else straight on, and each anchor's guards take the team's border cells nearest it.
  *
- * Whatever does not join up shows in `outcome.refused`: a drawing that reaches the territory at
- * one end only, or not at all, or that falls apart.
+ * Whatever does not join up shows in `outcome.refused`: a drawing that touches the territory
+ * nowhere, or falls apart.
  */
 export const drawnWall = ({
   map,
@@ -111,24 +122,32 @@ export const drawnWall = ({
   }
   const touching = paint.filter((cell) => around(cell, SIDES).some(ours))
   const ends = touching.length > 0 ? touching : paint.slice(0, 1)
-  const furthest = (distance: ReadonlyMap<number, number>) =>
-    ends.reduce((best, cell) =>
+  const furthest = (distance: ReadonlyMap<number, number>, among = ends) =>
+    among.reduce((best, cell) =>
       (distance.get(cell) ?? -1) > (distance.get(best) ?? -1) ? cell : best,
     )
   const first = ends[0]
   const one = first === undefined ? undefined : furthest(distances(first))
-  const other = one === undefined ? undefined : furthest(distances(one))
+  const fromOne = one === undefined ? new Map<number, number>() : distances(one)
+  const other = one === undefined ? undefined : furthest(fromOne)
+  // The drawing's far end from `one`: it reaches the territory at both ends when that end touches.
+  const far = one === undefined ? undefined : furthest(fromOne, paint)
+  const reach = (cell: number | undefined) => (cell === undefined ? 0 : (fromOne.get(cell) ?? 0))
+  const anchors = touching.length === 0 ? 0 : reach(other) >= reach(far) ? 2 : 1
   // The end listed first is A, so a line given in draw order reads the way it was drawn.
   const [a, b] =
-    one !== undefined && other !== undefined && paint.indexOf(other) < paint.indexOf(one)
-      ? [other, one]
-      : [one, other]
+    anchors === 1 && far !== undefined
+      ? [furthest(distances(far)), undefined]
+      : one !== undefined && other !== undefined && paint.indexOf(other) < paint.indexOf(one)
+        ? [other, one]
+        : [one, other]
   const fromA = a === undefined ? new Map<number, number>() : distances(a)
-  const fromB = b === undefined ? new Map<number, number>() : distances(b)
+  // Out from A alone, every pixel leans by its distance from A.
+  const fromB = b === undefined ? null : distances(b)
   const order = paint
     .map((cell, index) => {
       const da = fromA.get(cell)
-      const db = fromB.get(cell)
+      const db = fromB === null ? 0 : fromB.get(cell)
       return {
         cell,
         index,
@@ -173,7 +192,7 @@ export const drawnWall = ({
   }
   const recessA = recess(order[0], order[1])
   // B walks around A's recess, so where the two meet, each stays joined to its own end.
-  const recessB = recess(order.at(-1), order.at(-2), recessA)
+  const recessB = anchors === 1 ? [] : recess(order.at(-1), order.at(-2), recessA)
   const wall = [...recessA.reverse(), ...order, ...recessB].map(pixel)
 
   /** The team's border cells nearest an end, from the cells beside it, its recess first. */
@@ -195,13 +214,14 @@ export const drawnWall = ({
       }
     return queue.slice(0, cells).map(pixel)
   }
-  const guardZones = guardZonesNear(near, guards, size)
+  const guardZones = guardZonesNear(near, guards, size, anchors === 1 ? 1 : 2)
 
   // The lobby's own cut: a leg per painter, or the fewest that fit, and as many as the wall needs.
   const needed = Math.ceil(wall.length / charges)
   const legs = distribution === 'even' ? Math.max(painters, needed) : Math.max(1, needed)
-  const lines = pairLines(wall, legs, charges)
+  const lines = (anchors === 1 ? chainLines : pairLines)(wall, legs, charges)
   return {
+    anchors,
     wall,
     recess: [recessA.length, recessB.length],
     lines,

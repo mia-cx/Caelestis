@@ -4,8 +4,10 @@ import {
   type CaptureRun,
   captureGuardCount,
   captureLines,
+  captureOneEnded,
   capturePainterCount,
   captureRecess,
+  captureWall,
   type PresenceRect,
   type RegionShapePixels,
   simulateCapture,
@@ -169,14 +171,14 @@ export const caterpillarFrames = (path: readonly Pixel[], line: readonly Pixel[]
 /**
  * The wall cells nearest each anchor a guard holds, anchor first: from either end of the locked
  * wall, that end's recess and then `depth` cells more. One guard holds both anchors; with more,
- * they alternate A, B, A, B.
+ * they alternate A, B, A, B. A spur's far end is loose, so its guards all hold A alone.
  */
 const heldEnds = (run: CaptureRun, index: number, depth: number): Pixel[][] => {
-  const wall = linePixels(run.wall ?? [])
+  const wall = linePixels(captureWall(run) ?? [])
   const [a, b] = captureRecess(run)
-  const ends = [wall.slice(0, a + depth), wall.slice(-(b + depth)).reverse()].filter(
-    (end) => end.length > 0,
-  )
+  const atA = wall.slice(0, a + depth)
+  if (captureOneEnded(run)) return atA.length > 0 ? [atA] : []
+  const ends = [atA, wall.slice(-(b + depth)).reverse()].filter((end) => end.length > 0)
   const guard = index - capturePainterCount(run)
   return captureGuardCount(run) === 1 ? ends : ends.slice(guard % 2, (guard % 2) + 1)
 }
