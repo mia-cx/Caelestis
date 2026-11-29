@@ -1,5 +1,16 @@
 # @caelestis/userscript
 
+## 1.9.0
+
+### Minor Changes
+
+- 44a185a: Capture lobby hosts can **Start without a shape** for moves the planner doesn't make, such as a slide: painters go in steps by how far their drafts are from the team's territory.
+
+### Patch Changes
+
+- 44a185a: Start countdown opens once painters with a slot have drafted every pixel of the wall between them, even when someone left their place.
+- 44a185a: A capture lobby's host takes the closing leg back with **Take closing leg** on the closer's row.
+
 ## 1.8.16
 
 ### Patch Changes
