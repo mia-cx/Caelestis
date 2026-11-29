@@ -24,6 +24,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyCaptureEvent,
   type CaptureActor,
+  type CaptureSeatOwner,
   connectedCaptures,
   leaveCaptures,
   reseatCaptures,
@@ -48,6 +49,7 @@ const actor = (id: number, scope: Scope = 'report') => ({
   scope,
   team: 2 as const,
   client: `browser${id}`,
+  spurs: true,
 })
 
 /** The same painter as `actor(id)` on another socket of the same browser: a tab, or a reconnect. */
@@ -56,10 +58,12 @@ const again = (id: number) => ({ ...actor(id), sessionId: `s${id}b` })
 /** Someone claiming `actor(id)`'s painter id from another browser. */
 const impostor = (id: number) => ({ ...again(id), client: 'elsewhere' })
 
-const owner = (id: number, client = `browser${id}`, readies = false) => ({
+/** A connected session's owner, its tab reading a spur as current tabs do. */
+const owner = (id: number, client = `browser${id}`, readies = false): CaptureSeatOwner => ({
   painter: id,
   client,
   readies,
+  spurs: true,
 })
 
 /** `actor(id)` from a tab that said, with its team, that it has a Ready button. */
@@ -1699,6 +1703,46 @@ describe('a tab on userscript 1.8.5', () => {
     // The seated painter has drafted nothing and isn't Ready, as on the server.
     expect(latest.captureReady(old)).toBe(captureReady(server))
     expect(latest.captureReady(old)).toBe(false)
+  })
+
+  it('holds no place in a spur, which it sees as still choosing, by lock-in, switch or takeover', () => {
+    // Painter 3's tab, and painter 2's second one, predate spurs; every other tab reads one.
+    const old = { ...actor(3), spurs: false }
+    const oldAgain = { ...again(2), spurs: false }
+    const connected = (runs: readonly CaptureRun[], ...extra: [string, CaptureSeatOwner][]) =>
+      new Map([
+        ...[...allOnline(runs, actor(COORDINATOR))].map(
+          ([session, held]) =>
+            [session, held.painter === 3 ? { ...held, spurs: false } : held] as const,
+        ),
+        ...extra,
+      ])
+    const spur: Event = {
+      type: 'capture-lock',
+      spur: wall(40),
+      guardZones: [],
+      anchorInset: 3,
+      recess: [3, 0],
+    }
+    // Lock in refuses a spur while painter 3 holds a place, and takes a two-ended wall as ever.
+    const choosing = opened([2, 3])
+    expect(apply(choosing, spur, actor(COORDINATOR), 0, connected(choosing))).toBe(choosing)
+    expect(
+      only(apply(choosing, lock(40), actor(COORDINATOR), 0, connected(choosing))).wall,
+    ).toEqual(wall(40))
+    // Locked in without them, painter 3 joins and waits, and the host can't switch them in.
+    const locked = apply(opened([2]), spur)
+    const waits = join(locked, old)
+    expect(waiting(waits)).toEqual([3])
+    expect(apply(waits, switching(2, 3), actor(COORDINATOR), 0, connected(waits))).toBe(waits)
+    // Painter 2's old tab takes over their place neither by joining nor by reconnecting.
+    expect(apply(locked, { type: 'capture-join', run: only(locked).id }, oldAgain)).toBe(locked)
+    const reconnected = (spurs: boolean) =>
+      captureEveryone(
+        only(connectedCaptures(locked, online([1], ['s2b', { ...owner(2), spurs }]))),
+      ).map(({ sessionId }) => sessionId)
+    expect(reconnected(false)).not.toContain('s2b')
+    expect(reconnected(true)).toContain('s2b')
   })
 
   it('decodes a lobby ordered by latency, in the server’s order', () => {

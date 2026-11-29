@@ -439,6 +439,9 @@ export const PresenceClientEvent = Schema.Union([
     // Sent with the team by a tab whose capture lobby card has a Ready button, so Wait for Ready
     // waits for a place this session holds. A server that predates it drops the key.
     captureReady: Schema.optionalKey(Schema.Literal(true)),
+    // Sent with the team by a tab that reads a spur, so the server gives this session a place in
+    // a lobby with one locked in. A server that predates it drops the key.
+    captureSpur: Schema.optionalKey(Schema.Literal(true)),
   }),
 ])
 

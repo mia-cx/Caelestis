@@ -67,6 +67,8 @@ interface Attachment extends PresenceConnection {
   readonly team?: TerritoryTeam
   /** The session's tab has a capture lobby Ready button, as it said with its team. */
   readonly captureReady?: true
+  /** The session's tab reads a spur, as it said with its team. */
+  readonly captureSpur?: true
   /**
    * On an event server, the round trip to Wplace the session last sent (`capture-rtt`) and when it
    * arrived, for ordering a lobby by latency while it is fresh (`LATENCY_FRESH_MS`). Kept on the
@@ -291,6 +293,7 @@ export class PresenceCoordinator<Client> {
                 painter: held.painter.wplaceUserId,
                 client: held.clientHash,
                 readies: held.captureReady === true,
+                spurs: held.captureSpur === true,
                 ...(fresh ? { wplaceRttMs } : {}),
               },
             ]
@@ -918,6 +921,7 @@ export class PresenceCoordinator<Client> {
         team,
         client: attachment.clientHash,
         readies: attachment.captureReady === true,
+        spurs: attachment.captureSpur === true,
       }
       this.updateCapture(team, (runs, connected) =>
         applyCaptureEvent(runs, event, actor, Date.now(), uuidV7, connected),
@@ -959,8 +963,10 @@ export class PresenceCoordinator<Client> {
         ? {}
         : { quickClaims: quickClaims.map(({ x, y, w, h }) => [x, y, w, h] as const) }),
       ...(team === undefined ? {} : { team }),
-      // Set before the reseat below, so a place this session takes over knows it has the button.
+      // Set before the reseat below, so a place this session takes over knows it has the button
+      // and whether it reads a spur.
       ...(this.eventServer && event.captureReady === true ? { captureReady: true as const } : {}),
+      ...(this.eventServer && event.captureSpur === true ? { captureSpur: true as const } : {}),
       lastSeenAt: now,
     } satisfies Attachment
     socket.serializeAttachment(updated)

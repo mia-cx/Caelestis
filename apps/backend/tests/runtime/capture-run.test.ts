@@ -88,7 +88,7 @@ const start = async ({ eventServer = true, directory = '' } = {}) => {
    * A session, which reports `team` as its event team first when given one: a new painter in a new
    * browser, unless `as` names the painter and browser, on `as.clientVersion` of the userscript when
    * it names one. With `captureReady`, its tab says with the team that it has a Ready button, as
-   * current tabs do.
+   * current tabs do. Every tab says it reads a spur.
    */
   const connect = async (
     token: string,
@@ -129,7 +129,12 @@ const start = async ({ eventServer = true, directory = '' } = {}) => {
     if (event.type !== 'presence-ready') throw new Error('Expected presence-ready')
     const send = (message: PresenceClientEvent) => socket.send(JSON.stringify(message))
     if (team !== undefined)
-      send({ type: 'presence-update', team, ...(captureReady ? { captureReady: true } : {}) })
+      send({
+        type: 'presence-update',
+        team,
+        ...(captureReady ? { captureReady: true } : {}),
+        captureSpur: true,
+      })
     return {
       sessionId: event.sessionId,
       painterId,
