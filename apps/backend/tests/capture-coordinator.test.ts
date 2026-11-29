@@ -1755,15 +1755,15 @@ describe('a tab on userscript 1.8.5', () => {
       // Painter 2's socket is gone, and their browser has two tabs open, the old one opened last.
       const reconnected = connectedCaptures(locked, online([1], ['s2b', owner(2)], old(2, 's2c')))
       expect(sessions(reconnected)).toContain('s2b')
-      // Their old tab joins, taking over the place, which goes back to the tab that reads a spur.
+      // Their old tab joins and watches, leaving the place and its draft to the tab that reads a spur.
       const connected = online([1, 2], old(2, 's2c'))
-      const joined = settle(
-        locked,
-        { type: 'capture-join', run: only(locked).id },
-        { ...again(2), sessionId: 's2c' },
-        connected,
-      )
+      const { id, cut } = only(locked)
+      const draft: Event = { type: 'capture-drafted', run: id, drafted: 20, cut }
+      const reported = settle(locked, draft, actor(2), connected)
+      const join: Event = { type: 'capture-join', run: id }
+      const joined = settle(reported, join, { ...again(2), sessionId: 's2c' }, connected)
       expect(sessions(joined)).toEqual(['s2', 's1'])
+      expect(drafted(joined)).toEqual([20, 0])
       expect(captureWatching(only(joined)).map(({ sessionId }) => sessionId)).toEqual(['s2c'])
     })
   })

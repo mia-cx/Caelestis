@@ -160,6 +160,14 @@ export const applyCaptureEvent = (
     // A watcher stops watching here, so the target can be a new object from now on.
     const left = leaveCaptures(runs, actor.sessionId, now)
     if (left === null) return runs
+    // A tab that can't hold the place (`holders`) watches, leaving it and its draft as they are.
+    if (place !== -1 && !holders(target, connected).has(actor.sessionId)) {
+      const { sessionId, painter, client } = actor
+      const watched = left.map((run) =>
+        run.id === target.id ? watchedBy(run, { sessionId, painter, client }) : run,
+      )
+      return watched.every(fits) ? watched : runs
+    }
     if (place !== -1)
       return left.map((run) =>
         run.id === target.id ? reseated(run, place, actor.sessionId, readies) : run,
