@@ -1,5 +1,13 @@
 # @caelestis/userscript
 
+## 1.9.1
+
+### Patch Changes
+
+- 0da7a72: A capture lobby's host has an actions menu on their own row.
+  
+  - Hosts can take back the closing leg by choosing **Give closing leg** in their own menu, replacing **Take closing leg** on the closer's row.
+
 ## 1.9.0
 
 ### Minor Changes
