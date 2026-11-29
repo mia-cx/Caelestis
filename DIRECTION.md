@@ -33,6 +33,12 @@ Anyone who can write opens and hosts capture lobbies, any number per team, with 
 A locked wall is cut into legs: evenly across every painter, or into full legs with the rest kept in reserve. Up to half a lobby guards the anchors.
 Each wall end reaches 3 px into the team's own territory, so a cut at an anchor is that painter's to repaint rather than a detached wall.
 A lobby place belongs to a painter in one browser: a reconnect or new tab from that browser takes it back, and nobody else can.
+Only Lock in hands out legs. Late joiners wait, and the host or an admin switches a waiting painter into a place, so nobody else's leg or draft moves. Each seat counts its handovers, and the server drops reports from an earlier seat.
+Start countdown opens once every wall pixel is drafted by anyone with a slot. Wait for Ready, off by default, also waits for every painter who has the button.
+Painters can watch a lobby without counting in it. The host or an admin can kick, move to watching, hand over host, or switch in a waiting painter, all by the leave rules; an admin can take host.
+Hosts plan walls for Max capture, Balanced or Safe, or draw their own. Safe ties the far side back with pillars and is only offered when the worst single cut keeps a quarter of the claim.
+A tab lists lobbies from every connected event server and holds one armed slot at a time across them.
+A refused territory paint keeps its draft for a re-tap. The event's Paint panel always has Erase, because Wplace's eraser shortcut records no Pawtect flag.
 
 ## Boundaries
 
