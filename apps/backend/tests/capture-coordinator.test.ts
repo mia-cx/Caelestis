@@ -1750,13 +1750,15 @@ describe('a tab on userscript 1.8.5', () => {
         .filter(({ left }) => left !== true)
         .map(({ sessionId }) => sessionId)
 
-    it('watches once Lock in takes the spur, its place left for the host to fill', () => {
+    it('watches when Lock in would give it the spur, and the host locks in for who is left', () => {
       const connected = online([1, 2], old(3))
-      const runs = settle(opened([2, 3]), spur(40), actor(COORDINATOR), connected)
+      const moved = settle(opened([2, 3]), spur(40), actor(COORDINATOR), connected)
+      expect(only(moved).spur).toBeUndefined()
+      expect(watchers(moved)).toEqual([3])
+      const runs = settle(moved, spur(40), actor(COORDINATOR), connected)
       expect(only(runs).spur).toEqual(wall(40))
-      expect(watchers(runs)).toEqual([3])
       expect(sessions(runs)).toEqual(['s2', 's1'])
-      expect(captureVacant(only(runs))).toBe(true)
+      expect(captureVacant(only(runs))).toBe(false)
       // A two-ended wall seats them as ever.
       const walled = settle(opened([2, 3]), lock(40), actor(COORDINATOR), connected)
       expect(sessions(walled)).toContain('s3')
@@ -1906,6 +1908,21 @@ describe('a lobby past 16 painters', () => {
     const runs = [...wide(), ...opened([4])]
     expect(sentCaptures(runs).map(({ painters }) => painters)).toEqual([20, 3])
     expect(sentCaptures(runs, false).map(({ painters }) => painters)).toEqual([3])
+  })
+
+  it('moves a tab that can’t read a wide wall to watching before locking it in', () => {
+    // Painters set to 16, with 17 in the lobby: a 1,000-pixel wall is past older tabs' bounds.
+    const runs = opened(
+      Array.from({ length: 16 }, (_, at) => at + 2),
+      { painters: 16 },
+    )
+    const old = new Map([
+      ...allOnline(runs, actor(1)),
+      ['s2', { ...owner(2), wide: false }] as const,
+    ])
+    const moved = apply(runs, lock(1_000), actor(COORDINATOR), 0, old)
+    expect(only(moved).wall).toBeNull()
+    expect(captureWatching(only(moved)).map(({ sessionId }) => sessionId)).toEqual(['s2'])
   })
 
   it('moves a tab that can’t read it to watching', () => {

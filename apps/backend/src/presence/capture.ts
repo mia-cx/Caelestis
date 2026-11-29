@@ -70,6 +70,7 @@ export interface CaptureSeatOwner {
 const NARROW_PAINTERS = 16
 const NARROW_WALL_PIXELS = NARROW_PAINTERS * MAX_CAPTURE_LINE_PIXELS
 /** The largest box a line of theirs may span. */
+const NARROW_LINE_SPAN = 1_024
 const NARROW_LINE_AREA = 1 << 18
 
 /**
@@ -84,7 +85,9 @@ const narrow = (run: CaptureRun): boolean => {
     run.guards <= NARROW_PAINTERS &&
     run.guardZones.length <= NARROW_PAINTERS &&
     wall.length / 2 <= NARROW_WALL_PIXELS &&
-    [wall, ...run.guardZones].every((line) => isCompactCaptureLine(line, NARROW_LINE_AREA))
+    [wall, ...run.guardZones].every((line) =>
+      isCompactCaptureLine(line, NARROW_LINE_SPAN, NARROW_LINE_AREA),
+    )
   )
 }
 
@@ -408,7 +411,12 @@ const applyOwnEvent = (
         captureShortfall(pixels.length / 2, capturePainterCount(next)) > 0
       )
         return run
-      return recut(next)
+      // A tab that can't read the wall would hold a leg it never sees: those tabs watch instead,
+      // and the host locks in again for who is left.
+      const placed = recut(next)
+      const able = holders(placed, connected)
+      const unable = run.members.filter(({ sessionId }) => !able.has(sessionId))
+      return unable.length === 0 ? placed : watchedInstead(run, unable, now)
     }
     case 'capture-unlock':
       return captureWall(run) === null ? run : unlocked(run)
@@ -443,10 +451,7 @@ const startedFree = (
 ): CaptureRun => {
   const able = new Map([...connected].filter(([, { steps }]) => steps === true))
   const old = run.members.filter(({ sessionId }) => !able.has(sessionId))
-  const lobby = old.reduce((next, { sessionId, painter, client }) => {
-    const left = leaveCapture(next, sessionId, now)
-    return watchedBy(left, { sessionId, painter, ...(client ? { client } : {}) })
-  }, run)
+  const lobby = watchedInstead(run, old, now)
   if (!painted(lobby, able) || !fits(lobby)) return run
   if (old.length > 0 || groups === undefined) return lobby
   const group = new Map(groups.flatMap((ids, step) => ids.map((id) => [id, step] as const)))
@@ -455,6 +460,17 @@ const startedFree = (
   const steps = raw.map((step) => rank.get(step) ?? 0)
   return { ...lobby, steps, startsAt: now + captureLead(lobby) }
 }
+
+/** The lobby with `members` out of their places and watching it, as when stepping back to watch. */
+const watchedInstead = (
+  run: CaptureRun,
+  members: readonly CaptureMember[],
+  now: number,
+): CaptureRun =>
+  members.reduce((next, { sessionId, painter, client }) => {
+    const left = leaveCapture(next, sessionId, now)
+    return watchedBy(left, { sessionId, painter, ...(client ? { client } : {}) })
+  }, run)
 
 /**
  * Whether a draft or Ready report is about where `member` sits now: sent in this lobby, on its

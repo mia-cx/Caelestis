@@ -45,9 +45,8 @@ import { isWorkIdentity } from './work.js'
 
 /** The most painters a lobby plans its wall for, and the most anchor guards it sets. */
 export const MAX_CAPTURE_PAINTERS = 64
-/** The widest and tallest box a line's pixels may span, and its largest area, in pixels. */
-export const MAX_CAPTURE_LINE_SPAN = 1_024
-export const MAX_CAPTURE_LINE_AREA = 1 << 20
+/** The widest and tallest box a line's pixels may span, in pixels: the whole event arena. */
+export const MAX_CAPTURE_LINE_SPAN = 2_048
 /** Pixels in one leg: a painter's full charges in the territory event. */
 export const MAX_CAPTURE_LINE_PIXELS = 60
 /** Pixels in a locked wall: the most a full plan paints. */
@@ -782,7 +781,8 @@ export const captureCoordinatorIndex = (run: CaptureRun): number =>
  */
 export const isCompactCaptureLine = (
   line: readonly number[],
-  area = MAX_CAPTURE_LINE_AREA,
+  span = MAX_CAPTURE_LINE_SPAN,
+  area = span * span,
 ): boolean => {
   if (line.length === 0) return true
   let minX = Number.POSITIVE_INFINITY
@@ -799,7 +799,7 @@ export const isCompactCaptureLine = (
   }
   const w = maxX - minX + 1
   const h = maxY - minY + 1
-  return w <= MAX_CAPTURE_LINE_SPAN && h <= MAX_CAPTURE_LINE_SPAN && w * h <= area
+  return w <= span && h <= span && w * h <= area
 }
 
 /**

@@ -667,6 +667,7 @@ export const ServerInfo = Schema.Struct({
   liveTileOffers: Schema.optionalKey(Schema.Literal(1)),
   presence: Schema.optionalKey(Schema.Literal(1)),
   capture: Schema.optionalKey(Schema.Literal(1)),
+  capturePainters: Schema.optionalKey(integerBetween(1, MAX_CAPTURE_PAINTERS)),
   livePaintParts: Schema.optionalKey(Schema.Literal(1)),
   discordInviteUrl: Schema.optionalKey(DiscordInviteUrl),
   version: Schema.optionalKey(boundedString(64)),

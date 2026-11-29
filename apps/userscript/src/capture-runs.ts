@@ -1248,7 +1248,7 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     named: views.length > 1,
     server: run === null ? null : currentLabel(view),
     painters: run?.painters ?? saved.painters,
-    maxPainters: MAX_CAPTURE_PAINTERS,
+    maxPainters: paintersOn(view.server),
     guards: run === null ? 0 : captureGuardCount(run),
     maxGuards: run === null ? 0 : maxCaptureGuards(run),
     staggerMs: run?.staggerMs ?? saved.staggerMs,
@@ -1432,7 +1432,12 @@ const handleIntent = (intent: CaptureRunIntent): void => {
               : "Caelestis hasn't read your event team yet. Paint one pixel in the arena, then try again."
           else {
             primeCaptureAudio()
-            sendCapture(chosen.server, { type: 'capture-new', ...savedLobbySettings() })
+            // Settings saved on a server that plans for more painters than this one fit it.
+            const saved = savedLobbySettings()
+            const most = paintersOn(chosen.server)
+            const painters = Math.min(saved.painters, most)
+            const guards = Math.min(saved.guards, most)
+            sendCapture(chosen.server, { type: 'capture-new', ...saved, painters, guards })
           }
         })
         .catch(() => {
@@ -1658,6 +1663,13 @@ const choosePlanMode = (mode: CapturePlanMode): void => {
  * change to the planning size drops the proposals planned for the old one, which the lobby would
  * refuse to lock in.
  */
+
+/** Painters a lobby on servers before backend 1.9 plans for at most. */
+const NARROW_PAINTERS = 16
+
+/** The most painters a lobby on `server` plans for, as it advertises; 16 before backend 1.9. */
+const paintersOn = (server: ServerConnection): number =>
+  Math.min(MAX_CAPTURE_PAINTERS, server.info?.capturePainters ?? NARROW_PAINTERS)
 
 const changeSettings = (view: Shown, change: Partial<CaptureSettings>): void => {
   if (view.run === null) return

@@ -26,7 +26,7 @@ import {
   normaliseCaptureSettings,
 } from './capture-run.js'
 import { MAX_PRESENCE_MESSAGE_CODE_UNITS } from './presence.js'
-import { CAPTURE_ANCHOR_INSET } from './territory.js'
+import { borderBoxPlanner, CAPTURE_ANCHOR_INSET, NO_TEAM } from './territory.js'
 import { WORLD_PIXELS } from './tiles.js'
 
 const member = (id: number, drafted = 0) => ({
@@ -284,7 +284,7 @@ it("tells why a lock-in is past the wire's bounds, as the lobby's own check deci
   expect(captureLockLimit(long, [])).toEqual({ over: 4, spread: false })
   expect(locked(long)).toBe(false)
   // Few pixels, but spread over a box past the compact bounds; a guard zone counts the same.
-  const spread = [0, 0, 1_100, 0]
+  const spread = [0, 0, 2_100, 0]
   expect(captureLockLimit(spread, [])).toEqual({ over: 0, spread: true })
   expect(locked(spread)).toBe(false)
   expect(captureLockLimit([0, 0], [spread])).toEqual({ over: 0, spread: true })
@@ -313,7 +313,7 @@ it('decodes a spur in place of a wall, never beside one', () => {
   const run: CaptureRun = { ...lobby(40, [0, 0]), wall: null, spur: wall(40), recess: [3, 0] }
   expect(decodeCaptureRun(JSON.parse(JSON.stringify(run)))).toEqual(run)
   expect(decodeCaptureRun({ ...run, wall: wall(40) })).toBeNull()
-  expect(decodeCaptureRun({ ...run, spur: [0, 0, 1_100, 0] })).toBeNull()
+  expect(decodeCaptureRun({ ...run, spur: [0, 0, 2_100, 0] })).toBeNull()
 })
 
 it('decodes who waits for the next lock-in, up to the most members a lobby holds', () => {
@@ -369,4 +369,22 @@ describe('normaliseCaptureSettings', () => {
     // Saved before the inset was a setting: the default depth.
     expect(normaliseCaptureSettings({}).anchorInset).toBe(3)
   })
+})
+
+it('plans a wall for the most painters that a lock-in carries', () => {
+  // A team holding the arena's lower half, planning out from the middle of its border.
+  const size = 2_000
+  const owner = new Uint8Array(size * size).fill(NO_TEAM)
+  owner.fill(2, (size / 2) * size)
+  const [plan] = borderBoxPlanner({
+    map: { size, owner },
+    team: 2,
+    painters: MAX_CAPTURE_PAINTERS,
+    guards: 0,
+    charges: MAX_CAPTURE_LINE_PIXELS,
+    focus: { x: size / 2, y: size / 2 - 10 },
+  })
+  const wall = (plan?.wall ?? []).flatMap(({ x, y }) => [x, y])
+  expect(wall.length / 2).toBeGreaterThan((MAX_CAPTURE_PAINTERS / 2) * MAX_CAPTURE_LINE_PIXELS)
+  expect(captureLockLimit(wall, [])).toEqual({ over: 0, spread: false })
 })

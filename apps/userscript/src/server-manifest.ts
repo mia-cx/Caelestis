@@ -31,6 +31,8 @@ export interface ServerInfo {
   readonly presence?: 1
   /** Present when presence rooms run capture runs for the territory event. */
   readonly capture?: 1
+  /** On an event server, the most painters a capture lobby plans for; missing before 1.9. */
+  readonly capturePainters?: number
   readonly livePaintParts?: 1
   /** Public presentation an admin configured. See `@caelestis/shared` server branding. */
   readonly discordInviteUrl?: string
@@ -186,6 +188,9 @@ export const parseServerInfo = (value: unknown): ServerInfo | null => {
     ...(value.liveTileOffers === 1 ? { liveTileOffers: 1 as const } : {}),
     ...(value.presence === 1 ? { presence: 1 as const } : {}),
     ...(value.capture === 1 ? { capture: 1 as const } : {}),
+    ...(Number.isSafeInteger(value.capturePainters) && (value.capturePainters as number) > 0
+      ? { capturePainters: value.capturePainters as number }
+      : {}),
     ...(value.livePaintParts === 1 ? { livePaintParts: 1 as const } : {}),
     ...parseServerVersion(value),
     ...parseServerPresentation(value),

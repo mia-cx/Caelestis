@@ -49,6 +49,11 @@ export interface ServerInfo {
    * Wplace's territory event; see `isEventServer`.
    */
   readonly capture?: 1
+  /**
+   * On an event server, the most painters a capture lobby plans for. Missing on a server before
+   * backend 1.9, which plans for 16.
+   */
+  readonly capturePainters?: number
   /** Accepts bounded paint-part transfers on live protocol v2. */
   readonly livePaintParts?: 1
   /** Canonical `https://discord.gg/<code>` the public home page offers as a join action. */
