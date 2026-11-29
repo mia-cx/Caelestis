@@ -71,6 +71,8 @@ interface Attachment extends PresenceConnection {
   readonly captureSpur?: true
   /** The session's tab reads a countdown's steps, as it said with its team. */
   readonly captureSteps?: true
+  /** The session's tab reads lobbies past 16 painters, as it said with its team. */
+  readonly captureWide?: true
   /**
    * On an event server, the round trip to Wplace the session last sent (`capture-rtt`) and when it
    * arrived, for ordering a lobby by latency while it is fresh (`LATENCY_FRESH_MS`). Kept on the
@@ -297,6 +299,7 @@ export class PresenceCoordinator<Client> {
                 readies: held.captureReady === true,
                 spurs: held.captureSpur === true,
                 steps: held.captureSteps === true,
+                wide: held.captureWide === true,
                 ...(fresh ? { wplaceRttMs } : {}),
               },
             ]
@@ -308,14 +311,17 @@ export class PresenceCoordinator<Client> {
       else await this.state.storage.put(captureKey(team), updated)
       for (const run of newlyStarted(runs, updated))
         console.info(JSON.stringify(captureStartLog(run)))
-      const payload = JSON.stringify({
-        type: 'capture-runs',
-        runs: sentCaptures(updated),
-      } satisfies PresenceServerEvent)
+      const encode = (wide: boolean) =>
+        JSON.stringify({
+          type: 'capture-runs',
+          runs: sentCaptures(updated, wide),
+        } satisfies PresenceServerEvent)
+      const payloads = { wide: encode(true), narrow: encode(false) }
       // Recipients are read after the write: a session that switched team meanwhile has already
       // been sent its new team's lobbies and must not get these.
       for (const { socket, held } of this.sessionsOpen())
-        if (held.team === team) this.sendEncoded(socket, payload)
+        if (held.team === team)
+          this.sendEncoded(socket, held.captureWide === true ? payloads.wide : payloads.narrow)
       return updated
     })
     // A failed write keeps the run as it was, so the next change starts from what is stored.
@@ -970,6 +976,7 @@ export class PresenceCoordinator<Client> {
       ...(this.eventServer && event.captureReady === true ? { captureReady: true as const } : {}),
       ...(this.eventServer && event.captureSpur === true ? { captureSpur: true as const } : {}),
       ...(this.eventServer && event.captureSteps === true ? { captureSteps: true as const } : {}),
+      ...(this.eventServer && event.captureWide === true ? { captureWide: true as const } : {}),
       lastSeenAt: now,
     } satisfies Attachment
     socket.serializeAttachment(updated)
@@ -984,7 +991,8 @@ export class PresenceCoordinator<Client> {
         if (socket.readyState !== 1) return
         const held = attachmentOf(socket)
         if (held === null || held.closed || held.team !== team) return
-        this.send({ socket, held }, { type: 'capture-runs', runs: sentCaptures(runs) })
+        const runsFor = sentCaptures(runs, held.captureWide === true)
+        this.send({ socket, held }, { type: 'capture-runs', runs: runsFor })
       })
     }
     this.dirty.add(attachment.sessionId)

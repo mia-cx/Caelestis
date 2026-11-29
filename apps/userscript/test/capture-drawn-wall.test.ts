@@ -407,11 +407,23 @@ it("won't lock in the last drawing's wall until the redrawn one is planned", {
 it('says how far a drawn wall runs past what a lock-in carries, however many join', {
   timeout: ARENA_WORK_MS,
 }, async () => {
-  // Seventeen painters have the charges for 977 pixels; a lock-in carries 960.
-  await hosting(17)
-  await draw(world([100, BORDER], [100, BORDER + 480], [110, BORDER + 480], [110, BORDER]))
+  // Sixty-five painters have the charges for 3,877 pixels; a lock-in carries 3,840.
+  await hosting(65)
+  const deep = BORDER + 960
+  await draw(
+    world(
+      [100, BORDER],
+      [100, deep],
+      [110, deep],
+      [110, BORDER],
+      [120, BORDER],
+      [120, deep],
+      [130, deep],
+      [130, BORDER],
+    ),
+  )
   await planned()
-  expect(card().model?.proposals[0]).toMatchObject({ needs: 0, refused: 0, over: 17 })
+  expect(card().model?.proposals[0]).toMatchObject({ needs: 0, refused: 0, over: 37 })
 })
 
 it('keeps the drawn wall while the map is centred off the arena', {

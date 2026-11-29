@@ -44,10 +44,10 @@ import { isWorkIdentity } from './work.js'
  */
 
 /** The most painters a lobby plans its wall for, and the most anchor guards it sets. */
-export const MAX_CAPTURE_PAINTERS = 16
+export const MAX_CAPTURE_PAINTERS = 64
 /** The widest and tallest box a line's pixels may span, and its largest area, in pixels. */
 export const MAX_CAPTURE_LINE_SPAN = 1_024
-export const MAX_CAPTURE_LINE_AREA = 1 << 18
+export const MAX_CAPTURE_LINE_AREA = 1 << 20
 /** Pixels in one leg: a painter's full charges in the territory event. */
 export const MAX_CAPTURE_LINE_PIXELS = 60
 /** Pixels in a locked wall: the most a full plan paints. */
@@ -780,7 +780,10 @@ export const captureCoordinatorIndex = (run: CaptureRun): number =>
  * but a wall or a lone guard's zone spans both ends, so the bound is on the box's sides and area
  * rather than the line's length. It caps what a client allocates to draw a line from a server.
  */
-export const isCompactCaptureLine = (line: readonly number[]): boolean => {
+export const isCompactCaptureLine = (
+  line: readonly number[],
+  area = MAX_CAPTURE_LINE_AREA,
+): boolean => {
   if (line.length === 0) return true
   let minX = Number.POSITIVE_INFINITY
   let minY = Number.POSITIVE_INFINITY
@@ -796,7 +799,7 @@ export const isCompactCaptureLine = (line: readonly number[]): boolean => {
   }
   const w = maxX - minX + 1
   const h = maxY - minY + 1
-  return w <= MAX_CAPTURE_LINE_SPAN && h <= MAX_CAPTURE_LINE_SPAN && w * h <= MAX_CAPTURE_LINE_AREA
+  return w <= MAX_CAPTURE_LINE_SPAN && h <= MAX_CAPTURE_LINE_SPAN && w * h <= area
 }
 
 /**

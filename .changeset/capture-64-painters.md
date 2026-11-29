@@ -1,0 +1,6 @@
+---
+'@caelestis/userscript': patch
+'@caelestis/backend': patch
+---
+
+Capture lobbies plan walls for up to 64 painters, and Caelestis 1.9.1 or older sees only lobbies of 16 or fewer.

@@ -64,6 +64,7 @@ const owner = (id: number, client = `browser${id}`, readies = false): CaptureSea
   readies,
   spurs: true,
   steps: true,
+  wide: true,
 })
 
 /** `actor(id)` from a tab that said, with its team, that it has a Ready button. */
@@ -1894,5 +1895,24 @@ describe('a countdown with no wall', () => {
     expect(only(next).startsAt).toBeNull()
     expect(only(next).steps).toBeUndefined()
     expect(decodeCaptureRun(only(runs))?.steps).toEqual(only(runs).steps)
+  })
+})
+
+describe('a lobby past 16 painters', () => {
+  // Userscript 1.9.1 and older refuse a whole list of lobbies over one past their bounds.
+  const wide = () => apply(opened([2, 3]), { type: 'capture-settings', painters: 20 })
+
+  it('is sent only to tabs that read it', () => {
+    const runs = [...wide(), ...opened([4])]
+    expect(sentCaptures(runs).map(({ painters }) => painters)).toEqual([20, 3])
+    expect(sentCaptures(runs, false).map(({ painters }) => painters)).toEqual([3])
+  })
+
+  it('moves a tab that can’t read it to watching', () => {
+    const runs = wide()
+    const old = new Map([...online([1, 3]), ['s2', { ...owner(2), wide: false }] as const])
+    const kept = connectedCaptures(runs, old)
+    expect(order(kept)).toEqual([3, 1])
+    expect(captureWatching(only(kept)).map(({ sessionId }) => sessionId)).toEqual(['s2'])
   })
 })

@@ -459,6 +459,9 @@ export const PresenceClientEvent = Schema.Union([
     // Sent with the team by a tab that reads a countdown's steps, so the server keeps this
     // session's place when one starts with no wall. A server that predates it drops the key.
     captureSteps: Schema.optionalKey(Schema.Literal(true)),
+    // Sent with the team by a tab that reads lobbies past 16 painters, so the server sends it
+    // every lobby. A server that predates it drops the key.
+    captureWide: Schema.optionalKey(Schema.Literal(true)),
   }),
 ])
 

@@ -323,7 +323,12 @@ const channels = (connection: Connection, at: number) => {
 
 /** Send whatever changed and is due; wait for whatever changed but is not due yet. */
 /** Said with the team: this tab's capture lobby card has a Ready button, and it reads a spur. */
-const CAPTURE_SUPPORT = { captureReady: true, captureSpur: true, captureSteps: true } as const
+const CAPTURE_SUPPORT = {
+  captureReady: true,
+  captureSpur: true,
+  captureSteps: true,
+  captureWide: true,
+} as const
 
 const flush = (connection: Connection): void => {
   connection.flushTimer = null

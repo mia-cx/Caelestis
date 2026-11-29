@@ -46,9 +46,9 @@ export const PRESENCE_INTEREST_PADDING = 1_000
 export const MAX_PRESENCE_MASK_BITS = 32_768
 /**
  * The longest message a presence socket takes. The largest is a capture lock-in: a full wall and
- * 16 guard zones as large as the wire allows, 1,920 world pixels of up to seven digits each.
+ * 64 guard zones as large as the wire allows, 7,680 world pixels of up to seven digits each.
  */
-export const MAX_PRESENCE_MESSAGE_CODE_UNITS = 32 * 1024
+export const MAX_PRESENCE_MESSAGE_CODE_UNITS = 128 * 1024
 export const MAX_PRESENCE_SUBSCRIBERS = 2_048
 export const MAX_PRESENCE_SUBSCRIBERS_PER_CLIENT = 4
 /**
@@ -111,6 +111,12 @@ export interface PresenceUpdate {
    * its place in a countdown started with no wall only if it said so.
    */
   readonly captureSteps?: true
+  /**
+   * Sent with `team` by a tab that reads lobbies past userscript 1.9.1's bounds: more than 16
+   * painters or guards, or a wall past 960 pixels. The server sends a session that never says so
+   * only the lobbies within them, since such a tab drops every lobby over one it can't read.
+   */
+  readonly captureWide?: true
 }
 
 export type PresenceClientEvent =
