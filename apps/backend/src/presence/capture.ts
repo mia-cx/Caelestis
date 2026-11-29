@@ -44,8 +44,6 @@ export interface CaptureActor {
   readonly client: string
   /** The session's tab has a Ready button, as it said with its team (`captureReady`). */
   readonly readies?: boolean
-  /** The session's tab reads a spur, as it said with its team (`captureSpur`). */
-  readonly spurs?: boolean
 }
 
 /**
@@ -63,12 +61,18 @@ export interface CaptureSeatOwner {
 }
 
 /**
- * Whether a session's tab can hold a place in `run`. A tab that predates spurs sees a lobby with
- * one locked in as still choosing, with no leg, zone or Ready button to act on, so it holds no
- * place in one: Lock in, a switch and a takeover all leave it out.
+ * The connected sessions whose tabs can hold a place in `run`: all of them, but in a lobby with a
+ * spur locked in only those that read one. A tab that predates spurs sees such a lobby still
+ * choosing, with no leg, zone or Ready button to act on, so there it holds a place no more than a
+ * session that is gone, and `connectedCaptures` moves it to watching.
  */
-const holdsPlace = (run: CaptureRun, spurs: boolean | undefined): boolean =>
-  run.spur === undefined || spurs === true
+const holders = (
+  run: CaptureRun,
+  connected: ReadonlyMap<string, CaptureSeatOwner>,
+): ReadonlyMap<string, CaptureSeatOwner> =>
+  run.spur === undefined
+    ? connected
+    : new Map([...connected].filter(([, { spurs }]) => spurs === true))
 
 type RunEvent = Exclude<
   CaptureClientEvent,
@@ -149,7 +153,6 @@ export const applyCaptureEvent = (
     const everyone = captureEveryone(target)
     const place = placeOf(target, actor.painter.wplaceUserId)
     if (place !== -1 && everyone[place]?.client !== actor.client) return runs
-    if (place !== -1 && !holdsPlace(target, actor.spurs)) return runs
     // Nobody new joins once the countdown starts, nor a lobby as full as the wire allows: clients
     // refuse a lobby with more members than that.
     if (place === -1 && (target.startsAt !== null || everyone.length >= MAX_CAPTURE_MEMBERS))
@@ -355,8 +358,7 @@ const applyOwnEvent = (
       if (
         anchorInset !== captureAnchorInset(run) ||
         guardZones.length !== captureGuardCount(next) ||
-        captureShortfall(pixels.length / 2, capturePainterCount(next)) > 0 ||
-        !next.members.every(({ sessionId }) => holdsPlace(next, connected.get(sessionId)?.spurs))
+        captureShortfall(pixels.length / 2, capturePainterCount(next)) > 0
       )
         return run
       return recut(next)
@@ -364,7 +366,7 @@ const applyOwnEvent = (
     case 'capture-unlock':
       return captureWall(run) === null ? run : unlocked(run)
     case 'capture-switch':
-      return switched(run, event.member, event.waiting, sessionId, connected)
+      return switched(run, event.member, event.waiting, sessionId)
     case 'capture-go':
       // Members report what they drafted, so this holds honest clients to the wall; a client that
       // lies about its draft can still start short.
@@ -516,16 +518,9 @@ const withoutMembers = (run: CaptureRun, gone: (member: CaptureMember) => boolea
  * place takes their spot among those waiting, so switching back undoes it; an empty place's
  * painter has gone. Nobody else's leg, draft, Ready or order changes, and the cut stays, so their
  * reports still count. Nobody switches out of a place they hold themselves, as nobody acts on
- * their own row. The same object without a locked wall, or without both painters, or when the
- * waiting painter's tab can't hold the place (`holdsPlace`).
+ * their own row. The same object without a locked wall, or without both painters.
  */
-const switched = (
-  run: CaptureRun,
-  member: string,
-  waiting: string,
-  by: string,
-  connected: ReadonlyMap<string, CaptureSeatOwner>,
-): CaptureRun => {
+const switched = (run: CaptureRun, member: string, waiting: string, by: string): CaptureRun => {
   const seat = run.members.findIndex(({ sessionId }) => sessionId === member)
   const spot = (run.waiting ?? []).findIndex(({ sessionId }) => sessionId === waiting)
   const outgoing = run.members[seat]
@@ -534,8 +529,7 @@ const switched = (
     captureWall(run) === null ||
     outgoing === undefined ||
     incoming === undefined ||
-    (outgoing.sessionId === by && outgoing.left !== true) ||
-    !holdsPlace(run, connected.get(incoming.sessionId)?.spurs)
+    (outgoing.sessionId === by && outgoing.left !== true)
   )
     return run
   const members = run.members.with(seat, seatedAgain(undrafted(incoming)))
@@ -633,9 +627,10 @@ export const leaveCaptures = (
 /**
  * The lobbies with each place whose session is gone handed to a connected session of the same
  * painter, from the same browser, that is in no lobby: a painter whose socket reconnected, or whose
- * old socket only closed after they did, keeps their leg and slot. A watcher's spot passes the
- * same way, once no place wants that session. The same array when nobody comes back. `connected`
- * holds each connected session's owner.
+ * old socket only closed after they did, keeps their leg and slot. A place whose session can't
+ * hold it (`holders`) counts as gone, and passes only to a session that can. A watcher's spot
+ * passes the same way, once no place wants that session. The same array when nobody comes back.
+ * `connected` holds each connected session's owner.
  */
 export const reseatCaptures = (
   runs: readonly CaptureRun[],
@@ -650,41 +645,42 @@ export const reseatCaptures = (
     ]),
   )
   const owner = (painter: WplaceUserId, client: string | undefined) => `${painter}:${client}`
-  // Per painter and browser, a connected session in no lobby yet: the latest, if several.
-  const spare = new Map<string, string>()
-  for (const [sessionId, { painter, client }] of connected)
-    if (!seated.has(sessionId)) spare.set(owner(painter, client), sessionId)
+  // Per painter and browser, the connected sessions in no lobby yet, oldest first.
+  const spare = new Map<string, string[]>()
+  for (const [sessionId, { painter, client }] of connected) {
+    const key = owner(painter, client)
+    if (!seated.has(sessionId)) spare.set(key, [...(spare.get(key) ?? []), sessionId])
+  }
   if (spare.size === 0) return runs
   let changed = false
   /**
-   * The session from the same browser to hand a gone session's spot to, if there is one and it
-   * can take it.
+   * The latest session from the same browser among `able` to hand a spot to, if its session isn't
+   * among them.
    */
   const handTo = (
     { sessionId, painter, client }: CaptureWatcher,
-    takes: (session: string) => boolean = () => true,
+    able: ReadonlyMap<string, CaptureSeatOwner>,
   ): string | undefined => {
-    const key = owner(painter.wplaceUserId, client)
-    const session = spare.get(key)
-    if (client === undefined || connected.has(sessionId) || !session || !takes(session))
-      return undefined
-    spare.delete(key)
+    const sessions = spare.get(owner(painter.wplaceUserId, client)) ?? []
+    const session = sessions.findLast((spareId) => able.has(spareId))
+    if (client === undefined || able.has(sessionId) || session === undefined) return undefined
+    sessions.splice(sessions.indexOf(session), 1)
     changed = true
     return session
   }
-  const placed = runs.map((before) =>
-    captureEveryone(before).reduce((run, member, place) => {
-      const takes = (session: string) => holdsPlace(run, connected.get(session)?.spurs)
-      const session = member.left === true ? undefined : handTo(member, takes)
+  const placed = runs.map((before) => {
+    const able = holders(before, connected)
+    return captureEveryone(before).reduce((run, member, place) => {
+      const session = member.left === true ? undefined : handTo(member, able)
       return session === undefined
         ? run
         : reseated(run, place, session, connected.get(session)?.readies === true)
-    }, before),
-  )
+    }, before)
+  })
   const back = placed.map((run) => {
     const watching = captureWatching(run)
     const handed = watching.map((watcher) => {
-      const session = handTo(watcher)
+      const session = handTo(watcher, connected)
       return session === undefined ? watcher : { ...watcher, sessionId: session }
     })
     return handed.every((watcher, index) => watcher === watching[index])
@@ -701,6 +697,11 @@ export const reseatCaptures = (
  * disconnected during a countdown kept their place until it ended, and must not carry into the next
  * round. A started lobby keeps them, so its host passes to the longest-standing connected member.
  * Watchers never keep a lobby open, and one whose session is gone goes at any time.
+ *
+ * Every change to a team's lobbies ends here, so this is also where a lobby with a spur locked in
+ * keeps tabs that predate spurs out of its places: such a session counts as gone (`holders`), and
+ * once out of its place or spot it watches instead. A spur none of its connected painters can hold
+ * goes back to choosing, so the lobby keeps them.
  */
 export const connectedCaptures = (
   runs: readonly CaptureRun[],
@@ -708,19 +709,33 @@ export const connectedCaptures = (
 ): readonly CaptureRun[] => {
   const back = reseatCaptures(runs, connected)
   let changed = back !== runs
-  const gone = ({ sessionId, left }: CaptureMember) => left !== true && !connected.has(sessionId)
-  const kept = back.flatMap((run) => {
-    const everyone = captureEveryone(run)
-    if (!painted(run, connected)) {
+  const kept = back.flatMap((placed, index) => {
+    if (!painted(placed, connected)) {
       changed = true
       return []
     }
-    const painting = run.startsAt !== null || !everyone.some(gone) ? run : withoutMembers(run, gone)
-    const watching = captureWatching(painting)
+    const run =
+      placed.startsAt === null && !painted(placed, holders(placed, connected))
+        ? unlocked(placed)
+        : placed
+    const able = holders(run, connected)
+    const gone = ({ sessionId, left }: CaptureMember) => left !== true && !able.has(sessionId)
+    const painting =
+      run.startsAt !== null || !captureEveryone(run).some(gone) ? run : withoutMembers(run, gone)
+    // Those connected that lost their place or spot to `holders`, from before the reseat.
+    const out = captureEveryone(runs[index] ?? run).filter(
+      (member) =>
+        gone(member) && connected.has(member.sessionId) && !memberOf(painting, member.sessionId),
+    )
+    const moved = out.reduce((lobby, { sessionId, painter, client }) => {
+      const watched = watchedBy(lobby, { sessionId, painter, ...(client ? { client } : {}) })
+      return fits(watched) ? watched : lobby
+    }, painting)
+    const watching = captureWatching(moved)
     const watched = watching.filter(({ sessionId }) => connected.has(sessionId))
-    const trimmed = watched.length === watching.length ? painting : withWatching(painting, watched)
-    const next = hosted(trimmed, ({ sessionId }) => connected.has(sessionId))
-    if (next !== run) changed = true
+    const trimmed = watched.length === watching.length ? moved : withWatching(moved, watched)
+    const next = hosted(trimmed, ({ sessionId }) => able.has(sessionId))
+    if (next !== placed) changed = true
     return [next]
   })
   return changed ? kept : runs

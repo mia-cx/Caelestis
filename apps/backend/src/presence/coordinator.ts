@@ -921,7 +921,6 @@ export class PresenceCoordinator<Client> {
         team,
         client: attachment.clientHash,
         readies: attachment.captureReady === true,
-        spurs: attachment.captureSpur === true,
       }
       this.updateCapture(team, (runs, connected) =>
         applyCaptureEvent(runs, event, actor, Date.now(), uuidV7, connected),

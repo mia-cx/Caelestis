@@ -49,7 +49,6 @@ const actor = (id: number, scope: Scope = 'report') => ({
   scope,
   team: 2 as const,
   client: `browser${id}`,
-  spurs: true,
 })
 
 /** The same painter as `actor(id)` on another socket of the same browser: a tab, or a reconnect. */
@@ -89,7 +88,7 @@ const apply = (
   event: Event,
   by: CaptureActor = actor(COORDINATOR),
   now = 0,
-  connected = allOnline(runs, by),
+  connected: ReadonlyMap<string, CaptureSeatOwner> = allOnline(runs, by),
 ) => applyCaptureEvent(runs, event, by, now, () => `run${++ids}`, connected)
 
 /** One lobby the coordinator opened, joined by `joiners` in that order, then given its guards. */
@@ -1705,44 +1704,68 @@ describe('a tab on userscript 1.8.5', () => {
     expect(latest.captureReady(old)).toBe(false)
   })
 
-  it('holds no place in a spur, which it sees as still choosing, by lock-in, switch or takeover', () => {
-    // Painter 3's tab, and painter 2's second one, predate spurs; every other tab reads one.
-    const old = { ...actor(3), spurs: false }
-    const oldAgain = { ...again(2), spurs: false }
-    const connected = (runs: readonly CaptureRun[], ...extra: [string, CaptureSeatOwner][]) =>
-      new Map([
-        ...[...allOnline(runs, actor(COORDINATOR))].map(
-          ([session, held]) =>
-            [session, held.painter === 3 ? { ...held, spurs: false } : held] as const,
-        ),
-        ...extra,
-      ])
-    const spur: Event = {
+  describe('in a lobby with a spur locked in, which it sees as still choosing', () => {
+    const spur = (pixels: number): Event => ({
       type: 'capture-lock',
-      spur: wall(40),
+      spur: wall(pixels),
       guardZones: [],
       anchorInset: 3,
       recess: [3, 0],
-    }
-    // Lock in refuses a spur while painter 3 holds a place, and takes a two-ended wall as ever.
-    const choosing = opened([2, 3])
-    expect(apply(choosing, spur, actor(COORDINATOR), 0, connected(choosing))).toBe(choosing)
-    expect(
-      only(apply(choosing, lock(40), actor(COORDINATOR), 0, connected(choosing))).wall,
-    ).toEqual(wall(40))
-    // Locked in without them, painter 3 joins and waits, and the host can't switch them in.
-    const locked = apply(opened([2]), spur)
-    const waits = join(locked, old)
-    expect(waiting(waits)).toEqual([3])
-    expect(apply(waits, switching(2, 3), actor(COORDINATOR), 0, connected(waits))).toBe(waits)
-    // Painter 2's old tab takes over their place neither by joining nor by reconnecting.
-    expect(apply(locked, { type: 'capture-join', run: only(locked).id }, oldAgain)).toBe(locked)
-    const reconnected = (spurs: boolean) =>
-      captureEveryone(
-        only(connectedCaptures(locked, online([1], ['s2b', { ...owner(2), spurs }]))),
-      ).map(({ sessionId }) => sessionId)
-    expect(reconnected(false)).not.toContain('s2b')
-    expect(reconnected(true)).toContain('s2b')
+    })
+    const old = (id: number, session = `s${id}`) =>
+      [session, { ...owner(id), spurs: false }] as const
+    /** One change, then the lobbies as the room stores them after it, with `connected` open. */
+    const settle = (
+      runs: readonly CaptureRun[],
+      event: Event,
+      by: CaptureActor,
+      connected: ReadonlyMap<string, CaptureSeatOwner>,
+    ) => connectedCaptures(apply(runs, event, by, 0, connected), connected)
+    const sessions = (runs: readonly CaptureRun[]) =>
+      captureEveryone(only(runs))
+        .filter(({ left }) => left !== true)
+        .map(({ sessionId }) => sessionId)
+
+    it('watches once Lock in takes the spur, its place left for the host to fill', () => {
+      const connected = online([1, 2], old(3))
+      const runs = settle(opened([2, 3]), spur(40), actor(COORDINATOR), connected)
+      expect(only(runs).spur).toEqual(wall(40))
+      expect(watchers(runs)).toEqual([3])
+      expect(sessions(runs)).toEqual(['s2', 's1'])
+      expect(captureVacant(only(runs))).toBe(true)
+      // A two-ended wall seats them as ever.
+      const walled = settle(opened([2, 3]), lock(40), actor(COORDINATOR), connected)
+      expect(sessions(walled)).toContain('s3')
+    })
+
+    it('watches rather than waits, so a re-order gives it no leg', () => {
+      const connected = online([1, 2, 3], old(4))
+      let runs = connectedCaptures(apply(opened([2, 3]), spur(120)), connected)
+      runs = settle(runs, { type: 'capture-join', run: only(runs).id }, actor(4), connected)
+      expect(waiting(runs)).toEqual([])
+      expect(watchers(runs)).toEqual([4])
+      runs = settle(runs, { type: 'capture-move', member: 's2', by: 1 }, actor(1), connected)
+      expect(only(runs).spur).toEqual(wall(120))
+      expect(sessions(runs)).not.toContain('s4')
+      expect(legs(runs).every((pixels) => pixels > 0)).toBe(true)
+    })
+
+    it('hands a place to the browser’s tab that reads a spur, never its old one', () => {
+      const locked = connectedCaptures(apply(opened([2]), spur(40)), online([1, 2]))
+      // Painter 2's socket is gone, and their browser has two tabs open, the old one opened last.
+      const reconnected = connectedCaptures(locked, online([1], ['s2b', owner(2)], old(2, 's2c')))
+      expect(sessions(reconnected)).toContain('s2b')
+      // Their old tab joins, taking over the place, which goes back to the tab that reads a spur.
+      const connected = online([1, 2], old(2, 's2c'))
+      const joined = settle(
+        locked,
+        { type: 'capture-join', run: only(locked).id },
+        { ...again(2), sessionId: 's2c' },
+        connected,
+      )
+      expect(sessions(joined)).toEqual(['s2', 's1'])
+      expect(captureWatching(only(joined)).map(({ sessionId }) => sessionId)).toEqual(['s2c'])
+    })
   })
 
   it('decodes a lobby ordered by latency, in the server’s order', () => {
