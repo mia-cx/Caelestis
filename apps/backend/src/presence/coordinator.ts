@@ -69,6 +69,8 @@ interface Attachment extends PresenceConnection {
   readonly captureReady?: true
   /** The session's tab reads a spur, as it said with its team. */
   readonly captureSpur?: true
+  /** The session's tab reads a countdown's steps, as it said with its team. */
+  readonly captureSteps?: true
   /**
    * On an event server, the round trip to Wplace the session last sent (`capture-rtt`) and when it
    * arrived, for ordering a lobby by latency while it is fresh (`LATENCY_FRESH_MS`). Kept on the
@@ -294,6 +296,7 @@ export class PresenceCoordinator<Client> {
                 client: held.clientHash,
                 readies: held.captureReady === true,
                 spurs: held.captureSpur === true,
+                steps: held.captureSteps === true,
                 ...(fresh ? { wplaceRttMs } : {}),
               },
             ]
@@ -963,9 +966,10 @@ export class PresenceCoordinator<Client> {
         : { quickClaims: quickClaims.map(({ x, y, w, h }) => [x, y, w, h] as const) }),
       ...(team === undefined ? {} : { team }),
       // Set before the reseat below, so a place this session takes over knows it has the button
-      // and whether it reads a spur.
+      // and whether it reads a spur and a countdown's steps.
       ...(this.eventServer && event.captureReady === true ? { captureReady: true as const } : {}),
       ...(this.eventServer && event.captureSpur === true ? { captureSpur: true as const } : {}),
+      ...(this.eventServer && event.captureSteps === true ? { captureSteps: true as const } : {}),
       lastSeenAt: now,
     } satisfies Attachment
     socket.serializeAttachment(updated)

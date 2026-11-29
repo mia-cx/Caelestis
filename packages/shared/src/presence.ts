@@ -106,6 +106,11 @@ export interface PresenceUpdate {
    * such a lobby still choosing.
    */
   readonly captureSpur?: true
+  /**
+   * Sent with `team` by a tab that reads `CaptureRun.steps`. It holds for the session, which keeps
+   * its place in a countdown started with no wall only if it said so.
+   */
+  readonly captureSteps?: true
 }
 
 export type PresenceClientEvent =

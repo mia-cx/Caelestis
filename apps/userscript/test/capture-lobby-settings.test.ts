@@ -147,7 +147,7 @@ it('opens every new lobby with the settings its host last chose, after a reload 
   // The team goes first, saying this tab has a Ready button, so the lobby waits for its place,
   // and reads a spur, so the lobby gives it a place in one.
   expect(sent(socket, 'presence-update').filter(({ team }) => team !== undefined)).toEqual([
-    { type: 'presence-update', team: 0, captureReady: true, captureSpur: true },
+    { type: 'presence-update', team: 0, captureReady: true, captureSpur: true, captureSteps: true },
   ])
 })
 

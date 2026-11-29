@@ -611,6 +611,15 @@ describe('whoever runs a lobby', () => {
     expect(intents).toEqual([{ type: 'unlock' }, { type: 'go' }])
   })
 
+  it('starts the countdown without a shape before a lock-in, for whoever runs the lobby', () => {
+    const intents: CaptureRunIntent[] = []
+    const choosing = { ...gathering, locked: false, canStart: true } satisfies CaptureRunModel
+    button(render(choosing, intents), 'Start without a shape')?.click()
+    expect(intents).toEqual([{ type: 'go' }])
+    expect(button(render({ ...choosing, canRun: false }), 'Start without a shape')).toBeNull()
+    expect(button(render(gathering), 'Start without a shape')).toBeNull()
+  })
+
   it('offers the host the next shape once the capture has finished, and painters not', () => {
     const intents: CaptureRunIntent[] = []
     const finished = { ...gathering, phase: 'done' } satisfies CaptureRunModel
@@ -714,6 +723,21 @@ describe('whoever runs a lobby', () => {
     expect(button(painter, 'Actions for Ada')).toBeNull()
   })
 
+  it('lets the host take the closing leg back from the closer’s row', async () => {
+    const members = [
+      { ...ada, me: true, hosts: true },
+      { ...bea, me: false, closes: true },
+    ]
+    const intents: CaptureRunIntent[] = []
+    const card = render({ ...gathering, members }, intents)
+    await choose(card, 'Bea', 'Take closing leg')
+    expect(intents).toEqual([{ type: 'closer', id: 'a' }])
+    // A host with no place of their own, watching the lobby, has no leg to take it into.
+    const me = { id: 'me', name: 'Me', colour: 'green', me: true }
+    const watching = render({ ...gathering, members: [ada, members[1] ?? bea], watchers: [me] })
+    expect(await actionsFor(watching, 'Bea')).not.toContain('Take closing leg')
+  })
+
   it('opens a watcher’s own menu from the watcher row, beside the place they left', async () => {
     const wren = { id: 'w', name: 'Wren', colour: 'green', me: false }
     const left = { ...ada, id: 'w', name: 'Wren', drafted: 0, vacant: true }
@@ -764,7 +788,10 @@ describe('whoever runs a lobby', () => {
     const card = render({ ...gathering, members })
     const rows = [...card.querySelectorAll('.members li')]
     expect(rows[0]?.textContent).toContain('Left')
-    expect(rows[0]?.textContent).not.toContain('0/40')
+    // Anyone can draft the leg left behind, so its count shows until the countdown.
+    expect(rows[0]?.textContent).toContain('0/40')
+    const started = render({ ...gathering, phase: 'countdown', members })
+    expect(started.querySelector('.members li')?.textContent).not.toContain('0/40')
     expect(rows[2]?.textContent).toContain('Waiting')
     // The bar counts who is in the lobby: the empty place is nobody.
     expect(card.querySelector('h2 button')?.textContent).toContain('2 painters')
