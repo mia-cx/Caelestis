@@ -425,6 +425,8 @@ export const PresenceClientEvent = Schema.Union([
       boundedArray(boundedArray(PresenceSessionId, MAX_CAPTURE_MEMBERS), MAX_CAPTURE_MEMBERS),
     ),
   }),
+  // A server that predates it drops it.
+  Schema.Struct({ type: Schema.Literal('capture-stop') }),
   Schema.Struct({ type: Schema.Literal('capture-close') }),
   Schema.Struct({ type: Schema.Literal('clock'), sent: Epoch }),
   // A server that predates it drops it, as it drops any event it can't decode.

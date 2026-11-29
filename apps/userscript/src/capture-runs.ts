@@ -1551,6 +1551,9 @@ const handleIntent = (intent: CaptureRunIntent): void => {
         })
       break
     }
+    case 'stop':
+      sendCapture(server, { type: 'capture-stop' })
+      break
     case 'close':
       sendCapture(server, { type: 'capture-close' })
       break

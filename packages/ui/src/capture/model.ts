@@ -270,4 +270,6 @@ export type CaptureRunIntent =
   | { readonly type: 'show-line' }
   /** Start the countdown, with the locked wall or, before a lock-in, without a shape. */
   | { readonly type: 'go' }
+  /** Stop the countdown, back to before Start. */
+  | { readonly type: 'stop' }
   | { readonly type: 'close' }

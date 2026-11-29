@@ -435,6 +435,12 @@ export type CaptureClientEvent =
       readonly cut: number
       readonly groups?: readonly (readonly string[])[]
     }
+  /**
+   * Stop the countdown before the closing leg is painted: the lobby goes back to before Start,
+   * with its wall, legs, drafts and Ready as they were, and a countdown with no wall back to no
+   * shape. A server that predates it drops it.
+   */
+  | { readonly type: 'capture-stop' }
   | { readonly type: 'capture-close' }
   | { readonly type: 'clock'; readonly sent: number }
   /**

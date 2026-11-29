@@ -606,6 +606,7 @@
         {#if model.canRun}
           <span class="end">
             <Button label="Close lobby" kind="danger-ghost" size="small" onclick={() => onIntent({ type: 'close' })} />
+            {#if counting}<Button label="Cancel countdown" size="small" onclick={() => onIntent({ type: 'stop' })} />{/if}
             {#if gathering && model.locked}<Button label="Start countdown" kind="primary" size="small" disabled={!model.canStart} onclick={() => onIntent({ type: 'go' })} />{/if}
             {#if model.phase === 'done'}<Button label="Plan next shape" kind="primary" size="small" onclick={() => onIntent({ type: 'unlock' })} />{/if}
           </span>

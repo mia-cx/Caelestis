@@ -290,6 +290,11 @@ const applyOwnEvent = (
     }
     case 'capture-close':
       return hosting ? null : run
+    case 'capture-stop': {
+      if (!hosting || run.startsAt === null || now > (captureEndsAt(run) ?? 0)) return run
+      const { steps: _, ...stopped } = run
+      return { ...stopped, startsAt: null }
+    }
     // Acting on someone else, at any time; on themselves, members use Leave, watch and join.
     case 'capture-kick':
       return hosting && event.member !== sessionId ? leaveCapture(run, event.member, now) : run

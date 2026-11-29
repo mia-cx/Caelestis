@@ -118,6 +118,8 @@ Administrators can run any lobby they enter, but the list still shows only their
 
 3. Choose **Ready**. A change of legs or a reconnect that takes over a seat clears its readiness. Once the wall is covered, the host chooses **Start countdown**. With **Wait for Ready** on, each eligible painter must also be ready.
 
+   To call it off, the host chooses **Cancel countdown** before the closing leg is painted. The lobby goes back to before the start: the wall, drafts and Ready stay, and the beeps stop. A countdown started without a shape goes back to no shape.
+
    ![Robin’s Ready state in a locked lobby; Start countdown remains disabled while the wall is incomplete.](images/capture/ready.png)
 
 4. Listen for the opening beep and the ticks at 5, 3, 2 and 1 seconds before **your** slot when time allows. Click **Paint** yourself at zero. If Wplace refuses the pixels, your draft stays; click **Paint** again once the preceding step has landed.

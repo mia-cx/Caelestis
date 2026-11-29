@@ -620,6 +620,14 @@ describe('whoever runs a lobby', () => {
     expect(button(render(gathering), 'Start without a shape')).toBeNull()
   })
 
+  it('lets whoever runs the lobby cancel the countdown, and nobody before it starts', () => {
+    const intents: CaptureRunIntent[] = []
+    button(render({ ...counting, canRun: true }, intents), 'Cancel countdown')?.click()
+    expect(intents).toEqual([{ type: 'stop' }])
+    expect(button(render(counting), 'Cancel countdown')).toBeNull()
+    expect(button(render(gathering), 'Cancel countdown')).toBeNull()
+  })
+
   it('offers the host the next shape once the capture has finished, and painters not', () => {
     const intents: CaptureRunIntent[] = []
     const finished = { ...gathering, phase: 'done' } satisfies CaptureRunModel

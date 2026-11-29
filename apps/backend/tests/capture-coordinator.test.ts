@@ -5,6 +5,7 @@ import {
   type CaptureSettings,
   captureAnchorInset,
   captureCoordinatorIndex,
+  captureEndsAt,
   captureEveryone,
   captureGuardCount,
   captureHostIndex,
@@ -1952,5 +1953,37 @@ describe('a lobby past 16 painters', () => {
     const kept = connectedCaptures(runs, old)
     expect(order(kept)).toEqual([3, 1])
     expect(captureWatching(only(kept)).map(({ sessionId }) => sessionId)).toEqual(['s2'])
+  })
+})
+
+describe('cancelling a countdown', () => {
+  const stop = { type: 'capture-stop' } as const
+
+  it('takes the lobby back to before Start, wall, drafts and all, so the host can start again', () => {
+    const ready = draftAll(apply(opened([2, 3]), lock(60)))
+    const started = apply(ready, { type: 'capture-go' })
+    const stopped = apply(started, stop, actor(COORDINATOR), captureEndsAt(only(started)) ?? 0)
+    expect(stopped).toEqual(ready)
+    expect(only(apply(stopped, { type: 'capture-go' }, actor(COORDINATOR), 5_000)).startsAt).toBe(
+      5_000 + CAPTURE_LEAD_MS,
+    )
+  })
+
+  it('takes a countdown with no wall back to no shape', () => {
+    const runs = opened([2])
+    const started = apply(runs, {
+      type: 'capture-go-free',
+      run: only(runs).id,
+      cut: only(runs).cut,
+      groups: [['s1', 's2']],
+    })
+    expect(apply(started, stop)).toEqual(runs)
+  })
+
+  it('is the host’s alone, and only until the closing leg is painted', () => {
+    const started = apply(draftAll(apply(opened([2, 3]), lock(60))), { type: 'capture-go' })
+    expect(apply(started, stop, actor(2))).toBe(started)
+    const end = captureEndsAt(only(started)) ?? 0
+    expect(apply(started, stop, actor(COORDINATOR), end + 1)).toBe(started)
   })
 })
