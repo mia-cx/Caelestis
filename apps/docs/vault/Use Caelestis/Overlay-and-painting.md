@@ -91,8 +91,4 @@ Markers keep the same size on screen as you zoom. These two views show the same 
 
 ## Keyboard controls
 
-Press `Shift+/` to open the keyboard reference. It shows your current bindings for colour navigation, paint drafts, map peeking, overlay visibility, and opacity.
-
-![The keyboard reference with the current bindings.](images/settings/shortcut-reference.png)
-
-Change bindings in [Settings and shortcuts](Settings-and-shortcuts#keyboard-shortcuts). The colour cycling keys and keyboard draft submission have separate [Dangerous settings](Settings-and-shortcuts#dangerous-settings).
+To look up or change a key for painting, peeking at the map or hiding an overlay, see [Keyboard shortcuts](Settings-and-shortcuts#keyboard-shortcuts). The colour cycling keys and keyboard draft submission have separate [Dangerous settings](Settings-and-shortcuts#dangerous-settings).

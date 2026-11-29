@@ -2,20 +2,22 @@
 title: Event servers
 ---
 
-> [!WARNING] Temporary
-> Event servers are only for Wplace's Territory Weekend. This support will be removed after the event ends on Monday, 30 November 2026 at 16:00 UTC.
+Run an event server to give each team its own capture lobbies during Wplace’s Territory Weekend. Region claims are off in event mode.
 
 ## Enable event mode
 
-Set `EVENT_SERVER=true` on the backend, or set `server.eventServer: true` in your [Helm values](Kubernetes-with-Helm). Leave it off for a regular server. An event server advertises `capture: 1` for capture lobbies.
-
-Presence follows the Wplace team each session reports. Painters see only their team's painters; administrators see painters from every team. [Capture lobbies](Territory-event-capture-lobbies) stay within a team, even for administrators. Region claims are off.
+1. Set `EVENT_SERVER=true` in the backend environment, or set `server.eventServer: true` in your [Helm values](Kubernetes-with-Helm). Leave it off for a regular server.
+2. Restart the backend with that configuration. Check its `/v1/server` endpoint under the backend URL: the capabilities include `capture: 1`.
+3. Invite painters. Each session follows the team Wplace reports. Administrators can see painters from every team, but their lobby list still belongs to their own team.
 
 ## Invite painters
 
-[Create a **Report** token](Authentication-and-tokens#create-a-token) in **Settings → Access tokens** under the event server and share it with your painters. You can share one report token across teams; no token is bound to a team.
+1. In Caelestis **Settings**, expand the event server. Under **Access tokens**, enter a label, select **Report** and choose **Create**.
 
-Anyone with a report token can open a lobby and host it. The host runs their lobby: its settings, order, wall and countdown. If the host leaves, the member who has been in the lobby longest takes over. Administrators can run any lobby they join.
+   ![Report selected beside the token label and Create button on the local event server.](images/capture/create-report.png)
+
+2. Choose **Copy invite link** and send it privately to the group. One report token works across teams. See [Authentication and tokens](Authentication-and-tokens) to copy or revoke a credential.
+3. Give painters the [capture lobby guide](Territory-event-capture-lobbies). Anyone with report access can open a lobby.
 
 ## Read the countdown log
 
@@ -43,7 +45,7 @@ kubectl -n caelestis-event logs -l app.kubernetes.io/name=caelestis,app.kubernet
 
 Every painter's browser reports its latency to Wplace without a capture: once just after its first paint, then every five minutes while it has something new.
 
-A browser in a lobby also sends its round trip on its own, for **Order by latency**. It sends one as soon as it has a measurement, then again when that changes or every five minutes. The server takes at most one every ten seconds per session and never logs it. A reading counts for sorting for six minutes after it arrives. When someone sorts the lobby, the readings that sort used are stored on each member and sent with the lobby, so everyone in it sees them beside each name. A server on an older Caelestis ignores these and the order choice.
+[Order by latency](Territory-event-capture-lobbies#order-painters-and-switch-places) uses a separate, unlogged reading. The server accepts at most one per session every ten seconds and considers it fresh for six minutes.
 
 ```sh
 kubectl -n caelestis-event logs -l app.kubernetes.io/name=caelestis,app.kubernetes.io/component=server \

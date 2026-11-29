@@ -61,7 +61,7 @@ Assigning a key already in use removes its previous assignment. **Reset** restor
 
 ![Shortcut rows with their key controls, with the previous and next unfinished colour bindings greyed out.](images/settings/rebinding.png)
 
-On the Territory Weekend arena, `B` opens **Paint** and `Shift+B` opens **Swap shade**. See how to [join a capture lobby](Territory-event-capture-lobbies) or [run an event server](Event-servers). With **Paint key commits drafts** on, the same key submits its open panel. These event bindings will be removed after Territory Weekend ends on 30 November 2026 at 16:00 UTC.
+On the Territory Weekend arena, `B` opens **Paint** and `Shift+B` opens **Swap shade**. See how to [join a capture lobby](Territory-event-capture-lobbies) or [run an event server](Event-servers). With **Paint key commits drafts** on, the same key submits its open panel.
 
 ## Wplace appearance and performance
 
