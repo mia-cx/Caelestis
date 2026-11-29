@@ -700,36 +700,42 @@ const withMembers = (run: CaptureRun, members: readonly CaptureMember[]): Captur
 
 /**
  * The lobby with the painters who have a leg ordered by their session's latest round trip to
- * Wplace, slowest first and those with none last, ties as they stood. The closer keeps the closing
- * leg, guards and reserves keep their places, and so does a place left empty. Every place records
- * the round trip it was ordered by. A new order re-cuts the wall as a move does; the same order
- * only updates what each place records, and the same object when that is unchanged too.
+ * Wplace, slowest first and those with none last, ties as they stood. They are sorted as the re-cut
+ * seats them: empty places gone and those waiting given places, so whoever ends up with a leg is
+ * in order. The closer keeps the closing leg, and guards and reserves keep their places. Every
+ * place records the round trip it was ordered by. A new order re-cuts the wall as a move does; the
+ * same order only updates what each place records, and the same object when that is unchanged too.
  */
 const byLatency = (
   run: CaptureRun,
   connected: ReadonlyMap<string, CaptureSeatOwner>,
 ): CaptureRun => {
   const rtt = ({ sessionId }: CaptureMember) => connected.get(sessionId)?.wplaceRttMs
-  const closer = captureCoordinatorIndex(run)
-  const legs = captureLegCount(run)
-  const places = run.members.flatMap((member, index) =>
-    index < legs && index !== closer && member.left !== true ? [index] : [],
+  const seated = pinCoordinator(seatedAll(run))
+  const closer = captureCoordinatorIndex(seated)
+  const legs = captureLegCount(seated)
+  const places = seated.members.flatMap((_, index) =>
+    index < legs && index !== closer ? [index] : [],
   )
   // Every round trip is at least 0, so a painter with none sorts after all of them.
   const sorted = places
-    .flatMap((index) => run.members[index] ?? [])
+    .flatMap((index) => seated.members[index] ?? [])
     .toSorted((a, b) => (rtt(b) ?? -1) - (rtt(a) ?? -1))
-  const ordered = run.members.map((member, index) => sorted[places.indexOf(index)] ?? member)
+  const ordered = seated.members.map((member, index) => sorted[places.indexOf(index)] ?? member)
   const members = ordered.map(({ wplaceRttMs: _, ...member }): CaptureMember => {
     const ms = rtt(member)
     return ms === undefined ? member : { ...member, wplaceRttMs: ms }
   })
-  const moved = members.some((member, index) => member.sessionId !== run.members[index]?.sessionId)
-  if (moved) return withMembers(run, members)
-  const same = members.every(
+  const same =
+    run.waiting === undefined &&
+    members.length === run.members.length &&
+    members.every((member, index) => member.sessionId === run.members[index]?.sessionId)
+  // Those waiting are among `members` now, so they aren't seated a second time.
+  if (!same) return withMembers(withWaiting(run, []), members)
+  const recorded = members.every(
     (member, index) => member.wplaceRttMs === run.members[index]?.wplaceRttMs,
   )
-  return same ? run : { ...run, members }
+  return recorded ? run : { ...run, members }
 }
 
 /**

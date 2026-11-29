@@ -375,6 +375,11 @@ export const MAX_LATENCY_PAINTS = 20
 export const MAX_LATENCY_RTT_SAMPLES = 64
 /** The shortest gap between a session's latency reports; the server ignores one sooner. */
 export const LATENCY_REPORT_GAP_MS = 60_000
+/**
+ * How long a tab counts a round trip toward its estimate, and how often it reports while it has
+ * something new.
+ */
+export const LATENCY_REPORT_MS = 5 * 60_000
 
 /**
  * What became of a paint request Wplace sent: its HTTP status, or `no-response` (it never

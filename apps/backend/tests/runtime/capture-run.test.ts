@@ -820,6 +820,42 @@ it('orders a lobby by the latency its painters reported, slowest first', async (
   expect(host.run()?.members.map((member) => member.wplaceRttMs)).toEqual([260, 40, undefined, 120])
 })
 
+it('orders a painter whose last round trip went stale as though they never reported one', async () => {
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  const server = await start()
+  const host = await server.painter(GREEN)
+  const [stale, fresh] = [await server.painter(GREEN), await server.painter(GREEN)]
+  host.send({ type: 'capture-new', ...SETTINGS })
+  await vi.waitFor(() => expect(host.run()).toBeDefined())
+  const id = host.run()?.id ?? ''
+  for (const painter of [stale, fresh]) painter?.send({ type: 'capture-join', run: id })
+  const order = () => host.run()?.members.map((member) => member.sessionId)
+  await vi.waitFor(() => expect(order()).toHaveLength(3))
+  const report = (ms: number) =>
+    ({ type: 'latency-report', wplaceRttMs: ms, rttSamples: 4, paints: [] }) as const
+
+  // Seven minutes ago, one painter reported a slow round trip and has measured nothing since.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(Date.now() - 7 * 60_000)
+    stale?.send(report(900))
+    await settle()
+  } finally {
+    vi.useRealTimers()
+  }
+  fresh?.send(report(100))
+  await settle()
+  host.send({ type: 'capture-order-latency' })
+  await vi.waitFor(() =>
+    expect(order()).toEqual([fresh?.sessionId, stale?.sessionId, host.sessionId]),
+  )
+  expect(host.run()?.members.map((member) => member.wplaceRttMs)).toEqual([
+    100,
+    undefined,
+    undefined,
+  ])
+})
+
 it('logs a slot report from a finished round, through a team switch, until it expires', async () => {
   const info = vi.spyOn(console, 'info').mockImplementation(() => {})
   const slotLines = () =>

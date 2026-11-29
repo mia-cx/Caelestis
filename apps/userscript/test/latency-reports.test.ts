@@ -1,3 +1,4 @@
+import { LATENCY_REPORT_GAP_MS } from '@caelestis/shared'
 import { afterEach, expect, it, vi } from 'vitest'
 import { connectPresence, FakeWebSocket } from './presence-socket.js'
 
@@ -218,12 +219,45 @@ it("tells a lobby's server its round trip once per session, before the next repo
   await tell()
   const told = { type: 'latency-report', wplaceRttMs: 100, rttSamples: 1, paints: [] }
   expect(reports(socket)).toEqual([told])
-  // A new session after a reconnect is told again.
+  // A new session after a reconnect is told again, a minute after the last report.
   socket.close()
   await vi.advanceTimersByTimeAsync(30_000)
   const back = FakeWebSocket.instances.at(-1)
   if (back === undefined || back === socket) throw new Error('Expected a reconnect')
   back.open(true, 'c'.repeat(16))
   await tell()
+  expect(reports(back)).toEqual([])
+  await vi.advanceTimersByTimeAsync(30_000)
   expect(reports(back)).toEqual([told])
+})
+
+it('holds a first paint told just after joining until the server takes another report', async () => {
+  const { socket, dispose } = await connectPresence({ capture: 1, scope: 'report', canWrite: true })
+  teardown.push(dispose)
+  const { timing, answer, roundTrip } = await observeWplace()
+  const { captureViews } = await import('../src/presence-client.js')
+  await roundTrip(100)
+  for (const view of captureViews()) timing.tellLatency(view)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(reports(socket)).toHaveLength(1)
+
+  // Ten seconds on, a Paint click whose request Wplace sends 30 ms later.
+  await vi.advanceTimersByTimeAsync(10_000)
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    '<div><button>Cancel</button><button class="btn btn-primary">Paint (0:04)</button></div>',
+  )
+  document.querySelector('.btn-primary')?.addEventListener('click', () => {
+    setTimeout(() => void window.fetch(`${BACKEND}/paint`, { method: 'POST' }), 30)
+  })
+  const { submitWorldPaintDraft } = await import('../src/wplace-paint.js')
+  const slot = timing.timedPress(submitWorldPaintDraft)
+  await vi.advanceTimersByTimeAsync(30 + 150)
+  await answer(200)
+  const painted = await slot
+  // The server ignores a second report within the minute, so the paint waits it out.
+  expect(reports(socket)).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(LATENCY_REPORT_GAP_MS)
+  expect(reports(socket)).toHaveLength(2)
+  expect(reports(socket)[1]?.paints).toEqual([painted])
 })

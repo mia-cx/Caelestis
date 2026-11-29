@@ -1464,6 +1464,15 @@ describe('ordering by latency', () => {
     expect(only(sorted).members.some(({ ready }) => ready === true)).toBe(false)
   })
 
+  it('sorts whoever holds a leg once those waiting are seated, so pressing again changes nothing', () => {
+    const runs = lockedWithWaiting()
+    const rtts = { 2: 100, 3: 200, 4: 900 }
+    // Seating painter 5 makes them the guard, and gives guard 4 a leg to be sorted with the rest.
+    const sorted = byLatency(runs, rtts)
+    expect(order(sorted)).toEqual([4, 3, 2, 1, 5])
+    expect(byLatency(sorted, rtts)).toBe(sorted)
+  })
+
   it('is for the host and an administrator in the lobby, watching too, before the countdown', () => {
     const runs = opened([2, 3])
     const rtts = { 2: 50, 3: 300 }

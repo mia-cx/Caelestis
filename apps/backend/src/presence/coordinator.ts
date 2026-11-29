@@ -3,6 +3,7 @@ import {
   captureEndsAt,
   decodePresenceDraftMask,
   LATENCY_REPORT_GAP_MS,
+  LATENCY_REPORT_MS,
   MAX_PRESENCE_MASK_BITS,
   MAX_PRESENCE_MESSAGE_CODE_UNITS,
   MAX_PRESENCE_MESSAGES_PER_SECOND,
@@ -69,11 +70,20 @@ interface Attachment extends PresenceConnection {
   /** The session's tab has a capture lobby Ready button, as it said with its team. */
   readonly captureReady?: true
   /**
-   * On an event server, the round trip to Wplace the session last reported, for ordering a lobby
-   * by latency. Kept on the socket only, never sent to anyone.
+   * On an event server, the round trip to Wplace the session last reported and when it arrived,
+   * for ordering a lobby by latency while it is fresh (`RTT_FRESH_MS`). Kept on the socket only,
+   * never sent to anyone.
    */
   readonly wplaceRttMs?: number
+  readonly wplaceRttAt?: number
 }
+
+/**
+ * How long a reported round trip orders a lobby: as long as the tab counts its samples, plus the
+ * minute a report may trail the last one. A tab reports every five minutes while it measures
+ * anything, so an older value is from one that has stopped measuring.
+ */
+const RTT_FRESH_MS = LATENCY_REPORT_MS + LATENCY_REPORT_GAP_MS
 
 /**
  * The socket's presence attachment, or null when it holds none. A hibernated socket can outlive
@@ -242,18 +252,24 @@ export class PresenceCoordinator<Client> {
     const previous = this.captureRuns(team)
     const next = previous.then(async (runs) => {
       // Only sessions still on this team count: one that switched team is gone from its lobbies.
+      const readAt = Date.now()
       const connected = new Map(
         this.sessionsOpen()
           .filter(({ held }) => held.team === team)
-          .map(({ held }) => [
-            held.sessionId,
-            {
-              painter: held.painter.wplaceUserId,
-              client: held.clientHash,
-              readies: held.captureReady === true,
-              ...(held.wplaceRttMs === undefined ? {} : { wplaceRttMs: held.wplaceRttMs }),
-            },
-          ]),
+          .map(({ held }) => {
+            const { wplaceRttMs, wplaceRttAt = Number.NEGATIVE_INFINITY } = held
+            // A stale round trip orders nothing, as though never measured.
+            const fresh = wplaceRttMs !== undefined && readAt - wplaceRttAt <= RTT_FRESH_MS
+            return [
+              held.sessionId,
+              {
+                painter: held.painter.wplaceUserId,
+                client: held.clientHash,
+                readies: held.captureReady === true,
+                ...(fresh ? { wplaceRttMs } : {}),
+              },
+            ]
+          }),
       )
       const updated = connectedCaptures(change(runs, connected), connected)
       if (updated === runs) return runs
@@ -803,10 +819,10 @@ export class PresenceCoordinator<Client> {
       local.latencyAt = now
       const { team = null, painter } = attachment
       const { wplaceRttMs, rttSamples, paints } = event
-      const { wplaceRttMs: _, ...rest } = attachment
+      const { wplaceRttMs: _, wplaceRttAt: __, ...rest } = attachment
       socket.serializeAttachment({
         ...rest,
-        ...(wplaceRttMs === null ? {} : { wplaceRttMs }),
+        ...(wplaceRttMs === null ? {} : { wplaceRttMs, wplaceRttAt: now }),
       } satisfies Attachment)
       console.info(
         JSON.stringify({
