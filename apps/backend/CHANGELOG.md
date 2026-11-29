@@ -1,5 +1,16 @@
 # @caelestis/backend
 
+## 1.8.0
+
+### Minor Changes
+
+- 44a185a: Capture lobby hosts can **Start without a shape** for moves the planner doesn't make, such as a slide: painters go in steps by how far their drafts are from the team's territory.
+
+### Patch Changes
+
+- 44a185a: Start countdown opens once painters with a slot have drafted every pixel of the wall between them, even when someone left their place.
+- da40135: Docker Compose runs the published `latest` images, so `docker compose pull` and `docker compose up -d` update a self-hosted server.
+
 ## 1.7.10
 
 ### Patch Changes
