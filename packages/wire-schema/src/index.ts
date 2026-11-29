@@ -276,6 +276,8 @@ const CaptureMember = Schema.Struct({
   seat: Schema.optionalKey(CaptureSeat),
   // Kept by the server, which strips it before sending.
   client: Schema.optionalKey(Schema.String),
+  // Set when the lobby was last ordered by latency; tabs that predate it pass it through unread.
+  wplaceRttMs: Schema.optionalKey(CaptureTimingMs),
 })
 
 const CaptureWatcher = Schema.Struct({
@@ -360,6 +362,8 @@ export const PresenceClientEvent = Schema.Union([
     member: PresenceSessionId,
     by: Schema.Literals([-1, 1]),
   }),
+  // A server that predates it drops it, as it drops any event it can't decode.
+  Schema.Struct({ type: Schema.Literal('capture-order-latency') }),
   Schema.Struct({ type: Schema.Literal('capture-closer'), member: PresenceSessionId }),
   Schema.Struct({
     type: Schema.Literal('capture-lock'),
@@ -387,6 +391,8 @@ export const PresenceClientEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal('capture-go') }),
   Schema.Struct({ type: Schema.Literal('capture-close') }),
   Schema.Struct({ type: Schema.Literal('clock'), sent: Epoch }),
+  // A server that predates it drops it, as it drops any event it can't decode.
+  Schema.Struct({ type: Schema.Literal('capture-rtt'), wplaceRttMs: CaptureTimingMs }),
   Schema.Struct({
     type: Schema.Literal('capture-timing'),
     run: Identifier,

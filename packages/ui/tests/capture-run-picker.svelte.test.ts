@@ -21,6 +21,7 @@ const row = (
   vacant: false,
   waiting: false,
   ready: null,
+  latencyMs: null,
   ...extra,
 })
 const ada = row('a', 'Ada')

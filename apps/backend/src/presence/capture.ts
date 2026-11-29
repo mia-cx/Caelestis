@@ -48,18 +48,20 @@ export interface CaptureActor {
 /**
  * A connected session as reconnection sees it: whose it is, from which browser, and whether its
  * tab has a Ready button. Tabs of one browser can run different versions, so that is the
- * session's own.
+ * session's own. `wplaceRttMs` is its round trip to Wplace from its last `capture-rtt`, while
+ * fresh, which ordering by latency goes by.
  */
 export interface CaptureSeatOwner {
   readonly painter: WplaceUserId
   readonly client: string
   readonly readies?: boolean
+  readonly wplaceRttMs?: number
 }
 
 type RunEvent = Exclude<
   CaptureClientEvent,
   {
-    readonly type: 'clock' | 'capture-timing' | 'latency-report'
+    readonly type: 'clock' | 'capture-timing' | 'latency-report' | 'capture-rtt'
   }
 >
 type OwnEvent = Exclude<
@@ -296,6 +298,8 @@ const applyOwnEvent = (
       )
       return withMembers(run, members)
     }
+    case 'capture-order-latency':
+      return byLatency(run, connected)
     case 'capture-closer': {
       // Any member with a place, guards and reserves too. They swap places with whoever holds the
       // closing leg, the closer or, once the closer has left, the member pinned there since; that
@@ -692,6 +696,48 @@ const withMembers = (run: CaptureRun, members: readonly CaptureMember[]): Captur
   // The locked guard zones were planned for as many guards as the lobby had: back to choosing.
   if (run.wall !== null && captureGuardCount(next) !== captureGuardCount(run)) return unlocked(next)
   return recut(next)
+}
+
+/**
+ * The lobby with the painters who have a leg ordered by their session's latest round trip to
+ * Wplace, slowest first and those with none last, ties as they stood. A re-order first does
+ * everything a move does: those waiting take places, empty places go, and the wall is re-cut, or
+ * unlocked when its guards no longer fit. Only then are that lobby's leg holders sorted, so the
+ * painters sorted are the ones who end up with a leg, and pressing again changes nothing. The
+ * closer keeps the closing leg, and guards and reserves keep their places. Every place records the
+ * round trip it was ordered by. The same object when nothing changes.
+ */
+const byLatency = (
+  run: CaptureRun,
+  connected: ReadonlyMap<string, CaptureSeatOwner>,
+): CaptureRun => {
+  const rtt = ({ sessionId }: CaptureMember) => connected.get(sessionId)?.wplaceRttMs
+  const settles = run.waiting !== undefined || run.members.some(({ left }) => left === true)
+  const settled = settles ? withMembers(run, run.members) : run
+  const closer = captureCoordinatorIndex(settled)
+  const legs = captureLegCount(settled)
+  const places = settled.members.flatMap((_, index) =>
+    index < legs && index !== closer ? [index] : [],
+  )
+  // Every round trip is at least 0, so a painter with none sorts after all of them.
+  const sorted = places
+    .flatMap((index) => settled.members[index] ?? [])
+    .toSorted((a, b) => (rtt(b) ?? -1) - (rtt(a) ?? -1))
+  const members = settled.members.map((member, index): CaptureMember => {
+    const { wplaceRttMs: _, ...place } = sorted[places.indexOf(index)] ?? member
+    const ms = rtt(place)
+    return ms === undefined ? place : { ...place, wplaceRttMs: ms }
+  })
+  const moved = members.some(
+    (member, index) => member.sessionId !== settled.members[index]?.sessionId,
+  )
+  // Settling re-cut the lobby already, so nothing is drafted to keep and its new order needs no
+  // second re-cut: legs, roles and the closer's place all stand, as only leg holders move.
+  if (moved) return settled === run ? recut({ ...run, members }) : { ...settled, members }
+  const recorded = members.every(
+    (member, index) => member.wplaceRttMs === settled.members[index]?.wplaceRttMs,
+  )
+  return recorded ? settled : { ...settled, members }
 }
 
 /**

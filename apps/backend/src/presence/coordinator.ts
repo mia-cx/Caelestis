@@ -1,7 +1,9 @@
 import {
+  CAPTURE_RTT_GAP_MS,
   type CaptureRun,
   captureEndsAt,
   decodePresenceDraftMask,
+  LATENCY_FRESH_MS,
   LATENCY_REPORT_GAP_MS,
   MAX_PRESENCE_MASK_BITS,
   MAX_PRESENCE_MESSAGE_CODE_UNITS,
@@ -68,6 +70,13 @@ interface Attachment extends PresenceConnection {
   readonly team?: TerritoryTeam
   /** The session's tab has a capture lobby Ready button, as it said with its team. */
   readonly captureReady?: true
+  /**
+   * On an event server, the round trip to Wplace the session last sent (`capture-rtt`) and when it
+   * arrived, for ordering a lobby by latency while it is fresh (`LATENCY_FRESH_MS`). Kept on the
+   * socket only, never sent to anyone.
+   */
+  readonly wplaceRttMs?: number
+  readonly wplaceRttAt?: number
 }
 
 /**
@@ -109,6 +118,8 @@ interface SessionState {
   claimsSent?: { readonly version: number; readonly owned: string }
   /** When its last latency report was logged. */
   latencyAt?: number
+  /** When its last `capture-rtt` was kept. */
+  rttAt?: number
 }
 
 /** An open socket with the attachment read once for the operation at hand. */
@@ -237,17 +248,24 @@ export class PresenceCoordinator<Client> {
     const previous = this.captureRuns(team)
     const next = previous.then(async (runs) => {
       // Only sessions still on this team count: one that switched team is gone from its lobbies.
+      const readAt = Date.now()
       const connected = new Map(
         this.sessionsOpen()
           .filter(({ held }) => held.team === team)
-          .map(({ held }) => [
-            held.sessionId,
-            {
-              painter: held.painter.wplaceUserId,
-              client: held.clientHash,
-              readies: held.captureReady === true,
-            },
-          ]),
+          .map(({ held }) => {
+            const { wplaceRttMs, wplaceRttAt = Number.NEGATIVE_INFINITY } = held
+            // A stale round trip orders nothing, as though never measured.
+            const fresh = wplaceRttMs !== undefined && readAt - wplaceRttAt <= LATENCY_FRESH_MS
+            return [
+              held.sessionId,
+              {
+                painter: held.painter.wplaceUserId,
+                client: held.clientHash,
+                readies: held.captureReady === true,
+                ...(fresh ? { wplaceRttMs } : {}),
+              },
+            ]
+          }),
       )
       const updated = connectedCaptures(change(runs, connected), connected)
       if (updated === runs) return runs
@@ -788,6 +806,18 @@ export class PresenceCoordinator<Client> {
         const line = captureSlotLog(event, assigned, attachment.painter, closed)
         if (line !== null) console.info(JSON.stringify(line))
       })
+      return
+    }
+    if (event.type === 'capture-rtt') {
+      // Kept on the socket, replacing the last, for a host ordering their lobby by latency.
+      if (now - (local.rttAt ?? -Infinity) < CAPTURE_RTT_GAP_MS) return
+      local.rttAt = now
+      const { wplaceRttMs } = event
+      socket.serializeAttachment({
+        ...attachment,
+        wplaceRttMs,
+        wplaceRttAt: now,
+      } satisfies Attachment)
       return
     }
     if (event.type === 'latency-report') {
