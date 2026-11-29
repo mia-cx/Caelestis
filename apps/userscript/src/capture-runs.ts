@@ -717,15 +717,13 @@ const PLAN_INTERVAL_MS = 500
 /**
  * The wall this tab's host drew for a lobby, as flat world coordinates, and its shapes to open
  * again. Planning offers it beside its own walls while that lobby plans; `version` numbers it
- * among the drawings this tab saved, and `locked` is set while the last lock-in this tab sent is
- * the drawing's and the lobby has locked in no wall this tab didn't send since.
+ * among the drawings this tab saved.
  */
 let drawn: {
   readonly run: string
   readonly pixels: readonly number[]
   readonly document: RegionDocument
   readonly version: number
-  readonly locked?: true
 } | null = null
 /**
  * The drawings this tab saved, removed ones included, so a plan for a removed drawing never
@@ -737,19 +735,26 @@ let drawings = 0
  * drawing it came from, or null for a planner's wall.
  */
 const sentLocks = new Map<string, number | null>()
+/** The `version` of every drawing Remove wall removed, whose lock-ins it undoes. */
+const removed = new Set<number>()
+/** The lobby and cut the last of those unlocks named, so each cut is unlocked once. */
+let unlockedCut = ''
 
-/** The drawing as this tab's last lock-in left it: `locked` only when it was the drawing's own. */
-const lockDrawn = (locked: boolean): void => {
-  if (drawn === null) return
-  const { locked: _, ...rest } = drawn
-  drawn = locked ? { ...rest, locked } : rest
-}
-
-/** The drawing's lock no longer stands once the lobby shows a wall this tab never sent. */
-const syncDrawnLock = (run: CaptureRun | null): void => {
-  const wall = run === null ? null : captureWall(run)
-  if (run === null || drawnFor(run)?.locked === undefined) return
-  if (wall !== null && !sentLocks.has(String(wall))) lockDrawn(false)
+/**
+ * Unlock a removed drawing's lock-in where the lobby shows it, scoped to that cut: the server
+ * ignores it once anything since has moved the lobby on, such as a planner's wall locked in after
+ * it. A lock-in still on its way is unlocked once it comes back, so the unlock never names a cut
+ * this tab hasn't seen holding the drawing.
+ */
+const unlockRemoved = (view: Shown | null): void => {
+  const run = view?.run
+  if (view == null || run == null || run.startsAt !== null) return
+  const wall = captureWall(run)
+  const version = wall === null ? undefined : sentLocks.get(String(wall))
+  const at = `${run.id}:${run.cut}`
+  if (version == null || !removed.has(version) || at === unlockedCut) return
+  unlockedCut = at
+  sendCapture(view.server, { type: 'capture-unlock', cut: run.cut })
 }
 
 /** A selection mask's pixels as flat world coordinates. */
@@ -796,29 +801,28 @@ const lockedDrawn = (run: CaptureRun): boolean => {
 }
 
 /**
- * Remove wall: forget the lobby's drawing, and while its lock-in stands, unlock it, as Cancel
- * proposed shape does, so the lobby goes back to choosing. It stands while the lobby holds it
- * (`lockedDrawn`), or while it is this tab's last lock-in (`drawn.locked`): one still on its way
- * shows no wall yet, or an earlier one this tab sent, and the unlock, sent after it, undoes it.
+ * Remove wall: forget the lobby's drawing, and unlock its lock-in, as Cancel proposed shape does,
+ * so the lobby goes back to choosing; see `unlockRemoved`.
  */
-const removeWall = (server: Shown['server'], run: CaptureRun): void => {
+const removeWall = (run: CaptureRun): void => {
   if (run.startsAt !== null) return
   const own = drawnFor(run)
-  if (own?.locked === true || lockedDrawn(run)) sendCapture(server, { type: 'capture-unlock' })
   if (own === null) return
+  removed.add(own.version)
   drawn = null
   proposals = proposals.filter(({ own }) => !own)
   // The next pass plans without it rather than waiting for the map or the view to change.
   planInputs = ''
+  unlockRemoved(active())
 }
 
 /** Open the editor on the lobby's drawn wall, or a blank one; Use wall offers what was drawn. */
-const drawWall = (server: Shown['server'], run: CaptureRun): void => {
+const drawWall = (run: CaptureRun): void => {
   const lobby = run.id
   const opened = startCaptureMode(
     {
       purpose: 'wall',
-      remove: () => removeWall(server, run),
+      remove: () => removeWall(run),
       capture: async (selection, _action, _signal, document) => {
         drawn = {
           run: lobby,
@@ -1496,18 +1500,16 @@ const handleIntent = (intent: CaptureRunIntent): void => {
           : { type: 'capture-lock', wall: chosen.wall, ...lock },
       )
       sentLocks.set(String(chosen.wall), chosen.own ? (drawn?.version ?? null) : null)
-      lockDrawn(chosen.own)
       break
     }
     case 'unlock':
       sendCapture(server, { type: 'capture-unlock' })
-      lockDrawn(false)
       break
     case 'draw-wall':
-      if (run !== null) drawWall(server, run)
+      if (run !== null) drawWall(run)
       break
     case 'remove-wall':
-      if (run !== null) removeWall(server, run)
+      if (run !== null) removeWall(run)
       break
     case 'show-line': {
       const mine = memberIndex(view)
@@ -1818,7 +1820,7 @@ export const installCaptureRuns = (): void => {
     lastRun = key
     // Only a place this tab no longer holds loses its slot; the card showing another lobby doesn't.
     disarmLeft()
-    syncDrawnLock(run)
+    unlockRemoved(view)
     leaveOtherLobbies(view)
     syncPlanning()
     watchAnchor(view, run, view === null ? -1 : memberIndex(view))

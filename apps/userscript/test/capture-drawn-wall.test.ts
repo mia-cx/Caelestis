@@ -373,10 +373,10 @@ it('removes the drawn wall from the editor, the proposals, and a locked lobby', 
   await planned()
   intent({ type: 'lock', id: 'drawn' })
   const [lock] = sent(socket, 'capture-lock')
-  socket.receive({ type: 'capture-runs', runs: [lobby(lock.wall)] })
+  socket.receive({ type: 'capture-runs', runs: [{ ...lobby(lock.wall), cut: 1 }] })
   intent({ type: 'remove-wall' })
-  expect(sent(socket, 'capture-unlock')).toEqual([{ type: 'capture-unlock' }])
-  socket.receive({ type: 'capture-runs', runs: [lobby(null)] })
+  expect(sent(socket, 'capture-unlock')).toEqual([{ type: 'capture-unlock', cut: 1 }])
+  socket.receive({ type: 'capture-runs', runs: [{ ...lobby(null), cut: 2 }] })
   await vi.advanceTimersByTimeAsync(600)
   expect(drawn()).toBe(false)
 })
@@ -388,10 +388,15 @@ it('unlocks a drawn wall removed before its lock-in comes back', {
   await draw(HOOK)
   await planned()
   intent({ type: 'lock', id: 'drawn' })
-  // The lock-in hasn't come back, so the lobby still shows the proposal. The server takes the
-  // lock first, and the unlock after it undoes it.
+  // The lock-in hasn't come back, so the lobby still shows the proposal: the unlock waits for it.
   intent({ type: 'remove-wall' })
-  expect(sent(socket, 'capture-unlock')).toEqual([{ type: 'capture-unlock' }])
+  expect(sent(socket, 'capture-unlock')).toEqual([])
+  const [lock] = sent(socket, 'capture-lock')
+  const locked = { ...lobby(lock.wall), cut: 1 }
+  socket.receive({ type: 'capture-runs', runs: [locked] })
+  // Once per cut, however many updates show it.
+  socket.receive({ type: 'capture-runs', runs: [locked] })
+  expect(sent(socket, 'capture-unlock')).toEqual([{ type: 'capture-unlock', cut: 1 }])
 })
 
 it('unlocks nothing but the drawing’s own lock-in when the drawn wall is removed', {
@@ -403,30 +408,32 @@ it('unlocks nothing but the drawing’s own lock-in when the drawn wall is remov
   await planned()
   const proposal = card().model?.proposals.find(({ own }) => !own)?.id
   if (proposal === undefined) throw new Error('Expected the planner’s wall')
-  // Lock in the drawing, then the planner's wall, before either comes back, then remove the
-  // drawing: the unlock would undo the planner's wall instead.
+  // Lock in the drawing, then the planner's wall, and remove the drawing once only the first has
+  // come back, while the server already holds the planner's wall.
   intent({ type: 'lock', id: 'drawn' })
   intent({ type: 'lock', id: proposal })
-  intent({ type: 'remove-wall' })
   // Past the socket's send pacing, which holds back events sent in a burst.
   await vi.advanceTimersByTimeAsync(5_000)
-  expect(sent(socket, 'capture-lock')).toHaveLength(2)
-  expect(sent(socket, 'capture-unlock')).toEqual([])
+  const [drawing, planners] = sent(socket, 'capture-lock')
+  socket.receive({ type: 'capture-runs', runs: [{ ...lobby(drawing.wall), cut: 1 }] })
+  intent({ type: 'remove-wall' })
+  socket.receive({ type: 'capture-runs', runs: [{ ...lobby(planners.wall), cut: 2 }] })
+  await vi.advanceTimersByTimeAsync(5_000)
+  // Scoped to the drawing's cut, which the server has moved past: the planner's wall stands.
+  expect(sent(socket, 'capture-unlock')).toEqual([{ type: 'capture-unlock', cut: 1 }])
 
   // Once the drawing locks in again, a wall locked in by someone else since stands too.
-  const [, planners] = sent(socket, 'capture-lock')
-  socket.receive({ type: 'capture-runs', runs: [lobby(planners.wall)] })
-  socket.receive({ type: 'capture-runs', runs: [lobby(null)] })
+  socket.receive({ type: 'capture-runs', runs: [{ ...lobby(null), cut: 3 }] })
   await draw(HOOK)
   await planned()
   intent({ type: 'lock', id: 'drawn' })
   const elsewhere = world([300, BORDER - 1], [310, BORDER - 1])
-  socket.receive({ type: 'capture-runs', runs: [lobby(elsewhere)] })
-  socket.receive({ type: 'capture-runs', runs: [lobby(null)] })
+  socket.receive({ type: 'capture-runs', runs: [{ ...lobby(elsewhere), cut: 4 }] })
+  socket.receive({ type: 'capture-runs', runs: [{ ...lobby(null), cut: 5 }] })
   intent({ type: 'remove-wall' })
   await vi.advanceTimersByTimeAsync(5_000)
   expect(sent(socket, 'capture-lock')).toHaveLength(3)
-  expect(sent(socket, 'capture-unlock')).toEqual([])
+  expect(sent(socket, 'capture-unlock')).toHaveLength(1)
 })
 
 it('removes the drawn wall the lobby kept when a later lock-in from this tab was refused', {
@@ -443,10 +450,10 @@ it('removes the drawn wall the lobby kept when a later lock-in from this tab was
   await vi.advanceTimersByTimeAsync(5_000)
   // The server locks in the drawing and refuses the planner's wall, which no longer fits.
   const [drawing] = sent(socket, 'capture-lock')
-  socket.receive({ type: 'capture-runs', runs: [lobby(drawing.wall)] })
+  socket.receive({ type: 'capture-runs', runs: [{ ...lobby(drawing.wall), cut: 1 }] })
   expect(card().model?.lockedOwn).toBe(true)
   intent({ type: 'remove-wall' })
-  expect(sent(socket, 'capture-unlock')).toEqual([{ type: 'capture-unlock' }])
+  expect(sent(socket, 'capture-unlock')).toEqual([{ type: 'capture-unlock', cut: 1 }])
 })
 
 it("won't lock in the last drawing's wall until the redrawn one is planned", {
