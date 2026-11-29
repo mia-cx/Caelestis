@@ -37,7 +37,7 @@ Match lines by `lobby` and `step`:
 
 Every painter's browser reports its latency to Wplace without a capture: once just after its first paint, then every five minutes while it has something new.
 
-A browser in a lobby also sends its round trip on its own, for **Order by latency**. It sends one as soon as it has a measurement, then again when that changes or every five minutes. The server takes at most one every ten seconds per session and keeps it for six minutes, never logging or sharing it. A server on an older Caelestis ignores these and the order choice.
+A browser in a lobby also sends its round trip on its own, for **Order by latency**. It sends one as soon as it has a measurement, then again when that changes or every five minutes. The server takes at most one every ten seconds per session and never logs it. A reading counts for sorting for six minutes after it arrives. When someone sorts the lobby, the readings that sort used are stored on each member and sent with the lobby, so everyone in it sees them beside each name. A server on an older Caelestis ignores these and the order choice.
 
 ```sh
 kubectl -n caelestis-event logs -l app.kubernetes.io/name=caelestis,app.kubernetes.io/component=server \
