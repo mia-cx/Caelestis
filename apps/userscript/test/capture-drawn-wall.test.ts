@@ -1,5 +1,7 @@
 import {
+  type ArenaPixel,
   arenaToWorld,
+  type CaptureRequest,
   encodeIndexedPng,
   type RegionDocument,
   TERRITORY_ARENA,
@@ -20,11 +22,17 @@ vi.mock('../src/wplace-account.js', () => ({
   accountIdentity: () => painter,
   loadAccount: async () => undefined,
 }))
-// The planner's own walls are its tests' concern; here it finds none, so only the drawn one shows.
-vi.mock('@caelestis/shared', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@caelestis/shared')>()),
-  borderBoxPlanner: () => [],
-}))
+// The planner's own walls are its tests' concern; here it proposes the walls a case draws for it,
+// none by default, so only the drawn one shows.
+const planner = vi.hoisted(() => ({ walls: [] as ArenaPixel[][] }))
+vi.mock('@caelestis/shared', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@caelestis/shared')>()
+  return {
+    ...original,
+    borderBoxPlanner: (request: CaptureRequest) =>
+      planner.walls.map((drawn) => original.drawnWall({ ...request, drawn, distribution: 'even' })),
+  }
+})
 // The editor is drawn in by hand; here the host's "Use wall" hands over what they drew.
 const editor = vi.hoisted(() => ({
   opened: [] as { host: unknown; initial: unknown }[],
@@ -93,6 +101,7 @@ afterEach(() => {
   network.snapshots = 0
   network.held = null
   ahead.ms = 0
+  planner.walls = []
   vi.doUnmock('../src/presence-client.js')
   vi.clearAllTimers()
   vi.unstubAllGlobals()
@@ -145,16 +154,23 @@ const intent = (detail: CaptureRunIntent) =>
 const sent = (socket: FakeWebSocket, type: string) =>
   socket.sent.map((data) => JSON.parse(data)).filter((event) => event.type === type)
 
-/** World pixels from one arena point to the next, along a row or column, as flat coordinates. */
-const world = (...corners: [number, number][]): number[] =>
+/** Arena pixels from one arena point to the next, along a row or column. */
+const arena = (...corners: [number, number][]): ArenaPixel[] =>
   corners.flatMap(([x, y], index) => {
     const [nx, ny] = corners[index + 1] ?? [x, y]
     const steps = Math.max(Math.abs(nx - x), Math.abs(ny - y))
     const last = index === corners.length - 1 ? 1 : 0
-    return Array.from({ length: steps + last }, (_, k) => {
-      const pixel = arenaToWorld({ x: x + Math.sign(nx - x) * k, y: y + Math.sign(ny - y) * k })
-      return [pixel.x, pixel.y]
-    }).flat()
+    return Array.from({ length: steps + last }, (_, k) => ({
+      x: x + Math.sign(nx - x) * k,
+      y: y + Math.sign(ny - y) * k,
+    }))
+  })
+
+/** The same path as world pixels, as flat coordinates. */
+const world = (...corners: [number, number][]): number[] =>
+  arena(...corners).flatMap((at) => {
+    const pixel = arenaToWorld(at)
+    return [pixel.x, pixel.y]
   })
 
 /** A selection mask over `pixels`, as the editor hands one over. */
@@ -376,6 +392,41 @@ it('unlocks a drawn wall removed before its lock-in comes back', {
   // lock first, and the unlock after it undoes it.
   intent({ type: 'remove-wall' })
   expect(sent(socket, 'capture-unlock')).toEqual([{ type: 'capture-unlock' }])
+})
+
+it('unlocks nothing but the drawing’s own lock-in when the drawn wall is removed', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  planner.walls = [arena([210, BORDER], [210, BORDER + 5], [200, BORDER + 5], [200, BORDER])]
+  const socket = await hosting()
+  await draw(HOOK)
+  await planned()
+  const proposal = card().model?.proposals.find(({ own }) => !own)?.id
+  if (proposal === undefined) throw new Error('Expected the planner’s wall')
+  // Lock in the drawing, then the planner's wall, before either comes back, then remove the
+  // drawing: the unlock would undo the planner's wall instead.
+  intent({ type: 'lock', id: 'drawn' })
+  intent({ type: 'lock', id: proposal })
+  intent({ type: 'remove-wall' })
+  // Past the socket's send pacing, which holds back events sent in a burst.
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(sent(socket, 'capture-lock')).toHaveLength(2)
+  expect(sent(socket, 'capture-unlock')).toEqual([])
+
+  // Once the drawing locks in again, a wall locked in by someone else since stands too.
+  const [, planners] = sent(socket, 'capture-lock')
+  socket.receive({ type: 'capture-runs', runs: [lobby(planners.wall)] })
+  socket.receive({ type: 'capture-runs', runs: [lobby(null)] })
+  await draw(HOOK)
+  await planned()
+  intent({ type: 'lock', id: 'drawn' })
+  const elsewhere = world([300, BORDER - 1], [310, BORDER - 1])
+  socket.receive({ type: 'capture-runs', runs: [lobby(elsewhere)] })
+  socket.receive({ type: 'capture-runs', runs: [lobby(null)] })
+  intent({ type: 'remove-wall' })
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(sent(socket, 'capture-lock')).toHaveLength(3)
+  expect(sent(socket, 'capture-unlock')).toEqual([])
 })
 
 it("won't lock in the last drawing's wall until the redrawn one is planned", {
