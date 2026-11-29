@@ -20,14 +20,11 @@ afterEach(() => {
 const reports = (socket: FakeWebSocket) =>
   socket.sent.map((data) => JSON.parse(data)).filter((event) => event.type === 'latency-report')
 
-it("reports this tab's latency to Wplace to an event server, with each Paint click timed", async () => {
-  const { socket, dispose } = await connectPresence({
-    capture: 1,
-    scope: 'report',
-    canWrite: true,
-  })
-  teardown.push(dispose)
-  // Wplace's backend answers each request when the test says; everything else is the server's.
+/**
+ * Time this tab's Wplace requests, with Wplace's backend answering each when the test says;
+ * everything else is the server's. `roundTrip` sends one request and answers it `ms` later.
+ */
+const observeWplace = async () => {
   const answers: ((response: Response) => void)[] = []
   const serverFetch = window.fetch
   window.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
@@ -52,6 +49,17 @@ it("reports this tab's latency to Wplace to an event server, with each Paint cli
     await vi.advanceTimersByTimeAsync(ms)
     await answer()
   }
+  return { timing, answer, roundTrip }
+}
+
+it("reports this tab's latency to Wplace to an event server, with each Paint click timed", async () => {
+  const { socket, dispose } = await connectPresence({
+    capture: 1,
+    scope: 'report',
+    canWrite: true,
+  })
+  teardown.push(dispose)
+  const { timing, answer, roundTrip } = await observeWplace()
 
   await roundTrip(100)
   // The territory event's Paint panel is open; Wplace sends a paint 30 ms after a Paint click.
@@ -181,24 +189,8 @@ it("settles a paint on its own socket's reply when the socket it replaced closes
 it('sends nothing once the round trips it held went stale while no session could hear them', async () => {
   const { socket, dispose } = await connectPresence({ capture: 1, scope: 'report', canWrite: true })
   teardown.push(dispose)
-  const answers: ((response: Response) => void)[] = []
-  const serverFetch = window.fetch
-  window.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
-    URL.parse(input instanceof Request ? input.url : String(input), window.location.href)
-      ?.origin === BACKEND
-      ? new Promise<Response>((resolve) => answers.push(resolve))
-      : serverFetch(input, init)) as typeof fetch
-  teardown.push(() => {
-    window.fetch = serverFetch
-  })
-  const { installPageRequestObserver } = await import('../src/page-requests.js')
-  const requests = installPageRequestObserver(window)
-  teardown.push(() => requests?.restore())
-  const timing = await import('../src/capture-timing.js')
-  timing.observeWplaceTiming()
-  void window.fetch(`${BACKEND}/me`)
-  await vi.advanceTimersByTimeAsync(100)
-  answers.shift()?.(new Response(null, { status: 200 }))
+  const { roundTrip } = await observeWplace()
+  await roundTrip(100)
   // The session drops before the first report, and is back only once that round trip is stale.
   socket.close()
   await vi.advanceTimersByTimeAsync(11 * 60_000)
@@ -207,4 +199,31 @@ it('sends nothing once the round trips it held went stale while no session could
   back.open(true)
   await vi.advanceTimersByTimeAsync(5 * 60_000)
   expect([...reports(socket), ...reports(back)]).toEqual([])
+})
+
+it("tells a lobby's server its round trip once per session, before the next report is due", async () => {
+  const { socket, dispose } = await connectPresence({ capture: 1, scope: 'report', canWrite: true })
+  teardown.push(dispose)
+  const { timing, roundTrip } = await observeWplace()
+  const { captureViews } = await import('../src/presence-client.js')
+  const tell = async () => {
+    for (const view of captureViews()) timing.tellLatency(view)
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  // Nothing measured yet, so nothing to tell.
+  await tell()
+  expect(reports(socket)).toEqual([])
+  await roundTrip(100)
+  await tell()
+  await tell()
+  const told = { type: 'latency-report', wplaceRttMs: 100, rttSamples: 1, paints: [] }
+  expect(reports(socket)).toEqual([told])
+  // A new session after a reconnect is told again.
+  socket.close()
+  await vi.advanceTimersByTimeAsync(30_000)
+  const back = FakeWebSocket.instances.at(-1)
+  if (back === undefined || back === socket) throw new Error('Expected a reconnect')
+  back.open(true, 'c'.repeat(16))
+  await tell()
+  expect(reports(back)).toEqual([told])
 })

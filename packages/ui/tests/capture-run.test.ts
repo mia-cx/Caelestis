@@ -22,6 +22,7 @@ const ada = {
   vacant: false,
   waiting: false,
   ready: null,
+  latencyMs: null,
 } satisfies CaptureRunMember
 const bea = { ...ada, id: 'b', name: 'Bea', colour: 'blue', drafted: 12, me: true }
 
@@ -651,6 +652,32 @@ describe('whoever runs a lobby', () => {
       { type: 'move', id: 'g', by: -1 },
     ])
     expect(button(card, 'Move Gil down')?.disabled).toBe(true)
+  })
+
+  it('orders the painters with a leg by latency, showing each round trip it went by', () => {
+    const intents: CaptureRunIntent[] = []
+    const cy = { ...ada, id: 'c', name: 'Cy' }
+    const members = [
+      { ...ada, latencyMs: 1_250 },
+      cy,
+      { ...bea, closes: true, latencyMs: 90 },
+      { ...ada, id: 'g', name: 'Gil', guard: true },
+    ]
+    const card = render({ ...gathering, guards: 1, members }, intents)
+    button(card, 'Order by latency')?.click()
+    expect(intents).toEqual([{ type: 'order-by-latency' }])
+    const roles = [...card.querySelectorAll('.members li')].map(
+      (row) => row.querySelector('.role')?.textContent ?? '',
+    )
+    expect(roles).toEqual(['1,250 ms', '', 'Closes wall · 90 ms', ''])
+    // With one painter beside the closer, there is nothing to order; nor for anyone else, nor
+    // once the countdown starts.
+    const shown = (model: CaptureRunModel) => button(render(model), 'Order by latency') !== null
+    expect(
+      shown({ ...gathering, members: [ada, { ...bea, closes: true }, members[3] ?? ada] }),
+    ).toBe(false)
+    expect(shown({ ...gathering, canRun: false, members })).toBe(false)
+    expect(shown({ ...gathering, phase: 'countdown', members })).toBe(false)
   })
 
   it('lets the host give the closing leg to any other member, and painters not at all', async () => {

@@ -35,7 +35,7 @@ Match lines by `lobby` and `step`:
 
 ## Read painters' latency to Wplace
 
-Every painter's browser reports its latency to Wplace without a capture: once just after its first paint, then every five minutes while it has something new.
+Every painter's browser reports its latency to Wplace without a capture: once just after its first paint, once on joining a lobby, then every five minutes while it has something new. The server keeps each session's latest round trip, so a lobby's host can choose **Order by latency**; a server on an older Caelestis ignores that choice.
 
 ```sh
 kubectl -n caelestis-event logs -l app.kubernetes.io/name=caelestis,app.kubernetes.io/component=server \

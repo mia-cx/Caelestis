@@ -45,6 +45,11 @@ export interface CaptureRunMember {
   readonly vacant: boolean
   /** They joined after the lock-in and wait for the next, with no leg or place yet. */
   readonly waiting: boolean
+  /**
+   * Their round trip to Wplace in milliseconds, as the lobby was last ordered by latency; null
+   * before that, and for a member who had reported none.
+   */
+  readonly latencyMs: number | null
 }
 
 /** Someone watching the lobby: they see it and its wall, but paint in it nowhere. */
@@ -236,6 +241,11 @@ export type CaptureRunIntent =
   | { readonly type: 'take-host' }
   /** Move a member one place earlier (-1) or later (1) in the order. */
   | { readonly type: 'move'; readonly id: string; readonly by: -1 | 1 }
+  /**
+   * Order the painters with a leg by their round trip to Wplace, slowest first; the closer, guards
+   * and reserves keep their places.
+   */
+  | { readonly type: 'order-by-latency' }
   /** Give a member the closing leg: they become the closer. */
   | { readonly type: 'closer'; readonly id: string }
   /**

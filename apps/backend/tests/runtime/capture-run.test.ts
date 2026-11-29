@@ -784,6 +784,42 @@ it("logs a writable session's latency report, at most once a minute", async () =
   ])
 })
 
+it('orders a lobby by the latency its painters reported, slowest first', async () => {
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  const server = await start()
+  const host = await server.painter(GREEN)
+  const [silent, fast, slow] = [
+    await server.painter(GREEN),
+    await server.painter(GREEN),
+    await server.painter(GREEN),
+  ]
+  host.send({ type: 'capture-new', ...SETTINGS })
+  await vi.waitFor(() => expect(host.run()).toBeDefined())
+  const id = host.run()?.id ?? ''
+  for (const painter of [silent, fast, slow]) painter?.send({ type: 'capture-join', run: id })
+  const order = () => host.run()?.members.map((member) => member.sessionId)
+  const before = [silent?.sessionId, fast?.sessionId, slow?.sessionId, host.sessionId]
+  await vi.waitFor(() => expect(order()).toEqual(before))
+
+  const report = (ms: number) =>
+    ({ type: 'latency-report', wplaceRttMs: ms, rttSamples: 4, paints: [] }) as const
+  fast?.send(report(40))
+  slow?.send(report(260))
+  host.send(report(120))
+  await settle()
+  // Only whoever runs the lobby orders it.
+  slow?.send({ type: 'capture-order-latency' })
+  await settle()
+  expect(order()).toEqual(before)
+
+  host.send({ type: 'capture-order-latency' })
+  // The silent painter has reported nothing, so goes last; the host keeps the closing leg.
+  await vi.waitFor(() =>
+    expect(order()).toEqual([slow?.sessionId, fast?.sessionId, silent?.sessionId, host.sessionId]),
+  )
+  expect(host.run()?.members.map((member) => member.wplaceRttMs)).toEqual([260, 40, undefined, 120])
+})
+
 it('logs a slot report from a finished round, through a team switch, until it expires', async () => {
   const info = vi.spyOn(console, 'info').mockImplementation(() => {})
   const slotLines = () =>

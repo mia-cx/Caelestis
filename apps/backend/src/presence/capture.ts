@@ -48,12 +48,14 @@ export interface CaptureActor {
 /**
  * A connected session as reconnection sees it: whose it is, from which browser, and whether its
  * tab has a Ready button. Tabs of one browser can run different versions, so that is the
- * session's own.
+ * session's own. `wplaceRttMs` is its latest reported round trip to Wplace, if any, which
+ * ordering by latency goes by.
  */
 export interface CaptureSeatOwner {
   readonly painter: WplaceUserId
   readonly client: string
   readonly readies?: boolean
+  readonly wplaceRttMs?: number
 }
 
 type RunEvent = Exclude<
@@ -296,6 +298,8 @@ const applyOwnEvent = (
       )
       return withMembers(run, members)
     }
+    case 'capture-order-latency':
+      return byLatency(run, connected)
     case 'capture-closer': {
       // Any member with a place, guards and reserves too. They swap places with whoever holds the
       // closing leg, the closer or, once the closer has left, the member pinned there since; that
@@ -692,6 +696,40 @@ const withMembers = (run: CaptureRun, members: readonly CaptureMember[]): Captur
   // The locked guard zones were planned for as many guards as the lobby had: back to choosing.
   if (run.wall !== null && captureGuardCount(next) !== captureGuardCount(run)) return unlocked(next)
   return recut(next)
+}
+
+/**
+ * The lobby with the painters who have a leg ordered by their session's latest round trip to
+ * Wplace, slowest first and those with none last, ties as they stood. The closer keeps the closing
+ * leg, guards and reserves keep their places, and so does a place left empty. Every place records
+ * the round trip it was ordered by. A new order re-cuts the wall as a move does; the same order
+ * only updates what each place records, and the same object when that is unchanged too.
+ */
+const byLatency = (
+  run: CaptureRun,
+  connected: ReadonlyMap<string, CaptureSeatOwner>,
+): CaptureRun => {
+  const rtt = ({ sessionId }: CaptureMember) => connected.get(sessionId)?.wplaceRttMs
+  const closer = captureCoordinatorIndex(run)
+  const legs = captureLegCount(run)
+  const places = run.members.flatMap((member, index) =>
+    index < legs && index !== closer && member.left !== true ? [index] : [],
+  )
+  // Every round trip is at least 0, so a painter with none sorts after all of them.
+  const sorted = places
+    .flatMap((index) => run.members[index] ?? [])
+    .toSorted((a, b) => (rtt(b) ?? -1) - (rtt(a) ?? -1))
+  const ordered = run.members.map((member, index) => sorted[places.indexOf(index)] ?? member)
+  const members = ordered.map(({ wplaceRttMs: _, ...member }): CaptureMember => {
+    const ms = rtt(member)
+    return ms === undefined ? member : { ...member, wplaceRttMs: ms }
+  })
+  const moved = members.some((member, index) => member.sessionId !== run.members[index]?.sessionId)
+  if (moved) return withMembers(run, members)
+  const same = members.every(
+    (member, index) => member.wplaceRttMs === run.members[index]?.wplaceRttMs,
+  )
+  return same ? run : { ...run, members }
 }
 
 /**

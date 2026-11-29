@@ -111,6 +111,12 @@ export interface CaptureMember {
    * that browser takes the place over. The server keeps it and strips it before sending lobbies.
    */
   readonly client?: string
+  /**
+   * Their tab's round trip to Wplace, in milliseconds, as their session last reported it when the
+   * lobby was last ordered by latency (`capture-order-latency`). Missing before that, and for a
+   * member whose session had reported none.
+   */
+  readonly wplaceRttMs?: number
 }
 
 /**
@@ -295,6 +301,11 @@ export type CaptureClientEvent =
     }
   /** Move a member one place earlier (-1) or later (1); see `moveCaptureMember`. */
   | { readonly type: 'capture-move'; readonly member: string; readonly by: -1 | 1 }
+  /**
+   * Order the painters with a leg by their latest round trip to Wplace, slowest first, those with
+   * none last. The closer keeps the closing leg, and guards and reserves keep their places.
+   */
+  | { readonly type: 'capture-order-latency' }
   /** Give a member the closing leg: they become the coordinator. */
   | { readonly type: 'capture-closer'; readonly member: string }
   /** Lock in a planned wall, from anchor A to anchor B, and its guard zones. */
@@ -715,6 +726,7 @@ const isMember = (value: unknown): value is CaptureMember =>
   (value.joined === undefined || isSafeInteger(value.joined)) &&
   (value.left === undefined || value.left === true) &&
   (value.seat === undefined || isSafeInteger(value.seat)) &&
+  (value.wplaceRttMs === undefined || isSafeInteger(value.wplaceRttMs)) &&
   // Only bounded here: `captureCoverage` ignores one that doesn't fit the wall.
   (value.covered === undefined ||
     (typeof value.covered === 'string' && value.covered.length <= MAX_CAPTURE_COVERAGE_LENGTH)) &&

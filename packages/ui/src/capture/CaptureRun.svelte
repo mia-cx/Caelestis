@@ -78,6 +78,8 @@
           : '',
       // This tab presses Paint for its slot in another lobby; this one it leaves to the painter.
       member.me && model.pressesElsewhere ? 'No auto-paint' : '',
+      // The round trip the lobby was last ordered by.
+      member.latencyMs !== null && !member.vacant ? `${member.latencyMs.toLocaleString()} ms` : '',
     ].filter(Boolean)
   /** This painter's Ready, while they paint at a slot and their tab's lobby has Ready; else null. */
   const myReady = $derived.by(() => {
@@ -88,6 +90,10 @@
   const seated = (member: CaptureRunMember): boolean => !member.vacant && !member.waiting
   /** The rows the host can move; the closer's place is fixed. */
   const movable = $derived(model.members.filter((member) => !member.closes && seated(member)))
+  /** Order by latency orders the painters with a leg, and only shows with two or more of them. */
+  const latencyOrdered = $derived(
+    model.canRun && gathering && movable.filter((member) => !member.guard && !member.reserve).length > 1,
+  )
   const counting = $derived(model.phase === 'countdown')
   /** Rows the host orders: seated, and not the closer, whose place is fixed. */
   const ordered = (member: CaptureRunMember): boolean => model.canRun && gathering && !member.closes && seated(member)
@@ -482,6 +488,11 @@
             </li>
           {/each}
         </ol>
+        {#if latencyOrdered}
+          <div class="actions">
+            <Button label="Order by latency" kind="ghost" size="small" onclick={() => onIntent({ type: 'order-by-latency' })} />
+          </div>
+        {/if}
       {/if}
 
       {#if model.watchers.length > 0}

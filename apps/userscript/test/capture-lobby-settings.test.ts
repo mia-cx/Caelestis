@@ -351,6 +351,18 @@ describe('hosting', () => {
     expect(sent(socket, 'capture-ready')).toEqual([said(1), said(3)])
   })
 
+  it('orders its lobby by latency, and shows the round trip each place was ordered by', async () => {
+    const socket = await load()
+    const mine = { ...lobby, members: [{ ...member('b'), wplaceRttMs: 240 }, lobby.members[0]] }
+    await receive(socket, [mine])
+    expect(model()?.members.map(({ name, latencyMs }) => [name, latencyMs])).toEqual([
+      ['Bea', 240],
+      ['Mia', null],
+    ])
+    intent({ type: 'order-by-latency' })
+    expect(sent(socket, 'capture-order-latency')).toEqual([{ type: 'capture-order-latency' }])
+  })
+
   it('offers Take host to an administrator painting in a lobby they don’t host, and switches', async () => {
     let socket = await load()
     await receive(socket, [beas])

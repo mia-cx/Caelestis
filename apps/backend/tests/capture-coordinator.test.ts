@@ -1398,6 +1398,88 @@ describe('taking host', () => {
   })
 })
 
+const BY_LATENCY: Event = { type: 'capture-order-latency' }
+
+/** Every session in `runs` and `by`'s connected, each with the round trip `rtts` gives its painter. */
+const measured = (
+  runs: readonly CaptureRun[],
+  rtts: Readonly<Record<number, number>>,
+  by: CaptureActor,
+) =>
+  new Map(
+    [...allOnline(runs, by)].map(([session, held]) => {
+      const ms = rtts[held.painter]
+      return [session, ms === undefined ? held : { ...held, wplaceRttMs: ms }] as const
+    }),
+  )
+
+/** `by` orders the lobby by latency, its painters having reported `rtts`. */
+const byLatency = (
+  runs: readonly CaptureRun[],
+  rtts: Readonly<Record<number, number>>,
+  by: CaptureActor = actor(COORDINATOR),
+  now = 0,
+) => apply(runs, BY_LATENCY, by, now, measured(runs, rtts, by))
+
+/** The round trip each place records, in member order. */
+const recorded = (runs: readonly CaptureRun[]) =>
+  only(runs).members.map(({ wplaceRttMs }) => wplaceRttMs)
+
+describe('ordering by latency', () => {
+  it('puts the slowest painters first and the unmeasured last, the closer and guard in place', () => {
+    const runs = opened([2, 3, 4, 5, 6], { guards: 1 })
+    expect(order(runs)).toEqual([2, 3, 4, 5, 1, 6])
+    // Painters 3 and 5 haven't reported, so they go last, in the order they stood.
+    const sorted = byLatency(runs, { 1: 900, 2: 80, 4: 250, 6: 999 })
+    expect(order(sorted)).toEqual([4, 2, 3, 5, 1, 6])
+    expect(recorded(sorted)).toEqual([250, 80, undefined, undefined, 900, 999])
+    // Nothing new to sort by: nothing changes.
+    expect(byLatency(sorted, { 1: 900, 2: 80, 4: 250, 6: 999 })).toBe(sorted)
+  })
+
+  it('leaves reserves in reserve, and keeps every draft when the order stays', () => {
+    const runs = draftAll(apply(opened([2, 3, 4], { distribution: 'reserve' }), lock(120)))
+    // Two legs: painter 2's and the closer's; painters 3 and 4 stand by.
+    expect(order(runs)).toEqual([2, 1, 3, 4])
+    const sorted = byLatency(runs, { 2: 10, 3: 500, 4: 400 })
+    expect(order(sorted)).toEqual([2, 1, 3, 4])
+    expect(drafted(sorted)).toEqual(drafted(runs))
+    expect(only(sorted).cut).toBe(only(runs).cut)
+    expect(recorded(sorted)).toEqual([10, undefined, 500, 400])
+  })
+
+  it('re-cuts a locked wall as a move would, resetting drafts and Ready and seating those waiting', () => {
+    const runs = lockedWithWaiting()
+    expect(order(runs)).toEqual([2, 3, 1, 4])
+    const moved = apply(runs, { type: 'capture-move', member: 's3', by: -1 })
+    const sorted = byLatency(runs, { 2: 100, 3: 200 })
+    const unrecorded = (run: CaptureRun) => ({
+      ...run,
+      members: run.members.map(({ wplaceRttMs: _, ...member }) => member),
+    })
+    expect(unrecorded(only(sorted))).toEqual(only(moved))
+    // Painter 5 takes a place at the end, as the guard, as Lock in would seat them.
+    expect(order(sorted)).toEqual([3, 2, 4, 1, 5])
+    expect(drafted(sorted).every((pixels) => pixels === 0)).toBe(true)
+    expect(only(sorted).members.some(({ ready }) => ready === true)).toBe(false)
+  })
+
+  it('is for the host and an administrator in the lobby, watching too, before the countdown', () => {
+    const runs = opened([2, 3])
+    const rtts = { 2: 50, 3: 300 }
+    expect(order(byLatency(runs, rtts))).toEqual([3, 2, 1])
+    expect(byLatency(runs, rtts, actor(2))).toBe(runs)
+    const admin = actor(9, 'admin')
+    const watched = watch(runs, admin)
+    expect(order(byLatency(watched, rtts, admin))).toEqual([3, 2, 1])
+    // An administrator outside the lobby has no lobby to order.
+    expect(byLatency(runs, rtts, admin)).toBe(runs)
+    const started = apply(draftAll(apply(runs, lock(90))), { type: 'capture-go' })
+    expect(only(started).startsAt).not.toBeNull()
+    expect(byLatency(started, rtts)).toBe(started)
+  })
+})
+
 describe('a tab on userscript 1.8.2', () => {
   /** A start time, so slots can be compared before the countdown would start. */
   const STARTS_AT = 1_000_000
@@ -1467,6 +1549,14 @@ describe('a tab on userscript 1.8.2', () => {
     expect(only(runs).members.some(({ covered }) => covered !== undefined)).toBe(true)
     expect(agreed(runs)).toHaveLength(3)
   })
+
+  it('derives the server’s legs and slots from a lobby ordered by latency', () => {
+    const locked = apply(opened([2, 3, 4], { guards: 1 }), lock(90, [[0, 1]]))
+    const runs = byLatency(locked, { 1: 90, 2: 40, 3: 300, 4: 10 })
+    // Places record their round trip, which the old tab passes over.
+    expect(recorded(runs)).toEqual([300, 40, 90, 10])
+    expect(agreed(runs)).toEqual(['s3', 's2', 's1', 's4'])
+  })
 })
 
 describe('a tab on userscript 1.8.5', () => {
@@ -1510,6 +1600,16 @@ describe('a tab on userscript 1.8.5', () => {
     // The seated painter has drafted nothing and isn't Ready, as on the server.
     expect(latest.captureReady(old)).toBe(captureReady(server))
     expect(latest.captureReady(old)).toBe(false)
+  })
+
+  it('decodes a lobby ordered by latency, in the server’s order', () => {
+    const runs = byLatency(lockedWithWaiting(), { 2: 100, 3: 200 })
+    const old = decoded(runs)
+    const server = only(runs)
+    expect(old.members.map(({ sessionId }) => sessionId)).toEqual(
+      server.members.map(({ sessionId }) => sessionId),
+    )
+    expect(latest.captureCoordinatorIndex(old)).toBe(captureCoordinatorIndex(server))
   })
 })
 

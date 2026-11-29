@@ -68,6 +68,11 @@ interface Attachment extends PresenceConnection {
   readonly team?: TerritoryTeam
   /** The session's tab has a capture lobby Ready button, as it said with its team. */
   readonly captureReady?: true
+  /**
+   * On an event server, the round trip to Wplace the session last reported, for ordering a lobby
+   * by latency. Kept on the socket only, never sent to anyone.
+   */
+  readonly wplaceRttMs?: number
 }
 
 /**
@@ -246,6 +251,7 @@ export class PresenceCoordinator<Client> {
               painter: held.painter.wplaceUserId,
               client: held.clientHash,
               readies: held.captureReady === true,
+              ...(held.wplaceRttMs === undefined ? {} : { wplaceRttMs: held.wplaceRttMs }),
             },
           ]),
       )
@@ -791,11 +797,17 @@ export class PresenceCoordinator<Client> {
       return
     }
     if (event.type === 'latency-report') {
-      // Logged for reading how painters' latency to Wplace spreads; never stored.
+      // Logged for reading how painters' latency to Wplace spreads. The round trip also stays on
+      // the socket, replacing the last, for a host ordering their lobby by latency.
       if (now - (local.latencyAt ?? -Infinity) < LATENCY_REPORT_GAP_MS) return
       local.latencyAt = now
       const { team = null, painter } = attachment
       const { wplaceRttMs, rttSamples, paints } = event
+      const { wplaceRttMs: _, ...rest } = attachment
+      socket.serializeAttachment({
+        ...rest,
+        ...(wplaceRttMs === null ? {} : { wplaceRttMs }),
+      } satisfies Attachment)
       console.info(
         JSON.stringify({
           event: 'wplace-latency',

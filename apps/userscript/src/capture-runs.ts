@@ -66,6 +66,7 @@ import {
   observeWplaceTiming,
   type PaintTiming,
   reportMs,
+  tellLatency,
   timedPress,
   wholeMs,
   wplaceRtt,
@@ -1300,6 +1301,7 @@ const model = (view: Shown | null): CaptureRunModel | null => {
         // Also once the countdown has started: nobody acts on a place its painter left.
         vacant: member.left === true,
         waiting: !placed,
+        latencyMs: placed ? (member.wplaceRttMs ?? null) : null,
       }
     }),
     watchers: (run === null ? [] : captureWatching(run)).map(({ sessionId, painter }) => ({
@@ -1488,6 +1490,9 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       break
     case 'move':
       sendCapture(server, { type: 'capture-move', member: intent.id, by: intent.by })
+      break
+    case 'order-by-latency':
+      sendCapture(server, { type: 'capture-order-latency' })
       break
     case 'closer':
       sendCapture(server, { type: 'capture-closer', member: intent.id })
@@ -1685,6 +1690,8 @@ const tick = (): void => {
       joinedRun = run.id
       syncCaptureClock(view.server)
     }
+    // So the lobby can be ordered by latency with this tab's round trip in it.
+    tellLatency(view)
     const line = captureLines(run)[mine]
     // The socket says this tab has a Ready button with its team (`captureReady`), so every place
     // it takes has one. A place it holds without that, as one a lobby gave out before the server

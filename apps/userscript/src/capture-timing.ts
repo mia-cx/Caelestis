@@ -10,7 +10,7 @@ import {
   type PaintRequestStatus,
 } from '@caelestis/shared'
 import { observePageRequests, type RequestRoute } from './page-requests.js'
-import { captureViews, localClock, sendCapture } from './presence-client.js'
+import { type CaptureView, captureViews, localClock, sendCapture } from './presence-client.js'
 import {
   observeTerritorySocket,
   type TerritoryMessage,
@@ -26,7 +26,8 @@ import { BACKEND_ORIGIN, tileFromUrl } from './wplace-raster.js'
  * often answers them from its cache. So is every request on the territory event's socket, from its
  * frame to its ack. Each Paint click on the world draft is timed to its paint request, a `/paint`
  * POST or a territory `paint` frame, and every writable event-server session hears both now and
- * then as a `latency-report`.
+ * then as a `latency-report`. A lobby's server also hears the round trip once its session is in
+ * one, for ordering the lobby by latency.
  */
 
 /** Round trips kept for the estimate, newest last. */
@@ -262,7 +263,32 @@ const report = (): void => {
   paints = []
   reported = measured
   lastReportAt = localClock()
-  for (const { server } of servers) sendCapture(server, event)
+  for (const view of servers) {
+    sendCapture(view.server, event)
+    if (event.wplaceRttMs !== null) told.add(sessionKey(view))
+  }
+}
+
+/** Sessions told this tab's round trip since they connected. */
+const told = new Set<string>()
+const sessionKey = ({ server, sessionId }: CaptureView): string => `${server.url}:${sessionId}`
+
+/**
+ * Tell a lobby's server this tab's round trip to Wplace once per session, as soon as there is one,
+ * so its host can order the lobby by latency without waiting up to five minutes for the next
+ * report. Paints wait for that report.
+ */
+export const tellLatency = (view: CaptureView): void => {
+  const samples = freshRtts()
+  const rtt = wplaceRtt(samples)
+  if (!view.canWrite || rtt === null || told.has(sessionKey(view))) return
+  told.add(sessionKey(view))
+  sendCapture(view.server, {
+    type: 'latency-report',
+    wplaceRttMs: reportMs(rtt),
+    rttSamples: samples.length,
+    paints: [],
+  })
 }
 
 /** Keep a Paint click's timing for the next report, which the first one brings forward. */
