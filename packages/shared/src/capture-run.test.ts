@@ -191,11 +191,11 @@ describe('the wall drafted', () => {
     expect(captureReady(fully)).toBe(true)
   })
 
-  it('counts what a reserve drafts: legs say who drafts what, not who may', () => {
+  it('counts nothing a reserve drafts, since a reserve has no slot to submit it at', () => {
     // One 40-pixel leg and a reserve; only the reserve has drafted, all of it.
     const run: CaptureRun = { ...lobby(40, [0, 0], 0), distribution: 'reserve' }
-    expect(captureReady(run)).toBe(false)
-    expect(captureReady(reporting(run, 1, covering(40, 0, 40)))).toBe(true)
+    expect(captureReady(reporting(run, 1, covering(40, 0, 40)))).toBe(false)
+    expect(captureReady({ ...run, members: [member(1, 40), member(2)] })).toBe(true)
   })
 
   it('ignores a coverage that doesn’t fit the wall', () => {

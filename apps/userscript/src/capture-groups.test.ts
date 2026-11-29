@@ -28,6 +28,16 @@ describe('reachGroups', () => {
     expect(reachGroups(drafts, held)).toEqual([['near'], ['overlap']])
   })
 
+  it('carries the fill on only through the pieces of a draft that reach it', () => {
+    // `near` drafts at the border and also a mark far out, cut off from the rest; `beyond` drafts
+    // beside that mark, which `near`'s Paint can't place.
+    const drafts = new Map([
+      ['near', [...row(0, 2), { x: 10, y: 0 }]],
+      ['beyond', row(11, 13)],
+    ])
+    expect(reachGroups(drafts, held)).toEqual([['near']])
+  })
+
   it('leaves out a painter whose draft reaches nothing, or who drafted nothing', () => {
     const drafts = new Map([
       ['near', row(0, 1)],

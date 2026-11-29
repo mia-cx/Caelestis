@@ -732,6 +732,12 @@ describe('whoever runs a lobby', () => {
     const card = render({ ...gathering, members }, intents)
     await choose(card, 'Bea', 'Take closing leg')
     expect(intents).toEqual([{ type: 'closer', id: 'a' }])
+    // Also once the closer has left their place.
+    const left = render({
+      ...gathering,
+      members: [members[0] ?? ada, { ...bea, me: false, closes: true, vacant: true }],
+    })
+    expect(await actionsFor(left, 'Bea')).toContain('Take closing leg')
     // A host with no place of their own, watching the lobby, has no leg to take it into.
     const me = { id: 'me', name: 'Me', colour: 'green', me: true }
     const watching = render({ ...gathering, members: [ada, members[1] ?? bea], watchers: [me] })

@@ -418,11 +418,19 @@ export type CaptureClientEvent =
       /** As on `capture-drafted`. */
       readonly seat?: number
     }
+  /** Start the countdown with the locked wall. */
+  | { readonly type: 'capture-go' }
   /**
-   * Start the countdown. With no wall locked in, `groups` names the members painting at each step,
-   * by session, in order; a member it leaves out paints after the last group.
+   * Start lobby `run` on cut `cut` with no wall: `groups` names the members painting at each step,
+   * by session, in order, and a member it leaves out paints after the last group. Refused once
+   * the lobby has moved on, as when a lock-in re-cut it.
    */
-  | { readonly type: 'capture-go'; readonly groups?: readonly (readonly string[])[] }
+  | {
+      readonly type: 'capture-go'
+      readonly run: string
+      readonly cut: number
+      readonly groups: readonly (readonly string[])[]
+    }
   | { readonly type: 'capture-close' }
   | { readonly type: 'clock'; readonly sent: number }
   /**
@@ -646,10 +654,11 @@ export const capturePaints = (run: CaptureRun, index: number): boolean =>
 const derivedCoverage = new WeakMap<CaptureRun, Uint8Array>()
 
 /**
- * Which of the wall's pixels anyone in the lobby has drafted, or the team already holds: one byte
- * per pixel, in wall order. Legs coordinate who drafts what; they don't limit it, so a pixel
- * counts whoever drafts it. A member's `covered` counts pixel by pixel, so a pixel drafted
- * twice counts once. A tab that predates `covered` only reports a count of its own leg, which can't
+ * Which of the wall's pixels someone who paints at a slot has drafted, or the team already holds:
+ * one byte per pixel, in wall order. Legs coordinate who drafts what; they don't limit it, so a
+ * pixel counts whichever painter drafts it, and they submit it at their own slot. A reserve has no
+ * slot to submit at, so theirs don't count. A member's `covered` counts pixel by pixel, so a pixel
+ * drafted twice counts once. A tab that predates `covered` only reports a count of its own leg, which can't
  * say which pixels it means, so that leg counts once the count covers all of it.
  */
 export const captureCoverage = (run: CaptureRun): Uint8Array => {
@@ -658,8 +667,8 @@ export const captureCoverage = (run: CaptureRun): Uint8Array => {
   const pixels = (captureWall(run)?.length ?? 0) / 2
   const coverage = new Uint8Array(pixels)
   const legs = captureLegs(run)
-  captureEveryone(run).forEach((member, index) => {
-    if (member.left === true) return
+  run.members.forEach((member, index) => {
+    if (!capturePaints(run, index)) return
     const reported = member.covered === undefined ? null : unpackBits(member.covered, pixels)
     reported?.forEach((bit, at) => {
       if (bit !== 0) coverage[at] = 1
@@ -685,7 +694,7 @@ export const captureLinesDrafted = (run: CaptureRun): readonly number[] => {
   })
 }
 
-/** Whether every pixel of the locked wall is drafted, by anyone in the lobby, or already the team's. */
+/** Whether every pixel of the locked wall is drafted, by anyone with a slot, or already the team's. */
 export const captureWallDrafted = (run: CaptureRun): boolean =>
   captureWall(run) !== null && captureCoverage(run).every((bit) => bit !== 0)
 
@@ -717,7 +726,7 @@ export const captureVacant = (run: CaptureRun): boolean =>
 
 /**
  * Whether the countdown may start with the locked wall: its legs fit the painting members, every
- * pixel of it is drafted by anyone in the lobby or already the team's, and with Wait for Ready on,
+ * pixel of it is drafted by anyone with a slot or already the team's, and with Wait for Ready on,
  * everyone it waits for has pressed Ready.
  */
 export const captureReady = (run: CaptureRun): boolean => {

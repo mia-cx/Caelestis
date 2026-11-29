@@ -141,13 +141,16 @@
   }
   const act = (intent: CaptureRunIntent & { readonly id: string }, label: string): MenuAction => ({ key: intent.type, label, intent })
   /** What whoever runs the lobby can do to a member: their seat, hosting, watching, or out. A place left empty can only be filled. */
+  /** The closer's row, left empty too, lets whoever runs the lobby take the leg into their own place. */
+  const takeClose = (member: CaptureRunMember): MenuAction[] =>
+    member.closes && myRow !== undefined && ordered(myRow) ? [act({ type: 'closer', id: myRow.id }, 'Take closing leg')] : []
   const memberActions = (member: CaptureRunMember): MenuAction[] =>
     !actsOn(member) ? []
-    : member.vacant ? switchActions(member)
+    : member.vacant ? [...switchActions(member), ...takeClose(member)]
     : [
         ...switchActions(member),
         ...(ordered(member) ? [act({ type: 'closer', id: member.id }, 'Give closing leg')] : []),
-        ...(member.closes && myRow !== undefined && ordered(myRow) ? [act({ type: 'closer', id: myRow.id }, 'Take closing leg')] : []),
+        ...takeClose(member),
         ...(member.hosts ? [] : [act({ type: 'make-host', id: member.id }, 'Make host')]),
         ...(othersPaint ? [act({ type: 'sideline', id: member.id }, 'Move to watching')] : []),
         act({ type: 'kick', id: member.id }, 'Kick'),

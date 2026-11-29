@@ -80,7 +80,9 @@ For a move the planner doesn’t make, such as a slide, skip the wall and time w
 1. Everyone drafts their pixels in the event’s **Paint** panel.
 2. The host chooses **Start without a shape** beneath the proposals.
 
-Caelestis puts painters in steps by how far their drafts are from your territory. Painters whose drafts touch it go first. Painters whose drafts touch those go next, and so on. Painters whose drafts reach neither, and painters who drafted nothing, go last. Nobody guards. Painters on an older Caelestis move to watching when it starts.
+Caelestis puts painters in steps by how far their drafts are from your territory. Painters whose drafts touch it go first. Painters whose drafts touch those go next, and so on. Painters whose drafts reach neither, and painters who drafted nothing, go last. Only the part of a draft that joins up counts toward the next step. Nobody guards.
+
+The host’s map has to show everyone’s drafts. If it can’t, the card says whose drafts are missing. Painters on an older Caelestis move to watching on the first press; press **Start without a shape** again to start.
 
 ## Order painters and switch places
 
@@ -109,10 +111,10 @@ Administrators can run any lobby they enter, but the list still shows only their
    ![Eraser icon beside the event panel’s Cancel and Paint controls.](images/capture/erase.svg)
    *Illustration: the eraser affects your draft, not pixels already painted.*
 
-2. Draft the highlighted pixels without submitting. Each leg’s counter includes pixels already held by your team plus pixels drafted by anyone in the lobby, including reserves and painters waiting for the next lock-in. Legs show who should draft what, but they don’t stop anyone else. You can help a teammate: you submit the pixels **you** drafted when you click **Paint**. If an anchor gets cut, draft its inset pixels back first. Guards draft their marked zones; these zones don’t block the start. If someone leaves, their draft goes with them, so someone else drafts their leg.
+2. Draft the highlighted pixels without submitting. Each leg’s counter includes pixels already held by your team plus pixels drafted by anyone with a slot. Legs show who should draft what, but they don’t stop anyone else with a slot. You can help a teammate: you submit the pixels **you** drafted at **your** slot. Reserves have no slot, so their drafts don’t count. If an anchor gets cut, draft its inset pixels back first. Guards draft their marked zones; these zones don’t block the start. If someone leaves, their draft goes with them, so someone else drafts their leg.
 
    ![Three parts of a single leg: held ground, your draft and a teammate’s draft.](images/capture/draft-leg.svg)
-   *Illustration: all three count toward the leg.*
+   *Illustration: all three count toward the leg when the drafting painters have slots.*
 
 3. Choose **Ready**. A change of legs or a reconnect that takes over a seat clears its readiness. Once the wall is covered, the host chooses **Start countdown**. With **Wait for Ready** on, each eligible painter must also be ready.
 

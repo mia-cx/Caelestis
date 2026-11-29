@@ -201,7 +201,7 @@ const partIn = (view: Shown): 'ahead' | 'over' | 'unknown' => {
   if (run?.startsAt == null || mine < 0) return 'over'
   if (isCaptureGuard(run, mine)) return 'ahead'
   // An empty leg or a reserve place has no slot.
-  const slot = (captureLines(run)[mine]?.length ?? 0) > 0 ? captureSlot(run, mine) : null
+  const slot = idle(run, mine) ? null : captureSlot(run, mine)
   if (slot === null) return 'over'
   if (clockOffset === null) return 'unknown'
   return slot > localClock() + clockOffset ? 'ahead' : 'over'
@@ -372,24 +372,38 @@ const heldPixel = (team: TerritoryTeam, pixel: { x: number; y: number }): boolea
 
 /**
  * The lobby's members in the steps of a countdown with no wall: grouped by how far what each
- * drafted is from the team's territory (`reachGroups`). A draft too large to carry its pixels
- * counts as its whole rectangle.
+ * drafted is from the team's territory (`reachGroups`). Otherwise why this tab can't group them:
+ * it can't see some members' drafts, or a draft spreads too wide to carry its pixels.
  */
-const freeGroups = (run: CaptureRun, server: ServerConnection): string[][] => {
+const freeGroups = (
+  run: CaptureRun,
+  server: ServerConnection,
+): { readonly groups: string[][] } | { readonly unread: string } => {
   const drafts = sessionDrafts(server)
+  const unseen = run.members.filter(({ sessionId }) => !drafts.has(sessionId))
+  if (unseen.length > 0)
+    return { unread: `Can't see the drafts of ${names(unseen)}. Centre the map on them to start.` }
   const pixels = new Map(
     run.members.map(({ sessionId }) => {
-      const draft = drafts.get(sessionId)
-      if (draft === undefined) return [sessionId, []]
-      const { x, y, w, h } = draft.rect
-      const bits = decodePresenceDraftMask(draft)
-      const cells = Array.from({ length: w * h }, (_, at) => at).filter(
-        (at) => bits === null || bits[at] !== 0,
-      )
+      const draft = drafts.get(sessionId) ?? null
+      const bits = draft === null ? null : decodePresenceDraftMask(draft)
+      if (draft === null || bits === null) return [sessionId, draft === null ? [] : null]
+      const { x, y, w } = draft.rect
+      const cells = Array.from(bits).flatMap((bit, at) => (bit === 0 ? [] : [at]))
       return [sessionId, cells.map((at) => ({ x: x + (at % w), y: y + Math.floor(at / w) }))]
     }),
   )
-  return reachGroups(pixels, (x, y) => heldPixel(run.team, { x, y }))
+  const wide = run.members.filter(({ sessionId }) => pixels.get(sessionId) === null)
+  if (wide.length > 0)
+    return { unread: `Can't read the drafts of ${names(wide)}: they spread too wide.` }
+  const read = new Map([...pixels].flatMap(([id, cells]) => (cells === null ? [] : [[id, cells]])))
+  return { groups: reachGroups(read, (x, y) => heldPixel(run.team, { x, y })) }
+}
+
+/** Members' names for a sentence: "Wren", "Wren and Lark", "Wren, Lark and Finch". */
+const names = (members: readonly CaptureMember[]): string => {
+  const all = members.map(({ painter }) => painter.displayName)
+  return all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`
 }
 
 const draftedOn = (team: TerritoryTeam, line: readonly number[]): number =>
@@ -1509,11 +1523,21 @@ const handleIntent = (intent: CaptureRunIntent): void => {
         sendCapture(server, { type: 'capture-go' })
         break
       }
-      // With no wall, the painters are grouped against the territory as it is now.
+      // With no wall, the painters are grouped against the territory as it is now, for this lobby
+      // and cut, so the start never lands on another lobby or a wall locked in meanwhile.
       const lobby = run
       void loadHeldMap()
         .catch(() => undefined)
-        .then(() => sendCapture(server, { type: 'capture-go', groups: freeGroups(lobby, server) }))
+        .then(() => {
+          const grouped = freeGroups(lobby, server)
+          if ('unread' in grouped) {
+            message = grouped.unread
+            render()
+            return
+          }
+          const { id, cut } = lobby
+          sendCapture(server, { type: 'capture-go', run: id, cut, groups: grouped.groups })
+        })
       break
     }
     case 'close':
@@ -1722,7 +1746,7 @@ const tick = (): void => {
     // re-cut leg; the report interval keeps a report still in flight from repeating often.
     // Pixels the team already holds count too, so the map is kept fresh while drafting. The
     // count of this painter's own leg is what tabs before `covered` read.
-    const own = ownEntry(view)
+    const own = run.members[mine]
     const wall = captureWall(run)
     if (own !== undefined && wall !== null && run.startsAt === null) refreshHeldMap()
     if (own !== undefined && wall !== null && run.startsAt === null) {

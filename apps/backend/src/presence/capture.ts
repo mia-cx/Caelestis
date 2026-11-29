@@ -228,13 +228,11 @@ const applyOwnEvent = (
     case 'capture-leave':
       return leaveCapture(run, sessionId, now)
     case 'capture-drafted': {
-      // Anyone painting in the lobby, waiting for a lock-in too: whoever drafts a pixel, it counts.
       // A place its session left, as one stepping back to watch does, is theirs no longer.
-      const everyone = captureEveryone(run)
-      const member = everyone.findIndex(
+      const member = run.members.findIndex(
         (entry) => entry.sessionId === sessionId && entry.left !== true,
       )
-      const current = everyone[member]
+      const current = run.members[member]
       // A report measured in another lobby, before the last re-cut, or from a seat a switch has
       // since moved them from, is about a leg this member no longer has; a coverage that doesn't
       // fit the wall says nothing about it.
@@ -242,11 +240,9 @@ const applyOwnEvent = (
       const { drafted } = event
       const covered = isCaptureCoverage(run, event.covered) ? event.covered : current.covered
       if (current.drafted === drafted && current.covered === covered) return run
-      const seat = { ...current, drafted, ...(covered === undefined ? {} : { covered }) }
-      const spot = member - run.members.length
-      return spot < 0
-        ? { ...run, members: run.members.with(member, seat) }
-        : { ...run, waiting: (run.waiting ?? []).with(spot, seat) }
+      const members = run.members.slice()
+      members[member] = { ...current, drafted, ...(covered === undefined ? {} : { covered }) }
+      return { ...run, members }
     }
     case 'capture-ready': {
       // Anyone in the lobby, so a painter waiting for a lock-in can say their tab has the button.
@@ -389,7 +385,12 @@ const applyOwnEvent = (
     case 'capture-switch':
       return switched(run, event.member, event.waiting, sessionId)
     case 'capture-go':
-      if (captureWall(run) === null) return startedFree(run, event.groups ?? [], now, connected)
+      // A start with no wall names the lobby and cut it was grouped for, so a start meant for
+      // another lobby, or for one locked in since, starts nothing.
+      if ('groups' in event)
+        return captureWall(run) === null && event.run === run.id && event.cut === run.cut
+          ? startedFree(run, event.groups, now, connected)
+          : run
       // Members report what they drafted, so this holds honest clients to the wall; a client that
       // lies about its draft can still start short.
       return captureReady(run) ? { ...run, startsAt: now + captureLead(run) } : run
@@ -399,8 +400,9 @@ const applyOwnEvent = (
 /**
  * A lobby with no wall locked in, counting down for whatever its painters drafted: each member
  * paints at the step of the group naming them, and one no group names after the last. Steps are
- * numbered without gaps. Tabs that would count down to the wrong slot move to watching first,
- * as `holders` keeps them out after; the same object when that would leave nobody painting.
+ * numbered without gaps. Tabs that would count down to the wrong slot move to watching instead of
+ * starting, as `holders` keeps them out after: their drafts were in the groups, so the host
+ * groups those left and starts again. The same object when that would leave nobody painting.
  */
 const startedFree = (
   run: CaptureRun,
@@ -415,6 +417,7 @@ const startedFree = (
     return watchedBy(left, { sessionId, painter, ...(client ? { client } : {}) })
   }, run)
   if (!painted(lobby, able) || !fits(lobby)) return run
+  if (old.length > 0) return lobby
   const group = new Map(groups.flatMap((ids, step) => ids.map((id) => [id, step] as const)))
   const raw = lobby.members.map(({ sessionId }) => group.get(sessionId) ?? groups.length)
   const rank = new Map([...new Set(raw)].toSorted((a, b) => a - b).map((step, at) => [step, at]))

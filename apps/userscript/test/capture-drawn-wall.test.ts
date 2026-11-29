@@ -493,6 +493,13 @@ it('starts a countdown with no wall, its painters grouped by how far their draft
 }, async () => {
   const socket = await hosting(3)
   const third = (2).toString(16).padStart(16, 'd')
+  // Until this tab sees every painter's draft, it can't tell who goes when.
+  intent({ type: 'go' })
+  await vi.waitFor(() => expect(card().model?.message).toContain("Can't see the drafts of"), {
+    timeout: ARENA_WORK_MS,
+    interval: 100,
+  })
+  expect(sent(socket, 'capture-go')).toEqual([])
   // The teammate drafts a row out of Blue's border; the third painter carries it on. This tab
   // drafted nothing, so it paints after both.
   const peer = (sessionId: string, wplaceUserId: number, pixels: readonly number[]) => ({
@@ -524,7 +531,7 @@ it('starts a countdown with no wall, its painters grouped by how far their draft
     interval: 100,
   })
   expect(sent(socket, 'capture-go')).toEqual([
-    { type: 'capture-go', groups: [[TEAMMATE], [third]] },
+    { type: 'capture-go', run: 'run', cut: 0, groups: [[TEAMMATE], [third]] },
   ])
 
   // Started, every painter counts down to their own step.

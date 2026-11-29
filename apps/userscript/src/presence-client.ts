@@ -734,13 +734,19 @@ export const captureViews = (): readonly CaptureView[] =>
 const connectionFor = (server: ServerConnection): Connection | undefined =>
   [...connections.values()].find((connection) => connection.server.url === server.url)
 
-/** What each of a server's sessions has drafted, by session, this tab's own included. */
-export const sessionDrafts = (server: ServerConnection): ReadonlyMap<string, PresenceDraft> => {
+/**
+ * What each of a server's sessions this tab sees has drafted, by session, null for none, this
+ * tab's own included. The server sends only the peers near where this tab looks, so a session
+ * missing here may have drafted anything.
+ */
+export const sessionDrafts = (
+  server: ServerConnection,
+): ReadonlyMap<string, PresenceDraft | null> => {
   const connection = connectionFor(server)
-  const drafts = new Map<string, PresenceDraft>()
+  const drafts = new Map<string, PresenceDraft | null>()
   if (connection === undefined || connection.sessionId === null) return drafts
-  for (const [id, { draft }] of connection.peers) if (draft !== null) drafts.set(id, draft)
-  if (local.draft !== null) drafts.set(connection.sessionId, local.draft)
+  for (const [id, { draft }] of connection.peers) drafts.set(id, draft)
+  drafts.set(connection.sessionId, local.draft)
   return drafts
 }
 
