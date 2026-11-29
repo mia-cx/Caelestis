@@ -7,6 +7,8 @@ aliases:
 
 Install Caelestis in the browser you use for Wplace. The extension and the userscript share the same interface at the same version.
 
+For Safari on iPhone or iPad, follow [Caelestis on iPhone and iPad](iPhone-and-iPad).
+
 ## Install the extension
 
 1. In Firefox, open [Caelestis on Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/) and add the extension.
