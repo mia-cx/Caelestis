@@ -83,9 +83,19 @@ docker compose run --rm --no-deps -T --entrypoint tar backend \
 docker compose run --rm --no-deps -T --entrypoint tar backend \
   -C /objects -cf - . > "$backup_dir/objects.tar" &&
 git rev-parse HEAD > "$backup_dir/source-commit.txt" &&
-docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' \
-  $(docker compose images -q backend frontend) > "$backup_dir/images.txt" &&
+backend_image=$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' \
+  "$(docker compose images -q backend)") &&
+frontend_image=$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' \
+  "$(docker compose images -q frontend)") &&
+printf 'CAELESTIS_BACKEND_IMAGE=%s\nCAELESTIS_FRONTEND_IMAGE=%s\n' \
+  "$backend_image" "$frontend_image" > "$backup_dir/images.env" &&
 echo "Backup complete: $backup_dir"
+~~~
+
+`images.env` names the exact images the stack ran, ready to paste into `.env`. A registry image is a `name@sha256:` digest. A bare `sha256:` ID means that image was built on this host and no registry has it, so save both images with the backup for another host to run:
+
+~~~sh
+docker image save -o "$backup_dir/images.tar" "$backend_image" "$frontend_image"
 ~~~
 
 Continue only if **Backup complete** printed. Otherwise an archive failed and may be partial. Inspect both tar archives before restarting the applications.
@@ -131,7 +141,7 @@ Stop the application. Restore the database and objects from the same backup wind
 
 First test the restore in an isolated environment. Do not point a test backend at the live database or bucket.
 
-For SQLite/filesystem, use an isolated checkout with the same application version and **empty destination volumes**. Extract both archives before starting the applications.
+For SQLite/filesystem, use an isolated checkout with the same application version and **empty destination volumes**. Use the backed-up configuration, and copy the two lines from the backup's `images.env` into `.env`, or a newer `latest` starts against the restored data. If the backup has `images.tar`, load it first with `docker image load -i /path/to/backup/images.tar`. Then extract both archives before starting the applications.
 
 ~~~sh
 docker compose run --rm --no-deps -T --entrypoint tar backend \
@@ -141,7 +151,7 @@ docker compose run --rm --no-deps -T --entrypoint tar backend \
 docker compose up -d --wait
 ~~~
 
-Use the backed-up configuration, and set `CAELESTIS_BACKEND_IMAGE` and `CAELESTIS_FRONTEND_IMAGE` in `.env` to the two digests in the backup's `images.txt` before `up`, or a newer `latest` starts against the restored data. Do not extract over a running server or nonempty volumes. Leftover files may not belong to the backup.
+Do not extract over a running server or nonempty volumes. Leftover files may not belong to the backup.
 
 Open a known template and confirm that its artwork, progress, and history load before reopening writes.
 

@@ -6,13 +6,7 @@ Update the backend and frontend together. Compose runs the `latest` images unles
 
 ## Before an update
 
-Stop application writes and take a matching database-and-object backup. Save the digests of the images the stack is running with it, since `latest` moves on:
-
-~~~sh
-docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' $(docker compose images -q backend frontend)
-~~~
-
-An image built from a checkout has no digest, so its local image ID is recorded instead. Keep that image, since only this host has it.
+Stop application writes and take a matching database-and-object backup. The Docker backup records the images the stack runs in `images.env`, since `latest` moves on, and saves images built on this host.
 
 [Storage and backups](Storage-and-backups) explains what each stack needs.
 
@@ -39,7 +33,7 @@ docker compose ps
 docker compose logs --tail=100 backend frontend
 ~~~
 
-Naming `backend frontend` leaves the database, object store and any tunnel running as they are; a recreated Quick Tunnel would get a new URL. Compose fetches a newer `latest` on any `docker compose up`, so starting the stack is an update whenever a new release is out. To restart after a configuration change without updating, add `--pull never`, or pin both images in `.env`.
+Naming `backend frontend` leaves the database, object store and any tunnel running as they are; a recreated Quick Tunnel would get a new URL. `docker compose pull` is the update step. Depending on the Compose version, a plain `docker compose up` can also fetch a newer `latest`, so starting the stack may update it. To restart after a configuration change without updating, add `--pull never`, or pin both images in `.env`.
 
 Do not change database or object-storage adapters as part of a normal version update.
 
@@ -102,4 +96,4 @@ Use your configured port if it differs.
 
 Restore the matching backup if a migration prevents the previous version from starting.
 
-Stop the application, restore the pre-update database and matching objects, then start the previous version: for Docker, set `CAELESTIS_BACKEND_IMAGE` and `CAELESTIS_FRONTEND_IMAGE` in `.env` to the digests saved with the backup first. A Helm rollback alone does not restore the database.
+Stop the application, restore the pre-update database and matching objects, then start the previous version: for Docker, copy the two lines from the backup's `images.env` into `.env` first, loading its `images.tar` if it has one. A Helm rollback alone does not restore the database.
