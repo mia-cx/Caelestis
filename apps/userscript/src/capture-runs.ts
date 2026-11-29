@@ -716,8 +716,8 @@ const PLAN_INTERVAL_MS = 500
 
 /**
  * The wall this tab's host drew for a lobby, as flat world coordinates, and its shapes to open
- * again. Planning offers it beside its own walls while that lobby plans; `version` counts redraws,
- * and `locked` holds the wall this tab last locked in from it.
+ * again. Planning offers it beside its own walls while that lobby plans; `version` numbers it
+ * among the drawings this tab saved, and `locked` holds the wall this tab last locked in from it.
  */
 let drawn: {
   readonly run: string
@@ -726,6 +726,11 @@ let drawn: {
   readonly version: number
   readonly locked?: readonly number[]
 } | null = null
+/**
+ * The drawings this tab saved, removed ones included, so a plan for a removed drawing never
+ * passes for its replacement's.
+ */
+let drawings = 0
 
 /** A selection mask's pixels as flat world coordinates. */
 const maskPixels = ({ rect, mask }: RegionShapePixels): number[] => {
@@ -774,12 +779,15 @@ const lockedDrawn = (run: CaptureRun): boolean => {
 
 /**
  * Remove wall: forget the lobby's drawing, and while the wall locked in is the drawn one, unlock
- * it, as Cancel proposed shape does, so the lobby goes back to choosing.
+ * it, as Cancel proposed shape does, so the lobby goes back to choosing. A lock of it still on its
+ * way shows no wall yet, and the unlock, sent after it, undoes it.
  */
 const removeWall = (server: Shown['server'], run: CaptureRun): void => {
   if (run.startsAt !== null) return
-  if (lockedDrawn(run)) sendCapture(server, { type: 'capture-unlock' })
-  if (drawnFor(run) === null) return
+  const own = drawnFor(run)
+  if (own?.locked !== undefined && (captureWall(run) === null || lockedDrawn(run)))
+    sendCapture(server, { type: 'capture-unlock' })
+  if (own === null) return
   drawn = null
   proposals = proposals.filter(({ own }) => !own)
   // The next pass plans without it rather than waiting for the map or the view to change.
@@ -798,7 +806,7 @@ const drawWall = (server: Shown['server'], run: CaptureRun): void => {
           run: lobby,
           pixels: maskPixels(selection),
           document,
-          version: (drawn?.version ?? 0) + 1,
+          version: ++drawings,
         }
         // The next pass plans with it rather than waiting for the map or the view to change.
         planInputs = ''

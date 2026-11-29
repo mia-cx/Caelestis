@@ -365,6 +365,19 @@ it('removes the drawn wall from the editor, the proposals, and a locked lobby', 
   expect(drawn()).toBe(false)
 })
 
+it('unlocks a drawn wall removed before its lock-in comes back', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const socket = await hosting()
+  await draw(HOOK)
+  await planned()
+  intent({ type: 'lock', id: 'drawn' })
+  // The lock-in hasn't come back, so the lobby still shows the proposal. The server takes the
+  // lock first, and the unlock after it undoes it.
+  intent({ type: 'remove-wall' })
+  expect(sent(socket, 'capture-unlock')).toEqual([{ type: 'capture-unlock' }])
+})
+
 it("won't lock in the last drawing's wall until the redrawn one is planned", {
   timeout: ARENA_WORK_MS,
 }, async () => {
@@ -433,6 +446,35 @@ it('plans a redraw saved while the map loads, and locks in nothing older', {
   // The hook's plan is stale: the card waits, and the map shows no outline of it.
   expect(card().model?.proposals[0]).toMatchObject({ planning: true })
   expect(captureItems()).toEqual([])
+  release()
+  await planned()
+  intent({ type: 'lock', id: 'drawn' })
+  expect(sent(socket, 'capture-lock')).toHaveLength(1)
+  expect(sent(socket, 'capture-lock')[0]?.wall).toHaveLength(2 * (31 + 6))
+})
+
+it('locks in nothing planned for a removed drawing once another replaces it', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  vi.doMock('../src/presence-client.js', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../src/presence-client.js')>()
+    return { ...original, localClock: () => original.localClock() + ahead.ms }
+  })
+  const socket = await hosting()
+  await draw(HOOK)
+  await planned()
+  // Wplace refreshes its map, and the pass planning the hook waits on it.
+  let release = () => {}
+  network.held = new Promise((done) => {
+    release = done
+  })
+  ahead.ms = 6_000
+  const fetched = network.snapshots
+  await vi.advanceTimersByTimeAsync(600)
+  expect(network.snapshots).toBe(fetched + 1)
+  // The host removes the hook and draws a wider wall before that pass returns.
+  intent({ type: 'remove-wall' })
+  await draw(world([120, BORDER], [120, BORDER + 5], [100, BORDER + 5], [100, BORDER]))
   release()
   await planned()
   intent({ type: 'lock', id: 'drawn' })
