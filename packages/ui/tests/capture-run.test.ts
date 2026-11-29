@@ -733,7 +733,7 @@ describe('whoever runs a lobby', () => {
     expect(await actionsFor(card, 'Ada')).toEqual(['Give closing leg'])
     await choose(card, 'Ada', 'Give closing leg')
     expect(intents).toEqual([{ type: 'closer', id: 'a' }])
-    // An administrator who doesn't host makes themselves host from it.
+    // An administrator who doesn't host takes it with Take host, never from this menu.
     const admin = render(
       {
         ...gathering,
@@ -745,8 +745,7 @@ describe('whoever runs a lobby', () => {
       },
       intents,
     )
-    await choose(admin, 'Ada', 'Make host')
-    expect(intents.at(-1)).toEqual({ type: 'take-host' })
+    expect(await actionsFor(admin, 'Ada')).toEqual(['Give closing leg'])
     // Holding the closing leg, a host has nothing to do on their own row; nor does a painter.
     const closing = render({
       ...gathering,

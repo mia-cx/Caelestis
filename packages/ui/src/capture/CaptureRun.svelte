@@ -139,15 +139,11 @@
   }
   const act = (intent: CaptureRunIntent & { readonly id: string }, label: string): MenuAction => ({ key: intent.type, label, intent })
   /**
-   * Whoever runs the lobby acts on their own row too: giving themselves the closing leg, and an
-   * administrator who doesn't host making themselves host. Watching and leaving have their own buttons.
+   * Whoever runs the lobby gives themselves the closing leg from their own row. Watching, leaving
+   * and Take host have their own buttons.
    */
   const ownActions = (member: CaptureRunMember): MenuAction[] =>
-    !model.canRun || counting || !member.me ? []
-    : [
-        ...(ordered(member) ? [act({ type: 'closer', id: member.id }, 'Give closing leg')] : []),
-        ...(model.canTakeHost && !member.hosts ? [{ key: 'take-host', label: 'Make host', intent: { type: 'take-host' } } as const] : []),
-      ]
+    model.canRun && !counting && member.me && ordered(member) ? [act({ type: 'closer', id: member.id }, 'Give closing leg')] : []
   /** What whoever runs the lobby can do to a member: their seat, hosting, watching, or out. A place left empty can only be filled. */
   const memberActions = (member: CaptureRunMember): MenuAction[] =>
     member.me ? ownActions(member)
@@ -199,6 +195,15 @@
     if (menuOpen) menu.hidePopover()
     if (restoreFocus) menuTrigger?.focus()
   }
+  let bar: HTMLButtonElement
+  // A choice can take its row's menu button away, as Give closing leg on one's own row does once
+  // the lobby updates. Focus then goes to the bar, unless the painter has moved it on.
+  $effect(() => {
+    void model
+    if (menuTrigger === null || menuTrigger.isConnected) return
+    menuTrigger = null
+    if (document.activeElement === null || document.activeElement === document.body) bar.focus()
+  })
   /** The choice that has focus, by key, so the menu knows when the lobby takes it away. */
   let focused = $state<string | null>(null)
   // A row that leaves, or that nobody can act on any more, takes its open menu with it. So does a
@@ -354,7 +359,7 @@
 <section class="card caelestis-surface" class:bare={model.collapsed && !glance && !model.message} aria-labelledby="capture-run-title">
   <!-- The bar: it stays when the card collapses, and toggles the rest. -->
   <h2 class="bar">
-    <button type="button" class="disclosure" aria-expanded={!model.collapsed} aria-controls="capture-run-body" onclick={() => onIntent({ type: 'set-collapsed', collapsed: !model.collapsed })}>
+    <button bind:this={bar} type="button" class="disclosure" aria-expanded={!model.collapsed} aria-controls="capture-run-body" onclick={() => onIntent({ type: 'set-collapsed', collapsed: !model.collapsed })}>
       <span class="mark"><Icon name="painters" size="1.125rem" /></span>
       <span class="heading">
         <span class="title"><span id="capture-run-title">{listing ? 'Capture lobbies' : 'Capture lobby'}</span><span class="chevron"><Icon name="expandMore" /></span></span>
