@@ -429,6 +429,26 @@ it('unlocks nothing but the drawing’s own lock-in when the drawn wall is remov
   expect(sent(socket, 'capture-unlock')).toEqual([])
 })
 
+it('removes the drawn wall the lobby kept when a later lock-in from this tab was refused', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  planner.walls = [arena([210, BORDER], [210, BORDER + 5], [200, BORDER + 5], [200, BORDER])]
+  const socket = await hosting()
+  await draw(HOOK)
+  await planned()
+  const proposal = card().model?.proposals.find(({ own }) => !own)?.id
+  if (proposal === undefined) throw new Error('Expected the planner’s wall')
+  intent({ type: 'lock', id: 'drawn' })
+  intent({ type: 'lock', id: proposal })
+  await vi.advanceTimersByTimeAsync(5_000)
+  // The server locks in the drawing and refuses the planner's wall, which no longer fits.
+  const [drawing] = sent(socket, 'capture-lock')
+  socket.receive({ type: 'capture-runs', runs: [lobby(drawing.wall)] })
+  expect(card().model?.lockedOwn).toBe(true)
+  intent({ type: 'remove-wall' })
+  expect(sent(socket, 'capture-unlock')).toEqual([{ type: 'capture-unlock' }])
+})
+
 it("won't lock in the last drawing's wall until the redrawn one is planned", {
   timeout: ARENA_WORK_MS,
 }, async () => {

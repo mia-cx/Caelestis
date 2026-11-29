@@ -717,36 +717,39 @@ const PLAN_INTERVAL_MS = 500
 /**
  * The wall this tab's host drew for a lobby, as flat world coordinates, and its shapes to open
  * again. Planning offers it beside its own walls while that lobby plans; `version` numbers it
- * among the drawings this tab saved, and `locked` holds its wall while the last lock-in this tab
- * sent is the drawing's and the lobby has locked in no wall this tab didn't send since.
+ * among the drawings this tab saved, and `locked` is set while the last lock-in this tab sent is
+ * the drawing's and the lobby has locked in no wall this tab didn't send since.
  */
 let drawn: {
   readonly run: string
   readonly pixels: readonly number[]
   readonly document: RegionDocument
   readonly version: number
-  readonly locked?: readonly number[]
+  readonly locked?: true
 } | null = null
 /**
  * The drawings this tab saved, removed ones included, so a plan for a removed drawing never
  * passes for its replacement's.
  */
 let drawings = 0
-/** The walls this tab sent to lock in, keyed by `String(wall)`. */
-const sentLocks = new Set<string>()
+/**
+ * The walls this tab sent to lock in, keyed by `String(wall)`, each with the `version` of the
+ * drawing it came from, or null for a planner's wall.
+ */
+const sentLocks = new Map<string, number | null>()
 
 /** The drawing as this tab's last lock-in left it: `locked` only when it was the drawing's own. */
-const lockDrawn = (locked: readonly number[] | undefined): void => {
+const lockDrawn = (locked: boolean): void => {
   if (drawn === null) return
   const { locked: _, ...rest } = drawn
-  drawn = locked === undefined ? rest : { ...rest, locked }
+  drawn = locked ? { ...rest, locked } : rest
 }
 
 /** The drawing's lock no longer stands once the lobby shows a wall this tab never sent. */
 const syncDrawnLock = (run: CaptureRun | null): void => {
   const wall = run === null ? null : captureWall(run)
   if (run === null || drawnFor(run)?.locked === undefined) return
-  if (wall !== null && !sentLocks.has(String(wall))) lockDrawn(undefined)
+  if (wall !== null && !sentLocks.has(String(wall))) lockDrawn(false)
 }
 
 /** A selection mask's pixels as flat world coordinates. */
@@ -782,27 +785,26 @@ const syncDrawing = (): void => {
   render()
 }
 
-/** Whether the lobby's locked wall is the one this tab locked in from its drawing. */
+/**
+ * Whether the lobby's locked wall is one this tab locked in from its drawing, also when a later
+ * lock-in from this tab was refused and the lobby kept the drawing's.
+ */
 const lockedDrawn = (run: CaptureRun): boolean => {
-  const locked = drawnFor(run)?.locked
+  const own = drawnFor(run)
   const wall = captureWall(run)
-  return (
-    locked !== undefined &&
-    wall !== null &&
-    locked.length === wall.length &&
-    locked.every((n, at) => n === wall[at])
-  )
+  return own !== null && wall !== null && sentLocks.get(String(wall)) === own.version
 }
 
 /**
- * Remove wall: forget the lobby's drawing, and while its lock-in stands (`drawn.locked`), unlock
- * it, as Cancel proposed shape does, so the lobby goes back to choosing. A lock of it still on its
- * way shows no wall yet, or an earlier one this tab sent, and the unlock, sent after it, undoes it.
+ * Remove wall: forget the lobby's drawing, and while its lock-in stands, unlock it, as Cancel
+ * proposed shape does, so the lobby goes back to choosing. It stands while the lobby holds it
+ * (`lockedDrawn`), or while it is this tab's last lock-in (`drawn.locked`): one still on its way
+ * shows no wall yet, or an earlier one this tab sent, and the unlock, sent after it, undoes it.
  */
 const removeWall = (server: Shown['server'], run: CaptureRun): void => {
   if (run.startsAt !== null) return
   const own = drawnFor(run)
-  if (own?.locked !== undefined) sendCapture(server, { type: 'capture-unlock' })
+  if (own?.locked === true || lockedDrawn(run)) sendCapture(server, { type: 'capture-unlock' })
   if (own === null) return
   drawn = null
   proposals = proposals.filter(({ own }) => !own)
@@ -1493,13 +1495,13 @@ const handleIntent = (intent: CaptureRunIntent): void => {
           ? { type: 'capture-lock', spur: chosen.wall, ...lock }
           : { type: 'capture-lock', wall: chosen.wall, ...lock },
       )
-      sentLocks.add(String(chosen.wall))
-      lockDrawn(chosen.own ? chosen.wall : undefined)
+      sentLocks.set(String(chosen.wall), chosen.own ? (drawn?.version ?? null) : null)
+      lockDrawn(chosen.own)
       break
     }
     case 'unlock':
       sendCapture(server, { type: 'capture-unlock' })
-      lockDrawn(undefined)
+      lockDrawn(false)
       break
     case 'draw-wall':
       if (run !== null) drawWall(server, run)
