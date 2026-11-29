@@ -89,14 +89,14 @@ frontend_image=$(docker image inspect --format '{{if .RepoDigests}}{{index .Repo
   "$(docker compose images -q frontend)") &&
 printf 'CAELESTIS_BACKEND_IMAGE=%s\nCAELESTIS_FRONTEND_IMAGE=%s\n' \
   "$backend_image" "$frontend_image" > "$backup_dir/images.env" &&
+case "$backend_image $frontend_image" in
+  sha256:*|*" sha256:"*)
+    docker image save -o "$backup_dir/images.tar" "$backend_image" "$frontend_image" ;;
+esac &&
 echo "Backup complete: $backup_dir"
 ~~~
 
-`images.env` names the exact images the stack ran, ready to paste into `.env`. A registry image is a `name@sha256:` digest. A bare `sha256:` ID means that image was built on this host and no registry has it, so save both images with the backup for another host to run:
-
-~~~sh
-docker image save -o "$backup_dir/images.tar" "$backend_image" "$frontend_image"
-~~~
+`images.env` names the exact images the stack ran, ready to paste into `.env`. A registry image is a `name@sha256:` digest. A bare `sha256:` ID means that image was built on this host and no registry has it, so the recipe also saves both images to `images.tar` for another host to run.
 
 Continue only if **Backup complete** printed. Otherwise an archive failed and may be partial. Inspect both tar archives before restarting the applications.
 
@@ -141,9 +141,12 @@ Stop the application. Restore the database and objects from the same backup wind
 
 First test the restore in an isolated environment. Do not point a test backend at the live database or bucket.
 
-For SQLite/filesystem, use an isolated checkout with the same application version and **empty destination volumes**. Use the backed-up configuration, and copy the two lines from the backup's `images.env` into `.env`, or a newer `latest` starts against the restored data. If the backup has `images.tar`, load it first with `docker image load -i /path/to/backup/images.tar`. Then extract both archives before starting the applications.
+For SQLite/filesystem, use an isolated checkout with the same application version and **empty destination volumes**, and the backed-up configuration. Before anything runs, load any saved images and set the two `CAELESTIS_*_IMAGE` lines in `.env` to those in the backup's `images.env`, replacing any existing ones; otherwise Compose runs a newer `latest` against the restored data. Then extract both archives before starting the applications.
 
 ~~~sh
+# Only if the backup has images.tar:
+docker image load -i /path/to/backup/images.tar
+# Set CAELESTIS_BACKEND_IMAGE and CAELESTIS_FRONTEND_IMAGE in .env from images.env, then:
 docker compose run --rm --no-deps -T --entrypoint tar backend \
   -C /data -xf - < /path/to/backup/data.tar
 docker compose run --rm --no-deps -T --entrypoint tar backend \
