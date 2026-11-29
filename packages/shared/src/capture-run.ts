@@ -202,7 +202,7 @@ export interface CaptureRun {
   /**
    * For a countdown started with no wall locked in, each member's countdown step, in member order:
    * the host's tab groups the painters by how many drafts lie between theirs and the team's
-   * territory (`capture-go`). Missing otherwise. Tabs that predate it would count down to the
+   * territory (`capture-go-free`). Missing otherwise. Tabs that predate it would count down to the
    * wrong slots, so the server gives places in such a lobby only to sessions that read it.
    */
   readonly steps?: readonly number[]
@@ -423,13 +423,15 @@ export type CaptureClientEvent =
   /**
    * Start lobby `run` on cut `cut` with no wall: `groups` names the members painting at each step,
    * by session, in order, and a member it leaves out paints after the last group. Refused once
-   * the lobby has moved on, as when a lock-in re-cut it.
+   * the lobby has moved on, as when a lock-in re-cut it. Tabs that would count down to the wrong
+   * slot move to watching first, and nothing starts that time; without `groups`, as from a host
+   * who can't read every draft yet, that is all it does. A server that predates it drops it.
    */
   | {
-      readonly type: 'capture-go'
+      readonly type: 'capture-go-free'
       readonly run: string
       readonly cut: number
-      readonly groups: readonly (readonly string[])[]
+      readonly groups?: readonly (readonly string[])[]
     }
   | { readonly type: 'capture-close' }
   | { readonly type: 'clock'; readonly sent: number }

@@ -499,7 +499,7 @@ it('starts a countdown with no wall, its painters grouped by how far their draft
     timeout: ARENA_WORK_MS,
     interval: 100,
   })
-  expect(sent(socket, 'capture-go')).toEqual([])
+  expect(sent(socket, 'capture-go-free')).toEqual([{ type: 'capture-go-free', run: 'run', cut: 0 }])
   // The teammate drafts a row out of Blue's border; the third painter carries it on. This tab
   // drafted nothing, so it paints after both.
   const peer = (sessionId: string, wplaceUserId: number, pixels: readonly number[]) => ({
@@ -526,13 +526,17 @@ it('starts a countdown with no wall, its painters grouped by how far their draft
   await vi.advanceTimersByTimeAsync(600)
   expect(card().model).toMatchObject({ locked: false, canStart: true })
   intent({ type: 'go' })
-  await vi.waitFor(() => expect(sent(socket, 'capture-go')).toHaveLength(1), {
+  await vi.waitFor(() => expect(sent(socket, 'capture-go-free')).toHaveLength(2), {
     timeout: ARENA_WORK_MS,
     interval: 100,
   })
-  expect(sent(socket, 'capture-go')).toEqual([
-    { type: 'capture-go', run: 'run', cut: 0, groups: [[TEAMMATE], [third]] },
-  ])
+  expect(sent(socket, 'capture-go-free')[1]).toEqual({
+    type: 'capture-go-free',
+    run: 'run',
+    cut: 0,
+    groups: [[TEAMMATE], [third]],
+  })
+  expect(sent(socket, 'capture-go')).toEqual([])
 
   // Started, every painter counts down to their own step.
   const startsAt = Date.now() + 10_000

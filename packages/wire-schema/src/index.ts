@@ -415,15 +415,16 @@ export const PresenceClientEvent = Schema.Union([
     ready: Schema.Boolean,
     seat: Schema.optionalKey(CaptureSeat),
   }),
-  // A start with no wall, before the bare start that would strip its fields. A server that
-  // predates it decodes it as the bare start, which needs a locked wall, and refuses it.
+  Schema.Struct({ type: Schema.Literal('capture-go') }),
+  // A start with no wall; a server that predates it drops it.
   Schema.Struct({
-    type: Schema.Literal('capture-go'),
+    type: Schema.Literal('capture-go-free'),
     run: Identifier,
     cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
-    groups: boundedArray(boundedArray(PresenceSessionId, MAX_CAPTURE_MEMBERS), MAX_CAPTURE_MEMBERS),
+    groups: Schema.optionalKey(
+      boundedArray(boundedArray(PresenceSessionId, MAX_CAPTURE_MEMBERS), MAX_CAPTURE_MEMBERS),
+    ),
   }),
-  Schema.Struct({ type: Schema.Literal('capture-go') }),
   Schema.Struct({ type: Schema.Literal('capture-close') }),
   Schema.Struct({ type: Schema.Literal('clock'), sent: Epoch }),
   // A server that predates it drops it, as it drops any event it can't decode.

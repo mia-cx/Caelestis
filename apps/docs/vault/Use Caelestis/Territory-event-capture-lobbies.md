@@ -82,7 +82,7 @@ For a move the planner doesn’t make, such as a slide, skip the wall and time w
 
 Caelestis puts painters in steps by how far their drafts are from your territory. Painters whose drafts touch it go first. Painters whose drafts touch those go next, and so on. Painters whose drafts reach neither, and painters who drafted nothing, go last. Only the part of a draft that joins up counts toward the next step. Nobody guards.
 
-The host’s map has to show everyone’s drafts. If it can’t, the card says whose drafts are missing. Painters on an older Caelestis move to watching on the first press; press **Start without a shape** again to start.
+The host’s map has to show everyone’s drafts. If it can’t, the card says whose drafts are missing. Painters on an older Caelestis move to watching on the first press, whether or not their drafts showed; press **Start without a shape** again to start.
 
 ## Order painters and switch places
 

@@ -1834,8 +1834,8 @@ describe('a countdown with no wall', () => {
   const start = (
     runs: readonly CaptureRun[],
     groups: readonly (readonly string[])[],
-  ): Extract<Event, { readonly groups: unknown }> => ({
-    type: 'capture-go',
+  ): Extract<Event, { readonly type: 'capture-go-free' }> => ({
+    type: 'capture-go-free',
     run: only(runs).id,
     cut: only(runs).cut,
     groups,
@@ -1874,6 +1874,12 @@ describe('a countdown with no wall', () => {
     expect(order(moved)).toEqual([3, 1])
     expect(captureWatching(only(moved)).map(({ sessionId }) => sessionId)).toEqual(['s2'])
     expect(only(moved).startsAt).toBeNull()
+    // A host who can't read every draft sends no groups: that only moves older tabs out.
+    const { groups: _, ...unread } = start(runs, [])
+    expect(only(apply(runs, unread, actor(COORDINATOR), 0, old))).toEqual(only(moved))
+    // With nobody older left, it changes nothing.
+    const retry = { ...unread, cut: only(moved).cut }
+    expect(apply(moved, retry, actor(COORDINATOR), 0, old)).toBe(moved)
     const started = apply(moved, start(moved, [['s3'], ['s1']]), actor(COORDINATOR), 0, old)
     expect(only(started).steps).toEqual([0, 1])
     // Nor do they take a place back while it counts down.

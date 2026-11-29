@@ -384,13 +384,13 @@ const applyOwnEvent = (
       return captureWall(run) === null ? run : unlocked(run)
     case 'capture-switch':
       return switched(run, event.member, event.waiting, sessionId)
+    case 'capture-go-free':
+      // It names the lobby and cut it was grouped for, so a start meant for another lobby, or for
+      // one locked in since, starts nothing.
+      return captureWall(run) === null && event.run === run.id && event.cut === run.cut
+        ? startedFree(run, event.groups, now, connected)
+        : run
     case 'capture-go':
-      // A start with no wall names the lobby and cut it was grouped for, so a start meant for
-      // another lobby, or for one locked in since, starts nothing.
-      if ('groups' in event)
-        return captureWall(run) === null && event.run === run.id && event.cut === run.cut
-          ? startedFree(run, event.groups, now, connected)
-          : run
       // Members report what they drafted, so this holds honest clients to the wall; a client that
       // lies about its draft can still start short.
       return captureReady(run) ? { ...run, startsAt: now + captureLead(run) } : run
@@ -402,11 +402,12 @@ const applyOwnEvent = (
  * paints at the step of the group naming them, and one no group names after the last. Steps are
  * numbered without gaps. Tabs that would count down to the wrong slot move to watching instead of
  * starting, as `holders` keeps them out after: their drafts were in the groups, so the host
- * groups those left and starts again. The same object when that would leave nobody painting.
+ * groups those left and starts again. Without `groups`, that is all it does. The same object when
+ * that would leave nobody painting.
  */
 const startedFree = (
   run: CaptureRun,
-  groups: readonly (readonly string[])[],
+  groups: readonly (readonly string[])[] | undefined,
   now: number,
   connected: ReadonlyMap<string, CaptureSeatOwner>,
 ): CaptureRun => {
@@ -417,7 +418,7 @@ const startedFree = (
     return watchedBy(left, { sessionId, painter, ...(client ? { client } : {}) })
   }, run)
   if (!painted(lobby, able) || !fits(lobby)) return run
-  if (old.length > 0) return lobby
+  if (old.length > 0 || groups === undefined) return lobby
   const group = new Map(groups.flatMap((ids, step) => ids.map((id) => [id, step] as const)))
   const raw = lobby.members.map(({ sessionId }) => group.get(sessionId) ?? groups.length)
   const rank = new Map([...new Set(raw)].toSorted((a, b) => a - b).map((step, at) => [step, at]))

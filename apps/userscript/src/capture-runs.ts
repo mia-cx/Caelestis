@@ -1530,13 +1530,16 @@ const handleIntent = (intent: CaptureRunIntent): void => {
         .catch(() => undefined)
         .then(() => {
           const grouped = freeGroups(lobby, server)
+          const { id, cut } = lobby
+          // Unread drafts may be older tabs' that can't paint in it: the server moves those to
+          // watching, so the next press may read everyone.
           if ('unread' in grouped) {
+            sendCapture(server, { type: 'capture-go-free', run: id, cut })
             message = grouped.unread
             render()
             return
           }
-          const { id, cut } = lobby
-          sendCapture(server, { type: 'capture-go', run: id, cut, groups: grouped.groups })
+          sendCapture(server, { type: 'capture-go-free', run: id, cut, groups: grouped.groups })
         })
       break
     }
