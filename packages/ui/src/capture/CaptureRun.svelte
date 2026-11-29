@@ -97,8 +97,6 @@
   const counting = $derived(model.phase === 'countdown')
   /** Rows the host orders: seated, and not the closer, whose place is fixed. */
   const ordered = (member: CaptureRunMember): boolean => model.canRun && gathering && !member.closes && seated(member)
-  /** Whoever runs the lobby takes the closing leg back from the closer's row, from a place of their own. */
-  const myRow = $derived(model.members.find((member) => member.me))
   const watching = $derived(model.watchers.some((watcher) => watcher.me))
   /** This painter can step back to watch, except mid-countdown and as the last painter left. */
   /** Someone else still paints besides any one painter: nobody leaves the lobby without painters. */
@@ -140,17 +138,20 @@
     return [{ key: 'switch', label: 'Switch with…' }]
   }
   const act = (intent: CaptureRunIntent & { readonly id: string }, label: string): MenuAction => ({ key: intent.type, label, intent })
+  /**
+   * Whoever runs the lobby gives themselves the closing leg from their own row. Watching, leaving
+   * and Take host have their own buttons.
+   */
+  const ownActions = (member: CaptureRunMember): MenuAction[] =>
+    model.canRun && !counting && member.me && ordered(member) ? [act({ type: 'closer', id: member.id }, 'Give closing leg')] : []
   /** What whoever runs the lobby can do to a member: their seat, hosting, watching, or out. A place left empty can only be filled. */
-  /** The closer's row, left empty too, lets whoever runs the lobby take the leg into their own place. */
-  const takeClose = (member: CaptureRunMember): MenuAction[] =>
-    member.closes && myRow !== undefined && ordered(myRow) ? [act({ type: 'closer', id: myRow.id }, 'Take closing leg')] : []
   const memberActions = (member: CaptureRunMember): MenuAction[] =>
-    !actsOn(member) ? []
-    : member.vacant ? [...switchActions(member), ...takeClose(member)]
+    member.me ? ownActions(member)
+    : !actsOn(member) ? []
+    : member.vacant ? switchActions(member)
     : [
         ...switchActions(member),
         ...(ordered(member) ? [act({ type: 'closer', id: member.id }, 'Give closing leg')] : []),
-        ...takeClose(member),
         ...(member.hosts ? [] : [act({ type: 'make-host', id: member.id }, 'Make host')]),
         ...(othersPaint ? [act({ type: 'sideline', id: member.id }, 'Move to watching')] : []),
         act({ type: 'kick', id: member.id }, 'Kick'),
@@ -194,6 +195,15 @@
     if (menuOpen) menu.hidePopover()
     if (restoreFocus) menuTrigger?.focus()
   }
+  let bar: HTMLButtonElement
+  // A choice can take its row's menu button away, as Give closing leg on one's own row does once
+  // the lobby updates. Focus then goes to the bar, unless the painter has moved it on.
+  $effect(() => {
+    void model
+    if (menuTrigger === null || menuTrigger.isConnected) return
+    menuTrigger = null
+    if (document.activeElement === null || document.activeElement === document.body) bar.focus()
+  })
   /** The choice that has focus, by key, so the menu knows when the lobby takes it away. */
   let focused = $state<string | null>(null)
   // A row that leaves, or that nobody can act on any more, takes its open menu with it. So does a
@@ -349,7 +359,7 @@
 <section class="card caelestis-surface" class:bare={model.collapsed && !glance && !model.message} aria-labelledby="capture-run-title">
   <!-- The bar: it stays when the card collapses, and toggles the rest. -->
   <h2 class="bar">
-    <button type="button" class="disclosure" aria-expanded={!model.collapsed} aria-controls="capture-run-body" onclick={() => onIntent({ type: 'set-collapsed', collapsed: !model.collapsed })}>
+    <button bind:this={bar} type="button" class="disclosure" aria-expanded={!model.collapsed} aria-controls="capture-run-body" onclick={() => onIntent({ type: 'set-collapsed', collapsed: !model.collapsed })}>
       <span class="mark"><Icon name="painters" size="1.125rem" /></span>
       <span class="heading">
         <span class="title"><span id="capture-run-title">{listing ? 'Capture lobbies' : 'Capture lobby'}</span><span class="chevron"><Icon name="expandMore" /></span></span>

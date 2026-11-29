@@ -723,25 +723,39 @@ describe('whoever runs a lobby', () => {
     expect(button(painter, 'Actions for Ada')).toBeNull()
   })
 
-  it('lets the host take the closing leg back from the closer’s row', async () => {
+  it('gives whoever runs the lobby a menu on their own row too', async () => {
     const members = [
       { ...ada, me: true, hosts: true },
       { ...bea, me: false, closes: true },
     ]
     const intents: CaptureRunIntent[] = []
     const card = render({ ...gathering, members }, intents)
-    await choose(card, 'Bea', 'Take closing leg')
+    expect(await actionsFor(card, 'Ada')).toEqual(['Give closing leg'])
+    await choose(card, 'Ada', 'Give closing leg')
     expect(intents).toEqual([{ type: 'closer', id: 'a' }])
-    // Also once the closer has left their place.
-    const left = render({
+    // An administrator who doesn't host takes it with Take host, never from this menu.
+    const admin = render(
+      {
+        ...gathering,
+        canTakeHost: true,
+        members: [
+          { ...ada, me: true },
+          { ...bea, me: false, closes: true, hosts: true },
+        ],
+      },
+      intents,
+    )
+    expect(await actionsFor(admin, 'Ada')).toEqual(['Give closing leg'])
+    // Holding the closing leg, a host has nothing to do on their own row; nor does a painter.
+    const closing = render({
       ...gathering,
-      members: [members[0] ?? ada, { ...bea, me: false, closes: true, vacant: true }],
+      members: [
+        { ...ada, me: true, hosts: true, closes: true },
+        { ...bea, me: false },
+      ],
     })
-    expect(await actionsFor(left, 'Bea')).toContain('Take closing leg')
-    // A host with no place of their own, watching the lobby, has no leg to take it into.
-    const me = { id: 'me', name: 'Me', colour: 'green', me: true }
-    const watching = render({ ...gathering, members: [ada, members[1] ?? bea], watchers: [me] })
-    expect(await actionsFor(watching, 'Bea')).not.toContain('Take closing leg')
+    expect(button(closing, 'Actions for Ada')).toBeNull()
+    expect(button(render({ ...gathering, canRun: false, members }), 'Actions for Ada')).toBeNull()
   })
 
   it('opens a watcher’s own menu from the watcher row, beside the place they left', async () => {
@@ -780,8 +794,8 @@ describe('whoever runs a lobby', () => {
       { type: 'sideline', id: 'a' },
       { type: 'kick', id: 'w' },
     ])
-    // Never on this painter's own row, and nobody's while the countdown runs.
-    expect(button(card, 'Actions for Bea')).toBeNull()
+    // This painter's own row offers only what applies to them, and nobody's while the countdown runs.
+    expect(await actionsFor(card, 'Bea')).toEqual(['Give closing leg'])
     expect(button(render({ ...counting, canRun: true }), 'Actions for Ada')).toBeNull()
   })
 
