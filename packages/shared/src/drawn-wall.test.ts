@@ -162,6 +162,16 @@ describe('drawnWall', () => {
     expect(outcome.refused).toBe(0)
   })
 
+  it('paints out from the border a wall that runs along it, then turns to the edge', () => {
+    // All its contact is on its first stretch, along the border; its loose end is the canvas edge.
+    const along = path([12, 19], [4, 19], [4, 15], [0, 15])
+    const { anchors, recess, lines, outcome } = plan(along)
+    expect(anchors).toBe(1)
+    expect(recess).toEqual([CAPTURE_ANCHOR_INSET, 0])
+    expect(lines[0]?.[CAPTURE_ANCHOR_INSET]).toEqual({ x: 12, y: 19 })
+    expect(outcome).toMatchObject({ painted: along.length, refused: 0 })
+  })
+
   it('reads a wall touching the territory nowhere as having no anchor, refusing all of it', () => {
     const { anchors, recess, outcome } = plan(path([10, 15], [15, 15]))
     expect(anchors).toBe(0)

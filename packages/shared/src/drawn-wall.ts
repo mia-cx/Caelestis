@@ -53,18 +53,25 @@ const SIDES = [
 const AROUND = [...SIDES, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const
 
 /**
+ * How many pixels along the drawing from one of its ends the territory may first touch it and that
+ * end still reach the territory: an end cap's corner hanging past the border still does.
+ */
+const END_REACH = 2
+
+/**
  * The host's drawing as a wall from anchor A to anchor B, or out from A alone, with each anchor's
  * recess and the guards' zones, cut into legs as the lobby would cut it now and painted leg by leg.
  *
  * - A pencil steps diagonally, and Wplace takes a pixel only beside the team's territory, so a
  *   diagonal step gets the corner pixel between its two cells.
  * - The drawn pixels the team already holds cost nothing and are left out.
- * - The anchors are the two drawn pixels beside the territory furthest apart along the drawing,
- *   and A is the one `drawn` lists first. Pixels are ordered by how much nearer A they are than
- *   B, along the drawing, so a line reads from A to B and each pixel of a thicker stroke comes
- *   after one beside it nearer its own end.
- * - A drawing whose pixels beside the territory all lie nearer one end than the other, along it,
- *   has anchor A alone: the one of them furthest from the other end. Pixels are ordered by how far they are from A,
+ * - The drawing's ends are the two pixels furthest apart along it. When the territory touches it
+ *   within `END_REACH` of each end, the anchors are the drawn pixels beside the territory nearest
+ *   each end, and A is the one `drawn` lists first. Pixels are ordered by how much nearer A they
+ *   are than B, along the drawing, so a line reads from A to B and each pixel of a thicker stroke
+ *   comes after one beside it nearer its own end.
+ * - Any other drawing that touches the territory has anchor A alone: of its pixels beside the
+ *   territory, the one furthest from the loose end. Pixels are ordered by how far they are from A,
  *   so each comes after one beside it, and the legs follow one another out from A.
  * - Each anchor then reaches `inset` cells into the territory, through drawn cells first,
  *   else straight on, and each anchor's guards take the team's border cells nearest it.
@@ -121,29 +128,46 @@ export const drawnWall = ({
     return distance
   }
   const touching = paint.filter((cell) => around(cell, SIDES).some(ours))
-  const ends = touching.length > 0 ? touching : paint.slice(0, 1)
-  const furthest = (distance: ReadonlyMap<number, number>, among = ends) =>
-    among.reduce((best, cell) =>
-      (distance.get(cell) ?? -1) > (distance.get(best) ?? -1) ? cell : best,
+  const from = (cell: number | undefined) =>
+    cell === undefined ? new Map<number, number>() : distances(cell)
+  const furthest = (distance: ReadonlyMap<number, number>, among: readonly number[]) =>
+    among.reduce<number | undefined>(
+      (best, cell) =>
+        best === undefined || (distance.get(cell) ?? -1) > (distance.get(best) ?? -1) ? cell : best,
+      undefined,
     )
-  const first = ends[0]
-  const one = first === undefined ? undefined : furthest(distances(first))
-  const fromOne = one === undefined ? new Map<number, number>() : distances(one)
-  const other = one === undefined ? undefined : furthest(fromOne)
-  // The drawing's far end from `one`. It reaches the territory at both ends when the contact
-  // furthest from `one` lies on the far end's half, so a corner of an end cap hanging past the
-  // border leaves it two-ended.
-  const far = one === undefined ? undefined : furthest(fromOne, paint)
-  const fromFar = far === undefined ? new Map<number, number>() : distances(far)
-  const farHalf = other !== undefined && (fromFar.get(other) ?? 0) <= (fromOne.get(other) ?? 0)
-  const anchors = touching.length === 0 ? 0 : farHalf ? 2 : 1
-  // The end listed first is A, so a line given in draw order reads the way it was drawn.
-  const [a, b] =
-    anchors === 1
-      ? [furthest(fromFar), undefined]
-      : one !== undefined && other !== undefined && paint.indexOf(other) < paint.indexOf(one)
-        ? [other, one]
-        : [one, other]
+  const nearest = (distance: ReadonlyMap<number, number>, among: readonly number[]) =>
+    among.reduce<number | undefined>(
+      (best, cell) =>
+        best === undefined || (distance.get(cell) ?? Infinity) < (distance.get(best) ?? Infinity)
+          ? cell
+          : best,
+      undefined,
+    )
+  // The drawing's two ends: the pixels furthest apart along it, where it touches the territory.
+  const endOne = furthest(from(touching[0] ?? paint[0]), paint)
+  const fromOne = from(endOne)
+  const fromOther = from(furthest(fromOne, paint))
+  // Each end's contact, the one nearest it, which counts only within `END_REACH` of it.
+  const atOne = nearest(fromOne, touching)
+  const atOther = nearest(fromOther, touching)
+  const reaches = (contact: number | undefined, end: ReadonlyMap<number, number>) =>
+    contact !== undefined && (end.get(contact) ?? Infinity) <= END_REACH
+  const twoEnded =
+    atOne !== undefined &&
+    atOther !== undefined &&
+    atOne !== atOther &&
+    reaches(atOne, fromOne) &&
+    reaches(atOther, fromOther)
+  const anchors = touching.length === 0 ? 0 : twoEnded ? 2 : 1
+  // The end listed first is A, so a line given in draw order reads the way it was drawn. Out from
+  // one end, A is the contact furthest from the loose end.
+  const loose = reaches(atOne, fromOne) ? fromOther : fromOne
+  const [a, b] = !twoEnded
+    ? [furthest(loose, touching) ?? endOne, undefined]
+    : paint.indexOf(atOther) < paint.indexOf(atOne)
+      ? [atOther, atOne]
+      : [atOne, atOther]
   const fromA = a === undefined ? new Map<number, number>() : distances(a)
   // Out from A alone, every pixel leans by its distance from A.
   const fromB = b === undefined ? null : distances(b)
