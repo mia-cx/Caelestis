@@ -237,7 +237,7 @@ COMPOSE_FILE=compose.yaml:deploy/compose/postgres.yaml:deploy/compose/s3.yaml:de
 
 1. Run `docker compose up -d --wait`.
 2. Run `docker compose logs cloudflared` and copy the `https://….trycloudflare.com` URL.
-3. Set `ORIGIN` to that URL in `.env`, then run `docker compose up -d --no-deps frontend`.
+3. Set `ORIGIN` to that URL in `.env`, then run `docker compose up -d --no-deps --pull never frontend`, which restarts it on the image it already has.
 4. Open that URL. Connect the userscript to the same URL with `/backend` appended, using a token from this test server.
 
 The URL changes when the tunnel restarts. Repeat steps 2 and 3 after that happens.

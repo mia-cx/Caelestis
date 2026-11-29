@@ -140,7 +140,7 @@ docker compose run --rm --no-deps -T --entrypoint tar backend \
 docker compose up -d --wait
 ~~~
 
-Use the backed-up configuration and image references. Do not extract over a running server or nonempty volumes. Leftover files may not belong to the backup.
+Use the backed-up configuration, and set `CAELESTIS_BACKEND_IMAGE` and `CAELESTIS_FRONTEND_IMAGE` in `.env` to the image digests saved with the backup before `up`, or a newer `latest` starts against the restored data. Do not extract over a running server or nonempty volumes. Leftover files may not belong to the backup.
 
 Open a known template and confirm that its artwork, progress, and history load before reopening writes.
 

@@ -54,7 +54,7 @@ docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose
 
 ## Test a stack over HTTPS
 
-For a temporary public test address, include `deploy/compose/cloudflared.yaml` in the file list before starting the stack. Read the URL with `docker compose logs cloudflared`. Set `ORIGIN` to that URL in `.env`, then recreate the frontend with `docker compose up -d --force-recreate frontend`. Anyone with the address can reach the dashboard while the tunnel runs.
+For a temporary public test address, include `deploy/compose/cloudflared.yaml` in the file list before starting the stack. Read the URL with `docker compose logs cloudflared`. Set `ORIGIN` to that URL in `.env`, then recreate the frontend with `docker compose up -d --force-recreate --pull never frontend`. Anyone with the address can reach the dashboard while the tunnel runs.
 
 ## Common operations
 
