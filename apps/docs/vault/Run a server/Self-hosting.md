@@ -23,7 +23,7 @@ Changing a storage setting does not move existing data to another provider.
 
 ## What you need
 
-For Docker, you need Docker Compose and disk space for the database, template images, and retained tile history. The supplied stack builds the backend and frontend from the checkout.
+For Docker, you need Docker Compose and disk space for the database, template images, and retained tile history. The supplied stack runs the published backend and frontend images.
 
 For remote access, you also need an HTTPS address. Put a reverse proxy in front of the frontend, enable WebSocket forwarding, and set `ORIGIN` to its public URL.
 

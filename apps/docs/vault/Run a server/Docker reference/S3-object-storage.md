@@ -19,13 +19,13 @@ MINIO_ROOT_PASSWORD=replace-with-a-long-private-password
 Include the S3 overlay to start SQLite with RustFS.
 
 ~~~sh
-docker compose -f compose.yaml -f deploy/compose/s3.yaml up --build -d --wait
+docker compose -f compose.yaml -f deploy/compose/s3.yaml up -d --wait
 ~~~
 
 For PostgreSQL, include both overlays.
 
 ~~~sh
-docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml up --build -d --wait
+docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml up -d --wait
 ~~~
 
 | Parameter | Default or purpose |

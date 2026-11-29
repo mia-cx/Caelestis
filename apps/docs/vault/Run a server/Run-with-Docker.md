@@ -4,7 +4,7 @@ title: Run with Docker
 
 Run the backend and dashboard on one machine. It uses SQLite for records and Docker volumes for artwork and tile history.
 
-The commands below build from source. You do not need a GitHub fork unless you want to keep your own code changes.
+The commands below run the latest published images. The repository provides the Compose files and example settings, so you do not need a GitHub fork.
 
 ## Requirements
 
@@ -52,7 +52,7 @@ On first startup, the backend registers the dashboard token as read-only. Do not
 ## 3. Start the containers
 
 ~~~sh
-docker compose up --build -d --wait
+docker compose up -d --wait
 docker compose ps
 ~~~
 
@@ -105,4 +105,11 @@ docker compose down
 
 This keeps the data volumes. Adding `--volumes` deletes them.
 
-For updates, follow [Deployment and upgrades](Deployment-and-upgrades). For another database or S3 storage, choose a [Docker Compose stack](Docker-Compose-stacks).
+To update to the latest images, pull them and recreate the containers.
+
+~~~sh
+docker compose pull
+docker compose up -d --wait
+~~~
+
+Before an update, follow [Deployment and upgrades](Deployment-and-upgrades). For another database or S3 storage, choose a [Docker Compose stack](Docker-Compose-stacks).
