@@ -1,5 +1,12 @@
 # @caelestis/userscript
 
+## 1.8.16
+
+### Patch Changes
+
+- a13771c: A capture lobby host's drawn wall can touch your territory at one end only, and is painted out from that end leg by leg; one that touches it nowhere says so.
+- a13771c: Remove wall drops a capture lobby's drawn wall before Lock in, in the wall editor or on its row among the proposals.
+
 ## 1.8.15
 
 ### Patch Changes
