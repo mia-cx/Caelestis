@@ -131,6 +131,22 @@ describe('the guard’s anchor', () => {
     },
   )
 
+  it('boxes and watches each end past its own recess where one ran out of owned cells', () => {
+    // At 10 px, end B's owned cells ran out after 2, on a wall long enough that the ends' watched
+    // cells never meet.
+    const long = Array.from({ length: 80 }, (_, x) => [1000 + x, 2000]).flat()
+    const short = { ...run, wall: long, anchorInset: 10, recess: [10, 2] as const }
+    const cell = (index: number) => ({ x: 1000 + index, y: 2000 })
+    const centres = anchorRects(short, guard, GUARD_MARGIN).map(({ x, y }) => ({
+      x: x + GUARD_MARGIN,
+      y: y + GUARD_MARGIN,
+    }))
+    expect(centres).toEqual([cell(10), cell(79 - 2)])
+    const watched = anchorWatch(short, guard, GUARD_MARGIN)
+    expect(watched).toContainEqual(cell(79 - 2 - GUARD_MARGIN + 1))
+    expect(watched).not.toContainEqual(cell(79 - 2 - GUARD_MARGIN))
+  })
+
   it("holds every cell of each guard's zone, also where the border steps", () => {
     // Green's top border steps 15 rows every two columns.
     const size = 120

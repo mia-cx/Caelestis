@@ -121,6 +121,11 @@ export interface CapturePlan {
    */
   readonly wall: readonly ArenaPixel[]
   /**
+   * How many of `wall`'s cells each end's recess holds, A then B: `inset`, or fewer where the
+   * team's cells ran out.
+   */
+  readonly recess: readonly [number, number]
+  /**
    * Per guard, the team's own cells just past an anchor: free to draft, and what they repair.
    * Guards alternate between anchors A and B, and no two zones share a cell.
    */
@@ -1440,7 +1445,12 @@ export const borderBoxPlanner: CapturePlanner = ({
       .reverse()
     const open = [...recessA, ...unpainted(wall), ...recessB]
     const guardZones = guardZonesNear(near, guards, map.size)
-    return { lines: pairLines(open, painters, charges), wall: open, guardZones }
+    return {
+      lines: pairLines(open, painters, charges),
+      wall: open,
+      recess: [recessA.length, recessB.length],
+      guardZones,
+    }
   })
 }
 

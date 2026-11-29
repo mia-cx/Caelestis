@@ -260,6 +260,8 @@ const CaptureLead = integerBetween(MIN_CAPTURE_LEAD_MS, MAX_CAPTURE_LEAD_MS).che
 
 /** Cells each end of a lobby's wall reaches into the team's territory. */
 const CaptureAnchorInset = integerBetween(MIN_CAPTURE_ANCHOR_INSET, MAX_CAPTURE_ANCHOR_INSET)
+/** How many of a locked wall's cells each end's recess holds, A then B. */
+const CaptureRecess = Schema.Tuple([CaptureAnchorInset, CaptureAnchorInset])
 
 /** A member's drafted pixels of the wall, as packed bits; the lobby checks it fits the wall. */
 const CaptureCoverage = boundedString(MAX_CAPTURE_COVERAGE_LENGTH).check(
@@ -315,6 +317,8 @@ export const CaptureRun = Schema.Struct({
   leadMs: Schema.optionalKey(CaptureLead),
   // Missing on a lobby stored before hosts could set it, which reaches 3 px in.
   anchorInset: Schema.optionalKey(CaptureAnchorInset),
+  // Missing on a wall locked by a tab before it, whose recesses both reach the inset.
+  recess: Schema.optionalKey(CaptureRecess),
   cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
 }).pipe(
   Schema.check(
@@ -378,6 +382,9 @@ export const PresenceClientEvent = Schema.Union([
     type: Schema.Literal('capture-lock'),
     wall: CaptureWall,
     guardZones: CaptureGuardZones,
+    // Missing from tabs that predate them, whose walls are planned at 3 px.
+    anchorInset: Schema.optionalKey(CaptureAnchorInset),
+    recess: Schema.optionalKey(CaptureRecess),
   }),
   Schema.Struct({ type: Schema.Literal('capture-unlock') }),
   Schema.Struct({

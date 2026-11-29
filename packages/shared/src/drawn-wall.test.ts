@@ -67,6 +67,20 @@ describe('drawnWall', () => {
     expect(outcome).toMatchObject({ painted: 14, held: 2 * inset, refused: 0, gained: 30 })
   })
 
+  it('keeps each recess joined to its own end where close anchors share a narrow strip', () => {
+    // Green holds only rows 20 and 21, and the anchors are three apart: a deep A recess runs
+    // along the strip under B's anchor.
+    const owner = new Uint8Array(SIZE * SIZE).fill(NO_TEAM)
+    owner.fill(GREEN, 20 * SIZE, 22 * SIZE)
+    const narrow = path([10, 19], [10, 15], [13, 15], [13, 19])
+    const { wall, recess } = plan(narrow, { map: { size: SIZE, owner }, inset: 10 })
+    expect(recess).toEqual([10, 10])
+    expect(wall).toHaveLength(narrow.length + 20)
+    expect(new Set(wall.map(({ x, y }) => y * SIZE + x)).size).toBe(wall.length)
+    for (let k = 1; k < wall.length; k++)
+      expect(sideBySide(wall[k - 1] as ArenaPixel, wall[k] as ArenaPixel)).toBe(true)
+  })
+
   it('walks a drawing whose pixels arrive in any order from one anchor to the other', () => {
     const shuffled = [...HOOK].sort(
       (a, b) => ((a.x * 7 + a.y * 13) % 11) - ((b.x * 7 + b.y * 13) % 11),

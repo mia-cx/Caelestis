@@ -1,4 +1,5 @@
 import {
+  CAPTURE_ANCHOR_INSET,
   CAPTURE_LEAD_MS,
   type CaptureClientEvent,
   type CaptureMember,
@@ -330,10 +331,13 @@ const applyOwnEvent = (
       return withMembers({ ...run, coordinator: incoming.painter.wplaceUserId }, members)
     }
     case 'capture-lock': {
-      const { wall, guardZones } = event
-      const next = { ...seatedAll(run), wall, guardZones }
-      // Every leg must fit a painter's charges, and every guard the lobby has needs its zone.
+      const { wall, guardZones, anchorInset = CAPTURE_ANCHOR_INSET, recess } = event
+      const { recess: _, ...seated } = seatedAll(run)
+      const next = { ...seated, wall, guardZones, ...(recess === undefined ? {} : { recess }) }
+      // Every leg must fit a painter's charges, every guard the lobby has needs its zone, and a
+      // wall planned before the inset last changed reaches the wrong depth.
       if (
+        anchorInset !== captureAnchorInset(run) ||
         guardZones.length !== captureGuardCount(next) ||
         captureShortfall(wall.length / 2, capturePainterCount(next)) > 0
       )
@@ -551,8 +555,10 @@ const recut = (run: CaptureRun): CaptureRun => {
 const nextRound = (run: CaptureRun): CaptureRun => unlocked({ ...run, startsAt: null })
 
 /** The lobby back to choosing: no wall, places left empty gone, and nobody waiting. */
-const unlocked = (run: CaptureRun): CaptureRun =>
-  recut(hosted({ ...seatedAll(run), wall: null, guardZones: [] }))
+const unlocked = (run: CaptureRun): CaptureRun => {
+  const { recess: _, ...rest } = seatedAll(run)
+  return recut(hosted({ ...rest, wall: null, guardZones: [] }))
+}
 
 /**
  * The lobby without a session, as when it leaves or its socket closes; see `withoutMembers`. Once

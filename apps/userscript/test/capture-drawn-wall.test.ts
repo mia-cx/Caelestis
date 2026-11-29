@@ -234,6 +234,8 @@ it("plans and locks in a drawn wall at the lobby's anchor inset", {
   await planned()
   intent({ type: 'lock', id: 'drawn' })
   const [lock] = sent(socket, 'capture-lock')
+  // The server checks the inset against the lobby's; guards box each end past its recess.
+  expect(lock).toMatchObject({ anchorInset: 6, recess: [6, 6] })
   expect(lock.wall).toHaveLength(2 * (21 + 12))
   expect(lock.wall.slice(0, 12)).toEqual(world([100, BORDER - 6], [100, BORDER - 1]))
   expect(lock.wall.slice(-12)).toEqual(world([110, BORDER - 1], [110, BORDER - 6]))

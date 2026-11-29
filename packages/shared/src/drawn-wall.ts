@@ -146,14 +146,20 @@ export const drawnWall = ({
     )
     .map(({ cell }) => cell)
 
-  /** The team's cells an end reaches into, nearest first. */
-  const recess = (end: number | undefined, next: number | undefined): number[] => {
+  /** The team's cells an end reaches into, nearest first, none of them `taken` by the other end. */
+  const recess = (
+    end: number | undefined,
+    next: number | undefined,
+    taken: readonly number[] = [],
+  ): number[] => {
     if (end === undefined) return []
     const cells: number[] = []
     let from = end
     let step = next === undefined ? null : end - next
     while (cells.length < inset) {
-      const options = around(from, SIDES).filter((cell) => ours(cell) && !cells.includes(cell))
+      const options = around(from, SIDES).filter(
+        (cell) => ours(cell) && !cells.includes(cell) && !taken.includes(cell),
+      )
       const chosen =
         options.find((cell) => marked.has(cell)) ??
         options.find((cell) => cell - from === step) ??
@@ -166,7 +172,8 @@ export const drawnWall = ({
     return cells
   }
   const recessA = recess(order[0], order[1])
-  const recessB = recess(order.at(-1), order.at(-2)).filter((cell) => !recessA.includes(cell))
+  // B walks around A's recess, so where the two meet, each stays joined to its own end.
+  const recessB = recess(order.at(-1), order.at(-2), recessA)
   const wall = [...recessA.reverse(), ...order, ...recessB].map(pixel)
 
   /** The team's border cells nearest an end, from the cells beside it, its recess first. */
@@ -194,5 +201,11 @@ export const drawnWall = ({
   const needed = Math.ceil(wall.length / charges)
   const legs = distribution === 'even' ? Math.max(painters, needed) : Math.max(1, needed)
   const lines = pairLines(wall, legs, charges)
-  return { wall, lines, guardZones, outcome: simulateCapture(map, team, { lines }) }
+  return {
+    wall,
+    recess: [recessA.length, recessB.length],
+    lines,
+    guardZones,
+    outcome: simulateCapture(map, team, { lines }),
+  }
 }

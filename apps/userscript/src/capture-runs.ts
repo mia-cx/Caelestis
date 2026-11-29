@@ -1424,6 +1424,9 @@ const handleIntent = (intent: CaptureRunIntent): void => {
           type: 'capture-lock',
           wall: chosen.wall,
           guardZones: chosen.guardZones,
+          // The server refuses a wall planned before the host's last inset change.
+          anchorInset: chosen.inset,
+          recess: chosen.recess,
         })
       break
     }

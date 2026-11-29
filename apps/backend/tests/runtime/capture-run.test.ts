@@ -512,6 +512,24 @@ it("sends every member the host's anchor inset, within its bounds", async () => 
   expect(member.run()?.anchorInset).toBe(5)
   host.send({ type: 'capture-settings', anchorInset: 0 })
   await vi.waitFor(() => expect(member.run()?.anchorInset).toBe(0))
+  // A wall planned at the old inset is refused; one planned at the new one carries its recesses.
+  host.send({
+    type: 'capture-lock',
+    wall: wall(60),
+    guardZones: [],
+    anchorInset: 5,
+    recess: [5, 2],
+  })
+  await settle()
+  expect(member.run()?.wall).toBeNull()
+  host.send({
+    type: 'capture-lock',
+    wall: wall(60),
+    guardZones: [],
+    anchorInset: 0,
+    recess: [0, 0],
+  })
+  await vi.waitFor(() => expect(member.run()).toMatchObject({ wall: wall(60), recess: [0, 0] }))
 })
 
 it('lets a kept event-runner token open and host a lobby like any painter', async () => {

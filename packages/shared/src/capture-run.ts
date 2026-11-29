@@ -202,6 +202,12 @@ export interface CaptureRun {
    */
   readonly anchorInset?: number
   /**
+   * How many of the locked wall's cells each end's recess holds, A then B: the inset, or fewer
+   * where the team's cells ran out. Missing on a wall locked by a tab before it;
+   * `captureRecess` reads both ends as the inset.
+   */
+  readonly recess?: readonly [number, number]
+  /**
    * Counts every re-cut of the members' legs. A draft report names the lobby and cut it measured,
    * so one sent before a re-cut, or from a lobby the painter has since left, never counts.
    */
@@ -278,6 +284,10 @@ export const captureLead = (run: CaptureRun): number => run.leadMs ?? CAPTURE_LE
 export const captureAnchorInset = (run: CaptureRun): number =>
   run.anchorInset ?? CAPTURE_ANCHOR_INSET
 
+/** How many of the locked wall's cells each end's recess holds, A then B. */
+export const captureRecess = (run: CaptureRun): readonly [number, number] =>
+  run.recess ?? [captureAnchorInset(run), captureAnchorInset(run)]
+
 /**
  * Capture events act on the lobbies of the team the session last reported in `presence-update`.
  * `capture-new` opens a lobby and joins it, leaving any other; `capture-join` names the lobby the
@@ -335,11 +345,16 @@ export type CaptureClientEvent =
   | { readonly type: 'capture-order-latency' }
   /** Give a member the closing leg: they become the coordinator. */
   | { readonly type: 'capture-closer'; readonly member: string }
-  /** Lock in a planned wall, from anchor A to anchor B, and its guard zones. */
+  /**
+   * Lock in a planned wall, from anchor A to anchor B, its guard zones, and the anchor inset and
+   * recesses it was planned with. Tabs before them send neither, for a wall planned at 3 px.
+   */
   | {
       readonly type: 'capture-lock'
       readonly wall: readonly number[]
       readonly guardZones: readonly (readonly number[])[]
+      readonly anchorInset?: number
+      readonly recess?: readonly [number, number]
     }
   | { readonly type: 'capture-unlock' }
   /** What this member has drafted on cut `cut` of lobby `run`; see `CaptureMember`. */
@@ -742,6 +757,9 @@ const isMember = (value: unknown): value is CaptureMember =>
     (typeof value.covered === 'string' && value.covered.length <= MAX_CAPTURE_COVERAGE_LENGTH)) &&
   (value.ready === undefined || typeof value.ready === 'boolean')
 
+const isRecess = (value: unknown): value is readonly [number, number] =>
+  Array.isArray(value) && value.length === 2 && value.every(isSafeInteger)
+
 const isWatcher = (value: unknown): value is CaptureWatcher =>
   isRecord(value) &&
   typeof value.sessionId === 'string' &&
@@ -767,6 +785,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     staggerMs,
     leadMs,
     anchorInset,
+    recess,
     cut,
     waiting,
     watching,
@@ -792,6 +811,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     !isSafeInteger(staggerMs) ||
     !(leadMs === undefined || isSafeInteger(leadMs)) ||
     !(anchorInset === undefined || isSafeInteger(anchorInset)) ||
+    !(recess === undefined || isRecess(recess)) ||
     !isSafeInteger(cut) ||
     !(waitForReady === undefined || waitForReady === true) ||
     !(
@@ -826,6 +846,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     staggerMs,
     ...(leadMs === undefined ? {} : { leadMs }),
     ...(anchorInset === undefined ? {} : { anchorInset }),
+    ...(recess === undefined ? {} : { recess }),
     cut,
     ...(waiting === undefined ? {} : { waiting }),
     ...(watching === undefined ? {} : { watching }),
