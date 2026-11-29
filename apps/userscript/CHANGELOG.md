@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.10.0
+
+### Minor Changes
+
+- 889c94c: Capture lobbies plan walls for up to 64 painters and take drawn walls of up to 8,192 pixels, and Caelestis 1.9.1 or older sees only lobbies within its old bounds.
+
 ## 1.9.1
 
 ### Patch Changes
