@@ -3,4 +3,4 @@
 '@caelestis/backend': patch
 ---
 
-Capture lobbies plan walls for up to 64 painters, and Caelestis 1.9.1 or older sees only lobbies of 16 or fewer.
+Capture lobbies plan walls for up to 64 painters and take drawn walls of up to 8,192 pixels, and Caelestis 1.9.1 or older sees only lobbies within its old bounds.

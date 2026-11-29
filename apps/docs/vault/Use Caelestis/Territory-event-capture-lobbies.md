@@ -67,7 +67,7 @@ Before the countdown you can choose **Join** on your watcher row or the eye (**W
 
    ![The wall editor’s toolbar ends with Cancel and Use wall.](images/capture/wall-editor.png)
 
-**Planning…** means the numbers are being recalculated. A custom wall must enclose ground, fit within 3,840 pixels and stay in a small enough area. If a pixel won’t touch your territory when its turn comes, reconnect the wall rather than adding more painters.
+**Planning…** means the numbers are being recalculated. A custom wall must enclose ground, fit within 8,192 pixels (960 on an event server older than backend 1.9) and stay in a small enough area. If a pixel won’t touch your territory when its turn comes, reconnect the wall rather than adding more painters.
 
 A wall that comes back to your territory is painted from both ends at once, in pairs. One that touches your territory at one end only is painted out from that end, one leg per step, so it takes longer, and it spends one inset rather than two. A wall that touches your territory nowhere reads **Doesn’t touch your territory** and can’t be locked in. A one-ended wall needs an event server on this version of Caelestis or later; an older one ignores its **Lock in**.
 

@@ -46,9 +46,9 @@ export const PRESENCE_INTEREST_PADDING = 1_000
 export const MAX_PRESENCE_MASK_BITS = 32_768
 /**
  * The longest message a presence socket takes. The largest is a capture lock-in: a full wall and
- * 64 guard zones as large as the wire allows, 7,680 world pixels of up to seven digits each.
+ * 64 guard zones as large as the wire allows, 12,032 world pixels of up to seven digits each.
  */
-export const MAX_PRESENCE_MESSAGE_CODE_UNITS = 128 * 1024
+export const MAX_PRESENCE_MESSAGE_CODE_UNITS = 256 * 1024
 export const MAX_PRESENCE_SUBSCRIBERS = 2_048
 export const MAX_PRESENCE_SUBSCRIBERS_PER_CLIENT = 4
 /**

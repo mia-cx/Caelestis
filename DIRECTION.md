@@ -42,7 +42,7 @@ Hosts plan walls for Max capture, Balanced or Safe, or draw their own. Safe ties
 A tab lists lobbies from every connected event server and counts down to one slot at a time across them.
 Painters click Paint themselves at their slot. Caelestis never clicks it for them: a slot-timed automatic click is an unfair edge, whatever Pawtect records.
 A painter whose 1.8.13-or-older tab still clicks Paint for them is closed out of the server, told only "server mismatch", until they connect on 1.8.14 or later. The lockout holds that browser and that painter ID, so reconnecting the server changes nothing; since the ID is the client's own claim, naming someone else's can at most make them update.
-Lobbies plan for up to 64 painters, as event servers advertise (`capturePainters`). Userscript 1.9.1 and older can't read a lobby past 16 painters or 960 wall pixels and would drop every lobby over it, so the server sends those tabs only narrower lobbies and keeps them out of places in wider ones.
+Lobbies plan for up to 64 painters, as event servers advertise (`capturePainters`), and a drawn wall may run to 8,192 pixels for whoever is in the lobby to carry. Userscript 1.9.1 and older can't read a lobby past 16 painters or 960 wall pixels and would drop every lobby over it, so the server sends those tabs only narrower lobbies and keeps them out of places in wider ones.
 Event servers count unique painters by a salted hash and never store a Wplace ID.
 A refused territory paint keeps its draft for a re-tap. The event's Paint panel always has Erase, because Wplace's eraser shortcut records no Pawtect flag.
 

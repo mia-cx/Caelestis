@@ -13,6 +13,7 @@ import {
   captureHostIndex,
   captureLead,
   captureLegCount,
+  captureLockLimit,
   capturePainterCount,
   captureReady,
   captureShortfall,
@@ -22,11 +23,10 @@ import {
   isCaptureCoverage,
   isCaptureGuard,
   isCaptureReserve,
-  isCompactCaptureLine,
-  MAX_CAPTURE_LINE_PIXELS,
   MAX_CAPTURE_MEMBERS,
   maxCaptureGuards,
   moveCaptureMember,
+  NARROW_CAPTURE_BOUNDS,
   type PainterIdentity,
   type Scope,
   satisfiesScope,
@@ -67,28 +67,19 @@ export interface CaptureSeatOwner {
 }
 
 /** The most painters and guards, and pixels in a wall, that userscript 1.9.1 and older decode. */
-const NARROW_PAINTERS = 16
-const NARROW_WALL_PIXELS = NARROW_PAINTERS * MAX_CAPTURE_LINE_PIXELS
-/** The largest box a line of theirs may span. */
-const NARROW_LINE_SPAN = 1_024
-const NARROW_LINE_AREA = 1 << 18
-
 /**
  * Whether tabs from userscript 1.9.1 and older can read a lobby. Such a tab refuses the whole list
  * of lobbies over one past these bounds, and reconnects for it again, so it is sent only the
  * lobbies within them (`sentCaptures`) and holds a place in no other (`holders`).
  */
 const narrow = (run: CaptureRun): boolean => {
-  const wall = captureWall(run) ?? []
-  return (
-    run.painters <= NARROW_PAINTERS &&
-    run.guards <= NARROW_PAINTERS &&
-    run.guardZones.length <= NARROW_PAINTERS &&
-    wall.length / 2 <= NARROW_WALL_PIXELS &&
-    [wall, ...run.guardZones].every((line) =>
-      isCompactCaptureLine(line, NARROW_LINE_SPAN, NARROW_LINE_AREA),
-    )
+  const { painters } = NARROW_CAPTURE_BOUNDS
+  const { over, spread } = captureLockLimit(
+    captureWall(run) ?? [],
+    run.guardZones,
+    NARROW_CAPTURE_BOUNDS,
   )
+  return run.painters <= painters && run.guards <= painters && over === 0 && !spread
 }
 
 /**
@@ -416,7 +407,10 @@ const applyOwnEvent = (
       const placed = recut(next)
       const able = holders(placed, connected)
       const unable = run.members.filter(({ sessionId }) => !able.has(sessionId))
-      return unable.length === 0 ? placed : watchedInstead(run, unable, now)
+      if (unable.length === 0) return placed
+      // Never every painter: the lobby would close.
+      const moved = watchedInstead(run, unable, now)
+      return painted(moved, connected) && fits(moved) ? moved : run
     }
     case 'capture-unlock':
       return captureWall(run) === null ? run : unlocked(run)

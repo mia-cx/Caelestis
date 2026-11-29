@@ -1,6 +1,8 @@
 import plannerSource from 'worker:capture-planner'
 import {
+  CAPTURE_BOUNDS,
   CAPTURE_PLAN_MODES,
+  type CaptureBounds,
   type CaptureMember,
   type CapturePlanMode,
   type CaptureRun,
@@ -35,6 +37,7 @@ import {
   latLngToCanvasPixel,
   MAX_CAPTURE_PAINTERS,
   maxCaptureGuards,
+  NARROW_CAPTURE_BOUNDS,
   normaliseCaptureSettings,
   PALETTE_RGB,
   packBits,
@@ -1248,9 +1251,9 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     named: views.length > 1,
     server: run === null ? null : currentLabel(view),
     painters: run?.painters ?? saved.painters,
-    maxPainters: paintersOn(view.server),
+    maxPainters: boundsOn(view.server).painters,
     guards: run === null ? 0 : captureGuardCount(run),
-    maxGuards: run === null ? 0 : maxCaptureGuards(run),
+    maxGuards: run === null ? 0 : Math.min(boundsOn(view.server).painters, maxCaptureGuards(run)),
     staggerMs: run?.staggerMs ?? saved.staggerMs,
     leadMs: run === null ? saved.leadMs : captureLead(run),
     distribution: run?.distribution ?? saved.distribution,
@@ -1319,7 +1322,7 @@ const model = (view: Shown | null): CaptureRunModel | null => {
               own,
               refused,
               detached: proposal.anchors === 0,
-              ...captureLockLimit(wall, guardZones),
+              ...captureLockLimit(wall, guardZones, boundsOn(view.server)),
               planning: !current(run, proposal),
             }
           }),
@@ -1434,7 +1437,7 @@ const handleIntent = (intent: CaptureRunIntent): void => {
             primeCaptureAudio()
             // Settings saved on a server that plans for more painters than this one fit it.
             const saved = savedLobbySettings()
-            const most = paintersOn(chosen.server)
+            const most = boundsOn(chosen.server).painters
             const painters = Math.min(saved.painters, most)
             const guards = Math.min(saved.guards, most)
             sendCapture(chosen.server, { type: 'capture-new', ...saved, painters, guards })
@@ -1664,12 +1667,16 @@ const choosePlanMode = (mode: CapturePlanMode): void => {
  * refuse to lock in.
  */
 
-/** Painters a lobby on servers before backend 1.9 plans for at most. */
-const NARROW_PAINTERS = 16
-
-/** The most painters a lobby on `server` plans for, as it advertises; 16 before backend 1.9. */
-const paintersOn = (server: ServerConnection): number =>
-  Math.min(MAX_CAPTURE_PAINTERS, server.info?.capturePainters ?? NARROW_PAINTERS)
+/**
+ * What a lobby on `server` holds: up to the painters it advertises, or before backend 1.9, which
+ * advertises none, the narrow bounds it takes.
+ */
+const boundsOn = (server: ServerConnection): CaptureBounds => {
+  const painters = server.info?.capturePainters
+  return painters === undefined
+    ? NARROW_CAPTURE_BOUNDS
+    : { ...CAPTURE_BOUNDS, painters: Math.min(MAX_CAPTURE_PAINTERS, painters) }
+}
 
 const changeSettings = (view: Shown, change: Partial<CaptureSettings>): void => {
   if (view.run === null) return
