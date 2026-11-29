@@ -3,6 +3,7 @@ import {
   arenaToWorld,
   type CaptureRequest,
   encodeIndexedPng,
+  encodePresenceDraft,
   type RegionDocument,
   TERRITORY_ARENA,
   TERRITORY_EVENT,
@@ -485,4 +486,69 @@ it('locks in nothing planned for a removed drawing once another replaces it', {
   intent({ type: 'lock', id: 'drawn' })
   expect(sent(socket, 'capture-lock')).toHaveLength(1)
   expect(sent(socket, 'capture-lock')[0]?.wall).toHaveLength(2 * (31 + 6))
+})
+
+it('starts a countdown with no wall, its painters grouped by how far their drafts reach', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const socket = await hosting(3)
+  const third = (2).toString(16).padStart(16, 'd')
+  // Planning settles first, so its message can't replace the one the start leaves.
+  await vi.waitFor(() => expect(card().model?.message).toContain('No wall fits here'), {
+    timeout: ARENA_WORK_MS,
+    interval: 100,
+  })
+  // Until this tab sees every painter's draft, it can't tell who goes when.
+  intent({ type: 'go' })
+  await vi.waitFor(() => expect(card().model?.message).toContain("Can't see the drafts of"), {
+    timeout: ARENA_WORK_MS,
+    interval: 100,
+  })
+  expect(sent(socket, 'capture-go-free')).toEqual([{ type: 'capture-go-free', run: 'run', cut: 0 }])
+  // The teammate drafts a row out of Blue's border; the third painter carries it on. This tab
+  // drafted nothing, so it paints after both.
+  const peer = (sessionId: string, wplaceUserId: number, pixels: readonly number[]) => ({
+    sessionId,
+    painter: { ...other, wplaceUserId },
+    viewport: null,
+    team: 0,
+    draft: encodePresenceDraft(
+      Array.from({ length: pixels.length / 2 }, (_, at) => ({
+        x: pixels[2 * at] as number,
+        y: pixels[2 * at + 1] as number,
+      })),
+    ),
+  })
+  socket.receive({
+    type: 'presence-delta',
+    online: 3,
+    remove: [],
+    upsert: [
+      peer(TEAMMATE, other.wplaceUserId + 1, world([100, BORDER], [100, BORDER + 3])),
+      peer(third, other.wplaceUserId + 2, world([100, BORDER + 4], [100, BORDER + 6])),
+    ],
+  })
+  await vi.advanceTimersByTimeAsync(600)
+  expect(card().model).toMatchObject({ locked: false, canStart: true })
+  intent({ type: 'go' })
+  await vi.waitFor(() => expect(sent(socket, 'capture-go-free')).toHaveLength(2), {
+    timeout: ARENA_WORK_MS,
+    interval: 100,
+  })
+  expect(sent(socket, 'capture-go-free')[1]).toEqual({
+    type: 'capture-go-free',
+    run: 'run',
+    cut: 0,
+    groups: [[TEAMMATE], [third]],
+  })
+  expect(sent(socket, 'capture-go')).toEqual([])
+
+  // Started, every painter counts down to their own step.
+  const startsAt = Date.now() + 10_000
+  socket.receive({
+    type: 'capture-runs',
+    runs: [{ ...lobby(null, 3), startsAt, steps: [2, 0, 1] }],
+  })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(card().model).toMatchObject({ phase: 'countdown', myTurn: 3, turns: 3 })
 })

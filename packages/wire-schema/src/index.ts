@@ -316,6 +316,11 @@ export const CaptureRun = Schema.Struct({
   spur: Schema.optionalKey(CaptureWall),
   guardZones: CaptureGuardZones,
   startsAt: Schema.NullOr(Epoch),
+  // Each member's step in a countdown started with no wall; tabs that predate it drop the key, so
+  // the server keeps them out of such a countdown's places.
+  steps: Schema.optionalKey(
+    boundedArray(integerBetween(0, MAX_CAPTURE_MEMBERS - 1), MAX_CAPTURE_MEMBERS),
+  ),
   // Missing on a lobby stored before runners could set it.
   leadMs: Schema.optionalKey(CaptureLead),
   // Missing on a lobby stored before hosts could set it, which reaches 3 px in.
@@ -411,6 +416,15 @@ export const PresenceClientEvent = Schema.Union([
     seat: Schema.optionalKey(CaptureSeat),
   }),
   Schema.Struct({ type: Schema.Literal('capture-go') }),
+  // A start with no wall; a server that predates it drops it.
+  Schema.Struct({
+    type: Schema.Literal('capture-go-free'),
+    run: Identifier,
+    cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
+    groups: Schema.optionalKey(
+      boundedArray(boundedArray(PresenceSessionId, MAX_CAPTURE_MEMBERS), MAX_CAPTURE_MEMBERS),
+    ),
+  }),
   Schema.Struct({ type: Schema.Literal('capture-close') }),
   Schema.Struct({ type: Schema.Literal('clock'), sent: Epoch }),
   // A server that predates it drops it, as it drops any event it can't decode.
@@ -442,6 +456,9 @@ export const PresenceClientEvent = Schema.Union([
     // Sent with the team by a tab that reads a spur, so the server gives this session a place in
     // a lobby with one locked in. A server that predates it drops the key.
     captureSpur: Schema.optionalKey(Schema.Literal(true)),
+    // Sent with the team by a tab that reads a countdown's steps, so the server keeps this
+    // session's place when one starts with no wall. A server that predates it drops the key.
+    captureSteps: Schema.optionalKey(Schema.Literal(true)),
   }),
 ])
 

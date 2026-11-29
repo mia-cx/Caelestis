@@ -191,7 +191,7 @@ describe('the wall drafted', () => {
     expect(captureReady(fully)).toBe(true)
   })
 
-  it('counts nothing a reserve drafts, since a reserve never presses Paint', () => {
+  it('counts nothing a reserve drafts, since a reserve has no slot to submit it at', () => {
     // One 40-pixel leg and a reserve; only the reserve has drafted, all of it.
     const run: CaptureRun = { ...lobby(40, [0, 0], 0), distribution: 'reserve' }
     expect(captureReady(reporting(run, 1, covering(40, 0, 40)))).toBe(false)
@@ -237,17 +237,16 @@ describe('Wait for Ready', () => {
   })
 })
 
-it('holds the start for a leg or guard zone left empty, but not for a reserve’s place', () => {
+it('holds the start for a leg left empty only until someone else drafts it', () => {
   const left = (run: CaptureRun, index: number): CaptureRun => ({
     ...run,
     members: run.members.map((entry, at) => (at === index ? { ...entry, left: true } : entry)),
   })
+  // Two 20-pixel legs and a guard. What a painter drafted leaves with them.
   const painted = lobby(40, [20, 20, 2])
   expect(captureReady(left(painted, 0))).toBe(false)
-  expect(captureReady(left(painted, 2))).toBe(false)
-  // One 40-pixel leg in reserve, and a reserve who left.
-  const reserved: CaptureRun = { ...lobby(40, [40, 0], 0), distribution: 'reserve' }
-  expect(captureReady(left(reserved, 1))).toBe(true)
+  expect(captureReady(reporting(left(painted, 0), 1, covering(40, 0, 40)))).toBe(true)
+  expect(captureReady(left(painted, 2))).toBe(true)
 })
 
 it('lets at most half the lobby guard, rounded down', () => {

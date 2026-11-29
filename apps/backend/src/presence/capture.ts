@@ -57,22 +57,31 @@ export interface CaptureSeatOwner {
   readonly client: string
   readonly readies?: boolean
   readonly spurs?: boolean
+  /** The session's tab reads the steps of a countdown started with no wall (`captureSteps`). */
+  readonly steps?: boolean
   readonly wplaceRttMs?: number
 }
 
 /**
  * The connected sessions whose tabs can hold a place in `run`: all of them, but in a lobby with a
- * spur locked in only those that read one. A tab that predates spurs sees such a lobby still
- * choosing, with no leg, zone or Ready button to act on, so there it holds a place no more than a
- * session that is gone, and `connectedCaptures` moves it to watching.
+ * spur locked in only those that read one, and in a countdown started with no wall only those that
+ * read its steps. A tab that predates spurs sees such a lobby still choosing, with no leg, zone or
+ * Ready button to act on, and one that predates steps counts down to the wrong slot, so there it
+ * holds a place no more than a session that is gone, and it watches instead.
  */
 const holders = (
   run: CaptureRun,
   connected: ReadonlyMap<string, CaptureSeatOwner>,
 ): ReadonlyMap<string, CaptureSeatOwner> =>
-  run.spur === undefined
+  run.spur === undefined && run.steps === undefined
     ? connected
-    : new Map([...connected].filter(([, { spurs }]) => spurs === true))
+    : new Map(
+        [...connected].filter(
+          ([, { spurs, steps }]) =>
+            (run.spur === undefined || spurs === true) &&
+            (run.steps === undefined || steps === true),
+        ),
+      )
 
 type RunEvent = Exclude<
   CaptureClientEvent,
@@ -375,11 +384,46 @@ const applyOwnEvent = (
       return captureWall(run) === null ? run : unlocked(run)
     case 'capture-switch':
       return switched(run, event.member, event.waiting, sessionId)
+    case 'capture-go-free':
+      // It names the lobby and cut it was grouped for, so a start meant for another lobby, or for
+      // one locked in since, starts nothing.
+      return captureWall(run) === null && event.run === run.id && event.cut === run.cut
+        ? startedFree(run, event.groups, now, connected)
+        : run
     case 'capture-go':
       // Members report what they drafted, so this holds honest clients to the wall; a client that
       // lies about its draft can still start short.
       return captureReady(run) ? { ...run, startsAt: now + captureLead(run) } : run
   }
+}
+
+/**
+ * A lobby with no wall locked in, counting down for whatever its painters drafted: each member
+ * paints at the step of the group naming them, and one no group names after the last. Steps are
+ * numbered without gaps. Tabs that would count down to the wrong slot move to watching instead of
+ * starting, as `holders` keeps them out after: their drafts were in the groups, so the host
+ * groups those left and starts again. Without `groups`, that is all it does. The same object when
+ * that would leave nobody painting.
+ */
+const startedFree = (
+  run: CaptureRun,
+  groups: readonly (readonly string[])[] | undefined,
+  now: number,
+  connected: ReadonlyMap<string, CaptureSeatOwner>,
+): CaptureRun => {
+  const able = new Map([...connected].filter(([, { steps }]) => steps === true))
+  const old = run.members.filter(({ sessionId }) => !able.has(sessionId))
+  const lobby = old.reduce((next, { sessionId, painter, client }) => {
+    const left = leaveCapture(next, sessionId, now)
+    return watchedBy(left, { sessionId, painter, ...(client ? { client } : {}) })
+  }, run)
+  if (!painted(lobby, able) || !fits(lobby)) return run
+  if (old.length > 0 || groups === undefined) return lobby
+  const group = new Map(groups.flatMap((ids, step) => ids.map((id) => [id, step] as const)))
+  const raw = lobby.members.map(({ sessionId }) => group.get(sessionId) ?? groups.length)
+  const rank = new Map([...new Set(raw)].toSorted((a, b) => a - b).map((step, at) => [step, at]))
+  const steps = raw.map((step) => rank.get(step) ?? 0)
+  return { ...lobby, steps, startsAt: now + captureLead(lobby) }
 }
 
 /**
@@ -583,7 +627,7 @@ const nextRound = (run: CaptureRun): CaptureRun => unlocked({ ...run, startsAt: 
 
 /** The lobby back to choosing: no wall, places left empty gone, and nobody waiting. */
 const unlocked = (run: CaptureRun): CaptureRun => {
-  const { recess: _, spur: __, ...rest } = seatedAll(run)
+  const { recess: _, spur: __, steps: ___, ...rest } = seatedAll(run)
   return recut(hosted({ ...rest, wall: null, guardZones: [] }))
 }
 

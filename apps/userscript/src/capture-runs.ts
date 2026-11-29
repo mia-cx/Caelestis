@@ -23,11 +23,11 @@ import {
   captureSlot,
   captureStep,
   captureSteps,
-  captureVacant,
   captureWall,
   captureWatching,
   DEFAULT_CAPTURE_SETTINGS,
   decodePng,
+  decodePresenceDraftMask,
   GUARD_MARGIN,
   isCaptureGuard,
   isCaptureReserve,
@@ -51,6 +51,7 @@ import {
 } from '@caelestis/shared'
 import type { CaelestisElement, CaptureRunIntent, CaptureRunModel } from '@caelestis/ui/elements'
 import { type CaptureCue, primeCaptureAudio, scheduleCaptureCues } from './capture-cues.js'
+import { reachGroups } from './capture-groups.js'
 import { type PlannedProposal, type PlanRequest, planProposals } from './capture-planning.js'
 import { shareRtt } from './capture-rtt.js'
 import {
@@ -77,12 +78,13 @@ import {
   localClock,
   onPresenceChange,
   sendCapture,
+  sessionDrafts,
   setPresenceTeam,
   syncCaptureClock,
 } from './presence-client.js'
 import { presenceCss } from './presence-colour.js'
 import { hasServerAdminToken, serverLabel } from './server-connections.js'
-import { getState, onStateChange } from './settings.js'
+import { getState, onStateChange, type ServerConnection } from './settings.js'
 import { LOCAL_KEY_PREFIX, storedValue, storeValue } from './stored-values.js'
 import { navigateTo } from './templates/navigate.js'
 import { applyWplaceTheme } from './ui/theme.js'
@@ -199,7 +201,7 @@ const partIn = (view: Shown): 'ahead' | 'over' | 'unknown' => {
   if (run?.startsAt == null || mine < 0) return 'over'
   if (isCaptureGuard(run, mine)) return 'ahead'
   // An empty leg or a reserve place has no slot.
-  const slot = (captureLines(run)[mine]?.length ?? 0) > 0 ? captureSlot(run, mine) : null
+  const slot = idle(run, mine) ? null : captureSlot(run, mine)
   if (slot === null) return 'over'
   if (clockOffset === null) return 'unknown'
   return slot > localClock() + clockOffset ? 'ahead' : 'over'
@@ -320,21 +322,24 @@ let heldMap: { readonly hash: number; readonly map: TerritoryMap; readonly at: n
   null
 let heldLoading = false
 
-/** Read the map again once Wplace has refreshed it; called while a painter drafts their leg. */
+/** Read the map again once Wplace has refreshed it. */
+const loadHeldMap = async (): Promise<void> => {
+  const snapshot = await plannedSnapshot()
+  if (snapshot === null) return
+  if (heldMap?.hash === snapshot.hash) {
+    heldMap = { ...heldMap, at: snapshot.at }
+    return
+  }
+  const image = await decodePng(snapshot.bytes.slice())
+  const map = territoryMapFromImage(image, PALETTE_RGB)
+  heldMap = { hash: snapshot.hash, map, at: snapshot.at }
+}
+
+/** `loadHeldMap`, one read at a time; called while a painter drafts their leg. */
 const refreshHeldMap = (): void => {
   if (heldLoading) return
   heldLoading = true
-  void plannedSnapshot()
-    .then(async (snapshot) => {
-      if (snapshot === null) return
-      if (heldMap?.hash === snapshot.hash) {
-        heldMap = { ...heldMap, at: snapshot.at }
-        return
-      }
-      const image = await decodePng(snapshot.bytes.slice())
-      const map = territoryMapFromImage(image, PALETTE_RGB)
-      heldMap = { hash: snapshot.hash, map, at: snapshot.at }
-    })
+  void loadHeldMap()
     .catch(() => undefined)
     .finally(() => {
       heldLoading = false
@@ -354,12 +359,51 @@ const draftedPixel = (team: TerritoryTeam, { x, y }: { x: number; y: number }): 
  * Whether a leg pixel is done for `team`: this tab has drafted it, or the team already holds it on
  * Wplace's map.
  */
-const donePixel = (team: TerritoryTeam, pixel: { x: number; y: number }): boolean => {
-  if (draftedPixel(team, pixel)) return true
+const donePixel = (team: TerritoryTeam, pixel: { x: number; y: number }): boolean =>
+  draftedPixel(team, pixel) || heldPixel(team, pixel)
+
+/** Whether `team` holds a pixel on Wplace's map, as this tab last read it. */
+const heldPixel = (team: TerritoryTeam, pixel: { x: number; y: number }): boolean => {
   // A map that could not be read again for a while may no longer be true: count nothing held.
   const map = heldMap !== null && localClock() - heldMap.at < HELD_MAP_MS ? heldMap.map : undefined
   const local = map === undefined ? null : worldToArena(pixel)
   return map !== undefined && local !== null && map.owner[local.y * map.size + local.x] === team
+}
+
+/**
+ * The lobby's members in the steps of a countdown with no wall: grouped by how far what each
+ * drafted is from the team's territory (`reachGroups`). Otherwise why this tab can't group them:
+ * it can't see some members' drafts, or a draft spreads too wide to carry its pixels.
+ */
+const freeGroups = (
+  run: CaptureRun,
+  server: ServerConnection,
+): { readonly groups: string[][] } | { readonly unread: string } => {
+  const drafts = sessionDrafts(server)
+  const unseen = run.members.filter(({ sessionId }) => !drafts.has(sessionId))
+  if (unseen.length > 0)
+    return { unread: `Can't see the drafts of ${names(unseen)}. Centre the map on them to start.` }
+  const pixels = new Map(
+    run.members.map(({ sessionId }) => {
+      const draft = drafts.get(sessionId) ?? null
+      const bits = draft === null ? null : decodePresenceDraftMask(draft)
+      if (draft === null || bits === null) return [sessionId, draft === null ? [] : null]
+      const { x, y, w } = draft.rect
+      const cells = Array.from(bits).flatMap((bit, at) => (bit === 0 ? [] : [at]))
+      return [sessionId, cells.map((at) => ({ x: x + (at % w), y: y + Math.floor(at / w) }))]
+    }),
+  )
+  const wide = run.members.filter(({ sessionId }) => pixels.get(sessionId) === null)
+  if (wide.length > 0)
+    return { unread: `Can't read the drafts of ${names(wide)}: they spread too wide.` }
+  const read = new Map([...pixels].flatMap(([id, cells]) => (cells === null ? [] : [[id, cells]])))
+  return { groups: reachGroups(read, (x, y) => heldPixel(run.team, { x, y })) }
+}
+
+/** Members' names for a sentence: "Wren", "Wren and Lark", "Wren, Lark and Finch". */
+const names = (members: readonly CaptureMember[]): string => {
+  const all = members.map(({ painter }) => painter.displayName)
+  return all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`
 }
 
 const draftedOn = (team: TerritoryTeam, line: readonly number[]): number =>
@@ -1059,12 +1103,18 @@ const slotCues = (slot: number, go: number, opening = true): CaptureCue[] => {
   return [...(cue ? [{ at: start, tone: 'tick' as const }] : []), ...later]
 }
 
+/**
+ * Whether member `index` has nothing to paint at a slot: a wall shorter than the group leaves
+ * their leg empty. With no wall, everyone paints whatever they drafted.
+ */
+const idle = (run: CaptureRun, index: number): boolean =>
+  captureWall(run) !== null && (captureLines(run)[index]?.length ?? 0) === 0
+
 /** The slot a view holds: its server, lobby, cut, place and start, or null with none to paint. */
 const slotKey = (view: Shown): string | null => {
   const { run } = view
   const mine = memberIndex(view)
-  // Only a member with pixels to place is armed; an empty leg has nothing to paint.
-  if (run?.startsAt == null || mine < 0 || (captureLines(run)[mine]?.length ?? 0) === 0) return null
+  if (run?.startsAt == null || mine < 0 || idle(run, mine)) return null
   return `${view.server.url}:${run.id}:${run.cut}:${mine}:${run.startsAt}`
 }
 
@@ -1172,16 +1222,15 @@ const model = (view: Shown | null): CaptureRunModel | null => {
   const mine = memberIndex(view)
   const phase = phaseOf(view)
   const lines = run === null ? [] : captureLines(run)
-  // A wall shorter than the group leaves a leg empty: that member has nothing to paint.
   const wall = run === null ? null : captureWall(run)
-  const idle = wall !== null && (lines[mine]?.length ?? 0) === 0
-  const slot = run !== null && mine >= 0 && !idle ? captureSlot(run, mine) : null
+  const resting = run !== null && idle(run, mine)
+  const slot = run !== null && mine >= 0 && !resting ? captureSlot(run, mine) : null
   const slotAt = slot === null ? null : localTime(view, slot)
   const startAt = run?.startsAt == null ? null : localTime(view, run.startsAt)
   const closer = run === null ? -1 : captureCoordinatorIndex(run)
   const host = run === null ? -1 : captureHostIndex(run)
   const saved = savedLobbySettings()
-  const status = message ?? vacancyMessage(run, canRun)
+  const status = message
   const linesDrafted = run === null ? [] : captureLinesDrafted(run)
   return {
     phase,
@@ -1279,25 +1328,17 @@ const model = (view: Shown | null): CaptureRunModel | null => {
       run === null || wall === null
         ? 0
         : captureShortfall(wall.length / 2, capturePainterCount(run)),
-    canStart: canRun && run !== null && captureReady(run),
+    // With no wall, the countdown starts for whatever the painters drafted.
+    canStart: canRun && run !== null && (wall === null || captureReady(run)),
     mySlotAt: phase === 'countdown' && slotAt !== null ? slotAt - performance.timeOrigin : null,
     myTurn:
-      run !== null && mine >= 0 && !idle && !isCaptureGuard(run, mine)
+      run !== null && mine >= 0 && !resting && !isCaptureGuard(run, mine)
         ? captureStep(run, mine) + 1
         : null,
     turns: run === null ? 0 : captureSteps(run),
     startsAt: phase === 'countdown' && startAt !== null ? startAt - performance.timeOrigin : null,
     ...(status === undefined ? {} : { message: status }),
   }
-}
-
-/** Why the countdown can't start yet, when someone left a part the lock-in gave them. */
-const vacancyMessage = (run: CaptureRun | null, canRun: boolean): string | undefined => {
-  if (run === null || !captureVacant(run)) return undefined
-  if (!canRun) return 'Someone left. Waiting for the host to lock in again.'
-  return run.waiting === undefined
-    ? 'Someone left. Cancel the proposed shape and lock in again.'
-    : 'Someone left. Switch in a waiting painter, or cancel the proposed shape and lock in again.'
 }
 
 /**
@@ -1476,10 +1517,32 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       if (box != null) flyTo(box)
       break
     }
-    case 'go':
+    case 'go': {
       primeCaptureAudio()
-      sendCapture(server, { type: 'capture-go' })
+      if (run === null || captureWall(run) !== null) {
+        sendCapture(server, { type: 'capture-go' })
+        break
+      }
+      // With no wall, the painters are grouped against the territory as it is now, for this lobby
+      // and cut, so the start never lands on another lobby or a wall locked in meanwhile.
+      const lobby = run
+      void loadHeldMap()
+        .catch(() => undefined)
+        .then(() => {
+          const grouped = freeGroups(lobby, server)
+          const { id, cut } = lobby
+          // Unread drafts may be older tabs' that can't paint in it: the server moves those to
+          // watching, so the next press may read everyone.
+          if ('unread' in grouped) {
+            sendCapture(server, { type: 'capture-go-free', run: id, cut })
+            message = grouped.unread
+            render()
+            return
+          }
+          sendCapture(server, { type: 'capture-go-free', run: id, cut, groups: grouped.groups })
+        })
       break
+    }
     case 'close':
       sendCapture(server, { type: 'capture-close' })
       break
@@ -1686,9 +1749,9 @@ const tick = (): void => {
     // re-cut leg; the report interval keeps a report still in flight from repeating often.
     // Pixels the team already holds count too, so the map is kept fresh while drafting. The
     // count of this painter's own leg is what tabs before `covered` read.
-    if (line !== undefined && run.startsAt === null) refreshHeldMap()
     const own = run.members[mine]
     const wall = captureWall(run)
+    if (own !== undefined && wall !== null && run.startsAt === null) refreshHeldMap()
     if (own !== undefined && wall !== null && run.startsAt === null) {
       const drafted = line === undefined ? 0 : draftedOn(run.team, line)
       const covered = coveredOn(run.team, wall)

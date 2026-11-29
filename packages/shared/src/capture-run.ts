@@ -199,6 +199,13 @@ export interface CaptureRun {
   /** The locked-in wall's guard zones, one per `guards`, flat like `wall`. */
   readonly guardZones: readonly (readonly number[])[]
   readonly startsAt: number | null
+  /**
+   * For a countdown started with no wall locked in, each member's countdown step, in member order:
+   * the host's tab groups the painters by how many drafts lie between theirs and the team's
+   * territory (`capture-go-free`). Missing otherwise. Tabs that predate it would count down to the
+   * wrong slots, so the server gives places in such a lobby only to sessions that read it.
+   */
+  readonly steps?: readonly number[]
   readonly staggerMs: number
   /**
    * Time from the start of the countdown to the first painter's slot. Missing on a lobby stored
@@ -411,7 +418,21 @@ export type CaptureClientEvent =
       /** As on `capture-drafted`. */
       readonly seat?: number
     }
+  /** Start the countdown with the locked wall. */
   | { readonly type: 'capture-go' }
+  /**
+   * Start lobby `run` on cut `cut` with no wall: `groups` names the members painting at each step,
+   * by session, in order, and a member it leaves out paints after the last group. Refused once
+   * the lobby has moved on, as when a lock-in re-cut it. Tabs that would count down to the wrong
+   * slot move to watching first, and nothing starts that time; without `groups`, as from a host
+   * who can't read every draft yet, that is all it does. A server that predates it drops it.
+   */
+  | {
+      readonly type: 'capture-go-free'
+      readonly run: string
+      readonly cut: number
+      readonly groups?: readonly (readonly string[])[]
+    }
   | { readonly type: 'capture-close' }
   | { readonly type: 'clock'; readonly sent: number }
   /**
@@ -489,9 +510,12 @@ export const captureWatching = (run: CaptureRun): readonly CaptureWatcher[] => r
 export const maxCaptureGuards = (run: CaptureRun): number =>
   Math.min(MAX_CAPTURE_PAINTERS, Math.floor(run.members.length / 2))
 
-/** Members who guard: up to `guards`, and never more than half the lobby. */
+/**
+ * Members who guard: up to `guards`, and never more than half the lobby. A countdown with no wall
+ * has no anchors to guard, so everyone paints in it.
+ */
 export const captureGuardCount = (run: CaptureRun): number =>
-  Math.min(run.guards, maxCaptureGuards(run))
+  run.steps === undefined ? Math.min(run.guards, maxCaptureGuards(run)) : 0
 
 /** Members who paint the wall or stand by as reserves: everyone but the guards. */
 export const capturePainterCount = (run: CaptureRun): number =>
@@ -518,15 +542,25 @@ export const isCaptureReserve = (run: CaptureRun, index: number): boolean =>
   index >= captureLegCount(run) && !isCaptureGuard(run, index)
 
 /**
- * The countdown step member `index` paints at: pairs share one, a spur's legs take one each, and
- * guards paint with the first.
+ * The countdown step member `index` paints at: with no wall, the step the countdown gave them;
+ * otherwise pairs share one, a spur's legs take one each, and guards paint with the first.
  */
 export const captureStep = (run: CaptureRun, index: number): number =>
-  isCaptureGuard(run, index) ? 0 : captureOneEnded(run) ? index : Math.floor(index / 2)
+  run.steps !== undefined
+    ? (run.steps[index] ?? 0)
+    : isCaptureGuard(run, index)
+      ? 0
+      : captureOneEnded(run)
+        ? index
+        : Math.floor(index / 2)
 
-/** Countdown steps the wall's legs take, the first included. */
+/** Countdown steps the countdown takes, the first included. */
 export const captureSteps = (run: CaptureRun): number =>
-  captureOneEnded(run) ? captureLegCount(run) : Math.ceil(captureLegCount(run) / 2)
+  run.steps !== undefined
+    ? Math.max(0, ...run.steps) + 1
+    : captureOneEnded(run)
+      ? captureLegCount(run)
+      : Math.ceil(captureLegCount(run) / 2)
 
 /**
  * When member `index` paints, on the server's clock; null until the countdown starts, and for a
@@ -537,9 +571,9 @@ export const captureSlot = (run: CaptureRun, index: number): number | null =>
     ? null
     : run.startsAt + captureStep(run, index) * run.staggerMs
 
-/** When the closing leg is painted, on the server's clock; null until the countdown starts. */
+/** When the last step is painted, on the server's clock; null until the countdown starts. */
 export const captureEndsAt = (run: CaptureRun): number | null =>
-  captureSlot(run, Math.max(0, captureLegCount(run) - 1))
+  run.startsAt === null ? null : run.startsAt + Math.max(0, captureSteps(run) - 1) * run.staggerMs
 
 /** How many more painters a wall of `pixels` needs so no leg exceeds a painter's charges. */
 export const captureShortfall = (pixels: number, painters: number): number =>
@@ -623,8 +657,10 @@ const derivedCoverage = new WeakMap<CaptureRun, Uint8Array>()
 
 /**
  * Which of the wall's pixels someone who paints at a slot has drafted, or the team already holds:
- * one byte per pixel, in wall order. A member's `covered` counts pixel by pixel, so a pixel drafted
- * twice counts once. A tab that predates `covered` only reports a count of its own leg, which can't
+ * one byte per pixel, in wall order. Legs coordinate who drafts what; they don't limit it, so a
+ * pixel counts whichever painter drafts it, and they submit it at their own slot. A reserve has no
+ * slot to submit at, so theirs don't count. A member's `covered` counts pixel by pixel, so a pixel
+ * drafted twice counts once. A tab that predates `covered` only reports a count of its own leg, which can't
  * say which pixels it means, so that leg counts once the count covers all of it.
  */
 export const captureCoverage = (run: CaptureRun): Uint8Array => {
@@ -660,7 +696,7 @@ export const captureLinesDrafted = (run: CaptureRun): readonly number[] => {
   })
 }
 
-/** Whether every pixel of the locked wall is drafted, by whoever, or already the team's. */
+/** Whether every pixel of the locked wall is drafted, by anyone with a slot, or already the team's. */
 export const captureWallDrafted = (run: CaptureRun): boolean =>
   captureWall(run) !== null && captureCoverage(run).every((bit) => bit !== 0)
 
@@ -691,9 +727,9 @@ export const captureVacant = (run: CaptureRun): boolean =>
   run.members.some((member, index) => member.left === true && !isCaptureReserve(run, index))
 
 /**
- * Whether the countdown may start: a wall is locked in, its legs fit the painting members, nobody
- * has left theirs, someone who paints at a slot has drafted every pixel of it, and with Wait for
- * Ready on, everyone it waits for has pressed Ready.
+ * Whether the countdown may start with the locked wall: its legs fit the painting members, every
+ * pixel of it is drafted by anyone with a slot or already the team's, and with Wait for Ready on,
+ * everyone it waits for has pressed Ready.
  */
 export const captureReady = (run: CaptureRun): boolean => {
   const wall = captureWall(run)
@@ -701,7 +737,6 @@ export const captureReady = (run: CaptureRun): boolean => {
     run.startsAt === null &&
     wall !== null &&
     captureShortfall(wall.length / 2, capturePainterCount(run)) === 0 &&
-    !captureVacant(run) &&
     captureWallDrafted(run) &&
     captureMembersReady(run)
   )
@@ -830,6 +865,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     spur,
     guardZones,
     startsAt,
+    steps,
     staggerMs,
     leadMs,
     anchorInset,
@@ -858,6 +894,12 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     guardZones.length > MAX_CAPTURE_PAINTERS ||
     !guardZones.every((zone) => isLine(zone, MAX_CAPTURE_LINE_PIXELS)) ||
     !(startsAt === null || isSafeInteger(startsAt)) ||
+    !(
+      steps === undefined ||
+      (Array.isArray(steps) &&
+        steps.length === members.length &&
+        steps.every((step) => isSafeInteger(step) && step >= 0 && step < MAX_CAPTURE_MEMBERS))
+    ) ||
     !isSafeInteger(staggerMs) ||
     !(leadMs === undefined || isSafeInteger(leadMs)) ||
     !(anchorInset === undefined || isSafeInteger(anchorInset)) ||
@@ -894,6 +936,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     ...(spur === undefined ? {} : { spur }),
     guardZones,
     startsAt,
+    ...(steps === undefined ? {} : { steps }),
     staggerMs,
     ...(leadMs === undefined ? {} : { leadMs }),
     ...(anchorInset === undefined ? {} : { anchorInset }),

@@ -185,8 +185,9 @@ export interface CaptureRunModel {
   /** With a wall locked in, the painters still needed before every leg fits; 0 when none. */
   readonly needs: number
   /**
-   * For whoever runs the lobby: the countdown may start: the whole wall is drafted and, with Wait
-   * for Ready on, everyone it waits for is Ready.
+   * For whoever runs the lobby: the countdown may start. Before a lock-in, it starts without a
+   * shape, for whatever the painters drafted. With a wall locked in, every pixel of it is drafted,
+   * by anyone in the lobby, and with Wait for Ready on, everyone it waits for is Ready.
    */
   readonly canStart: boolean
   /**
@@ -196,11 +197,15 @@ export interface CaptureRunModel {
    */
   readonly mySlotAt: number | null
   /**
-   * This painter's countdown step, from 1, while they paint the wall; pairs share a step, and on
-   * a wall drawn out from the territory at one end each leg has its own.
+   * This painter's countdown step, from 1, while they paint: pairs share a step, on a wall drawn
+   * out from the territory at one end each leg has its own, and with no shape, painters whose
+   * drafts are as many drafts away from the territory share one.
    */
   readonly myTurn: number | null
-  /** Countdown steps the wall takes: the painters in pairs, or one by one out from one end. */
+  /**
+   * Countdown steps the countdown takes: the painters in pairs, one by one out from one end, or
+   * with no shape, one per draft between the territory and the farthest.
+   */
   readonly turns: number
   /** When the first painter paints, as a `performance.now()` time, while counting down. */
   readonly startsAt: number | null
@@ -249,7 +254,7 @@ export type CaptureRunIntent =
    * and reserves keep their places.
    */
   | { readonly type: 'order-by-latency' }
-  /** Give a member the closing leg: they become the closer. */
+  /** Give a member the closing leg, this painter included: they become the closer. */
   | { readonly type: 'closer'; readonly id: string }
   /**
    * Lock in a proposal's wall; `unlock` drops it and planning resumes. Once the capture has
@@ -263,6 +268,6 @@ export type CaptureRunIntent =
   | { readonly type: 'remove-wall' }
   /** Fly the map to this painter's leg. */
   | { readonly type: 'show-line' }
-  /** Start the countdown. */
+  /** Start the countdown, with the locked wall or, before a lock-in, without a shape. */
   | { readonly type: 'go' }
   | { readonly type: 'close' }

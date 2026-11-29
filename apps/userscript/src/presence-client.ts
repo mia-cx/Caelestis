@@ -323,7 +323,7 @@ const channels = (connection: Connection, at: number) => {
 
 /** Send whatever changed and is due; wait for whatever changed but is not due yet. */
 /** Said with the team: this tab's capture lobby card has a Ready button, and it reads a spur. */
-const CAPTURE_SUPPORT = { captureReady: true, captureSpur: true } as const
+const CAPTURE_SUPPORT = { captureReady: true, captureSpur: true, captureSteps: true } as const
 
 const flush = (connection: Connection): void => {
   connection.flushTimer = null
@@ -733,6 +733,22 @@ export const captureViews = (): readonly CaptureView[] =>
 
 const connectionFor = (server: ServerConnection): Connection | undefined =>
   [...connections.values()].find((connection) => connection.server.url === server.url)
+
+/**
+ * What each of a server's sessions this tab sees has drafted, by session, null for none, this
+ * tab's own included. The server sends only the peers near where this tab looks, so a session
+ * missing here may have drafted anything.
+ */
+export const sessionDrafts = (
+  server: ServerConnection,
+): ReadonlyMap<string, PresenceDraft | null> => {
+  const connection = connectionFor(server)
+  const drafts = new Map<string, PresenceDraft | null>()
+  if (connection === undefined || connection.sessionId === null) return drafts
+  for (const [id, { draft }] of connection.peers) drafts.set(id, draft)
+  drafts.set(connection.sessionId, local.draft)
+  return drafts
+}
 
 /** Send a capture event on a server's presence socket. False when it has none open. */
 export const sendCapture = (server: ServerConnection, event: CaptureClientEvent): boolean => {

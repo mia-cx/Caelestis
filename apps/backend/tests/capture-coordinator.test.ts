@@ -57,12 +57,13 @@ const again = (id: number) => ({ ...actor(id), sessionId: `s${id}b` })
 /** Someone claiming `actor(id)`'s painter id from another browser. */
 const impostor = (id: number) => ({ ...again(id), client: 'elsewhere' })
 
-/** A connected session's owner, its tab reading a spur as current tabs do. */
+/** A connected session's owner, its tab reading a spur and steps as current tabs do. */
 const owner = (id: number, client = `browser${id}`, readies = false): CaptureSeatOwner => ({
   painter: id,
   client,
   readies,
   spurs: true,
+  steps: true,
 })
 
 /** `actor(id)` from a tab that said, with its team, that it has a Ready button. */
@@ -681,6 +682,13 @@ describe('the closing leg', () => {
     expect(roles(runs)).toEqual(['leg', 'leg', 'reserve', 'guard'])
   })
 
+  it('comes back to the host when they take it from the closer', () => {
+    const given = apply(draftAll(apply(opened([2, 3]), lock(120))), closer(2))
+    const back = apply(given, closer(COORDINATOR))
+    expect(only(back).coordinator).toBe(COORDINATOR)
+    expect(order(back)).toEqual(order(draftAll(apply(opened([2, 3]), lock(120)))))
+  })
+
   it('is the host’s to give, to a member, before the countdown', () => {
     const runs = opened([2, 3])
     expect(apply(runs, closer(3), actor(2))).toBe(runs)
@@ -718,10 +726,8 @@ describe('reserve', () => {
 })
 
 describe('the countdown', () => {
-  it('waits for a locked wall and every painter’s leg drafted, guards aside', () => {
-    let runs = opened([2, 3], { guards: 1 })
-    expect(apply(runs, { type: 'capture-go' })).toBe(runs)
-    runs = apply(runs, lock(40, [[0, 1]]))
+  it('waits for every painter’s leg of a locked wall drafted, guards aside', () => {
+    let runs = apply(opened([2, 3], { guards: 1 }), lock(40, [[0, 1]]))
     // Painter 2 has drafted 19 of 20; the guard has drafted nothing.
     const { id: run, cut } = only(runs)
     runs = apply(runs, { type: 'capture-drafted', run, drafted: 19, cut }, actor(2))
@@ -879,6 +885,23 @@ describe('the wall drafted by anyone', () => {
     // Painter 2 updates and drafts 0..15, over the closer's 10..15: the wall is whole.
     runs = report(runs, 2, 15, covering(40, 0, 15))
     expect(go(runs)).not.toBeNull()
+  })
+
+  it('starts with a place left empty once someone else has drafted its leg', () => {
+    let runs = leaveCaptures(apply(opened([2]), lock(40)), 's2', 0) ?? []
+    expect(captureVacant(only(runs))).toBe(true)
+    expect(go(runs)).toBeNull()
+    runs = report(runs, 1, 20, covering(40, 0, 40))
+    expect(go(runs)).not.toBeNull()
+  })
+
+  it('counts nothing a reserve or a painter waiting for the next lock-in drafts: neither has a slot', () => {
+    // Two legs of 60 for painters 2 and 1; painter 3 is a reserve, and 4 joins after the lock-in.
+    let runs = apply(opened([2, 3], { distribution: 'reserve' }), lock(120))
+    runs = apply(runs, { type: 'capture-join', run: only(runs).id }, actor(4))
+    expect(waiting(runs)).toEqual([4])
+    runs = report(report(runs, 3, 0, covering(120, 0, 120)), 4, 0, covering(120, 0, 120))
+    expect(go(runs)).toBeNull()
   })
 
   it('keeps no coverage that doesn’t fit the wall, nor any past a re-cut', () => {
@@ -1804,5 +1827,72 @@ describe('after a lock-in, with places left empty', () => {
     )
     // With no painter below the third but the pinned closer, its move changes nothing at all.
     expect(apply(runs, { type: 'capture-move', member: third?.sessionId ?? '', by: 1 })).toBe(runs)
+  })
+})
+
+describe('a countdown with no wall', () => {
+  const start = (
+    runs: readonly CaptureRun[],
+    groups: readonly (readonly string[])[],
+  ): Extract<Event, { readonly type: 'capture-go-free' }> => ({
+    type: 'capture-go-free',
+    run: only(runs).id,
+    cut: only(runs).cut,
+    groups,
+  })
+  const free = (groups: readonly (readonly string[])[], runs = opened([2, 3, 4])) =>
+    apply(runs, start(runs, groups), actor(COORDINATOR), 1_000)
+
+  it('gives each painter the step of their group, and those in none the step after', () => {
+    // Painter 4's draft reached nothing; the host's tab sent no group for it.
+    const runs = free([['s2', 's1'], ['s3']])
+    expect(order(runs)).toEqual([2, 3, 4, 1])
+    expect(only(runs)).toMatchObject({ steps: [0, 1, 2, 0], startsAt: 1_000 + CAPTURE_LEAD_MS })
+    expect(captureSlot(only(runs), 2)).toBe(1_000 + CAPTURE_LEAD_MS + 2 * 500)
+  })
+
+  it('numbers its steps without gaps, and has no guards', () => {
+    const runs = free([[], ['s1', 's2', 's3', 's4']], opened([2, 3, 4], { guards: 1 }))
+    expect(only(runs).steps).toEqual([0, 0, 0, 0])
+    expect(captureGuardCount(only(runs))).toBe(0)
+  })
+
+  it('starts only the lobby and cut it was grouped for, and a bare start only a locked wall', () => {
+    const runs = opened([2])
+    expect(apply(runs, { type: 'capture-go' })).toBe(runs)
+    expect(apply(runs, { ...start(runs, []), run: 'elsewhere' })).toBe(runs)
+    expect(apply(runs, { ...start(runs, []), cut: only(runs).cut + 1 })).toBe(runs)
+    const locked = apply(runs, lock(40))
+    expect(apply(draftAll(locked), start(runs, []))).toEqual(draftAll(locked))
+  })
+
+  it('first moves tabs that would count down to the wrong slot to watching, then starts', () => {
+    const runs = opened([2, 3])
+    const old = new Map([...online([1, 3]), ['s2', { ...owner(2), steps: false }] as const])
+    // Their drafts were grouped too, so the host groups those left and starts again.
+    const moved = apply(runs, start(runs, [['s2'], ['s3'], ['s1']]), actor(COORDINATOR), 0, old)
+    expect(order(moved)).toEqual([3, 1])
+    expect(captureWatching(only(moved)).map(({ sessionId }) => sessionId)).toEqual(['s2'])
+    expect(only(moved).startsAt).toBeNull()
+    // A host who can't read every draft sends no groups: that only moves older tabs out.
+    const { groups: _, ...unread } = start(runs, [])
+    expect(only(apply(runs, unread, actor(COORDINATOR), 0, old))).toEqual(only(moved))
+    // With nobody older left, it changes nothing.
+    const retry = { ...unread, cut: only(moved).cut }
+    expect(apply(moved, retry, actor(COORDINATOR), 0, old)).toBe(moved)
+    const started = apply(moved, start(moved, [['s3'], ['s1']]), actor(COORDINATOR), 0, old)
+    expect(only(started).steps).toEqual([0, 1])
+    // Nor do they take a place back while it counts down.
+    const back = apply(started, { type: 'capture-join', run: only(started).id }, again(2), 1, old)
+    expect(order(back)).toEqual([3, 1])
+  })
+
+  it('drops its steps for the next round', () => {
+    const runs = free([['s1'], ['s2'], ['s3'], ['s4']])
+    const end = (only(runs).startsAt ?? 0) + 60_000
+    const next = apply(runs, { type: 'capture-unlock' }, actor(COORDINATOR), end)
+    expect(only(next).startsAt).toBeNull()
+    expect(only(next).steps).toBeUndefined()
+    expect(decodeCaptureRun(only(runs))?.steps).toEqual(only(runs).steps)
   })
 })

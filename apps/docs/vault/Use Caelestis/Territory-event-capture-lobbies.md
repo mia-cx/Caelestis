@@ -73,13 +73,24 @@ A wall that comes back to your territory is painted from both ends at once, in p
 
 **Remove wall** drops your drawn wall altogether, in the editor or on its row in the proposals. Once it is locked in, choose **Cancel proposed shape** first, then **Remove wall** on its row. To remove only part of it, use the editor’s **Eraser**.
 
+### Start without a shape
+
+For a move the planner doesn’t make, such as a slide, skip the wall and time what everyone drafted.
+
+1. Everyone drafts their pixels in the event’s **Paint** panel.
+2. The host chooses **Start without a shape** beneath the proposals.
+
+Caelestis puts painters in steps by how far their drafts are from your territory. Painters whose drafts touch it go first. Painters whose drafts touch those go next, and so on. Painters whose drafts reach neither, and painters who drafted nothing, go last. Only the part of a draft that joins up counts toward the next step. Nobody guards.
+
+The host’s map has to show everyone’s drafts. If it can’t, the card says whose drafts are missing. Painters on an older Caelestis move to watching on the first press, whether or not their drafts showed; press **Start without a shape** again to start.
+
 ## Order painters and switch places
 
 1. Before countdown, choose **Order by latency** beneath the paint order. It appears when at least two eligible painters can move. It puts the slowest measured connection to **Wplace** first, then unmeasured painters. The closer, guards and reserves keep their places. Each measured row now shows the round trip used. You can still use the row arrows. Reordering a locked wall cuts new legs, so check them before drafting.
 
    ![After ordering, Wren has 82 ms, Robin 4 ms, and Finch keeps the closing leg despite a higher latency.](images/capture/order-after.png)
 
-2. Open the actions menu on a painter’s row. The host starts with the closing leg. **Give closing leg** swaps the closing role without transferring the lobby. **Make host** hands over control. **Move to watching** removes the painter from the order; it’s unavailable for the last painter. **Kick** removes someone from the lobby, but they can join again. You can’t remove someone with a slot during the countdown.
+2. Open the actions menu on a painter’s row. The host starts with the closing leg. **Give closing leg** swaps the closing role without transferring the lobby. To get it back, choose **Take closing leg** on the closer’s row. **Make host** hands over control. **Move to watching** removes the painter from the order; it’s unavailable for the last painter. **Kick** removes someone from the lobby, but they can join again. You can’t remove someone with a slot during the countdown.
 
    ![The painter’s menu offers Give closing leg, Make host, Move to watching and Kick.](images/capture/painter-actions.png)
 
@@ -100,7 +111,7 @@ Administrators can run any lobby they enter, but the list still shows only their
    ![Eraser icon beside the event panel’s Cancel and Paint controls.](images/capture/erase.svg)
    *Illustration: the eraser affects your draft, not pixels already painted.*
 
-2. Draft the highlighted pixels without submitting. Each leg’s counter includes pixels already held by your team plus pixels drafted by anyone with a slot. You can help a teammate: you submit the pixels **you** drafted at **your** slot. If an anchor gets cut, draft its inset pixels back first. Guards draft their marked zones; these zones don’t block the start. Reserve drafts don’t count.
+2. Draft the highlighted pixels without submitting. Each leg’s counter includes pixels already held by your team plus pixels drafted by anyone with a slot. Legs show who should draft what, but they don’t stop anyone else with a slot. You can help a teammate: you submit the pixels **you** drafted at **your** slot. Reserves have no slot, so their drafts don’t count. If an anchor gets cut, draft its inset pixels back first. Guards draft their marked zones; these zones don’t block the start. If someone leaves, their draft goes with them, so someone else drafts their leg.
 
    ![Three parts of a single leg: held ground, your draft and a teammate’s draft.](images/capture/draft-leg.svg)
    *Illustration: all three count toward the leg when the drafting painters have slots.*

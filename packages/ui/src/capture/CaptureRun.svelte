@@ -97,6 +97,8 @@
   const counting = $derived(model.phase === 'countdown')
   /** Rows the host orders: seated, and not the closer, whose place is fixed. */
   const ordered = (member: CaptureRunMember): boolean => model.canRun && gathering && !member.closes && seated(member)
+  /** Whoever runs the lobby takes the closing leg back from the closer's row, from a place of their own. */
+  const myRow = $derived(model.members.find((member) => member.me))
   const watching = $derived(model.watchers.some((watcher) => watcher.me))
   /** This painter can step back to watch, except mid-countdown and as the last painter left. */
   /** Someone else still paints besides any one painter: nobody leaves the lobby without painters. */
@@ -139,12 +141,16 @@
   }
   const act = (intent: CaptureRunIntent & { readonly id: string }, label: string): MenuAction => ({ key: intent.type, label, intent })
   /** What whoever runs the lobby can do to a member: their seat, hosting, watching, or out. A place left empty can only be filled. */
+  /** The closer's row, left empty too, lets whoever runs the lobby take the leg into their own place. */
+  const takeClose = (member: CaptureRunMember): MenuAction[] =>
+    member.closes && myRow !== undefined && ordered(myRow) ? [act({ type: 'closer', id: myRow.id }, 'Take closing leg')] : []
   const memberActions = (member: CaptureRunMember): MenuAction[] =>
     !actsOn(member) ? []
-    : member.vacant ? switchActions(member)
+    : member.vacant ? [...switchActions(member), ...takeClose(member)]
     : [
         ...switchActions(member),
         ...(ordered(member) ? [act({ type: 'closer', id: member.id }, 'Give closing leg')] : []),
+        ...takeClose(member),
         ...(member.hosts ? [] : [act({ type: 'make-host', id: member.id }, 'Make host')]),
         ...(othersPaint ? [act({ type: 'sideline', id: member.id }, 'Move to watching')] : []),
         act({ type: 'kick', id: member.id }, 'Kick'),
@@ -474,7 +480,8 @@
                 <span class="name" title={member.name}>{member.name}{#if member.me}<span class="you">· You</span>{/if}</span>
                 {#if roles(member).length > 0}<span class="role">{@render parts(roles(member))}</span>{/if}
               </span>
-              {#if member.length > 0 && !member.vacant}
+              <!-- A place left empty still shows its leg's count until the countdown: anyone can draft it. -->
+              {#if member.length > 0 && (gathering || !member.vacant)}
                 <span class="ready" class:done={ready} aria-label={`${member.drafted} of ${member.length} pixels drafted`}>{#if ready}<Icon name="check" size="0.875rem" />{/if}{member.drafted}/{member.length}</span>
               {/if}
               {#if member.me && member.length > 0 && model.phase !== 'done' && model.canShowLine}
@@ -570,9 +577,12 @@
                 {/each}
               </ul>
             {/if}
-            {#if !model.proposals.some((proposal) => proposal.own)}
-              <Button label="Draw a wall" size="small" onclick={() => onIntent({ type: 'draw-wall' })} />
-            {/if}
+            <div class="plan-actions">
+              {#if !model.proposals.some((proposal) => proposal.own)}
+                <Button label="Draw a wall" size="small" onclick={() => onIntent({ type: 'draw-wall' })} />
+              {/if}
+              <Button label="Start without a shape" size="small" disabled={!model.canStart} onclick={() => onIntent({ type: 'go' })} />
+            </div>
           {/if}
         </div>
       {/if}
@@ -760,7 +770,7 @@
   .steps { display: flex; flex-direction: column; gap: 0.375rem; margin: 0; padding-inline-start: 1.25rem; }
   .steps li::marker { color: var(--caelestis-muted-text); font-variant-numeric: tabular-nums; }
 
-  footer, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
+  footer, .actions, .plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
   .server { display: flex; flex-direction: column; gap: 0.5rem; }
   /* Each server's lobbies under its name, a rule between one server and the next. */
   .server + .server { padding-block-start: 0.5rem; border-block-start: 1px solid var(--caelestis-border); }
