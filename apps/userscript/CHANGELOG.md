@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.8.15
+
+### Patch Changes
+
+- 1e4db9b: Capture lobby hosts can set the Anchor inset, 0 to 10 pixels, and proposed walls reach that deep into your territory at each end.
+
 ## 1.8.14
 
 ### Patch Changes

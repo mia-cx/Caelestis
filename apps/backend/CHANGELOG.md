@@ -1,5 +1,11 @@
 # @caelestis/backend
 
+## 1.7.9
+
+### Patch Changes
+
+- 1e4db9b: Event servers keep each capture lobby's anchor inset, and changing it after Lock in goes back to choosing a wall.
+
 ## 1.7.8
 
 ### Patch Changes
