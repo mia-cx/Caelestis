@@ -28,6 +28,17 @@ kubectl -n caelestis-event logs -l app.kubernetes.io/name=caelestis,app.kubernet
 
 Each `capture-countdown` line gives a lobby's planned order. `startsAt` is the first slot on the server's clock. `staggerMs` separates successive steps. Members on the same step paint together; reserves have no step.
 
+## Read usage
+
+The server counts each painter who connects once, under a hash of their Wplace ID salted with a value only this server holds, so no Wplace ID is stored. Each time the count changes, it logs the totals:
+
+```sh
+kubectl -n caelestis-event logs -l app.kubernetes.io/name=caelestis,app.kubernetes.io/component=server \
+  -c backend --since=6h --tail=-1 | grep '"event":"caelestis-usage"' | tail -1 | jq -c .
+```
+
+`painters` is how many painters this server has seen. The totals are kept with the lobbies, so they survive restarts; the newest line is the current count.
+
 ## Read painters' latency to Wplace
 
 Every painter's browser reports its latency to Wplace without a capture: once just after its first paint, then every five minutes while it has something new.

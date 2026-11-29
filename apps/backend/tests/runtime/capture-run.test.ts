@@ -86,32 +86,43 @@ const start = async ({ eventServer = true, directory = '' } = {}) => {
   let nextPainter = 1
   /**
    * A session, which reports `team` as its event team first when given one: a new painter in a new
-   * browser, unless `as` names the painter and browser. With `captureReady`, its tab says with the
-   * team that it has a Ready button, as current tabs do.
+   * browser, unless `as` names the painter and browser, on `as.clientVersion` of the userscript when
+   * it names one. With `captureReady`, its tab says with the team that it has a Ready button, as
+   * current tabs do.
    */
   const connect = async (
     token: string,
     team?: TerritoryTeam,
-    as = { painterId: nextPainter++, clientId: uuidV7() },
+    as: { painterId: number; clientId: string; clientVersion?: string } = {
+      painterId: nextPainter++,
+      clientId: uuidV7(),
+    },
     captureReady = false,
   ) => {
-    const { painterId, clientId } = as
+    const { painterId, clientId, clientVersion } = as
     const query = new URLSearchParams({
       season: '0',
       painterId: String(painterId),
       painterName: `Painter ${painterId}`,
       clientId,
+      ...(clientVersion === undefined ? {} : { client: 'userscript', clientVersion }),
     })
     const socket = new WebSocket(`${base.replace('http', 'ws')}/telemetry/presence?${query}`, [
       PRESENCE_PROTOCOL_V1,
       `caelestis.auth.b64.${Buffer.from(token).toString('base64url')}`,
     ])
     cleanups.push(async () => socket.close())
+    /** How the server closed this socket, once it has. */
+    const closed = new Promise<{ code: number; reason: string }>((resolve) =>
+      socket.on('close', (code, reason) => resolve({ code, reason: String(reason) })),
+    )
     const events: PresenceServerEvent[] = []
     socket.on('message', (data) => {
       if (String(data) !== 'pong') events.push(JSON.parse(String(data)))
     })
     const ready = once(socket, 'message')
+    // A refused connection rejects both; the open rejects for the caller.
+    ready.catch(() => {})
     await once(socket, 'open')
     const event = JSON.parse(String((await ready)[0])) as PresenceServerEvent
     if (event.type !== 'presence-ready') throw new Error('Expected presence-ready')
@@ -124,6 +135,7 @@ const start = async ({ eventServer = true, directory = '' } = {}) => {
       clientId,
       events,
       send,
+      closed,
       close: () => socket.close(),
       /** The team's lobbies as this socket last heard them. */
       runs(): readonly CaptureRun[] {
@@ -160,15 +172,35 @@ const start = async ({ eventServer = true, directory = '' } = {}) => {
     stop,
     painterToken,
     admin: (team?: TerritoryTeam) => connect(ADMIN, team),
-    painter: (team?: TerritoryTeam, captureReady = false) =>
-      connect(painterToken, team, undefined, captureReady),
+    painter: (team?: TerritoryTeam, captureReady = false, clientVersion?: string) =>
+      connect(
+        painterToken,
+        team,
+        {
+          painterId: nextPainter++,
+          clientId: uuidV7(),
+          ...(clientVersion === undefined ? {} : { clientVersion }),
+        },
+        captureReady,
+      ),
     /** The same painter on another socket: from the same browser, or from `clientId`'s. */
     again: (
       session: { painterId: number; clientId: string },
       team?: TerritoryTeam,
       clientId = session.clientId,
       captureReady = false,
-    ) => connect(painterToken, team, { painterId: session.painterId, clientId }, captureReady),
+      clientVersion?: string,
+    ) =>
+      connect(
+        painterToken,
+        team,
+        {
+          painterId: session.painterId,
+          clientId,
+          ...(clientVersion === undefined ? {} : { clientVersion }),
+        },
+        captureReady,
+      ),
     /** A session holding an event-runner token kept from backend 1.6.0. */
     legacyRunner: (team?: TerritoryTeam) => connect(runnerToken, team),
     reader: async (team?: TerritoryTeam) => connect(await mint('read'), team),
@@ -176,6 +208,12 @@ const start = async ({ eventServer = true, directory = '' } = {}) => {
 }
 
 const GREEN = 2
+/** An event server's usage line with these totals. */
+const USAGE = (painters: number, autoPaint: number) => ({
+  event: 'caelestis-usage',
+  painters,
+  autoPaint,
+})
 const ORANGE = 1
 
 const SETTINGS = { painters: 3, staggerMs: 500 }
@@ -652,7 +690,7 @@ it('keeps claims made before the switch to event mode out of it, and does not re
   expect((await regions(after)).regions).toEqual([claimed])
 })
 
-it('logs a countdown as it starts, and drops the slot report an older tab sends', async () => {
+it('logs a countdown as it starts', async () => {
   const info = vi.spyOn(console, 'info').mockImplementation(() => {})
   const lines = (event: string) =>
     info.mock.calls
@@ -689,11 +727,45 @@ it('logs a countdown as it starts, and drops the slot report an older tab sends'
       },
     ]),
   )
+})
 
-  const report = {
+it('counts each painter once, by no id, and those whose tab clicked Paint for them', async () => {
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+  const usage = () =>
+    info.mock.calls
+      .map(([line]) => {
+        try {
+          return JSON.parse(String(line)) as { event?: unknown }
+        } catch {
+          return null
+        }
+      })
+      .filter((line) => line?.event === 'caelestis-usage')
+  const server = await start()
+  const first = await server.painter(GREEN)
+  // The same painter again, from another browser, counts once.
+  await server.again(first, GREEN, uuidV7())
+  await server.painter(GREEN)
+  await vi.waitFor(() => expect(usage().at(-1)).toEqual(USAGE(2, 0)))
+  first.send({ type: 'capture-timing' })
+  await vi.waitFor(() => expect(usage().at(-1)).toEqual(USAGE(2, 1)))
+  // Only the totals are logged.
+  expect(usage()).toEqual([USAGE(1, 0), USAGE(2, 0), USAGE(2, 1)])
+})
+
+it('closes a painter out of their lobby once their tab clicked Paint for them, until they update', async () => {
+  const server = await start()
+  const host = await server.painter(GREEN)
+  host.send({ type: 'capture-new', ...SETTINGS })
+  await vi.waitFor(() => expect(host.run()).toBeDefined())
+  const old = await server.painter(GREEN, false, '1.8.13')
+  old.send({ type: 'capture-join', run: host.run()?.id ?? '' })
+  await vi.waitFor(() => expect(host.run()?.members).toHaveLength(2))
+  // What Caelestis 1.8.13 sends after clicking Paint at the slot, timing and all.
+  old.send({
     type: 'capture-timing',
-    run: run.id,
-    slotAt: run.startsAt,
+    run: host.run()?.id ?? '',
+    slotAt: 1,
     firedLateMs: 2,
     clickToSendMs: 41,
     sendToResponseMs: 180,
@@ -701,16 +773,18 @@ it('logs a countdown as it starts, and drops the slot report an older tab sends'
     wplaceRttMs: 95,
     clockOffsetMs: -12,
     clockRttMs: 30,
-  } as const
-  // Caelestis 1.8.13 and older report how their automatic Paint click went: the server drops it,
-  // logs nothing, and keeps the socket open.
-  host.send(report as object as PresenceClientEvent)
-  await settle()
-  expect(lines('capture-slot')).toEqual([])
-  // First wait out the presence rate limit's one-second window.
-  await new Promise((resolve) => setTimeout(resolve, 1_100))
-  host.send({ type: 'capture-close' })
-  await vi.waitFor(() => expect(host.runs()).toEqual([]))
+  } as object as PresenceClientEvent)
+  await expect(old.closed).resolves.toEqual({ code: 4009, reason: 'server mismatch' })
+  await vi.waitFor(() =>
+    expect(host.run()?.members.map(({ sessionId }) => sessionId)).toEqual([host.sessionId]),
+  )
+  // The same painter on that version, from any browser, is refused; on one that never clicks
+  // Paint for them, they are back.
+  await expect(server.again(old, GREEN, old.clientId, false, '1.8.13')).rejects.toThrow()
+  await expect(server.again(old, GREEN, uuidV7())).rejects.toThrow()
+  const updated = await server.again(old, GREEN, old.clientId, false, '1.8.14')
+  updated.send({ type: 'capture-join', run: host.run()?.id ?? '' })
+  await vi.waitFor(() => expect(host.run()?.members).toHaveLength(2))
 })
 
 it("logs a writable session's latency report, at most once a minute", async () => {

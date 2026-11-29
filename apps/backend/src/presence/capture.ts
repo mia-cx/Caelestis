@@ -59,7 +59,7 @@ export interface CaptureSeatOwner {
 type RunEvent = Exclude<
   CaptureClientEvent,
   {
-    readonly type: 'clock' | 'latency-report' | 'capture-rtt'
+    readonly type: 'clock' | 'capture-timing' | 'latency-report' | 'capture-rtt'
   }
 >
 type OwnEvent = Exclude<

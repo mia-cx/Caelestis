@@ -346,6 +346,11 @@ export type CaptureClientEvent =
    * Sent while the tab is in a lobby, at most every `CAPTURE_RTT_GAP_MS`.
    */
   | { readonly type: 'capture-rtt'; readonly wplaceRttMs: number }
+  /**
+   * Sent only by Caelestis 1.8.13 and older, once it has clicked Paint at the painter's slot for
+   * them. Its timing fields are no longer read.
+   */
+  | { readonly type: 'capture-timing' }
   | LatencyReport
 
 /**
