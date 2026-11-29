@@ -784,8 +784,8 @@ it("logs a writable session's latency report, at most once a minute", async () =
   ])
 })
 
-it('orders a lobby by the latency its painters reported, slowest first', async () => {
-  vi.spyOn(console, 'info').mockImplementation(() => {})
+it('orders a lobby by the round trips its painters sent, slowest first', async () => {
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {})
   const server = await start()
   const host = await server.painter(GREEN)
   const [silent, fast, slow] = [
@@ -801,26 +801,39 @@ it('orders a lobby by the latency its painters reported, slowest first', async (
   const before = [silent?.sessionId, fast?.sessionId, slow?.sessionId, host.sessionId]
   await vi.waitFor(() => expect(order()).toEqual(before))
 
-  const report = (ms: number) =>
-    ({ type: 'latency-report', wplaceRttMs: ms, rttSamples: 4, paints: [] }) as const
-  fast?.send(report(40))
-  slow?.send(report(260))
-  host.send(report(120))
+  const rtt = (ms: number) => ({ type: 'capture-rtt', wplaceRttMs: ms }) as const
+  fast?.send(rtt(40))
+  slow?.send(rtt(260))
+  // A second within ten seconds is past the session's allowance, and dropped.
+  slow?.send(rtt(30))
+  host.send(rtt(120))
+  // A latency report is for the server's log alone: it orders nothing, and the round trips sent
+  // just before it take nothing from its own allowance.
+  const paint = { clickToSendMs: 31, sendToResponseMs: 140, status: 200 } as const
+  silent?.send({ type: 'latency-report', wplaceRttMs: 999, rttSamples: 4, paints: [] })
+  slow?.send({ type: 'latency-report', wplaceRttMs: 260, rttSamples: 4, paints: [paint] })
   await settle()
+  const logged = info.mock.calls
+    .map(([line]) => JSON.parse(String(line)) as { event?: string; userId?: number })
+    .filter((line) => line.event === 'wplace-latency')
+    .map((line) => line.userId)
+  // Two sockets: their lines land in either order.
+  expect(new Set(logged)).toEqual(new Set([silent?.painterId, slow?.painterId]))
+  expect(logged).toHaveLength(2)
   // Only whoever runs the lobby orders it.
   slow?.send({ type: 'capture-order-latency' })
   await settle()
   expect(order()).toEqual(before)
 
   host.send({ type: 'capture-order-latency' })
-  // The silent painter has reported nothing, so goes last; the host keeps the closing leg.
+  // The silent painter has sent no round trip, so goes last; the host keeps the closing leg.
   await vi.waitFor(() =>
     expect(order()).toEqual([slow?.sessionId, fast?.sessionId, silent?.sessionId, host.sessionId]),
   )
   expect(host.run()?.members.map((member) => member.wplaceRttMs)).toEqual([260, 40, undefined, 120])
 })
 
-it('orders a painter whose last round trip went stale as though they never reported one', async () => {
+it('orders a painter whose last round trip went stale as though they never sent one', async () => {
   vi.spyOn(console, 'info').mockImplementation(() => {})
   const server = await start()
   const host = await server.painter(GREEN)
@@ -831,19 +844,18 @@ it('orders a painter whose last round trip went stale as though they never repor
   for (const painter of [stale, fresh]) painter?.send({ type: 'capture-join', run: id })
   const order = () => host.run()?.members.map((member) => member.sessionId)
   await vi.waitFor(() => expect(order()).toHaveLength(3))
-  const report = (ms: number) =>
-    ({ type: 'latency-report', wplaceRttMs: ms, rttSamples: 4, paints: [] }) as const
+  const rtt = (ms: number) => ({ type: 'capture-rtt', wplaceRttMs: ms }) as const
 
-  // Seven minutes ago, one painter reported a slow round trip and has measured nothing since.
+  // Seven minutes ago, one painter sent a slow round trip and has measured nothing since.
   vi.useFakeTimers({ toFake: ['Date'] })
   try {
     vi.setSystemTime(Date.now() - 7 * 60_000)
-    stale?.send(report(900))
+    stale?.send(rtt(900))
     await settle()
   } finally {
     vi.useRealTimers()
   }
-  fresh?.send(report(100))
+  fresh?.send(rtt(100))
   await settle()
   host.send({ type: 'capture-order-latency' })
   await vi.waitFor(() =>

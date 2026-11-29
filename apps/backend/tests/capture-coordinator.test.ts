@@ -35,7 +35,7 @@ import * as latest from './support/released-capture-run-1.8.5.js'
 type Event = Exclude<
   CaptureClientEvent,
   {
-    readonly type: 'clock' | 'capture-timing' | 'latency-report'
+    readonly type: 'clock' | 'capture-timing' | 'latency-report' | 'capture-rtt'
   }
 >
 

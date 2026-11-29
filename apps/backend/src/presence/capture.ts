@@ -48,8 +48,8 @@ export interface CaptureActor {
 /**
  * A connected session as reconnection sees it: whose it is, from which browser, and whether its
  * tab has a Ready button. Tabs of one browser can run different versions, so that is the
- * session's own. `wplaceRttMs` is its latest reported round trip to Wplace, if any, which
- * ordering by latency goes by.
+ * session's own. `wplaceRttMs` is its round trip to Wplace from its last `capture-rtt`, while
+ * fresh, which ordering by latency goes by.
  */
 export interface CaptureSeatOwner {
   readonly painter: WplaceUserId
@@ -61,7 +61,7 @@ export interface CaptureSeatOwner {
 type RunEvent = Exclude<
   CaptureClientEvent,
   {
-    readonly type: 'clock' | 'capture-timing' | 'latency-report'
+    readonly type: 'clock' | 'capture-timing' | 'latency-report' | 'capture-rtt'
   }
 >
 type OwnEvent = Exclude<

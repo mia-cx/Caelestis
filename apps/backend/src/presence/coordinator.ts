@@ -1,4 +1,5 @@
 import {
+  CAPTURE_RTT_GAP_MS,
   type CaptureRun,
   captureEndsAt,
   decodePresenceDraftMask,
@@ -70,9 +71,9 @@ interface Attachment extends PresenceConnection {
   /** The session's tab has a capture lobby Ready button, as it said with its team. */
   readonly captureReady?: true
   /**
-   * On an event server, the round trip to Wplace the session last reported and when it arrived,
-   * for ordering a lobby by latency while it is fresh (`LATENCY_FRESH_MS`). Kept on the socket
-   * only, never sent to anyone.
+   * On an event server, the round trip to Wplace the session last sent (`capture-rtt`) and when it
+   * arrived, for ordering a lobby by latency while it is fresh (`LATENCY_FRESH_MS`). Kept on the
+   * socket only, never sent to anyone.
    */
   readonly wplaceRttMs?: number
   readonly wplaceRttAt?: number
@@ -117,6 +118,8 @@ interface SessionState {
   claimsSent?: { readonly version: number; readonly owned: string }
   /** When its last latency report was logged. */
   latencyAt?: number
+  /** When its last `capture-rtt` was kept. */
+  rttAt?: number
 }
 
 /** An open socket with the attachment read once for the operation at hand. */
@@ -805,18 +808,24 @@ export class PresenceCoordinator<Client> {
       })
       return
     }
+    if (event.type === 'capture-rtt') {
+      // Kept on the socket, replacing the last, for a host ordering their lobby by latency.
+      if (now - (local.rttAt ?? -Infinity) < CAPTURE_RTT_GAP_MS) return
+      local.rttAt = now
+      const { wplaceRttMs } = event
+      socket.serializeAttachment({
+        ...attachment,
+        wplaceRttMs,
+        wplaceRttAt: now,
+      } satisfies Attachment)
+      return
+    }
     if (event.type === 'latency-report') {
-      // Logged for reading how painters' latency to Wplace spreads. The round trip also stays on
-      // the socket, replacing the last, for a host ordering their lobby by latency.
+      // Logged for reading how painters' latency to Wplace spreads; never stored.
       if (now - (local.latencyAt ?? -Infinity) < LATENCY_REPORT_GAP_MS) return
       local.latencyAt = now
       const { team = null, painter } = attachment
       const { wplaceRttMs, rttSamples, paints } = event
-      const { wplaceRttMs: _, wplaceRttAt: __, ...rest } = attachment
-      socket.serializeAttachment({
-        ...rest,
-        ...(wplaceRttMs === null ? {} : { wplaceRttMs, wplaceRttAt: now }),
-      } satisfies Attachment)
       console.info(
         JSON.stringify({
           event: 'wplace-latency',

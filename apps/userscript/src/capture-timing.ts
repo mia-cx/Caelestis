@@ -2,9 +2,7 @@ import {
   type CapturePaintStatus,
   isEventServer,
   isRecord,
-  LATENCY_FRESH_MS,
   LATENCY_REPORT_GAP_MS,
-  LATENCY_REPORT_MS,
   type LatencyReport,
   MAX_CAPTURE_TIMING_MS,
   MAX_LATENCY_PAINTS,
@@ -12,7 +10,7 @@ import {
   type PaintRequestStatus,
 } from '@caelestis/shared'
 import { observePageRequests, type RequestRoute } from './page-requests.js'
-import { type CaptureView, captureViews, localClock, sendCapture } from './presence-client.js'
+import { captureViews, localClock, sendCapture } from './presence-client.js'
 import {
   observeTerritorySocket,
   type TerritoryMessage,
@@ -28,9 +26,7 @@ import { BACKEND_ORIGIN, tileFromUrl } from './wplace-raster.js'
  * often answers them from its cache. So is every request on the territory event's socket, from its
  * frame to its ack. Each Paint click on the world draft is timed to its paint request, a `/paint`
  * POST or a territory `paint` frame, and every writable event-server session hears both now and
- * then as a `latency-report`. A lobby's server also hears the round trip soon after its session
- * joins, unless it still holds a fresh one, for ordering the lobby by latency. Reports leave each
- * socket at least the server's minute apart, as the server counts it.
+ * then as a `latency-report`.
  */
 
 /** Round trips kept for the estimate, newest last. */
@@ -38,16 +34,9 @@ const RTT_SAMPLES = 16
 /** How long after a Paint click its request may take to be sent and answered. */
 const PAINT_WAIT_MS = 10_000
 /** How often latency goes to event servers, while there is something new to say. */
-const REPORT_MS = LATENCY_REPORT_MS
+const REPORT_MS = 5 * 60_000
 /** How long a round trip counts toward the estimate; an older one may predate a network change. */
-const RTT_FRESH_MS = LATENCY_REPORT_MS
-/**
- * Room for a report to reach the server sooner after the last than it left this tab, when the
- * last was held up on the way.
- */
-const ARRIVAL_SLACK_MS = 5_000
-/** The shortest gap between two reports leaving one socket: the server's allowance, and slack. */
-const REPORT_GAP_MS = LATENCY_REPORT_GAP_MS + ARRIVAL_SLACK_MS
+const RTT_FRESH_MS = REPORT_MS
 
 /** Recent round trips, each with when it was measured, newest last. */
 const rtts: { readonly at: number; readonly ms: number }[] = []
@@ -56,10 +45,9 @@ let measured = 0
 let reported = 0
 /** Paints timed since the last report, newest last. */
 let paints: PaintLatency[] = []
+let lastReportAt = Number.NEGATIVE_INFINITY
 let reportedPaint = false
 let reportTimer: ReturnType<typeof setTimeout> | undefined
-/** When the next report is due, as a `localClock()` time. */
-let reportAt = Number.POSITIVE_INFINITY
 
 /** The round trips measured in the last five minutes, in milliseconds. */
 const freshRtts = (): number[] => {
@@ -249,83 +237,19 @@ const territoryTiming: TerritorySocketObserver = {
 
 const scheduleReport = (delay: number): void => {
   clearTimeout(reportTimer)
-  reportAt = localClock() + delay
   reportTimer = setTimeout(report, delay)
-}
-
-/** The sessions that hear latency reports: writable ones on event servers. */
-const reportViews = (): readonly CaptureView[] =>
-  captureViews().filter(({ server, canWrite }) => canWrite && isEventServer(server.info))
-
-const sessionKey = ({ server, sessionId }: CaptureView): string => `${server.url}:${sessionId}`
-
-/**
- * Per session, as `localClock()` times: when its last report left the socket, null while it
- * waits in the socket's outbox, and when the last one carrying a round trip left.
- */
-interface Sent {
-  readonly at: number | null
-  readonly rttAt: number | null
-}
-const sent = new Map<string, Sent>()
-/** A report waits for the gap after the last to leave, or for that one to leave at all. */
-let owed = false
-
-/**
- * When the next report may leave every session's socket: the server's minute after each one's
- * last, measured as the server measures it, from when that report actually went. Null while one
- * still waits to go.
- */
-const nextReportAt = (views: readonly CaptureView[]): number | null => {
-  let at = localClock()
-  for (const view of views) {
-    const last = sent.get(sessionKey(view))
-    if (last === undefined) continue
-    if (last.at === null) return null
-    at = Math.max(at, last.at + REPORT_GAP_MS)
-  }
-  return at
-}
-
-/**
- * Whether a session's server still holds a round trip from this tab: the last one it was sent
- * went within the time the server keeps it.
- */
-const told = (view: CaptureView): boolean => {
-  const rttAt = sent.get(sessionKey(view))?.rttAt ?? null
-  return rttAt !== null && localClock() - rttAt <= LATENCY_FRESH_MS
-}
-
-/**
- * Bring the next report forward to as soon as every server takes it, since a server ignores a
- * session's report within a minute of its last, and the paints it carries would be lost. While a
- * report still waits in an outbox, it comes forward again once that one goes.
- */
-const reportSoon = (): void => {
-  owed = true
-  const at = nextReportAt(reportViews())
-  if (at !== null && at < reportAt) scheduleReport(at - localClock())
 }
 
 /**
  * Tell every writable event-server session this tab's latency, when anything is new since the
- * last report or a session's server no longer holds its round trip. With no such session, the
- * samples wait for the next report.
+ * last report. With no such session, the samples wait for the next report.
  */
 const report = (): void => {
   scheduleReport(REPORT_MS)
-  const servers = reportViews()
-  const keys = new Set(servers.map(sessionKey))
-  for (const key of sent.keys()) if (!keys.has(key)) sent.delete(key)
-  const at = nextReportAt(servers)
-  if (at === null || at > localClock()) {
-    owed = true
-    if (at !== null) scheduleReport(at - localClock())
-    return
-  }
-  owed = false
-  const untold = servers.some((view) => !told(view))
-  if (servers.length === 0 || (measured === reported && paints.length === 0 && !untold)) return
+  const servers = captureViews().filter(
+    ({ server, canWrite }) => canWrite && isEventServer(server.info),
+  )
+  if (servers.length === 0 || (measured === reported && paints.length === 0)) return
   const samples = freshRtts()
   // Round trips can all have gone stale while no session could hear them: nothing left to say.
   if (samples.length === 0 && paints.length === 0) return
@@ -337,31 +261,8 @@ const report = (): void => {
   }
   paints = []
   reported = measured
-  for (const view of servers) {
-    const key = sessionKey(view)
-    const last = sent.get(key)
-    const rttAt = last?.rttAt ?? null
-    sent.set(key, { at: null, rttAt })
-    const went = sendCapture(view.server, event, (at) => {
-      sent.set(key, { at, rttAt: event.wplaceRttMs === null ? rttAt : at })
-      if (owed) reportSoon()
-    })
-    // A socket that closed meanwhile sends nothing, and holds up nothing.
-    if (!went) {
-      if (last === undefined) sent.delete(key)
-      else sent.set(key, last)
-    }
-  }
-}
-
-/**
- * Tell a lobby's server this tab's round trip to Wplace whenever it no longer holds a fresh one,
- * as soon as there is one and the server takes a report, so its host can order the lobby by
- * latency without waiting up to five minutes. It brings the next report forward, paints and all.
- */
-export const tellLatency = (view: CaptureView): void => {
-  if (!view.canWrite || told(view) || wplaceRtt() === null) return
-  reportSoon()
+  lastReportAt = localClock()
+  for (const { server } of servers) sendCapture(server, event)
 }
 
 /** Keep a Paint click's timing for the next report, which the first one brings forward. */
@@ -374,7 +275,7 @@ const recordPaint = ({ clickToSendMs, sendToResponseMs, status }: ClickTiming): 
   ].slice(-MAX_LATENCY_PAINTS)
   if (reportedPaint) return
   reportedPaint = true
-  reportSoon()
+  scheduleReport(Math.max(0, lastReportAt + LATENCY_REPORT_GAP_MS - localClock()))
 }
 
 /** Time a click on the world draft's Paint button, however it was pressed. */

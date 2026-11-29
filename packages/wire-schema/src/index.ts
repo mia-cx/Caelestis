@@ -391,6 +391,8 @@ export const PresenceClientEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal('capture-go') }),
   Schema.Struct({ type: Schema.Literal('capture-close') }),
   Schema.Struct({ type: Schema.Literal('clock'), sent: Epoch }),
+  // A server that predates it drops it, as it drops any event it can't decode.
+  Schema.Struct({ type: Schema.Literal('capture-rtt'), wplaceRttMs: CaptureTimingMs }),
   Schema.Struct({
     type: Schema.Literal('capture-timing'),
     run: Identifier,

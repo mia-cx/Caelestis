@@ -112,9 +112,9 @@ export interface CaptureMember {
    */
   readonly client?: string
   /**
-   * Their tab's round trip to Wplace, in milliseconds, as their session last reported it when the
-   * lobby was last ordered by latency (`capture-order-latency`). Missing before that, and for a
-   * member whose session had reported none.
+   * Their tab's round trip to Wplace, in milliseconds, as their session last sent it
+   * (`capture-rtt`) when the lobby was last ordered by latency (`capture-order-latency`). Missing
+   * before that, and for a member whose session had sent none still fresh.
    */
   readonly wplaceRttMs?: number
 }
@@ -341,6 +341,11 @@ export type CaptureClientEvent =
   | { readonly type: 'capture-go' }
   | { readonly type: 'capture-close' }
   | { readonly type: 'clock'; readonly sent: number }
+  /**
+   * A tab's recent round trip to Wplace, which the server keeps for ordering a lobby by latency.
+   * Sent while the tab is in a lobby, at most every `CAPTURE_RTT_GAP_MS`.
+   */
+  | { readonly type: 'capture-rtt'; readonly wplaceRttMs: number }
   | CaptureTimingReport
   | LatencyReport
 
@@ -375,18 +380,17 @@ export const MAX_LATENCY_PAINTS = 20
 export const MAX_LATENCY_RTT_SAMPLES = 64
 /** The shortest gap between a session's latency reports; the server ignores one sooner. */
 export const LATENCY_REPORT_GAP_MS = 60_000
+
+/** The shortest gap between a session's `capture-rtt` messages; the server ignores one sooner. */
+export const CAPTURE_RTT_GAP_MS = 10_000
+/** How often a tab in a lobby sends its round trip again when it hasn't changed. */
+export const CAPTURE_RTT_REFRESH_MS = 5 * 60_000
 /**
- * How long a tab counts a round trip toward its estimate, and how often it reports while it has
- * something new.
+ * How long a server orders a lobby by a session's last `capture-rtt`: a refresh, and a minute to
+ * spare. A tab sends one at least that often while it measures anything, so an older value is
+ * from one that stopped measuring, and counts as unmeasured.
  */
-export const LATENCY_REPORT_MS = 5 * 60_000
-/**
- * How long a reported round trip orders a lobby: as long as the tab counts its samples, plus the
- * minute a report may trail the last one. A tab reports every five minutes while it measures
- * anything, so an older value is from one that has stopped measuring. The tab sends a fresh one
- * on joining a lobby once the last it reported is this old.
- */
-export const LATENCY_FRESH_MS = LATENCY_REPORT_MS + LATENCY_REPORT_GAP_MS
+export const LATENCY_FRESH_MS = CAPTURE_RTT_REFRESH_MS + 60_000
 
 /**
  * What became of a paint request Wplace sent: its HTTP status, or `no-response` (it never

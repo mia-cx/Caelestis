@@ -51,6 +51,7 @@ import {
 import type { CaelestisElement, CaptureRunIntent, CaptureRunModel } from '@caelestis/ui/elements'
 import { type CaptureCue, primeCaptureAudio, scheduleCaptureCues } from './capture-cues.js'
 import { type PlannedProposal, type PlanRequest, planProposals } from './capture-planning.js'
+import { shareRtt } from './capture-rtt.js'
 import {
   anchorRects,
   anchorWatch,
@@ -66,7 +67,6 @@ import {
   observeWplaceTiming,
   type PaintTiming,
   reportMs,
-  tellLatency,
   timedPress,
   wholeMs,
   wplaceRtt,
@@ -1690,8 +1690,8 @@ const tick = (): void => {
       joinedRun = run.id
       syncCaptureClock(view.server)
     }
-    // So the lobby can be ordered by latency with this tab's round trip in it.
-    tellLatency(view)
+    // So the lobby can be ordered by latency with this tab's round trip in it; a watcher isn't.
+    if (view.canWrite && ownEntry(view) !== undefined) shareRtt(view)
     const line = captureLines(run)[mine]
     // The socket says this tab has a Ready button with its team (`captureReady`), so every place
     // it takes has one. A place it holds without that, as one a lobby gave out before the server
