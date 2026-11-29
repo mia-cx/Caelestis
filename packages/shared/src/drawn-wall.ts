@@ -63,8 +63,8 @@ const AROUND = [...SIDES, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const
  *   and A is the one `drawn` lists first. Pixels are ordered by how much nearer A they are than
  *   B, along the drawing, so a line reads from A to B and each pixel of a thicker stroke comes
  *   after one beside it nearer its own end.
- * - A drawing whose far end, along it, touches no territory has anchor A alone: the drawn pixel
- *   beside the territory furthest from that end. Pixels are ordered by how far they are from A,
+ * - A drawing whose pixels beside the territory all lie nearer one end than the other, along it,
+ *   has anchor A alone: the one of them furthest from the other end. Pixels are ordered by how far they are from A,
  *   so each comes after one beside it, and the legs follow one another out from A.
  * - Each anchor then reaches `inset` cells into the territory, through drawn cells first,
  *   else straight on, and each anchor's guards take the team's border cells nearest it.
@@ -130,14 +130,17 @@ export const drawnWall = ({
   const one = first === undefined ? undefined : furthest(distances(first))
   const fromOne = one === undefined ? new Map<number, number>() : distances(one)
   const other = one === undefined ? undefined : furthest(fromOne)
-  // The drawing's far end from `one`: it reaches the territory at both ends when that end touches.
+  // The drawing's far end from `one`. It reaches the territory at both ends when the contact
+  // furthest from `one` lies on the far end's half, so a corner of an end cap hanging past the
+  // border leaves it two-ended.
   const far = one === undefined ? undefined : furthest(fromOne, paint)
-  const reach = (cell: number | undefined) => (cell === undefined ? 0 : (fromOne.get(cell) ?? 0))
-  const anchors = touching.length === 0 ? 0 : reach(other) >= reach(far) ? 2 : 1
+  const fromFar = far === undefined ? new Map<number, number>() : distances(far)
+  const farHalf = other !== undefined && (fromFar.get(other) ?? 0) <= (fromOne.get(other) ?? 0)
+  const anchors = touching.length === 0 ? 0 : farHalf ? 2 : 1
   // The end listed first is A, so a line given in draw order reads the way it was drawn.
   const [a, b] =
-    anchors === 1 && far !== undefined
-      ? [furthest(distances(far)), undefined]
+    anchors === 1
+      ? [furthest(fromFar), undefined]
       : one !== undefined && other !== undefined && paint.indexOf(other) < paint.indexOf(one)
         ? [other, one]
         : [one, other]

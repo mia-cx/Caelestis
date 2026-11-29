@@ -149,6 +149,19 @@ describe('drawnWall', () => {
     }
   })
 
+  it('keeps a hook two-ended when an end cap hangs a pixel past the border', () => {
+    // Green lacks the cells under the caps' outer corners, so only (10, 19) and (15, 19) touch.
+    const map = halfMap()
+    for (const x of [9, 16]) map.owner[20 * SIZE + x] = NO_TEAM
+    const capped = [{ x: 9, y: 19 }, ...HOOK, { x: 16, y: 19 }]
+    const { anchors, recess, lines, outcome } = plan(capped, { map })
+    expect(anchors).toBe(2)
+    expect(recess).toEqual([CAPTURE_ANCHOR_INSET, CAPTURE_ANCHOR_INSET])
+    // Painted in pairs from both ends: the first leg starts in one recess, the second in the other.
+    expect(lines.map((line) => line[0]?.x)).toEqual([10, 15])
+    expect(outcome.refused).toBe(0)
+  })
+
   it('reads a wall touching the territory nowhere as having no anchor, refusing all of it', () => {
     const { anchors, recess, outcome } = plan(path([10, 15], [15, 15]))
     expect(anchors).toBe(0)
