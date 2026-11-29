@@ -2,62 +2,116 @@
 title: Territory event capture lobbies
 ---
 
-> [!WARNING] Temporary
-> This support is only for Wplace's Territory Weekend. It will be removed after the event ends on Monday, 30 November 2026 at 16:00 UTC.
+A capture lobby lets a team close a wall in one timed sequence during Wplace’s Territory Weekend. Each painter drafts a section (a *leg*), then submits it at their own slot. The event ends on 30 November 2026 at 16:00 UTC.
 
-A capture lobby helps your team paint a wall in one timed sequence. Each painter drafts a section of the wall (a *leg*) and waits for their slot to submit it.
+## Join or watch
 
-## Join a lobby
+1. Join a team in Wplace. In the browser where you play, [connect to your group’s event server](Connect-to-a-server) with a **Report** token.
+2. Move the map over the event arena. **Capture lobbies** appears at the top left while the event is live. The list shows your team’s lobbies, largest first. If you have several event servers, look under the server’s name.
 
-1. Join a team in Wplace. [Connect to your group's event server](Connect-to-a-server) with a **Report** token, in the browser where you plan to play.
-2. Move the map over the event arena. The lobby card appears near the top left only while the event is live and the arena is in view.
-3. Lobbies are listed largest first, by their host's name and painter count. Connected to more than one event server? Each server's lobbies are listed under its name. Choose **Join** before a lobby's countdown starts. You can be in one lobby at a time.
+   ![Finch’s one-painter lobby with Watch and Join beside it.](images/capture/lobby-list.png)
 
-To follow a lobby without painting, choose **Watch** instead, also once its countdown has started. You see its members and its wall like everyone in it, under **Watching**, but you never count as a painter and nothing waits for you. Choose **Join** on your row to paint, or **Watch** on your painter row to step back, any time but during the countdown. A painter on an older Caelestis doesn't see who's watching.
+3. Choose **Join** to paint before the countdown starts. To follow the wall without a leg or slot, choose **Watch**. Watchers can enter or leave during a countdown; nobody waits for their draft or readiness.
 
-You see your own team's lobbies and painters. Administrators see painters from every team, but still see only their team's lobbies. **Nearby painters** shows each painter's team. Dark diagonal stripes distinguish other painters' drafts from territory that's already painted.
+   ![Robin under Watching, outside the numbered paint order, with Join on their own row.](images/capture/watching.png)
 
-## Host a lobby and plan a wall
+Before the countdown you can choose **Join** on your watcher row or the eye (**Watch**) on your painter row. To change lobbies, **Leave** and pick another from the list. You can be in one at a time. Other painters’ drafts have dark diagonal stripes; solid team colour is territory already held.
 
-Choose **New lobby**, under the server you want when you're connected to several. You host it, and your row says **Host**. Only the host runs the lobby; administrators can also run any lobby they join, and choose **Take host** to host one they paint in. If you leave, the member who has been in the lobby longest becomes host.
+## Host and choose a wall
 
-Centre the map just outside your team's border where you want the wall. Proposals update as you move. Each shows how much territory you'd gain and how many pixels you'd paint.
+1. Choose **New lobby** under the event server you want. Your row now says **Host**. The host controls this lobby. If they leave, the longest-standing member takes over.
 
-| Setting | What to choose |
-| --- | --- |
-| **Plan** | **Max capture** encloses the most ground for your painters' charges. **Balanced**, the default, gives up a little ground for walls that are harder to take back. **Safe** adds pillars from the wall's far side back to your territory, so an enemy who cuts the far side opens one section instead of the whole claim. Safe only proposes a wall that keeps at least a quarter of its claim after the worst single cut. Pillars cost pixels, so the claim is smaller. |
-| **Painters** | Size the proposed wall for 1–16 painters. This isn't a limit on who can join. |
-| **Anchor guards** | Assign up to half the lobby, rounded down, to protect the wall ends. One guard covers both ends; additional guards alternate ends and have separate zones. |
-| **Legs** | **Even** divides the wall among all non-guards. **Reserve** uses the fewest painters who can cover it; the rest stand by without a leg or slot. |
-| **Stagger** | Leave 100–2,000 ms between paint steps. Painters working from opposite ends can share a step. |
-| **Countdown** | Allow 3–30 seconds from **Start countdown** to the first slot. |
-| **Anchor inset** | Start each end of the wall 0–10 pixels inside your territory, 3 by default. Go deeper when the enemy takes your border back quickly: the painter at each end then has more pixels to draft back if it's cut. A deeper inset costs pixels, so proposed walls get shorter. Changing it after **Lock in** sends the lobby back to choosing a wall. An event server on an older Caelestis keeps 3. |
-| **Wait for Ready** | Hold **Start countdown** until everyone who paints at a slot, guards included, has chosen **Ready**. A painter on an older Caelestis has no Ready button: their row says **No Ready button**, and the start doesn't wait for them. Off by default. |
+   ![Capture lobbies with None open and the New lobby button.](images/capture/lobby-empty.png)
 
-To place the wall yourself, choose **Draw a wall** under the proposals. Draw on the map with the claim tools, from your territory out and back to it, then choose **Use wall**. Your wall heads the proposals with what it would gain and paint; choose **Redraw** to change it. Caelestis fills a pencil's diagonal steps, reaches each end into your territory by the **Anchor inset**, and gives guards their zones, as it does for its own walls. It can't be locked in while it gains nothing, while any pixel won't touch your territory when its turn comes, as when the wall reaches your territory at one end only, or while it's longer than a lobby can lock in (960 pixels) or spread over too large an area. After a redraw, or when someone joins or leaves, it reads **Planning…** until its numbers are current.
+2. Centre the map just outside your team’s border. Compare **Gains** (territory enclosed) with **paints** (wall pixels). Proposals change as you move. **Needs 2 more painters**, for example, means you need two people to join or a shorter wall.
 
-Your browser remembers these settings for your next lobby. **Plan** only changes the proposals you see, so other members don't see it. Choose **Lock in** beside a proposal to assign one leg per wall painter, at most 60 pixels each. **Needs N more painters** means the wall is too long for the current group. Wait for more painters or choose a shorter wall.
+   ![A one-painter lobby with its host and a wall proposal that needs two more painters.](images/capture/host-plan-small.png)
 
-To put the painters with the slowest connection to Wplace first, choose **Order by latency** under the paint order. Painters click Paint by hand and retry until it lands, so the slowest start first and the fastest, painting after them, close the lines before anyone can take them back. Each row then shows the round trip it was ordered by, such as **180 ms**. Painters whose browser hasn't measured one in the last few minutes go last. The closing leg, anchor guards and reserves keep their places, and you can still move anyone by hand. After a lock-in, it cuts the wall again like any move, so painters draft their new legs. An event server on an older Caelestis ignores it.
+3. Expand **Settings**. Choose **Max capture** for the most ground, **Balanced** (the default) for a smaller claim that’s harder to take back, or **Safe** for a wall with pillars. Pillars connect the far side back to your territory so a single cut opens one section. Safe proposals keep at least a quarter of the claim after the worst single cut. **Plan** changes only the proposals you see.
 
-The host starts with the closing leg. Before the countdown, open the actions on someone else's row and choose **Give closing leg** to swap roles. Their row now says **Closes wall**, and you stay host. Use **Cancel proposed shape** to discard the wall and choose another without closing the lobby.
+   ![Safe selected in the three-way Plan control.](images/capture/plan-safe.png)
 
-The same actions hold **Make host**, to hand the lobby to another painter, **Move to watching**, unless they're the last painter left, and **Kick**. A kicked painter can join again. Moving or kicking someone works like them leaving: before a lock-in the wall is cut again, and after one their leg stays empty until you fill it or lock in again. During the countdown, nobody with a slot can be moved or kicked until the wall is closed.
+4. Set **Anchor inset** for a contested border. At **0 px** the ends stop at the border; **3 px** (the default) places each end three pixels inside your territory. Use the plus button to go deeper, up to **10 px**. Those pixels give the end painters a route to repair if the enemy cuts the border. They use some of the wall budget, leaving less for open ground. Changing the inset after lock-in unlocks the wall.
 
-After a lock-in, painters who join wait for the next one. To give one of them a place without cutting the wall again, choose **Switch with** in that place's actions, an empty place's too. They take its leg, turn and closing leg, if it has one, and draft it from the start; whoever held it waits instead. Everyone else keeps their leg and **Ready**. Switch back to undo it. Switching stops when the countdown starts. An event server on an older Caelestis ignores **Switch with** and **Take host**.
+   ![Anchor inset increased to 4 px between its minus and plus controls.](images/capture/anchor-inset.png)
 
-## Draft your line and paint at zero
+5. Adjust the remaining settings for this lobby. Your browser remembers them for the next one you open.
 
-1. Choose **Show my line** on your row. Open the event's **Paint** panel. If your leg doesn't touch your territory, follow the caterpillar guide: draft a short chain from your territory, adding at the front and removing at the back until you reach your line. To remove pixels, tap **Erase** beside **Cancel** and **Paint**, or press Wplace's eraser key, `E`. Tap it again to go back to drafting.
-2. Draft the highlighted pixels, but don't submit yet. You can also draft other legs, and teammates can draft yours; whoever drafts a pixel paints it at their own slot. Each row counts its leg's pixels drafted by anyone with a slot, **and** pixels your team already holds. Each end of the wall starts inside your territory, 3 pixels deep unless the host set another **Anchor inset**, so if an enemy cuts the border there, the painter at that end drafts those pixels back first. When every pixel of the wall is drafted, the host can choose **Start countdown**. Guard zones don't hold up the start, and reserves' drafts don't count, because reserves have no slot. A host on an older Caelestis still sees **Start countdown** wait for each painter to draft their own leg.
-3. Choose **Ready** when you're set, so nobody has to say it in chat. Your row says **Ready** for everyone. Ready clears whenever the legs change: a new lock-in, a cancelled shape, or a new paint order. It also clears when another tab or a reconnect takes over your place, along with what that place had drafted; the new tab reports its own draft.
-4. Listen for the opening beep, then the ticks at 5, 3, 2 and 1 seconds before **your** slot when time allows. Click **Paint** yourself at the final tone, when your timer reaches zero.
-5. If Wplace refuses your pixels, for example because the previous step hasn't landed yet, your draft stays. Click **Paint** again to submit it.
+   ![All host settings expanded, with the painter, guard, leg and timing controls visible.](images/capture/host-settings.png)
 
-If you're an anchor guard, draft your marked zone and paint at the first step. After the wall's last slot, watch for **Anchor cut** and the three-tone alarm. Repaint your line to restore the connection.
+   | Control | Effect |
+   | --- | --- |
+   | **Painters** | Size proposals for 1–16 painters. This doesn’t cap membership. |
+   | **Anchor guards** | Up to half the members, rounded down. One guard covers both ends; additional guards alternate ends with separate zones. |
+   | **Legs** | **Even** splits the wall among all non-guards. **Reserve** assigns the fewest painters needed and leaves the rest without a leg or slot. |
+   | **Stagger** | Leave 100–2,000 ms between steps. Painters working from opposite ends can share a step. |
+   | **Countdown** | Allow 3–30 seconds before the first slot. |
+   | **Wait for Ready** | Off by default. Turn it on to require **Ready** from painters and guards with a slot. **No Ready button** means that painter’s client cannot report readiness and won’t hold up the start. |
 
-On the arena, `B` opens **Paint** and `Shift+B` opens **Swap shade**. Pressing the same shortcut again submits that panel only if **Paint key commits drafts** is on.
+6. Choose **Lock in** beside a proposal. Each wall painter gets a leg of at most 60 pixels. To discard it without ending the lobby, choose **Cancel proposed shape**.
+
+   ![Locked wall with a pixel counter on each leg, Ready, Cancel proposed shape and Start countdown.](images/capture/locked.png)
+
+### Draw your own wall
+
+1. Choose **Draw a wall** beneath the proposals.
+
+   ![The proposal’s gain and cost, Lock in and Draw a wall.](images/capture/proposals.png)
+
+2. Use the claim tools to draw from your territory into open ground and back. Caelestis fills a pencil stroke’s diagonal steps, applies **Anchor inset** to both ends and assigns guard zones.
+
+   ![A U-shaped wall reaches three cells into held territory at both ends.](images/capture/draw-wall.svg)
+   *Illustration: both ends connect to your territory.*
+
+3. Choose **Use wall** in the editor. Your wall appears first in the proposals. Use **Redraw** to edit it or **Lock in** when its numbers are ready.
+
+   ![The wall editor’s toolbar ends with Cancel and Use wall.](images/capture/wall-editor.png)
+
+**Planning…** means the numbers are being recalculated. A custom wall must enclose ground, fit within 960 pixels and stay in a small enough area. If a pixel won’t touch your territory when its turn comes, reconnect the wall rather than adding more painters.
+
+## Order painters and switch places
+
+1. Before countdown, choose **Order by latency** beneath the paint order. It appears when at least two eligible painters can move. It puts the slowest measured connection to **Wplace** first, then unmeasured painters. The closer, guards and reserves keep their places. Each measured row now shows the round trip used. You can still use the row arrows. Reordering a locked wall cuts new legs, so check them before drafting.
+
+   ![After ordering, Wren has 82 ms, Robin 4 ms, and Finch keeps the closing leg despite a higher latency.](images/capture/order-after.png)
+
+2. Open the actions menu on a painter’s row. The host starts with the closing leg. **Give closing leg** swaps the closing role without transferring the lobby. **Make host** hands over control. **Move to watching** removes the painter from the order; it’s unavailable for the last painter. **Kick** removes someone from the lobby, but they can join again. You can’t remove someone with a slot during the countdown.
+
+   ![The painter’s menu offers Give closing leg, Make host, Move to watching and Kick.](images/capture/painter-actions.png)
+
+3. After lock-in, new painters wait. Open the menu on an assigned or vacant place and choose **Switch with** the waiting painter. If several people are waiting, pick a name. The incoming painter takes the leg, slot and closing role, if any, and drafts it from the start. The previous painter waits instead. Everyone else keeps their leg and readiness. Switch back to undo it before the countdown.
+
+   ![Switch with Lark at the top of an assigned painter’s actions.](images/capture/switch-with.png)
+
+   ![After switching, Lark has the leg and Wren waits for the next lock-in.](images/capture/switch-result.png)
+
+Administrators can run any lobby they enter, but the list still shows only their team’s lobbies. An administrator who joins as a painter can choose **Take host**. This is different from **Give closing leg**: it transfers control, not the closing slot.
+
+![Administrator in another painter’s lobby with Take host beside Leave.](images/capture/admin-take-host.png)
+
+## Draft and paint at your slot
+
+1. Choose **Show my line** on your row, then open the event’s **Paint** panel. If your leg doesn’t touch your territory, draft a short chain toward it. Add to the front and erase from the back until you reach the leg. Tap the eraser icon (**Erase**) beside **Cancel** and **Paint**, then tap the pixels to remove. Tap **Erase** again to resume drafting. You don’t need a **Dangerous settings** switch. On a keyboard you can use Wplace’s eraser key (`E` by default). The button is hidden if the eraser is bound only to mouse buttons.
+
+   ![Eraser icon beside the event panel’s Cancel and Paint controls.](images/capture/erase.svg)
+   *Illustration: the eraser affects your draft, not pixels already painted.*
+
+2. Draft the highlighted pixels without submitting. Each leg’s counter includes pixels already held by your team plus pixels drafted by anyone with a slot. You can help a teammate: you submit the pixels **you** drafted at **your** slot. If an anchor gets cut, draft its inset pixels back first. Guards draft their marked zones; these zones don’t block the start. Reserve drafts don’t count.
+
+   ![Three parts of a single leg: held ground, your draft and a teammate’s draft.](images/capture/draft-leg.svg)
+   *Illustration: all three count toward the leg when the drafting painters have slots.*
+
+3. Choose **Ready**. A change of legs or a reconnect that takes over a seat clears its readiness. Once the wall is covered, the host chooses **Start countdown**. With **Wait for Ready** on, each eligible painter must also be ready.
+
+   ![Robin’s Ready state in a locked lobby; Start countdown remains disabled while the wall is incomplete.](images/capture/ready.png)
+
+4. Listen for the opening beep and the ticks at 5, 3, 2 and 1 seconds before **your** slot when time allows. Click **Paint** yourself at zero. If Wplace refuses the pixels, your draft stays; click **Paint** again once the preceding step has landed.
+
+   ![Ticks end at zero, when the painter clicks Paint.](images/capture/paint-slot.svg)
+   *Illustration: the cue is for your slot, not necessarily the first slot.*
+
+5. Guards paint at the first step. After the last slot, watch for **Anchor cut** and the three-tone alarm. Repair the line to restore the connection.
 
 ## Capture again or leave
 
-After **Capture finished**, the host can choose **Plan next shape** to keep the same lobby, settings and remaining members for another wall. Choose **Leave** before the countdown or after it finishes; a watcher can leave at any time. **Close lobby** ends the lobby for everyone.
+After **Capture finished**, the host can choose **Plan next shape** to keep the group and settings. **Leave** exits just your place before or after the countdown; watchers can leave at any time. **Close lobby** ends it for everyone.
