@@ -38,7 +38,6 @@ const lobby = (members: readonly CaptureRunMember[]): CaptureRunModel => ({
   canShowLine: true,
   servers: [],
   named: false,
-  pressesElsewhere: false,
   server: null,
   painters: 2,
   maxPainters: 8,

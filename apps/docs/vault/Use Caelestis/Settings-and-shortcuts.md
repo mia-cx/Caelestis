@@ -94,7 +94,6 @@ On the world map, each switch enables an action that sends simulated input to Wp
 | **Paint past skipped pixels** | Shift+Space keeps painting beyond pixels it skips. | `UntrustedPaintHold`, `UntrustedPointer` |
 | **Cycle unfinished colours** | The previous- and next-colour keys select a colour. | `UntrustedPalette` |
 | **Paint key commits drafts** | The paint key (B) commits an open draft. | `UntrustedPaintSubmit` |
-| **Paint at my capture slot** | Clicks Paint at your assigned [capture slot](Territory-event-capture-lobbies#draft-your-line-and-paint-at-zero). Territory Weekend only; removed after the event ends on 30 November 2026 at 16:00 UTC. | `UntrustedPaintSubmit` |
 
 Each description shows your assigned keys. With the switches off, Wplace's own picker can still read a world template colour. The colour cycling bindings appear grey under **Keyboard shortcuts**. The paint key opens the drawer. Use Wplace's paint button to submit the draft.
 

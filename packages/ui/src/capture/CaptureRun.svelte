@@ -76,8 +76,6 @@
         : member.ready === 'no-button' && model.waitForReady
           ? 'No Ready button'
           : '',
-      // This tab presses Paint for its slot in another lobby; this one it leaves to the painter.
-      member.me && model.pressesElsewhere ? 'No auto-paint' : '',
       // The round trip the lobby was last ordered by.
       member.latencyMs !== null && !member.vacant ? `${member.latencyMs.toLocaleString()} ms` : '',
     ].filter(Boolean)

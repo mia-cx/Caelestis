@@ -1,5 +1,4 @@
 import {
-  type CapturePaintStatus,
   isEventServer,
   isRecord,
   LATENCY_REPORT_GAP_MS,
@@ -20,8 +19,7 @@ import { worldPaintCommitButton } from './wplace-paint.js'
 import { BACKEND_ORIGIN, tileFromUrl } from './wplace-raster.js'
 
 /**
- * Timing of Wplace's own requests, for reading how capture slots land and how painters' latency to
- * Wplace spreads. Every request Wplace sends to its backend is a round-trip sample, from when it
+ * Timing of Wplace's own requests, for reading how painters' latency to Wplace spreads. Every request Wplace sends to its backend is a round-trip sample, from when it
  * leaves the page to when its response headers arrive; tiles are left out, because the browser
  * often answers them from its cache. So is every request on the territory event's socket, from its
  * frame to its ack. Each Paint click on the world draft is timed to its paint request, a `/paint`
@@ -70,15 +68,12 @@ export const reportMs = (ms: number): number =>
   Math.min(MAX_CAPTURE_TIMING_MS, Math.max(0, Math.round(ms)))
 export const wholeMs = (ms: number | null): number | null => (ms === null ? null : reportMs(ms))
 
-/** How the paint request after a Paint click went. */
-export interface PaintTiming {
+/** How the paint request after a Paint click went, as `timeNextPaint` gives it. */
+interface ClickTiming {
   readonly clickToSendMs: number | null
   readonly sendToResponseMs: number | null
-  readonly status: CapturePaintStatus
+  readonly status: PaintRequestStatus | 'no-request'
 }
-
-/** A click's timing as `timeNextPaint` gives it: only what can become of a request it waits on. */
-type ClickTiming = PaintTiming & { readonly status: PaintRequestStatus | 'no-request' }
 type Settle = (status: ClickTiming['status'], at?: number) => void
 /**
  * A click waiting for its paint request: `take` hands it the request sent at `sentAt`, and whether
@@ -89,8 +84,6 @@ interface Waiting {
 }
 /** The clicks still waiting for a paint request, oldest first. */
 let waiting: Waiting[] = []
-/** The timing of the latest click on the world draft's Paint button. */
-let lastClick: Promise<ClickTiming> | null = null
 
 /**
  * Time the paint request Wplace sends after a Paint click at `clickedAt` (a `localClock()` time):
@@ -138,15 +131,6 @@ const takeRequest = (sentAt: number): Settle | null => {
   return (status, at) => {
     for (const settle of settles) settle(status, at)
   }
-}
-
-/**
- * Press Paint through `press`, and return how the click went as the click hook timed it, so a
- * capture slot and the latency report share one timing of it. Null when `press` pressed nothing.
- */
-export const timedPress = (press: () => boolean): Promise<ClickTiming> | null => {
-  lastClick = null
-  return press() ? lastClick : null
 }
 
 /** Keep the round trip of a request sent at `sentAt` and answered at `at`. */
@@ -278,12 +262,11 @@ const recordPaint = ({ clickToSendMs, sendToResponseMs, status }: ClickTiming): 
   scheduleReport(Math.max(0, lastReportAt + LATENCY_REPORT_GAP_MS - localClock()))
 }
 
-/** Time a click on the world draft's Paint button, however it was pressed. */
+/** Time a click on the world draft's Paint button. */
 const onClick = (event: Event): void => {
   const button = event.target instanceof Element ? event.target.closest('button') : null
   if (button === null || button !== worldPaintCommitButton()) return
-  lastClick = timeNextPaint(localClock())
-  void lastClick.then(recordPaint)
+  void timeNextPaint(localClock()).then(recordPaint)
 }
 
 /** Time Wplace's backend requests and Paint clicks, and report them to event servers. */

@@ -5,7 +5,6 @@ import {
   type CapturePlanMode,
   type CaptureRun,
   type CaptureSettings,
-  type CaptureTimingReport,
   captureCoordinatorIndex,
   captureCoverage,
   captureEndsAt,
@@ -63,17 +62,10 @@ import {
   linePixels,
   pixelMask,
 } from './capture-scene.js'
-import {
-  observeWplaceTiming,
-  type PaintTiming,
-  reportMs,
-  timedPress,
-  wholeMs,
-  wplaceRtt,
-} from './capture-timing.js'
+import { observeWplaceTiming } from './capture-timing.js'
 import { isCaptureModeActive, onClaimEditorChange, startCaptureMode } from './claim-editor.js'
 import { log, warn } from './debug.js'
-import { comparisonDraftPixelAt, nativeDraftPixelAt } from './draft-pixels.js'
+import { comparisonDraftPixelAt } from './draft-pixels.js'
 import { eventTeam, eventTeamUnjoined, readEventTeam } from './event-team.js'
 import { getMap, type MapLike, mapCaptureMissed, onMapAttached } from './map-handle.js'
 import { requestMapFrame, viewportCentre } from './map-view.js'
@@ -93,7 +85,6 @@ import { LOCAL_KEY_PREFIX, storedValue, storeValue } from './stored-values.js'
 import { navigateTo } from './templates/navigate.js'
 import { applyWplaceTheme } from './ui/theme.js'
 import { accountIdentity } from './wplace-account.js'
-import { submitWorldPaintDraft } from './wplace-paint.js'
 import { BACKEND_ORIGIN } from './wplace-raster.js'
 
 /**
@@ -120,12 +111,8 @@ const WATCH_GRACE_MS = 3_000
 const TICK_MS = 100
 /** How long the card stays on "done" after the last slot before it may be closed. */
 const DONE_AFTER_MS = 3_000
-/** How long before a slot the precise wait starts; setTimeout alone can be late by this much. */
-const SPIN_MS = 30
 /** Room to schedule a cue that is due now, so Web Audio does not drop it as already past. */
 const CUE_LEAD_MS = 20
-/** A slot this far behind when the tab wakes is skipped: the next painter has gone already. */
-const MISSED_SLOT_MS = 250
 /** The most often a member reports their drafted count; the latest count goes each time. */
 const DRAFTED_REPORT_MS = 1_000
 /** How long a failed team lookup waits before trying again. */
@@ -340,19 +327,12 @@ const refreshHeldMap = (): void => {
     })
 }
 
-/**
- * Whether this tab has drafted a pixel in a colour that claims for `team`. `open` reads only the
- * draft Wplace still has open, without paint it already accepted.
- */
-const draftedPixel = (
-  team: TerritoryTeam,
-  { x, y }: { x: number; y: number },
-  open = false,
-): boolean => {
+/** Whether this tab has drafted a pixel in a colour that claims for `team`. */
+const draftedPixel = (team: TerritoryTeam, { x, y }: { x: number; y: number }): boolean => {
   const { colour, dark } = TERRITORY_TEAMS[team]
   const tile = { x: Math.floor(x / TILE_SIZE), y: Math.floor(y / TILE_SIZE) }
   const offset = (y % TILE_SIZE) * TILE_SIZE + (x % TILE_SIZE)
-  const drafted = open ? nativeDraftPixelAt(tile, offset) : comparisonDraftPixelAt(tile, offset)
+  const drafted = comparisonDraftPixelAt(tile, offset)
   return drafted === colour || drafted === dark
 }
 
@@ -1037,56 +1017,19 @@ const slotCues = (slot: number, go: number): CaptureCue[] => {
   return [...(opening < slot && !crowded ? [{ at: opening, tone: 'tick' as const }] : []), ...later]
 }
 
-/**
- * Once the paint request after a slot's click settles, log how the slot went and report it to the
- * lobby's server. `paint` is null when Paint was not ready; `view` holds the clock sync the slot
- * was scheduled with.
- */
-const reportSlot = async (
-  view: Shown,
-  run: string,
-  slotAt: number,
-  paint: Promise<PaintTiming> | null,
-  late: number,
-  wplaceRttMs: number | null,
-): Promise<void> => {
-  const timing = (await paint) ?? {
-    clickToSendMs: null,
-    sendToResponseMs: null,
-    status: 'unsubmitted' as const,
-  }
-  const report: CaptureTimingReport = {
-    type: 'capture-timing',
-    run,
-    slotAt,
-    firedLateMs: reportMs(late),
-    clickToSendMs: wholeMs(timing.clickToSendMs),
-    sendToResponseMs: wholeMs(timing.sendToResponseMs),
-    status: timing.status,
-    wplaceRttMs: wholeMs(wplaceRttMs),
-    clockOffsetMs: Math.round(view.clockOffset ?? 0),
-    clockRttMs: reportMs(view.clockRtt ?? 0),
-  }
-  log('capture slot', report)
-  sendCapture(view.server, report)
-}
-
-/** Whether this tab's painter switched on "Paint at my capture slot" in Dangerous settings. */
-const autoPaintOn = (): boolean => getState().simulatedInput['capture-paint'] === true
-
 /** The slot a view holds: its server, lobby, cut, place and start, or null with none to paint. */
 const slotKey = (view: Shown): string | null => {
   const { run } = view
   const mine = memberIndex(view)
-  // Only a member with pixels to place is armed; an empty leg has nothing to submit.
+  // Only a member with pixels to place is armed; an empty leg has nothing to paint.
   if (run?.startsAt == null || mine < 0 || (captureLines(run)[mine]?.length ?? 0) === 0) return null
   return `${view.server.url}:${run.id}:${run.cut}:${mine}:${run.startsAt}`
 }
 
 /**
- * Slots, by `slotKey`, whose timer has fired: each is attempted once, whatever a later clock sample
+ * Slots, by `slotKey`, whose timer has fired: each is armed once, whatever a later clock sample
  * says, since a quicker round trip can move a server's clock and put a slot back in the future. A
- * slot never attempted stays eligible and is judged again on every sample, as a slow first reply
+ * slot never armed stays eligible and is judged again on every sample, as a slow first reply
  * from a reconnecting server can make a slot still ahead look past.
  */
 const spent = new Set<string>()
@@ -1119,81 +1062,25 @@ const disarmLeft = (all = false): void => {
 }
 
 /**
- * With Paint at my capture slot on, whether this painter's slot in a view's lobby is still ahead
- * while this tab is armed for their slot in another: it presses Paint for that one alone.
- */
-const pressesElsewhere = (view: Shown): boolean =>
-  autoPaintOn() && armed !== null && armed.server !== view.server.url && slotAhead(view) !== null
-
-/**
- * Arm this painter's slot: schedule the beeps, and at the slot press Paint if the switch is on
- * then. A timeout wakes it shortly before and it waits out the rest precisely, because timers in a
- * busy page fire late. At the deadline it checks again that this painter still holds the place on
- * that server, whichever lobby the card shows, and that the switch is on, and skips a slot a
- * suspended tab woke too late for. As it fires it hands the tab to the next slot, there and then,
- * so a slot only milliseconds behind it still gets armed. A slot already within those last
- * milliseconds is waited out at once rather than on a timer that could wake too late.
+ * Arm this painter's slot: schedule its beeps, and at the slot hand the tab to the next slot still
+ * ahead, so a later countdown on another server beeps in turn.
  */
 const armSlot = (view: Shown): void => {
   const server = view.server.url
   const key = slotKey(view)
   const { run } = view
   if (key === null || run === null || armed !== null) return
-  const index = memberIndex(view)
-  const slot = captureSlot(run, index)
+  const slot = captureSlot(run, memberIndex(view))
   const at = slot === null ? null : localTime(view, slot)
   if (slot === null || at === null) return
   const lead = captureLead(run)
   const go = run.startsAt === null ? null : localTime(view, run.startsAt - lead)
   const silenceCues = scheduleCaptureCues(slotCues(at, go ?? at - lead))
   const fire = () => {
-    while (localClock() < at) {
-      // Spin out the last few milliseconds; the page is about to paint anyway.
-    }
     spent.add(key)
-    const now = eventViews().find((shown) => shown.server.url === server)
-    const still = armed === entry && now !== undefined && slotKey(now) === key
     // This slot is behind the tab now; its beeps have played out, and the next slot may arm.
     if (armed === entry) armed = null
-    try {
-      // Nothing is pressed once the event is over, even in the moment before the card cleans up.
-      if (still && autoPaintOn() && territoryEventLive(Date.now())) press()
-    } finally {
-      armNextSlot()
-    }
-  }
-  const press = () => {
-    const clickedAt = localClock()
-    const late = clickedAt - at
-    if (late > MISSED_SLOT_MS) {
-      message = 'Your slot passed while this tab was asleep.'
-      render()
-      const missed = { clickToSendMs: null, sendToResponseMs: null, status: 'missed' as const }
-      void reportSlot(view, run.id, slot, Promise.resolve(missed), late, wplaceRtt())
-      return
-    }
-    // Any painter may draft any part of the wall, so Paint goes when this tab has drafted any of
-    // it or of its own line. With none, pressing Paint would only submit whatever else is in the
-    // draft.
-    const lines = [run.wall ?? [], captureLines(run)[index] ?? []]
-    const wplaceRttMs = wplaceRtt()
-    if (
-      !lines.some((line) => linePixels(line).some((pixel) => draftedPixel(run.team, pixel, true)))
-    ) {
-      const skipped = {
-        clickToSendMs: null,
-        sendToResponseMs: null,
-        status: 'nothing-drafted' as const,
-      }
-      void reportSlot(view, run.id, slot, Promise.resolve(skipped), late, wplaceRttMs)
-      return
-    }
-    // Scanning the draft takes time; the event can end during it, and then nothing is pressed.
-    if (!territoryEventLive(Date.now())) return
-    const paint = timedPress(submitWorldPaintDraft)
-    if (paint === null) message = 'Paint was not ready at your slot.'
-    render()
-    void reportSlot(view, run.id, slot, paint, late, wplaceRttMs)
+    armNextSlot()
   }
   let timeout: ReturnType<typeof setTimeout> | undefined
   const entry: Armed = {
@@ -1206,9 +1093,7 @@ const armSlot = (view: Shown): void => {
     },
   }
   armed = entry
-  const wait = at - localClock() - SPIN_MS
-  if (wait <= 0) fire()
-  else timeout = setTimeout(fire, wait)
+  timeout = setTimeout(fire, Math.max(0, at - localClock()))
 }
 
 const phaseOf = (view: Shown | null): CaptureRunModel['phase'] => {
@@ -1259,7 +1144,6 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     canShowLine: getMap() !== null,
     servers,
     named: views.length > 1,
-    pressesElsewhere: run !== null && pressesElsewhere(view),
     server: run === null ? null : currentLabel(view),
     painters: run?.painters ?? saved.painters,
     maxPainters: MAX_CAPTURE_PAINTERS,

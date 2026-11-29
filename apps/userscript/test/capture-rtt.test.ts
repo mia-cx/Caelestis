@@ -96,7 +96,7 @@ it("keeps the lobby's server holding this tab's round trip, within the server's 
 })
 
 it("leaves this tab's paint reports as they were, whatever round trips it shares", async () => {
-  const { socket, timing, answer, roundTrip, share } = await inLobby()
+  const { socket, answer, roundTrip, share } = await inLobby()
   await roundTrip(100)
   await share()
   expect(rtts(socket)).toEqual([100])
@@ -107,11 +107,10 @@ it("leaves this tab's paint reports as they were, whatever round trips it shares
   document.querySelector('.btn-primary')?.addEventListener('click', () => {
     setTimeout(() => void window.fetch(`${BACKEND}/paint`, { method: 'POST' }), 30)
   })
-  const { submitWorldPaintDraft } = await import('../src/wplace-paint.js')
-  const slot = timing.timedPress(submitWorldPaintDraft)
+  document.querySelector<HTMLButtonElement>('.btn-primary')?.click()
   await vi.advanceTimersByTimeAsync(30 + 150)
   await answer()
-  const painted = await slot
+  const painted = { clickToSendMs: 30, sendToResponseMs: 150, status: 200 }
   // The first paint is reported at once, as with no lobby at all.
   await vi.advanceTimersByTimeAsync(0)
   expect(sent(socket, 'latency-report')).toEqual([
