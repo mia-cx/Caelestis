@@ -493,6 +493,11 @@ it('starts a countdown with no wall, its painters grouped by how far their draft
 }, async () => {
   const socket = await hosting(3)
   const third = (2).toString(16).padStart(16, 'd')
+  // Planning settles first, so its message can't replace the one the start leaves.
+  await vi.waitFor(() => expect(card().model?.message).toContain('No wall fits here'), {
+    timeout: ARENA_WORK_MS,
+    interval: 100,
+  })
   // Until this tab sees every painter's draft, it can't tell who goes when.
   intent({ type: 'go' })
   await vi.waitFor(() => expect(card().model?.message).toContain("Can't see the drafts of"), {
