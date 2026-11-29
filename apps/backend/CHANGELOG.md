@@ -1,5 +1,11 @@
 # @caelestis/backend
 
+## 1.7.7
+
+### Patch Changes
+
+- 3120d25: Event servers keep each session's latest latency to Wplace, so a lobby's host can order its painters by it.
+
 ## 1.7.6
 
 ### Patch Changes
