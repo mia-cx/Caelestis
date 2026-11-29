@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.8.13
+
+### Patch Changes
+
+- 3120d25: A capture lobby's host can order its painters by latency to Wplace, slowest first, and each row shows the round trip it was ordered by.
+
 ## 1.8.12
 
 ### Patch Changes
