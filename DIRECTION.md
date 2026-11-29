@@ -39,7 +39,7 @@ Painters can watch a lobby without counting in it. The host or an admin can kick
 Hosts plan walls for Max capture, Balanced or Safe, or draw their own. Safe ties the far side back with pillars and is only offered when the worst single cut keeps a quarter of the claim.
 A tab lists lobbies from every connected event server and counts down to one slot at a time across them.
 Painters click Paint themselves at their slot. Caelestis never clicks it for them: a slot-timed automatic click is an unfair edge, whatever Pawtect records.
-A painter whose 1.8.13-or-older tab still clicks Paint for them is closed out of the server, told only "server mismatch", until they connect on 1.8.14 or later.
+A browser whose 1.8.13-or-older tab still clicks Paint for its painter is closed out of the server, told only "server mismatch", until it connects on 1.8.14 or later. The lockout follows the browser, not the painter, because the painter's ID is the client's own claim.
 Event servers count unique painters by a salted hash and never store a Wplace ID.
 A refused territory paint keeps its draft for a re-tap. The event's Paint panel always has Erase, because Wplace's eraser shortcut records no Pawtect flag.
 

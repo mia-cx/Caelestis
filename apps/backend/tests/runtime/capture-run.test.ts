@@ -778,10 +778,10 @@ it('closes a painter out of their lobby once their tab clicked Paint for them, u
   await vi.waitFor(() =>
     expect(host.run()?.members.map(({ sessionId }) => sessionId)).toEqual([host.sessionId]),
   )
-  // The same painter on that version, from any browser, is refused; on one that never clicks
-  // Paint for them, they are back.
+  // That browser on that version is refused; updated, it is back. The painter's id is only the
+  // client's claim, so another browser naming it is never refused for this one.
   await expect(server.again(old, GREEN, old.clientId, false, '1.8.13')).rejects.toThrow()
-  await expect(server.again(old, GREEN, uuidV7())).rejects.toThrow()
+  ;(await server.again(old, GREEN, uuidV7(), false, '1.8.13')).close()
   const updated = await server.again(old, GREEN, old.clientId, false, '1.8.14')
   updated.send({ type: 'capture-join', run: host.run()?.id ?? '' })
   await vi.waitFor(() => expect(host.run()?.members).toHaveLength(2))

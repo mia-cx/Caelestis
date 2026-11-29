@@ -139,6 +139,11 @@ const captureKey = (team: TerritoryTeam): string => `capture-runs:${team}`
 const USAGE_SALT_KEY = 'usage:salt'
 const USAGE_TOTALS_KEY = 'usage:totals'
 const USAGE_PAINTER_PREFIX = 'usage:painter:'
+/**
+ * A browser whose tab clicked Paint at a slot for its painter, by its connection hash: the token's
+ * hash with the browser's own random id, which no other browser can claim.
+ */
+const autoPaintKey = (clientHash: string): string => `mismatch:client:${clientHash}`
 
 /** How many painters an event server has seen, and how many of them their tab clicked Paint for. */
 interface UsageTotals {
@@ -681,14 +686,14 @@ export class PresenceCoordinator<Client> {
 
   /**
    * Count a painter once, and with `autoPaint` among those whose tab clicked Paint at a slot for
-   * them; their record as it now stands. Logs the totals whenever they change.
+   * them. Logs the totals whenever they change.
    */
-  private async countPainter(painter: WplaceUserId, autoPaint = false): Promise<UsagePainter> {
+  private async countPainter(painter: WplaceUserId, autoPaint = false): Promise<void> {
     const key = await this.usageKey(painter)
-    const { record, totals } = await this.state.storage.transaction(async (storage) => {
+    const totals = await this.state.storage.transaction(async (storage) => {
       const before = await storage.get<UsagePainter>(key)
       const flagged = autoPaint && before?.autoPaint !== true
-      if (before !== undefined && !flagged) return { record: before, totals: null }
+      if (before !== undefined && !flagged) return null
       const was = (await storage.get<UsageTotals>(USAGE_TOTALS_KEY)) ?? {
         painters: 0,
         autoPaint: 0,
@@ -700,20 +705,21 @@ export class PresenceCoordinator<Client> {
       const record: UsagePainter = autoPaint || before?.autoPaint ? { autoPaint: true } : {}
       await storage.put(key, record)
       await storage.put(USAGE_TOTALS_KEY, totals)
-      return { record, totals }
+      return totals
     })
     if (totals !== null) console.info(JSON.stringify({ event: 'caelestis-usage', ...totals }))
-    return record
   }
 
   /**
-   * A tab clicked Paint at a slot for this painter: record it, and close each of their sessions on
-   * a client that could, which takes it out of its lobby. They are refused until they update.
+   * A tab clicked Paint at a slot for its painter: count it, and close each session from that
+   * browser on a client that could, which takes it out of its lobby. The browser is refused until it
+   * updates. Only the browser, since the painter's id is the client's own claim.
    */
-  private async refuseAutoPaint(painter: WplaceUserId): Promise<void> {
-    await this.countPainter(painter, true)
+  private async refuseAutoPaint({ painter, clientHash }: Attachment): Promise<void> {
+    await this.state.storage.put(autoPaintKey(clientHash), true)
+    await this.countPainter(painter.wplaceUserId, true)
     for (const { socket, held } of this.sessionsOpen())
-      if (held.painter.wplaceUserId === painter && !handPaints(held.clientVersion))
+      if (held.clientHash === clientHash && !handPaints(held.clientVersion))
         this.close(socket, MISMATCH_CLOSE, MISMATCH_REASON)
   }
 
@@ -749,9 +755,11 @@ export class PresenceCoordinator<Client> {
         }
         // An event server neither renews nor shows the claims stored before it became one.
         if (this.eventServer) {
-          const usage = await this.countPainter(painter.wplaceUserId)
-          // A painter whose tab clicked Paint for them is refused until they update.
-          mismatch = usage.autoPaint === true && !handPaints(connection.clientVersion)
+          await this.countPainter(painter.wplaceUserId)
+          // A browser whose tab clicked Paint for its painter is refused until it updates.
+          mismatch =
+            !handPaints(connection.clientVersion) &&
+            (await this.state.storage.get<true>(autoPaintKey(clientHash))) === true
           return !mismatch
         }
         if (!anonymous)
@@ -859,7 +867,7 @@ export class PresenceCoordinator<Client> {
     }
     if (attachment.credentialScope === 'read') return
     if (event.type === 'capture-timing') {
-      void this.refuseAutoPaint(attachment.painter.wplaceUserId)
+      void this.refuseAutoPaint(attachment)
       return
     }
     if (event.type === 'capture-rtt') {
