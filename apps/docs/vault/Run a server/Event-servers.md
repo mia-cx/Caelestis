@@ -17,21 +17,27 @@ Presence follows the Wplace team each session reports. Painters see only their t
 
 Anyone with a report token can open a lobby and host it. The host runs their lobby: its settings, order, wall and countdown. If the host leaves, the member who has been in the lobby longest takes over. Administrators can run any lobby they join.
 
-## Read the countdown and slot logs
+## Read the countdown log
 
 For Kubernetes, substitute your namespace for `caelestis-event`:
 
 ```sh
 kubectl -n caelestis-event logs -l app.kubernetes.io/name=caelestis,app.kubernetes.io/component=server \
-  -c backend --since=6h --tail=-1 | grep -E '"event":"capture-(countdown|slot)"' | jq -c .
+  -c backend --since=6h --tail=-1 | grep '"event":"capture-countdown"' | jq -c .
 ```
 
-Match lines by `lobby` and `step`:
+Each `capture-countdown` line gives a lobby's planned order. `startsAt` is the first slot on the server's clock. `staggerMs` separates successive steps. Members on the same step paint together; reserves have no step.
 
-- `capture-countdown` gives the planned order. `startsAt` is the first slot on the server's clock. `staggerMs` separates successive steps. Members on the same step paint together; reserves have no step.
-- `capture-slot` records one browser's automatic slot attempt, not every manual click. Compare `slotAt` with `firedLateMs` (how late the tab fired), `clickToSendMs` (click to Wplace request) and `sendToResponseMs` (request to response). `wplaceRttMs` measures the tab's recent round trip to Wplace; `clockRttMs` and `clockOffsetMs` describe its clock sync with your server.
+## Read usage
 
-`status` is Wplace's HTTP status if it replied. The territory event paints over Wplace's territory socket instead: its reply reads as `/paint` would answer: `200` accepted, `429` rate-limited and `403` any other refusal. The timings run from the paint message to its reply. Otherwise look for `missed` (the tab woke too late), `nothing-drafted` (the tab had drafted none of the wall, nor of its guard zone), `unsubmitted` (Paint wasn't ready), `no-request`, `no-response` or `failed`. A null request timing means that part wasn't observed.
+The server counts each painter who connects once, under a hash of their Wplace ID salted with a value only this server holds, so no Wplace ID is stored. Each time the count changes, it logs the totals:
+
+```sh
+kubectl -n caelestis-event logs -l app.kubernetes.io/name=caelestis,app.kubernetes.io/component=server \
+  -c backend --since=6h --tail=-1 | grep '"event":"caelestis-usage"' | tail -1 | jq -c .
+```
+
+`painters` is how many painters this server has seen. The totals are kept with the lobbies, so they survive restarts; the newest line is the current count.
 
 ## Read painters' latency to Wplace
 
@@ -44,4 +50,6 @@ kubectl -n caelestis-event logs -l app.kubernetes.io/name=caelestis,app.kubernet
   -c backend --since=6h --tail=-1 | grep '"event":"wplace-latency"' | jq -c .
 ```
 
-`wplaceRttMs` is the median of the browser's `rttSamples` round trips to Wplace in the last five minutes, null when it made none. `paints` lists each Paint click since the previous report, with `clickToSendMs`, `sendToResponseMs` and `status` as in slot lines.
+`wplaceRttMs` is the median of the browser's `rttSamples` round trips to Wplace in the last five minutes, null when it made none. `paints` lists each Paint click since the previous report: `clickToSendMs` from the click to Wplace's request and `sendToResponseMs` from the request to its reply.
+
+`status` is Wplace's HTTP status if it replied. The territory event paints over Wplace's territory socket instead: its reply reads as `/paint` would answer: `200` accepted, `429` rate-limited and `403` any other refusal. The timings run from the paint message to its reply. Otherwise look for `no-response` or `failed`. A null `sendToResponseMs` means the reply wasn't observed.

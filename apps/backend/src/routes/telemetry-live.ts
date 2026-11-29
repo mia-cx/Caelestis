@@ -53,6 +53,12 @@ const liveAuthorization = (
   return token === null ? null : { authorization: `Bearer ${token}`, protocol }
 }
 
+/** A client's own `major.minor.patch`, whatever metrics make of it; undefined when malformed. */
+const clientVersionOf = (c: Context): string | undefined => {
+  const version = c.req.query('clientVersion')
+  return version !== undefined && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version) ? version : undefined
+}
+
 const metricClientOf = (c: Context) =>
   normalizeMetricClientIdentity(
     c.req.query('client') ?? 'unknown',
@@ -134,6 +140,7 @@ export const createTelemetryLiveRoutes = (
       if (publisherId !== undefined && !isUuidV7(publisherId))
         return c.json({ error: 'publisherId must be a UUID' }, 400)
       const metricClient = metricClientOf(c)
+      const clientVersion = clientVersionOf(c)
       return presence(currentSeason, surface).connect(
         {
           season: currentSeason,
@@ -143,6 +150,7 @@ export const createTelemetryLiveRoutes = (
           tokenHash: caller.tokenHash,
           clientHash,
           ...(publisherId === undefined ? {} : { publisherId }),
+          ...(clientVersion === undefined ? {} : { clientVersion }),
           anonymous: isAnonymous(caller),
           revocable: caller.token !== null,
           metricClient: metricClient.client,

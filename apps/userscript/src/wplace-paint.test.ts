@@ -8,9 +8,9 @@ import {
   isPaintOpen,
   performPaintAction,
   performShadeSwapAction,
-  submitWorldPaintDraft,
   undoPaintDraft,
   watchPaintSelection,
+  worldPaintCommitButton,
 } from './wplace-paint.js'
 
 vi.mock('./alliance-editor-dom.js', () => ({
@@ -110,14 +110,12 @@ it("counts the territory event's open Paint panel as painting, so its drafts are
   expect(isPaintOpen()).toBe(true)
 })
 
-it("submits a capture slot through the territory event's Paint panel", () => {
+it("finds the territory event Paint panel's own Paint button as the world draft's", () => {
   useWplaceCatalog(() => ({ ...FRENCH, cancel: 'Abandonner' }))
   document.body.innerHTML = `
     <div class="grid grid-cols-2">
       <button>Abandonner</button>
       <button class="btn btn-primary"><span>Peindre</span> (0:04)</button>
     </div>`
-  const clicked = clicks()
-  expect(submitWorldPaintDraft()).toBe(true)
-  expect(clicked).toEqual(['Peindre (0:04)'])
+  expect(worldPaintCommitButton()?.textContent).toBe('Peindre (0:04)')
 })

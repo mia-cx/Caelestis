@@ -444,61 +444,6 @@ it("counts a leg's pixels the team already holds on Wplace's map as drafted", as
   expect(sent(socket, 'capture-drafted').at(-1)).toMatchObject({ drafted: 0 })
 }, 20_000)
 
-it("doesn't press Paint at a slot when nothing is drafted on the leg", async () => {
-  const { socket } = await connect({ capture: 1 })
-  // The slot spins out its last milliseconds on the tab's monotonic clock, so that clock runs for
-  // real here; timers and the date stay fake.
-  vi.useRealTimers()
-  vi.useFakeTimers({
-    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
-  })
-  vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
-  const { setState } = await import('../src/settings.js')
-  setState({ simulatedInput: { 'capture-paint': true } })
-  // The territory event's Paint panel is open, its Paint button ready.
-  document.body.insertAdjacentHTML(
-    'beforeend',
-    '<div><button>Cancel</button><button class="btn btn-primary">Paint (0:04)</button></div>',
-  )
-  let clicks = 0
-  document.querySelector('.btn-primary')?.addEventListener('click', () => clicks++)
-  // One leg pixel is paint Wplace already accepted, not yet in a tile read: still nothing open.
-  const { beginSubmission, retainAcceptedPaint } = await import('../src/tile-pixels.js')
-  const { TERRITORY_TEAMS } = await import('@caelestis/shared')
-  const submission = {}
-  beginSubmission(submission)
-  retainAcceptedPaint(
-    submission,
-    [{ x: 0, y: 0, pixels: { x: [10], y: [10], colors: [TERRITORY_TEAMS[0].colour] } }],
-    1,
-    1,
-  )
-  const { installCaptureRuns } = await import('../src/capture-runs.js')
-  installCaptureRuns()
-  const now = performance.timeOrigin + performance.now()
-  const started = {
-    ...lobby([10, 10, 11, 10, 12, 10, 13, 10], 0),
-    startsAt: Math.round(now) + 600,
-  }
-  socket.receive({ type: 'capture-runs', runs: [started] })
-  // Answer each clock ping at once, so the slot can be scheduled on this tab's clock.
-  const answered = new Set<number>()
-  for (let step = 0; step < 20; step++) {
-    await vi.advanceTimersByTimeAsync(100)
-    await new Promise((resolve) => setImmediate(resolve))
-    for (const { sent: at } of sent(socket, 'clock')) {
-      if (answered.has(at)) continue
-      answered.add(at)
-      socket.receive({ type: 'clock', sent: at, at })
-    }
-  }
-  expect(clicks).toBe(0)
-  // The timing log tells a skipped slot apart from one whose Paint wasn't ready.
-  expect(sent(socket, 'capture-timing').map(({ status }) => status)).toEqual(['nothing-drafted'])
-  document.body.replaceChildren()
-  setState({ simulatedInput: {} })
-})
-
 it("says planning failed when Wplace's map cannot be fetched", async () => {
   const { socket } = await connect({ capture: 1, scope: 'report' })
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)

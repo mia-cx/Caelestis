@@ -12,6 +12,8 @@ import { NotFoundError } from '../runtime/errors.js'
 /** An authenticated presence connection: who paints, and on which surface. */
 export interface PresenceConnection extends LiveCredential {
   readonly publisherId?: string
+  /** The userscript's own `major.minor.patch`, as it said; absent when it said none. */
+  readonly clientVersion?: string
   readonly surface: TemplateSurface
   readonly painter: PainterIdentity
 }

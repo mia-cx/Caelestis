@@ -46,6 +46,7 @@ const ALLIANCE_ID = 'x-caelestis-alliance-id'
 const PAINTER_ID = 'x-caelestis-painter-id'
 const PAINTER_NAME = 'x-caelestis-painter-name'
 const PUBLISHER_ID = 'x-caelestis-publisher-id'
+const CLIENT_VERSION = 'x-caelestis-client-version'
 const D1_USAGE = 'x-caelestis-live-d1-usage'
 const CACHE_OUTCOME = 'x-caelestis-live-cache-outcome'
 
@@ -213,6 +214,8 @@ export const forwardPresence = (
   headers.set(PAINTER_NAME, encodeURIComponent(painter.displayName))
   headers.delete(PUBLISHER_ID)
   if (connection.publisherId !== undefined) headers.set(PUBLISHER_ID, connection.publisherId)
+  headers.delete(CLIENT_VERSION)
+  if (connection.clientVersion !== undefined) headers.set(CLIENT_VERSION, connection.clientVersion)
   return room.fetch(new Request(request, { headers }))
 }
 
@@ -229,6 +232,7 @@ const readPresence = (headers: Headers): PresenceConnection | null => {
   }
   const painter = { wplaceUserId: parseWholeNumber(headers.get(PAINTER_ID)), displayName }
   const publisherId = headers.get(PUBLISHER_ID)
+  const clientVersion = headers.get(CLIENT_VERSION)
   if (
     credential === null ||
     surface === null ||
@@ -237,7 +241,13 @@ const readPresence = (headers: Headers): PresenceConnection | null => {
     (publisherId !== null && !isUuidV7(publisherId))
   )
     return null
-  return { ...credential, surface, painter, ...(publisherId === null ? {} : { publisherId }) }
+  return {
+    ...credential,
+    surface,
+    painter,
+    ...(publisherId === null ? {} : { publisherId }),
+    ...(clientVersion === null ? {} : { clientVersion }),
+  }
 }
 
 /** Object side: admit a forwarded presence connection. */

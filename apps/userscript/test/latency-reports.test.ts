@@ -68,13 +68,10 @@ it("reports this tab's latency to Wplace to an event server, with each Paint cli
   document.querySelector<HTMLButtonElement>('.btn-primary')?.click()
   await vi.advanceTimersByTimeAsync(10_500)
   sends = true
-  // A capture slot presses Paint the same way, and shares the click's timing.
-  const { submitWorldPaintDraft } = await import('../src/wplace-paint.js')
-  const slot = timing.timedPress(submitWorldPaintDraft)
+  document.querySelector<HTMLButtonElement>('.btn-primary')?.click()
   await vi.advanceTimersByTimeAsync(30 + 150)
   await answer(200)
   const painted = { clickToSendMs: 30, sendToResponseMs: 150, status: 200 }
-  await expect(slot).resolves.toEqual(painted)
   // The first paint is reported at once; the median is over both round trips.
   await vi.advanceTimersByTimeAsync(0)
   expect(reports(socket)).toEqual([
@@ -120,31 +117,32 @@ it("times an arena Paint click by its paint on Wplace's territory socket and the
     territory.dispatchEvent(
       new MessageEvent('message', { data: JSON.stringify({ t: 'ack', id, result }) }),
     )
-  const { submitWorldPaintDraft } = await import('../src/wplace-paint.js')
+  const paint = () => document.querySelector<HTMLButtonElement>('.btn-primary')?.click()
 
-  const slot = timing.timedPress(submitWorldPaintDraft)
+  paint()
   await vi.advanceTimersByTimeAsync(30 + 150)
   ack({ painted: 1, refused: 0, seq: 9 })
   const painted = { clickToSendMs: 30, sendToResponseMs: 150, status: 200 }
-  await expect(slot).resolves.toEqual(painted)
   // Wplace's frame went out as it sent it.
   expect(territory.sent).toEqual([JSON.stringify({ t: 'paint', pixels: [[1, 2]], id: 1 })])
 
   // A refusal arrives as a successful reply; it is still a refusal.
-  const refusedSlot = timing.timedPress(submitWorldPaintDraft)
+  paint()
   await vi.advanceTimersByTimeAsync(30 + 90)
   ack({ painted: 0, refused: 1, reason: 'not-adjacent', seq: 9 })
   const refused = { clickToSendMs: 30, sendToResponseMs: 90, status: 403 }
-  await expect(refusedSlot).resolves.toEqual(refused)
 
-  await vi.advanceTimersByTimeAsync(0)
-  expect(reports(socket)).toEqual([
-    { type: 'latency-report', wplaceRttMs: 150, rttSamples: 1, paints: [painted] },
-  ])
+  // The first paint is reported at once, the refusal with the next report.
+  await vi.advanceTimersByTimeAsync(5 * 60_000)
+  expect(reports(socket).map(({ paints }) => paints)).toEqual([[painted], [refused]])
 })
 
 it("settles a paint on its own socket's reply when the socket it replaced closes late", async () => {
-  const { dispose } = await connectPresence({ capture: 1, scope: 'report', canWrite: true })
+  const { socket, dispose } = await connectPresence({
+    capture: 1,
+    scope: 'report',
+    canWrite: true,
+  })
   teardown.push(dispose)
   const page = window as unknown as { WebSocket: typeof WebSocket }
   const nativeSocket = page.WebSocket
@@ -165,9 +163,8 @@ it("settles a paint on its own socket's reply when the socket it replaced closes
   document.querySelector('.btn-primary')?.addEventListener('click', () => {
     territory.send(JSON.stringify({ t: 'paint', pixels: [[1, 2]], id: 1 }))
   })
-  const { submitWorldPaintDraft } = await import('../src/wplace-paint.js')
 
-  const slot = timing.timedPress(submitWorldPaintDraft)
+  document.querySelector<HTMLButtonElement>('.btn-primary')?.click()
   old.dispatchEvent(new Event('close'))
   await vi.advanceTimersByTimeAsync(120)
   territory.dispatchEvent(
@@ -175,7 +172,10 @@ it("settles a paint on its own socket's reply when the socket it replaced closes
       data: JSON.stringify({ t: 'ack', id: 1, result: { painted: 1, refused: 0 } }),
     }),
   )
-  await expect(slot).resolves.toMatchObject({ sendToResponseMs: 120, status: 200 })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(reports(socket).flatMap(({ paints }) => paints)).toEqual([
+    expect.objectContaining({ sendToResponseMs: 120, status: 200 }),
+  ])
 })
 
 it('sends nothing once the round trips it held went stale while no session could hear them', async () => {

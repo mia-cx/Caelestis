@@ -1,7 +1,6 @@
 import {
   CAPTURE_RTT_GAP_MS,
   type CaptureRun,
-  captureEndsAt,
   decodePresenceDraftMask,
   LATENCY_FRESH_MS,
   LATENCY_REPORT_GAP_MS,
@@ -29,22 +28,20 @@ import {
   satisfiesScope,
   type TerritoryTeam,
   uuidV7,
+  type WplaceUserId,
 } from '@caelestis/shared'
 import { PresenceClientEvent } from '@caelestis/wire-schema'
 import { Schema } from 'effect'
 import type { AccessTokenStore } from '../auth/store.js'
+import { hashToken } from '../auth/tokens.js'
 import { createLiveSessionFence, type LiveHost, type LiveSocket } from '../live/session.js'
 import type { IngestTimingSnapshot, IngestTimings } from '../metrics/ingest-timing.js'
 import { ownedRegionIds, type RegionOwner, type RegionStore } from '../work/region-store.js'
 import {
   applyCaptureEvent,
-  type CaptureAssignment,
   type CaptureSeatOwner,
-  captureAssignments,
-  captureSlotLog,
   captureStartLog,
   connectedCaptures,
-  handedPlaces,
   leaveCaptures,
   newlyStarted,
   reseatCaptures,
@@ -135,8 +132,47 @@ const CLAIM_RENEW_INTERVAL_MS = 60 * 60 * 1_000
  */
 const captureKey = (team: TerritoryTeam): string => `capture-runs:${team}`
 
-/** How long past a lobby's closing slot its members' slot reports are still checked and logged. */
-const ASSIGNED_SLOT_MS = 120_000
+/**
+ * Storage keys of an event server's usage counts: the room's own salt, the totals, and one record
+ * per painter under a salted hash of their Wplace id, so no id is stored.
+ */
+const USAGE_SALT_KEY = 'usage:salt'
+const USAGE_TOTALS_KEY = 'usage:totals'
+const USAGE_PAINTER_PREFIX = 'usage:painter:'
+/**
+ * A browser whose tab clicked Paint at a slot for its painter, by its connection hash: the token's
+ * hash with the browser's own random id, which no other browser can claim.
+ */
+const autoPaintKey = (clientHash: string): string => `mismatch:client:${clientHash}`
+
+/** How many painters an event server has seen, and how many of them their tab clicked Paint for. */
+interface UsageTotals {
+  readonly painters: number
+  readonly autoPaint: number
+}
+
+/** One painter's usage record: whether their tab ever clicked Paint at a slot for them. */
+interface UsagePainter {
+  readonly autoPaint?: true
+}
+
+/** The first userscript that never clicks Paint at a capture slot. */
+const HAND_PAINT_VERSION = [1, 8, 14] as const
+/** Close code for a session refused as an older client than this server serves. */
+const MISMATCH_CLOSE = 4009
+const MISMATCH_REASON = 'server mismatch'
+
+/** Whether a client's `major.minor.patch` is at least `HAND_PAINT_VERSION`; false when unknown. */
+const handPaints = (version: string | undefined): boolean => {
+  const parts = version?.split('.').map(Number) ?? []
+  for (const [index, least] of HAND_PAINT_VERSION.entries()) {
+    const part = parts[index]
+    if (part === undefined) return false
+    if (part !== least) return part > least
+  }
+  return true
+}
+
 /** The earliest claim expiry. The room's identity is stored beside it but read from the room. */
 interface RegionExpiry extends PresenceRoomId {
   readonly at: number | null
@@ -181,15 +217,8 @@ export class PresenceCoordinator<Client> {
   private stopped = false
   /** Per team, lobby changes one at a time, each reading the lobbies the previous one stored. */
   private readonly captureQueues = new Map<TerritoryTeam, Promise<readonly CaptureRun[]>>()
-  /**
-   * Each member's slot in recently started lobbies, by `lobby:session:slot`, so a slot report is
-   * checked against the slot it was given even after its lobby closed or started its next round.
-   * Kept in memory only, until a while past each lobby's closing slot.
-   */
-  private readonly assignedSlots = new Map<
-    string,
-    { readonly slot: CaptureAssignment; readonly until: number }
-  >()
+  /** This room's usage salt, read or made once. */
+  private usageSalt: Promise<string> | null = null
 
   constructor(
     private readonly state: PresenceHost<Client>,
@@ -271,17 +300,8 @@ export class PresenceCoordinator<Client> {
       if (updated === runs) return runs
       if (updated.length === 0) await this.state.storage.delete(captureKey(team))
       else await this.state.storage.put(captureKey(team), updated)
-      for (const run of newlyStarted(runs, updated)) {
+      for (const run of newlyStarted(runs, updated))
         console.info(JSON.stringify(captureStartLog(run)))
-        this.assignSlots(run)
-      }
-      // A place handed to a new session shares its slot with it: the new session's timing report
-      // counts, and so does one still on its way from the old tab, until the slot's grace ends.
-      const now = Date.now()
-      for (const [lobby, from, to] of handedPlaces(runs, updated))
-        for (const [key, held] of [...this.assignedSlots])
-          if (key.startsWith(`${lobby}:${from}:`) && held.until >= now)
-            this.assignedSlots.set(`${lobby}:${to}:${key.slice(`${lobby}:${from}:`.length)}`, held)
       const payload = JSON.stringify({
         type: 'capture-runs',
         runs: sentCaptures(updated),
@@ -298,16 +318,6 @@ export class PresenceCoordinator<Client> {
       next.catch(() => previous),
     )
     this.state.waitUntil(next)
-  }
-
-  /** Remember a lobby's slots as its countdown starts, dropping those whose time has passed. */
-  private assignSlots(run: CaptureRun): void {
-    const now = Date.now()
-    for (const [key, { until }] of this.assignedSlots)
-      if (until < now) this.assignedSlots.delete(key)
-    const until = (captureEndsAt(run) ?? now) + ASSIGNED_SLOT_MS
-    for (const [sessionId, slot] of captureAssignments(run))
-      this.assignedSlots.set(`${run.id}:${sessionId}:${slot.slotAt}`, { slot, until })
   }
 
   stop(): void {
@@ -660,6 +670,65 @@ export class PresenceCoordinator<Client> {
     })
   }
 
+  /** This painter's usage key: a hash of their Wplace id with this room's own salt. */
+  private async usageKey(painter: WplaceUserId): Promise<string> {
+    this.usageSalt ??= this.state.storage.transaction(async (storage) => {
+      const stored = await storage.get<string>(USAGE_SALT_KEY)
+      if (stored !== undefined) return stored
+      const salt = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+        byte.toString(16).padStart(2, '0'),
+      ).join('')
+      await storage.put(USAGE_SALT_KEY, salt)
+      return salt
+    })
+    return `${USAGE_PAINTER_PREFIX}${await hashToken(`${await this.usageSalt}\u0000${painter}`)}`
+  }
+
+  /**
+   * Count a painter once, and with `autoPaint` among those whose tab clicked Paint at a slot for
+   * them; their record as it now stands. Logs the totals whenever they change.
+   */
+  private async countPainter(painter: WplaceUserId, autoPaint = false): Promise<UsagePainter> {
+    const key = await this.usageKey(painter)
+    const { record, totals } = await this.state.storage.transaction(async (storage) => {
+      const before = await storage.get<UsagePainter>(key)
+      const flagged = autoPaint && before?.autoPaint !== true
+      if (before !== undefined && !flagged) return { record: before, totals: null }
+      const was = (await storage.get<UsageTotals>(USAGE_TOTALS_KEY)) ?? {
+        painters: 0,
+        autoPaint: 0,
+      }
+      const totals: UsageTotals = {
+        painters: was.painters + (before === undefined ? 1 : 0),
+        autoPaint: was.autoPaint + (flagged ? 1 : 0),
+      }
+      const record: UsagePainter = autoPaint || before?.autoPaint ? { autoPaint: true } : {}
+      await storage.put(key, record)
+      await storage.put(USAGE_TOTALS_KEY, totals)
+      return { record, totals }
+    })
+    if (totals !== null) console.info(JSON.stringify({ event: 'caelestis-usage', ...totals }))
+    return record
+  }
+
+  /**
+   * A tab clicked Paint at a slot for its painter: record it, and close each of that browser's and
+   * that painter's sessions on a client that could, which takes them out of their lobbies. Both are
+   * refused on such a client until they update, so reconnecting the server under a new browser id
+   * changes nothing. The painter's id is only the client's claim, so someone naming another painter
+   * can at most make that painter update, which costs them nothing they should keep.
+   */
+  private async refuseAutoPaint({ painter, clientHash }: Attachment): Promise<void> {
+    await this.state.storage.put(autoPaintKey(clientHash), true)
+    await this.countPainter(painter.wplaceUserId, true)
+    for (const { socket, held } of this.sessionsOpen()) {
+      const same =
+        held.clientHash === clientHash || held.painter.wplaceUserId === painter.wplaceUserId
+      if (same && !handPaints(held.clientVersion))
+        this.close(socket, MISMATCH_CLOSE, MISMATCH_REASON)
+    }
+  }
+
   private close(socket: LiveSocket, code: number, reason: string): void {
     this.drop(socket)
     try {
@@ -674,6 +743,7 @@ export class PresenceCoordinator<Client> {
     const { season, surface, painter, tokenHash, clientHash, credentialScope, anonymous } =
       connection
     let capacity = false
+    let mismatch = false
     let regions: readonly RegionClaim[] = []
     const pair = await this.sessions.attach(
       async () => {
@@ -690,7 +760,15 @@ export class PresenceCoordinator<Client> {
           if (token === null || token.scope !== credentialScope) return false
         }
         // An event server neither renews nor shows the claims stored before it became one.
-        if (this.eventServer) return true
+        if (this.eventServer) {
+          const usage = await this.countPainter(painter.wplaceUserId)
+          // A browser or painter whose tab clicked Paint for them is refused until they update.
+          mismatch =
+            !handPaints(connection.clientVersion) &&
+            (usage.autoPaint === true ||
+              (await this.state.storage.get<true>(autoPaintKey(clientHash))) === true)
+          return !mismatch
+        }
         if (!anonymous)
           await this.sql.regions.renewRegions(
             [{ tokenHash, actorId: painter.wplaceUserId }],
@@ -744,6 +822,7 @@ export class PresenceCoordinator<Client> {
         status: 503,
         headers: { 'Retry-After': '30' },
       })
+    if (mismatch) return new Response(MISMATCH_REASON, { status: 409 })
     if (pair === null) return new Response('Credential revoked', { status: 401 })
     // The HTTP boundary admits only clients that offered this protocol.
     return this.state.upgradeResponse(
@@ -795,17 +874,7 @@ export class PresenceCoordinator<Client> {
     }
     if (attachment.credentialScope === 'read') return
     if (event.type === 'capture-timing') {
-      // Logged for reading slot timing afterwards; the lobby never holds it. Only a slot the server
-      // gave this session, and not yet past its grace period, is logged.
-      const held = this.assignedSlots.get(`${event.run}:${attachment.sessionId}:${event.slotAt}`)
-      if (held === undefined || held.until < Date.now()) return
-      const assigned = held.slot
-      // The lobby lives with the team it started on, whatever team the painter reports now.
-      void this.captureRuns(assigned.team).then((runs) => {
-        const closed = !runs.some(({ id }) => id === event.run)
-        const line = captureSlotLog(event, assigned, attachment.painter, closed)
-        if (line !== null) console.info(JSON.stringify(line))
-      })
+      void this.refuseAutoPaint(attachment)
       return
     }
     if (event.type === 'capture-rtt') {

@@ -142,11 +142,6 @@ export interface CaptureRunModel {
   readonly named: boolean
   /** In a lobby: the name of its server. */
   readonly server: string | null
-  /**
-   * With Paint at my capture slot on, this painter's slot here overlaps one in another lobby this
-   * tab is armed for first. A tab has one draft, so it presses Paint for that slot alone.
-   */
-  readonly pressesElsewhere: boolean
   /** The painters the lobby plans for, within 1 to `maxPainters`. */
   readonly painters: number
   readonly maxPainters: number

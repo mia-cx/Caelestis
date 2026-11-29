@@ -107,10 +107,10 @@ it('records a click that Wplace sent no paint request for, or whose request fail
 
 it('credits no click with a paint request that more than one click could have sent', async () => {
   const wplace = await page()
-  // A manual click, then a capture slot's press while Wplace still prepares the first request.
-  const manual = wplace.timeNextPaint(now())
+  // Two clicks, the second while Wplace still prepares the first one's request.
+  const first = wplace.timeNextPaint(now())
   await wplace.wait(10)
-  const slot = wplace.timeNextPaint(now())
+  const second = wplace.timeNextPaint(now())
   await wplace.wait(20)
   const paint = wplace.request('/paint', { method: 'POST' })
   await wplace.wait(50)
@@ -118,22 +118,22 @@ it('credits no click with a paint request that more than one click could have se
   await paint
   // How the request went is known; which click sent it is not.
   const shared = { clickToSendMs: null, sendToResponseMs: 50, status: 200 }
-  await expect(manual).resolves.toEqual(shared)
-  await expect(slot).resolves.toEqual(shared)
+  await expect(first).resolves.toEqual(shared)
+  await expect(second).resolves.toEqual(shared)
 })
 
 it('keeps a slow request ambiguous between the clicks still waiting for one', async () => {
   const wplace = await page()
-  // Wplace still prepares the first click's request when a slot presses Paint over a second later.
-  const manual = wplace.timeNextPaint(now())
+  // Wplace still prepares the first click's request when Paint is clicked again over a second later.
+  const first = wplace.timeNextPaint(now())
   await wplace.wait(1_100)
-  const slot = wplace.timeNextPaint(now())
+  const second = wplace.timeNextPaint(now())
   await wplace.wait(200)
   const paint = wplace.request('/paint', { method: 'POST' })
   await wplace.wait(80)
   await wplace.answer(200)
   await paint
   const shared = { clickToSendMs: null, sendToResponseMs: 80, status: 200 }
-  await expect(manual).resolves.toEqual(shared)
-  await expect(slot).resolves.toEqual(shared)
+  await expect(first).resolves.toEqual(shared)
+  await expect(second).resolves.toEqual(shared)
 })

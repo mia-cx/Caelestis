@@ -393,21 +393,8 @@ export const PresenceClientEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal('clock'), sent: Epoch }),
   // A server that predates it drops it, as it drops any event it can't decode.
   Schema.Struct({ type: Schema.Literal('capture-rtt'), wplaceRttMs: CaptureTimingMs }),
-  Schema.Struct({
-    type: Schema.Literal('capture-timing'),
-    run: Identifier,
-    slotAt: Epoch,
-    firedLateMs: CaptureTimingMs,
-    clickToSendMs: Schema.NullOr(CaptureTimingMs),
-    sendToResponseMs: Schema.NullOr(CaptureTimingMs),
-    status: Schema.Union([
-      PaintRequestStatus,
-      Schema.Literals(['missed', 'nothing-drafted', 'unsubmitted', 'no-request']),
-    ]),
-    wplaceRttMs: Schema.NullOr(CaptureTimingMs),
-    clockOffsetMs: integerBetween(Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
-    clockRttMs: CaptureTimingMs,
-  }),
+  // Caelestis 1.8.13 and older, after clicking Paint at a slot; its timing fields are dropped.
+  Schema.Struct({ type: Schema.Literal('capture-timing') }),
   Schema.Struct({
     type: Schema.Literal('latency-report'),
     wplaceRttMs: Schema.NullOr(CaptureTimingMs),

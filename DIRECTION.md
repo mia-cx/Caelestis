@@ -37,7 +37,10 @@ Only Lock in hands out legs. Late joiners wait, and the host or an admin switche
 Start countdown opens once every wall pixel is drafted by anyone with a slot. Wait for Ready, off by default, also waits for every painter who has the button.
 Painters can watch a lobby without counting in it. The host or an admin can kick, move to watching, hand over host, or switch in a waiting painter, all by the leave rules; an admin can take host.
 Hosts plan walls for Max capture, Balanced or Safe, or draw their own. Safe ties the far side back with pillars and is only offered when the worst single cut keeps a quarter of the claim.
-A tab lists lobbies from every connected event server and holds one armed slot at a time across them.
+A tab lists lobbies from every connected event server and counts down to one slot at a time across them.
+Painters click Paint themselves at their slot. Caelestis never clicks it for them: a slot-timed automatic click is an unfair edge, whatever Pawtect records.
+A painter whose 1.8.13-or-older tab still clicks Paint for them is closed out of the server, told only "server mismatch", until they connect on 1.8.14 or later. The lockout holds that browser and that painter ID, so reconnecting the server changes nothing; since the ID is the client's own claim, naming someone else's can at most make them update.
+Event servers count unique painters by a salted hash and never store a Wplace ID.
 A refused territory paint keeps its draft for a re-tap. The event's Paint panel always has Erase, because Wplace's eraser shortcut records no Pawtect flag.
 
 ## Boundaries

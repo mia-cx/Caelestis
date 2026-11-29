@@ -135,12 +135,6 @@ export const worldPaintCommitButton = (): HTMLButtonElement | null => {
   return drawer === null ? arenaCommitButton(document, 'paint') : paintDrawerCommitButton(drawer)
 }
 
-/**
- * Submit the open world draft for a capture run's slot through `worldPaintCommitButton`. The
- * caller checks the `capture-paint` switch; Wplace flags the click as `UntrustedPaintSubmit`.
- */
-export const submitWorldPaintDraft = (): boolean => clickEnabled(worldPaintCommitButton())
-
 /** Discard the current native Wplace draft, leaving unrelated Escape handling alone when closed. */
 export const cancelPaintDraft = (): boolean => {
   const drawer = paintDrawer(activePaintRoot())

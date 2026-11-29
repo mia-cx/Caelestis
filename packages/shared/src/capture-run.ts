@@ -346,14 +346,12 @@ export type CaptureClientEvent =
    * Sent while the tab is in a lobby, at most every `CAPTURE_RTT_GAP_MS`.
    */
   | { readonly type: 'capture-rtt'; readonly wplaceRttMs: number }
-  | CaptureTimingReport
+  /**
+   * Sent only by Caelestis 1.8.13 and older, once it has clicked Paint at the painter's slot for
+   * them. Its timing fields are no longer read.
+   */
+  | { readonly type: 'capture-timing' }
   | LatencyReport
-
-/** How a member's slot went in lobby `run`, sent once for the server's log. */
-export interface CaptureTimingReport extends CaptureSlotTiming {
-  readonly type: 'capture-timing'
-  readonly run: string
-}
 
 /**
  * A tab's latency to Wplace, sent now and then for the server's log: the median of its recent
@@ -398,39 +396,8 @@ export const LATENCY_FRESH_MS = CAPTURE_RTT_REFRESH_MS + 60_000
  */
 export type PaintRequestStatus = number | 'no-response' | 'failed'
 
-/**
- * What became of the paint request at a slot: a `PaintRequestStatus`, or `missed` (the tab woke
- * too late to click), `nothing-drafted` (the leg had nothing open to submit, so Paint was not
- * pressed), `unsubmitted` (Paint was not ready) or `no-request` (Wplace sent none in time).
- */
-export type CapturePaintStatus =
-  | PaintRequestStatus
-  | 'missed'
-  | 'nothing-drafted'
-  | 'unsubmitted'
-  | 'no-request'
-
-/** The longest duration a slot or latency report carries; clients clamp longer ones to it. */
+/** The longest duration a latency report carries; clients clamp longer ones to it. */
 export const MAX_CAPTURE_TIMING_MS = 60_000
-
-/**
- * One member's slot, timed by their client in whole milliseconds. The click lands `firedLateMs`
- * after `slotAt`; Wplace sends its paint request `clickToSendMs` after the click and answers it
- * `sendToResponseMs` later, both null when that never happened. The clock fields are the sync the
- * slot was scheduled with, and `wplaceRttMs` the tab's recent round trip to Wplace.
- */
-export interface CaptureSlotTiming {
-  /** The slot, on the server's clock. */
-  readonly slotAt: number
-  readonly firedLateMs: number
-  readonly clickToSendMs: number | null
-  readonly sendToResponseMs: number | null
-  readonly status: CapturePaintStatus
-  readonly wplaceRttMs: number | null
-  /** Server time minus the tab's clock. */
-  readonly clockOffsetMs: number
-  readonly clockRttMs: number
-}
 
 export type CaptureServerEvent =
   /** Every lobby of the session's team, whenever one of them changes. */
