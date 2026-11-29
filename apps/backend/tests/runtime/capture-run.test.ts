@@ -652,7 +652,7 @@ it('keeps claims made before the switch to event mode out of it, and does not re
   expect((await regions(after)).regions).toEqual([claimed])
 })
 
-it('logs a countdown as it starts, and each slot report from a member of it', async () => {
+it('logs a countdown as it starts, and drops the slot report an older tab sends', async () => {
   const info = vi.spyOn(console, 'info').mockImplementation(() => {})
   const lines = (event: string) =>
     info.mock.calls
@@ -702,44 +702,15 @@ it('logs a countdown as it starts, and each slot report from a member of it', as
     clockOffsetMs: -12,
     clockRttMs: 30,
   } as const
-  // Malformed, then for a slot that is not this member's: neither is logged, nor closes the socket.
-  host.send({ ...report, firedLateMs: -1 })
-  host.send({ ...report, slotAt: run.startsAt + SETTINGS.staggerMs })
-  host.send(report)
-  await vi.waitFor(() => expect(lines('capture-slot')).toHaveLength(1))
-  expect(lines('capture-slot')[0]).toEqual({
-    event: 'capture-slot',
-    lobby: run.id,
-    team: GREEN,
-    name: 'Painter 1',
-    userId: 1,
-    step: 0,
-    slotAt: run.startsAt,
-    firedLateMs: 2,
-    clickToSendMs: 41,
-    sendToResponseMs: 180,
-    status: 200,
-    wplaceRttMs: 95,
-    clockOffsetMs: -12,
-    clockRttMs: 30,
-  })
-
-  // A host closes the lobby while a report is still on its way; it is logged, marked closed.
+  // Caelestis 1.8.13 and older report how their automatic Paint click went: the server drops it,
+  // logs nothing, and keeps the socket open.
+  host.send(report as object as PresenceClientEvent)
+  await settle()
+  expect(lines('capture-slot')).toEqual([])
   // First wait out the presence rate limit's one-second window.
   await new Promise((resolve) => setTimeout(resolve, 1_100))
   host.send({ type: 'capture-close' })
   await vi.waitFor(() => expect(host.runs()).toEqual([]))
-  // Reports for a slot it was never given, in that lobby or one that never existed, are not.
-  host.send({ ...report, slotAt: run.startsAt + SETTINGS.staggerMs })
-  host.send({ ...report, run: uuidV7() })
-  host.send({ ...report, status: 'missed', clickToSendMs: null, sendToResponseMs: null })
-  await vi.waitFor(() => expect(lines('capture-slot')).toHaveLength(2))
-  expect(lines('capture-slot')[1]).toMatchObject({
-    lobby: run.id,
-    step: 0,
-    closed: true,
-    status: 'missed',
-  })
 })
 
 it("logs a writable session's latency report, at most once a minute", async () => {
@@ -868,83 +839,7 @@ it('orders a painter whose last round trip went stale as though they never sent 
   ])
 })
 
-it('logs a slot report from a finished round, through a team switch, until it expires', async () => {
-  const info = vi.spyOn(console, 'info').mockImplementation(() => {})
-  const slotLines = () =>
-    info.mock.calls
-      .map(([line]) => JSON.parse(String(line)) as { event?: string; slotAt?: number })
-      .filter((line) => line.event === 'capture-slot')
-  const server = await start()
-  const host = await server.painter(GREEN)
-  const painter = await server.painter(GREEN)
-  /** Lock a 60-pixel wall, both members draft their 30-pixel legs, and the countdown starts. */
-  const round = async () => {
-    host.send({ type: 'capture-lock', wall: wall(60), guardZones: [] })
-    await vi.waitFor(() => expect(host.run()?.wall).toHaveLength(120))
-    const { id = '', cut = 0 } = host.run() ?? {}
-    for (const session of [host, painter])
-      session.send({ type: 'capture-drafted', run: id, drafted: 30, cut })
-    await vi.waitFor(() => expect(host.run()?.members.map((m) => m.drafted)).toEqual([30, 30]))
-    host.send({ type: 'capture-go' })
-    await vi.waitFor(() => expect(painter.run()?.startsAt).not.toBeNull())
-    return painter.run()?.startsAt ?? 0
-  }
-  const lobby = () => host.run()?.id ?? ''
-  const report = (run: string, slotAt: number) =>
-    painter.send({
-      type: 'capture-timing',
-      run,
-      slotAt,
-      firedLateMs: 1,
-      clickToSendMs: null,
-      sendToResponseMs: null,
-      status: 'no-response',
-      wplaceRttMs: null,
-      clockOffsetMs: 0,
-      clockRttMs: 10,
-    })
-  const pause = () => new Promise((resolve) => setTimeout(resolve, 1_100))
-
-  host.send({ type: 'capture-new', ...SETTINGS, painters: 2 })
-  await vi.waitFor(() => expect(host.run()).toBeDefined())
-  painter.send({ type: 'capture-join', run: lobby() })
-  await vi.waitFor(() => expect(host.run()?.members).toHaveLength(2))
-  const first = await round()
-  const id = lobby()
-  await pause()
-  // The first round finishes and the next one starts before the painter's report arrives.
-  vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(first + 60_000)
-  host.send({ type: 'capture-unlock' })
-  await settle()
-  vi.useRealTimers()
-  await vi.waitFor(() => expect(host.run()?.startsAt).toBeNull())
-  const second = await round()
-  await pause()
-  report(id, first)
-  await vi.waitFor(() => expect(slotLines().map(({ slotAt }) => slotAt)).toEqual([first]))
-  // Reporting another team now, the painter's report still finds its lobby open on Green.
-  painter.send({ type: 'presence-update', team: ORANGE })
-  report(id, second)
-  await vi.waitFor(() => expect(slotLines()).toHaveLength(2))
-  expect(slotLines()[1]).not.toHaveProperty('closed')
-  await pause()
-  // Two minutes past the closing slot, a report is no longer logged.
-  vi.useFakeTimers({ toFake: ['Date'] })
-  try {
-    vi.setSystemTime(second + 180_000)
-    report(id, second)
-    await settle()
-  } finally {
-    vi.useRealTimers()
-  }
-  expect(slotLines()).toHaveLength(2)
-}, 30_000)
-
-it('hands a place to the same browser rejoining, and logs slot reports from both of its tabs', async () => {
-  const info = vi.spyOn(console, 'info').mockImplementation(() => {})
-  const slots = () =>
-    info.mock.calls.filter(([line]) => String(line).includes('"event":"capture-slot"'))
+it('hands a place to the same browser rejoining, and to nobody else', async () => {
   const server = await start()
   const host = await server.painter(GREEN)
   host.send({ type: 'capture-new', ...SETTINGS, painters: 1 })
@@ -971,23 +866,6 @@ it('hands a place to the same browser rejoining, and logs slot reports from both
     expect(tab.run()?.members.map(({ sessionId }) => sessionId)).toEqual([tab.sessionId]),
   )
   expect(tab.run()?.members.some((member) => 'client' in member)).toBe(false)
-
-  const report = {
-    type: 'capture-timing',
-    run: run.id,
-    slotAt: run.startsAt,
-    firedLateMs: 2,
-    clickToSendMs: 41,
-    sendToResponseMs: 180,
-    status: 200,
-    wplaceRttMs: 95,
-    clockOffsetMs: -12,
-    clockRttMs: 30,
-  } as const
-  // The old tab's paint was already on its way; the new tab paints too.
-  host.send(report)
-  tab.send(report)
-  await vi.waitFor(() => expect(slots()).toHaveLength(2))
 })
 
 it('waits for Ready from whichever tab holds a place, as that tab says with its team', async () => {

@@ -3,7 +3,6 @@ import {
   type CaptureClientEvent,
   type CaptureMember,
   type CaptureRun,
-  type CaptureTimingReport,
   type CaptureWatcher,
   captureCoordinatorIndex,
   captureEndsAt,
@@ -15,7 +14,6 @@ import {
   capturePainterCount,
   captureReady,
   captureShortfall,
-  captureSlot,
   captureStep,
   captureWatching,
   isCaptureCoverage,
@@ -61,7 +59,7 @@ export interface CaptureSeatOwner {
 type RunEvent = Exclude<
   CaptureClientEvent,
   {
-    readonly type: 'clock' | 'capture-timing' | 'latency-report' | 'capture-rtt'
+    readonly type: 'clock' | 'latency-report' | 'capture-rtt'
   }
 >
 type OwnEvent = Exclude<
@@ -777,29 +775,6 @@ export const sentCaptures = (runs: readonly CaptureRun[]): readonly CaptureRun[]
   }))
 }
 
-/**
- * The places handed to a new session between `before` and `after`, as `[lobby, from, to]`
- * sessions: the same painter in the same place of the same lobby, or the same spot among those
- * waiting, on another session.
- */
-export const handedPlaces = (
-  before: readonly CaptureRun[],
-  after: readonly CaptureRun[],
-): (readonly [string, string, string])[] =>
-  after.flatMap((run) => {
-    const old = before.find(({ id }) => id === run.id)
-    if (old === undefined) return []
-    const places = captureEveryone(old)
-    return captureEveryone(run).flatMap(({ sessionId, painter }, place) => {
-      const was = places[place]
-      return was !== undefined &&
-        was.sessionId !== sessionId &&
-        was.painter.wplaceUserId === painter.wplaceUserId
-        ? [[run.id, was.sessionId, sessionId] as const]
-        : []
-    })
-  })
-
 /** The lobbies that started their countdown between `before` and `after`. */
 export const newlyStarted = (
   before: readonly CaptureRun[],
@@ -810,8 +785,8 @@ export const newlyStarted = (
   )
 
 /**
- * The log line for a lobby starting its countdown: its members in paint order with their step, so
- * slot reports can be read against it. Guards paint at the first step; reserves have none.
+ * The log line for a lobby starting its countdown: its members in paint order with their step.
+ * Guards paint at the first step; reserves have none.
  */
 export const captureStartLog = (run: CaptureRun): object => ({
   event: 'capture-countdown',
@@ -830,54 +805,3 @@ export const captureStartLog = (run: CaptureRun): object => ({
     step: isCaptureReserve(run, index) ? null : captureStep(run, index),
   })),
 })
-
-/** A member's slot in a started lobby, fixed when its countdown started. */
-export interface CaptureAssignment {
-  readonly lobby: string
-  readonly team: TerritoryTeam
-  readonly slotAt: number
-  readonly step: number
-}
-
-/** Each member's slot in a started lobby, by session; reserves have none. */
-export const captureAssignments = (run: CaptureRun): ReadonlyMap<string, CaptureAssignment> =>
-  new Map(
-    run.members.flatMap(({ sessionId }, index) => {
-      const slotAt = captureSlot(run, index)
-      return slotAt === null
-        ? []
-        : [[sessionId, { lobby: run.id, team: run.team, slotAt, step: captureStep(run, index) }]]
-    }),
-  )
-
-/**
- * The log line for a member's slot report, or null unless it matches the slot the server assigned
- * that session when the countdown started. A report that lands after its lobby closed, as when a
- * host closes it while a painter still waits on Wplace, is logged with `closed`.
- */
-export const captureSlotLog = (
-  report: CaptureTimingReport,
-  assigned: CaptureAssignment | undefined,
-  painter: PainterIdentity,
-  closed: boolean,
-): object | null => {
-  if (assigned === undefined || assigned.lobby !== report.run || assigned.slotAt !== report.slotAt)
-    return null
-  return {
-    event: 'capture-slot',
-    lobby: assigned.lobby,
-    team: assigned.team,
-    name: painter.displayName,
-    userId: painter.wplaceUserId,
-    step: assigned.step,
-    ...(closed ? { closed: true } : {}),
-    slotAt: report.slotAt,
-    firedLateMs: report.firedLateMs,
-    clickToSendMs: report.clickToSendMs,
-    sendToResponseMs: report.sendToResponseMs,
-    status: report.status,
-    wplaceRttMs: report.wplaceRttMs,
-    clockOffsetMs: report.clockOffsetMs,
-    clockRttMs: report.clockRttMs,
-  }
-}

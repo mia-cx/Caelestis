@@ -22,9 +22,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyCaptureEvent,
   type CaptureActor,
-  captureAssignments,
   connectedCaptures,
-  handedPlaces,
   leaveCaptures,
   reseatCaptures,
   sentCaptures,
@@ -35,7 +33,7 @@ import * as latest from './support/released-capture-run-1.8.5.js'
 type Event = Exclude<
   CaptureClientEvent,
   {
-    readonly type: 'clock' | 'capture-timing' | 'latency-report' | 'capture-rtt'
+    readonly type: 'clock' | 'latency-report' | 'capture-rtt'
   }
 >
 
@@ -232,13 +230,6 @@ describe('a painter on a new socket', () => {
     expect(sessions(away)).not.toContain('s1b')
   })
 
-  it('names each place handed over, so its slot follows it', () => {
-    const started = apply(draftAll(apply(opened([2, 3]), lock(60))), { type: 'capture-go' })
-    const back = connectedCaptures(started, online([1, 3], ['s2b', owner(2)]))
-    expect(handedPlaces(started, back)).toEqual([[only(started).id, 's2', 's2b']])
-    expect(handedPlaces(back, back)).toEqual([])
-  })
-
   it('never sends the browser a place belongs to', () => {
     const runs = apply(opened([2]), lock(60))
     const waited = apply(runs, { type: 'capture-join', run: only(runs).id }, actor(3))
@@ -424,7 +415,7 @@ describe('locking in a wall', () => {
     expect(only(runs).cut).toBe(before.cut)
     expect(isCaptureGuard(only(runs), 3)).toBe(true)
     const started = only(apply(runs, { type: 'capture-go' }))
-    expect([...captureAssignments(started).keys()]).toEqual(['s2', 's3', 's1', 's4'])
+    expect(started.members.map(({ sessionId }) => sessionId)).toEqual(['s2', 's3', 's1', 's4'])
     // Locking in again cuts the wall for all five.
     runs = apply(apply(runs, { type: 'capture-unlock' }), lock(120, [[0, 1]]))
     expect(waiting(runs)).toEqual([])
