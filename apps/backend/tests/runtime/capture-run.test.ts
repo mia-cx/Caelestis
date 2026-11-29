@@ -120,8 +120,9 @@ const start = async ({ eventServer = true, directory = '' } = {}) => {
     socket.on('message', (data) => {
       if (String(data) !== 'pong') events.push(JSON.parse(String(data)))
     })
+    // A refused connection errors; the open below rejects for the caller.
+    socket.on('error', () => {})
     const ready = once(socket, 'message')
-    // A refused connection rejects both; the open rejects for the caller.
     ready.catch(() => {})
     await once(socket, 'open')
     const event = JSON.parse(String((await ready)[0])) as PresenceServerEvent
@@ -778,10 +779,10 @@ it('closes a painter out of their lobby once their tab clicked Paint for them, u
   await vi.waitFor(() =>
     expect(host.run()?.members.map(({ sessionId }) => sessionId)).toEqual([host.sessionId]),
   )
-  // That browser on that version is refused; updated, it is back. The painter's id is only the
-  // client's claim, so another browser naming it is never refused for this one.
+  // That browser, or that painter from a new browser id as when the server is connected again, is
+  // refused on that version; updated, they are back.
   await expect(server.again(old, GREEN, old.clientId, false, '1.8.13')).rejects.toThrow()
-  ;(await server.again(old, GREEN, uuidV7(), false, '1.8.13')).close()
+  await expect(server.again(old, GREEN, uuidV7(), false, '1.8.13')).rejects.toThrow()
   const updated = await server.again(old, GREEN, old.clientId, false, '1.8.14')
   updated.send({ type: 'capture-join', run: host.run()?.id ?? '' })
   await vi.waitFor(() => expect(host.run()?.members).toHaveLength(2))

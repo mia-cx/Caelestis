@@ -686,14 +686,14 @@ export class PresenceCoordinator<Client> {
 
   /**
    * Count a painter once, and with `autoPaint` among those whose tab clicked Paint at a slot for
-   * them. Logs the totals whenever they change.
+   * them; their record as it now stands. Logs the totals whenever they change.
    */
-  private async countPainter(painter: WplaceUserId, autoPaint = false): Promise<void> {
+  private async countPainter(painter: WplaceUserId, autoPaint = false): Promise<UsagePainter> {
     const key = await this.usageKey(painter)
-    const totals = await this.state.storage.transaction(async (storage) => {
+    const { record, totals } = await this.state.storage.transaction(async (storage) => {
       const before = await storage.get<UsagePainter>(key)
       const flagged = autoPaint && before?.autoPaint !== true
-      if (before !== undefined && !flagged) return null
+      if (before !== undefined && !flagged) return { record: before, totals: null }
       const was = (await storage.get<UsageTotals>(USAGE_TOTALS_KEY)) ?? {
         painters: 0,
         autoPaint: 0,
@@ -705,22 +705,28 @@ export class PresenceCoordinator<Client> {
       const record: UsagePainter = autoPaint || before?.autoPaint ? { autoPaint: true } : {}
       await storage.put(key, record)
       await storage.put(USAGE_TOTALS_KEY, totals)
-      return totals
+      return { record, totals }
     })
     if (totals !== null) console.info(JSON.stringify({ event: 'caelestis-usage', ...totals }))
+    return record
   }
 
   /**
-   * A tab clicked Paint at a slot for its painter: count it, and close each session from that
-   * browser on a client that could, which takes it out of its lobby. The browser is refused until it
-   * updates. Only the browser, since the painter's id is the client's own claim.
+   * A tab clicked Paint at a slot for its painter: record it, and close each of that browser's and
+   * that painter's sessions on a client that could, which takes them out of their lobbies. Both are
+   * refused on such a client until they update, so reconnecting the server under a new browser id
+   * changes nothing. The painter's id is only the client's claim, so someone naming another painter
+   * can at most make that painter update, which costs them nothing they should keep.
    */
   private async refuseAutoPaint({ painter, clientHash }: Attachment): Promise<void> {
     await this.state.storage.put(autoPaintKey(clientHash), true)
     await this.countPainter(painter.wplaceUserId, true)
-    for (const { socket, held } of this.sessionsOpen())
-      if (held.clientHash === clientHash && !handPaints(held.clientVersion))
+    for (const { socket, held } of this.sessionsOpen()) {
+      const same =
+        held.clientHash === clientHash || held.painter.wplaceUserId === painter.wplaceUserId
+      if (same && !handPaints(held.clientVersion))
         this.close(socket, MISMATCH_CLOSE, MISMATCH_REASON)
+    }
   }
 
   private close(socket: LiveSocket, code: number, reason: string): void {
@@ -755,11 +761,12 @@ export class PresenceCoordinator<Client> {
         }
         // An event server neither renews nor shows the claims stored before it became one.
         if (this.eventServer) {
-          await this.countPainter(painter.wplaceUserId)
-          // A browser whose tab clicked Paint for its painter is refused until it updates.
+          const usage = await this.countPainter(painter.wplaceUserId)
+          // A browser or painter whose tab clicked Paint for them is refused until they update.
           mismatch =
             !handPaints(connection.clientVersion) &&
-            (await this.state.storage.get<true>(autoPaintKey(clientHash))) === true
+            (usage.autoPaint === true ||
+              (await this.state.storage.get<true>(autoPaintKey(clientHash))) === true)
           return !mismatch
         }
         if (!anonymous)
