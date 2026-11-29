@@ -88,7 +88,7 @@ const start = async ({ eventServer = true, directory = '' } = {}) => {
    * A session, which reports `team` as its event team first when given one: a new painter in a new
    * browser, unless `as` names the painter and browser, on `as.clientVersion` of the userscript when
    * it names one. With `captureReady`, its tab says with the team that it has a Ready button, as
-   * current tabs do.
+   * current tabs do. Every tab says it reads a spur.
    */
   const connect = async (
     token: string,
@@ -129,7 +129,12 @@ const start = async ({ eventServer = true, directory = '' } = {}) => {
     if (event.type !== 'presence-ready') throw new Error('Expected presence-ready')
     const send = (message: PresenceClientEvent) => socket.send(JSON.stringify(message))
     if (team !== undefined)
-      send({ type: 'presence-update', team, ...(captureReady ? { captureReady: true } : {}) })
+      send({
+        type: 'presence-update',
+        team,
+        ...(captureReady ? { captureReady: true } : {}),
+        captureSpur: true,
+      })
     return {
       sessionId: event.sessionId,
       painterId,
@@ -530,6 +535,22 @@ it("sends every member the host's anchor inset, within its bounds", async () => 
     recess: [0, 0],
   })
   await vi.waitFor(() => expect(member.run()).toMatchObject({ wall: wall(60), recess: [0, 0] }))
+})
+
+it('sends every member a spur locked in from one anchor, with no wall beside it', async () => {
+  const server = await start()
+  const host = await server.painter(GREEN)
+  const member = await server.painter(GREEN)
+  host.send({ type: 'capture-new', ...SETTINGS })
+  await vi.waitFor(() => expect(host.run()).toBeDefined())
+  member.send({ type: 'capture-join', run: host.run()?.id ?? '' })
+  await vi.waitFor(() => expect(member.run()?.members).toHaveLength(2))
+  host.send({ type: 'capture-lock', spur: wall(60), guardZones: [], recess: [3, 0] })
+  await vi.waitFor(() =>
+    expect(member.run()).toMatchObject({ wall: null, spur: wall(60), recess: [3, 0] }),
+  )
+  host.send({ type: 'capture-unlock' })
+  await vi.waitFor(() => expect(member.run()?.spur).toBeUndefined())
 })
 
 it('lets a kept event-runner token open and host a lobby like any painter', async () => {

@@ -195,6 +195,7 @@
 
       <div class="group actions">
         {#if wall}
+          {#if model.items > 0}<Button label="Remove wall" size="compact" kind="danger-ghost" disabled={model.pending} onclick={() => onIntent({ type: 'remove-wall' })} />{/if}
           <Button label="Cancel" size="compact" kind="ghost" disabled={model.pending} onclick={() => onIntent({ type: 'cancel' })} />
           <Button label="Use wall" size="compact" kind="primary" disabled={model.pending || model.pixels === 0} onclick={() => onIntent({ type: 'capture', action: 'wall' })} />
         {:else if model.purpose === 'update'}

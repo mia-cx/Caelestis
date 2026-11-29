@@ -311,6 +311,9 @@ export const CaptureRun = Schema.Struct({
   // and never see them, so nothing they count includes them.
   watching: Schema.optionalKey(boundedArray(CaptureWatcher, MAX_CAPTURE_MEMBERS)),
   wall: Schema.NullOr(CaptureWall),
+  // A wall from anchor A alone, in place of `wall`; tabs that predate it drop the key and see a
+  // lobby still choosing.
+  spur: Schema.optionalKey(CaptureWall),
   guardZones: CaptureGuardZones,
   startsAt: Schema.NullOr(Epoch),
   // Missing on a lobby stored before runners could set it.
@@ -334,6 +337,14 @@ export const CaptureRun = Schema.Struct({
     ),
   ),
 )
+
+/** What a `capture-lock` carries beside its wall or spur. */
+const CaptureLock = {
+  guardZones: CaptureGuardZones,
+  // Missing from tabs that predate them, whose walls are planned at 3 px.
+  anchorInset: Schema.optionalKey(CaptureAnchorInset),
+  recess: Schema.optionalKey(CaptureRecess),
+}
 
 export const PresenceClientEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal('presence-heartbeat') }),
@@ -378,14 +389,9 @@ export const PresenceClientEvent = Schema.Union([
   // A server that predates it drops it, as it drops any event it can't decode.
   Schema.Struct({ type: Schema.Literal('capture-order-latency') }),
   Schema.Struct({ type: Schema.Literal('capture-closer'), member: PresenceSessionId }),
-  Schema.Struct({
-    type: Schema.Literal('capture-lock'),
-    wall: CaptureWall,
-    guardZones: CaptureGuardZones,
-    // Missing from tabs that predate them, whose walls are planned at 3 px.
-    anchorInset: Schema.optionalKey(CaptureAnchorInset),
-    recess: Schema.optionalKey(CaptureRecess),
-  }),
+  Schema.Struct({ type: Schema.Literal('capture-lock'), wall: CaptureWall, ...CaptureLock }),
+  // A server that predates it can't decode a lock without `wall`, and drops it.
+  Schema.Struct({ type: Schema.Literal('capture-lock'), spur: CaptureWall, ...CaptureLock }),
   Schema.Struct({ type: Schema.Literal('capture-unlock') }),
   Schema.Struct({
     type: Schema.Literal('capture-drafted'),
@@ -433,6 +439,9 @@ export const PresenceClientEvent = Schema.Union([
     // Sent with the team by a tab whose capture lobby card has a Ready button, so Wait for Ready
     // waits for a place this session holds. A server that predates it drops the key.
     captureReady: Schema.optionalKey(Schema.Literal(true)),
+    // Sent with the team by a tab that reads a spur, so the server gives this session a place in
+    // a lobby with one locked in. A server that predates it drops the key.
+    captureSpur: Schema.optionalKey(Schema.Literal(true)),
   }),
 ])
 

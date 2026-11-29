@@ -173,6 +173,7 @@ const planning = async () => {
     gained: 6,
     pixels: 4,
     wall: [10, y, 11, y, 12, y, 13, y],
+    anchors: 2,
     recess: [0, 0],
     guardZones: [],
     area:

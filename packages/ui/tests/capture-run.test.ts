@@ -515,6 +515,7 @@ describe('whoever runs a lobby', () => {
       needs: 0,
       own: false,
       refused: 0,
+      detached: false,
       over: 0,
       spread: false,
       planning: false,
@@ -552,6 +553,7 @@ describe('whoever runs a lobby', () => {
       needs: 0,
       own: true,
       refused: 0,
+      detached: false,
       over: 0,
       spread: false,
       planning: false,
@@ -561,15 +563,22 @@ describe('whoever runs a lobby', () => {
     expect(button(card, 'Draw a wall')).toBeNull()
     button(card, 'Redraw')?.click()
     button(card, `Lock in ${own.label}`)?.click()
+    button(card, 'Remove wall')?.click()
     expect(intents).toEqual([
       { type: 'draw-wall' },
       { type: 'draw-wall' },
       { type: 'lock', id: 'drawn' },
+      { type: 'remove-wall' },
     ])
     // Pixels that won't join up, or a wall that gains nothing, keep it from locking in.
     const loose = render({ ...planning, proposals: [{ ...own, refused: 12 }] })
     expect(loose.textContent).toContain("12 pixels won't touch your territory")
     expect(button(loose, `Lock in ${own.label}`)?.disabled).toBe(true)
+    // A drawing that touches the territory nowhere says so in place of its count.
+    const detached = render({ ...planning, proposals: [{ ...own, refused: 60, detached: true }] })
+    expect(detached.textContent).toContain("Doesn't touch your territory")
+    expect(detached.textContent).not.toContain("won't touch")
+    expect(button(detached, `Lock in ${own.label}`)?.disabled).toBe(true)
     const empty = render({ ...planning, proposals: [{ ...own, gained: 0 }] })
     expect(button(empty, `Lock in ${own.label}`)?.disabled).toBe(true)
     const long = render({ ...planning, proposals: [{ ...own, needs: 1 }] })

@@ -42,7 +42,7 @@ Before the countdown you can choose **Join** on your watcher row or the eye (**W
    | Control | Effect |
    | --- | --- |
    | **Painters** | Size proposals for 1–16 painters. This doesn’t cap membership. |
-   | **Anchor guards** | Up to half the members, rounded down. One guard covers both ends; additional guards alternate ends with separate zones. |
+   | **Anchor guards** | Up to half the members, rounded down. One guard covers both ends; additional guards alternate ends with separate zones. On a drawn wall that touches your territory at one end, every guard holds that end. |
    | **Legs** | **Even** splits the wall among all non-guards. **Reserve** assigns the fewest painters needed and leaves the rest without a leg or slot. |
    | **Stagger** | Leave 100–2,000 ms between steps. Painters working from opposite ends can share a step. |
    | **Countdown** | Allow 3–30 seconds before the first slot. |
@@ -58,7 +58,7 @@ Before the countdown you can choose **Join** on your watcher row or the eye (**W
 
    ![The proposal’s gain and cost, Lock in and Draw a wall.](images/capture/proposals.png)
 
-2. Use the claim tools to draw from your territory into open ground and back. Caelestis fills a pencil stroke’s diagonal steps, applies **Anchor inset** to both ends and assigns guard zones.
+2. Use the claim tools to draw out from your territory into open ground. The wall can come back to your territory or stop short of it, at the canvas edge or another team’s border. Caelestis fills a pencil stroke’s diagonal steps, applies **Anchor inset** to each end that touches your territory and assigns guard zones.
 
    ![A U-shaped wall reaches three cells into held territory at both ends.](images/capture/draw-wall.svg)
    *Illustration: both ends connect to your territory.*
@@ -68,6 +68,10 @@ Before the countdown you can choose **Join** on your watcher row or the eye (**W
    ![The wall editor’s toolbar ends with Cancel and Use wall.](images/capture/wall-editor.png)
 
 **Planning…** means the numbers are being recalculated. A custom wall must enclose ground, fit within 960 pixels and stay in a small enough area. If a pixel won’t touch your territory when its turn comes, reconnect the wall rather than adding more painters.
+
+A wall that comes back to your territory is painted from both ends at once, in pairs. One that touches your territory at one end only is painted out from that end, one leg per step, so it takes longer, and it spends one inset rather than two. A wall that touches your territory nowhere reads **Doesn’t touch your territory** and can’t be locked in. A one-ended wall needs an event server on this version of Caelestis or later; an older one ignores its **Lock in**.
+
+**Remove wall** drops your drawn wall altogether, in the editor or on its row in the proposals. Once it is locked in, choose **Cancel proposed shape** first, then **Remove wall** on its row. To remove only part of it, use the editor’s **Eraser**.
 
 ## Order painters and switch places
 

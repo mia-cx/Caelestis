@@ -322,6 +322,9 @@ const channels = (connection: Connection, at: number) => {
 }
 
 /** Send whatever changed and is due; wait for whatever changed but is not due yet. */
+/** Said with the team: this tab's capture lobby card has a Ready button, and it reads a spur. */
+const CAPTURE_SUPPORT = { captureReady: true, captureSpur: true } as const
+
 const flush = (connection: Connection): void => {
   connection.flushTimer = null
   if (connection.socket?.readyState !== WebSocket.OPEN) return
@@ -344,7 +347,7 @@ const flush = (connection: Connection): void => {
       ...(sendViewport ? { viewport: viewport.value } : {}),
       ...(sendDraft ? { draft: draft.value } : {}),
       ...(sendQuickClaims ? { quickClaims: quickClaims.value } : {}),
-      ...(sendTeam && team.value !== null ? { team: team.value, captureReady: true } : {}),
+      ...(sendTeam && team.value !== null ? { team: team.value, ...CAPTURE_SUPPORT } : {}),
     })
   ) {
     const { sent } = connection
@@ -739,7 +742,7 @@ export const sendCapture = (server: ServerConnection, event: CaptureClientEvent)
   const { team } = local
   if (team !== null && connection.sent.team !== team) {
     connection.sent.team = team
-    enqueue(connection, () => ({ type: 'presence-update', team, captureReady: true }))
+    enqueue(connection, () => ({ type: 'presence-update', team, ...CAPTURE_SUPPORT }))
   }
   enqueue(connection, () => event)
   return true

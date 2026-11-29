@@ -11,8 +11,10 @@ import {
   captureLinesDrafted,
   captureLockLimit,
   captureReady,
+  captureRecess,
   captureShortfall,
   captureSlot,
+  captureSteps,
   captureWallDrafted,
   DEFAULT_CAPTURE_SETTINGS,
   decodeCaptureRun,
@@ -71,6 +73,30 @@ describe('captureLines', () => {
       captureLines(lobby(130, Array(members).fill(0), 0)).map((line) => line.length / 2)
     expect(legs(3)).toEqual([44, 43, 43])
     expect(legs(5)).toEqual([26, 26, 26, 26, 26])
+  })
+
+  it('cuts a spur into legs that follow one another out from A, a step each', () => {
+    const run: CaptureRun = {
+      ...lobby(130, [0, 0, 0, 0]),
+      wall: null,
+      spur: wall(130),
+      recess: [3, 0],
+      startsAt: 1_000,
+    }
+    const [a1, a2, a3, guard] = captureLines(run)
+    expect(xs(a1)).toEqual(Array.from({ length: 44 }, (_, x) => x))
+    expect(xs(a2)).toEqual(Array.from({ length: 43 }, (_, k) => 44 + k))
+    expect(xs(a3)).toEqual(Array.from({ length: 43 }, (_, k) => 87 + k))
+    expect(guard).toEqual([0, 1, 1, 1])
+    // One leg per step, the guard with the first; the last leg closes the wall.
+    expect([0, 1, 2, 3].map((index) => captureSlot(run, index))).toEqual([
+      1_000, 1_500, 2_000, 1_000,
+    ])
+    expect(captureSteps(run)).toBe(3)
+    expect(captureEndsAt(run)).toBe(2_000)
+    // The loose end has no recess, even read from a tab that sent none.
+    const { recess: _, ...bare } = run
+    expect(captureRecess(bare)).toEqual([CAPTURE_ANCHOR_INSET, 0])
   })
 
   it('keeps one painter in a lobby smaller than its guards', () => {
@@ -278,6 +304,13 @@ it("decodes a lobby's anchor inset, and reads one stored without it at the defau
   expect(captureAnchorInset(run)).toBe(CAPTURE_ANCHOR_INSET)
   const deeper = decodeCaptureRun({ ...run, anchorInset: 7 })
   expect(deeper === null ? null : captureAnchorInset(deeper)).toBe(7)
+})
+
+it('decodes a spur in place of a wall, never beside one', () => {
+  const run: CaptureRun = { ...lobby(40, [0, 0]), wall: null, spur: wall(40), recess: [3, 0] }
+  expect(decodeCaptureRun(JSON.parse(JSON.stringify(run)))).toEqual(run)
+  expect(decodeCaptureRun({ ...run, wall: wall(40) })).toBeNull()
+  expect(decodeCaptureRun({ ...run, spur: [0, 0, 600, 600] })).toBeNull()
 })
 
 it('decodes who waits for the next lock-in, up to the most members a lobby holds', () => {

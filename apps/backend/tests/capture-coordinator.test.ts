@@ -13,6 +13,7 @@ import {
   captureSlot,
   captureVacant,
   captureWatching,
+  decodeCaptureRun,
   isCaptureGuard,
   isCaptureReserve,
   MAX_CAPTURE_MEMBERS,
@@ -23,6 +24,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyCaptureEvent,
   type CaptureActor,
+  type CaptureSeatOwner,
   connectedCaptures,
   leaveCaptures,
   reseatCaptures,
@@ -55,10 +57,12 @@ const again = (id: number) => ({ ...actor(id), sessionId: `s${id}b` })
 /** Someone claiming `actor(id)`'s painter id from another browser. */
 const impostor = (id: number) => ({ ...again(id), client: 'elsewhere' })
 
-const owner = (id: number, client = `browser${id}`, readies = false) => ({
+/** A connected session's owner, its tab reading a spur as current tabs do. */
+const owner = (id: number, client = `browser${id}`, readies = false): CaptureSeatOwner => ({
   painter: id,
   client,
   readies,
+  spurs: true,
 })
 
 /** `actor(id)` from a tab that said, with its team, that it has a Ready button. */
@@ -84,7 +88,7 @@ const apply = (
   event: Event,
   by: CaptureActor = actor(COORDINATOR),
   now = 0,
-  connected = allOnline(runs, by),
+  connected: ReadonlyMap<string, CaptureSeatOwner> = allOnline(runs, by),
 ) => applyCaptureEvent(runs, event, by, now, () => `run${++ids}`, connected)
 
 /** One lobby the coordinator opened, joined by `joiners` in that order, then given its guards. */
@@ -370,6 +374,34 @@ describe('settings', () => {
     expect(only(runs).recess).toBeUndefined()
     // An older tab's lock at the default still holds.
     expect(only(apply(runs, lock(40))).wall).toEqual(wall(40))
+  })
+
+  it('lock in a spur out from one anchor, legs one step apart, and unlock it whole', () => {
+    const spur = (pixels: number, guardZones: number[][] = []): Event => ({
+      type: 'capture-lock',
+      spur: wall(pixels),
+      guardZones,
+      anchorInset: 3,
+      recess: [3, 0],
+    })
+    let runs = apply(opened([2, 3, 4], { guards: 1 }), spur(90, [[0, 1]]))
+    expect(only(runs)).toMatchObject({ wall: null, spur: wall(90), recess: [3, 0] })
+    // Each leg after the one before it, the guard with the first.
+    const run = { ...only(runs), startsAt: 0 }
+    expect([0, 1, 2, 3].map((index) => captureSlot(run, index))).toEqual([0, 500, 1_000, 0])
+    expect(legs(runs)).toEqual([30, 30, 30, 1])
+    // Every leg must still fit a painter's charges.
+    expect(apply(runs, spur(200, [[0, 1]]))).toBe(runs)
+    // A tab gets it as it was locked.
+    const [sent] = JSON.parse(JSON.stringify(sentCaptures(runs)))
+    expect(decodeCaptureRun(sent)).toEqual(only(sentCaptures(runs)))
+    runs = apply(draftAll(runs), { type: 'capture-go' })
+    expect(only(runs).startsAt).not.toBeNull()
+    // Unlocking drops the spur and its recess with it.
+    const choosing = apply(apply(opened([2]), spur(40)), { type: 'capture-unlock' })
+    expect(only(choosing)).toMatchObject({ wall: null, guardZones: [] })
+    expect(only(choosing)).not.toHaveProperty('spur')
+    expect(only(choosing)).not.toHaveProperty('recess')
   })
 
   it('change only the one the host sent, so edits made before an update arrives both hold', () => {
@@ -1602,6 +1634,24 @@ describe('a tab on userscript 1.8.2', () => {
     expect(agreed(runs)).toHaveLength(3)
   })
 
+  it('sees a lobby with a spur locked in as still choosing, so it derives no leg to paint', () => {
+    let runs = opened([2, 3], { guards: 1 })
+    runs = apply(runs, {
+      type: 'capture-lock',
+      spur: wall(40),
+      guardZones: [[0, 1]],
+      anchorInset: 3,
+      recess: [3, 0],
+    })
+    const [sent] = JSON.parse(JSON.stringify(sentCaptures([{ ...only(runs), startsAt: 1_000 }])))
+    const old = released.decodeCaptureRun(sent)
+    if (old === null) throw new Error('The old tab refused the lobby')
+    expect(old.wall).toBeNull()
+    expect(released.captureLines(old)).toEqual([])
+    // The server's own legs, which only a tab that reads the spur paints.
+    expect(captureLines(only(runs)).slice(0, 2)).not.toEqual([[], []])
+  })
+
   it('derives the server’s legs and slots from a lobby ordered by latency', () => {
     const locked = apply(opened([2, 3, 4], { guards: 1 }), lock(90, [[0, 1]]))
     const runs = byLatency(locked, { 1: 90, 2: 40, 3: 300, 4: 10 })
@@ -1652,6 +1702,70 @@ describe('a tab on userscript 1.8.5', () => {
     // The seated painter has drafted nothing and isn't Ready, as on the server.
     expect(latest.captureReady(old)).toBe(captureReady(server))
     expect(latest.captureReady(old)).toBe(false)
+  })
+
+  describe('in a lobby with a spur locked in, which it sees as still choosing', () => {
+    const spur = (pixels: number): Event => ({
+      type: 'capture-lock',
+      spur: wall(pixels),
+      guardZones: [],
+      anchorInset: 3,
+      recess: [3, 0],
+    })
+    const old = (id: number, session = `s${id}`) =>
+      [session, { ...owner(id), spurs: false }] as const
+    /** One change, then the lobbies as the room stores them after it, with `connected` open. */
+    const settle = (
+      runs: readonly CaptureRun[],
+      event: Event,
+      by: CaptureActor,
+      connected: ReadonlyMap<string, CaptureSeatOwner>,
+    ) => connectedCaptures(apply(runs, event, by, 0, connected), connected)
+    const sessions = (runs: readonly CaptureRun[]) =>
+      captureEveryone(only(runs))
+        .filter(({ left }) => left !== true)
+        .map(({ sessionId }) => sessionId)
+
+    it('watches once Lock in takes the spur, its place left for the host to fill', () => {
+      const connected = online([1, 2], old(3))
+      const runs = settle(opened([2, 3]), spur(40), actor(COORDINATOR), connected)
+      expect(only(runs).spur).toEqual(wall(40))
+      expect(watchers(runs)).toEqual([3])
+      expect(sessions(runs)).toEqual(['s2', 's1'])
+      expect(captureVacant(only(runs))).toBe(true)
+      // A two-ended wall seats them as ever.
+      const walled = settle(opened([2, 3]), lock(40), actor(COORDINATOR), connected)
+      expect(sessions(walled)).toContain('s3')
+    })
+
+    it('watches rather than waits, so a re-order gives it no leg', () => {
+      const connected = online([1, 2, 3], old(4))
+      let runs = connectedCaptures(apply(opened([2, 3]), spur(120)), connected)
+      runs = settle(runs, { type: 'capture-join', run: only(runs).id }, actor(4), connected)
+      expect(waiting(runs)).toEqual([])
+      expect(watchers(runs)).toEqual([4])
+      runs = settle(runs, { type: 'capture-move', member: 's2', by: 1 }, actor(1), connected)
+      expect(only(runs).spur).toEqual(wall(120))
+      expect(sessions(runs)).not.toContain('s4')
+      expect(legs(runs).every((pixels) => pixels > 0)).toBe(true)
+    })
+
+    it('hands a place to the browser’s tab that reads a spur, never its old one', () => {
+      const locked = connectedCaptures(apply(opened([2]), spur(40)), online([1, 2]))
+      // Painter 2's socket is gone, and their browser has two tabs open, the old one opened last.
+      const reconnected = connectedCaptures(locked, online([1], ['s2b', owner(2)], old(2, 's2c')))
+      expect(sessions(reconnected)).toContain('s2b')
+      // Their old tab joins and watches, leaving the place and its draft to the tab that reads a spur.
+      const connected = online([1, 2], old(2, 's2c'))
+      const { id, cut } = only(locked)
+      const draft: Event = { type: 'capture-drafted', run: id, drafted: 20, cut }
+      const reported = settle(locked, draft, actor(2), connected)
+      const join: Event = { type: 'capture-join', run: id }
+      const joined = settle(reported, join, { ...again(2), sessionId: 's2c' }, connected)
+      expect(sessions(joined)).toEqual(['s2', 's1'])
+      expect(drafted(joined)).toEqual([20, 0])
+      expect(captureWatching(only(joined)).map(({ sessionId }) => sessionId)).toEqual(['s2c'])
+    })
   })
 
   it('decodes a lobby ordered by latency, in the server’s order', () => {

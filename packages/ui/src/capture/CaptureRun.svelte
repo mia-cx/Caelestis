@@ -554,13 +554,17 @@
                         <span class="plan-stats">Planning…</span>
                       {:else}
                         <span class="plan-stats">Gains {proposal.gained.toLocaleString()} · paints {proposal.pixels.toLocaleString()}</span>
-                        {#if proposal.refused > 0}<span class="plan-stats refused">{refused(proposal.refused)}</span>{/if}
+                        {#if proposal.detached}<span class="plan-stats refused">Doesn't touch your territory</span>
+                        {:else if proposal.refused > 0}<span class="plan-stats refused">{refused(proposal.refused)}</span>{/if}
                         {#if proposal.over > 0}<span class="plan-stats refused">{over(proposal.over)}</span>{/if}
                         {#if proposal.spread}<span class="plan-stats refused">Too spread out: draw it in a smaller area</span>{/if}
                         {#if proposal.needs > 0}<span class="plan-stats">{needs(proposal.needs)}</span>{/if}
                       {/if}
                     </span>
-                    {#if proposal.own}<Button label="Redraw" size="compact" kind="ghost" onclick={() => onIntent({ type: 'draw-wall' })} />{/if}
+                    {#if proposal.own}
+                      <Button label="Remove wall" size="compact" kind="danger-ghost" onclick={() => onIntent({ type: 'remove-wall' })} />
+                      <Button label="Redraw" size="compact" kind="ghost" onclick={() => onIntent({ type: 'draw-wall' })} />
+                    {/if}
                     <Button label="Lock in" size="compact" disabled={!lockable(proposal)} onclick={() => onIntent({ type: 'lock', id: proposal.id })}>Lock in<span class="hidden">{` ${proposal.label}`}</span></Button>
                   </li>
                 {/each}
@@ -746,7 +750,7 @@
   .plan-label { font-weight: 600; overflow-wrap: anywhere; }
   .plan-stats { color: var(--caelestis-muted-text); font-size: 0.75rem; }
   .plan-stats.refused { color: var(--caelestis-danger); }
-  /* Two buttons leave the drawn wall's name no room beside them: they go on a line under it. */
+  /* Its buttons leave the drawn wall's name no room beside them: they go on a line under it. */
   .plans li.own { flex-wrap: wrap; row-gap: 0.25rem; }
   .plans li.own .plan { flex: 1 0 100%; }
   .plans li.own :global(button:first-of-type) { margin-inline-start: auto; }

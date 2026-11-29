@@ -264,7 +264,7 @@ export const claimModeHint = (purpose: ClaimPurpose, items: number, of: ClaimToo
   if (purpose === 'update' && items === 0)
     return 'Draw around the parts to take from the canvas. Enter updates the template.'
   if (purpose === 'wall' && items === 0)
-    return 'Draw a wall out from your territory and back. Enter uses it.'
+    return 'Draw a wall out from your territory. Enter uses it.'
   return claimToolEntry(of).hint
 }
 
@@ -304,3 +304,5 @@ export type ClaimModeIntent =
   | { readonly type: 'confirm' }
   | { readonly type: 'capture'; readonly action: CaptureAction }
   | { readonly type: 'cancel' }
+  /** Wall mode: drop the whole drawn wall, the one the proposals offer too, and close. */
+  | { readonly type: 'remove-wall' }
