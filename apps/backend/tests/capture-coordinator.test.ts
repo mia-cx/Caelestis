@@ -3,6 +3,7 @@ import {
   type CaptureClientEvent,
   type CaptureRun,
   type CaptureSettings,
+  captureAnchorInset,
   captureCoordinatorIndex,
   captureEveryone,
   captureGuardCount,
@@ -114,11 +115,11 @@ const legs = (runs: readonly CaptureRun[]) =>
 
 /** A straight wall of `pixels`, from anchor A to anchor B. */
 const wall = (pixels: number) => Array.from({ length: pixels }, (_, x) => [x, 0]).flat()
-const lock = (pixels: number, guardZones: number[][] = []): Event => ({
-  type: 'capture-lock',
-  wall: wall(pixels),
-  guardZones,
-})
+const lock = (
+  pixels: number,
+  guardZones: number[][] = [],
+  planned: Pick<Extract<Event, { type: 'capture-lock' }>, 'anchorInset' | 'recess'> = {},
+): Event => ({ type: 'capture-lock', wall: wall(pixels), guardZones, ...planned })
 
 /** Every member reports their whole leg drafted. */
 const draftAll = (runs: readonly CaptureRun[]) => {
@@ -341,6 +342,34 @@ describe('settings', () => {
       staggerMs: 100,
     })
     expect(started).toBe(runs)
+  })
+
+  it('keep the anchor inset an older tab never sends at the default, and a new one drops the wall', () => {
+    // A tab that predates the inset opens without it: its lobby reaches the default depth.
+    let runs = apply(opened([2]), lock(40))
+    expect(only(runs).anchorInset).toBeUndefined()
+    expect(captureAnchorInset(only(runs))).toBe(3)
+    runs = apply(runs, { type: 'capture-settings', anchorInset: 3 })
+    expect(only(runs).wall).toEqual(wall(40))
+    // The locked wall reaches the old depth: back to choosing.
+    runs = apply(runs, { type: 'capture-settings', anchorInset: 6 })
+    expect(only(runs)).toMatchObject({ anchorInset: 6, wall: null })
+    expect(only(opened([], { anchorInset: 0 })).anchorInset).toBe(0)
+  })
+
+  it('refuse a lock planned for the inset before the last change, and keep each recess', () => {
+    // The host raises the inset and clicks Lock in before the update reaches their tab.
+    let runs = apply(opened([2]), { type: 'capture-settings', anchorInset: 6 })
+    expect(apply(runs, lock(40))).toBe(runs)
+    expect(apply(runs, lock(40, [], { anchorInset: 3, recess: [3, 3] }))).toBe(runs)
+    // Planned at 6 px, where one end's owned cells ran out after 2.
+    runs = apply(runs, lock(40, [], { anchorInset: 6, recess: [6, 2] }))
+    expect(only(runs)).toMatchObject({ wall: wall(40), recess: [6, 2] })
+    runs = apply(runs, { type: 'capture-settings', anchorInset: 3 })
+    expect(only(runs).wall).toBeNull()
+    expect(only(runs).recess).toBeUndefined()
+    // An older tab's lock at the default still holds.
+    expect(only(apply(runs, lock(40))).wall).toEqual(wall(40))
   })
 
   it('change only the one the host sent, so edits made before an update arrives both hold', () => {

@@ -2,7 +2,13 @@ import { isPackedBits, unpackBits } from './bitmask.js'
 import { isRecord, isSafeInteger } from './guards.js'
 import { MAX_PRESENCE_SUBSCRIBERS } from './presence.js'
 import type { PainterIdentity } from './telemetry.js'
-import { pairLines, type TerritoryTeam } from './territory.js'
+import {
+  CAPTURE_ANCHOR_INSET,
+  MAX_CAPTURE_ANCHOR_INSET,
+  MIN_CAPTURE_ANCHOR_INSET,
+  pairLines,
+  type TerritoryTeam,
+} from './territory.js'
 import { isWorkIdentity } from './work.js'
 
 /**
@@ -190,6 +196,18 @@ export interface CaptureRun {
    */
   readonly leadMs?: number
   /**
+   * Cells each end of the wall reaches into the team's territory, which plans and the locked wall
+   * hold. Missing on a lobby stored before hosts could set it; `captureAnchorInset` reads it with
+   * the default.
+   */
+  readonly anchorInset?: number
+  /**
+   * How many of the locked wall's cells each end's recess holds, A then B: the inset, or fewer
+   * where the team's cells ran out. Missing on a wall locked by a tab before it;
+   * `captureRecess` reads both ends as the inset.
+   */
+  readonly recess?: readonly [number, number]
+  /**
    * Counts every re-cut of the members' legs. A draft report names the lobby and cut it measured,
    * so one sent before a re-cut, or from a lobby the painter has since left, never counts.
    */
@@ -206,6 +224,7 @@ export interface CaptureSettings {
   readonly distribution: CaptureDistribution
   /** Start countdown also waits for everyone who paints at a slot to press Ready. */
   readonly waitForReady: boolean
+  readonly anchorInset: number
 }
 
 /** The settings a painter's first lobby opens with. */
@@ -216,6 +235,7 @@ export const DEFAULT_CAPTURE_SETTINGS: CaptureSettings = {
   leadMs: CAPTURE_LEAD_MS,
   distribution: 'even',
   waitForReady: false,
+  anchorInset: CAPTURE_ANCHOR_INSET,
 }
 
 /** A whole number of `step`s from `min` to `max`, or `fallback` when `value` is not a number. */
@@ -247,11 +267,26 @@ export const normaliseCaptureSettings = (stored: unknown): CaptureSettings => {
     ),
     distribution: value.distribution === 'reserve' ? 'reserve' : 'even',
     waitForReady: value.waitForReady === true,
+    anchorInset: stepped(
+      value.anchorInset,
+      MIN_CAPTURE_ANCHOR_INSET,
+      MAX_CAPTURE_ANCHOR_INSET,
+      1,
+      fallback.anchorInset,
+    ),
   }
 }
 
 /** A lobby's time from the start of the countdown to the first painter's slot. */
 export const captureLead = (run: CaptureRun): number => run.leadMs ?? CAPTURE_LEAD_MS
+
+/** Cells each end of a lobby's wall reaches into the team's territory. */
+export const captureAnchorInset = (run: CaptureRun): number =>
+  run.anchorInset ?? CAPTURE_ANCHOR_INSET
+
+/** How many of the locked wall's cells each end's recess holds, A then B. */
+export const captureRecess = (run: CaptureRun): readonly [number, number] =>
+  run.recess ?? [captureAnchorInset(run), captureAnchorInset(run)]
 
 /**
  * Capture events act on the lobbies of the team the session last reported in `presence-update`.
@@ -268,6 +303,7 @@ export type CaptureClientEvent =
       readonly leadMs?: number
       readonly distribution?: CaptureDistribution
       readonly waitForReady?: boolean
+      readonly anchorInset?: number
     }
   /** Paint in lobby `run`: join it, or from watching it, join as anyone new would. */
   | { readonly type: 'capture-join'; readonly run: string }
@@ -298,6 +334,7 @@ export type CaptureClientEvent =
       readonly leadMs?: number
       readonly distribution?: CaptureDistribution
       readonly waitForReady?: boolean
+      readonly anchorInset?: number
     }
   /** Move a member one place earlier (-1) or later (1); see `moveCaptureMember`. */
   | { readonly type: 'capture-move'; readonly member: string; readonly by: -1 | 1 }
@@ -308,11 +345,16 @@ export type CaptureClientEvent =
   | { readonly type: 'capture-order-latency' }
   /** Give a member the closing leg: they become the coordinator. */
   | { readonly type: 'capture-closer'; readonly member: string }
-  /** Lock in a planned wall, from anchor A to anchor B, and its guard zones. */
+  /**
+   * Lock in a planned wall, from anchor A to anchor B, its guard zones, and the anchor inset and
+   * recesses it was planned with. Tabs before them send neither, for a wall planned at 3 px.
+   */
   | {
       readonly type: 'capture-lock'
       readonly wall: readonly number[]
       readonly guardZones: readonly (readonly number[])[]
+      readonly anchorInset?: number
+      readonly recess?: readonly [number, number]
     }
   | { readonly type: 'capture-unlock' }
   /** What this member has drafted on cut `cut` of lobby `run`; see `CaptureMember`. */
@@ -715,6 +757,9 @@ const isMember = (value: unknown): value is CaptureMember =>
     (typeof value.covered === 'string' && value.covered.length <= MAX_CAPTURE_COVERAGE_LENGTH)) &&
   (value.ready === undefined || typeof value.ready === 'boolean')
 
+const isRecess = (value: unknown): value is readonly [number, number] =>
+  Array.isArray(value) && value.length === 2 && value.every(isSafeInteger)
+
 const isWatcher = (value: unknown): value is CaptureWatcher =>
   isRecord(value) &&
   typeof value.sessionId === 'string' &&
@@ -739,6 +784,8 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     startsAt,
     staggerMs,
     leadMs,
+    anchorInset,
+    recess,
     cut,
     waiting,
     watching,
@@ -763,6 +810,8 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     !(startsAt === null || isSafeInteger(startsAt)) ||
     !isSafeInteger(staggerMs) ||
     !(leadMs === undefined || isSafeInteger(leadMs)) ||
+    !(anchorInset === undefined || isSafeInteger(anchorInset)) ||
+    !(recess === undefined || isRecess(recess)) ||
     !isSafeInteger(cut) ||
     !(waitForReady === undefined || waitForReady === true) ||
     !(
@@ -796,6 +845,8 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     startsAt,
     staggerMs,
     ...(leadMs === undefined ? {} : { leadMs }),
+    ...(anchorInset === undefined ? {} : { anchorInset }),
+    ...(recess === undefined ? {} : { recess }),
     cut,
     ...(waiting === undefined ? {} : { waiting }),
     ...(watching === undefined ? {} : { watching }),

@@ -2,8 +2,10 @@
   import {
     CAPTURE_LEAD_STEP_MS,
     CAPTURE_STAGGER_STEP_MS,
+    MAX_CAPTURE_ANCHOR_INSET,
     MAX_CAPTURE_LEAD_MS,
     MAX_CAPTURE_STAGGER_MS,
+    MIN_CAPTURE_ANCHOR_INSET,
     MIN_CAPTURE_LEAD_MS,
     MIN_CAPTURE_STAGGER_MS,
     type CapturePlanMode,
@@ -311,6 +313,7 @@
     DISTRIBUTIONS.find(({ id }) => id === model.distribution)?.label ?? '',
     `${model.staggerMs} ms`,
     `${model.leadMs / 1000} s`,
+    `${model.anchorInset} px inset`,
     ...(model.waitForReady ? ['Wait for Ready'] : []),
   ])
 
@@ -443,6 +446,12 @@
               <Button label="Shorter countdown" kind="ghost" size="small" iconOnly disabled={model.leadMs <= MIN_CAPTURE_LEAD_MS} onclick={() => onIntent({ type: 'set-lead', leadMs: model.leadMs - CAPTURE_LEAD_STEP_MS })}><Icon name="remove" /></Button>
               <output class="caelestis-field wide">{model.leadMs / 1000} s</output>
               <Button label="Longer countdown" kind="ghost" size="small" iconOnly disabled={model.leadMs >= MAX_CAPTURE_LEAD_MS} onclick={() => onIntent({ type: 'set-lead', leadMs: model.leadMs + CAPTURE_LEAD_STEP_MS })}><Icon name="add" /></Button>
+            </div>
+            <span class="label" id="capture-run-inset">Anchor inset</span>
+            <div class="stepper" role="group" aria-labelledby="capture-run-inset">
+              <Button label="Shallower inset" kind="ghost" size="small" iconOnly disabled={model.anchorInset <= MIN_CAPTURE_ANCHOR_INSET} onclick={() => onIntent({ type: 'set-anchor-inset', anchorInset: model.anchorInset - 1 })}><Icon name="remove" /></Button>
+              <output class="caelestis-field wide">{model.anchorInset} px</output>
+              <Button label="Deeper inset" kind="ghost" size="small" iconOnly disabled={model.anchorInset >= MAX_CAPTURE_ANCHOR_INSET} onclick={() => onIntent({ type: 'set-anchor-inset', anchorInset: model.anchorInset + 1 })}><Icon name="add" /></Button>
             </div>
             <span class="label" aria-hidden="true">Wait for Ready</span>
             <!-- The whole cell toggles it, so the target is big enough for a finger. -->

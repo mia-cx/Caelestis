@@ -43,6 +43,7 @@ const counting = {
   leadMs: 10_000,
   distribution: 'even',
   waitForReady: false,
+  anchorInset: 3,
   planMode: 'balanced',
   anchor: null,
   members: [ada, bea],
@@ -487,6 +488,22 @@ describe('whoever runs a lobby', () => {
     expect(button(render({ ...gathering, leadMs: 30_000 }), 'Longer countdown')?.disabled).toBe(
       true,
     )
+  })
+
+  it('steps the anchor inset by a pixel from 0 to 10 px, and names it in the summary', () => {
+    const intents: CaptureRunIntent[] = []
+    const card = render({ ...gathering, anchorInset: 3 }, intents)
+    const inset = card.querySelector('[role="group"][aria-labelledby="capture-run-inset"]')
+    expect(inset?.textContent).toContain('3 px')
+    expect(card.querySelector('.settings .summary')?.textContent).toContain('3 px inset')
+    button(card, 'Shallower inset')?.click()
+    button(card, 'Deeper inset')?.click()
+    expect(intents).toEqual([
+      { type: 'set-anchor-inset', anchorInset: 2 },
+      { type: 'set-anchor-inset', anchorInset: 4 },
+    ])
+    expect(button(render({ ...gathering, anchorInset: 0 }), 'Shallower inset')?.disabled).toBe(true)
+    expect(button(render({ ...gathering, anchorInset: 10 }), 'Deeper inset')?.disabled).toBe(true)
   })
 
   it('locks in a proposal that fits, and says how many painters one that does not needs', () => {

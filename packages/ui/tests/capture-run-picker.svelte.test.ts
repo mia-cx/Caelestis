@@ -47,6 +47,7 @@ const lobby = (members: readonly CaptureRunMember[]): CaptureRunModel => ({
   leadMs: 10_000,
   distribution: 'even',
   waitForReady: false,
+  anchorInset: 3,
   planMode: 'balanced',
   anchor: null,
   members,

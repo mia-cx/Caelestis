@@ -7,6 +7,7 @@ import {
   isRegionDocument,
   isRegionItem,
   isRegionShape,
+  MAX_CAPTURE_ANCHOR_INSET,
   MAX_CAPTURE_COVERAGE_LENGTH,
   MAX_CAPTURE_LEAD_MS,
   MAX_CAPTURE_LINE_PIXELS,
@@ -39,6 +40,7 @@ import {
   MAX_REGION_SHAPE_EXTENT,
   MAX_STROKE_WIDTH,
   MAX_TILE_OFFERS,
+  MIN_CAPTURE_ANCHOR_INSET,
   MIN_CAPTURE_LEAD_MS,
   MIN_CAPTURE_STAGGER_MS,
   MIN_REGION_SHAPE_CORNERS,
@@ -256,6 +258,11 @@ const CaptureLead = integerBetween(MIN_CAPTURE_LEAD_MS, MAX_CAPTURE_LEAD_MS).che
   ),
 )
 
+/** Cells each end of a lobby's wall reaches into the team's territory. */
+const CaptureAnchorInset = integerBetween(MIN_CAPTURE_ANCHOR_INSET, MAX_CAPTURE_ANCHOR_INSET)
+/** How many of a locked wall's cells each end's recess holds, A then B. */
+const CaptureRecess = Schema.Tuple([CaptureAnchorInset, CaptureAnchorInset])
+
 /** A member's drafted pixels of the wall, as packed bits; the lobby checks it fits the wall. */
 const CaptureCoverage = boundedString(MAX_CAPTURE_COVERAGE_LENGTH).check(
   Schema.isPattern(/^[A-Za-z0-9+/]*={0,2}$/),
@@ -308,6 +315,10 @@ export const CaptureRun = Schema.Struct({
   startsAt: Schema.NullOr(Epoch),
   // Missing on a lobby stored before runners could set it.
   leadMs: Schema.optionalKey(CaptureLead),
+  // Missing on a lobby stored before hosts could set it, which reaches 3 px in.
+  anchorInset: Schema.optionalKey(CaptureAnchorInset),
+  // Missing on a wall locked by a tab before it, whose recesses both reach the inset.
+  recess: Schema.optionalKey(CaptureRecess),
   cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
 }).pipe(
   Schema.check(
@@ -334,6 +345,7 @@ export const PresenceClientEvent = Schema.Union([
     leadMs: Schema.optionalKey(CaptureLead),
     distribution: Schema.optionalKey(CaptureSettings.distribution),
     waitForReady: Schema.optionalKey(Schema.Boolean),
+    anchorInset: Schema.optionalKey(CaptureAnchorInset),
   }),
   Schema.Struct({ type: Schema.Literal('capture-join'), run: Identifier }),
   Schema.Struct({ type: Schema.Literal('capture-watch'), run: Identifier }),
@@ -356,6 +368,7 @@ export const PresenceClientEvent = Schema.Union([
     leadMs: Schema.optionalKey(CaptureLead),
     distribution: Schema.optionalKey(CaptureSettings.distribution),
     waitForReady: Schema.optionalKey(Schema.Boolean),
+    anchorInset: Schema.optionalKey(CaptureAnchorInset),
   }),
   Schema.Struct({
     type: Schema.Literal('capture-move'),
@@ -369,6 +382,9 @@ export const PresenceClientEvent = Schema.Union([
     type: Schema.Literal('capture-lock'),
     wall: CaptureWall,
     guardZones: CaptureGuardZones,
+    // Missing from tabs that predate them, whose walls are planned at 3 px.
+    anchorInset: Schema.optionalKey(CaptureAnchorInset),
+    recess: Schema.optionalKey(CaptureRecess),
   }),
   Schema.Struct({ type: Schema.Literal('capture-unlock') }),
   Schema.Struct({

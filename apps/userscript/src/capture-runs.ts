@@ -5,6 +5,7 @@ import {
   type CapturePlanMode,
   type CaptureRun,
   type CaptureSettings,
+  captureAnchorInset,
   captureCoordinatorIndex,
   captureCoverage,
   captureEndsAt,
@@ -129,6 +130,8 @@ interface Proposal extends PlannedProposal {
   readonly id: string
   /** The drawing and leg split it was planned for: see `drawnCut`. */
   readonly cut: string
+  /** The anchor inset it was planned for. */
+  readonly inset: number
 }
 
 let proposals: readonly Proposal[] = []
@@ -562,12 +565,16 @@ const candidateItems = (run: CaptureRun, colour: Rgb): readonly CaptureItem[] =>
 }
 
 /**
- * The proposals this lobby can lock in: planned for it, with a zone for each guard it has now. A
- * join or departure that changes that count hides them until the next planning pass.
+ * The proposals this lobby can lock in: planned for it, with a zone for each guard it has now and
+ * its anchor inset. A join or departure that changes that count, or a new inset, hides them until
+ * the next planning pass.
  */
 const proposalsFor = (run: CaptureRun): typeof proposals =>
   proposalsRun === run.id
-    ? proposals.filter(({ guardZones }) => guardZones.length === captureGuardCount(run))
+    ? proposals.filter(
+        ({ guardZones, inset }) =>
+          guardZones.length === captureGuardCount(run) && inset === captureAnchorInset(run),
+      )
     : []
 
 /**
@@ -899,7 +906,8 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
     // cut is the drawing this pass read, so a redraw while it waits for the map leaves it stale.
     const cut = drawnCut(run, own)
     const at = focus === null ? 'off' : `${focus.x},${focus.y}`
-    const inputs = `${run.painters}|${guards}|${mode}|${at}|${snapshot.hash}|${cut}`
+    const inset = captureAnchorInset(run)
+    const inputs = `${run.painters}|${guards}|${mode}|${inset}|${at}|${snapshot.hash}|${cut}`
     if (inputs === planInputs) {
       // The map came back unchanged after a failed read: the plan on screen stands again.
       if (message === PLANNING_FAILED) {
@@ -916,6 +924,7 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
       guards,
       ...(focus === null ? {} : { focus }),
       mode,
+      inset,
       ...(own === null
         ? {}
         : {
@@ -931,7 +940,7 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
     // Only a finished plan counts as done, so a failed one runs again on the next pass.
     planInputs = inputs
     proposalsRun = run.id
-    proposals = planned.map((proposal) => ({ ...proposal, id: proposalId(proposal), cut }))
+    proposals = planned.map((proposal) => ({ ...proposal, id: proposalId(proposal), cut, inset }))
     // Off the arena only the drawn wall is planned, and it is on screen.
     message = focus === null ? undefined : planMessage()
     log(
@@ -1175,6 +1184,7 @@ const model = (view: Shown | null): CaptureRunModel | null => {
     leadMs: run === null ? saved.leadMs : captureLead(run),
     distribution: run?.distribution ?? saved.distribution,
     waitForReady: run === null ? saved.waitForReady : run.waitForReady === true,
+    anchorInset: run === null ? saved.anchorInset : captureAnchorInset(run),
     planMode: savedPlanMode(),
     anchor:
       run !== null && run.startsAt !== null && mine >= 0 && isCaptureGuard(run, mine)
@@ -1322,6 +1332,9 @@ const handleIntent = (intent: CaptureRunIntent): void => {
     case 'set-wait-for-ready':
       changeSettings(view, { waitForReady: intent.waitForReady })
       break
+    case 'set-anchor-inset':
+      changeSettings(view, { anchorInset: intent.anchorInset })
+      break
     case 'set-plan-mode':
       choosePlanMode(intent.mode)
       break
@@ -1411,6 +1424,9 @@ const handleIntent = (intent: CaptureRunIntent): void => {
           type: 'capture-lock',
           wall: chosen.wall,
           guardZones: chosen.guardZones,
+          // The server refuses a wall planned before the host's last inset change.
+          anchorInset: chosen.inset,
+          recess: chosen.recess,
         })
       break
     }

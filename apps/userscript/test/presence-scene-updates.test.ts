@@ -173,6 +173,7 @@ const planning = async () => {
     gained: 6,
     pixels: 4,
     wall: [10, y, 11, y, 12, y, 13, y],
+    recess: [0, 0],
     guardZones: [],
     area:
       y === 50
@@ -246,7 +247,7 @@ it("locks in a proposal's wall and guard zones for the lobby", async () => {
   ])
   intent({ type: 'lock', id: '10,10:13,10' })
   expect(sent(socket, 'capture-lock')).toEqual([
-    { type: 'capture-lock', wall: top.wall, guardZones: [] },
+    { type: 'capture-lock', wall: top.wall, guardZones: [], anchorInset: 3, recess: [0, 0] },
   ])
 })
 

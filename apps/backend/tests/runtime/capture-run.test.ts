@@ -498,6 +498,40 @@ it('lets a painter host a lobby, passing it on when they disconnect', async () =
   await vi.waitFor(() => expect(third.run()?.painters).toBe(4))
 })
 
+it("sends every member the host's anchor inset, within its bounds", async () => {
+  const server = await start()
+  const host = await server.painter(GREEN)
+  const member = await server.painter(GREEN)
+  host.send({ type: 'capture-new', ...SETTINGS, anchorInset: 5 })
+  await vi.waitFor(() => expect(host.run()?.anchorInset).toBe(5))
+  member.send({ type: 'capture-join', run: host.run()?.id ?? '' })
+  await vi.waitFor(() => expect(member.run()?.anchorInset).toBe(5))
+  // Past the deepest inset, the event doesn't decode and changes nothing.
+  host.send({ type: 'capture-settings', anchorInset: 11 })
+  await settle()
+  expect(member.run()?.anchorInset).toBe(5)
+  host.send({ type: 'capture-settings', anchorInset: 0 })
+  await vi.waitFor(() => expect(member.run()?.anchorInset).toBe(0))
+  // A wall planned at the old inset is refused; one planned at the new one carries its recesses.
+  host.send({
+    type: 'capture-lock',
+    wall: wall(60),
+    guardZones: [],
+    anchorInset: 5,
+    recess: [5, 2],
+  })
+  await settle()
+  expect(member.run()?.wall).toBeNull()
+  host.send({
+    type: 'capture-lock',
+    wall: wall(60),
+    guardZones: [],
+    anchorInset: 0,
+    recess: [0, 0],
+  })
+  await vi.waitFor(() => expect(member.run()).toMatchObject({ wall: wall(60), recess: [0, 0] }))
+})
+
 it('lets a kept event-runner token open and host a lobby like any painter', async () => {
   const server = await start()
   const runner = await server.legacyRunner(GREEN)

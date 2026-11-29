@@ -218,6 +218,29 @@ const draw = async (pixels: readonly number[], shapes: RegionDocument = { items:
   return opened
 }
 
+it("plans and locks in a drawn wall at the lobby's anchor inset", {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const socket = await hosting()
+  await draw(HOOK)
+  await planned()
+  expect(card().model?.anchorInset).toBe(3)
+  // The host deepens it; the wall planned for 3 rows hides until the plan for 6 lands.
+  intent({ type: 'set-anchor-inset', anchorInset: 6 })
+  expect(sent(socket, 'capture-settings')).toEqual([{ type: 'capture-settings', anchorInset: 6 }])
+  socket.receive({ type: 'capture-runs', runs: [{ ...lobby(null), anchorInset: 6 }] })
+  expect(card().model?.anchorInset).toBe(6)
+  expect(card().model?.proposals).toEqual([])
+  await planned()
+  intent({ type: 'lock', id: 'drawn' })
+  const [lock] = sent(socket, 'capture-lock')
+  // The server checks the inset against the lobby's; guards box each end past its recess.
+  expect(lock).toMatchObject({ anchorInset: 6, recess: [6, 6] })
+  expect(lock.wall).toHaveLength(2 * (21 + 12))
+  expect(lock.wall.slice(0, 12)).toEqual(world([100, BORDER - 6], [100, BORDER - 1]))
+  expect(lock.wall.slice(-12)).toEqual(world([110, BORDER - 1], [110, BORDER - 6]))
+})
+
 it('locks in a drawn wall through capture-lock, cut into legs like a proposal', {
   timeout: ARENA_WORK_MS,
 }, async () => {

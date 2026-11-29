@@ -109,17 +109,22 @@ export const territoryMapFromImage = (
 /**
  * The pixels a group paints, one line per painter in paint order, and each guard's zone. Painters
  * go in pairs from the wall's two anchors: lines 1 and 2 start inside the territory at anchors A
- * and B (see `CAPTURE_RECESS`), and every later line continues from the line two before it, so
+ * and B (see `CAPTURE_ANCHOR_INSET`), and every later line continues from the line two before it, so
  * each pixel touches territory the team holds when its turn comes: the border, or a pixel placed
  * before it. The last one or two lines close the middle.
  */
 export interface CapturePlan {
   readonly lines: readonly (readonly ArenaPixel[])[]
   /**
-   * What `pairLines` splits, from anchor A to anchor B: each end's `CAPTURE_RECESS` cells of the
-   * team's territory, and between them the wall's pixels still to paint.
+   * What `pairLines` splits, from anchor A to anchor B: each end's recess, the request's `inset`
+   * cells of the team's territory, and between them the wall's pixels still to paint.
    */
   readonly wall: readonly ArenaPixel[]
+  /**
+   * How many of `wall`'s cells each end's recess holds, A then B: `inset`, or fewer where the
+   * team's cells ran out.
+   */
+  readonly recess: readonly [number, number]
   /**
    * Per guard, the team's own cells just past an anchor: free to draft, and what they repair.
    * Guards alternate between anchors A and B, and no two zones share a cell.
@@ -150,6 +155,8 @@ export interface CaptureRequest {
   readonly focus?: ArenaPixel
   /** `balanced` when unset. */
   readonly mode?: CapturePlanMode
+  /** Cells each end reaches into the team's territory; `CAPTURE_ANCHOR_INSET` when unset. */
+  readonly inset?: number
 }
 
 /**
@@ -378,12 +385,16 @@ const CHAMFER_CUT = (CHAMFER * (CHAMFER + 1)) / 2
  */
 export const GUARD_MARGIN = 15
 /**
- * Cells of the team's own territory each end of the wall reaches into. While the team holds them
- * they cost nothing and count as drafted; when an enemy cuts the border at an anchor, or the map
- * planned on was a few seconds old, they are the anchor painter's to repaint, from territory the
- * cut left behind. The wall is planned that much shorter so they always fit the charges.
+ * Cells of the team's own territory each end of the wall reaches into, unless a lobby's host sets
+ * another inset from `MIN_CAPTURE_ANCHOR_INSET` to `MAX_CAPTURE_ANCHOR_INSET`. Those cells are the
+ * end's recess. While the team holds them they cost nothing and count as drafted; when an enemy
+ * cuts the border at an anchor, or the map planned on was a few seconds old, they are the anchor
+ * painter's to repaint, from territory the cut left behind. The wall is planned that much shorter
+ * so they always fit the charges.
  */
-export const CAPTURE_RECESS = 3
+export const CAPTURE_ANCHOR_INSET = 3
+export const MIN_CAPTURE_ANCHOR_INSET = 0
+export const MAX_CAPTURE_ANCHOR_INSET = 10
 /** Proposals returned: the best few distinct walls. */
 const PROPOSALS = 3
 /**
@@ -1265,11 +1276,12 @@ export const borderBoxPlanner: CapturePlanner = ({
   charges,
   focus,
   mode = 'balanced',
+  inset = CAPTURE_ANCHOR_INSET,
 }) => {
   const shaped = (wall: ArenaPixel[], candidate: Candidate) =>
     mode === 'safe' ? withPillars(map, team, wall, candidate) : wall
   // Both ends' recesses come out of what the wall itself may cost.
-  const budget = Math.max(0, painters * charges - 2 * CAPTURE_RECESS)
+  const budget = Math.max(0, painters * charges - 2 * inset)
   const unpainted = (wall: readonly ArenaPixel[]) => wall.filter((cell) => !owns(map, team, cell))
   const walls: {
     candidate: Candidate
@@ -1411,7 +1423,7 @@ export const borderBoxPlanner: CapturePlanner = ({
       const crossed = side.slice(0, Math.max(0, first)).reverse()
       return [...crossed, ...along(end === 0 ? from : to, end === 0 ? 1 : -1, cells)]
     }
-    // The `CAPTURE_RECESS` team cells nearest the first pixel painted from an end, deepest first:
+    // The `inset` team cells nearest the first pixel painted from an end, deepest first:
     // the cells the wall crosses before it, and the team's cells deeper along the end's own line,
     // from the border, or past the far side where that leg is empty.
     const recess = (end: readonly ArenaPixel[], line: number): ArenaPixel[] => {
@@ -1419,10 +1431,11 @@ export const borderBoxPlanner: CapturePlanner = ({
       const deeper: ArenaPixel[] = []
       for (let depth = Math.max(border[line] as number, far + 1); depth < map.size; depth++) {
         const pixel = cell(line, depth)
-        if (deeper.length === CAPTURE_RECESS || !owns(map, team, pixel)) break
+        if (deeper.length === inset || !owns(map, team, pixel)) break
         deeper.push(pixel)
       }
-      return [...deeper.reverse(), ...end.slice(0, Math.max(0, first))].slice(-CAPTURE_RECESS)
+      const reached = [...deeper.reverse(), ...end.slice(0, Math.max(0, first))]
+      return inset === 0 ? [] : reached.slice(-inset)
     }
     const key = ({ x, y }: ArenaPixel) => y * map.size + x
     const recessA = recess(wall, from)
@@ -1432,7 +1445,12 @@ export const borderBoxPlanner: CapturePlanner = ({
       .reverse()
     const open = [...recessA, ...unpainted(wall), ...recessB]
     const guardZones = guardZonesNear(near, guards, map.size)
-    return { lines: pairLines(open, painters, charges), wall: open, guardZones }
+    return {
+      lines: pairLines(open, painters, charges),
+      wall: open,
+      recess: [recessA.length, recessB.length],
+      guardZones,
+    }
   })
 }
 

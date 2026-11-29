@@ -37,6 +37,8 @@ export interface PlanRequest {
    */
   readonly focus?: ArenaPixel
   readonly mode: CapturePlanMode
+  /** Cells each wall end reaches into the team's territory: the lobby's `captureAnchorInset`. */
+  readonly inset: number
   /** A wall the host drew, as flat world coordinates, and how the lobby would cut it now. */
   readonly drawn?: {
     readonly pixels: readonly number[]
@@ -53,6 +55,8 @@ export interface PlannedProposal {
   readonly pixels: number
   /** The wall's pixels to paint from anchor A to anchor B, as flat world coordinates. */
   readonly wall: readonly number[]
+  /** How many of `wall`'s cells each end's recess holds, A then B. */
+  readonly recess: readonly [number, number]
   /** Each guard's zone, likewise. */
   readonly guardZones: readonly (readonly number[])[]
   readonly area: RegionShapePixels | null
@@ -103,6 +107,7 @@ const drawnProposal = (
   map: TerritoryMap,
   team: TerritoryTeam,
   guards: number,
+  inset: number,
   { pixels, painters, distribution }: NonNullable<PlanRequest['drawn']>,
 ): PlannedProposal => {
   const drawn: ArenaPixel[] = []
@@ -111,7 +116,7 @@ const drawnProposal = (
     if (local !== null) drawn.push(local)
   }
   const charges = MAX_CAPTURE_LINE_PIXELS
-  const plan = drawnWall({ map, team, drawn, painters, guards, distribution, charges })
+  const plan = drawnWall({ map, team, drawn, painters, guards, distribution, charges, inset })
   const { outcome } = plan
   const wall = toWorld(plan.wall)
   return {
@@ -119,6 +124,7 @@ const drawnProposal = (
     gained: outcome.gained,
     pixels: outcome.painted + outcome.refused,
     wall,
+    recess: plan.recess,
     guardZones: plan.guardZones.map(toWorld),
     area: enclosedArea(map, team, [wall], outcome.map),
     own: true,
@@ -138,6 +144,7 @@ export const planProposals = async ({
   guards,
   focus,
   mode,
+  inset,
   drawn,
 }: PlanRequest): Promise<PlannedProposal[]> => {
   const map = territoryMapFromImage(await decodePng(snapshot), PALETTE_RGB)
@@ -145,8 +152,8 @@ export const planProposals = async ({
   const plans =
     focus === undefined
       ? []
-      : borderBoxPlanner({ map, team, painters, guards, charges, focus, mode })
-  const own = drawn === undefined ? [] : [drawnProposal(map, team, guards, drawn)]
+      : borderBoxPlanner({ map, team, painters, guards, charges, focus, mode, inset })
+  const own = drawn === undefined ? [] : [drawnProposal(map, team, guards, inset, drawn)]
   return [
     ...own,
     ...plans.flatMap((plan) => {
@@ -159,6 +166,7 @@ export const planProposals = async ({
           gained: outcome.gained,
           pixels: outcome.painted,
           wall,
+          recess: plan.recess,
           guardZones: plan.guardZones.map(toWorld),
           area: enclosedArea(map, team, [wall], outcome.map),
           own: false,

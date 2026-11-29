@@ -1,7 +1,7 @@
 import type { CaptureDistribution } from './capture-run.js'
 import {
   type ArenaPixel,
-  CAPTURE_RECESS,
+  CAPTURE_ANCHOR_INSET,
   type CaptureOutcome,
   type CapturePlan,
   guardZonesNear,
@@ -27,6 +27,8 @@ export interface DrawnWallRequest {
   readonly distribution: CaptureDistribution
   /** The most pixels one leg holds. */
   readonly charges: number
+  /** Cells each end reaches into the team's territory; `CAPTURE_ANCHOR_INSET` when unset. */
+  readonly inset?: number
 }
 
 export interface DrawnWall extends CapturePlan {
@@ -43,8 +45,8 @@ const SIDES = [
 const AROUND = [...SIDES, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const
 
 /**
- * The host's drawing as a wall from anchor A to anchor B, with each end's `CAPTURE_RECESS` and the
- * guards' zones, cut into legs as the lobby would cut it now and painted leg by leg.
+ * The host's drawing as a wall from anchor A to anchor B, with each end's recess and the guards'
+ * zones, cut into legs as the lobby would cut it now and painted leg by leg.
  *
  * - A pencil steps diagonally, and Wplace takes a pixel only beside the team's territory, so a
  *   diagonal step gets the corner pixel between its two cells.
@@ -53,7 +55,7 @@ const AROUND = [...SIDES, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const
  *   and A is the one `drawn` lists first. Pixels are ordered by how much nearer A they are than
  *   B, along the drawing, so a line reads from A to B and each pixel of a thicker stroke comes
  *   after one beside it nearer its own end.
- * - Each end then reaches `CAPTURE_RECESS` cells into the territory, through drawn cells first,
+ * - Each end then reaches `inset` cells into the territory, through drawn cells first,
  *   else straight on, and each anchor's guards take the team's border cells nearest it.
  *
  * Whatever does not join up shows in `outcome.refused`: a drawing that reaches the territory at
@@ -67,6 +69,7 @@ export const drawnWall = ({
   guards,
   distribution,
   charges,
+  inset = CAPTURE_ANCHOR_INSET,
 }: DrawnWallRequest): DrawnWall => {
   const { size, owner } = map
   const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < size && y < size
@@ -143,14 +146,20 @@ export const drawnWall = ({
     )
     .map(({ cell }) => cell)
 
-  /** The team's cells an end reaches into, nearest first. */
-  const recess = (end: number | undefined, next: number | undefined): number[] => {
+  /** The team's cells an end reaches into, nearest first, none of them `taken` by the other end. */
+  const recess = (
+    end: number | undefined,
+    next: number | undefined,
+    taken: readonly number[] = [],
+  ): number[] => {
     if (end === undefined) return []
     const cells: number[] = []
     let from = end
     let step = next === undefined ? null : end - next
-    while (cells.length < CAPTURE_RECESS) {
-      const options = around(from, SIDES).filter((cell) => ours(cell) && !cells.includes(cell))
+    while (cells.length < inset) {
+      const options = around(from, SIDES).filter(
+        (cell) => ours(cell) && !cells.includes(cell) && !taken.includes(cell),
+      )
       const chosen =
         options.find((cell) => marked.has(cell)) ??
         options.find((cell) => cell - from === step) ??
@@ -163,7 +172,8 @@ export const drawnWall = ({
     return cells
   }
   const recessA = recess(order[0], order[1])
-  const recessB = recess(order.at(-1), order.at(-2)).filter((cell) => !recessA.includes(cell))
+  // B walks around A's recess, so where the two meet, each stays joined to its own end.
+  const recessB = recess(order.at(-1), order.at(-2), recessA)
   const wall = [...recessA.reverse(), ...order, ...recessB].map(pixel)
 
   /** The team's border cells nearest an end, from the cells beside it, its recess first. */
@@ -191,5 +201,11 @@ export const drawnWall = ({
   const needed = Math.ceil(wall.length / charges)
   const legs = distribution === 'even' ? Math.max(painters, needed) : Math.max(1, needed)
   const lines = pairLines(wall, legs, charges)
-  return { wall, lines, guardZones, outcome: simulateCapture(map, team, { lines }) }
+  return {
+    wall,
+    recess: [recessA.length, recessB.length],
+    lines,
+    guardZones,
+    outcome: simulateCapture(map, team, { lines }),
+  }
 }

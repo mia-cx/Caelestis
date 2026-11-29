@@ -1,11 +1,11 @@
 import {
   type ArenaPixel,
   arenaToWorld,
-  CAPTURE_RECESS,
   type CaptureRun,
   captureGuardCount,
   captureLines,
   capturePainterCount,
+  captureRecess,
   type PresenceRect,
   type RegionShapePixels,
   simulateCapture,
@@ -168,13 +168,15 @@ export const caterpillarFrames = (path: readonly Pixel[], line: readonly Pixel[]
 
 /**
  * The wall cells nearest each anchor a guard holds, anchor first: from either end of the locked
- * wall, its recess and then `depth` cells more. One guard holds both anchors; with more, they
- * alternate A, B, A, B.
+ * wall, that end's recess and then `depth` cells more. One guard holds both anchors; with more,
+ * they alternate A, B, A, B.
  */
 const heldEnds = (run: CaptureRun, index: number, depth: number): Pixel[][] => {
   const wall = linePixels(run.wall ?? [])
-  const cells = CAPTURE_RECESS + depth
-  const ends = [wall.slice(0, cells), wall.slice(-cells).reverse()].filter((end) => end.length > 0)
+  const [a, b] = captureRecess(run)
+  const ends = [wall.slice(0, a + depth), wall.slice(-(b + depth)).reverse()].filter(
+    (end) => end.length > 0,
+  )
   const guard = index - capturePainterCount(run)
   return captureGuardCount(run) === 1 ? ends : ends.slice(guard % 2, (guard % 2) + 1)
 }

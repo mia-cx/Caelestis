@@ -3,8 +3,8 @@ import {
   type ArenaPixel,
   arenaToWorld,
   borderBoxPlanner,
+  CAPTURE_ANCHOR_INSET,
   CAPTURE_PLAN_MODES,
-  CAPTURE_RECESS,
   type CapturePlan,
   type CapturePlanMode,
   chamferWall,
@@ -63,7 +63,7 @@ const greenWhere = (size: number, own: (x: number, y: number) => boolean): Terri
  */
 const expectZonesBesideAnchors = (map: TerritoryMap, plan: CapturePlan): void => {
   plan.guardZones.forEach((zone, k) => {
-    const start = plan.lines[k % 2]?.[CAPTURE_RECESS] as ArenaPixel
+    const start = plan.lines[k % 2]?.[CAPTURE_ANCHOR_INSET] as ArenaPixel
     const first = zone[0] as ArenaPixel
     expect(Math.abs(first.x - start.x) + Math.abs(first.y - start.y)).toBe(1)
     for (const { x, y } of zone) expect(map.owner[y * map.size + x]).toBe(GREEN)
@@ -90,9 +90,9 @@ describe('borderBoxPlanner', () => {
     const outcome = simulateCapture(map, GREEN, plan)
     // The whole budget, both ends' recesses held already.
     expect(plan.lines.flat()).toHaveLength(120)
-    expect(outcome).toMatchObject({ painted: 120 - 2 * CAPTURE_RECESS, refused: 0 })
+    expect(outcome).toMatchObject({ painted: 120 - 2 * CAPTURE_ANCHOR_INSET, refused: 0 })
     // Legs that end on one line put both anchors on one row or column; these share neither.
-    const [a, b] = plan.lines.map((line) => line[CAPTURE_RECESS] as ArenaPixel)
+    const [a, b] = plan.lines.map((line) => line[CAPTURE_ANCHOR_INSET] as ArenaPixel)
     if (a === undefined || b === undefined) throw new Error('Expected two lines')
     expect(a.x === b.x || a.y === b.y).toBe(false)
     // A box with equal legs L and far side W, 2L + W = budget, wins at most budget² / 8 plus its
@@ -107,18 +107,44 @@ describe('borderBoxPlanner', () => {
     if (plan === undefined) throw new Error('Expected a plan')
     const [lineA] = plan.lines
     if (lineA === undefined) throw new Error('Expected a line')
-    for (const { x, y } of lineA.slice(0, CAPTURE_RECESS))
+    for (const { x, y } of lineA.slice(0, CAPTURE_ANCHOR_INSET))
       expect(map.owner[y * 200 + x]).toBe(GREEN)
     // An enemy takes the border pixel the first pixel painted from anchor A was to touch.
-    const cut = lineA[CAPTURE_RECESS - 1] as ArenaPixel
+    const cut = lineA[CAPTURE_ANCHOR_INSET - 1] as ArenaPixel
     const bitten = { size: 200, owner: map.owner.slice() }
     bitten.owner[cut.y * 200 + cut.x] = NO_TEAM
     // Without the recess, that pixel touches nothing; with it, the painter paints the cut back first.
-    const bare = { lines: [lineA.slice(CAPTURE_RECESS, CAPTURE_RECESS + 1)] }
+    const bare = { lines: [lineA.slice(CAPTURE_ANCHOR_INSET, CAPTURE_ANCHOR_INSET + 1)] }
     expect(simulateCapture(bitten, GREEN, bare).refused).toBe(1)
     expect(simulateCapture(bitten, GREEN, plan)).toMatchObject({ refused: 0 })
     expect(simulateCapture(bitten, GREEN, plan).gained).toBeGreaterThan(0)
   })
+
+  it.each([0, 8])(
+    'reaches %i cells in at each anchor and pays for them from the budget',
+    (inset) => {
+      const map = greenWhere(200, (x, y) => y >= (x < 100 ? 70 : 120))
+      const [plan] = borderBoxPlanner({
+        map,
+        team: GREEN,
+        painters: 2,
+        guards: 0,
+        charges: 60,
+        inset,
+      })
+      if (plan === undefined) throw new Error('Expected a plan')
+      const green = ({ x, y }: ArenaPixel) => map.owner[y * 200 + x] === GREEN
+      // Each first line starts with exactly `inset` of Green's cells, then paints.
+      for (const line of plan.lines.slice(0, 2)) {
+        expect(line.slice(0, inset).every(green)).toBe(true)
+        expect(green(line[inset] as ArenaPixel)).toBe(false)
+      }
+      expect(simulateCapture(map, GREEN, plan)).toMatchObject({
+        painted: 120 - 2 * inset,
+        refused: 0,
+      })
+    },
+  )
 
   it('gives each of many guards their own zone, alternating between the anchors', () => {
     const map = greenWhere(200, (x, y) => y >= (x < 100 ? 70 : 120))
@@ -204,7 +230,7 @@ describe('borderBoxPlanner', () => {
     expect(plan.lines.flat().some(({ y }) => y === SIZE - 1)).toBe(true)
     // The specks are not painted again: past the anchors' recesses, every cell is still to paint.
     plan.lines.forEach((line, k) => {
-      for (const { x, y } of line.slice(k < 2 ? CAPTURE_RECESS : 0))
+      for (const { x, y } of line.slice(k < 2 ? CAPTURE_ANCHOR_INSET : 0))
         expect(map.owner[y * SIZE + x]).not.toBe(GREEN)
     })
     expect(simulateCapture(map, GREEN, plan).refused).toBe(0)
