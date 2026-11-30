@@ -51,6 +51,8 @@ export const STATUS_SHARD_METHODS = [
   'closeCredential',
   'readIngestTimings',
   'registerPresenceSurface',
+  'registerPresenceRoom',
+  'applyPresenceBans',
 ] as const
 
 /** One season's coordinator, in process or behind a Durable Object stub. */

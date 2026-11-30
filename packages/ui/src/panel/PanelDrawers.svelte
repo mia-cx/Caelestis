@@ -103,9 +103,9 @@
                         <Icon name="flyTo" size="1rem" />
                       </Button>
                     {/if}
-                    {#if player.canBan}
-                      <Button label={`Ban ${player.name}`} size="compact" kind="danger-ghost" onclick={() => onIntent({ type: 'presence-ban', key: player.key })}>Ban<span class="hidden">{` ${player.name}`}</span></Button>
-                    {/if}
+                    {#each player.banScopes ?? [] as scope (scope)}
+                      <Button label={`Ban ${player.name} from ${scope}`} size="compact" kind="danger-ghost" onclick={() => onIntent({ type: 'presence-ban', key: player.key, scope })}>Ban<span class="hidden">{` ${player.name}`}</span> from {scope}</Button>
+                    {/each}
                   </span>
                 </li>
               {/each}
@@ -121,10 +121,10 @@
                       <strong>{banned.name}</strong>
                       <small>#{banned.userId}</small>
                     </span>
-                    {#if banned.server}<span class="player-activity">{banned.server}</span>{/if}
+                    <span class="player-activity">from {banned.scope}{#if banned.server}{` · ${banned.server}`}{/if}</span>
                   </span>
                   <span class="player-actions">
-                    <Button label={`Unban ${banned.name}`} size="compact" kind="ghost" onclick={() => onIntent({ type: 'presence-unban', key: banned.key })}>Unban<span class="hidden">{` ${banned.name}`}</span></Button>
+                    <Button label={`Unban ${banned.name} from ${banned.scope}`} size="compact" kind="ghost" onclick={() => onIntent({ type: 'presence-unban', key: banned.key })}>Unban<span class="hidden">{` ${banned.name} from ${banned.scope}`}</span></Button>
                   </span>
                 </li>
               {/each}

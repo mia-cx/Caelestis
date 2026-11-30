@@ -56,6 +56,8 @@ export interface ServerInfo {
   readonly capturePainters?: number
   /** On an event server, present when a host can open a private lobby (`CaptureRun.code`). */
   readonly capturePrivate?: 1
+  /** Present when an administrator can ban a painter from the whole server, not only the room. */
+  readonly presenceServerBans?: 1
   /** Accepts bounded paint-part transfers on live protocol v2. */
   readonly livePaintParts?: 1
   /** Canonical `https://discord.gg/<code>` the public home page offers as a join action. */

@@ -127,6 +127,7 @@ export const ARCHIVE_TABLES: readonly ArchiveTable[] = [
   describe(schema.workActivity),
   describe(schema.workRegions),
   describe(schema.workRegionDeletions),
+  describe(schema.presenceBans),
 ]
 
 /** One pass over a table: its rows, or its deferred references once every row exists. */

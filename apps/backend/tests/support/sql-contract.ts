@@ -365,3 +365,27 @@ export const runRegionRenewalContract = async (sql: SqlStore) => {
   }
   return outcomes
 }
+
+export const serverBanContractExpected = [
+  { wplaceUserId: 9_001, displayName: 'First name', browsers: ['first', 'second'] },
+] as const
+
+/**
+ * Ban one account, then add two browsers to it at once, then ban it again with no browser and
+ * with one it has, through any adapter. The first ban's name and time stay.
+ */
+export const runServerBanContract = async (sql: SqlStore) => {
+  const ban = { wplaceUserId: 9_001, displayName: 'First name', at: 1 }
+  await sql.addServerBan(ban)
+  await Promise.all([
+    sql.addServerBan({ ...ban, at: 2, browserHash: 'first' }),
+    sql.addServerBan({ ...ban, displayName: 'Later name', at: 2, browserHash: 'second' }),
+  ])
+  await sql.addServerBan({ ...ban, at: 3 })
+  await sql.addServerBan({ ...ban, browserHash: 'first' })
+  return (await sql.listServerBans()).map(({ wplaceUserId, displayName, browsers }) => ({
+    wplaceUserId,
+    displayName,
+    browsers: [...browsers].sort(),
+  }))
+}

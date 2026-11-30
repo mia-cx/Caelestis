@@ -444,7 +444,9 @@ it("bans a painter's account and browser at an administrator's word, until they 
     expect([admin.readyState, alt.readyState]).toEqual([1, 1])
     send(admin, { type: 'presence-ban', sessionId: sessionIdOf(2) })
     await vi.waitFor(() => expect(spy.readyState).toBe(3))
-    expect(bans()).toEqual([{ wplaceUserId: 2, displayName: 'Painter 2', at: expect.any(Number) }])
+    expect(bans()).toEqual([
+      { wplaceUserId: 2, displayName: 'Painter 2', at: expect.any(Number), scope: 'event' },
+    ])
     // Neither the account from another browser nor another account from that browser on a new
     // token gets in. An administrator's credential still does.
     expect((await coordinator.connect(rejoin(2, 9))).status).toBe(403)
@@ -453,6 +455,31 @@ it("bans a painter's account and browser at an administrator's word, until they 
     send(admin, { type: 'presence-unban', wplaceUserId: 2 })
     await vi.waitFor(() => expect(bans()).toEqual([]))
     expect((await coordinator.connect(rejoin(9, 2))).status).not.toBe(403)
+  } finally {
+    await store.close()
+  }
+})
+
+it('bans by account alone between sockets restored from before browser hashes', async () => {
+  const restored = (index: number, credentialScope = 'report') => {
+    const socket = session(index, { x: 0, y: 0 }, Date.now())
+    const { browserHash: _, ...held } = socket.deserializeAttachment() as Record<string, unknown>
+    socket.serializeAttachment({ ...held, credentialScope })
+    return socket
+  }
+  const admin = restored(1, 'admin')
+  const spy = restored(2)
+  const bystander = restored(3)
+  const { store, coordinator } = await openRoom([admin, spy, bystander], { eventServer: true })
+  try {
+    coordinator.webSocketMessage(
+      admin,
+      JSON.stringify({ type: 'presence-ban', sessionId: sessionIdOf(2) }),
+    )
+    await vi.waitFor(() => expect(spy.readyState).toBe(3))
+    expect(bystander.readyState).toBe(1)
+    // A new browser of the bystander's is no more banned than the bystander.
+    expect((await coordinator.connect(rejoin(3, 3))).status).not.toBe(403)
   } finally {
     await store.close()
   }

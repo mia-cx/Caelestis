@@ -63,11 +63,16 @@ The Painters drawer lists people near your viewport. Its online total can includ
 
 ### Ban a painter
 
-Connected with an administrator token, you see **Ban** beside each painter in the Painters drawer. Banning blocks the painter's Wplace account and the browser it connected from, so their other accounts in that browser are blocked too. Neither can connect to that server's presence again. While they're banned, they see no one's viewport, draft or capture lobby on it. Their open connection ends at once.
+Connected with an administrator token, you see a ban button beside each painter in the Painters drawer. Banning blocks the painter's Wplace account and the browser it connected from, so their other accounts in that browser are blocked too. While they're banned, they see no one's viewport, draft or capture lobby where the ban holds. Their open connections there end at once. A ban never revokes a token, since painters share them.
 
-You can also right-click a painter's viewport on the map. The menu lists every painter whose viewport or draft is under the pointer; point at one for **Fly to** and **Ban from server**.
+There are two kinds of ban:
 
-Banned painters are listed under **Banned** in the same drawer. **Unban** lets them connect again. An administrator token always connects, so you can lift a ban even from a banned browser.
+- **Ban from event** keeps the painter off the event's canvas. It's offered only on an event server.
+- **Ban from server** keeps the painter off every canvas of that server, in every season, and also closes the server's live template updates to their browser.
+
+You can also right-click a painter's viewport on the map. The menu lists every painter whose viewport or draft is under the pointer; point at one for **Fly to** and the bans you can give them. A right-drag rotates the map as usual.
+
+Banned painters are listed under **Banned** in the same drawer, each with the kind of ban. **Unban** lets them connect again. An administrator token always connects, so you can lift a ban even from a banned browser.
 
 [Sharing settings](Settings-and-shortcuts#sharing-and-painters) let you control viewports and claims separately.
 

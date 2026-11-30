@@ -374,7 +374,7 @@ const handlePanelIntent = (panel: PanelHost, intent: PanelIntent): void => {
       flyToPainter(intent.key)
       break
     case 'presence-ban':
-      banRow(intent.key)
+      banRow(intent.key, intent.scope)
       break
     case 'presence-unban':
       unbanRow(intent.key)

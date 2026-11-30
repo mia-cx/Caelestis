@@ -12,18 +12,27 @@
     readonly intent?: PainterMenuIntent
   }
 
+  const BAN_LABELS = { event: 'Ban from event', server: 'Ban from server' } as const
+
   const menu = $derived<ContextMenuModel<Item> | undefined>(
     model && {
       id: model.id,
       x: model.x,
       y: model.y,
-      items: model.painters.map(({ key, name, userId, colour }) => ({
+      items: model.painters.map(({ key, name, userId, colour, banScopes }) => ({
         id: key,
         label: `${name} #${userId}`,
         colour,
         children: [
           { id: 'fly', label: 'Fly to', icon: 'flyTo', intent: { type: 'fly', key } },
-          { id: 'ban', label: 'Ban from server', icon: 'ban', group: 'moderate', danger: true, intent: { type: 'ban', key } },
+          ...banScopes.map((scope): Item => ({
+            id: `ban-${scope}`,
+            label: BAN_LABELS[scope],
+            icon: 'ban',
+            group: 'moderate',
+            danger: true,
+            intent: { type: 'ban', key, scope },
+          })),
         ],
       })),
     },

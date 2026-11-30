@@ -26,8 +26,8 @@ const model = {
   x: 40,
   y: 40,
   painters: [
-    { key: 'session-ada', name: 'Ada', userId: 1, colour: 'red' },
-    { key: 'session-bea', name: 'Bea', userId: 2, colour: 'blue' },
+    { key: 'session-ada', name: 'Ada', userId: 1, colour: 'red', banScopes: ['event', 'server'] },
+    { key: 'session-bea', name: 'Bea', userId: 2, colour: 'blue', banScopes: ['server'] },
   ],
 } satisfies PainterMenuModel
 
@@ -84,6 +84,7 @@ describe('the painter menu an administrator opens on the map', () => {
     expect(opened.label).toBe('Ada #1')
     expect(opened.items.map((item) => item.textContent?.trim())).toEqual([
       'Fly to',
+      'Ban from event',
       'Ban from server',
     ])
     expect(ada!.getAttribute('aria-expanded')).toBe('true')
@@ -119,7 +120,7 @@ describe('the painter menu an administrator opens on the map', () => {
     flushSync()
     expect(actions(target).label).toBe('Ada #1')
     actions(target).items[1]!.click()
-    expect(intents).toEqual([{ type: 'ban', key: 'session-ada' }])
+    expect(intents).toEqual([{ type: 'ban', key: 'session-ada', scope: 'event' }])
 
     // Resting on Bea switches to her actions.
     hover(bea!)
@@ -128,8 +129,19 @@ describe('the painter menu an administrator opens on the map', () => {
     expect(actions(target).label).toBe('Bea #2')
     actions(target).items[0]!.click()
     expect(intents).toEqual([
-      { type: 'ban', key: 'session-ada' },
+      { type: 'ban', key: 'session-ada', scope: 'event' },
       { type: 'fly', key: 'session-bea' },
     ])
+  })
+
+  it('opens nothing for a row the pointer brushes on its way out', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { target } = await render()
+    const [ada] = painters(target)
+    hover(ada!)
+    ada!.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }))
+    vi.runAllTimers()
+    flushSync()
+    expect(actions(target).items).toEqual([])
   })
 })

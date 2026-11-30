@@ -15,6 +15,7 @@ import {
   PRESENCE_STALE_MS,
   PRESENCE_TICK_MS,
   type PresenceBan,
+  type PresenceBanScope,
   type PresenceDraft,
   type PresencePeer,
   type PresenceRect,
@@ -39,6 +40,13 @@ import { createLiveSessionFence, type LiveHost, type LiveSocket } from '../live/
 import type { IngestTimingSnapshot, IngestTimings } from '../metrics/ingest-timing.js'
 import { ownedRegionIds, type RegionOwner, type RegionStore } from '../work/region-store.js'
 import {
+  BANNED_CLOSE,
+  BANNED_REASON,
+  browserHashes,
+  type PresenceBanStore,
+  type StoredPresenceBan,
+} from './ban-store.js'
+import {
   applyCaptureEvent,
   type CaptureSeatOwner,
   captureStartLog,
@@ -51,9 +59,11 @@ import {
 } from './capture.js'
 import { presenceRectWithinSurface } from './geometry.js'
 import { PeerGrid } from './peer-grid.js'
-import type { PresenceConnection, PresenceRoomId } from './port.js'
+import type { PresenceConnection, PresenceRoomId, ServerBanRoutes } from './port.js'
 
-interface Attachment extends PresenceConnection {
+interface Attachment extends Omit<PresenceConnection, 'browserHash'> {
+  /** Absent on a socket attached before browser hashes, which hibernation can keep past a deploy. */
+  readonly browserHash?: string
   readonly sessionId: string
   readonly viewport: PresenceRect | null
   readonly draftRect: PresenceRect | null
@@ -171,31 +181,45 @@ interface UsagePainter {
   readonly autoPaint?: true
 }
 
-/**
- * A painter an administrator banned: their Wplace account and every browser it connected from
- * when banned, by `browserHash`, so neither connects to the room again.
- */
-interface StoredBan extends PresenceBan {
-  readonly browsers: readonly string[]
-}
-/** The room's bans, in the room's own storage, so a ban needs no database migration. */
+/** The room's own (`event`) bans, in the room's storage. Server bans live in SQL. */
 const BANS_KEY = 'bans'
-/** Close code for a session whose painter or browser was banned. */
-const BANNED_CLOSE = 4003
-const BANNED_REASON = 'banned from this server'
 
 /**
  * Whether a connection's painter or browser is banned. An administrator's credential never is, so
- * an administrator can always connect and lift a ban.
+ * an administrator can always connect and lift a ban. A socket without a browser hash matches by
+ * its painter alone.
  */
 const isBanned = (
-  bans: readonly StoredBan[],
-  { painter, browserHash, credentialScope }: PresenceConnection,
+  bans: readonly StoredPresenceBan[],
+  {
+    painter,
+    browserHash,
+    credentialScope,
+  }: Pick<Attachment, 'painter' | 'browserHash' | 'credentialScope'>,
 ): boolean =>
   !satisfiesScope(credentialScope, 'admin') &&
   bans.some(
-    (ban) => ban.wplaceUserId === painter.wplaceUserId || ban.browsers.includes(browserHash),
+    (ban) =>
+      ban.wplaceUserId === painter.wplaceUserId ||
+      (browserHash !== undefined && ban.browsers.includes(browserHash)),
   )
+
+/** `held`, or a new ban, of `target`'s painter, with `target`'s browser added when it has one. */
+const banOf = (
+  held: StoredPresenceBan | undefined,
+  { painter, browserHash }: Pick<Attachment, 'painter' | 'browserHash'>,
+): StoredPresenceBan => ({
+  wplaceUserId: painter.wplaceUserId,
+  displayName: held?.displayName ?? painter.displayName,
+  at: held?.at ?? Date.now(),
+  browsers: [
+    ...new Set([...(held?.browsers ?? []), ...(browserHash === undefined ? [] : [browserHash])]),
+  ],
+})
+
+/** The list an administrator sees, without the browser hashes. */
+const listed = (bans: readonly StoredPresenceBan[], scope: PresenceBanScope): PresenceBan[] =>
+  bans.map(({ wplaceUserId, displayName, at }) => ({ wplaceUserId, displayName, at, scope }))
 
 /** The first userscript that never clicks Paint at a capture slot. */
 const HAND_PAINT_VERSION = [1, 8, 14] as const
@@ -261,14 +285,18 @@ export class PresenceCoordinator<Client> {
   /** Each private lobby member's lobby as the last tick selected peers by (`privateCaptures`). */
   private privateSeen = new Map<string, string>()
   /** This room's bans, read once and kept as they are written. */
-  private bans: Promise<readonly StoredBan[]> | null = null
+  private bans: Promise<readonly StoredPresenceBan[]> | null = null
+  /** This room's record with its status shard, made once per process (`ServerBanRoutes.register`). */
+  private registered: Promise<void> | null = null
+  /** Whether this instance checked its restored sessions against server bans (`resume`). */
+  private resumed = false
   /** This room's usage salt, read or made once. */
   private usageSalt: Promise<string> | null = null
 
   constructor(
     private readonly state: PresenceHost<Client>,
     private readonly room: PresenceRoomId,
-    private readonly sql: AccessTokenStore & { readonly regions: RegionStore },
+    private readonly sql: AccessTokenStore & PresenceBanStore & { readonly regions: RegionStore },
     /** This room's own collector, as a Durable Object's isolate gives each room. */
     private readonly timings: IngestTimings,
     /**
@@ -281,6 +309,8 @@ export class PresenceCoordinator<Client> {
      * drafts within each team only (admins see every team), and takes no quick claims.
      */
     private readonly eventServer = false,
+    /** How a server ban reaches every room. Without routes, as in tests, the room is alone. */
+    private readonly serverBans?: ServerBanRoutes,
   ) {}
 
   readIngestTimings(reset: boolean): IngestTimingSnapshot {
@@ -316,8 +346,16 @@ export class PresenceCoordinator<Client> {
     })
   }
 
-  private readBans(): Promise<readonly StoredBan[]> {
-    this.bans ??= this.state.storage.get<readonly StoredBan[]>(BANS_KEY).then((bans) => bans ?? [])
+  /**
+   * The room's own bans. Bans stored before missing browser hashes were refused may hold an
+   * undefined one, which is dropped here so it never matches a socket without a hash.
+   */
+  private readBans(): Promise<readonly StoredPresenceBan[]> {
+    this.bans ??= this.state.storage
+      .get<readonly StoredPresenceBan[]>(BANS_KEY)
+      .then((bans) =>
+        (bans ?? []).map((ban) => ({ ...ban, browsers: browserHashes(ban.browsers) })),
+      )
     return this.bans
   }
 
@@ -325,7 +363,9 @@ export class PresenceCoordinator<Client> {
    * Store the room's bans after `change`, drop every open session they now cover, and tell the
    * administrators connected. Changes run one after another, each on the last one's list.
    */
-  private changeBans(change: (bans: readonly StoredBan[]) => readonly StoredBan[]): void {
+  private changeBans(
+    change: (bans: readonly StoredPresenceBan[]) => readonly StoredPresenceBan[],
+  ): void {
     const previous = this.readBans()
     const next = previous.then(async (bans) => {
       const updated = change(bans)
@@ -333,7 +373,7 @@ export class PresenceCoordinator<Client> {
       await this.state.storage.put(BANS_KEY, updated)
       for (const session of this.sessionsOpen())
         if (isBanned(updated, session.held)) this.close(session.socket, BANNED_CLOSE, BANNED_REASON)
-      this.sendBans(updated)
+      await this.sendBans(updated)
       return updated
     })
     // A failed write keeps the list as it was, so the next change starts from what is stored.
@@ -341,14 +381,85 @@ export class PresenceCoordinator<Client> {
     this.state.waitUntil(next)
   }
 
-  /** The ban list, to every connected administrator, or to `only`. */
-  private sendBans(bans: readonly StoredBan[], only?: LiveSession): void {
+  /**
+   * Store a server ban change, then have every room apply the server's bans. Each room reads them
+   * from SQL, so no room needs this one's view.
+   */
+  private changeServerBans(change: () => Promise<void>): void {
+    this.state.waitUntil(
+      change()
+        .then(() =>
+          this.serverBans === undefined ? this.applyServerBans() : this.serverBans.spread(),
+        )
+        .catch((error) => console.error('presence server ban failed', error)),
+    )
+  }
+
+  /** Record this room with its status shard once, so a server ban reaches it while it hibernates. */
+  private registerRoom(): Promise<void> {
+    if (this.serverBans === undefined) return Promise.resolve()
+    this.registered ??= this.serverBans.register()
+    const registered = this.registered
+    registered.catch(() => {
+      if (this.registered === registered) this.registered = null
+    })
+    return registered
+  }
+
+  /**
+   * Once per instance, on its first connection, message or alarm: record the room, then close the
+   * sessions it restored that a server ban already covers. A room woken after a deploy holds sockets
+   * admitted before rooms were recorded, so no ban reached it until now.
+   */
+  private resume(): void {
+    if (this.resumed || this.serverBans === undefined) return
+    this.resumed = true
+    this.state.waitUntil(
+      this.registerRoom()
+        .then(() => this.applyServerBans())
+        .catch((error) => {
+          this.resumed = false
+          console.error('presence room resume failed', error)
+        }),
+    )
+  }
+
+  /**
+   * Close every session the server's bans now cover, and send its administrators both lists. Fenced
+   * against admission, so a session admitted on the list before the change is closed too.
+   */
+  async applyServerBans(): Promise<void> {
+    const server = await this.sql.listServerBans()
+    await this.sessions.revoke(() => {
+      for (const { socket, held } of this.sessionsOpen())
+        if (isBanned(server, held)) this.close(socket, BANNED_CLOSE, BANNED_REASON)
+    })
+    await this.sendBans(await this.readBans(), server)
+  }
+
+  /** The room's and the server's bans, to every connected administrator, or to `only`. */
+  private async sendBans(
+    room: readonly StoredPresenceBan[],
+    server?: readonly StoredPresenceBan[],
+    only?: LiveSession,
+  ): Promise<void> {
+    const admins = (only === undefined ? this.sessionsOpen() : [only]).filter((session) =>
+      satisfiesScope(session.held.credentialScope, 'admin'),
+    )
+    if (admins.length === 0) return
+    let serverBans = server
+    try {
+      serverBans ??= await this.sql.listServerBans()
+    } catch (error) {
+      // A list without the server's bans would show them lifted; the next change sends both.
+      console.error('presence ban list failed', error)
+      return
+    }
     const event: PresenceServerEvent = {
       type: 'presence-bans',
-      bans: bans.map(({ wplaceUserId, displayName, at }) => ({ wplaceUserId, displayName, at })),
+      bans: [...listed(room, 'event'), ...listed(serverBans, 'server')],
     }
-    for (const session of only === undefined ? this.sessionsOpen() : [only])
-      if (satisfiesScope(session.held.credentialScope, 'admin')) this.send(session, event)
+    for (const session of admins) this.send(session, event)
   }
 
   /**
@@ -651,6 +762,7 @@ export class PresenceCoordinator<Client> {
 
   /** Expire idle sessions after hibernation and schedule the next stale sweep. */
   async alarm(): Promise<void> {
+    this.resume()
     const expiry = await this.state.storage.get<RegionExpiry>('region-expiry')
     if (expiry?.at != null && expiry.at <= Date.now()) await this.publishRegions()
     await this.tick()
@@ -910,6 +1022,7 @@ export class PresenceCoordinator<Client> {
     let mismatch = false
     let banned = false
     let regions: readonly RegionClaim[] = []
+    this.resume()
     const pair = await this.sessions.attach(
       async () => {
         const open = this.sessionsOpen()
@@ -918,7 +1031,11 @@ export class PresenceCoordinator<Client> {
           open.filter(({ held }) => held.clientHash === clientHash).length >=
             MAX_PRESENCE_SUBSCRIBERS_PER_CLIENT
         if (capacity) return false
-        banned = isBanned(await this.readBans(), connection)
+        // Before the server's bans are read, so a server ban stored after it finds this room.
+        await this.registerRoom()
+        banned =
+          isBanned(await this.readBans(), connection) ||
+          isBanned(await this.sql.listServerBans(), connection)
         if (banned) return false
         if (connection.revocable) {
           // Before the credential check, so a revocation that lands after it finds this room.
@@ -984,7 +1101,10 @@ export class PresenceCoordinator<Client> {
         )
         // An administrator sees who is banned from the start.
         if (satisfiesScope(credentialScope, 'admin'))
-          this.sendBans(await this.readBans(), { socket: pair.server, held: attachment })
+          await this.sendBans(await this.readBans(), undefined, {
+            socket: pair.server,
+            held: attachment,
+          })
         // Capture lobbies reach the session once it reports its team.
         this.dirty.add(sessionId)
         this.armTick()
@@ -1008,6 +1128,7 @@ export class PresenceCoordinator<Client> {
   }
 
   webSocketMessage(socket: LiveSocket, message: string | ArrayBuffer): void {
+    this.resume()
     const attachment = attachmentOf(socket)
     if (attachment === null) {
       this.close(socket, 1011, 'presence session lost')
@@ -1044,13 +1165,17 @@ export class PresenceCoordinator<Client> {
     }
     if (event.type === 'presence-ban' || event.type === 'presence-unban') {
       if (!satisfiesScope(attachment.credentialScope, 'admin')) return
+      // A client before scopes bans from the room, as it did then.
+      const scope = event.scope ?? 'event'
       if (event.type === 'presence-unban') {
         const { wplaceUserId } = event
-        this.changeBans((bans) =>
-          bans.some((ban) => ban.wplaceUserId === wplaceUserId)
-            ? bans.filter((ban) => ban.wplaceUserId !== wplaceUserId)
-            : bans,
-        )
+        if (scope === 'server') this.changeServerBans(() => this.sql.deleteServerBan(wplaceUserId))
+        else
+          this.changeBans((bans) =>
+            bans.some((ban) => ban.wplaceUserId === wplaceUserId)
+              ? bans.filter((ban) => ban.wplaceUserId !== wplaceUserId)
+              : bans,
+          )
         return
       }
       // Never oneself, by this session, another of one's own accounts, or one's own browser.
@@ -1058,20 +1183,26 @@ export class PresenceCoordinator<Client> {
       if (
         target === undefined ||
         target.held.painter.wplaceUserId === attachment.painter.wplaceUserId ||
-        target.held.browserHash === attachment.browserHash
+        (target.held.browserHash !== undefined &&
+          target.held.browserHash === attachment.browserHash)
       )
         return
-      const { painter, browserHash } = target.held
-      this.changeBans((bans) => {
-        const held = bans.find((ban) => ban.wplaceUserId === painter.wplaceUserId)
-        const ban: StoredBan = {
-          wplaceUserId: painter.wplaceUserId,
-          displayName: held?.displayName ?? painter.displayName,
-          at: held?.at ?? Date.now(),
-          browsers: [...new Set([...(held?.browsers ?? []), browserHash])],
-        }
-        return [...bans.filter((other) => other !== held), ban]
-      })
+      const id = target.held.painter.wplaceUserId
+      if (scope === 'server') {
+        const { painter, browserHash } = target.held
+        this.changeServerBans(() =>
+          this.sql.addServerBan({
+            wplaceUserId: id,
+            displayName: painter.displayName,
+            at: Date.now(),
+            ...(browserHash === undefined ? {} : { browserHash }),
+          }),
+        )
+      } else
+        this.changeBans((bans) => {
+          const held = bans.find((ban) => ban.wplaceUserId === id)
+          return [...bans.filter((other) => other !== held), banOf(held, target.held)]
+        })
       return
     }
     // Capture runs and their clock sync exist only on an event server.
@@ -1218,7 +1349,7 @@ export class PresenceCoordinator<Client> {
   }
 
   /** The open sessions admission counts against the room's capacity. */
-  occupants(): readonly PresenceConnection[] {
+  occupants(): readonly Omit<PresenceConnection, 'browserHash'>[] {
     return this.sessionsOpen().map(({ held }) => held)
   }
 

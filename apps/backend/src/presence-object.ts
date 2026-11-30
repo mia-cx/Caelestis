@@ -4,7 +4,7 @@ import { receivePresence } from './adapters/cloudflare/live-connect.js'
 import { durableLiveHost } from './adapters/cloudflare/live-host.js'
 import { IngestTimings } from './metrics/ingest-timing.js'
 import { PresenceCoordinator } from './presence/coordinator.js'
-import { parsePresenceRoomName } from './presence/port.js'
+import { parsePresenceRoomName, shardServerBanRoutes } from './presence/port.js'
 
 type Coordinator = PresenceCoordinator<WebSocket>
 
@@ -14,6 +14,7 @@ export class PresenceObject extends forwardingObject<Coordinator>()([
   'readIngestTimings',
   'publishRegions',
   'closeCredential',
+  'applyServerBans',
   'alarm',
   'webSocketMessage',
   'webSocketClose',
@@ -25,13 +26,15 @@ export class PresenceObject extends forwardingObject<Coordinator>()([
     const room = parsePresenceRoomName(ctx.id.name ?? '')
     if (room === null) throw new Error(`Presence room name ${ctx.id.name} names no room`)
     const { stores, statusShard } = cloudflareBindings(env)
+    const config = cloudflareConfig(env)
     this.target = new PresenceCoordinator(
       durableLiveHost(ctx, 'presence'),
       room,
       stores.sql,
       new IngestTimings(),
       (tokenHash) => statusShard(room.season).registerPresenceSurface(tokenHash, room.surface),
-      cloudflareConfig(env).eventServer,
+      config.eventServer,
+      shardServerBanRoutes(room, statusShard, config.season),
     )
   }
   override fetch(request: Request) {

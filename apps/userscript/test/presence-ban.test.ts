@@ -19,8 +19,16 @@ afterEach(() => {
   FakeWebSocket.instances = []
 })
 
-it("bans a painter listed in the drawer by that server's own session id", async () => {
-  const { presence, socket, dispose: leave } = await connectPresence({ scope: 'admin' })
+it("bans a painter listed in the drawer by that server's own session id, from the event or the server", async () => {
+  const {
+    presence,
+    socket,
+    dispose: leave,
+  } = await connectPresence({
+    scope: 'admin',
+    capture: 1,
+    presenceServerBans: 1,
+  })
   dispose = leave
   const rect = { x: 0, y: 0, w: 100, h: 100 }
   const painter = { wplaceUserId: 7, displayName: 'Spy' }
@@ -33,16 +41,69 @@ it("bans a painter listed in the drawer by that server's own session id", async 
     ],
     remove: [],
   })
+  // The drawer and the map list merged keys, not the server's own session ids.
   const listed = presence.presenceView().peers.map(({ sessionId }) => sessionId)
-  expect(listed.every(presence.canBanPainter)).toBe(true)
+  expect(listed.map(presence.banScopes)).toEqual([
+    ['event', 'server'],
+    ['event', 'server'],
+  ])
 
-  for (const sessionId of listed) presence.banPainter(sessionId)
+  const [first, second] = listed
+  presence.banPainter(first!, 'event')
+  presence.banPainter(second!, 'server')
   await vi.advanceTimersByTimeAsync(1_000)
   const bans = socket.sent
-    .map((data) => JSON.parse(data) as { type: string; sessionId?: string })
+    .map((data) => JSON.parse(data) as { type: string; sessionId?: string; scope?: string })
     .filter(({ type }) => type === 'presence-ban')
-    .map(({ sessionId }) => sessionId)
-  expect(bans.sort()).toEqual(['b'.repeat(16), 'c'.repeat(16)])
+    .map(({ sessionId, scope }) => `${scope} ${sessionId}`)
+  expect(bans.sort()).toEqual([`event ${'b'.repeat(16)}`, `server ${'c'.repeat(16)}`])
+})
+
+it('offers only a server ban on a server that runs no event', async () => {
+  const {
+    presence,
+    socket,
+    dispose: leave,
+  } = await connectPresence({
+    scope: 'admin',
+    presenceServerBans: 1,
+  })
+  dispose = leave
+  socket.receive({
+    type: 'presence-delta',
+    online: 2,
+    upsert: [
+      {
+        sessionId: 'b'.repeat(16),
+        painter: { wplaceUserId: 7, displayName: 'Spy' },
+        viewport: { x: 0, y: 0, w: 100, h: 100 },
+        draft: null,
+      },
+    ],
+    remove: [],
+  })
+  const [peer] = presence.presenceView().peers
+  expect(presence.banScopes(peer!.sessionId)).toEqual(['server'])
+})
+
+it('offers only the event ban on an event server whose backend predates server bans', async () => {
+  const { presence, socket, dispose: leave } = await connectPresence({ scope: 'admin', capture: 1 })
+  dispose = leave
+  socket.receive({
+    type: 'presence-delta',
+    online: 2,
+    upsert: [
+      {
+        sessionId: 'b'.repeat(16),
+        painter: { wplaceUserId: 7, displayName: 'Spy' },
+        viewport: { x: 0, y: 0, w: 100, h: 100 },
+        draft: null,
+      },
+    ],
+    remove: [],
+  })
+  const [peer] = presence.presenceView().peers
+  expect(presence.banScopes(peer!.sessionId)).toEqual(['event'])
 })
 
 it('offers no ban where this tab is not an administrator', async () => {

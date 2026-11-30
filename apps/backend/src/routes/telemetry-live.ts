@@ -180,6 +180,13 @@ export const createTelemetryLiveRoutes = (
       const anonymous = isAnonymous(caller)
       const clientHash = anonymous ? await clientHashOf(c, caller) : caller.tokenHash
       if (clientHash === null) return c.json({ error: INVALID_CLIENT_ID }, 400)
+      // A browser banned from the server gets no live channel either; its tokens stay, as others
+      // share them. Clients before 1.13 name their browser only when anonymous.
+      const clientId = c.req.query('clientId')
+      const browserHash =
+        clientId !== undefined && isUuidV7(clientId)
+          ? await hashToken(`browser\u0000${clientId}`)
+          : undefined
       const metricClient = metricClientOf(c)
       return liveSync.connect(
         {
@@ -188,6 +195,7 @@ export const createTelemetryLiveRoutes = (
           credentialScope: caller.scope,
           tokenHash: caller.tokenHash,
           clientHash,
+          ...(browserHash === undefined ? {} : { browserHash }),
           anonymous,
           revocable: caller.token !== null,
           lastRevision,
