@@ -39,6 +39,7 @@ import {
   MAX_CAPTURE_PAINTERS,
   maxCaptureGuards,
   NARROW_CAPTURE_BOUNDS,
+  normaliseCaptureCode,
   normaliseCaptureSettings,
   PALETTE_RGB,
   packBits,
@@ -123,6 +124,8 @@ const HELD_MAP_MS = 30_000
 const WATCH_GRACE_MS = 3_000
 /** How often a member's drafted count is re-read and the countdown redrawn. */
 const TICK_MS = 100
+/** How long a code typed to join a private lobby has for its lobby to arrive. */
+const CODE_ANSWER_MS = 4_000
 /** How long the card stays on "done" after the last slot before it may be closed. */
 const DONE_AFTER_MS = 3_000
 /** Room to schedule a cue that is due now, so Web Audio does not drop it as already past. */
@@ -1484,6 +1487,7 @@ const model = (view: Shown | null): CaptureRunModel | null => {
         : null,
     turns: run === null ? 0 : captureSteps(run),
     startsAt: phase === 'countdown' && startAt !== null ? startAt - performance.timeOrigin : null,
+    code: run?.code ?? null,
     ...(status === undefined ? {} : { message: status }),
   }
 }
@@ -1499,6 +1503,7 @@ const serversOf = (views: readonly Shown[]): CaptureRunModel['servers'] =>
       id: view.server.url,
       name: currentLabel(view),
       canOpen: view.canWrite,
+      canOpenPrivate: view.canWrite && view.server.info?.capturePrivate === 1,
       lobbies: view.runs
         .map((run) => ({
           id: run.id,
@@ -1584,7 +1589,13 @@ const handleIntent = (intent: CaptureRunIntent): void => {
             const most = boundsOn(chosen.server).painters
             const painters = Math.min(saved.painters, most)
             const guards = Math.min(saved.guards, most)
-            sendCapture(chosen.server, { type: 'capture-new', ...saved, painters, guards })
+            sendCapture(chosen.server, {
+              type: 'capture-new',
+              ...saved,
+              painters,
+              guards,
+              ...(intent.private === true ? { private: true } : {}),
+            })
           }
         })
         .catch(() => {
@@ -1608,6 +1619,25 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       syncCaptureClock(chosen.server)
       break
     }
+    case 'join-code': {
+      const chosen = eventViews().find((shown) => shown.server.url === intent.server)
+      const code = normaliseCaptureCode(intent.code)
+      if (chosen === undefined || code === null) break
+      primeCaptureAudio()
+      sendCapture(chosen.server, { type: 'capture-join-code', code })
+      syncCaptureClock(chosen.server)
+      // A code that joins nothing gets no answer: say so once the lobby would have arrived.
+      setTimeout(() => {
+        const after = eventViews().find((shown) => shown.server.url === intent.server)
+        if (after?.run != null) return
+        message = 'No private lobby has that code.'
+        render()
+      }, CODE_ANSWER_MS)
+      break
+    }
+    case 'new-code':
+      sendCapture(server, { type: 'capture-code' })
+      break
     case 'leave':
       sendCapture(server, { type: 'capture-leave' })
       break

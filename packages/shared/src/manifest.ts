@@ -54,6 +54,8 @@ export interface ServerInfo {
    * backend 1.9, which plans for 16.
    */
   readonly capturePainters?: number
+  /** On an event server, present when a host can open a private lobby (`CaptureRun.code`). */
+  readonly capturePrivate?: 1
   /** Accepts bounded paint-part transfers on live protocol v2. */
   readonly livePaintParts?: 1
   /** Canonical `https://discord.gg/<code>` the public home page offers as a join action. */

@@ -290,3 +290,52 @@ it('routes revocation only to a room that admitted the credential', async () => 
     await store.close()
   }
 })
+
+it("shows a private lobby's members only to each other, and its list only to them", async () => {
+  const placed = (index: number, x: number) => {
+    const socket = session(index, { x, y: 0 }, Date.now())
+    socket.serializeAttachment({ ...(socket.deserializeAttachment() as object), team: 0 })
+    return socket
+  }
+  const [host, guest, outsider] = [placed(1, 0), placed(2, 10), placed(3, 20)]
+  const { store, coordinator } = await openRoom([host, guest, outsider], { eventServer: true })
+  const id = (index: number) => String(index).padStart(16, '0')
+  const lobbies = (socket: Socket) =>
+    socket.events.flatMap((event) => (event.type === 'capture-runs' ? [event.runs] : []))
+  /** The peers a socket was last told it sees, from its ready and every delta since. */
+  const sees = (socket: Socket) => {
+    const seen = new Set<string>()
+    for (const event of socket.events) {
+      if (event.type === 'presence-ready') for (const peer of event.peers) seen.add(peer.sessionId)
+      if (event.type !== 'presence-delta') continue
+      for (const peer of event.upsert) seen.add(peer.sessionId)
+      for (const removed of event.remove) seen.delete(removed)
+    }
+    return [...seen].sort()
+  }
+  try {
+    await coordinator.alarm()
+    expect(sees(outsider)).toEqual([id(1), id(2)])
+    const send = (socket: Socket, event: object) =>
+      coordinator.webSocketMessage(socket, JSON.stringify(event))
+    send(host, { type: 'capture-new', painters: 3, staggerMs: 500, private: true })
+    await vi.waitFor(() => expect(lobbies(host).at(-1)?.[0]?.code).toMatch(/^[A-Z]{6}$/))
+    const code = lobbies(host).at(-1)?.[0]?.code
+    // Its id goes to nobody outside it, so joining by id joins nothing.
+    expect(lobbies(guest).flat()).toEqual([])
+    send(guest, { type: 'capture-join-code', code })
+    await vi.waitFor(() => expect(lobbies(guest).at(-1)?.[0]?.members).toHaveLength(2))
+    await coordinator.alarm()
+    expect(sees(guest)).toEqual([id(1), id(3)])
+    expect(sees(host)).toEqual([id(2), id(3)])
+    expect(sees(outsider)).toEqual([])
+    expect(lobbies(outsider).flat()).toEqual([])
+    // Out of the lobby, the guest is everyone's to see again.
+    send(guest, { type: 'capture-leave' })
+    await vi.waitFor(() => expect(lobbies(guest).at(-1)).toEqual([]))
+    await coordinator.alarm()
+    expect(sees(outsider)).toEqual([id(2)])
+  } finally {
+    await store.close()
+  }
+})

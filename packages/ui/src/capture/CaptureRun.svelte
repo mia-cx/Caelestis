@@ -8,6 +8,7 @@
     MIN_CAPTURE_ANCHOR_INSET,
     MIN_CAPTURE_LEAD_MS,
     MIN_CAPTURE_STAGGER_MS,
+    normaliseCaptureCode,
     type CapturePlanMode,
   } from '@caelestis/shared'
   import { tick } from 'svelte'
@@ -335,6 +336,9 @@
   })
 
   /** The host's settings fold away to their values; open while they set up a lobby. */
+  /** What the painter has typed into each server's code field, by server. */
+  let codes = $state<Record<string, string>>({})
+
   let settingsOpen = $state(false)
   const guards = (n: number): string => `${n} ${n === 1 ? 'guard' : 'guards'}`
   const settingsSummary = $derived([
@@ -431,11 +435,29 @@
           {#if server.canOpen}
             <div class="actions">
               <Button label="New lobby" kind={open > 0 ? 'default' : 'primary'} size="small" onclick={() => onIntent({ type: 'open', server: server.id })}>New lobby{#if model.named}<span class="hidden">{` on ${server.name}`}</span>{/if}</Button>
+              {#if server.canOpenPrivate}<Button label="New private lobby" size="small" onclick={() => onIntent({ type: 'open', server: server.id, private: true })}>New private lobby{#if model.named}<span class="hidden">{` on ${server.name}`}</span>{/if}</Button>{/if}
             </div>
+          {/if}
+          {#if server.canOpenPrivate}
+            {@const typed = codes[server.id] ?? ''}
+            <form class="code-join" onsubmit={(event) => { event.preventDefault(); const code = normaliseCaptureCode(typed); if (code !== null) onIntent({ type: 'join-code', server: server.id, code }) }}>
+              <input class="caelestis-field" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="Code" aria-label={model.named ? `Private lobby code on ${server.name}` : 'Private lobby code'} value={typed} oninput={(event) => (codes = { ...codes, [server.id]: event.currentTarget.value })} />
+              <Button label="Join" size="small" type="submit" disabled={normaliseCaptureCode(typed) === null}>Join<span class="hidden">{' private lobby'}</span></Button>
+            </form>
           {/if}
         </div>
       {/each}
     {:else}
+      {#if model.code !== null}
+        <div class="code-share">
+          <span class="plan">
+            <span class="plan-label">Private lobby</span>
+            <span class="plan-stats">Code <span class="code">{model.code}</span></span>
+          </span>
+          <Button label="Copy code" kind="ghost" size="compact" onclick={() => void navigator.clipboard?.writeText(model.code ?? '')}>Copy<span class="hidden">{' code'}</span></Button>
+          {#if model.canRun && gathering}<Button label="New code" kind="ghost" size="compact" onclick={() => onIntent({ type: 'new-code' })} />{/if}
+        </div>
+      {/if}
       {#if model.canRun && gathering}
         <div class="settings">
           <button type="button" class="disclosure" aria-expanded={settingsOpen} aria-controls="capture-run-settings" onclick={() => (settingsOpen = !settingsOpen)}>
@@ -805,7 +827,10 @@
   .steps { display: flex; flex-direction: column; gap: 0.375rem; margin: 0; padding-inline-start: 1.25rem; }
   .steps li::marker { color: var(--caelestis-muted-text); font-variant-numeric: tabular-nums; }
 
-  footer, .actions, .plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
+  footer, .actions, .plan-actions, .code-join, .code-share { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
+  .code-join input { inline-size: 6.5rem; text-transform: uppercase; letter-spacing: 0.08em; }
+  .code-share .plan { flex: 1 1 auto; }
+  .code { font-variant-numeric: tabular-nums; letter-spacing: 0.08em; font-weight: 600; }
   .server { display: flex; flex-direction: column; gap: 0.5rem; }
   /* Each server's lobbies under its name, a rule between one server and the next. */
   .server + .server { padding-block-start: 0.5rem; border-block-start: 1px solid var(--caelestis-border); }

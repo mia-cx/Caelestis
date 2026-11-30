@@ -56,6 +56,24 @@ export const MAX_CAPTURE_LINE_PIXELS = 60
 export const MAX_CAPTURE_WALL_PIXELS = 8_192
 /** The longest `covered` a member reports: a bit for each pixel of the largest wall, in base64. */
 export const MAX_CAPTURE_COVERAGE_LENGTH = Math.ceil(Math.ceil(MAX_CAPTURE_WALL_PIXELS / 8) / 3) * 4
+/**
+ * A private lobby's code: its host shares it, and only someone who types it joins. The server makes
+ * it from letters that never read as digits, so it is easy to say aloud and type on a phone.
+ */
+export const CAPTURE_CODE_LENGTH = 6
+export const CAPTURE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+const CAPTURE_CODE = new RegExp(`^[${CAPTURE_CODE_ALPHABET}]{${CAPTURE_CODE_LENGTH}}$`)
+
+/** Whether `value` is a private lobby's code, as the server makes them. */
+export const isCaptureCode = (value: unknown): value is string =>
+  typeof value === 'string' && CAPTURE_CODE.test(value)
+
+/** A code as a painter typed it: spaces and dashes dropped, in capitals. Null when it can't be one. */
+export const normaliseCaptureCode = (typed: string): string | null => {
+  const code = typed.replace(/[\s-]/g, '').toUpperCase()
+  return isCaptureCode(code) ? code : null
+}
+
 /** Members in one lobby: everyone a room can hold. */
 export const MAX_CAPTURE_MEMBERS = MAX_PRESENCE_SUBSCRIBERS
 /** Default time between consecutive steps, long enough for the previous paint to land. */
@@ -238,6 +256,12 @@ export interface CaptureRun {
    */
   readonly centre?: number
   /**
+   * A private lobby's code. Only those in it, painting, waiting or watching, are sent it, and its
+   * members' viewports and drafts reach only them; others join it with the code alone
+   * (`capture-join-code`). Missing on an open lobby.
+   */
+  readonly code?: string
+  /**
    * Counts every re-cut of the members' legs. A draft report names the lobby and cut it measured,
    * so one sent before a re-cut, or from a lobby the painter has since left, never counts.
    */
@@ -346,12 +370,18 @@ export type CaptureClientEvent =
       readonly distribution?: CaptureDistribution
       readonly waitForReady?: boolean
       readonly anchorInset?: number
+      /** Open it private, with a code: see `CaptureRun.code`. A server that predates it drops it. */
+      readonly private?: boolean
     }
   /** Paint in lobby `run`: join it, or from watching it, join as anyone new would. */
   | { readonly type: 'capture-join'; readonly run: string }
   /** Watch lobby `run`: from outside it, or by stepping back from a place in it. */
   | { readonly type: 'capture-watch'; readonly run: string }
   | { readonly type: 'capture-leave' }
+  /** Join the private lobby with this code, as `capture-join` joins an open one. */
+  | { readonly type: 'capture-join-code'; readonly code: string }
+  /** The host gives their private lobby a new code; the old one joins nobody after. */
+  | { readonly type: 'capture-code' }
   /**
    * Whoever runs the lobby acts on another member: `capture-kick` takes them out of the lobby,
    * `capture-sideline` moves a painter to watching, and `capture-host` makes a painter the host.
@@ -933,6 +963,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     recess,
     gained,
     centre,
+    code,
     cut,
     waiting,
     watching,
@@ -969,6 +1000,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     !(recess === undefined || isRecess(recess)) ||
     !(gained === undefined || isSafeInteger(gained)) ||
     !(centre === undefined || isSafeInteger(centre)) ||
+    !(code === undefined || isCaptureCode(code)) ||
     !isSafeInteger(cut) ||
     !(waitForReady === undefined || waitForReady === true) ||
     !(
@@ -1008,6 +1040,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     ...(recess === undefined ? {} : { recess }),
     ...(gained === undefined ? {} : { gained }),
     ...(centre === undefined ? {} : { centre }),
+    ...(code === undefined ? {} : { code }),
     cut,
     ...(waiting === undefined ? {} : { waiting }),
     ...(watching === undefined ? {} : { watching }),

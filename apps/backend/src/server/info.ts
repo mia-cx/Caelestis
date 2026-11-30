@@ -7,6 +7,7 @@ import type { ServerAssetRecord, ServerSettings } from './store.js'
 export const EVENT_CAPABILITIES = {
   capture: 1,
   capturePainters: MAX_CAPTURE_PAINTERS,
+  capturePrivate: 1,
 } as const satisfies Partial<ServerInfo>
 
 /** What `/server` and every manifest say about this deployment before operator settings apply. */

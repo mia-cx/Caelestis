@@ -33,6 +33,8 @@ export interface ServerInfo {
   readonly capture?: 1
   /** On an event server, the most painters a capture lobby plans for; missing before 1.9. */
   readonly capturePainters?: number
+  /** On an event server, present when a host can open a private lobby. */
+  readonly capturePrivate?: 1
   readonly livePaintParts?: 1
   /** Public presentation an admin configured. See `@caelestis/shared` server branding. */
   readonly discordInviteUrl?: string
@@ -191,6 +193,7 @@ export const parseServerInfo = (value: unknown): ServerInfo | null => {
     ...(Number.isSafeInteger(value.capturePainters) && (value.capturePainters as number) > 0
       ? { capturePainters: value.capturePainters as number }
       : {}),
+    ...(value.capturePrivate === 1 ? { capturePrivate: 1 as const } : {}),
     ...(value.livePaintParts === 1 ? { livePaintParts: 1 as const } : {}),
     ...parseServerVersion(value),
     ...parseServerPresentation(value),

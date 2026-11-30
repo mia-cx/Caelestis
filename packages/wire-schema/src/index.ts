@@ -1,5 +1,7 @@
 import type * as Shared from '@caelestis/shared'
 import {
+  CAPTURE_CODE_ALPHABET,
+  CAPTURE_CODE_LENGTH,
   CAPTURE_LEAD_STEP_MS,
   CAPTURE_STAGGER_STEP_MS,
   isCompactCaptureLine,
@@ -263,6 +265,10 @@ const CaptureLead = integerBetween(MIN_CAPTURE_LEAD_MS, MAX_CAPTURE_LEAD_MS).che
 const CaptureAnchorInset = integerBetween(MIN_CAPTURE_ANCHOR_INSET, MAX_CAPTURE_ANCHOR_INSET)
 /** How many of a locked wall's cells each end's recess holds, A then B. */
 const CaptureRecess = Schema.Tuple([CaptureAnchorInset, CaptureAnchorInset])
+/** A private lobby's code, as the server makes them. */
+const CaptureCode = Schema.String.check(
+  Schema.isPattern(new RegExp(`^[${CAPTURE_CODE_ALPHABET}]{${CAPTURE_CODE_LENGTH}}$`)),
+)
 /** The territory a locked wall gains: at most the whole arena. */
 const CaptureGained = integerBetween(0, TERRITORY_ARENA.size ** 2)
 
@@ -334,6 +340,8 @@ export const CaptureRun = Schema.Struct({
   // wall and from tabs that predate them.
   gained: Schema.optionalKey(CaptureGained),
   centre: Schema.optionalKey(CaptureGained),
+  // A private lobby's code; only those in it are sent the lobby at all.
+  code: Schema.optionalKey(CaptureCode),
   cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
 }).pipe(
   Schema.check(
@@ -372,8 +380,13 @@ export const PresenceClientEvent = Schema.Union([
     distribution: Schema.optionalKey(CaptureSettings.distribution),
     waitForReady: Schema.optionalKey(Schema.Boolean),
     anchorInset: Schema.optionalKey(CaptureAnchorInset),
+    // A server that predates it drops the key and opens an open lobby, so tabs offer it only
+    // where the server says `capturePrivate`.
+    private: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({ type: Schema.Literal('capture-join'), run: Identifier }),
+  Schema.Struct({ type: Schema.Literal('capture-join-code'), code: CaptureCode }),
+  Schema.Struct({ type: Schema.Literal('capture-code') }),
   Schema.Struct({ type: Schema.Literal('capture-watch'), run: Identifier }),
   Schema.Struct({ type: Schema.Literal('capture-leave') }),
   Schema.Struct({ type: Schema.Literal('capture-kick'), member: PresenceSessionId }),
@@ -680,6 +693,7 @@ export const ServerInfo = Schema.Struct({
   presence: Schema.optionalKey(Schema.Literal(1)),
   capture: Schema.optionalKey(Schema.Literal(1)),
   capturePainters: Schema.optionalKey(integerBetween(1, MAX_CAPTURE_PAINTERS)),
+  capturePrivate: Schema.optionalKey(Schema.Literal(1)),
   livePaintParts: Schema.optionalKey(Schema.Literal(1)),
   discordInviteUrl: Schema.optionalKey(DiscordInviteUrl),
   version: Schema.optionalKey(boundedString(64)),

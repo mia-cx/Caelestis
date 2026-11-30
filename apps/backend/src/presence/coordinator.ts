@@ -44,6 +44,7 @@ import {
   connectedCaptures,
   leaveCaptures,
   newlyStarted,
+  privateCaptureSessions,
   reseatCaptures,
   sentCaptures,
 } from './capture.js'
@@ -269,6 +270,13 @@ export class PresenceCoordinator<Client> {
     return queued
   }
 
+  /** Every open team's private lobby members, each to their lobby's id (`privateCaptureSessions`). */
+  private async privateCaptures(open: readonly LiveSession[]): Promise<Map<string, string>> {
+    const teams = new Set(open.flatMap(({ held }) => (held.team === undefined ? [] : [held.team])))
+    const runs = await Promise.all([...teams].map((team) => this.captureRuns(team)))
+    return privateCaptureSessions(runs.flat())
+  }
+
   /**
    * Apply one change to a team's lobbies, close those with no connected member, store them, and
    * send them to that team's sessions if changed.
@@ -311,17 +319,33 @@ export class PresenceCoordinator<Client> {
       else await this.state.storage.put(captureKey(team), updated)
       for (const run of newlyStarted(runs, updated))
         console.info(JSON.stringify(captureStartLog(run)))
-      const encode = (wide: boolean) =>
-        JSON.stringify({
-          type: 'capture-runs',
-          runs: sentCaptures(updated, wide),
-        } satisfies PresenceServerEvent)
-      const payloads = { wide: encode(true), narrow: encode(false) }
+      // Whoever joined or left a private lobby is seen by different sessions from now on.
+      const before = privateCaptureSessions(runs)
+      const after = privateCaptureSessions(updated)
+      const moved = [...new Set([...before.keys(), ...after.keys()])].filter(
+        (sessionId) => before.get(sessionId) !== after.get(sessionId),
+      )
+      for (const sessionId of moved) this.dirty.add(sessionId)
+      if (moved.length > 0) this.armTick()
+      // One payload per kind of tab and private lobby: those in one also get it.
+      const payloads = new Map<string, string>()
+      const payloadFor = (held: Attachment) => {
+        const wide = held.captureWide === true
+        const key = `${wide}:${after.get(held.sessionId) ?? ''}`
+        let payload = payloads.get(key)
+        if (payload === undefined) {
+          payload = JSON.stringify({
+            type: 'capture-runs',
+            runs: sentCaptures(updated, wide, held.sessionId),
+          } satisfies PresenceServerEvent)
+          payloads.set(key, payload)
+        }
+        return payload
+      }
       // Recipients are read after the write: a session that switched team meanwhile has already
       // been sent its new team's lobbies and must not get these.
       for (const { socket, held } of this.sessionsOpen())
-        if (held.team === team)
-          this.sendEncoded(socket, held.captureWide === true ? payloads.wide : payloads.narrow)
+        if (held.team === team) this.sendEncoded(socket, payloadFor(held))
       return updated
     })
     // A failed write keeps the run as it was, so the next change starts from what is stored.
@@ -591,6 +615,12 @@ export class PresenceCoordinator<Client> {
         }
         // The reads above let updates and closes land; select from the attachments as they are now.
         if (recovering || due.size > 0) open = this.sessionsOpen()
+        // Each private lobby's members, whose viewports and drafts reach only each other.
+        const privateOf = this.eventServer ? await this.privateCaptures(open) : new Map()
+        const seen = (subscriber: Attachment) => (peer: PresencePeer) => {
+          const lobby = privateOf.get(peer.sessionId)
+          return lobby === undefined || lobby === privateOf.get(subscriber.sessionId)
+        }
         const dirty = new Set(this.dirty)
         this.dirty.clear()
         const online = open.length
@@ -625,7 +655,8 @@ export class PresenceCoordinator<Client> {
           if (previous !== undefined && dirty.size === 0 && local.onlineSent === online) continue
           const peers = gridFor(subscriber)
           const started = performance.now()
-          const relevant = peers === undefined ? [] : this.relevant(subscriber, peers)
+          const relevant =
+            peers === undefined ? [] : this.relevant(subscriber, peers).filter(seen(subscriber))
           this.timings.record('presence', 'select', performance.now() - started)
           const next = new Set(relevant.map((peer) => peer.sessionId))
           local.sent = next
@@ -991,7 +1022,7 @@ export class PresenceCoordinator<Client> {
         if (socket.readyState !== 1) return
         const held = attachmentOf(socket)
         if (held === null || held.closed || held.team !== team) return
-        const runsFor = sentCaptures(runs, held.captureWide === true)
+        const runsFor = sentCaptures(runs, held.captureWide === true, held.sessionId)
         this.send({ socket, held }, { type: 'capture-runs', runs: runsFor })
       })
     }
