@@ -222,6 +222,7 @@ export const openNodeRuntime = async (
                 room,
                 (season): Pick<StatusShard, 'registerPresenceRoom' | 'applyPresenceBans'> =>
                   shards.get(season).coordinator,
+                config.season,
               ),
             ),
         ),

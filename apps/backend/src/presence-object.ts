@@ -26,14 +26,15 @@ export class PresenceObject extends forwardingObject<Coordinator>()([
     const room = parsePresenceRoomName(ctx.id.name ?? '')
     if (room === null) throw new Error(`Presence room name ${ctx.id.name} names no room`)
     const { stores, statusShard } = cloudflareBindings(env)
+    const config = cloudflareConfig(env)
     this.target = new PresenceCoordinator(
       durableLiveHost(ctx, 'presence'),
       room,
       stores.sql,
       new IngestTimings(),
       (tokenHash) => statusShard(room.season).registerPresenceSurface(tokenHash, room.surface),
-      cloudflareConfig(env).eventServer,
-      shardServerBanRoutes(room, statusShard),
+      config.eventServer,
+      shardServerBanRoutes(room, statusShard, config.season),
     )
   }
   override fetch(request: Request) {

@@ -59,7 +59,8 @@ export interface ServerBanRoutes {
 
 /**
  * `ServerBanRoutes` over status shards: `room` registers with its own season's, and a ban spreads
- * through every season's up to it, since a room from an earlier season can still hold sockets.
+ * through every season's up to the server's `currentSeason`, since a room from an earlier season
+ * can still hold sockets, and an administrator can still be in one.
  */
 export const shardServerBanRoutes = (
   room: PresenceRoomId,
@@ -67,11 +68,13 @@ export const shardServerBanRoutes = (
     registerPresenceRoom(surface: TemplateSurface): Promise<void>
     applyPresenceBans(): Promise<void>
   },
+  currentSeason: number,
 ): ServerBanRoutes => ({
   register: () => shard(room.season).registerPresenceRoom(room.surface),
   spread: async () => {
+    const seasons = Math.max(room.season, currentSeason) + 1
     await Promise.all(
-      Array.from({ length: room.season + 1 }, (_, season) => shard(season).applyPresenceBans()),
+      Array.from({ length: seasons }, (_, season) => shard(season).applyPresenceBans()),
     )
   },
 })
