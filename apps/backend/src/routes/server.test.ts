@@ -1,8 +1,4 @@
-import {
-  SERVER_ASSET_MAX_BYTES,
-  type ServerAssetKind,
-  sha256Hex,
-} from '@caelestis/shared'
+import { SERVER_ASSET_MAX_BYTES, type ServerAssetKind, sha256Hex } from '@caelestis/shared'
 import { Manifest, ServerInfo } from '@caelestis/wire-schema'
 import { Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
