@@ -241,9 +241,7 @@ function expectedPeers(observer, sessions) {
     [session.viewport, session.draft && quantiseRect(session.draft.rect)].filter(Boolean)
   return sessions
     .filter(
-      (other) =>
-        other !== observer &&
-        rects(other).some((rect) => rectsIntersect(interest, rect)),
+      (other) => other !== observer && rects(other).some((rect) => rectsIntersect(interest, rect)),
     )
     .map((other) => ({
       other,
