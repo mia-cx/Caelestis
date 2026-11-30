@@ -52,6 +52,15 @@ Wplace does not offer a mod API. Every hook here reads or wraps code Wplace wrot
 | Language and translations | [Message catalog](Message-catalog) |
 | Keyboard shortcuts and the paint key | [Keyboard input](Keyboard-input) |
 
+## Build for more than one Wplace mode
+
+The November 2026 Territory Weekend ran a separate arena alongside the world map. The arena's Paint panel had no palette, sent paints over a WebSocket instead of `POST /paint`, and added team-colour layers after Caelestis could already be drawing. A mod that worked on the world map could miss a draft, miss a paint result, or draw beneath the arena tint.
+
+1. **Check the capability where you use it.** Keep Wplace-specific reads in one place. Detect the panel, map or response you need instead of inferring it from another feature. Check both Wplace modes and record the client build and account state you checked. If a hook is missing, leave the rest of the mod running and say which feature is unavailable.
+2. **Keep draft, submission and result separate.** A draft is local, a reply can refuse some of it, and the next map read can still be stale. Test each outcome with recorded or synthetic inputs, including a panel with no palette and a refusal inside a successful reply. Leave every Paint action to the player. See [Reading the paint UI](Reading-the-paint-UI).
+3. **Check layer order again when the map changes.** Choose what your layer belongs above and below. Verify the order with the tint and drafts added before and after your mod, and after a style or map replacement. Check contrast over same-colour art separately: being above the tint does not make a layer legible. See [Map sources and layers](Map-sources-and-layers) and [Finding the map](Finding-the-map).
+4. **Test the handoffs.** Try early and late injection, a reconnect in the same browser, and an older client with a newer server if your mod has one. Keep transient connections separate from durable player state, and use a monotonic clock for elapsed time. Replay a busy room when adding work to each presence tick or map frame.
+
 ## Ground rules
 
 Read Wplace's state, draw on your own layers, and leave the player's input to the player. A mod that paints for the player, or sends input to Wplace's paint controls, breaks Wplace's rules and gets its users flagged. [Anti-cheat](Anti-cheat) lists what Wplace checks.
