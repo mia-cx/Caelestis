@@ -6,6 +6,7 @@ import arrowRight from '@iconify-icons/pixelarticons/arrow-right'
 import blocks from '@iconify-icons/pixelarticons/blocks'
 import brush from '@iconify-icons/pixelarticons/brush'
 import bug from '@iconify-icons/pixelarticons/bug'
+import cancel from '@iconify-icons/pixelarticons/cancel'
 import check from '@iconify-icons/pixelarticons/check'
 import checkboxOn from '@iconify-icons/pixelarticons/checkbox-on'
 import chevronDown from '@iconify-icons/pixelarticons/chevron-down'
@@ -80,6 +81,7 @@ const define = <const Icons extends Record<string, IconData>>(
 export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   add: plus,
   arrowBack: arrowLeft,
+  ban: cancel,
   bug,
   bell: notification,
   caret: arrowRight,
