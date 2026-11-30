@@ -288,6 +288,8 @@ export class PresenceCoordinator<Client> {
   private bans: Promise<readonly StoredPresenceBan[]> | null = null
   /** This room's record with its status shard, made once per process (`ServerBanRoutes.register`). */
   private registered: Promise<void> | null = null
+  /** Whether this instance checked its restored sessions against server bans (`resume`). */
+  private resumed = false
   /** This room's usage salt, read or made once. */
   private usageSalt: Promise<string> | null = null
 
@@ -402,6 +404,24 @@ export class PresenceCoordinator<Client> {
       if (this.registered === registered) this.registered = null
     })
     return registered
+  }
+
+  /**
+   * Once per instance, on its first connection, message or alarm: record the room, then close the
+   * sessions it restored that a server ban already covers. A room woken after a deploy holds sockets
+   * admitted before rooms were recorded, so no ban reached it until now.
+   */
+  private resume(): void {
+    if (this.resumed || this.serverBans === undefined) return
+    this.resumed = true
+    this.state.waitUntil(
+      this.registerRoom()
+        .then(() => this.applyServerBans())
+        .catch((error) => {
+          this.resumed = false
+          console.error('presence room resume failed', error)
+        }),
+    )
   }
 
   /**
@@ -742,6 +762,7 @@ export class PresenceCoordinator<Client> {
 
   /** Expire idle sessions after hibernation and schedule the next stale sweep. */
   async alarm(): Promise<void> {
+    this.resume()
     const expiry = await this.state.storage.get<RegionExpiry>('region-expiry')
     if (expiry?.at != null && expiry.at <= Date.now()) await this.publishRegions()
     await this.tick()
@@ -1001,6 +1022,7 @@ export class PresenceCoordinator<Client> {
     let mismatch = false
     let banned = false
     let regions: readonly RegionClaim[] = []
+    this.resume()
     const pair = await this.sessions.attach(
       async () => {
         const open = this.sessionsOpen()
@@ -1106,6 +1128,7 @@ export class PresenceCoordinator<Client> {
   }
 
   webSocketMessage(socket: LiveSocket, message: string | ArrayBuffer): void {
+    this.resume()
     const attachment = attachmentOf(socket)
     if (attachment === null) {
       this.close(socket, 1011, 'presence session lost')
