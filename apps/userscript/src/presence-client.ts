@@ -1,6 +1,8 @@
 import {
   type CaptureClientEvent,
   type CaptureRun,
+  captureEveryone,
+  captureWatching,
   decodePresenceServerEvent,
   isEventServer,
   liveCredentialProtocol,
@@ -239,7 +241,7 @@ const armHeartbeat = (connection: Connection): void => {
     connection.heartbeatTimer = null
     // The full state goes with the heartbeat, so a server that hibernated and lost this session's
     // draft mask gets it back without any extra message.
-    const draft = canPublish() ? (connection.sent.draft ?? null) : null
+    const draft = effective(connection).draft === null ? null : (connection.sent.draft ?? null)
     const sent =
       draft === null
         ? send(connection, { type: 'presence-heartbeat' })
@@ -276,16 +278,37 @@ const drain = (connection: Connection): void => {
   }, sendWait(connection))
 }
 
-/** What this tab is willing to publish to `connection` right now: the local state, or nothing. */
-const effective = (connection: Connection): typeof local => ({
-  ...(canPublish() ? local : { viewport: null, draft: null }),
-  // A hidden tab is still painting; its quick claims end with the paint session or the tab.
-  // An event server takes none.
-  quickClaims:
-    getState().sharePresence && !isEventServer(connection.server.info) ? local.quickClaims : [],
-  // The team is no presence of its own: a hidden tab still needs its team's capture lobbies.
-  team: local.team,
-})
+/**
+ * Whether this tab is in one of `connection`'s capture lobbies: painting, waiting or watching, and
+ * not marked as having left a place it painted.
+ */
+const inLobby = ({ sessionId, captures }: Connection): boolean =>
+  sessionId !== null &&
+  captures.some(
+    (run) =>
+      captureEveryone(run).some(
+        (member) => member.sessionId === sessionId && member.left !== true,
+      ) || captureWatching(run).some((watcher) => watcher.sessionId === sessionId),
+  )
+
+/**
+ * What this tab is willing to publish to `connection` right now: the local state, or nothing.
+ * While it is in a capture lobby, only that lobby's server hears where it looks and what it
+ * drafts, so another server's teams never see a capture before it lands.
+ */
+const effective = (connection: Connection): typeof local => {
+  const lobby = [...connections.values()].find(inLobby)
+  const shares = canPublish() && (lobby === undefined || lobby === connection)
+  return {
+    ...(shares ? local : { viewport: null, draft: null }),
+    // A hidden tab is still painting; its quick claims end with the paint session or the tab.
+    // An event server takes none.
+    quickClaims:
+      getState().sharePresence && !isEventServer(connection.server.info) ? local.quickClaims : [],
+    // The team is no presence of its own: a hidden tab still needs its team's capture lobbies.
+    team: local.team,
+  }
+}
 
 /**
  * Per channel: what to publish, whether it differs from what was sent, and how long until it may
@@ -427,6 +450,8 @@ const applyServerEvent = (connection: Connection, event: PresenceServerEvent): b
       return true
     case 'capture-runs':
       connection.captures = event.runs
+      // Joining or leaving a lobby here changes what every other server may hear.
+      scheduleAll()
       return false
     case 'clock': {
       // The server answered halfway through the round trip, as near as one trip can tell; the
@@ -583,6 +608,8 @@ const open = (connection: Connection): void => {
     clearTimers(connection)
     connection.peers = new Map()
     changed()
+    // Out of its lobby with the socket: the other servers may hear this tab again.
+    scheduleAll()
     if (isCurrentServerConnection(server) && eligible(server)) scheduleReconnect(connection)
   })
 }
