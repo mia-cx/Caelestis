@@ -69,6 +69,8 @@ export interface StatusLiveConnection extends LiveCredential {
   readonly protocol: LiveSyncProtocol
   /** The client opens with a state vector instead of being told the current revision. */
   readonly stateVector: boolean
+  /** The browser it named, for server bans; absent from a client that names none. */
+  readonly browserHash?: string
 }
 
 /** What a live-sync socket remembers across messages, and across hibernation on Cloudflare. */
@@ -78,6 +80,7 @@ export interface LiveSubscriberAttachment {
   readonly credentialScope?: Scope
   readonly tokenHash: string
   readonly clientHash?: string
+  readonly browserHash?: string
   readonly anonymous?: boolean
   readonly revocable: boolean
   readonly lastRevision: number | null

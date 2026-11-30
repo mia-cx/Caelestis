@@ -59,6 +59,7 @@ import {
 import { type IngestTimingSnapshot, ingestTimings } from '../metrics/ingest-timing.js'
 import { type CacheOutcome, recordLiveTileOfferCacheMetric } from '../metrics/request-metrics.js'
 import type { BlobStore, CounterStore, SqlStore } from '../ports/index.js'
+import { BANNED_CLOSE, BANNED_REASON, isBrowserBanned } from '../presence/ban-store.js'
 import type { PresenceRoom } from '../presence/port.js'
 import {
   type BackendRuntime,
@@ -807,8 +808,22 @@ export class StatusCoordinator<Client> implements StatusShard {
     if ((await this.host.storage.get(key)) === undefined) await this.host.storage.put(key, surface)
   }
 
-  /** Have every presence room of this season apply the server's bans. */
+  /**
+   * Close this season's live subscribers whose browser the server banned, fenced against admission
+   * as revocation is, then have every presence room of this season apply the server's bans.
+   */
   async applyPresenceBans(): Promise<void> {
+    const bans = await this.sql.listServerBans()
+    await this.liveSessions.revoke(() => {
+      for (const { socket, attachment } of this.subscribers()) {
+        if (!isBrowserBanned(bans, attachment)) continue
+        socket.serializeAttachment({
+          ...attachment,
+          revoked: true,
+        } satisfies LiveSubscriberAttachment)
+        socket.close(BANNED_CLOSE, BANNED_REASON)
+      }
+    })
     const rooms = await this.host.storage.list<TemplateSurface>({ prefix: PRESENCE_ROOM_PREFIX })
     await Promise.all(
       [...rooms.values()].map((surface) => this.presenceRoom(surface).applyServerBans()),
@@ -849,6 +864,7 @@ export class StatusCoordinator<Client> implements StatusShard {
     const { scope, tokenHash, clientHash, anonymous, revocable, protocol } = held
     const status = this.readModels.status
     let capacityExceeded = false
+    let banned = false
     const admitted = await this.liveSessions.attach(
       async () => {
         const occupants = this.occupants()
@@ -870,6 +886,11 @@ export class StatusCoordinator<Client> implements StatusShard {
           capacityExceeded = true
           return false
         }
+        banned = isBrowserBanned(
+          held.browserHash === undefined ? [] : await this.sql.listServerBans(),
+          held,
+        )
+        if (banned) return false
         if (!revocable) return true
         const token = await this.sql.readAccessToken(tokenHash)
         return token !== null && (scope === 'public' || token.scope === 'admin')
@@ -883,6 +904,8 @@ export class StatusCoordinator<Client> implements StatusShard {
       })
       return { response, cacheOutcome: 'none' }
     }
+    if (banned)
+      return { response: new Response(BANNED_REASON, { status: 403 }), cacheOutcome: 'none' }
     if (admitted === null) {
       return { response: new Response('Credential revoked', { status: 401 }), cacheOutcome: 'none' }
     }

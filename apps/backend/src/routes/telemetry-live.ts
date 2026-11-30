@@ -7,7 +7,6 @@ import {
   PRESENCE_PROTOCOL_V1,
   parseLiveCredentialProtocol,
   parseWholeNumber,
-  satisfiesScope,
 } from '@caelestis/shared'
 import { Effect, Context as Services } from 'effect'
 import { type Context, Hono } from 'hono'
@@ -23,7 +22,6 @@ import {
   type BackendRuntime,
   LiveSyncService,
   PresenceService,
-  SqlStoreService,
 } from '../runtime/backend-runtime.js'
 import { runBackendHttp } from '../runtime/hono.js'
 import { parseSurface } from './params.js'
@@ -89,7 +87,6 @@ export const createTelemetryLiveRoutes = (
   const routes = new Hono()
   const presence = Services.get(runtime.context, PresenceService)
   const liveSync = Services.get(runtime.context, LiveSyncService)
-  const sql = Services.get(runtime.context, SqlStoreService)
   const isServed = (c: Context): boolean =>
     parseWholeNumber(c.req.query('season')) === currentSeason
 
@@ -186,12 +183,10 @@ export const createTelemetryLiveRoutes = (
       // A browser banned from the server gets no live channel either; its tokens stay, as others
       // share them. Clients before 1.13 name their browser only when anonymous.
       const clientId = c.req.query('clientId')
-      if (clientId !== undefined && isUuidV7(clientId) && !satisfiesScope(caller.scope, 'admin')) {
-        const browserHash = await hashToken(`browser\u0000${clientId}`)
-        const bans = await sql.listServerBans()
-        if (bans.some(({ browsers }) => browsers.includes(browserHash)))
-          return c.json({ error: 'banned from this server' }, 403)
-      }
+      const browserHash =
+        clientId !== undefined && isUuidV7(clientId)
+          ? await hashToken(`browser\u0000${clientId}`)
+          : undefined
       const metricClient = metricClientOf(c)
       return liveSync.connect(
         {
@@ -200,6 +195,7 @@ export const createTelemetryLiveRoutes = (
           credentialScope: caller.scope,
           tokenHash: caller.tokenHash,
           clientHash,
+          ...(browserHash === undefined ? {} : { browserHash }),
           anonymous,
           revocable: caller.token !== null,
           lastRevision,

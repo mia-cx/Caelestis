@@ -14,6 +14,8 @@ import {
   runLeaderboardContract,
   runNodeTemplateContract,
   runRegionRenewalContract,
+  runServerBanContract,
+  serverBanContractExpected,
 } from '../support/sql-contract.js'
 
 const migrationRoot = process.cwd()
@@ -194,6 +196,13 @@ describe('external relational adapter contract', () => {
     await connection.migrate(migrations)
     expect(await runRegionRenewalContract(relationalSqlStore(connection))).toEqual(
       regionRenewalContractExpected,
+    )
+  })
+  it('keeps every browser of an account banned from several at once in the selected real database', async () => {
+    if (connection === undefined) throw new Error('Integration fixture did not open a database')
+    await connection.migrate(migrations)
+    expect(await runServerBanContract(relationalSqlStore(connection))).toEqual(
+      serverBanContractExpected,
     )
   })
   it('migrates and preserves shared persistence boundaries in the selected real database', async () => {

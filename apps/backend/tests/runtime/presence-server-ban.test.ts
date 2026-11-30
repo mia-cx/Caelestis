@@ -141,3 +141,17 @@ it('keeps a painter banned from the server out of every room and the live channe
   await vi.waitFor(() => expect(latestBans(admin.events)).toEqual([]))
   expect((await presence(shared, 2, browser, banner)).outcome).toBe('open')
 })
+
+it('closes the live channel a painter already had open when banned from the server', async () => {
+  const { shared, presence, live } = await start()
+  const admin = await presence(ADMIN, 1, uuidV7())
+  const browser = uuidV7()
+  const painter = await presence(shared, 2, browser)
+  const banned = await live(browser)
+  const other = await live(uuidV7())
+
+  admin.send({ type: 'presence-ban', sessionId: painter.sessionId, scope: 'server' })
+
+  expect(await banned.closed).toBe(4003)
+  expect(other.socket.readyState).toBe(WebSocket.OPEN)
+})

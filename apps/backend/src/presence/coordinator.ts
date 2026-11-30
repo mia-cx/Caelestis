@@ -39,7 +39,13 @@ import { hashToken } from '../auth/tokens.js'
 import { createLiveSessionFence, type LiveHost, type LiveSocket } from '../live/session.js'
 import type { IngestTimingSnapshot, IngestTimings } from '../metrics/ingest-timing.js'
 import { ownedRegionIds, type RegionOwner, type RegionStore } from '../work/region-store.js'
-import { browserHashes, type PresenceBanStore, type StoredPresenceBan } from './ban-store.js'
+import {
+  BANNED_CLOSE,
+  BANNED_REASON,
+  browserHashes,
+  type PresenceBanStore,
+  type StoredPresenceBan,
+} from './ban-store.js'
 import {
   applyCaptureEvent,
   type CaptureSeatOwner,
@@ -177,9 +183,6 @@ interface UsagePainter {
 
 /** The room's own (`event`) bans, in the room's storage. Server bans live in SQL. */
 const BANS_KEY = 'bans'
-/** Close code for a session whose painter or browser was banned. */
-const BANNED_CLOSE = 4003
-const BANNED_REASON = 'banned from this server'
 
 /**
  * Whether a connection's painter or browser is banned. An administrator's credential never is, so
@@ -1162,12 +1165,17 @@ export class PresenceCoordinator<Client> {
       )
         return
       const id = target.held.painter.wplaceUserId
-      if (scope === 'server')
-        this.changeServerBans(async () => {
-          const held = (await this.sql.listServerBans()).find((ban) => ban.wplaceUserId === id)
-          await this.sql.writeServerBan(banOf(held, target.held))
-        })
-      else
+      if (scope === 'server') {
+        const { painter, browserHash } = target.held
+        this.changeServerBans(() =>
+          this.sql.addServerBan({
+            wplaceUserId: id,
+            displayName: painter.displayName,
+            at: Date.now(),
+            ...(browserHash === undefined ? {} : { browserHash }),
+          }),
+        )
+      } else
         this.changeBans((bans) => {
           const held = bans.find((ban) => ban.wplaceUserId === id)
           return [...bans.filter((other) => other !== held), banOf(held, target.held)]

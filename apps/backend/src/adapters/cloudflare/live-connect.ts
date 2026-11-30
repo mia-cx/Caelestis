@@ -167,6 +167,8 @@ export const forwardStatusLive = async (
   headers.set(STATE_VECTOR, flag(connection.stateVector))
   if (connection.lastRevision === null) headers.delete(REVISION)
   else headers.set(REVISION, String(connection.lastRevision))
+  headers.delete(BROWSER_HASH)
+  if (connection.browserHash !== undefined) headers.set(BROWSER_HASH, connection.browserHash)
   return absorbMeasurement(await shard.fetch(new Request(request, { headers })))
 }
 
@@ -177,15 +179,24 @@ const readStatusLive = (headers: Headers): StatusLiveConnection | null => {
   const revision = headers.get(REVISION)
   const lastRevision = revision === null ? null : parseWholeNumber(revision)
   const stateVector = readFlag(headers.get(STATE_VECTOR))
+  const browserHash = headers.get(BROWSER_HASH)
   if (
     credential === null ||
     (scope !== 'public' && scope !== 'admin') ||
     (protocol !== '1' && protocol !== '2') ||
     (revision !== null && lastRevision === null) ||
-    stateVector === null
+    stateVector === null ||
+    (browserHash !== null && !isSha256Hex(browserHash))
   )
     return null
-  return { ...credential, scope, protocol: protocol === '2' ? 2 : 1, lastRevision, stateVector }
+  return {
+    ...credential,
+    scope,
+    protocol: protocol === '2' ? 2 : 1,
+    lastRevision,
+    stateVector,
+    ...(browserHash === null ? {} : { browserHash }),
+  }
 }
 
 /** Object side: admit a forwarded live-sync connection and report the D1 work it took. */
