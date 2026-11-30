@@ -48,7 +48,7 @@ Before the countdown you can choose **Join** on your watcher row or the eye (**W
    | **Countdown** | Allow 3–30 seconds before the first slot. |
    | **Wait for Ready** | Off by default. Turn it on to require **Ready** from painters and guards with a slot. **No Ready button** means that painter’s client cannot report readiness and won’t hold up the start. |
 
-6. Choose **Lock in** beside a proposal. Each wall painter gets a leg of at most 60 pixels. To discard it without ending the lobby, choose **Cancel proposed shape**.
+6. Choose **Lock in** beside a proposal. Each wall painter gets a leg of at most 60 pixels. The lobby's bar shows the proposal's **gains** from then on, through the countdown and after it. To discard it without ending the lobby, choose **Cancel proposed shape**.
 
    ![Locked wall with a pixel counter on each leg, Ready, Cancel proposed shape and Start countdown.](images/capture/locked.png)
 
@@ -118,6 +118,8 @@ Administrators can run any lobby they enter, but the list still shows only their
 
 3. Choose **Ready**. A change of legs or a reconnect that takes over a seat clears its readiness. Once the wall is covered, the host chooses **Start countdown**. With **Wait for Ready** on, each eligible painter must also be ready.
 
+   To call it off, the host chooses **Cancel countdown** before the closing leg is painted. The lobby goes back to before the start: the wall, drafts and Ready stay, and the beeps stop. A countdown started without a shape goes back to no shape.
+
    ![Robin’s Ready state in a locked lobby; Start countdown remains disabled while the wall is incomplete.](images/capture/ready.png)
 
 4. Listen for the opening beep and the ticks at 5, 3, 2 and 1 seconds before **your** slot when time allows. Click **Paint** yourself at zero. If Wplace refuses the pixels, your draft stays; click **Paint** again once the preceding step has landed.
@@ -126,6 +128,12 @@ Administrators can run any lobby they enter, but the list still shows only their
    *Illustration: the cue is for your slot, not necessarily the first slot.*
 
 5. Guards paint at the first step. After the last slot, watch for **Anchor cut** and the three-tone alarm. Repair the line to restore the connection.
+
+6. After the last slot, the card checks Wplace's map each time it refreshes:
+
+   - **Wall not closed** counts the wall pixels your team doesn't hold. Each row shows how much of its leg is painted, so you can see whose is short. With every wall pixel yours, it reads **Your border has a gap between its ends**: an enemy cut the territory behind the wall, so the centre won't fill until you repair it.
+   - **Wall closed** means every wall pixel is yours and Wplace hasn't filled the centre yet. It usually fills on the next refresh.
+   - **Captured** means the wall and its centre are yours.
 
 ## Capture again or leave
 

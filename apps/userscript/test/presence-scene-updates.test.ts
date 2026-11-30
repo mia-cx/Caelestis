@@ -24,9 +24,11 @@ vi.mock('../src/wplace-account.js', () => ({
   loadAccount: async () => undefined,
 }))
 // The planner reads Wplace's territory snapshot; these tests give it the plans it finds instead.
+// A locked wall's centre and gaps are the drawn-wall tests' concern.
 vi.mock('../src/capture-planning.js', () => ({
-  planProposals: async ({ mode }: { mode: string }) => {
-    planner.modes.push(mode)
+  runPlannerJob: async (job: { kind: string; mode?: string }) => {
+    if (job.kind !== 'plan') return new Promise(() => {})
+    planner.modes.push(job.mode ?? '')
     const { plans } = planner
     await planner.held
     return plans
@@ -180,6 +182,7 @@ const planning = async () => {
       y === 50
         ? { rect: { x: 10, y, w: 4, h: 3 }, mask: new Uint8Array(12).fill(1), count: 12 }
         : null,
+    centre: y === 50 ? 12 : 2,
     own: false,
     refused: 0,
   })
@@ -248,7 +251,15 @@ it("locks in a proposal's wall and guard zones for the lobby", async () => {
   ])
   intent({ type: 'lock', id: '10,10:13,10' })
   expect(sent(socket, 'capture-lock')).toEqual([
-    { type: 'capture-lock', wall: top.wall, guardZones: [], anchorInset: 3, recess: [0, 0] },
+    {
+      type: 'capture-lock',
+      wall: top.wall,
+      guardZones: [],
+      anchorInset: 3,
+      recess: [0, 0],
+      gained: 6,
+      centre: 2,
+    },
   ])
 })
 

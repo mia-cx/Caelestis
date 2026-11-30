@@ -65,7 +65,12 @@ const useWall = async (
  * Wplace's territory snapshot: how often it was fetched, and while `held` is set, an answer that
  * waits for it, as a slow network would.
  */
-const network = vi.hoisted(() => ({ snapshots: 0, held: null as Promise<void> | null }))
+const network = vi.hoisted(() => ({
+  snapshots: 0,
+  held: null as Promise<void> | null,
+  /** The map it answers with. */
+  png: new Uint8Array() as Uint8Array<ArrayBufferLike>,
+}))
 /** How far ahead the lobby's clock runs, for the test that lets Wplace's map go stale. */
 const ahead = { ms: 0 }
 /** Where the map is centred, in arena pixels; the view keeps a quarter of the arena either way. */
@@ -114,10 +119,16 @@ afterEach(() => {
 /** Blue, the lobby's team, holds the arena's top 300 rows. */
 const BORDER = 300
 
-const snapshot = async (): Promise<Uint8Array> => {
+/** Blue's map, holding `held` arena pixels too and without `cut` ones. */
+const snapshot = async (
+  held: readonly ArenaPixel[] = [],
+  cut: readonly ArenaPixel[] = [],
+): Promise<Uint8Array> => {
   const { size } = TERRITORY_ARENA
   const indices = new Uint8Array(size * size).fill(TRANSPARENT_INDEX)
   indices.fill(TERRITORY_TEAMS[0].colour, 0, BORDER * size)
+  for (const { x, y } of held) indices[y * size + x] = TERRITORY_TEAMS[0].colour
+  for (const { x, y } of cut) indices[y * size + x] = TRANSPARENT_INDEX
   return encodeIndexedPng(size, size, indices)
 }
 
@@ -215,14 +226,14 @@ const hosting = async (painters = 2, capturePainters?: number) => {
   })
   dispose = connected.dispose
   const { socket } = connected
-  const png = await snapshot()
+  network.png = await snapshot()
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
       if (!String(url).endsWith('/territory/snapshot')) return Response.json({ regions: [] })
       network.snapshots++
       await network.held
-      return new Response(png.slice())
+      return new Response(network.png.slice())
     }),
   )
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
@@ -296,7 +307,14 @@ it('locks in a drawn wall through capture-lock, cut into legs like a proposal', 
   const [lock] = sent(socket, 'capture-lock')
   // The mask reads row by row, so A is the hook's left end. Each end reaches three rows into
   // Blue's territory, deepest first at A and last at B.
-  expect(lock).toMatchObject({ type: 'capture-lock', guardZones: [], recess: [3, 3] })
+  // With what it gains, so every member sees it through the countdown.
+  expect(lock).toMatchObject({
+    type: 'capture-lock',
+    guardZones: [],
+    recess: [3, 3],
+    gained: 66,
+    centre: 45,
+  })
   expect(lock).not.toHaveProperty('spur')
   expect(lock.wall).toHaveLength(2 * (21 + 6))
   expect(lock.wall.slice(0, 6)).toEqual(world([100, BORDER - 3], [100, BORDER - 1]))
@@ -583,4 +601,173 @@ it('starts a countdown with no wall, its painters grouped by how far their draft
   })
   await vi.advanceTimersByTimeAsync(0)
   expect(card().model).toMatchObject({ phase: 'countdown', myTurn: 3, turns: 3 })
+})
+
+const HOOK_HELD = arena([110, BORDER], [110, BORDER + 5], [100, BORDER + 5], [100, BORDER])
+/** What the hook closes: 9 by 5 inside it. */
+const HOOK_CENTRE = Array.from({ length: 45 }, (_, at) => ({
+  x: 101 + (at % 9),
+  y: BORDER + Math.floor(at / 9),
+}))
+/** An enemy's channel through Blue, from the arena's edge to behind the hook. */
+const CHANNEL = arena([105, 0], [105, BORDER - 1])
+/** A hole Blue holds all around, which Wplace fills with or without the hook. */
+const HOLE = [{ x: 500, y: 100 }]
+
+/**
+ * This tab's lobby with `drawn` locked in, the hook unless a case draws another, its centre noted
+ * from a map that also holds `held` and lacks `cut`, from planning on with `planned`, and only
+ * from lock-in otherwise; then, with `relock`, locked in again on it, and the countdown over. Returns the lock it sent, and how
+ * to show the card Wplace's next map.
+ */
+const finished = async ({
+  cut = [] as readonly ArenaPixel[],
+  held = [] as readonly ArenaPixel[],
+  drawn = HOOK,
+  relock = false,
+  planned: fromPlanning = false,
+} = {}) => {
+  const socket = await hosting()
+  if (fromPlanning) {
+    network.png = await snapshot(held, cut)
+    await vi.advanceTimersByTimeAsync(5_000)
+  }
+  await draw(drawn)
+  await planned()
+  const gained = card().model?.proposals[0]?.gained
+  intent({ type: 'lock', id: 'drawn' })
+  const [lock] = sent(socket, 'capture-lock')
+  expect(lock.gained).toBe(gained)
+  const { centre } = lock
+  const wall = { ...lobby(lock.wall ?? null), ...(lock.spur ? { spur: lock.spur } : {}) }
+  let locked = { ...wall, gained, centre }
+  // Locked in: the tab reads the map for its leg, and notes the centre the wall closes, from
+  // Wplace's next map, which it reads once its last read is old enough.
+  network.png = await snapshot(held, cut)
+  await vi.advanceTimersByTimeAsync(5_000)
+  socket.receive({ type: 'capture-runs', runs: [locked] })
+  await vi.waitFor(
+    async () => {
+      await vi.advanceTimersByTimeAsync(100)
+      expect(sent(socket, 'capture-drafted').at(-1)?.drafted).toBe(3)
+    },
+    { timeout: ARENA_WORK_MS, interval: 100 },
+  )
+  // Locked in again on the same map: the new cut learns its centre from that same read.
+  if (relock) {
+    locked = { ...locked, cut: 1 }
+    socket.receive({ type: 'capture-runs', runs: [locked] })
+    await vi.waitFor(
+      async () => {
+        await vi.advanceTimersByTimeAsync(100)
+        expect(sent(socket, 'capture-drafted').at(-1)?.cut).toBe(1)
+      },
+      { timeout: ARENA_WORK_MS, interval: 100 },
+    )
+  }
+  // The closing leg was painted a while ago, on the server's clock, which this tab's matches;
+  // nobody's paint has landed on Wplace's map yet.
+  const now = Math.round(performance.timeOrigin + performance.now())
+  socket.receive({ type: 'clock', sent: now, at: now })
+  socket.receive({ type: 'capture-runs', runs: [{ ...locked, startsAt: now - 60_000 }] })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(card().model).toMatchObject({ phase: 'done', gained })
+  /** Wplace's next map, holding `holds` and with `taken` lost from Blue, as the card reads it. */
+  const reads = async (
+    holds: readonly ArenaPixel[],
+    expected: CaptureRunModel['result'],
+    taken: readonly ArenaPixel[] = [],
+  ) => {
+    network.png = await snapshot(holds, taken)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.waitFor(() => expect(card().model?.result).toEqual(expected), {
+      timeout: ARENA_WORK_MS,
+      interval: 100,
+    })
+  }
+  return { lock, reads }
+}
+
+it('reads the map once the countdown is over: whose leg is painted, then whether the centre filled', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const { reads } = await finished()
+  // Only each recess, three rows inside Blue's border, is Blue's.
+  await reads([], { missing: 21, unfilled: 45, leaks: false })
+  expect(card().model?.members.map(({ painted }) => painted)).toEqual([3, 3])
+  // Every painter painted: the hook is whole, its centre not filled yet.
+  await reads(HOOK_HELD, { missing: 0, unfilled: 45, leaks: false })
+  expect(card().model?.members.map(({ painted }) => painted)).toEqual([14, 13])
+  // The enemy cuts behind it: the centre won't fill.
+  await reads(HOOK_HELD, { missing: 0, unfilled: 45, leaks: true }, CHANNEL)
+  // Filled, whatever else on the map waits for a fill.
+  await reads([...HOOK_HELD, ...HOOK_CENTRE], { missing: 0, unfilled: 0, leaks: false }, HOLE)
+})
+
+it("counts only the hook's own centre when a hole already waits for a fill at lock-in", {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const { reads } = await finished({ cut: HOLE })
+  await reads([...HOOK_HELD, ...HOOK_CENTRE], { missing: 0, unfilled: 0, leaks: false }, HOLE)
+})
+
+it("doesn't know the centre when the border behind the hook was already cut before the start", {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const { reads } = await finished({ cut: CHANNEL })
+  // Painted whole, the hook closes nothing the card can count: it says only that the wall closed.
+  await reads(HOOK_HELD, { missing: 0, unfilled: null, leaks: false }, CHANNEL)
+})
+
+it('captures a spur that gains only its own pixels once the team holds them all', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  // It closes nothing, so its centre is known to be empty rather than unknown.
+  const { reads } = await finished({ drawn: SPUR })
+  await reads(arena([100, BORDER], [100, BORDER + 5], [110, BORDER + 5]), {
+    missing: 0,
+    unfilled: 0,
+    leaks: false,
+  })
+})
+
+it('learns the centre again for a wall locked in again on the same map', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const { reads } = await finished({ relock: true })
+  await reads(HOOK_HELD, { missing: 0, unfilled: 45, leaks: false })
+})
+
+it('locks in the centre the plan encloses, though an island the map loses cancels its gain', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const socket = await hosting()
+  // Blue holds 45 pixels cut off from its home, which any fill drops: as many as the hook closes.
+  network.png = await snapshot(
+    Array.from({ length: 45 }, (_, at) => ({ x: 800 + (at % 9), y: 900 + Math.floor(at / 9) })),
+  )
+  await vi.advanceTimersByTimeAsync(5_000)
+  await draw(HOOK)
+  await planned()
+  intent({ type: 'lock', id: 'drawn' })
+  expect(sent(socket, 'capture-lock')[0]).toMatchObject({ gained: 21, centre: 45 })
+})
+
+it('locks in a spur with no centre though a pocket elsewhere waits for a fill, then captures it', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  // A hole Blue holds all around, which Wplace fills with or without the spur, and an island
+  // cut off from Blue's home, which any fill drops.
+  const { lock, reads } = await finished({
+    cut: HOLE,
+    held: [{ x: 800, y: 900 }],
+    drawn: SPUR,
+    planned: true,
+  })
+  expect(lock).toMatchObject({ centre: 0 })
+  await reads(arena([100, BORDER], [100, BORDER + 5], [110, BORDER + 5]), {
+    missing: 0,
+    unfilled: 0,
+    leaks: false,
+  })
 })

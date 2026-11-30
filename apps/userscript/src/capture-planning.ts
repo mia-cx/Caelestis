@@ -65,6 +65,11 @@ export interface PlannedProposal {
   /** Each guard's zone, likewise. */
   readonly guardZones: readonly (readonly number[])[]
   readonly area: RegionShapePixels | null
+  /**
+   * The ground the wall itself closes, as `wallCentre` measures it: 0 for a wall that gains only
+   * what it paints. Unlike `area`, it leaves out what Wplace would fill without the wall.
+   */
+  readonly centre: number
   /** The host drew it. */
   readonly own: boolean
   /** Pixels Wplace would refuse in slot order; always 0 for the planner's own walls. */
@@ -114,6 +119,7 @@ const drawnProposal = (
   guards: number,
   inset: number,
   { pixels, painters, distribution }: NonNullable<PlanRequest['drawn']>,
+  anyway: Uint8Array,
 ): PlannedProposal => {
   const drawn: ArenaPixel[] = []
   for (let at = 0; at + 1 < pixels.length; at += 2) {
@@ -124,6 +130,7 @@ const drawnProposal = (
   const plan = drawnWall({ map, team, drawn, painters, guards, distribution, charges, inset })
   const { outcome } = plan
   const wall = toWorld(plan.wall)
+  const area = enclosedArea(map, team, [wall], outcome.map)
   return {
     label: proposalLabel(map, team, plan.wall, 'Your wall into'),
     gained: outcome.gained,
@@ -132,7 +139,8 @@ const drawnProposal = (
     anchors: plan.anchors,
     recess: plan.recess,
     guardZones: plan.guardZones.map(toWorld),
-    area: enclosedArea(map, team, [wall], outcome.map),
+    area,
+    centre: centreOf(map, team, plan.wall, outcome.map.owner, anyway).length,
     own: true,
     refused: outcome.refused,
   }
@@ -159,13 +167,16 @@ export const planProposals = async ({
     focus === undefined
       ? []
       : borderBoxPlanner({ map, team, painters, guards, charges, focus, mode, inset })
-  const own = drawn === undefined ? [] : [drawnProposal(map, team, guards, inset, drawn)]
+  // What Wplace fills with no wall, which no proposal's centre counts.
+  const anyway = paintedOn(map, team, [])
+  const own = drawn === undefined ? [] : [drawnProposal(map, team, guards, inset, drawn, anyway)]
   return [
     ...own,
     ...plans.flatMap((plan) => {
       const outcome = simulateCapture(map, team, plan)
       if (outcome.refused > 0 || outcome.gained <= 0) return []
       const wall = toWorld(plan.wall)
+      const area = enclosedArea(map, team, [wall], outcome.map)
       return [
         {
           label: proposalLabel(map, team, plan.wall),
@@ -175,7 +186,8 @@ export const planProposals = async ({
           anchors: 2 as const,
           recess: plan.recess,
           guardZones: plan.guardZones.map(toWorld),
-          area: enclosedArea(map, team, [wall], outcome.map),
+          area,
+          centre: centreOf(map, team, plan.wall, outcome.map.owner, anyway).length,
           own: false,
           refused: 0,
         },
@@ -183,3 +195,89 @@ export const planProposals = async ({
     }),
   ]
 }
+
+/** A locked wall measured against one of Wplace's snapshots, off the page's thread. */
+export interface WallRequest {
+  /** `/territory/snapshot`, as Wplace served it. */
+  readonly snapshot: Uint8Array
+  readonly team: TerritoryTeam
+  /** The wall's pixels, as flat world coordinates. */
+  readonly wall: readonly number[]
+}
+
+const arenaWall = (wall: readonly number[]): ArenaPixel[] =>
+  Array.from({ length: wall.length / 2 }, (_, at) =>
+    worldToArena({ x: wall[2 * at] as number, y: wall[2 * at + 1] as number }),
+  ).filter((pixel): pixel is ArenaPixel => pixel !== null)
+
+/** Who holds each arena pixel once `wall` is painted on `map` and Wplace fills what it closes. */
+const paintedOn = (map: TerritoryMap, team: TerritoryTeam, wall: readonly ArenaPixel[]) =>
+  simulateCapture(map, team, { lines: [wall] }).map.owner
+
+/**
+ * The ground a wall itself closes on a snapshot, so a lobby's result counts its own claim alone,
+ * and still knows it once the team holds it: arena pixels, as `y * size + x`, that the team
+ * doesn't hold and holds once the wall is painted and filled, past what Wplace fills without it,
+ * the wall's own left out.
+ */
+export const wallCentre = async ({ snapshot, team, wall }: WallRequest): Promise<Uint32Array> => {
+  const map = territoryMapFromImage(await decodePng(snapshot), PALETTE_RGB)
+  const pixels = arenaWall(wall)
+  const after = paintedOn(map, team, pixels)
+  return Uint32Array.from(centreOf(map, team, pixels, after, paintedOn(map, team, [])))
+}
+
+/**
+ * `wallCentre` on a decoded map: given who holds each pixel once `wall` is painted and filled
+ * (`after`), and once filled without it (`anyway`).
+ */
+const centreOf = (
+  map: TerritoryMap,
+  team: TerritoryTeam,
+  wall: readonly ArenaPixel[],
+  after: Uint8Array,
+  anyway: Uint8Array,
+): number[] => {
+  const own = new Set(wall.map(({ x, y }) => y * map.size + x))
+  const centre: number[] = []
+  for (let at = 0; at < after.length; at++)
+    if (after[at] === team && map.owner[at] !== team && anyway[at] !== team && !own.has(at))
+      centre.push(at)
+  return centre
+}
+
+/**
+ * Whether Wplace would fill every one of `open`, arena pixels as in `WallCentre`, with the wall
+ * as the snapshot has it: false when a gap past the wall's ends lets them out.
+ */
+export const wallFills = async ({
+  open,
+  ...request
+}: WallRequest & { readonly open: Uint32Array }): Promise<boolean> => {
+  const map = territoryMapFromImage(await decodePng(request.snapshot), PALETTE_RGB)
+  const after = paintedOn(map, request.team, arenaWall(request.wall))
+  return open.every((at) => after[at] === request.team)
+}
+
+/** A job for the planner worker: a plan, or a measure of a locked wall. */
+export type PlannerJob =
+  | ({ readonly kind: 'plan' } & PlanRequest)
+  | ({ readonly kind: 'centre' } & WallRequest)
+  | ({ readonly kind: 'fills'; readonly open: Uint32Array } & WallRequest)
+
+/** What each job answers. */
+export interface PlannerResults {
+  readonly plan: PlannedProposal[]
+  readonly centre: Uint32Array
+  readonly fills: boolean
+}
+
+/** A job run here, as the worker would run it: where the page allows no worker. */
+export const runPlannerJob = <Job extends PlannerJob>(
+  job: Job,
+): Promise<PlannerResults[Job['kind']]> =>
+  (job.kind === 'plan'
+    ? planProposals(job)
+    : job.kind === 'centre'
+      ? wallCentre(job)
+      : wallFills(job)) as Promise<PlannerResults[Job['kind']]>

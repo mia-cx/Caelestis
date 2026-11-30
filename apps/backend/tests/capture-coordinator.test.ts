@@ -5,6 +5,7 @@ import {
   type CaptureSettings,
   captureAnchorInset,
   captureCoordinatorIndex,
+  captureEndsAt,
   captureEveryone,
   captureGuardCount,
   captureHostIndex,
@@ -124,7 +125,10 @@ const wall = (pixels: number) => Array.from({ length: pixels }, (_, x) => [x, 0]
 const lock = (
   pixels: number,
   guardZones: number[][] = [],
-  planned: Pick<Extract<Event, { type: 'capture-lock' }>, 'anchorInset' | 'recess'> = {},
+  planned: Pick<
+    Extract<Event, { type: 'capture-lock' }>,
+    'anchorInset' | 'recess' | 'gained' | 'centre'
+  > = {},
 ): Event => ({ type: 'capture-lock', wall: wall(pixels), guardZones, ...planned })
 
 /** Every member reports their whole leg drafted. */
@@ -1952,5 +1956,50 @@ describe('a lobby past 16 painters', () => {
     const kept = connectedCaptures(runs, old)
     expect(order(kept)).toEqual([3, 1])
     expect(captureWatching(only(kept)).map(({ sessionId }) => sessionId)).toEqual(['s2'])
+  })
+})
+
+describe('cancelling a countdown', () => {
+  const stop = { type: 'capture-stop' } as const
+
+  it('takes the lobby back to before Start, wall, drafts and all, so the host can start again', () => {
+    const ready = draftAll(apply(opened([2, 3]), lock(60)))
+    const started = apply(ready, { type: 'capture-go' })
+    const stopped = apply(started, stop, actor(COORDINATOR), captureEndsAt(only(started)) ?? 0)
+    expect(stopped).toEqual(ready)
+    expect(only(apply(stopped, { type: 'capture-go' }, actor(COORDINATOR), 5_000)).startsAt).toBe(
+      5_000 + CAPTURE_LEAD_MS,
+    )
+  })
+
+  it('takes a countdown with no wall back to no shape', () => {
+    const runs = opened([2])
+    const started = apply(runs, {
+      type: 'capture-go-free',
+      run: only(runs).id,
+      cut: only(runs).cut,
+      groups: [['s1', 's2']],
+    })
+    expect(apply(started, stop)).toEqual(runs)
+  })
+
+  it('is the host’s alone, and only until the closing leg is painted', () => {
+    const started = apply(draftAll(apply(opened([2, 3]), lock(60))), { type: 'capture-go' })
+    expect(apply(started, stop, actor(2))).toBe(started)
+    const end = captureEndsAt(only(started)) ?? 0
+    expect(apply(started, stop, actor(COORDINATOR), end + 1)).toBe(started)
+  })
+})
+
+describe('what a locked wall gains', () => {
+  it('keeps the gain the host locked in through the countdown, until the wall is dropped', () => {
+    const locked = apply(opened([2, 3]), lock(60, [], { gained: 1_234, centre: 1_174 }))
+    const started = apply(draftAll(locked), { type: 'capture-go' })
+    expect(only(started)).toMatchObject({ gained: 1_234, centre: 1_174 })
+    expect(only(apply(locked, { type: 'capture-unlock' }))).not.toHaveProperty('gained')
+    expect(only(apply(locked, { type: 'capture-unlock' }))).not.toHaveProperty('centre')
+    // A wall locked by a tab that sends neither gains nothing it can show.
+    expect(only(apply(locked, lock(60)))).not.toHaveProperty('gained')
+    expect(only(apply(locked, lock(60)))).not.toHaveProperty('centre')
   })
 })

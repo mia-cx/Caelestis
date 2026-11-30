@@ -227,6 +227,17 @@ export interface CaptureRun {
    */
   readonly recess?: readonly [number, number]
   /**
+   * The territory the locked wall gains, as the host's plan counted it at Lock in, so everyone
+   * sees what the lobby is for through the countdown and after it. Missing with no wall, and on a
+   * wall locked by a tab before it.
+   */
+  readonly gained?: number
+  /**
+   * How much of `gained` the wall's plan encloses past the wall's own pixels: 0 for a wall, such
+   * as a spur, that gains only what it paints. Missing as `gained` is.
+   */
+  readonly centre?: number
+  /**
    * Counts every re-cut of the members' legs. A draft report names the lobby and cut it measured,
    * so one sent before a re-cut, or from a lobby the painter has since left, never counts.
    */
@@ -388,6 +399,9 @@ export type CaptureClientEvent =
       readonly guardZones: readonly (readonly number[])[]
       readonly anchorInset?: number
       readonly recess?: readonly [number, number]
+      /** See `CaptureRun.gained` and `centre`; missing from tabs that predate them. */
+      readonly gained?: number
+      readonly centre?: number
     }
   | {
       readonly type: 'capture-lock'
@@ -395,6 +409,9 @@ export type CaptureClientEvent =
       readonly guardZones: readonly (readonly number[])[]
       readonly anchorInset?: number
       readonly recess?: readonly [number, number]
+      /** See `CaptureRun.gained` and `centre`; missing from tabs that predate them. */
+      readonly gained?: number
+      readonly centre?: number
     }
   | { readonly type: 'capture-unlock' }
   /** What this member has drafted on cut `cut` of lobby `run`; see `CaptureMember`. */
@@ -435,6 +452,12 @@ export type CaptureClientEvent =
       readonly cut: number
       readonly groups?: readonly (readonly string[])[]
     }
+  /**
+   * Stop the countdown before the closing leg is painted: the lobby goes back to before Start,
+   * with its wall, legs, drafts and Ready as they were, and a countdown with no wall back to no
+   * shape. A server that predates it drops it.
+   */
+  | { readonly type: 'capture-stop' }
   | { readonly type: 'capture-close' }
   | { readonly type: 'clock'; readonly sent: number }
   /**
@@ -908,6 +931,8 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     leadMs,
     anchorInset,
     recess,
+    gained,
+    centre,
     cut,
     waiting,
     watching,
@@ -942,6 +967,8 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     !(leadMs === undefined || isSafeInteger(leadMs)) ||
     !(anchorInset === undefined || isSafeInteger(anchorInset)) ||
     !(recess === undefined || isRecess(recess)) ||
+    !(gained === undefined || isSafeInteger(gained)) ||
+    !(centre === undefined || isSafeInteger(centre)) ||
     !isSafeInteger(cut) ||
     !(waitForReady === undefined || waitForReady === true) ||
     !(
@@ -979,6 +1006,8 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     ...(leadMs === undefined ? {} : { leadMs }),
     ...(anchorInset === undefined ? {} : { anchorInset }),
     ...(recess === undefined ? {} : { recess }),
+    ...(gained === undefined ? {} : { gained }),
+    ...(centre === undefined ? {} : { centre }),
     cut,
     ...(waiting === undefined ? {} : { waiting }),
     ...(watching === undefined ? {} : { watching }),

@@ -23,6 +23,8 @@ export interface CaptureRunMember {
    */
   readonly drafted: number
   readonly length: number
+  /** After the countdown, pixels of their leg the team holds on Wplace's map; null until then. */
+  readonly painted: number | null
   /**
    * Whether they pressed Ready, for someone who paints at a slot before the countdown; null for
    * everyone else. `no-button` is a tab too old to have Ready, which Wait for Ready doesn't wait for.
@@ -209,6 +211,21 @@ export interface CaptureRunModel {
   readonly turns: number
   /** When the first painter paints, as a `performance.now()` time, while counting down. */
   readonly startsAt: number | null
+  /** The territory the locked wall gains, as planned at Lock in; null with no wall or no count. */
+  readonly gained: number | null
+  /**
+   * After the countdown, how the wall stands on Wplace's map: its pixels the team doesn't hold;
+   * how much of its centre the team doesn't hold yet, null when this tab couldn't learn the centre
+   * before the first slot; and whether a gap past the wall's ends lets that centre out, so it
+   * won't fill. Null with no wall, and until the map is read.
+   */
+  readonly result: {
+    readonly missing: number
+    readonly unfilled: number | null
+    readonly leaks: boolean
+  } | null
+  /** Whoever runs the lobby can still cancel the countdown: until the closing leg's slot. */
+  readonly canStop: boolean
   /** A short status or error, e.g. "Join the event in Wplace's event panel first." */
   readonly message?: string
 }
@@ -270,4 +287,6 @@ export type CaptureRunIntent =
   | { readonly type: 'show-line' }
   /** Start the countdown, with the locked wall or, before a lock-in, without a shape. */
   | { readonly type: 'go' }
+  /** Stop the countdown, back to before Start. */
+  | { readonly type: 'stop' }
   | { readonly type: 'close' }

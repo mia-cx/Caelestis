@@ -51,6 +51,7 @@ import {
   SCOPES,
   SERVER_ASSET_CONTENT_TYPES,
   SHA256_HEX_PATTERN,
+  TERRITORY_ARENA,
   TILE_SIZE,
   TRANSPARENT_INDEX,
   templateSurface,
@@ -262,6 +263,8 @@ const CaptureLead = integerBetween(MIN_CAPTURE_LEAD_MS, MAX_CAPTURE_LEAD_MS).che
 const CaptureAnchorInset = integerBetween(MIN_CAPTURE_ANCHOR_INSET, MAX_CAPTURE_ANCHOR_INSET)
 /** How many of a locked wall's cells each end's recess holds, A then B. */
 const CaptureRecess = Schema.Tuple([CaptureAnchorInset, CaptureAnchorInset])
+/** The territory a locked wall gains: at most the whole arena. */
+const CaptureGained = integerBetween(0, TERRITORY_ARENA.size ** 2)
 
 /** A member's drafted pixels of the wall, as packed bits; the lobby checks it fits the wall. */
 const CaptureCoverage = boundedString(MAX_CAPTURE_COVERAGE_LENGTH).check(
@@ -327,6 +330,10 @@ export const CaptureRun = Schema.Struct({
   anchorInset: Schema.optionalKey(CaptureAnchorInset),
   // Missing on a wall locked by a tab before it, whose recesses both reach the inset.
   recess: Schema.optionalKey(CaptureRecess),
+  // What the locked wall gains, and of that what it encloses past its own pixels; missing with no
+  // wall and from tabs that predate them.
+  gained: Schema.optionalKey(CaptureGained),
+  centre: Schema.optionalKey(CaptureGained),
   cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
 }).pipe(
   Schema.check(
@@ -349,6 +356,9 @@ const CaptureLock = {
   // Missing from tabs that predate them, whose walls are planned at 3 px.
   anchorInset: Schema.optionalKey(CaptureAnchorInset),
   recess: Schema.optionalKey(CaptureRecess),
+  // Missing from tabs that predate them; a server that predates them drops the keys.
+  gained: Schema.optionalKey(CaptureGained),
+  centre: Schema.optionalKey(CaptureGained),
 }
 
 export const PresenceClientEvent = Schema.Union([
@@ -425,6 +435,8 @@ export const PresenceClientEvent = Schema.Union([
       boundedArray(boundedArray(PresenceSessionId, MAX_CAPTURE_MEMBERS), MAX_CAPTURE_MEMBERS),
     ),
   }),
+  // A server that predates it drops it.
+  Schema.Struct({ type: Schema.Literal('capture-stop') }),
   Schema.Struct({ type: Schema.Literal('capture-close') }),
   Schema.Struct({ type: Schema.Literal('clock'), sent: Epoch }),
   // A server that predates it drops it, as it drops any event it can't decode.

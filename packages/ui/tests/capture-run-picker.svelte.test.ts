@@ -22,6 +22,7 @@ const row = (
   waiting: false,
   ready: null,
   latencyMs: null,
+  painted: null,
   ...extra,
 })
 const ada = row('a', 'Ada')
@@ -61,6 +62,9 @@ const lobby = (members: readonly CaptureRunMember[]): CaptureRunModel => ({
   myTurn: 1,
   turns: 1,
   startsAt: null,
+  gained: null,
+  result: null,
+  canStop: false,
 })
 
 // Happy DOM has no popover: this one opens and closes as a browser's does, telling the menu first.

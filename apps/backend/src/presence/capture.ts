@@ -290,6 +290,11 @@ const applyOwnEvent = (
     }
     case 'capture-close':
       return hosting ? null : run
+    case 'capture-stop': {
+      if (!hosting || run.startsAt === null || now > (captureEndsAt(run) ?? 0)) return run
+      const { steps: _, ...stopped } = run
+      return { ...stopped, startsAt: null }
+    }
     // Acting on someone else, at any time; on themselves, members use Leave, watch and join.
     case 'capture-kick':
       return hosting && event.member !== sessionId ? leaveCapture(run, event.member, now) : run
@@ -388,12 +393,19 @@ const applyOwnEvent = (
       return withMembers({ ...run, coordinator: incoming.painter.wplaceUserId }, members)
     }
     case 'capture-lock': {
-      const { guardZones, anchorInset = CAPTURE_ANCHOR_INSET, recess } = event
-      const { recess: _, spur: __, ...seated } = seatedAll(run)
+      const { guardZones, anchorInset = CAPTURE_ANCHOR_INSET, recess, gained, centre } = event
+      const { recess: _, spur: __, gained: ___, centre: ____, ...seated } = seatedAll(run)
       // A spur locks with no `wall`, so tabs that predate it see the lobby still choosing.
       const locked = 'spur' in event ? { wall: null, spur: event.spur } : { wall: event.wall }
       const pixels = 'spur' in event ? event.spur : event.wall
-      const next = { ...seated, ...locked, guardZones, ...(recess === undefined ? {} : { recess }) }
+      const next = {
+        ...seated,
+        ...locked,
+        guardZones,
+        ...(recess === undefined ? {} : { recess }),
+        ...(gained === undefined ? {} : { gained }),
+        ...(centre === undefined ? {} : { centre }),
+      }
       // Every leg must fit a painter's charges, every guard the lobby has needs its zone, and a
       // wall planned before the inset last changed reaches the wrong depth.
       if (
@@ -667,7 +679,7 @@ const nextRound = (run: CaptureRun): CaptureRun => unlocked({ ...run, startsAt: 
 
 /** The lobby back to choosing: no wall, places left empty gone, and nobody waiting. */
 const unlocked = (run: CaptureRun): CaptureRun => {
-  const { recess: _, spur: __, steps: ___, ...rest } = seatedAll(run)
+  const { recess: _, spur: __, steps: ___, gained: ____, centre: _____, ...rest } = seatedAll(run)
   return recut(hosted({ ...rest, wall: null, guardZones: [] }))
 }
 
