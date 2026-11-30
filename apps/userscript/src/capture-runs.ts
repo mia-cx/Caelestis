@@ -1,5 +1,6 @@
 import plannerSource from 'worker:capture-planner'
 import {
+  type ArenaPixel,
   CAPTURE_BOUNDS,
   CAPTURE_PLAN_MODES,
   type CaptureBounds,
@@ -380,27 +381,66 @@ const heldPixel = (team: TerritoryTeam, pixel: { x: number; y: number }): boolea
   return map !== null && local !== null && map.owner[local.y * map.size + local.x] === team
 }
 
+/** A lobby's wall, by lobby and cut, as arena pixels. */
+const lobbyKey = (run: CaptureRun): string => `${run.id}:${run.cut}`
+const arenaWall = (wall: readonly number[]): ArenaPixel[] =>
+  linePixels(wall).flatMap((pixel) => worldToArena(pixel) ?? [])
+
+/** The arena pixels painting `wall` on `map` would enclose for `team`, the wall's own left out. */
+const enclosedBy = (map: TerritoryMap, team: TerritoryTeam, wall: readonly ArenaPixel[]) => {
+  const own = new Set(wall.map(({ x, y }) => y * map.size + x))
+  const after = simulateCapture(map, team, { lines: [wall] }).map.owner
+  const centre: number[] = []
+  for (let at = 0; at < after.length; at++)
+    if (after[at] === team && map.owner[at] !== team && !own.has(at)) centre.push(at)
+  return centre
+}
+
+/**
+ * The lobby's centre: what its wall encloses on the map as this tab read it before the first slot,
+ * so a result counts this claim alone, and still knows it once the team holds it.
+ */
+let claim: { readonly key: string; readonly centre: readonly number[] } | null = null
+
+/** Note the lobby's centre from a fresh map, while nothing of the wall has been painted yet. */
+const noteClaim = (view: Shown, run: CaptureRun): void => {
+  const wall = captureWall(run)
+  const map = freshHeldMap()
+  if (wall === null || map === null || claim?.key === lobbyKey(run)) return
+  const start = run.startsAt === null ? null : localTime(view, run.startsAt)
+  if (run.startsAt !== null && (start === null || localClock() >= start)) return
+  claim = { key: lobbyKey(run), centre: enclosedBy(map, run.team, arenaWall(wall)) }
+}
+
 /** The last `captureResult`, for the map read, lobby and cut it measured. */
 let measured: { readonly key: string; readonly result: CaptureRunModel['result'] } | null = null
 
 /**
  * How a lobby's wall stands on Wplace's map as this tab last read it: its pixels the team doesn't
- * hold, and once it holds them all, the ground it closes that the team doesn't hold yet, which
- * Wplace fills when it next refreshes the map. Null with no wall, or before a fresh read.
+ * hold, and once it holds them all, how much of its centre the team doesn't hold yet, and whether
+ * a gap lets that out rather than Wplace filling it on its next refresh. A tab that never read
+ * the map before the first slot doesn't know the centre. Null with no wall, or before a fresh read.
  */
 const captureResult = (run: CaptureRun): CaptureRunModel['result'] => {
   const wall = captureWall(run)
   const map = freshHeldMap()
   if (wall === null || map === null || heldMap === null) return null
-  const key = `${heldMap.hash}:${run.id}:${run.cut}`
+  const key = `${heldMap.hash}:${lobbyKey(run)}`
   if (measured?.key === key) return measured.result
-  const pixels = linePixels(wall).flatMap((pixel) => worldToArena(pixel) ?? [])
+  const pixels = arenaWall(wall)
   const missing = pixels.filter(({ x, y }) => map.owner[y * map.size + x] !== run.team).length
-  // Only a closed wall has a centre to fill: filling the map now counts what it would gain.
-  const unfilled =
-    missing > 0 ? 0 : Math.max(0, simulateCapture(map, run.team, { lines: [pixels] }).gained)
-  measured = { key, result: { missing, unfilled } }
-  return measured.result
+  const centre = claim?.key === lobbyKey(run) ? claim.centre : null
+  const open = centre?.filter((at) => map.owner[at] !== run.team) ?? []
+  // A whole wall whose centre the map would still not enclose has a gap past its ends.
+  const enclosed = missing > 0 || open.length === 0 ? [] : enclosedBy(map, run.team, pixels)
+  const closes = new Set(enclosed)
+  const result = {
+    missing,
+    unfilled: centre === null ? null : open.length,
+    leaks: missing === 0 && open.some((at) => !closes.has(at)),
+  }
+  measured = { key, result }
+  return result
 }
 
 /**
@@ -1816,9 +1856,16 @@ const tick = (): void => {
     // count of this painter's own leg is what tabs before `covered` read.
     const own = run.members[mine]
     const wall = captureWall(run)
-    // And once the countdown is over, so the card can say how the capture went.
-    if (wall !== null && (run.startsAt === null ? own !== undefined : phaseOf(view) === 'done'))
+    // Also until the lobby's centre is noted, and once the countdown is over, so the card can say
+    // how the capture went.
+    if (
+      wall !== null &&
+      ((run.startsAt === null && own !== undefined) ||
+        claim?.key !== lobbyKey(run) ||
+        phaseOf(view) === 'done')
+    )
       refreshHeldMap()
+    noteClaim(view, run)
     if (own !== undefined && wall !== null && run.startsAt === null) {
       const drafted = line === undefined ? 0 : draftedOn(run.team, line)
       const covered = coveredOn(run.team, wall)

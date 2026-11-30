@@ -131,7 +131,7 @@ Administrators can run any lobby they enter, but the list still shows only their
 
 6. After the last slot, the card checks Wplace's map each time it refreshes:
 
-   - **Wall not closed** counts the wall pixels your team doesn't hold. Each row shows how much of its leg is painted, so you can see whose is short.
+   - **Wall not closed** counts the wall pixels your team doesn't hold. Each row shows how much of its leg is painted, so you can see whose is short. With every wall pixel yours, it reads **Your border has a gap between its ends**: an enemy cut the territory behind the wall, so the centre won't fill until you repair it.
    - **Wall closed** means every wall pixel is yours and Wplace hasn't filled the centre yet. It usually fills on the next refresh.
    - **Captured** means the wall and its centre are yours.
 

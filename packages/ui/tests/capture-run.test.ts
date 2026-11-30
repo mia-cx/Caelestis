@@ -132,7 +132,7 @@ describe('what the capture is for, and how it went', () => {
     expect(result(render(finished))).toEqual(['Capture finished', 'Checking the map…'])
     const open = render({
       ...finished,
-      result: { missing: 3, unfilled: 0 },
+      result: { missing: 3, unfilled: 900, leaks: false },
       members: [
         { ...ada, painted: 40 },
         { ...bea, length: 40, painted: 37 },
@@ -140,11 +140,15 @@ describe('what the capture is for, and how it went', () => {
     })
     expect(result(open)).toEqual(['Wall not closed', "3 pixels of the wall aren't yours"])
     expect(open.querySelector('[aria-label="37 of 40 pixels painted"]')).not.toBeNull()
-    const closed = render({ ...finished, result: { missing: 0, unfilled: 900 } })
+    const closed = render({ ...finished, result: { missing: 0, unfilled: 900, leaks: false } })
     expect(result(closed)).toEqual(['Wall closed', 'Centre not filled yet: 900 pixels'])
-    expect(result(render({ ...finished, result: { missing: 0, unfilled: 0 } }))).toEqual([
-      'Captured',
-    ])
+    const leaking = render({ ...finished, result: { missing: 0, unfilled: 900, leaks: true } })
+    expect(result(leaking)).toEqual(['Wall not closed', 'Your border has a gap between its ends'])
+    // A tab that never saw the centre before the first slot can't say whether it filled.
+    const unseen = render({ ...finished, result: { missing: 0, unfilled: null, leaks: false } })
+    expect(result(unseen)).toEqual(['Wall closed'])
+    const captured = { missing: 0, unfilled: 0, leaks: false }
+    expect(result(render({ ...finished, result: captured }))).toEqual(['Captured'])
   })
 })
 

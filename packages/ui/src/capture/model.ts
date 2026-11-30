@@ -214,11 +214,16 @@ export interface CaptureRunModel {
   /** The territory the locked wall gains, as planned at Lock in; null with no wall or no count. */
   readonly gained: number | null
   /**
-   * After the countdown, how the wall stands on Wplace's map: its pixels the team doesn't hold,
-   * and once it holds them all, the ground it closes that the team doesn't hold yet. Null with no
-   * wall, and until the map is read.
+   * After the countdown, how the wall stands on Wplace's map: its pixels the team doesn't hold;
+   * how much of its centre the team doesn't hold yet, null when this tab never saw the centre
+   * before the first slot; and whether a gap past the wall's ends lets that centre out, so it
+   * won't fill. Null with no wall, and until the map is read.
    */
-  readonly result: { readonly missing: number; readonly unfilled: number } | null
+  readonly result: {
+    readonly missing: number
+    readonly unfilled: number | null
+    readonly leaks: boolean
+  } | null
   /** Whoever runs the lobby can still cancel the countdown: until the closing leg's slot. */
   readonly canStop: boolean
   /** A short status or error, e.g. "Join the event in Wplace's event panel first." */

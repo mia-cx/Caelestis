@@ -302,6 +302,8 @@
     const pixels = (n: number): string => `${n.toLocaleString()} ${n === 1 ? 'pixel' : 'pixels'}`
     if (result === null) return { title: 'Capture finished', detail: model.locked ? 'Checking the map…' : null }
     if (result.missing > 0) return { title: 'Wall not closed', detail: `${pixels(result.missing)} of the wall aren't yours` }
+    if (result.unfilled === null) return { title: 'Wall closed', detail: null }
+    if (result.leaks) return { title: 'Wall not closed', detail: 'Your border has a gap between its ends' }
     if (result.unfilled > 0) return { title: 'Wall closed', detail: `Centre not filled yet: ${pixels(result.unfilled)}` }
     return { title: 'Captured', detail: null }
   })

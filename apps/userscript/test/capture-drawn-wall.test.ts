@@ -119,12 +119,16 @@ afterEach(() => {
 /** Blue, the lobby's team, holds the arena's top 300 rows. */
 const BORDER = 300
 
-/** Blue's map, holding `held` arena pixels too. */
-const snapshot = async (held: readonly ArenaPixel[] = []): Promise<Uint8Array> => {
+/** Blue's map, holding `held` arena pixels too and without `cut` ones. */
+const snapshot = async (
+  held: readonly ArenaPixel[] = [],
+  cut: readonly ArenaPixel[] = [],
+): Promise<Uint8Array> => {
   const { size } = TERRITORY_ARENA
   const indices = new Uint8Array(size * size).fill(TRANSPARENT_INDEX)
   indices.fill(TERRITORY_TEAMS[0].colour, 0, BORDER * size)
   for (const { x, y } of held) indices[y * size + x] = TERRITORY_TEAMS[0].colour
+  for (const { x, y } of cut) indices[y * size + x] = TRANSPARENT_INDEX
   return encodeIndexedPng(size, size, indices)
 }
 
@@ -601,28 +605,53 @@ it('reads the map once the countdown is over: whose leg is painted, then whether
   await planned()
   intent({ type: 'lock', id: 'drawn' })
   const [lock] = sent(socket, 'capture-lock')
+  // Locked in: the tab reads the map for its leg, and notes the centre the hook closes.
+  socket.receive({ type: 'capture-runs', runs: [{ ...lobby(lock.wall), gained: 66 }] })
+  await vi.waitFor(
+    async () => {
+      await vi.advanceTimersByTimeAsync(100)
+      expect(sent(socket, 'capture-drafted').at(-1)?.drafted).toBe(3)
+    },
+    { timeout: ARENA_WORK_MS, interval: 100 },
+  )
   // The closing leg was painted a while ago, on the server's clock, which this tab's matches;
   // nobody's paint has landed on Wplace's map yet.
   const now = Math.round(performance.timeOrigin + performance.now())
   socket.receive({ type: 'clock', sent: now, at: now })
-  const over = { ...lobby(lock.wall), gained: 66, startsAt: now - 60_000 }
-  socket.receive({ type: 'capture-runs', runs: [over] })
-  const result = (expected: CaptureRunModel['result']) =>
-    vi.waitFor(() => expect(card().model?.result).toEqual(expected), {
+  socket.receive({
+    type: 'capture-runs',
+    runs: [{ ...lobby(lock.wall), gained: 66, startsAt: now - 60_000 }],
+  })
+  /** Wplace's next map, holding `held` and with `cut` taken from Blue, as the card reads it. */
+  const reads = async (
+    held: readonly ArenaPixel[],
+    expected: CaptureRunModel['result'],
+    cut: readonly ArenaPixel[] = [],
+  ) => {
+    network.png = await snapshot(held, cut)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.waitFor(() => expect(card().model?.result).toEqual(expected), {
       timeout: ARENA_WORK_MS,
       interval: 100,
     })
+  }
   await vi.advanceTimersByTimeAsync(0)
   expect(card().model).toMatchObject({ phase: 'done', gained: 66 })
   // Only each recess, three rows inside Blue's border, is Blue's.
-  await result({ missing: 21, unfilled: 0 })
+  await reads([], { missing: 21, unfilled: 45, leaks: false })
   expect(card().model?.members.map(({ painted }) => painted)).toEqual([3, 3])
 
-  // Every painter painted, and the next read shows the hook whole, its centre not yet filled.
-  network.png = await snapshot(
-    arena([110, BORDER], [110, BORDER + 5], [100, BORDER + 5], [100, BORDER]),
-  )
-  await vi.advanceTimersByTimeAsync(5_000)
-  await result({ missing: 0, unfilled: 45 })
+  // Every painter painted: the hook is whole, its centre not filled yet.
+  const hook = arena([110, BORDER], [110, BORDER + 5], [100, BORDER + 5], [100, BORDER])
+  await reads(hook, { missing: 0, unfilled: 45, leaks: false })
   expect(card().model?.members.map(({ painted }) => painted)).toEqual([14, 13])
+  // An enemy cuts a channel through Blue from the arena's edge to behind the hook: it won't fill.
+  const channel = arena([105, 0], [105, BORDER - 1])
+  await reads(hook, { missing: 0, unfilled: 45, leaks: true }, channel)
+  // Filled, whatever else on the map waits for a fill: a hole Blue holds all around.
+  const centre = Array.from({ length: 45 }, (_, at) => ({
+    x: 101 + (at % 9),
+    y: BORDER + Math.floor(at / 9),
+  }))
+  await reads([...hook, ...centre], { missing: 0, unfilled: 0, leaks: false }, [{ x: 500, y: 100 }])
 })
