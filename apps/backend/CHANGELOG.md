@@ -1,5 +1,12 @@
 # @caelestis/backend
 
+## 1.10.0
+
+### Minor Changes
+
+- 9a84aad: The capture lobby host can cancel a countdown, which takes the lobby back to before Start with its wall, drafts and Ready kept.
+- 2851a07: A capture lobby's bar shows what its locked wall gains from Lock in through the countdown and after it.
+
 ## 1.9.0
 
 ### Minor Changes
