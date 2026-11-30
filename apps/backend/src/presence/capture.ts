@@ -120,6 +120,7 @@ type OwnEvent = Exclude<
   {
     readonly type:
       | 'capture-new'
+      | 'capture-new-private'
       | 'capture-join'
       | 'capture-join-code'
       | 'capture-watch'
@@ -174,7 +175,7 @@ export const applyCaptureEvent = (
     client: actor.client,
     ...(readies ? { ready: false } : {}),
   })
-  if (event.type === 'capture-new') {
+  if (event.type === 'capture-new' || event.type === 'capture-new-private') {
     const left = leaveCaptures(runs, actor.sessionId, now)
     if (left === null) return runs
     const { painters, staggerMs, guards = 0, leadMs = CAPTURE_LEAD_MS } = event
@@ -198,7 +199,9 @@ export const applyCaptureEvent = (
       leadMs,
       // A tab that predates it sends none, and its lobby reaches the default depth.
       ...(anchorInset === undefined ? {} : { anchorInset }),
-      ...(event.private === true ? { code: newCode(new Set(runs.map(({ code }) => code))) } : {}),
+      ...(event.type === 'capture-new-private'
+        ? { code: newCode(new Set(runs.map(({ code }) => code))) }
+        : {}),
       cut: 0,
     }
     return [...left, opened]
@@ -268,7 +271,7 @@ export const applyCaptureEvent = (
         admin && !hosts && memberOf(own, actor.sessionId)
         ? { ...own, host: actor.sessionId }
         : own
-      : applyOwnEvent(own, event, actor.sessionId, admin || hosts, now, connected)
+      : applyOwnEvent(own, event, actor.sessionId, admin || hosts, now, connected, runs)
   if (next === own) return runs
   return next === null
     ? runs.filter((run) => run !== own)
@@ -283,6 +286,8 @@ const applyOwnEvent = (
   hosting: boolean,
   now: number,
   connected: ReadonlyMap<string, CaptureSeatOwner>,
+  /** The team's lobbies, so a new code is unlike every one of theirs. */
+  team: readonly CaptureRun[],
 ): CaptureRun | null => {
   switch (event.type) {
     case 'capture-leave':
@@ -328,7 +333,7 @@ const applyOwnEvent = (
       return hosting ? null : run
     case 'capture-code':
       return hosting && run.code !== undefined
-        ? { ...run, code: newCode(new Set([run.code])) }
+        ? { ...run, code: newCode(new Set(team.map(({ code }) => code))) }
         : run
     case 'capture-stop': {
       if (!hosting || run.startsAt === null || now > (captureEndsAt(run) ?? 0)) return run

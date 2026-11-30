@@ -112,6 +112,12 @@ const attachmentOf = (socket: LiveSocket): Attachment | null => {
 /** What this process remembers about one session. Hibernation forgets it; recovery rebuilds it. */
 interface SessionState {
   mask?: string | undefined
+  /**
+   * The draft this session had when it left a private lobby, which stays out of everyone's view:
+   * the tab sending it again, as its heartbeat does, shares nothing until it sends another.
+   */
+  withheld?: PresenceDraft | undefined
+
   /** When its recent messages arrived, for the per-second limit. */
   rate: number[]
   /** The peers it was last sent, or undefined until it is owed a ready event. */
@@ -262,19 +268,39 @@ export class PresenceCoordinator<Client> {
   private captureRuns(team: TerritoryTeam): Promise<readonly CaptureRun[]> {
     let queued = this.captureQueues.get(team)
     if (queued === undefined) {
-      queued = this.state.storage
+      const read = this.state.storage
         .get<readonly CaptureRun[]>(captureKey(team))
         .then((runs) => runs ?? [])
+      // A failed read is tried again next time rather than kept.
+      read.catch(() => {
+        if (this.captureQueues.get(team) === read) this.captureQueues.delete(team)
+      })
+      queued = read
       this.captureQueues.set(team, queued)
     }
     return queued
   }
 
-  /** Every open team's private lobby members, each to their lobby's id (`privateCaptureSessions`). */
+  /**
+   * Every open team's private lobby members, each to their lobby's id (`privateCaptureSessions`).
+   * A team whose lobbies can't be read keeps every session of it to itself until they can.
+   */
   private async privateCaptures(open: readonly LiveSession[]): Promise<Map<string, string>> {
     const teams = new Set(open.flatMap(({ held }) => (held.team === undefined ? [] : [held.team])))
-    const runs = await Promise.all([...teams].map((team) => this.captureRuns(team)))
-    return privateCaptureSessions(runs.flat())
+    const read = await Promise.all(
+      [...teams].map((team) =>
+        this.captureRuns(team).then(
+          (runs) => ({ team, runs }),
+          () => ({ team, runs: null }),
+        ),
+      ),
+    )
+    const sessions = privateCaptureSessions(read.flatMap(({ runs }) => runs ?? []))
+    for (const { team, runs } of read)
+      if (runs === null)
+        for (const { held } of open)
+          if (held.team === team) sessions.set(held.sessionId, `unknown:${held.sessionId}`)
+    return sessions
   }
 
   /**
@@ -327,6 +353,24 @@ export class PresenceCoordinator<Client> {
       )
       for (const sessionId of moved) this.dirty.add(sessionId)
       if (moved.length > 0) this.armTick()
+      // A draft made inside a private lobby stays there: leaving it drops the draft, which the
+      // tab shares again once it changes.
+      const leftPrivate = new Set(moved.filter((sessionId) => before.has(sessionId)))
+      for (const { socket, held } of this.sessionsOpen())
+        if (leftPrivate.has(held.sessionId) && held.draftRect !== null) {
+          socket.serializeAttachment({
+            ...held,
+            draftRect: null,
+            draftPixels: 0,
+          } satisfies Attachment)
+          const local = this.localState(held.sessionId)
+          local.withheld = {
+            rect: held.draftRect,
+            pixels: held.draftPixels,
+            ...(local.mask === undefined ? {} : { mask: local.mask }),
+          }
+          local.mask = undefined
+        }
       // One payload per kind of tab and private lobby: those in one also get it.
       const payloads = new Map<string, string>()
       const payloadFor = (held: Attachment) => {
@@ -420,14 +464,19 @@ export class PresenceCoordinator<Client> {
    * nearest first, ties by session ID. A bounded insertion keeps the order a full stable sort
    * would give without sorting every candidate.
    */
-  private relevant(subscriber: Attachment, peers: PeerGrid): PresencePeer[] {
+  private relevant(
+    subscriber: Attachment,
+    peers: PeerGrid,
+    sees: (peer: PresencePeer) => boolean = () => true,
+  ): PresencePeer[] {
     const viewport = subscriber.viewport
     if (viewport === null) return []
     const interest = padRect(viewport, PRESENCE_INTEREST_PADDING)
     const nearest: PresencePeer[] = []
     const distances: number[] = []
     for (const peer of peers.near(interest)) {
-      if (peer.sessionId === subscriber.sessionId) continue
+      // Only peers the subscriber may see count toward the cap.
+      if (peer.sessionId === subscriber.sessionId || !sees(peer)) continue
       const other = peer.viewport
       const draft = peer.draft?.rect
       const quickClaims = peer.quickClaims ?? []
@@ -656,7 +705,7 @@ export class PresenceCoordinator<Client> {
           const peers = gridFor(subscriber)
           const started = performance.now()
           const relevant =
-            peers === undefined ? [] : this.relevant(subscriber, peers).filter(seen(subscriber))
+            peers === undefined ? [] : this.relevant(subscriber, peers, seen(subscriber))
           this.timings.record('presence', 'select', performance.now() - started)
           const next = new Set(relevant.map((peer) => peer.sessionId))
           local.sent = next
@@ -978,12 +1027,22 @@ export class PresenceCoordinator<Client> {
         : event.viewport === null
           ? null
           : quantiseRect(event.viewport)
-    const draft =
+    const sent =
       event.draft === undefined
         ? undefined
         : event.draft === null
           ? null
           : quantisedDraft(event.draft)
+    // The draft withheld on leaving a private lobby stays withheld until another replaces it.
+    const { withheld } = local
+    const kept =
+      sent != null &&
+      withheld !== undefined &&
+      sameRect(sent.rect, withheld.rect) &&
+      sent.pixels === withheld.pixels &&
+      sent.mask === withheld.mask
+    if (sent !== undefined && !kept) local.withheld = undefined
+    const draft = kept ? null : sent
     if (
       (event.viewport != null && !presenceRectWithinSurface(event.viewport, surface)) ||
       (event.draft != null && !presenceRectWithinSurface(event.draft.rect, surface)) ||

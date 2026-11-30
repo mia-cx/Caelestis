@@ -2005,7 +2005,7 @@ describe('what a locked wall gains', () => {
 })
 
 describe('a private lobby', () => {
-  const openedPrivate = () => apply([], { type: 'capture-new', ...SETTINGS, private: true })
+  const openedPrivate = () => apply([], { type: 'capture-new-private', ...SETTINGS })
 
   it('opens with a code, which its members alone are sent the lobby with', () => {
     const runs = openedPrivate()

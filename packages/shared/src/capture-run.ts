@@ -354,6 +354,27 @@ export const captureRecess = (run: CaptureRun): readonly [number, number] => {
   return captureOneEnded(run) ? [a, 0] : [a, b]
 }
 
+/** The settings a lobby opens with. */
+export interface CaptureLobbyOpening {
+  readonly painters: number
+  readonly staggerMs: number
+  readonly guards?: number
+  readonly leadMs?: number
+  readonly distribution?: CaptureDistribution
+  readonly waitForReady?: boolean
+  readonly anchorInset?: number
+}
+
+/** Open a lobby and join it. */
+export interface CaptureNewLobby extends CaptureLobbyOpening {
+  readonly type: 'capture-new'
+}
+
+/** Open a private lobby, with a code, and join it. */
+export interface CaptureNewPrivateLobby extends CaptureLobbyOpening {
+  readonly type: 'capture-new-private'
+}
+
 /**
  * Capture events act on the lobbies of the team the session last reported in `presence-update`.
  * `capture-new` opens a lobby and joins it, leaving any other; `capture-join` names the lobby the
@@ -361,18 +382,13 @@ export const captureRecess = (run: CaptureRun): readonly [number, number] => {
  * session is a member of.
  */
 export type CaptureClientEvent =
-  | {
-      readonly type: 'capture-new'
-      readonly painters: number
-      readonly staggerMs: number
-      readonly guards?: number
-      readonly leadMs?: number
-      readonly distribution?: CaptureDistribution
-      readonly waitForReady?: boolean
-      readonly anchorInset?: number
-      /** Open it private, with a code: see `CaptureRun.code`. A server that predates it drops it. */
-      readonly private?: boolean
-    }
+  /**
+   * Open a lobby and join it. `capture-new-private` opens it private, with a code: see
+   * `CaptureRun.code`. A server that predates it can't decode it and opens nothing, where a flag
+   * it dropped would open the lobby for the whole team.
+   */
+  | CaptureNewLobby
+  | CaptureNewPrivateLobby
   /** Paint in lobby `run`: join it, or from watching it, join as anyone new would. */
   | { readonly type: 'capture-join'; readonly run: string }
   /** Watch lobby `run`: from outside it, or by stepping back from a place in it. */

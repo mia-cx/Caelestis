@@ -369,21 +369,22 @@ const CaptureLock = {
   centre: Schema.optionalKey(CaptureGained),
 }
 
+/** The settings a lobby opens with, private or not. */
+const CaptureLobbyOpening = {
+  painters: CaptureSettings.painters,
+  staggerMs: CaptureSettings.staggerMs,
+  guards: Schema.optionalKey(CaptureSettings.guards),
+  leadMs: Schema.optionalKey(CaptureLead),
+  distribution: Schema.optionalKey(CaptureSettings.distribution),
+  waitForReady: Schema.optionalKey(Schema.Boolean),
+  anchorInset: Schema.optionalKey(CaptureAnchorInset),
+}
+
 export const PresenceClientEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal('presence-heartbeat') }),
-  Schema.Struct({
-    type: Schema.Literal('capture-new'),
-    painters: CaptureSettings.painters,
-    staggerMs: CaptureSettings.staggerMs,
-    guards: Schema.optionalKey(CaptureSettings.guards),
-    leadMs: Schema.optionalKey(CaptureLead),
-    distribution: Schema.optionalKey(CaptureSettings.distribution),
-    waitForReady: Schema.optionalKey(Schema.Boolean),
-    anchorInset: Schema.optionalKey(CaptureAnchorInset),
-    // A server that predates it drops the key and opens an open lobby, so tabs offer it only
-    // where the server says `capturePrivate`.
-    private: Schema.optionalKey(Schema.Boolean),
-  }),
+  Schema.Struct({ type: Schema.Literal('capture-new'), ...CaptureLobbyOpening }),
+  // A private lobby; a server that predates it rejects it outright rather than open it for all.
+  Schema.Struct({ type: Schema.Literal('capture-new-private'), ...CaptureLobbyOpening }),
   Schema.Struct({ type: Schema.Literal('capture-join'), run: Identifier }),
   Schema.Struct({ type: Schema.Literal('capture-join-code'), code: CaptureCode }),
   Schema.Struct({ type: Schema.Literal('capture-code') }),

@@ -318,7 +318,7 @@ it("shows a private lobby's members only to each other, and its list only to the
     expect(sees(outsider)).toEqual([id(1), id(2)])
     const send = (socket: Socket, event: object) =>
       coordinator.webSocketMessage(socket, JSON.stringify(event))
-    send(host, { type: 'capture-new', painters: 3, staggerMs: 500, private: true })
+    send(host, { type: 'capture-new-private', painters: 3, staggerMs: 500 })
     await vi.waitFor(() => expect(lobbies(host).at(-1)?.[0]?.code).toMatch(/^[A-Z]{6}$/))
     const code = lobbies(host).at(-1)?.[0]?.code
     // Its id goes to nobody outside it, so joining by id joins nothing.
@@ -335,6 +335,58 @@ it("shows a private lobby's members only to each other, and its list only to the
     await vi.waitFor(() => expect(lobbies(guest).at(-1)).toEqual([]))
     await coordinator.alarm()
     expect(sees(outsider)).toEqual([id(2)])
+  } finally {
+    await store.close()
+  }
+})
+
+it('keeps a draft made in a private lobby from everyone else once the lobby closes', async () => {
+  const placed = (index: number, x: number) => {
+    const socket = session(index, { x, y: 0 }, Date.now())
+    socket.serializeAttachment({ ...(socket.deserializeAttachment() as object), team: 0 })
+    return socket
+  }
+  const [host, guest, outsider] = [placed(1, 0), placed(2, 10), placed(3, 20)]
+  const { store, coordinator } = await openRoom([host, guest, outsider], { eventServer: true })
+  const send = (socket: Socket, event: object) =>
+    coordinator.webSocketMessage(socket, JSON.stringify(event))
+  const lobbies = (socket: Socket) =>
+    socket.events.flatMap((event) => (event.type === 'capture-runs' ? [event.runs] : []))
+  /** Every draft rect the outsider was ever sent for the guest. */
+  const guestDrafts = () =>
+    outsider.events.flatMap((event) =>
+      event.type === 'presence-delta' || event.type === 'presence-ready'
+        ? ('upsert' in event ? event.upsert : event.peers)
+            .filter((peer) => peer.sessionId === String(2).padStart(16, '0') && peer.draft !== null)
+            .map((peer) => peer.draft?.rect)
+        : [],
+    )
+  const secret = { rect: { x: 40, y: 0, w: 2, h: 1 }, pixels: 2 }
+  try {
+    await coordinator.alarm()
+    send(host, { type: 'capture-new-private', painters: 3, staggerMs: 500 })
+    await vi.waitFor(() => expect(lobbies(host).at(-1)?.[0]?.code).toMatch(/^[A-Z]{6}$/))
+    send(guest, { type: 'capture-join-code', code: lobbies(host).at(-1)?.[0]?.code })
+    await vi.waitFor(() => expect(lobbies(guest).at(-1)?.[0]?.members).toHaveLength(2))
+    send(guest, { type: 'presence-update', draft: secret })
+    await coordinator.alarm()
+    send(host, { type: 'capture-close' })
+    await vi.waitFor(() => expect(lobbies(guest).at(-1)).toEqual([]))
+    await coordinator.alarm()
+    // The guest's tab sends the same draft again, as its heartbeat does: still nobody else's.
+    send(guest, {
+      type: 'presence-update',
+      viewport: { x: 10, y: 0, w: 800, h: 800 },
+      draft: secret,
+    })
+    await coordinator.alarm()
+    expect(guestDrafts()).toEqual([])
+    // A new draft is shared as any is.
+    const next = { rect: { x: 50, y: 0, w: 1, h: 1 }, pixels: 1 }
+    send(guest, { type: 'presence-update', draft: next })
+    await coordinator.alarm()
+    // Drafts reach peers snapped to the server's grid.
+    expect(guestDrafts()).toEqual([{ x: 48, y: 0, w: 8, h: 8 }])
   } finally {
     await store.close()
   }
