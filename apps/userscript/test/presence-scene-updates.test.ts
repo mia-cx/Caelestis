@@ -248,7 +248,14 @@ it("locks in a proposal's wall and guard zones for the lobby", async () => {
   ])
   intent({ type: 'lock', id: '10,10:13,10' })
   expect(sent(socket, 'capture-lock')).toEqual([
-    { type: 'capture-lock', wall: top.wall, guardZones: [], anchorInset: 3, recess: [0, 0] },
+    {
+      type: 'capture-lock',
+      wall: top.wall,
+      guardZones: [],
+      anchorInset: 3,
+      recess: [0, 0],
+      gained: 6,
+    },
   ])
 })
 

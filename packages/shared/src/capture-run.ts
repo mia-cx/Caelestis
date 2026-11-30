@@ -227,6 +227,12 @@ export interface CaptureRun {
    */
   readonly recess?: readonly [number, number]
   /**
+   * The territory the locked wall gains, as the host's plan counted it at Lock in, so everyone
+   * sees what the lobby is for through the countdown and after it. Missing with no wall, and on a
+   * wall locked by a tab before it.
+   */
+  readonly gained?: number
+  /**
    * Counts every re-cut of the members' legs. A draft report names the lobby and cut it measured,
    * so one sent before a re-cut, or from a lobby the painter has since left, never counts.
    */
@@ -388,6 +394,8 @@ export type CaptureClientEvent =
       readonly guardZones: readonly (readonly number[])[]
       readonly anchorInset?: number
       readonly recess?: readonly [number, number]
+      /** See `CaptureRun.gained`; missing from tabs that predate it. */
+      readonly gained?: number
     }
   | {
       readonly type: 'capture-lock'
@@ -395,6 +403,8 @@ export type CaptureClientEvent =
       readonly guardZones: readonly (readonly number[])[]
       readonly anchorInset?: number
       readonly recess?: readonly [number, number]
+      /** See `CaptureRun.gained`; missing from tabs that predate it. */
+      readonly gained?: number
     }
   | { readonly type: 'capture-unlock' }
   /** What this member has drafted on cut `cut` of lobby `run`; see `CaptureMember`. */
@@ -914,6 +924,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     leadMs,
     anchorInset,
     recess,
+    gained,
     cut,
     waiting,
     watching,
@@ -948,6 +959,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     !(leadMs === undefined || isSafeInteger(leadMs)) ||
     !(anchorInset === undefined || isSafeInteger(anchorInset)) ||
     !(recess === undefined || isRecess(recess)) ||
+    !(gained === undefined || isSafeInteger(gained)) ||
     !isSafeInteger(cut) ||
     !(waitForReady === undefined || waitForReady === true) ||
     !(
@@ -985,6 +997,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     ...(leadMs === undefined ? {} : { leadMs }),
     ...(anchorInset === undefined ? {} : { anchorInset }),
     ...(recess === undefined ? {} : { recess }),
+    ...(gained === undefined ? {} : { gained }),
     cut,
     ...(waiting === undefined ? {} : { waiting }),
     ...(watching === undefined ? {} : { watching }),

@@ -43,6 +43,7 @@ import {
   packBits,
   type RegionDocument,
   type RegionShapePixels,
+  simulateCapture,
   TERRITORY_ARENA,
   TERRITORY_TEAMS,
   type TerritoryMap,
@@ -365,12 +366,41 @@ const draftedPixel = (team: TerritoryTeam, { x, y }: { x: number; y: number }): 
 const donePixel = (team: TerritoryTeam, pixel: { x: number; y: number }): boolean =>
   draftedPixel(team, pixel) || heldPixel(team, pixel)
 
+/**
+ * The map as this tab last read it, while that read is recent: a map that could not be read again
+ * for a while may no longer be true.
+ */
+const freshHeldMap = (): TerritoryMap | null =>
+  heldMap !== null && localClock() - heldMap.at < HELD_MAP_MS ? heldMap.map : null
+
 /** Whether `team` holds a pixel on Wplace's map, as this tab last read it. */
 const heldPixel = (team: TerritoryTeam, pixel: { x: number; y: number }): boolean => {
-  // A map that could not be read again for a while may no longer be true: count nothing held.
-  const map = heldMap !== null && localClock() - heldMap.at < HELD_MAP_MS ? heldMap.map : undefined
-  const local = map === undefined ? null : worldToArena(pixel)
-  return map !== undefined && local !== null && map.owner[local.y * map.size + local.x] === team
+  const map = freshHeldMap()
+  const local = map === null ? null : worldToArena(pixel)
+  return map !== null && local !== null && map.owner[local.y * map.size + local.x] === team
+}
+
+/** The last `captureResult`, for the map read, lobby and cut it measured. */
+let measured: { readonly key: string; readonly result: CaptureRunModel['result'] } | null = null
+
+/**
+ * How a lobby's wall stands on Wplace's map as this tab last read it: its pixels the team doesn't
+ * hold, and once it holds them all, the ground it closes that the team doesn't hold yet, which
+ * Wplace fills when it next refreshes the map. Null with no wall, or before a fresh read.
+ */
+const captureResult = (run: CaptureRun): CaptureRunModel['result'] => {
+  const wall = captureWall(run)
+  const map = freshHeldMap()
+  if (wall === null || map === null || heldMap === null) return null
+  const key = `${heldMap.hash}:${run.id}:${run.cut}`
+  if (measured?.key === key) return measured.result
+  const pixels = linePixels(wall).flatMap((pixel) => worldToArena(pixel) ?? [])
+  const missing = pixels.filter(({ x, y }) => map.owner[y * map.size + x] !== run.team).length
+  // Only a closed wall has a centre to fill: filling the map now counts what it would gain.
+  const unfilled =
+    missing > 0 ? 0 : Math.max(0, simulateCapture(map, run.team, { lines: [pixels] }).gained)
+  measured = { key, result: { missing, unfilled } }
+  return measured.result
 }
 
 /**
@@ -1235,6 +1265,9 @@ const model = (view: Shown | null): CaptureRunModel | null => {
   const saved = savedLobbySettings()
   const status = message
   const linesDrafted = run === null ? [] : captureLinesDrafted(run)
+  const result = run !== null && phase === 'done' ? captureResult(run) : null
+  const ends = run === null ? null : captureEndsAt(run)
+  const stopsBy = ends === null ? null : localTime(view, ends)
   return {
     phase,
     collapsed: cardCollapsed(),
@@ -1269,12 +1302,17 @@ const model = (view: Shown | null): CaptureRunModel | null => {
       const placed = run !== null && index < run.members.length
       // Only someone who paints at a slot has a Ready to give, and only until the countdown.
       const readies = placed && run.startsAt === null && capturePaints(run, index)
+      const leg = lines[index]
       return {
         id: member.sessionId,
         name: member.painter.displayName,
         colour: presenceCss(member.painter.wplaceUserId),
         // A leg's by anyone: the lobby counts each pixel of the wall once, whoever drafted it.
         drafted: placed ? (linesDrafted[index] ?? 0) : 0,
+        painted:
+          result === null || !placed || leg === undefined
+            ? null
+            : linePixels(leg).filter((pixel) => heldPixel(run.team, pixel)).length,
         ready: !readies
           ? null
           : member.ready === undefined
@@ -1327,6 +1365,10 @@ const model = (view: Shown | null): CaptureRunModel | null => {
             }
           }),
     locked: wall !== null,
+    gained: run === null || wall === null ? null : (run.gained ?? null),
+    result,
+    // The server takes a stop until the closing leg's slot; the card counts down past it.
+    canStop: canRun && phase === 'countdown' && (stopsBy === null || localClock() <= stopsBy),
     needs:
       run === null || wall === null
         ? 0
@@ -1497,6 +1539,7 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       if (chosen === undefined || run === null || !current(run, chosen)) break
       // The server refuses a wall planned before the host's last inset change.
       const lock = {
+        gained: chosen.gained,
         guardZones: chosen.guardZones,
         anchorInset: chosen.inset,
         recess: chosen.recess,
@@ -1773,7 +1816,9 @@ const tick = (): void => {
     // count of this painter's own leg is what tabs before `covered` read.
     const own = run.members[mine]
     const wall = captureWall(run)
-    if (own !== undefined && wall !== null && run.startsAt === null) refreshHeldMap()
+    // And once the countdown is over, so the card can say how the capture went.
+    if (wall !== null && (run.startsAt === null ? own !== undefined : phaseOf(view) === 'done'))
+      refreshHeldMap()
     if (own !== undefined && wall !== null && run.startsAt === null) {
       const drafted = line === undefined ? 0 : draftedOn(run.team, line)
       const covered = coveredOn(run.team, wall)

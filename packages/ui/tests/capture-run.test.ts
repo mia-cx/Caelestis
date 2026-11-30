@@ -23,6 +23,7 @@ const ada = {
   waiting: false,
   ready: null,
   latencyMs: null,
+  painted: null,
 } satisfies CaptureRunMember
 const bea = { ...ada, id: 'b', name: 'Bea', colour: 'blue', drafted: 12, me: true }
 
@@ -57,6 +58,9 @@ const counting = {
   myTurn: 2,
   turns: 2,
   startsAt: null,
+  gained: null,
+  result: null,
+  canStop: false,
 } satisfies CaptureRunModel
 
 const gathering = { ...counting, phase: 'gathering', canRun: true } satisfies CaptureRunModel
@@ -107,6 +111,42 @@ const choose = async (card: HTMLElement, name: string, action: string) => {
   const items = card.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')
   ;[...items].find((item) => item.textContent === action)?.click()
 }
+
+describe('what the capture is for, and how it went', () => {
+  const bar = (card: HTMLElement) => card.querySelector('h2')?.textContent ?? ''
+  const finished = { ...counting, phase: 'done', gained: 1_234 } satisfies CaptureRunModel
+
+  it('keeps the locked wall’s gains in the bar while gathering, counting down and after', () => {
+    expect(bar(render({ ...gathering, gained: 1_234 }))).toContain(
+      '2 painters · gains 1,234 · 1 of 2 drafted',
+    )
+    expect(bar(render({ ...counting, gained: 1_234 }))).toContain('2 painters · gains 1,234')
+    expect(bar(render(finished))).toContain('2 painters · gains 1,234')
+  })
+
+  /** The result's lines, as the card shows them under its bar. */
+  const result = (card: HTMLElement) =>
+    [...card.querySelectorAll('.result p')].map((line) => line.textContent)
+
+  it('reads the map after the countdown: the wall still open, then the centre, then captured', () => {
+    expect(result(render(finished))).toEqual(['Capture finished', 'Checking the map…'])
+    const open = render({
+      ...finished,
+      result: { missing: 3, unfilled: 0 },
+      members: [
+        { ...ada, painted: 40 },
+        { ...bea, length: 40, painted: 37 },
+      ],
+    })
+    expect(result(open)).toEqual(['Wall not closed', "3 pixels of the wall aren't yours"])
+    expect(open.querySelector('[aria-label="37 of 40 pixels painted"]')).not.toBeNull()
+    const closed = render({ ...finished, result: { missing: 0, unfilled: 900 } })
+    expect(result(closed)).toEqual(['Wall closed', 'Centre not filled yet: 900 pixels'])
+    expect(result(render({ ...finished, result: { missing: 0, unfilled: 0 } }))).toEqual([
+      'Captured',
+    ])
+  })
+})
 
 describe('the card collapsing to its bar', () => {
   const bar = (card: HTMLElement) =>
@@ -622,9 +662,13 @@ describe('whoever runs a lobby', () => {
 
   it('lets whoever runs the lobby cancel the countdown, and nobody before it starts', () => {
     const intents: CaptureRunIntent[] = []
-    button(render({ ...counting, canRun: true }, intents), 'Cancel countdown')?.click()
+    button(
+      render({ ...counting, canRun: true, canStop: true }, intents),
+      'Cancel countdown',
+    )?.click()
     expect(intents).toEqual([{ type: 'stop' }])
-    expect(button(render(counting), 'Cancel countdown')).toBeNull()
+    // Past the closing leg's slot the server takes no stop, though the card still counts down.
+    expect(button(render({ ...counting, canRun: true }), 'Cancel countdown')).toBeNull()
     expect(button(render(gathering), 'Cancel countdown')).toBeNull()
   })
 

@@ -125,7 +125,7 @@ const wall = (pixels: number) => Array.from({ length: pixels }, (_, x) => [x, 0]
 const lock = (
   pixels: number,
   guardZones: number[][] = [],
-  planned: Pick<Extract<Event, { type: 'capture-lock' }>, 'anchorInset' | 'recess'> = {},
+  planned: Pick<Extract<Event, { type: 'capture-lock' }>, 'anchorInset' | 'recess' | 'gained'> = {},
 ): Event => ({ type: 'capture-lock', wall: wall(pixels), guardZones, ...planned })
 
 /** Every member reports their whole leg drafted. */
@@ -1985,5 +1985,16 @@ describe('cancelling a countdown', () => {
     expect(apply(started, stop, actor(2))).toBe(started)
     const end = captureEndsAt(only(started)) ?? 0
     expect(apply(started, stop, actor(COORDINATOR), end + 1)).toBe(started)
+  })
+})
+
+describe('what a locked wall gains', () => {
+  it('keeps the gain the host locked in through the countdown, until the wall is dropped', () => {
+    const locked = apply(opened([2, 3]), lock(60, [], { gained: 1_234 }))
+    const started = apply(draftAll(locked), { type: 'capture-go' })
+    expect(only(started).gained).toBe(1_234)
+    expect(only(apply(locked, { type: 'capture-unlock' })).gained).toBeUndefined()
+    // A wall locked by a tab that sends none gains nothing it can show.
+    expect(only(apply(locked, lock(60))).gained).toBeUndefined()
   })
 })

@@ -288,12 +288,22 @@
   /** Polite and text-only: the string, and so the DOM, changes only on the announced seconds. */
   const announcement = $derived.by(() => {
     if (model.phase === 'gathering') return model.locked ? 'Wall locked in' : 'In capture lobby'
-    if (model.phase === 'done') return 'Capture finished'
+    if (model.phase === 'done') return outcome.title
     if (!counting) return ''
     if (deadline === null || left === 0) return mine ? 'Paint now' : 'Painting'
     const mark = ANNOUNCED_SECONDS.find((second) => second >= Math.ceil(left / 1000))
     if (mark === undefined) return 'Countdown started'
     return mine ? `Paint in ${seconds(mark)}` : `First painter in ${seconds(mark)}`
+  })
+
+  /** How the capture went, once the map shows it: the wall still open, closed, or filled in. */
+  const outcome = $derived.by(() => {
+    const { result } = model
+    const pixels = (n: number): string => `${n.toLocaleString()} ${n === 1 ? 'pixel' : 'pixels'}`
+    if (result === null) return { title: 'Capture finished', detail: model.locked ? 'Checking the map…' : null }
+    if (result.missing > 0) return { title: 'Wall not closed', detail: `${pixels(result.missing)} of the wall aren't yours` }
+    if (result.unfilled > 0) return { title: 'Wall closed', detail: `Centre not filled yet: ${pixels(result.unfilled)}` }
+    return { title: 'Captured', detail: null }
   })
 
   const guarding = $derived(model.anchor !== null && (model.phase === 'done' || (mine && left === 0)))
@@ -305,15 +315,18 @@
     if (listing) return [open === 0 ? 'None open' : `${open} open`]
     // A place left empty is nobody in the lobby.
     const size = painters(model.members.filter((member) => !member.vacant).length)
+    // What the locked wall is for, through the countdown and after it.
+    const gains = model.gained === null ? [] : [`gains ${model.gained.toLocaleString()}`]
     // The legs Start countdown waits on: guards and reserves don't hold it.
     const legs = model.members.filter((member) => member.length > 0 && !member.guard)
-    if (!gathering || legs.length === 0) return [size]
+    if (!gathering || legs.length === 0) return [size, ...gains]
     const drafted = legs.filter((member) => member.drafted >= member.length).length
     // With Wait for Ready on, the painters it waits for too.
     const awaited = model.members.filter(({ ready }) => ready === 'ready' || ready === 'unready')
     const ready = awaited.filter((member) => member.ready === 'ready').length
     return [
       size,
+      ...gains,
       `${drafted} of ${legs.length} drafted`,
       ...(model.waitForReady && awaited.length > 0 ? [`${ready} of ${awaited.length} ready`] : []),
     ]
@@ -373,6 +386,7 @@
       <p class="lead"><span>Anchor guard</span></p>
       <p class="big">{model.anchor === 'cut' ? 'Anchor cut' : 'Anchor holding'}</p>
       {#if model.anchor === 'cut'}<p>Repaint your line.</p>{/if}
+      {#if model.phase === 'done' && model.result !== null}<p>{outcome.title}{#if outcome.detail !== null}: {outcome.detail}{/if}</p>{/if}
     </div>
   {:else if counting}
     {@const atSlot = mine && left === 0}
@@ -385,7 +399,10 @@
       <p class="big">{clock(left)}</p>
     </div>
   {:else if model.phase === 'done'}
-    <p class="big done">Capture finished</p>
+    <div class="result">
+      <p class="big done">{outcome.title}</p>
+      {#if outcome.detail !== null}<p>{outcome.detail}</p>{/if}
+    </div>
   {/if}
 
   {#if model.message}<p class="message">{model.message}</p>{/if}
@@ -491,7 +508,10 @@
                 {#if roles(member).length > 0}<span class="role">{@render parts(roles(member))}</span>{/if}
               </span>
               <!-- A place left empty still shows its leg's count until the countdown: anyone can draft it. -->
-              {#if member.length > 0 && (gathering || !member.vacant)}
+              {#if member.length > 0 && member.painted !== null}
+                {@const painted = member.painted >= member.length}
+                <span class="ready" class:done={painted} aria-label={`${member.painted} of ${member.length} pixels painted`}>{#if painted}<Icon name="check" size="0.875rem" />{/if}{member.painted}/{member.length}</span>
+              {:else if member.length > 0 && (gathering || !member.vacant)}
                 <span class="ready" class:done={ready} aria-label={`${member.drafted} of ${member.length} pixels drafted`}>{#if ready}<Icon name="check" size="0.875rem" />{/if}{member.drafted}/{member.length}</span>
               {/if}
               {#if member.me && member.length > 0 && model.phase !== 'done' && model.canShowLine}
@@ -606,7 +626,7 @@
         {#if model.canRun}
           <span class="end">
             <Button label="Close lobby" kind="danger-ghost" size="small" onclick={() => onIntent({ type: 'close' })} />
-            {#if counting}<Button label="Cancel countdown" size="small" onclick={() => onIntent({ type: 'stop' })} />{/if}
+            {#if model.canStop}<Button label="Cancel countdown" size="small" onclick={() => onIntent({ type: 'stop' })} />{/if}
             {#if gathering && model.locked}<Button label="Start countdown" kind="primary" size="small" disabled={!model.canStart} onclick={() => onIntent({ type: 'go' })} />{/if}
             {#if model.phase === 'done'}<Button label="Plan next shape" kind="primary" size="small" onclick={() => onIntent({ type: 'unlock' })} />{/if}
           </span>
@@ -732,6 +752,8 @@
   /* Read at a glance over a live map: large tabular numerals, the lead word smaller. */
   .big { font: 700 1.75rem/1.1 var(--caelestis-font); font-variant-numeric: tabular-nums; }
   .big.done { font-size: 1.25rem; }
+  .result { display: flex; flex-direction: column; gap: 0.125rem; }
+  .result p:not(.big) { color: var(--caelestis-muted-text); }
   .lead { display: flex; justify-content: space-between; gap: 0.5rem; color: var(--caelestis-muted-text); font-weight: 600; }
   .turn { font-weight: 400; }
   /* At this painter's slot the lead and the zeroed clock both turn primary; the words carry it too. */
