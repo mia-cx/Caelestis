@@ -19,6 +19,19 @@ Run an event server to give each team its own capture lobbies during Wplace’s 
 2. Choose **Copy invite link** and send it privately to the group. One report token works across teams. See [Authentication and tokens](Authentication-and-tokens) to copy or revoke a credential.
 3. Give painters the [capture lobby guide](Territory-event-capture-lobbies). Anyone with report access can open a lobby.
 
+## Find linked accounts
+
+To check whether one person paints on several Wplace accounts, for example to watch another team:
+
+1. Connect the dashboard with an administrator token.
+2. Choose **linked accounts** in the footer.
+3. Review the groups under **Shared by several accounts**. **Same browser** is the strongest sign: both accounts used one browser profile. **Same network** can also be a shared household, school or VPN. **Same machine info** only means the same browser version, platform and language, which many people share.
+4. Search **Accounts** by name or Wplace ID to see every device an account used.
+
+For each Wplace account, the server keeps its display name and, for each browser and network it connected from, the browser's hashed identifier, a keyed hash of its IP address, and the browser details it sends: `User-Agent`, `Accept-Language`, `Sec-CH-UA`, `Sec-CH-UA-Platform` and `Sec-CH-UA-Mobile`. It also keeps when each was first and last seen and how many times it connected. The IP address itself is never stored. Records are deleted 30 days after their last connection.
+
+On Cloudflare the IP comes from Cloudflare's edge. On Node, set `CLIENT_IP_HEADER`, or `server.clientIpHeader` in [Helm](Kubernetes-with-Helm), to the header your reverse proxy sets, such as `x-forwarded-for`. Until then, every network shows as unknown.
+
 ## Read the countdown log
 
 For Kubernetes, substitute your namespace for `caelestis-event`:
