@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.12.1
+
+### Patch Changes
+
+- f78157a: A host can lock in a wall however many painters are in the lobby, and start the countdown once every pixel is drafted.
+
 ## 1.12.0
 
 ### Minor Changes
