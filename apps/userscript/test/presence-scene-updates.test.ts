@@ -182,6 +182,7 @@ const planning = async () => {
       y === 50
         ? { rect: { x: 10, y, w: 4, h: 3 }, mask: new Uint8Array(12).fill(1), count: 12 }
         : null,
+    centre: y === 50 ? 12 : 2,
     own: false,
     refused: 0,
   })

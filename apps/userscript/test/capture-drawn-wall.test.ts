@@ -725,3 +725,18 @@ it('learns the centre again for a wall locked in again on the same map', {
   const reads = await finished([], HOOK, true)
   await reads(HOOK_HELD, { missing: 0, unfilled: 45, leaks: false })
 })
+
+it('locks in the centre the plan encloses, though an island the map loses cancels its gain', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const socket = await hosting()
+  // Blue holds 45 pixels cut off from its home, which any fill drops: as many as the hook closes.
+  network.png = await snapshot(
+    Array.from({ length: 45 }, (_, at) => ({ x: 800 + (at % 9), y: 900 + Math.floor(at / 9) })),
+  )
+  await vi.advanceTimersByTimeAsync(5_000)
+  await draw(HOOK)
+  await planned()
+  intent({ type: 'lock', id: 'drawn' })
+  expect(sent(socket, 'capture-lock')[0]).toMatchObject({ gained: 21, centre: 45 })
+})

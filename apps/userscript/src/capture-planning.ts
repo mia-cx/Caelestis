@@ -65,6 +65,11 @@ export interface PlannedProposal {
   /** Each guard's zone, likewise. */
   readonly guardZones: readonly (readonly number[])[]
   readonly area: RegionShapePixels | null
+  /**
+   * The ground the wall encloses past its own pixels, as `area` counts it: 0 for a wall that gains
+   * only what it paints. Kept apart from `area`, whose mask a lobby lets go of.
+   */
+  readonly centre: number
   /** The host drew it. */
   readonly own: boolean
   /** Pixels Wplace would refuse in slot order; always 0 for the planner's own walls. */
@@ -124,6 +129,7 @@ const drawnProposal = (
   const plan = drawnWall({ map, team, drawn, painters, guards, distribution, charges, inset })
   const { outcome } = plan
   const wall = toWorld(plan.wall)
+  const area = enclosedArea(map, team, [wall], outcome.map)
   return {
     label: proposalLabel(map, team, plan.wall, 'Your wall into'),
     gained: outcome.gained,
@@ -132,7 +138,8 @@ const drawnProposal = (
     anchors: plan.anchors,
     recess: plan.recess,
     guardZones: plan.guardZones.map(toWorld),
-    area: enclosedArea(map, team, [wall], outcome.map),
+    area,
+    centre: area?.count ?? 0,
     own: true,
     refused: outcome.refused,
   }
@@ -166,6 +173,7 @@ export const planProposals = async ({
       const outcome = simulateCapture(map, team, plan)
       if (outcome.refused > 0 || outcome.gained <= 0) return []
       const wall = toWorld(plan.wall)
+      const area = enclosedArea(map, team, [wall], outcome.map)
       return [
         {
           label: proposalLabel(map, team, plan.wall),
@@ -175,7 +183,8 @@ export const planProposals = async ({
           anchors: 2 as const,
           recess: plan.recess,
           guardZones: plan.guardZones.map(toWorld),
-          area: enclosedArea(map, team, [wall], outcome.map),
+          area,
+          centre: area?.count ?? 0,
           own: false,
           refused: 0,
         },

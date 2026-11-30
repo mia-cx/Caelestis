@@ -1641,8 +1641,7 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       // The server refuses a wall planned before the host's last inset change.
       const lock = {
         gained: chosen.gained,
-        // What the plan encloses past the pixels it paints.
-        centre: Math.max(0, chosen.gained - chosen.pixels),
+        centre: chosen.centre,
         guardZones: chosen.guardZones,
         anchorInset: chosen.inset,
         recess: chosen.recess,
