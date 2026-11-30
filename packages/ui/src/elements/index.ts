@@ -4,6 +4,7 @@ import ClaimModeElement from './ClaimMode.element.svelte'
 import ExtensionSettingsElement from './ExtensionSettings.element.svelte'
 import NotificationsElement from './Notifications.element.svelte'
 import OverlayControlsElement from './OverlayControls.element.svelte'
+import PainterMenuElement from './PainterMenu.element.svelte'
 import PaletteProgressElement from './PaletteProgress.element.svelte'
 import PanelElement from './Panel.element.svelte'
 import RailControlElement from './RailControl.element.svelte'
@@ -27,6 +28,7 @@ export {
 export { type IconSet, useIconSet } from '../foundations/icons.svelte.js'
 export type * from '../notifications/model.js'
 export type * from '../overlay/model.js'
+export type * from '../painter-menu/model.js'
 export type * from '../panel/model.js'
 export type * from '../progress/model.js'
 export type * from '../rail/model.js'
@@ -48,6 +50,7 @@ const ELEMENTS: Readonly<Record<CaelestisTag, { readonly element?: typeof HTMLEl
   'caelestis-extension-settings': ExtensionSettingsElement,
   'caelestis-notifications': NotificationsElement,
   'caelestis-overlay-controls': OverlayControlsElement,
+  'caelestis-painter-menu': PainterMenuElement,
   'caelestis-palette-progress': PaletteProgressElement,
   'caelestis-panel': PanelElement,
   'caelestis-rail-control': RailControlElement,

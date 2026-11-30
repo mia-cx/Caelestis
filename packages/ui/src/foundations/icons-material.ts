@@ -12,6 +12,7 @@ import add from '@iconify-icons/material-symbols/add'
 import arrowBack from '@iconify-icons/material-symbols/arrow-back'
 import arrowRight from '@iconify-icons/material-symbols/arrow-right'
 import arrowSelectorTool from '@iconify-icons/material-symbols/arrow-selector-tool'
+import block from '@iconify-icons/material-symbols/block'
 import brushGlyph from '@iconify-icons/material-symbols/brush'
 import bugReport from '@iconify-icons/material-symbols/bug-report'
 import check from '@iconify-icons/material-symbols/check'
@@ -92,6 +93,7 @@ const define = <const Icons extends Record<string, IconData>>(
 export const ICONS = define({
   add,
   arrowBack,
+  ban: block,
   bug: bugReport,
   bell: notifications,
   caret: arrowRight,
