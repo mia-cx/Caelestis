@@ -3,6 +3,7 @@ import type { AccountLinkKind, AccountSummary, LinkedAccountsResponse } from '@c
 import { untrack } from 'svelte'
 import { ApiError, getLinkedAccounts } from '#lib/api/client.js'
 import ConnectDialog from '#lib/components/ConnectDialog.svelte'
+import { useApp } from '#lib/state/app.svelte.js'
 import { formatTime } from '#lib/time-format.js'
 
 type View =
@@ -20,16 +21,24 @@ const KIND_TITLES: Record<AccountLinkKind, string> = {
   machine: 'Same machine info',
 }
 
+const app = useApp()
+
 let view = $state<View>({ state: 'loading' })
 let connectOpen = $state(false)
 let query = $state('')
 let accountList = $state<HTMLElement>()
 
+/** Bumped per load and per connection change, so an older answer never shows. */
+let generation = 0
+
 const load = async (): Promise<void> => {
+  const current = ++generation
   view = { state: 'loading' }
   try {
-    view = { state: 'ready', data: await getLinkedAccounts() }
+    const data = await getLinkedAccounts()
+    if (current === generation) view = { state: 'ready', data }
   } catch (error) {
+    if (current !== generation) return
     view =
       error instanceof ApiError && (error.status === 401 || error.status === 403)
         ? { state: 'locked' }
@@ -37,9 +46,15 @@ const load = async (): Promise<void> => {
   }
 }
 
-// Loads on arrival and again whenever the token dialog closes, since it may hold a new token.
+// The report belongs to the current server and token. Any dialog that changes them reconnects the
+// app: hide the report while it does, then read it again for the new connection.
 $effect(() => {
-  if (!connectOpen) untrack(load)
+  if (!app.loading) {
+    untrack(load)
+    return
+  }
+  generation++
+  view = { state: 'loading' }
 })
 
 const data = $derived(view.state === 'ready' ? view.data : null)

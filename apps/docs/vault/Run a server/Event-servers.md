@@ -25,7 +25,7 @@ To check whether one person paints on several Wplace accounts, for example to wa
 
 1. Connect the dashboard with an administrator token.
 2. Choose **linked accounts** in the footer.
-3. Review the groups under **Shared by several accounts**. **Same browser** is the strongest sign: both accounts used one browser profile. **Same network** can also be a shared household, school or VPN. **Same machine info** only means the same browser version, platform and language, which many people share.
+3. Review the groups under **Shared by several accounts**. **Same browser** is the strongest sign: both accounts reported one browser profile. **Same network** can also be a shared household, school or VPN. **Same machine info** only means the same browser version, platform and language, which many people share. Each browser reports its own Wplace ID, so treat a match as a lead and confirm it before you act on it.
 4. Search **Accounts** by name or Wplace ID to see every device an account used.
 
 For each Wplace account, the server keeps its display name and, for each browser and network it connected from, the browser's hashed identifier, a keyed hash of its IP address, and the browser details it sends: `User-Agent`, `Accept-Language`, `Sec-CH-UA`, `Sec-CH-UA-Platform` and `Sec-CH-UA-Mobile`. It also keeps when each was first and last seen and how many times it connected. The IP address itself is never stored. Records are deleted 30 days after their last connection.
