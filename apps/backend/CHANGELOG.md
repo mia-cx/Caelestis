@@ -1,5 +1,11 @@
 # @caelestis/backend
 
+## 1.13.0
+
+### Minor Changes
+
+- b90fc3f: On an event server, painters see the viewports and drafts of every team, not only their own; members of a private lobby still see only each other.
+
 ## 1.12.0
 
 ### Minor Changes
