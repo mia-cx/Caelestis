@@ -1,3 +1,4 @@
+import type { PresenceBanScope } from '@caelestis/shared'
 import type { AppearanceEditorIntent, AppearanceEditorModel } from '../appearance/model.js'
 import type { SettingsIntent, SettingsModel } from '../settings/model.js'
 import type { TemplateTreeIntent, TemplateTreeModel } from '../tree/model.js'
@@ -42,16 +43,21 @@ export interface PainterRowModel {
   readonly activity: string
   /** Whether Fly to has somewhere to go: their drafted pixels or their viewport. */
   readonly canFly: boolean
-  /** Whether this painter is an administrator of a server that sees them, and can ban them. */
-  readonly canBan?: boolean
+  /**
+   * Where this painter can ban them, as an administrator of a server that sees them: `event` on an
+   * event server's canvas, `server` on any. Absent or empty offers no ban.
+   */
+  readonly banScopes?: readonly PresenceBanScope[]
 }
 
 /** Someone banned from a server this painter administers, with Unban. */
 export interface BannedRowModel {
-  /** Their server and Wplace account; stable across renders. */
+  /** Their server, Wplace account and ban scope; stable across renders. */
   readonly key: string
   readonly name: string
   readonly userId: number
+  /** Whether they are banned from the event or from the whole server. */
+  readonly scope: PresenceBanScope
   /** The server they are banned from, named when more than one server lists bans. */
   readonly server?: string
 }
@@ -96,8 +102,8 @@ export type PanelIntent =
   | { readonly type: 'favourites-visibility'; readonly showOthers: boolean }
   | { readonly type: 'region-claim' }
   | { readonly type: 'presence-fly'; readonly key: string }
-  /** Ban the painter of a Painters row from the server; the userscript asks to confirm first. */
-  | { readonly type: 'presence-ban'; readonly key: string }
+  /** Ban the painter of a Painters row within `scope`; the userscript asks to confirm first. */
+  | { readonly type: 'presence-ban'; readonly key: string; readonly scope: PresenceBanScope }
   /** Lift a ban, by its `BannedRowModel` key. */
   | { readonly type: 'presence-unban'; readonly key: string }
   | { readonly type: 'claim-fly'; readonly key: string }

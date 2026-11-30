@@ -134,12 +134,21 @@ export const decodePresenceServerEvent = (
       if (!Array.isArray(event.bans)) return null
       return {
         type: 'presence-bans',
-        bans: event.bans.filter(
-          (ban): ban is PresenceBan =>
-            isRecord(ban) &&
-            isSafeInteger(ban.wplaceUserId) &&
-            typeof ban.displayName === 'string' &&
-            isSafeInteger(ban.at),
+        // A server before scopes sends only the room's bans, which are `event` bans.
+        bans: event.bans.flatMap((ban): PresenceBan[] =>
+          isRecord(ban) &&
+          isSafeInteger(ban.wplaceUserId) &&
+          typeof ban.displayName === 'string' &&
+          isSafeInteger(ban.at)
+            ? [
+                {
+                  wplaceUserId: ban.wplaceUserId,
+                  displayName: ban.displayName,
+                  at: ban.at,
+                  scope: ban.scope === 'server' ? 'server' : 'event',
+                },
+              ]
+            : [],
         ),
       }
     default:

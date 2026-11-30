@@ -14,6 +14,7 @@ import {
   PRESENCE_QUICK_CLAIMS_MIN_MS,
   PRESENCE_VIEWPORT_MIN_MS,
   type PresenceBan,
+  type PresenceBanScope,
   type PresenceClientEvent,
   type PresenceDraft,
   type PresencePeer,
@@ -124,7 +125,10 @@ interface Connection {
   captures: readonly CaptureRun[]
   /** Whether the server lets this socket's credential write, as its ready event said. */
   canWrite: boolean
-  /** Everyone banned from the server, as it tells an administrator's socket; empty otherwise. */
+  /**
+   * Everyone banned from the room or the whole server, each with its scope, as the server tells an
+   * administrator's socket; empty otherwise.
+   */
   bans: readonly PresenceBan[]
   clock: ClockSample | null
   /** When the last clock sync burst started, so callers may ask as often as they like. */
@@ -775,23 +779,42 @@ export const presenceView = (): PresenceView => {
   }
 }
 
+const BAN_SCOPES = ['event', 'server'] as const satisfies readonly PresenceBanScope[]
+
 /**
- * Where to ban the merged peer `sessionId` (as `presenceView` keys it): an open connection that
- * sees it and where this tab's credential is admin, with the peer's session id there.
+ * Where to ban the merged peer `sessionId` (as `presenceView` keys it) within `scope`: an open
+ * connection that sees it and where this tab's credential is admin, with the peer's session id
+ * there. An `event` ban needs an event server; this tab's presence is always on the world canvas,
+ * which is the event's canvas there.
  */
-const adminSourceOf = (sessionId: string): PeerSource | undefined =>
+const banSource = (sessionId: string, scope: PresenceBanScope): PeerSource | undefined =>
   merged()
     .seenBy.get(sessionId)
-    ?.find(({ connection }) => connection.server.isAdmin && isOpen(connection))
+    ?.find(
+      ({ connection }) =>
+        connection.server.isAdmin &&
+        isOpen(connection) &&
+        (scope === 'server' || connection.server.info?.capture === 1),
+    )
+
+/** The scopes this tab can ban the painter of peer `sessionId` within; empty when none. */
+export const banScopes = (sessionId: string): PresenceBanScope[] =>
+  BAN_SCOPES.filter((scope) => banSource(sessionId, scope) !== undefined)
 
 /** Whether this tab can ban the painter of peer `sessionId`: an admin of a server that sees it. */
-export const canBanPainter = (sessionId: string): boolean => adminSourceOf(sessionId) !== undefined
+export const canBanPainter = (sessionId: string): boolean => banScopes(sessionId).length > 0
 
-/** Ban the painter of peer `sessionId` from a server this tab is an admin of. */
-export const banPainter = (sessionId: string): void => {
-  const source = adminSourceOf(sessionId)
+/** The server a ban of peer `sessionId`'s painter within `scope` goes to, if any. */
+export const banServer = (
+  sessionId: string,
+  scope: PresenceBanScope,
+): ServerConnection | undefined => banSource(sessionId, scope)?.connection.server
+
+/** Ban the painter of peer `sessionId` within `scope`, on a server this tab is an admin of. */
+export const banPainter = (sessionId: string, scope: PresenceBanScope): void => {
+  const source = banSource(sessionId, scope)
   if (source !== undefined)
-    enqueue(source.connection, () => ({ type: 'presence-ban', sessionId: source.sessionId }))
+    enqueue(source.connection, () => ({ type: 'presence-ban', sessionId: source.sessionId, scope }))
 }
 
 /** Everyone banned from each server this tab is an admin of, by server URL. */
@@ -803,13 +826,17 @@ export const presenceBans = (): readonly {
     .filter((connection) => connection.server.isAdmin)
     .flatMap((connection) => connection.bans.map((ban) => ({ server: connection.server, ban })))
 
-/** Lift a ban on a server this tab is an admin of. */
-export const unbanPainter = (serverUrl: string, wplaceUserId: number): void => {
+/** Lift a ban within `scope` on a server this tab is an admin of. */
+export const unbanPainter = (
+  serverUrl: string,
+  wplaceUserId: number,
+  scope: PresenceBanScope,
+): void => {
   const connection = [...connections.values()].find(
     (held) => held.server.url === serverUrl && held.server.isAdmin && isOpen(held),
   )
   if (connection !== undefined)
-    enqueue(connection, () => ({ type: 'presence-unban', wplaceUserId }))
+    enqueue(connection, () => ({ type: 'presence-unban', wplaceUserId, scope }))
 }
 
 /** A server's capture lobbies, as one connected socket sees them. */

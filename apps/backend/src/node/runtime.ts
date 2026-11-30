@@ -13,7 +13,13 @@ import { readArchiveOperation } from '../archive/operation-row.js'
 import { TelemetryCoordinator } from '../coordination/telemetry.js'
 import { IngestTimings } from '../metrics/ingest-timing.js'
 import { PresenceCoordinator } from '../presence/coordinator.js'
-import { type PresenceRoomId, parsePresenceRoomName, presenceRoomName } from '../presence/port.js'
+import {
+  type PresenceRoom,
+  type PresenceRoomId,
+  parsePresenceRoomName,
+  presenceRoomName,
+  shardServerBanRoutes,
+} from '../presence/port.js'
 import { serialQueue } from '../runtime/serial-queue.js'
 import { type BackfillHandle, openBackfill } from '../server/backfill.js'
 import { composeBackend } from '../server/compose.js'
@@ -21,7 +27,7 @@ import { serverInfo } from '../server/info.js'
 import { JOB_NAMES, JOBS, type JobName } from '../server/jobs.js'
 import { portableStores } from '../server/stores.js'
 import { StatusCoordinator } from '../status-read-model/coordinator.js'
-import { statusShardName } from '../status-read-model/shard.js'
+import { type StatusShard, statusShardName } from '../status-read-model/shard.js'
 import { runAlarmWatcherCycle, scheduleAlarmWakeup } from '../telemetry/alarm-watcher-cycle.js'
 import { derivedArtifactWriter } from '../telemetry/derived-artifact-writer.js'
 import { AdmissionCounters, EventLoopLag, snapshotCapacity } from './capacity.js'
@@ -187,8 +193,8 @@ export const openNodeRuntime = async (
               () => counters,
               server,
               scheduleAlarms,
-              (tokenHash, surface): Promise<void> =>
-                rooms.get({ season, surface }).coordinator.closeCredential(tokenHash),
+              (surface): Pick<PresenceRoom, 'closeCredential' | 'applyServerBans'> =>
+                rooms.get({ season, surface }).coordinator,
               undefined,
               { liveSubscribers: config.liveSubscriberLimit },
             ),
@@ -212,6 +218,11 @@ export const openNodeRuntime = async (
                   .get(room.season)
                   .coordinator.registerPresenceSurface(tokenHash, room.surface),
               config.eventServer,
+              shardServerBanRoutes(
+                room,
+                (season): Pick<StatusShard, 'registerPresenceRoom' | 'applyPresenceBans'> =>
+                  shards.get(season).coordinator,
+              ),
             ),
         ),
       }),

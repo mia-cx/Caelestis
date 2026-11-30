@@ -380,13 +380,21 @@ const CaptureLobbyOpening = {
   anchorInset: Schema.optionalKey(CaptureAnchorInset),
 }
 
+/** Where a presence ban holds: one room (`event`) or the whole server. */
+const PresenceBanScope = Schema.Literals(['event', 'server'])
+
 export const PresenceClientEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal('presence-heartbeat') }),
   // An administrator's; a server that predates them drops them.
-  Schema.Struct({ type: Schema.Literal('presence-ban'), sessionId: PresenceSessionId }),
+  Schema.Struct({
+    type: Schema.Literal('presence-ban'),
+    sessionId: PresenceSessionId,
+    scope: Schema.optionalKey(PresenceBanScope),
+  }),
   Schema.Struct({
     type: Schema.Literal('presence-unban'),
     wplaceUserId: integerBetween(0, Number.MAX_SAFE_INTEGER),
+    scope: Schema.optionalKey(PresenceBanScope),
   }),
   Schema.Struct({ type: Schema.Literal('capture-new'), ...CaptureLobbyOpening }),
   // A private lobby; a server that predates it rejects it outright rather than open it for all.
@@ -641,6 +649,7 @@ export const PresenceServerEvent = Schema.Union([
         wplaceUserId: integerBetween(0, Number.MAX_SAFE_INTEGER),
         displayName: Name,
         at: Epoch,
+        scope: PresenceBanScope,
       }),
     ),
   }),

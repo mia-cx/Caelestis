@@ -128,7 +128,8 @@
 
   /**
    * Mouse hover opens a row's submenu, or closes a sibling's, once the pointer rests there; touch
-   * and pen wait for the tap. Reaching the open submenu first cancels the pending switch.
+   * and pen wait for the tap. Leaving the row, or reaching the open submenu, cancels the pending
+   * switch, so only a sustained hover switches.
    */
   const hoverRow = (event: PointerEvent, item: Item): void => {
     if (event.pointerType !== 'mouse') return
@@ -236,7 +237,7 @@
         {@render row(item, shownMenu.id, true)}
       {:else}
         <div class="submenu-host" data-submenu={item.id}>
-          <button class="caelestis-menu-item" type="button" role="menuitem" aria-haspopup="menu" aria-expanded={openSubmenuId === item.id} onclick={() => toggleSubmenu(item.id)} onpointerenter={(event) => hoverRow(event, item)}>
+          <button class="caelestis-menu-item" type="button" role="menuitem" aria-haspopup="menu" aria-expanded={openSubmenuId === item.id} onclick={() => toggleSubmenu(item.id)} onpointerenter={(event) => hoverRow(event, item)} onpointerleave={() => clearTimeout(hoverTimer)}>
             {@render lead(item)}
             <span>{item.label}</span>
             <Icon name="chevronRight" class="menu-trailing" />
@@ -266,7 +267,7 @@
 {/snippet}
 
 {#snippet row(item: Item, menuId: string, topLevel: boolean)}
-  <button class="caelestis-menu-item" class:danger={item.danger === true} type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} onclick={() => choose(menuId, item)} onpointerenter={topLevel ? (event) => hoverRow(event, item) : undefined}>
+  <button class="caelestis-menu-item" class:danger={item.danger === true} type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} onclick={() => choose(menuId, item)} onpointerenter={topLevel ? (event) => hoverRow(event, item) : undefined} onpointerleave={topLevel ? () => clearTimeout(hoverTimer) : undefined}>
     {@render lead(item)}
     <span>{item.label}</span>
     {#if item.checked === true}<Icon name="check" class="menu-trailing" />{/if}

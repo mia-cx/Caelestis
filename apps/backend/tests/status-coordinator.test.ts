@@ -10,6 +10,7 @@ import { coordinatorDatabase } from '../src/adapters/node/coordinator-database.j
 import { SqlCoordinatorStorage } from '../src/adapters/node/coordinator-storage.js'
 import { relationalSqlStore } from '../src/adapters/relational-sql-store.js'
 import type { LiveHost, LiveSocket } from '../src/live/session.js'
+import { noPresence } from '../src/presence/port.js'
 import { StatusCoordinator } from '../src/status-read-model/coordinator.js'
 import { authorized, countCalls, createTestBackend } from './support/backend.js'
 
@@ -77,7 +78,7 @@ const liveCoordinator = async () => {
     () => store.counters,
     { id: '00000000-0000-7000-8000-000000000000', name: 'Test server', auth: 'access_token' },
     async () => {},
-    async () => {},
+    (surface) => noPresence(SEASON, surface),
   )
   const subscribe = (count: number) =>
     Array.from({ length: count }, (_, index) => {

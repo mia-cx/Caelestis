@@ -4,6 +4,7 @@ import type { AccessTokenStore } from '../auth/store.js'
 import { RelationalNodeStore } from '../nodes/relational.js'
 import type { NodeStore } from '../nodes/store.js'
 import type { SqlStore } from '../ports/sql-store.js'
+import { type PresenceBanStore, RelationalPresenceBanStore } from '../presence/ban-store.js'
 import { RelationalServerSettingsStore } from '../server/relational.js'
 import type { ServerSettingsStore } from '../server/store.js'
 import { RelationalTagStore } from '../tags/relational.js'
@@ -81,5 +82,6 @@ export const relationalSqlStore = (
     ...methodsOf<TileStore>(new (features.tiles ?? RelationalTileStore)(database)),
     ...methodsOf<AlarmStore>(new (features.alarms ?? RelationalAlarmStore)(database)),
     ...methodsOf<HistoryStore>(new (features.history ?? RelationalHistoryStore)(database)),
+    ...methodsOf<PresenceBanStore>(new RelationalPresenceBanStore(database)),
   }
 }

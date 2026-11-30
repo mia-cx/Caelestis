@@ -1,4 +1,5 @@
 import {
+  type PresenceBanScope,
   type PresencePeer,
   type PresenceRect,
   type RegionClaim,
@@ -13,6 +14,8 @@ import { canWriteClaims, claimServers, serverClaims } from '../claim-store.js'
 import { claimAvailability, shapesName } from '../claims.js'
 import {
   banPainter,
+  banScopes,
+  banServer,
   canBanPainter,
   type PresenceView,
   presenceBans,
@@ -71,11 +74,12 @@ const painterRows = (view: PresenceView): PainterRowModel[] =>
             ? 'browsing'
             : 'online',
       canFly: peer.draft !== null || peer.viewport !== null,
-      canBan: canBanPainter(peer.sessionId),
+      banScopes: banScopes(peer.sessionId),
     }))
 
-/** A ban's row key: its server and the banned account. */
-const banKey = (server: string, userId: number): string => `${userId}@${server}`
+/** A ban's row key: its scope, server and the banned account. */
+const banKey = (server: string, userId: number, scope: PresenceBanScope): string =>
+  `${scope}:${userId}@${server}`
 
 /** Everyone banned from the servers this painter administers, newest first. */
 const bannedRows = () => {
@@ -84,33 +88,38 @@ const bannedRows = () => {
   return [...bans]
     .sort((left, right) => right.ban.at - left.ban.at)
     .map(({ server, ban }) => ({
-      key: banKey(server.url, ban.wplaceUserId),
+      key: banKey(server.url, ban.wplaceUserId, ban.scope),
       name: ban.displayName,
       userId: ban.wplaceUserId,
+      scope: ban.scope,
       ...(servers.size > 1 ? { server: server.info?.name ?? server.url } : {}),
     }))
 }
 
-/** Ban a Painters row's painter, once the administrator confirms it. */
-export const banRow = (key: string): void => {
+/** Ban a Painters row's painter within `scope`, once the administrator confirms it. */
+export const banRow = (key: string, scope: PresenceBanScope): void => {
   const peer = presenceView().peers.find(({ sessionId }) => sessionId === key)
-  if (peer === undefined) return
-  const { displayName, wplaceUserId } = peer.painter
+  const server = banServer(key, scope)
+  if (peer === undefined || server === undefined) return
+  const painter = `${peer.painter.displayName} (#${peer.painter.wplaceUserId})`
+  const name = server.info?.name ?? server.url
   if (
     !window.confirm(
-      `Ban ${displayName} (#${wplaceUserId})? They and the browser they use can't connect again until you unban them.`,
+      scope === 'event'
+        ? `Ban ${painter} from the event on ${name}? They and their browser can't join it again until you unban them.`
+        : `Ban ${painter} from ${name}? They and their browser can't join it again, on any canvas or season, until you unban them.`,
     )
   )
     return
-  banPainter(key)
+  banPainter(key, scope)
 }
 
 /** Lift the ban a Banned row shows. */
 export const unbanRow = (key: string): void => {
   const held = presenceBans().find(
-    ({ server, ban }) => banKey(server.url, ban.wplaceUserId) === key,
+    ({ server, ban }) => banKey(server.url, ban.wplaceUserId, ban.scope) === key,
   )
-  if (held !== undefined) unbanPainter(held.server.url, held.ban.wplaceUserId)
+  if (held !== undefined) unbanPainter(held.server.url, held.ban.wplaceUserId, held.ban.scope)
 }
 
 /** List server-confirmed claims; the local retry journal is not evidence of an active claim. */

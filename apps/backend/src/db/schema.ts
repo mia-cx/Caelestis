@@ -457,6 +457,19 @@ export const accessTokens = sqliteTable(
   ],
 )
 
+/**
+ * Painters an administrator banned from the whole server: a Wplace account and every browser it
+ * connected from when banned, so neither joins presence in any room or season again.
+ */
+export const presenceBans = sqliteTable('presence_bans', {
+  wplaceUserId: integer('wplace_user_id').primaryKey(),
+  /** Their Wplace name when banned. */
+  displayName: text('display_name').notNull(),
+  bannedAtMs: integer('banned_at_ms').$type<Millis>().notNull(),
+  /** The banned browsers' `browserHash`es, as a JSON array. */
+  browsers: text('browsers').notNull(),
+})
+
 export const telemetryBuckets = sqliteTable(
   'telemetry_buckets',
   {

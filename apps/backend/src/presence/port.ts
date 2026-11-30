@@ -38,12 +38,43 @@ export interface PresenceRoom {
   /** Count open room sockets without starting presence delivery. */
   online(): Promise<number>
   closeCredential(tokenHash: string): Promise<void>
+  /** Close the sessions the server's bans cover, and send the room's administrators the lists. */
+  applyServerBans(): Promise<void>
   /** `request` is what a Durable Object hop forwards; an in-process room needs only the connection. */
   connect(connection: PresenceConnection, request: Request): Promise<Response>
 }
 
 /** The presence rooms, one per season and drawing surface. */
 export type PresenceRooms = (season: number, surface: TemplateSurface) => PresenceRoom
+
+/**
+ * How a server ban reaches every room, as revocation does: each room records itself with its
+ * season's status shard before it admits anyone, and a ban asks every season's shard to have each
+ * recorded room apply the server's bans.
+ */
+export interface ServerBanRoutes {
+  readonly register: () => Promise<void>
+  readonly spread: () => Promise<void>
+}
+
+/**
+ * `ServerBanRoutes` over status shards: `room` registers with its own season's, and a ban spreads
+ * through every season's up to it, since a room from an earlier season can still hold sockets.
+ */
+export const shardServerBanRoutes = (
+  room: PresenceRoomId,
+  shard: (season: number) => {
+    registerPresenceRoom(surface: TemplateSurface): Promise<void>
+    applyPresenceBans(): Promise<void>
+  },
+): ServerBanRoutes => ({
+  register: () => shard(room.season).registerPresenceRoom(room.surface),
+  spread: async () => {
+    await Promise.all(
+      Array.from({ length: room.season + 1 }, (_, season) => shard(season).applyPresenceBans()),
+    )
+  },
+})
 
 const notServed = (): Promise<never> => Promise.reject(new NotFoundError({ message: 'not found' }))
 
@@ -53,6 +84,7 @@ export const noPresence: PresenceRooms = () => ({
   readIngestTimings: () => new IngestTimings().snapshot(),
   online: notServed,
   closeCredential: async () => {},
+  applyServerBans: async () => {},
   connect: notServed,
 })
 

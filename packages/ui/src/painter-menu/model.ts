@@ -1,3 +1,5 @@
+import type { PresenceBanScope } from '@caelestis/shared'
+
 /** A painter whose viewport is under the pointer, and whom this administrator can moderate. */
 export interface PainterMenuRowModel {
   /** Their presence session. */
@@ -6,6 +8,8 @@ export interface PainterMenuRowModel {
   readonly userId: number
   /** The painter's presence colour, as CSS: the colour their viewport is outlined in. */
   readonly colour: string
+  /** Where this administrator can ban them: `event` on an event server's canvas, `server` on any. */
+  readonly banScopes: readonly PresenceBanScope[]
 }
 
 /**
@@ -21,6 +25,6 @@ export interface PainterMenuModel {
 
 export type PainterMenuIntent =
   | { readonly type: 'fly'; readonly key: string }
-  | { readonly type: 'ban'; readonly key: string }
+  | { readonly type: 'ban'; readonly key: string; readonly scope: PresenceBanScope }
   /** A press outside the menu, or Escape. */
   | { readonly type: 'dismiss' }

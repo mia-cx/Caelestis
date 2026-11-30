@@ -60,6 +60,7 @@ export const durablePresenceRooms =
       readIngestTimings: (reset) => room.readIngestTimings(reset),
       online: () => room.online(),
       closeCredential: (tokenHash) => room.closeCredential(tokenHash),
+      applyServerBans: () => room.applyServerBans(),
       connect: (connection, request) => forwardPresence(room, request, connection),
     }
   }

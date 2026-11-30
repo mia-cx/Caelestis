@@ -59,6 +59,7 @@ import {
 import { type IngestTimingSnapshot, ingestTimings } from '../metrics/ingest-timing.js'
 import { type CacheOutcome, recordLiveTileOfferCacheMetric } from '../metrics/request-metrics.js'
 import type { BlobStore, CounterStore, SqlStore } from '../ports/index.js'
+import type { PresenceRoom } from '../presence/port.js'
 import {
   type BackendRuntime,
   createBackendRuntime,
@@ -85,6 +86,8 @@ import type {
 
 const MAX_DELTA_MESSAGE_BYTES = 32 * 1024
 const MAX_DASHBOARD_SUBSCRIPTIONS = 4
+/** Storage keys of the season's presence rooms, by surface key, for server bans to visit. */
+const PRESENCE_ROOM_PREFIX = 'presence-room:'
 
 /** A live connection's answer, and how the status projection served its first read. */
 export interface LiveAdmission {
@@ -150,8 +153,10 @@ export class StatusCoordinator<Client> implements StatusShard {
     private readonly server: ServerInfo,
     /** Reconcile the alarm watcher's wakeup with the earliest durable probe. */
     private readonly scheduleAlarms: () => Promise<void>,
-    /** Close a credential's sessions in this season's presence room for `surface`. */
-    private readonly closePresence: (tokenHash: string, surface: TemplateSurface) => Promise<void>,
+    /** This season's presence room for `surface`, for revocation and server bans to reach. */
+    private readonly presenceRoom: (
+      surface: TemplateSurface,
+    ) => Pick<PresenceRoom, 'closeCredential' | 'applyServerBans'>,
     private readonly requestMetrics?: Pick<AnalyticsEngineDataset, 'writeDataPoint'>,
     /** Deployment overrides; the defaults are the production limits. */
     private readonly limits: { readonly liveSubscribers?: number } = {},
@@ -796,6 +801,20 @@ export class StatusCoordinator<Client> implements StatusShard {
     if ((await this.host.storage.get(key)) === undefined) await this.host.storage.put(key, surface)
   }
 
+  /** Record a presence room before it admits anyone, so a server ban reaches it while it hibernates. */
+  async registerPresenceRoom(surface: TemplateSurface): Promise<void> {
+    const key = `${PRESENCE_ROOM_PREFIX}${templateSurfaceKey(surface)}`
+    if ((await this.host.storage.get(key)) === undefined) await this.host.storage.put(key, surface)
+  }
+
+  /** Have every presence room of this season apply the server's bans. */
+  async applyPresenceBans(): Promise<void> {
+    const rooms = await this.host.storage.list<TemplateSurface>({ prefix: PRESENCE_ROOM_PREFIX })
+    await Promise.all(
+      [...rooms.values()].map((surface) => this.presenceRoom(surface).applyServerBans()),
+    )
+  }
+
   async closeCredential(tokenHash: string): Promise<void> {
     await this.liveSessions.revoke(() => {
       for (const { socket, attachment } of this.subscribers()) {
@@ -811,7 +830,7 @@ export class StatusCoordinator<Client> implements StatusShard {
       prefix: `presence:${tokenHash}:`,
     })
     for (const [key, surface] of rooms) {
-      await this.closePresence(tokenHash, surface)
+      await this.presenceRoom(surface).closeCredential(tokenHash)
       await this.host.storage.delete(key)
     }
   }
