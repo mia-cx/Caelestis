@@ -122,7 +122,23 @@ export interface PresenceUpdate {
 export type PresenceClientEvent =
   | PresenceUpdate
   | { readonly type: 'presence-heartbeat' }
+  /**
+   * An administrator bans the painter of session `sessionId` from the server: their Wplace account
+   * and the browser it connected from, so neither connects again. A server that predates it drops it.
+   */
+  | { readonly type: 'presence-ban'; readonly sessionId: string }
+  /** An administrator lifts the ban on a Wplace account, and the browsers banned with it. */
+  | { readonly type: 'presence-unban'; readonly wplaceUserId: number }
   | CaptureClientEvent
+
+/** A painter banned from a server, as its administrators see the list. */
+export interface PresenceBan {
+  readonly wplaceUserId: number
+  /** Their Wplace name when banned. */
+  readonly displayName: string
+  /** When they were banned, in epoch milliseconds. */
+  readonly at: number
+}
 
 /** One online painter session as every peer sees it. */
 export interface PresencePeer {
@@ -182,6 +198,8 @@ export type PresenceServerEvent =
       readonly regions: readonly RegionClaim[]
       readonly ownedRegionIds?: readonly string[]
     }
+  /** To administrators only: everyone banned from the server, when they connect and on change. */
+  | { readonly type: 'presence-bans'; readonly bans: readonly PresenceBan[] }
   | CaptureServerEvent
 
 export interface RegionClaimRequest {

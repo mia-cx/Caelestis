@@ -4,6 +4,7 @@ import {
   isPresenceDraft,
   isPresenceRect,
   isQuickClaimList,
+  type PresenceBan,
   type PresencePeer,
   type PresenceServerEvent,
   type RegionClaim,
@@ -129,6 +130,18 @@ export const decodePresenceServerEvent = (
     case 'clock':
       if (!isSafeInteger(event.sent) || !isSafeInteger(event.at)) return null
       return { type: 'clock', sent: event.sent, at: event.at }
+    case 'presence-bans':
+      if (!Array.isArray(event.bans)) return null
+      return {
+        type: 'presence-bans',
+        bans: event.bans.filter(
+          (ban): ban is PresenceBan =>
+            isRecord(ban) &&
+            isSafeInteger(ban.wplaceUserId) &&
+            typeof ban.displayName === 'string' &&
+            isSafeInteger(ban.at),
+        ),
+      }
     default:
       return 'unknown'
   }

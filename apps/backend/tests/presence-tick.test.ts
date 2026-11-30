@@ -391,3 +391,50 @@ it('keeps a draft made in a private lobby from everyone else once the lobby clos
     await store.close()
   }
 })
+
+it("bans a painter's account and browser at an administrator's word, until they lift it", async () => {
+  const admin = session(1, { x: 0, y: 0 }, Date.now())
+  admin.serializeAttachment({
+    ...(admin.deserializeAttachment() as object),
+    credentialScope: 'admin',
+  })
+  const spy = session(2, { x: 10, y: 0 }, Date.now())
+  const { store, coordinator } = await openRoom([admin, spy], { eventServer: true })
+  const id = (index: number) => String(index).padStart(16, '0')
+  const send = (socket: Socket, event: object) =>
+    coordinator.webSocketMessage(socket, JSON.stringify(event))
+  const bans = () =>
+    admin.events.flatMap((event) => (event.type === 'presence-bans' ? [event.bans] : [])).at(-1)
+  /** Painter `painter` connecting again from browser `client`. */
+  const reconnect = (painter: number, client: number) =>
+    coordinator.connect({
+      season: 0,
+      surface: WORLD_TEMPLATE_SURFACE,
+      painter: { wplaceUserId: painter, displayName: `Painter ${painter}` },
+      tokenHash: String(painter).padStart(64, '0'),
+      clientHash: String(client).padStart(64, '0'),
+      credentialScope: 'report',
+      anonymous: false,
+      revocable: false,
+      metricClient: 'userscript',
+      metricClientVersion: 'development',
+    })
+  try {
+    // Nobody else bans, and nobody bans themselves.
+    send(spy, { type: 'presence-ban', sessionId: id(1) })
+    send(admin, { type: 'presence-ban', sessionId: id(1) })
+    await coordinator.alarm()
+    expect(admin.readyState).toBe(1)
+    send(admin, { type: 'presence-ban', sessionId: id(2) })
+    await vi.waitFor(() => expect(spy.readyState).toBe(3))
+    expect(bans()).toEqual([{ wplaceUserId: 2, displayName: 'Painter 2', at: expect.any(Number) }])
+    // Neither the account from another browser nor another account from that browser gets in.
+    expect((await reconnect(2, 9)).status).toBe(403)
+    expect((await reconnect(9, 2)).status).toBe(403)
+    send(admin, { type: 'presence-unban', wplaceUserId: 2 })
+    await vi.waitFor(() => expect(bans()).toEqual([]))
+    expect((await reconnect(9, 2)).status).not.toBe(403)
+  } finally {
+    await store.close()
+  }
+})

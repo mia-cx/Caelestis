@@ -11,7 +11,14 @@ import { isClaimModeActive } from '../claim-editor.js'
 import { claimRouter } from '../claim-routing.js'
 import { canWriteClaims, claimServers, serverClaims } from '../claim-store.js'
 import { claimAvailability, shapesName } from '../claims.js'
-import { type PresenceView, presenceView } from '../presence-client.js'
+import {
+  banPainter,
+  canBanPainter,
+  type PresenceView,
+  presenceBans,
+  presenceView,
+  unbanPainter,
+} from '../presence-client.js'
 import { presenceCss } from '../presence-colour.js'
 import { shortcutHint } from '../shortcuts.js'
 import { navigateTo } from '../templates/navigate.js'
@@ -64,7 +71,47 @@ const painterRows = (view: PresenceView): PainterRowModel[] =>
             ? 'browsing'
             : 'online',
       canFly: peer.draft !== null || peer.viewport !== null,
+      canBan: canBanPainter(peer.sessionId),
     }))
+
+/** A ban's row key: its server and the banned account. */
+const banKey = (server: string, userId: number): string => `${userId}@${server}`
+
+/** Everyone banned from the servers this painter administers, newest first. */
+const bannedRows = () => {
+  const bans = presenceBans()
+  const servers = new Set(bans.map(({ server }) => server.url))
+  return [...bans]
+    .sort((left, right) => right.ban.at - left.ban.at)
+    .map(({ server, ban }) => ({
+      key: banKey(server.url, ban.wplaceUserId),
+      name: ban.displayName,
+      userId: ban.wplaceUserId,
+      ...(servers.size > 1 ? { server: server.info?.name ?? server.url } : {}),
+    }))
+}
+
+/** Ban a Painters row's painter, once the administrator confirms it. */
+export const banRow = (key: string): void => {
+  const peer = presenceView().peers.find(({ sessionId }) => sessionId === key)
+  if (peer === undefined) return
+  const { displayName, wplaceUserId } = peer.painter
+  if (
+    !window.confirm(
+      `Ban ${displayName} (#${wplaceUserId})? They and the browser they use can't connect again until you unban them.`,
+    )
+  )
+    return
+  banPainter(key)
+}
+
+/** Lift the ban a Banned row shows. */
+export const unbanRow = (key: string): void => {
+  const held = presenceBans().find(
+    ({ server, ban }) => banKey(server.url, ban.wplaceUserId) === key,
+  )
+  if (held !== undefined) unbanPainter(held.server.url, held.ban.wplaceUserId)
+}
 
 /** List server-confirmed claims; the local retry journal is not evidence of an active claim. */
 const knownClaims = (view: PresenceView): { mine: RegionClaim[]; others: RegionClaim[] } => {
@@ -142,6 +189,9 @@ export const presenceSummaryModel = (): PresenceSummaryModel | undefined => {
     connected: view.connected,
     players: painterRows(view),
     claims: claimRows(view),
+    ...(presenceBans().length > 0 || view.peers.some(({ sessionId }) => canBanPainter(sessionId))
+      ? { banned: bannedRows() }
+      : {}),
     canClaim: availability.ready && !isClaimModeActive(),
     claimShortcut: shortcutHint('claim-mode'),
     ...(availability.ready ? {} : { message: availability.reason }),
