@@ -83,6 +83,8 @@ export class AppState {
   error = $state<string | null>(null)
   /** This connection negotiated the live protocol, so dashboard reads subscribe instead of polling. */
   live = $state(false)
+  /** Bumped as each load begins, after a dialog has saved the server and token it uses. */
+  connection = $state(0)
 
   tree = $derived.by<TemplateTree | null>(() =>
     this.manifest === null ? null : buildTree(this.manifest, this.statuses, this.alarms),
@@ -115,6 +117,7 @@ export class AppState {
 
   async load(): Promise<void> {
     const generation = ++this.generation
+    this.connection++
     this.loading = true
     this.error = null
     this.authRequired = false
