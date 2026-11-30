@@ -291,14 +291,38 @@ const inLobby = ({ sessionId, captures }: Connection): boolean =>
       ) || captureWatching(run).some((watcher) => watcher.sessionId === sessionId),
   )
 
+/** The server of the capture lobby this tab uses, as the capture card chose it; see `useLobbyServer`. */
+let usedLobby: string | null = null
+
+/**
+ * Tell presence which server's capture lobby this tab uses, by URL, or null outside one. A tab a
+ * reconnect leaves in two lobbies at once publishes to the one in use.
+ */
+export const useLobbyServer = (url: string | null): void => {
+  if (url === usedLobby) return
+  usedLobby = url
+  scheduleAll()
+}
+
+/**
+ * The connection whose capture lobby this tab is in, the one in use when it is in several; null
+ * when it is in none; undefined when it is in several and none is in use, which shares with none.
+ */
+const lobbyConnection = (): Connection | null | undefined => {
+  const lobbies = [...connections.values()].filter(inLobby)
+  if (lobbies.length === 0) return null
+  const used = lobbies.find((connection) => connection.server.url === usedLobby)
+  return used ?? (lobbies.length === 1 ? lobbies[0] : undefined)
+}
+
 /**
  * What this tab is willing to publish to `connection` right now: the local state, or nothing.
  * While it is in a capture lobby, only that lobby's server hears where it looks and what it
  * drafts, so another server's teams never see a capture before it lands.
  */
 const effective = (connection: Connection): typeof local => {
-  const lobby = [...connections.values()].find(inLobby)
-  const shares = canPublish() && (lobby === undefined || lobby === connection)
+  const lobby = lobbyConnection()
+  const shares = canPublish() && (lobby === null || lobby === connection)
   return {
     ...(shares ? local : { viewport: null, draft: null }),
     // A hidden tab is still painting; its quick claims end with the paint session or the tab.

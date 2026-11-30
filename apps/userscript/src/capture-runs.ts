@@ -90,6 +90,7 @@ import {
   sessionDrafts,
   setPresenceTeam,
   syncCaptureClock,
+  useLobbyServer,
 } from './presence-client.js'
 import { presenceCss } from './presence-colour.js'
 import { hasServerAdminToken, serverLabel } from './server-connections.js'
@@ -1881,6 +1882,8 @@ const armNextSlot = (): void => {
 const tick = (): void => {
   const view = active()
   const run = view?.run ?? null
+  // As on a presence change: a clock sync can move the tab to another lobby it is in.
+  useLobbyServer(view === null || run === null ? null : view.server.url)
   if (view !== null && run !== null) {
     const mine = memberIndex(view)
     // A painter who joined from another tab, or whose socket reconnected, still needs a sync.
@@ -2008,6 +2011,8 @@ export const installCaptureRuns = (): void => {
     syncTeam()
     const view = active()
     const run = view?.run ?? null
+    // Presence goes to the lobby this tab uses, should a reconnect leave it in two.
+    useLobbyServer(view === null || run === null ? null : view.server.url)
     // A started run re-syncs the clock once more, just before the countdown matters.
     const key = run === null ? null : `${run.id}:${run.startsAt}`
     if (view !== null && run !== null && key !== lastRun && run.startsAt !== null)

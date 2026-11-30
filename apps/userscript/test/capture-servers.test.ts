@@ -388,11 +388,31 @@ describe('a countdown a reconnecting server hands back', () => {
 
   it("leaves the lobby joined meanwhile be once this painter's slot has passed on its server's clock", async () => {
     // A second past on North's clock is five seconds ahead on a tab six seconds behind it.
-    const { south, sync } = await restore(-1_000, -TAB_AHEAD_MS)
+    const { south, back, sync } = await restore(-1_000, -TAB_AHEAD_MS)
     expect(lobbyEvents(south).map(({ type }) => type)).not.toContain('capture-leave')
     await sync()
     expect(card()?.model).toMatchObject({ phase: 'gathering', server: 'South' })
     expect(lobbyEvents(south).map(({ type }) => type)).not.toContain('capture-leave')
+    // In both lobbies, the tab publishes where it looks and drafts to the one it uses alone.
+    const { setPresenceDraft, setPresenceViewport } = await import('../src/presence-client.js')
+    const viewport = { x: 7, y: 7, w: 10, h: 10 }
+    const draft = { rect: { x: 7, y: 7, w: 1, h: 1 }, pixels: 1 }
+    setPresenceViewport(viewport)
+    setPresenceDraft(draft)
+    await vi.advanceTimersByTimeAsync(5_000)
+    const updates = (socket: FakeWebSocket) =>
+      socket.sent
+        .map((data) => JSON.parse(data) as { type: string; viewport?: unknown; draft?: unknown })
+        .filter(({ type }) => type === 'presence-update')
+    expect(updates(south)).toContainEqual(expect.objectContaining({ viewport }))
+    expect(updates(south)).toContainEqual(expect.objectContaining({ draft }))
+    expect(
+      updates(back)
+        .filter((update) => 'viewport' in update)
+        .at(-1)?.viewport,
+    ).toBeNull()
+    expect(updates(back)).not.toContainEqual(expect.objectContaining({ viewport }))
+    expect(updates(back)).not.toContainEqual(expect.objectContaining({ draft }))
   })
 })
 
