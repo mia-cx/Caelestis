@@ -173,10 +173,10 @@ interface UsagePainter {
 
 /**
  * A painter an administrator banned: their Wplace account and every browser it connected from
- * when banned, by connection hash (`autoPaintKey`'s), so neither connects to the room again.
+ * when banned, by `browserHash`, so neither connects to the room again.
  */
 interface StoredBan extends PresenceBan {
-  readonly clients: readonly string[]
+  readonly browsers: readonly string[]
 }
 /** The room's bans, in the room's own storage, so a ban needs no database migration. */
 const BANS_KEY = 'bans'
@@ -184,9 +184,18 @@ const BANS_KEY = 'bans'
 const BANNED_CLOSE = 4003
 const BANNED_REASON = 'banned from this server'
 
-/** Whether a painter or a browser is banned. */
-const isBanned = (bans: readonly StoredBan[], painter: number, clientHash: string): boolean =>
-  bans.some((ban) => ban.wplaceUserId === painter || ban.clients.includes(clientHash))
+/**
+ * Whether a connection's painter or browser is banned. An administrator's credential never is, so
+ * an administrator can always connect and lift a ban.
+ */
+const isBanned = (
+  bans: readonly StoredBan[],
+  { painter, browserHash, credentialScope }: PresenceConnection,
+): boolean =>
+  !satisfiesScope(credentialScope, 'admin') &&
+  bans.some(
+    (ban) => ban.wplaceUserId === painter.wplaceUserId || ban.browsers.includes(browserHash),
+  )
 
 /** The first userscript that never clicks Paint at a capture slot. */
 const HAND_PAINT_VERSION = [1, 8, 14] as const
@@ -323,8 +332,7 @@ export class PresenceCoordinator<Client> {
       if (updated === bans) return bans
       await this.state.storage.put(BANS_KEY, updated)
       for (const session of this.sessionsOpen())
-        if (isBanned(updated, session.held.painter.wplaceUserId, session.held.clientHash))
-          this.close(session.socket, BANNED_CLOSE, BANNED_REASON)
+        if (isBanned(updated, session.held)) this.close(session.socket, BANNED_CLOSE, BANNED_REASON)
       this.sendBans(updated)
       return updated
     })
@@ -910,7 +918,7 @@ export class PresenceCoordinator<Client> {
           open.filter(({ held }) => held.clientHash === clientHash).length >=
             MAX_PRESENCE_SUBSCRIBERS_PER_CLIENT
         if (capacity) return false
-        banned = isBanned(await this.readBans(), painter.wplaceUserId, clientHash)
+        banned = isBanned(await this.readBans(), connection)
         if (banned) return false
         if (connection.revocable) {
           // Before the credential check, so a revocation that lands after it finds this room.
@@ -952,6 +960,11 @@ export class PresenceCoordinator<Client> {
           renewedAt: Date.now(),
         }
         const pair = this.state.connect(attachment)
+        // A ban stored after admission found no socket to close; awaiting the list waits it out.
+        if (isBanned(await this.readBans(), attachment)) {
+          this.close(pair.server, BANNED_CLOSE, BANNED_REASON)
+          return pair
+        }
         const open = this.sessionsOpen()
         // A new session has no viewport, so it sees no peers until its first update.
         const local = this.localState(sessionId)
@@ -1040,18 +1053,22 @@ export class PresenceCoordinator<Client> {
         )
         return
       }
-      // Never oneself: an administrator could not undo it.
+      // Never oneself, by this session, another of one's own accounts, or one's own browser.
       const target = this.sessionsOpen().find(({ held }) => held.sessionId === event.sessionId)
-      if (target === undefined || target.held.sessionId === attachment.sessionId) return
-      const { painter, clientHash } = target.held
+      if (
+        target === undefined ||
+        target.held.painter.wplaceUserId === attachment.painter.wplaceUserId ||
+        target.held.browserHash === attachment.browserHash
+      )
+        return
+      const { painter, browserHash } = target.held
       this.changeBans((bans) => {
         const held = bans.find((ban) => ban.wplaceUserId === painter.wplaceUserId)
-        const clients = [...new Set([...(held?.clients ?? []), clientHash])]
         const ban: StoredBan = {
           wplaceUserId: painter.wplaceUserId,
           displayName: held?.displayName ?? painter.displayName,
           at: held?.at ?? Date.now(),
-          clients,
+          browsers: [...new Set([...(held?.browsers ?? []), browserHash])],
         }
         return [...bans.filter((other) => other !== held), ban]
       })

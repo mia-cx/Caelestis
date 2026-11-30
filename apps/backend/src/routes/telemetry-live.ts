@@ -136,6 +136,7 @@ export const createTelemetryLiveRoutes = (
         return c.json({ error: 'invalid drawing surface or painter identity' }, 400)
       const clientHash = await clientHashOf(c, caller)
       if (clientHash === null) return c.json({ error: INVALID_CLIENT_ID }, 400)
+      const browserHash = await hashToken(`browser\u0000${c.req.query('clientId')}`)
       const publisherId = c.req.query('publisherId')
       if (publisherId !== undefined && !isUuidV7(publisherId))
         return c.json({ error: 'publisherId must be a UUID' }, 400)
@@ -149,6 +150,7 @@ export const createTelemetryLiveRoutes = (
           credentialScope: caller.scope,
           tokenHash: caller.tokenHash,
           clientHash,
+          browserHash,
           ...(publisherId === undefined ? {} : { publisherId }),
           ...(clientVersion === undefined ? {} : { clientVersion }),
           anonymous: isAnonymous(caller),

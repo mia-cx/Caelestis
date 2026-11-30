@@ -46,6 +46,7 @@ const ALLIANCE_ID = 'x-caelestis-alliance-id'
 const PAINTER_ID = 'x-caelestis-painter-id'
 const PAINTER_NAME = 'x-caelestis-painter-name'
 const PUBLISHER_ID = 'x-caelestis-publisher-id'
+const BROWSER_HASH = 'x-caelestis-browser-hash'
 const CLIENT_VERSION = 'x-caelestis-client-version'
 const D1_USAGE = 'x-caelestis-live-d1-usage'
 const CACHE_OUTCOME = 'x-caelestis-live-cache-outcome'
@@ -212,6 +213,7 @@ export const forwardPresence = (
   if (surface.allianceId !== null) headers.set(ALLIANCE_ID, String(surface.allianceId))
   headers.set(PAINTER_ID, String(painter.wplaceUserId))
   headers.set(PAINTER_NAME, encodeURIComponent(painter.displayName))
+  headers.set(BROWSER_HASH, connection.browserHash)
   headers.delete(PUBLISHER_ID)
   if (connection.publisherId !== undefined) headers.set(PUBLISHER_ID, connection.publisherId)
   headers.delete(CLIENT_VERSION)
@@ -233,8 +235,10 @@ const readPresence = (headers: Headers): PresenceConnection | null => {
   const painter = { wplaceUserId: parseWholeNumber(headers.get(PAINTER_ID)), displayName }
   const publisherId = headers.get(PUBLISHER_ID)
   const clientVersion = headers.get(CLIENT_VERSION)
+  const browserHash = headers.get(BROWSER_HASH)
   if (
     credential === null ||
+    !isSha256Hex(browserHash) ||
     surface === null ||
     (alliance !== null && allianceId === null) ||
     !isWorkIdentity(painter) ||
@@ -243,6 +247,7 @@ const readPresence = (headers: Headers): PresenceConnection | null => {
     return null
   return {
     ...credential,
+    browserHash,
     surface,
     painter,
     ...(publisherId === null ? {} : { publisherId }),

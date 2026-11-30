@@ -699,10 +699,18 @@ const reconcile = (): void => {
 
 const isOpen = (connection: Connection): boolean => connection.socket?.readyState === WebSocket.OPEN
 
+/** One open connection that sees a merged peer, and the peer's session id on that server. */
+interface PeerSource {
+  readonly connection: Connection
+  readonly sessionId: string
+}
+
 let shared: {
   readonly revision: number
   readonly open: readonly boolean[]
   readonly peers: readonly PresencePeer[]
+  /** Each merged peer's key, its `sessionId` in `peers`, to every connection that sees it. */
+  readonly seenBy: ReadonlyMap<string, readonly PeerSource[]>
   readonly regions: readonly RegionClaim[]
 } | null = null
 
@@ -716,6 +724,7 @@ const merged = (): NonNullable<typeof shared> => {
   )
     return shared
   const peers = new Map<string, PresencePeer>()
+  const seenBy = new Map<string, PeerSource[]>()
   // A painter seen on an event server and a regular one keeps the team the newest event copy
   // reported, whichever copy is newest overall.
   const teams = new Map<string, { readonly team: TerritoryTeam; readonly order: number }>()
@@ -728,6 +737,7 @@ const merged = (): NonNullable<typeof shared> => {
           peer.publisherId === undefined
             ? `${connection.server.url}:${peer.sessionId}`
             : `${peer.painter.wplaceUserId}:${peer.publisherId}`
+        seenBy.set(key, [...(seenBy.get(key) ?? []), { connection, sessionId: peer.sessionId }])
         const order = receivedOrder.get(peer) ?? 0
         const previous = peers.get(key)
         if (previous === undefined || order > (receivedOrder.get(previous) ?? 0))
@@ -747,6 +757,7 @@ const merged = (): NonNullable<typeof shared> => {
       const team = teams.get(key)?.team
       return { ...peer, sessionId: key, ...(team === undefined ? {} : { team }) }
     }),
+    seenBy,
     regions: [...regions.values()],
   }
   return shared
@@ -764,21 +775,23 @@ export const presenceView = (): PresenceView => {
   }
 }
 
-/** The open connection that sees session `sessionId`, when this tab's credential there is admin. */
-const adminConnectionOf = (sessionId: string): Connection | undefined =>
-  [...connections.values()].find(
-    (connection) =>
-      connection.server.isAdmin && isOpen(connection) && connection.peers.has(sessionId),
-  )
+/**
+ * Where to ban the merged peer `sessionId` (as `presenceView` keys it): an open connection that
+ * sees it and where this tab's credential is admin, with the peer's session id there.
+ */
+const adminSourceOf = (sessionId: string): PeerSource | undefined =>
+  merged()
+    .seenBy.get(sessionId)
+    ?.find(({ connection }) => connection.server.isAdmin && isOpen(connection))
 
-/** Whether this tab can ban the painter of session `sessionId`: an admin of a server that sees it. */
-export const canBanPainter = (sessionId: string): boolean =>
-  adminConnectionOf(sessionId) !== undefined
+/** Whether this tab can ban the painter of peer `sessionId`: an admin of a server that sees it. */
+export const canBanPainter = (sessionId: string): boolean => adminSourceOf(sessionId) !== undefined
 
-/** Ban the painter of session `sessionId` from the server this tab is an admin of. */
+/** Ban the painter of peer `sessionId` from a server this tab is an admin of. */
 export const banPainter = (sessionId: string): void => {
-  const connection = adminConnectionOf(sessionId)
-  if (connection !== undefined) enqueue(connection, () => ({ type: 'presence-ban', sessionId }))
+  const source = adminSourceOf(sessionId)
+  if (source !== undefined)
+    enqueue(source.connection, () => ({ type: 'presence-ban', sessionId: source.sessionId }))
 }
 
 /** Everyone banned from each server this tab is an admin of, by server URL. */
