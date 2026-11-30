@@ -34,6 +34,8 @@ export interface TelemetryRouteOptions {
   readonly currentSeason: number
   /** Names the current season's cached manifest, which tile-history visibility reuses. */
   readonly server?: ServerInfo
+  /** The header a trusted proxy sets to the client's IP; unset records no IP. */
+  readonly clientIpHeader?: string | undefined
 }
 
 /** Larger leaderboards stop being leaderboards; page by narrowing the window instead. */

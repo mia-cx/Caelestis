@@ -4,7 +4,7 @@ title: Privacy policy
 
 This policy covers the Caelestis browser extension and the Caelestis userscript. They run the same code. Where they differ, this page says so.
 
-Last updated 11 November 2026.
+Last updated 30 November 2026.
 
 Caelestis runs only on [Wplace](https://wplace.live). It has no ads.
 
@@ -53,6 +53,8 @@ A server also receives what you send it on purpose:
 - **Server management changes**, such as folders, server text and images, and access token settings.
 
 Servers use reports and tiles to show template progress, contributions, and timelapses. Live connections and claims show painters where others are working.
+
+Each time Caelestis opens a live connection for painters, a standard Caelestis server records your Wplace user ID and display name with your browser's random identifier, a keyed hash of your IP address, and the browser details your browser sends. The server's administrators use this to see when one person uses several Wplace accounts. The standard server never stores your IP address itself and deletes each record 30 days after you last connected that way.
 
 ## What stays in your browser
 

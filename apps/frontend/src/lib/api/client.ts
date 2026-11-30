@@ -8,6 +8,7 @@ import {
   isTransientStatus,
   type LeaderboardResponse,
   LIVE_PROTOCOL_V2,
+  type LinkedAccountsResponse,
   liveCredentialProtocol,
   type Manifest,
   type PainterHistoryResponse,
@@ -219,6 +220,9 @@ export const probeAdminScope = async (season: number): Promise<boolean> => {
     throw error
   }
 }
+
+/** Which Wplace accounts connected from one browser, network or machine; admin tokens only. */
+export const getLinkedAccounts = (): Promise<LinkedAccountsResponse> => json('/admin/accounts')
 
 /** Read canvas observations for one immutable artwork version, independently of placement pace. */
 export const getProgressHistory = (

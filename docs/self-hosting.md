@@ -304,6 +304,7 @@ Use a direct connection to one writable primary. MySQL and PlanetScale are separ
 | `ADMIN_TOKEN` | unset | Bootstrap administrator credential |
 | `OPEN_ACCESS` | `false` | Existing open-access mode; booleans must be `true` or `false` |
 | `EVENT_SERVER` | `false` | Set `true` to serve Wplace event tools, such as capture runs for Territory Weekend |
+| `CLIENT_IP_HEADER` | unset on Node, `cf-connecting-ip` on Workers | Header your trusted proxy sets to the client's IP, for [linked accounts](#linked-accounts). For `x-forwarded-for`, the server reads the last entry |
 | `CAELESTIS_READ_TOKEN` | required for separate containers | Shared private read-only credential, distinct from `ADMIN_TOKEN` |
 | `BASE_PATH` | `/backend` | Backend mount; `/backend` remains a compatibility alias |
 | `TILE_BLOB_GC_MODE` | `dry-run` | Set `delete` to enable deletion of unreferenced tile blobs |
@@ -338,6 +339,27 @@ Public `GET` and `HEAD` requests use `/v1/server/assets/logo` and `/v1/server/as
 Append `?v=<etag>` from `/v1/server` or `/v1/manifest` for immutable caching of the current image.
 Without a matching version, clients revalidate using the response ETag.
 Branding settings and images persist in the configured database and blob store.
+
+## Linked accounts
+
+Each presence connection records, per Wplace account and per browser and network: the display name,
+the browser's hashed client id, an HMAC-SHA256 of the client IP, `User-Agent`, `Accept-Language`,
+`Sec-CH-UA`, `Sec-CH-UA-Platform`, `Sec-CH-UA-Mobile`, first and last seen, and a connection count.
+The HMAC key is a random secret the server creates on first use and keeps in its database, so the
+stored hash can't be turned back into an IP without it. The raw IP is never stored.
+Rows unseen for 30 days are deleted by the periodic `gc` job. Neither table is included in
+[server archives](server-archives.md).
+
+`GET /v1/admin/accounts` with an admin token returns every account's devices and the browsers,
+networks and machine descriptions two or more accounts share. The dashboard shows it at
+`/admin/accounts`.
+
+Workers read the client IP from `CF-Connecting-IP`, which Cloudflare's edge sets. Node records no IP
+until `CLIENT_IP_HEADER` names a header your reverse proxy sets and overwrites, such as
+`x-forwarded-for` behind Traefik or nginx, or `cf-connecting-ip` behind a Cloudflare proxy. Never name
+a header the proxy passes through from the client unchanged: the client could then choose its IP.
+If every account shows the same network, the proxy itself sees one address, for example a Kubernetes
+load balancer with `externalTrafficPolicy: Cluster`.
 
 ## Template sources
 

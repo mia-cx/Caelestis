@@ -4,6 +4,7 @@ import {
   LIVE_AUTH_PREFIX,
   LIVE_PROTOCOL_V1,
   LIVE_PROTOCOL_V2,
+  millis,
   PRESENCE_PROTOCOL_V1,
   parseLiveCredentialProtocol,
   parseWholeNumber,
@@ -18,10 +19,12 @@ import {
 } from '../auth/middleware.js'
 import { hashToken } from '../auth/tokens.js'
 import { normalizeMetricClientIdentity } from '../metrics/request-metrics.js'
+import { accountSightings } from '../moderation/sighting.js'
 import {
   type BackendRuntime,
   LiveSyncService,
   PresenceService,
+  SqlStoreService,
 } from '../runtime/backend-runtime.js'
 import { runBackendHttp } from '../runtime/hono.js'
 import { parseSurface } from './params.js'
@@ -76,6 +79,18 @@ const clientHashOf = (c: Context, caller: Caller): Promise<string | null> => {
     : hashToken(`${caller.tokenHash}\u0000${clientId}`)
 }
 
+/** Workers admit a socket with 101 and Node with 200; every refusal is a 4xx or 5xx. */
+const ADMISSION_REFUSED = 400
+
+/** Keep `work` running after the reply. Workers need `waitUntil`; Node runs the promise anyway. */
+const afterResponse = (c: Context, work: Promise<void>): void => {
+  try {
+    c.executionCtx.waitUntil(work)
+  } catch {
+    // Hono throws when the host passed no ExecutionContext, as on Node; `work` is already running.
+  }
+}
+
 const NOT_SERVED = 'season is not served by this live endpoint'
 const INVALID_CLIENT_ID = 'clientId must be a UUID'
 
@@ -83,9 +98,14 @@ export const createTelemetryLiveRoutes = (
   runtime: BackendRuntime,
   auth: AuthOptions,
   currentSeason: number,
+  clientIpHeader?: string,
 ) => {
   const routes = new Hono()
   const presence = Services.get(runtime.context, PresenceService)
+  const recordSighting = accountSightings(
+    Services.get(runtime.context, SqlStoreService),
+    clientIpHeader,
+  )
   const liveSync = Services.get(runtime.context, LiveSyncService)
   const isServed = (c: Context): boolean =>
     parseWholeNumber(c.req.query('season')) === currentSeason
@@ -142,7 +162,7 @@ export const createTelemetryLiveRoutes = (
         return c.json({ error: 'publisherId must be a UUID' }, 400)
       const metricClient = metricClientOf(c)
       const clientVersion = clientVersionOf(c)
-      return presence(currentSeason, surface).connect(
+      const response = await presence(currentSeason, surface).connect(
         {
           season: currentSeason,
           surface,
@@ -160,6 +180,25 @@ export const createTelemetryLiveRoutes = (
         },
         c.req.raw,
       )
+      // Only admitted sessions count, and moderation never holds up the handshake.
+      if (response.status < ADMISSION_REFUSED)
+        afterResponse(
+          c,
+          recordSighting(
+            c.req.raw,
+            { wplaceUserId: painter.wplaceUserId, displayName: painter.displayName, browserHash },
+            millis(Date.now()),
+          ).catch((error: unknown) =>
+            // Database errors quote their bound values, which identify the painter.
+            console.error(
+              JSON.stringify({
+                event: 'presence-sighting-failed',
+                error: error instanceof Error ? error.name : typeof error,
+              }),
+            ),
+          ),
+        )
+      return response
     }),
   )
 
