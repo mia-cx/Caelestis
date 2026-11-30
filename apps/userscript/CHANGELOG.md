@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.13.1
+
+### Patch Changes
+
+- 448efdf: Caelestis reads and saves Wplace's own templates again after Wplace's latest update, which had left it showing "Wplace template APIs are unavailable".
+
 ## 1.13.0
 
 ### Minor Changes
