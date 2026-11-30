@@ -609,20 +609,24 @@ const CHANNEL = arena([105, 0], [105, BORDER - 1])
 const HOLE = [{ x: 500, y: 100 }]
 
 /**
- * This tab's lobby with the hook locked in, its centre noted from a map without `cut`, and then
- * the countdown over. Returns how to show the card Wplace's next map.
+ * This tab's lobby with `drawn` locked in, the hook unless a case draws another, its centre noted
+ * from a map without `cut`, and then the countdown over. Returns how to show the card Wplace's
+ * next map.
  */
-const finished = async (cut: readonly ArenaPixel[] = []) => {
+const finished = async (cut: readonly ArenaPixel[] = [], drawn = HOOK) => {
   const socket = await hosting()
-  await draw(HOOK)
+  await draw(drawn)
   await planned()
+  const gained = card().model?.proposals[0]?.gained
   intent({ type: 'lock', id: 'drawn' })
   const [lock] = sent(socket, 'capture-lock')
-  // Locked in: the tab reads the map for its leg, and notes the centre the hook closes.
-  // Wplace's next map, which the tab reads once its last read is old enough.
+  expect(lock.gained).toBe(gained)
+  const locked = { ...lobby(lock.wall ?? null), ...(lock.spur ? { spur: lock.spur } : {}), gained }
+  // Locked in: the tab reads the map for its leg, and notes the centre the wall closes, from
+  // Wplace's next map, which it reads once its last read is old enough.
   network.png = await snapshot([], cut)
   await vi.advanceTimersByTimeAsync(5_000)
-  socket.receive({ type: 'capture-runs', runs: [{ ...lobby(lock.wall), gained: 66 }] })
+  socket.receive({ type: 'capture-runs', runs: [locked] })
   await vi.waitFor(
     async () => {
       await vi.advanceTimersByTimeAsync(100)
@@ -634,12 +638,9 @@ const finished = async (cut: readonly ArenaPixel[] = []) => {
   // nobody's paint has landed on Wplace's map yet.
   const now = Math.round(performance.timeOrigin + performance.now())
   socket.receive({ type: 'clock', sent: now, at: now })
-  socket.receive({
-    type: 'capture-runs',
-    runs: [{ ...lobby(lock.wall), gained: 66, startsAt: now - 60_000 }],
-  })
+  socket.receive({ type: 'capture-runs', runs: [{ ...locked, startsAt: now - 60_000 }] })
   await vi.advanceTimersByTimeAsync(0)
-  expect(card().model).toMatchObject({ phase: 'done', gained: 66 })
+  expect(card().model).toMatchObject({ phase: 'done', gained })
   /** Wplace's next map, holding `held` and with `taken` lost from Blue, as the card reads it. */
   return async (
     held: readonly ArenaPixel[],
@@ -684,4 +685,16 @@ it("doesn't know the centre when the border behind the hook was already cut befo
   const reads = await finished(CHANNEL)
   // Painted whole, the hook closes nothing the card can count: it says only that the wall closed.
   await reads(HOOK_HELD, { missing: 0, unfilled: null, leaks: false }, CHANNEL)
+})
+
+it('captures a spur that gains only its own pixels once the team holds them all', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  // It closes nothing, so its centre is known to be empty rather than unknown.
+  const reads = await finished([], SPUR)
+  await reads(arena([100, BORDER], [100, BORDER + 5], [110, BORDER + 5]), {
+    missing: 0,
+    unfilled: 0,
+    leaks: false,
+  })
 })

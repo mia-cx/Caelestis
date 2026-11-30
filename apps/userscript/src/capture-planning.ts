@@ -183,3 +183,86 @@ export const planProposals = async ({
     }),
   ]
 }
+
+/** A locked wall measured against one of Wplace's snapshots, off the page's thread. */
+export interface WallRequest {
+  /** `/territory/snapshot`, as Wplace served it. */
+  readonly snapshot: Uint8Array
+  readonly team: TerritoryTeam
+  /** The wall's pixels, as flat world coordinates. */
+  readonly wall: readonly number[]
+}
+
+/** What a wall closes on a snapshot: see `wallCentre`. */
+export interface WallCentre {
+  /**
+   * Arena pixels, as `y * size + x`, that the team doesn't hold and holds once the wall is
+   * painted and filled, past what Wplace fills without it; the wall's own left out.
+   */
+  readonly centre: Uint32Array
+  /** The wall's pixels the team doesn't hold yet. */
+  readonly unheld: number
+}
+
+const arenaWall = (wall: readonly number[]): ArenaPixel[] =>
+  Array.from({ length: wall.length / 2 }, (_, at) =>
+    worldToArena({ x: wall[2 * at] as number, y: wall[2 * at + 1] as number }),
+  ).filter((pixel): pixel is ArenaPixel => pixel !== null)
+
+/** Who holds each arena pixel once `wall` is painted on `map` and Wplace fills what it closes. */
+const paintedOn = (map: TerritoryMap, team: TerritoryTeam, wall: readonly ArenaPixel[]) =>
+  simulateCapture(map, team, { lines: [wall] }).map.owner
+
+/**
+ * The ground a wall itself closes on a snapshot, so a lobby's result counts its own claim alone,
+ * and still knows it once the team holds it.
+ */
+export const wallCentre = async ({ snapshot, team, wall }: WallRequest): Promise<WallCentre> => {
+  const map = territoryMapFromImage(await decodePng(snapshot), PALETTE_RGB)
+  const pixels = arenaWall(wall)
+  const own = new Set(pixels.map(({ x, y }) => y * map.size + x))
+  const after = paintedOn(map, team, pixels)
+  const anyway = paintedOn(map, team, [])
+  const centre: number[] = []
+  for (let at = 0; at < after.length; at++)
+    if (after[at] === team && map.owner[at] !== team && anyway[at] !== team && !own.has(at))
+      centre.push(at)
+  const unheld = pixels.filter(({ x, y }) => map.owner[y * map.size + x] !== team).length
+  return { centre: Uint32Array.from(centre), unheld }
+}
+
+/**
+ * Whether Wplace would fill every one of `open`, arena pixels as in `WallCentre`, with the wall
+ * as the snapshot has it: false when a gap past the wall's ends lets them out.
+ */
+export const wallFills = async ({
+  open,
+  ...request
+}: WallRequest & { readonly open: Uint32Array }): Promise<boolean> => {
+  const map = territoryMapFromImage(await decodePng(request.snapshot), PALETTE_RGB)
+  const after = paintedOn(map, request.team, arenaWall(request.wall))
+  return open.every((at) => after[at] === request.team)
+}
+
+/** A job for the planner worker: a plan, or a measure of a locked wall. */
+export type PlannerJob =
+  | ({ readonly kind: 'plan' } & PlanRequest)
+  | ({ readonly kind: 'centre' } & WallRequest)
+  | ({ readonly kind: 'fills'; readonly open: Uint32Array } & WallRequest)
+
+/** What each job answers. */
+export interface PlannerResults {
+  readonly plan: PlannedProposal[]
+  readonly centre: WallCentre
+  readonly fills: boolean
+}
+
+/** A job run here, as the worker would run it: where the page allows no worker. */
+export const runPlannerJob = <Job extends PlannerJob>(
+  job: Job,
+): Promise<PlannerResults[Job['kind']]> =>
+  (job.kind === 'plan'
+    ? planProposals(job)
+    : job.kind === 'centre'
+      ? wallCentre(job)
+      : wallFills(job)) as Promise<PlannerResults[Job['kind']]>

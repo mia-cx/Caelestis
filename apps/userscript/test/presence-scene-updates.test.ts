@@ -24,9 +24,11 @@ vi.mock('../src/wplace-account.js', () => ({
   loadAccount: async () => undefined,
 }))
 // The planner reads Wplace's territory snapshot; these tests give it the plans it finds instead.
+// A locked wall's centre and gaps are the drawn-wall tests' concern.
 vi.mock('../src/capture-planning.js', () => ({
-  planProposals: async ({ mode }: { mode: string }) => {
-    planner.modes.push(mode)
+  runPlannerJob: async (job: { kind: string; mode?: string }) => {
+    if (job.kind !== 'plan') return new Promise(() => {})
+    planner.modes.push(job.mode ?? '')
     const { plans } = planner
     await planner.held
     return plans

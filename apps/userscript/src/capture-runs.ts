@@ -44,7 +44,6 @@ import {
   packBits,
   type RegionDocument,
   type RegionShapePixels,
-  simulateCapture,
   TERRITORY_ARENA,
   TERRITORY_TEAMS,
   type TerritoryMap,
@@ -57,7 +56,12 @@ import {
 import type { CaelestisElement, CaptureRunIntent, CaptureRunModel } from '@caelestis/ui/elements'
 import { type CaptureCue, primeCaptureAudio, scheduleCaptureCues } from './capture-cues.js'
 import { reachGroups } from './capture-groups.js'
-import { type PlannedProposal, type PlanRequest, planProposals } from './capture-planning.js'
+import {
+  type PlannedProposal,
+  type PlannerJob,
+  type PlannerResults,
+  runPlannerJob,
+} from './capture-planning.js'
 import { shareRtt } from './capture-rtt.js'
 import {
   anchorRects,
@@ -386,57 +390,65 @@ const lobbyKey = (run: CaptureRun): string => `${run.id}:${run.cut}`
 const arenaWall = (wall: readonly number[]): ArenaPixel[] =>
   linePixels(wall).flatMap((pixel) => worldToArena(pixel) ?? [])
 
-/** Who holds each arena pixel once `wall` is painted on `map` and Wplace fills what it closes. */
-const paintedOn = (map: TerritoryMap, team: TerritoryTeam, wall: readonly ArenaPixel[]) =>
-  simulateCapture(map, team, { lines: [wall] }).map.owner
-
 /**
- * What `wall` itself closes on `map` for `team`: ground the team doesn't hold that it holds once
- * the wall is painted and filled, past what Wplace would fill without it, the wall's own pixels
- * left out.
- */
-const centreOf = (map: TerritoryMap, team: TerritoryTeam, wall: readonly ArenaPixel[]) => {
-  const own = new Set(wall.map(({ x, y }) => y * map.size + x))
-  const after = paintedOn(map, team, wall)
-  const anyway = paintedOn(map, team, [])
-  const centre: number[] = []
-  for (let at = 0; at < after.length; at++)
-    if (after[at] === team && map.owner[at] !== team && anyway[at] !== team && !own.has(at))
-      centre.push(at)
-  return centre
-}
-
-/**
- * The lobby's centre: what its wall closes on a map this tab read before the first slot, so a
- * result counts this claim alone, and still knows it once the team holds it. Null while unknown:
- * a wall that closes nothing on a read, as behind a border already cut, tells nothing, and the
- * next read before the first slot tries again. `hash` is the read it last tried.
+ * The lobby's centre: what its wall closes on a map this tab read before the first slot
+ * (`wallCentre`), so a result counts this claim alone, and still knows it once the team holds it.
+ * Null while unknown: a wall that closes nothing on a read, as behind a border already cut, tells
+ * nothing unless its plan gains only its own pixels, as a spur may, and the next read before the
+ * first slot tries again. `hash` is the read it last tried.
  */
 let claim: {
   readonly key: string
   readonly hash: number
-  readonly centre: readonly number[] | null
+  readonly centre: Uint32Array | null
 } | null = null
-
-/** Note the lobby's centre from a fresh map, while nothing of the wall has been painted yet. */
-const noteClaim = (view: Shown, run: CaptureRun): void => {
-  const wall = captureWall(run)
-  const map = freshHeldMap()
-  if (wall === null || map === null || heldMap === null) return
-  const key = lobbyKey(run)
-  if (claim?.key === key && (claim.centre !== null || claim.hash === heldMap.hash)) return
-  const start = run.startsAt === null ? null : localTime(view, run.startsAt)
-  if (run.startsAt !== null && (start === null || localClock() >= start)) return
-  const centre = centreOf(map, run.team, arenaWall(wall))
-  claim = { key, hash: heldMap.hash, centre: centre.length === 0 ? null : centre }
-}
+/** The lobby and read the planner worker is measuring the centre on. */
+let claiming: string | null = null
 
 /** Whether this tab knows the lobby's centre. */
 const claimKnown = (run: CaptureRun): boolean =>
   claim?.key === lobbyKey(run) && claim.centre !== null
 
-/** The last `captureResult`, for the map read, lobby and cut it measured. */
-let measured: { readonly key: string; readonly result: CaptureRunModel['result'] } | null = null
+/**
+ * Measure the lobby's centre on the planner worker from the latest map read, while it was read
+ * before the first slot, so none of the wall is painted on it yet.
+ */
+const noteClaim = (view: Shown, run: CaptureRun): void => {
+  const wall = captureWall(run)
+  const read = snapshotRead
+  const key = lobbyKey(run)
+  if (wall === null || read === null || claimKnown(run) || claim?.hash === read.hash) return
+  const start = run.startsAt === null ? null : localTime(view, run.startsAt)
+  if (run.startsAt !== null && (start === null || read.at >= start)) return
+  const job = `${key}:${read.hash}`
+  if (claiming === job) return
+  claiming = job
+  const { team, gained } = run
+  void onPlanner({ kind: 'centre', snapshot: read.bytes.slice(), team, wall })
+    .then(({ centre, unheld }) => {
+      if (claim?.key === key && claim.centre !== null) return
+      const known = centre.length > 0 || (gained !== undefined && gained <= unheld)
+      claim = { key, hash: read.hash, centre: known ? centre : null }
+      render()
+    })
+    .catch((error) => warn('capture centre failed', String(error)))
+    .finally(() => {
+      if (claiming === job) claiming = null
+    })
+}
+
+/** The wall and centre as the last map read has them, for the lobby and centre it counted. */
+let counted: {
+  readonly key: string
+  readonly missing: number
+  readonly open: Uint32Array | null
+} | null = null
+/**
+ * Whether a gap lets the open centre out, as the planner worker last measured it (`wallFills`):
+ * for a lobby and its centre, on one read. `checking` is the read it is measuring now.
+ */
+let leaking: { readonly lobby: string; readonly key: string; readonly leaks: boolean } | null = null
+let checking: string | null = null
 
 /**
  * How a lobby's wall stands on Wplace's map as this tab last read it: its pixels the team doesn't
@@ -448,21 +460,38 @@ const captureResult = (run: CaptureRun): CaptureRunModel['result'] => {
   const wall = captureWall(run)
   const map = freshHeldMap()
   if (wall === null || map === null || heldMap === null) return null
-  const key = `${heldMap.hash}:${lobbyKey(run)}`
-  if (measured?.key === key) return measured.result
-  const pixels = arenaWall(wall)
-  const missing = pixels.filter(({ x, y }) => map.owner[y * map.size + x] !== run.team).length
   const centre = claim?.key === lobbyKey(run) ? claim.centre : null
-  const open = centre?.filter((at) => map.owner[at] !== run.team) ?? []
-  // A whole wall whose centre the map would still not fill has a gap past its ends.
-  const after = missing > 0 || open.length === 0 ? null : paintedOn(map, run.team, pixels)
-  const result = {
-    missing,
-    unfilled: centre === null ? null : open.length,
-    leaks: after !== null && open.some((at) => after[at] !== run.team),
+  const lobby = `${lobbyKey(run)}:${centre === null ? 'unknown' : (claim?.hash ?? 0)}`
+  const key = `${heldMap.hash}:${lobby}`
+  if (counted?.key !== key) {
+    const missing = arenaWall(wall).filter(
+      ({ x, y }) => map.owner[y * map.size + x] !== run.team,
+    ).length
+    counted = { key, missing, open: centre?.filter((at) => map.owner[at] !== run.team) ?? null }
   }
-  measured = { key, result }
-  return result
+  const { missing, open } = counted
+  // A whole wall whose centre the map would still not fill has a gap past its ends. Until the
+  // worker answers for this read, the last answer for this lobby stands.
+  const whole = missing === 0 && open !== null && open.length > 0
+  const snapshot = snapshotRead
+  if (whole && leaking?.key !== key && checking !== key && snapshot?.hash === heldMap.hash) {
+    checking = key
+    const { team } = run
+    void onPlanner({ kind: 'fills', snapshot: snapshot.bytes.slice(), team, wall, open })
+      .then((fills) => {
+        leaking = { lobby, key, leaks: !fills }
+        render()
+      })
+      .catch((error) => warn('capture result failed', String(error)))
+      .finally(() => {
+        if (checking === key) checking = null
+      })
+  }
+  return {
+    missing,
+    unfilled: open === null ? null : open.length,
+    leaks: whole && leaking?.lobby === lobby && leaking.leaks,
+  }
 }
 
 /**
@@ -967,13 +996,15 @@ const hashBytes = (bytes: Uint8Array): number => {
 let plannerWorker: Worker | null = null
 let plannerFailed = false
 let plannerJob = 0
-const plannerWaiting = new Map<
-  number,
-  (reply: { proposals?: PlannedProposal[]; error?: string }) => void
->()
+const plannerWaiting = new Map<number, (reply: { result?: unknown; error?: string }) => void>()
 
-/** Plan on the worker, or inline where the page allows no worker. */
-const runPlanner = async (request: PlanRequest): Promise<PlannedProposal[]> => {
+/**
+ * Run a job on the planner worker, or inline where the page allows no worker. The job's snapshot
+ * moves to the worker, so pass a copy.
+ */
+const onPlanner = async <Job extends PlannerJob>(
+  job: Job,
+): Promise<PlannerResults[Job['kind']]> => {
   if (plannerWorker === null && !plannerFailed && plannerSource !== '') {
     try {
       const url = URL.createObjectURL(new Blob([plannerSource], { type: 'text/javascript' }))
@@ -996,14 +1027,15 @@ const runPlanner = async (request: PlanRequest): Promise<PlannedProposal[]> => {
     }
   }
   const worker = plannerWorker
-  if (worker === null) return planProposals(request)
+  if (worker === null) return runPlannerJob(job)
   const id = ++plannerJob
-  const reply = await new Promise<{ proposals?: PlannedProposal[]; error?: string }>((settle) => {
+  const reply = await new Promise<{ result?: unknown; error?: string }>((settle) => {
     plannerWaiting.set(id, settle)
-    worker.postMessage({ id, ...request }, [request.snapshot.buffer])
+    worker.postMessage({ id, ...job }, [job.snapshot.buffer])
   })
-  if (reply.proposals === undefined) throw new Error(reply.error ?? 'planner failed')
-  return reply.proposals
+  if (!('result' in reply)) throw new Error(reply.error ?? 'planner failed')
+  // The worker answers each kind of job with that kind's result.
+  return reply.result as PlannerResults[Job['kind']]
 }
 
 /**
@@ -1076,7 +1108,8 @@ const planPass = async (run: CaptureRun, bound: Planning): Promise<void> => {
       }
       return
     }
-    const planned = await runPlanner({
+    const planned = await onPlanner({
+      kind: 'plan',
       // The worker takes the bytes it is sent; later passes reuse the original.
       snapshot: snapshot.bytes.slice(),
       team: run.team,
