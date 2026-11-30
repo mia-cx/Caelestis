@@ -1,5 +1,13 @@
 # @caelestis/userscript
 
+## 1.11.0
+
+### Minor Changes
+
+- 9a84aad: The capture lobby host can cancel a countdown, which takes the lobby back to before Start with its wall, drafts and Ready kept.
+- 2851a07: A capture lobby's bar shows what its locked wall gains from Lock in through the countdown and after it.
+- 2851a07: After a capture countdown, the card reads Wplace's map and says whether the wall closed and its centre filled, with each leg's painted pixels.
+
 ## 1.10.0
 
 ### Minor Changes
