@@ -46,6 +46,7 @@ export const composeBackend = (host: HostBindings, config: ServerConfig) => {
     server: serverInfo(config, host.serverId),
     currentSeason: config.season,
     bootstrapAdminToken: config.adminToken,
+    clientIpHeader: config.clientIpHeader,
     archive: {
       connection: host.connection,
       objects: host.objects,

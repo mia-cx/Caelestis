@@ -20,7 +20,12 @@ export const cloudflareConfig = (env: Env) => {
   const { serverId } = config
   // A Worker has nowhere to keep a generated id across isolates; wrangler.toml names it.
   if (serverId === undefined) throw new Error('SERVER_ID is required on Cloudflare')
-  const parsed = { ...config, serverId }
+  // Cloudflare's edge sets this to the client's address and overwrites anything the client sent.
+  const parsed = {
+    ...config,
+    serverId,
+    clientIpHeader: config.clientIpHeader ?? 'cf-connecting-ip',
+  }
   configs.set(env, parsed)
   return parsed
 }

@@ -4,6 +4,7 @@ import {
   LIVE_AUTH_PREFIX,
   LIVE_PROTOCOL_V1,
   LIVE_PROTOCOL_V2,
+  millis,
   PRESENCE_PROTOCOL_V1,
   parseLiveCredentialProtocol,
   parseWholeNumber,
@@ -18,10 +19,12 @@ import {
 } from '../auth/middleware.js'
 import { hashToken } from '../auth/tokens.js'
 import { normalizeMetricClientIdentity } from '../metrics/request-metrics.js'
+import { accountSightings } from '../moderation/sighting.js'
 import {
   type BackendRuntime,
   LiveSyncService,
   PresenceService,
+  SqlStoreService,
 } from '../runtime/backend-runtime.js'
 import { runBackendHttp } from '../runtime/hono.js'
 import { parseSurface } from './params.js'
@@ -83,9 +86,14 @@ export const createTelemetryLiveRoutes = (
   runtime: BackendRuntime,
   auth: AuthOptions,
   currentSeason: number,
+  clientIpHeader?: string,
 ) => {
   const routes = new Hono()
   const presence = Services.get(runtime.context, PresenceService)
+  const recordSighting = accountSightings(
+    Services.get(runtime.context, SqlStoreService),
+    clientIpHeader,
+  )
   const liveSync = Services.get(runtime.context, LiveSyncService)
   const isServed = (c: Context): boolean =>
     parseWholeNumber(c.req.query('season')) === currentSeason
@@ -140,6 +148,12 @@ export const createTelemetryLiveRoutes = (
       const publisherId = c.req.query('publisherId')
       if (publisherId !== undefined && !isUuidV7(publisherId))
         return c.json({ error: 'publisherId must be a UUID' }, 400)
+      // Moderation never holds up painting: a failed write is logged and the connection goes on.
+      await recordSighting(
+        c.req.raw,
+        { wplaceUserId: painter.wplaceUserId, displayName: painter.displayName, browserHash },
+        millis(Date.now()),
+      ).catch((error: unknown) => console.error('presence sighting not recorded', error))
       const metricClient = metricClientOf(c)
       const clientVersion = clientVersionOf(c)
       return presence(currentSeason, surface).connect(
