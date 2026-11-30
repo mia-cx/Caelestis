@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.11.1
+
+### Patch Changes
+
+- 827bb48: Templates, markers and other painters' viewports draw over the territory event's team colours, however late Wplace adds them.
+
 ## 1.11.0
 
 ### Minor Changes
