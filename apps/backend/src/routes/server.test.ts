@@ -1,5 +1,4 @@
 import {
-  MAX_HOME_COPY_LENGTH,
   SERVER_ASSET_MAX_BYTES,
   type ServerAssetKind,
   sha256Hex,
@@ -126,34 +125,19 @@ describe('public server branding', () => {
     expect(reported).not.toHaveProperty('build')
   })
 
+  // One refusal per field: the shared parsers' own tests cover each rule.
   it.each([
     [
       'discordInviteUrl',
       'https://example.com/invite/test',
       'discordInviteUrl must be a Discord invite link, or null',
     ],
-    ['discordInviteUrl', 4, 'discordInviteUrl must be a Discord invite link, or null'],
-    ['homeCopy', false, 'Home page copy must be text.'],
-    [
-      'homeCopy',
-      'x'.repeat(MAX_HOME_COPY_LENGTH + 1),
-      'Home page copy must be at most 4000 characters.',
-    ],
-    ['homeCopy', 'a\u0000b', 'Home page copy cannot contain control characters.'],
     [
       'homeCopy',
       '[bad](javascript:alert)',
       'Links must start with http:// or https://: javascript:alert',
     ],
-    [
-      'homeCopy',
-      '[link](https://example.com) '.repeat(21),
-      'Use at most 20 links in the home page copy.',
-    ],
-    ['logoText', '', 'logoText must be 1..64 characters, or null'],
     ['logoText', 'x'.repeat(65), 'logoText must be 1..64 characters, or null'],
-    ['logoText', 'a\u0000b', 'logoText must be 1..64 characters, or null'],
-    ['logoText', {}, 'logoText must be 1..64 characters, or null'],
   ])('rejects invalid %s without applying other fields', async (field, value, error) => {
     const { patch, server } = await harness()
     const before = await server()

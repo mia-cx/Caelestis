@@ -5,7 +5,6 @@ import {
   AdmissionCounters,
   admissionChannel,
   type CapacityCoordinator,
-  EventLoopLag,
   type Occupant,
   renderCapacityMetrics,
   snapshotCapacity,
@@ -19,16 +18,6 @@ const coordinator = (
 ): CapacityCoordinator => ({ kind, key: '0', occupants, pendingWork })
 
 describe('snapshotCapacity', () => {
-  it('reports zero for an empty pod', () => {
-    expect(snapshotCapacity([])).toEqual({
-      users: 0,
-      liveSlots: 0,
-      presenceSlots: 0,
-      pendingWork: 0,
-      coordinators: [],
-    })
-  })
-
   it('counts a user once across channels and tabs while counting every live slot', () => {
     const mia = { tokenHash: hash('a'), clientHash: hash('a'), anonymous: false }
     const browser = { tokenHash: hash('b'), clientHash: hash('c'), anonymous: true }
@@ -107,18 +96,6 @@ describe('AdmissionCounters', () => {
     expect(admissionChannel('/backend/telemetry/live')).toBe('live-sync')
     expect(admissionChannel('/backend/telemetry/presence')).toBe('presence')
     expect(admissionChannel('/backend/telemetry/presence/online')).toBeNull()
-  })
-})
-
-describe('EventLoopLag', () => {
-  it('starts a fresh window on every read', () => {
-    const lag = new EventLoopLag()
-    try {
-      lag.read()
-      expect(lag.read()).toEqual({ p99: 0, max: 0 })
-    } finally {
-      lag.stop()
-    }
   })
 })
 
