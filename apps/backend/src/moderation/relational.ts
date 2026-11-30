@@ -1,8 +1,8 @@
-import type { Millis } from '@caelestis/shared'
+import type { AccountDevice, Millis } from '@caelestis/shared'
 import { desc, eq, lt, sql } from 'drizzle-orm'
 import { RelationalStore } from '../adapters/relational-store.js'
 import { accountDevices, serverSecrets } from '../db/schema.js'
-import type { AccountDevice, AccountDeviceStore, AccountSighting } from './store.js'
+import type { AccountDeviceStore, AccountSighting } from './store.js'
 
 /** The stored IP hash for a sighting whose IP is unknown; the primary key cannot hold NULL. */
 const UNKNOWN_IP = ''

@@ -1,4 +1,4 @@
-import type { Millis } from '@caelestis/shared'
+import type { AccountDevice, Millis } from '@caelestis/shared'
 
 /** How long a device row lives after its last connection. */
 export const ACCOUNT_DEVICE_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000
@@ -20,13 +20,6 @@ export interface AccountSighting extends MachineInfo {
   /** The keyed hash of the client IP, or null when the host could not tell the IP. */
   readonly ipHash: string | null
   readonly at: Millis
-}
-
-/** Every connection one account made from one browser on one network, folded together. */
-export interface AccountDevice extends Omit<AccountSighting, 'at'> {
-  readonly firstSeen: Millis
-  readonly lastSeen: Millis
-  readonly connections: number
 }
 
 export interface AccountDeviceStore {

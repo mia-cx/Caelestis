@@ -1,27 +1,11 @@
-import type { AccountDevice } from './store.js'
-
-/**
- * What several accounts share, strongest evidence first: the same browser storage, the same
- * network, or only the same browser build, platform and language.
- */
-export const LINK_KINDS = ['browser', 'ip', 'machine'] as const
-export type LinkKind = (typeof LINK_KINDS)[number]
-
-/** Accounts that share one browser, network, or machine description. */
-export interface AccountLink {
-  readonly kind: LinkKind
-  /** The shared browser hash, IP hash, or machine description. */
-  readonly key: string
-  readonly wplaceUserIds: readonly number[]
-}
-
-/** One account and every device it connected from, newest first. */
-export interface AccountSummary {
-  readonly wplaceUserId: number
-  /** The name it used most recently. */
-  readonly displayName: string
-  readonly devices: readonly AccountDevice[]
-}
+import {
+  ACCOUNT_LINK_KINDS,
+  type AccountDevice,
+  type AccountLink,
+  type AccountLinkKind,
+  type AccountSummary,
+  type LinkedAccountsResponse,
+} from '@caelestis/shared'
 
 /** A device's headers as one line, or null when it sent no User-Agent to compare. */
 const machineKey = (device: AccountDevice): string | null =>
@@ -37,26 +21,24 @@ const machineKey = (device: AccountDevice): string | null =>
         .filter((part) => part !== null)
         .join(' · ')
 
-const keyOf: Record<LinkKind, (device: AccountDevice) => string | null> = {
+const keyOf: Record<AccountLinkKind, (device: AccountDevice) => string | null> = {
   browser: (device) => device.browserHash,
   ip: (device) => device.ipHash,
   machine: machineKey,
 }
 
 /**
- * Every account with its devices, most recently seen first, and every browser, network and
- * machine description two or more of them share, largest group first within each kind.
+ * Every account with its devices, and every browser, network and machine description two or more
+ * of them share. `devices` must arrive newest first.
  */
-export const linkAccounts = (
-  devices: readonly AccountDevice[],
-): { accounts: AccountSummary[]; links: AccountLink[] } => {
+export const linkAccounts = (devices: readonly AccountDevice[]): LinkedAccountsResponse => {
   const accounts = new Map<number, AccountDevice[]>()
   for (const device of devices) {
     const held = accounts.get(device.wplaceUserId)
     if (held === undefined) accounts.set(device.wplaceUserId, [device])
     else held.push(device)
   }
-  const links = LINK_KINDS.flatMap((kind) => {
+  const links = ACCOUNT_LINK_KINDS.flatMap((kind): AccountLink[] => {
     const shared = new Map<string, Set<number>>()
     for (const device of devices) {
       const key = keyOf[kind](device)
@@ -70,12 +52,14 @@ export const linkAccounts = (
       .sort((a, b) => b.wplaceUserIds.length - a.wplaceUserIds.length)
   })
   return {
-    // `devices` arrives newest first, so each account's first device names it and orders it.
-    accounts: [...accounts].map(([wplaceUserId, owned]) => ({
-      wplaceUserId,
-      displayName: owned[0]?.displayName ?? '',
-      devices: owned,
-    })),
+    // Each account's first device is its newest, so it names the account and orders the list.
+    accounts: [...accounts].map(
+      ([wplaceUserId, owned]): AccountSummary => ({
+        wplaceUserId,
+        displayName: owned[0]?.displayName ?? '',
+        devices: owned,
+      }),
+    ),
     links,
   }
 }
