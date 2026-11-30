@@ -1,5 +1,16 @@
 # @caelestis/backend
 
+## 1.12.0
+
+### Minor Changes
+
+- e2cfd03: Administrators can open Linked accounts on the dashboard to see which Wplace accounts connected from the same browser, network or machine in the last 30 days.
+- b5c74b2: An administrator can ban a painter from the event or from the whole server, which keeps them off every canvas, season and live update, and the Banned list shows each ban's scope.
+
+### Patch Changes
+
+- b5c74b2: Banning a painter whose connection predates the last deploy no longer disconnects other painters connected since before it.
+
 ## 1.11.1
 
 ### Patch Changes

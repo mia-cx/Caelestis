@@ -1,5 +1,15 @@
 # @caelestis/userscript
 
+## 1.13.0
+
+### Minor Changes
+
+- b5c74b2: An administrator can ban a painter from the event or from the whole server, which keeps them off every canvas, season and live update, and the Banned list shows each ban's scope.
+
+### Patch Changes
+
+- b5c74b2: A right-drag over a painter's viewport rotates the map without opening the painter menu, and brushing past a painter in that menu no longer opens their actions.
+
 ## 1.12.1
 
 ### Patch Changes
