@@ -1,9 +1,10 @@
 import { millis, PRESENCE_PROTOCOL_V1 } from '@caelestis/shared'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { hashToken } from '../src/auth/tokens.js'
 import { openMemoryStores } from '../src/node/memory-stores.js'
-import { noPresence } from '../src/presence/port.js'
+import type { SqlStore } from '../src/ports/sql-store.js'
+import { noPresence, type PresenceConnection } from '../src/presence/port.js'
 import { makeBackendContext } from '../src/runtime/backend-runtime.js'
 import { adminToken } from './support/backend.js'
 
@@ -12,8 +13,11 @@ const CHROME =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
 const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0'
 
+/** Presence refuses this painter, as it would a banned one. */
+const REFUSED = 'Refused'
+
 /** A backend behind a proxy that appends the client's address to `X-Forwarded-For`. */
-const backend = async () => {
+const backend = async (store: (sql: SqlStore) => SqlStore = (sql) => sql) => {
   const { sql, blobs, counters } = await openMemoryStores()
   for (const [token, scope] of [
     [adminToken, 'admin'],
@@ -31,9 +35,11 @@ const backend = async () => {
   // The websocket itself is the host's; the route only has to reach it.
   const presence = (season: number, surface: Parameters<typeof noPresence>[1]) => ({
     ...noPresence(season, surface),
-    connect: async () => new Response(null, { status: 204 }),
+    connect: async ({ painter }: PresenceConnection) =>
+      new Response(null, { status: painter.displayName === REFUSED ? 403 : 204 }),
   })
-  const app = createApp(makeBackendContext(blobs, sql, counters, undefined, { presence }), {
+  const context = makeBackendContext(blobs, store(sql), counters, undefined, { presence })
+  const app = createApp(context, {
     server: {
       id: '00000000-0000-7000-8000-000000000000',
       name: 'Test server',
@@ -70,7 +76,7 @@ const connect = async (
       },
     }),
   )
-  expect(response.status).toBe(204)
+  expect(response.status).toBe(painter.name === REFUSED ? 403 : 204)
 }
 
 const accounts = (app: App, token: string) =>
@@ -122,13 +128,28 @@ it('links accounts that connected from one browser, network or machine descripti
     forwardedFor: '192.0.2.44',
     userAgent: FIREFOX.replace('145', '144'),
   })
+  await connect(app, {
+    id: 5,
+    name: REFUSED,
+    clientId: BROWSER_A,
+    forwardedFor: '203.0.113.5',
+    userAgent: CHROME,
+  })
 
-  const response = await accounts(app, adminToken)
-  expect(response.status).toBe(200)
-  const body = (await response.json()) as {
-    accounts: { wplaceUserId: number; displayName: string; devices: Record<string, unknown>[] }[]
-    links: { kind: string; key: string; wplaceUserIds: number[] }[]
-  }
+  // Sightings are written after the reply, so read once all of them have landed.
+  const body = await vi.waitFor(async () => {
+    const response = await accounts(app, adminToken)
+    expect(response.status).toBe(200)
+    const read = (await response.json()) as {
+      accounts: { wplaceUserId: number; displayName: string; devices: Record<string, unknown>[] }[]
+      links: { kind: string; key: string; wplaceUserIds: number[] }[]
+    }
+    expect(read.accounts.flatMap((account) => account.devices)).toHaveLength(4)
+    expect(read.accounts.find((account) => account.wplaceUserId === 2)?.devices).toEqual([
+      expect.objectContaining({ connections: 2 }),
+    ])
+    return read
+  })
   expect(
     body.links.map((link) => ({ kind: link.kind, ids: [...link.wplaceUserIds].sort() })),
   ).toEqual([
@@ -152,6 +173,32 @@ it('links accounts that connected from one browser, network or machine descripti
     }),
   ])
   expect(body.accounts.map((account) => account.wplaceUserId).sort()).toEqual([1, 2, 3, 4])
+})
+
+it('keeps a painter connecting, and out of the logs, when their sighting fails to save', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const app = await backend((sql) => ({
+      ...sql,
+      // A database error quotes the values it failed to bind.
+      recordAccountSighting: async (sighting) => {
+        throw new Error(`insert failed: ${sighting.displayName}, ${sighting.userAgent}`)
+      },
+    }))
+    await connect(app, {
+      id: 2,
+      name: 'Spy',
+      clientId: BROWSER_B,
+      forwardedFor: '203.0.113.5',
+      userAgent: CHROME,
+    })
+    await vi.waitFor(() => expect(logged).toHaveBeenCalled())
+    const output = logged.mock.calls.flat().map(String).join('\n')
+    expect(output).not.toContain('Spy')
+    expect(output).not.toContain('Chrome')
+  } finally {
+    logged.mockRestore()
+  }
 })
 
 it('shows linked accounts to administrators only', async () => {
