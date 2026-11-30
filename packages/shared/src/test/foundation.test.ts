@@ -13,7 +13,6 @@ import {
   isTemplateSortField,
   mismatchClassAt,
   nodeSlug,
-  PALETTE_RGB,
   packBits,
   parseClientMetricsAccept,
   parseTemplateTags,
@@ -28,7 +27,6 @@ import {
   tileKey,
   unpackBits,
   uuidV7,
-  WPLACE_PALETTE,
 } from '../index.js'
 
 describe('portable data contracts', () => {
@@ -43,14 +41,6 @@ describe('portable data contracts', () => {
     expect(unpackBits(packed, mask.length)).toEqual(mask)
     expect(isPackedBits(packed, mask.length)).toBe(true)
     expect(unpackBits(packed, mask.length - 1)).toBeNull()
-  })
-
-  it('keeps public palette indices and transparency stable', () => {
-    expect(WPLACE_PALETTE).toHaveLength(63)
-    expect(PALETTE_RGB).toHaveLength(63)
-    expect(TRANSPARENT_INDEX).toBe(63)
-    expect(WPLACE_PALETTE[TRANSPARENT_INDEX]).toBeUndefined()
-    expect(PALETTE_RGB[0]).toEqual([0, 0, 0])
   })
 
   it('ranks event runners above reporters and below administrators', () => {

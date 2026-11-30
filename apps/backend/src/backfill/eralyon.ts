@@ -161,10 +161,18 @@ interface TileWeek {
 const WEEK_CACHE_BYTES = 24 * 1024 * 1024
 const REQUEST_TIMEOUT_MILLISECONDS = 15_000
 
-/** One bounded upstream client; keeps decoded weeks warm across alarm batches. */
+/**
+ * One bounded upstream client; keeps decoded weeks warm across alarm batches, up to
+ * `weekCacheBytes` of them.
+ */
 export class EralyonArchive {
-  private readonly weeks = new BoundedCache<TileWeek>({ maxBytes: WEEK_CACHE_BYTES })
-  constructor(private readonly fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis)) {}
+  private readonly weeks: BoundedCache<TileWeek>
+  constructor(
+    private readonly fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis),
+    weekCacheBytes = WEEK_CACHE_BYTES,
+  ) {
+    this.weeks = new BoundedCache<TileWeek>({ maxBytes: weekCacheBytes })
+  }
 
   async snapshots(): Promise<readonly ArchiveSnapshot[]> {
     const response = await this.fetchImpl(`${ORIGIN}/en/`, {
