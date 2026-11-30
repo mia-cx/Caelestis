@@ -30,9 +30,12 @@ let accountList = $state<HTMLElement>()
 
 /** Bumped per load and per connection change, so an older answer never shows. */
 let generation = 0
+/** The report on screen, if any, belongs to a connection the app has since left. */
+let stale = false
 
 const load = async (): Promise<void> => {
   const current = ++generation
+  stale = false
   view = { state: 'loading' }
   try {
     const data = await getLinkedAccounts()
@@ -46,15 +49,23 @@ const load = async (): Promise<void> => {
   }
 }
 
-// The report belongs to the current server and token. Any dialog that changes them reconnects the
-// app: hide the report while it does, then read it again for the new connection.
+// The report belongs to the current server and token, and any dialog that changes them reconnects
+// the app. Hide the report the moment that starts.
 $effect(() => {
   if (!app.loading) {
-    untrack(load)
+    // A reconnect that failed before reading `/server` still owes the page a fresh read.
+    if (stale) untrack(load)
     return
   }
   generation++
+  stale = true
   view = { state: 'loading' }
+})
+
+// A reconnect reads `/server` first, before the dashboard's slower reads; reload as soon as it lands.
+$effect(() => {
+  void app.server
+  untrack(load)
 })
 
 const data = $derived(view.state === 'ready' ? view.data : null)
