@@ -575,8 +575,9 @@ describe('slots in countdowns on two servers', () => {
   })
 
   it('never arms a slot again when a quicker clock sample puts it back in the future', async () => {
-    const { south, pastSlots, armed } = await armedOnSouth()
-    await pastSlots()
+    const { south, now, armed } = await armedOnSouth()
+    // Just past the slot, so the correction below puts it back ahead.
+    await vi.advanceTimersByTimeAsync(now + SLOT_IN_MS + 100 - clock())
     expect(armed()).toHaveLength(1)
     // A round trip quicker than any before reads South's clock 800 ms behind: the slot that passed
     // looks ahead again.
