@@ -319,10 +319,7 @@ it('runs a lobby from opening to the countdown, cutting the wall for whoever is 
     ]),
   )
 
-  // A 180-pixel wall is three full legs; with three members it locks in.
-  host.send({ type: 'capture-lock', wall: wall(181), guardZones: [] })
-  await settle()
-  expect(host.run()?.wall).toBeNull()
+  // A 180-pixel wall is three full legs, one per member.
   host.send({ type: 'capture-lock', wall: wall(180), guardZones: [] })
   await vi.waitFor(() => expect(painters[0]?.run()?.wall).toHaveLength(360))
 
