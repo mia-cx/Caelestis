@@ -33,7 +33,7 @@ An event server older than backend 1.11 offers no private lobbies.
 
    ![Capture lobbies with None open and the New lobby button.](images/capture/lobby-empty.png)
 
-2. Centre the map just outside your team’s border. Compare **Gains** (territory enclosed) with **paints** (wall pixels). Proposals change as you move. **Needs 2 more painters**, for example, means you need two people to join or a shorter wall.
+2. Centre the map just outside your team’s border. Compare **Gains** (territory enclosed) with **paints** (wall pixels). Proposals change as you move. **Needs 2 more painters**, for example, means the legs can't cover the whole wall yet. You can still lock it in: the middle the legs leave is anyone's to draft, and **Start countdown** waits until every pixel is drafted.
 
    ![A one-painter lobby with its host and a wall proposal that needs two more painters.](images/capture/host-plan-small.png)
 

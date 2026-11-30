@@ -98,7 +98,7 @@ export interface CaptureProposal {
   /** Territory the wall would gain, and the pixels it paints. */
   readonly gained: number
   readonly pixels: number
-  /** More painters the lobby needs before every leg fits a painter's charges; 0 to lock in. */
+  /** More painters the lobby needs before every leg fits a painter's charges; a hint, not a gate. */
   readonly needs: number
   /** The host drew it: Redraw opens it in the editor again. */
   readonly own: boolean

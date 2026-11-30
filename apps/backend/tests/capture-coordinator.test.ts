@@ -382,6 +382,18 @@ describe('settings', () => {
     expect(only(apply(runs, lock(40))).wall).toEqual(wall(40))
   })
 
+  it('lock in a wall too long for its painters, and count down once someone drafts what the legs leave', () => {
+    // Two painters carry 120 pixels in legs, so 150 leaves 30 uncut in the middle.
+    let runs = apply(opened([2]), lock(150))
+    expect(only(runs).wall).toEqual(wall(150))
+    expect(legs(runs)).toEqual([60, 60])
+    runs = apply(draftAll(runs), { type: 'capture-go' })
+    expect(only(runs).startsAt).toBeNull()
+    runs = report(runs, 1, 60, covering(150, 0, 150))
+    runs = apply(runs, { type: 'capture-go' })
+    expect(only(runs).startsAt).not.toBeNull()
+  })
+
   it('lock in a spur out from one anchor, legs one step apart, and unlock it whole', () => {
     const spur = (pixels: number, guardZones: number[][] = []): Event => ({
       type: 'capture-lock',
@@ -396,8 +408,6 @@ describe('settings', () => {
     const run = { ...only(runs), startsAt: 0 }
     expect([0, 1, 2, 3].map((index) => captureSlot(run, index))).toEqual([0, 500, 1_000, 0])
     expect(legs(runs)).toEqual([30, 30, 30, 1])
-    // Every leg must still fit a painter's charges.
-    expect(apply(runs, spur(200, [[0, 1]]))).toBe(runs)
     // A tab gets it as it was locked.
     const [sent] = JSON.parse(JSON.stringify(sentCaptures(runs)))
     expect(decodeCaptureRun(sent)).toEqual(only(sentCaptures(runs)))
@@ -456,12 +466,6 @@ describe('locking in a wall', () => {
     // The coordinator's leg is the middle of the wall, painted last.
     const closing = captureLines(only(runs))[2] ?? []
     expect(closing.slice(0, 2)).toEqual([50, 0])
-  })
-
-  it('refuses a wall with a leg past 60 pixels', () => {
-    const runs = opened([2])
-    expect(apply(runs, lock(121))).toBe(runs)
-    expect(only(apply(runs, lock(120))).wall).toEqual(wall(120))
   })
 
   it('refuses a wall planned for a different number of guards', () => {

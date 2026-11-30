@@ -798,18 +798,14 @@ export const captureVacant = (run: CaptureRun): boolean =>
   run.members.some((member, index) => member.left === true && !isCaptureReserve(run, index))
 
 /**
- * Whether the countdown may start with the locked wall: its legs fit the painting members, every
- * pixel of it is drafted by anyone with a slot or already the team's, and with Wait for Ready on,
- * everyone it waits for has pressed Ready.
+ * Whether the countdown may start with the locked wall: every pixel of it, any the legs leave uncut
+ * too, is drafted by anyone with a slot or already the team's, and with Wait for Ready on, everyone
+ * it waits for has pressed Ready.
  */
 export const captureReady = (run: CaptureRun): boolean => {
   const wall = captureWall(run)
   return (
-    run.startsAt === null &&
-    wall !== null &&
-    captureShortfall(wall.length / 2, capturePainterCount(run)) === 0 &&
-    captureWallDrafted(run) &&
-    captureMembersReady(run)
+    run.startsAt === null && wall !== null && captureWallDrafted(run) && captureMembersReady(run)
   )
 }
 
