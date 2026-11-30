@@ -1,7 +1,12 @@
 import { log, warn } from '../debug.js'
 import { type CustomLayer, getMap, type MapLike, onMapAttached } from '../map-handle.js'
 import { onTileFrame } from '../tile-frame.js'
-import { CROSSHAIR_LAYER, isDraftLayer, PIXEL_ART_LAYER } from '../wplace-raster.js'
+import {
+  CROSSHAIR_LAYER,
+  isDraftLayer,
+  isTerritoryLayer,
+  PIXEL_ART_LAYER,
+} from '../wplace-raster.js'
 
 /** Our MapLibre layers' ids, by role. */
 export const LAYER_IDS = {
@@ -27,12 +32,16 @@ interface Placement {
 /**
  * The declared order, bottom to top:
  *
- *     outline < pixel-art < overlay < Wplace's drafts < markers < presence < crosshair < pick cell
+ *     outline < pixel-art < territory < overlay < Wplace's drafts < markers < presence < crosshair
+ *       < pick cell
  *
- * The outline sits under Wplace's art, so painted pixels cover it. The overlay sits under a pixel
- * waiting to be placed, which is what makes placing one look like it covers the template; a marker
- * annotates a pixel, so it cannot sit beneath it. Presence stays under Wplace's crosshair. The pick
- * cell clears one cell to a template colour for Wplace's picker to read, so it draws last of these.
+ * The outline sits under Wplace's art, so painted pixels cover it. The territory event tints the
+ * art with each team's colour; templates, markers and other painters' viewports go over that tint,
+ * or it hides them. Wplace adds its territory layers whenever the event's map loads, before or after
+ * ours, so ours move above them. The overlay sits under a pixel waiting to be placed, which is what
+ * makes placing one look like it covers the template; a marker annotates a pixel, so it cannot sit
+ * beneath it. Presence stays under Wplace's crosshair. The pick cell clears one cell to a template
+ * colour for Wplace's picker to read, so it draws last of these.
  */
 const placements = (order: readonly string[]): Record<Role, Placement> => {
   const present = (id: string): string | undefined => (order.includes(id) ? id : undefined)
@@ -44,6 +53,13 @@ const placements = (order: readonly string[]): Record<Role, Placement> => {
   const markersAt = order.indexOf(LAYER_IDS.markers)
   const markersFollowArt =
     markersAt >= 0 && (pixelArt === undefined || markersAt > order.indexOf(pixelArt))
+  const overlayAnchor = drafts[0] ?? (markersFollowArt ? LAYER_IDS.markers : crosshair)
+  // The tint under where a layer goes in: one anchored below a territory layer, as the overlay is
+  // before markers still under the tint, waits for that anchor to move up first.
+  const tint = (anchor: string | undefined) => {
+    const at = anchor === undefined ? order.length : order.indexOf(anchor)
+    return order.filter((id, index) => isTerritoryLayer(id) && index < Math.min(at, crosshairAt))
+  }
   return {
     outline: {
       after: [],
@@ -51,17 +67,17 @@ const placements = (order: readonly string[]): Record<Role, Placement> => {
       anchor: pixelArt ?? null,
     },
     overlay: {
-      after: [PIXEL_ART_LAYER, LAYER_IDS.outline],
+      after: [PIXEL_ART_LAYER, LAYER_IDS.outline, ...tint(overlayAnchor)],
       before: [...drafts, LAYER_IDS.markers, CROSSHAIR_LAYER],
-      anchor: drafts[0] ?? (markersFollowArt ? LAYER_IDS.markers : crosshair),
+      anchor: overlayAnchor,
     },
     markers: {
-      after: [LAYER_IDS.overlay, ...drafts],
+      after: [LAYER_IDS.overlay, ...drafts, ...tint(crosshair)],
       before: [CROSSHAIR_LAYER],
       anchor: crosshair,
     },
     presence: {
-      after: [PIXEL_ART_LAYER, LAYER_IDS.markers],
+      after: [PIXEL_ART_LAYER, LAYER_IDS.markers, ...tint(crosshair)],
       before: [CROSSHAIR_LAYER],
       anchor: crosshair ?? null,
     },
@@ -97,11 +113,12 @@ let stack: Record<Role, CustomLayer> | null = null
  * A Wplace theme change swaps the basemap style. MapLibre keeps custom layers across that diff but
  * keeps their numeric position too, and the basemaps differ in length, so a layer can land below
  * `pixel-art-layer`: it still renders, but before the tile quads it needs are recorded. Wplace also
- * adds a draft layer per tile being painted, above ours. Being present is therefore not enough.
+ * adds a draft layer per tile being painted, and its territory layers once the event's map loads,
+ * above ours. Being present is therefore not enough.
  *
  * Each layer is reconciled on its own, bottom first, so one failure leaves the others in place.
  */
-const reconcile = (map: MapLike): void => {
+export const reconcileLayerStack = (map: MapLike): void => {
   if (stack === null) return
   for (const role of Object.keys(LAYER_IDS) as Role[]) {
     const layer = stack[role]
@@ -134,9 +151,9 @@ const reconcile = (map: MapLike): void => {
  */
 export const installLayerStack = (layers: Record<Role, CustomLayer>): void => {
   stack = layers
-  onMapAttached(reconcile)
+  onMapAttached(reconcileLayerStack)
   onTileFrame(() => {
     const map = getMap()
-    if (map !== null) reconcile(map)
+    if (map !== null) reconcileLayerStack(map)
   })
 }
