@@ -215,7 +215,7 @@ export interface CaptureRunModel {
   readonly gained: number | null
   /**
    * After the countdown, how the wall stands on Wplace's map: its pixels the team doesn't hold;
-   * how much of its centre the team doesn't hold yet, null when this tab never saw the centre
+   * how much of its centre the team doesn't hold yet, null when this tab couldn't learn the centre
    * before the first slot; and whether a gap past the wall's ends lets that centre out, so it
    * won't fill. Null with no wall, and until the map is read.
    */

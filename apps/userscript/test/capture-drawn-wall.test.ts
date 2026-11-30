@@ -597,15 +597,31 @@ it('starts a countdown with no wall, its painters grouped by how far their draft
   expect(card().model).toMatchObject({ phase: 'countdown', myTurn: 3, turns: 3 })
 })
 
-it('reads the map once the countdown is over: whose leg is painted, then whether the centre filled', {
-  timeout: ARENA_WORK_MS,
-}, async () => {
+const HOOK_HELD = arena([110, BORDER], [110, BORDER + 5], [100, BORDER + 5], [100, BORDER])
+/** What the hook closes: 9 by 5 inside it. */
+const HOOK_CENTRE = Array.from({ length: 45 }, (_, at) => ({
+  x: 101 + (at % 9),
+  y: BORDER + Math.floor(at / 9),
+}))
+/** An enemy's channel through Blue, from the arena's edge to behind the hook. */
+const CHANNEL = arena([105, 0], [105, BORDER - 1])
+/** A hole Blue holds all around, which Wplace fills with or without the hook. */
+const HOLE = [{ x: 500, y: 100 }]
+
+/**
+ * This tab's lobby with the hook locked in, its centre noted from a map without `cut`, and then
+ * the countdown over. Returns how to show the card Wplace's next map.
+ */
+const finished = async (cut: readonly ArenaPixel[] = []) => {
   const socket = await hosting()
   await draw(HOOK)
   await planned()
   intent({ type: 'lock', id: 'drawn' })
   const [lock] = sent(socket, 'capture-lock')
   // Locked in: the tab reads the map for its leg, and notes the centre the hook closes.
+  // Wplace's next map, which the tab reads once its last read is old enough.
+  network.png = await snapshot([], cut)
+  await vi.advanceTimersByTimeAsync(5_000)
   socket.receive({ type: 'capture-runs', runs: [{ ...lobby(lock.wall), gained: 66 }] })
   await vi.waitFor(
     async () => {
@@ -622,36 +638,50 @@ it('reads the map once the countdown is over: whose leg is painted, then whether
     type: 'capture-runs',
     runs: [{ ...lobby(lock.wall), gained: 66, startsAt: now - 60_000 }],
   })
-  /** Wplace's next map, holding `held` and with `cut` taken from Blue, as the card reads it. */
-  const reads = async (
+  await vi.advanceTimersByTimeAsync(0)
+  expect(card().model).toMatchObject({ phase: 'done', gained: 66 })
+  /** Wplace's next map, holding `held` and with `taken` lost from Blue, as the card reads it. */
+  return async (
     held: readonly ArenaPixel[],
     expected: CaptureRunModel['result'],
-    cut: readonly ArenaPixel[] = [],
+    taken: readonly ArenaPixel[] = [],
   ) => {
-    network.png = await snapshot(held, cut)
+    network.png = await snapshot(held, taken)
     await vi.advanceTimersByTimeAsync(5_000)
     await vi.waitFor(() => expect(card().model?.result).toEqual(expected), {
       timeout: ARENA_WORK_MS,
       interval: 100,
     })
   }
-  await vi.advanceTimersByTimeAsync(0)
-  expect(card().model).toMatchObject({ phase: 'done', gained: 66 })
+}
+
+it('reads the map once the countdown is over: whose leg is painted, then whether the centre filled', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const reads = await finished()
   // Only each recess, three rows inside Blue's border, is Blue's.
   await reads([], { missing: 21, unfilled: 45, leaks: false })
   expect(card().model?.members.map(({ painted }) => painted)).toEqual([3, 3])
-
   // Every painter painted: the hook is whole, its centre not filled yet.
-  const hook = arena([110, BORDER], [110, BORDER + 5], [100, BORDER + 5], [100, BORDER])
-  await reads(hook, { missing: 0, unfilled: 45, leaks: false })
+  await reads(HOOK_HELD, { missing: 0, unfilled: 45, leaks: false })
   expect(card().model?.members.map(({ painted }) => painted)).toEqual([14, 13])
-  // An enemy cuts a channel through Blue from the arena's edge to behind the hook: it won't fill.
-  const channel = arena([105, 0], [105, BORDER - 1])
-  await reads(hook, { missing: 0, unfilled: 45, leaks: true }, channel)
-  // Filled, whatever else on the map waits for a fill: a hole Blue holds all around.
-  const centre = Array.from({ length: 45 }, (_, at) => ({
-    x: 101 + (at % 9),
-    y: BORDER + Math.floor(at / 9),
-  }))
-  await reads([...hook, ...centre], { missing: 0, unfilled: 0, leaks: false }, [{ x: 500, y: 100 }])
+  // The enemy cuts behind it: the centre won't fill.
+  await reads(HOOK_HELD, { missing: 0, unfilled: 45, leaks: true }, CHANNEL)
+  // Filled, whatever else on the map waits for a fill.
+  await reads([...HOOK_HELD, ...HOOK_CENTRE], { missing: 0, unfilled: 0, leaks: false }, HOLE)
+})
+
+it("counts only the hook's own centre when a hole already waits for a fill at lock-in", {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const reads = await finished(HOLE)
+  await reads([...HOOK_HELD, ...HOOK_CENTRE], { missing: 0, unfilled: 0, leaks: false }, HOLE)
+})
+
+it("doesn't know the centre when the border behind the hook was already cut before the start", {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const reads = await finished(CHANNEL)
+  // Painted whole, the hook closes nothing the card can count: it says only that the wall closed.
+  await reads(HOOK_HELD, { missing: 0, unfilled: null, leaks: false }, CHANNEL)
 })
