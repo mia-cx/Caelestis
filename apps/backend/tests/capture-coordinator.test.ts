@@ -1132,8 +1132,12 @@ describe('watching', () => {
   })
 
   it('refuses a watcher past the most a lobby sends', () => {
-    let runs = opened([])
-    for (let id = 2; id <= MAX_CAPTURE_MEMBERS; id++) runs = watch(runs, actor(id))
+    // The coordinator, watched by everyone else up to one short of the most members.
+    const watching = Array.from({ length: MAX_CAPTURE_MEMBERS - 2 }, (_, index) => {
+      const { sessionId, painter, client } = actor(index + 2)
+      return { sessionId, painter, client }
+    })
+    const runs = watch([{ ...only(opened([])), watching }], actor(MAX_CAPTURE_MEMBERS))
     expect(watchers(runs)).toHaveLength(MAX_CAPTURE_MEMBERS - 1)
     expect(watch(runs, actor(MAX_CAPTURE_MEMBERS + 1))).toBe(runs)
     expect(join(runs, actor(MAX_CAPTURE_MEMBERS + 1))).toBe(runs)
@@ -1236,8 +1240,13 @@ describe('acting on another member', () => {
   })
 
   it('keeps a full lobby within what clients accept when its move would add a watcher', () => {
-    let runs = apply(opened([2]), lock(40))
-    for (let id = 3; id <= MAX_CAPTURE_MEMBERS; id++) runs = join(runs, actor(id))
+    // Locked for painters 1 and 2, and joined since by everyone else up to the most members.
+    const locked = only(apply(opened([2]), lock(40)))
+    const rest = Array.from({ length: MAX_CAPTURE_MEMBERS - 3 }, (_, index) => {
+      const { sessionId, painter, client } = actor(index + 3)
+      return { sessionId, painter, client, drafted: 0, joined: index + 2 }
+    })
+    const runs = join([{ ...locked, waiting: rest }], actor(MAX_CAPTURE_MEMBERS))
     expect(captureEveryone(only(runs))).toHaveLength(MAX_CAPTURE_MEMBERS)
     // After a lock-in the place stays behind as well as the watcher: one entry too many.
     expect(apply(runs, sideline(2))).toBe(runs)
