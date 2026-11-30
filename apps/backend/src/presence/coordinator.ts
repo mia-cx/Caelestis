@@ -14,6 +14,7 @@ import {
   PRESENCE_PROTOCOL_V1,
   PRESENCE_STALE_MS,
   PRESENCE_TICK_MS,
+  type PresenceBan,
   type PresenceDraft,
   type PresencePeer,
   type PresenceRect,
@@ -170,6 +171,32 @@ interface UsagePainter {
   readonly autoPaint?: true
 }
 
+/**
+ * A painter an administrator banned: their Wplace account and every browser it connected from
+ * when banned, by `browserHash`, so neither connects to the room again.
+ */
+interface StoredBan extends PresenceBan {
+  readonly browsers: readonly string[]
+}
+/** The room's bans, in the room's own storage, so a ban needs no database migration. */
+const BANS_KEY = 'bans'
+/** Close code for a session whose painter or browser was banned. */
+const BANNED_CLOSE = 4003
+const BANNED_REASON = 'banned from this server'
+
+/**
+ * Whether a connection's painter or browser is banned. An administrator's credential never is, so
+ * an administrator can always connect and lift a ban.
+ */
+const isBanned = (
+  bans: readonly StoredBan[],
+  { painter, browserHash, credentialScope }: PresenceConnection,
+): boolean =>
+  !satisfiesScope(credentialScope, 'admin') &&
+  bans.some(
+    (ban) => ban.wplaceUserId === painter.wplaceUserId || ban.browsers.includes(browserHash),
+  )
+
 /** The first userscript that never clicks Paint at a capture slot. */
 const HAND_PAINT_VERSION = [1, 8, 14] as const
 /** Close code for a session refused as an older client than this server serves. */
@@ -233,6 +260,8 @@ export class PresenceCoordinator<Client> {
   private readonly captureQueues = new Map<TerritoryTeam, Promise<readonly CaptureRun[]>>()
   /** Each private lobby member's lobby as the last tick selected peers by (`privateCaptures`). */
   private privateSeen = new Map<string, string>()
+  /** This room's bans, read once and kept as they are written. */
+  private bans: Promise<readonly StoredBan[]> | null = null
   /** This room's usage salt, read or made once. */
   private usageSalt: Promise<string> | null = null
 
@@ -285,6 +314,41 @@ export class PresenceCoordinator<Client> {
     runs.catch(() => {
       if (this.captureQueues.get(team) === runs) this.captureQueues.delete(team)
     })
+  }
+
+  private readBans(): Promise<readonly StoredBan[]> {
+    this.bans ??= this.state.storage.get<readonly StoredBan[]>(BANS_KEY).then((bans) => bans ?? [])
+    return this.bans
+  }
+
+  /**
+   * Store the room's bans after `change`, drop every open session they now cover, and tell the
+   * administrators connected. Changes run one after another, each on the last one's list.
+   */
+  private changeBans(change: (bans: readonly StoredBan[]) => readonly StoredBan[]): void {
+    const previous = this.readBans()
+    const next = previous.then(async (bans) => {
+      const updated = change(bans)
+      if (updated === bans) return bans
+      await this.state.storage.put(BANS_KEY, updated)
+      for (const session of this.sessionsOpen())
+        if (isBanned(updated, session.held)) this.close(session.socket, BANNED_CLOSE, BANNED_REASON)
+      this.sendBans(updated)
+      return updated
+    })
+    // A failed write keeps the list as it was, so the next change starts from what is stored.
+    this.bans = next.catch(() => previous)
+    this.state.waitUntil(next)
+  }
+
+  /** The ban list, to every connected administrator, or to `only`. */
+  private sendBans(bans: readonly StoredBan[], only?: LiveSession): void {
+    const event: PresenceServerEvent = {
+      type: 'presence-bans',
+      bans: bans.map(({ wplaceUserId, displayName, at }) => ({ wplaceUserId, displayName, at })),
+    }
+    for (const session of only === undefined ? this.sessionsOpen() : [only])
+      if (satisfiesScope(session.held.credentialScope, 'admin')) this.send(session, event)
   }
 
   /**
@@ -844,6 +908,7 @@ export class PresenceCoordinator<Client> {
       connection
     let capacity = false
     let mismatch = false
+    let banned = false
     let regions: readonly RegionClaim[] = []
     const pair = await this.sessions.attach(
       async () => {
@@ -853,6 +918,8 @@ export class PresenceCoordinator<Client> {
           open.filter(({ held }) => held.clientHash === clientHash).length >=
             MAX_PRESENCE_SUBSCRIBERS_PER_CLIENT
         if (capacity) return false
+        banned = isBanned(await this.readBans(), connection)
+        if (banned) return false
         if (connection.revocable) {
           // Before the credential check, so a revocation that lands after it finds this room.
           await this.routeRevocation(tokenHash)
@@ -893,6 +960,11 @@ export class PresenceCoordinator<Client> {
           renewedAt: Date.now(),
         }
         const pair = this.state.connect(attachment)
+        // A ban stored after admission found no socket to close; awaiting the list waits it out.
+        if (isBanned(await this.readBans(), attachment)) {
+          this.close(pair.server, BANNED_CLOSE, BANNED_REASON)
+          return pair
+        }
         const open = this.sessionsOpen()
         // A new session has no viewport, so it sees no peers until its first update.
         const local = this.localState(sessionId)
@@ -910,6 +982,9 @@ export class PresenceCoordinator<Client> {
             canWrite: credentialScope !== 'read' && !anonymous,
           },
         )
+        // An administrator sees who is banned from the start.
+        if (satisfiesScope(credentialScope, 'admin'))
+          this.sendBans(await this.readBans(), { socket: pair.server, held: attachment })
         // Capture lobbies reach the session once it reports its team.
         this.dirty.add(sessionId)
         this.armTick()
@@ -923,6 +998,7 @@ export class PresenceCoordinator<Client> {
         headers: { 'Retry-After': '30' },
       })
     if (mismatch) return new Response(MISMATCH_REASON, { status: 409 })
+    if (banned) return new Response('Banned from this server', { status: 403 })
     if (pair === null) return new Response('Credential revoked', { status: 401 })
     // The HTTP boundary admits only clients that offered this protocol.
     return this.state.upgradeResponse(
@@ -964,6 +1040,38 @@ export class PresenceCoordinator<Client> {
     if (event.type === 'presence-heartbeat') {
       socket.serializeAttachment({ ...attachment, lastSeenAt: now } satisfies Attachment)
       this.armTick()
+      return
+    }
+    if (event.type === 'presence-ban' || event.type === 'presence-unban') {
+      if (!satisfiesScope(attachment.credentialScope, 'admin')) return
+      if (event.type === 'presence-unban') {
+        const { wplaceUserId } = event
+        this.changeBans((bans) =>
+          bans.some((ban) => ban.wplaceUserId === wplaceUserId)
+            ? bans.filter((ban) => ban.wplaceUserId !== wplaceUserId)
+            : bans,
+        )
+        return
+      }
+      // Never oneself, by this session, another of one's own accounts, or one's own browser.
+      const target = this.sessionsOpen().find(({ held }) => held.sessionId === event.sessionId)
+      if (
+        target === undefined ||
+        target.held.painter.wplaceUserId === attachment.painter.wplaceUserId ||
+        target.held.browserHash === attachment.browserHash
+      )
+        return
+      const { painter, browserHash } = target.held
+      this.changeBans((bans) => {
+        const held = bans.find((ban) => ban.wplaceUserId === painter.wplaceUserId)
+        const ban: StoredBan = {
+          wplaceUserId: painter.wplaceUserId,
+          displayName: held?.displayName ?? painter.displayName,
+          at: held?.at ?? Date.now(),
+          browsers: [...new Set([...(held?.browsers ?? []), browserHash])],
+        }
+        return [...bans.filter((other) => other !== held), ban]
+      })
       return
     }
     // Capture runs and their clock sync exist only on an event server.

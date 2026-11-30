@@ -87,6 +87,7 @@ const withSession = async (
         painter: { wplaceUserId: 1, displayName: 'Painter' },
         tokenHash: 'a'.repeat(64),
         clientHash: 'b'.repeat(64),
+        browserHash: 'c'.repeat(64),
         credentialScope: 'report',
         anonymous: false,
         revocable: false,

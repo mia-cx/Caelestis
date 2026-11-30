@@ -61,6 +61,12 @@ Enable **Share where I am** in Settings to share your viewport and draft pixels 
 
 The Painters drawer lists people near your viewport. Its online total can include people elsewhere on the server. Use the flight button beside a painter's name to visit their shared viewport. In the claims list, **Clear claim** removes one of your saved regions.
 
+### Ban a painter
+
+Connected with an administrator token, you see **Ban** beside each painter in the Painters drawer. Banning blocks the painter's Wplace account and the browser it connected from, so their other accounts in that browser are blocked too. Neither can connect to that server's presence again. While they're banned, they see no one's viewport, draft or capture lobby on it. Their open connection ends at once.
+
+Banned painters are listed under **Banned** in the same drawer. **Unban** lets them connect again. An administrator token always connects, so you can lift a ban even from a banned browser.
+
 [Sharing settings](Settings-and-shortcuts#sharing-and-painters) let you control viewports and claims separately.
 
 ## Claim an area for this painting session

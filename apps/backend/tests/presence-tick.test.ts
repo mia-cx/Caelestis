@@ -12,6 +12,7 @@ import { IngestTimings } from '../src/metrics/ingest-timing.js'
 import { snapshotCapacity } from '../src/node/capacity.js'
 import { openMemoryDatabase } from '../src/node/memory-stores.js'
 import { PresenceCoordinator, type PresenceHost } from '../src/presence/coordinator.js'
+import type { PresenceConnection } from '../src/presence/port.js'
 
 class Socket implements LiveSocket {
   readyState = 1
@@ -39,6 +40,7 @@ const session = (index: number, viewport: { x: number; y: number }, renewedAt: n
     painter: { wplaceUserId: index, displayName: `Painter ${index}` },
     tokenHash: String(index).padStart(64, '0'),
     clientHash: String(index).padStart(64, '0'),
+    browserHash: String(index).padStart(64, '0'),
     credentialScope: 'report',
     anonymous: false,
     revocable: false,
@@ -50,6 +52,28 @@ const session = (index: number, viewport: { x: number; y: number }, renewedAt: n
     lastSeenAt: Date.now(),
     renewedAt,
   })
+
+/** The session id of `session(index)`. */
+const sessionIdOf = (index: number) => String(index).padStart(16, '0')
+
+/** Painter `painter` connecting from browser `browser` on a token of its own. */
+const rejoin = (
+  painter: number,
+  browser: number,
+  credentialScope: 'report' | 'admin' = 'report',
+): PresenceConnection => ({
+  season: 0,
+  surface: WORLD_TEMPLATE_SURFACE,
+  painter: { wplaceUserId: painter, displayName: `Painter ${painter}` },
+  tokenHash: String(painter * 1_000 + browser).padStart(64, 'f'),
+  clientHash: String(painter * 1_000 + browser).padStart(64, 'f'),
+  browserHash: String(browser).padStart(64, '0'),
+  credentialScope,
+  anonymous: false,
+  revocable: false,
+  metricClient: 'userscript',
+  metricClientVersion: 'development',
+})
 
 for (const renewing of ['observer', 'mover'] as const)
   it(`keeps a presence update that arrives while the ${renewing}'s claims renew`, async () => {
@@ -275,6 +299,7 @@ it('routes revocation only to a room that admitted the credential', async () => 
     surface: WORLD_TEMPLATE_SURFACE,
     painter: { wplaceUserId: 7, displayName: 'Painter 7' },
     tokenHash,
+    browserHash: 'c'.repeat(64),
     credentialScope: 'report',
     anonymous: false,
     revocable: true,
@@ -388,6 +413,80 @@ it('keeps a draft made in a private lobby from everyone else once the lobby clos
     // Drafts reach peers snapped to the server's grid.
     expect(guestDrafts()).toEqual([{ x: 48, y: 0, w: 8, h: 8 }])
   } finally {
+    await store.close()
+  }
+})
+
+it("bans a painter's account and browser at an administrator's word, until they lift it", async () => {
+  const admin = session(1, { x: 0, y: 0 }, Date.now())
+  admin.serializeAttachment({
+    ...(admin.deserializeAttachment() as object),
+    credentialScope: 'admin',
+  })
+  const spy = session(2, { x: 10, y: 0 }, Date.now())
+  // The administrator's own second account, in the administrator's browser.
+  const alt = session(3, { x: 20, y: 0 }, Date.now())
+  alt.serializeAttachment({
+    ...(alt.deserializeAttachment() as object),
+    browserHash: String(1).padStart(64, '0'),
+  })
+  const { store, coordinator } = await openRoom([admin, spy, alt], { eventServer: true })
+  const send = (socket: Socket, event: object) =>
+    coordinator.webSocketMessage(socket, JSON.stringify(event))
+  const bans = () =>
+    admin.events.flatMap((event) => (event.type === 'presence-bans' ? [event.bans] : [])).at(-1)
+  try {
+    // Nobody else bans, and no administrator bans themselves by any of their sessions.
+    send(spy, { type: 'presence-ban', sessionId: sessionIdOf(1) })
+    send(admin, { type: 'presence-ban', sessionId: sessionIdOf(1) })
+    send(admin, { type: 'presence-ban', sessionId: sessionIdOf(3) })
+    await coordinator.alarm()
+    expect([admin.readyState, alt.readyState]).toEqual([1, 1])
+    send(admin, { type: 'presence-ban', sessionId: sessionIdOf(2) })
+    await vi.waitFor(() => expect(spy.readyState).toBe(3))
+    expect(bans()).toEqual([{ wplaceUserId: 2, displayName: 'Painter 2', at: expect.any(Number) }])
+    // Neither the account from another browser nor another account from that browser on a new
+    // token gets in. An administrator's credential still does.
+    expect((await coordinator.connect(rejoin(2, 9))).status).toBe(403)
+    expect((await coordinator.connect(rejoin(9, 2))).status).toBe(403)
+    expect((await coordinator.connect(rejoin(2, 2, 'admin'))).status).not.toBe(403)
+    send(admin, { type: 'presence-unban', wplaceUserId: 2 })
+    await vi.waitFor(() => expect(bans()).toEqual([]))
+    expect((await coordinator.connect(rejoin(9, 2))).status).not.toBe(403)
+  } finally {
+    await store.close()
+  }
+})
+
+it('closes a session admitted while its ban was being stored', async () => {
+  const admin = session(1, { x: 0, y: 0 }, Date.now())
+  admin.serializeAttachment({
+    ...(admin.deserializeAttachment() as object),
+    credentialScope: 'admin',
+  })
+  const spy = session(2, { x: 10, y: 0 }, Date.now())
+  const { store, coordinator } = await openRoom([admin, spy], { eventServer: true })
+  const joiner = rejoin(2, 9)
+  // The ban is stored and enforced after admission read the bans, before the socket attaches.
+  const get = SqlCoordinatorStorage.prototype.get
+  const read = vi.spyOn(SqlCoordinatorStorage.prototype, 'get').mockImplementation(async function (
+    this: SqlCoordinatorStorage,
+    key,
+  ) {
+    if (key.endsWith(joiner.clientHash)) {
+      coordinator.webSocketMessage(
+        admin,
+        JSON.stringify({ type: 'presence-ban', sessionId: sessionIdOf(2) }),
+      )
+      await vi.waitFor(() => expect(spy.readyState).toBe(3))
+    }
+    return get.call(this, key)
+  })
+  try {
+    await coordinator.connect(joiner)
+    expect(coordinator.occupants().map(({ painter }) => painter.wplaceUserId)).toEqual([1])
+  } finally {
+    read.mockRestore()
     await store.close()
   }
 })

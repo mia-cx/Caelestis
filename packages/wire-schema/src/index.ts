@@ -382,6 +382,12 @@ const CaptureLobbyOpening = {
 
 export const PresenceClientEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal('presence-heartbeat') }),
+  // An administrator's; a server that predates them drops them.
+  Schema.Struct({ type: Schema.Literal('presence-ban'), sessionId: PresenceSessionId }),
+  Schema.Struct({
+    type: Schema.Literal('presence-unban'),
+    wplaceUserId: integerBetween(0, Number.MAX_SAFE_INTEGER),
+  }),
   Schema.Struct({ type: Schema.Literal('capture-new'), ...CaptureLobbyOpening }),
   // A private lobby; a server that predates it rejects it outright rather than open it for all.
   Schema.Struct({ type: Schema.Literal('capture-new-private'), ...CaptureLobbyOpening }),
@@ -628,6 +634,16 @@ export const PresenceServerEvent = Schema.Union([
     runs: boundedArray(CaptureRun, MAX_PRESENCE_SUBSCRIBERS),
   }),
   Schema.Struct({ type: Schema.Literal('clock'), sent: Epoch, at: Epoch }),
+  Schema.Struct({
+    type: Schema.Literal('presence-bans'),
+    bans: Schema.Array(
+      Schema.Struct({
+        wplaceUserId: integerBetween(0, Number.MAX_SAFE_INTEGER),
+        displayName: Name,
+        at: Epoch,
+      }),
+    ),
+  }),
 ])
 
 const BoundingBoxStruct = Schema.Struct({
