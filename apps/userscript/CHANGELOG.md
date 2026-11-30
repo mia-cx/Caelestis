@@ -1,5 +1,17 @@
 # @caelestis/userscript
 
+## 1.12.0
+
+### Minor Changes
+
+- 9e6ac71: An administrator can ban a painter from the Painters drawer, which keeps their Wplace account and their browser off the server's presence until they unban them.
+- cb38c59: An administrator can right-click other painters' viewports on the map to fly to or ban any painter there.
+- c3794d6: A host can open a private capture lobby that only people with its code can join, and whose members' viewports and drafts only the others in it see.
+
+### Patch Changes
+
+- 088ac36: While a painter is in a capture lobby, only that lobby's server sees their viewport and draft; their other servers see them again once they leave.
+
 ## 1.11.1
 
 ### Patch Changes

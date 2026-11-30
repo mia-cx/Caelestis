@@ -1,5 +1,12 @@
 # @caelestis/backend
 
+## 1.11.0
+
+### Minor Changes
+
+- 9e6ac71: An administrator can ban a painter from the Painters drawer, which keeps their Wplace account and their browser off the server's presence until they unban them.
+- c3794d6: A host can open a private capture lobby that only people with its code can join, and whose members' viewports and drafts only the others in it see.
+
 ## 1.10.0
 
 ### Minor Changes
