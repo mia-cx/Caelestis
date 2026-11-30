@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c39391a2-c224-464c-9403-3b3b300d35a6",
-  "prevId": "60340bbc-5d4d-4129-9f5e-d9fd9562470e",
+  "id": "f6309a00-9e0d-43e5-9aab-e911f6f58807",
+  "prevId": "bd0141c2-9f76-4dc7-9f05-354e0d60ba33",
   "tables": {
     "access_tokens": {
       "name": "access_tokens",
@@ -880,6 +880,44 @@
         "seen_at_ms": {
           "name": "seen_at_ms",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "presence_bans": {
+      "name": "presence_bans",
+      "columns": {
+        "wplace_user_id": {
+          "name": "wplace_user_id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "banned_at_ms": {
+          "name": "banned_at_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "browsers": {
+          "name": "browsers",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false

@@ -274,6 +274,13 @@
       "when": 1796043019473,
       "tag": "0038_presence_bans",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1796046698965,
+      "tag": "0039_account_devices",
+      "breakpoints": true
     }
   ]
 }
