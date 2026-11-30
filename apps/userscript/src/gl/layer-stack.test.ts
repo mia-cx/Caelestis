@@ -53,4 +53,28 @@ describe('the layer stack', () => {
       LAYER_IDS.pickCell,
     ])
   })
+
+  it("keeps a waiting pixel's draft over the template, and the template over a wave that came later", () => {
+    const order = ['background', 'pixel-art-layer', ...TERRITORY, 'pixel-hover']
+    const map = mapWith(order)
+    settle(map, order)
+    // A pixel waits to be placed, then a score wave arrives; Wplace puts both under the crosshair.
+    const draft = 'paint-preview-world-325,1783'
+    order.splice(order.indexOf('pixel-hover'), 0, draft)
+    settle(map, order)
+    order.splice(order.indexOf('pixel-hover'), 0, 'territory-wave-1')
+    expect(settle(map, order)).toEqual([
+      'background',
+      LAYER_IDS.outline,
+      'pixel-art-layer',
+      ...TERRITORY,
+      'territory-wave-1',
+      LAYER_IDS.overlay,
+      draft,
+      LAYER_IDS.markers,
+      LAYER_IDS.presence,
+      'pixel-hover',
+      LAYER_IDS.pickCell,
+    ])
+  })
 })

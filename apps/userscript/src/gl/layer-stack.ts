@@ -38,10 +38,11 @@ interface Placement {
  * The outline sits under Wplace's art, so painted pixels cover it. The territory event tints the
  * art with each team's colour; templates, markers and other painters' viewports go over that tint,
  * or it hides them. Wplace adds its territory layers whenever the event's map loads, before or after
- * ours, so ours move above them. The overlay sits under a pixel waiting to be placed, which is what
- * makes placing one look like it covers the template; a marker annotates a pixel, so it cannot sit
- * beneath it. Presence stays under Wplace's crosshair. The pick cell clears one cell to a template
- * colour for Wplace's picker to read, so it draws last of these.
+ * ours, so ours move above them, and one it adds over a draft moves under the draft (`lowerTint`).
+ * The overlay sits under a pixel waiting to be placed, which is what makes placing one look like it
+ * covers the template; a marker annotates a pixel, so it cannot sit beneath it. Presence stays
+ * under Wplace's crosshair. The pick cell clears one cell to a template colour for Wplace's picker
+ * to read, so it draws last of these.
  */
 const placements = (order: readonly string[]): Record<Role, Placement> => {
   const present = (id: string): string | undefined => (order.includes(id) ? id : undefined)
@@ -108,6 +109,32 @@ const inPlace = (order: readonly string[], id: string, placement: Placement): bo
 let stack: Record<Role, CustomLayer> | null = null
 
 /**
+ * Move any territory layer Wplace put above one of its drafts back under the first: Wplace inserts
+ * both under its crosshair, so a score wave that arrives while a pixel waits to be placed lands over
+ * the draft, and the overlay, which stays under the draft, would sit beneath the wave.
+ */
+const lowerTint = (map: MapLike): void => {
+  const order = map.style?._order ?? []
+  const crosshairAt = order.includes(CROSSHAIR_LAYER)
+    ? order.indexOf(CROSSHAIR_LAYER)
+    : order.length
+  const draft = order.find((id, index) => isDraftLayer(id) && index < crosshairAt)
+  if (draft === undefined) return
+  const draftAt = order.indexOf(draft)
+  const above = order.filter(
+    (id, index) => isTerritoryLayer(id) && index > draftAt && index < crosshairAt,
+  )
+  for (const id of above) {
+    try {
+      map.moveLayer(id, draft)
+      log(`${id} moved under Wplace's draft`)
+    } catch (error) {
+      warn(`could not move ${id}`, String(error))
+    }
+  }
+}
+
+/**
  * Add whichever of our layers the map lacks, and move any that are out of order.
  *
  * A Wplace theme change swaps the basemap style. MapLibre keeps custom layers across that diff but
@@ -120,6 +147,7 @@ let stack: Record<Role, CustomLayer> | null = null
  */
 export const reconcileLayerStack = (map: MapLike): void => {
   if (stack === null) return
+  lowerTint(map)
   for (const role of Object.keys(LAYER_IDS) as Role[]) {
     const layer = stack[role]
     try {
