@@ -613,17 +613,8 @@ it('answers clock requests with the server time', async () => {
   })
 })
 
-it('shares viewports within a team only, and takes no claims, on an event server', async () => {
+it('takes no claims on an event server', async () => {
   const server = await start()
-  const viewport = { x: 636_000, y: 1_028_000, w: 64, h: 64 }
-  const green = await server.painter(GREEN)
-  const teammate = await server.painter(GREEN)
-  const orange = await server.painter(ORANGE)
-  for (const session of [green, teammate, orange])
-    session.send({ type: 'presence-update', viewport })
-  await vi.waitFor(() => expect(green.peers()).toEqual([teammate.sessionId]), { timeout: 5_000 })
-  expect(orange.peers()).toEqual([])
-
   const claim = await fetch(`${server.base}/work/regions/${uuidV7()}?season=0`, {
     method: 'PUT',
     headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' },
@@ -632,7 +623,7 @@ it('shares viewports within a team only, and takes no claims, on an event server
   expect(claim.status).toBe(403)
 })
 
-it('shows an admin every team, and each peer its team, on an event server', async () => {
+it('shows every painter every team, each peer with its team, on an event server', async () => {
   const server = await start()
   const viewport = { x: 636_000, y: 1_028_000, w: 64, h: 64 }
   const green = await server.painter(GREEN)
@@ -641,15 +632,16 @@ it('shows an admin every team, and each peer its team, on an event server', asyn
   for (const session of [green, orange, admin]) session.send({ type: 'presence-update', viewport })
 
   await vi.waitFor(
-    () => expect(admin.peers().sort()).toEqual([green.sessionId, orange.sessionId].sort()),
+    () => expect(orange.peers().sort()).toEqual([green.sessionId, admin.sessionId].sort()),
     { timeout: 5_000 },
   )
-  expect(admin.teamOf(green.sessionId)).toBe(GREEN)
-  expect(admin.teamOf(orange.sessionId)).toBe(ORANGE)
-  // The admin is an ordinary member of its own team to everyone else.
-  await vi.waitFor(() => expect(green.peers()).toEqual([admin.sessionId]), { timeout: 5_000 })
-  expect(green.teamOf(admin.sessionId)).toBe(GREEN)
-  expect(orange.peers()).toEqual([])
+  expect(orange.teamOf(green.sessionId)).toBe(GREEN)
+  expect(orange.teamOf(admin.sessionId)).toBe(GREEN)
+  await vi.waitFor(
+    () => expect(green.peers().sort()).toEqual([orange.sessionId, admin.sessionId].sort()),
+    { timeout: 5_000 },
+  )
+  expect(green.teamOf(orange.sessionId)).toBe(ORANGE)
 })
 
 it('sends peers without a team on a server that is not an event server', async () => {
@@ -663,7 +655,7 @@ it('sends peers without a team on a server that is not an event server', async (
 })
 
 it.each(['painter', 'legacyRunner'] as const)(
-  'lets one %s token connect as two teams, each seeing only its own team',
+  "lets one %s token connect as two teams, each seeing only its own team's lobbies",
   async (kind) => {
     const server = await start()
     const viewport = { x: 636_000, y: 1_028_000, w: 64, h: 64 }
@@ -674,15 +666,11 @@ it.each(['painter', 'legacyRunner'] as const)(
     const orangeAdmin = await server.admin(ORANGE)
     for (const session of [green, orange, greenAdmin, orangeAdmin])
       session.send({ type: 'presence-update', viewport })
+    // Both connected: each sees the other.
+    await vi.waitFor(() => expect(green.peers()).toContain(orange.sessionId), { timeout: 5_000 })
     greenAdmin.send({ type: 'capture-new', ...SETTINGS, painters: 1 })
     orangeAdmin.send({ type: 'capture-new', ...SETTINGS, painters: 2 })
 
-    await vi.waitFor(() => expect(green.peers()).toEqual([greenAdmin.sessionId]), {
-      timeout: 5_000,
-    })
-    await vi.waitFor(() => expect(orange.peers()).toEqual([orangeAdmin.sessionId]), {
-      timeout: 5_000,
-    })
     await vi.waitFor(() => expect(green.runs()).toMatchObject([{ team: GREEN, painters: 1 }]))
     await vi.waitFor(() => expect(orange.runs()).toMatchObject([{ team: ORANGE, painters: 2 }]))
     const heard = (session: typeof green, team: TerritoryTeam) =>

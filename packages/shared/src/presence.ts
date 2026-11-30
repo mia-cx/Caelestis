@@ -90,8 +90,8 @@ export interface PresenceUpdate {
   /** Rectangles claimed for the current paint session; `[]` clears them. */
   readonly quickClaims?: readonly PresenceRect[]
   /**
-   * On an event server, the painter's event team: viewports, drafts and capture runs are shared
-   * within a team only, so a session that has not said shares and sees none of them.
+   * On an event server, the painter's event team: capture runs are shared within a team only, so a
+   * session that has not said sees none of them. Viewports and drafts reach every team.
    */
   readonly team?: TerritoryTeam
   /**

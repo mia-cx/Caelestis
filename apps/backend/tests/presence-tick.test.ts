@@ -182,7 +182,7 @@ it('serves the room around a socket whose attachment an earlier deploy wrote', a
   }
 })
 
-it('sends the nearest teammates, ties by session ID, up to the peer cap', async () => {
+it('sends the nearest peers of every team, ties by session ID, up to the peer cap', async () => {
   const placed = (index: number, x: number, y: number, team?: number) => {
     const socket = session(index, { x, y }, Date.now())
     socket.serializeAttachment({ ...(socket.deserializeAttachment() as object), team })
@@ -194,7 +194,7 @@ it('sends the nearest teammates, ties by session ID, up to the peer cap', async 
     placed(200 + step, step * 16, 0, 0),
     placed(100 + step, 0, step * 16, 0),
   ]).flat()
-  // Nearer than every teammate, but on another team or on none.
+  // As near as the nearest teammates, on another team or on none.
   const strangers = [placed(300, 0, 0, 1), placed(301, 0, 0)]
   const { store, coordinator } = await openRoom([observer, ...teammates, ...strangers], {
     eventServer: true,
@@ -202,7 +202,13 @@ it('sends the nearest teammates, ties by session ID, up to the peer cap', async 
   const id = (index: number) => String(index).padStart(16, '0')
   try {
     await coordinator.alarm()
-    const nearest = Array.from({ length: 32 }, (_, step) => [id(100 + step), id(200 + step)]).flat()
+    const nearest = [
+      id(100),
+      id(200),
+      id(300),
+      id(301),
+      ...Array.from({ length: 30 }, (_, step) => [id(101 + step), id(201 + step)]).flat(),
+    ]
     const ready = observer.events.at(-1)
     expect(ready?.type).toBe('presence-ready')
     expect(ready?.type === 'presence-ready' && ready.peers.map((peer) => peer.sessionId)).toEqual(
@@ -218,7 +224,7 @@ it('sends the nearest teammates, ties by session ID, up to the peer cap', async 
     expect(observer.events.at(-1)).toMatchObject({
       type: 'presence-delta',
       upsert: [{ sessionId: id(134) }],
-      remove: [id(231)],
+      remove: [id(230)],
     })
   } finally {
     await store.close()
