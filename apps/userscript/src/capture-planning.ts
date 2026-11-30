@@ -66,8 +66,8 @@ export interface PlannedProposal {
   readonly guardZones: readonly (readonly number[])[]
   readonly area: RegionShapePixels | null
   /**
-   * The ground the wall encloses past its own pixels, as `area` counts it: 0 for a wall that gains
-   * only what it paints. Kept apart from `area`, whose mask a lobby lets go of.
+   * The ground the wall itself closes, as `wallCentre` measures it: 0 for a wall that gains only
+   * what it paints. Unlike `area`, it leaves out what Wplace would fill without the wall.
    */
   readonly centre: number
   /** The host drew it. */
@@ -119,6 +119,7 @@ const drawnProposal = (
   guards: number,
   inset: number,
   { pixels, painters, distribution }: NonNullable<PlanRequest['drawn']>,
+  anyway: Uint8Array,
 ): PlannedProposal => {
   const drawn: ArenaPixel[] = []
   for (let at = 0; at + 1 < pixels.length; at += 2) {
@@ -139,7 +140,7 @@ const drawnProposal = (
     recess: plan.recess,
     guardZones: plan.guardZones.map(toWorld),
     area,
-    centre: area?.count ?? 0,
+    centre: centreOf(map, team, plan.wall, outcome.map.owner, anyway).length,
     own: true,
     refused: outcome.refused,
   }
@@ -166,7 +167,9 @@ export const planProposals = async ({
     focus === undefined
       ? []
       : borderBoxPlanner({ map, team, painters, guards, charges, focus, mode, inset })
-  const own = drawn === undefined ? [] : [drawnProposal(map, team, guards, inset, drawn)]
+  // What Wplace fills with no wall, which no proposal's centre counts.
+  const anyway = paintedOn(map, team, [])
+  const own = drawn === undefined ? [] : [drawnProposal(map, team, guards, inset, drawn, anyway)]
   return [
     ...own,
     ...plans.flatMap((plan) => {
@@ -184,7 +187,7 @@ export const planProposals = async ({
           recess: plan.recess,
           guardZones: plan.guardZones.map(toWorld),
           area,
-          centre: area?.count ?? 0,
+          centre: centreOf(map, team, plan.wall, outcome.map.owner, anyway).length,
           own: false,
           refused: 0,
         },
@@ -220,14 +223,27 @@ const paintedOn = (map: TerritoryMap, team: TerritoryTeam, wall: readonly ArenaP
 export const wallCentre = async ({ snapshot, team, wall }: WallRequest): Promise<Uint32Array> => {
   const map = territoryMapFromImage(await decodePng(snapshot), PALETTE_RGB)
   const pixels = arenaWall(wall)
-  const own = new Set(pixels.map(({ x, y }) => y * map.size + x))
   const after = paintedOn(map, team, pixels)
-  const anyway = paintedOn(map, team, [])
+  return Uint32Array.from(centreOf(map, team, pixels, after, paintedOn(map, team, [])))
+}
+
+/**
+ * `wallCentre` on a decoded map: given who holds each pixel once `wall` is painted and filled
+ * (`after`), and once filled without it (`anyway`).
+ */
+const centreOf = (
+  map: TerritoryMap,
+  team: TerritoryTeam,
+  wall: readonly ArenaPixel[],
+  after: Uint8Array,
+  anyway: Uint8Array,
+): number[] => {
+  const own = new Set(wall.map(({ x, y }) => y * map.size + x))
   const centre: number[] = []
   for (let at = 0; at < after.length; at++)
     if (after[at] === team && map.owner[at] !== team && anyway[at] !== team && !own.has(at))
       centre.push(at)
-  return Uint32Array.from(centre)
+  return centre
 }
 
 /**
