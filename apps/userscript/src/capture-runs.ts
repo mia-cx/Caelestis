@@ -394,8 +394,8 @@ const arenaWall = (wall: readonly number[]): ArenaPixel[] =>
  * The lobby's centre: what its wall closes on a map this tab read before the first slot
  * (`wallCentre`), so a result counts this claim alone, and still knows it once the team holds it.
  * Null while unknown: a wall that closes nothing on a read, as behind a border already cut, tells
- * nothing unless its plan gains only its own pixels, as a spur may, and the next read before the
- * first slot tries again. `hash` is the read it last tried.
+ * nothing unless its plan closes nothing either (`CaptureRun.centre`), as a spur's may, and the
+ * next read before the first slot tries again. `hash` is the read it last tried.
  */
 let claim: {
   readonly key: string
@@ -410,24 +410,27 @@ const claimKnown = (run: CaptureRun): boolean =>
   claim?.key === lobbyKey(run) && claim.centre !== null
 
 /**
- * Measure the lobby's centre on the planner worker from the latest map read, while it was read
+ * Measure the lobby's centre on the planner worker from the latest map read, while it arrived
  * before the first slot, so none of the wall is painted on it yet.
  */
 const noteClaim = (view: Shown, run: CaptureRun): void => {
   const wall = captureWall(run)
   const read = snapshotRead
   const key = lobbyKey(run)
-  if (wall === null || read === null || claimKnown(run) || claim?.hash === read.hash) return
+  if (wall === null || read === null || claimKnown(run)) return
+  if (claim?.key === key && claim.hash === read.hash) return
   const start = run.startsAt === null ? null : localTime(view, run.startsAt)
-  if (run.startsAt !== null && (start === null || read.at >= start)) return
+  if (run.startsAt !== null && (start === null || read.arrived >= start)) return
   const job = `${key}:${read.hash}`
   if (claiming === job) return
   claiming = job
-  const { team, gained } = run
-  void onPlanner({ kind: 'centre', snapshot: read.bytes.slice(), team, wall })
-    .then(({ centre, unheld }) => {
-      if (claim?.key === key && claim.centre !== null) return
-      const known = centre.length > 0 || (gained !== undefined && gained <= unheld)
+  const planned = run.centre
+  void onPlanner({ kind: 'centre', snapshot: read.bytes.slice(), team: run.team, wall })
+    .then((centre) => {
+      // An answer for a lobby or cut the card has moved on from, or one it already knows.
+      const shown = active()?.run
+      if (shown == null || lobbyKey(shown) !== key || claimKnown(shown)) return
+      const known = centre.length > 0 || planned === 0
       claim = { key, hash: read.hash, centre: known ? centre : null }
       render()
     })
@@ -982,7 +985,10 @@ let planTimer: ReturnType<typeof setInterval> | null = null
 let snapshotRead: {
   readonly bytes: Uint8Array
   readonly hash: number
+  /** When it was asked for, which paces the next request. */
   readonly at: number
+  /** When it arrived: Wplace drew it no later, so none of what was painted after is on it. */
+  readonly arrived: number
 } | null = null
 let snapshotFailedAt = Number.NEGATIVE_INFINITY
 
@@ -1054,7 +1060,7 @@ const plannedSnapshot = async (): Promise<typeof snapshotRead> => {
     const response = await fetch(`${BACKEND_ORIGIN}/territory/snapshot`)
     if (!response.ok) throw new Error(`territory snapshot ${response.status}`)
     const bytes = new Uint8Array(await response.arrayBuffer())
-    snapshotRead = { bytes, hash: hashBytes(bytes), at: now }
+    snapshotRead = { bytes, hash: hashBytes(bytes), at: now, arrived: localClock() }
     return snapshotRead
   } catch (error) {
     // A refused request and an unreachable one wait the same before the next try; planning
@@ -1635,6 +1641,8 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       // The server refuses a wall planned before the host's last inset change.
       const lock = {
         gained: chosen.gained,
+        // What the plan encloses past the pixels it paints.
+        centre: Math.max(0, chosen.gained - chosen.pixels),
         guardZones: chosen.guardZones,
         anchorInset: chosen.inset,
         recess: chosen.recess,

@@ -330,8 +330,10 @@ export const CaptureRun = Schema.Struct({
   anchorInset: Schema.optionalKey(CaptureAnchorInset),
   // Missing on a wall locked by a tab before it, whose recesses both reach the inset.
   recess: Schema.optionalKey(CaptureRecess),
-  // What the locked wall gains; missing with no wall and from tabs that predate it.
+  // What the locked wall gains, and of that what it encloses past its own pixels; missing with no
+  // wall and from tabs that predate them.
   gained: Schema.optionalKey(CaptureGained),
+  centre: Schema.optionalKey(CaptureGained),
   cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
 }).pipe(
   Schema.check(
@@ -354,8 +356,9 @@ const CaptureLock = {
   // Missing from tabs that predate them, whose walls are planned at 3 px.
   anchorInset: Schema.optionalKey(CaptureAnchorInset),
   recess: Schema.optionalKey(CaptureRecess),
-  // Missing from tabs that predate it; a server that predates it drops the key.
+  // Missing from tabs that predate them; a server that predates them drops the keys.
   gained: Schema.optionalKey(CaptureGained),
+  centre: Schema.optionalKey(CaptureGained),
 }
 
 export const PresenceClientEvent = Schema.Union([

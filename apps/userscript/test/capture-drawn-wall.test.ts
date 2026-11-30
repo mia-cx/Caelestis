@@ -308,7 +308,13 @@ it('locks in a drawn wall through capture-lock, cut into legs like a proposal', 
   // The mask reads row by row, so A is the hook's left end. Each end reaches three rows into
   // Blue's territory, deepest first at A and last at B.
   // With what it gains, so every member sees it through the countdown.
-  expect(lock).toMatchObject({ type: 'capture-lock', guardZones: [], recess: [3, 3], gained: 66 })
+  expect(lock).toMatchObject({
+    type: 'capture-lock',
+    guardZones: [],
+    recess: [3, 3],
+    gained: 66,
+    centre: 45,
+  })
   expect(lock).not.toHaveProperty('spur')
   expect(lock.wall).toHaveLength(2 * (21 + 6))
   expect(lock.wall.slice(0, 6)).toEqual(world([100, BORDER - 3], [100, BORDER - 1]))
@@ -613,7 +619,7 @@ const HOLE = [{ x: 500, y: 100 }]
  * from a map without `cut`, and then the countdown over. Returns how to show the card Wplace's
  * next map.
  */
-const finished = async (cut: readonly ArenaPixel[] = [], drawn = HOOK) => {
+const finished = async (cut: readonly ArenaPixel[] = [], drawn = HOOK, relock = false) => {
   const socket = await hosting()
   await draw(drawn)
   await planned()
@@ -621,7 +627,9 @@ const finished = async (cut: readonly ArenaPixel[] = [], drawn = HOOK) => {
   intent({ type: 'lock', id: 'drawn' })
   const [lock] = sent(socket, 'capture-lock')
   expect(lock.gained).toBe(gained)
-  const locked = { ...lobby(lock.wall ?? null), ...(lock.spur ? { spur: lock.spur } : {}), gained }
+  const { centre } = lock
+  const wall = { ...lobby(lock.wall ?? null), ...(lock.spur ? { spur: lock.spur } : {}) }
+  let locked = { ...wall, gained, centre }
   // Locked in: the tab reads the map for its leg, and notes the centre the wall closes, from
   // Wplace's next map, which it reads once its last read is old enough.
   network.png = await snapshot([], cut)
@@ -634,6 +642,18 @@ const finished = async (cut: readonly ArenaPixel[] = [], drawn = HOOK) => {
     },
     { timeout: ARENA_WORK_MS, interval: 100 },
   )
+  // Locked in again on the same map: the new cut learns its centre from that same read.
+  if (relock) {
+    locked = { ...locked, cut: 1 }
+    socket.receive({ type: 'capture-runs', runs: [locked] })
+    await vi.waitFor(
+      async () => {
+        await vi.advanceTimersByTimeAsync(100)
+        expect(sent(socket, 'capture-drafted').at(-1)?.cut).toBe(1)
+      },
+      { timeout: ARENA_WORK_MS, interval: 100 },
+    )
+  }
   // The closing leg was painted a while ago, on the server's clock, which this tab's matches;
   // nobody's paint has landed on Wplace's map yet.
   const now = Math.round(performance.timeOrigin + performance.now())
@@ -697,4 +717,11 @@ it('captures a spur that gains only its own pixels once the team holds them all'
     unfilled: 0,
     leaks: false,
   })
+})
+
+it('learns the centre again for a wall locked in again on the same map', {
+  timeout: ARENA_WORK_MS,
+}, async () => {
+  const reads = await finished([], HOOK, true)
+  await reads(HOOK_HELD, { missing: 0, unfilled: 45, leaks: false })
 })

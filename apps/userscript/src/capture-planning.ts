@@ -193,17 +193,6 @@ export interface WallRequest {
   readonly wall: readonly number[]
 }
 
-/** What a wall closes on a snapshot: see `wallCentre`. */
-export interface WallCentre {
-  /**
-   * Arena pixels, as `y * size + x`, that the team doesn't hold and holds once the wall is
-   * painted and filled, past what Wplace fills without it; the wall's own left out.
-   */
-  readonly centre: Uint32Array
-  /** The wall's pixels the team doesn't hold yet. */
-  readonly unheld: number
-}
-
 const arenaWall = (wall: readonly number[]): ArenaPixel[] =>
   Array.from({ length: wall.length / 2 }, (_, at) =>
     worldToArena({ x: wall[2 * at] as number, y: wall[2 * at + 1] as number }),
@@ -215,9 +204,11 @@ const paintedOn = (map: TerritoryMap, team: TerritoryTeam, wall: readonly ArenaP
 
 /**
  * The ground a wall itself closes on a snapshot, so a lobby's result counts its own claim alone,
- * and still knows it once the team holds it.
+ * and still knows it once the team holds it: arena pixels, as `y * size + x`, that the team
+ * doesn't hold and holds once the wall is painted and filled, past what Wplace fills without it,
+ * the wall's own left out.
  */
-export const wallCentre = async ({ snapshot, team, wall }: WallRequest): Promise<WallCentre> => {
+export const wallCentre = async ({ snapshot, team, wall }: WallRequest): Promise<Uint32Array> => {
   const map = territoryMapFromImage(await decodePng(snapshot), PALETTE_RGB)
   const pixels = arenaWall(wall)
   const own = new Set(pixels.map(({ x, y }) => y * map.size + x))
@@ -227,8 +218,7 @@ export const wallCentre = async ({ snapshot, team, wall }: WallRequest): Promise
   for (let at = 0; at < after.length; at++)
     if (after[at] === team && map.owner[at] !== team && anyway[at] !== team && !own.has(at))
       centre.push(at)
-  const unheld = pixels.filter(({ x, y }) => map.owner[y * map.size + x] !== team).length
-  return { centre: Uint32Array.from(centre), unheld }
+  return Uint32Array.from(centre)
 }
 
 /**
@@ -253,7 +243,7 @@ export type PlannerJob =
 /** What each job answers. */
 export interface PlannerResults {
   readonly plan: PlannedProposal[]
-  readonly centre: WallCentre
+  readonly centre: Uint32Array
   readonly fills: boolean
 }
 

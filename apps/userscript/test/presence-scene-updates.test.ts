@@ -257,6 +257,7 @@ it("locks in a proposal's wall and guard zones for the lobby", async () => {
       anchorInset: 3,
       recess: [0, 0],
       gained: 6,
+      centre: 2,
     },
   ])
 })

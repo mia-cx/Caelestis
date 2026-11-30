@@ -125,7 +125,10 @@ const wall = (pixels: number) => Array.from({ length: pixels }, (_, x) => [x, 0]
 const lock = (
   pixels: number,
   guardZones: number[][] = [],
-  planned: Pick<Extract<Event, { type: 'capture-lock' }>, 'anchorInset' | 'recess' | 'gained'> = {},
+  planned: Pick<
+    Extract<Event, { type: 'capture-lock' }>,
+    'anchorInset' | 'recess' | 'gained' | 'centre'
+  > = {},
 ): Event => ({ type: 'capture-lock', wall: wall(pixels), guardZones, ...planned })
 
 /** Every member reports their whole leg drafted. */
@@ -1990,11 +1993,13 @@ describe('cancelling a countdown', () => {
 
 describe('what a locked wall gains', () => {
   it('keeps the gain the host locked in through the countdown, until the wall is dropped', () => {
-    const locked = apply(opened([2, 3]), lock(60, [], { gained: 1_234 }))
+    const locked = apply(opened([2, 3]), lock(60, [], { gained: 1_234, centre: 1_174 }))
     const started = apply(draftAll(locked), { type: 'capture-go' })
-    expect(only(started).gained).toBe(1_234)
-    expect(only(apply(locked, { type: 'capture-unlock' })).gained).toBeUndefined()
-    // A wall locked by a tab that sends none gains nothing it can show.
-    expect(only(apply(locked, lock(60))).gained).toBeUndefined()
+    expect(only(started)).toMatchObject({ gained: 1_234, centre: 1_174 })
+    expect(only(apply(locked, { type: 'capture-unlock' }))).not.toHaveProperty('gained')
+    expect(only(apply(locked, { type: 'capture-unlock' }))).not.toHaveProperty('centre')
+    // A wall locked by a tab that sends neither gains nothing it can show.
+    expect(only(apply(locked, lock(60)))).not.toHaveProperty('gained')
+    expect(only(apply(locked, lock(60)))).not.toHaveProperty('centre')
   })
 })

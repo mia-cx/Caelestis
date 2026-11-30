@@ -233,6 +233,11 @@ export interface CaptureRun {
    */
   readonly gained?: number
   /**
+   * How much of `gained` the wall's plan encloses past the wall's own pixels: 0 for a wall, such
+   * as a spur, that gains only what it paints. Missing as `gained` is.
+   */
+  readonly centre?: number
+  /**
    * Counts every re-cut of the members' legs. A draft report names the lobby and cut it measured,
    * so one sent before a re-cut, or from a lobby the painter has since left, never counts.
    */
@@ -394,8 +399,9 @@ export type CaptureClientEvent =
       readonly guardZones: readonly (readonly number[])[]
       readonly anchorInset?: number
       readonly recess?: readonly [number, number]
-      /** See `CaptureRun.gained`; missing from tabs that predate it. */
+      /** See `CaptureRun.gained` and `centre`; missing from tabs that predate them. */
       readonly gained?: number
+      readonly centre?: number
     }
   | {
       readonly type: 'capture-lock'
@@ -403,8 +409,9 @@ export type CaptureClientEvent =
       readonly guardZones: readonly (readonly number[])[]
       readonly anchorInset?: number
       readonly recess?: readonly [number, number]
-      /** See `CaptureRun.gained`; missing from tabs that predate it. */
+      /** See `CaptureRun.gained` and `centre`; missing from tabs that predate them. */
       readonly gained?: number
+      readonly centre?: number
     }
   | { readonly type: 'capture-unlock' }
   /** What this member has drafted on cut `cut` of lobby `run`; see `CaptureMember`. */
@@ -925,6 +932,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     anchorInset,
     recess,
     gained,
+    centre,
     cut,
     waiting,
     watching,
@@ -960,6 +968,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     !(anchorInset === undefined || isSafeInteger(anchorInset)) ||
     !(recess === undefined || isRecess(recess)) ||
     !(gained === undefined || isSafeInteger(gained)) ||
+    !(centre === undefined || isSafeInteger(centre)) ||
     !isSafeInteger(cut) ||
     !(waitForReady === undefined || waitForReady === true) ||
     !(
@@ -998,6 +1007,7 @@ export const decodeCaptureRun = (value: unknown): CaptureRun | null => {
     ...(anchorInset === undefined ? {} : { anchorInset }),
     ...(recess === undefined ? {} : { recess }),
     ...(gained === undefined ? {} : { gained }),
+    ...(centre === undefined ? {} : { centre }),
     cut,
     ...(waiting === undefined ? {} : { waiting }),
     ...(watching === undefined ? {} : { watching }),

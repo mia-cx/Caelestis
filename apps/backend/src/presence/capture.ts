@@ -393,8 +393,8 @@ const applyOwnEvent = (
       return withMembers({ ...run, coordinator: incoming.painter.wplaceUserId }, members)
     }
     case 'capture-lock': {
-      const { guardZones, anchorInset = CAPTURE_ANCHOR_INSET, recess, gained } = event
-      const { recess: _, spur: __, gained: ___, ...seated } = seatedAll(run)
+      const { guardZones, anchorInset = CAPTURE_ANCHOR_INSET, recess, gained, centre } = event
+      const { recess: _, spur: __, gained: ___, centre: ____, ...seated } = seatedAll(run)
       // A spur locks with no `wall`, so tabs that predate it see the lobby still choosing.
       const locked = 'spur' in event ? { wall: null, spur: event.spur } : { wall: event.wall }
       const pixels = 'spur' in event ? event.spur : event.wall
@@ -404,6 +404,7 @@ const applyOwnEvent = (
         guardZones,
         ...(recess === undefined ? {} : { recess }),
         ...(gained === undefined ? {} : { gained }),
+        ...(centre === undefined ? {} : { centre }),
       }
       // Every leg must fit a painter's charges, every guard the lobby has needs its zone, and a
       // wall planned before the inset last changed reaches the wrong depth.
@@ -678,7 +679,7 @@ const nextRound = (run: CaptureRun): CaptureRun => unlocked({ ...run, startsAt: 
 
 /** The lobby back to choosing: no wall, places left empty gone, and nobody waiting. */
 const unlocked = (run: CaptureRun): CaptureRun => {
-  const { recess: _, spur: __, steps: ___, gained: ____, ...rest } = seatedAll(run)
+  const { recess: _, spur: __, steps: ___, gained: ____, centre: _____, ...rest } = seatedAll(run)
   return recut(hosted({ ...rest, wall: null, guardZones: [] }))
 }
 

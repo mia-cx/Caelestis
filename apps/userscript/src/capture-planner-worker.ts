@@ -17,7 +17,7 @@ self.onmessage = async ({ data }: MessageEvent<PlannerJob & { readonly id: numbe
       }
       case 'centre': {
         const centre = await wallCentre(data)
-        self.postMessage({ id: data.id, result: centre }, { transfer: [centre.centre.buffer] })
+        self.postMessage({ id: data.id, result: centre }, { transfer: [centre.buffer] })
         return
       }
       case 'fills':
