@@ -2003,3 +2003,43 @@ describe('what a locked wall gains', () => {
     expect(only(apply(locked, lock(60)))).not.toHaveProperty('centre')
   })
 })
+
+describe('a private lobby', () => {
+  const openedPrivate = () => apply([], { type: 'capture-new-private', ...SETTINGS })
+
+  it('opens with a code, which its members alone are sent the lobby with', () => {
+    const runs = openedPrivate()
+    expect(only(runs).code).toMatch(/^[A-Z]{6}$/)
+    expect(sentCaptures(runs, true, 's1')).toHaveLength(1)
+    expect(sentCaptures(runs, true, 's2')).toEqual([])
+    expect(sentCaptures(runs)).toEqual([])
+  })
+
+  it('takes painters by its code, never by its id', () => {
+    const runs = openedPrivate()
+    const { id, code = '' } = only(runs)
+    expect(apply(runs, { type: 'capture-join', run: id }, actor(2))).toBe(runs)
+    expect(apply(runs, { type: 'capture-watch', run: id }, actor(2))).toBe(runs)
+    expect(apply(runs, { type: 'capture-join-code', code: 'ZZZZZZ' }, actor(2))).toBe(runs)
+    const joined = apply(runs, { type: 'capture-join-code', code }, actor(2))
+    expect(order(joined)).toEqual([2, 1])
+    // In it, they step back to watch and join again as in any lobby.
+    const watching = apply(joined, { type: 'capture-watch', run: id }, actor(2))
+    expect(captureWatching(only(watching)).map(({ sessionId }) => sessionId)).toEqual(['s2'])
+    expect(order(apply(watching, { type: 'capture-join', run: id }, actor(2)))).toEqual([2, 1])
+  })
+
+  it('gets a new code from its host alone, and the old one joins nobody', () => {
+    const opened = openedPrivate()
+    const before = only(opened).code ?? ''
+    const runs = apply(opened, { type: 'capture-join-code', code: before }, actor(2))
+    expect(order(runs)).toEqual([2, 1])
+    expect(apply(runs, { type: 'capture-code' }, actor(2))).toBe(runs)
+    const renewed = apply(runs, { type: 'capture-code' })
+    expect(only(renewed).code).toMatch(/^[A-Z]{6}$/)
+    expect(only(renewed).code).not.toBe(before)
+    expect(apply(renewed, { type: 'capture-join-code', code: before ?? '' }, actor(3))).toBe(
+      renewed,
+    )
+  })
+})

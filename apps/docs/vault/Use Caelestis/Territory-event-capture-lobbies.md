@@ -17,6 +17,16 @@ A capture lobby lets a team close a wall in one timed sequence during Wplace’s
 
 Before the countdown you can choose **Join** on your watcher row or the eye (**Watch**) on your painter row. To change lobbies, **Leave** and pick another from the list. You can be in one at a time. Other painters’ drafts have dark diagonal stripes; solid team colour is territory already held.
 
+## Private lobbies
+
+A private lobby is hidden from the lobby list. Only the people in it see it, and only they see each other's viewports and drafts on the map.
+
+1. Choose **New private lobby** under the event server. The card shows the lobby's six-letter code; choose **Copy** to share it.
+2. Teammates type the code under **New lobby** and choose **Join**. Capitals and spaces don't matter.
+3. To shut out everyone who has the old code, the host chooses **New code**. People already in the lobby stay.
+
+An event server older than backend 1.11 offers no private lobbies.
+
 ## Host and choose a wall
 
 1. Choose **New lobby** under the event server you want. Your row now says **Host**. The host controls this lobby. If they leave, the longest-standing member takes over.
