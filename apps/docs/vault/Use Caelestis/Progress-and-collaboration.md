@@ -65,7 +65,7 @@ The Painters drawer lists people near your viewport. Its online total can includ
 
 Connected with an administrator token, you see **Ban** beside each painter in the Painters drawer. Banning blocks the painter's Wplace account and the browser it connected from, so their other accounts in that browser are blocked too. Neither can connect to that server's presence again. While they're banned, they see no one's viewport, draft or capture lobby on it. Their open connection ends at once.
 
-Banned painters are listed under **Banned** in the same drawer. **Unban** lets them connect again.
+Banned painters are listed under **Banned** in the same drawer. **Unban** lets them connect again. An administrator token always connects, so you can lift a ban even from a banned browser.
 
 [Sharing settings](Settings-and-shortcuts#sharing-and-painters) let you control viewports and claims separately.
 
