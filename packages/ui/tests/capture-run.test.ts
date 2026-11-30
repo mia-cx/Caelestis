@@ -585,7 +585,7 @@ describe('whoever runs a lobby', () => {
     expect(button(render({ ...gathering, anchorInset: 10 }), 'Deeper inset')?.disabled).toBe(true)
   })
 
-  it('locks in a proposal that fits, and says how many painters one that does not needs', () => {
+  it('locks in any proposal, saying how many more painters one too long for the lobby needs', () => {
     const intents: CaptureRunIntent[] = []
     const proposal = {
       label: 'Into purple',
@@ -611,10 +611,13 @@ describe('whoever runs a lobby', () => {
       intents,
     )
     const [fits, long] = [...card.querySelectorAll<HTMLButtonElement>('.plans button')]
-    expect(long?.disabled).toBe(true)
     expect(card.textContent).toContain('Needs 2 more painters')
     fits?.click()
-    expect(intents).toEqual([{ type: 'lock', id: 'fits' }])
+    long?.click()
+    expect(intents).toEqual([
+      { type: 'lock', id: 'fits' },
+      { type: 'lock', id: 'long' },
+    ])
     // Nothing is locked in yet, so there is no countdown to start.
     expect(button(card, 'Start countdown')).toBeNull()
   })
@@ -662,7 +665,7 @@ describe('whoever runs a lobby', () => {
     expect(button(empty, `Lock in ${own.label}`)?.disabled).toBe(true)
     const long = render({ ...planning, proposals: [{ ...own, needs: 1 }] })
     expect(long.textContent).toContain('Needs 1 more painter')
-    expect(button(long, `Lock in ${own.label}`)?.disabled).toBe(true)
+    expect(button(long, `Lock in ${own.label}`)?.disabled).toBe(false)
     // Past what a lock-in carries, whoever joins: too many pixels, or spread too far.
     const over = render({ ...planning, proposals: [{ ...own, over: 4 }] })
     expect(over.textContent).toContain('Too long: 4 pixels over')

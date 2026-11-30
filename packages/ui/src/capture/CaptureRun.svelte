@@ -51,7 +51,6 @@
   /** Whether Lock in takes a proposal: planned for what is on screen, and every check passes. */
   const lockable = (proposal: CaptureProposal): boolean =>
     !proposal.planning &&
-    proposal.needs === 0 &&
     proposal.refused === 0 &&
     proposal.over === 0 &&
     !proposal.spread &&

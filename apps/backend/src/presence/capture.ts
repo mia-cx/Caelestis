@@ -18,7 +18,6 @@ import {
   captureLockLimit,
   capturePainterCount,
   captureReady,
-  captureShortfall,
   captureStep,
   captureWall,
   captureWatching,
@@ -442,7 +441,6 @@ const applyOwnEvent = (
       const { recess: _, spur: __, gained: ___, centre: ____, ...seated } = seatedAll(run)
       // A spur locks with no `wall`, so tabs that predate it see the lobby still choosing.
       const locked = 'spur' in event ? { wall: null, spur: event.spur } : { wall: event.wall }
-      const pixels = 'spur' in event ? event.spur : event.wall
       const next = {
         ...seated,
         ...locked,
@@ -451,13 +449,10 @@ const applyOwnEvent = (
         ...(gained === undefined ? {} : { gained }),
         ...(centre === undefined ? {} : { centre }),
       }
-      // Every leg must fit a painter's charges, every guard the lobby has needs its zone, and a
-      // wall planned before the inset last changed reaches the wrong depth.
-      if (
-        anchorInset !== captureAnchorInset(run) ||
-        guardZones.length !== captureGuardCount(next) ||
-        captureShortfall(pixels.length / 2, capturePainterCount(next)) > 0
-      )
+      // Every guard the lobby has needs its zone, and a wall planned before the inset last changed
+      // reaches the wrong depth. However few painters there are, the host may lock it in: what the
+      // legs leave uncut waits for whoever drafts it.
+      if (anchorInset !== captureAnchorInset(run) || guardZones.length !== captureGuardCount(next))
         return run
       // A tab that can't read the wall would hold a leg it never sees: those tabs watch instead,
       // and the host locks in again for who is left.
