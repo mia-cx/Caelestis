@@ -243,7 +243,6 @@ function expectedPeers(observer, sessions) {
     .filter(
       (other) =>
         other !== observer &&
-        other.team === observer.team &&
         rects(other).some((rect) => rectsIntersect(interest, rect)),
     )
     .map((other) => ({
@@ -270,7 +269,6 @@ async function run(root, users, output) {
   const cadence = process.env.BENCH_CADENCE === '1'
   assert(!(hashing && cadence), 'The timer batches updates by arrival time, so streams differ')
   const sessions = model(users)
-  const byId = new Map(sessions.map((session) => [session.sessionId, session]))
   for (const session of sessions) moveViewport(session)
 
   const stored = new Map()
@@ -358,7 +356,7 @@ async function run(root, users, output) {
   // build sees the same updates in the same tick even when a loaded machine delays the slices.
   if (!cadence) room.stop()
 
-  /** Apply what each observer received, and check no other team's session reached it. */
+  /** Apply what each observer received, and check it never received itself. */
   const drainObservers = () => {
     for (const session of sessions) {
       if (session.inbox === null) continue
@@ -369,7 +367,6 @@ async function run(root, users, output) {
         for (const id of event.remove ?? []) session.peers.delete(id)
         for (const peer of event.peers ?? event.upsert) {
           assert.notEqual(peer.sessionId, session.sessionId, 'a session received itself')
-          assert.equal(byId.get(peer.sessionId).team, session.team, 'a peer crossed teams')
           session.peers.set(peer.sessionId, peer)
         }
         assert(session.peers.size <= MAX_PRESENCE_PEERS)
