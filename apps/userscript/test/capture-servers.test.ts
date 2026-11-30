@@ -452,7 +452,10 @@ describe('slots in countdowns on two servers', () => {
         for (const socket of sockets) {
           const pings = lobbyEvents(socket).filter(
             (event): event is { type: 'clock'; sent: number } =>
-              event.type === 'clock' && event.sent < answeredAt,
+              event.type === 'clock' &&
+              'sent' in event &&
+              typeof event.sent === 'number' &&
+              event.sent < answeredAt,
           )
           // The server stamps its answer halfway through the round trip, in whole milliseconds.
           for (const { sent } of pings.slice(answered.get(socket) ?? 0))
