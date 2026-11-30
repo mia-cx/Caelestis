@@ -28,7 +28,7 @@ Use the v1 map for settled decisions and the extension map for store-release req
 ## Event servers
 
 An event server (`EVENT_SERVER`) coordinates a Wplace event apart from caelest.is.
-Presence routes by the team each session reports, claims are off, and no token is bound to a team.
+Every painter sees every team's viewports and drafts; capture lobbies route by the team each session reports. Claims are off, and no token is bound to a team.
 Anyone who can write opens and hosts capture lobbies, any number per team, with no size cap.
 A locked wall is cut into legs: evenly across every painter, or into full legs with the rest kept in reserve. Up to half a lobby guards the anchors.
 Each wall end reaches into the team's own territory, 3 px unless the host sets an anchor inset from 0 to 10, so a cut at an anchor is that painter's to repaint rather than a detached wall. Plans pay for the inset out of the wall's budget.
@@ -43,7 +43,7 @@ A tab lists lobbies from every connected event server and counts down to one slo
 Painters click Paint themselves at their slot. Caelestis never clicks it for them: a slot-timed automatic click is an unfair edge, whatever Pawtect records.
 A painter whose 1.8.13-or-older tab still clicks Paint for them is closed out of the server, told only "server mismatch", until they connect on 1.8.14 or later. The lockout holds that browser and that painter ID, so reconnecting the server changes nothing; since the ID is the client's own claim, naming someone else's can at most make them update.
 Lobbies plan for up to 64 painters, as event servers advertise (`capturePainters`), and a drawn wall may run to 8,192 pixels for whoever is in the lobby to carry. Userscript 1.9.1 and older can't read a lobby past 16 painters or 960 wall pixels and would drop every lobby over it, so the server sends those tabs only narrower lobbies and keeps them out of places in wider ones.
-A painter in a lobby shares presence with that lobby's server alone. A private lobby is hidden from the list, joined by a code the server makes, and its members' viewports and drafts reach only each other; a public lobby's members stay visible to their team.
+A painter in a lobby shares presence with that lobby's server alone. A private lobby is hidden from the list, joined by a code the server makes, and its members' viewports and drafts reach only each other; a public lobby's members stay visible to everyone.
 An administrator bans a painter from the event (that season's canvas) or from the whole server, by Wplace account and browser. Administrator tokens are never banned, and no token is revoked, since tokens are shared.
 Event servers count unique painters by a salted hash. For moderation, every server records which Wplace accounts connect from which browser and network: a keyed hash of the IP, never the IP itself, plus the browser's own headers, kept 30 days and shown only to administrators.
 A refused territory paint keeps its draft for a re-tap. The event's Paint panel always has Erase, because Wplace's eraser shortcut records no Pawtect flag.
