@@ -20,7 +20,15 @@ afterEach(() => {
 })
 
 it("bans a painter listed in the drawer by that server's own session id, from the event or the server", async () => {
-  const { presence, socket, dispose: leave } = await connectPresence({ scope: 'admin', capture: 1 })
+  const {
+    presence,
+    socket,
+    dispose: leave,
+  } = await connectPresence({
+    scope: 'admin',
+    capture: 1,
+    presenceServerBans: 1,
+  })
   dispose = leave
   const rect = { x: 0, y: 0, w: 100, h: 100 }
   const painter = { wplaceUserId: 7, displayName: 'Spy' }
@@ -52,7 +60,14 @@ it("bans a painter listed in the drawer by that server's own session id, from th
 })
 
 it('offers only a server ban on a server that runs no event', async () => {
-  const { presence, socket, dispose: leave } = await connectPresence({ scope: 'admin' })
+  const {
+    presence,
+    socket,
+    dispose: leave,
+  } = await connectPresence({
+    scope: 'admin',
+    presenceServerBans: 1,
+  })
   dispose = leave
   socket.receive({
     type: 'presence-delta',
@@ -69,6 +84,26 @@ it('offers only a server ban on a server that runs no event', async () => {
   })
   const [peer] = presence.presenceView().peers
   expect(presence.banScopes(peer!.sessionId)).toEqual(['server'])
+})
+
+it('offers only the event ban on an event server whose backend predates server bans', async () => {
+  const { presence, socket, dispose: leave } = await connectPresence({ scope: 'admin', capture: 1 })
+  dispose = leave
+  socket.receive({
+    type: 'presence-delta',
+    online: 2,
+    upsert: [
+      {
+        sessionId: 'b'.repeat(16),
+        painter: { wplaceUserId: 7, displayName: 'Spy' },
+        viewport: { x: 0, y: 0, w: 100, h: 100 },
+        draft: null,
+      },
+    ],
+    remove: [],
+  })
+  const [peer] = presence.presenceView().peers
+  expect(presence.banScopes(peer!.sessionId)).toEqual(['event'])
 })
 
 it('offers no ban where this tab is not an administrator', async () => {

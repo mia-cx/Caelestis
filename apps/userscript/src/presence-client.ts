@@ -785,7 +785,8 @@ const BAN_SCOPES = ['event', 'server'] as const satisfies readonly PresenceBanSc
  * Where to ban the merged peer `sessionId` (as `presenceView` keys it) within `scope`: an open
  * connection that sees it and where this tab's credential is admin, with the peer's session id
  * there. An `event` ban needs an event server; this tab's presence is always on the world canvas,
- * which is the event's canvas there.
+ * which is the event's canvas there. A `server` ban needs a server that advertises it: an older one
+ * reads every ban as a room ban.
  */
 const banSource = (sessionId: string, scope: PresenceBanScope): PeerSource | undefined =>
   merged()
@@ -794,7 +795,9 @@ const banSource = (sessionId: string, scope: PresenceBanScope): PeerSource | und
       ({ connection }) =>
         connection.server.isAdmin &&
         isOpen(connection) &&
-        (scope === 'server' || connection.server.info?.capture === 1),
+        (scope === 'server'
+          ? connection.server.info?.presenceServerBans === 1
+          : connection.server.info?.capture === 1),
     )
 
 /** The scopes this tab can ban the painter of peer `sessionId` within; empty when none. */

@@ -35,6 +35,8 @@ export interface ServerInfo {
   readonly capturePainters?: number
   /** On an event server, present when a host can open a private lobby. */
   readonly capturePrivate?: 1
+  /** Present when an administrator can ban a painter from the whole server. */
+  readonly presenceServerBans?: 1
   readonly livePaintParts?: 1
   /** Public presentation an admin configured. See `@caelestis/shared` server branding. */
   readonly discordInviteUrl?: string
@@ -194,6 +196,7 @@ export const parseServerInfo = (value: unknown): ServerInfo | null => {
       ? { capturePainters: value.capturePainters as number }
       : {}),
     ...(value.capturePrivate === 1 ? { capturePrivate: 1 as const } : {}),
+    ...(value.presenceServerBans === 1 ? { presenceServerBans: 1 as const } : {}),
     ...(value.livePaintParts === 1 ? { livePaintParts: 1 as const } : {}),
     ...parseServerVersion(value),
     ...parseServerPresentation(value),

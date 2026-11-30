@@ -720,6 +720,7 @@ export const ServerInfo = Schema.Struct({
   capture: Schema.optionalKey(Schema.Literal(1)),
   capturePainters: Schema.optionalKey(integerBetween(1, MAX_CAPTURE_PAINTERS)),
   capturePrivate: Schema.optionalKey(Schema.Literal(1)),
+  presenceServerBans: Schema.optionalKey(Schema.Literal(1)),
   livePaintParts: Schema.optionalKey(Schema.Literal(1)),
   discordInviteUrl: Schema.optionalKey(DiscordInviteUrl),
   version: Schema.optionalKey(boundedString(64)),
