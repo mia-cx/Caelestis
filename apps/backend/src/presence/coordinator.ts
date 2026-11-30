@@ -61,6 +61,12 @@ interface Attachment extends PresenceConnection {
   // a 128-character name and all connection fields, the attachment stays below 2,048 bytes.
   // Optional for sockets attached before quick claims were introduced.
   readonly quickClaims?: readonly (readonly [number, number, number, number])[]
+  /**
+   * The draft's rect and pixel count when the session left a private lobby, which stays out of
+   * everyone's view: the tab sending it again, as its heartbeat does, shares nothing until it
+   * sends another. Kept here, not in process memory, so it outlasts hibernation.
+   */
+  readonly withheld?: readonly [number, number, number, number, number] | undefined
   readonly lastSeenAt: number
   readonly closed?: boolean
   readonly renewedAt?: number
@@ -112,11 +118,6 @@ const attachmentOf = (socket: LiveSocket): Attachment | null => {
 /** What this process remembers about one session. Hibernation forgets it; recovery rebuilds it. */
 interface SessionState {
   mask?: string | undefined
-  /**
-   * The draft this session had when it left a private lobby, which stays out of everyone's view:
-   * the tab sending it again, as its heartbeat does, shares nothing until it sends another.
-   */
-  withheld?: PresenceDraft | undefined
 
   /** When its recent messages arrived, for the per-second limit. */
   rate: number[]
@@ -230,6 +231,8 @@ export class PresenceCoordinator<Client> {
   private stopped = false
   /** Per team, lobby changes one at a time, each reading the lobbies the previous one stored. */
   private readonly captureQueues = new Map<TerritoryTeam, Promise<readonly CaptureRun[]>>()
+  /** Each private lobby member's lobby as the last tick selected peers by (`privateCaptures`). */
+  private privateSeen = new Map<string, string>()
   /** This room's usage salt, read or made once. */
   private usageSalt: Promise<string> | null = null
 
@@ -268,17 +271,20 @@ export class PresenceCoordinator<Client> {
   private captureRuns(team: TerritoryTeam): Promise<readonly CaptureRun[]> {
     let queued = this.captureQueues.get(team)
     if (queued === undefined) {
-      const read = this.state.storage
+      queued = this.state.storage
         .get<readonly CaptureRun[]>(captureKey(team))
         .then((runs) => runs ?? [])
-      // A failed read is tried again next time rather than kept.
-      read.catch(() => {
-        if (this.captureQueues.get(team) === read) this.captureQueues.delete(team)
-      })
-      queued = read
-      this.captureQueues.set(team, queued)
+      this.queueCaptures(team, queued)
     }
     return queued
+  }
+
+  /** Make `runs` a team's lobbies; if they fail, as an unread team's do, they're read next time. */
+  private queueCaptures(team: TerritoryTeam, runs: Promise<readonly CaptureRun[]>): void {
+    this.captureQueues.set(team, runs)
+    runs.catch(() => {
+      if (this.captureQueues.get(team) === runs) this.captureQueues.delete(team)
+    })
   }
 
   /**
@@ -358,18 +364,14 @@ export class PresenceCoordinator<Client> {
       const leftPrivate = new Set(moved.filter((sessionId) => before.has(sessionId)))
       for (const { socket, held } of this.sessionsOpen())
         if (leftPrivate.has(held.sessionId) && held.draftRect !== null) {
+          const { x, y, w, h } = held.draftRect
           socket.serializeAttachment({
             ...held,
             draftRect: null,
             draftPixels: 0,
+            withheld: [x, y, w, h, held.draftPixels],
           } satisfies Attachment)
-          const local = this.localState(held.sessionId)
-          local.withheld = {
-            rect: held.draftRect,
-            pixels: held.draftPixels,
-            ...(local.mask === undefined ? {} : { mask: local.mask }),
-          }
-          local.mask = undefined
+          this.localState(held.sessionId).mask = undefined
         }
       // One payload per kind of tab and private lobby: those in one also get it.
       const payloads = new Map<string, string>()
@@ -393,7 +395,7 @@ export class PresenceCoordinator<Client> {
       return updated
     })
     // A failed write keeps the run as it was, so the next change starts from what is stored.
-    this.captureQueues.set(
+    this.queueCaptures(
       team,
       next.catch(() => previous),
     )
@@ -666,6 +668,12 @@ export class PresenceCoordinator<Client> {
         if (recovering || due.size > 0) open = this.sessionsOpen()
         // Each private lobby's members, whose viewports and drafts reach only each other.
         const privateOf = this.eventServer ? await this.privateCaptures(open) : new Map()
+        // Whoever moved in or out of one since the last tick, as when a team's lobbies can be
+        // read again, is seen by different sessions now.
+        for (const sessionId of new Set([...privateOf.keys(), ...this.privateSeen.keys()]))
+          if (privateOf.get(sessionId) !== this.privateSeen.get(sessionId))
+            this.dirty.add(sessionId)
+        this.privateSeen = privateOf
         const seen = (subscriber: Attachment) => (peer: PresencePeer) => {
           const lobby = privateOf.get(peer.sessionId)
           return lobby === undefined || lobby === privateOf.get(subscriber.sessionId)
@@ -1033,15 +1041,14 @@ export class PresenceCoordinator<Client> {
         : event.draft === null
           ? null
           : quantisedDraft(event.draft)
-    // The draft withheld on leaving a private lobby stays withheld until another replaces it.
-    const { withheld } = local
+    // The draft withheld on leaving a private lobby stays withheld until another replaces it. Its
+    // mask is not kept, so a new draft of the same rect and pixel count stays withheld too.
+    const { withheld } = attachment
     const kept =
       sent != null &&
       withheld !== undefined &&
-      sameRect(sent.rect, withheld.rect) &&
-      sent.pixels === withheld.pixels &&
-      sent.mask === withheld.mask
-    if (sent !== undefined && !kept) local.withheld = undefined
+      sameRect(sent.rect, { x: withheld[0], y: withheld[1], w: withheld[2], h: withheld[3] }) &&
+      sent.pixels === withheld[4]
     const draft = kept ? null : sent
     if (
       (event.viewport != null && !presenceRectWithinSurface(event.viewport, surface)) ||
@@ -1057,6 +1064,7 @@ export class PresenceCoordinator<Client> {
       viewport,
       draftRect: draft === undefined ? attachment.draftRect : (draft?.rect ?? null),
       draftPixels: draft === undefined ? attachment.draftPixels : (draft?.pixels ?? 0),
+      ...(sent !== undefined && !kept ? { withheld: undefined } : {}),
       ...(quickClaims === undefined
         ? {}
         : { quickClaims: quickClaims.map(({ x, y, w, h }) => [x, y, w, h] as const) }),
