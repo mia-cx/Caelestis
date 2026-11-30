@@ -38,6 +38,7 @@ import { notifyListeners } from './listeners.js'
 import { getMap } from './map-handle.js'
 import { isMapPress, mapPointAt, swallowNextClick } from './map-pointer.js'
 import { isMapInteractionTarget, screenProjection } from './map-view.js'
+import { EDITOR_LAYER } from './ui/metrics.js'
 import { applyWplaceTheme } from './ui/theme.js'
 import { MAP_CANVAS, OPEN_DIALOG, typingInTextField } from './wplace-dom.js'
 import { dismissWplacePixelCard } from './wplace-pixel-card.js'
@@ -75,19 +76,26 @@ export interface ClaimEditorHost {
 }
 
 export interface ClaimCaptureHost {
-  /** Capture new art, or update parts of an existing template. Enter runs the matching action. */
-  readonly purpose: 'capture' | 'update'
   /**
-   * Capture the art under the selection mask, then download it or add it as a template. Resolves
-   * to null when done, which leaves capture mode, or to a message that keeps the selection open.
-   * The signal aborts when the editor closes. The host must discard cancelled work, including
-   * any temporary template admission, before it can start placement or download a file.
+   * Capture new art, update parts of an existing template, or draw a capture lobby's wall. Enter
+   * runs the matching action.
+   */
+  readonly purpose: 'capture' | 'update' | 'wall'
+  /**
+   * Capture the art under the selection mask, then download it or add it as a template, or take
+   * it as the wall. Resolves to null when done, which leaves capture mode, or to a message that
+   * keeps the selection open. The signal aborts when the editor closes. The host must discard
+   * cancelled work, including any temporary template admission, before it can start placement or
+   * download a file. `document` is the selection's shapes, to open again later.
    */
   readonly capture: (
     selection: RegionShapePixels,
     action: CaptureAction,
     signal: AbortSignal,
+    document: RegionDocument,
   ) => Promise<string | null>
+  /** Wall mode's Remove wall: drop the wall drawn so far, and the one drawn before. It then closes. */
+  readonly remove?: () => void
 }
 
 let host: ClaimEditorHost | null = null
@@ -387,7 +395,7 @@ const capture = async (action: CaptureAction): Promise<void> => {
   notify()
   let failure: string | null
   try {
-    failure = await target.capture(selection, action, controller.signal)
+    failure = await target.capture(selection, action, controller.signal, { items: s.items })
   } catch (thrown) {
     failure = errorText(thrown)
   }
@@ -409,7 +417,8 @@ const capture = async (action: CaptureAction): Promise<void> => {
  * set releases everything. Removed shapes are simply absent from what is written.
  */
 const confirm = async (): Promise<void> => {
-  if (captureHost !== null) return capture(captureHost.purpose === 'update' ? 'update' : 'template')
+  if (captureHost !== null)
+    return capture(captureHost.purpose === 'capture' ? 'template' : captureHost.purpose)
   const s = editor
   const target = host
   if (s === null || s.pending || target === null) return
@@ -476,6 +485,10 @@ export const handleClaimModeIntent = (intent: ClaimModeIntent): void => {
     case 'cancel':
       stopClaimMode()
       return
+    case 'remove-wall':
+      captureHost?.remove?.()
+      stopClaimMode()
+      return
   }
   s.message = undefined
   notify()
@@ -498,8 +511,8 @@ const ensureMode = (): ClaimModeElement => {
   Object.assign(element.style, {
     position: 'fixed',
     inset: '0',
-    // Editor actions must stay above the docked panel (30), below its popovers (40).
-    zIndex: '31',
+    // Editor actions must stay just above the open panel; its popovers use the top layer.
+    zIndex: EDITOR_LAYER,
     pointerEvents: 'none',
   } satisfies Partial<CSSStyleDeclaration>)
   applyWplaceTheme(element)
@@ -615,12 +628,17 @@ export const startClaimMode = (initialTool?: ClaimTool): void => {
 }
 
 /**
- * Enter capture mode with the rectangle in hand and nothing loaded. False while the editor is
- * already open, so unsaved claims or another capture are never thrown away.
+ * Enter capture mode with nothing loaded and the rectangle in hand, or for a wall, the pencil and
+ * the wall's `initial` shapes. False while the editor is already open, so unsaved claims or
+ * another capture are never thrown away.
  */
-export const startCaptureMode = (target: ClaimCaptureHost): boolean => {
+export const startCaptureMode = (target: ClaimCaptureHost, initial?: RegionDocument): boolean => {
   if (host === null || editor !== null) return false
-  enter('rectangle', [], target)
+  enter(
+    target.purpose === 'wall' ? 'pencil' : 'rectangle',
+    initial === undefined ? [] : [{ id: '', document: initial }],
+    target,
+  )
   return true
 }
 

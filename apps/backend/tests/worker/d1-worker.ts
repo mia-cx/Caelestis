@@ -5,6 +5,7 @@ import {
   runLeaderboardContract,
   runNodeTemplateContract,
   runRegionRenewalContract,
+  runServerBanContract,
 } from '../support/sql-contract.js'
 
 const assertEqual = (actual: unknown, expected: unknown): void => {
@@ -43,6 +44,7 @@ export default {
       nodeTemplate: await runNodeTemplateContract(sql),
       leaderboard: await runLeaderboardContract(sql),
       regionRenewal: await runRegionRenewalContract(sql),
+      serverBans: await runServerBanContract(sql),
     })
   },
 }

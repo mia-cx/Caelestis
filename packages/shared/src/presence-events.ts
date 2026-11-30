@@ -1,9 +1,10 @@
-import { decodeCaptureRun } from './capture-run.js'
+import { type CaptureRun, decodeCaptureRun } from './capture-run.js'
 import { isRecord, isSafeInteger } from './guards.js'
 import {
   isPresenceDraft,
   isPresenceRect,
   isQuickClaimList,
+  type PresenceBan,
   type PresencePeer,
   type PresenceServerEvent,
   type RegionClaim,
@@ -34,7 +35,12 @@ const isPresencePeer = (value: unknown): value is PresencePeer => {
     isWorkIdentity(peer.painter) &&
     (peer.viewport === null || isPresenceRect(peer.viewport)) &&
     (peer.draft === null || isPresenceDraft(peer.draft)) &&
-    (peer.quickClaims === undefined || isQuickClaimList(peer.quickClaims))
+    (peer.quickClaims === undefined || isQuickClaimList(peer.quickClaims)) &&
+    (peer.team === undefined ||
+      peer.team === 0 ||
+      peer.team === 1 ||
+      peer.team === 2 ||
+      peer.team === 3)
   )
 }
 
@@ -114,19 +120,37 @@ export const decodePresenceServerEvent = (
     case 'claims-renewed':
       if (!isSafeInteger(event.expiresAt)) return null
       return { type: 'claims-renewed', expiresAt: event.expiresAt, ids: strings(event.ids) }
-    case 'capture': {
-      if (event.run === null) return { type: 'capture', run: null }
-      const run = decodeCaptureRun(event.run)
-      return run === null ? null : { type: 'capture', run }
+    case 'capture-runs': {
+      if (!Array.isArray(event.runs)) return null
+      const runs = event.runs.map(decodeCaptureRun)
+      return runs.every((run): run is CaptureRun => run !== null)
+        ? { type: 'capture-runs', runs }
+        : null
     }
     case 'clock':
       if (!isSafeInteger(event.sent) || !isSafeInteger(event.at)) return null
       return { type: 'clock', sent: event.sent, at: event.at }
-    case 'team-refused': {
-      const { team } = event
-      if (!(team === 0 || team === 1 || team === 2 || team === 3)) return null
-      return { type: 'team-refused', team }
-    }
+    case 'presence-bans':
+      if (!Array.isArray(event.bans)) return null
+      return {
+        type: 'presence-bans',
+        // A server before scopes sends only the room's bans, which are `event` bans.
+        bans: event.bans.flatMap((ban): PresenceBan[] =>
+          isRecord(ban) &&
+          isSafeInteger(ban.wplaceUserId) &&
+          typeof ban.displayName === 'string' &&
+          isSafeInteger(ban.at)
+            ? [
+                {
+                  wplaceUserId: ban.wplaceUserId,
+                  displayName: ban.displayName,
+                  at: ban.at,
+                  scope: ban.scope === 'server' ? 'server' : 'event',
+                },
+              ]
+            : [],
+        ),
+      }
     default:
       return 'unknown'
   }

@@ -35,13 +35,13 @@ export class FakeWebSocket extends EventTarget {
   }
 
   /** Open and say the session is ready; `canWrite` is what the server says about writing. */
-  open(canWrite?: boolean): void {
+  open(canWrite?: boolean, sessionId = SELF_SESSION): void {
     this.protocol = PRESENCE_PROTOCOL_V1
     this.readyState = FakeWebSocket.OPEN
     this.dispatchEvent(new Event('open'))
     this.receive({
       type: 'presence-ready',
-      sessionId: SELF_SESSION,
+      sessionId,
       online: 1,
       peers: [],
       regions: [],
@@ -65,18 +65,27 @@ export class FakeWebSocket extends EventTarget {
 /**
  * Install presence against one connected server under fake timers and open its socket. `capture`
  * makes the server an event server, `scope` signs this tab in with a token of that scope, and
- * `canWrite` is what the ready event says about writing. Call `dispose` after the test.
+ * `canWrite` is what the ready event says about writing. `now` sets the clock before the socket
+ * sends anything: setting it back afterwards would leave sends stamped in the future, which hold
+ * the send budget until the clock catches up with them. Call `dispose` after the test.
  */
 export const connectPresence = async ({
   capture,
+  capturePainters,
+  presenceServerBans,
   scope,
   canWrite,
+  now,
 }: {
   readonly capture?: 1
-  readonly scope?: 'event_runner' | 'admin'
+  readonly capturePainters?: number
+  readonly presenceServerBans?: 1
+  readonly scope?: 'report' | 'admin'
   readonly canWrite?: boolean | undefined
+  readonly now?: number
 } = {}) => {
   vi.useFakeTimers()
+  if (now !== undefined) vi.setSystemTime(now)
   vi.stubGlobal('WebSocket', FakeWebSocket)
   vi.stubGlobal(
     'fetch',
@@ -92,12 +101,13 @@ export const connectPresence = async ({
       auth: 'none' as const,
       presence: 1 as const,
       ...(capture === undefined ? {} : { capture }),
+      ...(capturePainters === undefined ? {} : { capturePainters }),
+      ...(presenceServerBans === undefined ? {} : { presenceServerBans }),
     },
     token: scope === undefined ? null : `${scope}-token`,
     status: 'connected' as const,
-    // As a connection probe records it: either scope may run captures, and only admin is admin.
+    // As a connection probe records it: only admin is admin.
     isAdmin: scope === 'admin',
-    ...(scope === undefined ? {} : { canRunCaptures: true as const }),
     season: 1,
   }
   state.upsertServer(server)

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "8be277fc-1718-4fba-a2af-cf7375146849",
+  "id": "bd0141c2-9f76-4dc7-9f05-354e0d60ba33",
   "prevId": "60340bbc-5d4d-4129-9f5e-d9fd9562470e",
   "tables": {
     "access_tokens": {
@@ -569,20 +569,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "progress_start_seconds": {
-          "name": "progress_start_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "progress_end_seconds": {
-          "name": "progress_end_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "delete_token": {
           "name": "delete_token",
           "type": "text",
@@ -783,6 +769,44 @@
         "seen_at_ms": {
           "name": "seen_at_ms",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "presence_bans": {
+      "name": "presence_bans",
+      "columns": {
+        "wplace_user_id": {
+          "name": "wplace_user_id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "banned_at_ms": {
+          "name": "banned_at_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "browsers": {
+          "name": "browsers",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -1848,20 +1872,6 @@
         },
         "finished_at_ms": {
           "name": "finished_at_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "progress_start_seconds": {
-          "name": "progress_start_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "progress_end_seconds": {
-          "name": "progress_end_seconds",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

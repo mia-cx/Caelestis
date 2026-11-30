@@ -19,12 +19,7 @@ x-runtime: &runtime
 services:
   backend:
     <<: *runtime
-    image: ${CAELESTIS_BACKEND_IMAGE:-miacx/caelestis-backend:local}
-    build:
-      context: .
-      target: backend
-      args:
-        CAELESTIS_BUILD_ID: ${CAELESTIS_BUILD_ID:-development}
+    image: ${CAELESTIS_BACKEND_IMAGE:-miacx/caelestis-backend:latest}
     env_file: ${CAELESTIS_ENV_FILE:-.env}
     environment:
       <<: *storage
@@ -39,12 +34,7 @@ services:
       - objects:/objects
   frontend:
     <<: *runtime
-    image: ${CAELESTIS_FRONTEND_IMAGE:-miacx/caelestis-frontend:local}
-    build:
-      context: .
-      target: frontend
-      args:
-        CAELESTIS_BUILD_ID: ${CAELESTIS_BUILD_ID:-development}
+    image: ${CAELESTIS_FRONTEND_IMAGE:-miacx/caelestis-frontend:latest}
     environment:
       <<: *storage
       CAELESTIS_SERVER: http://backend:3000/backend

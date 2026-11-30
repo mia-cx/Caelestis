@@ -1,10 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { hashToken } from '../../backend/dist/auth/tokens.js'
 import {
   adminToken,
   backendFetch,
   createTestBackend,
-  mintEventRunnerInvite,
+  eventRunnerInvite,
   readToken,
   reportToken,
 } from './backend.js'
@@ -13,7 +12,7 @@ import { importStateModules } from './state-modules.js'
 const origin = 'https://invite.test'
 
 const installBackend = async () => {
-  const { app } = await createTestBackend()
+  const { app } = await createTestBackend({ withRunnerInvite: true })
   const fetch = vi.fn(backendFetch(app, origin))
   vi.stubGlobal('fetch', fetch)
   window.fetch = fetch
@@ -51,19 +50,18 @@ it('connects a new server with the invite token and tells connect listeners', as
   expect(invite.clearHash).toHaveBeenCalledOnce()
 })
 
-it('trades a one-use event-runner invite for a kept token that runs captures', async () => {
+it('trades a one-use event-runner invite from backend 1.6.0 for a kept token', async () => {
   const fetch = await installBackend()
   const invite = await load()
-  const inviteToken = await mintEventRunnerInvite(fetch, origin)
+  const inviteToken = eventRunnerInvite
 
   const outcome = await invite.accept(inviteToken)
 
   expect(outcome?.kind).toBe('connected')
   const [server] = invite.getState().servers
-  expect(server).toMatchObject({ status: 'connected', isAdmin: false, canRunCaptures: true })
+  expect(server).toMatchObject({ status: 'connected', isAdmin: false })
   expect(server?.token).toEqual(expect.any(String))
   expect(server?.token).not.toBe(inviteToken)
-  expect(server !== undefined && invite.canRunServerCaptures(server)).toBe(true)
   const spent = await fetch(`${origin}/v1/auth/exchange`, {
     method: 'POST',
     headers: { authorization: `Bearer ${inviteToken}` },
@@ -71,78 +69,10 @@ it('trades a one-use event-runner invite for a kept token that runs captures', a
   expect(spent.status).toBe(401)
 })
 
-it('reads the painter’s event team from Wplace and binds the first invite they redeem to it', async () => {
-  const { app, sql } = await createTestBackend({ capture: 1, eventRunners: 1 })
-  const backend = backendFetch(app, origin)
-  // A fresh tab: nothing has read the team yet, so redeeming asks Wplace's leaderboard first.
-  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) =>
-    String(input) === 'https://backend.wplace.live/territory/leaderboard'
-      ? Response.json({ me: { team: 2 } })
-      : await backend(input, init),
-  )
-  vi.stubGlobal('fetch', fetch)
-  window.fetch = fetch
-  const invite = await load()
-  const inviteToken = await mintEventRunnerInvite(fetch, origin)
-
-  expect((await invite.accept(inviteToken))?.kind).toBe('connected')
-
-  const [server] = invite.getState().servers
-  const token = server?.token ?? ''
-  expect((await sql.readAccessToken(await hashToken(token)))?.team).toBe(2)
-})
-
-it('connects a token to an ordinary server without asking Wplace for a team', async () => {
-  const { app } = await createTestBackend()
-  const backend = backendFetch(app, origin)
-  const leaderboard = 'https://backend.wplace.live/territory/leaderboard'
-  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) =>
-    String(input) === leaderboard ? Response.json({ me: { team: 2 } }) : await backend(input, init),
-  )
-  vi.stubGlobal('fetch', fetch)
-  window.fetch = fetch
-  const invite = await load()
-
-  expect((await invite.accept(reportToken))?.kind).toBe('connected')
-
-  expect(fetch.mock.calls.map(([input]) => String(input))).not.toContain(leaderboard)
-})
-
-it('reads the team for a saved server that became an event server after it was stored', async () => {
-  const { app, sql } = await createTestBackend({ capture: 1, eventRunners: 1 })
-  const backend = backendFetch(app, origin)
-  const leaderboard = 'https://backend.wplace.live/territory/leaderboard'
-  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) =>
-    String(input) === leaderboard ? Response.json({ me: { team: 2 } }) : await backend(input, init),
-  )
-  vi.stubGlobal('fetch', fetch)
-  window.fetch = fetch
-  const invite = await load()
-  // Stored while the server was ordinary: no capture capability in its saved info.
-  invite.upsertServer({
-    url: origin,
-    info: { id: '00000000-0000-7000-8000-000000000000', name: 'Saved', auth: 'access_token' },
-    token: reportToken,
-    status: 'connected',
-    isAdmin: false,
-    season: 3,
-  })
-  const inviteToken = await mintEventRunnerInvite(fetch, origin)
-
-  expect((await invite.accept(inviteToken))?.kind).toBe('connected')
-
-  const urls = fetch.mock.calls.map(([input]) => String(input))
-  const exchange = urls.findIndex((url) => url.endsWith('/auth/exchange'))
-  expect(urls.indexOf(leaderboard)).toBeGreaterThanOrEqual(0)
-  expect(urls.indexOf(leaderboard)).toBeLessThan(exchange)
-  const token = invite.getState().servers[0]?.token ?? ''
-  expect((await sql.readAccessToken(await hashToken(token)))?.team).toBe(2)
-})
-
 it('leaves an event-runner invite unspent when the connection list is full', async () => {
-  const fetch = await installBackend()
+  await installBackend()
   const invite = await load()
-  const inviteToken = await mintEventRunnerInvite(fetch, origin)
+  const inviteToken = eventRunnerInvite
   for (let index = 0; index < invite.MAX_CONNECTED_SERVERS; index++)
     invite.upsertServer({
       url: `https://full-${index}.test`,
@@ -163,7 +93,7 @@ it('keeps an exchanged invite for a retry when the manifest fails, and the old t
   const fetch = await installBackend()
   const invite = await load()
   await invite.accept(reportToken)
-  const inviteToken = await mintEventRunnerInvite(fetch, origin)
+  const inviteToken = eventRunnerInvite
   const answer = fetch.getMockImplementation()
   fetch.mockImplementation(async (input, init) =>
     new URL(String(input)).pathname.endsWith('/manifest')
@@ -178,21 +108,7 @@ it('keeps an exchanged invite for a retry when the manifest fails, and the old t
   expect((await invite.accept(inviteToken))?.kind).toBe('connected')
   const [server] = invite.getState().servers
   expect(server?.token).not.toBe(reportToken)
-  expect(server !== undefined && invite.canRunServerCaptures(server)).toBe(true)
-})
-
-it.each([
-  [reportToken, false],
-  [adminToken, true],
-])('offers capture control to %s only when its scope reaches event runner', async (token, runs) => {
-  await installBackend()
-  const invite = await load()
-
-  await invite.accept(token)
-
-  const [server] = invite.getState().servers
-  expect(server?.token).toBe(token)
-  expect(server !== undefined && invite.canRunServerCaptures(server)).toBe(runs)
+  expect(server?.token).not.toBe(inviteToken)
 })
 
 it('leaves a fragment that is not an invite alone', async () => {
@@ -240,6 +156,34 @@ it('rotates the token of a stored server', async () => {
   expect(outcome?.kind).toBe('connected')
   expect(invite.getState().servers).toMatchObject([{ url: origin, token: adminToken }])
   expect(invite.connected).toHaveBeenCalledOnce()
+})
+
+it('replaces a stale stored token while the startup re-probe marks it rejected', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval'] })
+  const fetch = await installBackend()
+  const invite = await load()
+  await invite.accept(readToken)
+  const [stored] = invite.getState().servers
+  invite.upsertServer({ ...stored!, token: 'stale-token-from-an-earlier-event' })
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const answer = fetch.getMockImplementation()
+  fetch.mockImplementation(async (input, init) => {
+    if (new URL(String(input)).pathname.endsWith('/auth/exchange')) await held
+    return await answer!(input, init)
+  })
+
+  // A page load re-probes the stored row while the invite in its address bar is being accepted.
+  invite.installServerConnections()
+  const outcome = invite.accept(reportToken)
+  await vi.waitFor(() => expect(invite.getState().servers[0]?.status).toBe('needs-token'))
+  release()
+
+  expect((await outcome)?.kind).toBe('connected')
+  expect(invite.getState().servers).toMatchObject([
+    { url: origin, token: reportToken, status: 'connected' },
+  ])
+  vi.useRealTimers()
 })
 
 it('keeps the stored credential when the invite token is refused', async () => {
@@ -313,7 +257,67 @@ it('answers a second invite busy while one is in flight, without probing it', as
 
   expect(second).toEqual({ kind: 'busy', url: 'https://other.test', disconnecting: false })
   expect((await first)?.kind).toBe('connected')
-  expect(fetch.mock.calls.map(([input]) => new URL(String(input)).origin)).not.toContain(
-    'https://other.test',
+  expect(fetch.mock.calls.every(([input]) => new URL(String(input)).origin === origin)).toBe(true)
+})
+
+it('tells the painter an opened invite connected even with action feedback off', async () => {
+  await installBackend()
+  vi.resetModules()
+  const { getState } = await import('../src/settings.js')
+  const { openInviteFromLocation } = await import('../src/ui/settings-controller.js')
+  const { encodeInvite } = await import('../src/invite.js')
+  history.replaceState(null, '', `/#${encodeInvite(origin, readToken)}`)
+  expect(getState().notifyActivity).toBe(false)
+
+  await openInviteFromLocation()
+
+  const toasts = document.getElementById('caelestis-notifications') as
+    | (HTMLElement & { model?: { toasts: readonly { message: string }[] } })
+    | null
+  expect(toasts?.model?.toasts.map((toast) => toast.message)).toEqual([
+    'Connected to Userscript contract server.',
+  ])
+  expect(location.hash).toBe('')
+})
+
+it('lets a disconnect that starts mid-invite win, and says the invite was cancelled', async () => {
+  // An earlier test's toasts stay in the document; this one reads only its own.
+  document.getElementById('caelestis-notifications')?.remove()
+  const fetch = await installBackend()
+  vi.resetModules()
+  const { getState } = await import('../src/settings.js')
+  const connections = await import('../src/server-connections.js')
+  const { openInviteFromLocation } = await import('../src/ui/settings-controller.js')
+  const { consumeInvite, encodeInvite } = await import('../src/invite.js')
+  await consumeInvite(`#${encodeInvite(origin, readToken)}`, () => {})
+  const connected = vi.fn()
+  connections.onServerConnected(connected)
+  // The invite's first request waits; the disconnect's goodbye waits, with the row still present.
+  let sendInvite!: () => void
+  const inviteHeld = new Promise<void>((resolve) => (sendInvite = resolve))
+  const answer = fetch.getMockImplementation()
+  fetch.mockImplementation(async (input, init) => {
+    if (new URL(String(input)).pathname.endsWith('/auth/exchange')) await inviteHeld
+    return await answer!(input, init)
+  })
+  let finishGoodbye!: () => void
+  const goodbye = new Promise<void>((resolve) => (finishGoodbye = resolve))
+  connections.onServerRemoving(() => goodbye)
+
+  history.replaceState(null, '', `/#${encodeInvite(origin, adminToken)}`)
+  const opened = openInviteFromLocation()
+  const removed = connections.removeServer(origin)
+  sendInvite()
+  await opened
+  finishGoodbye()
+  await removed
+
+  expect(connected).not.toHaveBeenCalled()
+  expect(getState().servers).toEqual([])
+  const toasts = document.getElementById('caelestis-notifications') as
+    | (HTMLElement & { model?: { toasts: readonly { message: string }[] } })
+    | null
+  expect(toasts?.model?.toasts.map((toast) => toast.message)).toContain(
+    'The invite was cancelled because the server was disconnected.',
   )
 })

@@ -7,6 +7,8 @@ import { installTransfers } from './application/transfer.js'
 import { installClaims } from './claims.js'
 import { installDebugApi, loadDebugSetting, warn } from './debug.js'
 import { installDraftPixels } from './draft-pixels.js'
+import { installEventErase } from './event-erase.js'
+import { installEventTeam } from './event-team.js'
 import { installAllianceOverlayLayer } from './gl/artboard-layer.js'
 import { installOverlayLayers } from './gl/overlay-layers.js'
 import { installKeyboardShortcuts } from './keyboard-shortcuts.js'
@@ -28,6 +30,7 @@ import { installOfficialEvents } from './templates/official-overlays.js'
 import { installPersonalTemplates } from './templates/personal-sync.js'
 import { installServerSync } from './templates/server-sync.js'
 import { installStudioFrame } from './templates/studio-frame.js'
+import { installTerritoryRefusals } from './territory-refusals.js'
 import { installTilePixelCapture } from './tile-capture-scope.js'
 import { installChargeForecast } from './ui/charge-forecast.js'
 import { installOverlayControls, showAllianceOverlayControls } from './ui/overlay-menu.js'
@@ -90,6 +93,7 @@ export const installPageHooks = (): void => {
   // After the request observer, so its startup read of the alliance is observed too.
   step('alliance surface observer', installAllianceSurfaceObserver)
   step('account reads', observeAccountReads)
+  step('event team', installEventTeam)
 }
 
 /**
@@ -122,9 +126,11 @@ export const installFeatures = (): void => {
   step('draft pixels', installDraftPixels)
   step('paint palette progress', installPaintPaletteProgress)
   step('paint target guard', installPaintTargetGuard)
+  step('territory refusals', () => void installTerritoryRefusals())
   // Middle-click picking, answered from the template when the template is what you can see.
   step('colour picker', installColourPicker)
   step('shift paint', installShiftPaint)
+  step('event erase', installEventErase)
   step('keyboard shortcuts', () => installKeyboardShortcuts())
   step('presence', installPresenceFeatures)
   step('claims', installClaims)

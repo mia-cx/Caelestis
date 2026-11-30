@@ -83,12 +83,25 @@ describe('wire schema public contracts', () => {
       type: 'presence-update',
       quickClaims: [{ x: 0, y: 0, w: 2_001, h: 2_000 }],
     })
-    // A stagger can't beat the event canvas's 200 ms updates, and steps in 50 ms.
-    const open = { type: 'capture-open', painters: 3, guards: 0 }
-    expect(decode(PresenceClientEvent, open)).toEqual(open)
-    for (const staggerMs of [200, 750, 2_000])
+    // A stagger runs from 100 ms, as tight as painters clicking by hand can time it, in 50 ms steps.
+    const open = { type: 'capture-new', painters: 3 }
+    for (const staggerMs of [100, 750, 2_000])
       expect(decode(PresenceClientEvent, { ...open, staggerMs })).toEqual({ ...open, staggerMs })
-    for (const staggerMs of [150, 525, 2_050]) invalid(PresenceClientEvent, { ...open, staggerMs })
+    for (const staggerMs of [50, 525, 2_050]) invalid(PresenceClientEvent, { ...open, staggerMs })
+    // A countdown lead runs from 3 s to 30 s in whole seconds; a client that sends none gets 10 s.
+    const settings = { type: 'capture-settings' }
+    for (const leadMs of [3_000, 7_000, 30_000])
+      expect(decode(PresenceClientEvent, { ...settings, leadMs })).toEqual({ ...settings, leadMs })
+    for (const leadMs of [2_000, 4_500, 31_000])
+      invalid(PresenceClientEvent, { ...settings, leadMs })
+    // A latency report carries at most 20 paints, each one whose request Wplace sent.
+    const paint = { clickToSendMs: 30, sendToResponseMs: null, status: 'no-response' }
+    const latency = { type: 'latency-report', wplaceRttMs: 90, rttSamples: 16, paints: [paint] }
+    expect(decode(PresenceClientEvent, latency)).toEqual(latency)
+    invalid(PresenceClientEvent, { ...latency, paints: Array(21).fill(paint) })
+    invalid(PresenceClientEvent, { ...latency, rttSamples: 65 })
+    invalid(PresenceClientEvent, { ...latency, paints: [{ ...paint, status: 'no-request' }] })
+    invalid(PresenceClientEvent, { ...latency, paints: [{ ...paint, clickToSendMs: null }] })
     expect(
       decode(RegionDocument, {
         items: [{ id: 'brush', op: 'add', shape: { kind: 'rectangle', x: 1, y: 2, w: 3, h: 4 } }],

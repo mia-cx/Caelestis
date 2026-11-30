@@ -44,7 +44,11 @@ export const MAX_PRESENCE_PEERS = 64
 /** Padding around a subscriber's viewport, in canvas pixels, that still counts as nearby. */
 export const PRESENCE_INTEREST_PADDING = 1_000
 export const MAX_PRESENCE_MASK_BITS = 32_768
-export const MAX_PRESENCE_MESSAGE_CODE_UNITS = 16 * 1024
+/**
+ * The longest message a presence socket takes. The largest is a capture lock-in: a full wall and
+ * 64 guard zones as large as the wire allows, 12,032 world pixels of up to seven digits each.
+ */
+export const MAX_PRESENCE_MESSAGE_CODE_UNITS = 256 * 1024
 export const MAX_PRESENCE_SUBSCRIBERS = 2_048
 export const MAX_PRESENCE_SUBSCRIBERS_PER_CLIENT = 4
 /**
@@ -90,12 +94,68 @@ export interface PresenceUpdate {
    * within a team only, so a session that has not said shares and sees none of them.
    */
   readonly team?: TerritoryTeam
+  /**
+   * Sent with `team` by a tab whose capture lobby card has a Ready button. It holds for the
+   * session, so a place the session takes, by joining or by taking over from another tab, is one
+   * Wait for Ready waits for. A session that never says so is never waited for.
+   */
+  readonly captureReady?: true
+  /**
+   * Sent with `team` by a tab that reads a spur. It holds for the session, which the server gives
+   * a place in a lobby with a spur locked in only if it said so: a tab that predates spurs sees
+   * such a lobby still choosing.
+   */
+  readonly captureSpur?: true
+  /**
+   * Sent with `team` by a tab that reads `CaptureRun.steps`. It holds for the session, which keeps
+   * its place in a countdown started with no wall only if it said so.
+   */
+  readonly captureSteps?: true
+  /**
+   * Sent with `team` by a tab that reads lobbies past userscript 1.9.1's bounds: more than 16
+   * painters or guards, or a wall past 960 pixels. The server sends a session that never says so
+   * only the lobbies within them, since such a tab drops every lobby over one it can't read.
+   */
+  readonly captureWide?: true
 }
 
 export type PresenceClientEvent =
   | PresenceUpdate
   | { readonly type: 'presence-heartbeat' }
+  /**
+   * An administrator bans the painter of session `sessionId` within `scope`: their Wplace account
+   * and the browser it connected from, so neither connects again. Without a scope, as servers before
+   * scopes read it, the ban is `event`. A server that predates bans drops it.
+   */
+  | {
+      readonly type: 'presence-ban'
+      readonly sessionId: string
+      readonly scope?: PresenceBanScope
+    }
+  /** An administrator lifts a ban on a Wplace account, and the browsers banned with it. */
+  | {
+      readonly type: 'presence-unban'
+      readonly wplaceUserId: number
+      readonly scope?: PresenceBanScope
+    }
   | CaptureClientEvent
+
+/**
+ * Where a ban holds: `event` keeps the painter out of one presence room (a season and drawing
+ * surface, the event's canvas on an event server); `server` keeps them out of every room the server
+ * has, in every season.
+ */
+export type PresenceBanScope = 'event' | 'server'
+
+/** A painter banned from a server, as its administrators see the list. */
+export interface PresenceBan {
+  readonly wplaceUserId: number
+  /** Their Wplace name when banned. */
+  readonly displayName: string
+  /** When they were banned, in epoch milliseconds. */
+  readonly at: number
+  readonly scope: PresenceBanScope
+}
 
 /** One online painter session as every peer sees it. */
 export interface PresencePeer {
@@ -107,6 +167,8 @@ export interface PresencePeer {
   readonly draft: PresenceDraft | null
   /** The peer's quick claims for its current paint session; absent when it has none. */
   readonly quickClaims?: readonly PresenceRect[]
+  /** On an event server, the event team the peer last reported; absent elsewhere. */
+  readonly team?: TerritoryTeam
 }
 
 /**
@@ -154,10 +216,10 @@ export type PresenceServerEvent =
       readonly ownedRegionIds?: readonly string[]
     }
   /**
-   * On an event server, the session reported a team other than the one its token is bound to,
-   * `team`. It shares and sees nothing until it reports that team.
+   * To administrators only: everyone banned from the room and from the server, when they connect and
+   * on change. A painter banned in both scopes is listed once per scope.
    */
-  | { readonly type: 'team-refused'; readonly team: TerritoryTeam }
+  | { readonly type: 'presence-bans'; readonly bans: readonly PresenceBan[] }
   | CaptureServerEvent
 
 export interface RegionClaimRequest {

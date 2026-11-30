@@ -1,4 +1,4 @@
-import type { ServerAsset, ServerInfo } from '@caelestis/shared'
+import { MAX_CAPTURE_PAINTERS, type ServerAsset, type ServerInfo } from '@caelestis/shared'
 import { LIVE_CAPABILITIES } from '../live/session.js'
 import type { ServerConfig } from './config.js'
 import type { ServerAssetRecord, ServerSettings } from './store.js'
@@ -6,7 +6,8 @@ import type { ServerAssetRecord, ServerSettings } from './store.js'
 /** The protocols only an event server (`EVENT_SERVER=true`) serves, as `/server` advertises them. */
 export const EVENT_CAPABILITIES = {
   capture: 1,
-  eventRunners: 1,
+  capturePainters: MAX_CAPTURE_PAINTERS,
+  capturePrivate: 1,
 } as const satisfies Partial<ServerInfo>
 
 /** What `/server` and every manifest say about this deployment before operator settings apply. */

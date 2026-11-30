@@ -69,8 +69,15 @@ export interface ServerInfo {
    * Wplace's territory event; see `isEventServer`.
    */
   readonly capture?: 1
-  /** Present when the server mints one-use `event_runner` invites and exchanges them at `/auth/exchange`. */
-  readonly eventRunners?: 1
+  /**
+   * On an event server, the most painters a capture lobby plans for. Missing on a server before
+   * backend 1.9, which plans for 16.
+   */
+  readonly capturePainters?: number
+  /** On an event server, present when a host can open a private lobby (`CaptureRun.code`). */
+  readonly capturePrivate?: 1
+  /** Present when an administrator can ban a painter from the whole server, not only the room. */
+  readonly presenceServerBans?: 1
   /** Accepts bounded paint-part transfers on live protocol v2. */
   readonly livePaintParts?: 1
   /** Canonical `https://discord.gg/<code>` the public home page offers as a join action. */

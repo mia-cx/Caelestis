@@ -47,7 +47,7 @@ describe('claim mode intent boundary', () => {
     expect(intents).toEqual([{ type: 'set-tool', tool: 'ellipse' }])
   })
 
-  it('offers capture and update actions only once the selection covers pixels', async () => {
+  it('offers capture, update and wall actions only once the selection covers pixels', async () => {
     const intents: ClaimModeIntent[] = []
     const base = {
       purpose: 'capture',
@@ -89,10 +89,22 @@ describe('claim mode intent boundary', () => {
     await tick()
     expect(update('Add as template')).toBeUndefined()
     update('Update template').click()
+    const blank = render({ ...base, purpose: 'wall' })
+    expect(blank('Use wall').disabled).toBe(true)
+    // Nothing drawn, nothing to remove.
+    expect(blank('Remove wall')).toBeUndefined()
+    const wall = render({ ...base, purpose: 'wall', items: 1, pixels: 12, dirty: true })
+    await tick()
+    expect(wall('Add as template')).toBeUndefined()
+    wall('Use wall').click()
+    wall('Remove wall').click()
+    expect(update('Remove wall')).toBeUndefined()
     expect(intents).toEqual([
       { type: 'capture', action: 'download' },
       { type: 'capture', action: 'template' },
       { type: 'capture', action: 'update' },
+      { type: 'capture', action: 'wall' },
+      { type: 'remove-wall' },
     ])
   })
 })

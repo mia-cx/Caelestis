@@ -10,7 +10,7 @@ import type {
 } from '@caelestis/ui/elements'
 import { PANEL_ID } from '../chrome-ids.js'
 import { getState } from '../settings.js'
-import { CLEAR_OF_RAIL, EDGE, GAP } from './metrics.js'
+import { CLEAR_OF_RAIL, EDGE, GAP, TOAST_LAYER } from './metrics.js'
 import { applyWplaceTheme } from './theme.js'
 
 const NOTIFICATIONS_ID = 'caelestis-notifications'
@@ -176,6 +176,7 @@ const ensureRoot = (): CaelestisElement<'caelestis-notifications'> => {
   if (root !== null) resetDetachedState()
   root = document.createElement('caelestis-notifications')
   root.id = NOTIFICATIONS_ID
+  root.style.setProperty('--caelestis-toasts-layer', TOAST_LAYER)
   applyWplaceTheme(root)
   root.model = model()
   root.addEventListener('caelestis-notifications-intent', (event) => {
@@ -312,15 +313,11 @@ export const requestConfirmation = ({
   })
 }
 
-/**
- * Show newly created credentials and their optional invite together until acknowledged. `oneUse`
- * titles them as a one-use invite, which stops working once someone redeems it.
- */
+/** Show newly created credentials and their optional invite together until acknowledged. */
 export const showOneTimeSecret = (
   label: string,
   value: string,
   inviteUrl?: string,
-  oneUse = false,
 ): Promise<void> => {
   ensureRoot()
   if (pendingSecret !== undefined) finishSecret(pendingSecret.id)
@@ -330,7 +327,6 @@ export const showOneTimeSecret = (
     label,
     value,
     ...(inviteUrl === undefined ? {} : { inviteUrl }),
-    ...(oneUse ? { oneUse: true } : {}),
   }
   render()
   return new Promise((resolve) => {

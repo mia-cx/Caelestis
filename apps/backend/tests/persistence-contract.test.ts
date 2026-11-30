@@ -8,8 +8,8 @@ import {
   runLeaderboardContract,
   runNodeTemplateContract,
   runRegionRenewalContract,
-  runTeamBindingContract,
-  teamBindingContractExpected,
+  runServerBanContract,
+  serverBanContractExpected,
 } from './support/sql-contract.js'
 
 const ids = {
@@ -60,8 +60,8 @@ describe('SqlStore contract', () => {
     expect(await runRegionRenewalContract(await store())).toEqual(regionRenewalContractExpected)
   })
 
-  it('binds each access token to one event team, once', async () => {
-    expect(await runTeamBindingContract(await store())).toEqual(teamBindingContractExpected)
+  it('keeps every browser when one account is banned from several at once', async () => {
+    expect(await runServerBanContract(await store())).toEqual(serverBanContractExpected)
   })
 
   it('keeps tag assignment within existing template ownership and paginates equal-time tokens stably', async () => {

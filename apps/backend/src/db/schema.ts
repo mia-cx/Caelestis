@@ -3,7 +3,6 @@ import type {
   Seconds,
   ServerAssetContentType,
   TemplateSurfaceKind,
-  TerritoryTeam,
 } from '@caelestis/shared'
 import {
   MAX_NODE_PATH_LENGTH,
@@ -443,30 +442,37 @@ export const accessTokens = sqliteTable(
      * live sessions are closed, so a retry by either hash still finds the credential to close.
      */
     revoked: integer('revoked', { mode: 'boolean' }).notNull().default(false),
-    /**
-     * On an event server, the event team this token belongs to, set once on first use and never
-     * changed: when its invite is redeemed, or by its first presence session that reports a team.
-     * Null until then, and always for admin tokens, which act for every team.
-     */
-    team: integer('team').$type<TerritoryTeam>(),
+    // The database still has a nullable `team` column and its check, which no query names.
+    // Migrations apply before the new Worker goes live, so #955 drops them once no deployed
+    // Worker reads them.
   },
   (table) => [
     check(
       'access_tokens_scope_check',
       sql`${table.scope} IN ('read', 'report', 'event_runner', 'admin')`,
     ),
-    // Only event runners are invited; every other scope is minted ready to use.
+    // Only backend 1.6.0 minted invites, all event runners. Both checks keep `event_runner` for
+    // tokens minted then, until #984 drops the scope.
     check(
       'access_tokens_invite_check',
       sql`${table.inviteHash} IS NULL OR ${table.scope} = 'event_runner'`,
     ),
     check('access_tokens_revoked_check', sql`${table.revoked} IN (0, 1)`),
-    check(
-      'access_tokens_team_check',
-      sql`${table.team} IS NULL OR (${table.team} IN (0, 1, 2, 3) AND ${table.scope} <> 'admin')`,
-    ),
   ],
 )
+
+/**
+ * Painters an administrator banned from the whole server: a Wplace account and every browser it
+ * connected from when banned, so neither joins presence in any room or season again.
+ */
+export const presenceBans = sqliteTable('presence_bans', {
+  wplaceUserId: integer('wplace_user_id').primaryKey(),
+  /** Their Wplace name when banned. */
+  displayName: text('display_name').notNull(),
+  bannedAtMs: integer('banned_at_ms').$type<Millis>().notNull(),
+  /** The banned browsers' `browserHash`es, as a JSON array. */
+  browsers: text('browsers').notNull(),
+})
 
 export const telemetryBuckets = sqliteTable(
   'telemetry_buckets',

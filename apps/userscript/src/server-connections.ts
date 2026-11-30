@@ -1,14 +1,6 @@
-import {
-  canonicalServerUrl,
-  isEventServer,
-  isRecord,
-  SCOPES,
-  type Scope,
-  satisfiesScope,
-} from '@caelestis/shared'
+import { canonicalServerUrl, isRecord, SCOPES, type Scope } from '@caelestis/shared'
 import { mapLimit } from './concurrency.js'
 import { log, warn } from './debug.js'
-import { readEventTeam } from './event-team.js'
 import { notifyListeners } from './listeners.js'
 import { withManifestReadSlot } from './manifest-order.js'
 import {
@@ -63,7 +55,6 @@ export const sameServerConnection = (left: ServerConnection, right: ServerConnec
   (left.tokenUsable !== false) === (right.tokenUsable !== false) &&
   left.status === right.status &&
   left.isAdmin === right.isAdmin &&
-  left.canRunCaptures === right.canRunCaptures &&
   left.season === right.season &&
   (left.info === null
     ? right.info === null
@@ -124,12 +115,6 @@ export const serverLabel = (server: ServerConnection): string => server.info?.na
 /** Whether this connection has a usable token whose admin scope the server has verified. */
 export const hasServerAdminToken = (server: ServerConnection): boolean =>
   server.status === 'connected' && server.isAdmin && Boolean(activeServerToken(server))
-
-/** Whether this connection has a usable token the server says may run capture runs. */
-export const canRunServerCaptures = (server: ServerConnection): boolean =>
-  server.status === 'connected' &&
-  server.canRunCaptures === true &&
-  Boolean(activeServerToken(server))
 
 /** Whether this immutable connection snapshot is still the configured lifetime for its URL. */
 export const isCurrentServerConnection = (server: ServerConnection): boolean => {
@@ -324,8 +309,12 @@ export const connectServer = async (
       token === null || canonical === null ? token : await redeemInvite(canonical, token)
     const probed = await probeServer(url, credential)
     if (probed.superseded === true) return { kind: 'superseded' }
+    // A disconnect wins as soon as it starts: its listeners may still be running, with the row present.
+    if (canonical !== null && removing.has(canonical)) return { kind: 'superseded' }
     // The panel stays usable during the probe; a server disconnected meanwhile must not come back.
-    if (existing !== undefined && !isCurrentServerConnection(existing))
+    // A background re-probe may rewrite the row meanwhile, such as the page-load probe finding a
+    // stale token rejected; the token verified here still replaces it.
+    if (existing !== undefined && serverByUrl(existing.url) === undefined)
       return { kind: 'superseded' }
     if (probed.status === 'unreachable') return { kind: 'unreachable', server: probed }
     const appeared = existing === undefined ? serverByUrl(probed.url) : undefined
@@ -395,23 +384,6 @@ const redeemedInvites = new Map<string, string>()
 const inviteKey = (base: string, token: string): string => JSON.stringify([base, token])
 
 /**
- * What a server says about itself now, for deciding how to redeem an invite; null when it does
- * not answer at `/v1/server`, as servers from before invites do not.
- */
-const readEventInfo = async (base: string): Promise<ServerInfo | null> => {
-  try {
-    const { response, body } = await sendServerRequest(
-      endpointUrl(base, '/server', 'v1'),
-      {},
-      { limits: 'metadata', read: 'json' },
-    )
-    return response.ok ? parseServerInfo(body) : null
-  } catch {
-    return null
-  }
-}
-
-/**
  * Trade a one-use invite for the token this browser keeps, or return `token` unchanged when the
  * server does not take it as an invite. The kept token exists only in the exchange's response,
  * so it goes straight into the connection and is never shown; an invite traded before resolves
@@ -421,22 +393,10 @@ const redeemInvite = async (base: string, token: string): Promise<string> => {
   const key = inviteKey(base, token)
   const redeemed = redeemedInvites.get(key)
   if (redeemed !== undefined) return redeemed
-  // Only an event server binds a team, so only then is Wplace asked for it. The server is read
-  // live, since a saved one may have switched modes since. A failed lookup redeems without a
-  // team; the first presence session that reports one binds it.
-  const eventServer = isEventServer(await readEventInfo(base))
-  const team = eventServer ? await readEventTeam().catch(() => null) : null
   try {
     const { response, body } = await sendServerRequest(
       endpointUrl(base, '/auth/exchange', 'v1'),
-      // The event server binds the redeemed token to this painter's team.
-      team === null
-        ? { method: 'POST', headers: bearer(token) }
-        : {
-            method: 'POST',
-            headers: { ...bearer(token), 'content-type': 'application/json' },
-            body: JSON.stringify({ team }),
-          },
+      { method: 'POST', headers: bearer(token) },
       { limits: 'metadata', read: 'json' },
     )
     if (!response.ok || !isRecord(body) || typeof body.token !== 'string') return token
@@ -602,9 +562,6 @@ export const probeServer = async (
       ...(effectiveToken === null && token !== null ? { tokenUsable: false as const } : {}),
       status: 'connected',
       isAdmin: scope === 'admin',
-      ...(scope !== null && satisfiesScope(scope, 'event_runner')
-        ? { canRunCaptures: true as const }
-        : {}),
       season: manifest.season,
       lastVerified: { serverId: info.id, season: manifest.season },
       ...version,

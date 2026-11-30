@@ -53,6 +53,12 @@ const liveAuthorization = (
   return token === null ? null : { authorization: `Bearer ${token}`, protocol }
 }
 
+/** A client's own `major.minor.patch`, whatever metrics make of it; undefined when malformed. */
+const clientVersionOf = (c: Context): string | undefined => {
+  const version = c.req.query('clientVersion')
+  return version !== undefined && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version) ? version : undefined
+}
+
 const metricClientOf = (c: Context) =>
   normalizeMetricClientIdentity(
     c.req.query('client') ?? 'unknown',
@@ -130,10 +136,12 @@ export const createTelemetryLiveRoutes = (
         return c.json({ error: 'invalid drawing surface or painter identity' }, 400)
       const clientHash = await clientHashOf(c, caller)
       if (clientHash === null) return c.json({ error: INVALID_CLIENT_ID }, 400)
+      const browserHash = await hashToken(`browser\u0000${c.req.query('clientId')}`)
       const publisherId = c.req.query('publisherId')
       if (publisherId !== undefined && !isUuidV7(publisherId))
         return c.json({ error: 'publisherId must be a UUID' }, 400)
       const metricClient = metricClientOf(c)
+      const clientVersion = clientVersionOf(c)
       return presence(currentSeason, surface).connect(
         {
           season: currentSeason,
@@ -142,7 +150,9 @@ export const createTelemetryLiveRoutes = (
           credentialScope: caller.scope,
           tokenHash: caller.tokenHash,
           clientHash,
+          browserHash,
           ...(publisherId === undefined ? {} : { publisherId }),
+          ...(clientVersion === undefined ? {} : { clientVersion }),
           anonymous: isAnonymous(caller),
           revocable: caller.token !== null,
           metricClient: metricClient.client,
@@ -170,6 +180,13 @@ export const createTelemetryLiveRoutes = (
       const anonymous = isAnonymous(caller)
       const clientHash = anonymous ? await clientHashOf(c, caller) : caller.tokenHash
       if (clientHash === null) return c.json({ error: INVALID_CLIENT_ID }, 400)
+      // A browser banned from the server gets no live channel either; its tokens stay, as others
+      // share them. Clients before 1.13 name their browser only when anonymous.
+      const clientId = c.req.query('clientId')
+      const browserHash =
+        clientId !== undefined && isUuidV7(clientId)
+          ? await hashToken(`browser\u0000${clientId}`)
+          : undefined
       const metricClient = metricClientOf(c)
       return liveSync.connect(
         {
@@ -178,6 +195,7 @@ export const createTelemetryLiveRoutes = (
           credentialScope: caller.scope,
           tokenHash: caller.tokenHash,
           clientHash,
+          ...(browserHash === undefined ? {} : { browserHash }),
           anonymous,
           revocable: caller.token !== null,
           lastRevision,

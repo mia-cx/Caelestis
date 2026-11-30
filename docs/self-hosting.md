@@ -55,16 +55,16 @@ and its Queue consumer renders one per invocation. Create the queue named in
 `apps/backend/wrangler.self-hosted.example.toml` before the first deploy. Renders need up to five minutes of CPU,
 so this requires the Workers Paid plan.
 
-To pin a published Bun backend in Compose, set these references in `.env`:
+Compose runs the `latest` Bun backend by default. To pin a server release instead, set these references in `.env`:
 
 ```dotenv
 CAELESTIS_BACKEND_IMAGE=miacx/caelestis-backend:backend-1.2.3-frontend-4.5.6
 CAELESTIS_FRONTEND_IMAGE=miacx/caelestis-frontend:backend-1.2.3-frontend-4.5.6
 ```
 
-Run `docker compose pull`, then `docker compose up -d --no-build --wait` with your usual stack files.
-For a local Bun build, use `docker build --target backend-bun -t miacx/caelestis-backend:local .`,
-then start Compose with `--no-build`. The existing `backend` Docker target builds Node.
+Run `docker compose pull`, then `docker compose up -d --wait` with your usual stack files.
+For a local Bun build, use `docker build --target backend-bun -t miacx/caelestis-backend:local .`
+and set `CAELESTIS_BACKEND_IMAGE` to that tag. The `backend` Docker target builds Node.
 The Bun image aliases `node` to Bun, so existing migration, health-check, and S3 initialization commands use the selected runtime.
 
 Published Helm charts pin the default Bun backend and Node frontend digests. To select Node, override
@@ -92,24 +92,32 @@ For Compose, copy the example environment. Set different private `ADMIN_TOKEN` a
 ```sh
 cp .env.example .env
 # Edit .env. Generate each token separately with: openssl rand -hex 32
-docker compose up --build -d --wait
+docker compose up -d --wait
 ```
+
+Compose pulls the `latest` backend and frontend images. To update, run `docker compose pull`, then `docker compose up -d --wait`.
 
 Compose stores SQLite in its `data` volume and files in its `objects` volume, binding the frontend to localhost:3000.
 The frontend shares only the object volume. It receives no database or administrator credentials.
 `docker compose down` preserves that volume. The `--volumes` option removes its data.
 Set `CAELESTIS_HTTP_PORT` or `CAELESTIS_BIND_ADDRESS` in `.env` to change the host binding.
 The container listens on port 3000 regardless of the host port.
-Set `CAELESTIS_BACKEND_IMAGE` and `CAELESTIS_FRONTEND_IMAGE` to published references, then use `docker compose pull` and `docker compose up -d --no-build --wait`.
+Set `CAELESTIS_BACKEND_IMAGE` and `CAELESTIS_FRONTEND_IMAGE` to pin other published references.
 Other adapter settings in `.env` follow the configuration table below. Mount certificate files separately when using a private PostgreSQL CA.
 
-Build from a checkout with Docker:
+Build from a checkout with Docker, then point `.env` at the local tags:
 
 ```sh
 docker build --target backend --build-arg CAELESTIS_BUILD_ID="$(git rev-parse HEAD)" -t miacx/caelestis-backend:local .
 docker build --target frontend --build-arg CAELESTIS_BUILD_ID="$(git rev-parse HEAD)" -t miacx/caelestis-frontend:local .
-docker compose up -d --no-build --wait
 ```
+
+```dotenv
+CAELESTIS_BACKEND_IMAGE=miacx/caelestis-backend:local
+CAELESTIS_FRONTEND_IMAGE=miacx/caelestis-frontend:local
+```
+
+Then run `docker compose up -d --wait`.
 
 Create `.env` with a private `ADMIN_TOKEN`, `SERVER_NAME`, and the current `SEASON`.
 Generate the admin token with `openssl rand -hex 32`. Keep the file private and outside Git.
@@ -166,11 +174,11 @@ Run these commands from the repository root. Set the required passwords in `.env
 | MariaDB + local S3 | `-f compose.yaml -f deploy/compose/mariadb.yaml -f deploy/compose/s3.yaml` | Both passwords |
 | Existing CNPG + filesystem | `-f compose.yaml -f deploy/compose/cnpg.yaml` | `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PG_TLS_CA_FILE` |
 
-Append `up --build -d --wait` to start. Use the same `-f` options for subsequent commands, including `down`.
+Append `up -d --wait` to start. Use the same `-f` options for subsequent commands, including `down`.
 For example:
 
 ```sh
-docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml up --build -d --wait
+docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml up -d --wait
 ```
 
 The S3 example provisions a dedicated local [RustFS](https://github.com/rustfs/rustfs) bucket. It uses its root credentials for convenience in this local stack.
@@ -227,9 +235,9 @@ COMPOSE_PROJECT_NAME=caelestis-local
 COMPOSE_FILE=compose.yaml:deploy/compose/postgres.yaml:deploy/compose/s3.yaml:deploy/compose/cloudflared.yaml
 ```
 
-1. Run `docker compose up --build -d --wait`.
+1. Run `docker compose up -d --wait`.
 2. Run `docker compose logs cloudflared` and copy the `https://….trycloudflare.com` URL.
-3. Set `ORIGIN` to that URL in `.env`, then run `docker compose up -d --no-deps frontend`.
+3. Set `ORIGIN` to that URL in `.env`, then run `docker compose up -d --no-deps --pull never frontend`, which restarts it on the image it already has.
 4. Open that URL. Connect the userscript to the same URL with `/backend` appended, using a token from this test server.
 
 The URL changes when the tunnel restarts. Repeat steps 2 and 3 after that happens.

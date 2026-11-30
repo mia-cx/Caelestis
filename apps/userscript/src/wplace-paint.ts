@@ -5,6 +5,8 @@ import { frameQueue } from './frame-queue.js'
 import { notifyListeners } from './listeners.js'
 import { simulatedInputAllowed } from './simulated-input.js'
 import {
+  arenaCommitButton,
+  arenaOpenButton,
   paintDrawer,
   paintDrawerCloseButton,
   paintDrawerCommitButton,
@@ -19,7 +21,8 @@ import {
  * Wplace's paint state, and the actions that drive its paint drawer.
  *
  * The drawer existing *is* the signal that painting has started: Wplace's swatches are only in the
- * document while it is open. Both facts change without navigation (Svelte mounts and unmounts the
+ * document while it is open. The territory event's Paint panel has no swatches, so its own commit
+ * button counts as open too. Both facts change without navigation (Svelte mounts and unmounts the
  * drawer, and selecting a colour rewrites one class), so a MutationObserver watches for them. This
  * is the only module that tracks them; everything else reads `isPaintOpen` and `selectedColour`.
  */
@@ -89,33 +92,47 @@ export const undoPaintDraft = (): boolean => movePaintHistory('undo')
 /** Redo the most recently undone draft pixel, if Wplace currently has one. */
 export const redoPaintDraft = (): boolean => movePaintHistory('redo')
 
-/**
- * Open Wplace's paint mode, or submit through the drawer's own Paint button when it is already
- * open. Wplace flags a simulated click on that button (`UntrustedPaintSubmit`), so an open drawer
- * is left alone unless the `paint-commit` switch allows it. A mounted palette whose controls cannot
- * be identified must not fall through to an unrelated action elsewhere on the page.
- */
-export const performPaintAction = (): boolean => {
-  const root = activePaintRoot()
-  if (paintPaletteSwatches(root).length > 0) {
-    if (!simulatedInputAllowed('paint-commit')) return false
-    const drawer = paintDrawer(root)
-    return clickEnabled(drawer === null ? null : paintDrawerCommitButton(drawer))
-  }
-  const button = paintOpenButton(root)
+/** Wplace flags a simulated click on a commit button (`UntrustedPaintSubmit`), so its switch gates it. */
+const commitPaint = (button: HTMLButtonElement | null): boolean =>
+  simulatedInputAllowed('paint-commit') && clickEnabled(button)
+
+const clickOpen = (button: HTMLButtonElement | null): boolean => {
   button?.click()
   return button !== null
 }
 
 /**
- * Submit the open world draft through the drawer's Paint button, for a capture run's slot. Never
- * an alliance editor's draft, which has nothing to do with the run. The caller checks the
- * `capture-paint` switch; Wplace flags the click as `UntrustedPaintSubmit`.
+ * Open Wplace's paint mode, or submit through the open drawer's or event panel's own Paint button.
+ * A mounted palette whose controls cannot be identified must not fall through to an unrelated
+ * action elsewhere on the page.
  */
-export const submitWorldPaintDraft = (): boolean => {
-  if (activeAllianceDialog() !== null) return false
+export const performPaintAction = (): boolean => {
+  const root = activePaintRoot()
+  if (paintPaletteSwatches(root).length > 0) {
+    const drawer = paintDrawer(root)
+    return commitPaint(drawer === null ? null : paintDrawerCommitButton(drawer))
+  }
+  const arenaCommit = arenaCommitButton(root, 'paint')
+  if (arenaCommit !== null) return commitPaint(arenaCommit)
+  return clickOpen(paintOpenButton(root))
+}
+
+/** Open the territory event's Swap shade, or submit the open swap through its own button. */
+export const performShadeSwapAction = (): boolean => {
+  const root = activePaintRoot()
+  const commit = arenaCommitButton(root, 'territory_shade_swap')
+  if (commit !== null) return commitPaint(commit)
+  return clickOpen(arenaOpenButton(root, 'territory_shade_swap'))
+}
+
+/**
+ * The Paint button that submits the open world draft: the drawer's, or the territory event
+ * panel's own. Never an alliance editor's, whose draft is not the world's.
+ */
+export const worldPaintCommitButton = (): HTMLButtonElement | null => {
+  if (activeAllianceDialog() !== null) return null
   const drawer = paintDrawer(document)
-  return clickEnabled(drawer === null ? null : paintDrawerCommitButton(drawer))
+  return drawer === null ? arenaCommitButton(document, 'paint') : paintDrawerCommitButton(drawer)
 }
 
 /** Discard the current native Wplace draft, leaving unrelated Escape handling alone when closed. */
@@ -129,7 +146,9 @@ const sameElements = (left: readonly Element[], right: readonly Element[]): bool
 
 const read = (): void => {
   const next = currentPaintSwatches()
-  const nextOpen = next.length > 0
+  // The territory event's Paint panel drafts like the drawer but has no palette; its commit
+  // button beside Cancel is what shows it open.
+  const nextOpen = next.length > 0 || arenaCommitButton(document, 'paint') !== null
   const nextSelected = readSelectedColour(next)
   const remounted = !sameElements(swatches, next)
   const changed = nextOpen !== open || nextSelected !== selected

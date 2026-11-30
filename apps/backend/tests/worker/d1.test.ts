@@ -8,6 +8,7 @@ import {
   leaderboardContractExpected,
   nodeTemplateContractExpected,
   regionRenewalContractExpected,
+  serverBanContractExpected,
 } from '../support/sql-contract.js'
 
 const migrationDirectory = join(dirname(fileURLToPath(import.meta.url)), '../../migrations')
@@ -63,6 +64,7 @@ describe('D1 relational adapter contract', () => {
       nodeTemplate: nodeTemplateContractExpected,
       leaderboard: leaderboardContractExpected,
       regionRenewal: regionRenewalContractExpected,
+      serverBans: serverBanContractExpected,
     })
   })
 })

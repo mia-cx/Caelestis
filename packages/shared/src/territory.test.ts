@@ -3,7 +3,10 @@ import {
   type ArenaPixel,
   arenaToWorld,
   borderBoxPlanner,
+  CAPTURE_ANCHOR_INSET,
+  CAPTURE_PLAN_MODES,
   type CapturePlan,
+  type CapturePlanMode,
   chamferWall,
   NO_TEAM,
   pairLines,
@@ -54,6 +57,19 @@ const greenWhere = (size: number, own: (x: number, y: number) => boolean): Terri
   return { size, owner }
 }
 
+/**
+ * Each guard's zone is the team's own cells, starting beside the first pixel its anchor's painter
+ * places: past the recess, in line 1 for anchor A and line 2 for anchor B.
+ */
+const expectZonesBesideAnchors = (map: TerritoryMap, plan: CapturePlan): void => {
+  plan.guardZones.forEach((zone, k) => {
+    const start = plan.lines[k % 2]?.[CAPTURE_ANCHOR_INSET] as ArenaPixel
+    const first = zone[0] as ArenaPixel
+    expect(Math.abs(first.x - start.x) + Math.abs(first.y - start.y)).toBe(1)
+    for (const { x, y } of zone) expect(map.owner[y * map.size + x]).toBe(GREEN)
+  })
+}
+
 describe('borderBoxPlanner', () => {
   it("starts each guard's zone on the team's cells beside the anchor, also at a stepped border", () => {
     // Green's top border steps between y 60 and y 50 every ten columns.
@@ -72,21 +88,96 @@ describe('borderBoxPlanner', () => {
     const [plan] = borderBoxPlanner({ map, team: GREEN, painters: 2, guards: 2, charges: 60 })
     if (plan === undefined) throw new Error('Expected a plan')
     const outcome = simulateCapture(map, GREEN, plan)
-    expect(outcome).toMatchObject({ painted: 120, refused: 0 })
+    // The whole budget, both ends' recesses held already.
+    expect(plan.lines.flat()).toHaveLength(120)
+    expect(outcome).toMatchObject({ painted: 120 - 2 * CAPTURE_ANCHOR_INSET, refused: 0 })
     // Legs that end on one line put both anchors on one row or column; these share neither.
-    const [a, b] = plan.lines.map((line) => line[0] as ArenaPixel)
+    const [a, b] = plan.lines.map((line) => line[CAPTURE_ANCHOR_INSET] as ArenaPixel)
     if (a === undefined || b === undefined) throw new Error('Expected two lines')
     expect(a.x === b.x || a.y === b.y).toBe(false)
     // A box with equal legs L and far side W, 2L + W = budget, wins at most budget² / 8 plus its
-    // own pixels: 16 per pixel here.
-    expect(outcome.gained / outcome.painted).toBeGreaterThan(120 / 8 + 1)
-    // Each guard's zone starts on the team's cell beside its anchor.
+    // own pixels: 15 per pixel here.
+    expect(outcome.gained / outcome.painted).toBeGreaterThan(114 / 8 + 1)
+    expectZonesBesideAnchors(map, plan)
+  })
+
+  it('reaches into the territory at each anchor, so a cut there is the anchor painter’s to repaint', () => {
+    const map = greenWhere(200, (_, y) => y >= 100)
+    const [plan] = borderBoxPlanner({ map, team: GREEN, painters: 2, guards: 0, charges: 60 })
+    if (plan === undefined) throw new Error('Expected a plan')
+    const [lineA] = plan.lines
+    if (lineA === undefined) throw new Error('Expected a line')
+    for (const { x, y } of lineA.slice(0, CAPTURE_ANCHOR_INSET))
+      expect(map.owner[y * 200 + x]).toBe(GREEN)
+    // An enemy takes the border pixel the first pixel painted from anchor A was to touch.
+    const cut = lineA[CAPTURE_ANCHOR_INSET - 1] as ArenaPixel
+    const bitten = { size: 200, owner: map.owner.slice() }
+    bitten.owner[cut.y * 200 + cut.x] = NO_TEAM
+    // Without the recess, that pixel touches nothing; with it, the painter paints the cut back first.
+    const bare = { lines: [lineA.slice(CAPTURE_ANCHOR_INSET, CAPTURE_ANCHOR_INSET + 1)] }
+    expect(simulateCapture(bitten, GREEN, bare).refused).toBe(1)
+    expect(simulateCapture(bitten, GREEN, plan)).toMatchObject({ refused: 0 })
+    expect(simulateCapture(bitten, GREEN, plan).gained).toBeGreaterThan(0)
+  })
+
+  it.each([0, 8])(
+    'reaches %i cells in at each anchor and pays for them from the budget',
+    (inset) => {
+      const map = greenWhere(200, (x, y) => y >= (x < 100 ? 70 : 120))
+      const [plan] = borderBoxPlanner({
+        map,
+        team: GREEN,
+        painters: 2,
+        guards: 0,
+        charges: 60,
+        inset,
+      })
+      if (plan === undefined) throw new Error('Expected a plan')
+      const green = ({ x, y }: ArenaPixel) => map.owner[y * 200 + x] === GREEN
+      // Each first line starts with exactly `inset` of Green's cells, then paints.
+      for (const line of plan.lines.slice(0, 2)) {
+        expect(line.slice(0, inset).every(green)).toBe(true)
+        expect(green(line[inset] as ArenaPixel)).toBe(false)
+      }
+      expect(simulateCapture(map, GREEN, plan)).toMatchObject({
+        painted: 120 - 2 * inset,
+        refused: 0,
+      })
+    },
+  )
+
+  it('gives each of many guards their own zone, alternating between the anchors', () => {
+    const map = greenWhere(200, (x, y) => y >= (x < 100 ? 70 : 120))
+    const [plan] = borderBoxPlanner({ map, team: GREEN, painters: 2, guards: 5, charges: 60 })
+    if (plan === undefined) throw new Error('Expected a plan')
+    const anchors = plan.lines.map((line) => line[0] as ArenaPixel)
+    const near = (pixel: ArenaPixel, anchor: ArenaPixel | undefined) =>
+      anchor === undefined ? Infinity : Math.abs(pixel.x - anchor.x) + Math.abs(pixel.y - anchor.y)
+    expect(plan.guardZones).toHaveLength(5)
+    const cells = plan.guardZones.flat().map(({ x, y }) => y * 200 + x)
+    expect(new Set(cells).size).toBe(cells.length)
     plan.guardZones.forEach((zone, k) => {
-      const anchor = k === 0 ? a : b
-      const first = zone[0] as ArenaPixel
-      expect(Math.abs(first.x - anchor.x) + Math.abs(first.y - anchor.y)).toBe(1)
-      for (const { x, y } of zone) expect(map.owner[y * 200 + x]).toBe(GREEN)
+      expect(zone.length).toBeGreaterThan(0)
+      expect(zone.length).toBeLessThanOrEqual(60)
+      // Guards 0, 2 and 4 hold anchor A; 1 and 3 hold B.
+      const [own, other] = k % 2 === 0 ? anchors : [...anchors].reverse()
+      for (const pixel of zone) {
+        expect(map.owner[pixel.y * 200 + pixel.x]).toBe(GREEN)
+        expect(near(pixel, own)).toBeLessThan(near(pixel, other))
+      }
     })
+  })
+
+  it('gives both anchors guard cells where their strips share a short flat front', () => {
+    const map = greenWhere(200, (_, y) => y >= 100)
+    const [plan] = borderBoxPlanner({ map, team: GREEN, painters: 2, guards: 16, charges: 30 })
+    if (plan === undefined) throw new Error('Expected a plan')
+    const anchorCells = (side: 0 | 1) =>
+      plan.guardZones.filter((_, k) => k % 2 === side).flat().length
+    expect(anchorCells(0)).toBeGreaterThan(0)
+    expect(anchorCells(1)).toBeGreaterThan(0)
+    const cells = plan.guardZones.flat().map(({ x, y }) => y * 200 + x)
+    expect(new Set(cells).size).toBe(cells.length)
   })
 
   it('keeps the whole wall within the budget when a chamfer would cost more', () => {
@@ -136,9 +227,12 @@ describe('borderBoxPlanner', () => {
     for (const x of [15, 17]) map.owner[(SIZE - 1) * SIZE + x] = GREEN
     const [plan] = borderBoxPlanner({ map, team: GREEN, painters: 2, guards: 0, charges: 15 })
     if (plan === undefined) throw new Error('Expected a plan')
-    const cells = plan.lines.flat()
-    expect(cells.some(({ y }) => y === SIZE - 1)).toBe(true)
-    for (const { x, y } of cells) expect(map.owner[y * SIZE + x]).not.toBe(GREEN)
+    expect(plan.lines.flat().some(({ y }) => y === SIZE - 1)).toBe(true)
+    // The specks are not painted again: past the anchors' recesses, every cell is still to paint.
+    plan.lines.forEach((line, k) => {
+      for (const { x, y } of line.slice(k < 2 ? CAPTURE_ANCHOR_INSET : 0))
+        expect(map.owner[y * SIZE + x]).not.toBe(GREEN)
+    })
     expect(simulateCapture(map, GREEN, plan).refused).toBe(0)
   })
 
@@ -258,8 +352,8 @@ describe('borderBoxPlanner', () => {
     ])
     const [plan] = borderBoxPlanner({ map, team: GREEN, painters: 4, guards: 0, charges: 60 })
     if (plan === undefined) throw new Error('Expected a plan')
-    // A wall facing another way encloses 8,781 here; one found first encloses less.
-    expect(simulateCapture(map, GREEN, plan).gained).toBeGreaterThanOrEqual(8781)
+    // A wall facing another way encloses 8,581 here; one found first encloses 5,683.
+    expect(simulateCapture(map, GREEN, plan).gained).toBeGreaterThanOrEqual(8581)
   })
 
   it('still proposes a wall whose overlapping rival loses to a wall on another facing', () => {
@@ -313,26 +407,165 @@ describe('borderBoxPlanner', () => {
     const outcome = simulateCapture(map, GREEN, plan)
     expect(outcome.refused).toBe(0)
     // Filled in round order, a weaker wall took the last fill and gained only 5,160.
-    expect(outcome.gained).toBeGreaterThanOrEqual(17263)
+    expect(outcome.gained).toBeGreaterThanOrEqual(17195)
   })
 
   it("starts each guard's zone beside the first pixel its painter places, on a slope", () => {
     const map = greenWhere(200, (x, y) => y >= 25 + x)
     const plans = borderBoxPlanner({ map, team: GREEN, painters: 2, guards: 2, charges: 60 })
     expect(plans.length).toBeGreaterThan(0)
-    for (const plan of plans)
-      plan.guardZones.forEach((zone, k) => {
-        const start = plan.lines[k]?.[0] as ArenaPixel
-        const first = zone[0] as ArenaPixel
-        expect(Math.abs(first.x - start.x) + Math.abs(first.y - start.y)).toBe(1)
-        for (const { x, y } of zone) expect(map.owner[y * 200 + x]).toBe(GREEN)
-      })
+    for (const plan of plans) expectZonesBesideAnchors(map, plan)
   })
 
   it('returns nothing when the budget cannot close any box', () => {
     expect(
       borderBoxPlanner({ map: quadrantMap(), team: GREEN, painters: 1, guards: 0, charges: 2 }),
     ).toEqual([])
+  })
+})
+
+describe('borderBoxPlanner modes', () => {
+  // Green's straight top border at y 100, open ground in front of it.
+  const map = greenWhere(200, (_, y) => y >= 100)
+  const request = { map, team: GREEN, painters: 6, guards: 0, charges: 60 } as const
+  const best = (mode: CapturePlanMode): CapturePlan => {
+    const [plan] = borderBoxPlanner({ ...request, mode })
+    if (plan === undefined) throw new Error(`Expected a ${mode} plan`)
+    return plan
+  }
+
+  /** The least the plan keeps when an enemy takes any one pixel of its far side before it closes. */
+  const keptAfterOneCut = (plan: CapturePlan): number => {
+    const far = Math.min(...plan.wall.map(({ y }) => y))
+    const farSide = plan.wall.filter(({ y }) => y === far)
+    expect(farSide.length).toBeGreaterThan(0)
+    return Math.min(...farSide.map((cut) => simulateCapture(map, GREEN, plan, [cut]).gained))
+  }
+
+  it('gains at least as much with max capture as balanced, from the same budget', () => {
+    const max = simulateCapture(map, GREEN, best('max-capture'))
+    const balanced = simulateCapture(map, GREEN, best('balanced'))
+    expect(max.refused).toBe(0)
+    expect(max.gained).toBeGreaterThanOrEqual(balanced.gained)
+    expect(max.painted).toBeLessThanOrEqual(6 * 60)
+  })
+
+  it('keeps more territory with safe than balanced when one cut opens the far side', () => {
+    const safe = best('safe')
+    const balanced = best('balanced')
+    const painted = simulateCapture(map, GREEN, safe)
+    expect(painted.refused).toBe(0)
+    expect(painted.painted).toBeLessThanOrEqual(6 * 60)
+    // A cut anywhere on balanced's far side opens the whole claim; safe loses at most two sections.
+    expect(keptAfterOneCut(safe)).toBeGreaterThan(keptAfterOneCut(balanced) * 4)
+  })
+
+  /**
+   * Every safe plan around `focus` keeps at least a quarter of its enclosed ground whichever one
+   * pixel an enemy cuts before it closes.
+   */
+  const expectEveryCutLeavesGround = (map: TerritoryMap, focus: ArenaPixel, painters = 1) => {
+    const plans = borderBoxPlanner({
+      map,
+      team: GREEN,
+      painters,
+      guards: 0,
+      charges: 60,
+      focus,
+      mode: 'safe',
+    })
+    for (const plan of plans) {
+      const { painted, gained } = simulateCapture(map, GREEN, plan)
+      const toPaint = plan.wall.filter(({ x, y }) => map.owner[y * map.size + x] !== GREEN)
+      // What stays enclosed beyond the wall, which loses the one cut pixel.
+      const kept = toPaint.map(
+        (cut) => simulateCapture(map, GREEN, plan, [cut]).gained - (painted - 1),
+      )
+      expect(Math.min(...kept)).toBeGreaterThanOrEqual((gained - painted) / 4)
+    }
+    return plans
+  }
+
+  it('checks every safe wall it could propose, finding one that ranks twentieth in a notch', () => {
+    // A notch eleven columns wide and 61 deep in Green's border: the first safe wall that
+    // survives every single cut comes twentieth by enclosure.
+    const notch = greenWhere(150, (x, y) => y >= (x >= 88 && x <= 98 ? 131 : 70))
+    expect(expectEveryCutLeavesGround(notch, { x: 98, y: 103 }, 2).length).toBeGreaterThan(0)
+  })
+
+  it('tries narrower safe walls when every wall of the usual widths fails the cut check', () => {
+    // A spur of Green's and a deep notch near the focus: walls of the usual widths close but
+    // one cut opens them, and a narrow wall beside the spur survives.
+    const start = (x: number) => (x >= 26 && x <= 33 ? 1 : x === 41 ? 35 : 7)
+    const notched = greenWhere(60, (x, y) => y >= start(x))
+    const plans = expectEveryCutLeavesGround(notched, { x: 25, y: 2 })
+    expect(plans.length).toBeGreaterThan(0)
+  })
+
+  it('measures the quarter against the whole claim, a sealed pocket past the wall’s box included', () => {
+    // A chamber under Green's border, joined to the open ground by a three-pixel channel: a wall
+    // across the channel's mouth seals the chamber too, so a cut there loses far more than the
+    // ground near the wall.
+    const chamber = greenWhere(300, (_, y) => y >= 120)
+    const give = (x0: number, x1: number, y0: number, y1: number, owner: number) => {
+      for (let y = y0; y <= y1; y++)
+        for (let x = x0; x <= x1; x++) chamber.owner[y * 300 + x] = owner
+    }
+    give(4, 200, 132, 172, NO_TEAM)
+    give(12, 14, 120, 132, NO_TEAM)
+    give(12, 14, 135, 172, GREEN)
+    expect(expectEveryCutLeavesGround(chamber, { x: 12, y: 114 }, 2).length).toBeGreaterThan(0)
+  })
+
+  it('proposes no safe wall whose worst cut keeps under a quarter of the claim', () => {
+    // A deep pocket under one stretch of Green's border makes one section far larger than the
+    // others: a cut beside it opens most of the claim, though a sliver stays.
+    const pocket = greenWhere(200, (x, y) => y >= (x >= 60 && x < 80 ? 190 : 96))
+    expectEveryCutLeavesGround(pocket, { x: 62, y: 93 }, 3)
+  })
+
+  it('proposes no safe wall that one cut loses whole, in an inlet too narrow to split', () => {
+    const inlet = greenWhere(60, (x, y) => y >= (x >= 28 && x <= 30 ? 13 : 1))
+    expectEveryCutLeavesGround(inlet, { x: 29, y: 6 })
+  })
+
+  it('proposes no safe wall that one cut loses whole, where two inlets meet at one pixel', () => {
+    // Two narrow inlets either side of a one-pixel spur of Green's, with Blue along the top
+    // edge: the far side caps the spur, so a cut there opens both inlets at once.
+    const depth = (x: number) =>
+      x === 29 ? 2 : x >= 27 && x <= 32 ? 21 : x >= 22 && x <= 36 ? 9 : 25
+    const inlets = greenWhere(60, (x, y) => y >= depth(x))
+    for (let x = 0; x <= 29; x++) inlets.owner[x] = 0
+    expectEveryCutLeavesGround(inlets, { x: 28, y: 11 })
+  })
+
+  it('finds a wall on a frontage narrower than the budget, in every mode', () => {
+    // Green holds a 90 px wide corner of the full arena; 16 painters could pay for a far wider wall.
+    const corner = greenWhere(2000, (x, y) => x >= 1910 && y >= 1890)
+    const focus = { x: 1970, y: 1870 }
+    for (const mode of CAPTURE_PLAN_MODES) {
+      const [plan] = borderBoxPlanner({
+        map: corner,
+        team: GREEN,
+        painters: 16,
+        guards: 0,
+        charges: 60,
+        focus,
+        mode,
+      })
+      if (plan === undefined) throw new Error(`Expected a ${mode} plan`)
+      const outcome = simulateCapture(corner, GREEN, plan)
+      expect(outcome.refused).toBe(0)
+      expect(outcome.map.owner[focus.y * 2000 + focus.x]).toBe(GREEN)
+    }
+  })
+
+  it('paints a safe wall in order however the lobby cuts it into legs', () => {
+    const { wall } = best('safe')
+    for (const legs of [1, 2, 3, 6, 9]) {
+      const lines = pairLines(wall, legs, wall.length)
+      expect(simulateCapture(map, GREEN, { lines }).refused).toBe(0)
+    }
   })
 })
 

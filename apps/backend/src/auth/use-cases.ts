@@ -1,4 +1,4 @@
-import type { Scope, TerritoryTeam } from '@caelestis/shared'
+import type { Scope } from '@caelestis/shared'
 import { isSha256Hex, millis, parseWholeNumber } from '@caelestis/shared'
 import { Effect } from 'effect'
 import { SqlStoreService, StatusReadModelService } from '../runtime/backend-runtime.js'
@@ -18,13 +18,7 @@ import { hashToken, mintToken } from './tokens.js'
  */
 const TOKEN_PAGE_SIZE = 50
 
-/**
- * Mint a token. The response is the only time its plaintext exists outside the caller's hands.
- *
- * An `event_runner` token is minted as a one-use invite: whoever is handed it trades it through
- * {@link exchangeInvite} for a token only their browser holds, so the shared secret stops working
- * the moment it is used.
- */
+/** Mint a token. The response is the only time its plaintext exists outside the caller's hands. */
 export const mintAccessToken = (input: {
   readonly label: string
   readonly scope: Scope
@@ -40,19 +34,19 @@ export const mintAccessToken = (input: {
       scope: input.scope,
       createdWithToken: input.createdWithToken,
       createdAt: millis(Date.now()),
-      ...(input.scope === 'event_runner' ? { invite: true } : {}),
     }
     yield* storage('insertAccessToken', () => sql.insertAccessToken(record))
     return { token, ...record }
   })
 
 /**
- * Trade the presented invite for a fresh token with the same label and scope, once. The invite
+ * Trade the presented invite for a fresh token with the same label and scope, once. Only backend
+ * 1.6.0 minted invites, as `event_runner` tokens; this keeps those still unredeemed working until a
+ * later release drops the scope (#984). The invite
  * stops existing in the same write, so a second exchange finds nothing and is asked to
- * authenticate. A credential that is not an invite is refused and keeps working. A `team` binds
- * the fresh token to the redeemer's event team in the same write.
+ * authenticate. A credential that is not an invite is refused and keeps working.
  */
-export const exchangeInvite = (presented: string | null, team: TerritoryTeam | undefined) =>
+export const exchangeInvite = (presented: string | null) =>
   Effect.gen(function* () {
     if (presented === null) return yield* Effect.fail(new UnauthorizedError())
     const sql = yield* SqlStoreService
@@ -60,11 +54,7 @@ export const exchangeInvite = (presented: string | null, team: TerritoryTeam | u
     const token = mintToken()
     const tokenHash = yield* Effect.promise(() => hashToken(token))
     const redeemed = yield* storage('redeemInvite', () =>
-      sql.redeemInvite(inviteHash, {
-        tokenHash,
-        createdAt: millis(Date.now()),
-        ...(team === undefined ? {} : { team }),
-      }),
+      sql.redeemInvite(inviteHash, { tokenHash, createdAt: millis(Date.now()) }),
     )
     if (redeemed) return { token }
     const held = yield* storage('readAccessToken', () => sql.readAccessToken(inviteHash))
