@@ -90,6 +90,7 @@ import {
   sessionDrafts,
   setPresenceTeam,
   syncCaptureClock,
+  useLobbyServer,
 } from './presence-client.js'
 import { presenceCss } from './presence-colour.js'
 import { hasServerAdminToken, serverLabel } from './server-connections.js'
@@ -1988,7 +1989,11 @@ const render = (): void => {
     disarmLeft(true)
     watchAnchor(null, null, -1)
   }
-  const next = territoryEventLive(Date.now()) ? model(active()) : null
+  const view = active()
+  // Presence goes to the lobby this tab uses, should a reconnect leave it in two. Every presence
+  // change and tick ends here, after a clock sync or an armed slot has settled which one it is.
+  useLobbyServer(view?.run == null ? null : view.server.url)
+  const next = territoryEventLive(Date.now()) ? model(view) : null
   if (next === null || accountIdentity() === null) {
     removeElement()
     if (timer !== null) clearInterval(timer)

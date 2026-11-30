@@ -388,11 +388,31 @@ describe('a countdown a reconnecting server hands back', () => {
 
   it("leaves the lobby joined meanwhile be once this painter's slot has passed on its server's clock", async () => {
     // A second past on North's clock is five seconds ahead on a tab six seconds behind it.
-    const { south, sync } = await restore(-1_000, -TAB_AHEAD_MS)
+    const { south, back, sync } = await restore(-1_000, -TAB_AHEAD_MS)
     expect(lobbyEvents(south).map(({ type }) => type)).not.toContain('capture-leave')
     await sync()
     expect(card()?.model).toMatchObject({ phase: 'gathering', server: 'South' })
     expect(lobbyEvents(south).map(({ type }) => type)).not.toContain('capture-leave')
+    // In both lobbies, the tab publishes where it looks and drafts to the one it uses alone.
+    const { setPresenceDraft, setPresenceViewport } = await import('../src/presence-client.js')
+    const viewport = { x: 7, y: 7, w: 10, h: 10 }
+    const draft = { rect: { x: 7, y: 7, w: 1, h: 1 }, pixels: 1 }
+    setPresenceViewport(viewport)
+    setPresenceDraft(draft)
+    await vi.advanceTimersByTimeAsync(5_000)
+    const updates = (socket: FakeWebSocket) =>
+      socket.sent
+        .map((data) => JSON.parse(data) as { type: string; viewport?: unknown; draft?: unknown })
+        .filter(({ type }) => type === 'presence-update')
+    expect(updates(south)).toContainEqual(expect.objectContaining({ viewport }))
+    expect(updates(south)).toContainEqual(expect.objectContaining({ draft }))
+    expect(
+      updates(back)
+        .filter((update) => 'viewport' in update)
+        .at(-1)?.viewport,
+    ).toBeNull()
+    expect(updates(back)).not.toContainEqual(expect.objectContaining({ viewport }))
+    expect(updates(back)).not.toContainEqual(expect.objectContaining({ draft }))
   })
 })
 
@@ -615,5 +635,41 @@ describe('slots in countdowns on two servers', () => {
     await receive(south, [])
     await vi.advanceTimersByTimeAsync(SLOT_IN_MS + 1_000)
     expect(armed()).toEqual([{ slotIn: SLOT_IN_MS, silenced: true }])
+  })
+})
+
+describe('presence while in a lobby', () => {
+  /** The viewports a socket published, in order. */
+  const viewports = (socket: FakeWebSocket) =>
+    socket.sent
+      .map((data) => JSON.parse(data) as { type: string; viewport?: unknown })
+      .filter((event) => event.type === 'presence-update' && 'viewport' in event)
+      .map(({ viewport }) => viewport)
+  const at = (x: number) => ({ x, y: 0, w: 10, h: 10 })
+
+  it("shares where this tab looks with its lobby's server alone, and with every server once out", async () => {
+    const { presence, north, south } = await load()
+    const look = async (x: number) => {
+      presence.setPresenceViewport(at(x))
+      await vi.advanceTimersByTimeAsync(5_000)
+    }
+    await look(1)
+    expect(viewports(south).at(-1)).toEqual(at(1))
+    // In a lobby on North: South loses the viewport and hears no later one.
+    await receive(north, [
+      lobbyOf(northLobby.id, beaOnNorth, [{ sessionId: SELF_SESSION, painter, drafted: 0 }]),
+    ])
+    await look(2)
+    expect(viewports(north).at(-1)).toEqual(at(2))
+    expect(viewports(south).at(-1)).toBeNull()
+    expect(viewports(south)).not.toContainEqual(at(2))
+    // Watching a lobby keeps it on North too.
+    await receive(north, [{ ...northLobby, watching: [{ sessionId: SELF_SESSION, painter }] }])
+    await look(3)
+    expect(viewports(south)).not.toContainEqual(at(3))
+    // Out of the lobby, South hears it again.
+    await receive(north, [northLobby])
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(viewports(south).at(-1)).toEqual(at(3))
   })
 })
