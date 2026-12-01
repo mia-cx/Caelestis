@@ -1,5 +1,15 @@
 # @caelestis/backend
 
+## 1.14.0
+
+### Minor Changes
+
+- 3eeb3b5: A new version of a server template can be any size, so artwork can grow or shrink at its edges, and Replace offers every Local template on the same surface.
+
+### Patch Changes
+
+- 815c64e: Server templates with a transparent edge can be moved and copied again, instead of every Apply being refused.
+
 ## 1.13.0
 
 ### Minor Changes
