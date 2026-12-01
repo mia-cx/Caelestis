@@ -1,7 +1,8 @@
-name: Docs staging
+name: Staging
 
-# Every push to main deploys main's docs to staging.docs.caelest.is, and the Wplace modding guide
-# to staging.build.wikiplace.live. Production docs deploy with each release (deploy.yml).
+# Every push to main deploys main's frontend and backend to staging.caelest.is, its docs to
+# staging.docs.caelest.is, and the Wplace modding guide to staging.build.wikiplace.live.
+# Production deploys with each release (deploy.yml).
 on:
   push:
     branches:
@@ -13,7 +14,7 @@ permissions:
 
 # Keyed by branch, so a skipped manual run on another branch never cancels a main deploy.
 concurrency:
-  group: docs-staging-${{ github.ref }}
+  group: staging-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -94,3 +95,48 @@ jobs:
 
       - name: Deploy the guide to staging
         run: pnpm --dir apps/docs exec wrangler deploy --config .svartz/vaults/wplace/wrangler.staging.json
+
+  apps:
+    name: Deploy frontend and backend to staging
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 492214885e7a580ccc1d141dfdb4dc5f
+      CAELESTIS_BUILD_ID: ${{ github.sha }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend and backend
+        run: pnpm --filter '@caelestis/backend...' --filter '@caelestis/frontend...' build
+
+      - name: Apply backend database migrations
+        run: pnpm --dir apps/backend exec wrangler d1 migrations apply DB --remote --env staging
+
+      # Same order as production (deploy.yml): the frontend works against the old backend.
+      - name: Deploy frontend
+        run: pnpm --dir apps/frontend exec wrangler deploy --env staging
+
+      - name: Deploy backend
+        run: |
+          userscript_versions_json="$(node .github/scripts/userscript-metric-versions.mjs)"
+          pnpm --dir apps/backend exec wrangler deploy --env staging \
+            --define "__CAELESTIS_DEPLOYMENT_VERSION__:\"$CAELESTIS_BUILD_ID\"" \
+            --define "__CAELESTIS_BACKEND_VERSION__:\"$(node -p "require('./apps/backend/package.json').version")\"" \
+            --define "__CAELESTIS_USERSCRIPT_VERSIONS__:$userscript_versions_json"

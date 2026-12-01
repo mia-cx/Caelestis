@@ -29,6 +29,8 @@ export const handle: Handle = ({ event, resolve }) => {
   // The custom Node server attaches its config to the request. Workers expose bindings as `env`.
   const node = event.platform?.req.caelestis
   event.locals.backendEnvironment = node?.env ?? env
+  const robots = event.locals.backendEnvironment.X_ROBOTS_TAG
+  if (robots) event.setHeaders({ 'x-robots-tag': robots })
   event.locals.objectStorage =
     node?.objectStorage ??
     (env.SOCIAL_IMAGES === undefined ? undefined : new R2ObjectStorage(env.SOCIAL_IMAGES))

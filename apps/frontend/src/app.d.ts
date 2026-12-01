@@ -25,6 +25,8 @@ declare global {
       CAELESTIS_READ_TOKEN?: string
       CAELESTIS_SERVER?: string
       SOCIAL_IMAGES?: R2Binding
+      /** Sent as every page's `X-Robots-Tag`, so staging stays out of search results. */
+      X_ROBOTS_TAG?: string
     }
   }
 }

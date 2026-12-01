@@ -121,3 +121,51 @@ max_retries = 3
 [limits]
 cpu_ms = 300000
 subrequests = 50000
+
+# main's backend at staging.caelest.is/backend, deployed by staging.yml on every push to main.
+# Bindings and vars never inherit from the top level, so staging names its own resources. Routes
+# would inherit, so staging replaces them rather than claiming production's.
+[env.staging]
+name = "caelestis-backend-staging"
+routes = [
+  { pattern = "staging.caelest.is/backend", zone_name = "caelest.is" },
+  { pattern = "staging.caelest.is/backend/*", zone_name = "caelest.is" },
+]
+r2_buckets = [{ binding = "BLOBS", bucket_name = "caelestis-blobs-staging" }]
+d1_databases = [
+  { binding = "DB", database_name = "caelestis-staging", database_id = "7be23d31-785a-4129-bc31-2fbbe20fa28b", migrations_dir = "./migrations" },
+]
+analytics_engine_datasets = [
+  { binding = "REQUEST_METRICS", dataset = "caelestis_request_metrics_staging" },
+]
+
+[env.staging.durable_objects]
+bindings = [
+  { name = "TELEMETRY", class_name = "TelemetryShard" },
+  { name = "ALARM_WATCHER", class_name = "AlarmWatcher" },
+  { name = "STATUS_READ_MODEL", class_name = "StatusReadModelObject" },
+  { name = "TEMPLATE_BACKFILL", class_name = "TemplateBackfillObject" },
+  { name = "PRESENCE", class_name = "PresenceObject" },
+]
+
+[env.staging.vars]
+SHARD_STRATEGY = "single"
+SERVER_ID = "01a2327f-f92f-786a-9dd3-9bacaa453522"
+SERVER_NAME = "Caelestis staging"
+SERVER_DESCRIPTION = "Caelestis main, before release"
+SEASON = "0"
+OPEN_ACCESS = "false"
+BASE_PATH = "/backend"
+# Staging has no dedicated backend hostname; the API lives under staging.caelest.is/backend only.
+ROOT_HOST = ""
+TILE_BLOB_GC_MODE = "dry-run"
+
+[[env.staging.queues.producers]]
+binding = "SOCIAL_REFRESH"
+queue = "caelestis-social-refresh-staging"
+
+[[env.staging.queues.consumers]]
+queue = "caelestis-social-refresh-staging"
+max_batch_size = 1
+max_concurrency = 1
+max_retries = 3
