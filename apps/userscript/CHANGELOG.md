@@ -1,5 +1,16 @@
 # @caelestis/userscript
 
+## 1.14.0
+
+### Minor Changes
+
+- aa83344: Replacing a server template in the studio no longer locks its size: a new image starts inside the template's current footprint, and its size, proportions and crop are free to change.
+- 3eeb3b5: A new version of a server template can be any size, so artwork can grow or shrink at its edges, and Replace offers every Local template on the same surface.
+
+### Patch Changes
+
+- 815c64e: A server template move the server refuses now says why in a toast, instead of Apply doing nothing.
+
 ## 1.13.1
 
 ### Patch Changes
