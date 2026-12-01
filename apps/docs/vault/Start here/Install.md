@@ -16,7 +16,7 @@ For Safari on iPhone or iPad, follow [Caelestis on iPhone and iPad](iPhone-and-i
 1. Select your browser's store badge above and add the extension.
 2. Open or reload [Wplace](https://wplace.live). Click the Caelestis moon among the map controls.
 
-   ![The Caelestis button in the Wplace map controls.](images/install/open-panel.png)
+   ![The Caelestis moon, circled, in the Wplace map controls.](images/ios/ios-caelestis-button.png)
 
 3. Follow [Getting started](Getting-started) to place your first template.
 
@@ -30,12 +30,12 @@ If both copies already have settings, open **Settings** on Wplace with both enab
 
 ## Install the userscript
 
-1. Install a userscript manager for your browser, such as [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/get-it/).
-2. On Chromium browsers, open the manager's extension details. Enable **Allow user scripts** if your browser offers it. See [Tampermonkey's browser instructions](https://www.tampermonkey.net/faq.php#Q209).
+1. Install [Violentmonkey](https://violentmonkey.github.io/get-it/) for your browser.
+2. On Chromium browsers, open Violentmonkey's extension details. Enable **Allow user scripts** if your browser offers it.
 
    ![Allow user scripts in the browser's extension settings.](images/install/allow-user-scripts.png)
 
-3. Open the [Caelestis userscript installer](https://github.com/mia-cx/Caelestis/releases/latest/download/caelestis.user.js). Confirm **Install** in your manager.
+3. Open the [Caelestis userscript installer](https://github.com/mia-cx/Caelestis/releases/latest/download/caelestis.user.js). Confirm **Install** in Violentmonkey.
 4. Open or reload Wplace and click the Caelestis moon.
 
 
