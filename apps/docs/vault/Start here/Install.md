@@ -9,11 +9,11 @@ Install Caelestis in the browser you use for Wplace. The extension and the users
 
 For Safari on iPhone or iPad, follow [Caelestis on iPhone and iPad](iPhone-and-iPad).
 
-[![Get it for Firefox (add-on)](images/install/banner-firefox.png)](https://addons.mozilla.org/en-US/firefox/addon/caelestis/) [![Get it for Chrome & Edge (extension)](images/install/banner-chrome-edge.png)](https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb)
+[![Get the add-on for Firefox](images/install/banner-firefox-add-ons.svg)](https://addons.mozilla.org/en-US/firefox/addon/caelestis/) [![Available in the Chrome Web Store](images/install/banner-chrome-web-store.png)](https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb)
 
 ## Install the extension
 
-1. Select your browser's banner above and add the extension.
+1. Select your browser's store badge above and add the extension.
 2. Open or reload [Wplace](https://wplace.live). Click the Caelestis moon among the map controls.
 
    ![The Caelestis button in the Wplace map controls.](images/install/open-panel.png)

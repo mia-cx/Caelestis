@@ -16,7 +16,7 @@ Its web dashboard shows templates, contributions, and timelapses outside Wplace.
 
 ## Install
 
-[![Get it for Firefox (add-on)](apps/docs/vault/images/install/banner-firefox.png)](https://addons.mozilla.org/en-US/firefox/addon/caelestis/) [![Get it for Chrome & Edge (extension)](apps/docs/vault/images/install/banner-chrome-edge.png)](https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb)
+<a href="https://addons.mozilla.org/en-US/firefox/addon/caelestis/"><img alt="Get the add-on for Firefox" src="apps/docs/vault/images/install/banner-firefox-add-ons.svg" height="60"></a> <a href="https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb"><img alt="Available in the Chrome Web Store" src="apps/docs/vault/images/install/banner-chrome-web-store.png" height="60"></a>
 
 Other browsers can run the [Caelestis userscript](https://github.com/mia-cx/Caelestis/releases/latest/download/caelestis.user.js) in a userscript manager.
 

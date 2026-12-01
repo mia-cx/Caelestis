@@ -109,12 +109,16 @@ html:root.plain-font {
   clip-path: var(--pixel-corners-lg);
 }
 
+/* The official store badges, unmodified except for size, with room around them. */
 :root body .sv-prose p:has(> a > img[src*="/images/install/banner-"]) {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 16px;
+  align-items: center;
 
   img {
+    height: 60px;
+    width: auto;
     clip-path: none;
   }
 
