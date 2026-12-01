@@ -26,3 +26,12 @@ bucket_name = "caelestis-blobs"
 directory = ".svelte-kit/cloudflare"
 binding = "ASSETS"
 run_worker_first = true
+
+# main's dashboard at staging.caelest.is, deployed by staging.yml on every push to main.
+[env.staging]
+name = "caelestis-frontend-staging"
+routes = [{ pattern = "staging.caelest.is", custom_domain = true }]
+services = [{ binding = "CAELESTIS_BACKEND", service = "caelestis-backend-staging" }]
+r2_buckets = [{ binding = "SOCIAL_IMAGES", bucket_name = "caelestis-blobs-staging" }]
+# Search engines index only caelest.is.
+vars = { ROBOTS = "noindex" }
