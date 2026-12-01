@@ -56,7 +56,7 @@ interface ShortcutRow {
   readonly defaults: readonly KeyBinding[]
   /** Holding the chord repeats the action. Every other action fires once per press. */
   readonly repeats?: true
-  /** The focused overlay's opacity the action sets. */
+  /** The opacity the action sets: the focused overlay's own, or its canvas's default. */
   readonly opacity?: number
 }
 
