@@ -217,9 +217,11 @@ ask_secret CLOUDFLARE_TEST_API_TOKEN "Test API token:"
 [[ -n "$CLOUDFLARE_TEST_API_TOKEN" ]] || { say "A token is required."; exit 1; }
 write_env CLOUDFLARE_TEST_API_TOKEN "$CLOUDFLARE_TEST_API_TOKEN"
 # This secret belongs to the test environment, not the repository-wide secret store. Main and
-# same-repository pull requests may enter it; portable-cloudflare.yml admits only the release PR.
-gh api --method PUT "repos/$GH_REPO/environments/stack-tests" --input - >/dev/null <<'JSON'
-{"wait_timer":0,"reviewers":[],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+# same-repository pull requests may enter it, so every job that does waits for the maintainer's
+# approval; a PR cannot edit its way past that.
+reviewer_id="$(gh api user --jq .id)"
+gh api --method PUT "repos/$GH_REPO/environments/stack-tests" --input - >/dev/null <<JSON
+{"wait_timer":0,"prevent_self_review":false,"reviewers":[{"type":"User","id":$reviewer_id}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
 JSON
 policies="$(gh api "repos/$GH_REPO/environments/stack-tests/deployment-branch-policies" --jq '.branch_policies[].name')"
 for branch in main 'refs/pull/*/merge'; do
@@ -229,7 +231,7 @@ for branch in main 'refs/pull/*/merge'; do
 done
 printf '%s' "$CLOUDFLARE_TEST_API_TOKEN" | gh secret set CLOUDFLARE_TEST_API_TOKEN --env stack-tests
 WRITTEN_SECRET+=("stack-tests/CLOUDFLARE_TEST_API_TOKEN")
-note "The test environment has no review or wait-time gate. Production credentials are separate."
+note "Each test-environment job waits for your approval. Production credentials are separate."
 
 stage "Docker Hub publishing"
 open_url "https://hub.docker.com/repositories/miacx"

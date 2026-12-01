@@ -6,7 +6,7 @@ GitHub provides the runners. Each Kubernetes test creates its own kind cluster a
 | Run | Coverage |
 | --- | --- |
 | Every PR and main push that touches the server | Local Cloudflare Workers, adapter contracts under Node and Bun, chart schemas |
-| Changesets release PR | Everything, once per release: the above, plus all six Compose combinations per backend runtime on amd64 and ARM64, Node/Bun Helm with SQLite/filesystem, CNPG/S3, and MariaDB/S3, image scans, previous-version upgrades, database connection-loss recovery, CNPG primary switchover, and live Cloudflare acceptance: a real, isolated D1/R2/Durable Object deployment, shared acceptance tests, backend redeployment, and cleanup. The bot opens the PR, so approve its workflow run when you are ready to prove the release |
+| Changesets release PR | Everything, once per release: the above, plus all six Compose combinations per backend runtime on amd64 and ARM64, Node/Bun Helm with SQLite/filesystem, CNPG/S3, and MariaDB/S3, image scans, previous-version upgrades, database connection-loss recovery, CNPG primary switchover, and live Cloudflare acceptance: a real, isolated D1/R2/Durable Object deployment, shared acceptance tests, backend redeployment, and cleanup. The bot opens the PR, so approve its workflow run, and then its `stack-tests` deployment for Cloudflare, when you are ready to prove the release |
 | PR or main push touching `.github/`, `.changeset/`, an app manifest or changelog, or the root manifests | The release tooling tests (`pnpm test:release`), regardless of the server gate |
 | PR or main push without server or tooling changes | Nothing. The `changes` job finds no backend, frontend, shared package, deploy, Dockerfile, root workspace, or stack-test file, so every job skips and `stack-tests` reports success |
 | Extended manual runs | The release PR's portable checks, on demand |
@@ -62,7 +62,7 @@ The wizard writes the following configuration:
 | `DOCKERHUB_TOKEN` | GitHub repository secret |
 | `DOCKERHUB_USERNAME` | GitHub repository variable |
 
-It also keeps a private, git-ignored `.env.stack-ci` file for reruns. The test environment permits only `main` and has no reviewer or wait-time gate. The existing production Cloudflare token is separate.
+It also keeps a private, git-ignored `.env.stack-ci` file for reruns. The test environment admits `main` and same-repository pull requests, and every job that enters it waits for the maintainer's approval. The existing production Cloudflare token is separate.
 
 Cloudflare documents [token creation](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) and [workers.dev configuration](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/). Docker documents [personal access tokens](https://docs.docker.com/security/access-tokens/personal-access-tokens/).
 
@@ -83,7 +83,7 @@ The gate script adds one ruleset without replacing other branch rules. It refuse
 
 The live suite reserves the D1 database and R2 bucket `caelestis-stack-ci`, plus Workers with that prefix. Use these names only for the suite. It replaces all production resource IDs and routes before deploying. Test data goes through workers.dev URLs and service bindings.
 
-All live runs share one concurrency group. Cleanup runs before provisioning and in `finally`; the next run also cleans up resources left by an interrupted runner. The cleaner empties only the reserved bucket before deleting it. Missing account setup fails the live job with the setup-document path. Automatic PR runs never receive the Cloudflare secret, except the Changesets release PR, which runs the live suite through the `stack-tests` environment. A manually approved Dependabot head receives only the dedicated test token through the `stack-tests` environment, using the same reserved resources and cleanup.
+All live runs share one concurrency group. Cleanup runs before provisioning and in `finally`; the next run also cleans up resources left by an interrupted runner. The cleaner empties only the reserved bucket before deleting it. Missing account setup fails the live job with the setup-document path. Automatic PR runs never receive the Cloudflare secret without the maintainer's approval. Only the Changesets release PR requests it. A manually approved Dependabot head receives only the dedicated test token through the `stack-tests` environment, using the same reserved resources and cleanup.
 
 ## Upgrades and release artifacts
 
