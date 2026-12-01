@@ -23,23 +23,26 @@ vi.mock('./settings.js', () => ({
   getState: () => ({ simulatedInput: harness.refresh ? { 'cursor-refresh': true } : {} }),
 }))
 
-type CameraListener = () => void
+type CameraEvent = 'move' | 'moveend'
+type CameraListener = (event: { readonly originalEvent?: Event }) => void
 
 /** What Wplace's own handlers receive: Space presses on `document`, moves on `window`. */
 let received: string[]
-let settledListeners: Set<CameraListener>
+let cameraListeners: Record<CameraEvent, Set<CameraListener>>
 let teardown: (() => void)[]
 
 const canvas = document.createElement('canvas')
 const map = {
   getCanvas: () => canvas,
-  on: (_type: 'moveend', listener: CameraListener) => settledListeners.add(listener),
-  off: (_type: 'moveend', listener: CameraListener) => settledListeners.delete(listener),
+  on: (type: CameraEvent, listener: CameraListener) => cameraListeners[type].add(listener),
+  off: (type: CameraEvent, listener: CameraListener) => cameraListeners[type].delete(listener),
 } as unknown as MapLike
-/** A flight, jump, or pan coming to rest. */
-const settleCamera = (): void => {
-  for (const listener of settledListeners) listener()
+const fireCamera = (type: CameraEvent, originalEvent?: Event): void => {
+  for (const listener of cameraListeners[type])
+    listener(originalEvent === undefined ? {} : { originalEvent })
 }
+/** A flight, jump, or pan coming to rest. */
+const settleCamera = (): void => fireCamera('moveend')
 const key = (type: 'keydown' | 'keyup'): void => {
   document.dispatchEvent(
     new KeyboardEvent(type, { code: 'Space', key: ' ', bubbles: true, cancelable: true }),
@@ -69,7 +72,7 @@ beforeEach(() => {
   harness.refresh = false
   harness.alliance = null
   received = []
-  settledListeners = new Set()
+  cameraListeners = { move: new Set(), moveend: new Set() }
   document.body.append(canvas)
   document.elementFromPoint = () => canvas
   teardown = [installHeldKeyTracker(), installCursorRefresh()]
@@ -84,11 +87,12 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-it("leaves Wplace's own input alone, so Space held through a pan draws its line on the next move", () => {
+it("leaves Wplace's own input alone, so Space held through an arrow-key pan draws its line on the next move", () => {
   key('keydown')
+  fireCamera('move', new KeyboardEvent('keydown', { key: 'ArrowRight' }))
   settleCamera()
-  realMove()
-  expect(received).toEqual(['keydown:Space', 'pointermove'])
+  canvas.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+  expect(received).toEqual(['keydown:Space', 'mousemove'])
 })
 
 it('puts the paint target under the still mouse after a flight only with its own switch on', () => {
