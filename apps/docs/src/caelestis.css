@@ -109,6 +109,12 @@ html:root.plain-font {
   clip-path: var(--pixel-corners-lg);
 }
 
+/* iPhone screenshots are exported at 2x, 720 px wide: show them at phone size, sharp on retina. */
+:root body .sv-prose img[src*="/images/ios/"] {
+  width: 360px;
+  max-width: 100%;
+}
+
 /* The official store badges, unmodified except for size, with room around them. */
 :root body .sv-prose p:has(> a > img[src*="/images/install/banner-"]) {
   display: flex;
