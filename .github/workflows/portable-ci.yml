@@ -520,7 +520,8 @@ jobs:
 
   stack-tests:
     if: always()
-    needs: [changes, matrix, release-tooling, runtime, image, compose, helm, scan, chart, cloudflare]
+    needs:
+      [changes, matrix, release-tooling, runtime, image, compose, helm, scan, chart, cloudflare]
     runs-on: ubuntu-latest
     steps:
       - name: Require every expected stack
