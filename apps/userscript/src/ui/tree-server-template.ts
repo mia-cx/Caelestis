@@ -118,8 +118,9 @@ export const replaceServerArtwork = async (
   if (server === null || templateId === undefined) return
   // A new version may be any size, but it has to stay on the same surface.
   const surface = target.surface
-  const sources = localTemplates().filter((candidate) =>
-    sameTemplateSurface(candidate.surface, surface),
+  // Synced server and Wplace copies live in the catalog too, but only Local artwork is offered.
+  const sources = localTemplates().filter(
+    (candidate) => candidate.origin === 'local' && sameTemplateSurface(candidate.surface, surface),
   )
   if (sources.length === 0) {
     showToast('Import the new artwork into Local first, and place it where it belongs.', 'warning')
@@ -261,7 +262,13 @@ export const replaceFromImage = async (
         return true
       },
     },
-    authoring === null ? undefined : { image: authoring.source, name: target.name },
+    authoring === null
+      ? undefined
+      : {
+          image: authoring.source,
+          name: target.name,
+          saved: authoring.recipe.processor === 'ditherette' ? { crop: authoring.recipe.crop } : {},
+        },
   )
   if (!opened) showToast('Finish the current placement or template, then try again.', 'warning')
 }

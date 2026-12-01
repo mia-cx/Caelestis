@@ -495,6 +495,29 @@ describe('template studio', () => {
     await ready()
   })
 
+  it('reopens a replacement’s saved source at the template’s size, unstretched', async () => {
+    const { png } = await celesteRoom()
+    const opened = openTemplateStudio(
+      {
+        kind: 'replace',
+        name: 'Square',
+        server: 'Test server',
+        surface: WORLD_TEMPLATE_SURFACE,
+        width: 40,
+        height: 40,
+        origin: { x: 500, y: 700 },
+        save: async () => true,
+      },
+      { image: new Blob([png], { type: 'image/png' }), name: 'Square', saved: {} },
+    )
+    expect(opened).toBe(true)
+    await ready()
+    const { crop, output, origin } = templateStudioModel()
+    expect(output).toMatchObject({ width: 40, height: 40 })
+    expect(crop.width).toBe(crop.height)
+    expect(origin).toEqual({ x: 500, y: 700 })
+  })
+
   it('stretches one side while proportions are not kept, and both while they are', async () => {
     const room = await openOnRoom({
       kind: 'create',

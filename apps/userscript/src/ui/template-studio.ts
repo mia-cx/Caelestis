@@ -532,6 +532,18 @@ const asPng = async (blob: Blob): Promise<Blob> => {
   }
 }
 
+/** The largest centred crop in `aspect`, so a saved source reopens unstretched. */
+const cropToAspect = (width: number, height: number, aspect: number): StudioRect => {
+  const cropWidth = Math.min(width, Math.max(1, Math.round(height * aspect)))
+  const cropHeight = Math.min(height, Math.max(1, Math.round(cropWidth / aspect)))
+  return {
+    x: Math.floor((width - cropWidth) / 2),
+    y: Math.floor((height - cropHeight) / 2),
+    width: cropWidth,
+    height: cropHeight,
+  }
+}
+
 const setOutput = (patch: Partial<StudioSettings['output']>): void => {
   settings = { ...settings, output: { ...settings.output, ...patch } }
 }
@@ -544,7 +556,16 @@ const beginLoad = (): number => {
   return ++sourceTicket
 }
 
-const loadSource = async (blob: Blob, sourceName: string, started?: number): Promise<void> => {
+/**
+ * Open `blob` as the source. `saved` marks a replacement's own saved source, which reopens at the
+ * template's size and its saved crop; any other image starts fitted inside that size.
+ */
+const loadSource = async (
+  blob: Blob,
+  sourceName: string,
+  started?: number,
+  saved?: { readonly crop?: StudioRect },
+): Promise<void> => {
   if (target === null || pending) return
   const ticket = started ?? beginLoad()
   try {
@@ -567,8 +588,14 @@ const loadSource = async (blob: Blob, sourceName: string, started?: number): Pro
     }
     cropDraft = null
     crop = { x: 0, y: 0, width: decoded.width, height: decoded.height }
-    if (target.kind === 'replace') {
-      // A new version starts where the template is, as large as fits inside its current size.
+    if (target.kind === 'replace' && saved !== undefined) {
+      crop =
+        saved.crop === undefined
+          ? cropToAspect(decoded.width, decoded.height, target.width / target.height)
+          : clampCrop(saved.crop, image)
+      setOutput({ width: target.width, height: target.height })
+    } else if (target.kind === 'replace') {
+      // A new image starts where the template is, as large as fits inside its current size.
       setScale(Math.min(target.width / decoded.width, target.height / decoded.height))
     } else {
       // A new image starts at identity scale, or as large as an alliance canvas takes, centred in view.
@@ -1284,7 +1311,7 @@ const mount = (): void => {
  */
 export const openTemplateStudio = (
   next: TemplateStudioTarget,
-  initial?: { readonly image: Blob; readonly name: string },
+  initial?: { readonly image: Blob; readonly name: string; readonly saved?: { crop?: StudioRect } },
 ): boolean => {
   if (target !== null || isMoving()) return false
   reset()
@@ -1342,6 +1369,6 @@ export const openTemplateStudio = (
       message = 'Ditherette cannot run in this browser, so images cannot be processed here.'
       render()
     })
-  if (initial !== undefined) void loadSource(initial.image, initial.name)
+  if (initial !== undefined) void loadSource(initial.image, initial.name, undefined, initial.saved)
   return true
 }
