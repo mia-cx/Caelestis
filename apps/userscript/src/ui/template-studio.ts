@@ -532,16 +532,14 @@ const asPng = async (blob: Blob): Promise<Blob> => {
   }
 }
 
-/** The largest centred crop in `aspect`, so a saved source reopens unstretched. */
-const cropToAspect = (width: number, height: number, aspect: number): StudioRect => {
-  const cropWidth = Math.min(width, Math.max(1, Math.round(height * aspect)))
-  const cropHeight = Math.min(height, Math.max(1, Math.round(cropWidth / aspect)))
-  return {
-    x: Math.floor((width - cropWidth) / 2),
-    y: Math.floor((height - cropHeight) / 2),
-    width: cropWidth,
-    height: cropHeight,
-  }
+/** Where two rectangles overlap, or null when either is missing or they do not. */
+const intersection = (a: StudioRect, b: StudioRect | null): StudioRect | null => {
+  if (b === null) return null
+  const x = Math.max(a.x, b.x)
+  const y = Math.max(a.y, b.y)
+  const width = Math.min(a.x + a.width, b.x + b.width) - x
+  const height = Math.min(a.y + a.height, b.y + b.height) - y
+  return width > 0 && height > 0 ? { x, y, width, height } : null
 }
 
 const setOutput = (patch: Partial<StudioSettings['output']>): void => {
@@ -558,7 +556,7 @@ const beginLoad = (): number => {
 
 /**
  * Open `blob` as the source. `saved` marks a replacement's own saved source, which reopens at the
- * template's size and its saved crop; any other image starts fitted inside that size.
+ * template's size on the painted part of its saved crop; any other image starts fitted inside it.
  */
 const loadSource = async (
   blob: Blob,
@@ -589,10 +587,9 @@ const loadSource = async (
     cropDraft = null
     crop = { x: 0, y: 0, width: decoded.width, height: decoded.height }
     if (target.kind === 'replace' && saved !== undefined) {
-      crop =
-        saved.crop === undefined
-          ? cropToAspect(decoded.width, decoded.height, target.width / target.height)
-          : clampCrop(saved.crop, image)
+      // The template's size is its painted pixels', so the source reopens on its opaque pixels.
+      const within = saved.crop === undefined ? crop : clampCrop(saved.crop, image)
+      crop = intersection(within, source.content) ?? within
       setOutput({ width: target.width, height: target.height })
     } else if (target.kind === 'replace') {
       // A new image starts where the template is, as large as fits inside its current size.

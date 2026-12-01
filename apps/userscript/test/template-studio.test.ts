@@ -1,4 +1,9 @@
-import { WORLD_PIXELS, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
+import {
+  encodeIndexedPng,
+  TRANSPARENT_INDEX,
+  WORLD_PIXELS,
+  WORLD_TEMPLATE_SURFACE,
+} from '@caelestis/shared'
 import { registerCaelestisUi } from '@caelestis/ui/elements'
 import { DEFAULT_STUDIO_LAYOUT, type EffectLayer } from '@caelestis/ui/studio'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -495,27 +500,35 @@ describe('template studio', () => {
     await ready()
   })
 
-  it('reopens a replacement’s saved source at the template’s size, unstretched', async () => {
-    const { png } = await celesteRoom()
-    const opened = openTemplateStudio(
+  it('reopens a padded saved source on its painted pixels, at the template’s place', async () => {
+    await celesteRoom()
+    // A 40x20 source with a centred 20x20 square, all of it cropped in; the server keeps the square.
+    const indices = new Uint8Array(40 * 20).fill(TRANSPARENT_INDEX)
+    for (let y = 0; y < 20; y++) indices.fill(1, y * 40 + 10, y * 40 + 30)
+    const png = Uint8Array.from(await encodeIndexedPng(40, 20, indices))
+    openTemplateStudio(
       {
         kind: 'replace',
         name: 'Square',
         server: 'Test server',
         surface: WORLD_TEMPLATE_SURFACE,
-        width: 40,
-        height: 40,
+        width: 20,
+        height: 20,
         origin: { x: 500, y: 700 },
         save: async () => true,
       },
-      { image: new Blob([png], { type: 'image/png' }), name: 'Square', saved: {} },
+      {
+        image: new Blob([png], { type: 'image/png' }),
+        name: 'Square',
+        saved: { crop: { x: 0, y: 0, width: 40, height: 20 } },
+      },
     )
-    expect(opened).toBe(true)
     await ready()
-    const { crop, output, origin } = templateStudioModel()
-    expect(output).toMatchObject({ width: 40, height: 40 })
-    expect(crop.width).toBe(crop.height)
-    expect(origin).toEqual({ x: 500, y: 700 })
+    expect(templateStudioModel()).toMatchObject({
+      crop: { x: 10, y: 0, width: 20, height: 20 },
+      output: { width: 20, height: 20 },
+      origin: { x: 500, y: 700 },
+    })
   })
 
   it('stretches one side while proportions are not kept, and both while they are', async () => {
