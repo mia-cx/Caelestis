@@ -5,6 +5,7 @@ import {
   seconds,
   sha256Hex,
   type TemplateRecipe,
+  TRANSPARENT_INDEX,
   templateRecipeJson,
 } from '@caelestis/shared'
 import { describe, expect, it } from 'vitest'
@@ -105,6 +106,37 @@ describe('template authoring inputs', () => {
     expect(processedOnly.status).toBe(201)
     const latest = (await processedOnly.json()) as { versionId: string }
     expect((await recipeOf(server, latest.versionId)).status).toBe(404)
+  })
+
+  it('takes the artwork cropped to its painted pixels, as a move or copy uploads it', async () => {
+    const server = await backend()
+    const art = await fixture()
+    // The recipe made a 3x1 artwork with a transparent edge; the server keeps only the painted 2x1.
+    const recipe = { ...art.recipe, width: 3 }
+    const padded = await encodeIndexedPng(3, 1, new Uint8Array([1, 2, TRANSPARENT_INDEX]))
+    const files = { source: art.source, recipe: templateRecipeJson(recipe) }
+    const created = await create(server, { ...files, png: padded })
+    expect(created.status).toBe(201)
+    const { templateId } = (await created.json()) as { templateId: string }
+
+    const moved = await replace(server, templateId, { ...files, png: art.png })
+    expect(moved.status).toBe(201)
+    const { versionId } = (await moved.json()) as { versionId: string }
+    expect(
+      ((await (await recipeOf(server, versionId)).json()) as { recipe: unknown }).recipe,
+    ).toEqual(recipe)
+    expect((await create(server, { ...files, png: art.png })).status).toBe(201)
+  })
+
+  it('takes a new version of any size, so art can grow or shrink at its edges', async () => {
+    const server = await backend()
+    const art = await fixture()
+    const created = await create(server, { png: art.png })
+    const { templateId } = (await created.json()) as { templateId: string }
+    const grown = await encodeIndexedPng(3, 2, new Uint8Array([1, 2, 1, 2, 1, 2]))
+    const replaced = await replace(server, templateId, { png: grown })
+    expect(replaced.status).toBe(201)
+    expect(((await replaced.json()) as { totalPixels: number }).totalPixels).toBe(6)
   })
 
   it('serves an unpublished template’s chunks, source, and recipe to admins only', async () => {
@@ -333,7 +365,7 @@ describe('template authoring inputs', () => {
       { png, recipe: json },
       { png, source },
       { png, source, recipe: '{"format":1}' },
-      { png, source, recipe: templateRecipeJson({ ...recipe, width: 3 }) },
+      { png, source, recipe: templateRecipeJson({ ...recipe, width: 1 }) },
       {
         png,
         source,
