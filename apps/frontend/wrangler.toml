@@ -34,4 +34,4 @@ routes = [{ pattern = "staging.caelest.is", custom_domain = true }]
 services = [{ binding = "CAELESTIS_BACKEND", service = "caelestis-backend-staging" }]
 r2_buckets = [{ binding = "SOCIAL_IMAGES", bucket_name = "caelestis-blobs-staging" }]
 # Search engines index only caelest.is.
-vars = { X_ROBOTS_TAG = "noindex" }
+vars = { ROBOTS = "noindex" }

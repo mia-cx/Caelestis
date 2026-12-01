@@ -29,8 +29,6 @@ export const handle: Handle = ({ event, resolve }) => {
   // The custom Node server attaches its config to the request. Workers expose bindings as `env`.
   const node = event.platform?.req.caelestis
   event.locals.backendEnvironment = node?.env ?? env
-  const robots = event.locals.backendEnvironment.X_ROBOTS_TAG
-  if (robots) event.setHeaders({ 'x-robots-tag': robots })
   event.locals.objectStorage =
     node?.objectStorage ??
     (env.SOCIAL_IMAGES === undefined ? undefined : new R2ObjectStorage(env.SOCIAL_IMAGES))
@@ -38,11 +36,15 @@ export const handle: Handle = ({ event, resolve }) => {
   if (dev && event.url.hostname === DEV_TUNNEL_HOST) {
     event.url.protocol = 'https:'
   }
+  // A meta tag, not a header: proxied API and WebSocket responses have immutable headers.
+  const robotsContent = event.locals.backendEnvironment.ROBOTS
+  const robots = robotsContent ? `<meta name="robots" content="${robotsContent}" />` : ''
   return resolve(event, {
     transformPageChunk: ({ html }) =>
       html
         .replace('%caelestis.theme-key%', STORAGE_KEYS.theme)
         .replace('%caelestis.theme-light%', THEMES.light)
-        .replace('%caelestis.theme-dark%', THEMES.dark),
+        .replace('%caelestis.theme-dark%', THEMES.dark)
+        .replace('%caelestis.robots%', robots),
   })
 }
