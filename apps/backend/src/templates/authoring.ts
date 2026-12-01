@@ -306,21 +306,7 @@ export const replaceStoredTemplate = async (
   if (existing === null) {
     throw new TemplateNotFoundError(`template does not exist: ${templateId}`)
   }
-  let currentBbox: PixelBounds | null = null
-  if (existing.currentVersionId !== null) {
-    const current = await sql.readTemplateVersion(existing.currentVersionId)
-    if (current === null) {
-      throw new TemplateNotFoundError(
-        `current version does not exist: ${existing.currentVersionId}`,
-      )
-    }
-    currentBbox = current.bbox
-  }
-  assertSameTemplate(
-    templateId,
-    { surface: existing.surface, bbox: currentBbox },
-    { surface: input.surface, bbox: upload.sliced.bbox },
-  )
+  assertSameTemplate(templateId, existing.surface, input.surface)
   const version = await uploadVersion(blobs, templateId, input, upload)
   await sql.addTemplateVersion(version)
   return storedTemplate(sql, version, upload.report)

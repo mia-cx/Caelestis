@@ -123,9 +123,10 @@ export const runNodeTemplateContract = async (sql: SqlStore) => {
   )
   const guardedTemplate = await sql.readTemplate(ids.guardedTemplate)
   const identityError = await errorName(() =>
-    sql.addTemplateVersion(
-      version(ids.guardedTemplate, ids.nextVersion, null, { minX: 0, minY: 0, maxX: 2, maxY: 1 }),
-    ),
+    sql.addTemplateVersion({
+      ...version(ids.guardedTemplate, ids.nextVersion, null),
+      surface: { kind: 'alliance-picture', allianceId: 1 },
+    }),
   )
   const staleDeleteRefused =
     (await sql.deleteTemplate(ids.guardedTemplate, {

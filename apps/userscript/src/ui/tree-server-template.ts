@@ -1,9 +1,4 @@
-import {
-  encodeIndexedPng,
-  sameTemplateSurface,
-  templatesInFolderSubtree,
-  WORLD_PIXELS,
-} from '@caelestis/shared'
+import { encodeIndexedPng, sameTemplateSurface, templatesInFolderSubtree } from '@caelestis/shared'
 import { refreshAllianceManifest } from '../alliance-server-sync.js'
 import { setFolderTemplatesPublished } from '../application/folder-publication.js'
 import { plural } from '../application/plural.js'
@@ -121,35 +116,13 @@ export const replaceServerArtwork = async (
 ): Promise<void> => {
   const { server, templateId } = target
   if (server === null || templateId === undefined) return
-  // A new version has to be the same size as the one it replaces; the server refuses anything else
-  // and there is nothing the user can do about it after the fact, so only templates of that size
-  // are offered.
+  // A new version may be any size, but it has to stay on the same surface.
   const surface = target.surface
-  const current = serverTemplateAt(server.url, templateId, surface)
-  const span = (min: number, max: number) => (max >= min ? max - min : WORLD_PIXELS - min + max)
-  const wanted =
-    current === null
-      ? null
-      : {
-          width: span(current.bbox.minX, current.bbox.maxX),
-          height: current.bbox.maxY - current.bbox.minY,
-        }
-  const localSources = localTemplates().filter((candidate) =>
+  const sources = localTemplates().filter((candidate) =>
     sameTemplateSurface(candidate.surface, surface),
   )
-  const sources =
-    wanted === null
-      ? localSources
-      : localSources.filter(
-          (candidate) => candidate.width === wanted.width && candidate.height === wanted.height,
-        )
   if (sources.length === 0) {
-    showToast(
-      wanted === null
-        ? 'Import the new artwork into Local first, and place it where it belongs.'
-        : `Replacing this needs a Local template that is exactly ${wanted.width}x${wanted.height}.`,
-      'warning',
-    )
+    showToast('Import the new artwork into Local first, and place it where it belongs.', 'warning')
     return
   }
 

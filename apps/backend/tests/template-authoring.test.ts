@@ -128,6 +128,17 @@ describe('template authoring inputs', () => {
     expect((await create(server, { ...files, png: art.png })).status).toBe(201)
   })
 
+  it('takes a new version of any size, so art can grow or shrink at its edges', async () => {
+    const server = await backend()
+    const art = await fixture()
+    const created = await create(server, { png: art.png })
+    const { templateId } = (await created.json()) as { templateId: string }
+    const grown = await encodeIndexedPng(3, 2, new Uint8Array([1, 2, 1, 2, 1, 2]))
+    const replaced = await replace(server, templateId, { png: grown })
+    expect(replaced.status).toBe(201)
+    expect(((await replaced.json()) as { totalPixels: number }).totalPixels).toBe(6)
+  })
+
   it('serves an unpublished template’s chunks, source, and recipe to admins only', async () => {
     const server = await backend()
     const art = await fixture()
