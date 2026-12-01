@@ -11,7 +11,7 @@ GitHub provides the runners. Each Kubernetes test creates its own kind cluster a
 | PR or main push without server or tooling changes | Nothing. The `changes` job finds no backend, frontend, shared package, deploy, Dockerfile, root workspace, or stack-test file, so every job skips and `stack-tests` reports success |
 | Extended manual runs | The release PR's portable checks, on demand |
 | Approved Dependabot head | Userscript/shared/UI builds, checks and tests, repository lint and root test suites, the extended portable matrix, and remote Cloudflare acceptance |
-| Release publication | When the release PR passed on the same tree, the publication workflows rerun none of its checks or stacks: they build, scan, and publish both architectures' images and deploy. A release without that proof reruns the portable checks and live Cloudflare acceptance first. The ordinary main-push runs, such as `pnpm test:release`, still run as on any push |
+| Release publication | When the release PR passed on the same tree, the publication workflows rerun none of its checks or stacks: they build, scan, and publish both architectures' images and deploy. A release without that proof reruns the portable checks, which gate publication, and runs live Cloudflare acceptance independently. The ordinary main-push runs, such as `pnpm test:release`, still run as on any push |
 
 The shared suite in `scripts/stack-tests/acceptance.mjs` checks authenticated HTTP, frontend SSR, template creation and updates, exact chunk bytes, tile uploads, WebSocket paint reports, duplicate rejection, read-only WebSocket permissions, and live reconciliation. It repeats reads and duplicate reports after restart, pod replacement, or migration. Deleting a template retains shared chunks by design.
 
