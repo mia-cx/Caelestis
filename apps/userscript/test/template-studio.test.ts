@@ -467,7 +467,7 @@ describe('template studio', () => {
     })
   })
 
-  it('keeps a replacement’s crop inside the image, in the template’s proportions', async () => {
+  it('starts a replacement inside the template’s size, then lets it take any size', async () => {
     const { room } = await celesteRoom()
     await openOnRoom({
       kind: 'replace',
@@ -479,15 +479,20 @@ describe('template studio', () => {
       origin: { x: 500, y: 700 },
       save: async () => true,
     })
-    handleTemplateStudioIntent({ type: 'crop-mode', on: true })
-    handleTemplateStudioIntent({
-      type: 'crop-draft',
-      crop: { x: 0, y: room.height - 1, width: 5, height: 20 },
+    const fit = Math.min(10 / room.width, 40 / room.height)
+    expect(templateStudioModel()).toMatchObject({
+      origin: { x: 500, y: 700 },
+      output: {
+        width: Math.round(room.width * fit),
+        height: Math.round(room.height * fit),
+        stretched: false,
+      },
     })
-    const draft = templateStudioModel().cropping?.draft
-    if (draft === undefined) throw new Error('not cropping')
-    expect(draft.y + draft.height).toBeLessThanOrEqual(room.height)
-    expect(draft.height).toBe(draft.width * 4)
+
+    handleTemplateStudioIntent({ type: 'keep-proportions', on: false })
+    handleTemplateStudioIntent({ type: 'size', side: 'height', pixels: 90 })
+    expect(templateStudioModel().output.height).toBe(90)
+    await ready()
   })
 
   it('stretches one side while proportions are not kept, and both while they are', async () => {
@@ -566,7 +571,7 @@ describe('template studio', () => {
     expect(templateStudioModel()).toMatchObject({ palette: { scope: 'free' }, processing: free })
   })
 
-  it('replaces only after the author confirms, keeping the template’s size, place, and name', async () => {
+  it('replaces only after the author confirms, keeping the template’s place and name', async () => {
     const save = vi.fn(async () => true)
     const { room } = await celesteRoom()
     await openOnRoom({
@@ -579,8 +584,7 @@ describe('template studio', () => {
       origin: { x: 500, y: 700 },
       save,
     })
-    expect(templateStudioModel().output).toMatchObject({ locked: true })
-    // A replacement keeps its size whatever the author asks for.
+    // A new version may be larger than the one it replaces.
     handleTemplateStudioIntent({ type: 'scale', scale: 2 })
     await ready()
 
@@ -595,8 +599,8 @@ describe('template studio', () => {
       name: 'Prologue',
       originX: 500,
       originY: 700,
-      width: room.width,
-      height: room.height,
+      width: room.width * 2,
+      height: room.height * 2,
     })
   })
 })

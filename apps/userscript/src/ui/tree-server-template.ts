@@ -202,8 +202,8 @@ export const replaceServerArtwork = async (
 }
 
 /**
- * Make a server template's next version in the template studio. The version keeps the template's
- * size and starts from its current source image when the server has one.
+ * Make a server template's next version in the template studio. It starts at the template's place
+ * and size, from its current source image when the server has one.
  */
 export const replaceFromImage = async (
   target: TreeTarget,
