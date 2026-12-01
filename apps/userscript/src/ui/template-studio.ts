@@ -532,16 +532,6 @@ const asPng = async (blob: Blob): Promise<Blob> => {
   }
 }
 
-/** Where two rectangles overlap, or null when either is missing or they do not. */
-const intersection = (a: StudioRect, b: StudioRect | null): StudioRect | null => {
-  if (b === null) return null
-  const x = Math.max(a.x, b.x)
-  const y = Math.max(a.y, b.y)
-  const width = Math.min(a.x + a.width, b.x + b.width) - x
-  const height = Math.min(a.y + a.height, b.y + b.height) - y
-  return width > 0 && height > 0 ? { x, y, width, height } : null
-}
-
 const setOutput = (patch: Partial<StudioSettings['output']>): void => {
   settings = { ...settings, output: { ...settings.output, ...patch } }
 }
@@ -589,7 +579,7 @@ const loadSource = async (
     if (target.kind === 'replace' && saved !== undefined) {
       // The template's size is its painted pixels', so the source reopens on its opaque pixels.
       const within = saved.crop === undefined ? crop : clampCrop(saved.crop, image)
-      crop = intersection(within, source.content) ?? within
+      crop = opaqueBounds(image, within) ?? within
       setOutput({ width: target.width, height: target.height })
     } else if (target.kind === 'replace') {
       // A new image starts where the template is, as large as fits inside its current size.
@@ -774,22 +764,26 @@ const clampCrop = (next: StudioRect, image: Source['image']): StudioRect => {
 
 /** The box around an image's opaque pixels, or null when no transparent edge surrounds them. */
 const contentBox = (image: Source['image']): StudioRect | null => {
-  const { width, height, data } = image
-  let left = width
-  let top = height
+  const box = opaqueBounds(image, { x: 0, y: 0, width: image.width, height: image.height })
+  return box === null || (box.width === image.width && box.height === image.height) ? null : box
+}
+
+/** The box around the opaque pixels inside `region` of an image, or null when it has none. */
+const opaqueBounds = (image: Source['image'], region: StudioRect): StudioRect | null => {
+  const { width, data } = image
+  let left = Number.POSITIVE_INFINITY
+  let top = Number.POSITIVE_INFINITY
   let right = -1
   let bottom = -1
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
+  for (let y = region.y; y < region.y + region.height; y++)
+    for (let x = region.x; x < region.x + region.width; x++) {
       if (data[(y * width + x) * 4 + 3] === 0) continue
       if (x < left) left = x
       if (x > right) right = x
       if (y < top) top = y
       if (y > bottom) bottom = y
     }
-  if (right < 0) return null
-  const box = { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }
-  return box.width === width && box.height === height ? null : box
+  return right < 0 ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }
 }
 
 /* Palette. */

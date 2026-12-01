@@ -502,9 +502,12 @@ describe('template studio', () => {
 
   it('reopens a padded saved source on its painted pixels, at the template’s place', async () => {
     await celesteRoom()
-    // A 40x20 source with a centred 20x20 square, all of it cropped in; the server keeps the square.
+    // A 40x20 source with a centred 20x20 square the server kept, and a pixel at each end the
+    // saved crop leaves out.
     const indices = new Uint8Array(40 * 20).fill(TRANSPARENT_INDEX)
     for (let y = 0; y < 20; y++) indices.fill(1, y * 40 + 10, y * 40 + 30)
+    indices[0] = 1
+    indices[40 * 20 - 1] = 1
     const png = Uint8Array.from(await encodeIndexedPng(40, 20, indices))
     openTemplateStudio(
       {
@@ -520,7 +523,7 @@ describe('template studio', () => {
       {
         image: new Blob([png], { type: 'image/png' }),
         name: 'Square',
-        saved: { crop: { x: 0, y: 0, width: 40, height: 20 } },
+        saved: { crop: { x: 5, y: 0, width: 30, height: 20 } },
       },
     )
     await ready()
