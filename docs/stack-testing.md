@@ -6,13 +6,12 @@ GitHub provides the runners. Each Kubernetes test creates its own kind cluster a
 | Run | Coverage |
 | --- | --- |
 | Every PR and main push that touches the server | Local Cloudflare Workers, adapter contracts under Node and Bun, chart schemas |
-| Changesets release PR with server changes | The above, plus six amd64 Compose combinations per backend runtime, Node/Bun Helm with SQLite/filesystem, CNPG/S3, and MariaDB/S3, and image scans. The bot opens the PR, so approve its workflow run when you are ready to prove the release |
+| Changesets release PR | Everything, once per release: the above, plus all six Compose combinations per backend runtime on amd64 and ARM64, Node/Bun Helm with SQLite/filesystem, CNPG/S3, and MariaDB/S3, image scans, previous-version upgrades, database connection-loss recovery, CNPG primary switchover, and live Cloudflare acceptance: a real, isolated D1/R2/Durable Object deployment, shared acceptance tests, backend redeployment, and cleanup. The bot opens the PR, so approve its workflow run when you are ready to prove the release |
 | PR or main push touching `.github/`, `.changeset/`, an app manifest or changelog, or the root manifests | The release tooling tests (`pnpm test:release`), regardless of the server gate |
 | PR or main push without server or tooling changes | Nothing. The `changes` job finds no backend, frontend, shared package, deploy, Dockerfile, root workspace, or stack-test file, so every job skips and `stack-tests` reports success |
-| Nightly and extended manual runs | The same checks, plus all six ARM64 Compose combinations per runtime, previous-version upgrades, database connection-loss recovery, and CNPG primary switchover |
+| Extended manual runs | The release PR's portable checks, on demand |
 | Approved Dependabot head | Userscript/shared/UI builds, checks and tests, repository lint and root test suites, the extended portable matrix, and remote Cloudflare acceptance |
-| Nightly Cloudflare run | A real, isolated D1/R2/Durable Object deployment, shared acceptance tests, backend redeployment, and cleanup |
-| Portable release | Extended checks build and test both architectures before publishing. Live Cloudflare acceptance runs independently |
+| Release merge | No tests when the release PR passed on the same tree: it builds and publishes both architectures' images and deploys. A release without that proof reruns the portable checks first |
 
 The shared suite in `scripts/stack-tests/acceptance.mjs` checks authenticated HTTP, frontend SSR, template creation and updates, exact chunk bytes, tile uploads, WebSocket paint reports, duplicate rejection, read-only WebSocket permissions, and live reconciliation. It repeats reads and duplicate reports after restart, pod replacement, or migration. Deleting a template retains shared chunks by design.
 
@@ -84,7 +83,7 @@ The gate script adds one ruleset without replacing other branch rules. It refuse
 
 The live suite reserves the D1 database and R2 bucket `caelestis-stack-ci`, plus Workers with that prefix. Use these names only for the suite. It replaces all production resource IDs and routes before deploying. Test data goes through workers.dev URLs and service bindings.
 
-All live runs share one concurrency group. Cleanup runs before provisioning and in `finally`; the next successful scheduled run also cleans up resources left by an interrupted runner. The cleaner empties only the reserved bucket before deleting it. Missing account setup fails the live job with the setup-document path. Automatic PR runs never receive the Cloudflare secret. A manually approved Dependabot head receives only the dedicated test token through the `stack-tests` environment, using the same reserved resources and cleanup.
+All live runs share one concurrency group. Cleanup runs before provisioning and in `finally`; the next run also cleans up resources left by an interrupted runner. The cleaner empties only the reserved bucket before deleting it. Missing account setup fails the live job with the setup-document path. Automatic PR runs never receive the Cloudflare secret, except the Changesets release PR, which runs the live suite through the `stack-tests` environment. A manually approved Dependabot head receives only the dedicated test token through the `stack-tests` environment, using the same reserved resources and cleanup.
 
 ## Upgrades and release artifacts
 

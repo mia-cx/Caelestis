@@ -39,16 +39,7 @@ jobs:
       release_sha: ${{ inputs.release_sha }}
       checks_validated: ${{ inputs.checks_validated }}
 
-  cloudflare:
-    uses: ./.github/workflows/portable-cloudflare.yml
-    # Required for called jobs to resolve environment secrets (actions/runner#4453).
-    secrets: inherit
-    with:
-      release_sha: ${{ inputs.release_sha }}
-
   publish:
-    # Cloudflare acceptance is an independent release signal. It stays visible when it fails, but
-    # portable artifacts that passed their own matrix must still reach both registries.
     needs: validate
     # Match the image builders' Docker image store so saved config IDs survive docker load.
     runs-on: ubuntu-24.04

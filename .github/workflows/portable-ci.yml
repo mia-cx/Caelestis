@@ -4,8 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  schedule:
-    - cron: '17 23 * * *'
   workflow_call:
     inputs:
       extended:
@@ -42,8 +40,9 @@ jobs:
     # release pull request does, so deployment viability is proven once per release. `tooling`
     # is true when the inputs of `pnpm test:release` change (.github, .changeset, app manifests
     # and changelogs, root manifests) and runs that suite whether or not the server changed.
-    # Release PRs, scheduled, dispatched, and release runs always enable every gate. Validated
-    # release calls reuse pure checks but still build and test all images needed for publication.
+    # Release PRs, dispatched, and release runs always enable every gate. The release PR alone
+    # proves the release: extended stacks on both architectures and live Cloudflare acceptance.
+    # Validated release calls reuse all of it and only build the images they publish.
     # The stack-tests check reports on every pull request, so it never blocks userscript work.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -156,14 +155,21 @@ jobs:
     steps:
       - id: matrix
         env:
-          EXTENDED: ${{ github.event_name == 'schedule' || inputs.extended }}
+          EXTENDED: ${{ (github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main') || inputs.extended }}
+          VALIDATED: ${{ inputs.checks_validated }}
         run: |
           if [ "$EXTENDED" = true ]; then
             echo 'architectures=["amd64","arm64"]' >> "$GITHUB_OUTPUT"
           else
             echo 'architectures=["amd64"]' >> "$GITHUB_OUTPUT"
           fi
-          echo "extended=$EXTENDED" >> "$GITHUB_OUTPUT"
+          # A validated release publishes both architectures but tests nothing, so it needs no
+          # upgrade baseline.
+          if [ "$VALIDATED" = true ]; then
+            echo 'extended=false' >> "$GITHUB_OUTPUT"
+          else
+            echo "extended=$EXTENDED" >> "$GITHUB_OUTPUT"
+          fi
 
   runtime:
     needs: changes
@@ -352,7 +358,7 @@ jobs:
 
   compose:
     needs: [changes, matrix, image]
-    if: needs.changes.outputs.stacks == 'true'
+    if: needs.changes.outputs.stacks == 'true' && !inputs.checks_validated
     strategy:
       fail-fast: false
       matrix:
@@ -396,7 +402,7 @@ jobs:
 
   helm:
     needs: [changes, matrix, image]
-    if: needs.changes.outputs.stacks == 'true'
+    if: needs.changes.outputs.stacks == 'true' && !inputs.checks_validated
     strategy:
       fail-fast: false
       matrix:
@@ -444,7 +450,7 @@ jobs:
 
   scan:
     needs: [changes, matrix, image]
-    if: needs.changes.outputs.stacks == 'true'
+    if: needs.changes.outputs.stacks == 'true' && !inputs.checks_validated
     strategy:
       fail-fast: false
       matrix:
@@ -505,15 +511,23 @@ jobs:
           if helm template invalid deploy/helm/caelestis --set persistence.enabled=false; then exit 1; fi
           if helm template invalid deploy/helm/caelestis --set migration.enabled=true; then exit 1; fi
 
+  cloudflare:
+    # Live Cloudflare acceptance runs once per release, on its pull request.
+    if: github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main'
+    uses: ./.github/workflows/portable-cloudflare.yml
+    # Required for called jobs to resolve environment secrets (actions/runner#4453).
+    secrets: inherit
+
   stack-tests:
     if: always()
-    needs: [changes, matrix, release-tooling, runtime, image, compose, helm, scan, chart]
+    needs: [changes, matrix, release-tooling, runtime, image, compose, helm, scan, chart, cloudflare]
     runs-on: ubuntu-latest
     steps:
       - name: Require every expected stack
         env:
           RESULTS: ${{ toJSON(needs) }}
           CHECKS_VALIDATED: ${{ inputs.checks_validated }}
+          RELEASE_PR: ${{ github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main' }}
         run: |
           node --input-type=module -e '
             const results = JSON.parse(process.env.RESULTS);
@@ -522,14 +536,14 @@ jobs:
               if (value !== "true" && value !== "false") throw new Error("changes: unknown " + name + " output " + JSON.stringify(value));
             }
             if (stacks === "true" && server !== "true") throw new Error("changes: stacks require server changes");
-            const gate = { changes: "true", matrix: "true", "release-tooling": tooling, runtime: server, chart: server, image: stacks, compose: stacks, helm: stacks, scan: stacks };
+            const gate = { changes: "true", matrix: "true", "release-tooling": tooling, runtime: server, chart: server, image: stacks, compose: stacks, helm: stacks, scan: stacks, cloudflare: process.env.RELEASE_PR };
             if (process.env.CHECKS_VALIDATED === "true") {
-              for (const name of ["release-tooling", "runtime", "chart"]) gate[name] = "false";
+              for (const name of ["release-tooling", "runtime", "chart", "compose", "helm", "scan"]) gate[name] = "false";
             }
             for (const [name, job] of Object.entries(results)) {
               if (!(name in gate)) throw new Error(name + ": no expectation defined");
               const expected = gate[name] === "true" ? "success" : "skipped";
               if (job.result !== expected) throw new Error(name + ": " + job.result + " (expected " + expected + ")");
             }
-            console.log(stacks === "true" ? "Every stack passed" : server === "true" ? "Unit, contract, and chart checks passed; stacks run on the release pull request" : "No server changes; everything skipped as expected");
+            console.log(process.env.CHECKS_VALIDATED === "true" ? "The release pull request proved every stack; images built" : stacks === "true" ? "Every stack passed" : server === "true" ? "Unit, contract, and chart checks passed; stacks run on the release pull request" : "No server changes; everything skipped as expected");
           '
