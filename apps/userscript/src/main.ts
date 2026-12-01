@@ -5,6 +5,7 @@ import { installAllianceServerSync } from './alliance-server-sync.js'
 import { installAllianceSurfaceObserver } from './alliance-surface.js'
 import { installTransfers } from './application/transfer.js'
 import { installClaims } from './claims.js'
+import { installCursorRefresh } from './cursor-refresh.js'
 import { installDebugApi, loadDebugSetting, warn } from './debug.js'
 import { installDraftPixels } from './draft-pixels.js'
 import { installEventErase } from './event-erase.js'
@@ -15,7 +16,6 @@ import { installKeyboardShortcuts } from './keyboard-shortcuts.js'
 import { installMapCapture } from './map-handle.js'
 import { installMapView } from './map-view.js'
 import { install as installTileCapture } from './page-taps.js'
-import { installPaintTargetGuard } from './paint-target-guard.js'
 import { installPaintPaletteProgress } from './palette-decoration.js'
 import { installPresenceFeatures } from './presence.js'
 import { installProfile, registerProfileContextSource } from './profile.js'
@@ -125,7 +125,7 @@ export const installFeatures = (): void => {
   step('paint watcher', watchPaintSelection)
   step('draft pixels', installDraftPixels)
   step('paint palette progress', installPaintPaletteProgress)
-  step('paint target guard', installPaintTargetGuard)
+  step('cursor refresh', installCursorRefresh)
   step('territory refusals', () => void installTerritoryRefusals())
   // Middle-click picking, answered from the template when the template is what you can see.
   step('colour picker', installColourPicker)
