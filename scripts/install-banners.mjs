@@ -55,7 +55,7 @@ function label(text, x, y, color) {
 
 for (const [file, browser, method, accent] of [
   ['firefox', 'FIREFOX', 'ADD-ON', '#edbfff'],
-  ['chrome-edge', 'CHROME & EDGE', 'USERSCRIPT', '#c9bfff'],
+  ['chrome-edge', 'CHROME & EDGE', 'EXTENSION', '#c9bfff'],
 ]) {
   const art = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" shape-rendering="crispEdges">
     ${path('#6d28d9', rect(3, 0, 122, 40), rect(0, 3, 128, 34), rect(1, 1, 126, 38))}
