@@ -34,7 +34,10 @@ test('release credentials cross both reusable workflow boundaries and portable p
   assert.match(outer, /uses: .*portable-release\.yml/)
   assert.match(outer, /secrets: inherit/)
   assert.match(job(release, 'publish'), /needs: validate/)
-  assert.doesNotMatch(release, /portable-cloudflare/)
+  // A release without reusable PR proof runs live acceptance itself; publication never waits on it.
+  assert.match(job(release, 'cloudflare'), /if: \$\{\{ !inputs.checks_validated \}\}/)
+  assert.match(job(release, 'cloudflare'), /secrets: inherit/)
+  assert.doesNotMatch(job(release, 'publish'), /needs:.*cloudflare/)
   const cloudflare = job(workflow('portable-ci'), 'cloudflare')
   assert.match(cloudflare, /uses: .*portable-cloudflare\.yml/)
   assert.match(cloudflare, /secrets: inherit/)
@@ -116,10 +119,13 @@ test('validated releases skip only pure checks and retain deployment and portabl
   for (const name of ['deploy', 'portable-release', 'portable-ci']) {
     assert.match(workflow(name), /checks_validated:\n[\s\S]*?type: boolean\n {8}default: false/)
   }
-  for (const name of ['release-tooling', 'runtime', 'chart', 'compose', 'helm', 'scan']) {
+  for (const name of ['release-tooling', 'runtime', 'chart', 'compose', 'helm']) {
     assert.match(job(portable, name), /if: .* && !inputs.checks_validated/)
   }
-  assert.match(job(portable, 'image'), /if: needs.changes.outputs.stacks == 'true'\n/)
+  // Published images are rebuilt after merge, so they are always scanned.
+  for (const name of ['image', 'scan']) {
+    assert.match(job(portable, name), /if: needs.changes.outputs.stacks == 'true'\n/)
+  }
   assert.match(job(portable, 'image'), /name: portable-images-\$\{\{ matrix.arch \}\}/)
   const releaseChecks = step(portable, 'Check release code')
   assert.match(
@@ -182,17 +188,20 @@ test('portable release gates require every proof on the release PR and only imag
   }
   results.cloudflare.result = 'skipped'
   assert.equal(run().status, 0)
-  const proofs = ['release-tooling', 'runtime', 'chart', 'compose', 'helm', 'scan']
+  const proofs = ['release-tooling', 'runtime', 'chart', 'compose', 'helm']
   for (const name of proofs) results[name].result = 'skipped'
   assert.equal(run({ reused: true }).status, 0)
   assert.notEqual(run().status, 0)
-  for (const result of ['skipped', 'failure', 'cancelled']) {
-    results.image.result = result
-    assert.notEqual(
-      run({ reused: true }).status,
-      0,
-      `image: ${result} cannot authorize publication`,
-    )
+  for (const name of ['image', 'scan']) {
+    for (const result of ['skipped', 'failure', 'cancelled']) {
+      results[name].result = result
+      assert.notEqual(
+        run({ reused: true }).status,
+        0,
+        `${name}: ${result} cannot authorize publication`,
+      )
+    }
+    results[name].result = 'success'
   }
 })
 

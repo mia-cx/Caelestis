@@ -42,7 +42,7 @@ jobs:
     # and changelogs, root manifests) and runs that suite whether or not the server changed.
     # Release PRs, dispatched, and release runs always enable every gate. The release PR alone
     # proves the release: extended stacks on both architectures and live Cloudflare acceptance.
-    # Validated release calls reuse all of it and only build the images they publish.
+    # Validated release calls reuse all of it: they build and scan the images they publish.
     # The stack-tests check reports on every pull request, so it never blocks userscript work.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -163,8 +163,8 @@ jobs:
           else
             echo 'architectures=["amd64"]' >> "$GITHUB_OUTPUT"
           fi
-          # A validated release publishes both architectures but tests nothing, so it needs no
-          # upgrade baseline.
+          # A validated release publishes and scans both architectures but runs no stacks, so it
+          # needs no upgrade baseline.
           if [ "$VALIDATED" = true ]; then
             echo 'extended=false' >> "$GITHUB_OUTPUT"
           else
@@ -450,7 +450,7 @@ jobs:
 
   scan:
     needs: [changes, matrix, image]
-    if: needs.changes.outputs.stacks == 'true' && !inputs.checks_validated
+    if: needs.changes.outputs.stacks == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -539,12 +539,12 @@ jobs:
             if (stacks === "true" && server !== "true") throw new Error("changes: stacks require server changes");
             const gate = { changes: "true", matrix: "true", "release-tooling": tooling, runtime: server, chart: server, image: stacks, compose: stacks, helm: stacks, scan: stacks, cloudflare: process.env.RELEASE_PR };
             if (process.env.CHECKS_VALIDATED === "true") {
-              for (const name of ["release-tooling", "runtime", "chart", "compose", "helm", "scan"]) gate[name] = "false";
+              for (const name of ["release-tooling", "runtime", "chart", "compose", "helm"]) gate[name] = "false";
             }
             for (const [name, job] of Object.entries(results)) {
               if (!(name in gate)) throw new Error(name + ": no expectation defined");
               const expected = gate[name] === "true" ? "success" : "skipped";
               if (job.result !== expected) throw new Error(name + ": " + job.result + " (expected " + expected + ")");
             }
-            console.log(process.env.CHECKS_VALIDATED === "true" ? "The release pull request proved every stack; images built" : stacks === "true" ? "Every stack passed" : server === "true" ? "Unit, contract, and chart checks passed; stacks run on the release pull request" : "No server changes; everything skipped as expected");
+            console.log(process.env.CHECKS_VALIDATED === "true" ? "The release pull request proved every stack; published images built and scanned" : stacks === "true" ? "Every stack passed" : server === "true" ? "Unit, contract, and chart checks passed; stacks run on the release pull request" : "No server changes; everything skipped as expected");
           '
