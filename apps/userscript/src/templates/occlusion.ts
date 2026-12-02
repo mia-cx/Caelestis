@@ -29,6 +29,8 @@ import type { PixelChunk, SparsePixels } from './sparse-pixels.js'
 interface Cover {
   readonly template: PlacedTemplate
   readonly unclaimed: readonly number[]
+  /** Its pixels, or null while evicted. */
+  readonly pixels: SparsePixels | null
 }
 
 interface Uncovered {
@@ -49,8 +51,12 @@ interface Uncovered {
 const derived = new WeakMap<TemplateArtwork, Uncovered>()
 /** Every derived artwork, so a copy handed back in is never derived again. */
 const derivedArtworks = new WeakSet<TemplateArtwork>()
-/** Evicted covers already asked to load, so a failing load is not retried every frame. */
-const requested = new WeakSet<TemplateArtwork>()
+/** Evicted covers loading now, so each is asked for once at a time. */
+const loading = new WeakSet<TemplateArtwork>()
+/** How long a cover that failed to load waits before it is asked for again. */
+const COVER_RETRY_MS = 30_000
+/** When each cover last failed to load, so a broken one is not retried every frame. */
+const failedAt = new WeakMap<TemplateArtwork, number>()
 
 const sameCover = (cover: Cover, other: Cover | undefined): boolean =>
   other !== undefined &&
@@ -70,7 +76,7 @@ const holds = (held: Uncovered, template: PlacedTemplate, covers: readonly Cover
     (cover, index) =>
       sameCover(cover, held.covers[index]) &&
       // A cover that was evicted then and has loaded since now covers something.
-      !(held.evicted[index] === true && cover.template.artwork.pixels !== null),
+      !(held.evicted[index] === true && cover.pixels !== null),
   )
 
 const overlaps = (below: PlacedTemplate, above: PlacedTemplate): boolean =>
@@ -95,8 +101,7 @@ const uncover = (
   /** Chunks already copied, so the template's own artwork is never written. */
   const copied = new Set<number>()
   let cleared = 0
-  for (const { template: cover, unclaimed } of covers) {
-    const above = cover.artwork.pixels
+  for (const { template: cover, unclaimed, pixels: above } of covers) {
     if (above === null) continue
     const ignored = new Set(unclaimed)
     for (const low of horizontalSpans(template)) {
@@ -140,13 +145,44 @@ const uncover = (
   return { pixels: { ...pixels, chunks }, opaque: template.opaque - cleared }
 }
 
-/** Ask an evicted cover's pixels back once, so coverage can be worked out when they arrive. */
+/** Ask an evicted cover's pixels back, so coverage can be worked out when they arrive. */
 const requestCover = (cover: PlacedTemplate): void => {
-  if (requested.has(cover.artwork)) return
-  requested.add(cover.artwork)
-  templateChunks(cover).catch((error: unknown) =>
-    warn(`could not load ${cover.name} to find what it covers`, String(error)),
-  )
+  const artwork = cover.artwork
+  if (loading.has(artwork)) return
+  if (performance.now() - (failedAt.get(artwork) ?? Number.NEGATIVE_INFINITY) < COVER_RETRY_MS)
+    return
+  loading.add(artwork)
+  templateChunks(cover)
+    .catch((error: unknown) => {
+      failedAt.set(artwork, performance.now())
+      warn(`could not load ${cover.name} to find what it covers`, String(error))
+    })
+    .finally(() => loading.delete(artwork))
+}
+
+/** Where a template sits in the saved stack, and the visible templates above it that overlap it. */
+const placeInStack = (
+  template: PlacedTemplate,
+): { readonly saved: PlacedTemplate; readonly covers: readonly Cover[] } | null => {
+  const stack = stackedTemplates()
+  const index = stack.findIndex(({ id }) => id === template.id)
+  // The editor's draft is in no stack, and nothing covers it.
+  const saved = stack[index]
+  if (saved === undefined) return null
+  const covers: Cover[] = []
+  for (const above of stack.slice(index + 1)) {
+    if (
+      sameTemplateSurface(above.surface, saved.surface) &&
+      isTemplateVisible(above) &&
+      overlaps(saved, above)
+    )
+      covers.push({
+        template: above,
+        unclaimed: claimedHiddenFor(appearanceOf(above)),
+        pixels: above.artwork.pixels,
+      })
+  }
+  return { saved, covers }
 }
 
 /**
@@ -166,24 +202,12 @@ export const uncoveredTemplate = <Template extends PlacedTemplate>(
     derived.delete(artwork)
     return template
   }
-  const stack = stackedTemplates()
-  const index = stack.findIndex(({ id }) => id === template.id)
-  // The editor's draft is in no stack, and nothing covers it.
-  const saved = stack[index]
-  if (saved === undefined) return template
-  const covers: Cover[] = []
-  for (const above of stack.slice(index + 1)) {
-    if (
-      sameTemplateSurface(above.surface, saved.surface) &&
-      isTemplateVisible(above) &&
-      overlaps(saved, above)
-    )
-      covers.push({ template: above, unclaimed: claimedHiddenFor(appearanceOf(above)) })
-  }
-  if (covers.length === 0) return template
+  const place = placeInStack(template)
+  if (place === null || place.covers.length === 0) return template
+  const { saved, covers } = place
   let held = derived.get(artwork)
   if (held === undefined || !holds(held, saved, covers)) {
-    const evicted = covers.map((cover) => cover.template.artwork.pixels === null)
+    const evicted = covers.map((cover) => cover.pixels === null)
     covers.forEach((cover, at) => {
       if (evicted[at] === true) requestCover(cover.template)
     })
@@ -205,10 +229,21 @@ export const uncoveredTemplate = <Template extends PlacedTemplate>(
     : { ...template, artwork: held.artwork, opaque: held.opaque }
 }
 
-/** A template's uncovered chunks, read back from disk first when it was evicted. */
+/**
+ * A template's uncovered chunks for a one-off read, such as a colour search. It and every template
+ * covering it are read back from disk first when evicted, even if memory cannot keep them.
+ */
 export const uncoveredChunks = async (template: PlacedTemplate): Promise<SparsePixels> => {
-  const pixels = await templateChunks(template)
-  return uncoveredTemplate(template).artwork.pixels ?? pixels
+  const place = placeInStack(template)
+  const pixels = await templateChunks(place?.saved ?? template)
+  if (place === null || place.covers.length === 0) return pixels
+  const covers = await Promise.all(
+    place.covers.map(async (cover) => ({
+      ...cover,
+      pixels: cover.pixels ?? (await templateChunks(cover.template)),
+    })),
+  )
+  return uncover(place.saved, pixels, covers).pixels
 }
 
 /** Each list's last result, by the list it was made from. */

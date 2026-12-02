@@ -1,14 +1,14 @@
 import { TRANSPARENT_INDEX } from '@caelestis/shared'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   displayTemplates,
   type PlacedTemplate,
   stackedTemplates,
 } from '../src/templates/catalog.js'
 import { pixelAccounting } from '../src/templates/mismatch.js'
-import { uncovered, uncoveredTemplate } from '../src/templates/occlusion.js'
-import { dropPixels } from '../src/templates/residency.js'
-import { pixelAt } from '../src/templates/sparse-pixels.js'
+import { uncovered, uncoveredChunks, uncoveredTemplate } from '../src/templates/occlusion.js'
+import { dropPixels, registerPixelLoader } from '../src/templates/residency.js'
+import { pixelAt, type SparsePixels } from '../src/templates/sparse-pixels.js'
 import {
   addLocalTemplate,
   placeLocalTemplate,
@@ -57,8 +57,25 @@ const row = (template: PlacedTemplate | undefined): number[] => {
   return Array.from({ length: template.width }, (_, x) => pixelAt(pixels, x, 0))
 }
 
+/** Evicted pixels by template id, read back by the Local loader. */
+const disk = new Map<string, SparsePixels>()
+registerPixelLoader('local', async ({ id }) => {
+  const pixels = disk.get(id)
+  if (pixels === undefined) throw new Error(`nothing stored for ${id}`)
+  return pixels
+})
+
+/** Drop a template's pixels from memory, keeping them where the loader finds them. */
+const evict = (id: string): void => {
+  const template = saved(id)
+  if (template?.artwork.pixels == null) throw new Error(`no pixels for ${id}`)
+  disk.set(id, template.artwork.pixels)
+  dropPixels(template)
+}
+
 afterEach(async () => {
   for (const { id } of stackedTemplates()) await removeLocalTemplate(id)
+  disk.clear()
 })
 
 describe('overlapping templates', () => {
@@ -110,13 +127,30 @@ describe('overlapping templates', () => {
 
   it('keep what the top template covers while its pixels are out of memory', async () => {
     await stack()
-    const top = saved('top')
-    if (top === undefined) throw new Error('no top')
     counted('bottom')
-    dropPixels(top)
+    evict('top')
     const bottom = saved('bottom')
     if (bottom === undefined) throw new Error('no bottom')
     expect(row(uncoveredTemplate(bottom))).toEqual([1, _, _, 1])
+  })
+
+  it('load the top template back each time it is needed after leaving memory', async () => {
+    await stack()
+    evict('top')
+    await placeLocalTemplate('bottom', ORIGIN.x + 1, ORIGIN.y)
+    await vi.waitFor(() => expect(row(counted('bottom'))).toEqual([_, _, 1, 1]))
+    evict('top')
+    await placeLocalTemplate('bottom', ORIGIN.x, ORIGIN.y)
+    await vi.waitFor(() => expect(row(counted('bottom'))).toEqual([1, _, _, 1]))
+  })
+
+  it('read covered pixels as transparent for a search, loading the top template first', async () => {
+    await stack()
+    const bottom = saved('bottom')
+    if (bottom === undefined) throw new Error('no bottom')
+    evict('top')
+    const pixels = await uncoveredChunks(bottom)
+    expect(Array.from({ length: 4 }, (_, x) => pixelAt(pixels, x, 0))).toEqual([1, _, _, 1])
   })
 
   it('let a colour switched off by hand on the top template cover nothing', async () => {
