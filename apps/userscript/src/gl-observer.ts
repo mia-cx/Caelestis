@@ -31,7 +31,7 @@ import { wplaceRasterRole } from './wplace-raster.js'
  * tile coordinate from the fetch to the bitmap that texture was uploaded from.
  *
  * It belongs at `document-start`, before MapLibre calls `getContext`. A later start adopts the map's
- * existing context and has MapLibre rebuild its programs (`adoptMapContext`).
+ * existing context and has MapLibre rebuild its programs (`adoptBuiltMapContexts`).
  */
 
 const MATRIX_LENGTH = 16
@@ -801,28 +801,37 @@ export const installMapContextObserver = (
     },
   }.getContext
   const hook = installValueHook(realm.HTMLCanvasElement.prototype, 'getContext', wrappedGetContext)
-  if (hook !== null) onMapAttached(adoptMapContext)
+  if (hook !== null) adoptBuiltMapContexts(realm)
   return hook
 }
 
 /**
- * Observe the context of a captured map whose canvas the hook never saw: one MapLibre built before
- * Caelestis started, as under a late userscript manager.
+ * Observe the contexts of maps MapLibre built before the hook existed: a late userscript manager.
  *
- * Asking the map's own canvas again hands back its existing context, through the hook. MapLibre
- * looked up its uniforms before then, so no draw could name its matrix; its compiled programs are
- * dropped and it builds them again through the observed context.
+ * Each such map is adopted once, when it is captured: asking its own canvas again hands back the
+ * existing context, through the hook. MapLibre looked up its uniforms before then, so no draw could
+ * name its matrix; its compiled programs are dropped and it builds them again through the observed
+ * context. Maps built later go through the hook from the start and are left alone.
  */
-const adoptMapContext = (map: MapLike): void => {
+const adoptBuiltMapContexts = (realm: Window & typeof globalThis): void => {
+  let built: Set<HTMLCanvasElement>
   try {
-    const canvas = map.getCanvas()
-    if (frameCanvas() === canvas || map.painter === undefined) return
-    canvas.getContext('webgl2') ?? canvas.getContext('webgl')
-    if (frameCanvas() !== canvas) return
-    log('observing a map context created before Caelestis started')
-    map.painter.cache = {}
-    map.triggerRepaint()
-  } catch (error) {
-    warn('could not observe the map context', String(error))
+    built = new Set(realm.document.querySelectorAll<HTMLCanvasElement>(MAP_CANVAS))
+  } catch {
+    // Adopting is a late start's extra; it must not undo the hook a timely start depends on.
+    return
   }
+  if (built.size === 0) return
+  onMapAttached((map: MapLike) => {
+    try {
+      const canvas = map.getCanvas()
+      if (map.painter === undefined || !built.delete(canvas)) return
+      if (frameCanvas() !== canvas) canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+      log('observing a map context created before Caelestis started')
+      map.painter.cache = {}
+      map.triggerRepaint()
+    } catch (error) {
+      warn('could not observe the map context', String(error))
+    }
+  })
 }
