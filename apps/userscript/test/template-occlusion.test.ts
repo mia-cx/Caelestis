@@ -1,4 +1,4 @@
-import { TRANSPARENT_INDEX } from '@caelestis/shared'
+import { TRANSPARENT_INDEX, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   displayTemplates,
@@ -7,7 +7,13 @@ import {
 } from '../src/templates/catalog.js'
 import { pixelAccounting } from '../src/templates/mismatch.js'
 import { uncovered, uncoveredChunks, uncoveredTemplate } from '../src/templates/occlusion.js'
-import { dropPixels, registerPixelLoader } from '../src/templates/residency.js'
+import {
+  dropPixels,
+  holdPendingPixels,
+  MAX_RESIDENT_PIXELS,
+  noteTemplatesInView,
+  registerPixelLoader,
+} from '../src/templates/residency.js'
 import { pixelAt, type SparsePixels } from '../src/templates/sparse-pixels.js'
 import {
   addLocalTemplate,
@@ -61,9 +67,11 @@ const row = (template: PlacedTemplate | undefined): number[] => {
 const disk = new Map<string, SparsePixels>()
 /** While set, the disk fails every read. */
 let diskFails = false
-/** Failed reads so far. */
+/** Reads so far, and how many of them failed. */
+let reads = 0
 let failedReads = 0
 registerPixelLoader('local', async ({ id }) => {
+  reads++
   if (diskFails) {
     failedReads++
     throw new Error('disk unavailable')
@@ -85,6 +93,7 @@ afterEach(async () => {
   for (const { id } of stackedTemplates()) await removeLocalTemplate(id)
   disk.clear()
   diskFails = false
+  reads = 0
   failedReads = 0
   vi.restoreAllMocks()
 })
@@ -171,6 +180,38 @@ describe('overlapping templates', () => {
     const now = performance.now()
     vi.spyOn(performance, 'now').mockReturnValue(now + 31_000)
     await vi.waitFor(() => expect(row(counted('bottom'))).toEqual([_, _, 1, 1]))
+  })
+
+  it('cover with a top template read back once even when memory cannot keep it', async () => {
+    await stack()
+    evict('top')
+    // The bottom template is on screen and the budget is taken, so the top one cannot stay.
+    noteTemplatesInView(WORLD_TEMPLATE_SURFACE, new Set(['bottom']))
+    const release = holdPendingPixels(MAX_RESIDENT_PIXELS)
+    try {
+      await placeLocalTemplate('bottom', ORIGIN.x + 1, ORIGIN.y)
+      await vi.waitFor(() => expect(row(counted('bottom'))).toEqual([_, _, 1, 1]))
+      counted('bottom')
+      expect(saved('top')?.artwork.pixels).toBeNull()
+      expect(reads).toBe(1)
+    } finally {
+      release()
+      noteTemplatesInView(WORLD_TEMPLATE_SURFACE, new Set())
+    }
+  })
+
+  it('settle the list once its only missing cover is hidden', async () => {
+    await stack()
+    // A second pair elsewhere, so the list holds a copy.
+    await addRow('under', [1, 1], 100)
+    await addRow('over', [2, _], 100)
+    evict('top')
+    diskFails = true
+    await placeLocalTemplate('bottom', ORIGIN.x + 1, ORIGIN.y)
+    counted('bottom')
+    await setLocalVisible('top', false)
+    const list = displayTemplates()
+    expect(uncovered(list)).toBe(uncovered(list))
   })
 
   it('read covered pixels as transparent for a search, loading the top template first', async () => {

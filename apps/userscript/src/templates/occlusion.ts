@@ -4,6 +4,7 @@ import { getState } from '../settings.js'
 import {
   appearanceOf,
   isTemplateVisible,
+  notifyLocalChange,
   type PlacedTemplate,
   stackedTemplates,
   type TemplateArtwork,
@@ -54,8 +55,12 @@ interface Uncovered {
 const derived = new WeakMap<TemplateArtwork, Uncovered>()
 /** Every derived artwork, so a copy handed back in is never derived again. */
 const derivedArtworks = new WeakSet<TemplateArtwork>()
-/** Evicted covers loading now, so each is asked for once at a time. */
-const loading = new WeakSet<TemplateArtwork>()
+/** The copy last handed out for each template object. */
+const shownCopies = new WeakMap<PlacedTemplate, PlacedTemplate>()
+/** Reads of evicted covers in flight, so each cover is read once at a time. */
+const coverReads = new WeakMap<TemplateArtwork, Promise<SparsePixels>>()
+/** Copies whose missing covers are being read, so each is finished once. */
+const completing = new WeakSet<Uncovered>()
 /** How long a cover that failed to load waits before it is asked for again. */
 const COVER_RETRY_MS = 30_000
 /** When each cover last failed to load, so a broken one is not retried every frame. */
@@ -156,19 +161,82 @@ const uncover = (
   return { pixels: { ...pixels, chunks }, opaque: template.opaque - cleared }
 }
 
-/** Ask an evicted cover's pixels back, so coverage can be worked out when they arrive. */
-const requestCover = (cover: PlacedTemplate): void => {
+/** Read an evicted cover back from disk, or null while a failed read waits out its backoff. */
+const readCover = (cover: PlacedTemplate): Promise<SparsePixels> | null => {
   const artwork = cover.artwork
-  if (loading.has(artwork)) return
+  const running = coverReads.get(artwork)
+  if (running !== undefined) return running
   if (performance.now() - (failedAt.get(artwork) ?? Number.NEGATIVE_INFINITY) < COVER_RETRY_MS)
-    return
-  loading.add(artwork)
-  templateChunks(cover)
-    .catch((error: unknown) => {
+    return null
+  const read = templateChunks(cover)
+  coverReads.set(artwork, read)
+  read.then(
+    () => coverReads.delete(artwork),
+    (error: unknown) => {
+      coverReads.delete(artwork)
       failedAt.set(artwork, performance.now())
       warn(`could not load ${cover.name} to find what it covers`, String(error))
-    })
-    .finally(() => loading.delete(artwork))
+    },
+  )
+  return read
+}
+
+const isResident = (template: PlacedTemplate): boolean => template.artwork.pixels !== null
+
+/** Work out and remember a template's copy under `covers`. */
+const derive = (
+  artwork: TemplateArtwork,
+  saved: PlacedTemplate,
+  pixels: SparsePixels,
+  covers: readonly Cover[],
+): Uncovered => {
+  const result = uncover(saved, pixels, covers)
+  const held: Uncovered = {
+    originX: saved.originX,
+    originY: saved.originY,
+    covers: covers.map(({ template, unclaimed }) => ({ template, unclaimed })),
+    evicted: covers.map((cover) => cover.pixels === null),
+    artwork: result.opaque < saved.opaque ? { pixels: result.pixels } : null,
+    opaque: result.opaque,
+  }
+  if (held.artwork !== null) derivedArtworks.add(held.artwork)
+  derived.set(artwork, held)
+  return held
+}
+
+/**
+ * Finish a copy made while covers were evicted, from their pixels read back from disk. The read
+ * pixels are used once and let go, so this works even when memory has no room to keep them.
+ */
+const complete = (template: PlacedTemplate, held: Uncovered): void => {
+  const missing = stillEvicted(held)
+  if (missing.length === 0 || completing.has(held)) return
+  const reads: Promise<SparsePixels>[] = []
+  for (const cover of missing) {
+    const read = readCover(cover)
+    // A cover whose last read failed is asked for again on a later call, after its backoff.
+    if (read === null) return
+    reads.push(read)
+  }
+  completing.add(held)
+  Promise.all(reads).then(
+    (loaded) => {
+      // Covers memory kept are already announced, and the next read recomputes with them.
+      if (derived.get(template.artwork) !== held || missing.every(isResident)) return
+      const pixels = template.artwork.pixels
+      const place = placeInStack(template)
+      if (pixels === null || place === null) return
+      const read = new Map(missing.map((cover, index) => [cover.artwork, loaded[index] ?? null]))
+      const covers = place.covers.map((cover) => ({
+        ...cover,
+        pixels: cover.pixels ?? read.get(cover.template.artwork) ?? null,
+      }))
+      derive(template.artwork, place.saved, pixels, covers)
+      notifyLocalChange()
+    },
+    // The failed read was reported; a later call retries after its backoff.
+    () => completing.delete(held),
+  )
 }
 
 /** Where a template sits in the saved stack, and the visible templates above it that overlap it. */
@@ -214,28 +282,22 @@ export const uncoveredTemplate = <Template extends PlacedTemplate>(
     return template
   }
   const place = placeInStack(template)
-  if (place === null || place.covers.length === 0) return template
+  if (place === null || place.covers.length === 0) {
+    derived.delete(artwork)
+    return template
+  }
   const { saved, covers } = place
   let held = derived.get(artwork)
-  if (held === undefined || !holds(held, saved, covers)) {
-    const result = uncover(saved, pixels, covers)
-    const cleared = result.opaque < saved.opaque
-    held = {
-      originX: saved.originX,
-      originY: saved.originY,
-      covers: covers.map(({ template: cover, unclaimed }) => ({ template: cover, unclaimed })),
-      evicted: covers.map((cover) => cover.pixels === null),
-      artwork: cleared ? { pixels: result.pixels } : null,
-      opaque: result.opaque,
-    }
-    if (held.artwork !== null) derivedArtworks.add(held.artwork)
-    derived.set(artwork, held)
-  }
-  // Keep asking for covers this copy lacks; the request itself waits out failures.
-  for (const cover of stillEvicted(held)) requestCover(cover)
-  return held.artwork === null
-    ? template
-    : { ...template, artwork: held.artwork, opaque: held.opaque }
+  if (held === undefined || !holds(held, saved, covers))
+    held = derive(artwork, saved, pixels, covers)
+  complete(template, held)
+  if (held.artwork === null) return template
+  // One copy per template object, so lists rebuilt around it keep its identity.
+  const known = shownCopies.get(template)
+  if (known?.artwork === held.artwork) return known as Template
+  const shown = { ...template, artwork: held.artwork, opaque: held.opaque }
+  shownCopies.set(template, shown)
+  return shown
 }
 
 /**
