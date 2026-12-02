@@ -33,10 +33,13 @@ interface Cover {
   readonly pixels: SparsePixels | null
 }
 
+/** A cover as the cache remembers it: without its pixels, so evicting it lets them go. */
+type CoverKey = Omit<Cover, 'pixels'>
+
 interface Uncovered {
   readonly originX: number
   readonly originY: number
-  readonly covers: readonly Cover[]
+  readonly covers: readonly CoverKey[]
   /** Which covers were evicted when this was made, and so covered nothing yet. */
   readonly evicted: readonly boolean[]
   /** The derived artwork, or null when the covers clear none of the template's pixels. */
@@ -58,7 +61,7 @@ const COVER_RETRY_MS = 30_000
 /** When each cover last failed to load, so a broken one is not retried every frame. */
 const failedAt = new WeakMap<TemplateArtwork, number>()
 
-const sameCover = (cover: Cover, other: Cover | undefined): boolean =>
+const sameCover = (cover: CoverKey, other: CoverKey | undefined): boolean =>
   other !== undefined &&
   cover.template.artwork === other.template.artwork &&
   cover.template.originX === other.template.originX &&
@@ -78,6 +81,14 @@ const holds = (held: Uncovered, template: PlacedTemplate, covers: readonly Cover
       // A cover that was evicted then and has loaded since now covers something.
       !(held.evicted[index] === true && cover.pixels !== null),
   )
+
+/** The covers `held` was made without that are still out of memory. */
+const stillEvicted = (held: Uncovered): PlacedTemplate[] =>
+  held.covers
+    .filter(
+      (cover, index) => held.evicted[index] === true && cover.template.artwork.pixels === null,
+    )
+    .map(({ template }) => template)
 
 const overlaps = (below: PlacedTemplate, above: PlacedTemplate): boolean =>
   below.originY < above.originY + above.height &&
@@ -207,23 +218,21 @@ export const uncoveredTemplate = <Template extends PlacedTemplate>(
   const { saved, covers } = place
   let held = derived.get(artwork)
   if (held === undefined || !holds(held, saved, covers)) {
-    const evicted = covers.map((cover) => cover.pixels === null)
-    covers.forEach((cover, at) => {
-      if (evicted[at] === true) requestCover(cover.template)
-    })
     const result = uncover(saved, pixels, covers)
     const cleared = result.opaque < saved.opaque
     held = {
       originX: saved.originX,
       originY: saved.originY,
-      covers,
-      evicted,
+      covers: covers.map(({ template: cover, unclaimed }) => ({ template: cover, unclaimed })),
+      evicted: covers.map((cover) => cover.pixels === null),
       artwork: cleared ? { pixels: result.pixels } : null,
       opaque: result.opaque,
     }
     if (held.artwork !== null) derivedArtworks.add(held.artwork)
     derived.set(artwork, held)
   }
+  // Keep asking for covers this copy lacks; the request itself waits out failures.
+  for (const cover of stillEvicted(held)) requestCover(cover)
   return held.artwork === null
     ? template
     : { ...template, artwork: held.artwork, opaque: held.opaque }
@@ -253,6 +262,8 @@ const lists = new WeakMap<
     readonly stack: readonly PlacedTemplate[]
     readonly state: unknown
     readonly result: readonly PlacedTemplate[]
+    /** Whether a copy in it still waits on an evicted cover, so each call asks again. */
+    readonly waiting: boolean
   }
 >()
 
@@ -264,11 +275,15 @@ export const uncovered = (templates: readonly PlacedTemplate[]): readonly Placed
   const stack = stackedTemplates()
   const state = getState()
   const held = lists.get(templates)
-  if (held?.stack === stack && held.state === state) return held.result
+  if (held?.stack === stack && held.state === state && !held.waiting) return held.result
   const mapped = templates.map(uncoveredTemplate)
   const result = mapped.every((template, index) => template === templates[index])
     ? templates
     : mapped
-  lists.set(templates, { stack, state, result })
+  const waiting = templates.some((template) => {
+    const copy = derived.get(template.artwork)
+    return copy !== undefined && stillEvicted(copy).length > 0
+  })
+  lists.set(templates, { stack, state, result, waiting })
   return result
 }

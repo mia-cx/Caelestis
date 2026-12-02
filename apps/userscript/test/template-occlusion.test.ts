@@ -59,7 +59,15 @@ const row = (template: PlacedTemplate | undefined): number[] => {
 
 /** Evicted pixels by template id, read back by the Local loader. */
 const disk = new Map<string, SparsePixels>()
+/** While set, the disk fails every read. */
+let diskFails = false
+/** Failed reads so far. */
+let failedReads = 0
 registerPixelLoader('local', async ({ id }) => {
+  if (diskFails) {
+    failedReads++
+    throw new Error('disk unavailable')
+  }
   const pixels = disk.get(id)
   if (pixels === undefined) throw new Error(`nothing stored for ${id}`)
   return pixels
@@ -76,6 +84,9 @@ const evict = (id: string): void => {
 afterEach(async () => {
   for (const { id } of stackedTemplates()) await removeLocalTemplate(id)
   disk.clear()
+  diskFails = false
+  failedReads = 0
+  vi.restoreAllMocks()
 })
 
 describe('overlapping templates', () => {
@@ -142,6 +153,24 @@ describe('overlapping templates', () => {
     evict('top')
     await placeLocalTemplate('bottom', ORIGIN.x, ORIGIN.y)
     await vi.waitFor(() => expect(row(counted('bottom'))).toEqual([1, _, _, 1]))
+  })
+
+  it('ask again for a top template that failed to load once the wait is over', async () => {
+    await stack()
+    evict('top')
+    diskFails = true
+    await placeLocalTemplate('bottom', ORIGIN.x + 1, ORIGIN.y)
+    expect(row(counted('bottom'))).toEqual([1, 1, 1, 1])
+    await vi.waitFor(() => expect(failedReads).toBe(1))
+    // Let the failed read settle before reading the clock again.
+    await new Promise((resolve) => setTimeout(resolve))
+    // Within the wait, the failed read is not repeated.
+    counted('bottom')
+    expect(failedReads).toBe(1)
+    diskFails = false
+    const now = performance.now()
+    vi.spyOn(performance, 'now').mockReturnValue(now + 31_000)
+    await vi.waitFor(() => expect(row(counted('bottom'))).toEqual([_, _, 1, 1]))
   })
 
   it('read covered pixels as transparent for a search, loading the top template first', async () => {
