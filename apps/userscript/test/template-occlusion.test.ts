@@ -6,25 +6,29 @@ import {
   stackedTemplates,
 } from '../src/templates/catalog.js'
 import { pixelAccounting } from '../src/templates/mismatch.js'
-import { uncovered } from '../src/templates/occlusion.js'
+import { uncovered, uncoveredTemplate } from '../src/templates/occlusion.js'
+import { dropPixels } from '../src/templates/residency.js'
 import { pixelAt } from '../src/templates/sparse-pixels.js'
 import {
   addLocalTemplate,
+  placeLocalTemplate,
   removeLocalTemplate,
+  setAppearance,
   setLocalVisible,
+  setOwnsGroup,
 } from '../src/templates/template-edits.js'
 
 const ORIGIN = { x: 5_000, y: 7_000 }
 const _ = TRANSPARENT_INDEX
 
-/** A one-row template at the shared origin. */
-const addRow = async (id: string, row: readonly number[]): Promise<void> => {
+/** A one-row template, at the shared origin unless `offset` moves it right. */
+const addRow = async (id: string, row: readonly number[], offset = 0): Promise<void> => {
   await addLocalTemplate(
     {
       id,
       name: id,
       source: 'wplace',
-      originX: ORIGIN.x,
+      originX: ORIGIN.x + offset,
       originY: ORIGIN.y,
       width: row.length,
       height: 1,
@@ -89,5 +93,51 @@ describe('overlapping templates', () => {
     await stack()
     await setLocalVisible('top', false)
     expect(counted('bottom')).toBe(saved('bottom'))
+  })
+
+  it('follow the lower template when it moves under the same top one', async () => {
+    await stack()
+    expect(row(counted('bottom'))).toEqual([1, _, _, 1])
+    await placeLocalTemplate('bottom', ORIGIN.x + 1, ORIGIN.y)
+    expect(row(counted('bottom'))).toEqual([_, _, 1, 1])
+  })
+
+  it('give back the same copy when a counted template is counted again', async () => {
+    await stack()
+    const bottom = counted('bottom')
+    expect(uncoveredTemplate(bottom)).toBe(bottom)
+  })
+
+  it('keep what the top template covers while its pixels are out of memory', async () => {
+    await stack()
+    const top = saved('top')
+    if (top === undefined) throw new Error('no top')
+    counted('bottom')
+    dropPixels(top)
+    const bottom = saved('bottom')
+    if (bottom === undefined) throw new Error('no bottom')
+    expect(row(uncoveredTemplate(bottom))).toEqual([1, _, _, 1])
+  })
+
+  it('let a colour switched off by hand on the top template cover nothing', async () => {
+    await stack()
+    await setOwnsGroup('top', 'colours', true)
+    await setAppearance('top', { hiddenColours: [2] })
+    expect(counted('bottom')).toBe(saved('bottom'))
+  })
+
+  it('cover across painted chunk edges', async () => {
+    await addRow(
+      'bottom',
+      Array.from({ length: 1_500 }, () => 1),
+    )
+    await addRow(
+      'top',
+      Array.from({ length: 20 }, () => 2),
+      990,
+    )
+    const bottom = row(counted('bottom'))
+    expect(bottom.slice(988, 1_012)).toEqual([1, 1, ...Array.from({ length: 20 }, () => _), 1, 1])
+    expect(counted('bottom').opaque).toBe(1_480)
   })
 })
