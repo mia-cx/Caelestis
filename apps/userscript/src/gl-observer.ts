@@ -811,22 +811,29 @@ export const installMapContextObserver = (
  * Each such map is adopted once, when it is captured: asking its own canvas again hands back the
  * existing context, through the hook. MapLibre looked up its uniforms before then, so no draw could
  * name its matrix; its compiled programs are dropped and it builds them again through the observed
- * context. Maps built later go through the hook from the start and are left alone.
+ * context. Maps built later go through the hook from the start, so only take observation back
+ * when the canvas it was on has left the document, as an outgoing map's does in a remount.
  */
 const adoptBuiltMapContexts = (realm: Window & typeof globalThis): void => {
-  let built: Set<HTMLCanvasElement>
+  // Weak, so a canvas removed before its map is ever captured is not kept alive with its context.
+  const built = new WeakSet<HTMLCanvasElement>()
   try {
-    built = new Set(realm.document.querySelectorAll<HTMLCanvasElement>(MAP_CANVAS))
+    for (const canvas of realm.document.querySelectorAll<HTMLCanvasElement>(MAP_CANVAS)) {
+      built.add(canvas)
+    }
   } catch {
     // Adopting is a late start's extra; it must not undo the hook a timely start depends on.
     return
   }
-  if (built.size === 0) return
   onMapAttached((map: MapLike) => {
     try {
       const canvas = map.getCanvas()
-      if (map.painter === undefined || !built.delete(canvas)) return
-      if (frameCanvas() !== canvas) canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+      const rebuild = built.delete(canvas)
+      const observed = frameCanvas()
+      if (observed !== canvas && (rebuild || observed?.isConnected !== true)) {
+        canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+      }
+      if (!rebuild || map.painter === undefined) return
       log('observing a map context created before Caelestis started')
       map.painter.cache = {}
       map.triggerRepaint()
