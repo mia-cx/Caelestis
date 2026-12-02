@@ -474,16 +474,100 @@ export const encodeIndexedPng = async (
   height: number,
   indices: Uint8Array,
   signal?: AbortSignal,
-  palette: ReadonlyArray<readonly [number, number, number]> = PALETTE_RGB,
+  palette: Palette = PALETTE_RGB,
 ): Promise<Uint8Array> => {
   signal?.throwIfAborted()
+  checkIndexed(width, height, indices, palette)
+  const raw = new Uint8Array((width + 1) * height)
+  for (let row = 0; row < height; row += 1) {
+    raw[row * (width + 1)] = 0
+    raw.set(indices.subarray(row * width, (row + 1) * width), row * (width + 1) + 1)
+    if (signal !== undefined && row % 512 === 511) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      signal.throwIfAborted()
+    }
+  }
+  const idat = await deflate(raw, signal)
+  signal?.throwIfAborted()
+  return indexedPngFile(width, height, palette, idat)
+}
+
+/** Deflate's limit on one stored block. */
+const STORED_BLOCK_BYTES = 0xffff
+
+/**
+ * A zlib stream of stored deflate blocks: the bytes as they are, framed and checksummed. It costs
+ * size, not time, and needs no `await`.
+ */
+const storedZlib = (bytes: Uint8Array): Uint8Array => {
+  const blocks = Math.max(1, Math.ceil(bytes.length / STORED_BLOCK_BYTES))
+  const out = new Uint8Array(2 + blocks * 5 + bytes.length + 4)
+  // CMF/FLG: deflate with a 32K window, no preset dictionary, header check bits set.
+  out[0] = 0x78
+  out[1] = 0x01
+  let cursor = 2
+  for (let block = 0; block < blocks; block += 1) {
+    const start = block * STORED_BLOCK_BYTES
+    const length = Math.min(STORED_BLOCK_BYTES, bytes.length - start)
+    out[cursor] = block === blocks - 1 ? 1 : 0
+    out[cursor + 1] = length & 0xff
+    out[cursor + 2] = length >>> 8
+    out[cursor + 3] = ~length & 0xff
+    out[cursor + 4] = (~length >>> 8) & 0xff
+    out.set(bytes.subarray(start, start + length), cursor + 5)
+    cursor += 5 + length
+  }
+  let low = 1
+  let high = 0
+  for (const byte of bytes) {
+    low = (low + byte) % 65521
+    high = (high + low) % 65521
+  }
+  new DataView(out.buffer).setUint32(cursor, ((high << 16) | low) >>> 0)
+  return out
+}
+
+/**
+ * {@link encodeIndexedPng} in the same task, uncompressed. For a caller that must hand the bytes over
+ * before it returns, such as a response built inside a fetch hook.
+ */
+export const encodeIndexedPngNow = (
+  width: number,
+  height: number,
+  indices: Uint8Array,
+  palette: Palette = PALETTE_RGB,
+): Uint8Array<ArrayBuffer> => {
+  checkIndexed(width, height, indices, palette)
+  const raw = new Uint8Array((width + 1) * height)
+  for (let row = 0; row < height; row += 1) {
+    raw.set(indices.subarray(row * width, (row + 1) * width), row * (width + 1) + 1)
+  }
+  return indexedPngFile(width, height, palette, storedZlib(raw))
+}
+
+type Palette = ReadonlyArray<readonly [number, number, number]>
+
+const checkIndexed = (
+  width: number,
+  height: number,
+  indices: Uint8Array,
+  palette: Palette,
+): void => {
   if (indices.length !== width * height) {
     throw new PngError(`expected ${width * height} indices, received ${indices.length}`)
   }
   if (palette.length > TRANSPARENT_INDEX) {
     throw new PngError(`palette exceeds ${TRANSPARENT_INDEX} opaque entries`)
   }
+}
 
+/** The PNG file around an indexed image's zlib-compressed scanlines. */
+const indexedPngFile = (
+  width: number,
+  height: number,
+  palette: Palette,
+  idat: Uint8Array,
+): Uint8Array<ArrayBuffer> => {
   const ihdr = new Uint8Array(13)
   const header = new DataView(ihdr.buffer)
   header.setUint32(0, width)
@@ -501,26 +585,15 @@ export const encodeIndexedPng = async (
   const trns = new Uint8Array(PALETTE_SIZE).fill(255)
   trns[TRANSPARENT_INDEX] = 0
 
-  const raw = new Uint8Array((width + 1) * height)
-  for (let row = 0; row < height; row += 1) {
-    raw[row * (width + 1)] = 0
-    raw.set(indices.subarray(row * width, (row + 1) * width), row * (width + 1) + 1)
-    if (signal !== undefined && row % 512 === 511) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 0))
-      signal.throwIfAborted()
-    }
-  }
-
   const parts = [
     new Uint8Array(SIGNATURE),
     chunk('IHDR', ihdr),
     chunk('PLTE', plte),
     chunk('tRNS', trns),
-    chunk('IDAT', await deflate(raw, signal)),
+    chunk('IDAT', idat),
     chunk('IEND', new Uint8Array(0)),
   ]
   const out = new Uint8Array(parts.reduce((total, part) => total + part.length, 0))
-  signal?.throwIfAborted()
   let cursor = 0
   for (const part of parts) {
     out.set(part, cursor)

@@ -1,5 +1,4 @@
 import { log } from './debug.js'
-import { showPickCell } from './gl/pick-cell-layer.js'
 import { CLICK_SLOP_PX } from './map-pointer.js'
 import { overlayIndexAt, pickedIndexAt, pickerPointAt } from './paint-cell.js'
 import {
@@ -14,6 +13,7 @@ import { isMoving } from './templates/move.js'
 import { activeNativeTool, OPEN_DIALOG } from './wplace-dom.js'
 import { findWplaceLabelled } from './wplace-messages.js'
 import { isPaintOpen, selectPaintColour } from './wplace-paint.js'
+import { answerPickNow, installPickTileRoute } from './wplace-pick-tile.js'
 
 /**
  * Colour picking, answered from source pixels rather than from the composited canvas.
@@ -52,7 +52,7 @@ import { isPaintOpen, selectPaintColour } from './wplace-paint.js'
  * `picker-reads-templates` for the picker tool, `middle-click-pick` for a middle click, and
  * `drag-pick` for picking on while the middle button stays down. With them off, Wplace's own picker
  * answers, from its picker tool or its own middle-click pick, and still gets the template colour:
- * the pick-cell layer shows it the picked cell solid for the frame it reads. Wplace's alliance
+ * the tile it reads the pick from holds that colour (see `wplace-pick-tile.ts`). Wplace's alliance
  * canvases (HQ, avatar, banner) check no input at all, so picks there always answer from the
  * template.
  */
@@ -83,6 +83,32 @@ const exitNativePicker = (): void => {
  */
 export const installColourPicker = (): void => {
   installHeldKeyTracker()
+  installPickTileRoute()
+
+  /**
+   * The button of a press Wplace's own picker answers. Wplace picks on that press's `click` for the
+   * left button and on its `mousedown` for the middle one, so the answer is armed there, at the
+   * pointer of the very event Wplace reads.
+   */
+  let nativePickButton: number | null = null
+  const answerNativePick = (event: MouseEvent): void => {
+    if (event.button !== nativePickButton) return
+    nativePickButton = null
+    const target = event.target
+    if (!(target instanceof Element)) return
+    const point = pickerPointAt(target, event.clientX, event.clientY)
+    if (point === null) return
+    const index = overlayIndexAt(point.surface, point.x, point.y)
+    if (index !== null) answerPickNow(point.x, point.y, index)
+  }
+  window.addEventListener(
+    'mousedown',
+    (event) => {
+      if (event.button === 1) answerNativePick(event)
+    },
+    { capture: true },
+  )
+
   type MiddlePick = {
     readonly pointerId: number
     readonly target: Element
@@ -131,16 +157,15 @@ export const installColourPicker = (): void => {
     (event) => {
       // A new pointer sequence supersedes any pick that never produced its click.
       pendingLeftPick = null
+      nativePickButton = null
       if (event.button !== 0 || !isPaintOpen() || activeNativeTool('color_picker') === null) return
       const target = event.target
       if (!(target instanceof Element)) return
       const point = pickerPointAt(target, event.clientX, event.clientY)
       if (point === null) return
       if (!simulatedInputAllowed('picker-reads-templates')) {
-        // Only the world map gets here. Wplace's picker answers this click itself from the rendered
-        // map, and showing it the template cell solid lets it pick the template colour unflagged.
-        const index = overlayIndexAt(point.surface, point.x, point.y)
-        if (index !== null) showPickCell(point.x, point.y, index)
+        // Only the world map gets here. Wplace's picker answers this press on its click.
+        nativePickButton = 0
         return
       }
 
@@ -196,6 +221,7 @@ export const installColourPicker = (): void => {
   window.addEventListener(
     'click',
     (event) => {
+      answerNativePick(event)
       const pending = pendingLeftPick
       pendingLeftPick = null
       if (
@@ -238,9 +264,8 @@ export const installColourPicker = (): void => {
       const index = overlayIndexAt(point.surface, point.x, point.y)
       if (index === null) return
       if (!simulatedInputAllowed('middle-click-pick')) {
-        // Only the world map gets here. Wplace's own middle-click pick reads the rendered map, and
-        // showing it the template cell solid lets it pick the template colour unflagged.
-        showPickCell(point.x, point.y, index)
+        // Only the world map gets here. Wplace's own middle-click pick answers on its mousedown.
+        nativePickButton = 1
         return
       }
       if (!selectPaintColour(index)) return
