@@ -809,10 +809,13 @@ export const installMapContextObserver = (
  * Observe the contexts of maps MapLibre built before the hook existed: a late userscript manager.
  *
  * Each such map is adopted once, when it is captured: asking its own canvas again hands back the
- * existing context, through the hook. MapLibre looked up its uniforms before then, so no draw could
- * name its matrix; its compiled programs are dropped and it builds them again through the observed
- * context. Maps built later go through the hook from the start, so only take observation back
- * when the canvas it was on has left the document, as an outgoing map's does in a remount.
+ * existing context, through the hook. Maps built later go through the hook from the start, so they
+ * only take observation back when the canvas it was on has left the document, as an outgoing map's
+ * does in a remount.
+ *
+ * The observer names only uniforms it saw looked up, and starts afresh each time it moves onto a
+ * context. So whenever a map is adopted, its compiled programs are dropped, and MapLibre builds them
+ * again through the observed context.
  */
 const adoptBuiltMapContexts = (realm: Window & typeof globalThis): void => {
   // Weak, so a canvas removed before its map is ever captured is not kept alive with its context.
@@ -828,13 +831,12 @@ const adoptBuiltMapContexts = (realm: Window & typeof globalThis): void => {
   onMapAttached((map: MapLike) => {
     try {
       const canvas = map.getCanvas()
-      const rebuild = built.delete(canvas)
+      const predatesHook = built.delete(canvas)
       const observed = frameCanvas()
-      if (observed !== canvas && (rebuild || observed?.isConnected !== true)) {
-        canvas.getContext('webgl2') ?? canvas.getContext('webgl')
-      }
-      if (!rebuild || map.painter === undefined) return
-      log('observing a map context created before Caelestis started')
+      const moving = observed !== canvas && (predatesHook || observed?.isConnected !== true)
+      if (moving) canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+      if (!(predatesHook || moving) || map.painter === undefined) return
+      log('observing the captured map context afresh')
       map.painter.cache = {}
       map.triggerRepaint()
     } catch (error) {
