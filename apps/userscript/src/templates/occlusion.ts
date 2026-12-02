@@ -46,6 +46,11 @@ interface Uncovered {
   /** The derived artwork, or null when the covers clear none of the template's pixels. */
   readonly artwork: TemplateArtwork | null
   readonly opaque: number
+  /**
+   * The copy handed out per template object, so lists rebuilt around it keep its identity. It
+   * lives with this entry, so dropping the entry lets the copy's pixels go too.
+   */
+  readonly shown: WeakMap<PlacedTemplate, PlacedTemplate>
 }
 
 /**
@@ -55,8 +60,6 @@ interface Uncovered {
 const derived = new WeakMap<TemplateArtwork, Uncovered>()
 /** Every derived artwork, so a copy handed back in is never derived again. */
 const derivedArtworks = new WeakSet<TemplateArtwork>()
-/** The copy last handed out for each template object. */
-const shownCopies = new WeakMap<PlacedTemplate, PlacedTemplate>()
 /** Reads of evicted covers in flight, so each cover is read once at a time. */
 const coverReads = new WeakMap<TemplateArtwork, Promise<SparsePixels>>()
 /** Copies whose missing covers are being read, so each is finished once. */
@@ -198,6 +201,7 @@ const derive = (
     evicted: covers.map((cover) => cover.pixels === null),
     artwork: result.opaque < saved.opaque ? { pixels: result.pixels } : null,
     opaque: result.opaque,
+    shown: new WeakMap(),
   }
   if (held.artwork !== null) derivedArtworks.add(held.artwork)
   derived.set(artwork, held)
@@ -292,11 +296,10 @@ export const uncoveredTemplate = <Template extends PlacedTemplate>(
     held = derive(artwork, saved, pixels, covers)
   complete(template, held)
   if (held.artwork === null) return template
-  // One copy per template object, so lists rebuilt around it keep its identity.
-  const known = shownCopies.get(template)
-  if (known?.artwork === held.artwork) return known as Template
+  const known = held.shown.get(template)
+  if (known !== undefined) return known as Template
   const shown = { ...template, artwork: held.artwork, opaque: held.opaque }
-  shownCopies.set(template, shown)
+  held.shown.set(template, shown)
   return shown
 }
 
