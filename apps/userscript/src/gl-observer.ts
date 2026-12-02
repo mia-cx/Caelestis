@@ -60,11 +60,6 @@ export const installMapContextObserver = (
   let wrapped = false
   let activeContextGeneration = 0
   let restoreActiveContextHooks: (() => void) | null = null
-  // What each texture holds outlives any one wrap: when observation moves back onto a context, the
-  // tiles it already uploaded draw at once rather than after their next upload. A texture belongs to
-  // one context, so contexts never share an entry.
-  const tileOfTexture = new WeakMap<WebGLTexture, TileCoord>()
-  const canvasOfTexture = new WeakMap<WebGLTexture, CanvasSource>()
 
   const wrappedGetContextImplementation = function (
     this: HTMLCanvasElement,
@@ -158,6 +153,8 @@ export const installMapContextObserver = (
       const primarySamplerUnits = new WeakMap<WebGLProgram, number>()
       const projectionByProgram = new WeakMap<WebGLProgram, ArrayLike<number>>()
       let programs = new WeakSet<WebGLProgram>()
+      const tileOfTexture = new WeakMap<WebGLTexture, TileCoord>()
+      const canvasOfTexture = new WeakMap<WebGLTexture, CanvasSource>()
       const draftStamps = createDraftCaptureStamps()
       let textures = new WeakSet<WebGLTexture>()
       const texture2DByUnit = new Map<number, WebGLTexture | null>()
