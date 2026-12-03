@@ -14,7 +14,7 @@ const BLUE = '#4093E4'
 const WHITE = '#FFFFFF'
 
 /** Pixels a griefer leaves behind: colours that never belong to a star. */
-const GRIEF = ['#ED1C24', '#13E67B', '#AA38B9', '#CB007A']
+const GRIEF = ['#ED1C24', '#13E67B', '#0EB968', '#87FF5E']
 
 const SPRITES: Record<string, readonly string[]> = {
   sparkle: ['...G...', '...G...', '..GOG..', 'GGOWOGG', '..GOG..', '...G...', '...G...'],
@@ -84,6 +84,82 @@ function stars(): Cell[] {
   return cells
 }
 
+/**
+ * The galaxy the moon lives in: the moon sits in an outer arm, so zooming out from it reveals the
+ * arms, then the bulge, then the whole spiral. Thousands of one-cell stars fill a square field
+ * around it, which the sky camera never looks past, so the screen is never empty at the edges.
+ */
+export const GALAXY_CENTRE = { x: -420, y: 180 }
+const FIELD_HALF = 1500
+/** The square the sky fills, in cells. */
+export const FIELD = {
+  x: GALAXY_CENTRE.x - FIELD_HALF,
+  y: GALAXY_CENTRE.y - FIELD_HALF,
+  w: FIELD_HALF * 2,
+  h: FIELD_HALF * 2,
+}
+
+/** Arm stars are blue and indigo, the bulge gold and orange, and pink dots mark star-forming knots. */
+const ARM = [BLUE, '#7DC7FF', '#99B1FB', WHITE, BLUE, '#7DC7FF']
+const BULGE = [GOLD, ORANGE, '#F9DD3B', GOLD, WHITE]
+const KNOTS = ['#EC1F80', '#E09FF9', '#F38DA9']
+const DUST = ['#99B1FB', WHITE, '#B5AEF1', '#7A71C4']
+
+/** Areas kept clear so their templates read on their own up close: the moon, the claims, the studio. */
+const CLEAR = [
+  { x: -16, y: -10, w: 45, h: 36 },
+  { x: 40, y: -44, w: 54, h: 42 },
+  { x: 360, y: -140, w: 280, h: 320 },
+]
+const clear = (x: number, y: number) =>
+  CLEAR.some((box) => x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h)
+
+function galaxy(): Cell[] {
+  const next = random(23)
+  const gauss = () => Math.sqrt(-2 * Math.log(next() || 1e-9)) * Math.cos(2 * Math.PI * next())
+  const pick = (colours: readonly string[]) => colours[Math.floor(next() * colours.length)] ?? WHITE
+  const cells = new Map<string, Cell>()
+  const put = (x: number, y: number, colour: string) => {
+    const cx = Math.round(x)
+    const cy = Math.round(y)
+    if (clear(cx, cy)) return
+    cells.set(`${cx},${cy}`, { x: cx, y: cy, colour, painted: colour })
+  }
+  // A tilted disc: squash the galaxy's own y, then turn it.
+  const TILT = 0.62
+  const TURN = -0.45
+  const place = (r: number, theta: number, colour: string) => {
+    const gx = Math.cos(theta) * r
+    const gy = Math.sin(theta) * r * TILT
+    put(
+      GALAXY_CENTRE.x + gx * Math.cos(TURN) - gy * Math.sin(TURN),
+      GALAXY_CENTRE.y + gx * Math.sin(TURN) + gy * Math.cos(TURN),
+      colour,
+    )
+  }
+  // Two arms winding out from the bulge.
+  for (let n = 0; n < 16000; n++) {
+    const along = next() ** 0.85
+    const r = 110 + along * 1200
+    const theta = along * 3.4 * Math.PI + (n % 2) * Math.PI + gauss() * (0.05 + 18 / r)
+    const knot = next() < 0.03
+    place(r + gauss() * (10 + r * 0.05), theta, knot ? pick(KNOTS) : pick(ARM))
+  }
+  // The bulge.
+  for (let n = 0; n < 6000; n++) {
+    place(Math.abs(gauss()) * 120, next() * Math.PI * 2, pick(BULGE))
+  }
+  // The disc between the arms, thinning outwards.
+  for (let n = 0; n < 5000; n++) {
+    place(1300 * Math.sqrt(next()) ** 1.4, next() * Math.PI * 2, pick(DUST))
+  }
+  // Foreground stars across the whole field.
+  for (let n = 0; n < 7000; n++) {
+    put(FIELD.x + next() * FIELD.w, FIELD.y + next() * FIELD.h, pick(DUST))
+  }
+  return [...cells.values()]
+}
+
 /** A small constellation inside every claim, so each friend has work in reach. */
 const claimed = (): Cell[] =>
   PAINTERS.flatMap(({ claim }) => [
@@ -109,9 +185,15 @@ function weather(cells: Cell[], seed: number, share: number): Cell[] {
 export const MOON_CENTRE = { x: 6.5, y: 8 }
 /** The moon as the visitor finds it: a few pixels missing, a few painted wrong. */
 export const MOON_CELLS: readonly Cell[] = MOON
+/** The sky, one cell per key: the galaxy, then the nearby stars and the claims drawn over it. */
 export const STAR_CELLS: readonly Cell[] = [
-  ...weather(stars(), 11, 0.3),
-  ...weather(claimed(), 5, 0.5),
+  ...new Map(
+    [
+      ...weather(galaxy(), 13, 0.02),
+      ...weather(stars(), 11, 0.3),
+      ...weather(claimed(), 5, 0.5),
+    ].map((cell) => [cellKey(cell), cell]),
+  ).values(),
 ]
 
 /** Star cells inside a claim that still need work, in the order a painter reaches them. */

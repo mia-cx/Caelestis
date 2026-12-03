@@ -1,24 +1,33 @@
+import {
+  fadeProgress,
+  PRESENCE_DRAFT_MIN_MS,
+  PRESENCE_VIEWPORT_MIN_MS,
+  presenceMotionProgress,
+} from '@caelestis/shared'
 import type { Cell } from '../demo/artwork.js'
+import { unpaintedShare } from '../demo/render.js'
 import { cellKey, MOON_CELLS, PAINTERS, type Painter, STAR_CELLS, workIn } from './world.js'
 
 /**
- * What changes on the homepage canvas. The visitor paints the moon. When the friends chapter
- * comes into view, each friend's viewport fades in and pans the map while they browse, settles
- * on their claim and switches to painting, and then they draft a few pixels and place them.
+ * What changes on the homepage canvas. The visitor paints the moon and the stars. When the
+ * friends chapter comes into view, each friend arrives browsing, panning and zooming around the
+ * map, settles on their claim and starts painting, then drafts pixels and places them.
+ *
+ * Friends move the way peers move in the extension: a painter's client publishes its viewport at
+ * most every `PRESENCE_VIEWPORT_MIN_MS` and its drafts every `PRESENCE_DRAFT_MIN_MS`, and each
+ * viewport update glides from where it was drawn with the userscript's own curve.
  */
 
-/** Time between one friend's drafted pixels. */
-const DRAFT_MS = 220
-/** How long a full draft shows before the friend places it: Wplace's cooldown, sped up. */
-const PLACE_MS = 700
 /** Pixels a friend drafts before placing them together. */
 const BATCH = 4
+/** Pixels added to a friend's draft between two of its draft updates. */
+const PER_UPDATE = 2
 /** Each friend arrives this long after the one before. */
 const STAGGER_MS = 280
-/** Arrival fade, the userscript's (gl/fade.ts). */
-const FADE_MS = 300
-/** When a viewport stops panning and its painter starts painting, after it appears. */
-const LOCK_MS = 2200
+/** How long a friend browses before settling on their claim to paint, after arriving. */
+const LOCK_MS = 2400
+/** A friend's screen, as a multiple of their claim: what they see around what they paint. */
+const SCREEN = 1.15
 
 export interface Viewport {
   readonly name: string
@@ -39,81 +48,140 @@ export interface Draft {
 }
 
 interface Friend extends Painter {
-  /** Where the viewport starts panning from, relative to the claim. */
+  /** Where the viewport starts browsing from, relative to the claim, in cells. */
   readonly from: { readonly x: number; readonly y: number }
+  /** The claim's template cells, by key: the only stars this friend paints. */
+  readonly work: readonly string[]
   drafted: Cell[]
-  since: number
+  /** The draft update the friend last published. */
+  update: number
 }
 
-const easeOut = (t: number) => 1 - (1 - t) ** 3
-/** Cubic ease-in-out, like the userscript's fade. */
-const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
-const clamp01 = (t: number) => Math.min(1, Math.max(0, t))
+interface Rect {
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+}
+
+const smoothstep = (t: number) => {
+  const x = Math.min(1, Math.max(0, t))
+  return x * x * (3 - 2 * x)
+}
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
 export class Life {
   readonly moon = new Map(MOON_CELLS.map((cell) => [cellKey(cell), cell]))
-  readonly stars = new Map(STAR_CELLS.map((cell) => [cellKey(cell), cell]))
+  /** Every star cell, in a stable order, so drawing walks an array instead of copying a map. */
+  readonly starCells: Cell[] = [...STAR_CELLS]
+  private readonly starIndex = new Map(STAR_CELLS.map((cell, index) => [cellKey(cell), index]))
+  /** The share of the sky nobody has painted, kept current as cells change. */
+  starsUnpainted = unpaintedShare(STAR_CELLS)
   private readonly friends: Friend[] = PAINTERS.map((painter, index) => ({
     ...painter,
-    from: { x: [-26, 22, -14][index] ?? 0, y: [14, 18, -20][index] ?? 0 },
+    from: { x: [-30, 26, -18][index] ?? 0, y: [16, 20, -24][index] ?? 0 },
+    work: workIn(painter.claim, STAR_CELLS).map(cellKey),
     drafted: [],
-    since: 0,
+    update: 0,
   }))
 
   get moonCells(): Cell[] {
     return [...this.moon.values()]
   }
 
-  get starCells(): Cell[] {
-    return [...this.stars.values()]
-  }
-
   /** Paint a template pixel its colour, or erase it: the moon's, and with `stars` the sky's too. */
   brush(key: string, erase: boolean, stars = false) {
-    const layer = this.moon.has(key) ? this.moon : stars ? this.stars : undefined
-    const cell = layer?.get(key)
-    if (cell) layer?.set(key, { ...cell, painted: erase ? null : cell.colour })
+    const cell = this.moon.get(key)
+    if (cell) this.moon.set(key, { ...cell, painted: erase ? null : cell.colour })
+    else if (stars) this.paintStar(key, erase ? null : undefined)
   }
 
-  /** Friends' viewports, `elapsed` ms after the chapter came into view. */
+  /** Set a star's painted colour: its template colour, or `null` to erase. */
+  private paintStar(key: string, painted?: null) {
+    const index = this.starIndex.get(key)
+    const cell = index === undefined ? undefined : this.starCells[index]
+    if (index === undefined || !cell) return
+    this.starCells[index] = { ...cell, painted: painted === null ? null : cell.colour }
+    this.starsUnpainted = unpaintedShare(this.starCells)
+  }
+
+  /**
+   * Where a friend's screen is `local` ms after they arrive: browsing in from afar while zooming
+   * in and out, then settled on the claim with small pans and zooms while they paint.
+   */
+  private screen(friend: Friend, index: number, local: number): Rect {
+    const { claim } = friend
+    const settle = smoothstep(local / LOCK_MS)
+    const phase = index * 1.7
+    // Zoomed far out on arrival, breathing in and out, closing to the painting zoom.
+    const zoom = lerp(2.2, 1, settle) + Math.sin(local / 520 + phase) * lerp(0.35, 0.04, settle)
+    const driftX = Math.sin(local / 700 + phase) * lerp(6, 1.2, settle)
+    const driftY = Math.cos(local / 830 + phase) * lerp(4, 0.8, settle)
+    const w = claim.w * SCREEN * zoom
+    const h = claim.h * SCREEN * zoom
+    const cx = claim.x + claim.w / 2 + friend.from.x * (1 - settle) + driftX
+    const cy = claim.y + claim.h / 2 + friend.from.y * (1 - settle) + driftY
+    return { x: cx - w / 2, y: cy - h / 2, w, h }
+  }
+
+  /** Friends' viewports, `elapsed` ms after the chapter came into view. `elapsed` may be Infinity. */
   viewports(elapsed: number): Viewport[] {
-    return this.friends.map((friend, index) => {
+    return this.friends.flatMap((friend, index) => {
       const local = elapsed - index * STAGGER_MS
-      const travel = easeOut(clamp01(local / LOCK_MS))
-      // A small wander on top of the glide, gone once it settles. `elapsed` may be Infinity.
-      const wobble = travel < 1 ? (1 - travel) * 3 : 0
-      const swayX = wobble && Math.sin(local / 300 + index) * wobble
-      const swayY = wobble && Math.cos(local / 360 + index) * wobble
-      const { claim } = friend
-      return {
-        name: friend.name,
-        colour: friend.colour,
-        x: claim.x + friend.from.x * (1 - travel) + swayX,
-        y: claim.y + friend.from.y * (1 - travel) + swayY,
-        w: claim.w,
-        h: claim.h,
-        opacity: easeInOut(clamp01(local / FADE_MS)),
-        painting: local >= LOCK_MS,
+      if (local < 0) return []
+      const { name, colour } = friend
+      if (!Number.isFinite(local)) {
+        return [
+          { name, colour, ...this.screen(friend, index, LOCK_MS), opacity: 1, painting: true },
+        ]
       }
+      // The viewport as last published, gliding from the update before it.
+      const tick = Math.floor(local / PRESENCE_VIEWPORT_MIN_MS)
+      const at = tick * PRESENCE_VIEWPORT_MIN_MS
+      const from = this.screen(friend, index, Math.max(0, at - PRESENCE_VIEWPORT_MIN_MS))
+      const to = this.screen(friend, index, at)
+      const t = presenceMotionProgress(local - at)
+      return [
+        {
+          name,
+          colour,
+          x: lerp(from.x, to.x, t),
+          y: lerp(from.y, to.y, t),
+          w: lerp(from.w, to.w, t),
+          h: lerp(from.h, to.h, t),
+          opacity: fadeProgress(local),
+          painting: at >= LOCK_MS,
+        },
+      ]
     })
   }
 
-  /** Let every painting friend draft and place, `elapsed` ms into the chapter at time `now`. */
-  step(elapsed: number, now: number) {
+  /**
+   * Let every painting friend draft and place, `elapsed` ms into the chapter. A friend's draft
+   * grows with each draft update, and once it is full the next update places it.
+   */
+  step(elapsed: number) {
     this.friends.forEach((friend, index) => {
-      if (elapsed < index * STAGGER_MS + LOCK_MS) return
+      const painting = elapsed - index * STAGGER_MS - LOCK_MS
+      if (painting < 0) return
+      const update = Math.floor(painting / PRESENCE_DRAFT_MIN_MS) + 1
+      if (update === friend.update) return
+      friend.update = update
       const drafted = new Set(friend.drafted.map(cellKey))
-      const next = workIn(friend.claim, this.starCells).find((cell) => !drafted.has(cellKey(cell)))
-      if (next && friend.drafted.length < BATCH) {
-        if (now - friend.since < DRAFT_MS) return
-        friend.drafted.push(next)
-      } else {
-        if (friend.drafted.length === 0 || now - friend.since < PLACE_MS) return
-        for (const cell of friend.drafted)
-          this.stars.set(cellKey(cell), { ...cell, painted: cell.colour })
+      const next = friend.work
+        .map((key) => this.starCells[this.starIndex.get(key) ?? -1])
+        .filter(
+          (cell): cell is Cell =>
+            cell !== undefined && cell.painted !== cell.colour && !drafted.has(cellKey(cell)),
+        )
+        .slice(0, PER_UPDATE)
+      // A full draft, or the last of the claim's work, gets placed.
+      if (friend.drafted.length >= BATCH || (next.length === 0 && friend.drafted.length > 0)) {
+        for (const cell of friend.drafted) this.paintStar(cellKey(cell))
         friend.drafted = []
+        return
       }
-      friend.since = now
+      friend.drafted = [...friend.drafted, ...next]
     })
   }
 

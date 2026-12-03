@@ -18,11 +18,12 @@
     glideEnd,
     HERO,
     MARKERS,
+    MARKERS_CELL,
     type Stage,
     STUDIO,
     stop,
   } from './scene.js'
-  import { MOON_CENTRE } from './world.js'
+  import { FIELD, MOON_CENTRE } from './world.js'
 
   /**
    * The homepage: one sticky map canvas behind a deck of full-screen slides. On the first, the
@@ -37,9 +38,8 @@
   }: { hero: Snippet; chapters: readonly { readonly id: string; readonly content: Snippet }[] } =
     $props()
 
-  /** The sky's zoom range, as multiples of its starting cell size. */
-  const SKY_MIN_ZOOM = 0.5
-  const SKY_MAX_ZOOM = 8
+  /** The sky's closest zoom, in CSS pixels per cell. */
+  const SKY_MAX_CELL = 48
   /** How far a mouse moves before a press on the sky pans instead of painting. */
   const DRAG_THRESHOLD = 4
   /** From this width the text sits beside the art; below it, above. Tailwind's lg. */
@@ -54,6 +54,7 @@
   let section = $state<HTMLElement>()
   let canvas = $state<HTMLCanvasElement>()
   let moonSlot = $state<HTMLElement>()
+  let heroSlide = $state<HTMLElement>()
 
   /** The extension's overlay menu and rail button, once their elements are defined. */
   let elementsReady = $state(false)
@@ -96,17 +97,18 @@
   })
 
   $effect(() => {
-    if (!section || !canvas || !moonSlot) return
+    if (!section || !canvas || !moonSlot || !heroSlide) return
     const root = section
     const target = canvas
     const slot = moonSlot
+    const slide = heroSlide
     const ctx = target.getContext('2d')
     if (!ctx) return
     const life = new Life()
     const art = picture()
     let stage: Stage = { width: 0, height: 0, wide: false }
-    /** The visitor's view of the sky: a pan from its stop in cells, and a zoom on its cell size. */
-    let sky = { panX: 0, panY: 0, zoom: 1 }
+    /** The visitor's view of the sky: the cell at the moon's place on screen, and the zoom. */
+    let sky = { x: MOON_CENTRE.x, y: MOON_CENTRE.y, cellSize: MARKERS_CELL }
     /**
      * The active chapter. Kept here, not in `chapter`, so reading it never makes this effect
      * depend on it; `chapter` mirrors it for the markup.
@@ -126,27 +128,54 @@
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     }
 
-    /** The hero camera follows the moon's slot in the layout, live, so the moon scrolls with it. */
-    const heroCamera = (): Camera => {
+    /**
+     * Where the moon sits on screen. Side by side with the text, it is its slot's place with the
+     * page at the top, so scrolling on into the sky only zooms out around it. Stacked under the
+     * text on narrow screens, it follows its slot as the page scrolls.
+     */
+    const moonFocus = () => {
       const box = slot.getBoundingClientRect()
-      const frameBox = target.getBoundingClientRect()
-      const fit = Math.max(4, Math.floor(Math.min(box.width / 13, box.height / 16)))
+      const anchor = (stage.wide ? slide : target).getBoundingClientRect()
       return {
-        ...MOON_CENTRE,
-        cellSize: fit,
-        fx: (box.left + box.width / 2 - frameBox.left) / stage.width,
-        fy: (box.top + box.height / 2 - frameBox.top) / stage.height,
+        fx: (box.left + box.width / 2 - anchor.left) / stage.width,
+        fy: (box.top + box.height / 2 - anchor.top) / stage.height,
       }
     }
 
+    const heroCamera = (): Camera => {
+      const box = slot.getBoundingClientRect()
+      const fit = Math.max(4, Math.floor(Math.min(box.width / 13, box.height / 16)))
+      return { ...MOON_CENTRE, cellSize: fit, ...moonFocus() }
+    }
+
+    /** The sky never zooms out past the field filling the screen, so its edges never show. */
+    const skyZoom = () => ({
+      min: Math.max(stage.width / FIELD.w, stage.height / FIELD.h),
+      max: SKY_MAX_CELL,
+    })
+    const clamp = (value: number, min: number, max: number) =>
+      min > max ? (min + max) / 2 : Math.min(max, Math.max(min, value))
+
     const skyCamera = (): Camera => {
-      const base = stop(MARKERS, stage)
+      const { fx, fy } = stage.wide ? moonFocus() : { fx: 0.5, fy: 0.3 }
+      const { min, max } = skyZoom()
+      const cellSize = clamp(sky.cellSize, min, max)
+      const across = stage.width / cellSize
+      const down = stage.height / cellSize
       return {
-        ...base,
-        x: base.x + sky.panX,
-        y: base.y + sky.panY,
-        cellSize: base.cellSize * sky.zoom,
+        x: clamp(sky.x, FIELD.x + fx * across, FIELD.x + FIELD.w - (1 - fx) * across),
+        y: clamp(sky.y, FIELD.y + fy * down, FIELD.y + FIELD.h - (1 - fy) * down),
+        cellSize,
+        fx,
+        fy,
       }
+    }
+
+    /** Move the sky's view, kept inside the field. */
+    const setSky = (next: typeof sky) => {
+      sky = next
+      const { x, y, cellSize } = skyCamera()
+      sky = { x, y, cellSize }
     }
 
     const resting = (index: number): Camera =>
@@ -170,7 +199,7 @@
       if (next === active) return
       const now = performance.now()
       // Each visit to the sky starts from the same zoom-out.
-      if (next === MARKERS) sky = { panX: 0, panY: 0, zoom: 1 }
+      if (next === MARKERS) sky = { ...MOON_CENTRE, cellSize: MARKERS_CELL }
       glide = {
         from: current(now),
         to: resting(next),
@@ -191,12 +220,13 @@
     }
 
     // At rest, cells snap to whole CSS pixels so neighbours meet without hairlines. While the
-    // camera moves, fractional sizes keep the zoom smooth instead of stepping.
+    // camera moves, or below a pixel per cell, fractional sizes keep the zoom smooth.
     const project = (camera: Camera, snap: boolean) => {
-      const cs = snap ? Math.max(1, Math.round(camera.cellSize)) : camera.cellSize
+      const whole = snap && camera.cellSize >= 1
+      const cs = whole ? Math.round(camera.cellSize) : camera.cellSize
       const ox = camera.fx * stage.width - camera.x * cs
       const oy = camera.fy * stage.height - camera.y * cs
-      return snap ? { cs, ox: Math.round(ox), oy: Math.round(oy) } : { cs, ox, oy }
+      return whole ? { cs, ox: Math.round(ox), oy: Math.round(oy) } : { cs, ox, oy }
     }
 
     // ---- The visitor's canvas, like Wplace. On the moon they paint and erase; in the sky they
@@ -213,20 +243,20 @@
       const key = `${Math.floor((point.x - ox) / cs)},${Math.floor((point.y - oy) / cs)}`
       life.brush(key, erase, exploring())
     }
-    /** Zoom the sky to `zoom`, keeping the cell under `point` where it is. */
-    const zoomAt = (zoom: number, point: { x: number; y: number }) => {
+    /** Zoom the sky to `cellSize`, keeping the cell under `point` where it is. */
+    const zoomAt = (cellSize: number, point: { x: number; y: number }) => {
       const { cs, ox, oy } = project(skyCamera(), true)
       const worldX = (point.x - ox) / cs
       const worldY = (point.y - oy) / cs
-      sky = { ...sky, zoom: Math.min(SKY_MAX_ZOOM, Math.max(SKY_MIN_ZOOM, zoom)) }
+      const { min, max } = skyZoom()
+      sky = { ...sky, cellSize: clamp(cellSize, min, max) }
       const after = skyCamera()
-      const drawn = Math.max(1, Math.round(after.cellSize))
-      const base = stop(MARKERS, stage)
-      sky = {
+      const drawn = project(after, true).cs
+      setSky({
         ...sky,
-        panX: worldX - (point.x - after.fx * stage.width) / drawn - base.x,
-        panY: worldY - (point.y - after.fy * stage.height) / drawn - base.y,
-      }
+        x: worldX - (point.x - after.fx * stage.width) / drawn,
+        y: worldY - (point.y - after.fy * stage.height) / drawn,
+      })
     }
 
     let hover: { x: number; y: number } | undefined
@@ -248,7 +278,7 @@
       event.preventDefault()
       // Trackpad pinches send small deltas, mouse wheels large ones; cap a step at about 1.5×.
       const delta = Math.max(-WHEEL_CAP, Math.min(WHEEL_CAP, event.deltaY))
-      zoomAt(sky.zoom * Math.exp(-delta * 0.01), local(event))
+      zoomAt(sky.cellSize * Math.exp(-delta * 0.01), local(event))
     }
     const down = (event: PointerEvent) => {
       if (!steering(performance.now())) return
@@ -257,7 +287,7 @@
         touches.set(event.pointerId, point)
         if (touches.size === 2) {
           press = undefined
-          pinch = { distance: spread(), zoom: sky.zoom }
+          pinch = { distance: spread(), zoom: sky.cellSize }
           return
         }
       }
@@ -270,7 +300,7 @@
       } else if (event.button === 0) {
         // In the sky a press pans unless it stays put. A touch on the moon waits for the tap,
         // so a swipe still pages.
-        press = { ...point, panX: sky.panX, panY: sky.panY, moved: false }
+        press = { ...point, panX: sky.x, panY: sky.y, moved: false }
       }
       target.setPointerCapture(event.pointerId)
     }
@@ -293,7 +323,7 @@
       if (!exploring()) return
       panning = true
       const cs = project(skyCamera(), true).cs
-      sky = { ...sky, panX: press.panX - dx / cs, panY: press.panY - dy / cs }
+      setSky({ ...sky, x: press.panX - dx / cs, y: press.panY - dy / cs })
     }
     const release = (event: PointerEvent, tap: boolean) => {
       if (tap && press && !press.moved && event.button === 0) paint(local(event), false)
@@ -350,7 +380,7 @@
         drawCells(ctx, {
           ...layer,
           cells: visibleCells(stars, cs, ox, oy),
-          unpainted: unpaintedShare(stars),
+          unpainted: life.starsUnpainted,
         })
       }
       const moon = life.moonCells
@@ -368,7 +398,7 @@
 
       if (active !== FRIENDS || arrived < 0) return
       const elapsed = reduced ? Number.POSITIVE_INFINITY : arrived
-      if (!reduced) life.step(elapsed, now)
+      if (!reduced) life.step(elapsed)
       const ratio = devicePixelRatio
       for (const viewport of life.viewports(elapsed)) {
         if (viewport.opacity <= 0) continue
@@ -454,18 +484,17 @@
     the canvas except on their own text and controls. Positioned, so they paint above the canvas.
   -->
   <div class="pointer-events-none relative [grid-area:1/1]">
-    <div id="moon" data-slide data-chapter class="min-h-dvh">
+    <div id="moon" bind:this={heroSlide} data-slide data-chapter class="min-h-dvh">
       <div
-        class="mx-auto grid min-h-dvh max-w-[90rem] items-center gap-10 px-4 pt-24 pb-10 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:gap-16"
+        class="mx-auto grid min-h-dvh max-w-[90rem] items-center gap-10 px-4 pt-24 pb-10 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:gap-16 lg:py-0"
       >
         <div class="pointer-events-auto flex max-w-[40rem] flex-col items-start gap-6">
           {@render hero()}
         </div>
-        <div class="flex flex-col gap-6">
-          <!-- The moon is drawn on the canvas into this slot, so it scrolls with the page. -->
-          <div bind:this={moonSlot} class="mx-auto h-[min(40dvh,32rem)] w-full max-w-[26rem]"></div>
-          <!-- The extension's overlay menu for the moon; its height is held so the hero never shifts. -->
-          <div class="h-[min(40dvh,26rem)]">
+        <!-- The moon sits centred on the screen, drawn on the canvas into this slot; its settings hang below it. -->
+        <div class="relative">
+          <div bind:this={moonSlot} class="mx-auto h-(--moon-size) w-full max-w-[26rem]"></div>
+          <div class="mt-6 lg:absolute lg:inset-x-0 lg:top-full lg:mt-10">
             {#if elementsReady}
               <caelestis-overlay-controls
                 data-caelestis-style="pixel"
@@ -481,14 +510,13 @@
       </div>
     </div>
     {#each chapters as slide (slide.id)}
-      <div
-        id={slide.id}
-        data-slide
-        data-chapter
-        class="flex min-h-dvh items-end px-4 pb-8 sm:px-8 lg:items-center lg:pb-0"
-      >
-        <div class="panel pointer-events-auto flex max-w-[30rem] flex-col items-start gap-4 p-6 sm:p-8">
-          {@render slide.content()}
+      <div id={slide.id} data-slide data-chapter class="min-h-dvh">
+        <div
+          class="mx-auto flex min-h-dvh max-w-[90rem] items-end px-4 pb-8 sm:px-8 lg:items-center lg:pb-0"
+        >
+          <div class="panel pointer-events-auto flex max-w-[30rem] flex-col items-start gap-4 p-6 sm:p-8">
+            {@render slide.content()}
+          </div>
         </div>
       </div>
     {/each}

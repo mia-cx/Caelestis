@@ -1,5 +1,5 @@
 import { DITHER_HEIGHT, DITHER_ORIGIN, DITHER_WIDTH } from './dither.js'
-import { ALLIANCE_CENTRE, MOON_CENTRE } from './world.js'
+import { ALLIANCE_CENTRE } from './world.js'
 
 /**
  * The homepage camera. Each chapter has a stop; crossing into a chapter starts a timed glide to its
@@ -48,7 +48,7 @@ export interface Stage {
  * How far out the markers chapter zooms: far enough that the art is small and the crosshairs
  * dominate, close enough that the stars still read as art.
  */
-const MARKERS_CELL = 6
+export const MARKERS_CELL = 6
 
 /** Where the camera rests in a chapter other than the hero: right of the text, or above it. */
 export function stop(chapter: number, { width, height, wide }: Stage): Camera {
@@ -56,7 +56,6 @@ export function stop(chapter: number, { width, height, wide }: Stage): Camera {
   const fy = wide ? 0.5 : 0.3
   const free = wide ? width * 0.6 : width
   const tall = wide ? height : height * 0.5
-  if (chapter === MARKERS) return { ...MOON_CENTRE, cellSize: MARKERS_CELL, fx, fy }
   if (chapter === FRIENDS) {
     return { ...ALLIANCE_CENTRE, cellSize: Math.min(free / 50, tall / 36), fx, fy }
   }

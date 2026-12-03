@@ -7,6 +7,10 @@ import type { Cell } from './artwork.js'
  * shaders read (apps/userscript/src/gl): a contrast outline under the painted art, the stamps over
  * it, and crosshair markers on top. Selected-colour markers need Wplace's paint drawer, which the
  * homepage has no stand-in for, so they draw nothing, as in the extension with the drawer shut.
+ *
+ * The sky holds tens of thousands of cells, so nothing here is drawn per cell twice: a stamp is
+ * rendered once per colour and size and copied, and cells too small to show a stamp's shape are
+ * batched into one path per colour.
  */
 
 /** The userscript's crosshair line width (gl/marker-frame.ts). */
@@ -44,41 +48,97 @@ export interface CellLayer {
 export const unpaintedShare = (cells: readonly Cell[]): number =>
   cells.length === 0 ? 0 : cells.filter((cell) => cell.painted === null).length / cells.length
 
-/** The stamp's path about the cell's centre, grown by `grow` CSS pixels each way. */
-function stampPath(ctx: Context2D, cs: number, appearance: Appearance, grow = 0) {
-  const half = (appearance.size * cs) / 2
-  ctx.rotate((appearance.rotation * Math.PI) / 180)
-  ctx.translate(appearance.translateX * cs, appearance.translateY * cs)
-  ctx.beginPath()
-  ctx.roundRect(
-    -half - grow,
-    -half - grow,
-    (half + grow) * 2,
-    (half + grow) * 2,
-    appearance.radius * half + grow,
-  )
+/** Fill one square per cell, one path per colour. */
+function fillSquares(
+  ctx: Context2D,
+  cells: readonly Cell[],
+  colourOf: (cell: Cell) => string | null,
+  place: (cell: Cell) => readonly [number, number, number],
+) {
+  const byColour = new Map<string, Cell[]>()
+  for (const cell of cells) {
+    const colour = colourOf(cell)
+    if (colour === null) continue
+    const bucket = byColour.get(colour)
+    if (bucket) bucket.push(cell)
+    else byColour.set(colour, [cell])
+  }
+  for (const [colour, bucket] of byColour) {
+    ctx.fillStyle = colour
+    ctx.beginPath()
+    for (const cell of bucket) {
+      const [x, y, side] = place(cell)
+      ctx.rect(x, y, side, side)
+    }
+    ctx.fill()
+  }
 }
 
-/** Each stamp, rotated and offset about its cell's centre and cropped by its cell. */
+/**
+ * The stamp for one colour: a rounded box about the cell's centre, offset then rotated, cropped by
+ * its cell, and grown by `grow` CSS pixels for the outline. Rendered at device resolution once per
+ * look and kept until the look changes.
+ */
+const stamps = new Map<string, OffscreenCanvas>()
+let stampLook = ''
+
+function stamp(cs: number, appearance: Appearance, colour: string, grow: number) {
+  const ratio = globalThis.devicePixelRatio || 1
+  const look = [
+    cs,
+    ratio,
+    appearance.size,
+    appearance.radius,
+    appearance.rotation,
+    appearance.translateX,
+    appearance.translateY,
+  ].join()
+  if (look !== stampLook) {
+    stamps.clear()
+    stampLook = look
+  }
+  const key = `${colour} ${grow}`
+  const cached = stamps.get(key)
+  if (cached) return cached
+  const outer = cs + grow * 2
+  const image = new OffscreenCanvas(
+    Math.max(1, Math.ceil(outer * ratio)),
+    Math.max(1, Math.ceil(outer * ratio)),
+  )
+  const ctx = image.getContext('2d')
+  if (ctx) {
+    ctx.scale(ratio, ratio)
+    ctx.translate(outer / 2, outer / 2)
+    const half = (appearance.size * cs) / 2
+    ctx.rotate((appearance.rotation * Math.PI) / 180)
+    ctx.translate(appearance.translateX * cs, appearance.translateY * cs)
+    ctx.beginPath()
+    ctx.roundRect(
+      -half - grow,
+      -half - grow,
+      (half + grow) * 2,
+      (half + grow) * 2,
+      appearance.radius * half + grow,
+    )
+    ctx.fillStyle = colour
+    ctx.fill()
+  }
+  stamps.set(key, image)
+  return image
+}
+
+/** Copy each cell's stamp into place. */
 function drawStamps(
   ctx: Context2D,
   cells: readonly Cell[],
   { cellSize: cs, originX, originY, appearance }: CellLayer,
-  paint: (cell: Cell) => string,
+  colourOf: (cell: Cell) => string,
   grow = 0,
 ) {
+  const outer = cs + grow * 2
   for (const cell of cells) {
-    const left = originX + cell.x * cs
-    const top = originY + cell.y * cs
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(left - grow, top - grow, cs + grow * 2, cs + grow * 2)
-    ctx.clip()
-    ctx.translate(left + cs / 2, top + cs / 2)
-    stampPath(ctx, cs, appearance, grow)
-    ctx.fillStyle = paint(cell)
-    ctx.fill()
-    ctx.restore()
+    const image = stamp(cs, appearance, colourOf(cell), grow)
+    ctx.drawImage(image, originX + cell.x * cs - grow, originY + cell.y * cs - grow, outer, outer)
   }
 }
 
@@ -134,28 +194,27 @@ export function drawCells(ctx: CanvasRenderingContext2D, layer: CellLayer): void
   const { cellSize: cs, originX, originY, appearance } = layer
   const hidden = new Set(appearance.hiddenColours)
   // Only colours the overlay draws can disagree with the canvas.
-  const shown = layer.cells.filter(
-    (cell) => !hidden.has(PALETTE_INDEX.get(cell.colour.toLowerCase()) ?? -1),
-  )
+  const shown = hidden.size
+    ? layer.cells.filter((cell) => !hidden.has(PALETTE_INDEX.get(cell.colour.toLowerCase()) ?? -1))
+    : layer.cells
   const detailed = cs > FAST_STAMP_PIXELS
 
   if (appearance.contrastOutline && detailed) drawOutline(ctx, shown, layer)
 
-  for (const cell of layer.cells) {
-    if (cell.painted === null) continue
-    ctx.fillStyle = cell.painted
-    ctx.fillRect(originX + cell.x * cs, originY + cell.y * cs, cs, cs)
-  }
+  const whole = (cell: Cell) => [originX + cell.x * cs, originY + cell.y * cs, cs] as const
+  fillSquares(ctx, layer.cells, (cell) => cell.painted, whole)
 
   ctx.globalAlpha = appearance.opacity
   if (detailed) drawStamps(ctx, shown, layer, (cell) => cell.colour)
   else {
     const side = Math.max(1, Math.min(cs, Math.round(appearance.size * cs)))
     const inset = (cs - side) / 2
-    for (const cell of shown) {
-      ctx.fillStyle = cell.colour
-      ctx.fillRect(originX + cell.x * cs + inset, originY + cell.y * cs + inset, side, side)
-    }
+    fillSquares(
+      ctx,
+      shown,
+      (cell) => cell.colour,
+      (cell) => [originX + cell.x * cs + inset, originY + cell.y * cs + inset, side],
+    )
   }
   ctx.globalAlpha = 1
 
