@@ -17,7 +17,7 @@
   path={isCurrent ? currentPath : versionPath(shown.version)}
 />
 
-<article class="mx-auto flex max-w-[48rem] flex-col gap-6 py-12">
+<article class="mx-auto flex max-w-[48rem] flex-col gap-6 px-4 py-12 sm:px-8">
   <h1 class="text-xl">{shown.title}</h1>
   {#if isCurrent}
     <p class="text-muted">In effect from {formatVersion(shown.version)}.</p>

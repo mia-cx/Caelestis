@@ -20,6 +20,7 @@ export interface Frame {
 }
 
 const MARKER_LINE = 2
+const FAST_STAMP_PIXELS = 3
 
 /** Whether a cell gets a marker: painted, but not the template's colour. */
 export const marked = (cell: Cell): boolean => cell.painted !== null && cell.painted !== cell.colour
@@ -68,22 +69,39 @@ export function cellAt(view: View, point: { x: number; y: number }, width: numbe
  * own cell. Markers are crosshairs of a fixed screen size, so zooming out never shrinks them.
  */
 export function drawFrame(ctx: CanvasRenderingContext2D, frame: Frame): void {
-  const { width, height, view, cells, style } = frame
-  const cs = cellPixels(view)
-  const { x: originX, y: originY } = origin(view, width, height)
+  const { width, height, view } = frame
+  const { x, y } = origin(view, width, height)
 
   ctx.fillStyle = frame.mapColour
   ctx.fillRect(0, 0, width, height)
+  drawCells(ctx, {
+    cells: frame.cells,
+    cellSize: cellPixels(view),
+    originX: x,
+    originY: y,
+    style: frame.style,
+    markMismatch: frame.markMismatch,
+  })
+}
 
-  for (const cell of cells) {
-    if (cell.painted === null) continue
-    ctx.fillStyle = cell.painted
-    ctx.fillRect(originX + cell.x * cs, originY + cell.y * cs, cs, cs)
-  }
+export interface CellLayer {
+  readonly cells: readonly Cell[]
+  /** One cell in CSS pixels, a whole number so neighbours meet without hairlines. */
+  readonly cellSize: number
+  /** Where cell (0, 0)'s top-left corner lands on screen. */
+  readonly originX: number
+  readonly originY: number
+  readonly style: PixelStyle
+  readonly markMismatch: boolean
+}
 
+/** The extension's stamp: a rounded box about the cell's centre, rotated, offset, cropped by its cell. */
+function drawStamps(
+  ctx: CanvasRenderingContext2D,
+  { cells, cellSize: cs, originX, originY, style }: CellLayer,
+) {
   const half = (style.size * cs) / 2
   const radius = style.radius * half
-  ctx.globalAlpha = style.opacity
   for (const cell of cells) {
     const left = originX + cell.x * cs
     const top = originY + cell.y * cs
@@ -100,9 +118,37 @@ export function drawFrame(ctx: CanvasRenderingContext2D, frame: Frame): void {
     ctx.fill()
     ctx.restore()
   }
+}
+
+/** Under a few screen pixels a stamp's shape is invisible, so a plain square stands in for it. */
+function drawTinyStamps(
+  ctx: CanvasRenderingContext2D,
+  { cells, cellSize: cs, originX, originY, style }: CellLayer,
+) {
+  const side = Math.max(1, Math.min(cs, Math.round(style.size * cs)))
+  const inset = (cs - side) / 2
+  for (const cell of cells) {
+    ctx.fillStyle = cell.colour
+    ctx.fillRect(originX + cell.x * cs + inset, originY + cell.y * cs + inset, side, side)
+  }
+}
+
+/** Draw painted pixels, then the overlay stamps over them, then the markers on top. */
+export function drawCells(ctx: CanvasRenderingContext2D, layer: CellLayer): void {
+  const { cells, cellSize: cs, originX, originY, style } = layer
+
+  for (const cell of cells) {
+    if (cell.painted === null) continue
+    ctx.fillStyle = cell.painted
+    ctx.fillRect(originX + cell.x * cs, originY + cell.y * cs, cs, cs)
+  }
+
+  ctx.globalAlpha = style.opacity
+  if (cs <= FAST_STAMP_PIXELS) drawTinyStamps(ctx, layer)
+  else drawStamps(ctx, layer)
   ctx.globalAlpha = 1
 
-  if (!frame.markMismatch) return
+  if (!layer.markMismatch) return
   ctx.strokeStyle = MARKER_COLOUR
   ctx.lineWidth = MARKER_LINE
   ctx.beginPath()

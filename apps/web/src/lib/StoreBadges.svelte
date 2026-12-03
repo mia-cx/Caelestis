@@ -1,0 +1,18 @@
+<script lang="ts">
+  import { STORES } from '#lib/site.js'
+</script>
+
+<!-- The stores' official badges, at the 60px height Mozilla's badge is drawn for. -->
+<div class="flex flex-wrap items-center gap-4">
+  <a href={STORES.chrome} class="no-underline">
+    <img
+      src="/badge-chrome-web-store.png"
+      alt="Available in the Chrome Web Store"
+      width="198"
+      height="60"
+    />
+  </a>
+  <a href={STORES.firefox} class="no-underline">
+    <img src="/badge-firefox-add-ons.svg" alt="Get the add-on for Firefox" width="172" height="60" />
+  </a>
+</div>

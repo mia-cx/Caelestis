@@ -23,6 +23,7 @@
       "!**/*.svelte",
       "!apps/frontend/src/app.css",
       "!apps/web/src/app.css",
+      "!apps/web/static",
       "!deploy/helm/*/templates"
     ]
   },
