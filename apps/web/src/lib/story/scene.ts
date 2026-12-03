@@ -42,22 +42,13 @@ export interface Stage {
   readonly width: number
   readonly height: number
   readonly wide: boolean
-  /** CSS pixels the hero's settings panel covers on the right, on wide screens. */
-  readonly panel: number
 }
 
-/** The hero's starting view: the moon below the headline, clear of the settings panel. */
-export function heroFit({ width, height, wide, panel }: Stage): Camera {
-  const free = wide ? width - panel : width
-  // On phones the headline and badges take the top of the screen, so the moon sits low and small.
-  const tall = wide ? height * 0.36 : height * 0.2
-  return {
-    ...MOON_CENTRE,
-    cellSize: Math.max(4, Math.floor(Math.min((free * 0.6) / 13, tall / 16))),
-    fx: wide ? free / 2 / width : 0.5,
-    fy: wide ? 0.72 : 0.8,
-  }
-}
+/**
+ * How far out the markers chapter zooms: far enough that the art is small and the crosshairs
+ * dominate, close enough that the stars still read as art.
+ */
+const MARKERS_CELL = 6
 
 /** Where the camera rests in a chapter other than the hero: right of the text, or above it. */
 export function stop(chapter: number, { width, height, wide }: Stage): Camera {
@@ -65,7 +56,7 @@ export function stop(chapter: number, { width, height, wide }: Stage): Camera {
   const fy = wide ? 0.5 : 0.3
   const free = wide ? width * 0.6 : width
   const tall = wide ? height : height * 0.5
-  if (chapter === MARKERS) return { ...MOON_CENTRE, cellSize: 2, fx, fy }
+  if (chapter === MARKERS) return { ...MOON_CENTRE, cellSize: MARKERS_CELL, fx, fy }
   if (chapter === FRIENDS) {
     return { ...ALLIANCE_CENTRE, cellSize: Math.min(free / 50, tall / 36), fx, fy }
   }

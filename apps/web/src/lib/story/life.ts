@@ -81,14 +81,16 @@ export class Life {
     return this.friends.map((friend, index) => {
       const local = elapsed - index * STAGGER_MS
       const travel = easeOut(clamp01(local / LOCK_MS))
-      // A small wander on top of the glide, fading out as it locks.
-      const wobble = (1 - travel) * 3
+      // A small wander on top of the glide, gone once it locks. `elapsed` may be Infinity.
+      const wobble = travel < 1 ? (1 - travel) * 3 : 0
+      const swayX = wobble && Math.sin(local / 300 + index) * wobble
+      const swayY = wobble && Math.cos(local / 360 + index) * wobble
       const { claim } = friend
       return {
         name: friend.name,
         colour: friend.colour,
-        x: claim.x + friend.from.x * (1 - travel) + Math.sin(local / 300 + index) * wobble,
-        y: claim.y + friend.from.y * (1 - travel) + Math.cos(local / 360 + index) * wobble,
+        x: claim.x + friend.from.x * (1 - travel) + swayX,
+        y: claim.y + friend.from.y * (1 - travel) + swayY,
         w: claim.w,
         h: claim.h,
         opacity: clamp01(local / FADE_MS),

@@ -30,7 +30,7 @@
     Style your overlay, spot wrong pixels zoomed all the way out, dither to the colours you own, and
     draft live with your alliance.
   </p>
-  <StoreBadges class="justify-center" />
+  <StoreBadges />
   <p class="text-muted">
     Not on Chrome or Firefox? <a href={INSTALL_GUIDE}>Install the userscript.</a>
   </p>

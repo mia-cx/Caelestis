@@ -6,6 +6,7 @@
    * and mismatch marker switch, plus zoom. `shown` is the style on screen, mid-morph included.
    */
   let {
+    idPrefix,
     style,
     shown,
     markMismatch = $bindable(),
@@ -13,6 +14,8 @@
     onSlider,
     onZoom,
   }: {
+    /** Keeps label ids unique when the controls render in more than one place. */
+    idPrefix: string
     style: PixelStyle
     shown: PixelStyle
     markMismatch: boolean
@@ -53,9 +56,9 @@
 
   {#each SLIDERS as slider (slider.key)}
     <div class="grid grid-cols-[6rem_1fr_3.5rem] items-center gap-x-3">
-      <label for="overlay-{slider.key}">{slider.label}</label>
+      <label for="{idPrefix}-{slider.key}">{slider.label}</label>
       <input
-        id="overlay-{slider.key}"
+        id="{idPrefix}-{slider.key}"
         type="range"
         class="pixel-slider"
         min={slider.min}
