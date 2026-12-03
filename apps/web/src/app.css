@@ -20,7 +20,16 @@
   --on-accent: light-dark(oklch(98% 0.01 253), oklch(18% 0.04 253));
   /* The demo's map: Wplace draws its canvas over pale OpenStreetMap land. */
   --map: light-dark(oklch(93% 0.02 150), oklch(30% 0.02 200));
-  --map-grid: light-dark(oklch(88% 0.02 150), oklch(34% 0.02 200));
+
+  /*
+   * Wplace's pixel chrome, as the extension draws it (packages/ui/src/foundations): ink frames,
+   * a shaded well, and a white thumb with a one-pixel bottom-right bevel.
+   */
+  --ink: light-dark(oklch(32% 0.03 255), oklch(12% 0.01 285));
+  --well: light-dark(oklch(88% 0.016 250), oklch(32% 0.016 285));
+  --well-shade: color-mix(in oklab, var(--well) 75%, var(--ink));
+  --thumb: light-dark(oklch(100% 0 0), oklch(88% 0.008 285));
+  --bevel: color-mix(in oklab, var(--thumb) 70%, var(--ink));
 }
 
 @theme inline {
@@ -107,6 +116,103 @@
 
   .action:hover {
     background: color-mix(in oklab, var(--accent) 88%, var(--text));
+  }
+
+  /* A bevelled pixel button: ink frame, shade along the bottom and right, pressed fills blue. */
+  .pixel-button {
+    min-height: 2.75rem;
+    padding-inline: 0.75rem;
+    border: 2px solid var(--ink);
+    background: var(--thumb);
+    color: var(--ink);
+    box-shadow: inset -2px -2px 0 var(--bevel);
+  }
+
+  .pixel-button:active {
+    box-shadow: inset 2px 2px 0 var(--bevel);
+  }
+
+  .pixel-button[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: inset -2px -2px 0 color-mix(in oklab, var(--accent) 70%, var(--ink));
+  }
+
+  /* Wplace's slider: an 8px ink-framed track filled to --fill, and a bevelled 16px thumb. */
+  .pixel-slider {
+    appearance: none;
+    height: 1.5rem;
+    background: none;
+  }
+
+  .pixel-slider::-webkit-slider-runnable-track {
+    box-sizing: border-box;
+    height: 8px;
+    border: 2px solid var(--ink);
+    background: linear-gradient(to right, var(--accent) var(--fill), var(--well-shade) var(--fill));
+  }
+
+  .pixel-slider::-moz-range-track {
+    box-sizing: border-box;
+    height: 8px;
+    border: 2px solid var(--ink);
+    background: linear-gradient(to right, var(--accent) var(--fill), var(--well-shade) var(--fill));
+  }
+
+  .pixel-slider::-webkit-slider-thumb {
+    appearance: none;
+    box-sizing: border-box;
+    width: 16px;
+    height: 16px;
+    margin-top: -6px;
+    border: 2px solid var(--ink);
+    background: var(--thumb);
+    box-shadow: inset -2px -2px 0 var(--bevel);
+  }
+
+  .pixel-slider::-moz-range-thumb {
+    box-sizing: border-box;
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--ink);
+    border-radius: 0;
+    background: var(--thumb);
+    box-shadow: inset -2px -2px 0 var(--bevel);
+  }
+
+  /* Wplace's toggle: a shaded well with a square thumb that jumps across; on goes blue. */
+  .pixel-switch {
+    appearance: none;
+    display: inline-grid;
+    grid-template-columns: 0fr 1fr 1fr;
+    flex-shrink: 0;
+    width: 2.25rem;
+    height: 1.25rem;
+    padding: 2px;
+    border: 2px solid var(--ink);
+    background: var(--well-shade);
+    box-shadow: inset 3px 3px 0 color-mix(in oklab, var(--well-shade) 70%, var(--ink));
+  }
+
+  .pixel-switch::before {
+    content: '';
+    grid-column: 2;
+    aspect-ratio: 1;
+    height: 100%;
+    box-sizing: border-box;
+    border: 2px solid var(--ink);
+    background: var(--thumb);
+    box-shadow: inset -2px -2px 0 var(--bevel);
+  }
+
+  .pixel-switch:checked {
+    grid-template-columns: 1fr 1fr 0fr;
+    background: var(--accent);
+    box-shadow: none;
+  }
+
+  .pixel-switch:disabled {
+    opacity: 0.45;
   }
 
   /* Rendered Markdown in legal policies. */

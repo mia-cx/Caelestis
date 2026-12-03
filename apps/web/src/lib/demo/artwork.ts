@@ -1,40 +1,42 @@
 /**
- * The homepage demo's artwork: a 16 × 16 strawberry in Wplace colours, and the canvas as painters
- * left it, with a few pixels still unpainted and a few painted the wrong colour.
+ * The homepage demo's artwork: the Caelestis moon in Wplace colours (brand/logo/Caelestis64.png,
+ * one art pixel per cell), and the canvas as painters left it, with a few pixels still unpainted
+ * and a few painted the wrong colour.
  */
 
-/** Wplace palette colours the strawberry uses (packages/shared/src/palette.ts). */
+/** Wplace palette colours the moon uses (packages/shared/src/palette.ts). */
 const COLOURS = {
-  G: '#0EB968', // Dark Green
-  g: '#13E67B', // Green
-  d: '#600018', // Deep Red
-  R: '#ED1C24', // Red
-  Y: '#F9DD3B', // Yellow
-  L: '#F38DA9', // Light Pink
+  A: '#333941', // Dark Slate
+  B: '#787878', // Gray
+  C: '#D2D2D2', // Light Gray
+  D: '#3C3C3C', // Dark Gray
+  E: '#AAAAAA', // Medium Gray
+  F: '#FFFFFF', // White
 } as const
 
 type ColourKey = keyof typeof COLOURS
 
 const ROWS = [
-  '.......GG.......',
-  '....GG.Gg.GG....',
-  '...GggGggGggG...',
-  '..dddGGggGGddd..',
-  '.dRRRdGGGGdRRRd.',
-  '.dRYRRRddRRRYRd.',
-  'dRLRRRYRRRYRRRRd',
-  'dLYRRRRRRRRRRYRd',
-  'dRRRRYRRRYRRRRRd',
-  '.dRRRRRRRRRRRRd.',
-  '.dRYRRRYRRRYRRd.',
-  '..dRRRRRRRRRRd..',
-  '..dRRYRRRYRRRd..',
-  '...dRRRRRRRRd...',
-  '....ddRRRRdd....',
-  '......dddd......',
+  '.....AAAAA...',
+  '...AABCCCCDD.',
+  '..ABEEEEFCFFD',
+  '.ABEEEECDDDDD',
+  '.ACCFFCD.....',
+  'ABFFCCD......',
+  'ACCCCD.......',
+  'AEECFD.......',
+  'AECFFD.......',
+  'ACCCCD.......',
+  'ACCCFCD......',
+  '.ACCFFCA.....',
+  '.AFCCCFCAAAAD',
+  '..AEFCEFFCEBD',
+  '...DDCEEECDD.',
+  '.....DDDDD...',
 ]
 
-export const ARTWORK_SIZE = ROWS.length
+export const ARTWORK_WIDTH = ROWS[0]?.length ?? 0
+export const ARTWORK_HEIGHT = ROWS.length
 
 export interface Cell {
   readonly x: number
@@ -47,16 +49,16 @@ export interface Cell {
 
 const isColourKey = (key: string): key is ColourKey => key in COLOURS
 
-/** Cells painters have not reached yet. */
-const UNPAINTED = new Set(['13,4', '12,9', '13,9', '11,10', '12,11', '10,13', '9,14'])
+/** Cells painters have not reached yet: the lower tip of the moon. */
+const UNPAINTED = new Set(['9,12', '10,12', '11,12', '10,13', '11,13', '9,14', '10,14'])
 
 /** Cells painted the wrong colour, with the colour they hold. */
 const WRONG = new Map([
-  ['8,2', COLOURS.G],
-  ['6,6', COLOURS.R],
-  ['4,8', '#EC1F80'], // Pink
-  ['2,10', COLOURS.L],
-  ['9,12', '#A50E1E'], // Dark Red
+  ['4,2', COLOURS.B],
+  ['9,3', '#000000'], // Black
+  ['2,7', COLOURS.F],
+  ['3,10', COLOURS.E],
+  ['6,13', COLOURS.C],
 ])
 
 /** Every pixel of the template, with the canvas state under it. */

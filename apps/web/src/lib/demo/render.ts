@@ -1,5 +1,5 @@
 import { MARKER_COLOUR, MARKER_SIZE, type PixelStyle } from './appearance.js'
-import { ARTWORK_SIZE, CELLS, type Cell } from './artwork.js'
+import { ARTWORK_HEIGHT, ARTWORK_WIDTH, CELLS, type Cell } from './artwork.js'
 
 export interface Frame {
   /** Canvas size in CSS pixels. */
@@ -26,8 +26,8 @@ export const marked = (cell: Cell, markUnpainted: boolean): boolean =>
  */
 export function drawFrame(ctx: CanvasRenderingContext2D, frame: Frame): void {
   const { width, height, cellSize: cs, style } = frame
-  const originX = Math.round((width - ARTWORK_SIZE * cs) / 2)
-  const originY = Math.round((height - ARTWORK_SIZE * cs) / 2)
+  const originX = Math.round((width - ARTWORK_WIDTH * cs) / 2)
+  const originY = Math.round((height - ARTWORK_HEIGHT * cs) / 2)
 
   ctx.fillStyle = frame.mapColour
   ctx.fillRect(0, 0, width, height)
