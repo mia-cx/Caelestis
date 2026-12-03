@@ -85,6 +85,14 @@ export const combineArchiveBeforeNative = (
       ),
     })),
     windows.every((window) => window?.start == null && window?.end == null) ? [] : windows,
+  ).filter(
+    (sample) =>
+      (sample.correct !== null && sample.mismatched !== null) ||
+      !histories.some(
+        (_, index) =>
+          sample.at >= (nativeStarts[index] ?? Infinity) &&
+          inProgressWindow(sample.at, windows[index]),
+      ),
   )
 
 /** Credit daily gains to the newer capture's UTC date; omit missed capture dates and live days. */

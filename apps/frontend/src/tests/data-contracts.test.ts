@@ -78,7 +78,10 @@ describe('observed progress and archive precedence', () => {
     const native = [[sample(10, 2)], []]
     const merged = mergeObservedProgress(
       combineArchiveBeforeNative(
-        [imported([archive(0, 1), archive(50, 3)]), imported([archive(300, 5)])],
+        [
+          imported([archive(0, 1), archive(50, 3)]),
+          imported([archive(300, 5), archive(400, null), archive(500, 8)]),
+        ],
         windows,
         native.map(firstNativeAt),
       ),
@@ -91,6 +94,13 @@ describe('observed progress and archive precedence', () => {
       [10, 2, false],
       [100, null, false],
       [300, 5, true],
+      [400, null, true],
+      [500, 8, true],
+    ])
+    expect(progressSegments(merged).map((line) => line.map((point) => point.t))).toEqual([
+      [0, 10, 10],
+      [300],
+      [500],
     ])
   })
 
