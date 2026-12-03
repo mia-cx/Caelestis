@@ -133,6 +133,7 @@
       appearance.handle({ type: 'pixel-preset', id: 'full' })
       appearance.handle({ type: 'commit-number', key: 'opacity', value: 1 })
       beforeStudio = { look, studio: appearance.values }
+      appearance.saveOnly(look)
       return
     }
     if (!beforeStudio) return

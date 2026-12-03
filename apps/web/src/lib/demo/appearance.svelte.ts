@@ -13,11 +13,12 @@ import {
 import type { AppearanceEditorIntent, OverlayControlsModel } from '@caelestis/ui/elements'
 import { cubicOut } from 'svelte/easing'
 import { Tween } from 'svelte/motion'
+import { setting } from '../setting.js'
 
 /**
  * The homepage overlay's appearance, edited through the extension's own overlay menu. It reads
  * the menu's intents the way the userscript does (apps/userscript/src/ui/appearance.ts) and keeps
- * the values in memory. No account is signed in, so Owned stays unavailable, and there is no
+ * the values, and whether the overlay shows, in localStorage, so they survive a reload. No account is signed in, so Owned stays unavailable, and there is no
  * paint drawer, so the highlight-selected-colour button is left out.
  */
 
@@ -46,6 +47,9 @@ const START: Appearance = {
   markMismatch: true,
 }
 
+const savedLook = setting('appearance', START)
+const savedVisible = setting('overlay-visible', true)
+
 const PALETTE = WPLACE_PALETTE.filter((colour) => colour.index !== TRANSPARENT_INDEX)
 
 /** A hidden overlay draws nothing over the canvas: no stamps, outline or markers. */
@@ -54,15 +58,31 @@ const HIDDEN: Partial<Appearance> = { opacity: 0, contrastOutline: false, markMi
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export class OverlayAppearance {
-  values = $state<Appearance>(START)
-  /** The template's visibility switch. */
-  visible = $state(true)
+  values = $state<Appearance>(savedLook.get())
+  #visible = $state(savedVisible.get())
   /** Held peek: the canvas shows bare while the key is down. A host releases it on blur. */
   peeking = $state(false)
-  readonly #style = new Tween<PixelStyle>(pixelStyle(START), {
+  readonly #style = new Tween<PixelStyle>(pixelStyle(this.values), {
     duration: STYLE_MS,
     easing: cubicOut,
   })
+
+  /** The template's visibility switch. */
+  get visible(): boolean {
+    return this.#visible
+  }
+  set visible(visible: boolean) {
+    this.#visible = visible
+    savedVisible.set(visible)
+  }
+
+  /**
+   * Save `look` as the visitor's own without showing it: the studio shows its own look meanwhile,
+   * and a reload there comes back to theirs. Any change after this is saved as usual.
+   */
+  saveOnly(look: Appearance) {
+    savedLook.set(look)
+  }
 
   /** What the canvas draws: the values, with a preset's morph in flight, or nothing when hidden. */
   get shown(): Appearance {
@@ -98,6 +118,7 @@ export class OverlayAppearance {
 
   #set(patch: Partial<Appearance>, morph = false) {
     this.values = { ...this.values, ...patch }
+    savedLook.set(this.values)
     this.#style.set(pixelStyle(this.values), { duration: morph && !reducedMotion() ? STYLE_MS : 0 })
   }
 

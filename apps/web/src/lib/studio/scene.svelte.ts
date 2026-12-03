@@ -30,6 +30,7 @@ import {
 } from '@caelestis/ui/studio'
 import type { Cell } from '../demo/artwork.js'
 import { drawCells } from '../demo/render.js'
+import { rawSetting, withDefaults } from '../setting.js'
 import { runRecipe } from './pipeline.js'
 import { PLANET_HEIGHT, PLANET_WIDTH, planet } from './planet.js'
 
@@ -126,6 +127,9 @@ interface Edit {
   readonly origin: FramePoint
 }
 
+/** The studio as the visitor left it, so a reload brings back their planet and its settings. */
+const savedStudio = rawSetting('studio')
+
 const sameEdit = (left: Edit, right: Edit): boolean =>
   left.settings === right.settings &&
   left.palette === right.palette &&
@@ -204,11 +208,23 @@ export class StudioScene {
 
   /** The planet starts centred on `centre`, in cells. */
   constructor(centre: FramePoint, options: { readonly onChange?: () => void } = {}) {
+    // Read before the setup below publishes, and with it saves, the defaults.
+    const saved = savedStudio.get()
     this.#home = centre
     this.#onChange = options.onChange
     this.#setPalette(presetColours(START_SCOPE, OWNED))
     this.#setScale(START_WIDTH / this.#crop.width)
     this.#centre()
+    if (saved !== null) {
+      const restored = withDefaults(
+        { ...this.#edit(), keepProportions: this.#keepProportions },
+        saved,
+      )
+      this.#settings = restored.settings
+      this.#palette = restored.palette
+      this.#origin = restored.origin
+      this.#keepProportions = restored.keepProportions
+    }
     this.#publish()
     void this.#process()
   }
@@ -752,6 +768,7 @@ export class StudioScene {
   }
 
   #publish() {
+    savedStudio.set({ ...this.#edit(), keepProportions: this.#keepProportions })
     this.model = this.#build()
     this.#onChange?.()
   }
