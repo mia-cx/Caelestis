@@ -15,14 +15,18 @@ import {
 } from '@caelestis/shared'
 import type { CaelestisElement } from '@caelestis/ui/elements'
 import { cancelSurfaceClose, closeSurface, openSurface } from '@caelestis/ui/motion'
-import type {
-  EffectLayer,
-  Samples,
-  ScopeStage,
-  StudioPaletteScope,
-  StudioRect,
-  TemplateStudioIntent,
-  TemplateStudioModel,
+import {
+  cropRgba,
+  DEFAULT_STUDIO_SETTINGS,
+  type EffectLayer,
+  type Samples,
+  type ScopeStage,
+  type StudioPaletteScope,
+  type StudioRect,
+  type StudioSettings,
+  studioRecipe,
+  type TemplateStudioIntent,
+  type TemplateStudioModel,
 } from '@caelestis/ui/studio'
 import type { Curve, Effect, PaletteFitEffect } from 'ditherette'
 import { activeAllianceDialog } from '../alliance-editor-dom.js'
@@ -44,18 +48,13 @@ import {
   syncDraftPlacement,
 } from '../templates/move.js'
 import { navigateTo } from '../templates/navigate.js'
-import { cropRgba, sampleArtwork, sampleRgba } from '../templates/scope-samples.js'
+import { sampleArtwork, sampleRgba } from '../templates/scope-samples.js'
 import {
   type StudioFrameHandlers,
   type StudioFrameView,
   showStudioFrame,
   studioFrameExtent,
 } from '../templates/studio-frame.js'
-import {
-  DEFAULT_STUDIO_SETTINGS,
-  type StudioSettings,
-  studioRecipe,
-} from '../templates/studio-recipe.js'
 import type { ImportedTemplate } from '../templates/template-record.js'
 import { MAX_IMAGE_BYTES, MAX_TEMPLATE_NAME_LENGTH } from '../templates/template-record.js'
 import { loadAccount, ownedColours } from '../wplace-account.js'

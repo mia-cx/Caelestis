@@ -1,9 +1,6 @@
 import ditheretteWasm from 'ditherette:wasm'
 import workerSource from 'ditherette:worker'
 import type { DitheretteEngine, DitheretteTemplateRecipe } from '@caelestis/shared'
-import type { Samples } from '@caelestis/ui/studio'
-import type { Curve, Progress, Rgba8Image } from 'ditherette'
-import { warn } from '../debug.js'
 import {
   analysePaletteFit,
   applyRecipeEffects,
@@ -11,12 +8,15 @@ import {
   type FitAnalysis,
   processDitherette,
   processors,
-} from './ditherette-process.js'
+} from '@caelestis/ui/ditherette'
+import type { Samples } from '@caelestis/ui/studio'
+import type { Curve, Progress, Rgba8Image } from 'ditherette'
+import { warn } from '../debug.js'
 import type { DitheretteWorkerReply, DitheretteWorkerRequest } from './ditherette-worker.js'
 import { sampleRgba } from './scope-samples.js'
 
 export type { DitheretteEngine } from '@caelestis/shared'
-export type { DitheretteArtwork } from './ditherette-process.js'
+export type { DitheretteArtwork } from '@caelestis/ui/ditherette'
 
 /**
  * Running Ditherette recipes off the page's thread, on the recipe's engine.

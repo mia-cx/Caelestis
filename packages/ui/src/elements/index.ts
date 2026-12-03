@@ -11,6 +11,7 @@ import RailControlElement from './RailControl.element.svelte'
 import type { CaelestisElement, CaelestisIntent, CaelestisTag } from './registry.js'
 import ServerDetailsElement from './ServerDetails.element.svelte'
 import ShortcutHelpElement from './ShortcutHelp.element.svelte'
+import StudioPanelsElement from './StudioPanels.element.svelte'
 import TagManagerElement from './TagManager.element.svelte'
 import TemplateStudioElement from './TemplateStudio.element.svelte'
 
@@ -57,6 +58,7 @@ const ELEMENTS: Readonly<Record<CaelestisTag, { readonly element?: typeof HTMLEl
   'caelestis-rail-control': RailControlElement,
   'caelestis-server-details': ServerDetailsElement,
   'caelestis-shortcut-help': ShortcutHelpElement,
+  'caelestis-studio-panels': StudioPanelsElement,
   'caelestis-tag-manager': TagManagerElement,
   'caelestis-template-studio': TemplateStudioElement,
 }

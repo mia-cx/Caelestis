@@ -7,8 +7,8 @@ vi.mock('ditherette:worker', () => ({ default: 'self.close()' }))
 
 // A Ditherette GPU instance refuses a second call while one runs, so count the calls that overlap.
 const calls = vi.hoisted(() => ({ active: 0, most: 0 }))
-vi.mock('../src/templates/ditherette-process.js', async (original) => {
-  const actual = await original<typeof import('../src/templates/ditherette-process.js')>()
+vi.mock('@caelestis/ui/ditherette', async (original) => {
+  const actual = await original<typeof import('@caelestis/ui/ditherette')>()
   const tracked =
     <Args extends unknown[], Result>(call: (...args: Args) => Promise<Result>) =>
     async (...args: Args): Promise<Result> => {

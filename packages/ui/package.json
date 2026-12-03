@@ -17,6 +17,10 @@
       "types": "./dist/studio/index.d.ts",
       "default": "./dist/studio/index.js"
     },
+    "./ditherette": {
+      "types": "./dist/studio/process.d.ts",
+      "default": "./dist/studio/process.js"
+    },
     "./appearance": {
       "types": "./dist/appearance/values.d.ts",
       "default": "./dist/appearance/values.js"

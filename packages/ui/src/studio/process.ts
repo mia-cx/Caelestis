@@ -16,13 +16,15 @@ import {
   type Progress,
   type Rgba8Image,
 } from 'ditherette'
-import { cropRgba } from './scope-samples.js'
+import { cropRgba } from './crop.js'
 
 /**
  * One Ditherette recipe run: crop, then Ditherette's effects, resize, matching, and dither.
  *
- * The worker and the in-process fallback both call this, so a template rebuilt from its recipe on
- * either path is the artwork the studio showed.
+ * The userscript's worker and its in-process fallback both call this, so a template rebuilt from
+ * its recipe on either path is the artwork the studio showed. The product site's studio demo runs
+ * it too. Imported as `@caelestis/ui/ditherette`, apart from `@caelestis/ui/studio`, so only code
+ * that processes images loads Ditherette's runtime.
  */
 
 /** Processed artwork in Wplace's palette indices, and the engine that produced it. */
