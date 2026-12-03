@@ -1,6 +1,7 @@
 export { cropRgba } from './crop.js'
 export type { EffectLayer } from './effects/layers.js'
 export * from './frame-geometry.js'
+export { EDIT_BURST_MS, EditHistory, MAX_HISTORY } from './history.js'
 export { DEFAULT_STUDIO_LAYOUT, parseStudioLayout } from './layout.js'
 export type * from './model.js'
 export type * from './options.js'
