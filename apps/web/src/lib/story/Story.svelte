@@ -405,6 +405,10 @@
     const move = (event: PointerEvent) => {
       const point = local(event)
       hover = point
+      // A mouse back over the map with no button held was released somewhere the canvas never
+      // heard, so whatever it was dragging ends here.
+      const dragging = editing || press !== undefined || stroke || erasing
+      if (dragging && event.pointerType === 'mouse' && event.buttons === 0) release(event, false)
       if (editing) studio?.move(point, event)
       target.style.cursor = (studioReady() && studio?.cursor(point)) || ''
       if (editing) return
@@ -617,6 +621,7 @@
     target.addEventListener('pointermove', move)
     target.addEventListener('pointerup', up)
     target.addEventListener('pointercancel', cancel)
+    target.addEventListener('lostpointercapture', cancel)
     target.addEventListener('pointerleave', leave)
     target.addEventListener('contextmenu', menu)
     addEventListener('keydown', keydown)
@@ -638,6 +643,7 @@
       target.removeEventListener('pointermove', move)
       target.removeEventListener('pointerup', up)
       target.removeEventListener('pointercancel', cancel)
+      target.removeEventListener('lostpointercapture', cancel)
       target.removeEventListener('pointerleave', leave)
       target.removeEventListener('contextmenu', menu)
       removeEventListener('keydown', keydown)
