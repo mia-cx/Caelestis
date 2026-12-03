@@ -62,12 +62,13 @@ export class Sky {
   private readonly tiles = new Map<string, ImageBitmap>()
   /** The whole backdrop level, never dropped. */
   private readonly backdrop = new Map<string, ImageBitmap>()
-  private backdropRequested = false
   /** Prerendered tiles on their way, and those the server has none of: nothing there to draw. */
   private readonly loading = new Set<string>()
   private readonly empty = new Set<string>()
   /** Prerendered tiles that failed to load, built here instead. */
   private readonly failed = new Set<string>()
+  /** Every shipped tile, by key: the shipped levels have one wherever there are stars, and nothing elsewhere. */
+  private shipped: ReadonlySet<string> | undefined
   /** The colour filter the tiles were built with. */
   private filter = ''
   /**
@@ -225,9 +226,10 @@ export class Sky {
     filter: string,
   ): boolean {
     // The backdrop comes first and stays, so every gap has something coarse to show.
-    if (this.tileUrl && !this.backdropRequested) {
-      this.backdropRequested = true
-      for (const { level, x, y } of this.prerendered()) {
+    if (this.tileUrl && this.shipped === undefined) {
+      const shipped = this.prerendered()
+      this.shipped = new Set(shipped.map(({ level, x, y }) => `${level}:${x}:${y}`))
+      for (const { level, x, y } of shipped) {
         if (level === BACKDROP) this.request(`${level}:${x}:${y}`, level, x, y, this.tileUrl)
       }
     }
@@ -263,6 +265,8 @@ export class Sky {
           filter === '' && PRERENDERED_LEVELS.includes(level) && !this.failed.has(key)
             ? this.tileUrl
             : undefined
+        // No stars there, so no tile was shipped and none will come: empty sky, drawn as is.
+        if (!tile && url && !this.shipped?.has(key)) continue
         if (!tile && url) {
           if (!this.loading.has(key) && level !== BACKDROP) this.request(key, level, tx, ty, url)
         } else if (!tile && budget > 0) {
