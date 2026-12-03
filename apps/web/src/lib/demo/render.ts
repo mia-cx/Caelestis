@@ -13,8 +13,6 @@ import type { Cell } from './artwork.js'
  * batched into one path per colour.
  */
 
-/** The userscript's crosshair line width (gl/marker-frame.ts). */
-const MARKER_THICKNESS = 2
 /** The outline's alpha, as in its shader (gl/shaders.ts). */
 const OUTLINE_ALPHA = 0.82
 /** Under this many CSS pixels a cell's stamp shape is invisible; a plain square stands in. */
@@ -179,7 +177,7 @@ function drawMarkers(ctx: Context2D, cells: readonly Cell[], layer: CellLayer) {
   const { cellSize: cs, originX, originY, appearance } = layer
   const arm = appearance.markerSize / 2
   ctx.strokeStyle = appearance.markerColour
-  ctx.lineWidth = MARKER_THICKNESS
+  ctx.lineWidth = appearance.markerThickness
   ctx.beginPath()
   // Far out, many markers land on the same spot; one crosshair per half its size says it all.
   const spot = Math.max(1, arm)

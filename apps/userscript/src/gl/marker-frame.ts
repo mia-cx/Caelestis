@@ -11,8 +11,6 @@ import type { MarkerStyle } from './marker-renderer.js'
  * lands.
  */
 
-const MARKER_THICKNESS = 2
-
 /**
  * A template's two marker looks: its mismatches, and the remaining pixels of the colour selected
  * in Wplace's paint drawer (null while it is closed).
@@ -24,7 +22,7 @@ export const markerStyles = (
 ): { readonly mismatch: MarkerStyle; readonly selected: MarkerStyle } => ({
   mismatch: {
     size: appearance.markerSize,
-    thickness: MARKER_THICKNESS,
+    thickness: appearance.markerThickness,
     colour: toRgbUnit(appearance.markerColour),
     // One switch above both: off means every marker is drawn the same, and the fade and the second
     // colour keep their values for whenever it goes back on.
@@ -37,7 +35,7 @@ export const markerStyles = (
   },
   selected: {
     size: appearance.selectedMarkerSize,
-    thickness: MARKER_THICKNESS,
+    thickness: appearance.selectedMarkerThickness,
     colour: toRgbUnit(appearance.selectedMarkerColour),
     otherColour: null,
     otherOpacity: 1,

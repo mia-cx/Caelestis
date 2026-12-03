@@ -115,6 +115,7 @@
     </SettingRow>
     <div class:disabled={!model.values.markMismatch} class="nested">
       {@render nestedSlider('markerSize', 1)}
+      {@render nestedSlider('markerThickness', 1)}
       <SettingRow label="Colour" {compact} depth={1}>
         {#snippet children()}
           <ColourInput label="Marker colour" value={model.values.markerColour} disabled={!model.values.markMismatch} onPreview={(value) => emit({ type: 'preview-colour', key: 'markerColour', value })} onCommit={(value) => emit({ type: 'commit-colour', key: 'markerColour', value })} onOpenChange={pickerChange} />
@@ -151,6 +152,7 @@
     </SettingRow>
     <div class:disabled={!model.values.markSelectedColour} class="nested">
       {@render nestedSlider('selectedMarkerSize', 1)}
+      {@render nestedSlider('selectedMarkerThickness', 1)}
       <SettingRow label="Colour" {compact} depth={1}>
         {#snippet children()}
           <ColourInput label="Selected colour marker colour" value={model.values.selectedMarkerColour} disabled={!model.values.markSelectedColour} onPreview={(value) => emit({ type: 'preview-colour', key: 'selectedMarkerColour', value })} onCommit={(value) => emit({ type: 'commit-colour', key: 'selectedMarkerColour', value })} onOpenChange={pickerChange} />

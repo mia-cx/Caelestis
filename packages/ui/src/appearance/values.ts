@@ -81,12 +81,16 @@ export interface Appearance {
   readonly markerColour: string
   /** Its size in CSS pixels — the same size at every zoom, so this is the whole of it. */
   readonly markerSize: number
+  /** Its line width in CSS pixels, the same at every zoom. */
+  readonly markerThickness: number
   /** Mark every overlay pixel that asks for Wplace's currently selected paint colour. */
   readonly markSelectedColour: boolean
   /** The selected-colour crosshair's colour, kept separate from mismatch magenta. */
   readonly selectedMarkerColour: string
   /** Selected-colour crosshair size in CSS pixels. */
   readonly selectedMarkerSize: number
+  /** Selected-colour crosshair line width in CSS pixels. */
+  readonly selectedMarkerThickness: number
   /**
    * Whether markers you cannot act on right now are drawn differently from the ones you can.
    *
@@ -133,17 +137,21 @@ export const DEFAULT_APPEARANCE: Appearance = {
   markUnpainted: false,
   unpaintedLimit: 0.05,
   // Magenta, deliberately not a palette colour: nothing wplace can paint should be mistaken for a
-  // marker. 9 CSS pixels was arrived at by looking at it on a Retina display.
+  // marker.
   markerColour: '#ff00ff',
-  markerSize: 9,
+  markerSize: 12,
+  markerThickness: 2,
   markSelectedColour: false,
   // Cyan stays distinct from both mismatch magenta and the paint palette in grayscale by shape and
   // placement, while remaining easy to find against Wplace's pale and dark map regions.
   selectedMarkerColour: '#00e5ff',
-  selectedMarkerSize: 9,
+  selectedMarkerSize: 12,
+  selectedMarkerThickness: 2,
   dimOthers: true,
-  otherOpacity: 0.15,
-  otherColour: null,
+  // Other colours' markers stay at full strength in a second colour, so they read as "not this
+  // pass" without disappearing on dense artwork.
+  otherOpacity: 1,
+  otherColour: '#ffff00',
 }
 
 export type PixelStylePresetId = 'small' | 'full' | 'corner' | 'diamond'
@@ -336,6 +344,15 @@ export const APPEARANCE_CONTROLS: ReadonlyArray<{
     format: 'pixels',
   },
   {
+    key: 'markerThickness',
+    group: 'markers',
+    label: 'Thickness',
+    min: 1,
+    max: 8,
+    step: 1,
+    format: 'pixels',
+  },
+  {
     key: 'unpaintedLimit',
     group: 'markers',
     label: 'Only under',
@@ -362,6 +379,15 @@ export const APPEARANCE_CONTROLS: ReadonlyArray<{
     step: 1,
     format: 'pixels',
   },
+  {
+    key: 'selectedMarkerThickness',
+    group: 'markers',
+    label: 'Thickness',
+    min: 1,
+    max: 8,
+    step: 1,
+    format: 'pixels',
+  },
 ]
 
 /** A slider is inert while the switch it refines is off, or while the whole editor is. */
@@ -370,12 +396,14 @@ const sliderDisabled = (key: AppearanceNumberKey, values: Appearance): boolean =
     case 'contrastOutlineSize':
       return !values.contrastOutline
     case 'markerSize':
+    case 'markerThickness':
       return !values.markMismatch
     case 'unpaintedLimit':
       return !values.markMismatch || !values.markUnpainted
     case 'otherOpacity':
       return !values.markMismatch || !values.dimOthers
     case 'selectedMarkerSize':
+    case 'selectedMarkerThickness':
       return !values.markSelectedColour
     default:
       return false

@@ -48,9 +48,11 @@ export const GROUP_FIELDS: Record<AppearanceGroup, readonly (keyof Appearance)[]
     'unpaintedLimit',
     'markerColour',
     'markerSize',
+    'markerThickness',
     'markSelectedColour',
     'selectedMarkerColour',
     'selectedMarkerSize',
+    'selectedMarkerThickness',
     'dimOthers',
     'otherOpacity',
     'otherColour',
@@ -75,7 +77,9 @@ export const APPEARANCE_RANGES: Record<
   contrastOutlineSize: { min: 0.25, max: 2 },
   unpaintedLimit: { min: 0, max: UNPAINTED_LIMIT_MAX },
   markerSize: { min: 3, max: 33 },
+  markerThickness: { min: 1, max: 8 },
   selectedMarkerSize: { min: 3, max: 33 },
+  selectedMarkerThickness: { min: 1, max: 8 },
   otherOpacity: { min: 0, max: 1 },
 }
 
@@ -182,10 +186,12 @@ export const normaliseAppearance = (raw: unknown): Appearance | null => {
     unpaintedLimit: number('unpaintedLimit'),
     markerColour: colour(source.markerColour) ?? DEFAULT_APPEARANCE.markerColour,
     markerSize: number('markerSize'),
+    markerThickness: number('markerThickness'),
     markSelectedColour: source.markSelectedColour === true,
     selectedMarkerColour:
       colour(source.selectedMarkerColour) ?? DEFAULT_APPEARANCE.selectedMarkerColour,
     selectedMarkerSize: number('selectedMarkerSize'),
+    selectedMarkerThickness: number('selectedMarkerThickness'),
     otherOpacity: number('otherOpacity'),
     otherColour: colour(source.otherColour),
   }
