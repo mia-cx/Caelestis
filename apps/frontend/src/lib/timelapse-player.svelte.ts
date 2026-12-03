@@ -49,6 +49,8 @@ export class TimelapsePlayer {
   frames = $state<ReadonlyMap<TileKey, readonly PlaybackFrame[]> | null>(null)
   #windows = $state<ReadonlyMap<TileKey, ProgressWindow>>(new Map())
   #currentAt = $state(0)
+  /** Counts window cutoffs passed while open; each one reloads the history. */
+  #windowsClosed = $state(0)
   archiveError = $state<string | null>(null)
   historyEnd = $state(0)
   /** The scrub position: 0..timeline.length, where the last stop is "live". */
@@ -125,22 +127,27 @@ export class TimelapsePlayer {
     $effect(() => {
       const layout = this.layout
       const season = this.#source.season()
+      this.#windowsClosed
       if (season === undefined) return
       return untrack(() => this.#load(layout, season))
     })
 
     // The live end shows the canvas only inside a window, so the clock moves at each boundary.
+    // A closing window also reloads the history, so playback ends on the captures up to its cutoff.
     $effect(() => {
       const now = this.#currentAt
+      const windows = this.templates.flatMap(({ progressWindow }) => progressWindow ?? [])
       const next = Math.min(
-        ...this.templates
-          .flatMap(({ progressWindow }) => [progressWindow?.start, progressWindow?.end])
+        ...windows
+          .flatMap(({ start, end }) => [start, end])
           .filter((at): at is Seconds => at != null && at > now),
       )
       if (next === Infinity) return
+      const closes = windows.some(({ end }) => end === next)
       const timer = setTimeout(
         () => {
-          this.#currentAt = Math.floor(Date.now() / 1_000)
+          if (closes) this.#windowsClosed += 1
+          else this.#currentAt = Math.floor(Date.now() / 1_000)
         },
         Math.min((next - now) * 1_000, MAX_TIMEOUT_MS),
       )

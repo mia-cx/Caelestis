@@ -341,8 +341,20 @@ it('stops showing the live canvas once the progress window ends, without a reloa
   await show()
   expect(shownHash()).toBe('live')
 
+  // A capture recorded after the page opened, just before the cutoff.
+  fixture.api.getTileHistory.mockResolvedValue({
+    frames: [0, 3_600, 7_500].map((offset) => ({
+      bucketStart: seconds(start + offset),
+      hash: String(offset),
+      reporters: 1,
+    })),
+  })
   await advance(600_000)
-  expect(shownHash()).toBe('3600')
+  await vi.advanceTimersByTimeAsync(0)
+  flushSync()
+  expect(fixture.api.getTileHistory).toHaveBeenLastCalledWith(0, 0, 0, start, start + 7_800)
+  expect(shownHash()).toBe('7500')
+  expect(position()).toBe(7_799)
 })
 
 it('seeks the timelapse from a chart click, pausing playback on the latest snapshot before it', async () => {
