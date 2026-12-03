@@ -505,6 +505,14 @@ describe('backend API trust boundary', () => {
     )
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ painters: [{ wplaceUserId: 3, correct: 18 }] })
+    // A run of positions shares one window across both templates.
+    const shared = await request(
+      backend,
+      `/telemetry/painters?templateIds=${id},${other}&from=0&to=180&limit=1&windows=:60:0-1`,
+      'GET',
+      adminToken,
+    )
+    expect(await shared.json()).toMatchObject({ painters: [{ wplaceUserId: 1, correct: 10 }] })
   })
 
   it('rejects malformed read parameters instead of returning a successful empty result', async () => {
@@ -525,6 +533,8 @@ describe('backend API trust boundary', () => {
       `/telemetry/painters?templateIds=${id}&from=1&to=2&limit=0`,
       `/telemetry/painters?templateIds=${id}&from=1&to=2&limit=abc`,
       `/telemetry/painters?templateIds=${id}&from=1&to=2&windows=3:2:0`,
+      `/telemetry/painters?templateIds=${id}&from=1&to=2&windows=:2:0-1`,
+      `/telemetry/painters?templateIds=${id},01890f3e-7b2c-7abc-8def-012345678902&from=1&to=2&windows=:2:1-0`,
       `/telemetry/contributions?templateIds=${id}&from=2&to=1`,
       '/telemetry/leaderboard?limit=0',
       '/telemetry/leaderboard?limit=1.5',

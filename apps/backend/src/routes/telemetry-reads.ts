@@ -67,6 +67,11 @@ const parsePainterIds = (value: string | undefined): number[] | null => {
   return ids.length > MAX_PAINTER_HISTORY_IDS ? null : [...new Set(ids)]
 }
 
+/**
+ * `start:end:positions` per window, comma-separated. Positions index `templateIds` as `.`-separated
+ * runs, each one position or an inclusive `first-last` range, so a folder sharing one window stays
+ * short. A bound left empty is open.
+ */
 const parsePainterWindows = (
   value: string | undefined,
   ids: readonly string[],
@@ -84,11 +89,17 @@ const parsePainterWindows = (
       end: end === '' ? null : (parseWholeNumber(end) ?? undefined),
     })
     if (window === null) return null
-    for (const position of positions.split('.')) {
-      const index = parseWholeNumber(position)
-      const id = index === null ? undefined : ids[index]
-      if (id === undefined || windows.has(id)) return null
-      windows.set(id, window)
+    for (const run of positions.split('.')) {
+      const [first, last = first, ...rest] = run.split('-')
+      const from = first === undefined ? null : parseWholeNumber(first)
+      const to = parseWholeNumber(last)
+      if (from === null || to === null || to < from || to >= ids.length || rest.length > 0)
+        return null
+      for (let index = from; index <= to; index += 1) {
+        const id = ids[index]
+        if (id === undefined || windows.has(id)) return null
+        windows.set(id, window)
+      }
     }
   }
   return windows

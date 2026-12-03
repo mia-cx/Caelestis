@@ -211,7 +211,7 @@ const seedArchive = async (backend: Awaited<ReturnType<typeof createTestBackend>
 describe('frontend API client against the built backend', () => {
   it('reads painter totals for a large folder sharing one progress window', async () => {
     const ids = Array.from(
-      { length: 160 },
+      { length: 410 },
       (_, index) => `01890f3e-7b2c-7abc-8def-${String(index).padStart(12, '0')}`,
     )
     const start = seconds(range.from)

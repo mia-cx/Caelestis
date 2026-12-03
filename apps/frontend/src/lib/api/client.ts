@@ -259,6 +259,17 @@ export const getHistory = (
       (options.maxResolution === undefined ? '' : `&maxResolution=${options.maxResolution}`),
   )
 
+/** Template positions as `.`-separated runs, consecutive ones as `first-last`. */
+const positionRuns = (positions: readonly number[]): string => {
+  const runs: [number, number][] = []
+  for (const position of [...positions].sort((a, b) => a - b)) {
+    const run = runs.at(-1)
+    if (run !== undefined && run[1] + 1 === position) run[1] = position
+    else runs.push([position, position])
+  }
+  return runs.map(([first, last]) => (first === last ? `${first}` : `${first}-${last}`)).join('.')
+}
+
 /** Who painted in a range and how much, leading first: the list to pick painters from. */
 export const getPainterTotals = (
   templateIds: readonly string[],
@@ -279,7 +290,7 @@ export const getPainterTotals = (
     if (group === undefined) groups.set(key, [index])
     else group.push(index)
   }
-  const windows = [...groups].map(([key, group]) => `${key}:${group.join('.')}`)
+  const windows = [...groups].map(([key, group]) => `${key}:${positionRuns(group)}`)
   return json(
     `/telemetry/painters?templateIds=${templateIds.map(encodeURIComponent).join(',')}` +
       `&from=${from}&to=${to}` +
