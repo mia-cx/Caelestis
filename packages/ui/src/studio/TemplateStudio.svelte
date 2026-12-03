@@ -142,6 +142,9 @@
 
   const moveDrag = (event: PointerEvent): void => {
     if (drag === null || event.pointerId !== drag.pointerId) return
+    // A mouse moving with no button held was released where the page never heard it, such as
+    // outside the window, so the drag drops where it last was.
+    if (event.pointerType === 'mouse' && event.buttons === 0) return endDrag(event)
     if (!drag.started && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < DRAG_THRESHOLD_PX) return
     const { drop, indicator } = dropAt(drag, event.clientX, event.clientY)
     drag = { ...drag, started: true, x: event.clientX, y: event.clientY, drop, indicator }

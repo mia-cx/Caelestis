@@ -177,6 +177,7 @@
   onpointermove={drag}
   onpointerup={() => (dragging = undefined)}
   onpointercancel={() => (dragging = undefined)}
+  onlostpointercapture={() => (dragging = undefined)}
 >
   {#each [0.25, 0.5, 0.75] as line (line)}
     <line x1={line * SIZE} x2={line * SIZE} y1="0" y2={SIZE} class="grid" />

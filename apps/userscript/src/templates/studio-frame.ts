@@ -307,6 +307,9 @@ let last: { readonly x: number; readonly y: number; readonly shift: boolean } | 
 
 const move = (event: PointerEvent): void => {
   if (drag === null || event.pointerId !== drag.pointerId) return
+  // A mouse moving with no button held was released where the page never heard it, such as
+  // outside the window, so the drag ends where it last was.
+  if (event.pointerType === 'mouse' && event.buttons === 0) return stop()
   event.preventDefault()
   event.stopPropagation()
   last = { x: event.clientX, y: event.clientY, shift: event.shiftKey }
