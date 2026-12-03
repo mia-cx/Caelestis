@@ -23,6 +23,7 @@
     templates,
     progress,
     captureRange,
+    captureFailed = false,
     playhead = null,
     onSeek,
     onScrubStart,
@@ -33,6 +34,8 @@
     progress: Progress
     /** The timelapse's first and last captures, or null if it has none. */
     captureRange: TimeWindow | null | undefined
+    /** Some capture history failed to load, so a null range is unknown rather than empty. */
+    captureFailed?: boolean
     /** The page's timelapse position, when it has one, for the chart to draw as a playhead. */
     playhead?: number | null
     /** Lets the chart seek that timelapse. Scopes without one leave it unset. */
@@ -46,9 +49,15 @@
 
   const app = useApp()
   const scope = new StatsScope(() => templates)
+  /** The capture range, or the progress range when the captures could not be read. */
+  const chartRange = $derived(
+    captureRange === null && captureFailed
+      ? { from: scope.progressFrom, to: scope.progressTo }
+      : captureRange,
+  )
   const reads = new ProgressReads(scope)
   const selection = new PaceSelection(() => activity.painters)
-  const activity = new ActivityReads(scope, selection)
+  const activity = new ActivityReads(scope, selection, () => chartRange)
   const community = new Community(scope)
   const progressWindows = $derived(new Map(templates.map(({ id, progressWindow }) => [id, progressWindow])))
   const inBucketWindow = (bucket: HistoryBucket): boolean => {
@@ -64,7 +73,9 @@
 
   const currentObservation = $derived.by(() => {
     const at = scope.to
-    const active = templates.filter((template) => inProgressWindow(at, template.progressWindow))
+    // Counts after the progress range ends belong to no plotted or paced time.
+    if (at > scope.progressTo) return undefined
+    const active =templates.filter((template) => inProgressWindow(at, template.progressWindow))
     if (active.length === 0) return undefined
     const counts = active.length === templates.length
       ? progress
@@ -158,9 +169,9 @@
       <div class="flex items-center justify-center text-sm text-base-content/50" style:height="{CHART_HEIGHT}px">
         Could not load pace history.
       </div>
-    {:else if captureRange === undefined || activity.buckets === null || reads.archives === null || recordedObservations === null}
+    {:else if chartRange === undefined || activity.buckets === null || reads.archives === null || recordedObservations === null}
       <div class="skeleton w-full" style:height="{CHART_HEIGHT}px"></div>
-    {:else if captureRange === null}
+    {:else if chartRange === null}
       <div class="flex items-center justify-center text-sm text-base-content/50" style:height="{CHART_HEIGHT}px">
         No tile snapshots yet.
       </div>
@@ -169,8 +180,8 @@
         samples={recordedObservations}
         buckets={progressBuckets}
         resolution={activity.buckets[0]?.resolution ?? EMPTY_HISTORY_RESOLUTION}
-        from={captureRange.from}
-        to={captureRange.to}
+        from={chartRange.from}
+        to={chartRange.to}
         paces={selection}
         painters={activity.painters}
         {painterHistories}

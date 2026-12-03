@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import type { Progress, ProgressSample } from '@caelestis/shared'
-import { millis, seconds, type Template, type TemplateStatus } from '@caelestis/shared'
+import { DAY_SECONDS, millis, seconds, type Template, type TemplateStatus } from '@caelestis/shared'
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AppState } from '#lib/state/app.svelte.js'
@@ -86,9 +86,10 @@ afterEach(() => {
 
 const render = (
   templates: readonly Template[],
-  captureRange = { from: start, to: start + 7_000 },
+  captureRange: { from: number; to: number } | null = { from: start, to: start + 7_000 },
+  captureFailed = false,
 ) => {
-  const props = $state({ templates, progress, captureRange })
+  const props = $state({ templates, progress, captureRange, captureFailed })
   mounted = mount(StatsPanel, { target: document.body, props })
   return props
 }
@@ -215,11 +216,26 @@ it('chooses default painters from placements inside each template window', async
   await vi.advanceTimersByTimeAsync(0)
   flushSync()
   expect(client.getPainterTotals).toHaveBeenCalledOnce()
-  expect(client.getPainterTotals).toHaveBeenCalledWith(
-    ['a', 'b'],
-    expect.any(Number),
-    start + 7_201,
-    { limit: 500, windows: [{ id: 'a', start: null, end: cutoff }] },
-  )
+  // Ranked over the plotted captures, not through now.
+  expect(client.getPainterTotals).toHaveBeenCalledWith(['a', 'b'], start, start + 7_001, {
+    limit: 500,
+    windows: [{ id: 'a', start: null, end: cutoff }],
+  })
   expect(client.getPainterHistory.mock.lastCall?.[1]).toEqual([6, 7])
+})
+
+it('draws recorded progress over its own range when the captures could not load', async () => {
+  client.getTemplateProgressHistory.mockResolvedValue({
+    samples: [{ at: seconds(start + 2_000), correct: 1, mismatched: 0, total: 4 }],
+  })
+  render([live('a')], null, true)
+  await vi.advanceTimersByTimeAsync(0)
+  flushSync()
+  expect(document.body.textContent).not.toContain('No tile snapshots yet.')
+  // The progress range: from the creation day to now.
+  expect(fixture.chart).toMatchObject({
+    from: Math.floor(start / DAY_SECONDS) * DAY_SECONDS,
+    to: start + 7_201,
+  })
+  expect(fixture.chart?.samples.map(({ at }) => at)).toEqual([start + 2_000])
 })
