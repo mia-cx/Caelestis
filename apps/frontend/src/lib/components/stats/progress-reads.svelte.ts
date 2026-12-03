@@ -26,13 +26,20 @@ const mapConcurrent = async <T, R>(
 ): Promise<readonly R[]> => {
   const results = new Array<R>(items.length)
   let next = 0
+  // The first rejection settles the batch, so the other workers finish their reads and start no more.
+  let failed = false
   const worker = async (): Promise<void> => {
-    while (!cancelled()) {
+    while (!failed && !cancelled()) {
       const index = next++
       if (index >= items.length) return
       const item = items[index]
       if (item === undefined) return
-      results[index] = await run(item)
+      try {
+        results[index] = await run(item)
+      } catch (error) {
+        failed = true
+        throw error
+      }
     }
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()))
