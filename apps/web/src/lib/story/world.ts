@@ -1,3 +1,4 @@
+import { type PresenceColour, presenceColour } from '@caelestis/shared'
 import { type Cell, cellKey, CELLS as MOON } from '../demo/artwork.js'
 
 /**
@@ -47,15 +48,23 @@ export const ALLIANCE_CENTRE = { x: 68, y: -24 }
 
 export interface Painter {
   readonly name: string
-  readonly colour: string
+  /** The colour Wplace and Caelestis give this painter, from their Wplace user id. */
+  readonly colour: PresenceColour['rgb']
   /** Their claim, in cells: where their viewport locks in. */
   readonly claim: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 }
 
+const painter = (name: string, wplaceUserId: number, claim: Painter['claim']): Painter => ({
+  name,
+  colour: presenceColour(wplaceUserId).rgb,
+  claim,
+})
+
+// Ids picked for pink, violet and emerald, which stand apart from the stars' gold and blue.
 export const PAINTERS: readonly Painter[] = [
-  { name: 'patch', colour: '#F38DA9', claim: { x: 46, y: -38, w: 20, h: 14 } },
-  { name: 'lune', colour: '#99B1FB', claim: { x: 70, y: -40, w: 20, h: 16 } },
-  { name: 'vega', colour: '#87FF5E', claim: { x: 56, y: -20, w: 22, h: 14 } },
+  painter('patch', 4_810_020, { x: 46, y: -38, w: 20, h: 14 }),
+  painter('lune', 4_810_017, { x: 70, y: -40, w: 20, h: 16 }),
+  painter('vega', 4_810_012, { x: 56, y: -20, w: 22, h: 14 }),
 ]
 
 /** Stars across a field about 260 × 150 cells around the moon. */

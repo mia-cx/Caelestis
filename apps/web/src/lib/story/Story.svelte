@@ -8,6 +8,7 @@
   import { drawCells } from '../demo/render.js'
   import { DITHER_HEIGHT, DITHER_ORIGIN, DITHER_WIDTH, picture } from './dither.js'
   import { Life } from './life.js'
+  import { drawDraft, drawTag, drawViewport } from './presence.js'
   import {
     type Camera,
     cameraAt,
@@ -39,7 +40,6 @@
   const STYLE_MS = 240
   /** From this width the text sits beside the art; below it, above. Tailwind's lg. */
   const WIDE = 1024
-  const LABEL_FONT = '18px FalseType, ui-rounded, sans-serif'
   /** The largest wheel delta one event may zoom by. */
   const WHEEL_CAP = 40
 
@@ -275,15 +275,6 @@
         return x > -cs && y > -cs && x < stage.width && y < stage.height
       })
 
-    const tag = (text: string, x: number, y: number, colour: string) => {
-      ctx.font = LABEL_FONT
-      const w = Math.ceil(ctx.measureText(text).width) + 12
-      ctx.fillStyle = colour
-      ctx.fillRect(x, y - 24, w, 24)
-      ctx.fillStyle = '#000000'
-      ctx.fillText(text, x + 6, y - 6)
-    }
-
     const draw = (now: number) => {
       const reduced = reducedMotion()
       const moving = gliding(now)
@@ -310,22 +301,21 @@
       if (active !== FRIENDS || arrived < 0) return
       const elapsed = reduced ? Number.POSITIVE_INFINITY : arrived
       if (!reduced) life.step(elapsed, now)
-      ctx.lineWidth = 2
-      for (const draft of life.drafts(now)) {
-        ctx.strokeStyle = draft.colour
-        ctx.strokeRect(ox + draft.x * cs + 1, oy + draft.y * cs + 1, cs - 2, cs - 2)
-      }
+      const ratio = devicePixelRatio
       for (const viewport of life.viewports(elapsed)) {
         if (viewport.opacity <= 0) continue
         ctx.globalAlpha = viewport.opacity
-        ctx.strokeStyle = viewport.colour
-        ctx.lineWidth = 2 + viewport.pulse * 4
-        const x = Math.round(ox + viewport.x * cs)
-        const y = Math.round(oy + viewport.y * cs)
-        ctx.strokeRect(x, y, Math.round(viewport.w * cs), Math.round(viewport.h * cs))
-        tag(viewport.name, x - 1, y, viewport.colour)
+        const rect = {
+          x: Math.round(ox + viewport.x * cs),
+          y: Math.round(oy + viewport.y * cs),
+          w: Math.round(viewport.w * cs),
+          h: Math.round(viewport.h * cs),
+        }
+        drawViewport(ctx, rect, viewport.colour, viewport.painting, ratio)
+        drawTag(ctx, viewport.name, rect, viewport.colour, stage)
         ctx.globalAlpha = 1
       }
+      for (const draft of life.drafts()) drawDraft(ctx, draft.cells, draft.colour, { cs, ox, oy }, ratio)
     }
 
     const loop = (now: number) => {
