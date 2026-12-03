@@ -23,6 +23,7 @@ wpa-lanes = { path = "../../crates/lanes" }
 wpa-schedule = { path = "../../crates/schedule" }
 wpa-store = { path = "../../crates/store" }
 wpa-temporal = { path = "../../crates/temporal" }
+url = "2"
 
 [dev-dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }

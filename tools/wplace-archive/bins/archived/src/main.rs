@@ -1,17 +1,20 @@
 //! **wplace-archive** — activity-aware incremental archiver.
 //!
-//! Loads a TOML config, builds the IPv6 lane pool, HTTP fetcher, blob store and adaptive
-//! scheduler, then runs the archive loop until Ctrl-C.
+//! Loads a TOML config, builds the lane pool, HTTP fetcher, blob store and adaptive scheduler,
+//! then runs the archive loop until Ctrl-C. A `source.base_url` on a loopback IP (a local mock)
+//! sends from loopback and ignores `[egress]`; any other source uses the IPv6 egress lanes.
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
-use wpa_archive::{Settings, TemporalPrior, run};
+use url::{Host, Url};
+use wpa_archive::{FixedLanePool, Settings, TemporalPrior, run};
 use wpa_config::{Config, Spread};
 use wpa_contracts::{LanePool, TileId};
 use wpa_fetch::HttpFetcher;
@@ -40,6 +43,17 @@ fn lane_spread(spread: Spread) -> wpa_lanes::Spread {
     }
 }
 
+/// The source's own address when `base_url` names a loopback IP, so requests to a local mock
+/// leave from loopback too.
+fn loopback_source(base_url: &str) -> anyhow::Result<Option<IpAddr>> {
+    let url = Url::parse(base_url).with_context(|| format!("invalid base url {base_url:?}"))?;
+    Ok(match url.host() {
+        Some(Host::Ipv4(ip)) if ip.is_loopback() => Some(ip.into()),
+        Some(Host::Ipv6(ip)) if ip.is_loopback() => Some(ip.into()),
+        _ => None,
+    })
+}
+
 /// Build the IPv6 lane pool from the egress config; its lanes pace themselves per address.
 fn build_lanes(config: &Config) -> anyhow::Result<RoundRobinLanePool> {
     let pool = AddressPool::derive(
@@ -59,7 +73,14 @@ fn build_lanes(config: &Config) -> anyhow::Result<RoundRobinLanePool> {
 async fn main() -> anyhow::Result<()> {
     let path = std::env::args().nth(1).unwrap_or_else(|| "config.toml".to_owned());
     let config = wpa_config::load(path.as_ref()).with_context(|| format!("loading {path}"))?;
+    match loopback_source(&config.source.base_url)? {
+        Some(source) => archive(&config, FixedLanePool::new(vec![source])).await,
+        None => archive(&config, build_lanes(&config)?).await,
+    }
+}
 
+/// Run the archive loop over `lanes` until Ctrl-C, then print what it saw.
+async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     let fetcher = HttpFetcher::new(
         config.source.base_url.clone(),
         config.source.path_tmpl.clone(),
@@ -67,7 +88,6 @@ async fn main() -> anyhow::Result<()> {
     )?;
     let store = BlobStore::open(&config.storage.path)
         .with_context(|| format!("opening store at {}", config.storage.path.display()))?;
-    let lanes = build_lanes(&config)?;
     let temporal = Arc::new(Mutex::new(TemporalModel::new()));
 
     let scheduler_config = SchedulerConfig {
@@ -94,8 +114,8 @@ async fn main() -> anyhow::Result<()> {
 
     let sample = lanes.acquire().await;
     println!(
-        "wplace-archive: {} lanes, polling {} from {} — Ctrl-C to stop",
-        config.egress.addresses, config.source.base_url, sample.source,
+        "wplace-archive: polling {} from {} and other lanes — Ctrl-C to stop",
+        config.source.base_url, sample.source,
     );
     let stats = run(&lanes, &fetcher, &store, &mut scheduler, &temporal, settings, TICK, now_unix(), &stop).await;
     println!(

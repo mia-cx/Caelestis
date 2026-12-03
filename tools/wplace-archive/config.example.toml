@@ -28,7 +28,7 @@ sweep_rate        = 40000        # req/s for the initial full-canvas enumeration
 refetch_404_every = "6h"         # re-probe empty tiles to catch new paint (frontier)
 
 [storage]
-path     = "/var/lib/wplace-archive"  # local NVMe during a run; sync to NAS after
+path     = "./archive"             # local NVMe during a run; sync to NAS after
 encoding = "palette"
 dedup    = true
 
