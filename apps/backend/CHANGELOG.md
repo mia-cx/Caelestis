@@ -1,5 +1,32 @@
 # @caelestis/backend
 
+## 1.14.0
+
+### Minor Changes
+
+- 3eeb3b5: A new version of a server template can be any size, so artwork can grow or shrink at its edges, and Replace offers every Local template on the same surface.
+
+### Patch Changes
+
+- 815c64e: Server templates with a transparent edge can be moved and copied again, instead of every Apply being refused.
+
+## 1.13.0
+
+### Minor Changes
+
+- b90fc3f: On an event server, painters see the viewports and drafts of every team, not only their own; members of a private lobby still see only each other.
+
+## 1.12.0
+
+### Minor Changes
+
+- e2cfd03: Administrators can open Linked accounts on the dashboard to see which Wplace accounts connected from the same browser, network or machine in the last 30 days.
+- b5c74b2: An administrator can ban a painter from the event or from the whole server, which keeps them off every canvas, season and live update, and the Banned list shows each ban's scope.
+
+### Patch Changes
+
+- b5c74b2: Banning a painter whose connection predates the last deploy no longer disconnects other painters connected since before it.
+
 ## 1.11.1
 
 ### Patch Changes

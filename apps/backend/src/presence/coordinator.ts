@@ -305,8 +305,8 @@ export class PresenceCoordinator<Client> {
      */
     private readonly routeRevocation: (tokenHash: string) => Promise<void>,
     /**
-     * Whether this is an event server: it runs capture lobbies per event team, shares viewports and
-     * drafts within each team only (admins see every team), and takes no quick claims.
+     * Whether this is an event server: it runs capture lobbies per event team and takes no quick
+     * claims.
      */
     private readonly eventServer = false,
     /** How a server ban reaches every room. Without routes, as in tests, the room is alone. */
@@ -617,26 +617,6 @@ export class PresenceCoordinator<Client> {
   }
 
   /**
-   * The peers each subscriber may see, as one grid per visibility group: the whole room, or on an
-   * event server one grid per event team, so selection never walks another team's sessions.
-   * Sessions without a team on an event server join no grid and see nobody, unless they are admins.
-   */
-  private peerGrids(open: readonly LiveSession[]): Map<TerritoryTeam | undefined, PeerGrid> {
-    const groups = new Map<TerritoryTeam | undefined, PresencePeer[]>()
-    for (const { held } of open) {
-      const team = this.eventServer ? held.team : undefined
-      if (this.eventServer && team === undefined) continue
-      let group = groups.get(team)
-      if (group === undefined) {
-        group = []
-        groups.set(team, group)
-      }
-      group.push(this.peer(held))
-    }
-    return new Map([...groups].map(([team, peers]) => [team, new PeerGrid(peers)]))
-  }
-
-  /**
    * The nearest `MAX_PRESENCE_PEERS` peers in `peers` that a subscriber's interest area reaches,
    * nearest first, ties by session ID. A bounded insertion keeps the order a full stable sort
    * would give without sorting every candidate.
@@ -857,17 +837,12 @@ export class PresenceCoordinator<Client> {
         const dirty = new Set(this.dirty)
         this.dirty.clear()
         const online = open.length
-        // Built on demand: a heartbeat-only tick selects nobody.
-        let grids: Map<TerritoryTeam | undefined, PeerGrid> | undefined
-        // On an event server admins see every team, from one grid built when the first needs it.
-        let everyTeam: PeerGrid | undefined
-        const gridFor = (subscriber: Attachment) => {
-          grids ??= this.peerGrids(open)
-          if (!this.eventServer) return grids.get(undefined)
-          if (!satisfiesScope(subscriber.credentialScope, 'admin'))
-            return grids.get(subscriber.team)
-          everyTeam ??= new PeerGrid([...grids.values()].flatMap((grid) => grid.peers))
-          return everyTeam
+        // Everyone sees everyone in the room, teams included. Built on demand: a heartbeat-only
+        // tick selects nobody.
+        let grid: PeerGrid | undefined
+        const gridFor = () => {
+          grid ??= new PeerGrid(open.map(({ held }) => this.peer(held)))
+          return grid
         }
         // Each peer is encoded once per tick, however many subscribers its delta reaches.
         const encoded = new Map<string, string>()
@@ -886,10 +861,8 @@ export class PresenceCoordinator<Client> {
           // Heartbeats only refresh liveness. Recovery, membership changes and dirty peer state
           // still recompute every recipient so moving viewports can discover previously unseen peers.
           if (previous !== undefined && dirty.size === 0 && local.onlineSent === online) continue
-          const peers = gridFor(subscriber)
           const started = performance.now()
-          const relevant =
-            peers === undefined ? [] : this.relevant(subscriber, peers, seen(subscriber))
+          const relevant = this.relevant(subscriber, gridFor(), seen(subscriber))
           this.timings.record('presence', 'select', performance.now() - started)
           const next = new Set(relevant.map((peer) => peer.sessionId))
           local.sent = next

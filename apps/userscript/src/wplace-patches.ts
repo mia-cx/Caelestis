@@ -22,8 +22,8 @@ import { patchTileRefresh } from './wplace-tile-refresh.js'
  * sync, and Turnstile run exactly as they would without Caelestis.
  *
  * Painting input is handled elsewhere. Wplace flags untrusted events reaching its paint handlers
- * on the account, so by default Caelestis only filters the painter's real events (shift-paint,
- * the paint-target guard). Simulating input on Wplace's controls is opt-in, one switch per feature,
+ * on the account, so by default Caelestis only filters the painter's real events (shift-paint).
+ * Simulating input on Wplace's controls is opt-in, one switch per feature,
  * each naming the flags it trips (`SIMULATED_INPUT` in the shared package).
  */
 

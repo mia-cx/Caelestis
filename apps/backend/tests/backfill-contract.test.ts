@@ -163,7 +163,8 @@ describe('template backfill contract', () => {
 
   it('downloads each tile of a week once, even for jobs larger than the decoded-week budget', async () => {
     const { sql } = openMemoryDatabase()
-    // Over 50 tiles once the timelapse frame is added: more decoded weeks than the cache holds.
+    // A cache with room for two decoded weeks, and a job of eight tiles or more.
+    const cachedWeeks = 2
     await sql.createTemplate({
       templateId,
       versionId,
@@ -174,8 +175,8 @@ describe('template backfill contract', () => {
       createdWithToken: 'b'.repeat(64),
       createdByUserId: null,
       createdAt: millis(1),
-      bbox: { minX: 100_000, minY: 100_000, maxX: 109_000, maxY: 104_000 },
-      totalPixels: 36_000_000,
+      bbox: { minX: 100_000, minY: 100_000, maxX: 103_000, maxY: 101_000 },
+      totalPixels: 3_000_000,
       chunks: [],
     })
     const week = archiveWeek([
@@ -192,6 +193,8 @@ describe('template backfill contract', () => {
         },
         { preconnect: fetch.preconnect },
       ),
+      // A decoded week costs its download and a tile of pixels; these downloads are tiny.
+      (cachedWeeks + 1) * TILE_SIZE * TILE_SIZE - 1,
     )
     const snapshots = [
       { id: 170, at: 1_000 },
@@ -205,7 +208,7 @@ describe('template backfill contract', () => {
       () => 200_000_000,
     )
     const job = await importer.start(template, [versionId], 170)
-    expect(job.total / snapshots.length).toBeGreaterThan(50)
+    expect(job.total / snapshots.length).toBeGreaterThan(cachedWeeks * 3)
     for (let step = 0; step < job.total; step++) await importer.step()
     expect(await importer.job()).toMatchObject({ status: 'completed', imported: job.total })
     expect(downloads.size).toBe(job.total / snapshots.length)

@@ -1,5 +1,32 @@
 # @caelestis/userscript
 
+## 1.14.0
+
+### Minor Changes
+
+- aa83344: Replacing a server template in the studio no longer locks its size: a new image starts inside the template's current footprint, and its size, proportions and crop are free to change.
+- 3eeb3b5: A new version of a server template can be any size, so artwork can grow or shrink at its edges, and Replace offers every Local template on the same surface.
+
+### Patch Changes
+
+- 815c64e: A server template move the server refuses now says why in a toast, instead of Apply doing nothing.
+
+## 1.13.1
+
+### Patch Changes
+
+- 448efdf: Caelestis reads and saves Wplace's own templates again after Wplace's latest update, which had left it showing "Wplace template APIs are unavailable".
+
+## 1.13.0
+
+### Minor Changes
+
+- b5c74b2: An administrator can ban a painter from the event or from the whole server, which keeps them off every canvas, season and live update, and the Banned list shows each ban's scope.
+
+### Patch Changes
+
+- b5c74b2: A right-drag over a painter's viewport rotates the map without opening the painter menu, and brushing past a painter in that menu no longer opens their actions.
+
 ## 1.12.1
 
 ### Patch Changes

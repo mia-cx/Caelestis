@@ -39,15 +39,18 @@ it('captures the replacement of a map removed before its style ever loaded', asy
   expect(getMap()).toBe(replacement.map)
 })
 
-it('catches a map built before capture started on its first eased move', async () => {
-  const { map } = constructMap()
+it('catches a map built before capture started on the next event it fires', async () => {
+  const { canvas, map } = constructMap()
+  canvas.className = 'maplibregl-canvas'
   installMapCapture()
   await settle()
   expect(getMap()).toBeNull()
 
-  // MapLibre assigns this the first time the map eases, as a fling or a flyTo does.
-  Object.assign(map, { _easeOptions: {} })
+  // MapLibre's `fire` assigns the Map to each fresh event before a listener sees it.
+  const event: { type: string; target?: unknown } = { type: 'data' }
+  event.target = map
   await settle()
 
   expect(getMap()).toBe(map)
+  expect(event.target).toBe(map)
 })

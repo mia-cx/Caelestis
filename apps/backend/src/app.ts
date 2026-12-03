@@ -4,6 +4,7 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { ArchiveHost } from './archive/port.js'
 import { requireScopeEffect } from './auth/middleware.js'
+import { createAccountRoutes } from './routes/accounts.js'
 import { archiveHold, createArchiveAdminRoutes } from './routes/archive.js'
 import { createAuthRoutes } from './routes/auth.js'
 import { createBackfillAdminRoutes, createCanvasHistoryRoutes } from './routes/backfill.js'
@@ -35,6 +36,8 @@ export interface AppOptions {
    * the right state once a real admin token has been minted.
    */
   readonly bootstrapAdminToken?: string | undefined
+  /** The header a trusted proxy sets to the client's IP; unset records no IP. */
+  readonly clientIpHeader?: string | undefined
   /** Relational runtimes can export and restore complete server archives. */
   readonly archive?: ArchiveHost | undefined
 }
@@ -95,7 +98,16 @@ export const createApp = (context: BackendContext, options: AppOptions) => {
     ['/sources', createBlobRoutes(runtime, 'sources'), 'read'],
     ['/tiles', createBlobRoutes(runtime, 'tiles'), 'read'],
     ['/recipes', createRecipeRoutes(runtime), 'read'],
-    ['/telemetry', createTelemetryRoutes(runtime, auth, { currentSeason, server }), 'open'],
+    ['/admin/accounts', createAccountRoutes(runtime), 'admin'],
+    [
+      '/telemetry',
+      createTelemetryRoutes(runtime, auth, {
+        currentSeason,
+        server,
+        clientIpHeader: options.clientIpHeader,
+      }),
+      'open',
+    ],
     ['/auth', createAuthRoutes(runtime, auth), 'open'],
   ]
   for (const [path, routes, scope] of mounts) {

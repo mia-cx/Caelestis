@@ -444,7 +444,6 @@
               inputmode="numeric"
               min={field === 'width' || field === 'height' ? 1 : 0}
               value={draft[field]}
-              disabled={field === 'height' && model.output.locked}
               {@attach commitOnEnter}
               onchange={(event) => {
                 setCropField(field, event.currentTarget.valueAsNumber)

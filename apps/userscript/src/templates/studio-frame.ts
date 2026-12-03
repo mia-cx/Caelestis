@@ -31,8 +31,6 @@ export interface StudioFrameView {
   readonly source: { readonly width: number; readonly height: number; readonly url: string }
   /** The crop being drawn, in source pixels. Null outside crop mode. */
   readonly cropping: StudioRect | null
-  /** A replacement keeps its size: no size handles, and its crop keeps its proportions. */
-  readonly locked: boolean
 }
 
 /** Which side of a box stays put along one axis while it resizes. */
@@ -252,12 +250,6 @@ const cropBox = (frame: StudioFrameView, crop: StudioRect): Box => {
   }
 }
 
-/** Every corner and edge, but a replacement keeps its size, and its crop its proportions. */
-const handlesFor = (frame: StudioFrameView): readonly Handle[] => {
-  if (!frame.locked) return [...CORNERS, ...EDGES]
-  return frame.cropping === null ? [] : CORNERS
-}
-
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value))
 
@@ -442,8 +434,7 @@ const apply = (): void => {
     const lock = CORNERS.includes(grip) !== last.shift
     const { box, fixed } = pulled({ ...frame.origin, ...frame.output }, grip, point, lock, 1)
     handlers.resize(box, fixed)
-  } else
-    handlers.crop(cropTo(frame, frame.cropping, grip, start, point, last.shift || frame.locked))
+  } else handlers.crop(cropTo(frame, frame.cropping, grip, start, point, last.shift))
   showLabel()
 }
 
@@ -594,13 +585,8 @@ const syncStudioFrame = (): void => {
   }
   parts.dim.style.pointerEvents = image === null ? 'none' : 'auto'
   parts.area.style.pointerEvents = image === null ? 'none' : 'auto'
-  const shown = new Set(handlesFor(frame))
   const hit = hitSize()
   for (const [handle, { hit: target, knob }] of parts.knobs) {
-    const visible = shown.has(handle)
-    target.style.display = visible ? '' : 'none'
-    knob.style.display = visible ? '' : 'none'
-    if (!visible) continue
     const [pullX, pullY] = PULL[handle]
     const cx = outline.x + (outline.width * (pullX + 1)) / 2
     const cy = outline.y + (outline.height * (pullY + 1)) / 2

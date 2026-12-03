@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e9fce1c0-31ea-4286-98a1-d2dd9b9b4d25",
+  "id": "f6309a00-9e0d-43e5-9aab-e911f6f58807",
   "prevId": "bd0141c2-9f76-4dc7-9f05-354e0d60ba33",
   "tables": {
     "access_tokens": {
@@ -87,6 +87,117 @@
           "value": "\"access_tokens\".\"team\" IS NULL OR (\"access_tokens\".\"team\" IN (0, 1, 2, 3) AND \"access_tokens\".\"scope\" <> 'admin')"
         }
       }
+    },
+    "account_devices": {
+      "name": "account_devices",
+      "columns": {
+        "wplace_user_id": {
+          "name": "wplace_user_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "browser_hash": {
+          "name": "browser_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ip_hash": {
+          "name": "ip_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_agent": {
+          "name": "user_agent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "accept_language": {
+          "name": "accept_language",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "sec_ch_ua": {
+          "name": "sec_ch_ua",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "sec_ch_ua_platform": {
+          "name": "sec_ch_ua_platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "sec_ch_ua_mobile": {
+          "name": "sec_ch_ua_mobile",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "first_seen_ms": {
+          "name": "first_seen_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "last_seen_ms": {
+          "name": "last_seen_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "connections": {
+          "name": "connections",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "account_devices_last_seen_idx": {
+          "name": "account_devices_last_seen_idx",
+          "columns": [
+            "last_seen_ms"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "account_devices_wplace_user_id_browser_hash_ip_hash_pk": {
+          "columns": [
+            "wplace_user_id",
+            "browser_hash",
+            "ip_hash"
+          ],
+          "name": "account_devices_wplace_user_id_browser_hash_ip_hash_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
     },
     "applied_events": {
       "name": "applied_events",
@@ -569,20 +680,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "progress_start_seconds": {
-          "name": "progress_start_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "progress_end_seconds": {
-          "name": "progress_end_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "delete_token": {
           "name": "delete_token",
           "type": "text",
@@ -820,6 +917,30 @@
         },
         "browsers": {
           "name": "browsers",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "server_secrets": {
+      "name": "server_secrets",
+      "columns": {
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "value": {
+          "name": "value",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -1886,20 +2007,6 @@
         },
         "finished_at_ms": {
           "name": "finished_at_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "progress_start_seconds": {
-          "name": "progress_start_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "progress_end_seconds": {
-          "name": "progress_end_seconds",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

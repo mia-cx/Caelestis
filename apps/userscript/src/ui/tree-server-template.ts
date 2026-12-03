@@ -1,9 +1,4 @@
-import {
-  encodeIndexedPng,
-  sameTemplateSurface,
-  templatesInFolderSubtree,
-  WORLD_PIXELS,
-} from '@caelestis/shared'
+import { encodeIndexedPng, sameTemplateSurface, templatesInFolderSubtree } from '@caelestis/shared'
 import { refreshAllianceManifest } from '../alliance-server-sync.js'
 import { setFolderTemplatesPublished } from '../application/folder-publication.js'
 import { plural } from '../application/plural.js'
@@ -121,35 +116,14 @@ export const replaceServerArtwork = async (
 ): Promise<void> => {
   const { server, templateId } = target
   if (server === null || templateId === undefined) return
-  // A new version has to be the same size as the one it replaces; the server refuses anything else
-  // and there is nothing the user can do about it after the fact, so only templates of that size
-  // are offered.
+  // A new version may be any size, but it has to stay on the same surface.
   const surface = target.surface
-  const current = serverTemplateAt(server.url, templateId, surface)
-  const span = (min: number, max: number) => (max >= min ? max - min : WORLD_PIXELS - min + max)
-  const wanted =
-    current === null
-      ? null
-      : {
-          width: span(current.bbox.minX, current.bbox.maxX),
-          height: current.bbox.maxY - current.bbox.minY,
-        }
-  const localSources = localTemplates().filter((candidate) =>
-    sameTemplateSurface(candidate.surface, surface),
+  // Synced server and Wplace copies live in the catalog too, but only Local artwork is offered.
+  const sources = localTemplates().filter(
+    (candidate) => candidate.origin === 'local' && sameTemplateSurface(candidate.surface, surface),
   )
-  const sources =
-    wanted === null
-      ? localSources
-      : localSources.filter(
-          (candidate) => candidate.width === wanted.width && candidate.height === wanted.height,
-        )
   if (sources.length === 0) {
-    showToast(
-      wanted === null
-        ? 'Import the new artwork into Local first, and place it where it belongs.'
-        : `Replacing this needs a Local template that is exactly ${wanted.width}x${wanted.height}.`,
-      'warning',
-    )
+    showToast('Import the new artwork into Local first, and place it where it belongs.', 'warning')
     return
   }
 
@@ -229,8 +203,8 @@ export const replaceServerArtwork = async (
 }
 
 /**
- * Make a server template's next version in the template studio. The version keeps the template's
- * size and starts from its current source image when the server has one.
+ * Make a server template's next version in the template studio. It starts at the template's place
+ * and size, from its current source image when the server has one.
  */
 export const replaceFromImage = async (
   target: TreeTarget,
@@ -288,7 +262,13 @@ export const replaceFromImage = async (
         return true
       },
     },
-    authoring === null ? undefined : { image: authoring.source, name: target.name },
+    authoring === null
+      ? undefined
+      : {
+          image: authoring.source,
+          name: target.name,
+          saved: authoring.recipe.processor === 'ditherette' ? { crop: authoring.recipe.crop } : {},
+        },
   )
   if (!opened) showToast('Finish the current placement or template, then try again.', 'warning')
 }

@@ -8,7 +8,8 @@ The backend owns template status, telemetry, and alarms. The dashboard and insta
 The v1 implementation is complete, including the Ditherette-powered template studio.
 The frontend and backend run 1.0.0, and the userscript 1.0.0 release is published.
 The browser extension shares the userscript's source and version.
-The docs site deploys with the release and stays unversioned. Staging at staging.docs.caelest.is follows `main`.
+The docs site deploys with the release and stays unversioned.
+Staging follows `main`: the dashboard and backend at staging.caelest.is, on their own D1 database and R2 bucket, and the docs at staging.docs.caelest.is.
 
 The v1 map closed when Mia merged release pull request #768.
 The release workflow publishes the installers, deploys the server apps, and posts the configured announcements.
@@ -28,13 +29,13 @@ Use the v1 map for settled decisions and the extension map for store-release req
 ## Event servers
 
 An event server (`EVENT_SERVER`) coordinates a Wplace event apart from caelest.is.
-Presence routes by the team each session reports, claims are off, and no token is bound to a team.
+Every painter sees every team's viewports and drafts; capture lobbies route by the team each session reports. Claims are off, and no token is bound to a team.
 Anyone who can write opens and hosts capture lobbies, any number per team, with no size cap.
 A locked wall is cut into legs: evenly across every painter, or into full legs with the rest kept in reserve. Up to half a lobby guards the anchors.
 Each wall end reaches into the team's own territory, 3 px unless the host sets an anchor inset from 0 to 10, so a cut at an anchor is that painter's to repaint rather than a detached wall. Plans pay for the inset out of the wall's budget.
 A drawn wall may touch the team's territory at one end only: it paints outward from that anchor leg by leg, with one recess and every guard there, and locks as a `spur` that older tabs and servers leave unpainted rather than misread. A tab that predates spurs never holds a place in a lobby with a spur locked in: a Lock in that would give it one moves it to watching instead and locks nothing, so the host locks in again for who is left. **Remove wall** drops a drawn wall only in the host's tab, in the editor or on its proposal row before Lock in, and never unlocks; a locked wall goes back through **Cancel proposed shape** first, because the server doesn't acknowledge locks.
 A lobby place belongs to a painter in one browser: a reconnect or new tab from that browser takes it back, and nobody else can.
-Only Lock in hands out legs. Late joiners wait, and the host or an admin switches a waiting painter into a place, so nobody else's leg or draft moves. Each seat counts its handovers, and the server drops reports from an earlier seat.
+The host may lock in any wall, however few painters the lobby holds: what the legs leave uncut is anyone's with a slot to draft before Start countdown opens. Only Lock in hands out legs. Late joiners wait, and the host or an admin switches a waiting painter into a place, so nobody else's leg or draft moves. Each seat counts its handovers, and the server drops reports from an earlier seat.
 Legs coordinate, they don't enforce: Start countdown opens once every wall pixel is drafted by anyone with a slot, a place left empty included. Reserves and waiting painters don't count, since they have no slot to submit at. Wait for Ready, off by default, also waits for every painter who has the button.
 A host can also start without a shape, for moves the planner doesn't make, such as a slide. The host's tab groups painters by how many drafts lie between theirs and the territory, flood-fill style, and the server stores each member's step. The start names its lobby and cut, so it never lands elsewhere. A tab that predates steps would count down to the wrong slot, so it never holds a place in such a countdown: the first press moves those tabs to watching, and the host presses again to group the rest.
 Painters can watch a lobby without counting in it. The host or an admin can kick, move to watching, hand over host, or switch in a waiting painter, all by the leave rules; an admin can take host.
@@ -43,7 +44,9 @@ A tab lists lobbies from every connected event server and counts down to one slo
 Painters click Paint themselves at their slot. Caelestis never clicks it for them: a slot-timed automatic click is an unfair edge, whatever Pawtect records.
 A painter whose 1.8.13-or-older tab still clicks Paint for them is closed out of the server, told only "server mismatch", until they connect on 1.8.14 or later. The lockout holds that browser and that painter ID, so reconnecting the server changes nothing; since the ID is the client's own claim, naming someone else's can at most make them update.
 Lobbies plan for up to 64 painters, as event servers advertise (`capturePainters`), and a drawn wall may run to 8,192 pixels for whoever is in the lobby to carry. Userscript 1.9.1 and older can't read a lobby past 16 painters or 960 wall pixels and would drop every lobby over it, so the server sends those tabs only narrower lobbies and keeps them out of places in wider ones.
-Event servers count unique painters by a salted hash and never store a Wplace ID.
+A painter in a lobby shares presence with that lobby's server alone. A private lobby is hidden from the list, joined by a code the server makes, and its members' viewports and drafts reach only each other; a public lobby's members stay visible to everyone.
+An administrator bans a painter from the event (that season's canvas) or from the whole server, by Wplace account and browser. Administrator tokens are never banned, and no token is revoked, since tokens are shared.
+Event servers count unique painters by a salted hash. For moderation, every server records which Wplace accounts connect from which browser and network: a keyed hash of the IP, never the IP itself, plus the browser's own headers, kept 30 days and shown only to administrators.
 A refused territory paint keeps its draft for a re-tap. The event's Paint panel always has Erase, because Wplace's eraser shortcut records no Pawtect flag.
 
 ## Boundaries

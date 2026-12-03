@@ -36,11 +36,15 @@ export const handle: Handle = ({ event, resolve }) => {
   if (dev && event.url.hostname === DEV_TUNNEL_HOST) {
     event.url.protocol = 'https:'
   }
+  // A meta tag, not a header: proxied API and WebSocket responses have immutable headers.
+  const robotsContent = event.locals.backendEnvironment.ROBOTS
+  const robots = robotsContent ? `<meta name="robots" content="${robotsContent}" />` : ''
   return resolve(event, {
     transformPageChunk: ({ html }) =>
       html
         .replace('%caelestis.theme-key%', STORAGE_KEYS.theme)
         .replace('%caelestis.theme-light%', THEMES.light)
-        .replace('%caelestis.theme-dark%', THEMES.dark),
+        .replace('%caelestis.theme-dark%', THEMES.dark)
+        .replace('%caelestis.robots%', robots),
   })
 }

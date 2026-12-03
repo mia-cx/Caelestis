@@ -12,6 +12,7 @@ import { UNPAINTED } from '../native-pixels.js'
 import { loadTilePixels, tilePixels } from '../tile-pixels.js'
 import { worldTemplates } from './capture-scope.js'
 import { isTemplateVisible, type PlacedTemplate } from './catalog.js'
+import { uncoveredChunks } from './occlusion.js'
 import { classifyPixel } from './pixel-tally.js'
 import { horizontalSpans, wrappedDeltaX } from './placement.js'
 import type {
@@ -19,7 +20,6 @@ import type {
   ColourNavigationTarget,
   ColourTargetKind,
 } from './progress-types.js'
-import { templateChunks } from './residency.js'
 import { pixelRect, type SparsePixels } from './sparse-pixels.js'
 
 /** Finding the nearest pixel of one colour that still needs painting, or is painted wrong. */
@@ -198,12 +198,13 @@ export const nearestColourTarget = async (
   let desiredPixels = 0
   let matchingPixels = 0
   let loaded = 0
-  // Evicted templates load only when the search reaches them, nearest first.
+  // Evicted templates load only when the search reaches them, nearest first, and lose what the
+  // templates above them cover like resident ones.
   const wantedPixels = new Map<string, SparsePixels>()
   for (const candidate of candidates) {
     if (candidate.minimumDistance > bestDistance) break
     const { template } = candidate
-    const wanted = wantedPixels.get(template.id) ?? (await templateChunks(template))
+    const wanted = wantedPixels.get(template.id) ?? (await uncoveredChunks(template))
     wantedPixels.set(template.id, wanted)
     let pixels = tilePixels(candidate.tile)
     if (pixels === null) {
