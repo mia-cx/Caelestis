@@ -83,6 +83,13 @@ describe('docs worker', () => {
       'https://caelest.is/docs/use-caelestis/wplace-panel.md',
     ])
   })
+
+  test('sends the privacy policy link from the store listings to the product site', async () => {
+    expect(await redirect('https://caelest.is/docs/privacy/')).toEqual([
+      301,
+      'https://caelest.is/legal/privacy/',
+    ])
+  })
 })
 
 test('staging asks search engines to skip every page, production does not', async () => {

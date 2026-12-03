@@ -17,10 +17,16 @@ interface Env {
 /** Where the docs live on the product site; vite.config.ts builds them for this path. */
 const BASE = '/docs'
 
-/** Pages that moved. Their old Markdown URLs were shared with agents. */
+/**
+ * Pages that moved. Old Markdown URLs were shared with agents, and the store listings link the
+ * privacy policy, which now lives with the product site's other policies.
+ */
 const MOVED: Record<string, string> = {
   [`${BASE}/start-here/install-the-userscript.md`]: `${BASE}/start-here/install.md`,
   [`${BASE}/use-caelestis/userscript.md`]: `${BASE}/use-caelestis/wplace-panel.md`,
+  [`${BASE}/privacy`]: '/legal/privacy/',
+  [`${BASE}/privacy/`]: '/legal/privacy/',
+  [`${BASE}/privacy.md`]: '/legal/privacy/',
 }
 
 /** Crawlers and fetchers of AI assistants that read pages for a model, by user-agent token. */
