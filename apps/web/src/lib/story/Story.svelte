@@ -6,6 +6,7 @@
   import type { Cell } from '../demo/artwork.js'
   import { loadElements } from '../demo/elements.js'
   import { closeSurface, openSurface } from '@caelestis/ui/motion'
+  import { FADE_MS } from '@caelestis/shared'
   import { handleDemoShortcut } from '../demo/shortcuts.js'
   import {
     type CellLayer,
@@ -252,6 +253,13 @@
 
     const gliding = (now: number) => glide !== undefined && now < glideEnd(glide)
 
+    /** The planet fades in on the studio slide and out on leaving it. */
+    let planetFade = { in: false, at: Number.NEGATIVE_INFINITY }
+    const planetOpacity = (now: number) => {
+      const done = reducedMotion() ? 1 : Math.min(1, (now - planetFade.at) / FADE_MS)
+      return planetFade.in ? done : 1 - done
+    }
+
     // A glide back to the hero aims at the live hero camera, since the slot moves as the page scrolls.
     const current = (now: number): Camera =>
       glide && gliding(now)
@@ -284,7 +292,12 @@
       }
       // Leaving the hero folds its settings into the Appearance button; coming back unfolds them.
       const crossesHero = (next === HERO) !== (active === HERO)
-      if ((next === STUDIO) !== (active === STUDIO)) untrack(() => studioLook(next === STUDIO))
+      if ((next === STUDIO) !== (active === STUDIO)) {
+        untrack(() => studioLook(next === STUDIO))
+        // A fade turning back midway starts from where it got to.
+        const shown = planetOpacity(now)
+        planetFade = { in: next === STUDIO, at: now - (next === STUDIO ? shown : 1 - shown) * FADE_MS }
+      }
       active = next
       const show = () => {
         chapter = next
@@ -558,7 +571,7 @@
       drawCells(ctx, { ...layer, cells: moon, unpainted: unpaintedShare(moon) })
 
       // The planet is the studio slide's draft, so it shows only there.
-      if (active === STUDIO) studio?.draw(ctx, { cs, ox, oy }, layer.appearance, layer.dark)
+      studio?.draw(ctx, { cs, ox, oy }, layer.appearance, layer.dark, planetOpacity(now))
 
       if (active !== FRIENDS || arrived < 0) return
       const elapsed = reduced ? Number.POSITIVE_INFINITY : arrived

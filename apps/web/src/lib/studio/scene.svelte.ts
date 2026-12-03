@@ -42,8 +42,9 @@ import { PLANET_HEIGHT, PLANET_WIDTH, planet } from './planet.js'
  *
  * Integration:
  * - Construct it in the browser when the studio slide nears; that starts loading Ditherette.
- * - `draw(ctx, view, appearance, dark)` every frame: the template through the overlay's renderer,
- *   then its frame and handles. `view` maps cells to canvas CSS pixels: x = ox + cellX * cs.
+ * - `draw(ctx, view, appearance, dark, opacity)` every frame: the template through the overlay's
+ *   renderer, then its frame and handles, all faded by `opacity`. `view` maps cells to canvas CSS
+ *   pixels: x = ox + cellX * cs.
  * - Forward canvas pointer events in canvas CSS pixels: `down` (true when it took the press, so
  *   the map should not pan or paint), `move`, `up`, and `cursor` for hover. They hit-test against
  *   the view last drawn.
@@ -227,16 +228,23 @@ export class StudioScene {
 
   /* Drawing. */
 
-  /** The draft through the overlay's renderer, then its frame and handles. */
+  /** The draft through the overlay's renderer, then its frame and handles, faded by `opacity`. */
   draw(
     ctx: CanvasRenderingContext2D,
     view: StudioView,
     appearance: Appearance,
     dark: boolean,
+    opacity = 1,
   ): void {
     this.#view = view
-    if (this.#result !== null) this.#drawArt(ctx, view, this.#result, appearance, dark)
+    if (opacity <= 0) return
+    ctx.save()
+    ctx.globalAlpha = opacity
+    if (this.#result !== null) this.#drawArt(ctx, view, this.#result, appearance, dark, opacity)
+    // The renderer leaves its own alpha behind.
+    ctx.globalAlpha = opacity
     this.#drawFrame(ctx, view)
+    ctx.restore()
   }
 
   /**
@@ -250,6 +258,7 @@ export class StudioScene {
     result: Result,
     appearance: Appearance,
     dark: boolean,
+    opacity: number,
   ) {
     const { cs } = view
     const left = view.ox + this.#origin.x * cs
@@ -281,7 +290,8 @@ export class StudioScene {
           cellSize: cs,
           originX: left,
           originY: top,
-          appearance,
+          // The renderer sets its own alpha, so the fade goes in through the overlay's opacity.
+          appearance: { ...appearance, opacity: appearance.opacity * opacity },
           dark,
         })
         return
