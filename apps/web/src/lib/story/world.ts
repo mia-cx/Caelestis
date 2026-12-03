@@ -69,16 +69,16 @@ export const PAINTERS: readonly Painter[] = [
   painter('vega', 4_810_012, { x: 56, y: -20, w: 22, h: 14 }),
 ]
 
-/** Stars clustered around the moon, thinning out into the galaxy without an edge. */
+/** A few stars around the moon, no denser than the arm it lies in, so the hero has a sky. */
 function stars(): Cell[] {
   const next = random(7)
   const names = ['sparkle', 'plus', 'plus', 'twinkle', 'dot', 'dot', 'dot']
   const cells: Cell[] = []
-  for (let n = 0; n < 160; n++) {
+  for (let n = 0; n < 60; n++) {
     // A rough normal spread: the sum of three uniform draws.
     const spread = () => next() + next() + next() - 1.5
-    const x = Math.round(6 + spread() * 90)
-    const y = Math.round(8 + spread() * 55)
+    const x = Math.round(6 + spread() * 120)
+    const y = Math.round(8 + spread() * 70)
     // Keep the moon's neighbourhood and the claims clear, so each reads on its own up close.
     // A sprite is up to 7 cells from its top-left corner; keep it two cells off the moon.
     if (x > -10 && x < 16 && y > -10 && y < 19) continue
@@ -98,6 +98,8 @@ function stars(): Cell[] {
  */
 export const GALAXY_CENTRE = { x: -4300, y: 2100 }
 const GALAXY_RADIUS = 6200
+/** Where the arms start turning, chosen so one arm runs through the moon. */
+const ARM_PHASE = 1.482
 const FIELD_HALF = 8000
 /** The square the sky fills, in cells. */
 export const FIELD = {
@@ -154,7 +156,7 @@ function galaxy(): Cell[] {
   for (let n = 0; n < 22000; n++) {
     const along = next() ** 0.85
     const r = 700 + along * (GALAXY_RADIUS - 700)
-    const theta = along * 3.4 * Math.PI + (n % 2) * Math.PI + gauss() * (0.05 + 110 / r)
+    const theta = ARM_PHASE + along * 3.4 * Math.PI + (n % 2) * Math.PI + gauss() * (0.05 + 110 / r)
     const knot = next() < 0.04
     const tint = knot ? TINTS.knot : next() < 0.6 ? TINTS.blue : TINTS.indigo
     place(r + gauss() * (60 + r * 0.05), theta, next() < 0.15 ? BRIGHT : SMALL, tint)
