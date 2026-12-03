@@ -5,7 +5,12 @@
     "build": {
       "dependsOn": ["^build"],
       "env": ["CAELESTIS_TARGET", "CAELESTIS_BUILD_ID", "VITE_CAELESTIS_SERVER"],
-      "outputs": ["dist/**", "build/**", ".svelte-kit/cloudflare/**"]
+      "outputs": [
+        "dist/**",
+        "build/**",
+        ".svelte-kit/cloudflare/**",
+        ".svelte-kit/cloudflare-tmp/**"
+      ]
     },
     "dev": {
       "dependsOn": ["^build"],
