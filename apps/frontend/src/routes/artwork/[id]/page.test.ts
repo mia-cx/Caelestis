@@ -357,6 +357,26 @@ it('stops showing the live canvas once the progress window ends, without a reloa
   expect(position()).toBe(7_799)
 })
 
+it('keeps a paused viewer on their capture when the progress window ends', async () => {
+  fixture.app = appState({
+    manifest: manifest({
+      season: 0,
+      templates: [{ ...template, progressWindow: { start: null, end: seconds(start + 7_800) } }],
+    }),
+  })
+  await show()
+  clickChart(start + 200)
+  expect(position()).toBe(200)
+
+  await advance(600_000)
+  await vi.advanceTimersByTimeAsync(0)
+  flushSync()
+  expect(fixture.api.getTileHistory).toHaveBeenLastCalledWith(0, 0, 0, start, start + 7_800)
+  expect(position()).toBe(200)
+  expect(shownHash()).toBe('180')
+  expect(paused()).toBe(true)
+})
+
 it('seeks the timelapse from a chart click, pausing playback on the latest snapshot before it', async () => {
   await show()
   click('play timelapse')

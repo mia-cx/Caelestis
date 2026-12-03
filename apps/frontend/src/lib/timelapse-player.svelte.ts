@@ -51,6 +51,8 @@ export class TimelapsePlayer {
   #currentAt = $state(0)
   /** Counts window cutoffs passed while open; each one reloads the history. */
   #windowsClosed = $state(0)
+  /** A viewer inspecting history when a window closes keeps their place across the reload. */
+  #resume: { at: number; playing: boolean } | null = null
   archiveError = $state<string | null>(null)
   historyEnd = $state(0)
   /** The scrub position: 0..timeline.length, where the last stop is "live". */
@@ -146,8 +148,10 @@ export class TimelapsePlayer {
       const closes = windows.some(({ end }) => end === next)
       const timer = setTimeout(
         () => {
-          if (closes) this.#windowsClosed += 1
-          else this.#currentAt = Math.floor(Date.now() / 1_000)
+          if (closes) {
+            this.#resume = this.live ? null : { at: this.playhead, playing: this.playing }
+            this.#windowsClosed += 1
+          } else this.#currentAt = Math.floor(Date.now() / 1_000)
         },
         Math.min((next - now) * 1_000, MAX_TIMEOUT_MS),
       )
@@ -213,6 +217,8 @@ export class TimelapsePlayer {
 
   #load(layout: TimelapseLayout, season: number): () => void {
     const generation = { cancelled: false }
+    const resume = this.#resume
+    this.#resume = null
     const now = Date.now()
     this.#currentAt = Math.floor(now / 1_000)
     const naturalEndOf = (template: Template): number =>
@@ -280,6 +286,11 @@ export class TimelapsePlayer {
     ).then((entries) => {
       if (generation.cancelled) return
       this.frames = new Map(entries)
+      if (resume !== null) {
+        this.seekTo(resume.at)
+        this.playing = resume.playing
+        return
+      }
       this.scrub = this.timeline.length
       this.playhead = this.historyEnd
     })
