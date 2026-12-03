@@ -1,11 +1,11 @@
 <script lang="ts">
+  import ContextMenu from '../foundations/ContextMenu.svelte'
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { formatCount, formatPixels, type Progress } from '@caelestis/shared'
   import Button from '../foundations/Button.svelte'
   import TemplatePreview from './TemplatePreview.svelte'
   import Favourites from './Favourites.svelte'
   import ProgressDetails from './ProgressDetails.svelte'
-  import TreeContextMenu from './TreeContextMenu.svelte'
   import TreeOperation from './TreeOperation.svelte'
   import TreeToolbar from './TreeToolbar.svelte'
   import Icon from '../foundations/Icon.svelte'
@@ -320,7 +320,11 @@
 
 {#if model.operation !== undefined}<TreeOperation operation={model.operation} {emit} />{/if}
 
-<TreeContextMenu menu={model.contextMenu} {emit} />
+<ContextMenu
+  menu={model.contextMenu}
+  onChoose={(menuId, item) => emit({ type: 'context-menu-action', menuId, actionId: item.id, returnToCanvas: item.returnToCanvas === true })}
+  onDismiss={(menuId) => emit({ type: 'dismiss-context-menu', menuId })}
+/>
 
 <div class="browser" bind:clientWidth={browserWidth}>
 <div class="scroller" bind:this={scroller} inert={progressEntry !== undefined && narrowDetails}>

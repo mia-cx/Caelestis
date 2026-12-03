@@ -25,9 +25,9 @@
   const id = $props.id()
 
   const output = $derived(model.output)
-  const disabled = $derived(model.source === null || model.pending || output.locked)
+  const disabled = $derived(model.source === null || model.pending)
   /** Before its image, a new template has no size or place to show. A replacement has both. */
-  const unsized = $derived(model.source === null && !output.locked)
+  const unsized = $derived(model.source === null && model.target.kind !== 'replace')
 
   const whole = (value: string, fallback: number): number => {
     const parsed = Math.round(Number(value))
@@ -57,20 +57,18 @@
 
 <MenuStyles />
 
-{#if !output.locked}
-  <RangeField
-    label="Scale"
-    value={output.scale * PERCENT}
-    min={SLIDER_MIN_SCALE * PERCENT}
-    max={SLIDER_MAX_SCALE * PERCENT}
-    step={PERCENT_STEP}
-    unit="%"
-    fieldMin={Number.MIN_VALUE}
-    fieldMax={Number.MAX_VALUE}
-    {disabled}
-    onChange={(percent) => onIntent({ type: 'scale', scale: percent / PERCENT })}
-  />
-{/if}
+<RangeField
+  label="Scale"
+  value={output.scale * PERCENT}
+  min={SLIDER_MIN_SCALE * PERCENT}
+  max={SLIDER_MAX_SCALE * PERCENT}
+  step={PERCENT_STEP}
+  unit="%"
+  fieldMin={Number.MIN_VALUE}
+  fieldMax={Number.MAX_VALUE}
+  {disabled}
+  onChange={(percent) => onIntent({ type: 'scale', scale: percent / PERCENT })}
+/>
 {#each [['width', 'Width'], ['height', 'Height']] as const as [side, label] (side)}
   <div class="field-row">
     <label class="field-label" for="{id}-{side}">{label}</label>
@@ -91,20 +89,16 @@
     </span>
   </div>
 {/each}
-{#if output.locked}
-  <p class="hint">A new version keeps the template’s size.</p>
-{:else}
-  <SwitchRow label="Keep proportions" checked={output.keepProportions} {disabled} onChange={(on) => onIntent({ type: 'keep-proportions', on })} />
-  <div class="row-actions">
-    <Button
-      label="Reset aspect ratio"
-      title="Back to the image’s own proportions"
-      size="small"
-      disabled={disabled || !output.stretched}
-      onclick={() => onIntent({ type: 'reset-aspect' })}
-    />
-  </div>
-{/if}
+<SwitchRow label="Keep proportions" checked={output.keepProportions} {disabled} onChange={(on) => onIntent({ type: 'keep-proportions', on })} />
+<div class="row-actions">
+  <Button
+    label="Reset aspect ratio"
+    title="Back to the image’s own proportions"
+    size="small"
+    disabled={disabled || !output.stretched}
+    onclick={() => onIntent({ type: 'reset-aspect' })}
+  />
+</div>
 
 <div class="field-row">
   <label class="field-label" for="{id}-resize">Resample</label>

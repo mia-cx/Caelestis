@@ -10,6 +10,11 @@ export const PIXEL_ART_LAYER = 'pixel-art-layer'
 export const CROSSHAIR_LAYER = 'pixel-hover'
 /** Wplace adds one of these per tile being painted, named for the tile: `paint-preview-…-325,1783`. */
 export const isDraftLayer = (id: string): boolean => id.startsWith('paint-preview-')
+/**
+ * Wplace's territory event layers: each team's tint over the art (`territory-canvas`), its home,
+ * shield and the border between teams. Wplace adds them once the event's map loads.
+ */
+export const isTerritoryLayer = (id: string): boolean => id.startsWith('territory-')
 
 export type WplaceRasterRole = 'tile' | 'draft' | 'other'
 

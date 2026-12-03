@@ -31,6 +31,10 @@ export interface SimulatedInputDefinition<Id extends string = SimulatedInput> {
   readonly label: string
   /** What the feature does, naming the keys it rides on. */
   readonly hint: readonly HintPart[]
+  /**
+   * Empty when Wplace receives the untrusted input but records no flag for it yet. The switch still
+   * starts off, since Wplace can start recording it at any time.
+   */
   readonly flags: readonly WplaceInputFlag[]
   /** The feature this one extends, which must be on for it to apply. */
   readonly extends?: Id
@@ -102,10 +106,12 @@ const SIMULATED_INPUT_TABLE = {
     label: 'Paint key commits drafts',
     hint: [
       { key: 'paint-action' },
-      " commits an open paint draft by clicking Wplace's Paint button.",
+      ' and ',
+      { key: 'shade-swap' },
+      " commit an open paint draft or shade swap by clicking Wplace's Paint or Swap shade button.",
     ],
     flags: ['UntrustedPaintSubmit'],
-    shortcuts: { 'paint-action': { part: 'Committing' } },
+    shortcuts: { 'paint-action': { part: 'Committing' }, 'shade-swap': { part: 'Committing' } },
   },
 } as const satisfies Record<string, SimulatedInputDefinition<string>>
 

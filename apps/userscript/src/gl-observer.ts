@@ -1,7 +1,7 @@
 import { TILE_SIZE, type TileCoord } from '@caelestis/shared'
-import { count, log, logRender } from './debug.js'
+import { count, log, logRender, warn } from './debug.js'
 import { createDraftCaptureStamps, markCanvasDirty, refreshDraftCanvas } from './draft-pixels.js'
-import { getMap } from './map-handle.js'
+import { getMap, type MapLike, onMapAttached } from './map-handle.js'
 import {
   type InstalledValueHook,
   installValueHook,
@@ -30,7 +30,8 @@ import { wplaceRasterRole } from './wplace-raster.js'
  * named `u_projection_matrix`. A draw call knows only a texture; `tile-attribution.ts` carries the
  * tile coordinate from the fetch to the bitmap that texture was uploaded from.
  *
- * It must be installed before MapLibre calls `getContext`, so it runs at `document-start`.
+ * It belongs at `document-start`, before MapLibre calls `getContext`. A later start adopts the map's
+ * existing context and has MapLibre rebuild its programs (`adoptBuiltMapContexts`).
  */
 
 const MATRIX_LENGTH = 16
@@ -799,5 +800,47 @@ export const installMapContextObserver = (
       return wrappedGetContextImplementation.apply(this, args)
     },
   }.getContext
-  return installValueHook(realm.HTMLCanvasElement.prototype, 'getContext', wrappedGetContext)
+  const hook = installValueHook(realm.HTMLCanvasElement.prototype, 'getContext', wrappedGetContext)
+  if (hook !== null) adoptBuiltMapContexts(realm)
+  return hook
+}
+
+/**
+ * Observe the contexts of maps MapLibre built before the hook existed: a late userscript manager.
+ *
+ * Each such map is adopted once, when it is captured: asking its own canvas again hands back the
+ * existing context, through the hook. Maps built later go through the hook from the start, so they
+ * only take observation back when the canvas it was on has left the document, as an outgoing map's
+ * does in a remount.
+ *
+ * The observer names only uniforms it saw looked up, and starts afresh each time it moves onto a
+ * context. So whenever a map is adopted, its compiled programs are dropped, and MapLibre builds them
+ * again through the observed context.
+ */
+const adoptBuiltMapContexts = (realm: Window & typeof globalThis): void => {
+  // Weak, so a canvas removed before its map is ever captured is not kept alive with its context.
+  const built = new WeakSet<HTMLCanvasElement>()
+  try {
+    for (const canvas of realm.document.querySelectorAll<HTMLCanvasElement>(MAP_CANVAS)) {
+      built.add(canvas)
+    }
+  } catch {
+    // Adopting is a late start's extra; it must not undo the hook a timely start depends on.
+    return
+  }
+  onMapAttached((map: MapLike) => {
+    try {
+      const canvas = map.getCanvas()
+      const predatesHook = built.delete(canvas)
+      const observed = frameCanvas()
+      const moving = observed !== canvas && (predatesHook || observed?.isConnected !== true)
+      if (moving) canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+      if (!(predatesHook || moving) || map.painter === undefined) return
+      log('observing the captured map context afresh')
+      map.painter.cache = {}
+      map.triggerRepaint()
+    } catch (error) {
+      warn('could not observe the map context', String(error))
+    }
+  })
 }

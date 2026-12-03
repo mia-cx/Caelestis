@@ -32,6 +32,7 @@ it('keeps a fully populated maximum-claim attachment below 2,048 bytes', async (
         publisherId: '01890f3e-7b2c-7abc-8def-012345678901',
         tokenHash: 'a'.repeat(64),
         clientHash: 'b'.repeat(64),
+        browserHash: 'c'.repeat(64),
         credentialScope: 'report',
         anonymous: false,
         revocable: false,

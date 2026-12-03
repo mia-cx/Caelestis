@@ -8,9 +8,10 @@ import type {
   ToastKind,
   ToastModel,
 } from '@caelestis/ui/elements'
+import { activeAllianceDialog } from '../alliance-editor-dom.js'
 import { PANEL_ID } from '../chrome-ids.js'
 import { getState } from '../settings.js'
-import { CLEAR_OF_RAIL, EDGE, GAP } from './metrics.js'
+import { CLEAR_OF_RAIL, EDGE, GAP, TOAST_LAYER } from './metrics.js'
 import { applyWplaceTheme } from './theme.js'
 
 const NOTIFICATIONS_ID = 'caelestis-notifications'
@@ -168,14 +169,16 @@ const handleIntent = (intent: NotificationsIntent): void => {
   }
 }
 
+/** A popped-out panel, else Wplace's open alliance editor, which leaves the body inert. */
 const mountParent = (): HTMLElement =>
-  mountTarget?.isConnected === true ? mountTarget : document.body
+  mountTarget?.isConnected === true ? mountTarget : (activeAllianceDialog() ?? document.body)
 
 const ensureRoot = (): CaelestisElement<'caelestis-notifications'> => {
   if (root?.isConnected === true) return root
   if (root !== null) resetDetachedState()
   root = document.createElement('caelestis-notifications')
   root.id = NOTIFICATIONS_ID
+  root.style.setProperty('--caelestis-toasts-layer', TOAST_LAYER)
   applyWplaceTheme(root)
   root.model = model()
   root.addEventListener('caelestis-notifications-intent', (event) => {
@@ -220,7 +223,10 @@ const removeToast = (id: string): void => {
 }
 
 const pushToast = (message: string, kind: ToastKind, action?: ToastActionModel): void => {
-  ensureRoot()
+  // The alliance editor opens and closes without telling us, so follow it as each toast arrives.
+  const notifications = ensureRoot()
+  const parent = mountParent()
+  if (notifications.parentNode !== parent) parent.append(notifications)
 
   // A notice and the outcome that follows it cannot both be current, so every new toast replaces
   // the notices before it. Errors each name a different failure still waiting on the user, so they
@@ -321,7 +327,12 @@ export const showOneTimeSecret = (
   ensureRoot()
   if (pendingSecret !== undefined) finishSecret(pendingSecret.id)
   const id = `secret-${++sequence}`
-  oneTimeSecret = { id, label, value, ...(inviteUrl === undefined ? {} : { inviteUrl }) }
+  oneTimeSecret = {
+    id,
+    label,
+    value,
+    ...(inviteUrl === undefined ? {} : { inviteUrl }),
+  }
   render()
   return new Promise((resolve) => {
     pendingSecret = { id, resolve }

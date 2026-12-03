@@ -2,7 +2,7 @@
 title: Container images
 ---
 
-Download the backend and frontend image references from the same server release.
+Compose runs the `latest` backend and frontend images from Docker Hub. Pin both to one server release when you want updates only on your schedule.
 
 ## Images and architectures
 
@@ -17,11 +17,11 @@ The release workflow builds `linux/amd64` and `linux/arm64`. The paired backend 
 
 Open [GitHub releases](https://github.com/mia-cx/Caelestis/releases) and look for a release titled **Caelestis server** followed by the version pair.
 
-The `*-dockerhub-image.txt` and `*-ghcr-image.txt` assets contain immutable image references. Use both references from one release and registry. If no server release is available, [build with Docker](Run-with-Docker).
+The `*-dockerhub-image.txt` and `*-ghcr-image.txt` assets contain immutable image references. Use both references from one release and registry. To run your own code instead, [build from a checkout](Deployment-and-upgrades#docker-from-a-checkout).
 
 Pair tags include both app versions, such as `backend-1.2.3-frontend-4.5.6`. That is a format example, not a version to copy.
 
-## Use the images
+## Pin a release
 
 Copy both image references into `.env`.
 
@@ -34,10 +34,10 @@ Pull and start the pair with your usual Compose file list.
 
 ~~~sh
 docker compose pull
-docker compose up -d --no-build --wait
+docker compose up -d --wait
 ~~~
 
-The `--no-build` flag uses the configured images instead of building the checkout. Include your database and storage overlays as described in [Docker Compose stacks](Docker-Compose-stacks).
+Include your database and storage overlays as described in [Docker Compose stacks](Docker-Compose-stacks). Remove both lines to return to `latest`.
 
 ## Container settings
 

@@ -1,3 +1,4 @@
+import type { Scope } from '@caelestis/shared'
 import type { ShortcutHelpPlatform } from '../shortcut-help/model.js'
 
 export type SettingsBooleanKey =
@@ -15,7 +16,7 @@ export type SettingsBooleanKey =
   | 'notifyUpdates'
   | 'notifyActivity'
 
-export type AccessTokenScope = 'read' | 'report' | 'admin'
+export type AccessTokenScope = Scope
 
 export interface SettingsAccessTokenModel {
   readonly tokenHash: string

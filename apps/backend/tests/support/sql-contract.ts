@@ -123,9 +123,10 @@ export const runNodeTemplateContract = async (sql: SqlStore) => {
   )
   const guardedTemplate = await sql.readTemplate(ids.guardedTemplate)
   const identityError = await errorName(() =>
-    sql.addTemplateVersion(
-      version(ids.guardedTemplate, ids.nextVersion, null, { minX: 0, minY: 0, maxX: 2, maxY: 1 }),
-    ),
+    sql.addTemplateVersion({
+      ...version(ids.guardedTemplate, ids.nextVersion, null),
+      surface: { kind: 'alliance-picture', allianceId: 1 },
+    }),
   )
   const staleDeleteRefused =
     (await sql.deleteTemplate(ids.guardedTemplate, {
@@ -364,4 +365,28 @@ export const runRegionRenewalContract = async (sql: SqlStore) => {
     outcomes[id] = region === null ? 'gone' : region.expiresAt === renewedUntil ? 'renewed' : 'kept'
   }
   return outcomes
+}
+
+export const serverBanContractExpected = [
+  { wplaceUserId: 9_001, displayName: 'First name', browsers: ['first', 'second'] },
+] as const
+
+/**
+ * Ban one account, then add two browsers to it at once, then ban it again with no browser and
+ * with one it has, through any adapter. The first ban's name and time stay.
+ */
+export const runServerBanContract = async (sql: SqlStore) => {
+  const ban = { wplaceUserId: 9_001, displayName: 'First name', at: 1 }
+  await sql.addServerBan(ban)
+  await Promise.all([
+    sql.addServerBan({ ...ban, at: 2, browserHash: 'first' }),
+    sql.addServerBan({ ...ban, displayName: 'Later name', at: 2, browserHash: 'second' }),
+  ])
+  await sql.addServerBan({ ...ban, at: 3 })
+  await sql.addServerBan({ ...ban, browserHash: 'first' })
+  return (await sql.listServerBans()).map(({ wplaceUserId, displayName, browsers }) => ({
+    wplaceUserId,
+    displayName,
+    browsers: [...browsers].sort(),
+  }))
 }

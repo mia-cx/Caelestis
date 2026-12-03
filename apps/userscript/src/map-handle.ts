@@ -1,6 +1,7 @@
 import { log, warn } from './debug.js'
 import { notifyListeners } from './listeners.js'
 import { pageWindow } from './page-world.js'
+import { MAP_CANVAS } from './wplace-dom.js'
 
 /**
  * A live reference to Wplace's MapLibre `Map`.
@@ -18,11 +19,23 @@ import { pageWindow } from './page-world.js'
  *   engine would have created, so nothing downstream can tell.
  * - Everything that depends on it degrades: without a Map we fall back to the URL, which reloads.
  *
- * It must run before MapLibre constructs, so it belongs at `document-start`, ahead of everything.
+ * It belongs at `document-start`, ahead of everything, where it catches the map as it is built.
+ * Userscript managers often inject later than that (Tampermonkey and Violentmonkey on Chrome, Edge
+ * and Firefox on Android, iOS Userscripts), after the map exists. A late start traps `target`
+ * instead: MapLibre's `fire` sets it on each fresh event object it hands a listener, and the value is
+ * the Map. Wplace reloads its tiles every few seconds and the Map listens to its own data events, so
+ * this catches it within seconds, with no input from the painter.
  */
 
-/** Assigned by MapLibre's `Map` during `_setupContainer`. Measured: `_canvasContainer` fires. */
-const WITNESS_PROPERTIES = ['_canvasContainer', '_controlContainer', '_canvas'] as const
+/** Names the Map assigns itself during `_setupContainer` (measured: `_canvasContainer` fires). */
+const CONSTRUCTION_WITNESSES = ['_canvasContainer', '_controlContainer', '_canvas'] as const
+
+/**
+ * What `Evented.fire` assigns a fresh event, with the Map as the value, for a map built before
+ * capture started. Trapped only then: the name is common, and page code assigning it first anywhere
+ * runs through the setter until the map is caught.
+ */
+const EVENT_TARGET = 'target'
 
 /** A MapLibre custom layer, as `addLayer` takes it. */
 export interface CustomLayer {
@@ -78,6 +91,8 @@ export interface MapLike {
     readonly tileManagers?: Record<string, unknown>
   }
   readonly painter?: {
+    /** Compiled shader programs by key; MapLibre builds any that are missing on its next draw. */
+    cache?: Record<string, unknown>
     /** Index into `style._order` of the layer being drawn. */
     readonly currentLayer?: number
     readonly options?: { readonly moving?: boolean }
@@ -168,7 +183,8 @@ export const installMapCapture = (realm: Window & typeof globalThis = pageWindow
   if (installedPrototype !== null && installedPrototype !== prototype) return
   if (installedPrototype === prototype && installed.size > 0) return
   installedPrototype = prototype
-  for (const property of WITNESS_PROPERTIES) {
+  const built = realm.document.querySelector(MAP_CANVAS) !== null
+  for (const property of built ? [EVENT_TARGET] : CONSTRUCTION_WITNESSES) {
     try {
       const original = Object.getOwnPropertyDescriptor(prototype, property)
       // An inherited descriptor already has page-visible assignment semantics. Replacing it, even
@@ -196,20 +212,21 @@ export const installMapCapture = (realm: Window & typeof globalThis = pageWindow
               })
             )
               return
-            if (looksLikeMap(this) && captured === null) {
-              captured = this
+            const map = property === EVENT_TARGET ? value : this
+            if (looksLikeMap(map) && captured === null) {
+              captured = map
               log(`captured the map via ${property}`)
               removeTraps()
-              // The Map is mid-construction; listen once its constructor has returned. A map Wplace
-              // removes before its style ever loads must still give way to its replacement.
+              // The Map may be mid-construction; listen once its constructor has returned. A map
+              // Wplace removes before its style ever loads must still give way to its replacement.
               queueMicrotask(() => {
                 try {
-                  watchDetach(this)
+                  watchDetach(map)
                 } catch (error) {
                   warn('could not watch the map for its removal', String(error))
                 }
                 try {
-                  announceWhenReady(this)
+                  announceWhenReady(map)
                 } catch (error) {
                   warn('could not watch the map for its style', String(error))
                 }
@@ -230,6 +247,14 @@ export const installMapCapture = (realm: Window & typeof globalThis = pageWindow
 }
 
 export const getMap = (): MapLike | null => captured
+
+/**
+ * Whether Wplace's map is on the page but was built before Caelestis started, so it has not been
+ * captured yet: a late userscript manager. What needs the map waits for its next event, within
+ * seconds; what doesn't should go ahead without it.
+ */
+export const mapCaptureMissed = (): boolean =>
+  captured === null && pageWindow().document.querySelector(MAP_CANVAS) !== null
 
 /** Remove the capture traps and release a disconnected map before capturing its replacement. */
 export const releaseMapCapture = (): void => {

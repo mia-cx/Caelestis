@@ -1,4 +1,4 @@
-import { millis } from '@caelestis/shared'
+import { millis, type ServerInfo } from '@caelestis/shared'
 import { createApp } from '../../backend/dist/app.js'
 import { hashToken } from '../../backend/dist/auth/tokens.js'
 import { openMemoryStores } from '../../backend/dist/node/memory-stores.js'
@@ -26,15 +26,19 @@ export const backendFetch =
     )
   }
 
+/** A one-use event-runner invite that backend 1.6.0 minted, seeded by `withRunnerInvite`. */
+export const eventRunnerInvite = 'USERSCRIPT-CONTRACT-RUNNER-INVITE'
+
 /** Exercise the built backend package without loading its compiler environment into Vitest. */
 export const createTestBackend = async ({
   openAccess = false,
-  ...release
+  withRunnerInvite = false,
+  ...advertised
 }: {
   openAccess?: boolean
-  version?: string
-  build?: string
-} = {}) => {
+  /** Seed `eventRunnerInvite` unredeemed; nothing mints one now. */
+  withRunnerInvite?: boolean
+} & Partial<Pick<ServerInfo, 'version' | 'build' | 'capture'>> = {}) => {
   const { sql, blobs, counters } = await openMemoryStores()
   const tokenHash = await hashToken(adminToken)
   await sql.insertAccessToken({
@@ -52,6 +56,15 @@ export const createTestBackend = async ({
     createdWithToken: tokenHash,
     createdAt: millis(2),
   })
+  if (withRunnerInvite)
+    await sql.insertAccessToken({
+      tokenHash: await hashToken(eventRunnerInvite),
+      label: 'Organiser',
+      scope: 'event_runner',
+      createdWithToken: tokenHash,
+      createdAt: millis(2),
+      invite: true,
+    })
   const readTokenHash = await hashToken(readToken)
   await sql.insertAccessToken({
     tokenHash: readTokenHash,
@@ -66,7 +79,7 @@ export const createTestBackend = async ({
         id: '00000000-0000-7000-8000-000000000000',
         name: 'Userscript contract server',
         auth: openAccess ? 'none' : 'access_token',
-        ...release,
+        ...advertised,
       },
       currentSeason: 3,
     }),

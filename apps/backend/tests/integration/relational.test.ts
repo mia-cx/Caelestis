@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { millis, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { createConnection } from 'mariadb'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { coordinatorDatabase } from '../../src/adapters/node/coordinator-database.js'
 import { MariaConnection } from '../../src/adapters/node/mariadb-connection.js'
 import { PostgresConnection } from '../../src/adapters/node/postgres-connection.js'
@@ -14,6 +14,8 @@ import {
   runLeaderboardContract,
   runNodeTemplateContract,
   runRegionRenewalContract,
+  runServerBanContract,
+  serverBanContractExpected,
 } from '../support/sql-contract.js'
 
 const migrationRoot = process.cwd()
@@ -35,23 +37,23 @@ const migrations = join(
   postgresUrl === undefined ? 'migrations-mariadb' : 'migrations-postgres',
 )
 
-const suffix = crypto.randomUUID().replaceAll('-', '')
-const databaseName = `caelestis_test_${suffix}`
 let connection: MariaConnection | PostgresConnection | undefined
 let closeFixture: (() => Promise<void>) | undefined
 
-beforeAll(async () => {
+beforeEach(async () => {
+  const databaseName = `caelestis_test_${crypto.randomUUID().replaceAll('-', '')}`
   if (postgresUrl !== undefined) {
     const admin = new PostgresConnection({ connectionString: postgresUrl, ssl: false })
     try {
       await admin.pool.query(`CREATE SCHEMA ${databaseName}`)
-      connection = new PostgresConnection({
+      const fixture = new PostgresConnection({
         connectionString: postgresUrl,
         options: `-c search_path=${databaseName}`,
         ssl: false,
       })
+      connection = fixture
       closeFixture = async () => {
-        await connection?.close()
+        await fixture.close()
         await admin.pool.query(`DROP SCHEMA IF EXISTS ${databaseName} CASCADE`)
         await admin.close()
       }
@@ -72,9 +74,10 @@ beforeAll(async () => {
   const admin = new MariaConnection(config)
   try {
     await admin.prepare(`CREATE DATABASE ${databaseName}`).run()
-    connection = new MariaConnection({ ...config, database: databaseName })
+    const fixture = new MariaConnection({ ...config, database: databaseName })
+    connection = fixture
     closeFixture = async () => {
-      await connection?.close()
+      await fixture.close()
       await admin.prepare(`DROP DATABASE IF EXISTS ${databaseName}`).run()
       await admin.close()
     }
@@ -84,8 +87,11 @@ beforeAll(async () => {
   }
 })
 
-afterAll(async () => {
-  await closeFixture?.()
+afterEach(async () => {
+  const cleanup = closeFixture
+  closeFixture = undefined
+  connection = undefined
+  await cleanup?.()
 })
 
 describe('external relational adapter contract', () => {
@@ -104,40 +110,43 @@ describe('external relational adapter contract', () => {
       ])
       // A second session holds row 1, and outweighs the transaction under test with many changed
       // rows, so InnoDB picks the transaction under test as the deadlock victim.
-      const rival = await createConnection({ ...connection.config, database: databaseName })
-      await rival.beginTransaction()
-      await rival.query('UPDATE deadlock_probe SET v = v + 1 WHERE id = 1')
-      await rival.query('UPDATE deadlock_weight SET v = v + 1')
-      let rivalDone: Promise<void> | undefined
-      let attempts = 0
-      await connection.transaction(async (sql) => {
-        attempts += 1
-        await sql.prepare('UPDATE deadlock_probe SET v = v + 10 WHERE id = 2').run()
-        if (attempts === 1) {
-          // The rival waits on this transaction for row 2, and commits once it gets it.
-          rivalDone = rival
-            .query('UPDATE deadlock_probe SET v = v + 1 WHERE id = 2')
-            .then(() => rival.commit())
-          const rivalWaiting = sql.prepare(
-            "SELECT COUNT(*) AS waiting FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'",
-          )
-          for (;;) if ((await rivalWaiting.first<{ waiting: number }>())?.waiting === 1) break
-        }
-        // Closes the cycle on the first attempt: this waits on the rival for row 1.
-        await sql.prepare('UPDATE deadlock_probe SET v = v + 10 WHERE id = 1').run()
-      })
-      await rivalDone
-      await rival.end()
-      // A retry that starts before the rival commits also loses a snapshot conflict and runs again.
-      expect(attempts).toBeGreaterThanOrEqual(2)
-      expect(
-        await connection.prepare('SELECT id, v FROM deadlock_probe ORDER BY id').all(),
-      ).toMatchObject({
-        results: [
-          { id: 1, v: 11 },
-          { id: 2, v: 11 },
-        ],
-      })
+      const rival = await createConnection(connection.config)
+      try {
+        await rival.beginTransaction()
+        await rival.query('UPDATE deadlock_probe SET v = v + 1 WHERE id = 1')
+        await rival.query('UPDATE deadlock_weight SET v = v + 1')
+        let rivalDone: Promise<void> | undefined
+        let attempts = 0
+        await connection.transaction(async (sql) => {
+          attempts += 1
+          await sql.prepare('UPDATE deadlock_probe SET v = v + 10 WHERE id = 2').run()
+          if (attempts === 1) {
+            // Both sessions already hold opposite rows. Send both conflicting updates without
+            // awaiting the rival: either arrival order forms the same deadlock. Polling innodb_trx
+            // can freeze its shared snapshot, which needs 100 ms without reads to refresh.
+            rivalDone = rival
+              .query('UPDATE deadlock_probe SET v = v + 1 WHERE id = 2')
+              .then(() => rival.commit())
+            // Awaited after the transaction; this only keeps an early failure from going unhandled.
+            rivalDone.catch(() => undefined)
+          }
+          await sql.prepare('UPDATE deadlock_probe SET v = v + 10 WHERE id = 1').run()
+        })
+        await rivalDone
+        // A retry that starts before the rival commits also loses a snapshot conflict and runs again.
+        expect(attempts).toBeGreaterThanOrEqual(2)
+        expect(
+          await connection.prepare('SELECT id, v FROM deadlock_probe ORDER BY id').all(),
+        ).toMatchObject({
+          results: [
+            { id: 1, v: 11 },
+            { id: 2, v: 11 },
+          ],
+        })
+      } finally {
+        // Also releases row 1 when setup or the callback fails.
+        rival.destroy()
+      }
     },
   )
   it.runIf(maria !== undefined)(
@@ -149,7 +158,7 @@ describe('external relational adapter contract', () => {
       await connection.prepare('SET SESSION innodb_snapshot_isolation = ON').run()
       await connection.prepare('CREATE TABLE snapshot_probe (id INT PRIMARY KEY, v INT)').run()
       await connection.prepare('INSERT INTO snapshot_probe VALUES (1, 0), (2, 0)').run()
-      const rival = await createConnection({ ...connection.config, database: databaseName })
+      const rival = await createConnection(connection.config)
       let attempts = 0
       await connection.transaction(async (sql) => {
         attempts += 1
@@ -187,6 +196,13 @@ describe('external relational adapter contract', () => {
     await connection.migrate(migrations)
     expect(await runRegionRenewalContract(relationalSqlStore(connection))).toEqual(
       regionRenewalContractExpected,
+    )
+  })
+  it('keeps every browser of an account banned from several at once in the selected real database', async () => {
+    if (connection === undefined) throw new Error('Integration fixture did not open a database')
+    await connection.migrate(migrations)
+    expect(await runServerBanContract(relationalSqlStore(connection))).toEqual(
+      serverBanContractExpected,
     )
   })
   it('migrates and preserves shared persistence boundaries in the selected real database', async () => {

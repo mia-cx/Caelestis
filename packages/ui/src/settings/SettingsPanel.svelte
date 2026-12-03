@@ -178,7 +178,7 @@
                   <div class="access-list">
                     {#each server.accessTokens.tokens as token (token.tokenHash)}
                       <div class="access-token">
-                        <div class="access-copy"><span title={token.label}>{token.label}</span><small>{token.bootstrap ? "admin · set in the server's environment" : `${token.scope} · ${dateText(token.createdAt)}`}</small></div>
+                        <div class="access-copy"><span title={token.label}>{token.label}</span><small>{token.bootstrap ? "admin · set in the server's environment" : `${token.scope.replace('_', ' ')} · ${dateText(token.createdAt)}`}</small></div>
                         {#if !token.bootstrap}<Button label={`Delete ${token.label}`} kind="ghost" size="small" iconOnly ariaDisabled={token.pending === true} onclick={() => emit({ type: 'revoke-access-token', url: server.url, tokenHash: token.tokenHash, label: token.label })}><Icon name="close" /></Button>{/if}
                       </div>
                     {/each}

@@ -30,7 +30,7 @@ Use the database name, user, and password from your CNPG application Secret. The
 Start the containers and check their health.
 
 ~~~sh
-docker compose -f compose.yaml -f deploy/compose/cnpg.yaml up --build -d --wait
+docker compose -f compose.yaml -f deploy/compose/cnpg.yaml up -d --wait
 docker compose -f compose.yaml -f deploy/compose/cnpg.yaml ps
 ~~~
 

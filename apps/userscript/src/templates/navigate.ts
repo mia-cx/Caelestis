@@ -43,7 +43,12 @@ const zoomToFit = (width?: number, height?: number): number => {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, MIN_ZOOM + Math.log2(fit)))
 }
 
-export const navigateTo = (target: NavigateTarget): void => {
+/**
+ * With `reload: false`, a map Caelestis can't fly leaves the page where it is: for callers whose
+ * live state, such as a lobby place, a reload would lose. Returns whether the map moved or the page
+ * is navigating.
+ */
+export const navigateTo = (target: NavigateTarget, { reload = true } = {}): boolean => {
   const { lat, lng } = canvasPixelToLatLng({ x: target.x, y: target.y })
   const zoom = zoomToFit(target.width, target.height)
   const map = getMap()
@@ -53,7 +58,7 @@ export const navigateTo = (target: NavigateTarget): void => {
       if (map.getCanvas().isConnected) {
         log('flying', { lat, lng, zoom })
         map.flyTo({ center: [lng, lat], zoom })
-        return
+        return true
       }
       log('captured map is detached, falling back to the URL')
     } catch (error) {
@@ -62,6 +67,7 @@ export const navigateTo = (target: NavigateTarget): void => {
     }
   }
 
+  if (!reload) return false
   // No map handle: fall back to the URL. This reloads, which is only survivable because local
   // templates persist.
   log('no map handle, falling back to the URL', { lat, lng, zoom })
@@ -70,6 +76,7 @@ export const navigateTo = (target: NavigateTarget): void => {
   url.searchParams.set('lng', lng.toFixed(7))
   url.searchParams.set('zoom', zoom.toFixed(2))
   window.location.href = url.toString()
+  return true
 }
 
 /** Centre of a template, with its extent, so navigation can frame the whole thing. */

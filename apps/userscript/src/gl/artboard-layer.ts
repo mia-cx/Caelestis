@@ -22,6 +22,7 @@ import { getState } from '../settings.js'
 import { displayTemplatesForSurface, isTemplateDraft } from '../templates/catalog.js'
 import { fixedMarkList, type MarkList, markSeed } from '../templates/mark-list.js'
 import { abortMoveOutsideSurface } from '../templates/move.js'
+import { uncovered } from '../templates/occlusion.js'
 import { noteTemplatesInView } from '../templates/residency.js'
 import { selectedColour } from '../wplace-paint.js'
 import { type ArtboardMarkerBatch, ArtboardMarkerTracker } from './artboard-markers.js'
@@ -625,7 +626,7 @@ class ArtboardRenderer {
       canvas: this.overlay.surface.element,
       rerender: () => this.requestRender(),
     })
-    const all = displayTemplatesForSurface(this.surface)
+    const all = uncovered(displayTemplatesForSurface(this.surface))
     this.renderGeneration++
     const ids = new Set(all.map(({ id }) => id))
     const now = performance.now()

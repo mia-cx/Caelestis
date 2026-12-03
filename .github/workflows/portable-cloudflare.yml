@@ -12,8 +12,6 @@ on:
         description: Dedicated test-account token; stack-tests environment takes precedence
         required: false
   workflow_dispatch:
-  schedule:
-    - cron: '47 23 * * *'
 
 permissions:
   contents: read
@@ -24,8 +22,9 @@ concurrency:
 
 jobs:
   cloudflare:
-    # Only main may call this job. Dependabot candidates require explicit SHA approval there.
-    if: github.ref == 'refs/heads/main'
+    # Only main and the release pull request may call this job. Dependabot candidates require
+    # explicit SHA approval on main.
+    if: github.ref == 'refs/heads/main' || github.head_ref == 'changeset-release/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: stack-tests

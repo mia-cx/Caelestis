@@ -56,7 +56,7 @@ In **Colours**, toggle palette swatches to show or hide those colours in the ove
 
 ![Wplace's picker used on a template strawberry, with the template's orange selected in the palette.](images/painting/native-colour-pick.png)
 
-After the camera moves, move the mouse to update the paint target before using Space. The countdown above Wplace's paint button shows when your charges will be full.
+After a flight or jump, Wplace paints where the mouse last moved until you move it again, unless [**Update cursor after flying**](Settings-and-shortcuts#dangerous-settings) is on. The countdown above Wplace's paint button shows when your charges will be full.
 
 ![Full in 41:39:54 shown above Wplace's Paint button.](images/painting/charge-countdown.png)
 
@@ -91,8 +91,4 @@ Markers keep the same size on screen as you zoom. These two views show the same 
 
 ## Keyboard controls
 
-Press `Shift+/` to open the keyboard reference. It shows your current bindings for colour navigation, paint drafts, map peeking, overlay visibility, and opacity.
-
-![The keyboard reference with the current bindings.](images/settings/shortcut-reference.png)
-
-Change bindings in [Settings and shortcuts](Settings-and-shortcuts#keyboard-shortcuts). The colour cycling keys and keyboard draft submission have separate [Dangerous settings](Settings-and-shortcuts#dangerous-settings).
+To look up or change a key for painting, peeking at the map or hiding an overlay, see [Keyboard shortcuts](Settings-and-shortcuts#keyboard-shortcuts). The colour cycling keys and keyboard draft submission have separate [Dangerous settings](Settings-and-shortcuts#dangerous-settings).

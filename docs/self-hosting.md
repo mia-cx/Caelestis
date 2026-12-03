@@ -55,16 +55,16 @@ and its Queue consumer renders one per invocation. Create the queue named in
 `apps/backend/wrangler.self-hosted.example.toml` before the first deploy. Renders need up to five minutes of CPU,
 so this requires the Workers Paid plan.
 
-To pin a published Bun backend in Compose, set these references in `.env`:
+Compose runs the `latest` Bun backend by default. To pin a server release instead, set these references in `.env`:
 
 ```dotenv
 CAELESTIS_BACKEND_IMAGE=miacx/caelestis-backend:backend-1.2.3-frontend-4.5.6
 CAELESTIS_FRONTEND_IMAGE=miacx/caelestis-frontend:backend-1.2.3-frontend-4.5.6
 ```
 
-Run `docker compose pull`, then `docker compose up -d --no-build --wait` with your usual stack files.
-For a local Bun build, use `docker build --target backend-bun -t miacx/caelestis-backend:local .`,
-then start Compose with `--no-build`. The existing `backend` Docker target builds Node.
+Run `docker compose pull`, then `docker compose up -d --wait` with your usual stack files.
+For a local Bun build, use `docker build --target backend-bun -t miacx/caelestis-backend:local .`
+and set `CAELESTIS_BACKEND_IMAGE` to that tag. The `backend` Docker target builds Node.
 The Bun image aliases `node` to Bun, so existing migration, health-check, and S3 initialization commands use the selected runtime.
 
 Published Helm charts pin the default Bun backend and Node frontend digests. To select Node, override
@@ -92,24 +92,32 @@ For Compose, copy the example environment. Set different private `ADMIN_TOKEN` a
 ```sh
 cp .env.example .env
 # Edit .env. Generate each token separately with: openssl rand -hex 32
-docker compose up --build -d --wait
+docker compose up -d --wait
 ```
+
+Compose pulls the `latest` backend and frontend images. To update, run `docker compose pull`, then `docker compose up -d --wait`.
 
 Compose stores SQLite in its `data` volume and files in its `objects` volume, binding the frontend to localhost:3000.
 The frontend shares only the object volume. It receives no database or administrator credentials.
 `docker compose down` preserves that volume. The `--volumes` option removes its data.
 Set `CAELESTIS_HTTP_PORT` or `CAELESTIS_BIND_ADDRESS` in `.env` to change the host binding.
 The container listens on port 3000 regardless of the host port.
-Set `CAELESTIS_BACKEND_IMAGE` and `CAELESTIS_FRONTEND_IMAGE` to published references, then use `docker compose pull` and `docker compose up -d --no-build --wait`.
+Set `CAELESTIS_BACKEND_IMAGE` and `CAELESTIS_FRONTEND_IMAGE` to pin other published references.
 Other adapter settings in `.env` follow the configuration table below. Mount certificate files separately when using a private PostgreSQL CA.
 
-Build from a checkout with Docker:
+Build from a checkout with Docker, then point `.env` at the local tags:
 
 ```sh
 docker build --target backend --build-arg CAELESTIS_BUILD_ID="$(git rev-parse HEAD)" -t miacx/caelestis-backend:local .
 docker build --target frontend --build-arg CAELESTIS_BUILD_ID="$(git rev-parse HEAD)" -t miacx/caelestis-frontend:local .
-docker compose up -d --no-build --wait
 ```
+
+```dotenv
+CAELESTIS_BACKEND_IMAGE=miacx/caelestis-backend:local
+CAELESTIS_FRONTEND_IMAGE=miacx/caelestis-frontend:local
+```
+
+Then run `docker compose up -d --wait`.
 
 Create `.env` with a private `ADMIN_TOKEN`, `SERVER_NAME`, and the current `SEASON`.
 Generate the admin token with `openssl rand -hex 32`. Keep the file private and outside Git.
@@ -166,11 +174,11 @@ Run these commands from the repository root. Set the required passwords in `.env
 | MariaDB + local S3 | `-f compose.yaml -f deploy/compose/mariadb.yaml -f deploy/compose/s3.yaml` | Both passwords |
 | Existing CNPG + filesystem | `-f compose.yaml -f deploy/compose/cnpg.yaml` | `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PG_TLS_CA_FILE` |
 
-Append `up --build -d --wait` to start. Use the same `-f` options for subsequent commands, including `down`.
+Append `up -d --wait` to start. Use the same `-f` options for subsequent commands, including `down`.
 For example:
 
 ```sh
-docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml up --build -d --wait
+docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml up -d --wait
 ```
 
 The S3 example provisions a dedicated local [RustFS](https://github.com/rustfs/rustfs) bucket. It uses its root credentials for convenience in this local stack.
@@ -227,9 +235,9 @@ COMPOSE_PROJECT_NAME=caelestis-local
 COMPOSE_FILE=compose.yaml:deploy/compose/postgres.yaml:deploy/compose/s3.yaml:deploy/compose/cloudflared.yaml
 ```
 
-1. Run `docker compose up --build -d --wait`.
+1. Run `docker compose up -d --wait`.
 2. Run `docker compose logs cloudflared` and copy the `https://….trycloudflare.com` URL.
-3. Set `ORIGIN` to that URL in `.env`, then run `docker compose up -d --no-deps frontend`.
+3. Set `ORIGIN` to that URL in `.env`, then run `docker compose up -d --no-deps --pull never frontend`, which restarts it on the image it already has.
 4. Open that URL. Connect the userscript to the same URL with `/backend` appended, using a token from this test server.
 
 The URL changes when the tunnel restarts. Repeat steps 2 and 3 after that happens.
@@ -295,6 +303,8 @@ Use a direct connection to one writable primary. MySQL and PlanetScale are separ
 | `SEASON` | `0` | Current canvas season |
 | `ADMIN_TOKEN` | unset | Bootstrap administrator credential |
 | `OPEN_ACCESS` | `false` | Existing open-access mode; booleans must be `true` or `false` |
+| `EVENT_SERVER` | `false` | Set `true` to serve Wplace event tools, such as capture runs for Territory Weekend |
+| `CLIENT_IP_HEADER` | unset on Node, `cf-connecting-ip` on Workers | Header your trusted proxy sets to the client's IP, for [linked accounts](#linked-accounts). For `x-forwarded-for`, the server reads the last entry |
 | `CAELESTIS_READ_TOKEN` | required for separate containers | Shared private read-only credential, distinct from `ADMIN_TOKEN` |
 | `BASE_PATH` | `/backend` | Backend mount; `/backend` remains a compatibility alias |
 | `TILE_BLOB_GC_MODE` | `dry-run` | Set `delete` to enable deletion of unreferenced tile blobs |
@@ -329,6 +339,27 @@ Public `GET` and `HEAD` requests use `/v1/server/assets/logo` and `/v1/server/as
 Append `?v=<etag>` from `/v1/server` or `/v1/manifest` for immutable caching of the current image.
 Without a matching version, clients revalidate using the response ETag.
 Branding settings and images persist in the configured database and blob store.
+
+## Linked accounts
+
+Each presence connection records, per Wplace account and per browser and network: the display name,
+the browser's hashed client id, an HMAC-SHA256 of the client IP, `User-Agent`, `Accept-Language`,
+`Sec-CH-UA`, `Sec-CH-UA-Platform`, `Sec-CH-UA-Mobile`, first and last seen, and a connection count.
+The HMAC key is a random secret the server creates on first use and keeps in its database, so the
+stored hash can't be turned back into an IP without it. The raw IP is never stored.
+Rows unseen for 30 days are deleted by the periodic `gc` job. Neither table is included in
+[server archives](server-archives.md).
+
+`GET /v1/admin/accounts` with an admin token returns every account's devices and the browsers,
+networks and machine descriptions two or more accounts share. The dashboard shows it at
+`/admin/accounts`.
+
+Workers read the client IP from `CF-Connecting-IP`, which Cloudflare's edge sets. Node records no IP
+until `CLIENT_IP_HEADER` names a header your reverse proxy sets and overwrites, such as
+`x-forwarded-for` behind Traefik or nginx, or `cf-connecting-ip` behind a Cloudflare proxy. Never name
+a header the proxy passes through from the client unchanged: the client could then choose its IP.
+If every account shows the same network, the proxy itself sees one address, for example a Kubernetes
+load balancer with `externalTrafficPolicy: Cluster`.
 
 ## Template sources
 

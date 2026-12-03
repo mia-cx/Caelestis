@@ -44,6 +44,20 @@ export interface ServerInfo {
   readonly liveTileOffers?: 1
   /** Present when `/telemetry/presence` accepts the live painter presence protocol. */
   readonly presence?: 1
+  /**
+   * Present on an event server (`EVENT_SERVER=true`), whose presence rooms run capture runs for
+   * Wplace's territory event; see `isEventServer`.
+   */
+  readonly capture?: 1
+  /**
+   * On an event server, the most painters a capture lobby plans for. Missing on a server before
+   * backend 1.9, which plans for 16.
+   */
+  readonly capturePainters?: number
+  /** On an event server, present when a host can open a private lobby (`CaptureRun.code`). */
+  readonly capturePrivate?: 1
+  /** Present when an administrator can ban a painter from the whole server, not only the room. */
+  readonly presenceServerBans?: 1
   /** Accepts bounded paint-part transfers on live protocol v2. */
   readonly livePaintParts?: 1
   /** Canonical `https://discord.gg/<code>` the public home page offers as a join action. */
@@ -152,3 +166,10 @@ export const templatesInFolderSubtree = <T extends { readonly nodeId: string | n
   }
   return templates.filter((template) => template.nodeId !== null && within.has(template.nodeId))
 }
+
+/**
+ * Whether a server is an event server: it runs capture runs, shares presence within each event
+ * team only, and takes no claims.
+ */
+export const isEventServer = (info: Pick<ServerInfo, 'capture'> | null | undefined): boolean =>
+  info?.capture === 1
