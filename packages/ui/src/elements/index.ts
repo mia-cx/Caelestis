@@ -7,6 +7,7 @@ import OverlayControlsElement from './OverlayControls.element.svelte'
 import PainterMenuElement from './PainterMenu.element.svelte'
 import PaletteProgressElement from './PaletteProgress.element.svelte'
 import PanelElement from './Panel.element.svelte'
+import PixelPresetElement from './PixelPreset.element.svelte'
 import RailControlElement from './RailControl.element.svelte'
 import type { CaelestisElement, CaelestisIntent, CaelestisTag } from './registry.js'
 import ServerDetailsElement from './ServerDetails.element.svelte'
@@ -55,6 +56,7 @@ const ELEMENTS: Readonly<Record<CaelestisTag, { readonly element?: typeof HTMLEl
   'caelestis-painter-menu': PainterMenuElement,
   'caelestis-palette-progress': PaletteProgressElement,
   'caelestis-panel': PanelElement,
+  'caelestis-pixel-preset': PixelPresetElement,
   'caelestis-rail-control': RailControlElement,
   'caelestis-server-details': ServerDetailsElement,
   'caelestis-shortcut-help': ShortcutHelpElement,

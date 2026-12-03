@@ -1,3 +1,4 @@
+import type { AppearanceEditorIntent, AppearancePresetModel } from '../appearance/model.js'
 import type { BackfillIntent, BackfillModel } from '../backfill/model.js'
 import type { CaptureRunIntent, CaptureRunModel } from '../capture/model.js'
 import type { ClaimModeIntent, ClaimModeModel } from '../claim/model.js'
@@ -37,6 +38,10 @@ export interface CaelestisElementTable {
   }
   'caelestis-palette-progress': { props: { model: PaletteProgressModel }; intent: never }
   'caelestis-panel': { props: { model: PanelModel }; intent: PanelIntent }
+  'caelestis-pixel-preset': {
+    props: { model: AppearancePresetModel }
+    intent: Extract<AppearanceEditorIntent, { type: 'pixel-preset' }>
+  }
   'caelestis-rail-control': { props: { model: RailControlModel }; intent: never }
   'caelestis-server-details': { props: { model: ServerDetailsModel }; intent: ServerDetailsIntent }
   'caelestis-shortcut-help': { props: { model: ShortcutHelpModel }; intent: ShortcutHelpIntent }
