@@ -57,6 +57,10 @@
   },
   "overrides": [
     {
+      "includes": ["apps/docs/vault/images/install/banner-firefox-add-ons.svg"],
+      "linter": { "rules": { "a11y": { "noSvgWithoutTitle": "off" } } }
+    },
+    {
       "includes": [
         "scripts/stack-tests/**",
         "scripts/runtime-benchmark/**",

@@ -11,7 +11,8 @@ import type { IconName } from '../foundations/icons.svelte.js'
  *
  * Claim mode is a tool drawer on the left and a cancel-or-confirm bar at the top. Capture mode is
  * the same editor selecting committed art to download or add as a template instead of claiming
- * it. Update mode selects the parts of an existing template to replace with committed art.
+ * it. Update mode selects the parts of an existing template to replace with committed art. Wall
+ * mode draws a capture lobby's wall for its host to lock in.
  */
 
 /** The tools of claim mode, in drawer order. */
@@ -254,7 +255,7 @@ export const clampClaimOption = (option: ClaimOption, of: ClaimTool, value: numb
   return Math.min(max, Math.max(min, Math.round(value)))
 }
 
-export type ClaimPurpose = 'claim' | 'capture' | 'update'
+export type ClaimPurpose = 'claim' | 'capture' | 'update' | 'wall'
 
 /** The line under the bar when nothing more pressing is said. */
 export const claimModeHint = (purpose: ClaimPurpose, items: number, of: ClaimTool): string => {
@@ -262,11 +263,13 @@ export const claimModeHint = (purpose: ClaimPurpose, items: number, of: ClaimToo
     return 'Draw around the art to capture. Enter adds it as a template.'
   if (purpose === 'update' && items === 0)
     return 'Draw around the parts to take from the canvas. Enter updates the template.'
+  if (purpose === 'wall' && items === 0)
+    return 'Draw a wall out from your territory. Enter uses it.'
   return claimToolEntry(of).hint
 }
 
-/** What capture or update mode does with the selected art. */
-export type CaptureAction = 'download' | 'template' | 'update'
+/** What capture, update or wall mode does with the selection. */
+export type CaptureAction = 'download' | 'template' | 'update' | 'wall'
 
 /** Values of the options the tool in hand takes; only those are set. */
 export type ClaimToolOptions = Partial<Record<ClaimOption, number>>
@@ -301,3 +304,5 @@ export type ClaimModeIntent =
   | { readonly type: 'confirm' }
   | { readonly type: 'capture'; readonly action: CaptureAction }
   | { readonly type: 'cancel' }
+  /** Wall mode: drop the whole drawn wall, the one the proposals offer too, and close. */
+  | { readonly type: 'remove-wall' }

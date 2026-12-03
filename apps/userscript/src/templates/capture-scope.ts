@@ -14,6 +14,7 @@ import {
   type PlacedTemplate,
   wrapsX,
 } from './catalog.js'
+import { uncovered } from './occlusion.js'
 import { horizontalSpans } from './placement.js'
 import { serverNodesRevision } from './server-nodes.js'
 import { type TemplateTileKey, templatePrefix, tileOf } from './template-tile.js'
@@ -27,8 +28,9 @@ import { type TemplateTileKey, templatePrefix, tileOf } from './template-tile.js
 const isWorldTemplate = (template: PlacedTemplate): boolean =>
   !isTemplateDraft(template) && sameTemplateSurface(template.surface, WORLD_TEMPLATE_SURFACE)
 
+/** World templates as mismatch work counts them: only the top one where they overlap. */
 export const worldTemplates = (): readonly PlacedTemplate[] =>
-  displayTemplates().filter(isWorldTemplate)
+  uncovered(displayTemplates()).filter(isWorldTemplate)
 
 /** Hidden local-template tiles whose pixels were explicitly requested by a progress consumer. */
 const pendingProgressPixels = new Set<TemplateTileKey>()

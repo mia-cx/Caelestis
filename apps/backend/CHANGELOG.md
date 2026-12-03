@@ -1,5 +1,202 @@
 # @caelestis/backend
 
+## 1.14.0
+
+### Minor Changes
+
+- 3eeb3b5: A new version of a server template can be any size, so artwork can grow or shrink at its edges, and Replace offers every Local template on the same surface.
+
+### Patch Changes
+
+- 815c64e: Server templates with a transparent edge can be moved and copied again, instead of every Apply being refused.
+
+## 1.13.0
+
+### Minor Changes
+
+- b90fc3f: On an event server, painters see the viewports and drafts of every team, not only their own; members of a private lobby still see only each other.
+
+## 1.12.0
+
+### Minor Changes
+
+- e2cfd03: Administrators can open Linked accounts on the dashboard to see which Wplace accounts connected from the same browser, network or machine in the last 30 days.
+- b5c74b2: An administrator can ban a painter from the event or from the whole server, which keeps them off every canvas, season and live update, and the Banned list shows each ban's scope.
+
+### Patch Changes
+
+- b5c74b2: Banning a painter whose connection predates the last deploy no longer disconnects other painters connected since before it.
+
+## 1.11.1
+
+### Patch Changes
+
+- f78157a: A host can lock in a wall however many painters are in the lobby, and start the countdown once every pixel is drafted.
+
+## 1.11.0
+
+### Minor Changes
+
+- 9e6ac71: An administrator can ban a painter from the Painters drawer, which keeps their Wplace account and their browser off the server's presence until they unban them.
+- c3794d6: A host can open a private capture lobby that only people with its code can join, and whose members' viewports and drafts only the others in it see.
+
+## 1.10.0
+
+### Minor Changes
+
+- 9a84aad: The capture lobby host can cancel a countdown, which takes the lobby back to before Start with its wall, drafts and Ready kept.
+- 2851a07: A capture lobby's bar shows what its locked wall gains from Lock in through the countdown and after it.
+
+## 1.9.0
+
+### Minor Changes
+
+- 889c94c: Capture lobbies plan walls for up to 64 painters and take drawn walls of up to 8,192 pixels, and Caelestis 1.9.1 or older sees only lobbies within its old bounds.
+
+## 1.8.0
+
+### Minor Changes
+
+- 44a185a: Capture lobby hosts can **Start without a shape** for moves the planner doesn't make, such as a slide: painters go in steps by how far their drafts are from the team's territory.
+
+### Patch Changes
+
+- 44a185a: Start countdown opens once painters with a slot have drafted every pixel of the wall between them, even when someone left their place.
+- da40135: Docker Compose runs the published `latest` images, so `docker compose pull` and `docker compose up -d` update a self-hosted server.
+
+## 1.7.10
+
+### Patch Changes
+
+- a13771c: Event servers lock in a drawn capture wall that touches the team's territory at one end, and time its legs one step apart.
+
+## 1.7.9
+
+### Patch Changes
+
+- 1e4db9b: Event servers keep each capture lobby's anchor inset, and changing it after Lock in goes back to choosing a wall.
+
+## 1.7.8
+
+### Patch Changes
+
+- e384d04: Event servers no longer log `capture-slot` lines.
+- d1a596e: Added anonymised usage metrics like "unique user count".
+
+## 1.7.7
+
+### Patch Changes
+
+- 3120d25: Event servers keep each session's latest latency to Wplace, so a lobby's host can order its painters by it.
+
+## 1.7.6
+
+### Patch Changes
+
+- 972cb8b: After a lock-in, a capture lobby's host or an administrator can switch a waiting painter into any place, an empty one too, without cutting the wall again.
+- 972cb8b: An administrator painting in a capture lobby can take host.
+
+## 1.7.5
+
+### Patch Changes
+
+- 0fd8ace: Painters can watch a capture lobby without painting in it, and its host or an administrator can kick a member, move them to watching, or make them host.
+
+## 1.7.4
+
+### Patch Changes
+
+- 1374965: Capture lobby painters can press Ready, and a host can turn on Wait for Ready so Start countdown waits for everyone.
+- 1374965: Start countdown unlocks once every pixel of the capture wall is drafted, whoever drafted it.
+
+## 1.7.3
+
+### Patch Changes
+
+- db1828d: Only Lock in hands out capture legs, so a painter joining or leaving afterwards no longer re-cuts everyone's legs and wipes their drafts.
+
+## 1.7.2
+
+### Patch Changes
+
+- 876c53a: Event servers log each painter's latency to Wplace every few minutes, including how long their Paint clicks take to reach it, without a capture.
+
+## 1.7.1
+
+### Patch Changes
+
+- 4068793: A painter who reconnects keeps their place in a capture lobby, and joining again from a new tab never lists them twice.
+
+## 1.7.0
+
+### Minor Changes
+
+- d15b173: Anyone who can paint opens and hosts a capture lobby, the largest lobbies list first, and event-runner tokens are no longer offered.
+
+## 1.6.0
+
+### Minor Changes
+
+- 697154e: Runners can give a capture lobby's closing leg, and the captured area it brings, to another member.
+- a1d57a0: Runners set how long a capture lobby counts down, and New lobby opens with the settings they last chose.
+- 0cd54c9: On an event server, admins see painters from every team, and Nearby painters shows each painter's team.
+
+### Patch Changes
+
+- cdbb70e: Leg pixels your team already holds count as drafted, so a leg over painted ground no longer holds up the countdown.
+- 6739895: Runners can plan the next shape in the same lobby once a capture has finished.
+- d5c32ce: Event servers log how each capture slot landed, including the painter's latency to Wplace.
+
+## 1.5.0
+
+### Minor Changes
+
+- 3aa72ce: Up to half a capture lobby can guard anchors, and runners can cut the wall into the fewest legs with the other painters in reserve.
+- ac6866a: Capture runs gather in lobbies that propose walls on their own and cut the locked-in wall into one leg per painter.
+
+## 1.4.0
+
+### Minor Changes
+
+- 838ba63: A capture run's stagger now goes down to 100 ms, as tight as painters clicking by hand can time it.
+
+### Patch Changes
+
+- 990bd25: Event servers let any token connect from any team again, routing each session by the team it reports, so one shared token works for painters on every team.
+
+## 1.3.0
+
+### Minor Changes
+
+- 9859888: The administrator who opens a capture run paints its closing line when they join, so the captured area is theirs.
+- 9859888: Go waits until every painter in a capture run has drafted their whole line.
+- 9859888: Administrators set the stagger between capture steps when they open a run, from 200 ms to 2 s.
+- 70050d6: Event servers bind each token to the first event team it is used with, so a session that claims another team sees nothing, and the capture card says which team the token is for.
+
+### Patch Changes
+
+- 705fdc2: Server images upgrade PAM past CVE-2025-6020, so they pass the release's vulnerability scan and publish.
+
+## 1.2.1
+
+### Patch Changes
+
+- 658019a: The server release publishes its container images again, so self-hosted and Helm deployments can run this version.
+
+## 1.2.0
+
+### Minor Changes
+
+- 5e72766: Presence rooms hold capture runs: an administrator opens one with a group size, painters join, and the server times every painter's slot for the territory event and answers clock syncs.
+- 5e72766: Capture runs run only on event servers: set `EVENT_SERVER=true`, or `server.eventServer` in the Helm chart, to serve them and advertise them to the userscript.
+- 5e72766: A capture run is for the opening administrator's event team: only that team's painters can join it, and every member sees the wall in that team's colours.
+- 83608d0: Event-runner tokens run capture runs without admin rights, and each one is minted as a one-use invite that its holder trades for a token of their own.
+- 5a27995: Event servers keep each event team to itself: painters see only their own team's viewports, drafts and capture run, each team runs its own capture, and claims are off.
+
+### Patch Changes
+
+- e270bfd: On an event server, the presence room keeps peers' viewports and drafts on time with up to 2,048 painters: a presence tick takes about a third as long, so it no longer overruns its 300 ms window.
+
 ## 1.1.1
 
 ### Patch Changes

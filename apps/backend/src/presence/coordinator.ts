@@ -1,5 +1,9 @@
 import {
+  CAPTURE_RTT_GAP_MS,
+  type CaptureRun,
   decodePresenceDraftMask,
+  LATENCY_FRESH_MS,
+  LATENCY_REPORT_GAP_MS,
   MAX_PRESENCE_MASK_BITS,
   MAX_PRESENCE_MESSAGE_CODE_UNITS,
   MAX_PRESENCE_MESSAGES_PER_SECOND,
@@ -10,6 +14,8 @@ import {
   PRESENCE_PROTOCOL_V1,
   PRESENCE_STALE_MS,
   PRESENCE_TICK_MS,
+  type PresenceBan,
+  type PresenceBanScope,
   type PresenceDraft,
   type PresencePeer,
   type PresenceRect,
@@ -21,18 +27,43 @@ import {
   rectCentreDistance,
   rectsIntersect,
   sameRect,
+  satisfiesScope,
+  type TerritoryTeam,
+  uuidV7,
+  type WplaceUserId,
 } from '@caelestis/shared'
 import { PresenceClientEvent } from '@caelestis/wire-schema'
 import { Schema } from 'effect'
 import type { AccessTokenStore } from '../auth/store.js'
+import { hashToken } from '../auth/tokens.js'
 import { createLiveSessionFence, type LiveHost, type LiveSocket } from '../live/session.js'
 import type { IngestTimingSnapshot, IngestTimings } from '../metrics/ingest-timing.js'
 import { ownedRegionIds, type RegionOwner, type RegionStore } from '../work/region-store.js'
+import {
+  BANNED_CLOSE,
+  BANNED_REASON,
+  browserHashes,
+  type PresenceBanStore,
+  type StoredPresenceBan,
+} from './ban-store.js'
+import {
+  applyCaptureEvent,
+  type CaptureSeatOwner,
+  captureStartLog,
+  connectedCaptures,
+  leaveCaptures,
+  newlyStarted,
+  privateCaptureSessions,
+  reseatCaptures,
+  sentCaptures,
+} from './capture.js'
 import { presenceRectWithinSurface } from './geometry.js'
 import { PeerGrid } from './peer-grid.js'
-import type { PresenceConnection, PresenceRoomId } from './port.js'
+import type { PresenceConnection, PresenceRoomId, ServerBanRoutes } from './port.js'
 
-interface Attachment extends PresenceConnection {
+interface Attachment extends Omit<PresenceConnection, 'browserHash'> {
+  /** Absent on a socket attached before browser hashes, which hibernation can keep past a deploy. */
+  readonly browserHash?: string
   readonly sessionId: string
   readonly viewport: PresenceRect | null
   readonly draftRect: PresenceRect | null
@@ -41,9 +72,32 @@ interface Attachment extends PresenceConnection {
   // a 128-character name and all connection fields, the attachment stays below 2,048 bytes.
   // Optional for sockets attached before quick claims were introduced.
   readonly quickClaims?: readonly (readonly [number, number, number, number])[]
+  /**
+   * The draft's rect and pixel count when the session left a private lobby, which stays out of
+   * everyone's view: the tab sending it again, as its heartbeat does, shares nothing until it
+   * sends another. Kept here, not in process memory, so it outlasts hibernation.
+   */
+  readonly withheld?: readonly [number, number, number, number, number] | undefined
   readonly lastSeenAt: number
   readonly closed?: boolean
   readonly renewedAt?: number
+  /** On an event server, the event team the session last reported. */
+  readonly team?: TerritoryTeam
+  /** The session's tab has a capture lobby Ready button, as it said with its team. */
+  readonly captureReady?: true
+  /** The session's tab reads a spur, as it said with its team. */
+  readonly captureSpur?: true
+  /** The session's tab reads a countdown's steps, as it said with its team. */
+  readonly captureSteps?: true
+  /** The session's tab reads lobbies past 16 painters, as it said with its team. */
+  readonly captureWide?: true
+  /**
+   * On an event server, the round trip to Wplace the session last sent (`capture-rtt`) and when it
+   * arrived, for ordering a lobby by latency while it is fresh (`LATENCY_FRESH_MS`). Kept on the
+   * socket only, never sent to anyone.
+   */
+  readonly wplaceRttMs?: number
+  readonly wplaceRttAt?: number
 }
 
 /**
@@ -75,6 +129,7 @@ const attachmentOf = (socket: LiveSocket): Attachment | null => {
 /** What this process remembers about one session. Hibernation forgets it; recovery rebuilds it. */
 interface SessionState {
   mask?: string | undefined
+
   /** When its recent messages arrived, for the per-second limit. */
   rate: number[]
   /** The peers it was last sent, or undefined until it is owed a ready event. */
@@ -83,6 +138,10 @@ interface SessionState {
   onlineSent?: number
   /** The region version and owned ids it was last sent. */
   claimsSent?: { readonly version: number; readonly owned: string }
+  /** When its last latency report was logged. */
+  latencyAt?: number
+  /** When its last `capture-rtt` was kept. */
+  rttAt?: number
 }
 
 /** An open socket with the attachment read once for the operation at hand. */
@@ -92,6 +151,93 @@ interface LiveSession {
 }
 
 const CLAIM_RENEW_INTERVAL_MS = 60 * 60 * 1_000
+/**
+ * Storage key of one team's capture lobbies in the room, so they survive hibernation. Single runs
+ * stored under `capture-run:<team>` before lobbies are never read.
+ */
+const captureKey = (team: TerritoryTeam): string => `capture-runs:${team}`
+
+/**
+ * Storage keys of an event server's usage counts: the room's own salt, the totals, and one record
+ * per painter under a salted hash of their Wplace id, so no id is stored.
+ */
+const USAGE_SALT_KEY = 'usage:salt'
+const USAGE_TOTALS_KEY = 'usage:totals'
+const USAGE_PAINTER_PREFIX = 'usage:painter:'
+/**
+ * A browser whose tab clicked Paint at a slot for its painter, by its connection hash: the token's
+ * hash with the browser's own random id, which no other browser can claim.
+ */
+const autoPaintKey = (clientHash: string): string => `mismatch:client:${clientHash}`
+
+/** How many painters an event server has seen, and how many of them their tab clicked Paint for. */
+interface UsageTotals {
+  readonly painters: number
+  readonly autoPaint: number
+}
+
+/** One painter's usage record: whether their tab ever clicked Paint at a slot for them. */
+interface UsagePainter {
+  readonly autoPaint?: true
+}
+
+/** The room's own (`event`) bans, in the room's storage. Server bans live in SQL. */
+const BANS_KEY = 'bans'
+
+/**
+ * Whether a connection's painter or browser is banned. An administrator's credential never is, so
+ * an administrator can always connect and lift a ban. A socket without a browser hash matches by
+ * its painter alone.
+ */
+const isBanned = (
+  bans: readonly StoredPresenceBan[],
+  {
+    painter,
+    browserHash,
+    credentialScope,
+  }: Pick<Attachment, 'painter' | 'browserHash' | 'credentialScope'>,
+): boolean =>
+  !satisfiesScope(credentialScope, 'admin') &&
+  bans.some(
+    (ban) =>
+      ban.wplaceUserId === painter.wplaceUserId ||
+      (browserHash !== undefined && ban.browsers.includes(browserHash)),
+  )
+
+/** `held`, or a new ban, of `target`'s painter, with `target`'s browser added when it has one. */
+const banOf = (
+  held: StoredPresenceBan | undefined,
+  { painter, browserHash }: Pick<Attachment, 'painter' | 'browserHash'>,
+): StoredPresenceBan => ({
+  wplaceUserId: painter.wplaceUserId,
+  displayName: held?.displayName ?? painter.displayName,
+  at: held?.at ?? Date.now(),
+  browsers: [
+    ...new Set([...(held?.browsers ?? []), ...(browserHash === undefined ? [] : [browserHash])]),
+  ],
+})
+
+/** The list an administrator sees, without the browser hashes. */
+const listed = (bans: readonly StoredPresenceBan[], scope: PresenceBanScope): PresenceBan[] =>
+  bans.map(({ wplaceUserId, displayName, at }) => ({ wplaceUserId, displayName, at, scope }))
+
+/** The first userscript that never clicks Paint at a capture slot. */
+const HAND_PAINT_VERSION = [1, 8, 14] as const
+/** Close code for a session refused as an older client than this server serves. */
+const MISMATCH_CLOSE = 4009
+const MISMATCH_REASON = 'server mismatch'
+
+/** Whether a client's `major.minor.patch` is at least `HAND_PAINT_VERSION`; false when unknown. */
+const handPaints = (version: string | undefined): boolean => {
+  const parts = version?.split('.').map(Number) ?? []
+  for (const [index, least] of HAND_PAINT_VERSION.entries()) {
+    const part = parts[index]
+    if (part === undefined) return false
+    if (part !== least) return part > least
+  }
+  return true
+}
+
 /** The earliest claim expiry. The room's identity is stored beside it but read from the room. */
 interface RegionExpiry extends PresenceRoomId {
   readonly at: number | null
@@ -131,12 +277,26 @@ export class PresenceCoordinator<Client> {
   private regionSnapshot: string | null = null
   private regionVersion = 0
   private timer: ReturnType<typeof setTimeout> | null = null
+  /** When the last tick started, so the next one keeps to the tick interval however long it ran. */
+  private tickStartedAt = Number.NEGATIVE_INFINITY
   private stopped = false
+  /** Per team, lobby changes one at a time, each reading the lobbies the previous one stored. */
+  private readonly captureQueues = new Map<TerritoryTeam, Promise<readonly CaptureRun[]>>()
+  /** Each private lobby member's lobby as the last tick selected peers by (`privateCaptures`). */
+  private privateSeen = new Map<string, string>()
+  /** This room's bans, read once and kept as they are written. */
+  private bans: Promise<readonly StoredPresenceBan[]> | null = null
+  /** This room's record with its status shard, made once per process (`ServerBanRoutes.register`). */
+  private registered: Promise<void> | null = null
+  /** Whether this instance checked its restored sessions against server bans (`resume`). */
+  private resumed = false
+  /** This room's usage salt, read or made once. */
+  private usageSalt: Promise<string> | null = null
 
   constructor(
     private readonly state: PresenceHost<Client>,
     private readonly room: PresenceRoomId,
-    private readonly sql: AccessTokenStore & { readonly regions: RegionStore },
+    private readonly sql: AccessTokenStore & PresenceBanStore & { readonly regions: RegionStore },
     /** This room's own collector, as a Durable Object's isolate gives each room. */
     private readonly timings: IngestTimings,
     /**
@@ -144,6 +304,13 @@ export class PresenceCoordinator<Client> {
      * while it hibernates.
      */
     private readonly routeRevocation: (tokenHash: string) => Promise<void>,
+    /**
+     * Whether this is an event server: it runs capture lobbies per event team and takes no quick
+     * claims.
+     */
+    private readonly eventServer = false,
+    /** How a server ban reaches every room. Without routes, as in tests, the room is alone. */
+    private readonly serverBans?: ServerBanRoutes,
   ) {}
 
   readIngestTimings(reset: boolean): IngestTimingSnapshot {
@@ -157,6 +324,257 @@ export class PresenceCoordinator<Client> {
       this.local.set(sessionId, held)
     }
     return held
+  }
+
+  /** A team's lobbies as last stored, after any change still being applied. */
+  private captureRuns(team: TerritoryTeam): Promise<readonly CaptureRun[]> {
+    let queued = this.captureQueues.get(team)
+    if (queued === undefined) {
+      queued = this.state.storage
+        .get<readonly CaptureRun[]>(captureKey(team))
+        .then((runs) => runs ?? [])
+      this.queueCaptures(team, queued)
+    }
+    return queued
+  }
+
+  /** Make `runs` a team's lobbies; if they fail, as an unread team's do, they're read next time. */
+  private queueCaptures(team: TerritoryTeam, runs: Promise<readonly CaptureRun[]>): void {
+    this.captureQueues.set(team, runs)
+    runs.catch(() => {
+      if (this.captureQueues.get(team) === runs) this.captureQueues.delete(team)
+    })
+  }
+
+  /**
+   * The room's own bans. Bans stored before missing browser hashes were refused may hold an
+   * undefined one, which is dropped here so it never matches a socket without a hash.
+   */
+  private readBans(): Promise<readonly StoredPresenceBan[]> {
+    this.bans ??= this.state.storage
+      .get<readonly StoredPresenceBan[]>(BANS_KEY)
+      .then((bans) =>
+        (bans ?? []).map((ban) => ({ ...ban, browsers: browserHashes(ban.browsers) })),
+      )
+    return this.bans
+  }
+
+  /**
+   * Store the room's bans after `change`, drop every open session they now cover, and tell the
+   * administrators connected. Changes run one after another, each on the last one's list.
+   */
+  private changeBans(
+    change: (bans: readonly StoredPresenceBan[]) => readonly StoredPresenceBan[],
+  ): void {
+    const previous = this.readBans()
+    const next = previous.then(async (bans) => {
+      const updated = change(bans)
+      if (updated === bans) return bans
+      await this.state.storage.put(BANS_KEY, updated)
+      for (const session of this.sessionsOpen())
+        if (isBanned(updated, session.held)) this.close(session.socket, BANNED_CLOSE, BANNED_REASON)
+      await this.sendBans(updated)
+      return updated
+    })
+    // A failed write keeps the list as it was, so the next change starts from what is stored.
+    this.bans = next.catch(() => previous)
+    this.state.waitUntil(next)
+  }
+
+  /**
+   * Store a server ban change, then have every room apply the server's bans. Each room reads them
+   * from SQL, so no room needs this one's view.
+   */
+  private changeServerBans(change: () => Promise<void>): void {
+    this.state.waitUntil(
+      change()
+        .then(() =>
+          this.serverBans === undefined ? this.applyServerBans() : this.serverBans.spread(),
+        )
+        .catch((error) => console.error('presence server ban failed', error)),
+    )
+  }
+
+  /** Record this room with its status shard once, so a server ban reaches it while it hibernates. */
+  private registerRoom(): Promise<void> {
+    if (this.serverBans === undefined) return Promise.resolve()
+    this.registered ??= this.serverBans.register()
+    const registered = this.registered
+    registered.catch(() => {
+      if (this.registered === registered) this.registered = null
+    })
+    return registered
+  }
+
+  /**
+   * Once per instance, on its first connection, message or alarm: record the room, then close the
+   * sessions it restored that a server ban already covers. A room woken after a deploy holds sockets
+   * admitted before rooms were recorded, so no ban reached it until now.
+   */
+  private resume(): void {
+    if (this.resumed || this.serverBans === undefined) return
+    this.resumed = true
+    this.state.waitUntil(
+      this.registerRoom()
+        .then(() => this.applyServerBans())
+        .catch((error) => {
+          this.resumed = false
+          console.error('presence room resume failed', error)
+        }),
+    )
+  }
+
+  /**
+   * Close every session the server's bans now cover, and send its administrators both lists. Fenced
+   * against admission, so a session admitted on the list before the change is closed too.
+   */
+  async applyServerBans(): Promise<void> {
+    const server = await this.sql.listServerBans()
+    await this.sessions.revoke(() => {
+      for (const { socket, held } of this.sessionsOpen())
+        if (isBanned(server, held)) this.close(socket, BANNED_CLOSE, BANNED_REASON)
+    })
+    await this.sendBans(await this.readBans(), server)
+  }
+
+  /** The room's and the server's bans, to every connected administrator, or to `only`. */
+  private async sendBans(
+    room: readonly StoredPresenceBan[],
+    server?: readonly StoredPresenceBan[],
+    only?: LiveSession,
+  ): Promise<void> {
+    const admins = (only === undefined ? this.sessionsOpen() : [only]).filter((session) =>
+      satisfiesScope(session.held.credentialScope, 'admin'),
+    )
+    if (admins.length === 0) return
+    let serverBans = server
+    try {
+      serverBans ??= await this.sql.listServerBans()
+    } catch (error) {
+      // A list without the server's bans would show them lifted; the next change sends both.
+      console.error('presence ban list failed', error)
+      return
+    }
+    const event: PresenceServerEvent = {
+      type: 'presence-bans',
+      bans: [...listed(room, 'event'), ...listed(serverBans, 'server')],
+    }
+    for (const session of admins) this.send(session, event)
+  }
+
+  /**
+   * Every open team's private lobby members, each to their lobby's id (`privateCaptureSessions`).
+   * A team whose lobbies can't be read keeps every session of it to itself until they can.
+   */
+  private async privateCaptures(open: readonly LiveSession[]): Promise<Map<string, string>> {
+    const teams = new Set(open.flatMap(({ held }) => (held.team === undefined ? [] : [held.team])))
+    const read = await Promise.all(
+      [...teams].map((team) =>
+        this.captureRuns(team).then(
+          (runs) => ({ team, runs }),
+          () => ({ team, runs: null }),
+        ),
+      ),
+    )
+    const sessions = privateCaptureSessions(read.flatMap(({ runs }) => runs ?? []))
+    for (const { team, runs } of read)
+      if (runs === null)
+        for (const { held } of open)
+          if (held.team === team) sessions.set(held.sessionId, `unknown:${held.sessionId}`)
+    return sessions
+  }
+
+  /**
+   * Apply one change to a team's lobbies, close those with no connected member, store them, and
+   * send them to that team's sessions if changed.
+   */
+  private updateCapture(
+    team: TerritoryTeam,
+    change: (
+      runs: readonly CaptureRun[],
+      connected: ReadonlyMap<string, CaptureSeatOwner>,
+    ) => readonly CaptureRun[],
+  ): void {
+    const previous = this.captureRuns(team)
+    const next = previous.then(async (runs) => {
+      // Only sessions still on this team count: one that switched team is gone from its lobbies.
+      const readAt = Date.now()
+      const connected = new Map(
+        this.sessionsOpen()
+          .filter(({ held }) => held.team === team)
+          .map(({ held }) => {
+            const { wplaceRttMs, wplaceRttAt = Number.NEGATIVE_INFINITY } = held
+            // A stale round trip orders nothing, as though never measured.
+            const fresh = wplaceRttMs !== undefined && readAt - wplaceRttAt <= LATENCY_FRESH_MS
+            return [
+              held.sessionId,
+              {
+                painter: held.painter.wplaceUserId,
+                client: held.clientHash,
+                readies: held.captureReady === true,
+                spurs: held.captureSpur === true,
+                steps: held.captureSteps === true,
+                wide: held.captureWide === true,
+                ...(fresh ? { wplaceRttMs } : {}),
+              },
+            ]
+          }),
+      )
+      const updated = connectedCaptures(change(runs, connected), connected)
+      if (updated === runs) return runs
+      if (updated.length === 0) await this.state.storage.delete(captureKey(team))
+      else await this.state.storage.put(captureKey(team), updated)
+      for (const run of newlyStarted(runs, updated))
+        console.info(JSON.stringify(captureStartLog(run)))
+      // Whoever joined or left a private lobby is seen by different sessions from now on.
+      const before = privateCaptureSessions(runs)
+      const after = privateCaptureSessions(updated)
+      const moved = [...new Set([...before.keys(), ...after.keys()])].filter(
+        (sessionId) => before.get(sessionId) !== after.get(sessionId),
+      )
+      for (const sessionId of moved) this.dirty.add(sessionId)
+      if (moved.length > 0) this.armTick()
+      // A draft made inside a private lobby stays there: leaving it drops the draft, which the
+      // tab shares again once it changes.
+      const leftPrivate = new Set(moved.filter((sessionId) => before.has(sessionId)))
+      for (const { socket, held } of this.sessionsOpen())
+        if (leftPrivate.has(held.sessionId) && held.draftRect !== null) {
+          const { x, y, w, h } = held.draftRect
+          socket.serializeAttachment({
+            ...held,
+            draftRect: null,
+            draftPixels: 0,
+            withheld: [x, y, w, h, held.draftPixels],
+          } satisfies Attachment)
+          this.localState(held.sessionId).mask = undefined
+        }
+      // One payload per kind of tab and private lobby: those in one also get it.
+      const payloads = new Map<string, string>()
+      const payloadFor = (held: Attachment) => {
+        const wide = held.captureWide === true
+        const key = `${wide}:${after.get(held.sessionId) ?? ''}`
+        let payload = payloads.get(key)
+        if (payload === undefined) {
+          payload = JSON.stringify({
+            type: 'capture-runs',
+            runs: sentCaptures(updated, wide, held.sessionId),
+          } satisfies PresenceServerEvent)
+          payloads.set(key, payload)
+        }
+        return payload
+      }
+      // Recipients are read after the write: a session that switched team meanwhile has already
+      // been sent its new team's lobbies and must not get these.
+      for (const { socket, held } of this.sessionsOpen())
+        if (held.team === team) this.sendEncoded(socket, payloadFor(held))
+      return updated
+    })
+    // A failed write keeps the run as it was, so the next change starts from what is stored.
+    this.queueCaptures(
+      team,
+      next.catch(() => previous),
+    )
+    this.state.waitUntil(next)
   }
 
   stop(): void {
@@ -183,6 +601,7 @@ export class PresenceCoordinator<Client> {
       ...(attachment.publisherId === undefined ? {} : { publisherId: attachment.publisherId }),
       painter: attachment.painter,
       viewport: attachment.viewport,
+      ...(attachment.team === undefined ? {} : { team: attachment.team }),
       ...(attachment.quickClaims?.length
         ? { quickClaims: attachment.quickClaims.map(([x, y, w, h]) => ({ x, y, w, h })) }
         : {}),
@@ -197,13 +616,24 @@ export class PresenceCoordinator<Client> {
     }
   }
 
-  private relevant(subscriber: Attachment, peers: PeerGrid): PresencePeer[] {
+  /**
+   * The nearest `MAX_PRESENCE_PEERS` peers in `peers` that a subscriber's interest area reaches,
+   * nearest first, ties by session ID. A bounded insertion keeps the order a full stable sort
+   * would give without sorting every candidate.
+   */
+  private relevant(
+    subscriber: Attachment,
+    peers: PeerGrid,
+    sees: (peer: PresencePeer) => boolean = () => true,
+  ): PresencePeer[] {
     const viewport = subscriber.viewport
     if (viewport === null) return []
     const interest = padRect(viewport, PRESENCE_INTEREST_PADDING)
-    const candidates: { peer: PresencePeer; distance: number }[] = []
+    const nearest: PresencePeer[] = []
+    const distances: number[] = []
     for (const peer of peers.near(interest)) {
-      if (peer.sessionId === subscriber.sessionId) continue
+      // Only peers the subscriber may see count toward the cap.
+      if (peer.sessionId === subscriber.sessionId || !sees(peer)) continue
       const other = peer.viewport
       const draft = peer.draft?.rect
       const quickClaims = peer.quickClaims ?? []
@@ -213,19 +643,29 @@ export class PresenceCoordinator<Client> {
         !quickClaims.some((rect) => rectsIntersect(interest, rect))
       )
         continue
-      candidates.push({
-        peer,
-        distance: Math.min(
-          other === null ? Number.POSITIVE_INFINITY : rectCentreDistance(viewport, other),
-          draft === undefined ? Number.POSITIVE_INFINITY : rectCentreDistance(viewport, draft),
-          ...quickClaims.map((rect) => rectCentreDistance(viewport, rect)),
-        ),
-      })
+      let distance = other === null ? Number.POSITIVE_INFINITY : rectCentreDistance(viewport, other)
+      if (draft !== undefined) distance = Math.min(distance, rectCentreDistance(viewport, draft))
+      for (const rect of quickClaims)
+        distance = Math.min(distance, rectCentreDistance(viewport, rect))
+      let at = nearest.length
+      while (at > 0) {
+        const gap = distance - (distances[at - 1] ?? 0)
+        if (
+          gap > 0 ||
+          (gap === 0 && peer.sessionId.localeCompare(nearest[at - 1]?.sessionId ?? '') >= 0)
+        )
+          break
+        at--
+      }
+      if (at === MAX_PRESENCE_PEERS) continue
+      nearest.splice(at, 0, peer)
+      distances.splice(at, 0, distance)
+      if (nearest.length > MAX_PRESENCE_PEERS) {
+        nearest.pop()
+        distances.pop()
+      }
     }
-    return candidates
-      .sort((a, b) => a.distance - b.distance || a.peer.sessionId.localeCompare(b.peer.sessionId))
-      .slice(0, MAX_PRESENCE_PEERS)
-      .map(({ peer }) => peer)
+    return nearest
   }
 
   private send({ socket, held }: LiveSession, event: PresenceServerEvent): void {
@@ -266,17 +706,29 @@ export class PresenceCoordinator<Client> {
     }
   }
 
+  /**
+   * Schedule a tick for a change, no sooner than `PRESENCE_TICK_MS` after the last tick started.
+   * Counting from the start keeps a busy room on a 300 ms cadence: the update that arrives
+   * while a tick runs does not add that tick's work to the next interval. A room idle for longer
+   * than the interval ticks at once.
+   */
   private armTick(): void {
     if (this.stopped || this.timer !== null) return
-    this.timer = setTimeout(() => {
-      this.timer = null
-      this.state.waitUntil(this.tick())
-    }, PRESENCE_TICK_MS)
+    this.timer = setTimeout(
+      () => {
+        this.timer = null
+        this.state.waitUntil(this.tick())
+      },
+      Math.min(PRESENCE_TICK_MS, Math.max(0, this.tickStartedAt + PRESENCE_TICK_MS - Date.now())),
+    )
   }
 
   private async armAlarm(open?: readonly LiveSession[]): Promise<void> {
     const alarm = await this.state.storage.getAlarm()
-    const regionExpiry = await this.state.storage.get<RegionExpiry>('region-expiry')
+    // An event server publishes no claims, so their expiry never wakes it.
+    const regionExpiry = this.eventServer
+      ? undefined
+      : await this.state.storage.get<RegionExpiry>('region-expiry')
     let expiresAt = regionExpiry?.at ?? Number.POSITIVE_INFINITY
     for (const { held } of open ?? this.sessionsOpen())
       expiresAt = Math.min(expiresAt, held.lastSeenAt + PRESENCE_STALE_MS)
@@ -290,12 +742,14 @@ export class PresenceCoordinator<Client> {
 
   /** Expire idle sessions after hibernation and schedule the next stale sweep. */
   async alarm(): Promise<void> {
+    this.resume()
     const expiry = await this.state.storage.get<RegionExpiry>('region-expiry')
     if (expiry?.at != null && expiry.at <= Date.now()) await this.publishRegions()
     await this.tick()
   }
 
   private async tick(): Promise<void> {
+    this.tickStartedAt = Date.now()
     const queued = performance.now()
     await this.sessions.revoke(async () =>
       this.timings.timed('presence', 'total', async () => {
@@ -309,16 +763,21 @@ export class PresenceCoordinator<Client> {
         }
         const sent = (sessionId: string) => this.local.get(sessionId)?.sent
         const recovering = open.some(({ held }) => sent(held.sessionId) === undefined)
-        const regions = !recovering
-          ? []
-          : await this.timings.timed('claims', 'list', () =>
-              this.sql.regions.listRegions(this.room.season, this.room.surface),
-            )
+        const regions =
+          !recovering || this.eventServer
+            ? []
+            : await this.timings.timed('claims', 'list', () =>
+                this.sql.regions.listRegions(this.room.season, this.room.surface),
+              )
         // A valid heartbeat/update has kept these sessions alive. Ownership always uses both keys,
         // including for administrators; connecting must never renew another painter's claims.
+        // An event server keeps claims dormant, so it renews none.
         const due = new Set(
           open.filter(
-            ({ held }) => !held.anonymous && now - (held.renewedAt ?? 0) >= CLAIM_RENEW_INTERVAL_MS,
+            ({ held }) =>
+              !this.eventServer &&
+              !held.anonymous &&
+              now - (held.renewedAt ?? 0) >= CLAIM_RENEW_INTERVAL_MS,
           ),
         )
         const renewed: LiveSession[] = []
@@ -344,8 +803,9 @@ export class PresenceCoordinator<Client> {
         // fence. Do not retain it across ticks, where a credential transfer or expiry could
         // invalidate it.
         const owners =
-          renewed.length > 0 ||
-          open.some(({ held }) => !held.anonymous && sent(held.sessionId) === undefined)
+          !this.eventServer &&
+          (renewed.length > 0 ||
+            open.some(({ held }) => !held.anonymous && sent(held.sessionId) === undefined))
             ? await this.timings.timed('claims', 'owners', () =>
                 this.sql.regions.regionOwners(this.room.season, this.room.surface),
               )
@@ -362,11 +822,38 @@ export class PresenceCoordinator<Client> {
         }
         // The reads above let updates and closes land; select from the attachments as they are now.
         if (recovering || due.size > 0) open = this.sessionsOpen()
+        // Each private lobby's members, whose viewports and drafts reach only each other.
+        const privateOf = this.eventServer ? await this.privateCaptures(open) : new Map()
+        // Whoever moved in or out of one since the last tick, as when a team's lobbies can be
+        // read again, is seen by different sessions now.
+        for (const sessionId of new Set([...privateOf.keys(), ...this.privateSeen.keys()]))
+          if (privateOf.get(sessionId) !== this.privateSeen.get(sessionId))
+            this.dirty.add(sessionId)
+        this.privateSeen = privateOf
+        const seen = (subscriber: Attachment) => (peer: PresencePeer) => {
+          const lobby = privateOf.get(peer.sessionId)
+          return lobby === undefined || lobby === privateOf.get(subscriber.sessionId)
+        }
         const dirty = new Set(this.dirty)
         this.dirty.clear()
         const online = open.length
-        // Built on demand: a heartbeat-only tick selects nobody.
-        let peers: PeerGrid | undefined
+        // Everyone sees everyone in the room, teams included. Built on demand: a heartbeat-only
+        // tick selects nobody.
+        let grid: PeerGrid | undefined
+        const gridFor = () => {
+          grid ??= new PeerGrid(open.map(({ held }) => this.peer(held)))
+          return grid
+        }
+        // Each peer is encoded once per tick, however many subscribers its delta reaches.
+        const encoded = new Map<string, string>()
+        const encode = (peer: PresencePeer) => {
+          let json = encoded.get(peer.sessionId)
+          if (json === undefined) {
+            json = JSON.stringify(peer)
+            encoded.set(peer.sessionId, json)
+          }
+          return json
+        }
         for (const session of open) {
           const subscriber = session.held
           const local = this.localState(subscriber.sessionId)
@@ -374,9 +861,8 @@ export class PresenceCoordinator<Client> {
           // Heartbeats only refresh liveness. Recovery, membership changes and dirty peer state
           // still recompute every recipient so moving viewports can discover previously unseen peers.
           if (previous !== undefined && dirty.size === 0 && local.onlineSent === online) continue
-          peers ??= new PeerGrid(open.map(({ held }) => this.peer(held)))
           const started = performance.now()
-          const relevant = this.relevant(subscriber, peers)
+          const relevant = this.relevant(subscriber, gridFor(), seen(subscriber))
           this.timings.record('presence', 'select', performance.now() - started)
           const next = new Set(relevant.map((peer) => peer.sessionId))
           local.sent = next
@@ -399,8 +885,12 @@ export class PresenceCoordinator<Client> {
           const remove = [...previous].filter((id) => !next.has(id))
           const onlineChanged = local.onlineSent !== online
           local.onlineSent = online
-          if (upsert.length || remove.length || onlineChanged)
-            this.send(session, { type: 'presence-delta', online, upsert, remove })
+          if (!upsert.length && !remove.length && !onlineChanged) continue
+          const encoding = performance.now()
+          // The bytes JSON.stringify gives the whole event, with every peer encoded only once.
+          const payload = `{"type":"presence-delta","online":${online},"upsert":[${upsert.map(encode).join(',')}],"remove":${JSON.stringify(remove)}}`
+          this.timings.record('presence', 'serialize', performance.now() - encoding)
+          this.sendEncoded(session.socket, payload)
         }
         await this.armAlarm(open)
       }),
@@ -414,6 +904,78 @@ export class PresenceCoordinator<Client> {
     this.local.delete(attachment.sessionId)
     this.dirty.add(attachment.sessionId)
     this.armTick()
+    if (attachment.team !== undefined) this.leaveCaptures(attachment.team, attachment.sessionId)
+  }
+
+  /**
+   * Take a closed or departed session out of its team's lobbies, unless its countdown holds it
+   * there. A replacement already connected from the same browser takes its place first, so a
+   * socket that closes after its painter reconnected never costs them the place.
+   */
+  private leaveCaptures(team: TerritoryTeam, sessionId: string): void {
+    this.updateCapture(team, (runs, connected) => {
+      const handed = reseatCaptures(runs, connected)
+      return leaveCaptures(handed, sessionId, Date.now()) ?? handed
+    })
+  }
+
+  /** This painter's usage key: a hash of their Wplace id with this room's own salt. */
+  private async usageKey(painter: WplaceUserId): Promise<string> {
+    this.usageSalt ??= this.state.storage.transaction(async (storage) => {
+      const stored = await storage.get<string>(USAGE_SALT_KEY)
+      if (stored !== undefined) return stored
+      const salt = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+        byte.toString(16).padStart(2, '0'),
+      ).join('')
+      await storage.put(USAGE_SALT_KEY, salt)
+      return salt
+    })
+    return `${USAGE_PAINTER_PREFIX}${await hashToken(`${await this.usageSalt}\u0000${painter}`)}`
+  }
+
+  /**
+   * Count a painter once, and with `autoPaint` among those whose tab clicked Paint at a slot for
+   * them; their record as it now stands. Logs the totals whenever they change.
+   */
+  private async countPainter(painter: WplaceUserId, autoPaint = false): Promise<UsagePainter> {
+    const key = await this.usageKey(painter)
+    const { record, totals } = await this.state.storage.transaction(async (storage) => {
+      const before = await storage.get<UsagePainter>(key)
+      const flagged = autoPaint && before?.autoPaint !== true
+      if (before !== undefined && !flagged) return { record: before, totals: null }
+      const was = (await storage.get<UsageTotals>(USAGE_TOTALS_KEY)) ?? {
+        painters: 0,
+        autoPaint: 0,
+      }
+      const totals: UsageTotals = {
+        painters: was.painters + (before === undefined ? 1 : 0),
+        autoPaint: was.autoPaint + (flagged ? 1 : 0),
+      }
+      const record: UsagePainter = autoPaint || before?.autoPaint ? { autoPaint: true } : {}
+      await storage.put(key, record)
+      await storage.put(USAGE_TOTALS_KEY, totals)
+      return { record, totals }
+    })
+    if (totals !== null) console.info(JSON.stringify({ event: 'caelestis-usage', ...totals }))
+    return record
+  }
+
+  /**
+   * A tab clicked Paint at a slot for its painter: record it, and close each of that browser's and
+   * that painter's sessions on a client that could, which takes them out of their lobbies. Both are
+   * refused on such a client until they update, so reconnecting the server under a new browser id
+   * changes nothing. The painter's id is only the client's claim, so someone naming another painter
+   * can at most make that painter update, which costs them nothing they should keep.
+   */
+  private async refuseAutoPaint({ painter, clientHash }: Attachment): Promise<void> {
+    await this.state.storage.put(autoPaintKey(clientHash), true)
+    await this.countPainter(painter.wplaceUserId, true)
+    for (const { socket, held } of this.sessionsOpen()) {
+      const same =
+        held.clientHash === clientHash || held.painter.wplaceUserId === painter.wplaceUserId
+      if (same && !handPaints(held.clientVersion))
+        this.close(socket, MISMATCH_CLOSE, MISMATCH_REASON)
+    }
   }
 
   private close(socket: LiveSocket, code: number, reason: string): void {
@@ -430,7 +992,10 @@ export class PresenceCoordinator<Client> {
     const { season, surface, painter, tokenHash, clientHash, credentialScope, anonymous } =
       connection
     let capacity = false
+    let mismatch = false
+    let banned = false
     let regions: readonly RegionClaim[] = []
+    this.resume()
     const pair = await this.sessions.attach(
       async () => {
         const open = this.sessionsOpen()
@@ -439,11 +1004,27 @@ export class PresenceCoordinator<Client> {
           open.filter(({ held }) => held.clientHash === clientHash).length >=
             MAX_PRESENCE_SUBSCRIBERS_PER_CLIENT
         if (capacity) return false
+        // Before the server's bans are read, so a server ban stored after it finds this room.
+        await this.registerRoom()
+        banned =
+          isBanned(await this.readBans(), connection) ||
+          isBanned(await this.sql.listServerBans(), connection)
+        if (banned) return false
         if (connection.revocable) {
           // Before the credential check, so a revocation that lands after it finds this room.
           await this.routeRevocation(tokenHash)
           const token = await this.sql.readAccessToken(tokenHash)
           if (token === null || token.scope !== credentialScope) return false
+        }
+        // An event server neither renews nor shows the claims stored before it became one.
+        if (this.eventServer) {
+          const usage = await this.countPainter(painter.wplaceUserId)
+          // A browser or painter whose tab clicked Paint for them is refused until they update.
+          mismatch =
+            !handPaints(connection.clientVersion) &&
+            (usage.autoPaint === true ||
+              (await this.state.storage.get<true>(autoPaintKey(clientHash))) === true)
+          return !mismatch
         }
         if (!anonymous)
           await this.sql.regions.renewRegions(
@@ -469,6 +1050,11 @@ export class PresenceCoordinator<Client> {
           renewedAt: Date.now(),
         }
         const pair = this.state.connect(attachment)
+        // A ban stored after admission found no socket to close; awaiting the list waits it out.
+        if (isBanned(await this.readBans(), attachment)) {
+          this.close(pair.server, BANNED_CLOSE, BANNED_REASON)
+          return pair
+        }
         const open = this.sessionsOpen()
         // A new session has no viewport, so it sees no peers until its first update.
         const local = this.localState(sessionId)
@@ -486,6 +1072,13 @@ export class PresenceCoordinator<Client> {
             canWrite: credentialScope !== 'read' && !anonymous,
           },
         )
+        // An administrator sees who is banned from the start.
+        if (satisfiesScope(credentialScope, 'admin'))
+          await this.sendBans(await this.readBans(), undefined, {
+            socket: pair.server,
+            held: attachment,
+          })
+        // Capture lobbies reach the session once it reports its team.
         this.dirty.add(sessionId)
         this.armTick()
         await this.armAlarm(open)
@@ -497,6 +1090,8 @@ export class PresenceCoordinator<Client> {
         status: 503,
         headers: { 'Retry-After': '30' },
       })
+    if (mismatch) return new Response(MISMATCH_REASON, { status: 409 })
+    if (banned) return new Response('Banned from this server', { status: 403 })
     if (pair === null) return new Response('Credential revoked', { status: 401 })
     // The HTTP boundary admits only clients that offered this protocol.
     return this.state.upgradeResponse(
@@ -506,6 +1101,7 @@ export class PresenceCoordinator<Client> {
   }
 
   webSocketMessage(socket: LiveSocket, message: string | ArrayBuffer): void {
+    this.resume()
     const attachment = attachmentOf(socket)
     if (attachment === null) {
       this.close(socket, 1011, 'presence session lost')
@@ -540,9 +1136,110 @@ export class PresenceCoordinator<Client> {
       this.armTick()
       return
     }
+    if (event.type === 'presence-ban' || event.type === 'presence-unban') {
+      if (!satisfiesScope(attachment.credentialScope, 'admin')) return
+      // A client before scopes bans from the room, as it did then.
+      const scope = event.scope ?? 'event'
+      if (event.type === 'presence-unban') {
+        const { wplaceUserId } = event
+        if (scope === 'server') this.changeServerBans(() => this.sql.deleteServerBan(wplaceUserId))
+        else
+          this.changeBans((bans) =>
+            bans.some((ban) => ban.wplaceUserId === wplaceUserId)
+              ? bans.filter((ban) => ban.wplaceUserId !== wplaceUserId)
+              : bans,
+          )
+        return
+      }
+      // Never oneself, by this session, another of one's own accounts, or one's own browser.
+      const target = this.sessionsOpen().find(({ held }) => held.sessionId === event.sessionId)
+      if (
+        target === undefined ||
+        target.held.painter.wplaceUserId === attachment.painter.wplaceUserId ||
+        (target.held.browserHash !== undefined &&
+          target.held.browserHash === attachment.browserHash)
+      )
+        return
+      const id = target.held.painter.wplaceUserId
+      if (scope === 'server') {
+        const { painter, browserHash } = target.held
+        this.changeServerBans(() =>
+          this.sql.addServerBan({
+            wplaceUserId: id,
+            displayName: painter.displayName,
+            at: Date.now(),
+            ...(browserHash === undefined ? {} : { browserHash }),
+          }),
+        )
+      } else
+        this.changeBans((bans) => {
+          const held = bans.find((ban) => ban.wplaceUserId === id)
+          return [...bans.filter((other) => other !== held), banOf(held, target.held)]
+        })
+      return
+    }
+    // Capture runs and their clock sync exist only on an event server.
+    if (!this.eventServer && event.type !== 'presence-update') return
+    if (event.type === 'clock') {
+      this.send({ socket, held: attachment }, { type: 'clock', sent: event.sent, at: Date.now() })
+      return
+    }
     if (attachment.credentialScope === 'read') return
+    if (event.type === 'capture-timing') {
+      void this.refuseAutoPaint(attachment)
+      return
+    }
+    if (event.type === 'capture-rtt') {
+      // Kept on the socket, replacing the last, for a host ordering their lobby by latency.
+      if (now - (local.rttAt ?? -Infinity) < CAPTURE_RTT_GAP_MS) return
+      local.rttAt = now
+      const { wplaceRttMs } = event
+      socket.serializeAttachment({
+        ...attachment,
+        wplaceRttMs,
+        wplaceRttAt: now,
+      } satisfies Attachment)
+      return
+    }
+    if (event.type === 'latency-report') {
+      // Logged for reading how painters' latency to Wplace spreads; never stored.
+      if (now - (local.latencyAt ?? -Infinity) < LATENCY_REPORT_GAP_MS) return
+      local.latencyAt = now
+      const { team = null, painter } = attachment
+      const { wplaceRttMs, rttSamples, paints } = event
+      console.info(
+        JSON.stringify({
+          event: 'wplace-latency',
+          team,
+          name: painter.displayName,
+          userId: painter.wplaceUserId,
+          wplaceRttMs,
+          rttSamples,
+          paints,
+        }),
+      )
+      return
+    }
+    if (event.type !== 'presence-update') {
+      const { team } = attachment
+      if (team === undefined) return
+      const actor = {
+        sessionId: attachment.sessionId,
+        painter: attachment.painter,
+        scope: attachment.credentialScope,
+        team,
+        client: attachment.clientHash,
+        readies: attachment.captureReady === true,
+      }
+      this.updateCapture(team, (runs, connected) =>
+        applyCaptureEvent(runs, event, actor, Date.now(), uuidV7, connected),
+      )
+      return
+    }
     // Anonymous sessions are read scope, so the early return above keeps their quick claims out.
-    const quickClaims = event.quickClaims
+    // An event server takes no claims at all.
+    const quickClaims = this.eventServer ? undefined : event.quickClaims
+    const team = this.eventServer ? (event.team ?? attachment.team) : undefined
     const { surface } = this.room
     const viewport =
       event.viewport === undefined
@@ -550,12 +1247,21 @@ export class PresenceCoordinator<Client> {
         : event.viewport === null
           ? null
           : quantiseRect(event.viewport)
-    const draft =
+    const sent =
       event.draft === undefined
         ? undefined
         : event.draft === null
           ? null
           : quantisedDraft(event.draft)
+    // The draft withheld on leaving a private lobby stays withheld until another replaces it. Its
+    // mask is not kept, so a new draft of the same rect and pixel count stays withheld too.
+    const { withheld } = attachment
+    const kept =
+      sent != null &&
+      withheld !== undefined &&
+      sameRect(sent.rect, { x: withheld[0], y: withheld[1], w: withheld[2], h: withheld[3] }) &&
+      sent.pixels === withheld[4]
+    const draft = kept ? null : sent
     if (
       (event.viewport != null && !presenceRectWithinSurface(event.viewport, surface)) ||
       (event.draft != null && !presenceRectWithinSurface(event.draft.rect, surface)) ||
@@ -565,16 +1271,40 @@ export class PresenceCoordinator<Client> {
     )
       return
     if (draft !== undefined) local.mask = draft?.mask
-    socket.serializeAttachment({
+    const updated = {
       ...attachment,
       viewport,
       draftRect: draft === undefined ? attachment.draftRect : (draft?.rect ?? null),
       draftPixels: draft === undefined ? attachment.draftPixels : (draft?.pixels ?? 0),
+      ...(sent !== undefined && !kept ? { withheld: undefined } : {}),
       ...(quickClaims === undefined
         ? {}
         : { quickClaims: quickClaims.map(({ x, y, w, h }) => [x, y, w, h] as const) }),
+      ...(team === undefined ? {} : { team }),
+      // Set before the reseat below, so a place this session takes over knows it has the button
+      // and whether it reads a spur and a countdown's steps.
+      ...(this.eventServer && event.captureReady === true ? { captureReady: true as const } : {}),
+      ...(this.eventServer && event.captureSpur === true ? { captureSpur: true as const } : {}),
+      ...(this.eventServer && event.captureSteps === true ? { captureSteps: true as const } : {}),
+      ...(this.eventServer && event.captureWide === true ? { captureWide: true as const } : {}),
       lastSeenAt: now,
-    } satisfies Attachment)
+    } satisfies Attachment
+    socket.serializeAttachment(updated)
+    if (team !== undefined && team !== attachment.team) {
+      // A new team: leave the old team's lobby, see the new one's.
+      const left = attachment.team
+      if (left !== undefined) this.leaveCaptures(left, attachment.sessionId)
+      // A painter back on a new socket takes their place again, should their old one be gone.
+      this.updateCapture(team, (runs) => runs)
+      void this.captureRuns(team).then((runs) => {
+        // The read can finish after the session closed or switched again; then it is not theirs.
+        if (socket.readyState !== 1) return
+        const held = attachmentOf(socket)
+        if (held === null || held.closed || held.team !== team) return
+        const runsFor = sentCaptures(runs, held.captureWide === true, held.sessionId)
+        this.send({ socket, held }, { type: 'capture-runs', runs: runsFor })
+      })
+    }
     this.dirty.add(attachment.sessionId)
     this.armTick()
   }
@@ -592,12 +1322,13 @@ export class PresenceCoordinator<Client> {
   }
 
   /** The open sessions admission counts against the room's capacity. */
-  occupants(): readonly PresenceConnection[] {
+  occupants(): readonly Omit<PresenceConnection, 'browserHash'>[] {
     return this.sessionsOpen().map(({ held }) => held)
   }
 
   /** Reload committed claims and deliver the surface's authoritative region list. */
   async publishRegions(): Promise<void> {
+    if (this.eventServer) return
     const { season, surface } = this.room
     const queued = performance.now()
     await this.sessions.revoke(async () =>
@@ -665,7 +1396,7 @@ export class PresenceCoordinator<Client> {
     attachment: Attachment,
     recoveredOwners?: readonly RegionOwner[],
   ): Promise<readonly string[]> {
-    if (attachment.anonymous) return []
+    if (attachment.anonymous || this.eventServer) return []
     const owners =
       recoveredOwners ??
       (await this.timings.timed('claims', 'owners', () =>

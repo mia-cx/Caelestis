@@ -127,8 +127,6 @@ export interface TemplateStudioModel {
     readonly stretched: boolean
     readonly resize: ResizeId
     readonly anchor: ResizeAnchor
-    /** A replacement keeps its template's size. */
-    readonly locked: boolean
   }
   /** Top-left corner on the canvas. */
   readonly origin: { readonly x: number; readonly y: number }

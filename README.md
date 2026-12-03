@@ -2,7 +2,7 @@
 
 [![Install userscript](https://img.shields.io/badge/Install-userscript-6d28d9)](https://github.com/mia-cx/Caelestis/releases/latest/download/caelestis.user.js)
 [![Userscript downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/mia-cx/Caelestis/main/badges/userscript-downloads.json)](https://github.com/mia-cx/Caelestis/releases)
-[![Discord server](https://img.shields.io/discord/1157300973618872411?label=Discord&logo=discord&logoColor=white)](https://discord.gg/thequilt)
+[![Discord server](https://img.shields.io/discord/1157300973618872411?label=Discord&logo=discord&logoColor=white)](https://discord.gg/b7gQFHhQkk)
 [![Latest release](https://img.shields.io/github/v/release/mia-cx/Caelestis?label=latest%20release)](https://github.com/mia-cx/Caelestis/releases/latest)
 [![Userscript CI](https://github.com/mia-cx/Caelestis/actions/workflows/userscript-ci.yml/badge.svg)](https://github.com/mia-cx/Caelestis/actions/workflows/userscript-ci.yml)
 
@@ -16,7 +16,9 @@ Its web dashboard shows templates, contributions, and timelapses outside Wplace.
 
 ## Install
 
-In Firefox, add [Caelestis from Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/). In Chrome or Edge, use a userscript manager and the [Caelestis userscript installer](https://github.com/mia-cx/Caelestis/releases/latest/download/caelestis.user.js).
+<a href="https://addons.mozilla.org/en-US/firefox/addon/caelestis/"><img alt="Get the add-on for Firefox" src="apps/docs/vault/images/install/banner-firefox-add-ons.svg" height="60"></a> <a href="https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb"><img alt="Available in the Chrome Web Store" src="apps/docs/vault/images/install/banner-chrome-web-store.png" height="60"></a>
+
+Other browsers can run the [Caelestis userscript](https://github.com/mia-cx/Caelestis/releases/latest/download/caelestis.user.js) in a userscript manager.
 
 Open Wplace and click the Caelestis moon. If you already use the userscript, leave it enabled when you install the extension so your settings transfer. Follow the [installation guide](https://docs.caelest.is/start-here/install/) or [place your first template](https://docs.caelest.is/start-here/getting-started/).
 
@@ -72,7 +74,7 @@ also cover PostgreSQL, MariaDB, CNPG, S3, and Kubernetes.
 - [Documentation](https://docs.caelest.is/)
 - [Dashboard](https://caelest.is)
 - [Releases](https://github.com/mia-cx/Caelestis/releases)
-- [The Quilt Discord](https://discord.gg/thequilt)
+- [The Quilt Discord](https://discord.gg/b7gQFHhQkk)
 - [Issue tracker](https://github.com/mia-cx/Caelestis/issues)
 
 ## Contribute

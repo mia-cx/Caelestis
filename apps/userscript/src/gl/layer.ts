@@ -15,6 +15,7 @@ import {
   registerProfileMemorySource,
 } from '../profile.js'
 import { displayTemplatesForSurface, type PlacedTemplate } from '../templates/catalog.js'
+import { uncovered } from '../templates/occlusion.js'
 import { type HorizontalSpan, horizontalSpans } from '../templates/placement.js'
 import { noteTemplatesInView } from '../templates/residency.js'
 import { currentQuads, isDrawingTiles, underlayQuads } from '../tile-frame.js'
@@ -287,7 +288,7 @@ const drawOverlay = (gl: WebGL2RenderingContext, pass: TemplatePass, store: Temp
     noteTemplatesInView(WORLD_TEMPLATE_SURFACE, NOTHING_IN_VIEW)
     return
   }
-  const all = displayTemplatesForSurface(WORLD_TEMPLATE_SURFACE)
+  const all = uncovered(displayTemplatesForSurface(WORLD_TEMPLATE_SURFACE))
   renderGeneration++
   // Switched off is a destination, not an exclusion: a template on its way out is still drawn,
   // at falling opacity, and only leaves once its ramp has run out.

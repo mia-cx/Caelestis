@@ -1,9 +1,12 @@
-import type {
-  PainterIdentity,
-  PresencePeer,
-  PresenceRect,
-  RegionShapePixels,
+import {
+  type PainterIdentity,
+  type PresencePeer,
+  type PresenceRect,
+  type RegionShapePixels,
+  sameRect,
 } from '@caelestis/shared'
+import { captureItems } from './capture-runs.js'
+import type { CaptureItem } from './capture-scene.js'
 import { claimEditorEditingIds, claimEditorPixels } from './claim-editor.js'
 import { notifyListeners } from './listeners.js'
 import { claimsVisible, type DisplayClaim, displayClaims } from './presence-claims.js'
@@ -14,7 +17,7 @@ import { isPaintOpen } from './wplace-paint.js'
 
 /**
  * Everything presence puts over the map, as one list: other painters' viewports and drafts, region
- * claims, quick claims, and the claim being edited. The presence layer draws it and the name tags
+ * claims, quick claims, the claim being edited, and a capture run. The presence layer draws it and the name tags
  * hit-test it, so both always agree on what is there and under which id.
  */
 
@@ -26,8 +29,22 @@ export type SceneItemId =
   | 'quick:me:preview'
   | `quick:${string}:${number}`
   | `tool:${number}`
+  | `capture:${number}`
 
-export type SceneKind = 'viewport' | 'painting' | 'draft' | 'region' | 'quick' | 'tool'
+export type SceneKind =
+  | 'viewport'
+  | 'painting'
+  | 'draft'
+  | 'region'
+  | 'quick'
+  | 'tool'
+  | 'capture-mine'
+  | 'capture-todo'
+  | 'capture-ready'
+  | 'capture-pending'
+  | 'capture-area'
+  | 'capture-anchor'
+  | 'capture-demo'
 
 /** What an item stands for, for its name tag. */
 export type SceneSource =
@@ -35,6 +52,7 @@ export type SceneSource =
   | { readonly kind: 'claim'; readonly claim: DisplayClaim }
   | { readonly kind: 'quick' }
   | { readonly kind: 'tool' }
+  | { readonly kind: 'capture' }
 
 export interface SceneItem {
   readonly id: SceneItemId
@@ -50,6 +68,8 @@ export interface SceneItem {
   /** Drawn where the pointer is right now, without fading: it follows a gesture. */
   readonly follows: boolean
   readonly source: SceneSource
+  /** Unit RGB that overrides the painter's colour, as a capture run's team colours do. */
+  readonly colour?: readonly [number, number, number]
 }
 
 /** What the scene is built from; `presenceScene` reads it from the page. */
@@ -67,6 +87,8 @@ export interface SceneInputs {
   readonly quickClaims: readonly PresenceRect[]
   readonly quickPreview: PresenceRect | null
   readonly tool: readonly RegionShapePixels[]
+  /** A capture run's lines, area, anchors and demo, or the plans an administrator is choosing from. */
+  readonly capture: readonly CaptureItem[]
 }
 
 const peerItems = (peer: PresencePeer): SceneItem[] => {
@@ -158,20 +180,74 @@ export const sceneItems = (inputs: SceneInputs): SceneItem[] => {
       source: { kind: 'tool' },
     })
   }
+  // A capture run's lines show whatever the visibility switches say: the run needs them seen.
+  for (const [index, item] of inputs.capture.entries()) {
+    const id = `capture:${index}` as const
+    items.push({
+      id,
+      kind: `capture-${item.kind}`,
+      rect: item.rect,
+      painter: null,
+      ...(item.colour === null ? {} : { colour: item.colour }),
+      mask: item.pixels,
+      mine: item.kind === 'mine' || item.kind === 'todo',
+      aside: id,
+      // The demo moves every step; the fade would smear it.
+      follows: item.kind === 'demo',
+      source: { kind: 'capture' },
+    })
+  }
   return items
 }
 
-/** The scene as the page has it now. */
-export const presenceScene = (): SceneItem[] =>
-  sceneItems({
+const NO_TOOL: readonly RegionShapePixels[] = []
+
+/** Whether two inputs build the same scene: the same sources, unchanged. */
+const sameInputs = (left: SceneInputs, right: SceneInputs): boolean =>
+  left.view.peers === right.view.peers &&
+  left.view.regions === right.view.regions &&
+  left.view.me === right.view.me &&
+  left.flags.showPresence === right.flags.showPresence &&
+  left.flags.showPresenceViewports === right.flags.showPresenceViewports &&
+  left.flags.showPresenceClaims === right.flags.showPresenceClaims &&
+  left.flags.showPresenceClaimsOnlyWhilePainting ===
+    right.flags.showPresenceClaimsOnlyWhilePainting &&
+  left.paintOpen === right.paintOpen &&
+  left.editingIds === right.editingIds &&
+  left.quickClaims === right.quickClaims &&
+  sameRect(left.quickPreview, right.quickPreview) &&
+  left.tool === right.tool &&
+  left.capture === right.capture
+
+let built: { readonly inputs: SceneInputs; readonly items: readonly SceneItem[] } | null = null
+
+/**
+ * The scene as the page has it now. The layer and the name tags both ask every frame, and peers
+ * move only a few times a second, so the last scene is returned again, the same array, until one
+ * of its sources changes.
+ */
+export const presenceScene = (): readonly SceneItem[] => {
+  const state = getState()
+  const inputs: SceneInputs = {
     view: presenceView(),
-    flags: getState(),
+    // Copied out: the scene depends on these four, not on the rest of the state.
+    flags: {
+      showPresence: state.showPresence,
+      showPresenceViewports: state.showPresenceViewports,
+      showPresenceClaims: state.showPresenceClaims,
+      showPresenceClaimsOnlyWhilePainting: state.showPresenceClaimsOnlyWhilePainting,
+    },
     paintOpen: isPaintOpen(),
     editingIds: claimEditorEditingIds(),
     quickClaims: presenceQuickClaims(),
     quickPreview: quickClaimPreview(),
-    tool: claimEditorPixels()?.parts ?? [],
-  })
+    tool: claimEditorPixels()?.parts ?? NO_TOOL,
+    capture: captureItems(),
+  }
+  if (built === null || !sameInputs(built.inputs, inputs))
+    built = { inputs, items: sceneItems(inputs) }
+  return built.items
+}
 
 let motion: ((id: SceneItemId) => PresenceRect | null) | null = null
 

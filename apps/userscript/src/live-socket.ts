@@ -354,7 +354,7 @@ const assemble = (
   }
 }
 
-const socketUrl = (server: ConnectedServer, authenticated: boolean): URL => {
+const socketUrl = (server: ConnectedServer): URL => {
   const endpoint = new URL(serverEndpoint(server, '/telemetry/live'))
   endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
   endpoint.searchParams.set('season', String(server.season))
@@ -362,7 +362,8 @@ const socketUrl = (server: ConnectedServer, authenticated: boolean): URL => {
   endpoint.searchParams.set('client', 'userscript')
   endpoint.searchParams.set('clientVersion', userscriptVersion)
   endpoint.searchParams.set('stateVector', '1')
-  if (!authenticated) endpoint.searchParams.set('clientId', liveClientId(server.url))
+  // Anonymous connections are told apart by it; every connection is refused by it once banned.
+  endpoint.searchParams.set('clientId', liveClientId(server.url))
   const revision = host?.statusRevision(server)
   if (revision !== undefined) endpoint.searchParams.set('revision', revision)
   return endpoint
@@ -387,7 +388,7 @@ const open = (connection: LiveConnection): void => {
   if (authenticated && server.token !== null) protocols.push(liveCredentialProtocol(server.token))
   let socket: WebSocket
   try {
-    socket = new WebSocket(socketUrl(server, authenticated), protocols)
+    socket = new WebSocket(socketUrl(server), protocols)
   } catch {
     scheduleReconnect(connection)
     armBootstrapFallback(connection)

@@ -1,5 +1,267 @@
 # @caelestis/userscript
 
+## 1.14.0
+
+### Minor Changes
+
+- aa83344: Replacing a server template in the studio no longer locks its size: a new image starts inside the template's current footprint, and its size, proportions and crop are free to change.
+- 3eeb3b5: A new version of a server template can be any size, so artwork can grow or shrink at its edges, and Replace offers every Local template on the same surface.
+
+### Patch Changes
+
+- 815c64e: A server template move the server refuses now says why in a toast, instead of Apply doing nothing.
+
+## 1.13.1
+
+### Patch Changes
+
+- 448efdf: Caelestis reads and saves Wplace's own templates again after Wplace's latest update, which had left it showing "Wplace template APIs are unavailable".
+
+## 1.13.0
+
+### Minor Changes
+
+- b5c74b2: An administrator can ban a painter from the event or from the whole server, which keeps them off every canvas, season and live update, and the Banned list shows each ban's scope.
+
+### Patch Changes
+
+- b5c74b2: A right-drag over a painter's viewport rotates the map without opening the painter menu, and brushing past a painter in that menu no longer opens their actions.
+
+## 1.12.1
+
+### Patch Changes
+
+- f78157a: A host can lock in a wall however many painters are in the lobby, and start the countdown once every pixel is drafted.
+
+## 1.12.0
+
+### Minor Changes
+
+- 9e6ac71: An administrator can ban a painter from the Painters drawer, which keeps their Wplace account and their browser off the server's presence until they unban them.
+- cb38c59: An administrator can right-click other painters' viewports on the map to fly to or ban any painter there.
+- c3794d6: A host can open a private capture lobby that only people with its code can join, and whose members' viewports and drafts only the others in it see.
+
+### Patch Changes
+
+- 088ac36: While a painter is in a capture lobby, only that lobby's server sees their viewport and draft; their other servers see them again once they leave.
+
+## 1.11.1
+
+### Patch Changes
+
+- 827bb48: Templates, markers and other painters' viewports draw over the territory event's team colours, however late Wplace adds them.
+
+## 1.11.0
+
+### Minor Changes
+
+- 9a84aad: The capture lobby host can cancel a countdown, which takes the lobby back to before Start with its wall, drafts and Ready kept.
+- 2851a07: A capture lobby's bar shows what its locked wall gains from Lock in through the countdown and after it.
+- 2851a07: After a capture countdown, the card reads Wplace's map and says whether the wall closed and its centre filled, with each leg's painted pixels.
+
+## 1.10.0
+
+### Minor Changes
+
+- 889c94c: Capture lobbies plan walls for up to 64 painters and take drawn walls of up to 8,192 pixels, and Caelestis 1.9.1 or older sees only lobbies within its old bounds.
+
+## 1.9.1
+
+### Patch Changes
+
+- 0da7a72: A capture lobby's host has an actions menu on their own row.
+  
+  - Hosts can take back the closing leg by choosing **Give closing leg** in their own menu, replacing **Take closing leg** on the closer's row.
+
+## 1.9.0
+
+### Minor Changes
+
+- 44a185a: Capture lobby hosts can **Start without a shape** for moves the planner doesn't make, such as a slide: painters go in steps by how far their drafts are from the team's territory.
+
+### Patch Changes
+
+- 44a185a: Start countdown opens once painters with a slot have drafted every pixel of the wall between them, even when someone left their place.
+- 44a185a: A capture lobby's host takes the closing leg back with **Take closing leg** on the closer's row.
+
+## 1.8.16
+
+### Patch Changes
+
+- a13771c: A capture lobby host's drawn wall can touch your territory at one end only, and is painted out from that end leg by leg; one that touches it nowhere says so.
+- a13771c: Remove wall drops a capture lobby's drawn wall before Lock in, in the wall editor or on its row among the proposals.
+
+## 1.8.15
+
+### Patch Changes
+
+- 1e4db9b: Capture lobby hosts can set the Anchor inset, 0 to 10 pixels, and proposed walls reach that deep into your territory at each end.
+
+## 1.8.14
+
+### Patch Changes
+
+- 9096116: Caelestis no longer clicks Paint at your capture slot: the Paint at my capture slot switch is gone, and every painter submits by hand at the final tone.
+
+## 1.8.13
+
+### Patch Changes
+
+- 3120d25: A capture lobby's host can order its painters by latency to Wplace, slowest first, and each row shows the round trip it was ordered by.
+
+## 1.8.12
+
+### Patch Changes
+
+- 84266be: Presence keeps sending when the computer's clock jumps backwards, instead of stalling lobby actions and reports.
+
+## 1.8.11
+
+### Patch Changes
+
+- 972cb8b: After a lock-in, a capture lobby's host or an administrator can switch a waiting painter into any place, an empty one too, without cutting the wall again.
+- 972cb8b: An administrator painting in a capture lobby can take host.
+
+## 1.8.10
+
+### Patch Changes
+
+- cf0ec69: Capture lobby hosts can draw a wall of their own and lock it in beside the planned ones.
+
+## 1.8.9
+
+### Patch Changes
+
+- fd7899f: The capture card lists lobbies from every connected event server under each server's name, and New lobby opens one on the server you choose.
+
+## 1.8.8
+
+### Patch Changes
+
+- d127d00: Capture lobby hosts can plan walls for Max capture, Balanced or Safe, which adds pillars so one cut loses one section.
+
+## 1.8.7
+
+### Patch Changes
+
+- 0fd8ace: Painters can watch a capture lobby without painting in it, and its host or an administrator can kick a member, move them to watching, or make them host.
+
+## 1.8.6
+
+### Patch Changes
+
+- 48f723e: The capture lobby card shows in browsers whose userscript manager starts Caelestis after Wplace has loaded, such as Edge and Firefox on Android.
+
+## 1.8.5
+
+### Patch Changes
+
+- 20af783: The territory event's Paint panel always shows Erase, without a Dangerous setting to turn on.
+
+## 1.8.4
+
+### Patch Changes
+
+- 1374965: Capture lobby painters can press Ready, and a host can turn on Wait for Ready so Start countdown waits for everyone.
+- 1374965: Start countdown unlocks once every pixel of the capture wall is drafted, whoever drafted it.
+- d0f0114: A Dangerous setting adds an Erase button to the territory event's Paint panel, so phone painters can follow the caterpillar guide.
+
+## 1.8.3
+
+### Patch Changes
+
+- db1828d: Only Lock in hands out capture legs, so a painter joining or leaving afterwards no longer re-cuts everyone's legs and wipes their drafts.
+- 96aebea: The Caelestis button on the map is now the moon logo, and the panel header groups its controls, with an outlined Settings button.
+- c3e2b67: The capture lobby card collapses to a bar that keeps the countdown, folds the host's settings, and fits a phone's touch targets.
+- 54d6ee3: Capture lobbies open for every painter on an event team, including painters in Wplace's top 10.
+- ad96fb5: Opening an invite link always shows whether it connected, even with action feedback off.
+- ad96fb5: An invite link replaces a saved server's rejected token instead of doing nothing.
+- 2daa15e: A territory event draft that Wplace refuses stays drafted, so clicking Paint again submits it.
+- ad60b6c: Caelestis connects to servers in Safari before 17.4.
+- 677e7b1: Capture slots and latency reports time territory event paints by their socket message and reply, instead of recording `no-request`.
+
+## 1.8.2
+
+### Patch Changes
+
+- 876c53a: Event servers log each painter's latency to Wplace every few minutes, including how long their Paint clicks take to reach it, without a capture.
+
+## 1.8.1
+
+### Patch Changes
+
+- 316b6ab: Opening a capture lobby recognises your Wplace team in every userscript manager.
+- f7bd875: Capture walls start 3 pixels inside your territory at each end, so a cut at the border is part of that painter's leg.
+
+## 1.8.0
+
+### Minor Changes
+
+- d15b173: Anyone who can paint opens and hosts a capture lobby, the largest lobbies list first, and event-runner tokens are no longer offered.
+
+## 1.7.0
+
+### Minor Changes
+
+- 697154e: Runners can give a capture lobby's closing leg, and the captured area it brings, to another member.
+- a1d57a0: Runners set how long a capture lobby counts down, and New lobby opens with the settings they last chose.
+- 0cd54c9: On an event server, admins see painters from every team, and Nearby painters shows each painter's team.
+
+### Patch Changes
+
+- cdbb70e: Leg pixels your team already holds count as drafted, so a leg over painted ground no longer holds up the countdown.
+- 6739895: Runners can plan the next shape in the same lobby once a capture has finished.
+- d5c32ce: Event servers log how each capture slot landed, including the painter's latency to Wplace.
+
+## 1.6.1
+
+### Patch Changes
+
+- c444aec: Drafts placed with the territory event's Paint panel count toward capture legs and show to other painters, even with no template over them.
+
+## 1.6.0
+
+### Minor Changes
+
+- 3aa72ce: Up to half a capture lobby can guard anchors, and runners can cut the wall into the fewest legs with the other painters in reserve.
+- ac6866a: Capture runs gather in lobbies that propose walls on their own and cut the locked-in wall into one leg per painter.
+
+## 1.5.0
+
+### Minor Changes
+
+- 838ba63: A capture run's stagger now goes down to 100 ms, as tight as painters clicking by hand can time it.
+- 64109a8: B opens and commits the territory event's Paint, and the new Shift+B shortcut does the same for Swap shade.
+
+### Patch Changes
+
+- d11e626: Other painters' drafts carry dark stripes, so a draft in the same hue as the ground beneath it, such as a team's colour on its own territory, stays easy to see.
+- 990bd25: Event servers let any token connect from any team again, routing each session by the team it reports, so one shared token works for painters on every team.
+
+## 1.4.0
+
+### Minor Changes
+
+- 9859888: The administrator who opens a capture run paints its closing line when they join, so the captured area is theirs.
+- 9859888: Go waits until every painter in a capture run has drafted their whole line.
+- 9859888: Administrators set the stagger between capture steps when they open a run, from 200 ms to 2 s.
+- 70050d6: Event servers bind each token to the first event team it is used with, so a session that claims another team sees nothing, and the capture card says which team the token is for.
+
+## 1.3.0
+
+### Minor Changes
+
+- 5e72766: A capture run is for the opening administrator's event team: only that team's painters can join it, and every member sees the wall in that team's colours.
+- 5e72766: Capture runs coordinate a group in Wplace's territory event: Caelestis plans a wall from the live map, shows each painter their line, counts down to their slot with beeps, and can press Paint at it.
+- 83608d0: Admins on an event server can invite event runners, and an invited organiser's browser swaps the invite for its own token and shows them the capture-run controls.
+- 5a27995: Event servers keep each event team to itself: painters see only their own team's viewports, drafts and capture run, each team runs its own capture, and claims are off.
+
+### Patch Changes
+
+- 99ad8e9: Capture walls end each leg where it meets your territory, so on a slanted or stepped border they hug it and claim more for the same pixels.
+- 635f82e: Other painters' drafted pixels have an outline in their colour with a dark line inside it, so they stay visible over artwork of the same hue, such as a territory event's team colours.
+- 2868668: The map stays smoother with dozens of painters on screen: their viewports, drafts, name tags and capture-run lines are drawn with less work each frame.
+
 ## 1.2.1
 
 ### Patch Changes

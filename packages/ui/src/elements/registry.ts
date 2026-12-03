@@ -1,7 +1,9 @@
 import type { BackfillIntent, BackfillModel } from '../backfill/model.js'
+import type { CaptureRunIntent, CaptureRunModel } from '../capture/model.js'
 import type { ClaimModeIntent, ClaimModeModel } from '../claim/model.js'
 import type { NotificationsIntent, NotificationsModel } from '../notifications/model.js'
 import type { OverlayControlsIntent, OverlayControlsModel } from '../overlay/model.js'
+import type { PainterMenuIntent, PainterMenuModel } from '../painter-menu/model.js'
 import type { PanelIntent, PanelModel } from '../panel/model.js'
 import type { PaletteProgressModel } from '../progress/model.js'
 import type { RailControlModel } from '../rail/model.js'
@@ -18,6 +20,7 @@ import type { TagManagerIntent, TagManagerModel } from '../tags/model.js'
  */
 export interface CaelestisElementTable {
   'caelestis-backfill': { props: { model: BackfillModel }; intent: BackfillIntent }
+  'caelestis-capture-run': { props: { model: CaptureRunModel }; intent: CaptureRunIntent }
   'caelestis-claim-mode': { props: { model: ClaimModeModel }; intent: ClaimModeIntent }
   'caelestis-extension-settings': {
     props: { model: ExtensionSettingsModel }
@@ -27,6 +30,10 @@ export interface CaelestisElementTable {
   'caelestis-overlay-controls': {
     props: { model: OverlayControlsModel }
     intent: OverlayControlsIntent
+  }
+  'caelestis-painter-menu': {
+    props: { model: PainterMenuModel | undefined }
+    intent: PainterMenuIntent
   }
   'caelestis-palette-progress': { props: { model: PaletteProgressModel }; intent: never }
   'caelestis-panel': { props: { model: PanelModel }; intent: PanelIntent }
