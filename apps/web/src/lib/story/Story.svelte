@@ -1,11 +1,10 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte'
-  import { cubicOut } from 'svelte/easing'
-  import { Tween } from 'svelte/motion'
+  import type { OverlayControlsIntent } from '@caelestis/ui/elements'
+  import { flushSync, onMount, type Snippet } from 'svelte'
+  import { OverlayAppearance } from '../demo/appearance.svelte.js'
   import type { Cell } from '../demo/artwork.js'
-  import { PRESETS, type PixelStyle, type SliderKey } from '../demo/appearance.js'
-  import OverlayControls from '../demo/OverlayControls.svelte'
-  import { drawCells } from '../demo/render.js'
+  import { loadElements } from '../demo/elements.js'
+  import { drawCells, unpaintedShare } from '../demo/render.js'
   import { DITHER_HEIGHT, DITHER_ORIGIN, DITHER_WIDTH, picture } from './dither.js'
   import { Life } from './life.js'
   import { drawDraft, drawTag, drawViewport } from './presence.js'
@@ -43,38 +42,57 @@
   const SKY_MAX_ZOOM = 8
   /** How far a mouse moves before a press on the sky pans instead of painting. */
   const DRAG_THRESHOLD = 4
-  /** How long a pixel style preset takes to morph into the next. */
-  const STYLE_MS = 240
   /** From this width the text sits beside the art; below it, above. Tailwind's lg. */
   const WIDE = 1024
   /** The largest wheel delta one event may zoom by. */
   const WHEEL_CAP = 40
 
-  let style = $state<PixelStyle>(PRESETS[0].style)
-  const shown = new Tween<PixelStyle>(PRESETS[0].style, { duration: STYLE_MS, easing: cubicOut })
-  let markMismatch = $state(true)
+  const appearance = new OverlayAppearance()
   let panning = $state(false)
   let chapter = $state(HERO)
   let inStory = $state(true)
-  let appearanceOpen = $state(false)
   let section = $state<HTMLElement>()
   let canvas = $state<HTMLCanvasElement>()
   let moonSlot = $state<HTMLElement>()
 
+  /** The extension's overlay menu and rail button, once their elements are defined. */
+  let elementsReady = $state(false)
+  /** The settings under the moon, open unless the visitor closed them. */
+  let heroPanel = $state(true)
+  /** The settings opened from the Appearance button past the hero. */
+  let popover = $state(false)
+  const inlineShown = $derived(chapter === HERO && heroPanel)
+  const popoverShown = $derived(chapter !== HERO && popover && inStory)
+  const buttonShown = $derived(inStory && !inlineShown && !popoverShown)
+
   const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  function choosePreset(next: PixelStyle) {
-    style = next
-    shown.set(next, { duration: reducedMotion() ? 0 : STYLE_MS })
+  /**
+   * Morph the settings between panel and button: whichever is on screen carries the
+   * `appearance` view transition name, so the browser animates one into the other.
+   */
+  function morph(update: () => void) {
+    if (!document.startViewTransition || reducedMotion()) return update()
+    document.startViewTransition(() => flushSync(update))
+  }
+  const openSettings = () => morph(() => (chapter === HERO ? (heroPanel = true) : (popover = true)))
+  const closeSettings = () =>
+    morph(() => (chapter === HERO ? (heroPanel = false) : (popover = false)))
+
+  /** Clicks on a rail control's host: the real button lives in its shadow root. */
+  const pressed = (run: () => void) => (host: HTMLElement) => {
+    host.addEventListener('click', run)
+    return () => host.removeEventListener('click', run)
   }
 
-  function setSlider(key: SliderKey, value: number) {
-    style = { ...style, [key]: value }
-    shown.set(style, { duration: 0 })
+  function menuIntent(event: CustomEvent<OverlayControlsIntent>) {
+    const intent = event.detail
+    if (intent.type === 'close') closeSettings()
+    else if (intent.type === 'appearance') appearance.handle(intent.intent)
   }
 
-  $effect(() => {
-    if (chapter === HERO) appearanceOpen = false
+  onMount(() => {
+    loadElements().then(() => (elementsReady = true))
   })
 
   $effect(() => {
@@ -159,8 +177,17 @@
         start: now,
         duration: reducedMotion() ? 0 : glideDuration(next),
       }
+      // Leaving the hero folds its settings into the Appearance button; coming back unfolds them.
+      const crossesHero = (next === HERO) !== (active === HERO)
       active = next
-      chapter = next
+      const show = () => {
+        chapter = next
+        if (next !== HERO) return
+        heroPanel = true
+        popover = false
+      }
+      if (crossesHero) morph(show)
+      else show()
     }
 
     // At rest, cells snap to whole CSS pixels so neighbours meet without hairlines. While the
@@ -301,6 +328,7 @@
         return x > -cs && y > -cs && x < stage.width && y < stage.height
       })
 
+    const darkScheme = matchMedia('(prefers-color-scheme: dark)')
     const draw = (now: number) => {
       const reduced = reducedMotion()
       const moving = gliding(now)
@@ -309,10 +337,24 @@
 
       ctx.fillStyle = getComputedStyle(target).color
       ctx.fillRect(0, 0, stage.width, stage.height)
-      const layer = { cellSize: cs, originX: ox, originY: oy, style: shown.current, markMismatch }
+      const layer = {
+        cellSize: cs,
+        originX: ox,
+        originY: oy,
+        appearance: appearance.shown,
+        dark: darkScheme.matches,
+      }
       // The hero is the visitor's moon alone; the sky appears as the camera leaves it.
-      if (active !== HERO || moving) drawCells(ctx, { ...layer, cells: visibleCells(life.starCells, cs, ox, oy) })
-      drawCells(ctx, { ...layer, cells: life.moonCells })
+      if (active !== HERO || moving) {
+        const stars = life.starCells
+        drawCells(ctx, {
+          ...layer,
+          cells: visibleCells(stars, cs, ox, oy),
+          unpainted: unpaintedShare(stars),
+        })
+      }
+      const moon = life.moonCells
+      drawCells(ctx, { ...layer, cells: moon, unpainted: unpaintedShare(moon) })
 
       if (active === STUDIO || moving) {
         const wipe = (active === STUDIO ? (reduced ? 1 : ditherAt(arrived)) : 0) * DITHER_WIDTH
@@ -393,16 +435,6 @@
   })
 </script>
 
-{#snippet controls(idPrefix: string)}
-  <OverlayControls
-    {idPrefix}
-    {style}
-    shown={shown.current}
-    bind:markMismatch
-    onPreset={choosePreset}
-    onSlider={setSlider}
-  />
-{/snippet}
 
 <section bind:this={section} class="grid">
   <div class="sticky top-0 h-dvh [grid-area:1/1]">
@@ -432,8 +464,18 @@
         <div class="flex flex-col gap-6">
           <!-- The moon is drawn on the canvas into this slot, so it scrolls with the page. -->
           <div bind:this={moonSlot} class="mx-auto h-[min(40dvh,32rem)] w-full max-w-[26rem]"></div>
-          <div class="panel pointer-events-auto p-6" aria-label="Appearance" role="region">
-            {@render controls('hero')}
+          <!-- The extension's overlay menu for the moon; its height is held so the hero never shifts. -->
+          <div class="h-[min(40dvh,26rem)]">
+            {#if elementsReady}
+              <caelestis-overlay-controls
+                data-caelestis-style="pixel"
+                data-state="open"
+                class="pointer-events-auto max-h-[calc(min(40dvh,26rem)-2.5rem)] {inlineShown ? '' : 'invisible'}"
+                style:view-transition-name={inlineShown ? 'appearance' : 'none'}
+                model={appearance.menu}
+                oncaelestis-overlay-controls-intent={menuIntent}
+              ></caelestis-overlay-controls>
+            {/if}
           </div>
         </div>
       </div>
@@ -453,21 +495,23 @@
   </div>
 </section>
 
-{#if chapter !== HERO && inStory}
-  <div class="fixed right-4 bottom-4 z-10 flex flex-col items-end gap-3 sm:right-8 sm:bottom-8">
-    {#if appearanceOpen}
-      <div id="appearance-popover" class="panel w-[min(22rem,calc(100vw-2rem))] p-6" role="region" aria-label="Appearance">
-        {@render controls('floating')}
-      </div>
-    {/if}
-    <button
-      type="button"
-      class="pixel-button"
-      aria-expanded={appearanceOpen}
-      aria-controls="appearance-popover"
-      onclick={() => (appearanceOpen = !appearanceOpen)}
-    >
-      Appearance
-    </button>
+<!-- Past the hero, the settings fold into the extension's Appearance rail button. -->
+{#if elementsReady}
+  <div class="pointer-events-none fixed right-4 bottom-4 z-10 flex flex-col items-end sm:right-8 sm:bottom-8">
+    <caelestis-overlay-controls
+      data-caelestis-style="pixel"
+      data-state="open"
+      class="pointer-events-auto max-h-[calc(70dvh-2.5rem)] w-[min(19.5rem,calc(100vw-2rem))] {popoverShown ? '' : 'hidden'}"
+      style:view-transition-name={popoverShown ? 'appearance' : 'none'}
+      model={appearance.menu}
+      oncaelestis-overlay-controls-intent={menuIntent}
+    ></caelestis-overlay-controls>
+    <caelestis-rail-control
+      data-caelestis-style="pixel"
+      class={buttonShown ? 'pointer-events-auto' : 'hidden'}
+      style:view-transition-name={buttonShown ? 'appearance' : 'none'}
+      model={{ icon: 'tune', label: 'Appearance' }}
+      {@attach pressed(openSettings)}
+    ></caelestis-rail-control>
   </div>
 {/if}

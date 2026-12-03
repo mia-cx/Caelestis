@@ -11,7 +11,7 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
   3. Friends: drawn as the userscript draws other painters (`presence.ts`). Each friend's viewport fades in and pans the map while they browse (dashed edge, dotted grid), settles on their claim and switches to painting (solid edge, stripes), and then they draft a few damaged star pixels (striped, outlined) and place them together. Name chips match the userscript's.
   4. Template studio: the dusk picture wipes from smooth to ordered-dithered Wplace colours.
 - Crossing a slide's top past the middle of the viewport starts a timed glide to that slide's camera (`scene.ts`), so each reveal plays the same however fast the reader scrolls. Zoom eases in log space.
-- The overlay settings use the extension's labels, presets and ranges (Pixel style, Size, Rounding, Rotation, Opacity, Mark mismatched pixels). Choosing a preset morphs the stamps over 240ms.
+- **Appearance settings** are the extension's own overlay menu (`caelestis-overlay-controls` from `@caelestis/ui/elements`, loaded after first paint) over the values, presets and slider ranges the userscript uses (`@caelestis/ui/appearance`). The canvas honours every setting it can (`demo/render.ts`): pixel style, offsets, contrast outline, opacity, mismatch and remaining-pixel markers, marker size and colour, and colour visibility. Selected-colour options do nothing without Wplace's paint drawer, as in the extension with it shut. Choosing a preset morphs the stamps over 240ms. Leaving the hero folds the menu into the extension's Appearance rail button (`caelestis-rail-control`, the tune icon) at the bottom right as one view transition; the button unfolds it again, and returning to the hero restores it under the moon.
 - **Close.** The fifth slide: a heading, the project line, and the store badges again. The footer is the last scroll stop.
 - Install actions are the stores' official badges, never restyled.
 - Legal policies are single-column documents at `/legal/<policy>/`, with no client JavaScript. Once a policy has more than one version, each page lists every version.
@@ -20,8 +20,8 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
 
 - The dashboard's palette, as role tokens in `src/app.css`: map paper (`--paper`), white panels (`--surface`), Wplace canvas blue (`--accent`). Light and dark follow the system through `light-dark()`. The story canvas takes the page background (`--paper`), so the art sits on the page itself. Stars are Gold, Orange and Blue so they read in both themes.
 - FalseType for all page text, from `@caelestis/ui/pixel-grid.css`. The painters' name chips on the canvas keep the userscript's system sans, as they look on Wplace. Copy is 18px, chapter headings 36px, the headline 36px on phones and 60px from 64rem. Line heights sit on the 1.5px grid.
-- Panels and buttons wear the shared stair-stepped corners. No shadows.
-- The demo's controls wear the extension's pixel chrome: ink frames, shaded wells, bevelled thumbs and buttons.
+- The site's own panels and buttons wear the shared stair-stepped corners, with no shadows.
+- The extension's elements draw in Wplace's pixel style, as the userscript does over Wplace's game UI. `app.css` maps the site's palette onto their theme tokens, so they keep their flat offset shadows.
 - Markers are magenta, the extension's default, because Wplace cannot paint it. Painter colours come from `presenceColour` in `@caelestis/shared`, the colour Wplace gives each user id: pink, violet and emerald.
 
 ## Motion and cost
