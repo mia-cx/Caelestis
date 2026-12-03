@@ -55,6 +55,24 @@ describe('observed progress and archive precedence', () => {
     ])
   })
 
+  it('sums a scope only while its window holds, from its start to its end', () => {
+    const combined = combineProgressSamples(
+      [
+        [sample(10, 2), sample(30, 3), sample(50, 4)],
+        [sample(20, 4), sample(40, 5)],
+      ],
+      [undefined, { start: seconds(25), end: seconds(45) }],
+    )
+    expect(combined.map(({ at, correct, total }) => [at, correct, total])).toEqual([
+      [10, 2, 10],
+      [20, 2, 10],
+      [30, 7, 20],
+      [40, 8, 20],
+      [45, 3, 10],
+      [50, 4, 10],
+    ])
+  })
+
   it('keeps a later template’s imports after an earlier template goes native', () => {
     const basis = {
       templateId: template().id,

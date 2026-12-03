@@ -50,52 +50,88 @@ export const combineProgressSamples = (
   histories: readonly (readonly ProgressSample[])[],
   windows: readonly (ProgressWindow | undefined)[] = [],
 ): readonly ProgressSample[] => {
+  const scopeCount = histories.length
   const changes = new Map<number, Map<number, ProgressSample>>()
+  let first = Infinity
   for (const [scope, samples] of histories.entries()) {
     for (const sample of samples) {
       const entries = changes.get(sample.at) ?? new Map<number, ProgressSample>()
       entries.set(scope, sample)
       changes.set(sample.at, entries)
+      first = Math.min(first, sample.at)
     }
   }
-  const first = Math.min(...changes.keys())
   for (const window of windows) {
     if (window?.end != null && window.end > first && !changes.has(window.end))
       changes.set(window.end, new Map())
   }
-  const latest = new Map<number, ProgressSample>()
+  // Running totals over the scopes whose window holds the current time; a scope enters or leaves
+  // the sums only at its window's edges, so each step costs its own samples and edges.
+  const edges = windows
+    .flatMap((window, scope) =>
+      [window?.start, window?.end].flatMap((at) => (at == null ? [] : [{ at, scope }])),
+    )
+    .sort((a, b) => a.at - b.at)
+  let nextEdge = 0
+  const active = histories.map((_, scope) => inProgressWindow(-Infinity, windows[scope]))
+  const latest = new Array<ProgressSample | undefined>(scopeCount)
+  const revisions = new Array<string | null>(scopeCount).fill(null)
+  let activeCount = active.filter(Boolean).length
+  let knownCount = 0
+  let correctSum = 0
+  let mismatchedSum = 0
+  let totalSum = 0
+  let revisionCount = 0
+  let revisionKey: string | null = null
+  const count = (sample: ProgressSample | undefined, sign: 1 | -1) => {
+    if (sample === undefined) return
+    totalSum += sign * sample.total
+    if (sample.correct !== null && sample.mismatched !== null) {
+      knownCount += sign
+      correctSum += sign * sample.correct
+      mismatchedSum += sign * sample.mismatched
+    }
+    if (sample.revision !== undefined) revisionCount += sign
+  }
+  const setRevision = (scope: number, revision: string | null) => {
+    if (revisions[scope] === revision) return
+    revisions[scope] = revision
+    revisionKey = null
+  }
   return [...changes]
     .sort(([a], [b]) => a - b)
     .map(([at, entries]) => {
-      for (const [scope, sample] of entries) latest.set(scope, sample)
-      const active = histories.flatMap((_, scope) =>
-        inProgressWindow(at, windows[scope]) ? [scope] : [],
-      )
-      const held = active.map((scope) => latest.get(scope))
-      const complete =
-        held.length > 0 &&
-        held.every((sample) => sample?.correct != null && sample.mismatched !== null)
+      for (
+        let edge = edges[nextEdge];
+        edge !== undefined && edge.at <= at;
+        edge = edges[++nextEdge]
+      ) {
+        const isActive = inProgressWindow(at, windows[edge.scope])
+        if (active[edge.scope] === isActive) continue
+        active[edge.scope] = isActive
+        activeCount += isActive ? 1 : -1
+        count(latest[edge.scope], isActive ? 1 : -1)
+        setRevision(edge.scope, isActive ? (latest[edge.scope]?.revision ?? null) : null)
+      }
+      let allBoundary = true
+      for (const [scope, sample] of entries) {
+        if (!sample.boundary) allBoundary = false
+        if (active[scope]) {
+          count(latest[scope], -1)
+          count(sample, 1)
+          setRevision(scope, sample.revision ?? null)
+        }
+        latest[scope] = sample
+      }
+      const complete = activeCount > 0 && knownCount === activeCount
+      if (revisionCount > 0 && revisionKey === null) revisionKey = JSON.stringify(revisions)
       return {
         at,
-        correct: complete ? held.reduce((sum, sample) => sum + (sample?.correct ?? 0), 0) : null,
-        mismatched: complete
-          ? held.reduce((sum, sample) => sum + (sample?.mismatched ?? 0), 0)
-          : null,
-        total: held.reduce((sum, sample) => sum + (sample?.total ?? 0), 0),
-        ...([...entries.values()].every((sample) => sample.boundary)
-          ? { boundary: true as const }
-          : {}),
-        ...(held.some((sample) => sample?.revision !== undefined)
-          ? {
-              revision: JSON.stringify(
-                histories.map((_, scope) =>
-                  inProgressWindow(at, windows[scope])
-                    ? (latest.get(scope)?.revision ?? null)
-                    : null,
-                ),
-              ),
-            }
-          : {}),
+        correct: complete ? correctSum : null,
+        mismatched: complete ? mismatchedSum : null,
+        total: totalSum,
+        ...(allBoundary ? { boundary: true as const } : {}),
+        ...(revisionCount > 0 && revisionKey !== null ? { revision: revisionKey } : {}),
       }
     })
 }

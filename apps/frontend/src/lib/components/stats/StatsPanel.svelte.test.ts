@@ -239,3 +239,47 @@ it('draws recorded progress over its own range when the captures could not load'
   })
   expect(fixture.chart?.samples.map(({ at }) => at)).toEqual([start + 2_000])
 })
+
+it('loads folder archive and tiered progress histories concurrently across templates', async () => {
+  vi.setSystemTime((start + 10 * 86_400) * 1_000)
+  const pending = new Promise<never>(() => undefined)
+  client.getArchiveHistory.mockImplementation(() => pending)
+  client.getTemplateProgressHistory.mockImplementation(() => pending)
+
+  render([live('a'), live('b')])
+  await vi.advanceTimersByTimeAsync(0)
+
+  expect(client.getArchiveHistory.mock.calls.map(([id]) => id)).toEqual(['a', 'b'])
+  expect(client.getTemplateProgressHistory.mock.calls.map(([id]) => id)).toEqual([
+    'a',
+    'a',
+    'a',
+    'b',
+    'b',
+    'b',
+  ])
+})
+
+it('starts no more folder archive reads once one template fails', async () => {
+  const empty = { source: 'eralyon', basis: null, samples: [], frames: [] }
+  const held: (() => void)[] = []
+  client.getArchiveHistory.mockImplementation((id: string) =>
+    id === 'a'
+      ? Promise.reject(new Error('archive unavailable'))
+      : new Promise((resolve) => held.push(() => resolve(empty))),
+  )
+
+  render(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(live))
+  await vi.advanceTimersByTimeAsync(0)
+  for (const release of held) release()
+  await vi.advanceTimersByTimeAsync(0)
+
+  expect(client.getArchiveHistory.mock.calls.map(([id]) => id)).toEqual([
+    'a',
+    'b',
+    'c',
+    'd',
+    'e',
+    'f',
+  ])
+})

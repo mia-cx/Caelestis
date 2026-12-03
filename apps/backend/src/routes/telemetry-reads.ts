@@ -240,7 +240,11 @@ export const createTelemetryReadRoutes = (
         includeUnpublished(c),
         notBefore === undefined ? undefined : seconds(notBefore),
       ),
-      (response) => c.json(response),
+      (response) =>
+        c.json(response, 200, {
+          'cache-control': 'private, max-age=300',
+          vary: 'Authorization',
+        }),
     )
   })
 

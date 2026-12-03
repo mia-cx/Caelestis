@@ -14,6 +14,38 @@ import type { StatsScope } from './stats-scope.svelte.js'
 /** Current counts stream separately; saved history needs only a slow refresh. */
 const REFRESH_SECONDS = 5 * 60
 
+/** Bound per-folder fan-out so large folders load concurrently without saturating the backend. */
+const ARCHIVE_CONCURRENCY = 6
+const PROGRESS_TEMPLATE_CONCURRENCY = 4
+
+const mapConcurrent = async <T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<R>,
+  cancelled: () => boolean,
+): Promise<readonly R[]> => {
+  const results = new Array<R>(items.length)
+  let next = 0
+  // The first rejection settles the batch, so the other workers finish their reads and start no more.
+  let failed = false
+  const worker = async (): Promise<void> => {
+    while (!failed && !cancelled()) {
+      const index = next++
+      if (index >= items.length) return
+      const item = items[index]
+      if (item === undefined) return
+      try {
+        results[index] = await run(item)
+      } catch (error) {
+        failed = true
+        throw error
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()))
+  return results
+}
+
 /** Imported archive samples and saved canvas observations for a scope: the progress line. */
 export class ProgressReads {
   archives = $state<readonly ArchiveHistory[] | null>(null)
@@ -39,19 +71,20 @@ export class ProgressReads {
       let cancelled = false
       this.archives = null
       this.archiveError = null
-      // One template at a time bounds upstream concurrency for large folders.
-      void (async () => {
-        const results: ArchiveHistory[] = []
-        for (const template of templates) {
+      void mapConcurrent(
+        templates,
+        ARCHIVE_CONCURRENCY,
+        (template) => getArchiveHistory(template.id, template.version),
+        () => cancelled,
+      )
+        .then((results) => {
+          if (!cancelled) this.archives = results
+        })
+        .catch(() => {
           if (cancelled) return
-          results.push(await getArchiveHistory(template.id, template.version))
-        }
-        if (!cancelled) this.archives = results
-      })().catch(() => {
-        if (cancelled) return
-        this.archives = []
-        this.archiveError = 'Imported progress history could not load.'
-      })
+          this.archives = []
+          this.archiveError = 'Imported progress history could not load.'
+        })
       return () => {
         cancelled = true
       }
@@ -79,27 +112,33 @@ export class ProgressReads {
         this.error = null
       }
       let cancelled = false
-      void (async () => {
-        const histories: (readonly ProgressSample[])[] = []
-        for (const template of templates) {
-          if (cancelled) return
+      void mapConcurrent(
+        templates,
+        PROGRESS_TEMPLATE_CONCURRENCY,
+        (template) => {
           const notBefore = template.progressWindow?.start ?? undefined
           const from = Math.max(start, notBefore ?? 0)
-          const to = Math.min(end, template.progressWindow?.end ?? Infinity)
-          histories.push(from >= to ? [] : await readTiers(template.id, from, to, notBefore))
-        }
-        if (cancelled) return
-        this.#nativeStarts = histories.map(firstNativeAt)
-        this.samples = combineProgressSamples(
-          histories,
-          templates.map((template) => template.progressWindow),
-        )
-        this.error = null
-      })().catch(() => {
-        if (cancelled) return
-        this.samples ??= []
-        this.error = 'Saved progress history could not load.'
-      })
+          const until = Math.min(end, template.progressWindow?.end ?? Infinity)
+          return from >= until
+            ? Promise.resolve([])
+            : readTiers(template.id, from, until, notBefore)
+        },
+        () => cancelled,
+      )
+        .then((histories) => {
+          if (cancelled) return
+          this.#nativeStarts = histories.map(firstNativeAt)
+          this.samples = combineProgressSamples(
+            histories,
+            templates.map((template) => template.progressWindow),
+          )
+          this.error = null
+        })
+        .catch(() => {
+          if (cancelled) return
+          this.samples ??= []
+          this.error = 'Saved progress history could not load.'
+        })
       return () => {
         cancelled = true
       }
@@ -117,16 +156,20 @@ const readTiers = async (
   end: number,
   notBefore?: number,
 ): Promise<readonly ProgressSample[]> => {
-  const lifetime = await getTemplateProgressHistory(templateId, start, end, notBefore)
-  const samples = new Map(lifetime.samples.map((sample) => [sample.at, sample]))
-  for (const recentStart of [
+  const recentStarts = [
     // A day inside the hourly tier's retention, on its grid.
     Math.floor((end - HOURLY_TILE_HISTORY_SECONDS + DAY_SECONDS) / HOUR_SECONDS) * HOUR_SECONDS,
     // Inside the raw day by more than `end` can trail the server's clock.
     end - RAW_TILE_HISTORY_SECONDS + 10 * 60,
-  ]) {
-    if (start >= recentStart) continue
-    const recent = await getTemplateProgressHistory(templateId, recentStart, end, notBefore)
+  ].filter((recentStart) => start < recentStart)
+  const [lifetime, ...recents] = await Promise.all([
+    getTemplateProgressHistory(templateId, start, end, notBefore),
+    ...recentStarts.map((recentStart) =>
+      getTemplateProgressHistory(templateId, recentStart, end, notBefore),
+    ),
+  ])
+  const samples = new Map(lifetime.samples.map((sample) => [sample.at, sample]))
+  for (const recent of recents) {
     let covered = false
     for (const sample of recent.samples) {
       if (sample.correct !== null) covered = true
