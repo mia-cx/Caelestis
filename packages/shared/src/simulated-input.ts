@@ -46,7 +46,7 @@ export interface SimulatedInputDefinition {
 
 /** In the order Dangerous settings lists them. */
 const SIMULATED_INPUT_TABLE = {
-  'drag-pick': {
+  'keep-picking': {
     label: 'Keep picking while dragging',
     hint: [
       'Holding the middle button picks each template colour it passes, so ',

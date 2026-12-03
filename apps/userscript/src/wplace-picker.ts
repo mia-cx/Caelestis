@@ -49,7 +49,7 @@ import { answerPickNow, installPickTileRoute } from './wplace-pick-tile.js'
  *
  * On the world map Wplace flags an untrusted swatch click on the account, so picks there are left to
  * Wplace's own picker tool and middle-click pick, which still get the template colour: the tile they
- * read the pick from holds that colour (see `wplace-pick-tile.ts`). Only `drag-pick`, picking on
+ * read the pick from holds that colour (see `wplace-pick-tile.ts`). Only `keep-picking`, picking on
  * while the middle button stays down, clicks swatches there, behind its simulated-input switch.
  * Wplace's alliance canvases (HQ, avatar, banner) check no input at all, so picks there click the
  * template colour's swatch.
@@ -110,7 +110,7 @@ export const installColourPicker = (): void => {
   type MiddlePick = {
     readonly pointerId: number
     readonly target: Element
-    /** Whether moves keep picking, read from `drag-pick` when the button went down. */
+    /** Whether moves keep picking, read from `keep-picking` when the button went down. */
     readonly drags: boolean
     lastIndex: number
     lastPosition: { clientX: number; clientY: number }
@@ -261,7 +261,7 @@ export const installColourPicker = (): void => {
 
       const index = overlayIndexAt(point.surface, point.x, point.y)
       if (index === null) return
-      const drags = simulatedInputAllowed('drag-pick')
+      const drags = simulatedInputAllowed('keep-picking')
       if (point.alliance === null && !drags) {
         // Wplace's own middle-click pick answers on its mousedown.
         nativePickButton = 1
@@ -305,7 +305,7 @@ export const installColourPicker = (): void => {
         endMiddlePick(event.button === 1 && (event.buttons & MIDDLE_BUTTON_MASK) === 0)
         return
       }
-      // Without `drag-pick` the first pick stands, and Wplace sees only the real moves.
+      // Without `keep-picking` the first pick stands, and Wplace sees only the real moves.
       if (!pick.drags) return
       // Capture retargets events to the initial element. Hit-test the actual cursor so controls
       // and positions outside the drawing surface never sample the map behind them.

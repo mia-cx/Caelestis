@@ -543,19 +543,38 @@ const storedSwitches = (): Partial<GlobalSettings> => {
 /** Each Dangerous settings switch, also under its own key for the same reason. */
 const SIMULATED_INPUT_PREFIX = `${SWITCH_PREFIX}simulatedInput.`
 
+/** A switch's own stored key, or `null` when it has none. */
+const storedSimulatedSwitch = (id: string): string | null => {
+  try {
+    return storedValue(`${SIMULATED_INPUT_PREFIX}${id}`)
+  } catch {
+    // The record's copy stands in.
+    return null
+  }
+}
+
+/** A removed switch as last stored: its own key, else its copy in `recorded`. */
+const legacySwitchOn = (recorded: unknown, id: string): boolean => {
+  const value = storedSimulatedSwitch(id)
+  return value === null ? isRecord(recorded) && recorded[id] === true : value === 'true'
+}
+
 /** The Dangerous settings switches: each one's own key wins over its copy in `recorded`. */
 const simulatedInputFrom = (recorded: unknown): SimulatedInputSwitches => {
   const switches: Partial<Record<SimulatedInput, true>> = { ...normaliseSimulatedInput(recorded) }
   for (const id of SIMULATED_INPUT_IDS) {
-    let value: string | null = null
-    try {
-      value = storedValue(`${SIMULATED_INPUT_PREFIX}${id}`)
-    } catch {
-      // The record's copy stands in.
-    }
+    const value = storedSimulatedSwitch(id)
     if (value === 'true') switches[id] = true
     else if (value === 'false') delete switches[id]
   }
+  // `keep-picking` was `drag-pick`, which only worked while `middle-click-pick` was on too. Until
+  // the painter sets it, it starts as that pair did.
+  if (
+    storedSimulatedSwitch('keep-picking') === null &&
+    legacySwitchOn(recorded, 'drag-pick') &&
+    legacySwitchOn(recorded, 'middle-click-pick')
+  )
+    switches['keep-picking'] = true
   return switches
 }
 

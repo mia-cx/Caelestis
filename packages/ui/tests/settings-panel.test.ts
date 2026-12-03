@@ -110,7 +110,7 @@ describe('settings panel intent boundary', () => {
     toggle('Keep picking while dragging').click()
     toggle('Cycle unfinished colours').click()
     expect(intents).toEqual([
-      { type: 'set-simulated-input', id: 'drag-pick', value: true },
+      { type: 'set-simulated-input', id: 'keep-picking', value: true },
       { type: 'set-simulated-input', id: 'cycle-colour', value: true },
     ])
   })

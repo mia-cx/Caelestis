@@ -412,7 +412,7 @@ it('keeps picking while the middle button drags only with its own switch on', as
 
     // Dragging picks each colour, and Wplace sees the picker's moves instead of the real one.
     moves.length = 0
-    setState({ simulatedInput: { 'drag-pick': true } })
+    setState({ simulatedInput: { 'keep-picking': true } })
     drag()
     expect(pressed).toEqual(['White', 'Black'])
     expect(moves.every((move) => move.startsWith('forwarded:'))).toBe(true)
