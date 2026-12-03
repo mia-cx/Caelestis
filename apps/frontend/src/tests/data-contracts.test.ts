@@ -53,6 +53,24 @@ describe('observed progress and archive precedence', () => {
     ])
   })
 
+  it('drops a scope from the sum when its window ends, before any later sample arrives', () => {
+    const combined = combineProgressSamples(
+      [[sample(10, 2)], [sample(20, 3)], [sample(60, 4)]],
+      [
+        { start: null, end: seconds(30) },
+        { start: null, end: seconds(40) },
+        { start: seconds(50), end: null },
+      ],
+    )
+    expect(combined.map(({ at, correct }) => [at, correct])).toEqual([
+      [10, null],
+      [20, 5],
+      [30, 3],
+      [40, null],
+      [60, 4],
+    ])
+  })
+
   it('native gaps replace archive values and a current observation wins at the same timestamp', () => {
     const merged = mergeObservedProgress(
       [archive(10, 1), archive(20, 2), archive(30, 3)],

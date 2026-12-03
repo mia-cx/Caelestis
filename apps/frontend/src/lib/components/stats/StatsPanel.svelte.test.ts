@@ -146,7 +146,11 @@ it('caps imported and native observations while displaying the capture range', a
 
   expect(client.getTemplateProgressHistory).toHaveBeenCalledWith('a', from, to, from)
   expect(fixture.chart).toMatchObject(captureRange)
-  expect(fixture.chart?.samples.map(({ at }) => at)).toEqual([from, start + 2_000])
+  expect(fixture.chart?.samples.map(({ at, correct }) => [at, correct])).toEqual([
+    [from, 1],
+    [start + 2_000, 1],
+    [to, null],
+  ])
 })
 
 it('excludes a capped sibling’s placements from painter pace', async () => {

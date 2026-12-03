@@ -41,7 +41,11 @@ export const observedProgressIntervals = (samples: readonly ObservedProgressSamp
     ]
   })
 
-/** Combine scopes at fixed observation times; a scope without coverage stays unknown. */
+/**
+ * Combine scopes at fixed observation times and where a scope's window ends, so its count leaves
+ * the sum on time and a span no window covers stays unknown. A scope without coverage stays
+ * unknown.
+ */
 export const combineProgressSamples = (
   histories: readonly (readonly ProgressSample[])[],
   windows: readonly (ProgressWindow | undefined)[] = [],
@@ -53,6 +57,11 @@ export const combineProgressSamples = (
       entries.set(scope, sample)
       changes.set(sample.at, entries)
     }
+  }
+  const first = Math.min(...changes.keys())
+  for (const window of windows) {
+    if (window?.end != null && window.end > first && !changes.has(window.end))
+      changes.set(window.end, new Map())
   }
   const latest = new Map<number, ProgressSample>()
   return [...changes]
