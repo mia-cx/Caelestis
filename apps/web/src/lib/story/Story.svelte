@@ -221,10 +221,11 @@
       min > max ? (min + max) / 2 : Math.min(max, Math.max(min, value))
 
     const skyCamera = (chapter = active): Camera => {
-      // The sky zooms out around the moon; the friends and studio slides frame their subject beside
-      // the text.
+      // The sky zooms out around the moon, and the friends slide frames the alliance on the same
+      // line, the container's right third. The studio centres its planet between the text and its
+      // windows.
       const { fx, fy } =
-        chapter === FRIENDS || chapter === STUDIO
+        chapter === STUDIO || (chapter === FRIENDS && !stage.wide)
           ? stop(chapter, stage, studio?.bounds() ?? STUDIO_START)
           : stage.wide
             ? moonFocus()
@@ -688,13 +689,20 @@
   <div class="pointer-events-none relative [grid-area:1/1]">
     <div id="moon" bind:this={heroSlide} data-slide data-chapter class="min-h-dvh">
       <div
-        class="mx-auto grid min-h-dvh max-w-[90rem] items-center gap-10 px-4 pt-24 pb-10 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:gap-16 lg:py-0"
+        class="mx-auto grid min-h-dvh max-w-[90rem] items-center gap-10 px-4 pt-24 pb-10 sm:px-8 lg:grid-cols-6 lg:gap-16 lg:py-0"
       >
-        <div bind:this={heroCopy} class="pointer-events-auto flex max-w-[40rem] flex-col items-start gap-6">
+        <div
+          bind:this={heroCopy}
+          class="pointer-events-auto flex max-w-[40rem] flex-col items-start gap-6 lg:col-span-3"
+        >
           {@render hero()}
         </div>
-        <!-- The moon sits centred on the screen, drawn on the canvas into this slot; its settings hang below it. -->
-        <div class="relative">
+        <!--
+          The moon, drawn on the canvas into this slot, sits on the container's right third: the
+          slot spans the fourth and fifth of six columns, centred on the line. Every slide's subject
+          keeps to that line. Its presets hang below it.
+        -->
+        <div class="relative lg:col-span-2 lg:col-start-4">
           <div bind:this={moonSlot} class="mx-auto h-(--moon-size) w-full max-w-[26rem]"></div>
           <!-- The pixel style presets, the extension's own buttons, under the moon. -->
           <div
