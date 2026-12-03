@@ -181,9 +181,15 @@ function drawMarkers(ctx: Context2D, cells: readonly Cell[], layer: CellLayer) {
   ctx.strokeStyle = appearance.markerColour
   ctx.lineWidth = MARKER_THICKNESS
   ctx.beginPath()
+  // Far out, many markers land on the same spot; one crosshair per half its size says it all.
+  const spot = Math.max(1, arm)
+  const drawn = new Set<string>()
   for (const cell of cells) {
     const x = originX + (cell.x + 0.5) * cs
     const y = originY + (cell.y + 0.5) * cs
+    const key = `${Math.round(x / spot)},${Math.round(y / spot)}`
+    if (drawn.has(key)) continue
+    drawn.add(key)
     ctx.moveTo(x - arm, y)
     ctx.lineTo(x + arm, y)
     ctx.moveTo(x, y - arm)

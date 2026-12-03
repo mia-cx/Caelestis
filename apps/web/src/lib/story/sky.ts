@@ -134,14 +134,15 @@ export class Sky {
 
   /**
    * Draw the sky from the pyramid. `filter` names the colour filter `shown` applies, so tiles are
-   * rebuilt when it changes. Returns the level drawn.
+   * rebuilt when it changes. Returns whether every tile was ready; a frame that ran out of building
+   * budget drew coarser stand-ins for the rest, so it should be drawn again.
    */
   drawFar(
     ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
     view: View,
     shown: (cell: Cell) => boolean,
     filter: string,
-  ): number {
+  ): boolean {
     if (filter !== this.filter) {
       for (const tile of this.tiles.values()) tile.close()
       this.tiles.clear()
@@ -160,6 +161,7 @@ export class Sky {
     ctx.imageSmoothingEnabled = target < 1 / (1 << level)
     ctx.imageSmoothingQuality = 'medium'
     let budget = BUILD_BUDGET
+    let complete = true
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
         const key = `${level}:${tx}:${ty}`
@@ -176,6 +178,7 @@ export class Sky {
           ctx.drawImage(tile, x, y, size, size)
           continue
         }
+        complete = false
         // Not built yet: stretch the part of a coarser tile that covers it.
         for (let up = 1; up <= 3; up++) {
           const parent = this.tiles.get(`${level + up}:${tx >> up}:${ty >> up}`)
@@ -197,6 +200,6 @@ export class Sky {
       }
     }
     ctx.imageSmoothingEnabled = true
-    return level
+    return complete
   }
 }

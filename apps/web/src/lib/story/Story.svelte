@@ -370,8 +370,11 @@
     /** The sky as last drawn, reused while its view, look and stars stay the same. */
     let skyCache: { key: string; image: OffscreenCanvas } | undefined
 
-    /** The stars: cell by cell close up, from the sky's tile pyramid far out, markers on top. */
-    const renderSky = (sky: Context2D, stars: Omit<CellLayer, 'cells'>) => {
+    /**
+     * The stars: cell by cell close up, from the sky's tile pyramid far out, markers on top.
+     * Returns whether the drawing is finished, or has stand-ins for tiles still to build.
+     */
+    const renderSky = (sky: Context2D, stars: Omit<CellLayer, 'cells'>): boolean => {
       const { cellSize: cs, originX: ox, originY: oy, appearance: look } = stars
       if (cs >= NEAR_CELL) {
         const left = -ox / cs - 1
@@ -379,13 +382,14 @@
         const right = left + stage.width / cs + 2
         const bottom = top + stage.height / cs + 2
         drawCells(sky, { ...stars, cells: life.sky.within(left, top, right, bottom) })
-        return
+        return true
       }
       sky.globalAlpha = look.opacity
       const view = { cs, ox, oy, width: stage.width, height: stage.height }
-      life.sky.drawFar(sky, view, colourShown(look), look.hiddenColours.join())
+      const complete = life.sky.drawFar(sky, view, colourShown(look), look.hiddenColours.join())
       sky.globalAlpha = 1
       drawCellMarkers(sky, { ...stars, cells: life.damagedStars() })
+      return complete
     }
 
     /**
@@ -412,8 +416,9 @@
         if (!sky) return
         sky.setTransform(ctx.getTransform())
         sky.clearRect(0, 0, stage.width, stage.height)
-        renderSky(sky, stars)
-        skyCache = { key, image }
+        // An unfinished drawing is not kept, so the next frame draws the tiles it built since.
+        const complete = renderSky(sky, stars)
+        skyCache = { key: complete ? key : '', image }
       }
       ctx.drawImage(skyCache.image, 0, 0, stage.width, stage.height)
     }
