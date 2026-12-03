@@ -249,7 +249,14 @@
       sky = { x, y, cellSize }
     }
 
-    const resting = (index: number): Camera => (index === HERO ? heroCamera() : skyCamera(index))
+    /**
+     * Each slide's camera as it draws at rest: a whole cell size, as `project` snaps it. Flights
+     * leave from and land on exactly this, so nothing jumps as one starts or settles.
+     */
+    const resting = (index: number): Camera => {
+      const camera = index === HERO ? heroCamera() : skyCamera(index)
+      return camera.cellSize >= 1 ? { ...camera, cellSize: Math.round(camera.cellSize) } : camera
+    }
 
     const gliding = (now: number) => glide !== undefined && now < glideEnd(glide)
 
@@ -263,7 +270,7 @@
     // A glide back to the hero aims at the live hero camera, since the slot moves as the page scrolls.
     const current = (now: number): Camera =>
       glide && gliding(now)
-        ? cameraAt(active === HERO ? { ...glide, to: heroCamera() } : glide, now)
+        ? cameraAt(active === HERO ? { ...glide, to: resting(HERO) } : glide, now)
         : resting(active)
 
     // The active chapter is the last one whose top has crossed the middle of the viewport.
