@@ -9,15 +9,14 @@ export interface Frame {
   readonly cellSize: number
   readonly style: PixelStyle
   readonly markMismatch: boolean
-  readonly markUnpainted: boolean
   readonly mapColour: string
 }
 
 const MARKER_LINE = 2
 
-/** Whether a cell gets a marker: painted the wrong colour, or not painted when asked. */
-export const marked = (cell: Cell, markUnpainted: boolean): boolean =>
-  cell.painted === null ? markUnpainted : cell.painted !== cell.colour
+/** Whether a cell gets a marker: painted, but not the template's colour. */
+export const marked = (cell: Cell): boolean =>
+  cell.painted !== null && cell.painted !== cell.colour
 
 /**
  * Draw the map, the painted canvas, the overlay stamps and the markers. Stamps follow the
@@ -64,7 +63,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, frame: Frame): void {
   ctx.lineWidth = MARKER_LINE
   ctx.beginPath()
   for (const cell of CELLS) {
-    if (!marked(cell, frame.markUnpainted)) continue
+    if (!marked(cell)) continue
     const x = originX + (cell.x + 0.5) * cs
     const y = originY + (cell.y + 0.5) * cs
     ctx.moveTo(x - MARKER_SIZE, y)

@@ -5,7 +5,8 @@ caelest.is answers one question for someone deciding what to install: what does 
 ## Composition
 
 - The hero pairs the headline, two sentences and the store buttons with the demo panel. Below 64rem the demo follows the buttons.
-- The demo is a canvas of a strawberry template over the map, with a few pixels unpainted and a few painted the wrong colour. Its controls use the extension's labels, presets and ranges (Zoom, Pixel style, Size, Rounding, Opacity, Mark mismatched pixels, Include unpainted pixels), so what a visitor tries here is what they get in Wplace. Zooming out shows the point: markers keep their screen size while the art shrinks.
+- The demo is a canvas of the Caelestis moon (brand/logo/Caelestis64.png) as a template over the map, with a few pixels unpainted and a few painted the wrong colour. Its controls use the extension's labels, presets and ranges (Pixel style, Size, Rounding, Opacity, Mark mismatched pixels), so what a visitor tries here is what they get in Wplace. Zoom is + and − buttons on the map, as on Wplace, plus pinch. Zooming out shows the point: markers keep their screen size while the art shrinks.
+- The demo's controls wear the extension's pixel chrome: ink frames, shaded wells, bevelled thumbs and buttons.
 - Three short feature columns link to the docs page that covers each one, and to the dashboard.
 - Legal policies are single-column documents at `/legal/<policy>/`, with no client JavaScript. Once a policy has more than one version, each page lists every version.
 

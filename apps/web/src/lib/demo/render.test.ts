@@ -10,15 +10,10 @@ test('the demo canvas has wrong and unpainted pixels on the template', () => {
   expect(unpainted).toHaveLength(7)
 })
 
-test('markers follow the extension: wrong colours always, unpainted pixels only when asked', () => {
-  const wrong = { x: 0, y: 0, colour: '#ED1C24', painted: '#EC1F80' }
-  const unpainted = { x: 0, y: 0, colour: '#ED1C24', painted: null }
-  const done = { x: 0, y: 0, colour: '#ED1C24', painted: '#ED1C24' }
+test('markers go on wrong colours only, not on pixels nobody painted yet', () => {
+  const cell = { x: 0, y: 0, colour: '#D2D2D2' }
 
-  expect([marked(wrong, false), marked(unpainted, false), marked(done, false)]).toEqual([
-    true,
-    false,
-    false,
-  ])
-  expect(marked(unpainted, true)).toBe(true)
+  expect(marked({ ...cell, painted: '#000000' })).toBe(true)
+  expect(marked({ ...cell, painted: null })).toBe(false)
+  expect(marked({ ...cell, painted: '#D2D2D2' })).toBe(false)
 })

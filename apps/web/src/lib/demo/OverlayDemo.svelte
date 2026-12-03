@@ -18,7 +18,6 @@
 
   let style = $state<PixelStyle>(PRESETS[0].style)
   let markMismatch = $state(true)
-  let markUnpainted = $state(false)
   let zoom = $state<number | undefined>(undefined)
   let width = $state(0)
   let canvas = $state<HTMLCanvasElement>()
@@ -104,7 +103,6 @@
       cellSize,
       style,
       markMismatch,
-      markUnpainted,
       mapColour: getComputedStyle(canvas).color,
     })
   })
@@ -177,21 +175,9 @@
       </div>
     {/each}
 
-    <div class="grid">
-      <label class="flex min-h-11 items-center justify-between gap-4">
-        Mark mismatched pixels
-        <input type="checkbox" role="switch" class="pixel-switch" bind:checked={markMismatch} />
-      </label>
-      <label class="flex min-h-11 items-center justify-between gap-4" class:text-muted={!markMismatch}>
-        Include unpainted pixels
-        <input
-          type="checkbox"
-          role="switch"
-          class="pixel-switch"
-          bind:checked={markUnpainted}
-          disabled={!markMismatch}
-        />
-      </label>
-    </div>
+    <label class="flex min-h-11 items-center justify-between gap-4">
+      Mark mismatched pixels
+      <input type="checkbox" role="switch" class="pixel-switch" bind:checked={markMismatch} />
+    </label>
   </div>
 </div>
