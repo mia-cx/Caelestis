@@ -7,8 +7,8 @@ import {
   RAW_TILE_HISTORY_SECONDS,
 } from '@caelestis/shared'
 import { getArchiveHistory, getTemplateProgressHistory } from '#lib/api/client.js'
-import { combineArchiveSamples } from './archive-history.js'
-import { combineProgressSamples } from './progress-history.js'
+import { combineArchiveBeforeNative, combineArchiveSamples } from './archive-history.js'
+import { combineProgressSamples, firstNativeAt } from './progress-history.js'
 import type { StatsScope } from './stats-scope.svelte.js'
 
 /** Current counts stream separately; saved history needs only a slow refresh. */
@@ -52,9 +52,20 @@ export class ProgressReads {
   archiveError = $state<string | null>(null)
   samples = $state<readonly ProgressSample[] | null>(null)
   error = $state<string | null>(null)
-  readonly archiveSamples = $derived(combineArchiveSamples(this.archives ?? []))
+  readonly contributionArchiveSamples = $derived(combineArchiveSamples(this.archives ?? []))
+  /** When each template's native history begins, in scope order. */
+  #nativeStarts = $state<readonly number[]>([])
+  readonly archiveSamples = $derived.by(() =>
+    combineArchiveBeforeNative(
+      this.archives ?? [],
+      this.#scope.templates.map((template) => template.progressWindow),
+      this.#nativeStarts,
+    ),
+  )
+  readonly #scope: StatsScope
 
   constructor(scope: StatsScope) {
+    this.#scope = scope
     $effect(() => {
       const templates = scope.templates.map(({ id, version }) => ({ id, version }))
       let cancelled = false
@@ -80,15 +91,23 @@ export class ProgressReads {
     })
 
     const to = $derived(
-      scope.live ? Math.floor(scope.to / REFRESH_SECONDS) * REFRESH_SECONDS + 1 : scope.to,
+      scope.progressLive
+        ? Math.floor(scope.progressTo / REFRESH_SECONDS) * REFRESH_SECONDS + 1
+        : scope.progressTo,
     )
     let loadedScope: string | undefined
     $effect(() => {
-      const templates = scope.templates.map(({ id, version }) => ({ id, version }))
-      const start = scope.from
+      const templates = scope.templates
+      const start = scope.progressFrom
       const end = to
-      if (loadedScope !== scope.key) {
-        loadedScope = scope.key
+      const key = templates
+        .map(
+          ({ id, version, progressWindow }) =>
+            `${id}:${version}:${progressWindow?.start}:${progressWindow?.end}`,
+        )
+        .join(' ')
+      if (loadedScope !== key) {
+        loadedScope = key
         this.samples = null
         this.error = null
       }
@@ -96,12 +115,23 @@ export class ProgressReads {
       void mapConcurrent(
         templates,
         PROGRESS_TEMPLATE_CONCURRENCY,
-        (template) => readTiers(template.id, start, end),
+        (template) => {
+          const notBefore = template.progressWindow?.start ?? undefined
+          const from = Math.max(start, notBefore ?? 0)
+          const until = Math.min(end, template.progressWindow?.end ?? Infinity)
+          return from >= until
+            ? Promise.resolve([])
+            : readTiers(template.id, from, until, notBefore)
+        },
         () => cancelled,
       )
         .then((histories) => {
           if (cancelled) return
-          this.samples = combineProgressSamples(histories)
+          this.#nativeStarts = histories.map(firstNativeAt)
+          this.samples = combineProgressSamples(
+            histories,
+            templates.map((template) => template.progressWindow),
+          )
           this.error = null
         })
         .catch(() => {
@@ -124,6 +154,7 @@ const readTiers = async (
   templateId: string,
   start: number,
   end: number,
+  notBefore?: number,
 ): Promise<readonly ProgressSample[]> => {
   const recentStarts = [
     // A day inside the hourly tier's retention, on its grid.
@@ -132,8 +163,10 @@ const readTiers = async (
     end - RAW_TILE_HISTORY_SECONDS + 10 * 60,
   ].filter((recentStart) => start < recentStart)
   const [lifetime, ...recents] = await Promise.all([
-    getTemplateProgressHistory(templateId, start, end),
-    ...recentStarts.map((recentStart) => getTemplateProgressHistory(templateId, recentStart, end)),
+    getTemplateProgressHistory(templateId, start, end, notBefore),
+    ...recentStarts.map((recentStart) =>
+      getTemplateProgressHistory(templateId, recentStart, end, notBefore),
+    ),
   ])
   const samples = new Map(lifetime.samples.map((sample) => [sample.at, sample]))
   for (const recent of recents) {

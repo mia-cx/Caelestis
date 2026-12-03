@@ -110,6 +110,8 @@ const createPublishedTemplate = async (backfillClients?: BackfillClients) => {
 const seedTelemetry = async (
   backend: Awaited<ReturnType<typeof createTestBackend>>,
   template: { readonly templateId: string },
+  observedAt = fixtureNow - 600,
+  paintAt = observedAt,
 ) => {
   const upload = async (indices: Uint8Array, observedAt: number) => {
     const canvas = await encodeIndexedPng(1_000, 1_000, indices)
@@ -133,7 +135,6 @@ const seedTelemetry = async (
 
   const correct = new Uint8Array(1_000_000).fill(TRANSPARENT_INDEX)
   correct[8_004] = 1
-  const observedAt = fixtureNow - 600
   const initial = await upload(correct, observedAt)
   await backend.blobs.put('archives', initial.hash, initial.canvas)
   const painted = await backend.app.fetch(
@@ -144,7 +145,7 @@ const seedTelemetry = async (
         wplaceUserId: 42,
         displayName: 'Boundary Painter',
         season: 3,
-        ts: observedAt,
+        ts: paintAt,
         tiles: [{ x: 0, y: 0, pixels: { x: [4], y: [8], colors: [2] } }],
         painted: 1,
       }),
@@ -209,6 +210,25 @@ const seedArchive = async (backend: Awaited<ReturnType<typeof createTestBackend>
 }
 
 describe('frontend API client against the built backend', () => {
+  it('reads painter totals for a large folder sharing one progress window', async () => {
+    const ids = Array.from(
+      { length: 410 },
+      (_, index) => `01890f3e-7b2c-7abc-8def-${String(index).padStart(12, '0')}`,
+    )
+    const start = seconds(range.from)
+    const end = seconds(range.to)
+    const backend = await createTestBackend({ openAccess: true })
+    const read = frontendFetch(backend.app)
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+      new TextEncoder().encode(url).length >= 16_384
+        ? new Response(null, { status: 414 })
+        : read(url, init),
+    )
+    await expect(
+      getPainterTotals(ids, start, end, { windows: ids.map((id) => ({ id, start, end })) }),
+    ).resolves.toEqual({ painters: [] })
+  })
+
   it('reads current public branding and serves exact versioned image bytes without credentials', async () => {
     const backend = await createTestBackend({ openAccess: true })
     const updated = await backend.app.fetch(
@@ -303,6 +323,11 @@ describe('frontend API client against the built backend', () => {
       revision: template.versionId,
     })
     expect(new URL(requests[0]?.url ?? '').searchParams.has('version')).toBe(false)
+    const cut = fixtureNow - 500
+    const capped = await getTemplateProgressHistory(template.templateId, cut, fixtureNow + 600, cut)
+    expect(capped.samples).not.toContainEqual(expect.objectContaining({ correct: 1 }))
+    expect(capped.samples.every((sample) => sample.at >= cut)).toBe(true)
+    expect(new URL(requests.at(-1)?.url ?? '').searchParams.get('notBefore')).toBe(String(cut))
   })
 
   it('keeps retained-state revision boundaries when merging imported history without later reports', async () => {
@@ -408,6 +433,10 @@ describe('frontend API client against the built backend', () => {
     expect(totals.painters).toContainEqual(
       expect.objectContaining({ wplaceUserId: 42, displayName: 'Boundary Painter', correct: 1 }),
     )
+    const cappedTotals = await getPainterTotals(templateIds, range.from, range.to, {
+      windows: [{ id: template.templateId, start: null, end: seconds(range.from + 1) }],
+    })
+    expect(cappedTotals.painters).toEqual([])
     expect(painterHistory.buckets).toContainEqual(
       expect.objectContaining({ templateId: template.templateId, wplaceUserId: 42, correct: 1 }),
     )
@@ -430,6 +459,27 @@ describe('frontend API client against the built backend', () => {
       status: 400,
       message: 'tile coordinates must be on the canvas',
     } satisfies Partial<ApiError>)
+  })
+
+  it('lists a painter whose only placement follows the first capture in the same bucket', async () => {
+    const { backend, template } = await createPublishedTemplate()
+    const firstCapture = fixtureNow - 570
+    const paintAt = firstCapture + 10
+    await seedTelemetry(backend, template, firstCapture, paintAt)
+    vi.stubGlobal('fetch', frontendFetch(backend.app))
+
+    const ids = [template.templateId]
+    const end = firstCapture + 301
+    const { painters } = await getPainterTotals(ids, firstCapture, end)
+    expect(painters).toMatchObject([
+      { wplaceUserId: 42, displayName: 'Boundary Painter', placed: 1, correct: 1 },
+    ])
+    await expect(getPainterTotals(ids, firstCapture + 30, end)).resolves.toEqual({ painters: [] })
+    await expect(
+      getPainterTotals(ids, firstCapture, end, {
+        windows: [{ id: template.templateId, start: seconds(firstCapture), end: null }],
+      }),
+    ).resolves.toEqual({ painters: [] })
   })
 
   it('reflects admin changes through client reads and keeps archive compatibility', async () => {

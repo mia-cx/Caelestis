@@ -281,6 +281,13 @@
       "when": 1796046698965,
       "tag": "0039_account_devices",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1796303234477,
+      "tag": "0040_progress_windows",
+      "breakpoints": true
     }
   ]
 }

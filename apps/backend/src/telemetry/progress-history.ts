@@ -15,6 +15,7 @@ import type { TemplateVersionRecord } from '../templates/store.js'
 import type { TileBlobStore } from './blobs/store.js'
 import { type ClassificationTarget, classifyTarget, readDecodedCanvas } from './classification.js'
 import { type HistoryRange, selectTileHistoryResolution } from './queries.js'
+import { tileCaptureTime } from './tiles/ladder.js'
 import type { MeasuredTileFrame, TileMeasurement, TileStore } from './tiles/store.js'
 
 /** Derive counts for a retained canvas image against one artwork revision. */
@@ -97,6 +98,7 @@ export const readProgressHistory = (
   resolution = selectTileHistoryResolution(range),
   lifetime?: HistoryRange,
   initialAt?: Seconds,
+  notBefore?: Seconds,
 ): Effect.Effect<ProgressHistoryResponse, StorageError, SqlStoreService | BlobStoreService> =>
   Effect.gen(function* () {
     const sql = yield* SqlStoreService
@@ -118,7 +120,7 @@ export const readProgressHistory = (
       initialAt === undefined
         ? []
         : yield* storage('readTemplateProgressAt', () =>
-            sql.readTemplateProgressAt(version.versionId, initialAt),
+            sql.readTemplateProgressAt(version.versionId, initialAt, notBefore),
           )
     const blobs = yield* BlobStoreService
     const chunks = new Map(
@@ -161,8 +163,11 @@ export const readProgressHistory = (
     )
     for (const storedFrame of frames) {
       const frame = classified.get(storedFrame) ?? storedFrame
-      // Folded observations are stamped at the bucket's end, within this artwork's lifetime.
-      const at = Math.min(frame.bucketStart + resolution, (lifetime?.toSeconds ?? Infinity) - 1)
+      // Stamp folded captures at the last second of their bucket, independent of the read cutoff.
+      const at = Math.min(
+        tileCaptureTime(frame.bucketStart, resolution),
+        (lifetime?.toSeconds ?? Infinity) - 1,
+      )
       if (at >= range.toSeconds) continue
       const entries = changes.get(at) ?? new Map<string, MeasuredTileFrame>()
       entries.set(tileKey({ x: frame.tileX, y: frame.tileY }), frame)
@@ -207,6 +212,7 @@ export const readProgressHistory = (
 export const readTemplateProgressHistory = (
   templateId: string,
   range: HistoryRange,
+  notBefore?: Seconds,
 ): Effect.Effect<
   TemplateProgressHistoryResponse,
   StorageError,
@@ -223,7 +229,7 @@ export const readTemplateProgressHistory = (
       const start = Math.max(range.fromSeconds, Math.floor(revision.createdAt / 1_000))
       const next = versions[index + 1]
       const lifetime = {
-        fromSeconds: seconds(Math.floor(revision.createdAt / 1_000)),
+        fromSeconds: seconds(Math.max(notBefore ?? 0, Math.floor(revision.createdAt / 1_000))),
         toSeconds: seconds(
           next === undefined ? Number.MAX_SAFE_INTEGER : Math.floor(next.createdAt / 1_000),
         ),
@@ -247,6 +253,7 @@ export const readTemplateProgressHistory = (
         resolution,
         lifetime,
         seconds(start),
+        notBefore,
       )
       for (const sample of history.samples) {
         if (sample.at >= start && sample.at < end)
@@ -265,6 +272,7 @@ export const readVisibleProgressHistory = (
   versionId: string | undefined,
   range: HistoryRange,
   includeUnpublished: boolean,
+  notBefore?: Seconds,
 ): Effect.Effect<
   TemplateProgressHistoryResponse | ProgressHistoryResponse,
   StorageError | NotFoundError,
@@ -277,8 +285,10 @@ export const readVisibleProgressHistory = (
       return yield* Effect.fail(new NotFoundError({ message: 'Template not found.' }))
     const resolution = selectTileHistoryResolution(range)
     if (versionId === undefined) {
-      const key = `t:${templateId}:${template.currentVersionId ?? ''}:${range.fromSeconds}:${range.toSeconds}:${resolution}`
-      return yield* cachedProgressHistory(key, () => readTemplateProgressHistory(templateId, range))
+      const key = `t:${templateId}:${template.currentVersionId ?? ''}:${range.fromSeconds}:${range.toSeconds}:${resolution}:${notBefore ?? ''}`
+      return yield* cachedProgressHistory(key, () =>
+        readTemplateProgressHistory(templateId, range, notBefore),
+      )
     }
     const version = yield* storage('readTemplateVersion', () => sql.readTemplateVersion(versionId))
     if (version?.templateId !== templateId)

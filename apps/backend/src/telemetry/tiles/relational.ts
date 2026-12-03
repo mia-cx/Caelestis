@@ -189,14 +189,14 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
     // `(season, tile_x, tile_y, resolution_s, bucket_start_s)` instead of scanning every tier.
     const resolutions = TILE_HISTORY_RESOLUTIONS.filter((tier) => tier <= resolution)
     const lower = Math.max(from, lifetime?.fromSeconds ?? from)
-    const lifetimeTo = lifetime?.toSeconds ?? Number.MAX_SAFE_INTEGER
-    const upper = Math.min(to, lifetimeTo)
+    // Frames must close by `upper`, so a bucket still open at the read cutoff stays out.
+    const upper = Math.min(to, lifetime?.toSeconds ?? to)
     if (resolutions.length === 0 || lower >= upper) return []
     const result = await this.client
       .prepare(`
       WITH ${bucketWinners(`AND history.resolution_s IN (${resolutions.join(', ')})
         AND history.bucket_start_s >= ?2 AND history.bucket_start_s < ?3
-        AND history.bucket_start_s + history.resolution_s <= ?5`)}, frames AS (
+        AND history.bucket_start_s + history.resolution_s <= ?3`)}, frames AS (
         SELECT *, CASE WHEN ?4 = 0 THEN bucket_start_s
           ELSE CAST(bucket_start_s / ?4 AS BIGINT) * ?4 END AS target_start
         FROM winners
@@ -204,7 +204,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
         SELECT *, ROW_NUMBER() OVER (
           PARTITION BY tile_x, tile_y, target_start
           ORDER BY bucket_start_s DESC, resolution_s ASC
-        ) AS frame_rank FROM frames WHERE target_start >= ?6
+        ) AS frame_rank FROM frames WHERE target_start >= ?5
       )
       SELECT frame.tile_x AS "tileX", frame.tile_y AS "tileY", frame.target_start AS "bucketStart",
         frame.sha256 AS hash, measurement.correct, measurement.wrong
@@ -213,7 +213,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
         AND measurement.tile_y = frame.tile_y AND measurement.sha256 = frame.sha256
       WHERE frame.frame_rank = 1 ORDER BY frame.target_start, frame.tile_x, frame.tile_y
     `)
-      .bind(versionId, lower, upper, resolution, lifetimeTo, from)
+      .bind(versionId, lower, upper, resolution, from)
       .all<MeasuredTileFrame>()
     return result.results
   }
@@ -221,6 +221,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
   async readTemplateProgressAt(
     versionId: string,
     at: Seconds,
+    notBefore?: Seconds,
   ): Promise<readonly MeasuredTileFrame[]> {
     // Seek the single latest bucket per (tile, resolution) via the primary key instead of grouping
     // every historical observation before `at`. GROUP BY keeps SQLite from flattening this CTE
@@ -239,6 +240,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
              AND h.tile_x = chunk.tile_x
              AND h.tile_y = chunk.tile_y
              AND h.resolution_s = r.resolution_s
+             AND h.bucket_start_s >= ?3
              AND h.bucket_start_s <= ?2 - r.min_age_s) AS bucket_start_s
         FROM version_tiles AS chunk
         INNER JOIN template_versions AS version ON version.id = chunk.version_id
@@ -277,7 +279,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
         AND measurement.tile_y = frame.tile_y AND measurement.sha256 = frame.sha256
       WHERE frame.frame_rank = 1 ORDER BY frame.tile_x, frame.tile_y
     `)
-      .bind(versionId, at)
+      .bind(versionId, at, notBefore ?? 0)
       .all<MeasuredTileFrame>()
     return result.results
   }
