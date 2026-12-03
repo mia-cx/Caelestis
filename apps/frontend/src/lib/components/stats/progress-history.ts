@@ -100,23 +100,33 @@ export const combineProgressSamples = (
     })
 }
 
-/** Native observations and known retained states supersede archives; empty boundaries do not. */
-export const mergeObservedProgress = (
-  archive: readonly ArchiveProgressSample[],
-  observed: readonly ProgressSample[],
-  current?: Omit<ProgressSample, 'total'> & Partial<Pick<ProgressSample, 'total'>>,
-): readonly ObservedProgressSample[] => {
-  const firstLive = Math.min(
-    current?.at ?? Infinity,
+/** When native history begins: the first observation that is not an empty boundary. */
+export const firstNativeAt = (observed: readonly ProgressSample[]): number =>
+  Math.min(
     ...observed
       .filter(
         (sample) => !sample.boundary || (sample.correct !== null && sample.mismatched !== null),
       )
       .map((sample) => sample.at),
   )
+
+/**
+ * Native observations and known retained states supersede archives; empty boundaries do not. After
+ * native history begins, only complete archive samples stay: those where every template in its
+ * window still has imports alone (see `combineArchiveBeforeNative`).
+ */
+export const mergeObservedProgress = (
+  archive: readonly ArchiveProgressSample[],
+  observed: readonly ProgressSample[],
+  current?: Omit<ProgressSample, 'total'> & Partial<Pick<ProgressSample, 'total'>>,
+): readonly ObservedProgressSample[] => {
+  const firstLive = Math.min(current?.at ?? Infinity, firstNativeAt(observed))
   const byTime = new Map<number, ObservedProgressSample>(
     archive
-      .filter((sample) => sample.at < firstLive)
+      .filter(
+        (sample) =>
+          sample.at < firstLive || (sample.correct !== null && sample.mismatched !== null),
+      )
       .map((sample) => [sample.at, { ...sample, archive: true }]),
   )
   for (const sample of observed) {

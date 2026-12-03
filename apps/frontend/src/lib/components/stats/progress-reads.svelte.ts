@@ -7,9 +7,8 @@ import {
   RAW_TILE_HISTORY_SECONDS,
 } from '@caelestis/shared'
 import { getArchiveHistory, getTemplateProgressHistory } from '#lib/api/client.js'
-import { inProgressWindow } from '#lib/progress-window.js'
-import { combineArchiveSamples } from './archive-history.js'
-import { combineProgressSamples } from './progress-history.js'
+import { combineArchiveBeforeNative, combineArchiveSamples } from './archive-history.js'
+import { combineProgressSamples, firstNativeAt } from './progress-history.js'
 import type { StatsScope } from './stats-scope.svelte.js'
 
 /** Current counts stream separately; saved history needs only a slow refresh. */
@@ -22,18 +21,15 @@ export class ProgressReads {
   samples = $state<readonly ProgressSample[] | null>(null)
   error = $state<string | null>(null)
   readonly contributionArchiveSamples = $derived(combineArchiveSamples(this.archives ?? []))
-  readonly archiveSamples = $derived.by(() => {
-    const windows = this.#scope.templates.map((template) => template.progressWindow)
-    if (windows.every((window) => window?.start == null && window?.end == null))
-      return this.contributionArchiveSamples
-    return combineArchiveSamples(
-      (this.archives ?? []).map((archive, index) => ({
-        ...archive,
-        samples: archive.samples.filter((sample) => inProgressWindow(sample.at, windows[index])),
-      })),
-      windows,
-    )
-  })
+  /** When each template's native history begins, in scope order. */
+  #nativeStarts = $state<readonly number[]>([])
+  readonly archiveSamples = $derived.by(() =>
+    combineArchiveBeforeNative(
+      this.archives ?? [],
+      this.#scope.templates.map((template) => template.progressWindow),
+      this.#nativeStarts,
+    ),
+  )
   readonly #scope: StatsScope
 
   constructor(scope: StatsScope) {
@@ -93,6 +89,7 @@ export class ProgressReads {
           histories.push(from >= to ? [] : await readTiers(template.id, from, to, notBefore))
         }
         if (cancelled) return
+        this.#nativeStarts = histories.map(firstNativeAt)
         this.samples = combineProgressSamples(
           histories,
           templates.map((template) => template.progressWindow),

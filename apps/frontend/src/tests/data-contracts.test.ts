@@ -1,8 +1,9 @@
-import { seconds } from '@caelestis/shared'
+import { type ArchiveHistory, seconds } from '@caelestis/shared'
 import { mergeArchiveFrames } from '@caelestis/social'
 import { describe, expect, it } from 'vitest'
 import {
   archiveContributionDays,
+  combineArchiveBeforeNative,
   combineArchiveSamples,
 } from '../lib/components/stats/archive-history'
 import { contributionPainters } from '../lib/components/stats/community.svelte'
@@ -15,6 +16,7 @@ import {
 import { painterColour, rankPainters } from '../lib/components/stats/painter-identity'
 import {
   combineProgressSamples,
+  firstNativeAt,
   mergeObservedProgress,
 } from '../lib/components/stats/progress-history'
 import { clipSeries, rollingIntervalPace } from '../lib/components/stats/progress-pace'
@@ -50,6 +52,45 @@ describe('observed progress and archive precedence', () => {
       sample(10, null),
       { ...sample(20, 5), mismatched: 15, total: 20 },
       { ...sample(30, null), total: 20 },
+    ])
+  })
+
+  it('keeps a later template’s imports after an earlier template goes native', () => {
+    const basis = {
+      templateId: template().id,
+      versionId: template().version,
+      name: 'Artwork',
+      season: 1,
+      bbox: { minX: 0, minY: 0, maxX: 10, maxY: 1 },
+      total: 10,
+      chunks: [],
+    }
+    const imported = (samples: ArchiveHistory['samples']): ArchiveHistory => ({
+      source: 'eralyon',
+      basis,
+      samples,
+      frames: [],
+    })
+    const windows = [
+      { start: null, end: seconds(100) },
+      { start: seconds(200), end: null },
+    ]
+    const native = [[sample(10, 2)], []]
+    const merged = mergeObservedProgress(
+      combineArchiveBeforeNative(
+        [imported([archive(0, 1), archive(50, 3)]), imported([archive(300, 5)])],
+        windows,
+        native.map(firstNativeAt),
+      ),
+      combineProgressSamples(native, windows),
+    )
+    expect(
+      merged.map(({ at, correct, archive: fromArchive }) => [at, correct, fromArchive]),
+    ).toEqual([
+      [0, 1, true],
+      [10, 2, false],
+      [100, null, false],
+      [300, 5, true],
     ])
   })
 
