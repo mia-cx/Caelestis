@@ -22,8 +22,16 @@ const SIZE = TILE_SIZE
 const BUILD_BUDGET = 60_000
 /** How brightly a star smaller than a tile pixel shows, as cells per side of the pixel. */
 const POINT_GAIN = 3
-/** Tiles kept, oldest dropped first: enough to cover the largest screen at any level. */
-const MAX_TILES = 640
+/** The largest screen the sky keeps a full view of, in CSS pixels: 8K. */
+const LARGEST_SCREEN = { width: 7680, height: 4320 }
+/**
+ * Tiles kept, the least recently drawn dropped first: as many as the largest screen shows at once.
+ * A level's tiles are never smaller on screen than half their size, so a tile on screen is never
+ * dropped and rebuilt.
+ */
+const MAX_TILES =
+  (Math.ceil(LARGEST_SCREEN.width / (SIZE / 2)) + 1) *
+  (Math.ceil(LARGEST_SCREEN.height / (SIZE / 2)) + 1)
 /**
  * The levels shipped as PNGs (`routes/sky`), built when the site is: the far ones, whose tiles each
  * read a whole region of stars. Closer levels read a few chunks a tile and build fast enough here.
@@ -59,6 +67,7 @@ const rgbOf = (hex: string) => {
 
 export class Sky {
   private readonly chunks = new Map<string, number[]>()
+  /** Built tiles, least recently drawn first. */
   private readonly tiles = new Map<string, ImageBitmap>()
   /** The whole backdrop level, never dropped. */
   private readonly backdrop = new Map<string, ImageBitmap>()
@@ -233,9 +242,17 @@ export class Sky {
         if (level === BACKDROP) this.request(`${level}:${x}:${y}`, level, x, y, this.tileUrl)
       }
     }
-    // The backdrop shows every colour; with a filter on, only tiles built for it will do.
-    const lookup = (key: string) =>
-      this.tiles.get(key) ?? (filter === '' ? this.backdrop.get(key) : undefined)
+    // The backdrop shows every colour; with a filter on, only tiles built for it will do. A tile
+    // drawn moves to the back of the queue, so the ones dropped are those off screen longest.
+    const lookup = (key: string) => {
+      const tile = this.tiles.get(key)
+      if (tile) {
+        this.tiles.delete(key)
+        this.tiles.set(key, tile)
+        return tile
+      }
+      return filter === '' ? this.backdrop.get(key) : undefined
+    }
     if (filter !== this.filter) {
       for (const tile of this.tiles.values()) tile.close()
       this.tiles.clear()
