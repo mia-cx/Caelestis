@@ -15,6 +15,7 @@ import TagManagerElement from './TagManager.element.svelte'
 import TemplateStudioElement from './TemplateStudio.element.svelte'
 
 export type * from '../appearance/model.js'
+export * from '../appearance/values.js'
 export type * from '../backfill/model.js'
 export type * from '../capture/model.js'
 export type * from '../claim/model.js'
