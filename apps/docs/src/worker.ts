@@ -1,13 +1,26 @@
 /**
- * Serves the static docs build. A page request that asks for Markdown, or comes from a known AI
- * agent, gets the page's Markdown copy instead: Svartz writes `/guide/` as `/guide.md` and the
- * home page as `/index.md`. A page without a copy falls back to its HTML.
+ * Serves the static docs build under {@link BASE} on the product site. A page request that asks
+ * for Markdown, or comes from a known AI agent, gets the page's Markdown copy instead: Svartz
+ * writes `/docs/guide/` as `/docs/guide.md` and the home page as `/docs/index.md`. A page without
+ * a copy falls back to its HTML. Any other host, such as the former docs.caelest.is, redirects to
+ * the same page on {@link Env.SITE_ORIGIN}.
  */
 
 interface Env {
   readonly ASSETS: { fetch(request: Request): Promise<Response> }
+  /** The product site the docs live on, such as `https://caelest.is`. */
+  readonly SITE_ORIGIN: string
   /** Set on staging, so search engines leave its copy of the production docs out. */
   readonly NOINDEX?: string
+}
+
+/** Where the docs live on the product site; vite.config.ts builds them for this path. */
+const BASE = '/docs'
+
+/** Pages that moved. Their old Markdown URLs were shared with agents. */
+const MOVED: Record<string, string> = {
+  [`${BASE}/start-here/install-the-userscript.md`]: `${BASE}/start-here/install.md`,
+  [`${BASE}/use-caelestis/userscript.md`]: `${BASE}/use-caelestis/wplace-panel.md`,
 }
 
 /** Crawlers and fetchers of AI assistants that read pages for a model, by user-agent token. */
@@ -18,9 +31,9 @@ const wantsMarkdown = (request: Request): boolean =>
   /\btext\/markdown\b/i.test(request.headers.get('accept') ?? '') ||
   AGENT.test(request.headers.get('user-agent') ?? '')
 
-/** The Markdown copy of a page path, or undefined for a file such as `/llms.txt`. */
+/** The Markdown copy of a page path, or undefined for a file such as `/docs/llms.txt`. */
 function markdownPath(pathname: string): string | undefined {
-  if (pathname === '/') return '/index.md'
+  if (pathname === BASE || pathname === `${BASE}/`) return `${BASE}/index.md`
   if (/\.[^/]+$/.test(pathname)) return undefined
   return `${pathname.replace(/\/$/, '')}.md`
 }
@@ -42,6 +55,11 @@ const varied = (response: Response): Response =>
 
 async function serve(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
+  if (url.origin !== env.SITE_ORIGIN) {
+    return Response.redirect(`${env.SITE_ORIGIN}${BASE}${url.pathname}${url.search}`, 301)
+  }
+  const moved = MOVED[url.pathname]
+  if (moved !== undefined) return Response.redirect(`${url.origin}${moved}${url.search}`, 301)
   const markdown = markdownPath(url.pathname)
   if (markdown === undefined || (request.method !== 'GET' && request.method !== 'HEAD')) {
     return env.ASSETS.fetch(request)

@@ -4,20 +4,28 @@ compatibility_date = "2026-08-25"
 workers_dev = false
 preview_urls = false
 main = "src/worker.ts"
+vars = { SITE_ORIGIN = "https://caelest.is" }
 
+# The docs live at caelest.is/docs. Zone routes run before the product site's custom domain.
+[[routes]]
+pattern = "caelest.is/docs*"
+zone_name = "caelest.is"
+
+# The former docs host. Every request redirects to the same page under caelest.is/docs.
 [[routes]]
 pattern = "docs.caelest.is"
 custom_domain = true
 
-# The Worker sees page requests first, to answer agents with Markdown. Built files skip it.
 [assets]
 directory = "build"
 binding = "ASSETS"
 not_found_handling = "404-page"
-run_worker_first = ["/*", "!/_app/*", "!/images/*", "!/__svartz/*"]
+run_worker_first = ["/*", "!/docs/_app/*", "!/docs/images/*", "!/docs/__svartz/*"]
 
-# main's docs at staging.docs.caelest.is, deployed by staging.yml on every push to main.
 [env.staging]
 name = "caelestis-docs-staging"
-routes = [{ pattern = "staging.docs.caelest.is", custom_domain = true }]
-vars = { NOINDEX = "true" }
+routes = [
+  { pattern = "staging.caelest.is/docs*", zone_name = "caelest.is" },
+  { pattern = "staging.docs.caelest.is", custom_domain = true },
+]
+vars = { SITE_ORIGIN = "https://staging.caelest.is", NOINDEX = "true" }
