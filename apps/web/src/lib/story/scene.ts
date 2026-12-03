@@ -46,10 +46,10 @@ export interface Stage {
 }
 
 /**
- * How far out the markers chapter zooms: far enough that the art is small and the crosshairs
- * dominate, close enough that the stars still read as art.
+ * How far out the markers chapter zooms: a pixel a cell, where the moon and the stars are specks
+ * and only the crosshairs on their wrong pixels stand out.
  */
-export const MARKERS_CELL = 6
+export const MARKERS_CELL = 1
 
 /** A box in cells: what the studio camera frames. */
 export interface Frame {
@@ -69,7 +69,8 @@ export function stop(chapter: number, { width, height, wide }: Stage, studio: Fr
   const free = wide ? width * 0.6 : width
   const tall = wide ? height : height * 0.5
   if (chapter === FRIENDS) {
-    return { ...ALLIANCE_CENTRE, cellSize: Math.min(free / 50, tall / 36), fx, fy }
+    // The alliance with room around it, so the painters' screens show among the stars.
+    return { ...ALLIANCE_CENTRE, cellSize: Math.min(free / 125, tall / 90), fx, fy }
   }
   const between = wide ? width * 0.3 : width * 0.8
   return {
