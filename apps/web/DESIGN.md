@@ -26,7 +26,7 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
 ## Motion and cost
 
 - The story canvas draws only while it is on screen (IntersectionObserver), on one requestAnimationFrame loop. Scroll updates a plain variable, never component state. Stars off screen are culled, and cells under 4 CSS pixels skip the per-cell clip.
-- Under reduced motion, nothing moves on its own: glides and preset morphs finish instantly, friends' viewports appear already locked, and the dither shows finished.
+- Under reduced motion, nothing moves on its own: glides and preset morphs finish instantly, friends' viewports appear already painting on their claims, and the dither shows finished.
 
 ## Copy
 
