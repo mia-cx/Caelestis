@@ -93,8 +93,16 @@ const ARCHIVE_HISTORY_CACHE_TTL_MS = 60_000
 const ARCHIVE_HISTORY_CACHE_MAX_ENTRIES = 512
 const ARCHIVE_HISTORY_CACHE_MAX_BYTES = 16 * 1024 * 1024
 
-const archiveReplyBytes = (reply: BackfillReply<ArchiveHistory>): number =>
-  reply.ok ? Math.max(128, (reply.value.samples.length + reply.value.frames.length) * 96) : 0
+const ARCHIVE_ROW_ESTIMATED_BYTES = 96
+const ARCHIVE_MIN_REPLY_BYTES = 128
+
+/** Counts the basis chunks too: every per-tile reply carries its own copy of them. */
+const archiveReplyBytes = (reply: BackfillReply<ArchiveHistory>): number => {
+  if (!reply.ok) return 0
+  const { basis, samples, frames } = reply.value
+  const rows = samples.length + frames.length + (basis?.chunks.length ?? 0)
+  return Math.max(ARCHIVE_MIN_REPLY_BYTES, rows * ARCHIVE_ROW_ESTIMATED_BYTES)
+}
 
 /**
  * Backfilled canvas history, read through templates. Sparse reads share template visibility rules;
