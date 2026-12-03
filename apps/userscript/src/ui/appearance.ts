@@ -244,6 +244,12 @@ export const toggleSurfaceAppearance = (surface: TemplateSurface, key: Appearanc
   commitSurfaceAppearance(surface, { ...values, [key]: !values[key] })
 }
 
+/** Change some of a canvas's defaults, for shortcuts. */
+export const patchSurfaceAppearance = (
+  surface: TemplateSurface,
+  patch: Partial<Appearance>,
+): void => commitSurfaceAppearance(surface, { ...getSurfaceAppearance(surface), ...patch })
+
 /**
  * A canvas's defaults as a store. Committed changes notify state listeners, which redraw; a
  * preview notifies nobody, so it redraws itself.
