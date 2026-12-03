@@ -1,9 +1,11 @@
 <script lang="ts">
-  import type { OverlayControlsIntent } from '@caelestis/ui/elements'
-  import { flushSync, onMount, type Snippet } from 'svelte'
+  import { type Appearance, pixelStylePresetOf } from '@caelestis/ui/appearance'
+  import type { AppearanceEditorIntent, OverlayControlsIntent } from '@caelestis/ui/elements'
+  import { flushSync, onMount, type Snippet, untrack } from 'svelte'
   import { OverlayAppearance } from '../demo/appearance.svelte.js'
   import type { Cell } from '../demo/artwork.js'
   import { loadElements } from '../demo/elements.js'
+  import { handleDemoShortcut } from '../demo/shortcuts.js'
   import {
     type CellLayer,
     type Context2D,
@@ -75,32 +77,58 @@
 
   /** The extension's overlay menu and rail button, once their elements are defined. */
   let elementsReady = $state(false)
-  /** The settings under the moon, open unless the visitor closed them. */
-  let heroPanel = $state(true)
   /** The settings opened from the Appearance button past the hero. */
   let popover = $state(false)
-  const inlineShown = $derived(chapter === HERO && heroPanel)
+  /** The hero shows just the pixel style presets; past it, the Appearance button holds them all. */
+  const presetsShown = $derived(chapter === HERO)
   const popoverShown = $derived(chapter !== HERO && popover && inStory)
-  const buttonShown = $derived(inStory && !inlineShown && !popoverShown)
+  const buttonShown = $derived(inStory && chapter !== HERO && !popoverShown)
+  const presets = $derived(appearance.menu.appearance.pixelPresets)
 
   const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
   /**
-   * Morph the settings between panel and button: whichever is on screen carries the
-   * `appearance` view transition name, so the browser animates one into the other.
+   * Morph the settings between their forms as one view transition. The menu and the button share
+   * the `appearance` name, so one becomes the other; each hero preset shares a `preset-n` name with
+   * a stand-in on the button, so leaving the hero gathers them into it and coming back fans them
+   * out again.
    */
   function morph(update: () => void) {
     if (!document.startViewTransition || reducedMotion()) return update()
     document.startViewTransition(() => flushSync(update))
   }
-  const openSettings = () => morph(() => (chapter === HERO ? (heroPanel = true) : (popover = true)))
-  const closeSettings = () =>
-    morph(() => (chapter === HERO ? (heroPanel = false) : (popover = false)))
+  const openSettings = () => morph(() => (popover = true))
+  const closeSettings = () => morph(() => (popover = false))
 
   /** Clicks on a rail control's host: the real button lives in its shadow root. */
   const pressed = (run: () => void) => (host: HTMLElement) => {
     host.addEventListener('click', run)
     return () => host.removeEventListener('click', run)
+  }
+
+  /**
+   * In the studio the draft shows as it will paint: Full pixel at full opacity, no outline. On the
+   * way out the look goes back to what it was, unless the visitor changed it meanwhile.
+   */
+  let beforeStudio: { readonly look: Appearance; readonly studio: Appearance } | undefined
+  function studioLook(entering: boolean) {
+    if (entering) {
+      const look = appearance.values
+      appearance.handle({ type: 'pixel-preset', id: 'full' })
+      appearance.handle({ type: 'commit-number', key: 'opacity', value: 1 })
+      beforeStudio = { look, studio: appearance.values }
+      return
+    }
+    if (!beforeStudio) return
+    const { look, studio: shown } = beforeStudio
+    beforeStudio = undefined
+    if (appearance.values !== shown) return
+    const preset = pixelStylePresetOf(look)
+    if (preset) appearance.handle({ type: 'pixel-preset', id: preset })
+    for (const key of ['size', 'radius', 'translateX', 'translateY', 'rotation', 'opacity'] as const) {
+      appearance.handle({ type: 'commit-number', key, value: look[key] })
+    }
+    appearance.handle({ type: 'set-boolean', key: 'contrastOutline', value: look.contrastOutline })
   }
 
   function menuIntent(event: CustomEvent<OverlayControlsIntent>) {
@@ -176,8 +204,14 @@
     const clamp = (value: number, min: number, max: number) =>
       min > max ? (min + max) / 2 : Math.min(max, Math.max(min, value))
 
-    const skyCamera = (): Camera => {
-      const { fx, fy } = stage.wide ? moonFocus() : { fx: 0.5, fy: 0.3 }
+    const skyCamera = (chapter = active): Camera => {
+      // The sky zooms out around the moon; the friends slide frames the alliance beside the text.
+      const { fx, fy } =
+        chapter === FRIENDS
+          ? stop(FRIENDS, stage, STUDIO_START)
+          : stage.wide
+            ? moonFocus()
+            : { fx: 0.5, fy: 0.3 }
       const { min, max } = skyZoom()
       const cellSize = clamp(sky.cellSize, min, max)
       const across = stage.width / cellSize
@@ -201,8 +235,8 @@
     const resting = (index: number): Camera =>
       index === HERO
         ? heroCamera()
-        : index === MARKERS
-          ? skyCamera()
+        : index === MARKERS || index === FRIENDS
+          ? skyCamera(index)
           : stop(index, stage, studio?.bounds() ?? STUDIO_START)
 
     const gliding = (now: number) => glide !== undefined && now < glideEnd(glide)
@@ -224,6 +258,10 @@
       const now = performance.now()
       // Each visit to the sky starts from the same zoom-out.
       if (next === MARKERS) sky = { ...MOON_CENTRE, cellSize: MARKERS_CELL }
+      if (next === FRIENDS) {
+        const { x, y, cellSize } = stop(FRIENDS, stage, STUDIO_START)
+        sky = { x, y, cellSize }
+      }
       // The studio loads Ditherette, so it waits until the visitor is a slide away.
       if (next >= FRIENDS && !studio) studioScene = studio = new StudioScene(STUDIO_CENTRE)
       glide = {
@@ -234,12 +272,12 @@
       }
       // Leaving the hero folds its settings into the Appearance button; coming back unfolds them.
       const crossesHero = (next === HERO) !== (active === HERO)
+      if ((next === STUDIO) !== (active === STUDIO)) untrack(() => studioLook(next === STUDIO))
       active = next
       const show = () => {
         chapter = next
-        if (next !== HERO) return
-        heroPanel = true
-        popover = false
+        // The studio's panels take the popover's place.
+        if (next === HERO || next === STUDIO) popover = false
       }
       if (crossesHero) morph(show)
       else show()
@@ -258,8 +296,9 @@
     // ---- The visitor's canvas, like Wplace. On the moon they paint and erase; in the sky they
     // also pan and zoom, and paint the stars. ----
     /** Input reaches the canvas on the first two slides, once the camera rests. */
-    const steering = (now: number) => active <= MARKERS && !gliding(now)
-    const exploring = () => active === MARKERS
+    const steering = (now: number) => active <= FRIENDS && !gliding(now)
+    /** The sky and the friends slide are the visitor's to look around: pan, zoom and paint stars. */
+    const exploring = () => active === MARKERS || active === FRIENDS
     const local = (event: { clientX: number; clientY: number }) => {
       const rect = target.getBoundingClientRect()
       return { x: event.clientX - rect.left, y: event.clientY - rect.top }
@@ -384,6 +423,15 @@
       event.preventDefault()
       spaceHeld = true
       paint(hover, false)
+    }
+    /** Caelestis's own shortcuts: overlay keys everywhere, undo and redo in the studio. */
+    const shortcut = (event: KeyboardEvent) => {
+      const targets = { appearance, studio: active === STUDIO ? studio : undefined }
+      if (handleDemoShortcut(event, targets)) event.preventDefault()
+    }
+    /** A peek ends when the window loses the key that held it, as in the extension. */
+    const unpeek = () => {
+      appearance.peeking = false
     }
     const keyup = (event: KeyboardEvent) => {
       if (event.code === 'Space') spaceHeld = false
@@ -547,6 +595,10 @@
     target.addEventListener('contextmenu', menu)
     addEventListener('keydown', keydown)
     addEventListener('keyup', keyup)
+    addEventListener('keydown', shortcut)
+    addEventListener('keyup', shortcut)
+    addEventListener('blur', unpeek)
+    document.addEventListener('visibilitychange', unpeek)
     measure()
     scroll()
 
@@ -564,6 +616,10 @@
       target.removeEventListener('contextmenu', menu)
       removeEventListener('keydown', keydown)
       removeEventListener('keyup', keyup)
+      removeEventListener('keydown', shortcut)
+      removeEventListener('keyup', shortcut)
+      removeEventListener('blur', unpeek)
+      document.removeEventListener('visibilitychange', unpeek)
       cancelAnimationFrame(frame)
     }
   })
@@ -574,9 +630,9 @@
   <div class="sticky top-0 h-dvh [grid-area:1/1]">
     <canvas
       bind:this={canvas}
-      class="block size-full text-[var(--paper)] {chapter === MARKERS || chapter === STUDIO ? 'touch-none' : 'touch-pan-y'} {panning
+      class="block size-full text-[var(--paper)] {chapter === HERO ? 'touch-pan-y' : 'touch-none'} {panning
         ? 'cursor-grabbing'
-        : chapter <= MARKERS
+        : chapter <= FRIENDS
           ? 'cursor-crosshair'
           : ''}"
       aria-label="The Caelestis moon as a template on the Wplace map, among stars. Magenta crosshairs mark pixels painted the wrong colour. Click or press Space to paint a pixel, right-click to erase. Among the stars, drag to pan and scroll to zoom."
@@ -598,16 +654,23 @@
         <!-- The moon sits centred on the screen, drawn on the canvas into this slot; its settings hang below it. -->
         <div class="relative">
           <div bind:this={moonSlot} class="mx-auto h-(--moon-size) w-full max-w-[26rem]"></div>
-          <div class="mt-6 lg:absolute lg:inset-x-0 lg:top-full lg:mt-10">
+          <!-- The pixel style presets, the extension's own buttons, under the moon. -->
+          <div
+            class="mt-6 flex justify-center gap-3 lg:absolute lg:inset-x-0 lg:top-full lg:mt-10"
+            role="group"
+            aria-label="Pixel style"
+          >
             {#if elementsReady}
-              <caelestis-overlay-controls
-                data-caelestis-style="pixel"
-                data-state="open"
-                class="menu menu-inline pointer-events-auto {inlineShown ? '' : 'invisible'}"
-                style:view-transition-name={inlineShown ? 'appearance' : 'none'}
-                model={appearance.menu}
-                oncaelestis-overlay-controls-intent={menuIntent}
-              ></caelestis-overlay-controls>
+              {#each presets as preset, index (preset.id)}
+                <caelestis-pixel-preset
+                  data-caelestis-style="pixel"
+                  class="menu pointer-events-auto {presetsShown ? '' : 'invisible'}"
+                  style:view-transition-name={presetsShown ? `preset-${index}` : 'none'}
+                  model={preset}
+                  oncaelestis-pixel-preset-intent={(event: CustomEvent<AppearanceEditorIntent>) =>
+                    appearance.handle(event.detail)}
+                ></caelestis-pixel-preset>
+              {/each}
             {/if}
           </div>
         </div>
@@ -642,12 +705,22 @@
       model={appearance.menu}
       oncaelestis-overlay-controls-intent={menuIntent}
     ></caelestis-overlay-controls>
-    <caelestis-rail-control
-      data-caelestis-style="pixel"
-      class={buttonShown ? 'pointer-events-auto' : 'hidden'}
-      style:view-transition-name={buttonShown ? 'appearance' : 'none'}
-      model={{ icon: 'tune', label: 'Appearance' }}
-      {@attach pressed(openSettings)}
-    ></caelestis-rail-control>
+    <div class="relative">
+      <caelestis-rail-control
+        data-caelestis-style="pixel"
+        class={buttonShown ? 'pointer-events-auto' : 'hidden'}
+        style:view-transition-name={buttonShown ? 'appearance' : 'none'}
+        model={{ icon: 'tune', label: 'Appearance' }}
+        {@attach pressed(openSettings)}
+      ></caelestis-rail-control>
+      <!-- Where the hero's presets gather: one stand-in per preset, over the button. -->
+      {#each presets as preset, index (preset.id)}
+        <span
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-0 {buttonShown ? '' : 'hidden'}"
+          style:view-transition-name={buttonShown ? `preset-${index}` : 'none'}
+        ></span>
+      {/each}
+    </div>
   </div>
 {/if}

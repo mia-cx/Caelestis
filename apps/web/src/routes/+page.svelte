@@ -64,6 +64,7 @@
     presence, tile sharing, and activity reports separately, and check per-colour progress, painting
     pace, contributions, and timelapses on the web dashboard.
   </p>
+  <p class="text-muted">Drag and scroll to look around the map for other painters.</p>
   <a href={DASHBOARD_PATH}>Open the demo dashboard</a>
   <SlideNav
     previous={{ href: '#sky', label: 'Back to the sky' }}

@@ -40,7 +40,7 @@
  * the theme contract the userscript's bridge (apps/userscript/src/ui/theme.ts) fills from Wplace.
  * Set on the hosts, so it outranks the defaults each element declares on :host.
  */
-:where(caelestis-overlay-controls, caelestis-rail-control, caelestis-studio-panels) {
+:where(caelestis-overlay-controls, caelestis-rail-control, caelestis-pixel-preset, caelestis-studio-panels) {
   --caelestis-surface: var(--surface);
   --caelestis-raised-surface: var(--paper);
   --caelestis-text: var(--text);
@@ -87,20 +87,6 @@
 @media (min-width: 40rem) {
   .menu {
     --menu-zoom: 1.5;
-  }
-}
-
-/*
- * Under the moon, scrolling inside. Beside the text, the moon is centred on the screen and the
- * menu fills the room below it, less its gap above, a margin below and its own padding.
- */
-.menu-inline {
-  max-height: calc(60dvh / var(--menu-zoom) - 2.5rem);
-}
-
-@media (min-width: 64rem) {
-  .menu-inline {
-    max-height: calc((50dvh - var(--moon-size) / 2 - 4rem) / var(--menu-zoom) - 2.5rem);
   }
 }
 
@@ -158,6 +144,27 @@
   block-size: 100%;
   object-fit: cover;
   object-position: right bottom;
+}
+
+/* The hero's presets gather into the Appearance button one after another, and fan back out. */
+::view-transition-group(preset-0),
+::view-transition-group(preset-1),
+::view-transition-group(preset-2),
+::view-transition-group(preset-3) {
+  animation-duration: 460ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+::view-transition-group(preset-1) {
+  animation-delay: 40ms;
+}
+
+::view-transition-group(preset-2) {
+  animation-delay: 80ms;
+}
+
+::view-transition-group(preset-3) {
+  animation-delay: 120ms;
 }
 
 @theme inline {

@@ -48,18 +48,26 @@ const START: Appearance = {
 
 const PALETTE = WPLACE_PALETTE.filter((colour) => colour.index !== TRANSPARENT_INDEX)
 
+/** A hidden overlay draws nothing over the canvas: no stamps, outline or markers. */
+const HIDDEN: Partial<Appearance> = { opacity: 0, contrastOutline: false, markMismatch: false }
+
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export class OverlayAppearance {
   values = $state<Appearance>(START)
+  /** The template's visibility switch. */
+  visible = $state(true)
+  /** Held peek: the canvas shows bare while the key is down. A host releases it on blur. */
+  peeking = $state(false)
   readonly #style = new Tween<PixelStyle>(pixelStyle(START), {
     duration: STYLE_MS,
     easing: cubicOut,
   })
 
-  /** What the canvas draws: the values, with a preset's morph in flight. */
+  /** What the canvas draws: the values, with a preset's morph in flight, or nothing when hidden. */
   get shown(): Appearance {
-    return { ...this.values, ...this.#style.current }
+    const shown = { ...this.values, ...this.#style.current }
+    return this.visible && !this.peeking ? shown : { ...shown, ...HIDDEN }
   }
 
   /** The extension's overlay menu for these values. */

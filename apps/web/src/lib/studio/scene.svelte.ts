@@ -12,6 +12,7 @@ import {
   type Box,
   DEFAULT_STUDIO_LAYOUT,
   DEFAULT_STUDIO_SETTINGS,
+  EditHistory,
   type FixedSides,
   FRAME_CORNERS,
   FRAME_CURSORS,
@@ -49,6 +50,8 @@ import { PLANET_HEIGHT, PLANET_WIDTH, planet } from './planet.js'
  * - `bounds()` is the draft's box in cells, to frame it with the camera. It changes as the
  *   visitor moves and resizes the planet.
  * - `model` is reactive; `onChange` also fires on every change, for a host that redraws only then.
+ * - `undo()` and `redo()` step through its edits, settings and moves alike, with the userscript's
+ *   step boundaries (`@caelestis/ui/studio` `EditHistory`); `canUndo` and `canRedo` are reactive.
  */
 
 /** A view of the map: cell (x, y) draws at (ox + x * cs, oy + y * cs) in canvas CSS pixels. */
@@ -115,6 +118,35 @@ interface Result {
   readonly cells: readonly Cell[]
 }
 
+/** Everything an edit changes, as undo puts it back. The crop and the source never change here. */
+interface Edit {
+  readonly settings: StudioSettings
+  readonly palette: readonly number[]
+  readonly origin: FramePoint
+}
+
+const sameEdit = (left: Edit, right: Edit): boolean =>
+  left.settings === right.settings &&
+  left.palette === right.palette &&
+  left.origin.x === right.origin.x &&
+  left.origin.y === right.origin.y
+
+/** The panels' intents that change the draft, as the userscript's studio counts them. */
+const EDITS = new Set<TemplateStudioIntent['type']>([
+  'scale',
+  'reset-aspect',
+  'size',
+  'resize',
+  'anchor',
+  'scope',
+  'colour',
+  'alpha',
+  'color-space',
+  'dither',
+  'origin',
+  'centre',
+])
+
 /** A handle, or the inside of the draft, which moves it. */
 type Grip = FrameHandle | 'move'
 
@@ -164,6 +196,7 @@ export class StudioScene {
   /** The pointer's last place while a handle is held, for the size label. */
   #pointer: FramePoint | null = null
   #cache: RenderCache | null = null
+  readonly #history = new EditHistory<Edit>(sameEdit)
   #destroyed = false
   /** What the studio's panels show. Replaced on every change. */
   model = $state.raw<TemplateStudioModel>(this.#build())
@@ -379,8 +412,10 @@ export class StudioScene {
     this.#pointer = point
     const dx = (point.x - drag.pointer.x) / drag.cs
     const dy = (point.y - drag.pointer.y) / drag.cs
+    const before = this.#edit()
     if (drag.grip === 'move') {
       this.#origin = { x: Math.round(drag.box.x + dx), y: Math.round(drag.box.y + dy) }
+      this.#remember('origin', before)
       this.#publish()
       return
     }
@@ -389,6 +424,8 @@ export class StudioScene {
     const at = { x: drag.start.x + dx, y: drag.start.y + dy }
     const { box, fixed } = pulled(drag.box, drag.grip, at, lock, 1)
     this.#resizeTo(box, fixed)
+    this.#remember('scale', before)
+    this.#reprocess()
   }
 
   up(): void {
@@ -414,7 +451,6 @@ export class StudioScene {
       x: Math.round(placeSide(fixed.x, box.x, box.width, width)),
       y: Math.round(placeSide(fixed.y, box.y, box.height, height)),
     }
-    this.#reprocess()
   }
 
   #setOutput(patch: Partial<StudioSettings['output']>) {
@@ -499,9 +535,56 @@ export class StudioScene {
 
   /** Apply one of the studio panels' intents. Intents for panels the demo leaves out do nothing. */
   handle(intent: TemplateStudioIntent): void {
+    if (intent.type === 'undo' || intent.type === 'redo') {
+      this.#travel(intent.type)
+      return
+    }
+    const before = EDITS.has(intent.type) ? this.#edit() : null
     const change = this.#apply(intent)
+    if (before !== null) this.#remember(intent.type, before)
     if (change === 'artwork') this.#reprocess()
     else if (change === 'placement') this.#publish()
+  }
+
+  /* History, as the userscript's studio keeps it. */
+
+  /** Whether there is an edit to step back through. Reactive. */
+  get canUndo(): boolean {
+    return this.model.history.undo
+  }
+
+  /** Whether there is an undone edit to step forward through. Reactive. */
+  get canRedo(): boolean {
+    return this.model.history.redo
+  }
+
+  /** Step back one edit: a burst of one kind, like a slider or a drag, is one step. */
+  undo(): void {
+    this.#travel('undo')
+  }
+
+  /** Step forward again through an undone edit. */
+  redo(): void {
+    this.#travel('redo')
+  }
+
+  #edit(): Edit {
+    return { settings: this.#settings, palette: this.#palette, origin: this.#origin }
+  }
+
+  #remember(kind: string, before: Edit) {
+    this.#history.remember(kind, before, this.#edit())
+  }
+
+  #travel(direction: 'undo' | 'redo') {
+    const here = this.#edit()
+    const edit = this.#history.travel(direction, here)
+    if (edit === undefined) return
+    this.#settings = edit.settings
+    this.#palette = edit.palette
+    this.#origin = edit.origin
+    if (edit.settings !== here.settings || edit.palette !== here.palette) this.#reprocess()
+    else this.#publish()
   }
 
   /** Apply `intent`, and say whether the artwork must rerun or only its place or a toggle changed. */
@@ -691,7 +774,7 @@ export class StudioScene {
       scopes: { stages: [], samples: {}, pending: false },
       engine: this.#engine,
       processing: this.#processing,
-      history: { undo: false, redo: false },
+      history: { undo: this.#history.canUndo, redo: this.#history.canRedo },
       pending: false,
       layout: DEFAULT_STUDIO_LAYOUT,
     }
