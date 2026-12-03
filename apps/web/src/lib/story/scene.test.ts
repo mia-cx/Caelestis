@@ -2,7 +2,13 @@ import { expect, test } from 'vitest'
 import { type Camera, cameraAt, type Glide } from './scene.js'
 
 const camera = (x: number, cellSize: number): Camera => ({ x, y: 0, cellSize, fx: 0.5, fy: 0.5 })
-const glide = (from: Camera, to: Camera): Glide => ({ from, to, start: 0, duration: 1000, width: 1000 })
+const glide = (from: Camera, to: Camera): Glide => ({
+  from,
+  to,
+  start: 0,
+  duration: 1000,
+  width: 1000,
+})
 
 test('a long pan pulls out midway and lands on its stop without a jump', () => {
   const flight = glide(camera(0, 20), camera(2000, 20))
