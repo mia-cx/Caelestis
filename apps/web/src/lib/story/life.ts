@@ -5,7 +5,7 @@ import {
   presenceMotionProgress,
 } from '@caelestis/shared'
 import type { Cell } from '../demo/artwork.js'
-import { Sky } from './sky.js'
+import { Sky, type TileUrl } from './sky.js'
 import { cellKey, MOON_CELLS, PAINTERS, type Painter, STAR_CELLS, workIn } from './world.js'
 
 /**
@@ -82,7 +82,7 @@ export class Life {
   /** Every star cell, in a stable order; painting replaces a cell in place. */
   readonly starCells: Cell[] = [...STAR_CELLS]
   /** The sky's chunk index and far-zoom tiles, over `starCells`. */
-  readonly sky = new Sky(this.starCells)
+  readonly sky: Sky
   private readonly starIndex = new Map(STAR_CELLS.map((cell, index) => [cellKey(cell), index]))
   /** Stars that disagree with the canvas: painted wrong, or not painted. Markers only look here. */
   readonly damaged = new Set(
@@ -98,6 +98,11 @@ export class Life {
     drafted: [],
     update: 0,
   }))
+
+  /** `tileUrl` serves the sky's prerendered far tiles; without it, they are built here. */
+  constructor(tileUrl?: TileUrl) {
+    this.sky = new Sky(this.starCells, tileUrl)
+  }
 
   get moonCells(): Cell[] {
     return [...this.moon.values()]

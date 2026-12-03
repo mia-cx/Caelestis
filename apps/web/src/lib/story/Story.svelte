@@ -122,7 +122,7 @@
     const heroText = heroCopy
     const ctx = target.getContext('2d')
     if (!ctx) return
-    const life = new Life()
+    const life = new Life((version, level, x, y) => `/sky/${version}/${level}/${x}/${y}.png`)
     let stage: Stage = { width: 0, height: 0, wide: false }
     /** The visitor's view of the sky: the cell at the moon's place on screen, and the zoom. */
     let sky = { x: MOON_CENTRE.x, y: MOON_CENTRE.y, cellSize: MARKERS_CELL }

@@ -16,13 +16,22 @@ import type { Cell } from '../demo/artwork.js'
  */
 
 /** Cells per chunk side, and pixels per tile side: a level-0 tile is one chunk. */
-const SIZE = 128
+export const TILE_SIZE = 128
+const SIZE = TILE_SIZE
 /** How many tiles may be built in one frame, by the cells they read; the rest come from coarser levels meanwhile. */
 const BUILD_BUDGET = 60_000
 /** How brightly a star smaller than a tile pixel shows, as cells per side of the pixel. */
 const POINT_GAIN = 3
 /** Tiles kept, oldest dropped first: enough to cover the largest screen at any level. */
 const MAX_TILES = 640
+/**
+ * The levels shipped as PNGs (`routes/sky`), built when the site is: the far ones, whose tiles each
+ * read a whole region of stars. Closer levels read a few chunks a tile and build fast enough here.
+ */
+export const PRERENDERED_LEVELS: readonly number[] = [2, 3]
+
+/** Where a prerendered tile is served: the sky's version, then its level and position. */
+export type TileUrl = (version: string, level: number, x: number, y: number) => string
 
 export interface View {
   /** CSS pixels per cell. */
@@ -49,17 +58,39 @@ const rgbOf = (hex: string) => {
 export class Sky {
   private readonly chunks = new Map<string, number[]>()
   private readonly tiles = new Map<string, ImageBitmap>()
+  /** Prerendered tiles on their way, and those the server has none of: nothing there to draw. */
+  private readonly loading = new Set<string>()
+  private readonly empty = new Set<string>()
+  /** Prerendered tiles that failed to load, built here instead. */
+  private readonly failed = new Set<string>()
   /** The colour filter the tiles were built with. */
   private filter = ''
+  /**
+   * A fingerprint of everything the tiles show: each cell's place and template colour, and how a
+   * tile is drawn. Prerendered tiles are filed under it, so a changed sky never meets old tiles.
+   */
+  readonly version: string
 
-  /** `cells` is read live: the caller replaces cells in place as they are painted. */
-  constructor(private readonly cells: readonly Cell[]) {
+  /**
+   * `cells` is read live: the caller replaces cells in place as they are painted, which changes
+   * only what was painted, never a template colour, so tiles stay valid. Pass `tileUrl` to load
+   * the prerendered levels instead of building them.
+   */
+  constructor(
+    private readonly cells: readonly Cell[],
+    private readonly tileUrl?: TileUrl,
+  ) {
+    let hash = 2166136261 ^ SIZE ^ (POINT_GAIN << 8)
     cells.forEach((cell, index) => {
       const key = chunkKey(Math.floor(cell.x / SIZE), Math.floor(cell.y / SIZE))
       const chunk = this.chunks.get(key)
       if (chunk) chunk.push(index)
       else this.chunks.set(key, [index])
+      for (const part of [cell.x, cell.y, Number.parseInt(cell.colour.slice(1), 16)]) {
+        hash = Math.imul(hash ^ part, 16777619)
+      }
     })
+    this.version = (hash >>> 0).toString(36)
   }
 
   /** The cells inside a world rect, in cells. */
@@ -76,6 +107,21 @@ export class Sky {
     return found
   }
 
+  /** Every tile at the prerendered levels with a star in it, for the build to write. */
+  prerendered(): { level: number; x: number; y: number }[] {
+    return PRERENDERED_LEVELS.flatMap((level) => {
+      const tiles = new Set<string>()
+      for (const key of this.chunks.keys()) {
+        const [cx = 0, cy = 0] = key.split(',').map(Number)
+        tiles.add(`${cx >> level},${cy >> level}`)
+      }
+      return [...tiles].map((tile) => {
+        const [x = 0, y = 0] = tile.split(',').map(Number)
+        return { level, x, y }
+      })
+    })
+  }
+
   /** How many cells a tile at `level` reads to build. */
   private load(level: number, tx: number, ty: number): number {
     const per = 1 << level
@@ -88,10 +134,17 @@ export class Sky {
     return count
   }
 
-  /** Box-filter the cells under one tile: each pixel averages the colours under it. */
-  private build(level: number, tx: number, ty: number, shown: (cell: Cell) => boolean) {
+  /**
+   * One tile's RGBA pixels, box-filtered from the cells under it: each pixel averages the colours
+   * under it. The browser and the prerender build both draw tiles with this.
+   */
+  pixels(
+    level: number,
+    tx: number,
+    ty: number,
+    shown: (cell: Cell) => boolean = () => true,
+  ): Uint8ClampedArray<ArrayBuffer> {
     const per = 1 << level
-
     const sums = new Float32Array(SIZE * SIZE * 4)
     const left = tx * SIZE * per
     const top = ty * SIZE * per
@@ -109,18 +162,40 @@ export class Sky {
         }
       }
     }
-    const image = new ImageData(SIZE, SIZE)
+    const data = new Uint8ClampedArray(SIZE * SIZE * 4)
     for (let at = 0; at < sums.length; at += 4) {
       const count = sums[at + 3] ?? 0
       if (count === 0) continue
-      image.data[at] = (sums[at] ?? 0) / count
-      image.data[at + 1] = (sums[at + 1] ?? 0) / count
-      image.data[at + 2] = (sums[at + 2] ?? 0) / count
-      image.data[at + 3] = (Math.min(1, (POINT_GAIN * count) / per) * 255) | 0
+      data[at] = (sums[at] ?? 0) / count
+      data[at + 1] = (sums[at + 1] ?? 0) / count
+      data[at + 2] = (sums[at + 2] ?? 0) / count
+      data[at + 3] = Math.min(1, (POINT_GAIN * count) / per) * 255
     }
+    return data
+  }
+
+  private build(level: number, tx: number, ty: number, shown: (cell: Cell) => boolean) {
     const tile = new OffscreenCanvas(SIZE, SIZE)
-    tile.getContext('2d')?.putImageData(image, 0, 0)
+    tile
+      .getContext('2d')
+      ?.putImageData(new ImageData(this.pixels(level, tx, ty, shown), SIZE), 0, 0)
     return tile.transferToImageBitmap()
+  }
+
+  /** Fetch a prerendered tile and decode it off the main thread; a missing one is empty sky. */
+  private request(key: string, level: number, tx: number, ty: number, url: TileUrl) {
+    this.loading.add(key)
+    fetch(url(this.version, level, tx, ty))
+      .then((response) =>
+        response.ok ? response.blob().then((blob) => createImageBitmap(blob)) : null,
+      )
+      .then((bitmap) => {
+        if (bitmap) this.remember(key, bitmap)
+        else this.empty.add(key)
+      })
+      // Offline or failed: build it here instead.
+      .catch(() => this.failed.add(key))
+      .finally(() => this.loading.delete(key))
   }
 
   private remember(key: string, tile: ImageBitmap) {
@@ -166,7 +241,15 @@ export class Sky {
       for (let tx = x0; tx <= x1; tx++) {
         const key = `${level}:${tx}:${ty}`
         let tile = this.tiles.get(key)
-        if (!tile && budget > 0) {
+        if (this.empty.has(key)) continue
+        // The far levels come prerendered, unless a colour filter changes what they show.
+        const url =
+          filter === '' && PRERENDERED_LEVELS.includes(level) && !this.failed.has(key)
+            ? this.tileUrl
+            : undefined
+        if (!tile && url) {
+          if (!this.loading.has(key)) this.request(key, level, tx, ty, url)
+        } else if (!tile && budget > 0) {
           budget -= this.load(level, tx, ty)
           tile = this.build(level, tx, ty, shown)
           this.remember(key, tile)
