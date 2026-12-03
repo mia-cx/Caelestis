@@ -23,7 +23,7 @@
     "@typescript/native": "npm:typescript@^7.0.2",
     "ditherette": "1.0.3",
     "marked": "^16.4.2",
-    "svelte": "^5.57.3",
+    "svelte": "5.57.3",
     "svelte-check": "^4.7.8",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
