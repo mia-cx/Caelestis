@@ -2,7 +2,8 @@
  * Paging through the homepage's slides (`[data-slide]`): one wheel gesture or arrow key moves
  * exactly one slide. CSS scroll snapping holds the slides in place for touch and scrollbars; this
  * makes a wheel tick a whole page, which snapping alone leaves to the browser. A handler that
- * already used the wheel or key (the sky's zoom, a slider's arrows) keeps it.
+ * already used the wheel or key (the sky's zoom) keeps it, a menu or list under the pointer
+ * scrolls itself, and a focused field, list, menu or slider keeps its keys.
  */
 
 /** A wheel gesture ends once its events stop for this long; trackpad inertia keeps them coming. */
@@ -31,6 +32,30 @@ function neighbour(direction: 1 | -1): HTMLElement | undefined {
   return overflowing ? undefined : slides.find((_, index) => (boxes[index]?.top ?? 0) > 1)
 }
 
+/**
+ * What scrolls under the wheel other than the page: a menu, a list, a panel. The path is
+ * composed, so it reaches into the extension's shadow DOM, where its menus live.
+ */
+const scroller = (event: WheelEvent): Element | undefined =>
+  event.composedPath().find((node): node is Element => {
+    if (!(node instanceof Element) || node === document.documentElement || node === document.body)
+      return false
+    const { overflowY } = getComputedStyle(node)
+    return (overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight
+  })
+
+/** Keys that belong to whatever has focus: fields, lists, menus and sliders, in any shadow root. */
+const ownKeys = (event: KeyboardEvent): boolean =>
+  event
+    .composedPath()
+    .some(
+      (node) =>
+        node instanceof Element &&
+        node.matches(
+          'input, select, textarea, [contenteditable], [role="listbox"], [role="menu"], [role="slider"], [role="option"], [role="combobox"]',
+        ),
+    )
+
 /** Start paging on `window`; returns the cleanup. */
 export function attachDeck(window: Window): () => void {
   let lastWheel = 0
@@ -47,6 +72,16 @@ export function attachDeck(window: Window): () => void {
 
   const wheel = (event: WheelEvent) => {
     if (event.defaultPrevented || event.ctrlKey || event.deltaY === 0) return
+    // Over a menu, the wheel scrolls the menu, and at its end it stops there rather than paging.
+    const inner = scroller(event)
+    if (inner) {
+      const more =
+        event.deltaY > 0
+          ? inner.scrollTop + inner.clientHeight < inner.scrollHeight - 1
+          : inner.scrollTop > 0
+      if (!more) event.preventDefault()
+      return
+    }
     const now = performance.now()
     const busy = now - lastWheel < QUIET_MS || now - movedAt < SETTLE_MS
     lastWheel = now
@@ -61,10 +96,7 @@ export function attachDeck(window: Window): () => void {
     const direction = STEPS[event.key]
     if (!direction || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey)
       return
-    const field =
-      event.target instanceof Element &&
-      event.target.closest('input, select, textarea, [contenteditable]')
-    if (!field) go(direction, event)
+    if (!ownKeys(event)) go(direction, event)
   }
 
   window.addEventListener('wheel', wheel, { passive: false })
