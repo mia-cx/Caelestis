@@ -9,7 +9,8 @@
         "dist/**",
         "build/**",
         ".svelte-kit/cloudflare/**",
-        ".svelte-kit/cloudflare-tmp/**"
+        ".svelte-kit/cloudflare-tmp/**",
+        ".svelte-kit/output/server/**"
       ]
     },
     "dev": {
