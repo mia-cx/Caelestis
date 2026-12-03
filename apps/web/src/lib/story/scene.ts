@@ -23,6 +23,8 @@ export interface Glide {
   readonly to: Camera
   readonly start: number
   readonly duration: number
+  /** The canvas width in CSS pixels: how much map a view holds sets how far a flight pulls out. */
+  readonly width: number
 }
 
 export const HERO = 0
@@ -81,14 +83,49 @@ export function stop(chapter: number, { width, height, wide }: Stage, studio: Fr
 
 export const glideDuration = (chapter: number): number => GLIDE_MS[chapter] ?? 1200
 
-/** The camera `now` ms into a glide. Zoom eases in log space so a far zoom-out feels even. */
+/** How far a flight pulls out to cross a distance: van Wijk and Nuij's ρ, as Mapbox's flyTo uses. */
+const CURVE = 1.42
+
+/**
+ * The view `t` of the way along the optimal flight between two cameras (van Wijk and Nuij, "Smooth
+ * and efficient zooming and panning", 2003): it pulls out, crosses, and comes back in, so the map
+ * never streaks past. `width` is the canvas width in CSS pixels.
+ */
+function fly(from: Camera, to: Camera, width: number, t: number) {
+  const w0 = width / from.cellSize
+  const w1 = width / to.cellSize
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  const u1 = Math.hypot(dx, dy)
+  const rho2 = CURVE * CURVE
+  const b = (w: number, sign: number) =>
+    (w1 * w1 - w0 * w0 + sign * rho2 * rho2 * u1 * u1) / (2 * w * rho2 * u1)
+  // r(b) = ln(√(b² + 1) − b), written to stay exact for large b.
+  const r0 = -Math.asinh(b(w0, 1))
+  const r1 = -Math.asinh(b(w1, -1))
+  const length = (r1 - r0) / CURVE
+  // Staying put, the flight is a zoom alone, even in log space.
+  if (!(u1 > 0) || !Number.isFinite(length)) {
+    return {
+      x: lerp(from.x, to.x, t),
+      y: lerp(from.y, to.y, t),
+      cellSize: Math.exp(lerp(Math.log(from.cellSize), Math.log(to.cellSize), t)),
+    }
+  }
+  const s = CURVE * t * length + r0
+  const along = ((w0 / rho2) * (Math.cosh(r0) * Math.tanh(s) - Math.sinh(r0))) / u1
+  const w = (w0 * Math.cosh(r0)) / Math.cosh(s)
+  return { x: from.x + dx * along, y: from.y + dy * along, cellSize: width / w }
+}
+
+/** The camera `now` ms into a glide, flown rather than slid, and landing exactly on its stop. */
 export function cameraAt(glide: Glide, now: number): Camera {
-  const t = easeInOut(Math.min(1, Math.max(0, (now - glide.start) / glide.duration)))
   const { from, to } = glide
+  const progress = Math.min(1, Math.max(0, (now - glide.start) / glide.duration))
+  if (progress === 1) return to
+  const t = easeInOut(progress)
   return {
-    x: lerp(from.x, to.x, t),
-    y: lerp(from.y, to.y, t),
-    cellSize: Math.exp(lerp(Math.log(from.cellSize), Math.log(to.cellSize), t)),
+    ...fly(from, to, glide.width, t),
     fx: lerp(from.fx, to.fx, t),
     fy: lerp(from.fy, to.fy, t),
   }

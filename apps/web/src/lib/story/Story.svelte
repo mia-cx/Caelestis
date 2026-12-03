@@ -275,6 +275,8 @@
       })
       if (next === active) return
       const now = performance.now()
+      // The flight leaves from wherever the camera is now, before the next slide's view replaces it.
+      const from = current(now)
       // Each visit to the sky starts from the same zoom-out.
       if (next === MARKERS) sky = { ...MOON_CENTRE, cellSize: MARKERS_CELL }
       // The studio loads Ditherette, so it waits until the visitor is a slide away.
@@ -285,10 +287,11 @@
         sky = { x, y, cellSize }
       }
       glide = {
-        from: current(now),
+        from,
         to: resting(next),
         start: now,
         duration: reducedMotion() ? 0 : glideDuration(next),
+        width: stage.width,
       }
       // Leaving the hero folds its settings into the Appearance button; coming back unfolds them.
       const crossesHero = (next === HERO) !== (active === HERO)
