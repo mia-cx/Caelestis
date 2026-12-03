@@ -2,6 +2,8 @@
   import Seo from '#lib/Seo.svelte'
   import { DASHBOARD_PATH, DOCS_PATH, INSTALL_GUIDE, SITE_URL } from '#lib/site.js'
   import StoreBadges from '#lib/StoreBadges.svelte'
+  import { attachDeck } from '#lib/story/deck.js'
+  import SlideNav from '#lib/story/SlideNav.svelte'
   import Story from '#lib/story/Story.svelte'
 
   const description =
@@ -17,6 +19,9 @@
     operatingSystem: 'Chrome, Firefox',
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
   }).replace(/</g, '\\u003c')
+
+
+  $effect(() => attachDeck(window))
 </script>
 
 <Seo title="Caelestis · Wplace overlay, dithering, and alliance drafts" {description} path="/" />
@@ -34,6 +39,7 @@
   <p class="text-muted">
     Not on Chrome or Firefox? <a href={INSTALL_GUIDE}>Install the userscript.</a>
   </p>
+  <SlideNav next={{ href: '#sky', label: 'Try it out' }} />
 {/snippet}
 
 {#snippet markers()}
@@ -43,6 +49,11 @@
     griefers cannot hide. Mark only the work left for your selected colour, dim the other colours,
     and jump to the next unfinished pixel.
   </p>
+  <p class="text-muted">Drag to look around, scroll to zoom, and click to paint the stars.</p>
+  <SlideNav
+    previous={{ href: '#moon', label: 'Back to your moon' }}
+    next={{ href: '#friends', label: 'Watch your friends paint' }}
+  />
 {/snippet}
 
 {#snippet friends()}
@@ -54,6 +65,10 @@
     pace, contributions, and timelapses on the web dashboard.
   </p>
   <a href={DASHBOARD_PATH}>Open the demo dashboard</a>
+  <SlideNav
+    previous={{ href: '#sky', label: 'Back to the sky' }}
+    next={{ href: '#studio', label: 'Turn a picture into pixels' }}
+  />
 {/snippet}
 
 {#snippet studio()}
@@ -64,15 +79,31 @@
     files at their saved positions, and reads your Wplace personal and alliance templates.
   </p>
   <a href="{DOCS_PATH}use-caelestis/template-studio/">Read the template studio guide</a>
+  <SlideNav
+    previous={{ href: '#friends', label: 'Back to your friends' }}
+    next={{ href: '#install', label: 'Get Caelestis' }}
+  />
 {/snippet}
 
-<Story {hero} chapters={[markers, friends, studio]} />
+<Story
+  {hero}
+  chapters={[
+    { id: 'sky', content: markers },
+    { id: 'friends', content: friends },
+    { id: 'studio', content: studio },
+  ]}
+/>
 
-<section class="mx-auto flex max-w-[90rem] flex-col items-start gap-6 px-4 pt-24 sm:px-8">
+<section
+  id="install"
+  data-slide
+  class="mx-auto flex min-h-dvh max-w-[90rem] flex-col items-start justify-center gap-6 px-4 sm:px-8"
+>
   <h2 class="text-xl">Install Caelestis before your charges refill</h2>
   <p class="max-w-[36rem]">
     Caelestis is a free, open-source community project with no ads, and Wplace does not make or
     endorse it.
   </p>
   <StoreBadges />
+  <SlideNav previous={{ href: '#moon', label: 'Back to the start' }} />
 </section>

@@ -3,7 +3,7 @@
 
   /**
    * The overlay settings beside the homepage canvas: the extension's pixel style presets, sliders
-   * and mismatch marker switch, plus zoom. `shown` is the style on screen, mid-morph included.
+   * and mismatch marker switch. `shown` is the style on screen, mid-morph included.
    */
   let {
     idPrefix,
@@ -12,7 +12,6 @@
     markMismatch = $bindable(),
     onPreset,
     onSlider,
-    onZoom,
   }: {
     /** Keeps label ids unique when the controls render in more than one place. */
     idPrefix: string
@@ -21,23 +20,13 @@
     markMismatch: boolean
     onPreset: (style: PixelStyle) => void
     onSlider: (key: SliderKey, value: number) => void
-    onZoom: (factor: number) => void
   } = $props()
 
-  const ZOOM_STEP = 1.5
   const activePreset = $derived(presetOf(style))
   const fill = (value: number, min: number, max: number) => `${((value - min) / (max - min)) * 100}%`
 </script>
 
 <div class="grid gap-4">
-  <div class="flex items-center justify-between gap-4">
-    <span>Zoom</span>
-    <div class="flex gap-2">
-      <button type="button" class="pixel-button size-11 p-0 text-lg" aria-label="Zoom out" onclick={() => onZoom(1 / ZOOM_STEP)}>−</button>
-      <button type="button" class="pixel-button size-11 p-0 text-lg" aria-label="Zoom in" onclick={() => onZoom(ZOOM_STEP)}>+</button>
-    </div>
-  </div>
-
   <fieldset class="grid gap-2">
     <legend class="mb-2">Pixel style</legend>
     <div class="flex flex-wrap gap-2">

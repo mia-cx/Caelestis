@@ -82,6 +82,26 @@
     background-color: var(--paper);
   }
 
+  /* A page of slides: one wheel tick or swipe moves a whole slide. The footer is the last stop. */
+  html:has([data-slide]) {
+    scroll-snap-type: y mandatory;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html:has([data-slide]) {
+      scroll-behavior: smooth;
+    }
+  }
+
+  [data-slide] {
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+
+  html:has([data-slide]) footer {
+    scroll-snap-align: end;
+  }
+
   :focus-visible {
     outline: var(--ui-px) solid var(--accent);
     outline-offset: calc(-1 * var(--ui-px));
@@ -126,6 +146,12 @@
     background: var(--thumb);
     color: var(--ink);
     box-shadow: inset -2px -2px 0 var(--bevel);
+  }
+
+  a.pixel-button {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
   }
 
   .pixel-button:active {

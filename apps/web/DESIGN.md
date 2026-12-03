@@ -4,14 +4,15 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
 
 ## Composition
 
-- **Story.** One sticky, full-bleed map canvas sits behind four chapters (`src/lib/story/`): the Caelestis moon (brand/logo/Caelestis64.png) at the centre, original star templates around it, three friends with claims, and a dusk picture for the studio.
-  1. Hero: the visitor's canvas. Headline, lede, store badges and userscript link sit left on the page container, like the nav. The moon is drawn into a slot in the layout to their right, so it scrolls with the page, with the appearance settings below it. On phones the three stack. Past the hero, the settings fold into an Appearance button at the bottom right. Click or Space paints a pixel its template colour, the right button erases, a drag pans, and a pinch or Ctrl/⌘ + wheel zooms around the pointer. A plain wheel scrolls the page, so the hero never traps it. The stars stay hidden here.
-  2. Markers: the camera zooms far out over the sky, and every magenta crosshair keeps its size while the art shrinks to specks, the visitor's moon included.
+- **Deck.** The homepage is five full-screen slides (`[data-slide]`). One wheel gesture, arrow key (down or right, up or left) or Page key moves exactly one slide (`deck.ts`); CSS scroll snapping holds them for touch and scrollbars. Each slide ends with links to its neighbours, labelled with where they go. The header lies over the first slide.
+- **Story.** One sticky, full-bleed map canvas sits behind the first four slides (`src/lib/story/`): the Caelestis moon (brand/logo/Caelestis64.png) at the centre, original star templates around it, three friends with claims, and a dusk picture for the studio.
+  1. Hero: the visitor's moon. Headline, lede, store badges, userscript link and a Try it out link sit left on the page container, like the nav. The moon is drawn into a slot in the layout to their right, with the appearance settings below it. On phones the three stack. Click, a held mouse button or Space paints pixels their template colour, and the right button erases. The view is fixed, so the wheel always pages. The stars stay hidden here.
+  2. Sky: the camera zooms far out, and every magenta crosshair keeps its size while the art shrinks to specks. Then the sky is the visitor's: a drag pans, the wheel or a pinch zooms around the pointer, as on Wplace, and they paint and erase the stars as well as the moon. Each visit starts from the same zoom-out.
   3. Friends: drawn as the userscript draws other painters (`presence.ts`). Each friend's viewport fades in and pans the map while they browse (dashed edge, dotted grid), settles on their claim and switches to painting (solid edge, stripes), and then they draft a few damaged star pixels (striped, outlined) and place them together. Name chips match the userscript's.
   4. Template studio: the dusk picture wipes from smooth to ordered-dithered Wplace colours.
-- Crossing a chapter's top past the middle of the viewport starts a timed glide to that chapter's camera (`scene.ts`), so each reveal plays the same however fast the reader scrolls. Zoom eases in log space. A runway after the last chapter lets the studio scene play on screen.
-- The overlay settings use the extension's labels, presets and ranges (Zoom, Pixel style, Size, Rounding, Rotation, Opacity, Mark mismatched pixels). Choosing a preset morphs the stamps over 240ms.
-- **Close.** A heading, the project line, and the store badges again.
+- Crossing a slide's top past the middle of the viewport starts a timed glide to that slide's camera (`scene.ts`), so each reveal plays the same however fast the reader scrolls. Zoom eases in log space.
+- The overlay settings use the extension's labels, presets and ranges (Pixel style, Size, Rounding, Rotation, Opacity, Mark mismatched pixels). Choosing a preset morphs the stamps over 240ms.
+- **Close.** The fifth slide: a heading, the project line, and the store badges again. The footer is the last scroll stop.
 - Install actions are the stores' official badges, never restyled.
 - Legal policies are single-column documents at `/legal/<policy>/`, with no client JavaScript. Once a policy has more than one version, each page lists every version.
 

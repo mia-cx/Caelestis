@@ -68,12 +68,11 @@ export class Life {
     return [...this.stars.values()]
   }
 
-  /** Paint a moon pixel its template colour, or erase it. Returns whether `key` is on the moon. */
-  brush(key: string, erase: boolean): boolean {
-    const cell = this.moon.get(key)
-    if (!cell) return false
-    this.moon.set(key, { ...cell, painted: erase ? null : cell.colour })
-    return true
+  /** Paint a template pixel its colour, or erase it: the moon's, and with `stars` the sky's too. */
+  brush(key: string, erase: boolean, stars = false) {
+    const layer = this.moon.has(key) ? this.moon : stars ? this.stars : undefined
+    const cell = layer?.get(key)
+    if (cell) layer?.set(key, { ...cell, painted: erase ? null : cell.colour })
   }
 
   /** Friends' viewports, `elapsed` ms after the chapter came into view. */
