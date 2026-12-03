@@ -7,7 +7,7 @@
   import Story from '#lib/story/Story.svelte'
 
   const description =
-    'Free, open-source Wplace extension. Style your overlay, spot wrong pixels zoomed out, dither to colours you own, and draft live with your alliance.'
+    'Free, open-source Wplace extension. Style your overlay, spot wrong pixels zoomed out, build templates where you will paint them, and draft live with your alliance.'
 
   const structuredData = JSON.stringify({
     '@context': 'https://schema.org',
@@ -32,8 +32,8 @@
 {#snippet hero()}
   <h1 class="text-hero lg:text-hero-lg">Stop squinting at your Wplace overlay</h1>
   <p class="max-w-[40rem]">
-    Style your overlay, spot wrong pixels zoomed all the way out, dither to the colours you own, and
-    draft live with your alliance.
+    Style your overlay, spot wrong pixels zoomed all the way out, build templates where you'll paint
+    them, and draft live with your alliance.
   </p>
   <StoreBadges />
   <p class="text-muted">
@@ -73,7 +73,7 @@
 {/snippet}
 
 {#snippet studio()}
-  <h2 class="text-xl">Dither to the colours you own</h2>
+  <h2 class="text-xl">Build your template where you'll paint it</h2>
   <p>
     Crop, scale, adjust levels and curves, and pick from several dithering algorithms against the
     Wplace palette in the template studio. Caelestis imports PNGs, Blue Marble exports, and .wplace
