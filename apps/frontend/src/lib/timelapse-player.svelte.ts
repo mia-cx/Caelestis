@@ -2,6 +2,7 @@ import {
   type CanvasTileSummary,
   type ProgressWindow,
   parseTileKey,
+  type Seconds,
   type Template,
   type TileKey,
 } from '@caelestis/shared'
@@ -13,6 +14,9 @@ import { Persisted } from '#lib/persisted.svelte.js'
 import { inProgressWindow, tileProgressWindow } from '#lib/progress-window.js'
 import { type TimelapseLayout, timelapseLayout } from '#lib/render.js'
 import { frameAt, playbackSpeed, TimelapseClock, transportScale } from '#lib/timelapse.js'
+
+/** The longest delay `setTimeout` honours; a later boundary re-arms once this one fires. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1
 
 const timelineOf = (map: ReadonlyMap<TileKey, readonly PlaybackFrame[]>): number[] => {
   const starts = new Set<number>()
@@ -123,6 +127,24 @@ export class TimelapsePlayer {
       const season = this.#source.season()
       if (season === undefined) return
       return untrack(() => this.#load(layout, season))
+    })
+
+    // The live end shows the canvas only inside a window, so the clock moves at each boundary.
+    $effect(() => {
+      const now = this.#currentAt
+      const next = Math.min(
+        ...this.templates
+          .flatMap(({ progressWindow }) => [progressWindow?.start, progressWindow?.end])
+          .filter((at): at is Seconds => at != null && at > now),
+      )
+      if (next === Infinity) return
+      const timer = setTimeout(
+        () => {
+          this.#currentAt = Math.floor(Date.now() / 1_000)
+        },
+        Math.min((next - now) * 1_000, MAX_TIMEOUT_MS),
+      )
+      return () => clearTimeout(timer)
     })
 
     $effect(() => {

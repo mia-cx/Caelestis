@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { millis, seconds } from '@caelestis/shared'
+import { millis, seconds, tileKey } from '@caelestis/shared'
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { STORAGE_KEYS } from '#lib/deployment.js'
@@ -326,6 +326,23 @@ it('draws the chart playhead at the transport time while playing, and hides it w
   await advance(14_000)
   expect(position()).toBe(7_200)
   expect(playheadX()).toBeNull()
+})
+
+it('stops showing the live canvas once the progress window ends, without a reload', async () => {
+  fixture.app = appState({
+    manifest: manifest({
+      season: 0,
+      templates: [{ ...template, progressWindow: { start: null, end: seconds(start + 7_800) } }],
+    }),
+    canvas: [
+      { tile: tileKey({ x: 0, y: 0 }), hash: 'live', observedAt: millis((start + 7_200) * 1_000) },
+    ],
+  })
+  await show()
+  expect(shownHash()).toBe('live')
+
+  await advance(600_000)
+  expect(shownHash()).toBe('3600')
 })
 
 it('seeks the timelapse from a chart click, pausing playback on the latest snapshot before it', async () => {
