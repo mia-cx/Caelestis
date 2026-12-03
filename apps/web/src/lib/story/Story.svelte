@@ -5,6 +5,7 @@
   import { OverlayAppearance } from '../demo/appearance.svelte.js'
   import type { Cell } from '../demo/artwork.js'
   import { loadElements } from '../demo/elements.js'
+  import { closeSurface, openSurface } from '@caelestis/ui/motion'
   import { handleDemoShortcut } from '../demo/shortcuts.js'
   import {
     type CellLayer,
@@ -82,23 +83,37 @@
   /** The hero shows just the pixel style presets; past it, the Appearance button holds them all. */
   const presetsShown = $derived(chapter === HERO)
   const popoverShown = $derived(chapter !== HERO && popover && inStory)
-  const buttonShown = $derived(inStory && chapter !== HERO && !popoverShown)
+  const buttonShown = $derived(inStory && chapter !== HERO)
+  /** The menu is laid out while it opens, stays open, or plays its close. */
+  let menuLaidOut = $state(false)
+  let menu = $state<HTMLElement>()
   const presets = $derived(appearance.menu.appearance.pixelPresets)
 
   const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
   /**
-   * Morph the settings between their forms as one view transition. The menu and the button share
-   * the `appearance` name, so one becomes the other; each hero preset shares a `preset-n` name with
-   * a stand-in on the button, so leaving the hero gathers them into it and coming back fans them
-   * out again.
+   * Morph the settings between their forms as one view transition: each hero preset shares a
+   * `preset-n` name with a stand-in on the Appearance button, so leaving the hero gathers them
+   * into it and coming back fans them out again.
    */
   function morph(update: () => void) {
     if (!document.startViewTransition || reducedMotion()) return update()
     document.startViewTransition(() => flushSync(update))
   }
-  const openSettings = () => morph(() => (popover = true))
-  const closeSettings = () => morph(() => (popover = false))
+  const toggleSettings = () => (popover = !popover)
+  const closeSettings = () => (popover = false)
+
+  // The menu opens and closes with the extension's own surface motion, as from its rail.
+  $effect(() => {
+    const element = menu
+    if (!element) return
+    if (popoverShown) {
+      menuLaidOut = true
+      openSurface(element)
+    } else if (untrack(() => menuLaidOut)) {
+      closeSurface(element, () => (menuLaidOut = false))
+    }
+  })
 
   /** Clicks on a rail control's host: the real button lives in its shadow root. */
   const pressed = (run: () => void) => (host: HTMLElement) => {
@@ -205,10 +220,11 @@
       min > max ? (min + max) / 2 : Math.min(max, Math.max(min, value))
 
     const skyCamera = (chapter = active): Camera => {
-      // The sky zooms out around the moon; the friends slide frames the alliance beside the text.
+      // The sky zooms out around the moon; the friends and studio slides frame their subject beside
+      // the text.
       const { fx, fy } =
-        chapter === FRIENDS
-          ? stop(FRIENDS, stage, STUDIO_START)
+        chapter === FRIENDS || chapter === STUDIO
+          ? stop(chapter, stage, studio?.bounds() ?? STUDIO_START)
           : stage.wide
             ? moonFocus()
             : { fx: 0.5, fy: 0.3 }
@@ -232,12 +248,7 @@
       sky = { x, y, cellSize }
     }
 
-    const resting = (index: number): Camera =>
-      index === HERO
-        ? heroCamera()
-        : index === MARKERS || index === FRIENDS
-          ? skyCamera(index)
-          : stop(index, stage, studio?.bounds() ?? STUDIO_START)
+    const resting = (index: number): Camera => (index === HERO ? heroCamera() : skyCamera(index))
 
     const gliding = (now: number) => glide !== undefined && now < glideEnd(glide)
 
@@ -258,12 +269,13 @@
       const now = performance.now()
       // Each visit to the sky starts from the same zoom-out.
       if (next === MARKERS) sky = { ...MOON_CENTRE, cellSize: MARKERS_CELL }
-      if (next === FRIENDS) {
-        const { x, y, cellSize } = stop(FRIENDS, stage, STUDIO_START)
-        sky = { x, y, cellSize }
-      }
       // The studio loads Ditherette, so it waits until the visitor is a slide away.
       if (next >= FRIENDS && !studio) studioScene = studio = new StudioScene(STUDIO_CENTRE)
+      // The friends slide frames the alliance, the studio its planet wherever it was left.
+      if (next === FRIENDS || next === STUDIO) {
+        const { x, y, cellSize } = stop(next, stage, studio?.bounds() ?? STUDIO_START)
+        sky = { x, y, cellSize }
+      }
       glide = {
         from: current(now),
         to: resting(next),
@@ -295,10 +307,10 @@
 
     // ---- The visitor's canvas, like Wplace. On the moon they paint and erase; in the sky they
     // also pan and zoom, and paint the stars. ----
-    /** Input reaches the canvas on the first two slides, once the camera rests. */
-    const steering = (now: number) => active <= FRIENDS && !gliding(now)
-    /** The sky and the friends slide are the visitor's to look around: pan, zoom and paint stars. */
-    const exploring = () => active === MARKERS || active === FRIENDS
+    /** Input reaches the canvas behind every story slide, once the camera rests. */
+    const steering = (now: number) => active <= STUDIO && !gliding(now)
+    /** Past the hero the map is the visitor's to look around, as on Wplace: pan, zoom and paint. */
+    const exploring = () => active !== HERO
     const local = (event: { clientX: number; clientY: number }) => {
       const rect = target.getBoundingClientRect()
       return { x: event.clientX - rect.left, y: event.clientY - rect.top }
@@ -339,7 +351,7 @@
 
     // On the moon the wheel pages through the slides; in the sky it zooms, as on Wplace.
     const wheel = (event: WheelEvent) => {
-      if (!steering(performance.now()) || !exploring()) return
+      if (!steering(performance.now()) || !exploring() || editing) return
       event.preventDefault()
       // Trackpad pinches send small deltas, mouse wheels large ones; cap a step at about 1.5×.
       const delta = Math.max(-WHEEL_CAP, Math.min(WHEEL_CAP, event.deltaY))
@@ -545,7 +557,8 @@
       const moon = life.moonCells
       drawCells(ctx, { ...layer, cells: moon, unpainted: unpaintedShare(moon) })
 
-      studio?.draw(ctx, { cs, ox, oy }, layer.appearance, layer.dark)
+      // The planet is the studio slide's draft, so it shows only there.
+      if (active === STUDIO) studio?.draw(ctx, { cs, ox, oy }, layer.appearance, layer.dark)
 
       if (active !== FRIENDS || arrived < 0) return
       const elapsed = reduced ? Number.POSITIVE_INFINITY : arrived
@@ -632,7 +645,7 @@
       bind:this={canvas}
       class="block size-full text-[var(--paper)] {chapter === HERO ? 'touch-pan-y' : 'touch-none'} {panning
         ? 'cursor-grabbing'
-        : chapter <= FRIENDS
+        : chapter <= STUDIO
           ? 'cursor-crosshair'
           : ''}"
       aria-label="The Caelestis moon as a template on the Wplace map, among stars. Magenta crosshairs mark pixels painted the wrong colour. Click or press Space to paint a pixel, right-click to erase. Among the stars, drag to pan and scroll to zoom."
@@ -699,9 +712,9 @@
   <div class="pointer-events-none fixed right-4 bottom-4 z-10 flex flex-col items-end sm:right-8 sm:bottom-8">
     <caelestis-overlay-controls
       data-caelestis-style="pixel"
-      data-state="open"
-      class="menu menu-floating pointer-events-auto {popoverShown ? '' : 'hidden'}"
-      style:view-transition-name={popoverShown ? 'appearance' : 'none'}
+      bind:this={menu}
+      id="appearance-menu"
+      class="menu menu-floating pointer-events-auto {menuLaidOut ? '' : 'hidden'}"
       model={appearance.menu}
       oncaelestis-overlay-controls-intent={menuIntent}
     ></caelestis-overlay-controls>
@@ -709,9 +722,14 @@
       <caelestis-rail-control
         data-caelestis-style="pixel"
         class={buttonShown ? 'pointer-events-auto' : 'hidden'}
-        style:view-transition-name={buttonShown ? 'appearance' : 'none'}
-        model={{ icon: 'tune', label: 'Appearance' }}
-        {@attach pressed(openSettings)}
+        model={{
+          icon: 'tune',
+          label: 'Appearance',
+          expanded: popoverShown,
+          controls: 'appearance-menu',
+          popup: 'dialog',
+        }}
+        {@attach pressed(toggleSettings)}
       ></caelestis-rail-control>
       <!-- Where the hero's presets gather: one stand-in per preset, over the button. -->
       {#each presets as preset, index (preset.id)}

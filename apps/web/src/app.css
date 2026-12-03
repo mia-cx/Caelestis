@@ -93,8 +93,10 @@
 .menu-floating {
   width: calc(min(29.25rem, 100vw - 2rem) / var(--menu-zoom));
   max-height: calc(70dvh / var(--menu-zoom) - 2.5rem);
-  /* The menu's padding hangs below the host's capped height; keep it clear of the screen edge. */
-  margin-bottom: 2.5rem;
+  /* The menu's padding hangs below the host's capped height; keep it clear of the button below. */
+  margin-bottom: 3rem;
+  /* It grows out of the Appearance button under it. */
+  transform-origin: bottom right;
 }
 
 /*
@@ -131,19 +133,6 @@
 
 ::view-transition {
   pointer-events: none;
-}
-
-::view-transition-group(appearance) {
-  animation-duration: 420ms;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  overflow: clip;
-}
-
-::view-transition-old(appearance),
-::view-transition-new(appearance) {
-  block-size: 100%;
-  object-fit: cover;
-  object-position: right bottom;
 }
 
 /* The hero's presets gather into the Appearance button one after another, and fan back out. */

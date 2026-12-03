@@ -80,7 +80,7 @@
     files at their saved positions, and reads your Wplace personal and alliance templates.
   </p>
   <p class="text-muted">
-    Drag the planet to move it, pull a corner to resize it, and change how it dithers in the studio.
+    Drag the map to look around and the planet to place it, pull a corner to resize it, and change how it dithers in the studio.
   </p>
   <a href="{DOCS_PATH}use-caelestis/template-studio/">Read the template studio guide</a>
   <SlideNav
