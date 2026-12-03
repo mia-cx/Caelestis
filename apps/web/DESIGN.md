@@ -4,21 +4,20 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
 
 ## Composition
 
-- **Story.** One sticky, full-bleed canvas sits behind five chapters (`src/lib/story/`). The canvas is a night sky painted on Wplace: the Caelestis moon (brand/logo/Caelestis64.png) at the centre, original star templates around it, three painters with claims, and a dusk picture for the studio. The art sits right of the text panels on wide screens and above them on narrow ones.
-  1. Hero: a griefer drops wrong pixels on the moon, markers flag them, and a painter glides over and fixes each one.
-  2. Pixel styles: scrolling morphs the overlay from Small pixel to Full pixel to Corner.
-  3. Markers: the camera pulls far back over the sky. The art shrinks to specks while every magenta crosshair keeps its size.
-  4. Alliance: each painter drafts and paints the damaged stars inside their own dashed claim.
-  5. Template studio: the dusk picture wipes from smooth to ordered-dithered Wplace colours.
-- Scroll progress is the chapter crossing the viewport's middle plus how far through it is (`scene.ts`). The camera eases between stops held at each chapter's middle, zooming in log space. A runway after the last chapter lets the dither finish on screen.
-- **Try it.** The interactive demo (`src/lib/demo/`) follows the story: the same moon over a map, with the extension's labels, presets and ranges (Pixel style, Size, Rounding, Rotation, Opacity, Mark mismatched pixels). Click or Space paints a pixel its template colour, the right button erases, a drag pans, and the wheel or a pinch zooms around the pointer. + and − zoom for keyboard and touch. Choosing a preset morphs the stamps over 240ms.
+- **Story.** One sticky, full-bleed map canvas sits behind four chapters (`src/lib/story/`): the Caelestis moon (brand/logo/Caelestis64.png) at the centre, original star templates around it, three friends with claims, and a dusk picture for the studio.
+  1. Hero: the visitor's canvas. Centred headline, lede, store badges and userscript link at the top; the moon below; the overlay settings docked right on wide screens and in a disclosure on phones. Click or Space paints a pixel its template colour, the right button erases, a drag pans, and a pinch or Ctrl/⌘ + wheel zooms around the pointer. A plain wheel scrolls the page, so the hero never traps it. The stars stay hidden here.
+  2. Markers: the camera zooms far out over the sky, and every magenta crosshair keeps its size while the art shrinks to specks, the visitor's moon included.
+  3. Friends: each friend's viewport fades in, wanders the map, locks onto their claim with a flash, and then they draft and paint the damaged stars inside it.
+  4. Template studio: the dusk picture wipes from smooth to ordered-dithered Wplace colours.
+- Crossing a chapter's top past the middle of the viewport starts a timed glide to that chapter's camera (`scene.ts`), so each reveal plays the same however fast the reader scrolls. Zoom eases in log space. A runway after the last chapter lets the studio scene play on screen.
+- The overlay settings use the extension's labels, presets and ranges (Zoom, Pixel style, Size, Rounding, Rotation, Opacity, Mark mismatched pixels). Choosing a preset morphs the stamps over 240ms.
 - **Close.** A heading, the project line, and the store badges again.
 - Install actions are the stores' official badges, never restyled.
 - Legal policies are single-column documents at `/legal/<policy>/`, with no client JavaScript. Once a policy has more than one version, each page lists every version.
 
 ## Style
 
-- The dashboard's palette, as role tokens in `src/app.css`: map paper (`--paper`), white panels (`--surface`), Wplace canvas blue (`--accent`). Light and dark follow the system through `light-dark()`. The story canvas is always night (`SKY` in `world.ts`), so the panels float on it in either theme.
+- The dashboard's palette, as role tokens in `src/app.css`: map paper (`--paper`), white panels (`--surface`), Wplace canvas blue (`--accent`). Light and dark follow the system through `light-dark()`. The story canvas is the map (`--map`): pale map green by day, dark slate by night. Stars are Gold, Orange and Blue so they read on both.
 - FalseType for all text, from `@caelestis/ui/pixel-grid.css`, including the painters' name tags on the canvas. Copy is 18px, chapter headings 36px, the headline 36px on phones and 60px from 64rem. Line heights sit on the 1.5px grid.
 - Panels and buttons wear the shared stair-stepped corners. No shadows.
 - The demo's controls wear the extension's pixel chrome: ink frames, shaded wells, bevelled thumbs and buttons.
@@ -27,7 +26,7 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
 ## Motion and cost
 
 - The story canvas draws only while it is on screen (IntersectionObserver), on one requestAnimationFrame loop. Scroll updates a plain variable, never component state. Stars off screen are culled, and cells under 4 CSS pixels skip the per-cell clip.
-- Under reduced motion, nothing moves on its own: each chapter shows its settled frame (full pixels, the far view, the alliance, the finished dither), redrawn only on scroll.
+- Under reduced motion, nothing moves on its own: glides and preset morphs finish instantly, friends' viewports appear already locked, and the dither shows finished.
 
 ## Copy
 

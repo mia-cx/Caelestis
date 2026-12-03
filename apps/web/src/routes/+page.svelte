@@ -1,5 +1,4 @@
 <script lang="ts">
-  import OverlayDemo from '#lib/demo/OverlayDemo.svelte'
   import Seo from '#lib/Seo.svelte'
   import { DASHBOARD_PATH, DOCS_PATH, INSTALL_GUIDE, SITE_URL } from '#lib/site.js'
   import StoreBadges from '#lib/StoreBadges.svelte'
@@ -27,22 +26,13 @@
 
 {#snippet hero()}
   <h1 class="text-hero lg:text-hero-lg">Stop squinting at your Wplace overlay</h1>
-  <p>
+  <p class="max-w-[40rem]">
     Style your overlay, spot wrong pixels zoomed all the way out, dither to the colours you own, and
     draft live with your alliance.
   </p>
-  <StoreBadges />
+  <StoreBadges class="justify-center" />
   <p class="text-muted">
     Not on Chrome or Firefox? <a href={INSTALL_GUIDE}>Install the userscript.</a>
-  </p>
-{/snippet}
-
-{#snippet styles()}
-  <h2 class="text-xl">Dots, squares, corner triangles, or diamonds</h2>
-  <p>
-    Switch between Small pixel, Full pixel, and Corner presets, or push size up to 200% of a cell with
-    rounding, rotation, offset, and opacity sliders. Add a contrast outline so overlay pixels stay
-    clear, and sample template colours straight off the map with Wplace's own colour picker.
   </p>
 {/snippet}
 
@@ -55,8 +45,8 @@
   </p>
 {/snippet}
 
-{#snippet alliance()}
-  <h2 class="text-xl">Draft and claim live with your alliance</h2>
+{#snippet friends()}
+  <h2 class="text-xl">See where your friends are painting</h2>
   <p>
     Share templates, draw claims, and see where other painters are viewing and what they have
     drafted live on an open-source alliance server. Run it with Docker or on Cloudflare, toggle
@@ -76,17 +66,7 @@
   <a href="{DOCS_PATH}use-caelestis/template-studio/">Read the template studio guide</a>
 {/snippet}
 
-<Story {hero} chapters={[styles, markers, alliance, studio]} />
-
-<section
-  class="mx-auto grid max-w-[90rem] gap-12 px-4 pt-24 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,36rem)] lg:items-center"
->
-  <div class="flex max-w-[30rem] flex-col gap-4">
-    <h2 class="text-xl">Place a few pixels</h2>
-    <p class="text-muted">Click or press Space to paint, right-click to erase, scroll to zoom, and drag to pan.</p>
-  </div>
-  <OverlayDemo />
-</section>
+<Story {hero} chapters={[markers, friends, studio]} />
 
 <section class="mx-auto flex max-w-[90rem] flex-col items-start gap-6 px-4 pt-24 sm:px-8">
   <h2 class="text-xl">Install Caelestis before your charges refill</h2>

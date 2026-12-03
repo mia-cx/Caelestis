@@ -2,26 +2,34 @@ import type { Cell } from '../demo/artwork.js'
 import { cellKey, MOON_CELLS, PAINTERS, type Painter, STAR_CELLS, workIn } from './world.js'
 
 /**
- * What happens on the story's canvas over time. On the moon, a griefer drops wrong pixels and a
- * painter puts each one right, so the markers come and go. In the alliance's stretch of sky, each
- * painter drafts the next pixel in their claim and then paints it.
+ * What changes on the homepage canvas. The visitor paints the moon. When the friends chapter
+ * comes into view, each friend's viewport fades in and wanders the map the way a painter pans
+ * around, locks onto their claim, and then they draft and paint the stars inside it.
  */
 
-const GRIEF = ['#ED1C24', '#13E67B', '#AA38B9', '#E45C1A']
-/** Time between one painter's pixels: Wplace's cooldown, sped up. */
+/** Time between one friend's pixels: Wplace's cooldown, sped up. */
 const PAINT_MS = 520
-/** How long a draft shows before the painter places it. */
+/** How long a draft shows before the friend places it. */
 const DRAFT_MS = 300
-/** How long the moon stays clean before the next grief. */
-const CALM_MS = 1600
-const GRIEF_PIXELS = 5
+/** Each friend arrives this long after the one before. */
+const STAGGER_MS = 280
+const FADE_MS = 500
+/** When a viewport stops wandering and locks onto its claim, after it appears. */
+const LOCK_MS = 2200
+/** How long the lock-in flash lasts. */
+const PULSE_MS = 360
 
-export interface Cursor {
+export interface Viewport {
   readonly name: string
   readonly colour: string
-  /** In cells, fractional while gliding. */
+  /** In cells, fractional while it moves. */
   readonly x: number
   readonly y: number
+  readonly w: number
+  readonly h: number
+  readonly opacity: number
+  /** 1 the moment it locks in, easing to 0. */
+  readonly pulse: number
 }
 
 export interface Draft {
@@ -30,50 +38,24 @@ export interface Draft {
   readonly colour: string
 }
 
-interface Worker {
-  readonly name: string
-  readonly colour: string
-  readonly claim?: Painter['claim']
-  x: number
-  y: number
+interface Friend extends Painter {
+  /** Where the viewport starts wandering from, relative to the claim. */
+  readonly from: { readonly x: number; readonly y: number }
   target?: Cell
-  /** When the current target was drafted. */
   since: number
 }
 
-function random(seed: number) {
-  let state = seed
-  return () => {
-    state = (state * 1664525 + 1013904223) % 4294967296
-    return state / 4294967296
-  }
-}
+const easeOut = (t: number) => 1 - (1 - t) ** 3
+const clamp01 = (t: number) => Math.min(1, Math.max(0, t))
 
 export class Life {
   readonly moon = new Map(MOON_CELLS.map((cell) => [cellKey(cell), cell]))
   readonly stars = new Map(STAR_CELLS.map((cell) => [cellKey(cell), cell]))
-  private readonly roll = random(3)
-  private calmSince = 0
-  private readonly moonPainter: Worker = {
-    name: 'patch',
-    colour: '#F38DA9',
-    x: 14,
-    y: 4,
-    since: 0,
-  }
-  private readonly allies: Worker[] = PAINTERS.map((painter) => ({
-    name: painter.name,
-    colour: painter.colour,
-    claim: painter.claim,
-    x: painter.claim.x + painter.claim.w / 2,
-    y: painter.claim.y + painter.claim.h / 2,
+  private readonly friends: Friend[] = PAINTERS.map((painter, index) => ({
+    ...painter,
+    from: { x: [-26, 22, -14][index] ?? 0, y: [14, 18, -20][index] ?? 0 },
     since: 0,
   }))
-
-  /** Grieve the moon once up front, so the first frame already has markers. */
-  constructor() {
-    this.grieve()
-  }
 
   get moonCells(): Cell[] {
     return [...this.moon.values()]
@@ -83,69 +65,58 @@ export class Life {
     return [...this.stars.values()]
   }
 
-  private grieve() {
-    const cells = [...this.moon.values()]
-    for (let n = 0; n < GRIEF_PIXELS; n++) {
-      const cell = cells[Math.floor(this.roll() * cells.length)]
-      if (!cell) continue
-      const colour = GRIEF[Math.floor(this.roll() * GRIEF.length)] ?? null
-      this.moon.set(cellKey(cell), { ...cell, painted: colour })
-    }
+  /** Paint a moon pixel its template colour, or erase it. Returns whether `key` is on the moon. */
+  brush(key: string, erase: boolean): boolean {
+    const cell = this.moon.get(key)
+    if (!cell) return false
+    this.moon.set(key, { ...cell, painted: erase ? null : cell.colour })
+    return true
   }
 
-  /** Move one worker: glide toward the target, draft it, then paint it and pick the next. */
-  private work(
-    worker: Worker,
-    cells: Map<string, Cell>,
-    todo: () => Cell | undefined,
-    now: number,
-  ) {
-    if (worker.target) {
-      worker.x += (worker.target.x + 0.5 - worker.x) * 0.2
-      worker.y += (worker.target.y + 0.5 - worker.y) * 0.2
-      if (now - worker.since < PAINT_MS) return
-      const key = cellKey(worker.target)
-      const cell = cells.get(key)
-      if (cell) cells.set(key, { ...cell, painted: cell.colour })
-      worker.target = undefined
-    }
-    worker.target = todo()
-    worker.since = now
-  }
+  /** Milliseconds into the friends chapter at which `friend` locks in. */
+  private lockAt = (index: number) => index * STAGGER_MS + LOCK_MS
 
-  /** Advance to `now` (ms). */
-  step(now: number) {
-    const moonTodo = () => [...this.moon.values()].find((cell) => cell.painted !== cell.colour)
-    this.work(this.moonPainter, this.moon, moonTodo, now)
-    if (!this.moonPainter.target) {
-      if (this.calmSince === 0) this.calmSince = now
-      else if (now - this.calmSince > CALM_MS) {
-        this.grieve()
-        this.calmSince = 0
+  /** Friends' viewports, `elapsed` ms after the chapter came into view. */
+  viewports(elapsed: number): Viewport[] {
+    return this.friends.map((friend, index) => {
+      const local = elapsed - index * STAGGER_MS
+      const travel = easeOut(clamp01(local / LOCK_MS))
+      // A small wander on top of the glide, fading out as it locks.
+      const wobble = (1 - travel) * 3
+      const { claim } = friend
+      return {
+        name: friend.name,
+        colour: friend.colour,
+        x: claim.x + friend.from.x * (1 - travel) + Math.sin(local / 300 + index) * wobble,
+        y: claim.y + friend.from.y * (1 - travel) + Math.cos(local / 360 + index) * wobble,
+        w: claim.w,
+        h: claim.h,
+        opacity: clamp01(local / FADE_MS),
+        pulse: local >= LOCK_MS ? 1 - clamp01((local - LOCK_MS) / PULSE_MS) : 0,
       }
-    }
-    for (const ally of this.allies) {
-      const claim = ally.claim
-      if (!claim) continue
-      this.work(ally, this.stars, () => workIn(claim, [...this.stars.values()])[0], now)
-    }
+    })
   }
 
-  /** Painters with a pixel to place: the moon's painter, then the alliance. */
-  get cursors(): Cursor[] {
-    return [this.moonPainter, ...this.allies].map(({ name, colour, x, y }) => ({
-      name,
-      colour,
-      x,
-      y,
-    }))
+  /** Let every locked-in friend draft and paint, `elapsed` ms into the chapter at time `now`. */
+  step(elapsed: number, now: number) {
+    this.friends.forEach((friend, index) => {
+      if (elapsed < this.lockAt(index) + PULSE_MS) return
+      if (friend.target) {
+        if (now - friend.since < PAINT_MS) return
+        const key = cellKey(friend.target)
+        const cell = this.stars.get(key)
+        if (cell) this.stars.set(key, { ...cell, painted: cell.colour })
+      }
+      friend.target = workIn(friend.claim, this.starCells)[0]
+      friend.since = now
+    })
   }
 
-  /** Pixels drafted but not placed yet, shown the way peers' drafts show in Caelestis. */
+  /** Pixels drafted but not placed yet, shown the way friends' drafts show in Caelestis. */
   drafts(now: number): Draft[] {
-    return [this.moonPainter, ...this.allies].flatMap((worker) =>
-      worker.target && now - worker.since > PAINT_MS - DRAFT_MS
-        ? [{ x: worker.target.x, y: worker.target.y, colour: worker.colour }]
+    return this.friends.flatMap((friend) =>
+      friend.target && now - friend.since > PAINT_MS - DRAFT_MS
+        ? [{ x: friend.target.x, y: friend.target.y, colour: friend.colour }]
         : [],
     )
   }

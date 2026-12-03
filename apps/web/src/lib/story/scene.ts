@@ -1,93 +1,100 @@
-import type { PixelStyle } from '../demo/appearance.js'
-import { PRESETS } from '../demo/appearance.js'
 import { DITHER_HEIGHT, DITHER_ORIGIN, DITHER_WIDTH } from './dither.js'
 import { ALLIANCE_CENTRE, MOON_CENTRE } from './world.js'
 
 /**
- * Where the story's camera looks and how the overlay is styled, as a function of scroll progress
- * `p`: chapter index plus how far through that chapter the reader is. 0 hero, 1 pixel styles,
- * 2 markers, 3 alliance, 4 template studio.
+ * The homepage camera. Each chapter has a stop; crossing into a chapter starts a timed glide to its
+ * stop, so the reveal plays the same however fast the reader scrolls. Chapters: 0 the hero, where
+ * the visitor steers the camera, 1 markers zoomed out, 2 friends, 3 the template studio.
  */
 
 export interface Camera {
+  /** The world cell at the focus point. */
   readonly x: number
   readonly y: number
   /** CSS pixels per cell; fractional while moving, whole when drawn. */
   readonly cellSize: number
+  /** Where on screen the camera's cell sits, as fractions of the canvas: beside the text. */
+  readonly fx: number
+  readonly fy: number
 }
 
-const smoothstep = (t: number) => t * t * (3 - 2 * t)
-const clamp01 = (t: number) => Math.min(1, Math.max(0, t))
+/** A glide from one camera to another, started at `start` ms. */
+export interface Glide {
+  readonly from: Camera
+  readonly to: Camera
+  readonly start: number
+  readonly duration: number
+}
+
+export const HERO = 0
+export const MARKERS = 1
+export const FRIENDS = 2
+export const STUDIO = 3
+
+/** The zoom-out is the big reveal, so it takes longer than the pans. */
+const GLIDE_MS = [1200, 1800, 1400, 1200]
+
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
-/** Camera stops, each held around the middle of its chapter. Sizes fit the canvas. */
-function stops(width: number, height: number): { at: number; camera: Camera }[] {
-  const moon = Math.min((width * 0.6) / 13, (height * 0.6) / 16)
-  return [
-    { at: 0.2, camera: { ...MOON_CENTRE, cellSize: moon } },
-    { at: 1.8, camera: { ...MOON_CENTRE, cellSize: moon } },
-    { at: 2.55, camera: { ...MOON_CENTRE, cellSize: 2 } },
-    { at: 3.5, camera: { ...ALLIANCE_CENTRE, cellSize: Math.min(width / 50, height / 38) } },
-    {
-      at: 4.5,
-      camera: {
-        x: DITHER_ORIGIN.x + DITHER_WIDTH / 2,
-        y: DITHER_ORIGIN.y + DITHER_HEIGHT / 2,
-        cellSize: Math.min((width * 0.9) / DITHER_WIDTH, (height * 0.7) / DITHER_HEIGHT),
-      },
-    },
-  ]
+/** The canvas size and whether text sits beside the art (wide) or above it. */
+export interface Stage {
+  readonly width: number
+  readonly height: number
+  readonly wide: boolean
+  /** CSS pixels the hero's settings panel covers on the right, on wide screens. */
+  readonly panel: number
 }
 
-/** The camera at progress `p`. Zoom eases in log space so a far zoom-out feels even. */
-export function cameraAt(p: number, width: number, height: number): Camera {
-  const keys = stops(width, height)
-  const first = keys[0]
-  if (!first) return { x: 0, y: 0, cellSize: 8 }
-  let from = first
-  for (const key of keys) {
-    if (key.at > p) {
-      const t = smoothstep(clamp01((p - from.at) / (key.at - from.at)))
-      return {
-        x: lerp(from.camera.x, key.camera.x, t),
-        y: lerp(from.camera.y, key.camera.y, t),
-        cellSize: Math.exp(lerp(Math.log(from.camera.cellSize), Math.log(key.camera.cellSize), t)),
-      }
-    }
-    from = key
-  }
-  return from.camera
-}
-
-const [SMALL, FULL, CORNER] = PRESETS.map((preset) => preset.style)
-
-function mixStyle(a: PixelStyle, b: PixelStyle, t: number): PixelStyle {
-  const e = smoothstep(clamp01(t))
+/** The hero's starting view: the moon below the headline, clear of the settings panel. */
+export function heroFit({ width, height, wide, panel }: Stage): Camera {
+  const free = wide ? width - panel : width
+  // On phones the headline and badges take the top of the screen, so the moon sits low and small.
+  const tall = wide ? height * 0.36 : height * 0.2
   return {
-    size: lerp(a.size, b.size, e),
-    radius: lerp(a.radius, b.radius, e),
-    translateX: lerp(a.translateX, b.translateX, e),
-    translateY: lerp(a.translateY, b.translateY, e),
-    rotation: lerp(a.rotation, b.rotation, e),
-    opacity: lerp(a.opacity, b.opacity, e),
+    ...MOON_CENTRE,
+    cellSize: Math.max(4, Math.floor(Math.min((free * 0.6) / 13, tall / 16))),
+    fx: wide ? free / 2 / width : 0.5,
+    fy: wide ? 0.72 : 0.8,
   }
 }
 
-/** The pixel style chapter walks small, full, corner, and the zoom-out settles back on small. */
-export function styleAt(p: number): PixelStyle {
-  if (!SMALL || !FULL || !CORNER) throw new Error('Pixel style presets are missing')
-  if (p < 1.15) return SMALL
-  if (p < 1.5) return mixStyle(SMALL, FULL, (p - 1.15) / 0.3)
-  if (p < 2.05) return mixStyle(FULL, CORNER, (p - 1.55) / 0.3)
-  return mixStyle(CORNER, SMALL, (p - 2.05) / 0.3)
+/** Where the camera rests in a chapter other than the hero: right of the text, or above it. */
+export function stop(chapter: number, { width, height, wide }: Stage): Camera {
+  const fx = wide ? 0.66 : 0.5
+  const fy = wide ? 0.5 : 0.3
+  const free = wide ? width * 0.6 : width
+  const tall = wide ? height : height * 0.5
+  if (chapter === MARKERS) return { ...MOON_CENTRE, cellSize: 2, fx, fy }
+  if (chapter === FRIENDS) {
+    return { ...ALLIANCE_CENTRE, cellSize: Math.min(free / 50, tall / 36), fx, fy }
+  }
+  return {
+    x: DITHER_ORIGIN.x + DITHER_WIDTH / 2,
+    y: DITHER_ORIGIN.y + DITHER_HEIGHT / 2,
+    cellSize: Math.min((free * 0.9) / DITHER_WIDTH, (tall * 0.8) / DITHER_HEIGHT),
+    fx,
+    fy,
+  }
 }
 
-/** How much of the studio picture has turned into palette pixels, left to right. */
-export const ditherAt = (p: number): number => clamp01((p - 4.15) / 0.55)
+export const glideDuration = (chapter: number): number => GLIDE_MS[chapter] ?? 1200
 
-/** Each chapter's settled state: full pixels for styles, the far view, the finished dither. */
-const SETTLED = [0.2, 1.5, 2.6, 3.5, 4.9]
+/** The camera `now` ms into a glide. Zoom eases in log space so a far zoom-out feels even. */
+export function cameraAt(glide: Glide, now: number): Camera {
+  const t = easeInOut(Math.min(1, Math.max(0, (now - glide.start) / glide.duration)))
+  const { from, to } = glide
+  return {
+    x: lerp(from.x, to.x, t),
+    y: lerp(from.y, to.y, t),
+    cellSize: Math.exp(lerp(Math.log(from.cellSize), Math.log(to.cellSize), t)),
+    fx: lerp(from.fx, to.fx, t),
+    fy: lerp(from.fy, to.fy, t),
+  }
+}
 
-/** Under reduced motion each chapter shows its settled state, with nothing in between. */
-export const settled = (p: number): number =>
-  SETTLED[Math.min(SETTLED.length - 1, Math.max(0, Math.floor(p)))] ?? 0
+export const glideEnd = (glide: Glide): number => glide.start + glide.duration
+
+/** How much of the studio picture has turned into palette pixels, `elapsed` ms after arriving. */
+export const ditherAt = (elapsed: number): number =>
+  Math.min(1, Math.max(0, (elapsed - 300) / 1600))

@@ -1,35 +1,27 @@
 import { type Cell, cellKey, CELLS as MOON } from '../demo/artwork.js'
 
 /**
- * The homepage story's canvas: a night sky painted on Wplace. The Caelestis moon sits at the
- * origin, star templates scatter around it, and painters work through what is left. Every
+ * The homepage canvas: a stretch of the Wplace map. The Caelestis moon sits at the origin for the
+ * visitor to paint, star templates scatter around it, and friends paint in claims nearby. Every
  * template here is original art; the stars are drawn below.
  */
 
-/** The map under the paint: a night sky. */
-export const SKY = '#1A1B3D'
-
-/** Wplace colours (packages/shared/src/palette.ts). */
-const YELLOW = '#F9DD3B'
-const LIGHT_YELLOW = '#FFFABC'
+/** Wplace colours (packages/shared/src/palette.ts), picked to read on light and dark map alike. */
+const GOLD = '#F6AA09'
+const ORANGE = '#FF7F27'
+const BLUE = '#4093E4'
 const WHITE = '#FFFFFF'
-const LIGHT_BLUE = '#99B1FB' // Light Indigo
 
 /** Pixels a griefer leaves behind: colours that never belong to a star. */
-const GRIEF = ['#ED1C24', '#13E67B', '#AA38B9', '#E45C1A']
+const GRIEF = ['#ED1C24', '#13E67B', '#AA38B9', '#CB007A']
 
 const SPRITES: Record<string, readonly string[]> = {
-  sparkle: ['...Y...', '...Y...', '..YLY..', 'YYLWLYY', '..YLY..', '...Y...', '...Y...'],
-  plus: ['.Y.', 'YWY', '.Y.'],
+  sparkle: ['...G...', '...G...', '..GOG..', 'GGOWOGG', '..GOG..', '...G...', '...G...'],
+  plus: ['.G.', 'GWG', '.G.'],
   twinkle: ['..B..', '.BWB.', 'BWWWB', '.BWB.', '..B..'],
-  dot: ['L'],
+  dot: ['O'],
 }
-const SPRITE_COLOURS: Record<string, string> = {
-  Y: YELLOW,
-  L: LIGHT_YELLOW,
-  W: WHITE,
-  B: LIGHT_BLUE,
-}
+const SPRITE_COLOURS: Record<string, string> = { G: GOLD, O: ORANGE, W: WHITE, B: BLUE }
 
 /** A tiny seeded random source, so the sky is the same on every visit. */
 function random(seed: number) {
@@ -50,6 +42,22 @@ function sprite(name: string, left: number, top: number): Cell[] {
   )
 }
 
+/** Where the friends chapter looks: a stretch of sky with work left. */
+export const ALLIANCE_CENTRE = { x: 68, y: -24 }
+
+export interface Painter {
+  readonly name: string
+  readonly colour: string
+  /** Their claim, in cells: where their viewport locks in. */
+  readonly claim: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+}
+
+export const PAINTERS: readonly Painter[] = [
+  { name: 'patch', colour: '#F38DA9', claim: { x: 46, y: -38, w: 20, h: 14 } },
+  { name: 'lune', colour: '#99B1FB', claim: { x: 70, y: -40, w: 20, h: 16 } },
+  { name: 'vega', colour: '#87FF5E', claim: { x: 56, y: -20, w: 22, h: 14 } },
+]
+
 /** Stars across a field about 260 × 150 cells around the moon. */
 function stars(): Cell[] {
   const next = random(7)
@@ -67,6 +75,14 @@ function stars(): Cell[] {
   return cells
 }
 
+/** A small constellation inside every claim, so each friend has work in reach. */
+const claimed = (): Cell[] =>
+  PAINTERS.flatMap(({ claim }) => [
+    ...sprite('sparkle', claim.x + 3, claim.y + 3),
+    ...sprite('twinkle', claim.x + 12, claim.y + 5),
+    ...sprite('plus', claim.x + 6, claim.y + 10),
+  ])
+
 /**
  * Damage a share of cells: some unpainted, some griefed. A seeded source keeps it identical per
  * visit, which keeps the zoomed-out view's markers in the same places.
@@ -82,33 +98,8 @@ function weather(cells: Cell[], seed: number, share: number): Cell[] {
 }
 
 export const MOON_CENTRE = { x: 6.5, y: 8 }
-
-/** The moon starts clean; the hero's loop grieves and repairs it. */
-export const MOON_CELLS: readonly Cell[] = MOON.map((cell) => ({ ...cell, painted: cell.colour }))
-/** Where the alliance chapter looks: a stretch of sky with work left. */
-export const ALLIANCE_CENTRE = { x: 68, y: -24 }
-
-export interface Painter {
-  readonly name: string
-  readonly colour: string
-  /** Their claim, in cells. */
-  readonly claim: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
-}
-
-export const PAINTERS: readonly Painter[] = [
-  { name: 'patch', colour: '#F38DA9', claim: { x: 46, y: -38, w: 20, h: 14 } },
-  { name: 'lune', colour: '#99B1FB', claim: { x: 70, y: -40, w: 20, h: 16 } },
-  { name: 'vega', colour: '#87FF5E', claim: { x: 56, y: -20, w: 22, h: 14 } },
-]
-
-/** A small constellation inside every claim, so each painter has work in reach. */
-const claimed = (): Cell[] =>
-  PAINTERS.flatMap(({ claim }) => [
-    ...sprite('sparkle', claim.x + 3, claim.y + 3),
-    ...sprite('twinkle', claim.x + 12, claim.y + 5),
-    ...sprite('plus', claim.x + 6, claim.y + 10),
-  ])
-
+/** The moon as the visitor finds it: a few pixels missing, a few painted wrong. */
+export const MOON_CELLS: readonly Cell[] = MOON
 export const STAR_CELLS: readonly Cell[] = [
   ...weather(stars(), 11, 0.3),
   ...weather(claimed(), 5, 0.5),

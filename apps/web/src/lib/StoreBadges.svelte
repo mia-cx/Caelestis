@@ -1,9 +1,11 @@
 <script lang="ts">
   import { STORES } from '#lib/site.js'
+
+  let { class: className = '' }: { class?: string } = $props()
 </script>
 
 <!-- The stores' official badges, at the 60px height Mozilla's badge is drawn for. -->
-<div class="flex flex-wrap items-center gap-4">
+<div class="flex flex-wrap items-center gap-4 {className}">
   <a href={STORES.chrome} class="no-underline">
     <img
       src="/badge-chrome-web-store.png"
