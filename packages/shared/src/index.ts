@@ -36,6 +36,7 @@ export {
   pngSize,
   type RgbaImage,
 } from './png.js'
+export * from './motion.js'
 export * from './presence.js'
 export * from './presence-events.js'
 export * from './progress.js'

@@ -1,7 +1,7 @@
 import {
   decodePresenceDraftMask,
-  PRESENCE_VIEWPORT_MIN_MS,
   type PresenceRect,
+  presenceMotionProgress,
   type RegionShapePixels,
   rectsIntersect,
   sameRect,
@@ -342,15 +342,6 @@ interface Motion {
   readonly since: number
 }
 
-/** A glide lasts exactly one publish interval, so a steadily panning peer never quite stops. */
-export const PRESENCE_MOTION_MS = PRESENCE_VIEWPORT_MIN_MS
-
-const motionProgress = (elapsed: number): number => {
-  const t = Math.min(1, Math.max(0, elapsed / PRESENCE_MOTION_MS))
-  // Cubic ease-out: quick to leave, gentle to arrive, so successive updates chain smoothly.
-  return 1 - (1 - t) * (1 - t) * (1 - t)
-}
-
 const lerpRect = (from: PresenceRect, to: PresenceRect, t: number): PresenceRect => ({
   x: from.x + (to.x - from.x) * t,
   y: from.y + (to.y - from.y) * t,
@@ -444,11 +435,11 @@ class PresenceLayer {
       return { rect: item.rect, moving: false }
     }
     if (!sameRect(motion.to, item.rect)) {
-      const from = lerpRect(motion.from, motion.to, motionProgress(now - motion.since))
+      const from = lerpRect(motion.from, motion.to, presenceMotionProgress(now - motion.since))
       this.motions.set(item.key, { from, to: item.rect, since: now })
       return { rect: from, moving: true }
     }
-    const t = motionProgress(now - motion.since)
+    const t = presenceMotionProgress(now - motion.since)
     return { rect: t >= 1 ? motion.to : lerpRect(motion.from, motion.to, t), moving: t < 1 }
   }
 
