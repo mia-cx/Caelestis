@@ -16,6 +16,7 @@ export * from './live.js'
 export * from './live-paint.js'
 export * from './manifest.js'
 export * from './mismatch-mask.js'
+export * from './motion.js'
 export * from './numbers.js'
 export {
   PALETTE_RGB,
@@ -36,7 +37,6 @@ export {
   pngSize,
   type RgbaImage,
 } from './png.js'
-export * from './motion.js'
 export * from './presence.js'
 export * from './presence-events.js'
 export * from './progress.js'
