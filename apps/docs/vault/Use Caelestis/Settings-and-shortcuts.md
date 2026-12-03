@@ -87,15 +87,13 @@ On the world map, each switch enables an action that sends simulated input to Wp
 
 | Switch | What it does | Wplace flags |
 | --- | --- | --- |
-| **Picker reads templates** | The picker clicks the palette swatch for the template colour, falling back to the placed colour. | `UntrustedPalette` |
-| **Middle-click picks template colours** | Middle-click on the map picks the template colour. | `UntrustedPalette` |
-| **Keep picking while dragging** | Holding the middle button picks each template colour it passes, so Space paints the template as you drag. Needs the middle-click switch. | `UntrustedPalette`, `UntrustedPointer` |
+| **Keep picking while dragging** | Holding the middle button picks each template colour it passes, so Space paints the template as you drag. | `UntrustedPalette`, `UntrustedPointer` |
 | **Update cursor after flying** | When a flight, jump or pan ends under a still mouse, Wplace's hover square and Space target move to where the mouse points. | `UntrustedPointer` |
 | **Paint past skipped pixels** | Shift+Space keeps painting beyond pixels it skips. | `UntrustedPaintHold`, `UntrustedPointer` |
 | **Cycle unfinished colours** | The previous- and next-colour keys select a colour. | `UntrustedPalette` |
 | **Paint key commits drafts** | The paint key (B) commits an open draft. | `UntrustedPaintSubmit` |
 
-Each description shows your assigned keys. With the switches off, Wplace's own picker can still read a world template colour. The colour cycling bindings appear grey under **Keyboard shortcuts**. The paint key opens the drawer. Use Wplace's paint button to submit the draft.
+Each description shows your assigned keys. Wplace's picker and middle-click pick read the template colour without any switch. The colour cycling bindings appear grey under **Keyboard shortcuts**. The paint key opens the drawer. Use Wplace's paint button to submit the draft.
 
 ![The seven Dangerous settings switches, all off, each with its Pawtect flags.](images/settings/dangerous-settings.png)
 

@@ -91,11 +91,9 @@ describe('settings panel intent boundary', () => {
       [...(toggle(label).closest('.row')?.querySelectorAll('.flags code') ?? [])].map(
         (code) => code.textContent ?? '',
       )
-    expect(flags('Picker reads templates')).toEqual(['UntrustedPalette'])
+    expect(flags('Keep picking while dragging')).toEqual(['UntrustedPalette', 'UntrustedPointer'])
     expect(flags('Paint past skipped pixels')).toEqual(['UntrustedPaintHold', 'UntrustedPointer'])
     expect(flags('Paint key commits drafts')).toEqual(['UntrustedPaintSubmit'])
-    // Dragging extends a middle-click pick, so it waits for that switch.
-    expect(toggle('Keep picking while dragging').disabled).toBe(true)
     // Hints name the keys as bound.
     const cycle = toggle('Cycle unfinished colours').closest('.row')
     expect([...(cycle?.querySelectorAll('kbd') ?? [])].map((kbd) => kbd.textContent)).toEqual([
@@ -109,10 +107,10 @@ describe('settings panel intent boundary', () => {
       target.querySelector(`[data-caelestis-shortcut="${id}"]`) as HTMLButtonElement
     expect(keyFor('cycle-colour-next').disabled).toBe(true)
     expect(keyFor('paint-action').disabled).toBe(false)
-    toggle('Middle-click picks template colours').click()
+    toggle('Keep picking while dragging').click()
     toggle('Cycle unfinished colours').click()
     expect(intents).toEqual([
-      { type: 'set-simulated-input', id: 'middle-click-pick', value: true },
+      { type: 'set-simulated-input', id: 'drag-pick', value: true },
       { type: 'set-simulated-input', id: 'cycle-colour', value: true },
     ])
   })

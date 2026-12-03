@@ -47,14 +47,12 @@ import { answerPickNow, installPickTileRoute } from './wplace-pick-tile.js'
  * the whole of what it is for. The mode is a way of looking at one colour at a time, not a claim
  * that the rest of the template is not there, so the pick reads through it.
  *
- * Every answer selects its colour by clicking a Wplace swatch. On the world map Wplace flags an
- * untrusted swatch click on the account, so each gesture there has its own simulated-input switch:
- * `picker-reads-templates` for the picker tool, `middle-click-pick` for a middle click, and
- * `drag-pick` for picking on while the middle button stays down. With them off, Wplace's own picker
- * answers, from its picker tool or its own middle-click pick, and still gets the template colour:
- * the tile it reads the pick from holds that colour (see `wplace-pick-tile.ts`). Wplace's alliance
- * canvases (HQ, avatar, banner) check no input at all, so picks there always answer from the
- * template.
+ * On the world map Wplace flags an untrusted swatch click on the account, so picks there are left to
+ * Wplace's own picker tool and middle-click pick, which still get the template colour: the tile they
+ * read the pick from holds that colour (see `wplace-pick-tile.ts`). Only `drag-pick`, picking on
+ * while the middle button stays down, clicks swatches there, behind its simulated-input switch.
+ * Wplace's alliance canvases (HQ, avatar, banner) check no input at all, so picks there click the
+ * template colour's swatch.
  */
 
 const MIDDLE_BUTTON_MASK = 4
@@ -163,8 +161,8 @@ export const installColourPicker = (): void => {
       if (!(target instanceof Element)) return
       const point = pickerPointAt(target, event.clientX, event.clientY)
       if (point === null) return
-      if (!simulatedInputAllowed('picker-reads-templates')) {
-        // Only the world map gets here. Wplace's picker answers this press on its click.
+      if (point.alliance === null) {
+        // Wplace's picker answers this press on its click.
         nativePickButton = 0
         return
       }
@@ -263,8 +261,9 @@ export const installColourPicker = (): void => {
 
       const index = overlayIndexAt(point.surface, point.x, point.y)
       if (index === null) return
-      if (!simulatedInputAllowed('middle-click-pick')) {
-        // Only the world map gets here. Wplace's own middle-click pick answers on its mousedown.
+      const drags = simulatedInputAllowed('drag-pick')
+      if (point.alliance === null && !drags) {
+        // Wplace's own middle-click pick answers on its mousedown.
         nativePickButton = 1
         return
       }
@@ -277,7 +276,6 @@ export const installColourPicker = (): void => {
       // A drag pick forwards its own moves, so it cancels the press. A single pick leaves it
       // uncancelled, so the real `mousemove`s Wplace paints from keep coming, and the `mousedown`
       // listener below cancels the press there instead.
-      const drags = simulatedInputAllowed('drag-pick')
       if (drags) event.preventDefault()
       event.stopImmediatePropagation()
       middlePick = {
