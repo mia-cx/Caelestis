@@ -41,15 +41,26 @@ export const presetOf = (style: PixelStyle): PresetId | undefined =>
     (Object.keys(preset) as (keyof PixelStyle)[]).every((key) => preset[key] === style[key]),
   )?.id
 
-export type SliderKey = 'size' | 'radius' | 'opacity'
+export type SliderKey = 'size' | 'radius' | 'rotation' | 'opacity'
 
-export const SLIDERS: readonly { key: SliderKey; label: string; min: number; max: number }[] = [
-  { key: 'size', label: 'Size', min: 0.1, max: 2 },
-  { key: 'radius', label: 'Rounding', min: 0, max: 1 },
-  { key: 'opacity', label: 'Opacity', min: 0, max: 1 },
+export interface Slider {
+  readonly key: SliderKey
+  readonly label: string
+  readonly min: number
+  readonly max: number
+  readonly step: number
+  readonly format: (value: number) => string
+}
+
+const percent = (value: number) => `${Math.round(value * 100)}%`
+const degrees = (value: number) => `${Math.round(value)}°`
+
+export const SLIDERS: readonly Slider[] = [
+  { key: 'size', label: 'Size', min: 0.1, max: 2, step: 0.05, format: percent },
+  { key: 'radius', label: 'Rounding', min: 0, max: 1, step: 0.05, format: percent },
+  { key: 'rotation', label: 'Rotation', min: 0, max: 90, step: 1, format: degrees },
+  { key: 'opacity', label: 'Opacity', min: 0, max: 1, step: 0.05, format: percent },
 ]
-
-export const SLIDER_STEP = 0.05
 
 /** Wplace can never paint magenta, so nothing on the canvas reads as a marker. */
 export const MARKER_COLOUR = '#ff00ff'

@@ -8,13 +8,13 @@
 <div class="mx-auto flex min-h-dvh max-w-[90rem] flex-col px-4 sm:px-8">
   <header class="flex min-h-18 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
     <a href="/" class="flex items-center gap-3 text-lg no-underline sm:text-xl">
-      <img src="/logo.png" alt="" width="32" height="32" class="[image-rendering:pixelated]" />
+      <img src="/logo.png" alt="" width="26" height="32" class="[image-rendering:pixelated]" />
       Caelestis
     </a>
     <nav aria-label="Site" class="[&_a]:no-underline [&_a:hover]:underline">
       <ul class="flex gap-6">
         <li><a href={DOCS_PATH}>Docs</a></li>
-        <li><a href={DASHBOARD_PATH}>Dashboard</a></li>
+        <li><a href={DASHBOARD_PATH}>Demo</a></li>
         <li><a href={GITHUB_URL}>GitHub</a></li>
       </ul>
     </nav>

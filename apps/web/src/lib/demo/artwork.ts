@@ -61,7 +61,10 @@ const WRONG = new Map([
   ['6,13', COLOURS.C],
 ])
 
-/** Every pixel of the template, with the canvas state under it. */
+/** A cell's map key, `"x,y"`. */
+export const cellKey = (cell: { x: number; y: number }): string => `${cell.x},${cell.y}`
+
+/** Every pixel of the template, with the canvas state under it at the start. */
 export const CELLS: readonly Cell[] = ROWS.flatMap((row, y) =>
   [...row].flatMap((key, x) => {
     if (!isColourKey(key)) return []

@@ -1,26 +1,32 @@
 <script lang="ts">
-  import { ARTWORK_HEIGHT, ARTWORK_WIDTH } from './artwork.js'
-  import {
-    PRESETS,
-    type PixelStyle,
-    presetOf,
-    SLIDER_STEP,
-    SLIDERS,
-    type SliderKey,
-  } from './appearance.js'
-  import { drawFrame } from './render.js'
+  import { cubicOut } from 'svelte/easing'
+  import { Tween } from 'svelte/motion'
+  import { SvelteMap } from 'svelte/reactivity'
+  import { ARTWORK_HEIGHT, ARTWORK_WIDTH, CELLS, type Cell, cellKey } from './artwork.js'
+  import { PRESETS, type PixelStyle, presetOf, SLIDERS, type SliderKey } from './appearance.js'
+  import { cellAt, drawFrame, type View, zoomAround } from './render.js'
 
   const MIN_ZOOM = 2
   const MAX_ZOOM = 48
-  const ZOOM_STEP = 1.5
+  const BUTTON_ZOOM = 1.5
+  /** How far a mouse moves before a press pans instead of painting. */
+  const DRAG_THRESHOLD = 4
   /** Share of the canvas the artwork fills at the starting zoom. */
   const FIT = 0.75
+  /** How long a pixel style preset takes to morph into the next. */
+  const STYLE_MS = 240
+
+  const TEMPLATE = new Map(CELLS.map((cell) => [cellKey(cell), cell]))
 
   let style = $state<PixelStyle>(PRESETS[0].style)
+  const shown = new Tween<PixelStyle>(PRESETS[0].style, { duration: STYLE_MS, easing: cubicOut })
   let markMismatch = $state(true)
-  let zoom = $state<number | undefined>(undefined)
+  /** What is painted now: each template pixel's colour, or null where nobody painted. */
+  const painted = new SvelteMap(CELLS.map((cell) => [cellKey(cell), cell.painted]))
+  let chosenView = $state<View>()
   let width = $state(0)
   let canvas = $state<HTMLCanvasElement>()
+  let panning = $state(false)
   /** Bumped when the colour scheme flips, so the map colour is read again. */
   let scheme = $state(0)
 
@@ -28,14 +34,36 @@
   const fitted = $derived(
     Math.floor(Math.min((width * FIT) / ARTWORK_WIDTH, (height * FIT) / ARTWORK_HEIGHT)),
   )
-  const cellSize = $derived(zoom ?? Math.max(MIN_ZOOM, fitted))
+  const view = $derived<View>(chosenView ?? { cellSize: Math.max(MIN_ZOOM, fitted), panX: 0, panY: 0 })
+  const cells = $derived<Cell[]>(
+    CELLS.map((cell) => ({ ...cell, painted: painted.get(cellKey(cell)) ?? null })),
+  )
   const activePreset = $derived(presetOf(style))
 
-  const percent = (value: number) => `${Math.round(value * 100)}%`
+  const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
   const fill = (value: number, min: number, max: number) => `${((value - min) / (max - min)) * 100}%`
-  const setSlider = (key: SliderKey, value: number) => (style = { ...style, [key]: value })
-  const zoomTo = (size: number) => (zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, size)))
-  const zoomBy = (factor: number) => zoomTo(Math.round(cellSize * factor))
+
+  function choosePreset(next: PixelStyle) {
+    style = next
+    shown.set(next, { duration: reducedMotion() ? 0 : STYLE_MS })
+  }
+
+  function setSlider(key: SliderKey, value: number) {
+    style = { ...style, [key]: value }
+    shown.set(style, { duration: 0 })
+  }
+
+  function zoomTo(cellSize: number, point = { x: width / 2, y: height / 2 }) {
+    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, cellSize))
+    chosenView = zoomAround(view, clamped, point, width, height)
+  }
+
+  /** Paint a template pixel its own colour, or erase it back to the map. */
+  function brush(point: { x: number; y: number }, erase: boolean) {
+    const key = cellAt(view, point, width, height)
+    const cell = TEMPLATE.get(key)
+    if (cell) painted.set(key, erase ? null : cell.colour)
+  }
 
   $effect(() => {
     const dark = matchMedia('(prefers-color-scheme: dark)')
@@ -44,47 +72,120 @@
     return () => dark.removeEventListener('change', changed)
   })
 
-  // Trackpad pinches arrive as wheel events with ctrlKey; a plain wheel keeps scrolling the page.
-  // Two fingers pinch on touch screens, while one finger still scrolls.
+  // Wplace's controls: the wheel and pinches zoom, a drag pans, a click or Space paints, and the
+  // right button erases. A plain tap on a touch screen paints; one finger still scrolls the page.
   $effect(() => {
     if (!canvas) return
     const target = canvas
-    const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return
-      event.preventDefault()
-      zoomBy(event.deltaY < 0 ? 1.15 : 1 / 1.15)
+    const local = (event: { clientX: number; clientY: number }) => {
+      const rect = target.getBoundingClientRect()
+      return { x: event.clientX - rect.left, y: event.clientY - rect.top }
     }
+
+    let hover: { x: number; y: number } | undefined
+    let spaceHeld = false
+    let erasing = false
+    let press: { x: number; y: number; panX: number; panY: number; moved: boolean } | undefined
     const touches = new Map<number, { x: number; y: number }>()
-    let pinch: { distance: number; size: number } | undefined
+    let pinch: { distance: number; cellSize: number } | undefined
     const spread = () => {
       const [a, b] = [...touches.values()]
       return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0
     }
+
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault()
+      // Trackpad pinches arrive as small ctrlKey wheel deltas, mouse wheels as large plain ones.
+      const rate = event.ctrlKey ? 0.01 : 0.0015
+      zoomTo(view.cellSize * Math.exp(-event.deltaY * rate), local(event))
+    }
+
     const down = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch') return
-      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
-      if (touches.size === 2) pinch = { distance: spread(), size: cellSize }
+      const point = local(event)
+      if (event.pointerType === 'touch') {
+        touches.set(event.pointerId, point)
+        if (touches.size === 2) {
+          press = undefined
+          pinch = { distance: spread(), cellSize: view.cellSize }
+          return
+        }
+      }
+      if (event.button === 2) {
+        erasing = true
+        brush(point, true)
+      } else if (event.button === 0) {
+        press = { ...point, panX: view.panX, panY: view.panY, moved: false }
+      }
+      target.setPointerCapture(event.pointerId)
     }
+
     const move = (event: PointerEvent) => {
-      if (!touches.has(event.pointerId)) return
-      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
-      if (pinch && pinch.distance > 0) zoomTo(Math.round((pinch.size * spread()) / pinch.distance))
+      const point = local(event)
+      hover = point
+      if (touches.has(event.pointerId)) touches.set(event.pointerId, point)
+      if (pinch && pinch.distance > 0) {
+        zoomTo((pinch.cellSize * spread()) / pinch.distance)
+        return
+      }
+      if (erasing) brush(point, true)
+      else if (spaceHeld) brush(point, false)
+      if (!press) return
+      const dx = point.x - press.x
+      const dy = point.y - press.y
+      if (!press.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+      press.moved = true
+      panning = true
+      chosenView = { cellSize: view.cellSize, panX: press.panX + dx, panY: press.panY + dy }
     }
+
     const up = (event: PointerEvent) => {
+      if (press && !press.moved && event.button === 0) brush(local(event), false)
+      touches.delete(event.pointerId)
+      if (touches.size < 2) pinch = undefined
+      press = undefined
+      erasing = false
+      panning = false
+    }
+
+    const cancel = (event: PointerEvent) => {
       touches.delete(event.pointerId)
       pinch = undefined
+      press = undefined
+      erasing = false
+      panning = false
     }
+
+    const leave = () => (hover = undefined)
+    const keydown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || !hover) return
+      event.preventDefault()
+      spaceHeld = true
+      brush(hover, false)
+    }
+    const keyup = (event: KeyboardEvent) => {
+      if (event.code === 'Space') spaceHeld = false
+    }
+    const menu = (event: Event) => event.preventDefault()
+
     target.addEventListener('wheel', wheel, { passive: false })
     target.addEventListener('pointerdown', down)
     target.addEventListener('pointermove', move)
     target.addEventListener('pointerup', up)
-    target.addEventListener('pointercancel', up)
+    target.addEventListener('pointercancel', cancel)
+    target.addEventListener('pointerleave', leave)
+    target.addEventListener('contextmenu', menu)
+    window.addEventListener('keydown', keydown)
+    window.addEventListener('keyup', keyup)
     return () => {
       target.removeEventListener('wheel', wheel)
       target.removeEventListener('pointerdown', down)
       target.removeEventListener('pointermove', move)
       target.removeEventListener('pointerup', up)
-      target.removeEventListener('pointercancel', up)
+      target.removeEventListener('pointercancel', cancel)
+      target.removeEventListener('pointerleave', leave)
+      target.removeEventListener('contextmenu', menu)
+      window.removeEventListener('keydown', keydown)
+      window.removeEventListener('keyup', keyup)
     }
   })
 
@@ -100,8 +201,9 @@
     drawFrame(ctx, {
       width,
       height,
-      cellSize,
-      style,
+      view,
+      cells,
+      style: shown.current,
       markMismatch,
       mapColour: getComputedStyle(canvas).color,
     })
@@ -118,7 +220,7 @@
         bind:this={canvas}
         style:width="{width}px"
         style:height="{height}px"
-        class="block touch-pan-x touch-pan-y text-[var(--map)]"
+        class="block touch-pan-y text-[var(--map)] {panning ? 'cursor-grabbing' : 'cursor-crosshair'}"
       ></canvas>
     </div>
     <div class="absolute top-3 left-3 flex flex-col gap-2">
@@ -126,15 +228,15 @@
         type="button"
         class="pixel-button size-11 p-0 text-lg"
         aria-label="Zoom in"
-        disabled={cellSize >= MAX_ZOOM}
-        onclick={() => zoomBy(ZOOM_STEP)}>+</button
+        disabled={view.cellSize >= MAX_ZOOM}
+        onclick={() => zoomTo(view.cellSize * BUTTON_ZOOM)}>+</button
       >
       <button
         type="button"
         class="pixel-button size-11 p-0 text-lg"
         aria-label="Zoom out"
-        disabled={cellSize <= MIN_ZOOM}
-        onclick={() => zoomBy(1 / ZOOM_STEP)}>−</button
+        disabled={view.cellSize <= MIN_ZOOM}
+        onclick={() => zoomTo(view.cellSize / BUTTON_ZOOM)}>−</button
       >
     </div>
   </div>
@@ -148,7 +250,7 @@
             type="button"
             class="pixel-button"
             aria-pressed={activePreset === preset.id}
-            onclick={() => (style = preset.style)}
+            onclick={() => choosePreset(preset.style)}
           >
             {preset.label}
           </button>
@@ -165,13 +267,13 @@
           class="pixel-slider"
           min={slider.min}
           max={slider.max}
-          step={SLIDER_STEP}
-          value={style[slider.key]}
-          style:--fill={fill(style[slider.key], slider.min, slider.max)}
+          step={slider.step}
+          value={shown.current[slider.key]}
+          style:--fill={fill(shown.current[slider.key], slider.min, slider.max)}
           oninput={(event) => setSlider(slider.key, event.currentTarget.valueAsNumber)}
-          aria-valuetext={percent(style[slider.key])}
+          aria-valuetext={slider.format(style[slider.key])}
         />
-        <span class="text-right text-muted tabular-nums">{percent(style[slider.key])}</span>
+        <span class="text-right text-muted tabular-nums">{slider.format(shown.current[slider.key])}</span>
       </div>
     {/each}
 
