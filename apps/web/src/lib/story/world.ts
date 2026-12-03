@@ -69,14 +69,16 @@ export const PAINTERS: readonly Painter[] = [
   painter('vega', 4_810_012, { x: 56, y: -20, w: 22, h: 14 }),
 ]
 
-/** Stars across a field about 260 × 150 cells around the moon. */
+/** Stars clustered around the moon, thinning out into the galaxy without an edge. */
 function stars(): Cell[] {
   const next = random(7)
   const names = ['sparkle', 'plus', 'plus', 'twinkle', 'dot', 'dot', 'dot']
   const cells: Cell[] = []
   for (let n = 0; n < 160; n++) {
-    const x = Math.round(next() * 260 - 124)
-    const y = Math.round(next() * 150 - 67)
+    // A rough normal spread: the sum of three uniform draws.
+    const spread = () => next() + next() + next() - 1.5
+    const x = Math.round(6 + spread() * 90)
+    const y = Math.round(8 + spread() * 55)
     // Keep the moon's neighbourhood and the claims clear, so each reads on its own up close.
     // A sprite is up to 7 cells from its top-left corner; keep it two cells off the moon.
     if (x > -10 && x < 16 && y > -10 && y < 19) continue
@@ -207,7 +209,7 @@ export const STAR_CELLS: readonly Cell[] = [
   ...new Map(
     [
       ...weather(galaxy(), 13, 0.005),
-      ...weather(stars(), 11, 0.3),
+      ...weather(stars(), 11, 0.08),
       ...weather(claimed(), 5, 0.5),
     ].map((cell) => [cellKey(cell), cell]),
   ).values(),

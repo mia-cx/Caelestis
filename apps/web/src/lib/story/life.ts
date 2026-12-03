@@ -10,24 +10,35 @@ import { cellKey, MOON_CELLS, PAINTERS, type Painter, STAR_CELLS, workIn } from 
 
 /**
  * What changes on the homepage canvas. The visitor paints the moon and the stars. When the
- * friends chapter comes into view, each friend arrives browsing, panning and zooming around the
- * map, settles on their claim and starts painting, then drafts pixels and places them.
+ * friends chapter comes into view, each friend arrives zoomed out, pans towards their claim,
+ * zooms in and starts painting, then drafts pixels and places them.
  *
  * Friends move the way peers move in the extension: a painter's client publishes its viewport at
  * most every `PRESENCE_VIEWPORT_MIN_MS` and its drafts every `PRESENCE_DRAFT_MIN_MS`, and each
  * viewport update glides from where it was drawn with the userscript's own curve.
  */
 
-/** Pixels a friend drafts before placing them together. */
-const BATCH = 4
-/** Pixels added to a friend's draft between two of its draft updates. */
-const PER_UPDATE = 2
+/*
+ * How friends move, from a painter's own presence updates recorded on Wplace
+ * (docs/research/presence-motion.md).
+ */
+/** How far out a friend arrives, as a multiple of their painting view. Real painters arrive 40 to 100 times out; this is as far as the scene can show. */
+const ARRIVE_ZOOM = 2.5
+/** How long a friend pans at that zoom before zooming in. */
+const PAN_MS = 1800
+/** How much each viewport update zooms in: real painters step by about three quarters. */
+const ZOOM_STEP = 0.75
+/** When a friend has zoomed in to paint, after arriving. */
+const LOCK_MS =
+  PAN_MS + Math.ceil(Math.log(ARRIVE_ZOOM) / Math.log(1 / ZOOM_STEP)) * PRESENCE_VIEWPORT_MIN_MS
+/** A Wplace screen's aspect, as painters' viewports report it. */
+const ASPECT = 1.73
+/** How often a painting friend nudges their view. */
+const NUDGE_MS = 7000
+/** Pixels each friend adds to their draft per draft update: painters add three to six. */
+const PER_UPDATE = [4, 3, 5]
 /** Each friend arrives this long after the one before. */
 const STAGGER_MS = 280
-/** How long a friend browses before settling on their claim to paint, after arriving. */
-const LOCK_MS = 2400
-/** A friend's screen, as a multiple of their claim: what they see around what they paint. */
-const SCREEN = 1.15
 
 export interface Viewport {
   readonly name: string
@@ -64,10 +75,6 @@ interface Rect {
   readonly h: number
 }
 
-const smoothstep = (t: number) => {
-  const x = Math.min(1, Math.max(0, t))
-  return x * x * (3 - 2 * x)
-}
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
 export class Life {
@@ -81,10 +88,12 @@ export class Life {
   readonly damaged = new Set(
     STAR_CELLS.flatMap((cell, index) => (cell.painted === cell.colour ? [] : [index])),
   )
+  /** Bumped whenever a star changes, so a cached drawing of the sky knows it is stale. */
+  version = 0
   private unpainted = STAR_CELLS.filter((cell) => cell.painted === null).length
   private readonly friends: Friend[] = PAINTERS.map((painter, index) => ({
     ...painter,
-    from: { x: [-30, 26, -18][index] ?? 0, y: [16, 20, -24][index] ?? 0 },
+    from: { x: [-40, 36, -24][index] ?? 0, y: [20, 24, -30][index] ?? 0 },
     work: workIn(painter.claim, STAR_CELLS).map(cellKey),
     drafted: [],
     update: 0,
@@ -119,27 +128,40 @@ export class Life {
     const next = { ...cell, painted: painted === null ? null : cell.colour }
     this.unpainted += (next.painted === null ? 1 : 0) - (cell.painted === null ? 1 : 0)
     this.starCells[index] = next
+    this.version++
     if (next.painted === next.colour) this.damaged.delete(index)
     else this.damaged.add(index)
   }
 
   /**
-   * Where a friend's screen is `local` ms after they arrive: browsing in from afar while zooming
-   * in and out, then settled on the claim with small pans and zooms while they paint.
+   * Where a friend's screen is `local` ms after they arrive, as a painter's screen moves on Wplace
+   * (docs/research/presence-motion.md): zoomed out, panning towards their claim; then zooming in a
+   * step per viewport update; then still over the claim while they paint, nudged now and then.
    */
   private screen(friend: Friend, index: number, local: number): Rect {
     const { claim } = friend
-    const settle = smoothstep(local / LOCK_MS)
-    const phase = index * 1.7
-    // Zoomed far out on arrival, breathing in and out, closing to the painting zoom.
-    const zoom = lerp(2.2, 1, settle) + Math.sin(local / 520 + phase) * lerp(0.35, 0.04, settle)
-    const driftX = Math.sin(local / 700 + phase) * lerp(6, 1.2, settle)
-    const driftY = Math.cos(local / 830 + phase) * lerp(4, 0.8, settle)
-    const w = claim.w * SCREEN * zoom
-    const h = claim.h * SCREEN * zoom
-    const cx = claim.x + claim.w / 2 + friend.from.x * (1 - settle) + driftX
-    const cy = claim.y + claim.h / 2 + friend.from.y * (1 - settle) + driftY
-    return { x: cx - w / 2, y: cy - h / 2, w, h }
+    const cx = claim.x + claim.w / 2
+    const cy = claim.y + claim.h / 2
+    // The painting view: the claim with a margin, at a screen's aspect.
+    const paintW = Math.max(claim.w * 1.2, claim.h * ASPECT * 1.1)
+    let zoom = 1
+    let x = cx
+    let y = cy
+    if (local < PAN_MS) {
+      zoom = ARRIVE_ZOOM
+      x += friend.from.x * (1 - local / PAN_MS)
+      y += friend.from.y * (1 - local / PAN_MS)
+    } else if (local < LOCK_MS) {
+      const steps = Math.floor((local - PAN_MS) / PRESENCE_VIEWPORT_MIN_MS) + 1
+      zoom = Math.max(1, ARRIVE_ZOOM * ZOOM_STEP ** steps)
+    } else {
+      const nudge = Math.floor((local - LOCK_MS) / NUDGE_MS)
+      x += nudge && Math.round(Math.sin(nudge * 2.3 + index) * 2)
+      y += nudge && Math.round(Math.cos(nudge * 1.7 + index) * 1)
+    }
+    const w = paintW * zoom
+    const h = w / ASPECT
+    return { x: x - w / 2, y: y - h / 2, w, h }
   }
 
   /** Friends' viewports, `elapsed` ms after the chapter came into view. `elapsed` may be Infinity. */
@@ -175,8 +197,8 @@ export class Life {
   }
 
   /**
-   * Let every painting friend draft and place, `elapsed` ms into the chapter. A friend's draft
-   * grows with each draft update, and once it is full the next update places it.
+   * Let every painting friend draft and place, `elapsed` ms into the chapter. Each draft update
+   * adds a few pixels; once the claim's work is all drafted, the next update places the lot.
    */
   step(elapsed: number) {
     this.friends.forEach((friend, index) => {
@@ -192,14 +214,13 @@ export class Life {
           (cell): cell is Cell =>
             cell !== undefined && cell.painted !== cell.colour && !drafted.has(cellKey(cell)),
         )
-        .slice(0, PER_UPDATE)
-      // A full draft, or the last of the claim's work, gets placed.
-      if (friend.drafted.length >= BATCH || (next.length === 0 && friend.drafted.length > 0)) {
-        for (const cell of friend.drafted) this.paintStar(cellKey(cell))
-        friend.drafted = []
+        .slice(0, PER_UPDATE[index % PER_UPDATE.length])
+      if (next.length > 0) {
+        friend.drafted = [...friend.drafted, ...next]
         return
       }
-      friend.drafted = [...friend.drafted, ...next]
+      for (const cell of friend.drafted) this.paintStar(cellKey(cell))
+      friend.drafted = []
     })
   }
 

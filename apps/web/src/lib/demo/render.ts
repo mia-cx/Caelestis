@@ -20,7 +20,7 @@ const OUTLINE_ALPHA = 0.82
 /** Under this many CSS pixels a cell's stamp shape is invisible; a plain square stands in. */
 const FAST_STAMP_PIXELS = 3
 
-type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+export type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
 const PALETTE_INDEX = new Map(
   WPLACE_PALETTE.map((colour) => [colour.hex.toLowerCase(), colour.index]),
@@ -79,7 +79,7 @@ function fillSquares(
  * its cell, and grown by `grow` CSS pixels for the outline. Rendered at device resolution once per
  * look and kept until the look changes.
  */
-const stamps = new Map<string, OffscreenCanvas>()
+const stamps = new Map<string, ImageBitmap>()
 let stampLook = ''
 
 function stamp(cs: number, appearance: Appearance, colour: string, grow: number) {
@@ -94,6 +94,7 @@ function stamp(cs: number, appearance: Appearance, colour: string, grow: number)
     appearance.translateY,
   ].join()
   if (look !== stampLook) {
+    for (const bitmap of stamps.values()) bitmap.close()
     stamps.clear()
     stampLook = look
   }
@@ -123,8 +124,10 @@ function stamp(cs: number, appearance: Appearance, colour: string, grow: number)
     ctx.fillStyle = colour
     ctx.fill()
   }
-  stamps.set(key, image)
-  return image
+  // A bitmap, so the browser keeps it on the GPU rather than uploading it for every copy.
+  const bitmap = image.transferToImageBitmap()
+  stamps.set(key, bitmap)
+  return bitmap
 }
 
 /** Copy each cell's stamp into place. */
@@ -149,7 +152,7 @@ let outlineCanvas: OffscreenCanvas | undefined
  * before the painted art so the art covers it. Its width is a fraction of a cell, so it scales
  * with zoom.
  */
-function drawOutline(ctx: CanvasRenderingContext2D, cells: readonly Cell[], layer: CellLayer) {
+function drawOutline(ctx: Context2D, cells: readonly Cell[], layer: CellLayer) {
   const { width, height } = ctx.canvas
   if (!outlineCanvas || outlineCanvas.width !== width || outlineCanvas.height !== height) {
     outlineCanvas = new OffscreenCanvas(width, height)
@@ -172,7 +175,7 @@ function drawOutline(ctx: CanvasRenderingContext2D, cells: readonly Cell[], laye
 }
 
 /** Crosshairs `size` CSS pixels across, centred on each cell. */
-function drawMarkers(ctx: CanvasRenderingContext2D, cells: readonly Cell[], layer: CellLayer) {
+function drawMarkers(ctx: Context2D, cells: readonly Cell[], layer: CellLayer) {
   const { cellSize: cs, originX, originY, appearance } = layer
   const arm = appearance.markerSize / 2
   ctx.strokeStyle = appearance.markerColour
@@ -200,7 +203,7 @@ export const colourShown = (appearance: Appearance) => {
  * pixels nobody painted once little enough of the template is left to make a to-do list. Only
  * colours the overlay draws can disagree with the canvas.
  */
-export function drawCellMarkers(ctx: CanvasRenderingContext2D, layer: CellLayer): void {
+export function drawCellMarkers(ctx: Context2D, layer: CellLayer): void {
   const { appearance } = layer
   if (!appearance.markMismatch) return
   const shown = colourShown(appearance)
@@ -215,7 +218,7 @@ export function drawCellMarkers(ctx: CanvasRenderingContext2D, layer: CellLayer)
 }
 
 /** Draw one template: outline, painted pixels, overlay stamps, then markers. */
-export function drawCells(ctx: CanvasRenderingContext2D, layer: CellLayer): void {
+export function drawCells(ctx: Context2D, layer: CellLayer): void {
   const { cellSize: cs, originX, originY, appearance } = layer
   const shown = appearance.hiddenColours.length
     ? layer.cells.filter(colourShown(appearance))

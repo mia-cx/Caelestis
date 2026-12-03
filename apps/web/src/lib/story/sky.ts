@@ -18,7 +18,7 @@ import type { Cell } from '../demo/artwork.js'
 /** Cells per chunk side, and pixels per tile side: a level-0 tile is one chunk. */
 const SIZE = 128
 /** How many tiles may be built in one frame, by the cells they read; the rest come from coarser levels meanwhile. */
-const BUILD_BUDGET = 160_000
+const BUILD_BUDGET = 60_000
 /** How brightly a star smaller than a tile pixel shows, as cells per side of the pixel. */
 const POINT_GAIN = 3
 /** Tiles kept, oldest dropped first: enough to cover the largest screen at any level. */
@@ -48,7 +48,7 @@ const rgbOf = (hex: string) => {
 
 export class Sky {
   private readonly chunks = new Map<string, number[]>()
-  private readonly tiles = new Map<string, OffscreenCanvas>()
+  private readonly tiles = new Map<string, ImageBitmap>()
   /** The colour filter the tiles were built with. */
   private filter = ''
 
@@ -120,14 +120,16 @@ export class Sky {
     }
     const tile = new OffscreenCanvas(SIZE, SIZE)
     tile.getContext('2d')?.putImageData(image, 0, 0)
-    return tile
+    return tile.transferToImageBitmap()
   }
 
-  private remember(key: string, tile: OffscreenCanvas) {
+  private remember(key: string, tile: ImageBitmap) {
     this.tiles.set(key, tile)
     if (this.tiles.size <= MAX_TILES) return
     const oldest = this.tiles.keys().next().value
-    if (oldest !== undefined) this.tiles.delete(oldest)
+    if (oldest === undefined) return
+    this.tiles.get(oldest)?.close()
+    this.tiles.delete(oldest)
   }
 
   /**
@@ -135,12 +137,13 @@ export class Sky {
    * rebuilt when it changes. Returns the level drawn.
    */
   drawFar(
-    ctx: CanvasRenderingContext2D,
+    ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
     view: View,
     shown: (cell: Cell) => boolean,
     filter: string,
   ): number {
     if (filter !== this.filter) {
+      for (const tile of this.tiles.values()) tile.close()
       this.tiles.clear()
       this.filter = filter
     }
@@ -155,7 +158,7 @@ export class Sky {
     const x1 = Math.floor((view.width - view.ox) / view.cs / span)
     const y1 = Math.floor((view.height - view.oy) / view.cs / span)
     ctx.imageSmoothingEnabled = target < 1 / (1 << level)
-    ctx.imageSmoothingQuality = 'high'
+    ctx.imageSmoothingQuality = 'medium'
     let budget = BUILD_BUDGET
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {

@@ -4,7 +4,14 @@
   import { OverlayAppearance } from '../demo/appearance.svelte.js'
   import type { Cell } from '../demo/artwork.js'
   import { loadElements } from '../demo/elements.js'
-  import { type CellLayer, colourShown, drawCellMarkers, drawCells, unpaintedShare } from '../demo/render.js'
+  import {
+    type CellLayer,
+    type Context2D,
+    colourShown,
+    drawCellMarkers,
+    drawCells,
+    unpaintedShare,
+  } from '../demo/render.js'
   import { DITHER_HEIGHT, DITHER_ORIGIN, DITHER_WIDTH, picture } from './dither.js'
   import { Life } from './life.js'
   import { drawDraft, drawTag, drawViewport } from './presence.js'
@@ -40,8 +47,8 @@
 
   /** The sky's closest zoom, in CSS pixels per cell. */
   const SKY_MAX_CELL = 48
-  /** From this many CSS pixels per cell, stars draw cell by cell; below, from the sky's tile pyramid. */
-  const NEAR_CELL = 2
+  /** From this many CSS pixels per cell, where a stamp shows its shape, stars draw cell by cell; below, from the sky's tile pyramid. */
+  const NEAR_CELL = 4
   /** How much of the sky the hero text hides at most, and the CSS pixels over which that fades out. */
   const SCRIM = 0.7
   const SCRIM_FADE = 240
@@ -360,22 +367,55 @@
     }
 
     // ---- Drawing ----
+    /** The sky as last drawn, reused while its view, look and stars stay the same. */
+    let skyCache: { key: string; image: OffscreenCanvas } | undefined
+
     /** The stars: cell by cell close up, from the sky's tile pyramid far out, markers on top. */
-    const drawSky = (stars: Omit<CellLayer, 'cells'>) => {
+    const renderSky = (sky: Context2D, stars: Omit<CellLayer, 'cells'>) => {
       const { cellSize: cs, originX: ox, originY: oy, appearance: look } = stars
       if (cs >= NEAR_CELL) {
         const left = -ox / cs - 1
         const top = -oy / cs - 1
         const right = left + stage.width / cs + 2
         const bottom = top + stage.height / cs + 2
-        drawCells(ctx, { ...stars, cells: life.sky.within(left, top, right, bottom) })
+        drawCells(sky, { ...stars, cells: life.sky.within(left, top, right, bottom) })
         return
       }
-      ctx.globalAlpha = look.opacity
+      sky.globalAlpha = look.opacity
       const view = { cs, ox, oy, width: stage.width, height: stage.height }
-      life.sky.drawFar(ctx, view, colourShown(look), look.hiddenColours.join())
-      ctx.globalAlpha = 1
-      drawCellMarkers(ctx, { ...stars, cells: life.damagedStars() })
+      life.sky.drawFar(sky, view, colourShown(look), look.hiddenColours.join())
+      sky.globalAlpha = 1
+      drawCellMarkers(sky, { ...stars, cells: life.damagedStars() })
+    }
+
+    /**
+     * Draw the sky from its cache, redrawing it first when anything it shows has changed. Most
+     * frames change nothing in it, so most frames are one copy.
+     */
+    const drawSky = (stars: Omit<CellLayer, 'cells'>) => {
+      const key = [
+        stars.cellSize,
+        stars.originX,
+        stars.originY,
+        target.width,
+        target.height,
+        stars.dark,
+        life.version,
+        JSON.stringify(stars.appearance),
+      ].join('|')
+      if (skyCache?.key !== key) {
+        const image =
+          skyCache?.image.width === target.width && skyCache.image.height === target.height
+            ? skyCache.image
+            : new OffscreenCanvas(target.width, target.height)
+        const sky = image.getContext('2d')
+        if (!sky) return
+        sky.setTransform(ctx.getTransform())
+        sky.clearRect(0, 0, stage.width, stage.height)
+        renderSky(sky, stars)
+        skyCache = { key, image }
+      }
+      ctx.drawImage(skyCache.image, 0, 0, stage.width, stage.height)
     }
 
     /** How much of the hero is on screen: 1 at the top of the page, 0 a screen further down. */
