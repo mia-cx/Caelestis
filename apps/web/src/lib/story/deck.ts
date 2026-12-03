@@ -44,6 +44,23 @@ const scroller = (event: WheelEvent): Element | undefined =>
     return (overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight
   })
 
+/**
+ * Whether the wheel is over an open select's list. A customisable select (`appearance:
+ * base-select`) draws its list in a picker the path cannot see into, so its options, or the select
+ * itself while open, stand in for it, and the browser scrolls it.
+ */
+const overOpenSelect = (event: WheelEvent): boolean =>
+  event.composedPath().some((node) => {
+    if (node instanceof HTMLOptionElement) return true
+    if (!(node instanceof HTMLSelectElement)) return false
+    try {
+      return node.matches(':open')
+    } catch {
+      // Without `:open`, a select's list is the system's own and never reaches the page.
+      return false
+    }
+  })
+
 /** Keys that belong to whatever has focus: fields, lists, menus and sliders, in any shadow root. */
 const ownKeys = (event: KeyboardEvent): boolean =>
   event
@@ -72,6 +89,7 @@ export function attachDeck(window: Window): () => void {
 
   const wheel = (event: WheelEvent) => {
     if (event.defaultPrevented || event.ctrlKey || event.deltaY === 0) return
+    if (overOpenSelect(event)) return
     // Over a menu, the wheel scrolls the menu, and at its end it stops there rather than paging.
     const inner = scroller(event)
     if (inner) {
