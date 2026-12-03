@@ -1,5 +1,6 @@
 import { WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { type ActiveAllianceSurface, activeAllianceSurface } from '../src/alliance-surface.js'
 import { installKeyboardShortcuts } from '../src/keyboard-shortcuts.js'
 import { getSurfaceAppearance, setState } from '../src/settings.js'
 import { DEFAULT_APPEARANCE } from '../src/templates/appearance.js'
@@ -7,6 +8,10 @@ import type { PlacedTemplate } from '../src/templates/catalog.js'
 import { focusedTemplate } from '../src/templates/nearest.js'
 import { setAppearance } from '../src/templates/template-edits.js'
 
+vi.mock('../src/alliance-surface.js', async (original) => ({
+  ...(await original<typeof import('../src/alliance-surface.js')>()),
+  activeAllianceSurface: vi.fn(() => null),
+}))
 vi.mock('../src/templates/nearest.js', () => ({ focusedTemplate: vi.fn(() => null) }))
 vi.mock('../src/templates/template-edits.js', async (original) => ({
   ...(await original<typeof import('../src/templates/template-edits.js')>()),
@@ -19,8 +24,9 @@ afterEach(() => {
   uninstall?.()
   uninstall = undefined
   vi.mocked(focusedTemplate).mockReturnValue(null)
+  vi.mocked(activeAllianceSurface).mockReturnValue(null)
   vi.mocked(setAppearance).mockClear()
-  setState({ appearance: DEFAULT_APPEARANCE })
+  setState({ appearance: DEFAULT_APPEARANCE, allianceSurfaceAppearances: [] })
 })
 
 /** Focus a template that keeps its own pixel settings, or one that uses the defaults. */
@@ -54,5 +60,13 @@ describe('opacity shortcuts', () => {
   it('set the default opacity with no template in view', () => {
     press('3')
     expect(getSurfaceAppearance(WORLD_TEMPLATE_SURFACE).opacity).toBe(0.6)
+  })
+
+  it("set the open alliance canvas's default opacity, leaving the world's alone", () => {
+    const surface = { kind: 'alliance-picture', allianceId: 7 } as const
+    vi.mocked(activeAllianceSurface).mockReturnValue({ surface } as ActiveAllianceSurface)
+    press('4')
+    expect(getSurfaceAppearance(surface).opacity).toBe(0.8)
+    expect(getSurfaceAppearance(WORLD_TEMPLATE_SURFACE).opacity).toBe(DEFAULT_APPEARANCE.opacity)
   })
 })
