@@ -104,6 +104,7 @@ test('validated releases skip only pure checks and retain deployment and portabl
     'Apply backend database migrations',
     'Deploy docs',
     'Deploy frontend',
+    'Deploy product site',
     'Ensure share image queue',
     'Deploy backend',
   ]) {

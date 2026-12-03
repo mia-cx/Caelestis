@@ -35,9 +35,9 @@ deploys the docs from its merge commit, so they describe the deployed apps.
 
 Every push to `main` deploys `main` to staging (`staging.yml`), which search engines skip:
 
-- https://staging.caelest.is runs the dashboard and backend on their own D1 database, R2 bucket,
-  and queue. Its admin and frontend read tokens are separate from production's.
-- https://staging.docs.caelest.is runs the docs.
+- https://staging.caelest.is runs the product site, with the dashboard at `/frontend`, the docs at
+  `/docs`, and the backend at `/backend`. The backend has its own D1 database, R2 bucket, and
+  queue, and its admin and frontend read tokens are separate from production's.
 
 ## Publish
 
