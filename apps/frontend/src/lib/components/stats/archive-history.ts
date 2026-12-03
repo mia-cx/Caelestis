@@ -67,8 +67,8 @@ export const combineArchiveSamples = (
 }
 
 /**
- * The scope's imported line: each template's samples inside its window and before its own native
- * history begins, so one template going native leaves a sibling's later imports in place.
+ * The scope's imported line, including gaps: each template contributes only inside its window and
+ * until its own native history begins.
  */
 export const combineArchiveBeforeNative = (
   histories: readonly ArchiveHistory[],
@@ -85,14 +85,6 @@ export const combineArchiveBeforeNative = (
       ),
     })),
     windows.every((window) => window?.start == null && window?.end == null) ? [] : windows,
-  ).filter(
-    (sample) =>
-      (sample.correct !== null && sample.mismatched !== null) ||
-      !histories.some(
-        (_, index) =>
-          sample.at >= (nativeStarts[index] ?? Infinity) &&
-          inProgressWindow(sample.at, windows[index]),
-      ),
   )
 
 /** Credit daily gains to the newer capture's UTC date; omit missed capture dates and live days. */

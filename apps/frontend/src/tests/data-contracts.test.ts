@@ -104,6 +104,38 @@ describe('observed progress and archive precedence', () => {
     ])
   })
 
+  it('breaks the folder line when a retained state only covers one sibling', () => {
+    const basis = {
+      templateId: template().id,
+      versionId: template().version,
+      name: 'Artwork',
+      season: 1,
+      bbox: { minX: 0, minY: 0, maxX: 10, maxY: 1 },
+      total: 10,
+      chunks: [],
+    }
+    const imported = (samples: ArchiveHistory['samples']): ArchiveHistory => ({
+      source: 'eralyon',
+      basis,
+      samples,
+      frames: [],
+    })
+    const native = [
+      [{ ...sample(20, 4), boundary: true as const }],
+      [{ ...sample(20, null), boundary: true as const }, sample(30, 5)],
+    ]
+    const archives = combineArchiveBeforeNative(
+      [imported([archive(10, 1)]), imported([archive(10, 2), archive(20, null)])],
+      [],
+      native.map(firstNativeAt),
+    )
+    const merged = mergeObservedProgress(archives, combineProgressSamples(native))
+    expect(progressSegments(merged).map((line) => line.map((point) => point.t))).toEqual([
+      [10],
+      [30],
+    ])
+  })
+
   it('drops a scope from the sum when its window ends, before any later sample arrives', () => {
     const combined = combineProgressSamples(
       [[sample(10, 2)], [sample(20, 3)], [sample(60, 4)]],
