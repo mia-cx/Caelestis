@@ -1,0 +1,132 @@
+/*
+ * The Caelestis product site: the dashboard's palette, FalseType on its pixel type scale, flat
+ * map-paper panels and stair-stepped corners. DESIGN.md records the choices.
+ */
+@import 'tailwindcss';
+/* FalseType, the pixel unit and the stair-stepped corner polygons. */
+@import '@caelestis/ui/pixel-grid.css';
+
+:root {
+  color-scheme: light dark;
+
+  /* The dashboard's palette (apps/frontend/src/app.css): warm map paper by day, violet night. */
+  --paper: light-dark(oklch(95.5% 0.012 90), oklch(20% 0.013 285));
+  --surface: light-dark(oklch(99.5% 0.003 90), oklch(23% 0.014 285));
+  --rule: light-dark(oklch(88% 0.016 90), oklch(32% 0.016 285));
+  --text: light-dark(oklch(26% 0.012 60), oklch(92% 0.008 90));
+  --muted: color-mix(in oklab, var(--text) 66%, transparent);
+  /* Wplace's canvas blue. */
+  --accent: light-dark(oklch(55% 0.16 253), oklch(70% 0.125 253));
+  --on-accent: light-dark(oklch(98% 0.01 253), oklch(18% 0.04 253));
+  /* The demo's map: Wplace draws its canvas over pale OpenStreetMap land. */
+  --map: light-dark(oklch(93% 0.02 150), oklch(30% 0.02 200));
+  --map-grid: light-dark(oklch(88% 0.02 150), oklch(34% 0.02 200));
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-rule: var(--rule);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+
+  --font-sans: 'FalseType', ui-rounded, system-ui, -apple-system, sans-serif;
+
+  /*
+   * FalseType draws whole pixels at multiples of 6px on 2x displays, and copy needs 12px caps to
+   * read. Every line height is 4/3 of its size, which keeps baselines on the grid.
+   */
+  --text-base: 1.125rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.5rem;
+  --text-lg--line-height: 2rem;
+  --text-xl: 2.25rem;
+  --text-xl--line-height: 3rem;
+  /* Headlines set tighter, still on whole grid units: 36 on 42, 60 on 72. */
+  --text-hero: 2.25rem;
+  --text-hero--line-height: 2.625rem;
+  --text-hero-lg: 3.75rem;
+  --text-hero-lg--line-height: 4.5rem;
+
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    /* FalseType has one face: no kerning, ligatures or faked bold and italic to smear its pixels. */
+    font-kerning: none;
+    font-variant-ligatures: none;
+    font-synthesis: none;
+  }
+
+  body {
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    color: var(--text);
+    background-color: var(--paper);
+  }
+
+  :focus-visible {
+    outline: var(--ui-px) solid var(--accent);
+    outline-offset: calc(-1 * var(--ui-px));
+  }
+
+  a {
+    text-decoration-line: underline;
+    text-decoration-thickness: var(--px);
+    text-underline-offset: var(--ui-px);
+  }
+}
+
+@layer components {
+  /* A floating panel on the map paper, stair-cornered like the dashboard's cards. */
+  .panel {
+    background: var(--surface);
+    clip-path: var(--pixel-corners-lg);
+  }
+
+  /* Store install buttons and other primary actions. */
+  .action {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 3rem;
+    padding-inline: 1.5rem;
+    background: var(--accent);
+    color: var(--on-accent);
+    text-decoration: none;
+    clip-path: var(--pixel-btn-outer);
+  }
+
+  .action:hover {
+    background: color-mix(in oklab, var(--accent) 88%, var(--text));
+  }
+
+  /* Rendered Markdown in legal policies. */
+  .legal-prose {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+
+  .legal-prose h2 {
+    margin-top: 1.5rem;
+    font-size: var(--text-lg);
+    line-height: var(--text-lg--line-height);
+  }
+
+  .legal-prose ul {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding-left: 1.5rem;
+    list-style: square;
+  }
+}
