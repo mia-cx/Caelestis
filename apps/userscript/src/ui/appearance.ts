@@ -23,6 +23,7 @@ import {
   GROUP_FIELDS,
   PIXEL_STYLE_PRESETS,
   pixelStylePresetOf,
+  pixelStylePresetPatch,
 } from '../templates/appearance.js'
 import { hiddenColoursFor } from '../templates/colour-filter.js'
 import {
@@ -171,7 +172,7 @@ export const handleAppearanceIntent = (
       store.commit({
         properties: GROUP_FIELDS.pixels,
         label: 'pixel style',
-        patch: () => preset.values,
+        patch: () => pixelStylePresetPatch(preset),
       })
       break
     }

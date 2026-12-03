@@ -146,23 +146,26 @@ export const DEFAULT_APPEARANCE: Appearance = {
   otherColour: null,
 }
 
-export type PixelStylePresetId = 'small' | 'full' | 'corner'
+export type PixelStylePresetId = 'small' | 'full' | 'corner' | 'diamond'
 export type PixelStyle = Pick<
   Appearance,
   'size' | 'radius' | 'translateX' | 'translateY' | 'rotation' | 'opacity'
 >
 
 /**
- * Wplace's three pixel-style shortcuts, expressed through the deformable stamp controls.
+ * Wplace's three pixel-style shortcuts and Caelestis's diamond, expressed through the deformable
+ * stamp controls.
  *
- * They are shortcuts rather than modes: choosing one fills the six sliders, and moving any slider
- * afterward simply leaves the preset. This keeps every shape editable instead of hiding behaviour
- * behind a lasting enum.
+ * They are shortcuts rather than modes: choosing one fills the six sliders and sets the contrast
+ * outline, and moving any slider afterward simply leaves the preset. This keeps every shape
+ * editable instead of hiding behaviour behind a lasting enum. Stamps that leave most of their cell
+ * open (small, diamond) get the outline; stamps that cover it (full, corner) need none.
  */
 export const PIXEL_STYLE_PRESETS: ReadonlyArray<{
   readonly id: PixelStylePresetId
   readonly label: string
   readonly values: PixelStyle
+  readonly contrastOutline: boolean
 }> = [
   {
     id: 'small',
@@ -175,6 +178,7 @@ export const PIXEL_STYLE_PRESETS: ReadonlyArray<{
       rotation: 0,
       opacity: 1,
     },
+    contrastOutline: true,
   },
   {
     id: 'full',
@@ -187,6 +191,7 @@ export const PIXEL_STYLE_PRESETS: ReadonlyArray<{
       rotation: 0,
       opacity: 0.6,
     },
+    contrastOutline: false,
   },
   {
     id: 'corner',
@@ -199,8 +204,30 @@ export const PIXEL_STYLE_PRESETS: ReadonlyArray<{
       rotation: 45,
       opacity: 1,
     },
+    contrastOutline: false,
+  },
+  {
+    id: 'diamond',
+    label: 'Diamond',
+    values: {
+      size: 0.45,
+      radius: 0.5,
+      translateX: 0,
+      translateY: 0,
+      rotation: 45,
+      opacity: 1,
+    },
+    contrastOutline: true,
   },
 ]
+
+/** What choosing a preset sets: its six stamp values and its contrast outline. */
+export const pixelStylePresetPatch = (
+  preset: (typeof PIXEL_STYLE_PRESETS)[number],
+): PixelStyle & Pick<Appearance, 'contrastOutline'> => ({
+  ...preset.values,
+  contrastOutline: preset.contrastOutline,
+})
 
 export const pixelStylePresetOf = (appearance: Appearance): PixelStylePresetId | null => {
   for (const preset of PIXEL_STYLE_PRESETS) {

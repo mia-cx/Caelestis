@@ -235,6 +235,7 @@
   .preset-icon.small::after { content: ''; position: absolute; display: block; inset: 0.21875rem; background: currentColor; }
   .preset-icon.full { background: currentColor; }
   .preset-icon.corner { background: currentColor; clip-path: polygon(0 0, 100% 0, 0 100%); }
+  .preset-icon.diamond::after { content: ''; position: absolute; display: block; inset: 0.25rem; border-radius: 0.125rem; background: currentColor; rotate: 45deg; }
   .colour-toolbar { flex-wrap: wrap; justify-content: space-between; padding: 0 var(--caelestis-content-inset, 1rem) 0.5rem; }
   .compact .colour-toolbar { padding-inline: 0; }
   .swatches { container-type: inline-size; padding: 0 var(--caelestis-content-inset, 1rem); }

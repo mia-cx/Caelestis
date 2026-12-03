@@ -8,6 +8,7 @@ import {
   hiddenForPreset,
   PIXEL_STYLE_PRESETS,
   type PixelStyle,
+  pixelStylePresetPatch,
 } from '@caelestis/ui/appearance'
 import type { AppearanceEditorIntent, OverlayControlsModel } from '@caelestis/ui/elements'
 import { cubicOut } from 'svelte/easing'
@@ -41,7 +42,7 @@ const pixelStyle = ({
 /** The extension's defaults in its Small pixel style, with mismatch markers on for the story. */
 const START: Appearance = {
   ...DEFAULT_APPEARANCE,
-  ...(PIXEL_STYLE_PRESETS[0]?.values ?? {}),
+  ...(PIXEL_STYLE_PRESETS[0] ? pixelStylePresetPatch(PIXEL_STYLE_PRESETS[0]) : {}),
   markMismatch: true,
 }
 
@@ -106,7 +107,7 @@ export class OverlayAppearance {
         return this.#set({ [intent.key]: intent.value })
       case 'pixel-preset': {
         const preset = PIXEL_STYLE_PRESETS.find(({ id }) => id === intent.id)
-        return preset && this.#set(preset.values, true)
+        return preset && this.#set(pixelStylePresetPatch(preset), true)
       }
       case 'colour-preset':
         return this.#set({ hiddenColours: hiddenForPreset(intent.id as ColourPresetId, null) })

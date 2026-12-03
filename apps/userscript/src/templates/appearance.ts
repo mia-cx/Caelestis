@@ -14,6 +14,7 @@ export {
   type PixelStyle,
   type PixelStylePresetId,
   pixelStylePresetOf,
+  pixelStylePresetPatch,
   UNPAINTED_LIMIT_MAX,
 } from '@caelestis/ui/elements'
 
