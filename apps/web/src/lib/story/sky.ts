@@ -29,6 +29,8 @@ const MAX_TILES = 640
  * read a whole region of stars. Closer levels read a few chunks a tile and build fast enough here.
  */
 export const PRERENDERED_LEVELS: readonly number[] = [2, 3]
+/** The coarsest shipped level: loaded whole and kept, so a tile still on its way never shows a gap. */
+const BACKDROP = Math.max(...PRERENDERED_LEVELS)
 
 /** Where a prerendered tile is served: the sky's version, then its level and position. */
 export type TileUrl = (version: string, level: number, x: number, y: number) => string
@@ -58,6 +60,9 @@ const rgbOf = (hex: string) => {
 export class Sky {
   private readonly chunks = new Map<string, number[]>()
   private readonly tiles = new Map<string, ImageBitmap>()
+  /** The whole backdrop level, never dropped. */
+  private readonly backdrop = new Map<string, ImageBitmap>()
+  private backdropRequested = false
   /** Prerendered tiles on their way, and those the server has none of: nothing there to draw. */
   private readonly loading = new Set<string>()
   private readonly empty = new Set<string>()
@@ -190,8 +195,9 @@ export class Sky {
         response.ok ? response.blob().then((blob) => createImageBitmap(blob)) : null,
       )
       .then((bitmap) => {
-        if (bitmap) this.remember(key, bitmap)
-        else this.empty.add(key)
+        if (!bitmap) this.empty.add(key)
+        else if (level === BACKDROP) this.backdrop.set(key, bitmap)
+        else this.remember(key, bitmap)
       })
       // Offline or failed: build it here instead.
       .catch(() => this.failed.add(key))
@@ -218,6 +224,16 @@ export class Sky {
     shown: (cell: Cell) => boolean,
     filter: string,
   ): boolean {
+    // The backdrop comes first and stays, so every gap has something coarse to show.
+    if (this.tileUrl && !this.backdropRequested) {
+      this.backdropRequested = true
+      for (const { level, x, y } of this.prerendered()) {
+        if (level === BACKDROP) this.request(`${level}:${x}:${y}`, level, x, y, this.tileUrl)
+      }
+    }
+    // The backdrop shows every colour; with a filter on, only tiles built for it will do.
+    const lookup = (key: string) =>
+      this.tiles.get(key) ?? (filter === '' ? this.backdrop.get(key) : undefined)
     if (filter !== this.filter) {
       for (const tile of this.tiles.values()) tile.close()
       this.tiles.clear()
@@ -240,7 +256,7 @@ export class Sky {
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
         const key = `${level}:${tx}:${ty}`
-        let tile = this.tiles.get(key)
+        let tile = lookup(key)
         if (this.empty.has(key)) continue
         // The far levels come prerendered, unless a colour filter changes what they show.
         const url =
@@ -248,7 +264,7 @@ export class Sky {
             ? this.tileUrl
             : undefined
         if (!tile && url) {
-          if (!this.loading.has(key)) this.request(key, level, tx, ty, url)
+          if (!this.loading.has(key) && level !== BACKDROP) this.request(key, level, tx, ty, url)
         } else if (!tile && budget > 0) {
           budget -= this.load(level, tx, ty)
           tile = this.build(level, tx, ty, shown)
@@ -262,9 +278,9 @@ export class Sky {
           continue
         }
         complete = false
-        // Not built yet: stretch the part of a coarser tile that covers it.
-        for (let up = 1; up <= 3; up++) {
-          const parent = this.tiles.get(`${level + up}:${tx >> up}:${ty >> up}`)
+        // Not here yet: stretch the part of the nearest coarser tile that covers it.
+        for (let up = 1; level + up <= Math.max(BACKDROP, level + 3); up++) {
+          const parent = lookup(`${level + up}:${tx >> up}:${ty >> up}`)
           if (!parent) continue
           const part = SIZE >> up
           ctx.drawImage(
