@@ -1,4 +1,3 @@
-import { DITHER_HEIGHT, DITHER_ORIGIN, DITHER_WIDTH } from './dither.js'
 import { ALLIANCE_CENTRE } from './world.js'
 
 /**
@@ -50,8 +49,19 @@ export interface Stage {
  */
 export const MARKERS_CELL = 6
 
-/** Where the camera rests in a chapter other than the hero: right of the text, or above it. */
-export function stop(chapter: number, { width, height, wide }: Stage): Camera {
+/** A box in cells: what the studio camera frames. */
+export interface Frame {
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+}
+
+/**
+ * Where the camera rests in a chapter other than the hero: right of the text, or above it. The
+ * studio frames the planet between the text and the studio's panels.
+ */
+export function stop(chapter: number, { width, height, wide }: Stage, studio: Frame): Camera {
   const fx = wide ? 0.66 : 0.5
   const fy = wide ? 0.5 : 0.3
   const free = wide ? width * 0.6 : width
@@ -59,12 +69,13 @@ export function stop(chapter: number, { width, height, wide }: Stage): Camera {
   if (chapter === FRIENDS) {
     return { ...ALLIANCE_CENTRE, cellSize: Math.min(free / 50, tall / 36), fx, fy }
   }
+  const between = wide ? width * 0.3 : width * 0.8
   return {
-    x: DITHER_ORIGIN.x + DITHER_WIDTH / 2,
-    y: DITHER_ORIGIN.y + DITHER_HEIGHT / 2,
-    cellSize: Math.min((free * 0.9) / DITHER_WIDTH, (tall * 0.8) / DITHER_HEIGHT),
-    fx,
-    fy,
+    x: studio.x + studio.w / 2,
+    y: studio.y + studio.h / 2,
+    cellSize: Math.min(between / studio.w, (tall * 0.6) / studio.h),
+    fx: wide ? 0.52 : 0.5,
+    fy: wide ? 0.5 : 0.22,
   }
 }
 
@@ -84,7 +95,3 @@ export function cameraAt(glide: Glide, now: number): Camera {
 }
 
 export const glideEnd = (glide: Glide): number => glide.start + glide.duration
-
-/** How much of the studio picture has turned into palette pixels, `elapsed` ms after arriving. */
-export const ditherAt = (elapsed: number): number =>
-  Math.min(1, Math.max(0, (elapsed - 300) / 1600))

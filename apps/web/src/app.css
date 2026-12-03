@@ -40,7 +40,7 @@
  * the theme contract the userscript's bridge (apps/userscript/src/ui/theme.ts) fills from Wplace.
  * Set on the hosts, so it outranks the defaults each element declares on :host.
  */
-:where(caelestis-overlay-controls, caelestis-rail-control) {
+:where(caelestis-overlay-controls, caelestis-rail-control, caelestis-studio-panels) {
   --caelestis-surface: var(--surface);
   --caelestis-raised-surface: var(--paper);
   --caelestis-text: var(--text);
@@ -109,6 +109,30 @@
   max-height: calc(70dvh / var(--menu-zoom) - 2.5rem);
   /* The menu's padding hangs below the host's capped height; keep it clear of the screen edge. */
   margin-bottom: 2.5rem;
+}
+
+/*
+ * The template studio's panels (lib/studio/StudioPanel.svelte). Their body type is 14px, so from
+ * 40rem they scale by 18/14 to land on the copy's 18px, and lengths on the zoomed host are divided
+ * back by the zoom, as the overlay menu's are. Phones keep the extension's size at full width.
+ * Taller than the screen, the panels scroll as one.
+ */
+.studio-panels {
+  --studio-zoom: 1;
+  zoom: var(--studio-zoom);
+  max-height: calc((100dvh - 6rem) / var(--studio-zoom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  /* Room for the windows' drop shadows, which the scroll box would clip. */
+  padding: 0 6px 6px 0;
+}
+
+@media (min-width: 40rem) {
+  .studio-panels {
+    --studio-zoom: calc(18 / 14);
+    width: calc(min(24rem, 100vw - 2rem) / var(--studio-zoom));
+  }
 }
 
 /*

@@ -12,13 +12,11 @@
     drawCells,
     unpaintedShare,
   } from '../demo/render.js'
-  import { DITHER_HEIGHT, DITHER_ORIGIN, DITHER_WIDTH, picture } from './dither.js'
   import { Life } from './life.js'
   import { drawDraft, drawTag, drawViewport } from './presence.js'
   import {
     type Camera,
     cameraAt,
-    ditherAt,
     FRIENDS,
     type Glide,
     glideDuration,
@@ -30,7 +28,9 @@
     STUDIO,
     stop,
   } from './scene.js'
-  import { FIELD, MOON_CENTRE } from './world.js'
+  import { FIELD, MOON_CENTRE, STUDIO_CENTRE } from './world.js'
+  import { StudioScene } from '../studio/scene.svelte.js'
+  import StudioPanel from '../studio/StudioPanel.svelte'
 
   /**
    * The homepage: one sticky map canvas behind a deck of full-screen slides. On the first, the
@@ -70,6 +70,8 @@
   let moonSlot = $state<HTMLElement>()
   let heroSlide = $state<HTMLElement>()
   let heroCopy = $state<HTMLElement>()
+  /** The studio's planet, for its panels; the canvas effect creates it. */
+  let studioScene = $state.raw<StudioScene>()
 
   /** The extension's overlay menu and rail button, once their elements are defined. */
   let elementsReady = $state(false)
@@ -121,7 +123,6 @@
     const ctx = target.getContext('2d')
     if (!ctx) return
     const life = new Life()
-    const art = picture()
     let stage: Stage = { width: 0, height: 0, wide: false }
     /** The visitor's view of the sky: the cell at the moon's place on screen, and the zoom. */
     let sky = { x: MOON_CENTRE.x, y: MOON_CENTRE.y, cellSize: MARKERS_CELL }
@@ -130,6 +131,9 @@
      * depend on it; `chapter` mirrors it for the markup.
      */
     let active = HERO
+    /** The studio's planet. Kept here too, so creating it never reruns this effect. */
+    let studio: StudioScene | undefined
+    const STUDIO_START = { x: STUDIO_CENTRE.x - 40, y: STUDIO_CENTRE.y - 38, w: 80, h: 75 }
     let glide: Glide | undefined
     let visible = false
     let frame = 0
@@ -195,7 +199,11 @@
     }
 
     const resting = (index: number): Camera =>
-      index === HERO ? heroCamera() : index === MARKERS ? skyCamera() : stop(index, stage)
+      index === HERO
+        ? heroCamera()
+        : index === MARKERS
+          ? skyCamera()
+          : stop(index, stage, studio?.bounds() ?? STUDIO_START)
 
     const gliding = (now: number) => glide !== undefined && now < glideEnd(glide)
 
@@ -216,6 +224,8 @@
       const now = performance.now()
       // Each visit to the sky starts from the same zoom-out.
       if (next === MARKERS) sky = { ...MOON_CENTRE, cellSize: MARKERS_CELL }
+      // The studio loads Ditherette, so it waits until the visitor is a slide away.
+      if (next >= FRIENDS && !studio) studioScene = studio = new StudioScene(STUDIO_CENTRE)
       glide = {
         from: current(now),
         to: resting(next),
@@ -296,9 +306,17 @@
       const delta = Math.max(-WHEEL_CAP, Math.min(WHEEL_CAP, event.deltaY))
       zoomAt(sky.cellSize * Math.exp(-delta * 0.01), local(event))
     }
+    /** The studio's planet took the press: its handles and body move and resize it. */
+    let editing = false
+    const studioReady = () => active === STUDIO && !gliding(performance.now()) && studio
     const down = (event: PointerEvent) => {
-      if (!steering(performance.now())) return
       const point = local(event)
+      if (studioReady() && studio?.down(point, event)) {
+        editing = true
+        target.setPointerCapture(event.pointerId)
+        return
+      }
+      if (!steering(performance.now())) return
       if (event.pointerType === 'touch' && exploring()) {
         touches.set(event.pointerId, point)
         if (touches.size === 2) {
@@ -323,6 +341,9 @@
     const move = (event: PointerEvent) => {
       const point = local(event)
       hover = point
+      if (editing) studio?.move(point, event)
+      target.style.cursor = (studioReady() && studio?.cursor(point)) || ''
+      if (editing) return
       if (!steering(performance.now())) return
       if (touches.has(event.pointerId)) touches.set(event.pointerId, point)
       if (pinch && pinch.distance > 0) {
@@ -342,6 +363,11 @@
       setSky({ ...sky, x: press.panX - dx / cs, y: press.panY - dy / cs })
     }
     const release = (event: PointerEvent, tap: boolean) => {
+      if (editing) {
+        editing = false
+        studio?.up()
+        return
+      }
       if (tap && press && !press.moved && event.button === 0) paint(local(event), false)
       touches.delete(event.pointerId)
       if (touches.size < 2) pinch = undefined
@@ -471,15 +497,7 @@
       const moon = life.moonCells
       drawCells(ctx, { ...layer, cells: moon, unpainted: unpaintedShare(moon) })
 
-      if (active === STUDIO || moving) {
-        const wipe = (active === STUDIO ? (reduced ? 1 : ditherAt(arrived)) : 0) * DITHER_WIDTH
-        for (let i = 0; i < art.smooth.length; i++) {
-          const x = i % DITHER_WIDTH
-          const y = Math.floor(i / DITHER_WIDTH)
-          ctx.fillStyle = (x < wipe ? art.dithered[i] : art.smooth[i]) ?? '#000000'
-          ctx.fillRect(ox + (DITHER_ORIGIN.x + x) * cs, oy + (DITHER_ORIGIN.y + y) * cs, cs, cs)
-        }
-      }
+      studio?.draw(ctx, { cs, ox, oy }, layer.appearance, layer.dark)
 
       if (active !== FRIENDS || arrived < 0) return
       const elapsed = reduced ? Number.POSITIVE_INFINITY : arrived
@@ -533,6 +551,7 @@
     scroll()
 
     return () => {
+      studio?.destroy()
       resize.disconnect()
       seen.disconnect()
       removeEventListener('scroll', scroll)
@@ -555,7 +574,7 @@
   <div class="sticky top-0 h-dvh [grid-area:1/1]">
     <canvas
       bind:this={canvas}
-      class="block size-full text-[var(--paper)] {chapter === MARKERS ? 'touch-none' : 'touch-pan-y'} {panning
+      class="block size-full text-[var(--paper)] {chapter === MARKERS || chapter === STUDIO ? 'touch-none' : 'touch-pan-y'} {panning
         ? 'cursor-grabbing'
         : chapter <= MARKERS
           ? 'cursor-crosshair'
@@ -594,14 +613,18 @@
         </div>
       </div>
     </div>
-    {#each chapters as slide (slide.id)}
+    {#each chapters as slide, index (slide.id)}
       <div id={slide.id} data-slide data-chapter class="min-h-dvh">
         <div
-          class="mx-auto flex min-h-dvh max-w-[90rem] items-end px-4 pb-8 sm:px-8 lg:items-center lg:pb-0"
+          class="mx-auto flex min-h-dvh max-w-[90rem] flex-col justify-end gap-6 px-4 pb-8 sm:px-8 lg:flex-row lg:items-center lg:justify-start lg:pb-0"
         >
           <div class="panel pointer-events-auto flex max-w-[30rem] flex-col items-start gap-4 p-6 sm:p-8">
             {@render slide.content()}
           </div>
+          {#if index + 1 === STUDIO}
+            <!-- The studio's own panels for the planet; the planet itself is on the map between. -->
+            <StudioPanel scene={studioScene} class="pointer-events-auto lg:ml-auto" />
+          {/if}
         </div>
       </div>
     {/each}

@@ -78,6 +78,9 @@
     Wplace palette in the template studio. Caelestis imports PNGs, Blue Marble exports, and .wplace
     files at their saved positions, and reads your Wplace personal and alliance templates.
   </p>
+  <p class="text-muted">
+    Drag the planet to move it, pull a corner to resize it, and change how it dithers in the studio.
+  </p>
   <a href="{DOCS_PATH}use-caelestis/template-studio/">Read the template studio guide</a>
   <SlideNav
     previous={{ href: '#friends', label: 'Back to your friends' }}

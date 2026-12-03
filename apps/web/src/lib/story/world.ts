@@ -97,6 +97,8 @@ function stars(): Cell[] {
  * edges.
  */
 export const GALAXY_CENTRE = { x: -4300, y: 2100 }
+/** Where the studio's planet starts, in the clearing kept for it. */
+export const STUDIO_CENTRE = { x: 500, y: 20 }
 const GALAXY_RADIUS = 6200
 /** Where the arms start turning, chosen so one arm runs through the moon. */
 const ARM_PHASE = 1.482
