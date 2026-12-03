@@ -4,7 +4,7 @@
   import { OverlayAppearance } from '../demo/appearance.svelte.js'
   import type { Cell } from '../demo/artwork.js'
   import { loadElements } from '../demo/elements.js'
-  import { drawCells, unpaintedShare } from '../demo/render.js'
+  import { colourShown, drawCellMarkers, drawCells, unpaintedShare } from '../demo/render.js'
   import { DITHER_HEIGHT, DITHER_ORIGIN, DITHER_WIDTH, picture } from './dither.js'
   import { Life } from './life.js'
   import { drawDraft, drawTag, drawViewport } from './presence.js'
@@ -40,6 +40,8 @@
 
   /** The sky's closest zoom, in CSS pixels per cell. */
   const SKY_MAX_CELL = 48
+  /** From this many CSS pixels per cell, stars draw cell by cell; below, from the sky's tile pyramid. */
+  const NEAR_CELL = 2
   /** How far a mouse moves before a press on the sky pans instead of painting. */
   const DRAG_THRESHOLD = 4
   /** From this width the text sits beside the art; below it, above. Tailwind's lg. */
@@ -351,13 +353,6 @@
     }
 
     // ---- Drawing ----
-    const visibleCells = (cells: readonly Cell[], cs: number, ox: number, oy: number) =>
-      cells.filter((cell) => {
-        const x = ox + cell.x * cs
-        const y = oy + cell.y * cs
-        return x > -cs && y > -cs && x < stage.width && y < stage.height
-      })
-
     const darkScheme = matchMedia('(prefers-color-scheme: dark)')
     const draw = (now: number) => {
       const reduced = reducedMotion()
@@ -376,12 +371,21 @@
       }
       // The hero is the visitor's moon alone; the sky appears as the camera leaves it.
       if (active !== HERO || moving) {
-        const stars = life.starCells
-        drawCells(ctx, {
-          ...layer,
-          cells: visibleCells(stars, cs, ox, oy),
-          unpainted: life.starsUnpainted,
-        })
+        const stars = { ...layer, unpainted: life.starsUnpainted }
+        if (cs >= NEAR_CELL) {
+          const left = -ox / cs - 1
+          const top = -oy / cs - 1
+          const cells = life.sky.within(left, top, left + stage.width / cs + 2, top + stage.height / cs + 2)
+          drawCells(ctx, { ...stars, cells })
+        } else {
+          // Far out, the sky comes from its tile pyramid; markers keep their size on top.
+          const { appearance: look } = layer
+          ctx.globalAlpha = look.opacity
+          const view = { cs, ox, oy, width: stage.width, height: stage.height }
+          life.sky.drawFar(ctx, view, colourShown(look), look.hiddenColours.join())
+          ctx.globalAlpha = 1
+          drawCellMarkers(ctx, { ...stars, cells: life.damagedStars() })
+        }
       }
       const moon = life.moonCells
       drawCells(ctx, { ...layer, cells: moon, unpainted: unpaintedShare(moon) })

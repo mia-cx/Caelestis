@@ -189,13 +189,36 @@ function drawMarkers(ctx: CanvasRenderingContext2D, cells: readonly Cell[], laye
   ctx.stroke()
 }
 
+/** Whether the overlay draws a cell's colour: the colour filter has not hidden it. */
+export const colourShown = (appearance: Appearance) => {
+  const hidden = new Set(appearance.hiddenColours)
+  return (cell: Cell) => !hidden.has(PALETTE_INDEX.get(cell.colour.toLowerCase()) ?? -1)
+}
+
+/**
+ * The markers for a template's cells: wrong colours, and with Include unpainted pixels, the
+ * pixels nobody painted once little enough of the template is left to make a to-do list. Only
+ * colours the overlay draws can disagree with the canvas.
+ */
+export function drawCellMarkers(ctx: CanvasRenderingContext2D, layer: CellLayer): void {
+  const { appearance } = layer
+  if (!appearance.markMismatch) return
+  const shown = colourShown(appearance)
+  const remainder = appearance.markUnpainted && layer.unpainted <= appearance.unpaintedLimit
+  drawMarkers(
+    ctx,
+    layer.cells.filter(
+      (cell) => shown(cell) && (marked(cell) || (remainder && cell.painted === null)),
+    ),
+    layer,
+  )
+}
+
 /** Draw one template: outline, painted pixels, overlay stamps, then markers. */
 export function drawCells(ctx: CanvasRenderingContext2D, layer: CellLayer): void {
   const { cellSize: cs, originX, originY, appearance } = layer
-  const hidden = new Set(appearance.hiddenColours)
-  // Only colours the overlay draws can disagree with the canvas.
-  const shown = hidden.size
-    ? layer.cells.filter((cell) => !hidden.has(PALETTE_INDEX.get(cell.colour.toLowerCase()) ?? -1))
+  const shown = appearance.hiddenColours.length
+    ? layer.cells.filter(colourShown(appearance))
     : layer.cells
   const detailed = cs > FAST_STAMP_PIXELS
 
@@ -218,12 +241,5 @@ export function drawCells(ctx: CanvasRenderingContext2D, layer: CellLayer): void
   }
   ctx.globalAlpha = 1
 
-  if (!appearance.markMismatch) return
-  // Unpainted pixels count once little enough of the template is left to make a to-do list.
-  const remainder = appearance.markUnpainted && layer.unpainted <= appearance.unpaintedLimit
-  drawMarkers(
-    ctx,
-    shown.filter((cell) => marked(cell) || (remainder && cell.painted === null)),
-    layer,
-  )
+  drawCellMarkers(ctx, layer)
 }

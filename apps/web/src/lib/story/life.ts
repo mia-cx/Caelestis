@@ -5,7 +5,7 @@ import {
   presenceMotionProgress,
 } from '@caelestis/shared'
 import type { Cell } from '../demo/artwork.js'
-import { unpaintedShare } from '../demo/render.js'
+import { Sky } from './sky.js'
 import { cellKey, MOON_CELLS, PAINTERS, type Painter, STAR_CELLS, workIn } from './world.js'
 
 /**
@@ -72,11 +72,16 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
 export class Life {
   readonly moon = new Map(MOON_CELLS.map((cell) => [cellKey(cell), cell]))
-  /** Every star cell, in a stable order, so drawing walks an array instead of copying a map. */
+  /** Every star cell, in a stable order; painting replaces a cell in place. */
   readonly starCells: Cell[] = [...STAR_CELLS]
+  /** The sky's chunk index and far-zoom tiles, over `starCells`. */
+  readonly sky = new Sky(this.starCells)
   private readonly starIndex = new Map(STAR_CELLS.map((cell, index) => [cellKey(cell), index]))
-  /** The share of the sky nobody has painted, kept current as cells change. */
-  starsUnpainted = unpaintedShare(STAR_CELLS)
+  /** Stars that disagree with the canvas: painted wrong, or not painted. Markers only look here. */
+  readonly damaged = new Set(
+    STAR_CELLS.flatMap((cell, index) => (cell.painted === cell.colour ? [] : [index])),
+  )
+  private unpainted = STAR_CELLS.filter((cell) => cell.painted === null).length
   private readonly friends: Friend[] = PAINTERS.map((painter, index) => ({
     ...painter,
     from: { x: [-30, 26, -18][index] ?? 0, y: [16, 20, -24][index] ?? 0 },
@@ -87,6 +92,16 @@ export class Life {
 
   get moonCells(): Cell[] {
     return [...this.moon.values()]
+  }
+
+  /** The share of the sky nobody has painted. */
+  get starsUnpainted(): number {
+    return this.unpainted / this.starCells.length
+  }
+
+  /** The damaged stars, as cells. */
+  damagedStars(): Cell[] {
+    return [...this.damaged].flatMap((index) => this.starCells[index] ?? [])
   }
 
   /** Paint a template pixel its colour, or erase it: the moon's, and with `stars` the sky's too. */
@@ -101,8 +116,11 @@ export class Life {
     const index = this.starIndex.get(key)
     const cell = index === undefined ? undefined : this.starCells[index]
     if (index === undefined || !cell) return
-    this.starCells[index] = { ...cell, painted: painted === null ? null : cell.colour }
-    this.starsUnpainted = unpaintedShare(this.starCells)
+    const next = { ...cell, painted: painted === null ? null : cell.colour }
+    this.unpainted += (next.painted === null ? 1 : 0) - (cell.painted === null ? 1 : 0)
+    this.starCells[index] = next
+    if (next.painted === next.colour) this.damaged.delete(index)
+    else this.damaged.add(index)
   }
 
   /**

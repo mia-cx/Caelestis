@@ -22,7 +22,9 @@ const SPRITES: Record<string, readonly string[]> = {
   twinkle: ['..B..', '.BWB.', 'BWWWB', '.BWB.', '..B..'],
   dot: ['O'],
 }
-const SPRITE_COLOURS: Record<string, string> = { G: GOLD, O: ORANGE, W: WHITE, B: BLUE }
+/** A sprite's letters, in Wplace colours: gold stars by default, recoloured for the galaxy's regions. */
+type Tint = Readonly<Record<string, string>>
+const SPRITE_COLOURS: Tint = { G: GOLD, O: ORANGE, W: WHITE, B: BLUE }
 
 /** A tiny seeded random source, so the sky is the same on every visit. */
 function random(seed: number) {
@@ -33,11 +35,11 @@ function random(seed: number) {
   }
 }
 
-function sprite(name: string, left: number, top: number): Cell[] {
+function sprite(name: string, left: number, top: number, tint: Tint = SPRITE_COLOURS): Cell[] {
   const rows = SPRITES[name] ?? []
   return rows.flatMap((row, y) =>
     [...row].flatMap((key, x) => {
-      const colour = SPRITE_COLOURS[key]
+      const colour = tint[key]
       return colour ? [{ x: left + x, y: top + y, colour, painted: colour }] : []
     }),
   )
@@ -85,12 +87,15 @@ function stars(): Cell[] {
 }
 
 /**
- * The galaxy the moon lives in: the moon sits in an outer arm, so zooming out from it reveals the
- * arms, then the bulge, then the whole spiral. Thousands of one-cell stars fill a square field
- * around it, which the sky camera never looks past, so the screen is never empty at the edges.
+ * The galaxy the moon lives in, built from the same star templates as the moon's sky, so a star is
+ * the same size wherever it is. The moon sits in an outer arm: zooming out from it reveals the
+ * arms, then the bulge, then the whole spiral, thousands of cells across. Stars fill a square
+ * field around it, which the sky camera never looks past, so the screen is never empty at the
+ * edges.
  */
-export const GALAXY_CENTRE = { x: -420, y: 180 }
-const FIELD_HALF = 1500
+export const GALAXY_CENTRE = { x: -4300, y: 2100 }
+const GALAXY_RADIUS = 6200
+const FIELD_HALF = 8000
 /** The square the sky fills, in cells. */
 export const FIELD = {
   x: GALAXY_CENTRE.x - FIELD_HALF,
@@ -99,11 +104,14 @@ export const FIELD = {
   h: FIELD_HALF * 2,
 }
 
-/** Arm stars are blue and indigo, the bulge gold and orange, and pink dots mark star-forming knots. */
-const ARM = [BLUE, '#7DC7FF', '#99B1FB', WHITE, BLUE, '#7DC7FF']
-const BULGE = [GOLD, ORANGE, '#F9DD3B', GOLD, WHITE]
-const KNOTS = ['#EC1F80', '#E09FF9', '#F38DA9']
-const DUST = ['#99B1FB', WHITE, '#B5AEF1', '#7A71C4']
+/** Arm stars are blue and indigo, the bulge gold, and pink knots mark where stars are forming. */
+const TINTS = {
+  gold: SPRITE_COLOURS,
+  blue: { G: '#7DC7FF', O: BLUE, W: WHITE, B: BLUE },
+  indigo: { G: '#99B1FB', O: '#6B50F6', W: WHITE, B: '#99B1FB' },
+  knot: { G: '#F38DA9', O: '#EC1F80', W: WHITE, B: '#E09FF9' },
+  pale: { G: '#B5AEF1', O: '#99B1FB', W: WHITE, B: '#7DC7FF' },
+} satisfies Record<string, Tint>
 
 /** Areas kept clear so their templates read on their own up close: the moon, the claims, the studio. */
 const CLEAR = [
@@ -112,52 +120,60 @@ const CLEAR = [
   { x: 360, y: -140, w: 280, h: 320 },
 ]
 const clear = (x: number, y: number) =>
-  CLEAR.some((box) => x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h)
+  CLEAR.some((box) => x >= box.x - 7 && x < box.x + box.w && y >= box.y - 7 && y < box.y + box.h)
 
 function galaxy(): Cell[] {
   const next = random(23)
   const gauss = () => Math.sqrt(-2 * Math.log(next() || 1e-9)) * Math.cos(2 * Math.PI * next())
-  const pick = (colours: readonly string[]) => colours[Math.floor(next() * colours.length)] ?? WHITE
-  const cells = new Map<string, Cell>()
-  const put = (x: number, y: number, colour: string) => {
-    const cx = Math.round(x)
-    const cy = Math.round(y)
-    if (clear(cx, cy)) return
-    cells.set(`${cx},${cy}`, { x: cx, y: cy, colour, painted: colour })
+  const one = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)] as T
+  const cells: Cell[] = []
+  const star = (x: number, y: number, names: readonly string[], tint: Tint) => {
+    const left = Math.round(x)
+    const top = Math.round(y)
+    if (!clear(left, top)) cells.push(...sprite(one(names), left, top, tint))
   }
   // A tilted disc: squash the galaxy's own y, then turn it.
   const TILT = 0.62
   const TURN = -0.45
-  const place = (r: number, theta: number, colour: string) => {
+  const place = (r: number, theta: number, names: readonly string[], tint: Tint) => {
     const gx = Math.cos(theta) * r
     const gy = Math.sin(theta) * r * TILT
-    put(
+    star(
       GALAXY_CENTRE.x + gx * Math.cos(TURN) - gy * Math.sin(TURN),
       GALAXY_CENTRE.y + gx * Math.sin(TURN) + gy * Math.cos(TURN),
-      colour,
+      names,
+      tint,
     )
   }
+  const SMALL = ['plus', 'plus', 'dot', 'dot', 'twinkle']
+  const BRIGHT = ['sparkle', 'twinkle', 'plus']
   // Two arms winding out from the bulge.
-  for (let n = 0; n < 16000; n++) {
+  for (let n = 0; n < 22000; n++) {
     const along = next() ** 0.85
-    const r = 110 + along * 1200
-    const theta = along * 3.4 * Math.PI + (n % 2) * Math.PI + gauss() * (0.05 + 18 / r)
-    const knot = next() < 0.03
-    place(r + gauss() * (10 + r * 0.05), theta, knot ? pick(KNOTS) : pick(ARM))
+    const r = 700 + along * (GALAXY_RADIUS - 700)
+    const theta = along * 3.4 * Math.PI + (n % 2) * Math.PI + gauss() * (0.05 + 110 / r)
+    const knot = next() < 0.04
+    const tint = knot ? TINTS.knot : next() < 0.6 ? TINTS.blue : TINTS.indigo
+    place(r + gauss() * (60 + r * 0.05), theta, next() < 0.15 ? BRIGHT : SMALL, tint)
   }
   // The bulge.
-  for (let n = 0; n < 6000; n++) {
-    place(Math.abs(gauss()) * 120, next() * Math.PI * 2, pick(BULGE))
+  for (let n = 0; n < 9000; n++) {
+    place(Math.abs(gauss()) * 750, next() * Math.PI * 2, next() < 0.1 ? BRIGHT : SMALL, TINTS.gold)
   }
   // The disc between the arms, thinning outwards.
-  for (let n = 0; n < 5000; n++) {
-    place(1300 * Math.sqrt(next()) ** 1.4, next() * Math.PI * 2, pick(DUST))
+  for (let n = 0; n < 6000; n++) {
+    place(GALAXY_RADIUS * Math.sqrt(next()) ** 1.4, next() * Math.PI * 2, SMALL, TINTS.pale)
   }
   // Foreground stars across the whole field.
-  for (let n = 0; n < 7000; n++) {
-    put(FIELD.x + next() * FIELD.w, FIELD.y + next() * FIELD.h, pick(DUST))
+  for (let n = 0; n < 9000; n++) {
+    star(
+      FIELD.x + next() * FIELD.w,
+      FIELD.y + next() * FIELD.h,
+      SMALL,
+      one([TINTS.pale, TINTS.gold, TINTS.blue]),
+    )
   }
-  return [...cells.values()]
+  return cells
 }
 
 /** A small constellation inside every claim, so each friend has work in reach. */
@@ -189,7 +205,7 @@ export const MOON_CELLS: readonly Cell[] = MOON
 export const STAR_CELLS: readonly Cell[] = [
   ...new Map(
     [
-      ...weather(galaxy(), 13, 0.02),
+      ...weather(galaxy(), 13, 0.005),
       ...weather(stars(), 11, 0.3),
       ...weather(claimed(), 5, 0.5),
     ].map((cell) => [cellKey(cell), cell]),
