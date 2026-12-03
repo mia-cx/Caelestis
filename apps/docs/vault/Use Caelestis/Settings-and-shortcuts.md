@@ -95,6 +95,6 @@ On the world map, each switch enables an action that sends simulated input to Wp
 
 Each description shows your assigned keys. Wplace's picker and middle-click pick read the template colour without any switch. The colour cycling bindings appear grey under **Keyboard shortcuts**. The paint key opens the drawer. Use Wplace's paint button to submit the draft.
 
-![The seven Dangerous settings switches, all off, each with its Pawtect flags.](images/settings/dangerous-settings.png)
+![The five Dangerous settings switches, all off, each with its Pawtect flags.](images/settings/dangerous-settings.png)
 
 On an alliance HQ, avatar or banner, these controls work inside the editor regardless of the world-map switches. If Wplace's world paint drawer is open underneath, **Paint past skipped pixels** still needs its world-map switch.
