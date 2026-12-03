@@ -456,7 +456,7 @@
   <div class="pointer-events-none relative [grid-area:1/1]">
     <div id="moon" data-slide data-chapter class="min-h-dvh">
       <div
-        class="mx-auto grid min-h-dvh max-w-[90rem] items-center gap-10 px-4 pt-24 pb-10 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:gap-16"
+        class="mx-auto grid min-h-dvh max-w-[90rem] items-center gap-10 px-4 pt-24 pb-10 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:gap-16"
       >
         <div class="pointer-events-auto flex max-w-[40rem] flex-col items-start gap-6">
           {@render hero()}
@@ -470,7 +470,7 @@
               <caelestis-overlay-controls
                 data-caelestis-style="pixel"
                 data-state="open"
-                class="pointer-events-auto max-h-[calc(min(40dvh,26rem)-2.5rem)] {inlineShown ? '' : 'invisible'}"
+                class="menu menu-inline pointer-events-auto {inlineShown ? '' : 'invisible'}"
                 style:view-transition-name={inlineShown ? 'appearance' : 'none'}
                 model={appearance.menu}
                 oncaelestis-overlay-controls-intent={menuIntent}
@@ -501,7 +501,7 @@
     <caelestis-overlay-controls
       data-caelestis-style="pixel"
       data-state="open"
-      class="pointer-events-auto max-h-[calc(70dvh-2.5rem)] w-[min(19.5rem,calc(100vw-2rem))] {popoverShown ? '' : 'hidden'}"
+      class="menu menu-floating pointer-events-auto {popoverShown ? '' : 'hidden'}"
       style:view-transition-name={popoverShown ? 'appearance' : 'none'}
       model={appearance.menu}
       oncaelestis-overlay-controls-intent={menuIntent}

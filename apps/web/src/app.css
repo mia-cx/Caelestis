@@ -71,6 +71,35 @@
 }
 
 /*
+ * The overlay menu is sized for Wplace: 12px compact type. On the page it scales by 1.5 so its
+ * text lands on FalseType's 18px grid, the size of the copy. Lengths set on the zoomed host, its padding included, are
+ * zoomed too, so each one is divided back by the zoom. Phones keep the extension's own size,
+ * where the scaled menu would be too narrow to use.
+ */
+.menu {
+  --menu-zoom: 1;
+  zoom: var(--menu-zoom);
+}
+
+@media (min-width: 40rem) {
+  .menu {
+    --menu-zoom: 1.5;
+  }
+}
+
+/* Under the moon: the height the hero holds for it, less the menu's own padding. */
+.menu-inline {
+  max-height: calc(min(40dvh, 26rem) / var(--menu-zoom) - 2.5rem);
+}
+
+.menu-floating {
+  width: calc(min(29.25rem, 100vw - 2rem) / var(--menu-zoom));
+  max-height: calc(70dvh / var(--menu-zoom) - 2.5rem);
+  /* The menu's padding hangs below the host's capped height; keep it clear of the screen edge. */
+  margin-bottom: 2.5rem;
+}
+
+/*
  * The Appearance settings fold into their button and back as one view transition. Only they are
  * captured, so the page and the canvas keep running underneath.
  */
