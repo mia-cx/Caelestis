@@ -74,11 +74,12 @@ function stars(): Cell[] {
   const next = random(7)
   const names = ['sparkle', 'plus', 'plus', 'twinkle', 'dot', 'dot', 'dot']
   const cells: Cell[] = []
-  for (let n = 0; n < 90; n++) {
+  for (let n = 0; n < 160; n++) {
     const x = Math.round(next() * 260 - 124)
     const y = Math.round(next() * 150 - 67)
     // Keep the moon's neighbourhood and the claims clear, so each reads on its own up close.
-    if (Math.abs(x - 6) < 22 && Math.abs(y - 8) < 18) continue
+    // A sprite is up to 7 cells from its top-left corner; keep it two cells off the moon.
+    if (x > -10 && x < 16 && y > -10 && y < 19) continue
     if (x > 40 && x < 94 && y > -44 && y < -2) continue
     const name = names[Math.floor(next() * names.length)] ?? 'dot'
     cells.push(...sprite(name, x, y))
@@ -115,7 +116,7 @@ const TINTS = {
 
 /** Areas kept clear so their templates read on their own up close: the moon, the claims, the studio. */
 const CLEAR = [
-  { x: -16, y: -10, w: 45, h: 36 },
+  { x: -5, y: -5, w: 24, h: 27 },
   { x: 40, y: -44, w: 54, h: 42 },
   { x: 360, y: -140, w: 280, h: 320 },
 ]

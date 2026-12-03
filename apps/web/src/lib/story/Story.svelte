@@ -4,7 +4,7 @@
   import { OverlayAppearance } from '../demo/appearance.svelte.js'
   import type { Cell } from '../demo/artwork.js'
   import { loadElements } from '../demo/elements.js'
-  import { colourShown, drawCellMarkers, drawCells, unpaintedShare } from '../demo/render.js'
+  import { type CellLayer, colourShown, drawCellMarkers, drawCells, unpaintedShare } from '../demo/render.js'
   import { DITHER_HEIGHT, DITHER_ORIGIN, DITHER_WIDTH, picture } from './dither.js'
   import { Life } from './life.js'
   import { drawDraft, drawTag, drawViewport } from './presence.js'
@@ -42,6 +42,11 @@
   const SKY_MAX_CELL = 48
   /** From this many CSS pixels per cell, stars draw cell by cell; below, from the sky's tile pyramid. */
   const NEAR_CELL = 2
+  /** How much of the sky the hero text hides at most, and the CSS pixels over which that fades out. */
+  const SCRIM = 0.7
+  const SCRIM_FADE = 240
+  /** How far down the header's own fade reaches, in CSS pixels. */
+  const HEADER_SCRIM = 140
   /** How far a mouse moves before a press on the sky pans instead of painting. */
   const DRAG_THRESHOLD = 4
   /** From this width the text sits beside the art; below it, above. Tailwind's lg. */
@@ -57,6 +62,7 @@
   let canvas = $state<HTMLCanvasElement>()
   let moonSlot = $state<HTMLElement>()
   let heroSlide = $state<HTMLElement>()
+  let heroCopy = $state<HTMLElement>()
 
   /** The extension's overlay menu and rail button, once their elements are defined. */
   let elementsReady = $state(false)
@@ -99,11 +105,12 @@
   })
 
   $effect(() => {
-    if (!section || !canvas || !moonSlot || !heroSlide) return
+    if (!section || !canvas || !moonSlot || !heroSlide || !heroCopy) return
     const root = section
     const target = canvas
     const slot = moonSlot
     const slide = heroSlide
+    const heroText = heroCopy
     const ctx = target.getContext('2d')
     if (!ctx) return
     const life = new Life()
@@ -353,6 +360,27 @@
     }
 
     // ---- Drawing ----
+    /** The stars: cell by cell close up, from the sky's tile pyramid far out, markers on top. */
+    const drawSky = (stars: Omit<CellLayer, 'cells'>) => {
+      const { cellSize: cs, originX: ox, originY: oy, appearance: look } = stars
+      if (cs >= NEAR_CELL) {
+        const left = -ox / cs - 1
+        const top = -oy / cs - 1
+        const right = left + stage.width / cs + 2
+        const bottom = top + stage.height / cs + 2
+        drawCells(ctx, { ...stars, cells: life.sky.within(left, top, right, bottom) })
+        return
+      }
+      ctx.globalAlpha = look.opacity
+      const view = { cs, ox, oy, width: stage.width, height: stage.height }
+      life.sky.drawFar(ctx, view, colourShown(look), look.hiddenColours.join())
+      ctx.globalAlpha = 1
+      drawCellMarkers(ctx, { ...stars, cells: life.damagedStars() })
+    }
+
+    /** How much of the hero is on screen: 1 at the top of the page, 0 a screen further down. */
+    const heroScrim = () => Math.min(1, Math.max(0, 1 + slide.getBoundingClientRect().top / stage.height))
+
     const darkScheme = matchMedia('(prefers-color-scheme: dark)')
     const draw = (now: number) => {
       const reduced = reducedMotion()
@@ -369,23 +397,31 @@
         appearance: appearance.shown,
         dark: darkScheme.matches,
       }
-      // The hero is the visitor's moon alone; the sky appears as the camera leaves it.
-      if (active !== HERO || moving) {
-        const stars = { ...layer, unpainted: life.starsUnpainted }
-        if (cs >= NEAR_CELL) {
-          const left = -ox / cs - 1
-          const top = -oy / cs - 1
-          const cells = life.sky.within(left, top, left + stage.width / cs + 2, top + stage.height / cs + 2)
-          drawCells(ctx, { ...stars, cells })
-        } else {
-          // Far out, the sky comes from its tile pyramid; markers keep their size on top.
-          const { appearance: look } = layer
-          ctx.globalAlpha = look.opacity
-          const view = { cs, ox, oy, width: stage.width, height: stage.height }
-          life.sky.drawFar(ctx, view, colourShown(look), look.hiddenColours.join())
-          ctx.globalAlpha = 1
-          drawCellMarkers(ctx, { ...stars, cells: life.damagedStars() })
+      // The sky sits behind everything, the hero included.
+      drawSky({ ...layer, unpainted: life.starsUnpainted })
+      // Behind the hero text the sky fades towards the page, so the copy reads; the moon stays bright.
+      const scrim = heroScrim()
+      if (scrim > 0) {
+        const box = heroText.getBoundingClientRect()
+        const edge = stage.wide ? box.right + SCRIM_FADE : box.bottom + SCRIM_FADE
+        const gradient = stage.wide
+          ? ctx.createLinearGradient(0, 0, edge, 0)
+          : ctx.createLinearGradient(0, 0, 0, edge)
+        const hide = `rgb(0 0 0 / ${SCRIM * scrim})`
+        gradient.addColorStop(0, hide)
+        gradient.addColorStop(1 - SCRIM_FADE / edge, hide)
+        gradient.addColorStop(1, 'rgb(0 0 0 / 0)')
+        // The header's links lie over the sky too.
+        const header = ctx.createLinearGradient(0, 0, 0, HEADER_SCRIM)
+        header.addColorStop(0, hide)
+        header.addColorStop(1, 'rgb(0 0 0 / 0)')
+        // Erasing shows the page background behind the canvas, so this fades in either colour scheme.
+        ctx.globalCompositeOperation = 'destination-out'
+        for (const fade of [gradient, header]) {
+          ctx.fillStyle = fade
+          ctx.fillRect(0, 0, stage.width, stage.height)
         }
+        ctx.globalCompositeOperation = 'source-over'
       }
       const moon = life.moonCells
       drawCells(ctx, { ...layer, cells: moon, unpainted: unpaintedShare(moon) })
@@ -492,7 +528,7 @@
       <div
         class="mx-auto grid min-h-dvh max-w-[90rem] items-center gap-10 px-4 pt-24 pb-10 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:gap-16 lg:py-0"
       >
-        <div class="pointer-events-auto flex max-w-[40rem] flex-col items-start gap-6">
+        <div bind:this={heroCopy} class="pointer-events-auto flex max-w-[40rem] flex-col items-start gap-6">
           {@render hero()}
         </div>
         <!-- The moon sits centred on the screen, drawn on the canvas into this slot; its settings hang below it. -->
