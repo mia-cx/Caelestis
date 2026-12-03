@@ -30,6 +30,7 @@ export {
   decodePng,
   decodeWplaceIndexedPng,
   encodeIndexedPng,
+  encodeIndexedPngNow,
   type IndexedImage,
   PngError,
   pngSize,

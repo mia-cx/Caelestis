@@ -14,7 +14,6 @@ export const LAYER_IDS = {
   overlay: 'caelestis-overlay',
   markers: 'caelestis-markers',
   presence: 'caelestis-presence',
-  pickCell: 'caelestis-pick-cell',
 } as const
 
 type Role = keyof typeof LAYER_IDS
@@ -81,17 +80,6 @@ const placements = (order: readonly string[]): Record<Role, Placement> => {
       after: [PIXEL_ART_LAYER, LAYER_IDS.markers, ...tint(crosshair)],
       before: [CROSSHAIR_LAYER],
       anchor: crosshair ?? null,
-    },
-    pickCell: {
-      after: [
-        LAYER_IDS.outline,
-        LAYER_IDS.overlay,
-        LAYER_IDS.markers,
-        LAYER_IDS.presence,
-        CROSSHAIR_LAYER,
-      ],
-      before: [],
-      anchor: undefined,
     },
   }
 }

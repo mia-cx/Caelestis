@@ -50,7 +50,6 @@ describe('the layer stack', () => {
       LAYER_IDS.markers,
       LAYER_IDS.presence,
       'pixel-hover',
-      LAYER_IDS.pickCell,
     ])
   })
 
@@ -74,7 +73,6 @@ describe('the layer stack', () => {
       LAYER_IDS.markers,
       LAYER_IDS.presence,
       'pixel-hover',
-      LAYER_IDS.pickCell,
     ])
   })
 })
