@@ -383,8 +383,8 @@ export const readPainterHistory = (input: {
 
 /**
  * Who painted in a range and how much, leading first: the list a dashboard picks painters from.
- * Summed in the database at the tier `/painter-history` would choose for the range, so a scope's
- * lifetime costs one bounded list per read rather than every retained row.
+ * Sum retained buckets that overlap the requested range and fit inside their template's window.
+ * The database returns one bounded list rather than every retained row.
  */
 export const readPainterTotals = (input: {
   readonly templateIds: readonly string[]

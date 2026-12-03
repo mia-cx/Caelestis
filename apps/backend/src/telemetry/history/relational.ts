@@ -381,11 +381,12 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
     const resolutions = [...new Set(query.resolutions)]
     if (resolutions.length === 0) return []
     const templateIds = distinctIds(query.templateIds, 'readPainterTotals')
+    const earliestBucket = query.fromSeconds - Math.max(...resolutions) + 1
     const windows = templateIds.map((id) => {
       const window = query.windows.get(id)
       return {
         id,
-        start: Math.max(query.fromSeconds, window?.start ?? 0),
+        start: Math.max(earliestBucket, window?.start ?? 0),
         end: Math.min(query.toSeconds, window?.end ?? query.toSeconds),
         cap: window?.end ?? null,
       }
@@ -404,13 +405,14 @@ export class RelationalHistoryStore extends RelationalStore implements HistorySt
       JOIN painter_telemetry_buckets AS bucket ON bucket.template_id = window_bounds.template_id
         AND bucket.bucket_start_s >= window_bounds.start_s
         AND bucket.bucket_start_s < window_bounds.end_s
+        AND bucket.bucket_start_s + bucket.resolution > ?
         AND (window_bounds.cap_s IS NULL OR bucket.bucket_start_s + bucket.resolution <= window_bounds.cap_s)
       WHERE bucket.resolution IN (${resolutions.map(() => '?').join(', ')})
       GROUP BY bucket.wplace_user_id
       ORDER BY correct DESC, placed DESC, bucket.wplace_user_id
       LIMIT ?
     `)
-      .bind(JSON.stringify(windows), ...resolutions, limit)
+      .bind(JSON.stringify(windows), query.fromSeconds, ...resolutions, limit)
       .all<PainterTotalRow>()
     return results.map(({ wplaceUserId, placed, correct, repairs }) => ({
       wplaceUserId: Number(wplaceUserId),

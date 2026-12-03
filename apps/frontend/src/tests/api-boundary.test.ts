@@ -110,6 +110,8 @@ const createPublishedTemplate = async (backfillClients?: BackfillClients) => {
 const seedTelemetry = async (
   backend: Awaited<ReturnType<typeof createTestBackend>>,
   template: { readonly templateId: string },
+  observedAt = fixtureNow - 600,
+  paintAt = observedAt,
 ) => {
   const upload = async (indices: Uint8Array, observedAt: number) => {
     const canvas = await encodeIndexedPng(1_000, 1_000, indices)
@@ -133,7 +135,6 @@ const seedTelemetry = async (
 
   const correct = new Uint8Array(1_000_000).fill(TRANSPARENT_INDEX)
   correct[8_004] = 1
-  const observedAt = fixtureNow - 600
   const initial = await upload(correct, observedAt)
   await backend.blobs.put('archives', initial.hash, initial.canvas)
   const painted = await backend.app.fetch(
@@ -144,7 +145,7 @@ const seedTelemetry = async (
         wplaceUserId: 42,
         displayName: 'Boundary Painter',
         season: 3,
-        ts: observedAt,
+        ts: paintAt,
         tiles: [{ x: 0, y: 0, pixels: { x: [4], y: [8], colors: [2] } }],
         painted: 1,
       }),
@@ -458,6 +459,27 @@ describe('frontend API client against the built backend', () => {
       status: 400,
       message: 'tile coordinates must be on the canvas',
     } satisfies Partial<ApiError>)
+  })
+
+  it('lists a painter whose only placement follows the first capture in the same bucket', async () => {
+    const { backend, template } = await createPublishedTemplate()
+    const firstCapture = fixtureNow - 570
+    const paintAt = firstCapture + 10
+    await seedTelemetry(backend, template, firstCapture, paintAt)
+    vi.stubGlobal('fetch', frontendFetch(backend.app))
+
+    const ids = [template.templateId]
+    const end = firstCapture + 301
+    const { painters } = await getPainterTotals(ids, firstCapture, end)
+    expect(painters).toMatchObject([
+      { wplaceUserId: 42, displayName: 'Boundary Painter', placed: 1, correct: 1 },
+    ])
+    await expect(getPainterTotals(ids, firstCapture + 30, end)).resolves.toEqual({ painters: [] })
+    await expect(
+      getPainterTotals(ids, firstCapture, end, {
+        windows: [{ id: template.templateId, start: seconds(firstCapture), end: null }],
+      }),
+    ).resolves.toEqual({ painters: [] })
   })
 
   it('reflects admin changes through client reads and keeps archive compatibility', async () => {
