@@ -10,13 +10,11 @@ main = ".svelte-kit/cloudflare/_worker.js"
 pattern = "caelestis.mia.cx"
 custom_domain = true
 
+# The product site (apps/web) owns caelest.is. Zone routes run before its custom domain, so the
+# dashboard answers everything under /frontend. Build with CAELESTIS_BASE_PATH=/frontend.
 [[routes]]
-pattern = "caelest.is"
-custom_domain = true
-
-[[routes]]
-pattern = "www.caelest.is"
-custom_domain = true
+pattern = "caelest.is/frontend*"
+zone_name = "caelest.is"
 
 [[services]]
 binding = "CAELESTIS_BACKEND"
@@ -31,10 +29,10 @@ directory = ".svelte-kit/cloudflare"
 binding = "ASSETS"
 run_worker_first = true
 
-# main's dashboard at staging.caelest.is, deployed by staging.yml on every push to main.
+# main's dashboard at staging.caelest.is/frontend, deployed by staging.yml on every push to main.
 [env.staging]
 name = "caelestis-frontend-staging"
-routes = [{ pattern = "staging.caelest.is", custom_domain = true }]
+routes = [{ pattern = "staging.caelest.is/frontend*", zone_name = "caelest.is" }]
 services = [{ binding = "CAELESTIS_BACKEND", service = "caelestis-backend-staging" }]
 r2_buckets = [{ binding = "SOCIAL_IMAGES", bucket_name = "caelestis-blobs-staging" }]
 # Search engines index only caelest.is.

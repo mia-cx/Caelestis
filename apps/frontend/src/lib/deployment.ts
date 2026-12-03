@@ -4,6 +4,11 @@
  */
 
 export const DASHBOARD_ORIGIN = 'https://caelest.is'
+/**
+ * The official dashboard, under the product site on its origin. Its build sets
+ * `CAELESTIS_BASE_PATH` to this URL's path (see vite.config.ts); self-hosted builds serve at `/`.
+ */
+export const DASHBOARD_URL = `${DASHBOARD_ORIGIN}/frontend`
 /** The official dashboard's previous host, which hands browser state over (dashboard-move.ts). */
 export const FORMER_DASHBOARD_ORIGIN = 'https://caelestis.mia.cx'
 /** The public hostname the dev tunnel forwards to Vite. */

@@ -1,18 +1,21 @@
 /**
- * The official dashboard moved from caelestis.mia.cx to caelest.is. Browsers keep the saved server,
- * access token, and view preferences per origin, so a page visit to the old host hands them over:
- * the old host serves a page that posts its `caelestis:` localStorage entries to {@link MOVE_PATH}
- * on the new host, which stores them and continues to the same path. The credential travels in a
- * POST body to our own origin, never in a URL. Every other old-host request gets a plain 308.
+ * The official dashboard moved from caelestis.mia.cx to caelest.is/frontend. Browsers keep the saved
+ * server, access token, and view preferences per origin, so a page visit to the old host hands them
+ * over: the old host serves a page that posts its `caelestis:` localStorage entries to
+ * {@link MOVE_URL} on the new host, which stores them and continues to the same page. The credential
+ * travels in a POST body to our own origin, never in a URL. Every other old-host request gets a
+ * plain 308.
  */
 import {
   DASHBOARD_ORIGIN,
+  DASHBOARD_URL,
   FORMER_DASHBOARD_ORIGIN,
   STORAGE_KEYS,
   STORAGE_PREFIX,
-} from '#lib/deployment.js'
+} from '../deployment.js'
 
-export const MOVE_PATH = '/moved'
+/** Where the former host posts browser state. */
+export const MOVE_URL = new URL(`${DASHBOARD_URL}/moved`)
 
 /** The server and its token belong together: a token must never reach a server it wasn't made for. */
 const CONNECTION_KEYS = [STORAGE_KEYS.server, STORAGE_KEYS.token]
@@ -27,9 +30,14 @@ const page = (head: string, script: string): Response =>
     { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
   )
 
-/** Answer a request to the former host: page visits carry browser state over, the rest redirect. */
+/**
+ * Answer a request to the former host: page visits carry browser state over, the rest redirect.
+ * The Worker entry (vite.config.ts) calls this before SvelteKit, which only serves paths under
+ * its base.
+ */
 export const leaveFormerHost = (request: Request, url: URL): Response => {
-  const target = `${DASHBOARD_ORIGIN}${url.pathname}${url.search}`
+  const path = `${new URL(DASHBOARD_URL).pathname}${url.pathname}${url.search}`
+  const target = `${DASHBOARD_ORIGIN}${path}`
   const pageVisit = request.method === 'GET' && request.headers.get('sec-fetch-dest') === 'document'
   if (!pageVisit) return Response.redirect(target, 308)
 
@@ -46,8 +54,8 @@ if (Object.keys(stored).length === 0) location.replace(${scriptJson(target)})
 else {
   const form = document.createElement('form')
   form.method = 'post'
-  form.action = ${scriptJson(`${DASHBOARD_ORIGIN}${MOVE_PATH}`)}
-  for (const [name, value] of [['storage', JSON.stringify(stored)], ['to', ${scriptJson(`${url.pathname}${url.search}`)}]]) {
+  form.action = ${scriptJson(MOVE_URL.href)}
+  for (const [name, value] of [['storage', JSON.stringify(stored)], ['to', ${scriptJson(path)}]]) {
     const input = document.createElement('input')
     input.type = 'hidden'
     input.name = name
@@ -83,8 +91,9 @@ export const receiveMove = async (request: Request): Promise<Response> => {
     return new Response('Forbidden', { status: 403 })
   }
   const form = await request.formData()
-  const to = new URL(String(form.get('to') ?? '/'), DASHBOARD_ORIGIN)
-  const path = to.origin === DASHBOARD_ORIGIN ? `${to.pathname}${to.search}` : '/'
+  const home = `${new URL(DASHBOARD_URL).pathname}/`
+  const to = new URL(String(form.get('to') ?? home), DASHBOARD_ORIGIN)
+  const path = to.origin === DASHBOARD_ORIGIN ? `${to.pathname}${to.search}` : home
   return page(
     '',
     `const connection = ${scriptJson(CONNECTION_KEYS)}

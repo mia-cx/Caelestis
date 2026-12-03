@@ -12,6 +12,7 @@ import { getPlatformProxy } from 'wrangler'
 import { handle } from '../hooks.server'
 import SocialMetadata from '../lib/components/SocialMetadata.svelte'
 import { fetchBackend } from '../lib/server/backend'
+import { leaveFormerHost } from '../lib/server/dashboard-move'
 import { COMPONENT_EMBED_MAX_BYTES } from '../lib/server/discord-embed'
 import { socialMetadata } from '../lib/server/social'
 import { load } from '../routes/+layout.server'
@@ -125,16 +126,6 @@ describe('server-side read boundaries', () => {
     }
   })
 
-  it('redirects the www host to the apex before forwarding /docs', async () => {
-    const event = requestEvent('https://www.caelest.is/docs/x?y=1', vi.fn<typeof fetch>())
-    const resolve = vi.fn()
-    const response = await handle({ event, resolve })
-
-    expect(response.status).toBe(301)
-    expect(response.headers.get('location')).toBe('https://caelest.is/docs/x?y=1')
-    expect(resolve).not.toHaveBeenCalled()
-  })
-
   it('forwards /docs paths to the docs site without reaching any route', async () => {
     const resolve = vi.fn()
     const forwarded = async (url: string) => {
@@ -143,10 +134,10 @@ describe('server-side read boundaries', () => {
       return [response.status, response.headers.get('location')]
     }
 
-    expect(await forwarded('https://caelest.is/docs')).toEqual([308, 'https://docs.caelest.is/'])
-    expect(await forwarded('https://caelest.is/docs/start-here/?q=token')).toEqual([
+    expect(await forwarded('https://raid.example/docs')).toEqual([308, 'https://caelest.is/docs/'])
+    expect(await forwarded('https://raid.example/docs/start-here/?q=token')).toEqual([
       308,
-      'https://docs.caelest.is/start-here/?q=token',
+      'https://caelest.is/docs/start-here/?q=token',
     ])
     expect(resolve).not.toHaveBeenCalled()
   })
@@ -196,17 +187,20 @@ describe('server-side read boundaries', () => {
     }
 
     const visit = (url: string, init: RequestInit = {}) =>
-      handle({ event: requestEvent(url, vi.fn<typeof fetch>(), init), resolve: vi.fn() })
+      leaveFormerHost(new Request(url, init), new URL(url))
     const pageVisit = (url: string) => visit(url, { headers: { 'sec-fetch-dest': 'document' } })
-    const move = (fields: FormData, origin = 'https://caelestis.mia.cx') =>
-      visit('https://caelest.is/moved', { method: 'POST', body: fields, headers: { origin } })
+    const move = (fields: FormData, origin = 'https://caelestis.mia.cx') => {
+      const url = 'https://caelest.is/frontend/moved'
+      const init = { method: 'POST', body: fields, headers: { origin } }
+      return handle({ event: requestEvent(url, vi.fn<typeof fetch>(), init), resolve: vi.fn() })
+    }
 
     it('redirects crawlers and non-page requests with a 308', async () => {
       const response = await visit('https://caelestis.mia.cx/folder/abc?view=grid')
 
       expect([response.status, response.headers.get('location')]).toEqual([
         308,
-        'https://caelest.is/folder/abc?view=grid',
+        'https://caelest.is/frontend/folder/abc?view=grid',
       ])
     })
 
@@ -214,7 +208,7 @@ describe('server-side read boundaries', () => {
       const response = await pageVisit('https://caelestis.mia.cx/folder/abc?view=grid')
 
       expect(await runPage(response, new MemoryStorage({ unrelated: 'x' }))).toEqual({
-        replaced: 'https://caelest.is/folder/abc?view=grid',
+        replaced: 'https://caelest.is/frontend/folder/abc?view=grid',
       })
     })
 
@@ -226,12 +220,12 @@ describe('server-side read boundaries', () => {
         unrelated: 'x',
       })
       const { posted } = await runPage(await pageVisit('https://caelestis.mia.cx/folder/abc'), old)
-      expect(posted?.action).toBe('https://caelest.is/moved')
+      expect(posted?.action).toBe('https://caelest.is/frontend/moved')
 
       const current = new MemoryStorage({ 'caelestis:theme': 'caelestis' })
       const arrival = await runPage(await move(posted?.fields ?? new FormData()), current)
 
-      expect(arrival.replaced).toBe('/folder/abc')
+      expect(arrival.replaced).toBe('/frontend/folder/abc')
       expect({ ...current }).toEqual({
         'caelestis:server': 'https://raid.example/backend',
         'caelestis:token': 'secret',
@@ -247,7 +241,7 @@ describe('server-side read boundaries', () => {
 
       const arrival = await runPage(await move(fields), current)
 
-      expect(arrival.replaced).toBe('/')
+      expect(arrival.replaced).toBe('/frontend/')
       expect({ ...current }).toEqual({ 'caelestis:server': 'https://other.example' })
     })
 

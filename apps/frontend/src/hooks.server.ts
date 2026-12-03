@@ -1,33 +1,26 @@
 import { env } from 'cloudflare:workers'
 import { R2ObjectStorage } from '@caelestis/storage/r2'
 import type { Handle } from '@sveltejs/kit/hooks'
-import {
-  DASHBOARD_ORIGIN,
-  DEV_TUNNEL_HOST,
-  FORMER_DASHBOARD_ORIGIN,
-  STORAGE_KEYS,
-  THEMES,
-} from '#lib/deployment.js'
-import { leaveFormerHost, MOVE_PATH, receiveMove } from '#lib/server/dashboard-move.js'
-import { redirectWww } from '#lib/server/www-redirect.js'
+import { DEV_TUNNEL_HOST, STORAGE_KEYS, THEMES } from '#lib/deployment.js'
+import { MOVE_URL, receiveMove } from '#lib/server/dashboard-move.js'
 import { dev } from '$app/env'
 
-/** The Caelestis docs site. Every dashboard forwards its `/docs` paths there. */
-const DOCS_ORIGIN = 'https://docs.caelest.is'
+/** The Caelestis docs. A self-hosted dashboard forwards its `/docs` paths there. */
+const DOCS_URL = 'https://caelest.is/docs'
 
 /** Resolve host config once, so routes read `locals` alone on either host. */
 export const handle: Handle = ({ event, resolve }) => {
-  const redirect = redirectWww(event.url)
-  if (redirect) return redirect
-
   const { origin, pathname, search } = event.url
-  if (origin === FORMER_DASHBOARD_ORIGIN) return leaveFormerHost(event.request, event.url)
-  if (origin === DASHBOARD_ORIGIN && pathname === MOVE_PATH && event.request.method === 'POST') {
+  if (
+    origin === MOVE_URL.origin &&
+    pathname === MOVE_URL.pathname &&
+    event.request.method === 'POST'
+  ) {
     return receiveMove(event.request)
   }
   if (pathname === '/docs' || pathname.startsWith('/docs/')) {
     const path = pathname.slice('/docs'.length) || '/'
-    return Response.redirect(`${DOCS_ORIGIN}${path}${search}`, 308)
+    return Response.redirect(`${DOCS_URL}${path}${search}`, 308)
   }
 
   // The custom Node server attaches its config to the request. Workers expose bindings as `env`.
