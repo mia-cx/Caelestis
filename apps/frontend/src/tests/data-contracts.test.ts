@@ -73,6 +73,18 @@ describe('observed progress and archive precedence', () => {
       { bucketStart: 10, hash: undefined, missing: true },
       { bucketStart: 20, hash: 'native', reporters: 1 },
     ])
+    // A capture folded to the end of its hourly bucket takes over from the archive only there.
+    expect(
+      mergeArchiveFrames(
+        {
+          frames: [
+            { bucketStart: seconds(0), at: seconds(3_599), hash: 'folded', reporters: 1 },
+            { bucketStart: seconds(7_200), hash: 'later', reporters: 1 },
+          ],
+        },
+        [{ at: 1_800, snapshotId: 1_800, hash: 'imported' }],
+      ).map(({ bucketStart }) => bucketStart),
+    ).toEqual([1_800, 3_599, 7_200])
   })
 
   it('archive totals require matching observations and an established basis for every scope', () => {
