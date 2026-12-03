@@ -15,8 +15,7 @@ export interface Frame {
 const MARKER_LINE = 2
 
 /** Whether a cell gets a marker: painted, but not the template's colour. */
-export const marked = (cell: Cell): boolean =>
-  cell.painted !== null && cell.painted !== cell.colour
+export const marked = (cell: Cell): boolean => cell.painted !== null && cell.painted !== cell.colour
 
 /**
  * Draw the map, the painted canvas, the overlay stamps and the markers. Stamps follow the
