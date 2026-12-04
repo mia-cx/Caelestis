@@ -1,7 +1,7 @@
 import { WPLACE_PALETTE } from '@caelestis/shared'
 import { expect, test } from 'vitest'
 import type { Cell } from '../demo/artwork.js'
-import { POINT_GAIN, Sky, TILE_SIZE } from './sky.js'
+import { POINT_GAIN, Sky, TILE_SIZE, toned } from './sky.js'
 import { GALAXIES, NEBULAE } from './universe.js'
 
 const PALETTE = new Set(WPLACE_PALETTE.map(({ hex }) => hex.toUpperCase()))
@@ -62,7 +62,10 @@ function summary(pixels: Uint8ClampedArray) {
   return { alpha: alpha / (pixels.length / 4), rgb: rgb.map((sum) => sum / alpha) }
 }
 
-/** A tile box-filtered by hand from the generated cells under it, as the sky does its home cells. */
+/**
+ * A tile box-filtered by hand from the generated cells under it, as the sky does its home cells,
+ * its mean colours toned by brightness as the sky tones them.
+ */
 function boxFiltered(cells: readonly Cell[], level: number, left: number, top: number) {
   const per = 1 << level
   const sums = new Float64Array(TILE_SIZE * TILE_SIZE * 4)
@@ -78,10 +81,12 @@ function boxFiltered(cells: readonly Cell[], level: number, left: number, top: n
   for (let at = 0; at < sums.length; at += 4) {
     const count = sums[at + 3] ?? 0
     if (count === 0) continue
-    for (let channel = 0; channel < 3; channel++) {
-      pixels[at + channel] = (sums[at + channel] ?? 0) / count
-    }
-    pixels[at + 3] = Math.min(1, (POINT_GAIN * count) / per) * 255
+    const brightness = (POINT_GAIN * count) / per
+    const mean = [0, 1, 2].map((channel) => (sums[at + channel] ?? 0) / count)
+    toned(mean as [number, number, number], brightness).forEach((value, channel) => {
+      pixels[at + channel] = value
+    })
+    pixels[at + 3] = Math.min(1, brightness) * 255
   }
   return pixels
 }

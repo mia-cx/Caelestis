@@ -43,7 +43,7 @@ export const POINT_GAIN = 3
  * How tiles turn sums into pixels, folded into the sky's version: change it whenever that drawing
  * changes, so no visitor is served a prerendered tile drawn the old way.
  */
-const TILE_FORMAT = 2
+const TILE_FORMAT = 4
 /** Deep chunks kept for drawing close up, the least recently used dropped first. */
 const DEEP_CHUNKS = 512
 /**
@@ -598,6 +598,33 @@ const PRESENCE_STREAM = 0x5e7
 const COLOUR_STREAM = 0xc01
 /** How far the colour dither nudges a mixed colour, per channel, before snapping to the palette. */
 const COLOUR_SPREAD = 40
+/** The page behind the sky, which faint light fades into. */
+const SKY_BACKGROUND = [28, 26, 36] as const
+/** Where faint cool light sinks as it fades: the palette's emerald, Dark Green. */
+const UNDERTONE = [14, 185, 104] as const
+/** The share of its brightness the faintest light keeps, so it stays a colour rather than black. */
+const FAINTEST = 0.6
+/**
+ * How many times denser than it takes to show at all light must be to show at full colour: stars
+ * are boosted so a sparse one still shows far out, so without this every pixel would be full.
+ */
+const FULL_COLOUR = 3
+
+/**
+ * A pixel's mean colour at its `brightness`, its weight against its area: cool light leans
+ * towards emerald as it fades and every colour sinks towards the background, so a galaxy's dim
+ * outskirts fall through teal to dark teal and only dense light keeps its full colour.
+ */
+export const toned = (mean: readonly [number, number, number], brightness: number) => {
+  const tone = Math.min(1, brightness / FULL_COLOUR)
+  const cool = mean[2] > mean[0]
+  const shade = FAINTEST + (1 - FAINTEST) * tone
+  return mean.map((channel, at) => {
+    const shifted = cool ? channel + ((UNDERTONE[at] ?? 0) - channel) * (1 - tone) : channel
+    const back = SKY_BACKGROUND[at] ?? 0
+    return back + (shifted - back) * shade
+  }) as [number, number, number]
+}
 
 /** Snaps colours to the palette colours the filter shows: nearest by RGB distance, cached. */
 interface Palette {
@@ -645,8 +672,8 @@ function paletteOf(visible: (colour: string) => boolean): Palette {
 
 /**
  * Weighted sums to RGBA pixel art, every pixel one palette colour or nothing: its weight against
- * `area` sets the chance it is there, and its mean colour, nudged by the dither, snaps to the
- * nearest palette colour. Dither noise anchored at the level's pixel (gx, gy) keeps both the same
+ * `area` is its brightness, which sets the chance it is there and tones its mean colour (see
+ * {@link toned}), and that colour, nudged by the dither, snaps to the nearest palette colour. Dither noise anchored at the level's pixel (gx, gy) keeps both the same
  * as the view moves, and a mean that is a palette colour already stays exactly that.
  */
 function finish(
@@ -664,9 +691,10 @@ function finish(
     const x = gx + (index % SIZE)
     const y = gy + Math.floor(index / SIZE)
     if (Math.min(1, weight / area) <= noiseAt(x, y, PRESENCE_STREAM)) continue
-    const r = Math.round((sums[at] ?? 0) / weight)
-    const g = Math.round((sums[at + 1] ?? 0) / weight)
-    const b = Math.round((sums[at + 2] ?? 0) / weight)
+    const [r, g, b] = toned(
+      [(sums[at] ?? 0) / weight, (sums[at + 1] ?? 0) / weight, (sums[at + 2] ?? 0) / weight],
+      weight / area,
+    ).map(Math.round) as [number, number, number]
     let colour = (r << 16) | (g << 8) | b
     if (!palette.has(colour)) {
       const nudge = (noiseAt(x, y, COLOUR_STREAM) - 0.5) * COLOUR_SPREAD
