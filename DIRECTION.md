@@ -18,6 +18,7 @@ The release workflow publishes the installers, deploys the server apps, and post
 ## Next scope
 
 The v1.x milestone holds extension store publication, localisation, reported client bugs, tile monitoring, and peer sharding.
+Safari gets the same extension build through the Xcode wrapper in `apps/safari`, for macOS, iOS, and iPadOS; Safari 27 runs its page-world content script unchanged.
 The v2 milestone holds personal authentication, campaign coordination, and server federation.
 
 GitHub maps and milestones are the delivery record.
