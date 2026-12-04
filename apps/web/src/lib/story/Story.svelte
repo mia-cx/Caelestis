@@ -72,6 +72,9 @@
   /** How far an arrow key pans the sky, as a share of the screen, and how much a zoom key zooms. */
   const KEY_PAN = 0.125
   const KEY_ZOOM = 1.5
+  /** Focused elements that use Space themselves. */
+  const CONTROLS =
+    'a[href], button, input, select, textarea, summary, [contenteditable], [role="button"], [role="switch"], [role="checkbox"], [role="slider"], [role="option"], [role="tab"]'
   /** The largest wheel delta one event may zoom by. */
   const WHEEL_CAP = 40
   /** Wheel events closer together than this belong to one gesture, trackpad momentum included. */
@@ -562,6 +565,8 @@
     const leave = () => (hover = undefined)
     const keydown = (event: KeyboardEvent) => {
       if (event.code !== 'Space' || !hover || !steering(performance.now())) return
+      // A focused control keeps its Space, as a button or a switch presses with it.
+      if (event.composedPath().some((node) => node instanceof Element && node.matches(CONTROLS))) return
       event.preventDefault()
       spaceHeld = true
       paint(hover, false)
@@ -915,20 +920,15 @@
   </div>
 </section>
 
-<!-- Past the hero, the settings fold into the extension's Appearance rail button. -->
+<!--
+  Past the hero, the settings fold into the extension's Appearance rail button. The button comes
+  first, so Tab goes on from it into the open menu, which shows above it.
+-->
 {#if elementsReady}
   <div
     data-wheel-own
-    class="pointer-events-none fixed right-4 bottom-4 z-10 flex flex-col items-end sm:right-8 sm:bottom-8"
+    class="pointer-events-none fixed right-4 bottom-4 z-10 flex flex-col-reverse items-end sm:right-8 sm:bottom-8"
   >
-    <caelestis-overlay-controls
-      data-caelestis-style="pixel"
-      bind:this={menu}
-      id="appearance-menu"
-      class="menu menu-floating pointer-events-auto {menuLaidOut ? '' : 'hidden'}"
-      model={appearance.menu}
-      oncaelestis-overlay-controls-intent={menuIntent}
-    ></caelestis-overlay-controls>
     <div class="relative">
       <caelestis-rail-control
         data-caelestis-style="pixel"
@@ -951,5 +951,13 @@
         ></span>
       {/each}
     </div>
+    <caelestis-overlay-controls
+      data-caelestis-style="pixel"
+      bind:this={menu}
+      id="appearance-menu"
+      class="menu menu-floating pointer-events-auto {menuLaidOut ? '' : 'hidden'}"
+      model={appearance.menu}
+      oncaelestis-overlay-controls-intent={menuIntent}
+    ></caelestis-overlay-controls>
   </div>
 {/if}
