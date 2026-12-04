@@ -1,5 +1,27 @@
 # @caelestis/userscript
 
+## 1.15.0
+
+### Minor Changes
+
+- 4925a5c: Add a Diamond pixel style, a small rounded diamond, and let each pixel style preset set the contrast outline: on for Small pixel and Diamond, off for Full pixel and Corner.
+- 01399b3: Markers are larger by default, 12 pixels, and markers for other colours stay at full strength in yellow while following the selected colour.
+- 01399b3: Add a Thickness setting for mismatch and selected-colour markers.
+- 7bac00a: Where templates overlap, only the top one is drawn and checked: a template's pixels under a visible template above it no longer draw, show mismatches or count toward its progress.
+
+### Patch Changes
+
+- d7722ee: Templates draw when a userscript manager such as Tampermonkey starts Caelestis after Wplace's map has loaded, within a few seconds and without moving the map.
+- ae0a480: Opacity keys 1 to 5 change the default opacity when the template in view uses the defaults, or when no template is in view.
+- b5517f1: With simulated input off, Wplace's own picker and middle-click pick select the template colour again, without flashing the picked pixel.
+- bbcda9a: On the world canvas, Wplace's picker and middle-click pick template colours without any Dangerous settings enabled.
+  
+  - The **Picker reads templates** and **Middle-click picks template colours** switches have been removed.
+  - You can enable **Keep picking while dragging** on its own.
+- 5be8eb8: Let admins set progress dates for templates and folders without deleting graph or timelapse history.
+- c7c8d13: Holding Space through an arrow-key pan draws Wplace's straight line again on the next mouse move.
+- 6ff9bea: Template studio windows, curves, and the draft's frame stop dragging when the mouse button is released outside them, such as outside the browser window.
+
 ## 1.14.0
 
 ### Minor Changes
