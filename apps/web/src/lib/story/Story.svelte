@@ -62,7 +62,7 @@
   const HEADER_SCRIM = 140
   /** How far a mouse moves before a press on the sky pans instead of painting. */
   const DRAG_THRESHOLD = 4
-  /** From this width the text sits beside the art; below it, above. Tailwind's lg. */
+  /** From this width the text sits beside the art; below it, under. Tailwind's lg. */
   const WIDE = 1024
   /** The largest wheel delta one event may zoom by. */
   const WHEEL_CAP = 40
@@ -78,6 +78,8 @@
   let moonSlot = $state<HTMLElement>()
   let heroSlide = $state<HTMLElement>()
   let heroCopy = $state<HTMLElement>()
+  /** Each chapter slide's body, its text and controls, measured for the room left above them. */
+  const bodies: HTMLElement[] = []
   /** The studio's planet, for its panels; the canvas effect creates it. */
   let studioScene = $state.raw<StudioScene>()
 
@@ -199,7 +201,7 @@
 
     /**
      * Where the moon sits on screen. Side by side with the text, it is its slot's place with the
-     * page at the top, so scrolling on into the sky only zooms out around it. Stacked under the
+     * page at the top, so scrolling on into the sky only zooms out around it. Stacked over the
      * text on narrow screens, it follows its slot as the page scrolls.
      */
     const moonFocus = () => {
@@ -239,15 +241,28 @@
     const clamp = (value: number, min: number, max: number) =>
       min > max ? (min + max) / 2 : Math.min(max, Math.max(min, value))
 
+    /**
+     * On narrow screens, the height free above a slide's text and controls, where its art sits.
+     * Slides snap to the top of the screen, so it is how far below the slide's top they start.
+     */
+    const roomAbove = (chapter: number) => {
+      const body = bodies[chapter - 1]
+      if (stage.wide || !body) return stage.height
+      const top = Math.min(...Array.from(body.children, (child) => child.getBoundingClientRect().top))
+      return Math.min(stage.height, top - body.getBoundingClientRect().top)
+    }
+
     const skyCamera = (chapter = active): Camera => {
       // The sky and friends slides keep their subject on the container's right third. The studio
-      // centres its planet between the text and its windows.
+      // centres its planet between the text and its windows. Narrow, each centres in the room
+      // above its text.
+      const room = roomAbove(chapter)
       const { fx, fy } =
         chapter === STUDIO || (chapter === FRIENDS && !stage.wide)
-          ? stop(chapter, stage, studio?.bounds() ?? STUDIO_START)
+          ? stop(chapter, stage, studio?.bounds() ?? STUDIO_START, room)
           : stage.wide
             ? thirdsFocus()
-            : { fx: 0.5, fy: 0.3 }
+            : { fx: 0.5, fy: room / 2 / stage.height }
       const { min, max } = skyZoom()
       const cellSize = clamp(sky.cellSize, min, max)
       const across = stage.width / cellSize
@@ -309,7 +324,7 @@
       if (next >= FRIENDS && !studio) studioScene = studio = new StudioScene(STUDIO_CENTRE)
       // The friends slide frames the alliance, the studio its planet wherever it was left.
       if (next === FRIENDS || next === STUDIO) {
-        const { x, y, cellSize } = stop(next, stage, studio?.bounds() ?? STUDIO_START)
+        const { x, y, cellSize } = stop(next, stage, studio?.bounds() ?? STUDIO_START, roomAbove(next))
         sky = { x, y, cellSize }
       }
       glide = {
@@ -800,23 +815,23 @@
   <div class="pointer-events-none relative [grid-area:1/1]">
     <div id="moon" bind:this={heroSlide} data-slide data-chapter class="min-h-dvh">
       <div
-        class="mx-auto grid min-h-dvh max-w-[90rem] items-center gap-10 px-4 pt-24 pb-10 sm:px-8 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:gap-x-0 lg:py-0"
+        class="mx-auto grid min-h-dvh max-w-[90rem] items-center gap-6 px-4 pt-20 pb-6 sm:px-8 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:gap-10 lg:gap-x-0 lg:py-0"
       >
         <div
           bind:this={heroCopy}
-          class="pointer-events-auto flex max-w-[40rem] flex-col items-start gap-6"
+          class="pointer-events-auto flex max-w-[40rem] flex-col items-start gap-4 lg:gap-6"
         >
           {@render hero()}
         </div>
         <!--
           The moon, drawn on the canvas into this slot, sits centred between the copy's right edge
-          and the container's. Its presets hang below it.
+          and the container's, or above the copy on narrow screens. Its presets hang below it.
         -->
-        <div class="relative">
+        <div class="relative max-lg:order-first">
           <div bind:this={moonSlot} class="mx-auto h-(--moon-size) w-full max-w-[26rem]"></div>
           <!-- The pixel style presets, the extension's own buttons, under the moon. -->
           <div
-            class="mt-6 flex justify-center gap-3 lg:absolute lg:inset-x-0 lg:top-full lg:mt-10"
+            class="mt-4 flex justify-center gap-3 lg:absolute lg:inset-x-0 lg:top-full lg:mt-10"
             role="group"
             aria-label="Pixel style"
           >
@@ -837,16 +852,21 @@
       </div>
     </div>
     {#each chapters as slide, index (slide.id)}
+      <!--
+        Narrow, the text sits at the bottom with the art in the room above it, which never shrinks
+        below 40% of the screen: longer text makes the slide taller instead.
+      -->
       <div id={slide.id} data-slide data-chapter class="min-h-dvh">
         <div
-          class="mx-auto flex min-h-dvh max-w-[90rem] flex-col justify-end gap-6 px-4 pb-8 sm:px-8 lg:flex-row lg:items-center lg:justify-start lg:pb-0"
+          bind:this={bodies[index]}
+          class="mx-auto flex min-h-dvh max-w-[90rem] flex-col justify-end gap-3 px-4 pt-[40dvh] pb-4 sm:px-8 sm:pb-8 lg:flex-row lg:items-center lg:justify-start lg:gap-6 lg:py-0"
         >
-          <div class="panel pointer-events-auto flex max-w-[30rem] flex-col items-start gap-4 p-6 sm:p-8">
+          <div class="panel pointer-events-auto flex max-w-[30rem] flex-col items-start gap-3 p-4 sm:gap-4 sm:p-8">
             {@render slide.content()}
           </div>
           {#if index + 1 === STUDIO}
-            <!-- The studio's own panels for the planet; the planet itself is on the map between. -->
-            <StudioPanel scene={studioScene} class="pointer-events-auto lg:ml-auto" />
+            <!-- The studio's own panels for the planet: beside it, or between it and the text. -->
+            <StudioPanel scene={studioScene} class="pointer-events-auto max-lg:-order-1 lg:ml-auto" />
           {/if}
         </div>
       </div>

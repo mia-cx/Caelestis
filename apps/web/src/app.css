@@ -32,8 +32,14 @@
   --thumb: oklch(88% 0.008 285);
   --bevel: color-mix(in oklab, var(--thumb) 70%, var(--ink));
 
-  /* The hero moon's box; the settings below it take the rest of the screen. */
-  --moon-size: min(38dvh, 30rem);
+  /* The hero moon's box. Narrow, it shares the screen with the copy under it. */
+  --moon-size: min(24dvh, 30rem);
+}
+
+@media (min-width: 64rem) {
+  :root {
+    --moon-size: min(38dvh, 30rem);
+  }
 }
 
 /*
@@ -104,12 +110,13 @@
  * The template studio's panels (lib/studio/StudioPanel.svelte). Their body type is 14px, so from
  * 40rem they scale by 18/14 to land on the copy's 18px, and lengths on the zoomed host are divided
  * back by the zoom, as the overlay menu's are. Phones keep the extension's size at full width.
- * Taller than the screen, the panels scroll as one.
+ * Taller than their room, the panels scroll as one: a third of the screen when stacked between the
+ * planet and the text, and the screen beside them.
  */
 .studio-panels {
   --studio-zoom: 1;
   zoom: var(--studio-zoom);
-  max-height: calc((100dvh - 6rem) / var(--studio-zoom));
+  max-height: calc(33dvh / var(--studio-zoom));
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -121,6 +128,12 @@
   .studio-panels {
     --studio-zoom: calc(18 / 14);
     width: calc(min(24rem, 100vw - 2rem) / var(--studio-zoom));
+  }
+}
+
+@media (min-width: 64rem) {
+  .studio-panels {
+    max-height: calc((100dvh - 6rem) / var(--studio-zoom));
   }
 }
 

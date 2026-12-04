@@ -38,7 +38,7 @@ const GLIDE_MS = [1200, 3000, 1400, 1200]
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
-/** The canvas size and whether text sits beside the art (wide) or above it. */
+/** The canvas size and whether text sits beside the art (wide) or below it. */
 export interface Stage {
   readonly width: number
   readonly height: number
@@ -60,14 +60,20 @@ export interface Frame {
 }
 
 /**
- * Where the camera rests in a chapter other than the hero: right of the text, or above it. The
- * studio frames the planet between the text and the studio's panels.
+ * Where the camera rests in a chapter other than the hero: right of the text, or on narrow screens
+ * centred in the `room` CSS pixels free above it. The studio frames the planet between the text and
+ * the studio's panels.
  */
-export function stop(chapter: number, { width, height, wide }: Stage, studio: Frame): Camera {
+export function stop(
+  chapter: number,
+  { width, height, wide }: Stage,
+  studio: Frame,
+  room = height,
+): Camera {
   const fx = wide ? 0.66 : 0.5
-  const fy = wide ? 0.5 : 0.3
+  const fy = wide ? 0.5 : room / 2 / height
   const free = wide ? width * 0.6 : width
-  const tall = wide ? height : height * 0.5
+  const tall = wide ? height : room
   if (chapter === FRIENDS) {
     // The alliance with room around it, so the painters' screens show among the stars.
     return { ...ALLIANCE_CENTRE, cellSize: Math.min(free / 125, tall / 90), fx, fy }
@@ -78,7 +84,7 @@ export function stop(chapter: number, { width, height, wide }: Stage, studio: Fr
     y: studio.y + studio.h / 2,
     cellSize: Math.min(between / studio.w, (tall * 0.6) / studio.h),
     fx: wide ? 0.52 : 0.5,
-    fy: wide ? 0.5 : 0.22,
+    fy,
   }
 }
 

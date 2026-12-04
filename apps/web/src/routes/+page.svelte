@@ -43,7 +43,7 @@
 {/snippet}
 
 {#snippet markers()}
-  <h2 class="text-xl">Spot a wrong pixel zoomed all the way out</h2>
+  <h2 class="text-lg lg:text-xl">Spot a wrong pixel zoomed all the way out</h2>
   <p>
     Magenta crosshairs mark wrong-colour pixels and stay the same size on screen at every zoom, so
     griefers cannot hide. Mark only the work left for your selected colour, dim the other colours,
@@ -57,7 +57,7 @@
 {/snippet}
 
 {#snippet friends()}
-  <h2 class="text-xl">See where your friends are painting</h2>
+  <h2 class="text-lg lg:text-xl">See where your friends are painting</h2>
   <p>
     Share templates, draw claims, and see where other painters are viewing and what they have
     drafted live on an open-source alliance server. Run it with Docker or on Cloudflare, toggle
@@ -73,7 +73,7 @@
 {/snippet}
 
 {#snippet studio()}
-  <h2 class="text-xl">Build your template where you'll paint it</h2>
+  <h2 class="text-lg lg:text-xl">Build your template where you'll paint it</h2>
   <p>
     Crop, scale, adjust levels and curves, and pick from several dithering algorithms against the
     Wplace palette in the template studio. Caelestis imports PNGs, Blue Marble exports, and .wplace

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { StudioWindowId, TemplateStudioIntent } from '@caelestis/ui/studio'
   import { onMount } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
   import { loadElements } from '../demo/elements.js'
   import type { StudioScene } from './scene.svelte.js'
 
@@ -17,6 +18,9 @@
     ['dither', 'dimensions'],
     ['palette', 'colour'],
   ]
+  /** Under the planet on narrow screens: one window, folded to its tabs, so the planet keeps the room. */
+  const NARROW_GROUPS: readonly (readonly StudioWindowId[])[] = [['dither', 'dimensions', 'palette', 'colour']]
+  const wide = new MediaQuery('min-width: 64rem')
 
   let ready = $state(false)
   onMount(() => {
@@ -32,7 +36,8 @@
     data-caelestis-style="pixel"
     class="studio-panels {className}"
     model={scene.model}
-    groups={GROUPS}
+    groups={wide.current ? GROUPS : NARROW_GROUPS}
+    folded={!wide.current}
     oncaelestis-studio-panels-intent={intent}
   ></caelestis-studio-panels>
 {/if}

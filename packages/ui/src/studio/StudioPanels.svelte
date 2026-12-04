@@ -16,8 +16,10 @@
     /** The windows, top to bottom, each the panels it holds as tabs. */
     groups: readonly (readonly StudioWindowId[])[]
     onIntent: (intent: TemplateStudioIntent) => void
+    /** Whether the windows start folded to their tabs, for a host short on room. */
+    folded?: boolean
   }
-  let { model, groups, onIntent }: Props = $props()
+  let { model, groups, onIntent, folded: startFolded = false }: Props = $props()
 
   /** The panel in front and whether it is folded, per window, keyed by its first panel. */
   let fronts = $state<Partial<Record<StudioWindowId, StudioWindowId>>>({})
@@ -33,8 +35,12 @@
       <StudioWindow
         tabs={group.map((id) => ({ id, title: titleOf(id) }))}
         active={front}
-        collapsed={folded[key] === true}
-        onSelect={(id) => (fronts[key] = id)}
+        collapsed={folded[key] ?? startFolded}
+        onSelect={(id) => {
+          // A tab picked on a folded window opens it on that panel.
+          fronts[key] = id
+          folded[key] = false
+        }}
         onCollapse={(collapsed) => (folded[key] = collapsed)}
       >
         <PanelContents id={front} {model} {onIntent} />
