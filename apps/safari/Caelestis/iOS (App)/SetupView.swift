@@ -93,7 +93,11 @@ struct SetupView: View {
     /// What to do in Settings. Without the settings button, the painter first finds Caelestis.
     private var steps: [LocalizedStringKey] {
         (safariGuides ? [] : ["Open Settings, then Apps > Safari > Extensions > Caelestis."])
-            + ["Turn on Allow Extension.", "Set wplace.live to Allow."]
+            + [
+                "Turn on Allow Extension.",
+                "Optional: turn on Allow in Private Browsing.",
+                "Set wplace.live to Allow.",
+            ]
     }
 
     @ViewBuilder private var refusal: some View {
