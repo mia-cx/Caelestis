@@ -1,6 +1,7 @@
 import AVFoundation
 import SafariServices
 import SwiftUI
+import UIKit
 
 /// The Safari web extension's bundle identifier, as its target sets it.
 private let extensionIdentifier = "cx.mia.caelestis.Extension"
@@ -8,8 +9,12 @@ private let extensionIdentifier = "cx.mia.caelestis.Extension"
 /// Wplace, opened in Safari whatever the default browser is, since only Safari runs the extension.
 private let wplaceInSafari = URL(string: "x-safari-https://wplace.live")!
 
-/// The app's one screen. While Safari has Caelestis off, it shows what to switch on and opens Safari's
-/// settings at the extension, with the demo floating over them. Once Caelestis is on, it opens Wplace.
+/// Whether Safari reports Caelestis's state and opens Settings at it. Before iOS 26.2 the app can only
+/// open its own page in Settings, and the painter finds Caelestis from there.
+private let safariGuides: Bool = if #available(iOS 26.2, *) { true } else { false }
+
+/// The app's one screen. While Safari has Caelestis off, it shows what to switch on and opens Settings,
+/// with the demo floating over them. Once Caelestis is on, it opens Wplace.
 struct SetupView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
@@ -56,11 +61,17 @@ struct SetupView: View {
                 .onDisappear { guide.player.pause() }
                 .accessibilityLabel("Demo: turning on Caelestis in Safari's settings")
             VStack(alignment: .leading, spacing: 12) {
-                Step(number: 1, text: "Turn on Allow Extension.")
-                Step(number: 2, text: "Set wplace.live to Allow.")
+                ForEach(Array(steps.enumerated()), id: \.offset) { Step(number: $0.offset + 1, text: $0.element) }
             }
-            Button("Open Safari Settings", action: openSettings)
+            Button(safariGuides ? "Open Safari Settings" : "Open Settings", action: openSettings)
                 .buttonStyle(PixelButtonStyle())
+            if !safariGuides {
+                // Nothing here can tell whether Caelestis is on, so Wplace stays one tap away.
+                Button("Open Wplace") { openURL(wplaceInSafari) }
+                    .font(.pixel(18, relativeTo: .body))
+                    .foregroundStyle(Color.accent)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
             if settingsFailed {
                 Text("Settings didn't open. Go to Settings > Apps > Safari > Extensions > Caelestis.")
                     .font(.pixel(18, relativeTo: .body))
@@ -82,7 +93,14 @@ struct SetupView: View {
         }
     }
 
+    /// What to do in Settings. Without the deep link, the painter first finds Caelestis.
+    private var steps: [LocalizedStringKey] {
+        (safariGuides ? [] : ["Go to Apps > Safari > Extensions > Caelestis."])
+            + ["Turn on Allow Extension.", "Set wplace.live to Allow."]
+    }
+
     private func refresh() async {
+        guard #available(iOS 26.2, *) else { return }
         do {
             enabled = try await SFSafariExtensionManager.stateOfExtension(withIdentifier: extensionIdentifier).isEnabled
         } catch {
@@ -94,6 +112,7 @@ struct SetupView: View {
     private func openSettings() {
         settingsFailed = false
         guide.float {
+            guard #available(iOS 26.2, *) else { return openURL(URL(string: UIApplication.openSettingsURLString)!) }
             SFSafariSettings.openExtensionsSettings(forIdentifiers: [extensionIdentifier]) { error in
                 guard error != nil else { return }
                 guide.dock()
