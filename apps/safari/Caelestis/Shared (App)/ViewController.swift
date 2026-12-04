@@ -4,21 +4,17 @@
 //
 //  Created by Mia Riezebos on 02/12/2026.
 //
+//  The macOS app's window: Main.html, which says whether Safari has the extension on and opens
+//  Safari's settings at it. The iOS app is SwiftUI (iOS (App)/SetupView.swift).
+//
 
-import WebKit
-
-#if os(iOS)
-import UIKit
-typealias PlatformViewController = UIViewController
-#elseif os(macOS)
 import Cocoa
 import SafariServices
-typealias PlatformViewController = NSViewController
-#endif
+import WebKit
 
 let extensionBundleIdentifier = "cx.mia.caelestis.Extension"
 
-class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMessageHandler {
+class ViewController: NSViewController, WKNavigationDelegate, WKScriptMessageHandler {
 
     @IBOutlet var webView: WKWebView!
 
@@ -27,19 +23,12 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
 
         self.webView.navigationDelegate = self
 
-#if os(iOS)
-        self.webView.scrollView.isScrollEnabled = false
-#endif
-
         self.webView.configuration.userContentController.add(self, name: "controller")
 
         self.webView.loadFileURL(Bundle.main.url(forResource: "Main", withExtension: "html")!, allowingReadAccessTo: Bundle.main.resourceURL!)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-#if os(iOS)
-        webView.evaluateJavaScript("show('ios')")
-#elseif os(macOS)
         webView.evaluateJavaScript("show('mac')")
 
         SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier: extensionBundleIdentifier) { (state, error) in
@@ -56,11 +45,9 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
                 }
             }
         }
-#endif
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-#if os(macOS)
         if (message.body as! String != "open-preferences") {
             return
         }
@@ -75,7 +62,6 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
                 NSApp.terminate(self)
             }
         }
-#endif
     }
 
 }

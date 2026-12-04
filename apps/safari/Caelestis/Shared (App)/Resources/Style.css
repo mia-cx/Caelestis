@@ -29,19 +29,7 @@ body {
   text-align: center;
 }
 
-body:not(.platform-mac, .platform-ios) :is(.platform-mac, .platform-ios) {
-  display: none;
-}
-
-body.platform-ios .platform-mac {
-  display: none;
-}
-
-body.platform-mac .platform-ios {
-  display: none;
-}
-
-body.platform-ios .platform-mac {
+body:not(.platform-mac) .platform-mac {
   display: none;
 }
 
