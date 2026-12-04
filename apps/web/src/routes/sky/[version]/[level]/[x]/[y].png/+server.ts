@@ -1,6 +1,8 @@
 import { error } from '@sveltejs/kit'
+import { devTile, warmDevTiles } from '#lib/server/sky-dev-tiles.js'
 import { sky, tilePng } from '#lib/server/sky-tiles.js'
 import { PRERENDERED_LEVELS } from '#lib/story/sky.js'
+import { dev } from '$app/env'
 import type { EntryGenerator, RequestHandler } from './$types'
 
 /**
@@ -17,7 +19,7 @@ export const entries: EntryGenerator = () =>
     y: `${y}`,
   }))
 
-export const GET: RequestHandler = ({ params }) => {
+export const GET: RequestHandler = async ({ params }) => {
   const [level, x, y] = [params.level, params.x, params.y].map(Number)
   if (
     params.version !== sky.version ||
@@ -30,7 +32,9 @@ export const GET: RequestHandler = ({ params }) => {
   ) {
     error(404)
   }
-  return new Response(tilePng(level, x, y), {
+  if (dev) warmDevTiles()
+  const png = dev ? await devTile(level, x, y) : tilePng(level, x, y)
+  return new Response(png, {
     headers: {
       'content-type': 'image/png',
       'cache-control': 'public, max-age=31536000, immutable',

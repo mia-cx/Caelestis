@@ -1,8 +1,38 @@
+import { createReadStream, statSync } from 'node:fs'
+import { join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import adapter from '@sveltejs/adapter-static'
 import { sveltekit } from '@sveltejs/kit/vite'
 import tailwindcss from '@tailwindcss/vite'
-import { defineConfig, searchForWorkspaceRoot } from 'vite'
+import { defineConfig, type Plugin, searchForWorkspaceRoot } from 'vite'
+import { SKY_CACHE_DIR } from './src/lib/server/sky-cache-dir.js'
+
+/**
+ * Serve sky tiles the dev server has already drawn straight from its disk cache, before the
+ * request reaches SvelteKit, whose per-request work costs more than reading the file. A tile not
+ * drawn yet falls through to the route, which draws and caches it.
+ */
+const skyTileCache = (): Plugin => ({
+  name: 'sky-tile-cache',
+  configureServer(server) {
+    const root = join(process.cwd(), SKY_CACHE_DIR)
+    server.middlewares.use('/sky', (req, res, next) => {
+      const path = normalize(join(root, decodeURIComponent((req.url ?? '').split('?')[0] ?? '')))
+      if (!path.startsWith(root) || !path.endsWith('.png')) return next()
+      try {
+        const { size } = statSync(path)
+        res.writeHead(200, {
+          'content-type': 'image/png',
+          'content-length': size,
+          'cache-control': 'public, max-age=31536000, immutable',
+        })
+        createReadStream(path).pipe(res)
+      } catch {
+        next()
+      }
+    })
+  },
+})
 
 export default defineConfig({
   server: {
@@ -15,6 +45,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    skyTileCache(),
     tailwindcss(),
     sveltekit({
       // Every page prerenders. src/worker.ts serves the build and its redirects.

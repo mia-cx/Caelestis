@@ -22,11 +22,15 @@ const chunk = (type: string, data: Uint8Array): Uint8Array => {
   return out
 }
 
-/** An 8-bit RGBA PNG of `rgba`, rows unfiltered: sparse star tiles deflate well as they are. */
+/**
+ * An 8-bit RGBA PNG of `rgba`, rows unfiltered: sparse star tiles deflate well as they are.
+ * `effort` is the deflate level: the build spends 9 for small files, the dev server 1 for speed.
+ */
 export function encodeRgbaPng(
   width: number,
   height: number,
   rgba: Uint8ClampedArray,
+  effort = 9,
 ): Uint8Array<ArrayBuffer> {
   const header = new Uint8Array(13)
   const view = new DataView(header.buffer)
@@ -40,7 +44,7 @@ export function encodeRgbaPng(
   const parts = [
     SIGNATURE,
     chunk('IHDR', header),
-    chunk('IDAT', deflateSync(raw, { level: 9 })),
+    chunk('IDAT', deflateSync(raw, { level: effort })),
     chunk('IEND', new Uint8Array()),
   ]
   const file = new Uint8Array(parts.reduce((size, part) => size + part.length, 0))
@@ -52,6 +56,10 @@ export function encodeRgbaPng(
   return file
 }
 
-/** One prerendered tile as a PNG. */
-export const tilePng = (level: number, x: number, y: number): Uint8Array<ArrayBuffer> =>
-  encodeRgbaPng(TILE_SIZE, TILE_SIZE, sky.pixels(level, x, y))
+/** One prerendered tile as a PNG, deflated with `effort` (see {@link encodeRgbaPng}). */
+export const tilePng = (
+  level: number,
+  x: number,
+  y: number,
+  effort?: number,
+): Uint8Array<ArrayBuffer> => encodeRgbaPng(TILE_SIZE, TILE_SIZE, sky.pixels(level, x, y), effort)
