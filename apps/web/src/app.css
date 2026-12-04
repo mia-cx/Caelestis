@@ -7,28 +7,29 @@
 @import '@caelestis/ui/pixel-grid.css';
 
 :root {
-  color-scheme: light dark;
+  /* The site is the night sky, so it is always dark. */
+  color-scheme: dark;
 
-  /* The dashboard's palette (apps/frontend/src/app.css): warm map paper by day, violet night. */
-  --paper: light-dark(oklch(95.5% 0.012 90), oklch(20% 0.013 285));
-  --surface: light-dark(oklch(99.5% 0.003 90), oklch(23% 0.014 285));
-  --rule: light-dark(oklch(88% 0.016 90), oklch(32% 0.016 285));
-  --text: light-dark(oklch(26% 0.012 60), oklch(92% 0.008 90));
+  /* The dashboard's night palette (apps/frontend/src/app.css): violet paper. */
+  --paper: oklch(20% 0.013 285);
+  --surface: oklch(23% 0.014 285);
+  --rule: oklch(32% 0.016 285);
+  --text: oklch(92% 0.008 90);
   --muted: color-mix(in oklab, var(--text) 66%, transparent);
   /* Wplace's canvas blue. */
-  --accent: light-dark(oklch(55% 0.16 253), oklch(70% 0.125 253));
-  --on-accent: light-dark(oklch(98% 0.01 253), oklch(18% 0.04 253));
-  /* The demo's map: Wplace draws its canvas over pale OpenStreetMap land. */
-  --map: light-dark(oklch(93% 0.02 150), oklch(30% 0.02 200));
+  --accent: oklch(70% 0.125 253);
+  --on-accent: oklch(18% 0.04 253);
+  /* The demo's map: Wplace draws its canvas over OpenStreetMap land. */
+  --map: oklch(30% 0.02 200);
 
   /*
    * Wplace's pixel chrome, as the extension draws it (packages/ui/src/foundations): ink frames,
    * a shaded well, and a white thumb with a one-pixel bottom-right bevel.
    */
-  --ink: light-dark(oklch(32% 0.03 255), oklch(12% 0.01 285));
-  --well: light-dark(oklch(88% 0.016 250), oklch(32% 0.016 285));
+  --ink: oklch(12% 0.01 285);
+  --well: oklch(32% 0.016 285);
   --well-shade: color-mix(in oklab, var(--well) 75%, var(--ink));
-  --thumb: light-dark(oklch(100% 0 0), oklch(88% 0.008 285));
+  --thumb: oklch(88% 0.008 285);
   --bevel: color-mix(in oklab, var(--thumb) 70%, var(--ink));
 
   /* The hero moon's box; the settings below it take the rest of the screen. */
