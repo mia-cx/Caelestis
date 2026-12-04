@@ -200,3 +200,22 @@ test('a tile built across frames comes out as one built at once', () => {
   expect(frames).toBeGreaterThan(1)
   expect(drawn.map(({ tile }) => tile.data)).toEqual([sky.pixels(level, tx, ty, noWhite)])
 })
+
+test('a second colour hidden before the first swaps in keeps the last whole view', () => {
+  const sky = new Sky([])
+  const view = viewAt(DEEP.x, DEEP.y, 1 / 40)
+  const before = recorder(1)
+  sky.drawFar(before.ctx, view, whole(view), sky.settleFar(view, 1, everything, ''))
+
+  // White's tiles part-build over a few frames, then black goes too before white ever shows.
+  tick = 1
+  let partway = sky.settleFar(view, 1, noWhite, 'white')
+  for (let frame = 0; frame < 40; frame++) partway = sky.settleFar(view, 1, noWhite, 'white')
+  tick = 100
+  const noBlack = (cell: Cell) => noWhite(cell) && cell.colour.toUpperCase() !== '#000000'
+  const during = recorder(1)
+  sky.drawFar(during.ctx, view, whole(view), sky.settleFar(view, 1, noBlack, 'white,black'))
+
+  expect(partway.fresh).toBe(true)
+  expect(during.drawn.map(({ tile }) => tile)).toEqual(before.drawn.map(({ tile }) => tile))
+})

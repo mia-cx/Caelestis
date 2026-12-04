@@ -487,11 +487,11 @@
       takeOver(performance.now(), point)
       const touch = event.pointerType === 'touch' && exploring()
       if (touch) touches.set(event.pointerId, point)
-      if (editing && touches.size === 2) {
-        // A second finger turns a drag of the planet into a pinch of the map, and the planet goes
-        // back to where the drag found it.
+      if (touch && touches.size >= 2) {
+        // Two fingers pinch the map, whichever of them is on the planet. One that was dragging the
+        // planet puts it back where the drag found it.
+        if (editing) studio?.cancel()
         editing = false
-        studio?.cancel()
       } else if (studioReady() && studio?.down(point, event)) {
         editing = true
         target.setPointerCapture(event.pointerId)

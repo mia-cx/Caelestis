@@ -409,14 +409,21 @@ export class Sky {
   }
 
   /**
-   * Start over when the colour filter changes; the backdrop shows every colour. The tiles drawn so
-   * far stand in until the view's new ones are all in, so the sky never empties while they build.
+   * Start over when the colour filter changes; the backdrop shows every colour. The tiles of the
+   * last filter shown whole stand in until the view's new ones are all in, so the sky never empties
+   * while they build. A filter changed again before it showed leaves them be, and its own
+   * unfinished tiles go, so the view never mixes the two.
    */
   private filterBy(filter: string) {
     if (filter === this.filter) return
+    const shown = this.filter === this.shownFilter
     for (const [key, tile] of this.tiles) {
-      this.stale.get(key)?.close()
-      this.stale.set(key, tile)
+      if (shown) {
+        this.stale.get(key)?.close()
+        this.stale.set(key, tile)
+      } else {
+        tile.close()
+      }
     }
     this.tiles.clear()
     this.building = undefined
