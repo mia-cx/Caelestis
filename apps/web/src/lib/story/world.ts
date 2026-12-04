@@ -205,6 +205,18 @@ function weather(cells: Cell[], seed: number, share: number): Cell[] {
   })
 }
 
+/**
+ * The three stars just below and right of the moon, left unpainted, so the first stars the visitor
+ * sees show what an overlay looks like over pixels nobody has placed yet.
+ */
+const UNPAINTED_BY_MOON = { x: 10, y: 11, w: 15, h: 11 }
+const unpaint = (cells: Cell[], { x, y, w, h }: typeof UNPAINTED_BY_MOON): Cell[] =>
+  cells.map((cell) =>
+    cell.x >= x && cell.x < x + w && cell.y >= y && cell.y < y + h
+      ? { ...cell, painted: null }
+      : cell,
+  )
+
 export const MOON_CENTRE = { x: 6.5, y: 8 }
 /** The moon as the visitor finds it: a few pixels missing, a few painted wrong. */
 export const MOON_CELLS: readonly Cell[] = MOON
@@ -213,7 +225,7 @@ export const STAR_CELLS: readonly Cell[] = [
   ...new Map(
     [
       ...weather(galaxy(), 13, 0.005),
-      ...weather(stars(), 11, 0.08),
+      ...unpaint(weather(stars(), 11, 0.08), UNPAINTED_BY_MOON),
       ...weather(claimed(), 5, 0.5),
     ].map((cell) => [cellKey(cell), cell]),
   ).values(),
