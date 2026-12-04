@@ -28,6 +28,7 @@
 
 {#if ready && scene}
   <caelestis-studio-panels
+    data-wheel-own
     data-caelestis-style="pixel"
     class="studio-panels {className}"
     model={scene.model}

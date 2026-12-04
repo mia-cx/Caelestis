@@ -2,8 +2,9 @@
  * Paging through the homepage's slides (`[data-slide]`): one wheel gesture or arrow key moves
  * exactly one slide. CSS scroll snapping holds the slides in place for touch and scrollbars; this
  * makes a wheel tick a whole page, which snapping alone leaves to the browser. A handler that
- * already used the wheel or key (the sky's zoom) keeps it, a menu or list under the pointer
- * scrolls itself, and a focused field, list, menu or slider keeps its keys.
+ * already used the wheel or key (the map's zoom) keeps it, a menu or list under the pointer
+ * scrolls itself, anything marked `data-wheel-own` never pages, and a focused field, list, menu
+ * or slider keeps its keys.
  */
 
 /** A wheel gesture ends once its events stop for this long; trackpad inertia keeps them coming. */
@@ -98,6 +99,15 @@ export function attachDeck(window: Window): () => void {
           ? inner.scrollTop + inner.clientHeight < inner.scrollHeight - 1
           : inner.scrollTop > 0
       if (!more) event.preventDefault()
+      return
+    }
+    // Menus and panels keep the wheel: it scrolls them where it can and pages nothing.
+    if (
+      event
+        .composedPath()
+        .some((node) => node instanceof Element && node.hasAttribute('data-wheel-own'))
+    ) {
+      event.preventDefault()
       return
     }
     const now = performance.now()

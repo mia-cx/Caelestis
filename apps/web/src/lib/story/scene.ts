@@ -33,7 +33,7 @@ export const FRIENDS = 2
 export const STUDIO = 3
 
 /** The zoom-out is the big reveal, so it takes longer than the pans. */
-const GLIDE_MS = [1200, 1800, 1400, 1200]
+const GLIDE_MS = [1200, 3000, 1400, 1200]
 
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
@@ -46,10 +46,10 @@ export interface Stage {
 }
 
 /**
- * How far out the markers chapter zooms: a pixel a cell, where the moon and the stars are specks
- * and only the crosshairs on their wrong pixels stand out.
+ * How far out the markers chapter zooms: half a pixel a cell, where the moon and the stars are
+ * specks and only the crosshairs on their wrong pixels stand out.
  */
-export const MARKERS_CELL = 1
+export const MARKERS_CELL = 0.5
 
 /** A box in cells: what the studio camera frames. */
 export interface Frame {

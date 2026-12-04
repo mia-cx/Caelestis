@@ -64,6 +64,8 @@
   const WIDE = 1024
   /** The largest wheel delta one event may zoom by. */
   const WHEEL_CAP = 40
+  /** Wheel events closer together than this belong to one gesture, trackpad momentum included. */
+  const WHEEL_GESTURE_GAP_MS = 160
 
   const appearance = new OverlayAppearance()
   let panning = $state(false)
@@ -349,6 +351,21 @@
     const steering = (now: number) => active <= STUDIO && !gliding(now)
     /** Past the hero the map is the visitor's to look around, as on Wplace: pan, zoom and paint. */
     const exploring = () => active !== HERO
+    /**
+     * A press or a new wheel gesture mid-flight takes the camera where it is, on the slides the
+     * visitor steers: the flight ends there and the sky's view takes over from the same place.
+     */
+    const takeOver = (now: number) => {
+      if (!glide || !gliding(now) || !exploring()) return
+      const camera = current(now)
+      const { fx, fy } = skyCamera()
+      glide = { ...glide, duration: now - glide.start }
+      setSky({
+        x: camera.x + ((fx - camera.fx) * stage.width) / camera.cellSize,
+        y: camera.y + ((fy - camera.fy) * stage.height) / camera.cellSize,
+        cellSize: camera.cellSize,
+      })
+    }
     const local = (event: { clientX: number; clientY: number }) => {
       const rect = target.getBoundingClientRect()
       return { x: event.clientX - rect.left, y: event.clientY - rect.top }
@@ -387,10 +404,27 @@
       return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0
     }
 
-    // On the moon the wheel pages through the slides; in the sky it zooms, as on Wplace.
+    /**
+     * Who the wheel gesture under way belongs to, decided by where it starts: the map, on the slides
+     * the visitor steers, or the page, which pages through the slides. Its momentum keeps that
+     * owner, so a swipe that paged here never turns into a zoom, and the other way round.
+     */
+    let wheelOwner: 'map' | 'page' = 'page'
+    let lastWheel = 0
+    const wheelStart = (event: WheelEvent) => {
+      const now = performance.now()
+      if (now - lastWheel >= WHEEL_GESTURE_GAP_MS) {
+        wheelOwner = exploring() && event.composedPath().includes(target) ? 'map' : 'page'
+        // A new gesture on the map takes a flight over where it is.
+        if (wheelOwner === 'map') takeOver(now)
+      }
+      lastWheel = now
+    }
+    // On the moon the wheel pages through the slides; on the map it zooms, as on Wplace.
     const wheel = (event: WheelEvent) => {
-      if (!steering(performance.now()) || !exploring() || editing) return
+      if (wheelOwner !== 'map') return
       event.preventDefault()
+      if (!steering(performance.now()) || editing) return
       // Trackpad pinches send small deltas, mouse wheels large ones; cap a step at about 1.5×.
       const delta = Math.max(-WHEEL_CAP, Math.min(WHEEL_CAP, event.deltaY))
       zoomAt(sky.cellSize * Math.exp(-delta * 0.01), local(event))
@@ -399,6 +433,7 @@
     let editing = false
     const studioReady = () => active === STUDIO && !gliding(performance.now()) && studio
     const down = (event: PointerEvent) => {
+      takeOver(performance.now())
       const point = local(event)
       if (studioReady() && studio?.down(point, event)) {
         editing = true
@@ -688,6 +723,7 @@
     })
     seen.observe(root)
     addEventListener('scroll', scroll, { passive: true })
+    addEventListener('wheel', wheelStart, { capture: true, passive: true })
     target.addEventListener('wheel', wheel, { passive: false })
     target.addEventListener('pointerdown', down)
     target.addEventListener('pointermove', move)
@@ -710,6 +746,7 @@
       resize.disconnect()
       seen.disconnect()
       removeEventListener('scroll', scroll)
+      removeEventListener('wheel', wheelStart, { capture: true })
       target.removeEventListener('wheel', wheel)
       target.removeEventListener('pointerdown', down)
       target.removeEventListener('pointermove', move)
@@ -806,7 +843,10 @@
 
 <!-- Past the hero, the settings fold into the extension's Appearance rail button. -->
 {#if elementsReady}
-  <div class="pointer-events-none fixed right-4 bottom-4 z-10 flex flex-col items-end sm:right-8 sm:bottom-8">
+  <div
+    data-wheel-own
+    class="pointer-events-none fixed right-4 bottom-4 z-10 flex flex-col items-end sm:right-8 sm:bottom-8"
+  >
     <caelestis-overlay-controls
       data-caelestis-style="pixel"
       bind:this={menu}
