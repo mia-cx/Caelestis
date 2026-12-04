@@ -28,7 +28,7 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
 
 ## Motion and cost
 
-- The story canvas draws only while it is on screen (IntersectionObserver), on one requestAnimationFrame loop. The sky is drawn into its own layer and only redrawn when its view, look or stars change, so most frames copy it once. Scroll updates a plain variable, never component state. Stars off screen are culled, and cells under 4 CSS pixels skip the per-cell clip.
+- The story canvas draws only while it is on screen (IntersectionObserver), on one requestAnimationFrame loop. The sky is drawn into its own layer and only redrawn when its look or stars change, so most frames copy it once; a pan shifts the last drawing by whole device pixels and draws only the strips it uncovers. Scroll updates a plain variable, never component state. Stars off screen are culled, and cells under 4 CSS pixels skip the per-cell clip.
 - Under reduced motion, nothing moves on its own: glides and preset morphs finish instantly, friends' viewports appear already painting on their claims, and the dither shows finished.
 
 ## Copy

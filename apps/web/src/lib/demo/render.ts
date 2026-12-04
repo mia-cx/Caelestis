@@ -180,12 +180,14 @@ function drawMarkers(ctx: Context2D, cells: readonly Cell[], layer: CellLayer) {
   ctx.lineWidth = appearance.markerThickness
   ctx.beginPath()
   // Far out, many markers land on the same spot; one crosshair per half its size says it all.
+  // Spots follow the map rather than the screen, and cells are taken in a fixed order, so a strip
+  // of the sky drawn on its own marks exactly what drawing it whole would.
   const spot = Math.max(1, arm)
   const drawn = new Set<string>()
-  for (const cell of cells) {
+  for (const cell of [...cells].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const key = `${Math.round(((cell.x + 0.5) * cs) / spot)},${Math.round(((cell.y + 0.5) * cs) / spot)}`
     const x = originX + (cell.x + 0.5) * cs
     const y = originY + (cell.y + 0.5) * cs
-    const key = `${Math.round(x / spot)},${Math.round(y / spot)}`
     if (drawn.has(key)) continue
     drawn.add(key)
     ctx.moveTo(x - arm, y)

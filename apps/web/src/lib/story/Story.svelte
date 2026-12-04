@@ -495,20 +495,31 @@
     }
 
     // ---- Drawing ----
-    /** The sky as last drawn, reused while its view, look and stars stay the same. */
-    let skyCache: { key: string; image: OffscreenCanvas } | undefined
+    /** A rectangle of the canvas, in CSS pixels. */
+    type Region = { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+    /**
+     * The sky as last drawn: `look` is everything it depends on but where it sits, at `ox`, `oy`.
+     * `complete` is false while it holds stand-ins for tiles still to build.
+     */
+    let skyCache:
+      | { look: string; ox: number; oy: number; complete: boolean; image: OffscreenCanvas }
+      | undefined
+    /** The canvas the next drawing goes into, swapped with the last one's. */
+    let spareSky: OffscreenCanvas | undefined
 
     /**
      * The stars: cell by cell close up, from the sky's tile pyramid far out, markers on top.
      * Returns whether the drawing is finished, or has stand-ins for tiles still to build.
      */
-    const renderSky = (sky: Context2D, stars: Omit<CellLayer, 'cells'>): boolean => {
+    const renderSky = (sky: Context2D, stars: Omit<CellLayer, 'cells'>, region: Region): boolean => {
       const { cellSize: cs, originX: ox, originY: oy, appearance: look } = stars
       if (cs >= NEAR_CELL) {
-        const left = -ox / cs - 1
-        const top = -oy / cs - 1
-        const right = left + stage.width / cs + 2
-        const bottom = top + stage.height / cs + 2
+        // Cells just outside the region spill into it: stamps past their cell, and crosshairs.
+        const spill = 3 + (look.markerSize / 2 + look.markerThickness) / cs
+        const left = (region.x - ox) / cs - spill
+        const top = (region.y - oy) / cs - spill
+        const right = (region.x + region.width - ox) / cs + spill
+        const bottom = (region.y + region.height - oy) / cs + spill
         drawCells(sky, { ...stars, cells: life.sky.within(left, top, right, bottom) })
         return true
       }
@@ -520,35 +531,71 @@
       return complete
     }
 
+    /** The strips of the canvas a move by `dx`, `dy` uncovers. */
+    const uncovered = (dx: number, dy: number): Region[] => {
+      const { width, height } = stage
+      const strips: Region[] = []
+      if (dx > 0) strips.push({ x: 0, y: 0, width: dx, height })
+      if (dx < 0) strips.push({ x: width + dx, y: 0, width: -dx, height })
+      if (dy > 0) strips.push({ x: 0, y: 0, width, height: dy })
+      if (dy < 0) strips.push({ x: 0, y: height + dy, width, height: -dy })
+      return strips
+    }
+
     /**
-     * Draw the sky from its cache, redrawing it first when anything it shows has changed. Most
-     * frames change nothing in it, so most frames are one copy.
+     * Draw the sky from its cache. Most frames change nothing in it, so they are one copy. A pan
+     * only moves it, so the last drawing shifts by the move and only the strips it uncovers are
+     * drawn, a few pixels a frame instead of the whole screen. Anything else redraws it whole.
      */
     const drawSky = (stars: Omit<CellLayer, 'cells'>) => {
-      const key = [
+      const look = [
         stars.cellSize,
-        stars.originX,
-        stars.originY,
         target.width,
         target.height,
         stars.dark,
         life.version,
         JSON.stringify(stars.appearance),
       ].join('|')
-      if (skyCache?.key !== key) {
+      const last = skyCache
+      const dx = last ? stars.originX - last.ox : 0
+      const dy = last ? stars.originY - last.oy : 0
+      const settled = last?.look === look && last.complete
+      if (!(settled && dx === 0 && dy === 0)) {
+        const ratio = ctx.getTransform().a
+        // Shifting by a fraction of a device pixel would blur it, so that redraws whole.
+        const shifts =
+          settled &&
+          Number.isInteger(dx * ratio) &&
+          Number.isInteger(dy * ratio) &&
+          Math.abs(dx) < stage.width &&
+          Math.abs(dy) < stage.height
         const image =
-          skyCache?.image.width === target.width && skyCache.image.height === target.height
-            ? skyCache.image
+          spareSky?.width === target.width && spareSky.height === target.height
+            ? spareSky
             : new OffscreenCanvas(target.width, target.height)
         const sky = image.getContext('2d')
         if (!sky) return
+        sky.resetTransform()
+        sky.clearRect(0, 0, image.width, image.height)
+        if (shifts && last) sky.drawImage(last.image, dx * ratio, dy * ratio)
         sky.setTransform(ctx.getTransform())
-        sky.clearRect(0, 0, stage.width, stage.height)
-        // An unfinished drawing is not kept, so the next frame draws the tiles it built since.
-        const complete = renderSky(sky, stars)
-        skyCache = { key: complete ? key : '', image }
+        const regions = shifts
+          ? uncovered(dx, dy)
+          : [{ x: 0, y: 0, width: stage.width, height: stage.height }]
+        let complete = true
+        for (const region of regions) {
+          sky.save()
+          sky.beginPath()
+          sky.rect(region.x, region.y, region.width, region.height)
+          sky.clip()
+          complete = renderSky(sky, stars, region) && complete
+          sky.restore()
+        }
+        spareSky = last?.image
+        // An unfinished drawing is redrawn whole next frame, with the tiles built since.
+        skyCache = { look, ox: stars.originX, oy: stars.originY, complete, image }
       }
-      ctx.drawImage(skyCache.image, 0, 0, stage.width, stage.height)
+      if (skyCache) ctx.drawImage(skyCache.image, 0, 0, stage.width, stage.height)
     }
 
     /** How much of the hero is on screen: 1 at the top of the page, 0 a screen further down. */
