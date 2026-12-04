@@ -1,7 +1,6 @@
 import AVFoundation
 import SafariServices
 import SwiftUI
-import UIKit
 
 /// The Safari web extension's bundle identifier, as its target sets it.
 private let extensionIdentifier = "cx.mia.caelestis.Extension"
@@ -9,18 +8,18 @@ private let extensionIdentifier = "cx.mia.caelestis.Extension"
 /// Wplace, opened in Safari whatever the default browser is, since only Safari runs the extension.
 private let wplaceInSafari = URL(string: "x-safari-https://wplace.live")!
 
-/// Whether Safari reports Caelestis's state and opens Settings at it. Before iOS 26.2 the app can only
-/// open its own page in Settings, and the painter finds Caelestis from there.
+/// Whether Safari reports Caelestis's state and opens Settings at it, which it does from iOS 26.2.
 private let safariGuides: Bool = if #available(iOS 26.2, *) { true } else { false }
 
-/// The app's one screen. While Safari has Caelestis off, it shows what to switch on and opens Settings,
-/// with the demo floating over them. Once Caelestis is on, it opens Wplace.
+/// The app's one screen. While Safari has Caelestis off, it shows what to switch on, and the demo floats
+/// over Settings when the painter goes there. Once Caelestis is on, it opens Wplace.
 struct SetupView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     /// Whether Safari runs Caelestis, or nil until Safari says.
     @State private var enabled: Bool?
-    @State private var settingsFailed = false
+    /// Whether iOS refused the last tap on the settings button.
+    @State private var settingsRefused = false
     @State private var guide = GuidePlayer()
 
     var body: some View {
@@ -63,19 +62,16 @@ struct SetupView: View {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { Step(number: $0.offset + 1, text: $0.element) }
             }
-            Button(safariGuides ? "Open Safari Settings" : "Open Settings", action: openSettings)
-                .buttonStyle(PixelButtonStyle())
-            if !safariGuides {
+            if safariGuides {
+                Button("Open Safari Settings", action: openSettings)
+                    .buttonStyle(PixelButtonStyle())
+                refusal
+            } else {
                 // Nothing here can tell whether Caelestis is on, so Wplace stays one tap away.
                 Button("Open Wplace") { openURL(wplaceInSafari) }
                     .font(.pixel(18, relativeTo: .body))
                     .foregroundStyle(Color.accent)
                     .frame(maxWidth: .infinity, minHeight: 48)
-            }
-            if settingsFailed {
-                Text("Settings didn't open. Go to Settings > Apps > Safari > Extensions > Caelestis.")
-                    .font(.pixel(18, relativeTo: .body))
-                    .foregroundStyle(Color.muted)
             }
         }
     }
@@ -90,13 +86,22 @@ struct SetupView: View {
                 .font(.pixel(18, relativeTo: .body))
                 .foregroundStyle(Color.accent)
                 .frame(maxWidth: .infinity, minHeight: 48)
+            refusal
         }
     }
 
-    /// What to do in Settings. Without the deep link, the painter first finds Caelestis.
+    /// What to do in Settings. Without the settings button, the painter first finds Caelestis.
     private var steps: [LocalizedStringKey] {
-        (safariGuides ? [] : ["Go to Apps > Safari > Extensions > Caelestis."])
+        (safariGuides ? [] : ["Open Settings, then Apps > Safari > Extensions > Caelestis."])
             + ["Turn on Allow Extension.", "Set wplace.live to Allow."]
+    }
+
+    @ViewBuilder private var refusal: some View {
+        if settingsRefused {
+            Text("Settings didn't open. Try again in a minute, or go to Settings > Apps > Safari > Extensions > Caelestis.")
+                .font(.pixel(18, relativeTo: .body))
+                .foregroundStyle(Color.muted)
+        }
     }
 
     private func refresh() async {
@@ -109,15 +114,15 @@ struct SetupView: View {
         }
     }
 
+    /// Opens Settings at Caelestis. Leaving the app floats the demo, if setup shows it.
     private func openSettings() {
-        settingsFailed = false
-        guide.float {
-            guard #available(iOS 26.2, *) else { return openURL(URL(string: UIApplication.openSettingsURLString)!) }
-            SFSafariSettings.openExtensionsSettings(forIdentifiers: [extensionIdentifier]) { error in
-                guard error != nil else { return }
-                guide.dock()
-                settingsFailed = true
-            }
+        guard #available(iOS 26.2, *) else { return }
+        settingsRefused = false
+        SFSafariSettings.openExtensionsSettings(forIdentifiers: [extensionIdentifier]) { error in
+            guard let error else { return }
+            // iOS opens Settings at an extension at most twice a minute, and refuses past that.
+            print("Caelestis: Settings didn't open at the extension: \(error)")
+            Task { @MainActor in settingsRefused = true }
         }
     }
 }
