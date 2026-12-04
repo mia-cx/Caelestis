@@ -1,5 +1,19 @@
 # @caelestis/frontend
 
+## 1.3.0
+
+### Minor Changes
+
+- d438cf4: The official dashboard moves to caelest.is/frontend, beside the new product site at caelest.is. Old dashboard links, such as caelest.is/artwork/…, still open the same page.
+
+### Patch Changes
+
+- 1de4d13: Folder and artwork progress graphs load faster: the backend caches progress and archive history queries and avoids full tile-history scans, and the dashboard fetches templates and resolution tiers concurrently.
+- 5be8eb8: Align folded timelapse frames with their recorded progress counts.
+- 5be8eb8: Match the progress graph’s time range to the timelapse’s first and last recorded captures.
+- 715aa47: Permanently redirect www.caelest.is to caelest.is, preserving the path and query.
+- 5be8eb8: Let admins set progress dates for templates and folders without deleting graph or timelapse history.
+
 ## 1.2.0
 
 ### Minor Changes
