@@ -120,8 +120,18 @@ export class Sky {
   private shipped: ReadonlySet<string> | undefined
   /** The colour filter the tiles were built with. */
   private filter = ''
-  /** The far level last drawn whole; a level other than it waits to swap in at once. */
+  /** Tiles drawn with an earlier colour filter, standing in until the view's new ones are in. */
+  private readonly stale = new Map<string, ImageBitmap>()
+  /** The tile being built a step at a time across frames, if one is unfinished. */
+  private building:
+    | { readonly key: string; readonly steps: Generator<void, Uint8ClampedArray<ArrayBuffer>> }
+    | undefined
+  /**
+   * The far level last drawn whole, and the colour filter it was drawn with; a level other than
+   * it, or a filter, waits to swap in at once.
+   */
   private shownLevel = -1
+  private shownFilter = ''
   /** Whether the last far view had all its tiles, and how many times one has since loading. */
   private wasReady = true
   private completions = 0
@@ -266,10 +276,24 @@ export class Sky {
     ty: number,
     shown: (cell: Cell) => boolean = () => true,
   ): Uint8ClampedArray<ArrayBuffer> {
+    const steps = this.tileSteps(level, tx, ty, shown, cleared())
+    for (;;) {
+      const step = steps.next()
+      if (step.done) return step.value
+    }
+  }
+
+  /** `pixels`, a step at a time into `sums`, so the page can build a tile across frames. */
+  private *tileSteps(
+    level: number,
+    tx: number,
+    ty: number,
+    shown: (cell: Cell) => boolean,
+    sums: Float64Array,
+  ): Generator<void, Uint8ClampedArray<ArrayBuffer>> {
     const per = 1 << level
     const left = tx * SIZE * per
     const top = ty * SIZE * per
-    const sums = cleared()
     const visible = visibility(shown)
     const sink = this.sink(sums, level, left, top, visible)
     // A star's cells weigh POINT_GAIN per side of the pixel; a nebula's, 1 over its area.
@@ -281,8 +305,9 @@ export class Sky {
         const cell = this.cells[index]
         if (cell) sink.cell(cell.x, cell.y, cell.colour, star)
       }
+      yield
     }
-    deepTile(level, tx, ty, star, visible, sink)
+    yield* deepTile(level, tx, ty, star, visible, sink)
     return finish(sums, per * per, tx * SIZE, ty * SIZE, paletteOf(visible))
   }
 
@@ -310,8 +335,30 @@ export class Sky {
     }
   }
 
-  private build(level: number, tx: number, ty: number, shown: (cell: Cell) => boolean) {
-    return bitmap(this.pixels(level, tx, ty, shown))
+  /**
+   * Build tile `key` until `deadline`, at least a step, carrying on from the last frame if it was
+   * building the same tile. Returns the tile once it is done.
+   */
+  private buildUntil(
+    key: string,
+    level: number,
+    tx: number,
+    ty: number,
+    shown: (cell: Cell) => boolean,
+    deadline: number,
+  ): ImageBitmap | undefined {
+    if (this.building?.key !== key) {
+      this.building = { key, steps: this.tileSteps(level, tx, ty, shown, BUILDING.fill(0)) }
+    }
+    const { steps } = this.building
+    do {
+      const step = steps.next()
+      if (step.done) {
+        this.building = undefined
+        return bitmap(step.value)
+      }
+    } while (performance.now() < deadline)
+    return undefined
   }
 
   /** Fetch a prerendered tile and decode it off the main thread; one that fails is built here. */
@@ -324,7 +371,9 @@ export class Sky {
       })
       .then((bitmap) => {
         if (level === BACKDROP) this.backdrop.set(key, bitmap)
-        else this.remember(key, bitmap)
+        // A shipped tile shows every colour: one arriving after the filter hid some is dropped.
+        else if (this.filter === '') this.remember(key, bitmap)
+        else bitmap.close()
       })
       .catch(() => this.failed.add(key))
       .finally(() => this.loading.delete(key))
@@ -340,7 +389,10 @@ export class Sky {
     }
   }
 
-  /** A built tile, moved to the back of the queue so the ones dropped are those unseen longest. */
+  /**
+   * A tile drawn with the current colour filter, moved to the back of the queue so the ones dropped
+   * are those unseen longest.
+   */
   private lookup(key: string): ImageBitmap | undefined {
     const tile = this.tiles.get(key)
     if (tile) {
@@ -351,13 +403,29 @@ export class Sky {
     return this.filter === '' ? this.backdrop.get(key) : undefined
   }
 
-  /** Drop the built tiles when the colour filter changes; the backdrop shows every colour. */
+  /** A tile to stand in for a missing one: drawn with this filter, the last one, or every colour. */
+  private standInTile(key: string): ImageBitmap | undefined {
+    return this.lookup(key) ?? this.stale.get(key) ?? this.backdrop.get(key)
+  }
+
+  /**
+   * Start over when the colour filter changes; the backdrop shows every colour. The tiles drawn so
+   * far stand in until the view's new ones are all in, so the sky never empties while they build.
+   */
   private filterBy(filter: string) {
     if (filter === this.filter) return
-    for (const tile of this.tiles.values()) tile.close()
+    for (const [key, tile] of this.tiles) {
+      this.stale.get(key)?.close()
+      this.stale.set(key, tile)
+    }
     this.tiles.clear()
+    this.building = undefined
     this.filter = filter
-    this.shownLevel = -1
+  }
+
+  private dropStale() {
+    for (const tile of this.stale.values()) tile.close()
+    this.stale.clear()
   }
 
   /** Start loading the backdrop, once: it comes first and stays, so a gap always has a stand-in. */
@@ -430,18 +498,22 @@ export class Sky {
           filter === ''
         ) {
           // Shipped whole: a tile the build did not write is outside the universe.
-        } else if (performance.now() < deadline) {
-          this.remember(key, this.build(level, tx, ty, shown))
         } else {
-          ready = false
+          const tile =
+            performance.now() < deadline
+              ? this.buildUntil(key, level, tx, ty, shown, deadline)
+              : undefined
+          if (tile) this.remember(key, tile)
+          else ready = false
         }
       }
     }
     return ready
   }
 
+  /** Whether a tile is in, kept as recently used: a tile a level ahead needs is never dropped. */
   private has(key: string): boolean {
-    return this.tiles.has(key) || (this.filter === '' && this.backdrop.has(key))
+    return this.lookup(key) !== undefined
   }
 
   /**
@@ -451,7 +523,7 @@ export class Sky {
    * The level drawn is the coarsest whose pixels are no larger than a device pixel: tiles are pixel
    * art and draw nearest-neighbour, so a tile pixel only ever shrinks, and each device pixel shows
    * exactly one of them, never a stretched or blended one. Its missing tiles load or build here,
-   * within `BUILD_MS` a frame. A level not shown yet draws from stand-ins alone until all of its
+   * within `BUILD_MS` a frame, a tile a step at a time so none holds a frame long. A level not shown yet draws from stand-ins alone until all of its
    * tiles are in, then swaps in whole, so a new level never fills in tile by tile; once shown, it
    * stands in only for tiles a pan uncovers. `key` changes whenever the drawing would: call this
    * every frame and redraw when it does.
@@ -465,34 +537,55 @@ export class Sky {
   ): FarState {
     this.loadBackdrop()
     this.filterBy(filter)
-    const level = Math.max(0, Math.floor(Math.log2(1 / (view.cs * ratio))))
-    const { x0, y0, x1, y1 } = this.range(view, level)
-    // Screens of tiles for this level, each level made ready around it, and stand-ins. A level's
-    // tiles are never smaller on screen than half their size, so a tile on screen is never dropped.
-    this.capacity = Math.max(this.capacity, (2 + 2 * READY_AHEAD) * (x1 - x0 + 1) * (y1 - y0 + 1))
-    const deadline = performance.now() + BUILD_MS
+    const zoom = view.cs * ratio
+    const level = Math.max(0, Math.floor(Math.log2(1 / zoom)))
     const screen = { x: 0, y: 0, width: view.width, height: view.height }
-    const ready = this.prepare(view, level, screen, true, shown, filter, deadline)
-    // With the view in, ready the levels a zoom reaches next, nearest first. A zoom keeps the
-    // point under the pointer, so a level finer shows over half the screen around it and a level
-    // coarser over twice the screen: a screen of tiles each, however many levels away.
-    if (ready) {
-      const around = (scale: number): Region => ({
-        x: anchor.x - anchor.x * scale,
-        y: anchor.y - anchor.y * scale,
-        width: view.width * scale,
-        height: view.height * scale,
-      })
-      for (let steps = 1; steps <= READY_AHEAD; steps++) {
-        this.prepare(view, level - steps, around(0.5 ** steps), true, shown, filter, deadline)
-        this.prepare(view, level + steps, around(2 ** steps), false, shown, filter, deadline)
+    // The levels a zoom reaches next, nearest first, none past the backdrop. A zoom keeps the
+    // point under the pointer, so each needs the part of the screen around it that it covers at
+    // the zoom where it first shows: a finer level just past its coarsest, a coarser one at its
+    // finest. A small step can reach the next finer level with nearly the whole screen in view.
+    const ahead: { level: number; region: Region }[] = []
+    for (let steps = 1; steps <= READY_AHEAD; steps++) {
+      for (const next of [level - steps, level + steps]) {
+        if (next < 0 || next > BACKDROP) continue
+        const scale = zoom / 2 ** -(next < level ? next + 1 : next)
+        ahead.push({
+          level: next,
+          region: {
+            x: anchor.x - anchor.x * scale,
+            y: anchor.y - anchor.y * scale,
+            width: view.width * scale,
+            height: view.height * scale,
+          },
+        })
       }
     }
-    const fresh = !ready && level !== this.shownLevel
+    // Every tile those take, and a screen more of stand-ins, so none of them is ever dropped.
+    const count = (at: number, region: Region) => {
+      const { x0, y0, x1, y1 } = this.range(view, at, region, false)
+      return (x1 - x0 + 1) * (y1 - y0 + 1)
+    }
+    this.capacity = Math.max(
+      this.capacity,
+      ahead.reduce((sum, next) => sum + count(next.level, next.region), 2 * count(level, screen)),
+    )
+    const deadline = performance.now() + BUILD_MS
+    const ready = this.prepare(view, level, screen, true, shown, filter, deadline)
+    if (ready) {
+      this.dropStale()
+      for (const next of ahead) {
+        this.prepare(view, next.level, next.region, false, shown, filter, deadline)
+      }
+    }
+    // A level not shown yet, or not since the filter changed, waits to swap in whole.
+    const fresh = !ready && (level !== this.shownLevel || filter !== this.shownFilter)
     // Redraw whole each time the view's tiles are all in, filling what stood in for them; a pan
     // that uncovers missing tiles draws their stand-ins in its strips and redraws nothing else.
     if (ready && (level !== this.shownLevel || !this.wasReady)) this.completions++
-    if (ready) this.shownLevel = level
+    if (ready) {
+      this.shownLevel = level
+      this.shownFilter = filter
+    }
     this.wasReady = ready
     // While a new level waits, the stand-ins improve only as the backdrop arrives.
     const key = fresh ? `${level} waiting ${this.backdrop.size}` : `${level} ${this.completions}`
@@ -500,40 +593,44 @@ export class Sky {
   }
 
   /**
-   * Draw tile (tx, ty) of `level` at `at` from the tiles of `from`, up to two levels away: the
-   * part of one coarser tile, or the grid of finer ones when all are in. Returns whether it drew.
+   * Draw tile (tx, ty) of `level` at `at` from the part of the tile `up` levels coarser that
+   * covers it. Returns whether it drew.
    */
-  private fromLevel(
+  private fromParent(ctx: Context, up: number, level: number, tx: number, ty: number, at: Region) {
+    const parent = this.standInTile(`${level + up}:${tx >> up}:${ty >> up}`)
+    if (!parent) return false
+    // Past seven levels the part is a fraction of one parent pixel: kept whole, it draws that pixel.
+    const part = SIZE / 2 ** up
+    const sx = (tx - ((tx >> up) << up)) * part
+    const sy = (ty - ((ty >> up) << up)) * part
+    ctx.drawImage(parent, sx, sy, part, part, at.x, at.y, at.width, at.height)
+    return true
+  }
+
+  /**
+   * Draw tile (tx, ty) of `level` at `at` from the grid of tiles `down` levels finer, when all of
+   * them are in. Returns whether it drew.
+   */
+  private fromChildren(
     ctx: Context,
-    from: number,
+    down: number,
     level: number,
     tx: number,
     ty: number,
     at: Region,
-  ): boolean {
-    const steps = Math.abs(from - level)
-    if (from < 0 || steps === 0 || steps > 2) return false
-    if (from > level) {
-      const parent = this.lookup(`${from}:${tx >> steps}:${ty >> steps}`)
-      if (!parent) return false
-      const part = SIZE >> steps
-      const sx = (tx - ((tx >> steps) << steps)) * part
-      const sy = (ty - ((ty >> steps) << steps)) * part
-      ctx.drawImage(parent, sx, sy, part, part, at.x, at.y, at.width, at.height)
-      return true
-    }
-    const side = 1 << steps
+  ) {
+    const side = 1 << down
     const children: ImageBitmap[] = []
     for (let n = 0; n < side * side; n++) {
-      const child = this.lookup(
-        `${from}:${tx * side + (n % side)}:${ty * side + Math.floor(n / side)}`,
+      const child = this.standInTile(
+        `${level - down}:${tx * side + (n % side)}:${ty * side + Math.floor(n / side)}`,
       )
       if (!child) return false
       children.push(child)
     }
+    const width = at.width / side
+    const height = at.height / side
     children.forEach((child, n) => {
-      const width = at.width / side
-      const height = at.height / side
       ctx.drawImage(
         child,
         at.x + (n % side) * width,
@@ -567,51 +664,30 @@ export class Sky {
   }
 
   /**
-   * Draw a tile not ready yet from what is: its four children when all are built, as just after
-   * zooming out, or else the part of the nearest coarser tile that covers it.
+   * Draw a tile not ready yet from what is: the level last shown, up to two levels away; the tile
+   * as drawn before the colour filter changed; its four children when all are in, as just after
+   * zooming out; or else the part of the nearest coarser tile that covers it.
    */
   private standIn(ctx: Context, level: number, tx: number, ty: number, at: Region) {
     // The level last shown stands in everywhere it can, so a level on its way shows as one
     // resolution rather than a patchwork of them.
-    if (this.fromLevel(ctx, this.shownLevel, level, tx, ty, at)) return
-    const { x, y, width, height } = at
-    if (level > 0) {
-      const children = [0, 1, 2, 3].map((n) =>
-        this.lookup(`${level - 1}:${tx * 2 + (n & 1)}:${ty * 2 + (n >> 1)}`),
-      )
-      if (children.every(Boolean)) {
-        children.forEach((child, n) => {
-          const column = n & 1
-          const row = n >> 1
-          if (child) {
-            ctx.drawImage(
-              child,
-              x + (column * width) / 2,
-              y + (row * height) / 2,
-              width / 2,
-              height / 2,
-            )
-          }
-        })
-        return
-      }
+    const gap = this.shownLevel - level
+    if (this.shownLevel >= 0 && gap !== 0 && Math.abs(gap) <= 2) {
+      const drew =
+        gap > 0
+          ? this.fromParent(ctx, gap, level, tx, ty, at)
+          : this.fromChildren(ctx, -gap, level, tx, ty, at)
+      if (drew) return
     }
-    for (let up = 1; level + up <= Math.max(BACKDROP, level + 3); up++) {
-      const parent = this.lookup(`${level + up}:${tx >> up}:${ty >> up}`)
-      if (!parent) continue
-      const part = SIZE >> up
-      ctx.drawImage(
-        parent,
-        (tx - ((tx >> up) << up)) * part,
-        (ty - ((ty >> up) << up)) * part,
-        part,
-        part,
-        x,
-        y,
-        width,
-        height,
-      )
+    const key = `${level}:${tx}:${ty}`
+    const before = this.stale.get(key) ?? this.backdrop.get(key)
+    if (before) {
+      ctx.drawImage(before, at.x, at.y, at.width, at.height)
       return
+    }
+    if (level > 0 && this.fromChildren(ctx, 1, level, tx, ty, at)) return
+    for (let up = 1; level + up <= Math.max(BACKDROP, level + 3); up++) {
+      if (this.fromParent(ctx, up, level, tx, ty, at)) return
     }
   }
 
@@ -694,6 +770,8 @@ function snap(ratio: number, x: number, y: number, size: number): Region {
 /** One tile's weighted colour sums, reused by every build so building never churns memory. */
 const SUMS = new Float64Array(SIZE * SIZE * 4)
 const cleared = () => SUMS.fill(0)
+/** The sums of the tile built across frames, apart, since other builds run between its steps. */
+const BUILDING = new Float64Array(SIZE * SIZE * 4)
 
 /**
  * The dither's threshold at a tile pixel: noise rather than an ordered pattern, since a far tile

@@ -944,16 +944,18 @@ function nebulaGlow(
 /**
  * Deep space's share of a tile at `level`: background stars always star by star; galaxies star by
  * star up to `EXACT_LEVELS` and from their formulas above; nebulae cell by cell at level 0 and
- * from their intensity above. Star cells weigh `starWeight`, nebula cells 1.
+ * from their intensity above. Star cells weigh `starWeight`, nebula cells 1. It yields after
+ * each step of a millisecond or so, so a tile can be built across frames; run it to the end to
+ * build one at once.
  */
-export function deepTile(
+export function* deepTile(
   level: number,
   tx: number,
   ty: number,
   starWeight: number,
   visible: (colour: string) => boolean,
   sink: Sink,
-): void {
+): Generator<void, void> {
   const per = 1 << level
   const span = CHUNK * per
   const left = tx * span
@@ -969,18 +971,25 @@ export function deepTile(
   const cy1 = Math.min(bottom, UNIVERSE.y + UNIVERSE.h) / CHUNK
   for (let cy = cy0; cy < cy1; cy++) {
     for (let cx = cx0; cx < cx1; cx++) backgroundStars(cx, cy, emit)
+    yield
   }
   const galaxies = GALAXIES.filter((g) => overlaps(g, left, top, right, bottom))
   if (galaxies.length > 0 && level <= EXACT_LEVELS) {
     for (let cy = top / CHUNK; cy < bottom / CHUNK; cy++) {
-      for (let cx = left / CHUNK; cx < right / CHUNK; cx++) galaxyStars(cx, cy, galaxies, emit)
+      for (let cx = left / CHUNK; cx < right / CHUNK; cx++) {
+        galaxyStars(cx, cy, galaxies, emit)
+        yield
+      }
     }
   } else if (galaxies.length > 0) {
+    // One step: it fills shared buffers, which another tile's build must not meet half full.
     galaxyGlow(level, tx, ty, galaxies, populationStats(visible), starWeight, sink)
+    yield
   }
   for (const n of NEBULAE) {
     if (!overlaps(n, left, top, right, bottom)) continue
     if (level === 0) nebulaCells(n, left, top, right, bottom, sink)
     else nebulaGlow(n, level, left, top, visible, sink)
+    yield
   }
 }
