@@ -77,8 +77,12 @@ function fillSquares(
  * its cell, and grown by `grow` CSS pixels for the outline. Rendered at device resolution once per
  * look and kept until the look changes.
  */
+/**
+ * Stamps by look, colour and outline growth, least recently used first. Zooming changes the cell
+ * size every step, so stamps for recent sizes stay until this many have been made.
+ */
+const MAX_STAMPS = 1024
 const stamps = new Map<string, ImageBitmap>()
-let stampLook = ''
 
 function stamp(cs: number, appearance: Appearance, colour: string, grow: number) {
   const ratio = globalThis.devicePixelRatio || 1
@@ -91,14 +95,20 @@ function stamp(cs: number, appearance: Appearance, colour: string, grow: number)
     appearance.translateX,
     appearance.translateY,
   ].join()
-  if (look !== stampLook) {
-    for (const bitmap of stamps.values()) bitmap.close()
-    stamps.clear()
-    stampLook = look
-  }
-  const key = `${colour} ${grow}`
+  const key = `${look} ${colour} ${grow}`
   const cached = stamps.get(key)
-  if (cached) return cached
+  if (cached) {
+    stamps.delete(key)
+    stamps.set(key, cached)
+    return cached
+  }
+  if (stamps.size >= MAX_STAMPS) {
+    const oldest = stamps.keys().next().value
+    if (oldest !== undefined) {
+      stamps.get(oldest)?.close()
+      stamps.delete(oldest)
+    }
+  }
   const outer = cs + grow * 2
   const image = new OffscreenCanvas(
     Math.max(1, Math.ceil(outer * ratio)),
