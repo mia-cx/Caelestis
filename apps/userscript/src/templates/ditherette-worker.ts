@@ -1,14 +1,14 @@
 import type { DitheretteEngine, DitheretteTemplateRecipe } from '@caelestis/shared'
-import type { Samples } from '@caelestis/ui/studio'
-import type { Curve, Progress, Rgba8Image } from 'ditherette'
-import { errorText } from '../error-text.js'
 import {
   analysePaletteFit,
   applyRecipeEffects,
   type FitAnalysis,
   processDitherette,
   processors,
-} from './ditherette-process.js'
+} from '@caelestis/ui/ditherette'
+import type { Samples } from '@caelestis/ui/studio'
+import type { Curve, Progress, Rgba8Image } from 'ditherette'
+import { errorText } from '../error-text.js'
 import { sampleRgba } from './scope-samples.js'
 
 /**

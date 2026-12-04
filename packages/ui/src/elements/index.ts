@@ -7,14 +7,17 @@ import OverlayControlsElement from './OverlayControls.element.svelte'
 import PainterMenuElement from './PainterMenu.element.svelte'
 import PaletteProgressElement from './PaletteProgress.element.svelte'
 import PanelElement from './Panel.element.svelte'
+import PixelPresetElement from './PixelPreset.element.svelte'
 import RailControlElement from './RailControl.element.svelte'
 import type { CaelestisElement, CaelestisIntent, CaelestisTag } from './registry.js'
 import ServerDetailsElement from './ServerDetails.element.svelte'
 import ShortcutHelpElement from './ShortcutHelp.element.svelte'
+import StudioPanelsElement from './StudioPanels.element.svelte'
 import TagManagerElement from './TagManager.element.svelte'
 import TemplateStudioElement from './TemplateStudio.element.svelte'
 
 export type * from '../appearance/model.js'
+export * from '../appearance/values.js'
 export type * from '../backfill/model.js'
 export type * from '../capture/model.js'
 export type * from '../claim/model.js'
@@ -53,9 +56,11 @@ const ELEMENTS: Readonly<Record<CaelestisTag, { readonly element?: typeof HTMLEl
   'caelestis-painter-menu': PainterMenuElement,
   'caelestis-palette-progress': PaletteProgressElement,
   'caelestis-panel': PanelElement,
+  'caelestis-pixel-preset': PixelPresetElement,
   'caelestis-rail-control': RailControlElement,
   'caelestis-server-details': ServerDetailsElement,
   'caelestis-shortcut-help': ShortcutHelpElement,
+  'caelestis-studio-panels': StudioPanelsElement,
   'caelestis-tag-manager': TagManagerElement,
   'caelestis-template-studio': TemplateStudioElement,
 }

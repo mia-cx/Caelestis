@@ -26,7 +26,8 @@ import {
   tileImagePath,
   uuidV7,
 } from '@caelestis/shared'
-import { LIVE_PATH, READ_PROXY, STORAGE_KEYS } from '../deployment.js'
+import { READ_PROXY_PATH } from '../base-path.js'
+import { LIVE_PATH, STORAGE_KEYS } from '../deployment.js'
 import { sanitizeServerInfo } from '../server-info.js'
 import { frontendClientAccept } from './client-metrics.js'
 
@@ -77,7 +78,7 @@ export const readToken = (): string | null => storedConnection().token
 export const serverAssetUrl = (kind: ServerAssetKind, asset: ServerAsset): string => {
   const path = `${apiVersionPath()}${serverAssetPath(kind, asset)}`
   return typeof window === 'undefined' || usesServerReadProxy()
-    ? `${READ_PROXY}${path}`
+    ? `${READ_PROXY_PATH}${path}`
     : `${readServerUrl()}${path}`
 }
 
@@ -100,7 +101,7 @@ export const writeConnection = (url: string, token: string | null): void => {
 export const openLiveSocket = (season: number, admin: boolean): WebSocket => {
   const proxy = usesServerReadProxy()
   const endpoint = new URL(
-    `${proxy ? READ_PROXY : readServerUrl()}${apiVersionPath()}${LIVE_PATH}`,
+    `${proxy ? READ_PROXY_PATH : readServerUrl()}${apiVersionPath()}${LIVE_PATH}`,
     window.location.href,
   )
   endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -167,7 +168,7 @@ const request = async (
     reconciles ? frontendClientAccept('recovery', 'connect') : frontendClientAccept(),
   )
   if (token !== null) headers.set('authorization', `Bearer ${token}`)
-  const endpoint = `${proxy ? READ_PROXY : readServerUrl()}${versionPath}${path}`
+  const endpoint = `${proxy ? READ_PROXY_PATH : readServerUrl()}${versionPath}${path}`
   const response = await fetchWithTransientRetry(endpoint, { ...init, headers })
   if (!response.ok) {
     let message = response.statusText

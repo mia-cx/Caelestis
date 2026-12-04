@@ -8,6 +8,7 @@
   import { resolveProgressWindows } from '#lib/progress-window.js'
   import { pageTitle } from '#lib/server-info.js'
   import { useApp } from '#lib/state/app.svelte.js'
+  import { resolve } from '$app/paths'
   import { TimelapsePlayer } from '#lib/timelapse-player.svelte.js'
 
   /** The page for one artwork or one folder: progress, timelapse, stats and colours of a scope. */
@@ -72,16 +73,16 @@
 {:else if scope === null}
   <div class="rounded-2xl border-[1.5px] border-dashed border-base-300 p-10 text-center text-base-content/60">
     {@render notFound()}
-    <a href="/" class="btn btn-sm mt-4">Back to all templates</a>
+    <a href={resolve('/')} class="btn btn-sm mt-4">Back to all templates</a>
   </div>
 {:else}
   {@const { progress } = scope}
   <div class="flex flex-col gap-4">
     <nav class="flex flex-wrap gap-x-1 text-sm text-base-content/60" aria-label="breadcrumb">
-      <a href="/" class="link link-hover">All templates</a>
+      <a href={resolve('/')} class="link link-hover">All templates</a>
       {#each scope.ancestors as ancestor (ancestor.id)}
         <span aria-hidden="true">/</span>
-        <a href="/folder/{ancestor.id}" class="link link-hover">{ancestor.name}</a>
+        <a href={resolve('/folder/[id]', { id: ancestor.id })} class="link link-hover">{ancestor.name}</a>
       {/each}
       <span aria-hidden="true">/</span>
       <span>{scope.title}</span>

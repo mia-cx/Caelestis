@@ -11,7 +11,7 @@ export default defineConfig({
       site: {
         title: 'Caelestis',
         description: 'Image templates and painting tools for Wplace.',
-        url: 'https://docs.caelest.is',
+        url: 'https://caelest.is/docs',
       },
     },
     {

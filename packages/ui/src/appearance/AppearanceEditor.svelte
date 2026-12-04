@@ -9,6 +9,7 @@
   import type { IconName } from '../foundations/icons.svelte.js'
   import type { Snippet } from 'svelte'
   import ColourInput from './ColourInput.svelte'
+  import PixelPreset from './PixelPreset.svelte'
   import type {
     AppearanceEditorIntent,
     AppearanceEditorModel,
@@ -88,9 +89,7 @@
       {#snippet children()}
         <div class="presets" role="group" aria-label="Pixel style">
           {#each model.pixelPresets as preset (preset.id)}
-            <button class="pixel-preset caelestis-bevel" type="button" class:active={preset.active} disabled={preset.disabled} aria-pressed={preset.active} aria-label={preset.label} title={preset.label} onclick={() => emit({ type: 'pixel-preset', id: preset.id })}>
-              <span class={`preset-icon ${preset.id}`} aria-hidden="true"></span>
-            </button>
+            <PixelPreset {preset} onclick={() => emit({ type: 'pixel-preset', id: preset.id })} />
           {/each}
         </div>
       {/snippet}
@@ -116,6 +115,7 @@
     </SettingRow>
     <div class:disabled={!model.values.markMismatch} class="nested">
       {@render nestedSlider('markerSize', 1)}
+      {@render nestedSlider('markerThickness', 1)}
       <SettingRow label="Colour" {compact} depth={1}>
         {#snippet children()}
           <ColourInput label="Marker colour" value={model.values.markerColour} disabled={!model.values.markMismatch} onPreview={(value) => emit({ type: 'preview-colour', key: 'markerColour', value })} onCommit={(value) => emit({ type: 'commit-colour', key: 'markerColour', value })} onOpenChange={pickerChange} />
@@ -152,6 +152,7 @@
     </SettingRow>
     <div class:disabled={!model.values.markSelectedColour} class="nested">
       {@render nestedSlider('selectedMarkerSize', 1)}
+      {@render nestedSlider('selectedMarkerThickness', 1)}
       <SettingRow label="Colour" {compact} depth={1}>
         {#snippet children()}
           <ColourInput label="Selected colour marker colour" value={model.values.selectedMarkerColour} disabled={!model.values.markSelectedColour} onPreview={(value) => emit({ type: 'preview-colour', key: 'selectedMarkerColour', value })} onCommit={(value) => emit({ type: 'commit-colour', key: 'selectedMarkerColour', value })} onOpenChange={pickerChange} />
@@ -224,17 +225,11 @@
   .compact .sliders, .compact .marker-settings { padding-inline: 0.25rem; }
   .disabled { opacity: 0.45; }
   .presets, .same-colour, .colour-toolbar { display: flex; align-items: center; gap: 0.25rem; }
-  .pixel-preset, .choice { --button-colour: var(--caelestis-raised-surface); display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; border: var(--caelestis-border-width) solid color-mix(in oklab, var(--button-colour), #000 calc(var(--caelestis-depth) * 5%)); outline-color: var(--button-colour); background: var(--button-colour); color: var(--caelestis-text); box-shadow: 0 0.5px 0 0.5px oklch(100% 0 0 / calc(var(--caelestis-depth) * 6%)) inset, 0 3px 2px -2px color-mix(in oklab, var(--button-colour) calc(var(--caelestis-depth) * 30%), transparent); font: 600 0.75rem/1 var(--caelestis-font); cursor: pointer; }
-  .pixel-preset { inline-size: 2rem; block-size: 2rem; padding: 0; border-radius: var(--caelestis-pill-radius); }
+  .choice { --button-colour: var(--caelestis-raised-surface); display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; border: var(--caelestis-border-width) solid color-mix(in oklab, var(--button-colour), #000 calc(var(--caelestis-depth) * 5%)); outline-color: var(--button-colour); background: var(--button-colour); color: var(--caelestis-text); box-shadow: 0 0.5px 0 0.5px oklch(100% 0 0 / calc(var(--caelestis-depth) * 6%)) inset, 0 3px 2px -2px color-mix(in oklab, var(--button-colour) calc(var(--caelestis-depth) * 30%), transparent); font: 600 0.75rem/1 var(--caelestis-font); cursor: pointer; }
   .choice { block-size: 1.5rem; padding-inline: 0.5rem; border-radius: var(--caelestis-radius); font-size: 0.6875rem; }
   .only-selected { inline-size: 1.5rem; padding-inline: 0; }
-  .pixel-preset.active { --button-colour: color-mix(in oklab, var(--caelestis-raised-surface) 95%, #000); box-shadow: none; }
   .choice.active { --button-colour: var(--caelestis-primary); color: var(--caelestis-primary-content); box-shadow: none; }
-  @media (hover: hover) { .pixel-preset:hover, .choice:hover { --button-colour: color-mix(in oklab, var(--button-colour), #000 7%); } }
-  .preset-icon { display: block; position: relative; inline-size: 1rem; block-size: 1rem; box-sizing: border-box; overflow: hidden; border: 1.5px solid currentColor; }
-  .preset-icon.small::after { content: ''; position: absolute; display: block; inset: 0.21875rem; background: currentColor; }
-  .preset-icon.full { background: currentColor; }
-  .preset-icon.corner { background: currentColor; clip-path: polygon(0 0, 100% 0, 0 100%); }
+  @media (hover: hover) { .choice:hover { --button-colour: color-mix(in oklab, var(--button-colour), #000 7%); } }
   .colour-toolbar { flex-wrap: wrap; justify-content: space-between; padding: 0 var(--caelestis-content-inset, 1rem) 0.5rem; }
   .compact .colour-toolbar { padding-inline: 0; }
   .swatches { container-type: inline-size; padding: 0 var(--caelestis-content-inset, 1rem); }

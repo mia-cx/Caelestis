@@ -20,11 +20,11 @@ Its web dashboard shows templates, contributions, and timelapses outside Wplace.
 
 Other browsers can run the [Caelestis userscript](https://github.com/mia-cx/Caelestis/releases/latest/download/caelestis.user.js) in a userscript manager.
 
-Open Wplace and click the Caelestis moon. If you already use the userscript, leave it enabled when you install the extension so your settings transfer. Follow the [installation guide](https://docs.caelest.is/start-here/install/) or [place your first template](https://docs.caelest.is/start-here/getting-started/).
+Open Wplace and click the Caelestis moon. If you already use the userscript, leave it enabled when you install the extension so your settings transfer. Follow the [installation guide](https://caelest.is/docs/start-here/install/) or [place your first template](https://caelest.is/docs/start-here/getting-started/).
 
 ## Templates
 
-Use the [template studio](https://docs.caelest.is/use-caelestis/template-studio/) to crop, scale and dither an image with Wplace colours. On the world map you can also import Blue Marble and native `.wplace` files at their saved positions. Work on an alliance HQ, avatar or banner inside its editor.
+Use the [template studio](https://caelest.is/docs/use-caelestis/template-studio/) to crop, scale and dither an image with Wplace colours. On the world map you can also import Blue Marble and native `.wplace` files at their saved positions. Work on an alliance HQ, avatar or banner inside its editor.
 
 Organise artwork with folders, tags and filters. Export the artwork as PNG or keep its placement in a `.wplace` file. Back up local templates before clearing Wplace's site data.
 
@@ -53,25 +53,25 @@ The dashboard shows recorded progress, painting pace, contributions, and timelap
 ## Run your own server
 
 The backend stores shared artwork and progress. The frontend serves the dashboard.
-Run both with [Docker](https://docs.caelest.is/run-a-server/run-with-docker/)
-or [Cloudflare](https://docs.caelest.is/run-a-server/deploy-on-cloudflare/).
+Run both with [Docker](https://caelest.is/docs/run-a-server/run-with-docker/)
+or [Cloudflare](https://caelest.is/docs/run-a-server/deploy-on-cloudflare/).
 
-Docker uses SQLite and filesystem storage by default. The [self-hosting guides](https://docs.caelest.is/run-a-server/self-hosting/)
+Docker uses SQLite and filesystem storage by default. The [self-hosting guides](https://caelest.is/docs/run-a-server/self-hosting/)
 also cover PostgreSQL, MariaDB, CNPG, S3, and Kubernetes.
 
 ## Guides
 
 | Task | Guide |
 | --- | --- |
-| Import and organise artwork | [Templates](https://docs.caelest.is/use-caelestis/templates/) |
-| Adjust pixels, outlines, and markers | [Overlay and painting](https://docs.caelest.is/use-caelestis/overlay-and-painting/) |
-| Join a group's server | [Connect to a server](https://docs.caelest.is/start-here/connect-to-a-server/) |
-| Change sharing or keyboard bindings | [Settings and shortcuts](https://docs.caelest.is/use-caelestis/settings-and-shortcuts/) |
-| Fix a problem | [Troubleshooting](https://docs.caelest.is/use-caelestis/troubleshooting/) |
+| Import and organise artwork | [Templates](https://caelest.is/docs/use-caelestis/templates/) |
+| Adjust pixels, outlines, and markers | [Overlay and painting](https://caelest.is/docs/use-caelestis/overlay-and-painting/) |
+| Join a group's server | [Connect to a server](https://caelest.is/docs/start-here/connect-to-a-server/) |
+| Change sharing or keyboard bindings | [Settings and shortcuts](https://caelest.is/docs/use-caelestis/settings-and-shortcuts/) |
+| Fix a problem | [Troubleshooting](https://caelest.is/docs/use-caelestis/troubleshooting/) |
 
 ## Project links
 
-- [Documentation](https://docs.caelest.is/)
+- [Documentation](https://caelest.is/docs/)
 - [Dashboard](https://caelest.is)
 - [Releases](https://github.com/mia-cx/Caelestis/releases)
 - [The Quilt Discord](https://discord.gg/b7gQFHhQkk)

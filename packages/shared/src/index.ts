@@ -16,6 +16,7 @@ export * from './live.js'
 export * from './live-paint.js'
 export * from './manifest.js'
 export * from './mismatch-mask.js'
+export * from './motion.js'
 export * from './numbers.js'
 export {
   PALETTE_RGB,

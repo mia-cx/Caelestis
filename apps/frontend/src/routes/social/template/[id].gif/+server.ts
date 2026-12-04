@@ -1,6 +1,7 @@
 import { API_VERSION_PATH, type Manifest } from '@caelestis/shared'
 import { DEFAULT_SOCIAL_IMAGE, socialImageKey } from '@caelestis/social'
 import type { ObjectInfo } from '@caelestis/storage'
+import { BASE_PATH } from '#lib/base-path.js'
 import { readBackendJson } from '#lib/server/backend.js'
 import { ensureSocialImage } from '#lib/server/social-images.js'
 import type { RequestHandler } from './$types'
@@ -25,7 +26,7 @@ const serve: RequestHandler = async (event) => {
     const fallback = () =>
       new Response(null, {
         status: 302,
-        headers: { location: DEFAULT_SOCIAL_IMAGE, 'cache-control': 'no-store' },
+        headers: { location: `${BASE_PATH}${DEFAULT_SOCIAL_IMAGE}`, 'cache-control': 'no-store' },
       })
     const images = event.locals.objectStorage
     const image = await ensureSocialImage(event, manifest.season, template)

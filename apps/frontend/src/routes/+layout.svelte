@@ -7,6 +7,7 @@ useIconSet('pixel')
 
 <script lang="ts">
 import { Icon, MenuStyles, ThemeDefaults } from '@caelestis/ui'
+import { resolve } from '$app/paths'
 import { page } from '$app/state'
 import { onMount, untrack } from 'svelte'
 import {
@@ -89,7 +90,7 @@ const toggleTheme = (): void => {
 <div class="flex min-h-dvh flex-col">
   <header class="sticky top-0 z-20 border-b-[1.5px] border-base-300 bg-base-100">
     <div class="container mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4">
-      <a href="/" class="flex min-w-0 items-center gap-2" aria-label={`${logoText} home`}>
+      <a href={resolve('/')} class="flex min-w-0 items-center gap-2" aria-label={`${logoText} home`}>
         {#if logoSrc !== null}
           <img
             src={logoSrc}
@@ -154,7 +155,7 @@ const toggleTheme = (): void => {
           <button class="link link-hover" onclick={() => (connectOpen = true)}>access token</button>
         {/if}
         {#if app.isAdmin}
-          <a href="/admin/accounts" class="link link-hover">linked accounts</a>
+          <a href={resolve('/admin/accounts')} class="link link-hover">linked accounts</a>
         {/if}
         <a href={REPO_URL} target="_blank" rel="noreferrer" class="link link-hover">source on GitHub</a>
       </span>

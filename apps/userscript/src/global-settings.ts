@@ -1,4 +1,4 @@
-import { resolveShortcutBindings } from '@caelestis/shared'
+import { currentShortcutPlatform, resolveShortcutBindings } from '@caelestis/shared'
 import type { GlobalSettingsIntent } from '@caelestis/ui/elements'
 import {
   isEnabled as isDebugEnabled,
@@ -16,7 +16,7 @@ import {
   storeGlobalSetting,
   storeSimulatedInput,
 } from './settings.js'
-import { activeShortcutBindings, currentShortcutPlatform } from './shortcuts.js'
+import { activeShortcutBindings } from './shortcuts.js'
 import {
   isWplacePatch,
   setWplaceOption,

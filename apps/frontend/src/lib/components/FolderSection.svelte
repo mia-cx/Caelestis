@@ -3,6 +3,7 @@ import type { TreeFolder } from '@caelestis/shared'
 import { Icon, ProgressMeter } from '@caelestis/ui'
 import FolderSection from '#lib/components/FolderSection.svelte'
 import TemplateCard from '#lib/components/TemplateCard.svelte'
+import { resolve } from '$app/paths'
 import { Collapsible } from 'bits-ui'
 
 let { folder, depth = 0 }: { folder: TreeFolder; depth?: number } = $props()
@@ -22,7 +23,7 @@ let open = $state(depth < 2)
         <Icon name="chevronRight" class="size-4.5 text-base-content/50 transition-transform {open ? 'rotate-90' : ''}" />
       </Collapsible.Trigger>
       <a
-        href="/folder/{folder.node.id}"
+        href={resolve('/folder/[id]', { id: folder.node.id })}
         class="flex min-w-0 flex-1 items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
         title="Stats and charts for {folder.node.name}"
       >

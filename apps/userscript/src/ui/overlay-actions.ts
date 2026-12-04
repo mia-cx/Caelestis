@@ -717,6 +717,7 @@ export const menuSignature = (template: PlacedTemplate): string => {
     appearance.unpaintedLimit,
     appearance.markerColour,
     appearance.markerSize,
+    appearance.markerThickness,
     appearance.dimOthers,
     appearance.otherOpacity,
     appearance.otherColour,

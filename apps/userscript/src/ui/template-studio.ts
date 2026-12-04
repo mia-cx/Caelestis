@@ -15,14 +15,19 @@ import {
 } from '@caelestis/shared'
 import type { CaelestisElement } from '@caelestis/ui/elements'
 import { cancelSurfaceClose, closeSurface, openSurface } from '@caelestis/ui/motion'
-import type {
-  EffectLayer,
-  Samples,
-  ScopeStage,
-  StudioPaletteScope,
-  StudioRect,
-  TemplateStudioIntent,
-  TemplateStudioModel,
+import {
+  cropRgba,
+  DEFAULT_STUDIO_SETTINGS,
+  EditHistory,
+  type EffectLayer,
+  type Samples,
+  type ScopeStage,
+  type StudioPaletteScope,
+  type StudioRect,
+  type StudioSettings,
+  studioRecipe,
+  type TemplateStudioIntent,
+  type TemplateStudioModel,
 } from '@caelestis/ui/studio'
 import type { Curve, Effect, PaletteFitEffect } from 'ditherette'
 import { activeAllianceDialog } from '../alliance-editor-dom.js'
@@ -44,18 +49,13 @@ import {
   syncDraftPlacement,
 } from '../templates/move.js'
 import { navigateTo } from '../templates/navigate.js'
-import { cropRgba, sampleArtwork, sampleRgba } from '../templates/scope-samples.js'
+import { sampleArtwork, sampleRgba } from '../templates/scope-samples.js'
 import {
   type StudioFrameHandlers,
   type StudioFrameView,
   showStudioFrame,
   studioFrameExtent,
 } from '../templates/studio-frame.js'
-import {
-  DEFAULT_STUDIO_SETTINGS,
-  type StudioSettings,
-  studioRecipe,
-} from '../templates/studio-recipe.js'
 import type { ImportedTemplate } from '../templates/template-record.js'
 import { MAX_IMAGE_BYTES, MAX_TEMPLATE_NAME_LENGTH } from '../templates/template-record.js'
 import { loadAccount, ownedColours } from '../wplace-account.js'
@@ -197,12 +197,6 @@ const EDITS = new Set<TemplateStudioIntent['type']>([
   'origin',
   'centre',
 ])
-/** Edits of one kind closer together than this, like a slider or placement drag, undo as one. */
-const EDIT_BURST_MS = 600
-const MAX_HISTORY = 100
-let undoStack: readonly Edit[] = []
-let redoStack: readonly Edit[] = []
-let lastEdit = { kind: '', at: 0 }
 
 function initialSettings(): StudioSettings {
   return {
@@ -301,7 +295,7 @@ export const templateStudioModel = (): TemplateStudioModel => ({
   scopes: { stages: scopeStages, samples: scopeSamples, pending: scopesPending },
   engine,
   processing,
-  history: { undo: undoStack.length > 0, redo: redoStack.length > 0 },
+  history: { undo: history.canUndo, redo: history.canRedo },
   pending,
   ...(message === undefined ? {} : { message }),
   layout: getState().studioLayout,
@@ -599,7 +593,7 @@ const loadSource = async (
     processed = null
     loadingSource = false
     // Earlier edits belong to the earlier image.
-    forgetHistory()
+    history.forget()
     await process()
   } catch (error) {
     if (ticket !== sourceTicket) return
@@ -965,36 +959,16 @@ const sameEdit = (left: Edit, right: Edit): boolean =>
       : left[key] === right[key],
   )
 
-/** Remember the settings from `before` an edit of `kind`. A burst of one kind is one step. */
-const remember = (kind: string, before: Edit): void => {
-  if (sameEdit(before, currentEdit())) return
-  const now = performance.now()
-  const burst = kind === lastEdit.kind && now - lastEdit.at < EDIT_BURST_MS
-  lastEdit = { kind, at: now }
-  redoStack = []
-  if (!burst) undoStack = [...undoStack, before].slice(-MAX_HISTORY)
-}
+const history = new EditHistory<Edit>(sameEdit)
 
-const forgetHistory = (): void => {
-  undoStack = []
-  redoStack = []
-  lastEdit = { kind: '', at: 0 }
-}
+/** Remember the settings from `before` an edit of `kind`. A burst of one kind is one step. */
+const remember = (kind: string, before: Edit): void => history.remember(kind, before, currentEdit())
 
 /** Step back, or forward again, one edit. */
 const travel = (direction: 'undo' | 'redo'): void => {
-  const edit = (direction === 'undo' ? undoStack : redoStack).at(-1)
-  if (edit === undefined) return
   const here = currentEdit()
-  if (direction === 'undo') {
-    undoStack = undoStack.slice(0, -1)
-    redoStack = [...redoStack, here]
-  } else {
-    redoStack = redoStack.slice(0, -1)
-    undoStack = [...undoStack, here]
-  }
-  // The next edit starts its own step rather than joining the one just undone.
-  lastEdit = { kind: '', at: 0 }
+  const edit = history.travel(direction, here)
+  if (edit === undefined) return
   name = edit.name
   crop = edit.crop
   settings = edit.settings
@@ -1237,7 +1211,7 @@ const reset = (): void => {
   scopesPending = false
   pending = false
   message = undefined
-  forgetHistory()
+  history.forget()
 }
 
 /** Discard the draft and every setting. Nothing was written, so nothing is undone. */

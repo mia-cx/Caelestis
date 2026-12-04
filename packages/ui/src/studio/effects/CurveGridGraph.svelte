@@ -120,6 +120,7 @@
   onpointermove={drag}
   onpointerup={() => (dragging = undefined)}
   onpointercancel={() => (dragging = undefined)}
+  onlostpointercapture={() => (dragging = undefined)}
   ondblclick={addColumn}
 >
   {#each grid.columns as c (c)}

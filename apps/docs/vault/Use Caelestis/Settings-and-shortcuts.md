@@ -14,7 +14,7 @@ Each server has an address and can have its own access token. Expand its entry t
 
 [Connect to a server](Connect-to-a-server) walks through adding an address and token. **Disconnect** removes this browser's connection.
 
-An administrator connection also shows [access-token management](Authentication-and-tokens#create-a-token). For details on what each connection sends, read the [privacy policy](Privacy).
+An administrator connection also shows [access-token management](Authentication-and-tokens#create-a-token). For details on what each connection sends, read the [privacy policy](https://caelest.is/legal/privacy/).
 
 ## Painting
 

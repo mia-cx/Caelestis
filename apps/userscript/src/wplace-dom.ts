@@ -1,9 +1,4 @@
-import {
-  KEY_CAPTURE_ATTRIBUTE,
-  PALETTE_RGB,
-  PALETTE_SIZE,
-  TRANSPARENT_INDEX,
-} from '@caelestis/shared'
+import { PALETTE_RGB, PALETTE_SIZE, TRANSPARENT_INDEX } from '@caelestis/shared'
 import {
   findWplaceLabelled,
   hasWplaceLabel,
@@ -310,16 +305,6 @@ const isActiveControl = (button: Element): boolean =>
 /** The tool's button while that Wplace tool is active, else null. */
 export const activeNativeTool = (tool: NativeTool): HTMLButtonElement | null =>
   nativeToolButtons(tool).find(isActiveControl) ?? null
-
-/**
- * Text fields, where Space types instead of painting (Wplace's paint hold skips the same ones),
- * and our settings control while it records a chord.
- */
-const TEXT_FIELD = `input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [${KEY_CAPTURE_ATTRIBUTE}]`
-
-/** Whether a key event belongs to a text field rather than to shortcuts or painting. */
-export const typingInTextField = (event: Event): boolean =>
-  event.composedPath().some((target) => target instanceof Element && target.matches(TEXT_FIELD))
 
 /** Whether an element is Caelestis chrome: inside our rail, a panel, or any of our custom elements. */
 export const isCaelestis = (element: Element): boolean => {

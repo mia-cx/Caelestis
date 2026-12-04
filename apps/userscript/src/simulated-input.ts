@@ -2,12 +2,13 @@ import {
   SIMULATED_INPUT,
   type SimulatedInput,
   simulatedInputOn,
+  typingInTextField,
   WORLD_PIXELS,
 } from '@caelestis/shared'
 import { activeAllianceEditorStage } from './alliance-editor-dom.js'
 import { pageWindow } from './page-world.js'
 import { getState } from './settings.js'
-import { typingInTextField, worldPaintMounted } from './wplace-dom.js'
+import { worldPaintMounted } from './wplace-dom.js'
 
 /**
  * Input Caelestis simulates on Wplace's controls: whether a feature may, the events it dispatches,

@@ -2,6 +2,7 @@
 import { formatCount, formatPixels, type TreeTemplate } from '@caelestis/shared'
 import { ProgressMeter, TemplateState } from '@caelestis/ui'
 import TemplateCanvas from '#lib/components/TemplateCanvas.svelte'
+import { resolve } from '$app/paths'
 
 let { entry }: { entry: TreeTemplate } = $props()
 
@@ -9,7 +10,7 @@ const { template } = $derived(entry)
 </script>
 
 <a
-  href="/artwork/{template.id}"
+  href={resolve('/artwork/[id]', { id: template.id })}
   class="group flex flex-col overflow-hidden pixel-card bg-base-100 focus-visible:outline-2 focus-visible:outline-primary"
 >
   <div class="flex h-44 justify-center overflow-hidden border-b-[1.5px] border-base-300">

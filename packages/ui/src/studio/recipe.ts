@@ -1,13 +1,8 @@
 import { PALETTE_RGB } from '@caelestis/shared'
-import type {
-  AlphaMode,
-  ColorSpaceId,
-  DitherId,
-  ResizeAnchor,
-  ResizeId,
-  StudioDither,
-} from '@caelestis/ui/studio'
 import type { Field, Matching, Placement, RecipeV2, WorkingSpace } from 'ditherette'
+import type { ResizeAnchor } from './ditherette.js'
+import type { StudioDither } from './model.js'
+import type { AlphaMode, ColorSpaceId, DitherId, ResizeId } from './options.js'
 
 /**
  * The template studio's settings, as Ditherette web keeps them, and the Ditherette recipe they

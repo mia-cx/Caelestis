@@ -1,4 +1,5 @@
 import {
+  currentShortcutPlatform,
   type KeyBinding,
   keyBindingReleasedBy,
   SHORTCUTS,
@@ -14,7 +15,7 @@ import { requestMapFrame } from './map-view.js'
 import { setOverlayPeekActive } from './overlay-peek.js'
 import { cycleFocusedColour, navigateFocusedSelectedColour } from './palette-navigation.js'
 import { getState, onlySelectedColourFor, setOnlySelectedColourFor, setState } from './settings.js'
-import { activeShortcutBindings, currentShortcutPlatform, shortcutFor } from './shortcuts.js'
+import { activeShortcutBindings, shortcutFor } from './shortcuts.js'
 import { isForwardedEvent, simulatedInputAllowed } from './simulated-input.js'
 import { ownsGroup } from './templates/catalog.js'
 import { isMoving } from './templates/move.js'

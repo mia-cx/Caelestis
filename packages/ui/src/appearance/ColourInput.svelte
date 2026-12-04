@@ -87,8 +87,11 @@
     const gap = 4
     const below = at.bottom + gap
     const top = below + size.height > window.innerHeight - edge ? at.top - size.height - gap : below
-    popover.style.top = `${clamp(top, edge, Math.max(edge, window.innerHeight - size.height - edge))}px`
-    popover.style.left = `${clamp(at.right - size.width, edge, window.innerWidth - size.width - edge)}px`
+    // Measured in viewport pixels, but a host may scale the menu with CSS `zoom`, which scales the
+    // fixed offsets too, so they are divided back by it.
+    const zoom = popover.currentCSSZoom || 1
+    popover.style.top = `${clamp(top, edge, Math.max(edge, window.innerHeight - size.height - edge)) / zoom}px`
+    popover.style.left = `${clamp(at.right - size.width, edge, window.innerWidth - size.width - edge) / zoom}px`
   }
 
   const show = async (): Promise<void> => {

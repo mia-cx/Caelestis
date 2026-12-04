@@ -1,0 +1,29 @@
+name = "caelestis-web"
+account_id = "492214885e7a580ccc1d141dfdb4dc5f"
+compatibility_date = "2026-08-25"
+workers_dev = false
+preview_urls = false
+main = "src/worker.ts"
+
+# The product site. The dashboard (caelest.is/frontend*), docs (caelest.is/docs*) and backend
+# (caelest.is/backend*) are zone routes, which run before this custom domain.
+[[routes]]
+pattern = "caelest.is"
+custom_domain = true
+
+[[routes]]
+pattern = "www.caelest.is"
+custom_domain = true
+
+[assets]
+directory = "build"
+binding = "ASSETS"
+not_found_handling = "404-page"
+# The Worker sends www and old dashboard links on before any file is served.
+run_worker_first = true
+
+# main's product site at staging.caelest.is, deployed by staging.yml on every push to main.
+[env.staging]
+name = "caelestis-web-staging"
+routes = [{ pattern = "staging.caelest.is", custom_domain = true }]
+vars = { NOINDEX = "true" }

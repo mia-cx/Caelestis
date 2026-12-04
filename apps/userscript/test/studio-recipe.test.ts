@@ -1,13 +1,16 @@
 import ditheretteWasm from 'ditherette:wasm'
 import { PALETTE_RGB } from '@caelestis/shared'
-import { ALPHA_MODES, COLOR_SPACES, DITHER_ALGORITHMS, RESIZE_MODES } from '@caelestis/ui/studio'
-import { createDitherette, type PaletteEntry } from 'ditherette'
-import { describe, expect, it } from 'vitest'
 import {
+  ALPHA_MODES,
+  COLOR_SPACES,
   DEFAULT_STUDIO_SETTINGS,
+  DITHER_ALGORITHMS,
+  RESIZE_MODES,
   type StudioSettings,
   studioRecipe,
-} from '../src/templates/studio-recipe.js'
+} from '@caelestis/ui/studio'
+import { createDitherette, type PaletteEntry } from 'ditherette'
+import { describe, expect, it } from 'vitest'
 
 /** A small gradient with a transparent corner, so every stage has something to do. */
 const source = () => {
