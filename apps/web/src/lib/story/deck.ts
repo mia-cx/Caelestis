@@ -86,6 +86,12 @@ export function attachDeck(window: Window): () => void {
     event.preventDefault()
     movedAt = performance.now()
     target.scrollIntoView()
+    // From the keyboard, focus moves with the slide, so Tab carries on from there. The wheel
+    // leaves focus where it was.
+    if (event instanceof KeyboardEvent) {
+      if (!target.hasAttribute('tabindex')) target.tabIndex = -1
+      target.focus({ preventScroll: true })
+    }
   }
 
   const wheel = (event: WheelEvent) => {

@@ -30,6 +30,12 @@ type Action = (targets: DemoShortcutTargets, id: ShortcutId) => boolean
 
 const BINDINGS = resolveShortcutBindings()
 
+/** Fields with text to edit, which keep the browser's own undo. */
+const EDITABLE_TEXT =
+  'textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="range"], [type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"], [type="color"], [type="file"])'
+const editingText = (event: Event): boolean =>
+  event.composedPath().some((target) => target instanceof Element && target.matches(EDITABLE_TEXT))
+
 const toggle =
   (key: 'contrastOutline' | 'markMismatch'): Action =>
   ({ appearance }) => {
@@ -75,8 +81,8 @@ const ACTIONS: Partial<Record<ShortcutId, Action>> = {
 
 /**
  * Run the Caelestis shortcut a `keydown` or `keyup` is, if the demo honours it. Returns whether it
- * handled the event, so the caller can `preventDefault`. Keys typed into a text field, here or in
- * the extension's shadow DOM, are never shortcuts. A `keyup` only ends a held peek; a host also
+ * handled the event, so the caller can `preventDefault`. Keys typed into a field, here or in the
+ * extension's shadow DOM, are never shortcuts, except undo and redo outside editable text. A `keyup` only ends a held peek; a host also
  * ends it on blur by setting `appearance.peeking` to false.
  */
 export function handleDemoShortcut(event: KeyboardEvent, targets: DemoShortcutTargets): boolean {
@@ -88,10 +94,13 @@ export function handleDemoShortcut(event: KeyboardEvent, targets: DemoShortcutTa
     appearance.peeking = false
     return true
   }
-  if (typingInTextField(event)) return false
   const pressed = keyBindingFromStroke(event, currentShortcutPlatform())
   if (pressed === null) return false
   const id = shortcutForStroke(BINDINGS, pressed, event.repeat)
   if (id === null) return false
+  // Fields keep their keys, but only editable text has an undo of its own: on a slider or a
+  // list, undo and redo still step through the studio.
+  const steps = id === 'undo-paint' || id === 'redo-paint'
+  if (steps ? editingText(event) : typingInTextField(event)) return false
   return ACTIONS[id]?.(targets, id) ?? false
 }

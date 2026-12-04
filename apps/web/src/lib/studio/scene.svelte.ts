@@ -454,6 +454,14 @@ export class StudioScene {
     this.#reprocess()
   }
 
+  /** Abandon the drag under way, putting the draft back where it found it. */
+  cancel(): void {
+    const drag = this.#drag
+    if (drag === null) return
+    this.move(drag.pointer, { shiftKey: drag.shift })
+    this.up()
+  }
+
   up(): void {
     if (this.#drag === null) return
     this.#drag = null

@@ -8,6 +8,7 @@ import {
   hiddenForPreset,
   PIXEL_STYLE_PRESETS,
   type PixelStyle,
+  type PixelStylePresetId,
   pixelStylePresetPatch,
 } from '@caelestis/ui/appearance'
 import type { AppearanceEditorIntent, OverlayControlsModel } from '@caelestis/ui/elements'
@@ -76,12 +77,31 @@ export class OverlayAppearance {
     savedVisible.set(visible)
   }
 
+  /** The visitor's own look while `showOver` shows another; what is saved meanwhile. */
+  #own: Appearance | undefined
+
   /**
-   * Save `look` as the visitor's own without showing it: the studio shows its own look meanwhile,
-   * and a reload there comes back to theirs. Any change after this is saved as usual.
+   * Show the pixel style preset `id` and `patch` over the visitor's own look until `restore`, as
+   * the studio shows its draft. Changes meanwhile apply to both, and only the visitor's is saved,
+   * so a reload or a shortcut there never keeps the studio's look.
    */
-  saveOnly(look: Appearance) {
-    savedLook.set(look)
+  showOver(id: PixelStylePresetId, patch: Partial<Appearance>) {
+    const preset = PIXEL_STYLE_PRESETS.find((candidate) => candidate.id === id)
+    this.#own ??= this.values
+    this.#show({ ...this.values, ...(preset ? pixelStylePresetPatch(preset) : {}), ...patch })
+  }
+
+  /** Bring back the visitor's own look, with whatever they changed since `showOver`. */
+  restore() {
+    const own = this.#own
+    if (!own) return
+    this.#own = undefined
+    this.#show(own)
+  }
+
+  #show(values: Appearance) {
+    this.values = values
+    this.#style.set(pixelStyle(values), { duration: reducedMotion() ? 0 : STYLE_MS })
   }
 
   /** What the canvas draws: the values, with a preset's morph in flight, or nothing when hidden. */
@@ -118,7 +138,8 @@ export class OverlayAppearance {
 
   #set(patch: Partial<Appearance>, morph = false) {
     this.values = { ...this.values, ...patch }
-    savedLook.set(this.values)
+    if (this.#own) this.#own = { ...this.#own, ...patch }
+    savedLook.set(this.#own ?? this.values)
     this.#style.set(pixelStyle(this.values), { duration: morph && !reducedMotion() ? STYLE_MS : 0 })
   }
 

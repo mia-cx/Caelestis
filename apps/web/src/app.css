@@ -236,6 +236,11 @@
     scroll-snap-stop: always;
   }
 
+  /* Paging from the keyboard focuses the slide itself, which needs no ring around the screen. */
+  [data-slide]:focus {
+    outline: none;
+  }
+
   html:has([data-slide]) footer {
     scroll-snap-align: end;
   }

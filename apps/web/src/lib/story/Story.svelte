@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { type Appearance, pixelStylePresetOf } from '@caelestis/ui/appearance'
   import type { AppearanceEditorIntent, OverlayControlsIntent } from '@caelestis/ui/elements'
   import { flushSync, onMount, type Snippet, untrack } from 'svelte'
   import { OverlayAppearance } from '../demo/appearance.svelte.js'
@@ -62,8 +61,17 @@
   const HEADER_SCRIM = 140
   /** How far a mouse moves before a press on the sky pans instead of painting. */
   const DRAG_THRESHOLD = 4
-  /** From this width the text sits beside the art; below it, under. Tailwind's lg. */
-  const WIDE = 1024
+  /** From this width the text sits beside the art; below it, under. Tailwind's lg, as the layout's. */
+  const WIDE = '(min-width: 64rem)'
+  /**
+   * From this many CSS pixels per cell, at rest, cells round to whole pixels so neighbours meet
+   * without hairlines. Below it cells draw as plain squares batched into one path, which leaves no
+   * seams at any size, so the zoom stays continuous there.
+   */
+  const WHOLE_FROM = 3
+  /** How far an arrow key pans the sky, as a share of the screen, and how much a zoom key zooms. */
+  const KEY_PAN = 0.125
+  const KEY_ZOOM = 1.5
   /** The largest wheel delta one event may zoom by. */
   const WHEEL_CAP = 40
   /** Wheel events closer together than this belong to one gesture, trackpad momentum included. */
@@ -129,29 +137,12 @@
   }
 
   /**
-   * In the studio the draft shows as it will paint: Full pixel at full opacity, no outline. On the
-   * way out the look goes back to what it was, unless the visitor changed it meanwhile.
+   * In the studio the draft shows as it will paint: Full pixel at full opacity. On the way out the
+   * visitor's own look comes back, with anything they changed meanwhile.
    */
-  let beforeStudio: { readonly look: Appearance; readonly studio: Appearance } | undefined
   function studioLook(entering: boolean) {
-    if (entering) {
-      const look = appearance.values
-      appearance.handle({ type: 'pixel-preset', id: 'full' })
-      appearance.handle({ type: 'commit-number', key: 'opacity', value: 1 })
-      beforeStudio = { look, studio: appearance.values }
-      appearance.saveOnly(look)
-      return
-    }
-    if (!beforeStudio) return
-    const { look, studio: shown } = beforeStudio
-    beforeStudio = undefined
-    if (appearance.values !== shown) return
-    const preset = pixelStylePresetOf(look)
-    if (preset) appearance.handle({ type: 'pixel-preset', id: preset })
-    for (const key of ['size', 'radius', 'translateX', 'translateY', 'rotation', 'opacity'] as const) {
-      appearance.handle({ type: 'commit-number', key, value: look[key] })
-    }
-    appearance.handle({ type: 'set-boolean', key: 'contrastOutline', value: look.contrastOutline })
+    if (entering) appearance.showOver('full', { opacity: 1 })
+    else appearance.restore()
   }
 
   function menuIntent(event: CustomEvent<OverlayControlsIntent>) {
@@ -193,7 +184,8 @@
       const ratio = devicePixelRatio
       const width = target.clientWidth
       const height = target.clientHeight
-      stage = { width, height, wide: width >= WIDE }
+      // The layout's breakpoint, not the canvas width, which a classic scrollbar narrows.
+      stage = { width, height, wide: matchMedia(WIDE).matches }
       target.width = Math.round(width * ratio)
       target.height = Math.round(height * ratio)
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
@@ -263,8 +255,10 @@
           : stage.wide
             ? thirdsFocus()
             : { fx: 0.5, fy: room / 2 / stage.height }
+      // The size it draws at, so bounds, drawing and the pointer all agree.
       const { min, max } = skyZoom()
-      const cellSize = clamp(sky.cellSize, min, max)
+      const zoom = clamp(sky.cellSize, min, max)
+      const cellSize = zoom >= WHOLE_FROM ? Math.round(zoom) : zoom
       const across = stage.width / cellSize
       const down = stage.height / cellSize
       return {
@@ -276,21 +270,22 @@
       }
     }
 
-    /** Move the sky's view, kept inside the universe. */
+    /**
+     * Move the sky's view, kept inside the universe. The zoom stays as asked, unrounded, so small
+     * steps add up.
+     */
     const setSky = (next: typeof sky) => {
-      sky = next
-      const { x, y, cellSize } = skyCamera()
-      sky = { x, y, cellSize }
+      const { min, max } = skyZoom()
+      sky = { ...next, cellSize: clamp(next.cellSize, min, max) }
+      const { x, y } = skyCamera()
+      sky = { ...sky, x, y }
     }
 
     /**
-     * Each slide's camera as it draws at rest: a whole cell size, as `project` snaps it. Flights
-     * leave from and land on exactly this, so nothing jumps as one starts or settles.
+     * Each slide's camera as it draws at rest, its cell size as `project` snaps it. Flights leave
+     * from and land on exactly this, so nothing jumps as one starts or settles.
      */
-    const resting = (index: number): Camera => {
-      const camera = index === HERO ? heroCamera() : skyCamera(index)
-      return camera.cellSize >= 1 ? { ...camera, cellSize: Math.round(camera.cellSize) } : camera
-    }
+    const resting = (index: number): Camera => (index === HERO ? heroCamera() : skyCamera(index))
 
     const gliding = (now: number) => glide !== undefined && now < glideEnd(glide)
 
@@ -314,8 +309,15 @@
       root.querySelectorAll<HTMLElement>('[data-chapter]').forEach((el, index) => {
         if (el.getBoundingClientRect().top <= middle) next = index
       })
-      if (next === active) return
       const now = performance.now()
+      // The planet shows on the studio slide only, so it fades out on the way on to the slides
+      // after the story too. A fade turning back midway starts from where it got to.
+      const planetIn = next === STUDIO && root.getBoundingClientRect().bottom > middle
+      if (planetIn !== planetFade.in) {
+        const shown = planetOpacity(now)
+        planetFade = { in: planetIn, at: now - (planetIn ? shown : 1 - shown) * FADE_MS }
+      }
+      if (next === active) return
       // The flight leaves from wherever the camera is now, before the next slide's view replaces it.
       const from = current(now)
       // Each visit to the sky starts from the same zoom-out.
@@ -336,12 +338,7 @@
       }
       // Leaving the hero folds its settings into the Appearance button; coming back unfolds them.
       const crossesHero = (next === HERO) !== (active === HERO)
-      if ((next === STUDIO) !== (active === STUDIO)) {
-        untrack(() => studioLook(next === STUDIO))
-        // A fade turning back midway starts from where it got to.
-        const shown = planetOpacity(now)
-        planetFade = { in: next === STUDIO, at: now - (next === STUDIO ? shown : 1 - shown) * FADE_MS }
-      }
+      if ((next === STUDIO) !== (active === STUDIO)) untrack(() => studioLook(next === STUDIO))
       active = next
       const show = () => {
         chapter = next
@@ -352,11 +349,11 @@
       else show()
     }
 
-    // At rest, cells snap to whole CSS pixels so neighbours meet without hairlines, and below a
-    // pixel per cell the origin snaps to whole device pixels, so a pan shifts the last drawing
-    // rather than redrawing it. While the camera flies, fractional values keep it smooth.
+    // At rest, cells from WHOLE_FROM up snap to whole CSS pixels so neighbours meet without
+    // hairlines, and below it the origin snaps to whole device pixels, so a pan shifts the last
+    // drawing rather than redrawing it. While the camera flies, fractional values keep it smooth.
     const project = (camera: Camera, snap: boolean) => {
-      const whole = snap && camera.cellSize >= 1
+      const whole = snap && camera.cellSize >= WHOLE_FROM
       const cs = whole ? Math.round(camera.cellSize) : camera.cellSize
       const ox = camera.fx * stage.width - camera.x * cs
       const oy = camera.fy * stage.height - camera.y * cs
@@ -376,14 +373,18 @@
      * A press or a new wheel gesture mid-flight takes the camera where it is, on the slides the
      * visitor steers: the flight ends there and the sky's view takes over from the same place.
      */
-    const takeOver = (now: number) => {
+    const takeOver = (now: number, point = { x: stage.width / 2, y: stage.height / 2 }) => {
       if (!glide || !gliding(now) || !exploring()) return
       const camera = current(now)
-      const { fx, fy } = skyCamera()
       glide = { ...glide, duration: now - glide.start }
+      // The cell under the pointer stays put, though the view may settle to a whole cell size.
+      const worldX = camera.x + (point.x - camera.fx * stage.width) / camera.cellSize
+      const worldY = camera.y + (point.y - camera.fy * stage.height) / camera.cellSize
+      sky = { ...sky, cellSize: camera.cellSize }
+      const after = skyCamera()
       setSky({
-        x: camera.x + ((fx - camera.fx) * stage.width) / camera.cellSize,
-        y: camera.y + ((fy - camera.fy) * stage.height) / camera.cellSize,
+        x: worldX - (point.x - after.fx * stage.width) / after.cellSize,
+        y: worldY - (point.y - after.fy * stage.height) / after.cellSize,
         cellSize: camera.cellSize,
       })
     }
@@ -404,11 +405,36 @@
       const { min, max } = skyZoom()
       sky = { ...sky, cellSize: clamp(cellSize, min, max) }
       const after = skyCamera()
-      const drawn = project(after, true).cs
       setSky({
         ...sky,
-        x: worldX - (point.x - after.fx * stage.width) / drawn,
-        y: worldY - (point.y - after.fy * stage.height) / drawn,
+        x: worldX - (point.x - after.fx * stage.width) / after.cellSize,
+        y: worldY - (point.y - after.fy * stage.height) / after.cellSize,
+      })
+    }
+    const centre = () => ({ x: stage.width / 2, y: stage.height / 2 })
+    /** The sky from the keyboard, with the canvas focused: arrows pan, plus and minus zoom. */
+    const keyPan: Record<string, readonly [number, number]> = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    }
+    const canvasKey = (event: KeyboardEvent) => {
+      if (!exploring() || event.altKey || event.ctrlKey || event.metaKey) return
+      const pan = keyPan[event.key]
+      const zoom = event.key === '+' || event.key === '=' ? KEY_ZOOM : event.key === '-' ? 1 / KEY_ZOOM : 0
+      if (!pan && !zoom) return
+      // Claimed even mid-flight, so the arrows never page away from the focused map.
+      event.preventDefault()
+      takeOver(performance.now())
+      if (!steering(performance.now()) || editing) return
+      if (zoom) return zoomAt(sky.cellSize * zoom, centre())
+      if (!pan) return
+      const cs = skyCamera().cellSize
+      setSky({
+        ...sky,
+        x: sky.x + (pan[0] * stage.width * KEY_PAN) / cs,
+        y: sky.y + (pan[1] * stage.height * KEY_PAN) / cs,
       })
     }
 
@@ -432,17 +458,17 @@
      */
     let wheelOwner: 'map' | 'page' = 'page'
     let lastWheel = 0
-    const wheelStart = (event: WheelEvent) => {
+    // On the moon the wheel pages through the slides; on the map it zooms, as on Wplace. Heard on
+    // the window before anything else, so a map gesture that drifts over the slide text or a menu
+    // still zooms and never reaches the deck.
+    const wheel = (event: WheelEvent) => {
       const now = performance.now()
       if (now - lastWheel >= WHEEL_GESTURE_GAP_MS) {
         wheelOwner = exploring() && event.composedPath().includes(target) ? 'map' : 'page'
         // A new gesture on the map takes a flight over where it is.
-        if (wheelOwner === 'map') takeOver(now)
+        if (wheelOwner === 'map') takeOver(now, local(event))
       }
       lastWheel = now
-    }
-    // On the moon the wheel pages through the slides; on the map it zooms, as on Wplace.
-    const wheel = (event: WheelEvent) => {
       if (wheelOwner !== 'map') return
       event.preventDefault()
       if (!steering(performance.now()) || editing) return
@@ -454,21 +480,25 @@
     let editing = false
     const studioReady = () => active === STUDIO && !gliding(performance.now()) && studio
     const down = (event: PointerEvent) => {
-      takeOver(performance.now())
       const point = local(event)
-      if (studioReady() && studio?.down(point, event)) {
+      takeOver(performance.now(), point)
+      const touch = event.pointerType === 'touch' && exploring()
+      if (touch) touches.set(event.pointerId, point)
+      if (editing && touches.size === 2) {
+        // A second finger turns a drag of the planet into a pinch of the map, and the planet goes
+        // back to where the drag found it.
+        editing = false
+        studio?.cancel()
+      } else if (studioReady() && studio?.down(point, event)) {
         editing = true
         target.setPointerCapture(event.pointerId)
         return
       }
       if (!steering(performance.now())) return
-      if (event.pointerType === 'touch' && exploring()) {
-        touches.set(event.pointerId, point)
-        if (touches.size === 2) {
-          press = undefined
-          pinch = { distance: spread(), zoom: sky.cellSize }
-          return
-        }
+      if (touch && touches.size === 2) {
+        press = undefined
+        pinch = { distance: spread(), zoom: sky.cellSize }
+        return
       }
       if (event.button === 2) {
         erasing = true
@@ -490,13 +520,15 @@
       // heard, so whatever it was dragging ends here.
       const dragging = editing || press !== undefined || stroke || erasing
       if (dragging && event.pointerType === 'mouse' && event.buttons === 0) release(event, false)
+      if (touches.has(event.pointerId)) touches.set(event.pointerId, point)
       if (editing) studio?.move(point, event)
       target.style.cursor = (studioReady() && studio?.cursor(point)) || ''
       if (editing) return
       if (!steering(performance.now())) return
-      if (touches.has(event.pointerId)) touches.set(event.pointerId, point)
       if (pinch && pinch.distance > 0) {
-        zoomAt((pinch.zoom * spread()) / pinch.distance, point)
+        // A pinch zooms around the point between the fingers.
+        const [a, b] = [...touches.values()]
+        if (a && b) zoomAt((pinch.zoom * spread()) / pinch.distance, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
         return
       }
       if (erasing) paint(point, true)
@@ -512,14 +544,14 @@
       setSky({ ...sky, x: press.panX - dx / cs, y: press.panY - dy / cs })
     }
     const release = (event: PointerEvent, tap: boolean) => {
+      touches.delete(event.pointerId)
+      if (touches.size < 2) pinch = undefined
       if (editing) {
         editing = false
         studio?.up()
         return
       }
       if (tap && press && !press.moved && event.button === 0) paint(local(event), false)
-      touches.delete(event.pointerId)
-      if (touches.size < 2) pinch = undefined
       press = undefined
       stroke = false
       erasing = false
@@ -585,14 +617,19 @@
       drawCellMarkers(sky, { ...stars, cells: life.damagedStars() })
     }
 
-    /** The strips of the canvas a move by `dx`, `dy` uncovers. */
+    /**
+     * The strips of the canvas a move by `dx`, `dy` uncovers: a full-height one at the side and,
+     * beside it, one along the top or bottom, so a diagonal move draws the corner once.
+     */
     const uncovered = (dx: number, dy: number): Region[] => {
       const { width, height } = stage
+      const side = Math.abs(dx)
       const strips: Region[] = []
       if (dx > 0) strips.push({ x: 0, y: 0, width: dx, height })
       if (dx < 0) strips.push({ x: width + dx, y: 0, width: -dx, height })
-      if (dy > 0) strips.push({ x: 0, y: 0, width, height: dy })
-      if (dy < 0) strips.push({ x: 0, y: height + dy, width, height: -dy })
+      const x = dx > 0 ? dx : 0
+      if (dy > 0) strips.push({ x, y: 0, width: width - side, height: dy })
+      if (dy < 0) strips.push({ x, y: height + dy, width: width - side, height: -dy })
       return strips
     }
 
@@ -686,13 +723,13 @@
       const scrim = heroScrim()
       if (scrim > 0) {
         const box = heroText.getBoundingClientRect()
-        const edge = stage.wide ? box.right + SCRIM_FADE : box.bottom + SCRIM_FADE
+        // The fade runs from the copy's far edge on for SCRIM_FADE, wherever the copy has scrolled.
+        const start = stage.wide ? box.right : box.bottom
         const gradient = stage.wide
-          ? ctx.createLinearGradient(0, 0, edge, 0)
-          : ctx.createLinearGradient(0, 0, 0, edge)
+          ? ctx.createLinearGradient(start, 0, start + SCRIM_FADE, 0)
+          : ctx.createLinearGradient(0, start, 0, start + SCRIM_FADE)
         const hide = `rgb(0 0 0 / ${SCRIM * scrim})`
         gradient.addColorStop(0, hide)
-        gradient.addColorStop(1 - SCRIM_FADE / edge, hide)
         gradient.addColorStop(1, 'rgb(0 0 0 / 0)')
         // The header's links lie over the sky too.
         const header = ctx.createLinearGradient(0, 0, 0, HEADER_SCRIM)
@@ -726,7 +763,10 @@
           h: Math.round(viewport.h * cs),
         }
         drawViewport(ctx, rect, viewport.colour, viewport.painting, ratio)
-        drawTag(ctx, viewport.name, rect, viewport.colour, stage)
+        // A name follows its screen to the canvas edge, but not once the screen is wholly past it.
+        const onScreen =
+          rect.x < stage.width && rect.y < stage.height && rect.x + rect.w > 0 && rect.y + rect.h > 0
+        if (onScreen) drawTag(ctx, viewport.name, rect, viewport.colour, stage)
         ctx.globalAlpha = 1
       }
       for (const draft of life.drafts()) drawDraft(ctx, draft.cells, draft.colour, { cs, ox, oy }, ratio)
@@ -751,8 +791,8 @@
     })
     seen.observe(root)
     addEventListener('scroll', scroll, { passive: true })
-    addEventListener('wheel', wheelStart, { capture: true, passive: true })
-    target.addEventListener('wheel', wheel, { passive: false })
+    addEventListener('wheel', wheel, { capture: true, passive: false })
+    target.addEventListener('keydown', canvasKey)
     target.addEventListener('pointerdown', down)
     target.addEventListener('pointermove', move)
     target.addEventListener('pointerup', up)
@@ -774,8 +814,8 @@
       resize.disconnect()
       seen.disconnect()
       removeEventListener('scroll', scroll)
-      removeEventListener('wheel', wheelStart, { capture: true })
-      target.removeEventListener('wheel', wheel)
+      removeEventListener('wheel', wheel, { capture: true })
+      target.removeEventListener('keydown', canvasKey)
       target.removeEventListener('pointerdown', down)
       target.removeEventListener('pointermove', move)
       target.removeEventListener('pointerup', up)
@@ -804,7 +844,8 @@
         : chapter <= STUDIO
           ? 'cursor-crosshair'
           : ''}"
-      aria-label="The Caelestis moon as a template on the Wplace map, among stars. Magenta crosshairs mark pixels painted the wrong colour. Click or press Space to paint a pixel, right-click to erase. Among the stars, drag to pan and scroll to zoom."
+      tabindex={chapter === HERO ? -1 : 0}
+      aria-label="The Caelestis moon as a template on the Wplace map, among stars. Magenta crosshairs mark pixels painted the wrong colour. Click or press Space to paint a pixel, right-click to erase. Among the stars, drag or use the arrow keys to pan, and scroll or press plus and minus to zoom."
     ></canvas>
   </div>
 
