@@ -1,43 +1,60 @@
+import { WPLACE_PALETTE } from '@caelestis/shared'
 import type { Cell } from '../demo/artwork.js'
+import {
+  CHUNK,
+  deepStars,
+  deepTile,
+  nebulaeIn,
+  nebulaTile,
+  noiseAt,
+  rgbOf,
+  type Sink,
+  UNIVERSE,
+  UNIVERSE_DESCRIPTION,
+} from './universe.js'
 
 /**
- * The sky's quarter of a million cells, drawn at any zoom without visiting all of them.
+ * The sky, drawn at any zoom without visiting all of it: the home galaxy's quarter of a million
+ * stored cells, and deep space around it, generated from its description (`universe.ts`).
  *
- * Close up, a chunk index hands the renderer only the cells on screen. Far out, cells shrink below
- * a device pixel and drawing them one by one would alias and crawl, so the sky draws from a
- * pyramid of tiles instead, the way Ditherette's preview draws a large image (as Photoshop and
- * Paint.NET do): level 0 holds one pixel per cell, each level above halves the resolution with a
- * box filter, and the renderer picks the smallest level that still has a pixel for every CSS
- * pixel, then lets the browser smooth it down the rest of the way. A tile pixel's colour is the
- * average of the template colours under it, as the userscript's overlay shader averages a
- * fragment's footprint below 1:1. Its alpha counts cells against one side of the pixel rather
- * than its area, brightened, so a star far smaller than a pixel still shows as a point, as stars do in a night
- * sky; averaging the area would fade a galaxy of sparse stars to nothing.
+ * Close up, a chunk index hands the renderer only the cells on screen; deep chunks are generated
+ * as they come into view and kept a while. Far out, cells shrink below a device pixel and drawing
+ * them one by one would alias and crawl, so the sky draws from a pyramid of tiles instead, the way
+ * Ditherette's preview draws a large image (as Photoshop and Paint.NET do): level 0 holds one
+ * pixel per cell, each level above halves the resolution with a box filter, and the renderer picks
+ * the coarsest level whose pixels are no larger than a device pixel and draws it
+ * nearest-neighbour. A tile pixel averages the template colours under it, as the userscript's
+ * overlay shader averages a fragment's footprint below 1:1. A star's brightness counts cells
+ * against one side of the pixel rather than its area, brightened, so a star far smaller than a
+ * pixel still shows as a point, as stars do in a night sky; averaging the area would fade a galaxy
+ * of sparse stars to nothing. A nebula is diffuse, so its cells count against the pixel's area and
+ * it keeps its brightness at every zoom. Then the tile becomes pixel art: brightness sets each
+ * pixel's chance to be there, and its colour snaps to the palette (`finish`).
  */
 
 /** Cells per chunk side, and pixels per tile side: a level-0 tile is one chunk. */
-export const TILE_SIZE = 128
+export const TILE_SIZE = CHUNK
 const SIZE = TILE_SIZE
-/** How many tiles may be built in one frame, by the cells they read; the rest come from coarser levels meanwhile. */
-const BUILD_BUDGET = 60_000
+/** How long one frame may spend building tiles; the rest come from coarser levels meanwhile. */
+const BUILD_MS = 2
 /** How brightly a star smaller than a tile pixel shows, as cells per side of the pixel. */
-const POINT_GAIN = 3
-/** The largest screen the sky keeps a full view of, in CSS pixels: 8K. */
-const LARGEST_SCREEN = { width: 7680, height: 4320 }
+export const POINT_GAIN = 3
 /**
- * Tiles kept, the least recently drawn dropped first: as many as the largest screen shows at once.
- * A level's tiles are never smaller on screen than half their size, so a tile on screen is never
- * dropped and rebuilt.
+ * How tiles turn sums into pixels, folded into the sky's version: change it whenever that drawing
+ * changes, so no visitor is served a prerendered tile drawn the old way.
  */
-const MAX_TILES =
-  (Math.ceil(LARGEST_SCREEN.width / (SIZE / 2)) + 1) *
-  (Math.ceil(LARGEST_SCREEN.height / (SIZE / 2)) + 1)
+const TILE_FORMAT = 2
+/** Deep chunks kept for drawing close up, the least recently used dropped first. */
+const DEEP_CHUNKS = 512
 /**
- * The levels shipped as PNGs (`routes/sky`), built when the site is: the far ones, whose tiles each
- * read a whole region of stars. Closer levels read a few chunks a tile and build fast enough here.
+ * The levels shipped as PNGs (`routes/sky`), built when the site is: every tile with home stars
+ * in it, whose cells would take the page too long to read, and from `WHOLE_LEVELS` up every tile
+ * in the universe, so a far view arrives over the network rather than building tile by tile.
+ * Finer levels of deep space would be too many files to ship; they build in the page.
  */
-export const PRERENDERED_LEVELS: readonly number[] = [2, 3]
-/** The coarsest shipped level: loaded whole and kept, so a tile still on its way never shows a gap. */
+export const PRERENDERED_LEVELS: readonly number[] = [2, 3, 4, 5, 6, 7, 8]
+const WHOLE_LEVELS = 5
+/** The coarsest shipped level, covering the universe: loaded whole and kept, so no gap ever shows. */
 const BACKDROP = Math.max(...PRERENDERED_LEVELS)
 
 /** Where a prerendered tile is served: the sky's version, then its level and position. */
@@ -53,36 +70,63 @@ export interface View {
   readonly height: number
 }
 
+/** A rectangle of the canvas, in CSS pixels. */
+export interface Region {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+
 const chunkKey = (cx: number, cy: number) => `${cx},${cy}`
 
-const rgbCache = new Map<string, readonly [number, number, number]>()
-const rgbOf = (hex: string) => {
-  const cached = rgbCache.get(hex)
-  if (cached) return cached
-  const channel = (at: number) => Number.parseInt(hex.slice(at, at + 2), 16)
-  const rgb = [channel(1), channel(3), channel(5)] as const
-  rgbCache.set(hex, rgb)
-  return rgb
+/** Whether the colour filter shows a colour, asked once per colour. */
+function visibility(shown: (cell: Cell) => boolean) {
+  const known = new Map<string, boolean>()
+  return (colour: string) => {
+    let seen = known.get(colour)
+    if (seen === undefined) {
+      seen = shown({ x: 0, y: 0, colour, painted: colour })
+      known.set(colour, seen)
+    }
+    return seen
+  }
 }
 
 export class Sky {
-  private readonly chunks = new Map<string, number[]>()
+  /** Home cell indices by chunk, on a grid over the chunks holding home cells. */
+  private readonly home: (number[] | undefined)[]
+  private readonly homeLeft: number
+  private readonly homeTop: number
+  private readonly homeColumns: number
+  private readonly homeRows: number
+  /** Deep chunks' cells, least recently used first. */
+  private readonly deep = new Map<string, Cell[]>()
   /** Built tiles, least recently drawn first. */
   private readonly tiles = new Map<string, ImageBitmap>()
+  /** How many tiles to keep: enough for the screen at every level drawn lately. */
+  private capacity = 0
   /** The whole backdrop level, never dropped. */
   private readonly backdrop = new Map<string, ImageBitmap>()
-  /** Prerendered tiles on their way, and those the server has none of: nothing there to draw. */
+  /** Prerendered tiles on their way. */
   private readonly loading = new Set<string>()
-  private readonly empty = new Set<string>()
   /** Prerendered tiles that failed to load, built here instead. */
   private readonly failed = new Set<string>()
-  /** Every shipped tile, by key: the shipped levels have one wherever there are stars, and nothing elsewhere. */
+  /** Every shipped tile, by key. */
   private shipped: ReadonlySet<string> | undefined
   /** The colour filter the tiles were built with. */
   private filter = ''
+  /** The far level last drawn whole; a level other than it waits to swap in at once. */
+  private shownLevel = -1
+  /** Whether the last far view had all its tiles, and how many times one has since loading. */
+  private wasReady = true
+  private completions = 0
   /**
-   * A fingerprint of everything the tiles show: each cell's place and template colour, and how a
-   * tile is drawn. Prerendered tiles are filed under it, so a changed sky never meets old tiles.
+   * A fingerprint of everything the tiles show: each home cell's place and template colour, deep
+   * space's description, and how a tile is drawn. Prerendered tiles are filed under it, so a
+   * changed sky never meets old tiles.
    */
   readonly version: string
 
@@ -95,40 +139,112 @@ export class Sky {
     private readonly cells: readonly Cell[],
     private readonly tileUrl?: TileUrl,
   ) {
-    let hash = 2166136261 ^ SIZE ^ (POINT_GAIN << 8)
+    let left = Number.POSITIVE_INFINITY
+    let top = Number.POSITIVE_INFINITY
+    let right = Number.NEGATIVE_INFINITY
+    let bottom = Number.NEGATIVE_INFINITY
+    for (const cell of cells) {
+      left = Math.min(left, Math.floor(cell.x / SIZE))
+      top = Math.min(top, Math.floor(cell.y / SIZE))
+      right = Math.max(right, Math.floor(cell.x / SIZE))
+      bottom = Math.max(bottom, Math.floor(cell.y / SIZE))
+    }
+    this.homeLeft = cells.length ? left : 0
+    this.homeTop = cells.length ? top : 0
+    this.homeColumns = cells.length ? right - left + 1 : 0
+    this.homeRows = cells.length ? bottom - top + 1 : 0
+    this.home = new Array(this.homeColumns * this.homeRows)
+    let hash = 2166136261 ^ SIZE ^ (POINT_GAIN << 8) ^ (TILE_FORMAT << 16)
     cells.forEach((cell, index) => {
-      const key = chunkKey(Math.floor(cell.x / SIZE), Math.floor(cell.y / SIZE))
-      const chunk = this.chunks.get(key)
+      const at = this.homeAt(Math.floor(cell.x / SIZE), Math.floor(cell.y / SIZE))
+      const chunk = this.home[at]
       if (chunk) chunk.push(index)
-      else this.chunks.set(key, [index])
+      else this.home[at] = [index]
       for (const part of [cell.x, cell.y, Number.parseInt(cell.colour.slice(1), 16)]) {
         hash = Math.imul(hash ^ part, 16777619)
       }
     })
+    for (let at = 0; at < UNIVERSE_DESCRIPTION.length; at++) {
+      hash = Math.imul(hash ^ UNIVERSE_DESCRIPTION.charCodeAt(at), 16777619)
+    }
     this.version = (hash >>> 0).toString(36)
   }
 
-  /** The cells inside a world rect, in cells. */
+  private homeAt(cx: number, cy: number) {
+    return (cy - this.homeTop) * this.homeColumns + (cx - this.homeLeft)
+  }
+
+  /** The home cell indices in chunks `cx0..cx1`, `cy0..cy1` inclusive, chunk by chunk. */
+  private *homeChunks(cx0: number, cy0: number, cx1: number, cy1: number) {
+    const x0 = Math.max(cx0, this.homeLeft)
+    const x1 = Math.min(cx1, this.homeLeft + this.homeColumns - 1)
+    const y1 = Math.min(cy1, this.homeTop + this.homeRows - 1)
+    for (let cy = Math.max(cy0, this.homeTop); cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        const chunk = this.home[this.homeAt(cx, cy)]
+        if (chunk) yield chunk
+      }
+    }
+  }
+
+  /** A deep chunk's cells, generated on first use. */
+  private deepChunk(cx: number, cy: number): readonly Cell[] {
+    const key = chunkKey(cx, cy)
+    const known = this.deep.get(key)
+    if (known) {
+      this.deep.delete(key)
+      this.deep.set(key, known)
+      return known
+    }
+    const cells: Cell[] = []
+    deepStars(cx, cy, (x, y, colour) => cells.push({ x, y, colour, painted: colour }))
+    this.deep.set(key, cells)
+    if (this.deep.size > DEEP_CHUNKS) {
+      const oldest = this.deep.keys().next().value
+      if (oldest !== undefined) this.deep.delete(oldest)
+    }
+    return cells
+  }
+
+  /** The star cells inside a world rect, in cells: home stars and deep ones. */
   within(x0: number, y0: number, x1: number, y1: number): Cell[] {
     const found: Cell[] = []
-    for (let cy = Math.floor(y0 / SIZE); cy <= Math.floor(y1 / SIZE); cy++) {
-      for (let cx = Math.floor(x0 / SIZE); cx <= Math.floor(x1 / SIZE); cx++) {
-        for (const index of this.chunks.get(chunkKey(cx, cy)) ?? []) {
-          const cell = this.cells[index]
-          if (cell && cell.x >= x0 && cell.x < x1 && cell.y >= y0 && cell.y < y1) found.push(cell)
-        }
+    const inside = (cell: Cell) => cell.x >= x0 && cell.x < x1 && cell.y >= y0 && cell.y < y1
+    const cx0 = Math.floor(x0 / SIZE)
+    const cy0 = Math.floor(y0 / SIZE)
+    const cx1 = Math.floor(x1 / SIZE)
+    const cy1 = Math.floor(y1 / SIZE)
+    for (const chunk of this.homeChunks(cx0, cy0, cx1, cy1)) {
+      for (const index of chunk) {
+        const cell = this.cells[index]
+        if (cell && inside(cell)) found.push(cell)
+      }
+    }
+    for (let cy = cy0; cy <= cy1; cy++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
+        for (const cell of this.deepChunk(cx, cy)) if (inside(cell)) found.push(cell)
       }
     }
     return found
   }
 
-  /** Every tile at the prerendered levels with a star in it, for the build to write. */
+  /** Every shipped tile: at each prerendered level, those with home stars in them or all of them. */
   prerendered(): { level: number; x: number; y: number }[] {
     return PRERENDERED_LEVELS.flatMap((level) => {
       const tiles = new Set<string>()
-      for (const key of this.chunks.keys()) {
-        const [cx = 0, cy = 0] = key.split(',').map(Number)
-        tiles.add(`${cx >> level},${cy >> level}`)
+      for (let row = 0; row < this.homeRows; row++) {
+        for (let column = 0; column < this.homeColumns; column++) {
+          if (!this.home[row * this.homeColumns + column]) continue
+          tiles.add(`${(this.homeLeft + column) >> level},${(this.homeTop + row) >> level}`)
+        }
+      }
+      if (level >= WHOLE_LEVELS) {
+        const span = SIZE << level
+        const x1 = Math.floor((UNIVERSE.x + UNIVERSE.w - 1) / span)
+        const y1 = Math.floor((UNIVERSE.y + UNIVERSE.h - 1) / span)
+        for (let y = Math.floor(UNIVERSE.y / span); y <= y1; y++) {
+          for (let x = Math.floor(UNIVERSE.x / span); x <= x1; x++) tiles.add(`${x},${y}`)
+        }
       }
       return [...tiles].map((tile) => {
         const [x = 0, y = 0] = tile.split(',').map(Number)
@@ -137,21 +253,10 @@ export class Sky {
     })
   }
 
-  /** How many cells a tile at `level` reads to build. */
-  private load(level: number, tx: number, ty: number): number {
-    const per = 1 << level
-    let count = 0
-    for (let cy = ty * per; cy < (ty + 1) * per; cy++) {
-      for (let cx = tx * per; cx < (tx + 1) * per; cx++) {
-        count += this.chunks.get(chunkKey(cx, cy))?.length ?? 0
-      }
-    }
-    return count
-  }
-
   /**
-   * One tile's RGBA pixels, box-filtered from the cells under it: each pixel averages the colours
-   * under it. The browser and the prerender build both draw tiles with this.
+   * One tile's RGBA pixels, box-filtered from the cells under it, home and deep: each pixel
+   * averages the colours under it by their weight. The browser and the prerender build both draw
+   * tiles with this.
    */
   pixels(
     level: number,
@@ -160,166 +265,424 @@ export class Sky {
     shown: (cell: Cell) => boolean = () => true,
   ): Uint8ClampedArray<ArrayBuffer> {
     const per = 1 << level
-    const sums = new Float32Array(SIZE * SIZE * 4)
     const left = tx * SIZE * per
     const top = ty * SIZE * per
-    for (let cy = ty * per; cy < (ty + 1) * per; cy++) {
-      for (let cx = tx * per; cx < (tx + 1) * per; cx++) {
-        for (const index of this.chunks.get(chunkKey(cx, cy)) ?? []) {
-          const cell = this.cells[index]
-          if (!cell || !shown(cell)) continue
-          const at = (((cell.y - top) >> level) * SIZE + ((cell.x - left) >> level)) * 4
-          const [r, g, b] = rgbOf(cell.colour)
-          sums[at] = (sums[at] ?? 0) + r
-          sums[at + 1] = (sums[at + 1] ?? 0) + g
-          sums[at + 2] = (sums[at + 2] ?? 0) + b
-          sums[at + 3] = (sums[at + 3] ?? 0) + 1
-        }
+    const sums = cleared()
+    const visible = visibility(shown)
+    const sink = this.sink(sums, level, left, top, visible)
+    // A star's cells weigh POINT_GAIN per side of the pixel; a nebula's, 1 over its area.
+    const star = POINT_GAIN * per
+    const cx0 = tx * per
+    const cy0 = ty * per
+    for (const chunk of this.homeChunks(cx0, cy0, cx0 + per - 1, cy0 + per - 1)) {
+      for (const index of chunk) {
+        const cell = this.cells[index]
+        if (cell) sink.cell(cell.x, cell.y, cell.colour, star)
       }
     }
-    const data = new Uint8ClampedArray(SIZE * SIZE * 4)
-    for (let at = 0; at < sums.length; at += 4) {
-      const count = sums[at + 3] ?? 0
-      if (count === 0) continue
-      data[at] = (sums[at] ?? 0) / count
-      data[at + 1] = (sums[at + 1] ?? 0) / count
-      data[at + 2] = (sums[at + 2] ?? 0) / count
-      data[at + 3] = Math.min(1, (POINT_GAIN * count) / per) * 255
+    deepTile(level, tx, ty, star, visible, sink)
+    return finish(sums, per * per, tx * SIZE, ty * SIZE, paletteOf(visible))
+  }
+
+  private sink(
+    sums: Float64Array,
+    level: number,
+    left: number,
+    top: number,
+    visible: (colour: string) => boolean,
+  ): Sink {
+    const add = (at: number, weight: number, r: number, g: number, b: number) => {
+      sums[at] = (sums[at] ?? 0) + r
+      sums[at + 1] = (sums[at + 1] ?? 0) + g
+      sums[at + 2] = (sums[at + 2] ?? 0) + b
+      sums[at + 3] = (sums[at + 3] ?? 0) + weight
     }
-    return data
+    return {
+      cell: (x, y, colour, weight) => {
+        if (!visible(colour)) return
+        const [r, g, b] = rgbOf(colour)
+        const at = (((y - top) >> level) * SIZE + ((x - left) >> level)) * 4
+        add(at, weight, r * weight, g * weight, b * weight)
+      },
+      pixel: (index, weight, r, g, b) => add(index * 4, weight, r, g, b),
+    }
   }
 
   private build(level: number, tx: number, ty: number, shown: (cell: Cell) => boolean) {
-    const tile = new OffscreenCanvas(SIZE, SIZE)
-    tile
-      .getContext('2d')
-      ?.putImageData(new ImageData(this.pixels(level, tx, ty, shown), SIZE), 0, 0)
-    return tile.transferToImageBitmap()
+    return bitmap(this.pixels(level, tx, ty, shown))
   }
 
-  /** Fetch a prerendered tile and decode it off the main thread; a missing one is empty sky. */
+  /** Fetch a prerendered tile and decode it off the main thread; one that fails is built here. */
   private request(key: string, level: number, tx: number, ty: number, url: TileUrl) {
     this.loading.add(key)
     fetch(url(this.version, level, tx, ty))
-      .then((response) =>
-        response.ok ? response.blob().then((blob) => createImageBitmap(blob)) : null,
-      )
+      .then((response) => {
+        if (!response.ok) throw new Error(`${response.status}`)
+        return response.blob().then((blob) => createImageBitmap(blob))
+      })
       .then((bitmap) => {
-        if (!bitmap) this.empty.add(key)
-        else if (level === BACKDROP) this.backdrop.set(key, bitmap)
+        if (level === BACKDROP) this.backdrop.set(key, bitmap)
         else this.remember(key, bitmap)
       })
-      // Offline or failed: build it here instead.
       .catch(() => this.failed.add(key))
       .finally(() => this.loading.delete(key))
   }
 
   private remember(key: string, tile: ImageBitmap) {
     this.tiles.set(key, tile)
-    if (this.tiles.size <= MAX_TILES) return
-    const oldest = this.tiles.keys().next().value
-    if (oldest === undefined) return
-    this.tiles.get(oldest)?.close()
-    this.tiles.delete(oldest)
+    while (this.tiles.size > this.capacity) {
+      const oldest = this.tiles.keys().next().value
+      if (oldest === undefined) return
+      this.tiles.get(oldest)?.close()
+      this.tiles.delete(oldest)
+    }
+  }
+
+  /** A built tile, moved to the back of the queue so the ones dropped are those unseen longest. */
+  private lookup(key: string): ImageBitmap | undefined {
+    const tile = this.tiles.get(key)
+    if (tile) {
+      this.tiles.delete(key)
+      this.tiles.set(key, tile)
+      return tile
+    }
+    return this.filter === '' ? this.backdrop.get(key) : undefined
+  }
+
+  /** Drop the built tiles when the colour filter changes; the backdrop shows every colour. */
+  private filterBy(filter: string) {
+    if (filter === this.filter) return
+    for (const tile of this.tiles.values()) tile.close()
+    this.tiles.clear()
+    this.filter = filter
+    this.shownLevel = -1
+  }
+
+  /** Start loading the backdrop, once: it comes first and stays, so a gap always has a stand-in. */
+  private loadBackdrop() {
+    if (!this.tileUrl || this.shipped !== undefined) return
+    const shipped = this.prerendered()
+    this.shipped = new Set(shipped.map(({ level, x, y }) => `${level}:${x}:${y}`))
+    for (const { level, x, y } of shipped) {
+      if (level === BACKDROP) this.request(`${level}:${x}:${y}`, level, x, y, this.tileUrl)
+    }
+  }
+
+  /** The tiles of `level` on screen in `view`, or in `region` of it, as a range of positions. */
+  private range(
+    view: View,
+    level: number,
+    region: Region = { x: 0, y: 0, width: view.width, height: view.height },
+  ) {
+    const span = SIZE << level
+    const at = (position: number, origin: number) =>
+      Math.floor((position - origin) / view.cs / span)
+    // Only what is on screen: a region may reach past it.
+    return {
+      span,
+      x0: at(Math.max(0, region.x), view.ox),
+      y0: at(Math.max(0, region.y), view.oy),
+      x1: at(Math.min(view.width, region.x + region.width), view.ox),
+      y1: at(Math.min(view.height, region.y + region.height), view.oy),
+    }
+  }
+
+  private has(key: string): boolean {
+    return this.tiles.has(key) || (this.filter === '' && this.backdrop.has(key))
   }
 
   /**
-   * Draw the sky from the pyramid. `filter` names the colour filter `shown` applies, so tiles are
-   * rebuilt when it changes. Returns whether every tile was ready; a frame that ran out of building
-   * budget drew coarser stand-ins for the rest, so it should be drawn again.
+   * Get the far view ready, and say how to draw it. `ratio` is device pixels per CSS pixel and
+   * `filter` names the colour filter `shown` applies, so tiles are rebuilt when it changes.
+   *
+   * The level drawn is the coarsest whose pixels are no larger than a device pixel: tiles are pixel
+   * art and draw nearest-neighbour, so a tile pixel only ever shrinks, and each device pixel shows
+   * exactly one of them, never a stretched or blended one. Its missing tiles load or build here,
+   * within `BUILD_MS` a frame. A level not shown yet draws from stand-ins alone until all of its
+   * tiles are in, then swaps in whole, so a new level never fills in tile by tile; once shown, it
+   * stands in only for tiles a pan uncovers. `key` changes whenever the drawing would: call this
+   * every frame and redraw when it does.
    */
-  drawFar(
-    ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-    view: View,
-    shown: (cell: Cell) => boolean,
-    filter: string,
-  ): boolean {
-    // The backdrop comes first and stays, so every gap has something coarse to show.
-    if (this.tileUrl && this.shipped === undefined) {
-      const shipped = this.prerendered()
-      this.shipped = new Set(shipped.map(({ level, x, y }) => `${level}:${x}:${y}`))
-      for (const { level, x, y } of shipped) {
-        if (level === BACKDROP) this.request(`${level}:${x}:${y}`, level, x, y, this.tileUrl)
-      }
-    }
-    // The backdrop shows every colour; with a filter on, only tiles built for it will do. A tile
-    // drawn moves to the back of the queue, so the ones dropped are those off screen longest.
-    const lookup = (key: string) => {
-      const tile = this.tiles.get(key)
-      if (tile) {
-        this.tiles.delete(key)
-        this.tiles.set(key, tile)
-        return tile
-      }
-      return filter === '' ? this.backdrop.get(key) : undefined
-    }
-    if (filter !== this.filter) {
-      for (const tile of this.tiles.values()) tile.close()
-      this.tiles.clear()
-      this.filter = filter
-    }
-    // CSS pixels per cell, and the smallest level with a pixel for each of them. Matching CSS
-    // rather than device pixels keeps a full screen of tiles to a quarter on high-density
-    // displays; this far out, the softer result is invisible.
-    const target = view.cs
-    const level = Math.max(0, Math.floor(Math.log2(1 / target)))
-    const span = SIZE << level
-    const x0 = Math.floor(-view.ox / view.cs / span)
-    const y0 = Math.floor(-view.oy / view.cs / span)
-    const x1 = Math.floor((view.width - view.ox) / view.cs / span)
-    const y1 = Math.floor((view.height - view.oy) / view.cs / span)
-    ctx.imageSmoothingEnabled = target < 1 / (1 << level)
-    ctx.imageSmoothingQuality = 'medium'
-    let budget = BUILD_BUDGET
-    let complete = true
+  settleFar(view: View, ratio: number, shown: (cell: Cell) => boolean, filter: string): FarState {
+    this.loadBackdrop()
+    this.filterBy(filter)
+    const level = Math.max(0, Math.floor(Math.log2(1 / (view.cs * ratio))))
+    const { x0, y0, x1, y1 } = this.range(view, level)
+    // Three screens of tiles: this level's and its stand-ins'. A level's tiles are never smaller
+    // on screen than half their size, so a tile on screen is never dropped.
+    this.capacity = Math.max(this.capacity, 3 * (x1 - x0 + 1) * (y1 - y0 + 1))
+    const deadline = performance.now() + BUILD_MS
+    let ready = true
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
         const key = `${level}:${tx}:${ty}`
-        let tile = lookup(key)
-        if (this.empty.has(key)) continue
-        // The far levels come prerendered, unless a colour filter changes what they show.
+        if (this.has(key)) continue
         const url =
-          filter === '' && PRERENDERED_LEVELS.includes(level) && !this.failed.has(key)
+          filter === '' && this.shipped?.has(key) && !this.failed.has(key)
             ? this.tileUrl
             : undefined
-        // No stars there, so no tile was shipped and none will come: empty sky, drawn as is.
-        if (!tile && url && !this.shipped?.has(key)) continue
-        if (!tile && url) {
+        if (url) {
           if (!this.loading.has(key) && level !== BACKDROP) this.request(key, level, tx, ty, url)
-        } else if (!tile && budget > 0) {
-          budget -= this.load(level, tx, ty)
-          tile = this.build(level, tx, ty, shown)
-          this.remember(key, tile)
-        }
-        const size = span * view.cs
-        const x = view.ox + tx * span * view.cs
-        const y = view.oy + ty * span * view.cs
-        if (tile) {
-          ctx.drawImage(tile, x, y, size, size)
-          continue
-        }
-        complete = false
-        // Not here yet: stretch the part of the nearest coarser tile that covers it.
-        for (let up = 1; level + up <= Math.max(BACKDROP, level + 3); up++) {
-          const parent = lookup(`${level + up}:${tx >> up}:${ty >> up}`)
-          if (!parent) continue
-          const part = SIZE >> up
-          ctx.drawImage(
-            parent,
-            (tx - ((tx >> up) << up)) * part,
-            (ty - ((ty >> up) << up)) * part,
-            part,
-            part,
-            x,
-            y,
-            size,
-            size,
-          )
-          break
+          ready = false
+        } else if (performance.now() < deadline) {
+          this.remember(key, this.build(level, tx, ty, shown))
+        } else {
+          ready = false
         }
       }
     }
-    ctx.imageSmoothingEnabled = true
-    return complete
+    const fresh = !ready && level !== this.shownLevel
+    // Redraw whole each time the view's tiles are all in, filling what stood in for them; a pan
+    // that uncovers missing tiles draws their stand-ins in its strips and redraws nothing else.
+    if (ready && (level !== this.shownLevel || !this.wasReady)) this.completions++
+    if (ready) this.shownLevel = level
+    this.wasReady = ready
+    // While a new level waits, the stand-ins improve only as the backdrop arrives.
+    const key = fresh ? `${level} waiting ${this.backdrop.size}` : `${level} ${this.completions}`
+    return { level, fresh, key }
   }
+
+  /** Draw `region` of the far view as `settleFar` said: its level's tiles, or stand-ins alone. */
+  drawFar(ctx: Context, view: View, region: Region, state: FarState) {
+    const ratio = ctx.getTransform().a
+    const { span, x0, y0, x1, y1 } = this.range(view, state.level, region)
+    ctx.imageSmoothingEnabled = false
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const at = snap(
+          ratio,
+          view.ox + tx * span * view.cs,
+          view.oy + ty * span * view.cs,
+          span * view.cs,
+        )
+        const tile = state.fresh ? undefined : this.lookup(`${state.level}:${tx}:${ty}`)
+        if (tile) ctx.drawImage(tile, at.x, at.y, at.width, at.height)
+        else this.standIn(ctx, state.level, tx, ty, at)
+      }
+    }
+    ctx.imageSmoothingEnabled = true
+  }
+
+  /**
+   * Draw a tile not ready yet from what is: its four children when all are built, as just after
+   * zooming out, or else the part of the nearest coarser tile that covers it.
+   */
+  private standIn(ctx: Context, level: number, tx: number, ty: number, at: Region) {
+    const { x, y, width, height } = at
+    if (level > 0) {
+      const children = [0, 1, 2, 3].map((n) =>
+        this.lookup(`${level - 1}:${tx * 2 + (n & 1)}:${ty * 2 + (n >> 1)}`),
+      )
+      if (children.every(Boolean)) {
+        children.forEach((child, n) => {
+          const column = n & 1
+          const row = n >> 1
+          if (child) {
+            ctx.drawImage(
+              child,
+              x + (column * width) / 2,
+              y + (row * height) / 2,
+              width / 2,
+              height / 2,
+            )
+          }
+        })
+        return
+      }
+    }
+    for (let up = 1; level + up <= Math.max(BACKDROP, level + 3); up++) {
+      const parent = this.lookup(`${level + up}:${tx >> up}:${ty >> up}`)
+      if (!parent) continue
+      const part = SIZE >> up
+      ctx.drawImage(
+        parent,
+        (tx - ((tx >> up) << up)) * part,
+        (ty - ((ty >> up) << up)) * part,
+        part,
+        part,
+        x,
+        y,
+        width,
+        height,
+      )
+      return
+    }
+  }
+
+  /**
+   * Close up, build the nebula tiles on screen, within `BUILD_MS` a frame. Returns whether they
+   * are all in; until then none are drawn, so the clouds appear whole.
+   */
+  settleNebulae(view: View, shown: (cell: Cell) => boolean, filter: string): boolean {
+    this.filterBy(filter)
+    const { x0, y0, x1, y1 } = this.range(view, 0)
+    this.capacity = Math.max(this.capacity, 3 * (x1 - x0 + 1) * (y1 - y0 + 1))
+    const deadline = performance.now() + BUILD_MS
+    let ready = true
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const left = tx * SIZE
+        const top = ty * SIZE
+        const key = `nebulae:${tx}:${ty}`
+        if (!nebulaeIn(left, top, left + SIZE, top + SIZE) || this.tiles.has(key)) continue
+        if (performance.now() >= deadline) {
+          ready = false
+          continue
+        }
+        const sums = cleared()
+        const visible = visibility(shown)
+        nebulaTile(tx, ty, this.sink(sums, 0, left, top, visible))
+        this.remember(key, bitmap(finish(sums, 1, left, top, paletteOf(visible))))
+      }
+    }
+    return ready
+  }
+
+  /** Close up, draw the nebulae in `region` cell by cell from their tiles, crisp, beneath the stars. */
+  drawNebulae(ctx: Context, view: View, region: Region) {
+    const ratio = ctx.getTransform().a
+    const { x0, y0, x1, y1 } = this.range(view, 0, region)
+    ctx.imageSmoothingEnabled = false
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const tile = this.lookup(`nebulae:${tx}:${ty}`)
+        if (!tile) continue
+        const at = snap(
+          ratio,
+          view.ox + tx * SIZE * view.cs,
+          view.oy + ty * SIZE * view.cs,
+          SIZE * view.cs,
+        )
+        ctx.drawImage(tile, at.x, at.y, at.width, at.height)
+      }
+    }
+    ctx.imageSmoothingEnabled = true
+  }
+}
+
+/** How to draw the far view, from `Sky.settleFar`. */
+export interface FarState {
+  readonly level: number
+  /** `level` is not on screen yet and some of its tiles are still coming: draw stand-ins alone. */
+  readonly fresh: boolean
+  /** Changes whenever the drawing would. */
+  readonly key: string
+}
+
+/**
+ * Where a tile of `size` CSS pixels at (x, y) is drawn: its edges rounded to whole device pixels,
+ * so neighbouring tiles meet edge to edge rather than each half-covering the pixel between them,
+ * which shows as a faint grid across anything dense.
+ */
+function snap(ratio: number, x: number, y: number, size: number): Region {
+  const left = Math.round(x * ratio) / ratio
+  const top = Math.round(y * ratio) / ratio
+  return {
+    x: left,
+    y: top,
+    width: Math.round((x + size) * ratio) / ratio - left,
+    height: Math.round((y + size) * ratio) / ratio - top,
+  }
+}
+
+/** One tile's weighted colour sums, reused by every build so building never churns memory. */
+const SUMS = new Float64Array(SIZE * SIZE * 4)
+const cleared = () => SUMS.fill(0)
+
+/**
+ * The dither's threshold at a tile pixel: noise rather than an ordered pattern, since a far tile
+ * is drawn a little smaller than its pixels and a regular pattern would beat against that into a
+ * grid.
+ */
+const PRESENCE_STREAM = 0x5e7
+const COLOUR_STREAM = 0xc01
+/** How far the colour dither nudges a mixed colour, per channel, before snapping to the palette. */
+const COLOUR_SPREAD = 40
+
+/** Snaps colours to the palette colours the filter shows: nearest by RGB distance, cached. */
+interface Palette {
+  /** The packed `0xRRGGBB` of the shown palette colour nearest (r, g, b). */
+  nearest(r: number, g: number, b: number): number
+  /** Whether a packed colour is a shown palette colour already. */
+  has(packed: number): boolean
+}
+const palettes = new Map<string, Palette>()
+/** The palette for one colour filter, made once per filter. */
+function paletteOf(visible: (colour: string) => boolean): Palette {
+  const colours = WPLACE_PALETTE.filter(({ hex }) => visible(hex))
+  const key = colours.map(({ index }) => index).join()
+  const known = palettes.get(key)
+  if (known) return known
+  const packed = colours.map(({ rgb: [r, g, b] }) => (r << 16) | (g << 8) | b)
+  const exact = new Set(packed)
+  // Nearest colours by 5 bits a channel: a palette search once per bucket, not per pixel.
+  const buckets = new Int32Array(1 << 15).fill(-1)
+  const palette: Palette = {
+    has: (colour) => exact.has(colour),
+    nearest(r, g, b) {
+      const bucket = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)
+      const cached = buckets[bucket] ?? -1
+      if (cached >= 0) return cached
+      let best = packed[0] ?? 0
+      let distance = Number.POSITIVE_INFINITY
+      for (const colour of packed) {
+        const dr = (colour >> 16) - r
+        const dg = ((colour >> 8) & 255) - g
+        const db = (colour & 255) - b
+        const d = dr * dr + dg * dg + db * db
+        if (d < distance) {
+          distance = d
+          best = colour
+        }
+      }
+      buckets[bucket] = best
+      return best
+    },
+  }
+  palettes.set(key, palette)
+  return palette
+}
+
+/**
+ * Weighted sums to RGBA pixel art, every pixel one palette colour or nothing: its weight against
+ * `area` sets the chance it is there, and its mean colour, nudged by the dither, snaps to the
+ * nearest palette colour. Dither noise anchored at the level's pixel (gx, gy) keeps both the same
+ * as the view moves, and a mean that is a palette colour already stays exactly that.
+ */
+function finish(
+  sums: Float64Array,
+  area: number,
+  gx: number,
+  gy: number,
+  palette: Palette,
+): Uint8ClampedArray<ArrayBuffer> {
+  const data = new Uint8ClampedArray(SIZE * SIZE * 4)
+  for (let at = 0; at < sums.length; at += 4) {
+    const weight = sums[at + 3] ?? 0
+    if (weight === 0) continue
+    const index = at / 4
+    const x = gx + (index % SIZE)
+    const y = gy + Math.floor(index / SIZE)
+    if (Math.min(1, weight / area) <= noiseAt(x, y, PRESENCE_STREAM)) continue
+    const r = Math.round((sums[at] ?? 0) / weight)
+    const g = Math.round((sums[at + 1] ?? 0) / weight)
+    const b = Math.round((sums[at + 2] ?? 0) / weight)
+    let colour = (r << 16) | (g << 8) | b
+    if (!palette.has(colour)) {
+      const nudge = (noiseAt(x, y, COLOUR_STREAM) - 0.5) * COLOUR_SPREAD
+      const clamp = (value: number) => Math.min(255, Math.max(0, Math.round(value + nudge)))
+      colour = palette.nearest(clamp(r), clamp(g), clamp(b))
+    }
+    data[at] = colour >> 16
+    data[at + 1] = (colour >> 8) & 255
+    data[at + 2] = colour & 255
+    data[at + 3] = 255
+  }
+  return data
+}
+
+function bitmap(data: Uint8ClampedArray<ArrayBuffer>): ImageBitmap {
+  const tile = new OffscreenCanvas(SIZE, SIZE)
+  tile.getContext('2d')?.putImageData(new ImageData(data, SIZE), 0, 0)
+  return tile.transferToImageBitmap()
 }

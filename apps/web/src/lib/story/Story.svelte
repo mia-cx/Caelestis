@@ -32,7 +32,9 @@
     STUDIO,
     stop,
   } from './scene.js'
-  import { FIELD, MOON_CENTRE, STUDIO_CENTRE } from './world.js'
+  import type { FarState, Region } from './sky.js'
+  import { UNIVERSE } from './universe.js'
+  import { MOON_CENTRE, STUDIO_CENTRE } from './world.js'
   import { StudioScene } from '../studio/scene.svelte.js'
   import StudioPanel from '../studio/StudioPanel.svelte'
 
@@ -229,9 +231,9 @@
       return { ...MOON_CENTRE, cellSize: fit, ...moonFocus() }
     }
 
-    /** The sky never zooms out past the field filling the screen, so its edges never show. */
+    /** The sky never zooms out past the universe filling the screen, so its edges never show. */
     const skyZoom = () => ({
-      min: Math.max(stage.width / FIELD.w, stage.height / FIELD.h),
+      min: Math.max(stage.width / UNIVERSE.w, stage.height / UNIVERSE.h),
       max: SKY_MAX_CELL,
     })
     const clamp = (value: number, min: number, max: number) =>
@@ -251,15 +253,15 @@
       const across = stage.width / cellSize
       const down = stage.height / cellSize
       return {
-        x: clamp(sky.x, FIELD.x + fx * across, FIELD.x + FIELD.w - (1 - fx) * across),
-        y: clamp(sky.y, FIELD.y + fy * down, FIELD.y + FIELD.h - (1 - fy) * down),
+        x: clamp(sky.x, UNIVERSE.x + fx * across, UNIVERSE.x + UNIVERSE.w - (1 - fx) * across),
+        y: clamp(sky.y, UNIVERSE.y + fy * down, UNIVERSE.y + UNIVERSE.h - (1 - fy) * down),
         cellSize,
         fx,
         fy,
       }
     }
 
-    /** Move the sky's view, kept inside the field. */
+    /** Move the sky's view, kept inside the universe. */
     const setSky = (next: typeof sky) => {
       sky = next
       const { x, y, cellSize } = skyCamera()
@@ -335,14 +337,18 @@
       else show()
     }
 
-    // At rest, cells snap to whole CSS pixels so neighbours meet without hairlines. While the
-    // camera moves, or below a pixel per cell, fractional sizes keep the zoom smooth.
+    // At rest, cells snap to whole CSS pixels so neighbours meet without hairlines, and below a
+    // pixel per cell the origin snaps to whole device pixels, so a pan shifts the last drawing
+    // rather than redrawing it. While the camera flies, fractional values keep it smooth.
     const project = (camera: Camera, snap: boolean) => {
       const whole = snap && camera.cellSize >= 1
       const cs = whole ? Math.round(camera.cellSize) : camera.cellSize
       const ox = camera.fx * stage.width - camera.x * cs
       const oy = camera.fy * stage.height - camera.y * cs
-      return whole ? { cs, ox: Math.round(ox), oy: Math.round(oy) } : { cs, ox, oy }
+      if (whole) return { cs, ox: Math.round(ox), oy: Math.round(oy) }
+      const ratio = devicePixelRatio
+      const device = (value: number) => Math.round(value * ratio) / ratio
+      return snap ? { cs, ox: device(ox), oy: device(oy) } : { cs, ox, oy }
     }
 
     // ---- The visitor's canvas, like Wplace. On the moon they paint and erase; in the sky they
@@ -530,25 +536,25 @@
     }
 
     // ---- Drawing ----
-    /** A rectangle of the canvas, in CSS pixels. */
-    type Region = { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
-    /**
-     * The sky as last drawn: `look` is everything it depends on but where it sits, at `ox`, `oy`.
-     * `complete` is false while it holds stand-ins for tiles still to build.
-     */
-    let skyCache:
-      | { look: string; ox: number; oy: number; complete: boolean; image: OffscreenCanvas }
-      | undefined
+    /** The sky as last drawn: `look` is everything it depends on but where it sits, at `ox`, `oy`. */
+    let skyCache: { look: string; ox: number; oy: number; image: OffscreenCanvas } | undefined
     /** The canvas the next drawing goes into, swapped with the last one's. */
     let spareSky: OffscreenCanvas | undefined
 
-    /**
-     * The stars: cell by cell close up, from the sky's tile pyramid far out, markers on top.
-     * Returns whether the drawing is finished, or has stand-ins for tiles still to build.
-     */
-    const renderSky = (sky: Context2D, stars: Omit<CellLayer, 'cells'>, region: Region): boolean => {
+    /** How the sky draws now: far out from the tile pyramid, or close up, with its nebulae or not yet. */
+    type SkyPlan = { readonly far: FarState } | { readonly nebulae: boolean }
+
+    /** The sky: nebulae and stars cell by cell close up, from the sky's tile pyramid far out, markers on top. */
+    const renderSky = (
+      sky: Context2D,
+      stars: Omit<CellLayer, 'cells'>,
+      region: Region,
+      plan: SkyPlan,
+    ) => {
       const { cellSize: cs, originX: ox, originY: oy, appearance: look } = stars
-      if (cs >= NEAR_CELL) {
+      const view = { cs, ox, oy, width: stage.width, height: stage.height }
+      if ('nebulae' in plan) {
+        if (plan.nebulae) life.sky.drawNebulae(sky, view, region)
         // Cells just outside the region spill into it: stamps past their cell, and crosshairs.
         const spill = 3 + (look.markerSize / 2 + look.markerThickness) / cs
         const left = (region.x - ox) / cs - spill
@@ -556,14 +562,12 @@
         const right = (region.x + region.width - ox) / cs + spill
         const bottom = (region.y + region.height - oy) / cs + spill
         drawCells(sky, { ...stars, cells: life.sky.within(left, top, right, bottom) })
-        return true
+        return
       }
       sky.globalAlpha = look.opacity
-      const view = { cs, ox, oy, width: stage.width, height: stage.height }
-      const complete = life.sky.drawFar(sky, view, colourShown(look), look.hiddenColours.join())
+      life.sky.drawFar(sky, view, region, plan.far)
       sky.globalAlpha = 1
       drawCellMarkers(sky, { ...stars, cells: life.damagedStars() })
-      return complete
     }
 
     /** The strips of the canvas a move by `dx`, `dy` uncovers. */
@@ -580,9 +584,20 @@
     /**
      * Draw the sky from its cache. Most frames change nothing in it, so they are one copy. A pan
      * only moves it, so the last drawing shifts by the move and only the strips it uncovers are
-     * drawn, a few pixels a frame instead of the whole screen. Anything else redraws it whole.
+     * drawn, a few pixels a frame instead of the whole screen. Tiles still on their way draw as
+     * stand-ins until a whole level is in, then the level swaps in at once, so it never fills in
+     * tile by tile. Anything else redraws it whole.
      */
     const drawSky = (stars: Omit<CellLayer, 'cells'>) => {
+      const ratio = ctx.getTransform().a
+      const { cellSize: cs, originX: ox, originY: oy, appearance } = stars
+      const view = { cs, ox, oy, width: stage.width, height: stage.height }
+      const shown = colourShown(appearance)
+      const filter = appearance.hiddenColours.join()
+      const plan: SkyPlan =
+        cs >= NEAR_CELL
+          ? { nebulae: life.sky.settleNebulae(view, shown, filter) }
+          : { far: life.sky.settleFar(view, ratio, shown, filter) }
       const look = [
         stars.cellSize,
         target.width,
@@ -590,13 +605,13 @@
         stars.dark,
         life.version,
         JSON.stringify(stars.appearance),
+        'nebulae' in plan ? plan.nebulae : plan.far.key,
       ].join('|')
       const last = skyCache
       const dx = last ? stars.originX - last.ox : 0
       const dy = last ? stars.originY - last.oy : 0
-      const settled = last?.look === look && last.complete
+      const settled = last?.look === look
       if (!(settled && dx === 0 && dy === 0)) {
-        const ratio = ctx.getTransform().a
         // Shifting by a fraction of a device pixel would blur it, so that redraws whole.
         const shifts =
           settled &&
@@ -617,18 +632,16 @@
         const regions = shifts
           ? uncovered(dx, dy)
           : [{ x: 0, y: 0, width: stage.width, height: stage.height }]
-        let complete = true
         for (const region of regions) {
           sky.save()
           sky.beginPath()
           sky.rect(region.x, region.y, region.width, region.height)
           sky.clip()
-          complete = renderSky(sky, stars, region) && complete
+          renderSky(sky, stars, region, plan)
           sky.restore()
         }
         spareSky = last?.image
-        // An unfinished drawing is redrawn whole next frame, with the tiles built since.
-        skyCache = { look, ox: stars.originX, oy: stars.originY, complete, image }
+        skyCache = { look, ox: stars.originX, oy: stars.originY, image }
       }
       if (skyCache) ctx.drawImage(skyCache.image, 0, 0, stage.width, stage.height)
     }
@@ -636,7 +649,6 @@
     /** How much of the hero is on screen: 1 at the top of the page, 0 a screen further down. */
     const heroScrim = () => Math.min(1, Math.max(0, 1 + slide.getBoundingClientRect().top / stage.height))
 
-    const darkScheme = matchMedia('(prefers-color-scheme: dark)')
     const draw = (now: number) => {
       const reduced = reducedMotion()
       const moving = gliding(now)
@@ -650,7 +662,8 @@
         originX: ox,
         originY: oy,
         appearance: appearance.shown,
-        dark: darkScheme.matches,
+        // The site is always dark, so the contrast outline is always white.
+        dark: true,
       }
       // The sky sits behind everything, the hero included.
       drawSky({ ...layer, unpainted: life.starsUnpainted })

@@ -16,14 +16,14 @@ const WHITE = '#FFFFFF'
 /** Pixels a griefer leaves behind: colours that never belong to a star. */
 const GRIEF = ['#ED1C24', '#13E67B', '#0EB968', '#87FF5E']
 
-const SPRITES: Record<string, readonly string[]> = {
+export const SPRITES: Record<string, readonly string[]> = {
   sparkle: ['...G...', '...G...', '..GOG..', 'GGOWOGG', '..GOG..', '...G...', '...G...'],
   plus: ['.G.', 'GWG', '.G.'],
   twinkle: ['..B..', '.BWB.', 'BWWWB', '.BWB.', '..B..'],
   dot: ['O'],
 }
 /** A sprite's letters, in Wplace colours: gold stars by default, recoloured for the galaxy's regions. */
-type Tint = Readonly<Record<string, string>>
+export type Tint = Readonly<Record<string, string>>
 const SPRITE_COLOURS: Tint = { G: GOLD, O: ORANGE, W: WHITE, B: BLUE }
 
 /** A tiny seeded random source, so the sky is the same on every visit. */
@@ -103,7 +103,7 @@ const GALAXY_RADIUS = 6200
 /** Where the arms start turning, chosen so one arm runs through the moon. */
 const ARM_PHASE = 1.482
 const FIELD_HALF = 8000
-/** The square the sky fills, in cells. */
+/** The square the home galaxy's stars fill, in cells; deep space (`universe.ts`) lies around it. */
 export const FIELD = {
   x: GALAXY_CENTRE.x - FIELD_HALF,
   y: GALAXY_CENTRE.y - FIELD_HALF,
@@ -112,7 +112,7 @@ export const FIELD = {
 }
 
 /** Arm stars are blue and indigo, the bulge gold, and pink knots mark where stars are forming. */
-const TINTS = {
+export const TINTS = {
   gold: SPRITE_COLOURS,
   blue: { G: '#7DC7FF', O: BLUE, W: WHITE, B: BLUE },
   indigo: { G: '#99B1FB', O: '#6B50F6', W: WHITE, B: '#99B1FB' },
