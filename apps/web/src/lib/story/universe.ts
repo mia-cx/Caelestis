@@ -620,15 +620,26 @@ const layoutResult = layout()
 export const GALAXIES: readonly Galaxy[] = layoutResult.galaxies
 export const NEBULAE: readonly Nebula[] = layoutResult.nebulae
 
-/** Everything that defines deep space, for the sky's version. */
-export const UNIVERSE_DESCRIPTION: string = JSON.stringify([
-  UNIVERSE,
-  BACKGROUND,
-  EXACT_LEVELS,
-  GALAXIES,
-  NEBULAE,
-  POPULATIONS.map(({ small, bright, share }) => [small, bright, share]),
-])
+/** Decimal places the description keeps: far finer than any pixel, far coarser than rounding error. */
+const DESCRIPTION_PLACES = 6
+
+/**
+ * Everything that defines deep space, for the sky's version. The build writes tiles under the
+ * version Node computes and the page asks for them under the one the browser computes, and the two
+ * engines' `Math.cos` and the like can differ in the last digit, so numbers are rounded first.
+ */
+export const UNIVERSE_DESCRIPTION: string = JSON.stringify(
+  [
+    UNIVERSE,
+    BACKGROUND,
+    EXACT_LEVELS,
+    GALAXIES,
+    NEBULAE,
+    POPULATIONS.map(({ small, bright, share }) => [small, bright, share]),
+  ],
+  (_, value: unknown) =>
+    typeof value === 'number' ? Number(value.toFixed(DESCRIPTION_PLACES)) : value,
+)
 
 const overlaps = (box: Box, left: number, top: number, right: number, bottom: number) =>
   box.x + box.radius > left &&
