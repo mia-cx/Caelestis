@@ -597,7 +597,7 @@
       const plan: SkyPlan =
         cs >= NEAR_CELL
           ? { nebulae: life.sky.settleNebulae(view, shown, filter) }
-          : { far: life.sky.settleFar(view, ratio, shown, filter) }
+          : { far: life.sky.settleFar(view, ratio, shown, filter, hover) }
       const look = [
         stars.cellSize,
         target.width,

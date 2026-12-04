@@ -36,7 +36,9 @@ import {
 export const TILE_SIZE = CHUNK
 const SIZE = TILE_SIZE
 /** How long one frame may spend building tiles; the rest come from coarser levels meanwhile. */
-const BUILD_MS = 2
+const BUILD_MS = 4
+/** How many levels each way are made ready around the view, for a zoom to find them in. */
+const READY_AHEAD = 3
 /** How brightly a star smaller than a tile pixel shows, as cells per side of the pixel. */
 export const POINT_GAIN = 3
 /**
@@ -373,18 +375,69 @@ export class Sky {
     view: View,
     level: number,
     region: Region = { x: 0, y: 0, width: view.width, height: view.height },
+    onScreen = true,
   ) {
     const span = SIZE << level
     const at = (position: number, origin: number) =>
       Math.floor((position - origin) / view.cs / span)
-    // Only what is on screen: a region may reach past it.
+    // Only what is on screen, unless asked for more: a region may reach past it.
+    const left = onScreen ? Math.max(0, region.x) : region.x
+    const top = onScreen ? Math.max(0, region.y) : region.y
+    const right = onScreen ? Math.min(view.width, region.x + region.width) : region.x + region.width
+    const bottom = onScreen
+      ? Math.min(view.height, region.y + region.height)
+      : region.y + region.height
     return {
       span,
-      x0: at(Math.max(0, region.x), view.ox),
-      y0: at(Math.max(0, region.y), view.oy),
-      x1: at(Math.min(view.width, region.x + region.width), view.ox),
-      y1: at(Math.min(view.height, region.y + region.height), view.oy),
+      x0: at(left, view.ox),
+      y0: at(top, view.oy),
+      x1: at(right, view.ox),
+      y1: at(bottom, view.oy),
     }
+  }
+
+  /**
+   * Fetch or build the tiles of `level` over `region` until `deadline`. Returns whether they are
+   * all in.
+   */
+  private prepare(
+    view: View,
+    level: number,
+    region: Region,
+    onScreen: boolean,
+    shown: (cell: Cell) => boolean,
+    filter: string,
+    deadline: number,
+  ): boolean {
+    if (level < 0) return true
+    const { x0, y0, x1, y1 } = this.range(view, level, region, onScreen)
+    let ready = true
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const key = `${level}:${tx}:${ty}`
+        if (this.has(key)) continue
+        const url =
+          filter === '' && this.shipped?.has(key) && !this.failed.has(key)
+            ? this.tileUrl
+            : undefined
+        if (url) {
+          if (!this.loading.has(key) && level !== BACKDROP) this.request(key, level, tx, ty, url)
+          ready = false
+        } else if (
+          this.shipped &&
+          !this.shipped.has(key) &&
+          level >= WHOLE_LEVELS &&
+          filter === ''
+        ) {
+          // Shipped whole: a tile the build did not write is outside the universe.
+        } else if (performance.now() < deadline) {
+          this.remember(key, this.build(level, tx, ty, shown))
+        } else {
+          ready = false
+        }
+      }
+    }
+    return ready
   }
 
   private has(key: string): boolean {
@@ -403,32 +456,36 @@ export class Sky {
    * stands in only for tiles a pan uncovers. `key` changes whenever the drawing would: call this
    * every frame and redraw when it does.
    */
-  settleFar(view: View, ratio: number, shown: (cell: Cell) => boolean, filter: string): FarState {
+  settleFar(
+    view: View,
+    ratio: number,
+    shown: (cell: Cell) => boolean,
+    filter: string,
+    anchor: { readonly x: number; readonly y: number } = { x: view.width / 2, y: view.height / 2 },
+  ): FarState {
     this.loadBackdrop()
     this.filterBy(filter)
     const level = Math.max(0, Math.floor(Math.log2(1 / (view.cs * ratio))))
     const { x0, y0, x1, y1 } = this.range(view, level)
-    // Three screens of tiles: this level's and its stand-ins'. A level's tiles are never smaller
-    // on screen than half their size, so a tile on screen is never dropped.
-    this.capacity = Math.max(this.capacity, 3 * (x1 - x0 + 1) * (y1 - y0 + 1))
+    // Screens of tiles for this level, each level made ready around it, and stand-ins. A level's
+    // tiles are never smaller on screen than half their size, so a tile on screen is never dropped.
+    this.capacity = Math.max(this.capacity, (2 + 2 * READY_AHEAD) * (x1 - x0 + 1) * (y1 - y0 + 1))
     const deadline = performance.now() + BUILD_MS
-    let ready = true
-    for (let ty = y0; ty <= y1; ty++) {
-      for (let tx = x0; tx <= x1; tx++) {
-        const key = `${level}:${tx}:${ty}`
-        if (this.has(key)) continue
-        const url =
-          filter === '' && this.shipped?.has(key) && !this.failed.has(key)
-            ? this.tileUrl
-            : undefined
-        if (url) {
-          if (!this.loading.has(key) && level !== BACKDROP) this.request(key, level, tx, ty, url)
-          ready = false
-        } else if (performance.now() < deadline) {
-          this.remember(key, this.build(level, tx, ty, shown))
-        } else {
-          ready = false
-        }
+    const screen = { x: 0, y: 0, width: view.width, height: view.height }
+    const ready = this.prepare(view, level, screen, true, shown, filter, deadline)
+    // With the view in, ready the levels a zoom reaches next, nearest first. A zoom keeps the
+    // point under the pointer, so a level finer shows over half the screen around it and a level
+    // coarser over twice the screen: a screen of tiles each, however many levels away.
+    if (ready) {
+      const around = (scale: number): Region => ({
+        x: anchor.x - anchor.x * scale,
+        y: anchor.y - anchor.y * scale,
+        width: view.width * scale,
+        height: view.height * scale,
+      })
+      for (let steps = 1; steps <= READY_AHEAD; steps++) {
+        this.prepare(view, level - steps, around(0.5 ** steps), true, shown, filter, deadline)
+        this.prepare(view, level + steps, around(2 ** steps), false, shown, filter, deadline)
       }
     }
     const fresh = !ready && level !== this.shownLevel
@@ -440,6 +497,52 @@ export class Sky {
     // While a new level waits, the stand-ins improve only as the backdrop arrives.
     const key = fresh ? `${level} waiting ${this.backdrop.size}` : `${level} ${this.completions}`
     return { level, fresh, key }
+  }
+
+  /**
+   * Draw tile (tx, ty) of `level` at `at` from the tiles of `from`, up to two levels away: the
+   * part of one coarser tile, or the grid of finer ones when all are in. Returns whether it drew.
+   */
+  private fromLevel(
+    ctx: Context,
+    from: number,
+    level: number,
+    tx: number,
+    ty: number,
+    at: Region,
+  ): boolean {
+    const steps = Math.abs(from - level)
+    if (from < 0 || steps === 0 || steps > 2) return false
+    if (from > level) {
+      const parent = this.lookup(`${from}:${tx >> steps}:${ty >> steps}`)
+      if (!parent) return false
+      const part = SIZE >> steps
+      const sx = (tx - ((tx >> steps) << steps)) * part
+      const sy = (ty - ((ty >> steps) << steps)) * part
+      ctx.drawImage(parent, sx, sy, part, part, at.x, at.y, at.width, at.height)
+      return true
+    }
+    const side = 1 << steps
+    const children: ImageBitmap[] = []
+    for (let n = 0; n < side * side; n++) {
+      const child = this.lookup(
+        `${from}:${tx * side + (n % side)}:${ty * side + Math.floor(n / side)}`,
+      )
+      if (!child) return false
+      children.push(child)
+    }
+    children.forEach((child, n) => {
+      const width = at.width / side
+      const height = at.height / side
+      ctx.drawImage(
+        child,
+        at.x + (n % side) * width,
+        at.y + Math.floor(n / side) * height,
+        width,
+        height,
+      )
+    })
+    return true
   }
 
   /** Draw `region` of the far view as `settleFar` said: its level's tiles, or stand-ins alone. */
@@ -468,6 +571,9 @@ export class Sky {
    * zooming out, or else the part of the nearest coarser tile that covers it.
    */
   private standIn(ctx: Context, level: number, tx: number, ty: number, at: Region) {
+    // The level last shown stands in everywhere it can, so a level on its way shows as one
+    // resolution rather than a patchwork of them.
+    if (this.fromLevel(ctx, this.shownLevel, level, tx, ty, at)) return
     const { x, y, width, height } = at
     if (level > 0) {
       const children = [0, 1, 2, 3].map((n) =>
