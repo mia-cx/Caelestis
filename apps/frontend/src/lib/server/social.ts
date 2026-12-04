@@ -84,7 +84,8 @@ const pageMetadata = async (
       imageAlt: 'Caelestis · Wplace templates, progress and timelapses',
     }),
   }
-  const [kind, encodedId] = url.pathname.split('/').filter(Boolean)
+  // SvelteKit serves only under the base path, so the route starts after it.
+  const [kind, encodedId] = url.pathname.slice(BASE_PATH.length).split('/').filter(Boolean)
   let id: string | undefined
   try {
     id = encodedId === undefined ? undefined : decodeURIComponent(encodedId)

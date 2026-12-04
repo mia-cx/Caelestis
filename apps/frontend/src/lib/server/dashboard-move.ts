@@ -36,7 +36,10 @@ const page = (head: string, script: string): Response =>
  * its base.
  */
 export const leaveFormerHost = (request: Request, url: URL): Response => {
-  const path = `${new URL(DASHBOARD_URL).pathname}${url.pathname}${url.search}`
+  // The docs keep their paths on the new host, beside the dashboard rather than under it.
+  const docs = url.pathname === '/docs' || url.pathname.startsWith('/docs/')
+  const base = docs ? '' : new URL(DASHBOARD_URL).pathname
+  const path = `${base}${url.pathname}${url.search}`
   const target = `${DASHBOARD_ORIGIN}${path}`
   const pageVisit = request.method === 'GET' && request.headers.get('sec-fetch-dest') === 'document'
   if (!pageVisit) return Response.redirect(target, 308)
