@@ -1,5 +1,6 @@
 import { WPLACE_PALETTE } from '@caelestis/shared'
 import type { Cell } from '../demo/artwork.js'
+import { snap } from '../demo/render.js'
 import {
   CHUNK,
   deepStars,
@@ -756,22 +757,6 @@ export interface FarState {
   readonly fresh: boolean
   /** Changes whenever the drawing would. */
   readonly key: string
-}
-
-/**
- * Where a tile of `size` CSS pixels at (x, y) is drawn: its edges rounded to whole device pixels,
- * so neighbouring tiles meet edge to edge rather than each half-covering the pixel between them,
- * which shows as a faint grid across anything dense.
- */
-function snap(ratio: number, x: number, y: number, size: number): Region {
-  const left = Math.round(x * ratio) / ratio
-  const top = Math.round(y * ratio) / ratio
-  return {
-    x: left,
-    y: top,
-    width: Math.round((x + size) * ratio) / ratio - left,
-    height: Math.round((y + size) * ratio) / ratio - top,
-  }
 }
 
 /** One tile's weighted colour sums, reused by every build so building never churns memory. */
