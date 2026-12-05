@@ -162,6 +162,8 @@ const manifest = {
       },
     },
     gecko_android: { strict_min_version: '142.0' },
+    // Safari 18 is the first to run the page-world content script below.
+    safari: { strict_min_version: '18.0' },
   },
   icons,
   permissions: ['storage'],
