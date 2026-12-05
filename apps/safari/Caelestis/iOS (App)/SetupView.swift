@@ -44,6 +44,8 @@ struct SetupView: View {
             guard scenePhase == .active else { return }
             guide.dock()
             await refresh()
+            // Open Wplace paused the demo so it wouldn't float over the map.
+            if enabled != true { guide.player.play() }
         }
     }
 
@@ -67,8 +69,12 @@ struct SetupView: View {
                     .buttonStyle(PixelButtonStyle())
                 refusal
             } else {
-                // Nothing here can tell whether Caelestis is on, so Wplace stays one tap away.
-                Button("Open Wplace") { openURL(wplaceInSafari) }
+                // Nothing here can tell whether Caelestis is on, so Wplace stays one tap away. Pausing
+                // first keeps the demo from floating over the map.
+                Button("Open Wplace") {
+                    guide.player.pause()
+                    openURL(wplaceInSafari)
+                }
                     .font(.pixel(18, relativeTo: .body))
                     .foregroundStyle(Color.accent)
                     .frame(maxWidth: .infinity, minHeight: 48)
@@ -80,6 +86,9 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: 24) {
             Text("Caelestis is on in Safari")
                 .font(.pixel(36, relativeTo: .largeTitle))
+            // Safari doesn't report site access, so the last step stays in view.
+            Text("Check that wplace.live is set to Allow, then open Wplace.")
+                .font(.pixel(18, relativeTo: .body))
             Button("Open Wplace") { openURL(wplaceInSafari) }
                 .buttonStyle(PixelButtonStyle())
             Button("Safari Settings", action: openSettings)
