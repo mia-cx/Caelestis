@@ -1,5 +1,13 @@
 # @caelestis/backend
 
+## 1.14.1
+
+### Patch Changes
+
+- 1de4d13: Folder and artwork progress graphs load faster: the backend caches progress and archive history queries and avoids full tile-history scans, and the dashboard fetches templates and resolution tiers concurrently.
+- 5be8eb8: Align folded timelapse frames with their recorded progress counts.
+- 5be8eb8: Let admins set progress dates for templates and folders without deleting graph or timelapse history.
+
 ## 1.14.0
 
 ### Minor Changes
