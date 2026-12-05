@@ -49,7 +49,7 @@ export class WheelZoom {
   /** `bound` keeps a cell size inside the zoom's limits. */
   constructor(readonly bound: (cellSize: number) => number) {}
 
-  /** Whether a notch's zoom is easing, so the view should not settle to whole pixels yet. */
+  /** Whether a notch's zoom is easing, so the view is moving and should not settle yet. */
   get easing() {
     return this.#ease !== undefined
   }

@@ -10,7 +10,7 @@ export interface Camera {
   /** The world cell at the focus point. */
   readonly x: number
   readonly y: number
-  /** CSS pixels per cell; fractional while moving, whole when drawn. */
+  /** CSS pixels per cell, at any zoom; cells snap their own edges to device pixels. */
   readonly cellSize: number
   /** Where on screen the camera's cell sits, as fractions of the canvas: beside the text. */
   readonly fx: number

@@ -64,12 +64,6 @@
   const DRAG_THRESHOLD = 4
   /** From this width the text sits beside the art; below it, under. Tailwind's lg, as the layout's. */
   const WIDE = '(min-width: 64rem)'
-  /**
-   * From this many CSS pixels per cell, at rest, cells round to whole pixels so neighbours meet
-   * without hairlines. Below it cells draw as plain squares batched into one path, which leaves no
-   * seams at any size, so the zoom stays continuous there.
-   */
-  const WHOLE_FROM = 3
   /** How far an arrow key pans the sky, as a share of the screen, and how much a zoom key zooms. */
   const KEY_PAN = 0.125
   const KEY_ZOOM = 1.5
@@ -265,8 +259,7 @@
             : { fx: 0.5, fy: room / 2 / stage.height }
       // The size it draws at, so bounds, drawing and the pointer all agree.
       const { min, max } = skyZoom()
-      const zoom = clamp(sky.cellSize, min, max)
-      const cellSize = zoom >= WHOLE_FROM && !wheelZoom.easing ? Math.round(zoom) : zoom
+      const cellSize = clamp(sky.cellSize, min, max)
       const across = stage.width / cellSize
       const down = stage.height / cellSize
       return {
@@ -357,15 +350,13 @@
       else show()
     }
 
-    // At rest, cells from WHOLE_FROM up snap to whole CSS pixels so neighbours meet without
-    // hairlines, and below it the origin snaps to whole device pixels, so a pan shifts the last
-    // drawing rather than redrawing it. While the camera flies, fractional values keep it smooth.
+    // The zoom is never rounded: each cell snaps its own edges to device pixels as it draws, as on
+    // Wplace. At rest the origin snaps to whole device pixels too, so a pan shifts the last drawing
+    // rather than redrawing it. While the camera flies, fractional values keep it smooth.
     const project = (camera: Camera, snap: boolean) => {
-      const whole = snap && camera.cellSize >= WHOLE_FROM
-      const cs = whole ? Math.round(camera.cellSize) : camera.cellSize
+      const cs = camera.cellSize
       const ox = camera.fx * stage.width - camera.x * cs
       const oy = camera.fy * stage.height - camera.y * cs
-      if (whole) return { cs, ox: Math.round(ox), oy: Math.round(oy) }
       const ratio = devicePixelRatio
       const device = (value: number) => Math.round(value * ratio) / ratio
       return snap ? { cs, ox: device(ox), oy: device(oy) } : { cs, ox, oy }
@@ -385,7 +376,7 @@
       if (!glide || !gliding(now) || !exploring()) return
       const camera = current(now)
       glide = { ...glide, duration: now - glide.start }
-      // The cell under the pointer stays put, though the view may settle to a whole cell size.
+      // The cell under the pointer stays put.
       const worldX = camera.x + (point.x - camera.fx * stage.width) / camera.cellSize
       const worldY = camera.y + (point.y - camera.fy * stage.height) / camera.cellSize
       sky = { ...sky, cellSize: camera.cellSize }

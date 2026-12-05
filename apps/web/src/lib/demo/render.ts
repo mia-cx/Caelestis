@@ -32,7 +32,7 @@ export interface CellLayer {
   readonly cells: readonly Cell[]
   /** The share of the whole template nobody has painted yet, for marking what is left. */
   readonly unpainted: number
-  /** One cell in CSS pixels; whole while the camera rests. */
+  /** One cell in CSS pixels, at any zoom: each cell's edges snap to device pixels as it draws. */
   readonly cellSize: number
   /** Where cell (0, 0)'s top-left corner lands on screen. */
   readonly originX: number
@@ -40,6 +40,23 @@ export interface CellLayer {
   readonly appearance: Appearance
   /** The page is dark, so the contrast outline is white rather than black. */
   readonly dark: boolean
+}
+
+/**
+ * Where a square of `size` CSS pixels at (x, y) is drawn: its edges rounded to whole device pixels,
+ * so neighbours meet edge to edge rather than each half-covering the pixel between them, which
+ * shows as a faint grid across anything dense. At any zoom, cells then come out a device pixel
+ * wider or narrower as they fall, as Wplace's nearest-neighbour map draws them.
+ */
+export function snap(ratio: number, x: number, y: number, size: number) {
+  const left = Math.round(x * ratio) / ratio
+  const top = Math.round(y * ratio) / ratio
+  return {
+    x: left,
+    y: top,
+    width: Math.round((x + size) * ratio) / ratio - left,
+    height: Math.round((y + size) * ratio) / ratio - top,
+  }
 }
 
 /** The share of `cells` nobody has painted. */
@@ -61,12 +78,13 @@ function fillSquares(
     if (bucket) bucket.push(cell)
     else byColour.set(colour, [cell])
   }
+  const ratio = ctx.getTransform().a
   for (const [colour, bucket] of byColour) {
     ctx.fillStyle = colour
     ctx.beginPath()
     for (const cell of bucket) {
-      const [x, y, side] = place(cell)
-      ctx.rect(x, y, side, side)
+      const at = snap(ratio, ...place(cell))
+      ctx.rect(at.x, at.y, at.width, at.height)
     }
     ctx.fill()
   }
@@ -146,10 +164,11 @@ function drawStamps(
   colourOf: (cell: Cell) => string,
   grow = 0,
 ) {
-  const outer = cs + grow * 2
+  const ratio = ctx.getTransform().a
   for (const cell of cells) {
     const image = stamp(cs, appearance, colourOf(cell), grow)
-    ctx.drawImage(image, originX + cell.x * cs - grow, originY + cell.y * cs - grow, outer, outer)
+    const at = snap(ratio, originX + cell.x * cs, originY + cell.y * cs, cs)
+    ctx.drawImage(image, at.x - grow, at.y - grow, at.width + grow * 2, at.height + grow * 2)
   }
 }
 

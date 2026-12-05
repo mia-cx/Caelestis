@@ -201,6 +201,8 @@ export class StudioScene {
   /** The pointer's last place while a handle is held, for the size label. */
   #pointer: FramePoint | null = null
   #cache: RenderCache | null = null
+  /** The cell size last drawn and when it changed, so the art renders afresh once a zoom rests. */
+  #zoom = { cs: 0, at: 0 }
   readonly #history = new EditHistory<Edit>(sameEdit)
   #destroyed = false
   /** What the studio's panels show. Replaced on every change. */
@@ -265,8 +267,9 @@ export class StudioScene {
 
   /**
    * The template's cells, cached as one image per cell size and appearance so a resting or
-   * moving draft costs one copy a frame. Mid-glide, between whole cell sizes, the cached image
-   * scales; at rest it renders afresh. Too large to cache, it draws only the cells on screen.
+   * moving draft costs one copy a frame. While the zoom changes the cached image scales; once it
+   * has rested `SETTLE_MS` it renders afresh at the new size. Too large to cache, it draws only the
+   * cells on screen.
    */
   #drawArt(
     ctx: CanvasRenderingContext2D,
@@ -288,7 +291,9 @@ export class StudioScene {
     const cache = this.#cache
     const reusable =
       cache !== null && cache.result === result && cache.key === key && cache.ratio === ratio
-    if (!reusable || (cache.cs !== cs && Number.isInteger(cs))) {
+    const now = performance.now()
+    if (this.#zoom.cs !== cs) this.#zoom = { cs, at: now }
+    if (!reusable || (cache.cs !== cs && now - this.#zoom.at >= SETTLE_MS)) {
       if (span(result.width) * span(result.height) > MAX_CACHE_PIXELS) {
         this.#cache = null
         const width = ctx.canvas.width / ratio
@@ -334,10 +339,12 @@ export class StudioScene {
     const scale = cs / drawn.cs
     ctx.save()
     ctx.imageSmoothingEnabled = false
+    // On whole device pixels, so the cached cells keep the edges they were drawn with.
+    const device = (value: number) => Math.round(value * ratio) / ratio
     ctx.drawImage(
       drawn.canvas,
-      left - drawn.margin * scale,
-      top - drawn.margin * scale,
+      device(left - drawn.margin * scale),
+      device(top - drawn.margin * scale),
       (drawn.canvas.width / ratio) * scale,
       (drawn.canvas.height / ratio) * scale,
     )
