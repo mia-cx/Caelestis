@@ -33,6 +33,7 @@
   } from './scene.js'
   import type { FarState, Region } from './sky.js'
   import { UNIVERSE } from './universe.js'
+  import { WheelZoom } from './wheel.js'
   import { MOON_CENTRE, STUDIO_CENTRE } from './world.js'
   import { StudioScene } from '../studio/scene.svelte.js'
   import StudioPanel from '../studio/StudioPanel.svelte'
@@ -75,8 +76,6 @@
   /** Focused elements that use Space themselves. */
   const CONTROLS =
     'a[href], button, input, select, textarea, summary, [contenteditable], [role="button"], [role="switch"], [role="checkbox"], [role="slider"], [role="option"], [role="tab"]'
-  /** The largest wheel delta one event may zoom by. */
-  const WHEEL_CAP = 40
   /** Wheel events closer together than this belong to one gesture, trackpad momentum included. */
   const WHEEL_GESTURE_GAP_MS = 160
 
@@ -171,6 +170,12 @@
     let stage: Stage = { width: 0, height: 0, wide: false }
     /** The visitor's view of the sky: the cell at the moon's place on screen, and the zoom. */
     let sky = { x: MOON_CENTRE.x, y: MOON_CENTRE.y, cellSize: MARKERS_CELL }
+    const wheelZoom = new WheelZoom((cellSize) => {
+      const { min, max } = skyZoom()
+      return clamp(cellSize, min, max)
+    })
+    /** Where the last wheel event pointed, which an easing notch zooms around. */
+    let wheelPoint = { x: 0, y: 0 }
     /**
      * The active chapter. Kept here, not in `chapter`, so reading it never makes this effect
      * depend on it; `chapter` mirrors it for the markup.
@@ -261,7 +266,7 @@
       // The size it draws at, so bounds, drawing and the pointer all agree.
       const { min, max } = skyZoom()
       const zoom = clamp(sky.cellSize, min, max)
-      const cellSize = zoom >= WHOLE_FROM ? Math.round(zoom) : zoom
+      const cellSize = zoom >= WHOLE_FROM && !wheelZoom.easing ? Math.round(zoom) : zoom
       const across = stage.width / cellSize
       const down = stage.height / cellSize
       return {
@@ -431,6 +436,7 @@
       event.preventDefault()
       takeOver(performance.now())
       if (!steering(performance.now()) || editing) return
+      wheelZoom.stop()
       if (zoom) return zoomAt(sky.cellSize * zoom, centre())
       if (!pan) return
       const cs = skyCamera().cellSize
@@ -474,10 +480,10 @@
       lastWheel = now
       if (wheelOwner !== 'map') return
       event.preventDefault()
-      if (!steering(performance.now()) || editing) return
-      // Trackpad pinches send small deltas, mouse wheels large ones; cap a step at about 1.5×.
-      const delta = Math.max(-WHEEL_CAP, Math.min(WHEEL_CAP, event.deltaY))
-      zoomAt(sky.cellSize * Math.exp(-delta * 0.01), local(event))
+      if (!steering(now) || editing) return
+      wheelPoint = local(event)
+      const cellSize = wheelZoom.wheel(event, sky.cellSize, now)
+      if (cellSize) zoomAt(cellSize, wheelPoint)
     }
     /** The studio's planet took the press: its handles and body move and resize it. */
     let editing = false
@@ -500,6 +506,7 @@
       if (!steering(performance.now())) return
       if (touch && touches.size === 2) {
         press = undefined
+        wheelZoom.stop()
         pinch = { distance: spread(), zoom: sky.cellSize }
         return
       }
@@ -708,7 +715,10 @@
 
     const draw = (now: number) => {
       const reduced = reducedMotion()
-      const moving = gliding(now)
+      if (!steering(now) || editing) wheelZoom.stop()
+      const notch = wheelZoom.frame(sky.cellSize, now)
+      if (notch) zoomAt(notch, wheelPoint)
+      const moving = gliding(now) || wheelZoom.easing
       const { cs, ox, oy } = project(current(now), !moving)
       const arrived = glide ? now - glideEnd(glide) : Number.POSITIVE_INFINITY
 
