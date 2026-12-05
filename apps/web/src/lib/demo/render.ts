@@ -61,13 +61,14 @@ export function snap(ratio: number, x: number, y: number, size: number) {
 
 /**
  * The cell under CSS position `at` along one axis, for cells `cs` wide from `origin`, by the edges
- * `snap` draws them with, so a press lands on the cell it visibly hits.
+ * `snap` draws them with, so a press lands on the cell it visibly hits. Below a device pixel a
+ * cell, runs of cells snap to nothing; the walk passes them to the one that drew the pixel.
  */
 export function cellAt(ratio: number, origin: number, cs: number, at: number) {
   const edge = (cell: number) => Math.round((origin + cell * cs) * ratio) / ratio
-  const cell = Math.floor((at - origin) / cs)
-  if (at >= edge(cell + 1)) return cell + 1
-  if (at < edge(cell)) return cell - 1
+  let cell = Math.floor((at - origin) / cs)
+  while (at >= edge(cell + 1)) cell++
+  while (at < edge(cell)) cell--
   return cell
 }
 

@@ -23,11 +23,16 @@ test('a press lands on the cell drawn under it, not the exact grid beneath', () 
   expect(snap(1, 10 + 3.3, 0, 3.3).x).toBe(13)
   expect(cellAt(1, 10, 3.3, 13)).toBe(1)
   expect(cellAt(1, 10, 3.3, 12.9)).toBe(0)
-  // At 2× the edges fall on half pixels.
-  for (let at = 0; at < 40; at += 0.25) {
-    const cell = cellAt(2, 0.3, 2.7, at)
-    const drawn = snap(2, 0.3 + cell * 2.7, 0, 2.7)
-    expect(at).toBeGreaterThanOrEqual(drawn.x)
-    expect(at).toBeLessThan(drawn.x + drawn.width)
+  // At 2× the edges fall on half pixels, and far out several cells share each pixel.
+  for (const [ratio, size] of [
+    [2, 2.7],
+    [1, 0.19],
+  ]) {
+    for (let at = 0; at < 40; at += 0.25) {
+      const cell = cellAt(ratio, 0.3, size, at)
+      const left = (column: number) => snap(ratio, 0.3 + column * size, 0, size).x
+      expect(at).toBeGreaterThanOrEqual(left(cell))
+      expect(at).toBeLessThan(left(cell + 1))
+    }
   }
 })
