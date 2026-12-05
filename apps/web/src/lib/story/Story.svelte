@@ -10,6 +10,7 @@
   import {
     type CellLayer,
     type Context2D,
+    cellAt,
     colourShown,
     drawCellMarkers,
     drawCells,
@@ -393,7 +394,8 @@
     }
     const paint = (point: { x: number; y: number }, erase: boolean) => {
       const { cs, ox, oy } = project(resting(active), true)
-      const key = `${Math.floor((point.x - ox) / cs)},${Math.floor((point.y - oy) / cs)}`
+      const ratio = devicePixelRatio
+      const key = `${cellAt(ratio, ox, cs, point.x)},${cellAt(ratio, oy, cs, point.y)}`
       life.brush(key, erase, exploring())
     }
     /** Zoom the sky to `cellSize`, keeping the cell under `point` where it is. */

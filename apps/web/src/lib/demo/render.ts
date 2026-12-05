@@ -59,6 +59,18 @@ export function snap(ratio: number, x: number, y: number, size: number) {
   }
 }
 
+/**
+ * The cell under CSS position `at` along one axis, for cells `cs` wide from `origin`, by the edges
+ * `snap` draws them with, so a press lands on the cell it visibly hits.
+ */
+export function cellAt(ratio: number, origin: number, cs: number, at: number) {
+  const edge = (cell: number) => Math.round((origin + cell * cs) * ratio) / ratio
+  const cell = Math.floor((at - origin) / cs)
+  if (at >= edge(cell + 1)) return cell + 1
+  if (at < edge(cell)) return cell - 1
+  return cell
+}
+
 /** The share of `cells` nobody has painted. */
 export const unpaintedShare = (cells: readonly Cell[]): number =>
   cells.length === 0 ? 0 : cells.filter((cell) => cell.painted === null).length / cells.length
