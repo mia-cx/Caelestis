@@ -67,7 +67,7 @@
   const WIDE = '(min-width: 64rem)'
   /** How far an arrow key pans the sky, as a share of the screen, and how much a zoom key zooms. */
   const KEY_PAN = 0.125
-  const KEY_ZOOM = 1.5
+  const KEY_ZOOM = 2
   /** Focused elements that use Space themselves. */
   const CONTROLS =
     'a[href], button, input, select, textarea, summary, [contenteditable], [role="button"], [role="switch"], [role="checkbox"], [role="slider"], [role="option"], [role="tab"]'
@@ -169,8 +169,8 @@
       const { min, max } = skyZoom()
       return clamp(cellSize, min, max)
     })
-    /** Where the last wheel event pointed, which an easing notch zooms around. */
-    let wheelPoint = { x: 0, y: 0 }
+    /** What an easing zoom zooms around: where the last wheel event pointed, or the centre for a key. */
+    let zoomPoint = { x: 0, y: 0 }
     /**
      * The active chapter. Kept here, not in `chapter`, so reading it never makes this effect
      * depend on it; `chapter` mirrors it for the markup.
@@ -429,8 +429,12 @@
       event.preventDefault()
       takeOver(performance.now())
       if (!steering(performance.now()) || editing) return
+      if (zoom && reducedMotion()) return zoomAt(sky.cellSize * zoom, centre())
+      if (zoom) {
+        zoomPoint = centre()
+        return wheelZoom.key(zoom, sky.cellSize, performance.now())
+      }
       wheelZoom.stop()
-      if (zoom) return zoomAt(sky.cellSize * zoom, centre())
       if (!pan) return
       const cs = skyCamera().cellSize
       setSky({
@@ -474,9 +478,9 @@
       if (wheelOwner !== 'map') return
       event.preventDefault()
       if (!steering(now) || editing) return
-      wheelPoint = local(event)
+      zoomPoint = local(event)
       const cellSize = wheelZoom.wheel(event, sky.cellSize, now)
-      if (cellSize) zoomAt(cellSize, wheelPoint)
+      if (cellSize) zoomAt(cellSize, zoomPoint)
     }
     /** The studio's planet took the press: its handles and body move and resize it. */
     let editing = false
@@ -710,7 +714,7 @@
       const reduced = reducedMotion()
       if (!steering(now) || editing) wheelZoom.stop()
       const notch = wheelZoom.frame(sky.cellSize, now)
-      if (notch) zoomAt(notch, wheelPoint)
+      if (notch) zoomAt(notch, zoomPoint)
       const moving = gliding(now) || wheelZoom.easing
       const { cs, ox, oy } = project(current(now), !moving)
       const arrived = glide ? now - glideEnd(glide) : Number.POSITIVE_INFINITY
