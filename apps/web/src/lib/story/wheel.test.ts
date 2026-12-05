@@ -37,6 +37,15 @@ test('a zoom key eases 2× over 300ms, a second press zooming 2× from where the
   expect(zoom.easing).toBe(false)
 })
 
+test('a notch scrolled out during a key zoom zooms out from where the view is', () => {
+  const zoom = unbounded()
+  zoom.key(2, 10, 0)
+  const partway = zoom.frame(10, 100) ?? 10
+  const notch = 4.000244140625 * 25
+  zoom.wheel(scroll(notch), partway, 100)
+  expect(zoom.frame(partway, 400)).toBeCloseTo(partway / (2 / (1 + Math.exp(-notch / 450))), 6)
+})
+
 test('a trackpad follows the fingers, at no more than 2× an event', () => {
   const zoom = unbounded()
   expect(zoom.wheel(scroll(2), 10, 0)).toBeCloseTo(10 / (2 / (1 + Math.exp(-0.02))), 6)

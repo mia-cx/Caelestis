@@ -48,7 +48,16 @@ export class WheelZoom {
   #kind: 'wheel' | 'trackpad' | undefined
   #last = Number.NEGATIVE_INFINITY
   #held: { delta: number; at: number } | undefined
-  #ease: { from: number; to: number; start: number; duration: number; curve: Easing } | undefined
+  #ease:
+    | {
+        by: 'wheel' | 'key'
+        from: number
+        to: number
+        start: number
+        duration: number
+        curve: Easing
+      }
+    | undefined
   #lastCurve: { start: number; curve: Easing } | undefined
 
   /** `bound` keeps a cell size inside the zoom's limits. */
@@ -86,7 +95,7 @@ export class WheelZoom {
   key(factor: number, cellSize: number, now: number) {
     this.#held = undefined
     const to = this.bound(cellSize * factor)
-    this.#ease = { from: cellSize, to, start: now, duration: KEY_MS, curve: KEY_EASE }
+    this.#ease = { by: 'key', from: cellSize, to, start: now, duration: KEY_MS, curve: KEY_EASE }
   }
 
   /** The cell size at `now` while a notch or key eases, else undefined. */
@@ -118,8 +127,11 @@ export class WheelZoom {
       this.#ease = undefined
       return this.bound(cellSize * factor)
     }
-    const to = this.bound((this.#ease?.to ?? cellSize) * factor)
+    // Notches add up; a notch that cuts into a key's ease starts from where the view is.
+    const base = this.#ease?.by === 'wheel' ? this.#ease.to : cellSize
+    const to = this.bound(base * factor)
     this.#ease = {
+      by: 'wheel',
       from: cellSize,
       to,
       start: now - EASE_LEAD_MS,

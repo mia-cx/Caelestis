@@ -429,12 +429,12 @@
       event.preventDefault()
       takeOver(performance.now())
       if (!steering(performance.now()) || editing) return
-      if (zoom && reducedMotion()) return zoomAt(sky.cellSize * zoom, centre())
-      if (zoom) {
+      if (zoom && !reducedMotion()) {
         zoomPoint = centre()
         return wheelZoom.key(zoom, sky.cellSize, performance.now())
       }
       wheelZoom.stop()
+      if (zoom) return zoomAt(sky.cellSize * zoom, centre())
       if (!pan) return
       const cs = skyCamera().cellSize
       setSky({
