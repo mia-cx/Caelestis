@@ -474,6 +474,7 @@ jobs:
           done
           grep -qFx -- "$(shasum -a 256 caelestis-extension.zip)" SHA256SUMS
           # The Xcode project reads the extension from the userscript's build output.
+          mkdir -p "$GITHUB_WORKSPACE/apps/userscript/dist/extension"
           unzip -q caelestis-extension.zip -d "$GITHUB_WORKSPACE/apps/userscript/dist/extension"
 
       - name: Upload to App Store Connect
