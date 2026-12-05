@@ -29,18 +29,35 @@ class GatedStorage extends SqlCoordinatorStorage {
   private readonly gate = new Promise<void>((resolve) => {
     this.release = resolve
   })
+  private finish: () => void = () => {}
+  /** Settles once the gated call, released, has finished. */
+  readonly finished = new Promise<void>((resolve) => {
+    this.finish = resolve
+  })
   override async get<T>(key: string): Promise<T | undefined> {
-    if (this.gated === 'get' && key === `capture-runs:${GREEN}`) await this.hold()
-    return super.get<T>(key)
+    if (this.gated !== 'get' || key !== `capture-runs:${GREEN}`) return super.get<T>(key)
+    return this.hold(() => super.get<T>(key))
   }
   override async put<T>(key: string, value: T): Promise<void> {
-    if (this.gated === 'put' && key === `capture-runs:${GREEN}`) await this.hold()
-    return super.put(key, value)
+    if (this.gated !== 'put' || key !== `capture-runs:${GREEN}`) return super.put(key, value)
+    return this.hold(() => super.put(key, value))
   }
-  private async hold(): Promise<void> {
+  private async hold<T>(call: () => Promise<T>): Promise<T> {
     this.held = true
     await this.gate
+    try {
+      return await call()
+    } finally {
+      this.finish()
+    }
   }
+}
+
+/** Release the gated call and let everything waiting on it run: it needs no more I/O. */
+const releaseAndSettle = async (storage: GatedStorage) => {
+  storage.release()
+  await storage.finished
+  await new Promise((resolve) => setTimeout(resolve, 0))
 }
 
 /**
@@ -87,6 +104,7 @@ const withSession = async (
         painter: { wplaceUserId: 1, displayName: 'Painter' },
         tokenHash: 'a'.repeat(64),
         clientHash: 'b'.repeat(64),
+        browserHash: 'c'.repeat(64),
         credentialScope: 'report',
         anonymous: false,
         revocable: false,
@@ -132,8 +150,7 @@ it('sends the lobbies of the team a session switched to, never a late read of th
     send({ type: 'presence-update', team: GREEN })
     send({ type: 'presence-update', team: ORANGE })
     await vi.waitFor(() => expect(lobbies()).toHaveLength(1))
-    storage.release()
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await releaseAndSettle(storage)
     expect(lobbies()).toEqual([{ type: 'capture-runs', runs: [] }])
   })
 })
@@ -147,8 +164,7 @@ it('never sends a team’s changed lobbies to a session that left that team duri
     await vi.waitFor(() => expect(storage.held).toBe(true))
     send({ type: 'presence-update', team: ORANGE })
     await vi.waitFor(() => expect(lobbies()).toHaveLength(2))
-    storage.release()
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await releaseAndSettle(storage)
     expect(lobbies().map((event) => event.type === 'capture-runs' && event.runs.length)).toEqual([
       0, 0,
     ])

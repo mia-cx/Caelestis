@@ -1,4 +1,4 @@
-import { WORLD_PIXELS } from '@caelestis/shared'
+import { typingInTextField, WORLD_PIXELS } from '@caelestis/shared'
 import { activeAllianceSurface, currentSurface } from './alliance-surface.js'
 import { getMap } from './map-handle.js'
 import { overlayIndexAt, paintIndexAt, pickerPointAt } from './paint-cell.js'
@@ -12,7 +12,7 @@ import {
   simulatedInputAllowed,
 } from './simulated-input.js'
 import { isMoving } from './templates/move.js'
-import { activeNativeTool, readSelectedColour, typingInTextField } from './wplace-dom.js'
+import { activeNativeTool, readSelectedColour } from './wplace-dom.js'
 import { currentPaintSwatches, isPaintOpen } from './wplace-paint.js'
 
 /**

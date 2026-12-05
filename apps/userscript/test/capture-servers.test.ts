@@ -92,11 +92,10 @@ afterEach(() => {
 })
 
 /**
- * Both servers connected; `southCanWrite` is what South's ready event says about writing. With
- * `realClock`, the tab's monotonic clock runs for real, so clock samples answered a real
- * millisecond apart read true; timers and the date stay fake.
+ * Both servers connected; `southCanWrite` is what South's ready event says about writing. Timers,
+ * the date and the tab's monotonic clock are all fake.
  */
-const load = async ({ southCanWrite = true, realClock = false } = {}) => {
+const load = async ({ southCanWrite = true } = {}) => {
   ;(await import('../src/settings.js')).loadState()
   const {
     presence,
@@ -109,12 +108,6 @@ const load = async ({ southCanWrite = true, realClock = false } = {}) => {
     canWrite: true,
   })
   teardown.push(dispose)
-  if (realClock) {
-    vi.useRealTimers()
-    vi.useFakeTimers({
-      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
-    })
-  }
   state.upsertServer(southServer)
   teardown.push(() => state.removeServer(SOUTH))
   await vi.advanceTimersByTimeAsync(0)
@@ -388,36 +381,53 @@ describe('a countdown a reconnecting server hands back', () => {
 
   it("leaves the lobby joined meanwhile be once this painter's slot has passed on its server's clock", async () => {
     // A second past on North's clock is five seconds ahead on a tab six seconds behind it.
-    const { south, sync } = await restore(-1_000, -TAB_AHEAD_MS)
+    const { south, back, sync } = await restore(-1_000, -TAB_AHEAD_MS)
     expect(lobbyEvents(south).map(({ type }) => type)).not.toContain('capture-leave')
     await sync()
     expect(card()?.model).toMatchObject({ phase: 'gathering', server: 'South' })
     expect(lobbyEvents(south).map(({ type }) => type)).not.toContain('capture-leave')
+    // In both lobbies, the tab publishes where it looks and drafts to the one it uses alone.
+    const { setPresenceDraft, setPresenceViewport } = await import('../src/presence-client.js')
+    const viewport = { x: 7, y: 7, w: 10, h: 10 }
+    const draft = { rect: { x: 7, y: 7, w: 1, h: 1 }, pixels: 1 }
+    setPresenceViewport(viewport)
+    setPresenceDraft(draft)
+    await vi.advanceTimersByTimeAsync(5_000)
+    const updates = (socket: FakeWebSocket) =>
+      socket.sent
+        .map((data) => JSON.parse(data) as { type: string; viewport?: unknown; draft?: unknown })
+        .filter(({ type }) => type === 'presence-update')
+    expect(updates(south)).toContainEqual(expect.objectContaining({ viewport }))
+    expect(updates(south)).toContainEqual(expect.objectContaining({ draft }))
+    expect(
+      updates(back)
+        .filter((update) => 'viewport' in update)
+        .at(-1)?.viewport,
+    ).toBeNull()
+    expect(updates(back)).not.toContainEqual(expect.objectContaining({ viewport }))
+    expect(updates(back)).not.toContainEqual(expect.objectContaining({ draft }))
   })
 })
 
 describe('slots in countdowns on two servers', () => {
-  /** When this painter's slot on South comes, on the tab's real clock, from when it is armed. */
-  const SLOT_IN_MS = 1_500
+  /**
+   * When this painter's slot on South comes, on the tab's clock, from when South starts counting.
+   * Far enough out that its clock syncs and the slot arms with its opening cue and ticks apart.
+   */
+  const SLOT_IN_MS = 3_000
   /** How soon after arming the opening cue plays: at once, as the countdown's Go has passed. */
   const CUE_OPENING_WINDOW_MS = 300
 
-  /** The tab's monotonic clock, as `localClock` reads it. */
+  /** The tab's monotonic clock, as `localClock` reads it: fake, in whole milliseconds. */
   const clock = () => performance.timeOrigin + performance.now()
-  /** Wait for a fresh millisecond on the real clock, so a sample sent now has the quickest trip. */
-  const freshMillisecond = () => {
-    while (clock() % 1 > 0.1) {
-      // Wait for the start of a millisecond.
-    }
-  }
 
   /**
-   * Counting down on South, with this painter's slot a moment away on the tab's real clock: South's
+   * Counting down on South, with this painter's slot a moment away on the tab's clock: South's
    * clock syncs and the slot is armed. Without `southCounts`, South has no lobby.
    */
   const armedOnSouth = async ({ southCounts = true } = {}) => {
-    const { north, south } = await load({ realClock: true })
-    const now = Math.round(performance.timeOrigin + performance.now())
+    const { north, south } = await load()
+    const now = clock()
     const wall = [10, 10, 11, 10, 12, 10, 13, 10]
     /** A lobby counting down, with this painter in its second place and their slot at `slotAt`. */
     const startedOn = (
@@ -432,23 +442,24 @@ describe('slots in countdowns on two servers', () => {
     }
     /**
      * Answer the clock pings each socket sends for a moment, on a clock in step with this tab's,
-     * every socket's in the same moment.
+     * every socket's in the same moment. Each answer takes a millisecond or more, so a sample
+     * answered the moment it's sent is quicker than any of these.
      */
     const answered = new Map<FakeWebSocket, number>()
     const sync = async (...sockets: FakeWebSocket[]) => {
       for (let step = 0; step < 5; step++) {
-        // A ping carries its send time rounded to the millisecond, and the tab drops a sample whose
-        // round trip reads below zero: each answer comes at least a real millisecond later.
-        const later = performance.now() + 1
-        while (performance.now() < later) {
-          // Wait out the rounding on the real clock.
-        }
+        const answeredAt = clock()
         for (const socket of sockets) {
           const pings = lobbyEvents(socket).filter(
-            (event): event is { type: 'clock'; sent: number } => event.type === 'clock',
+            (event): event is { type: 'clock'; sent: number } =>
+              event.type === 'clock' &&
+              'sent' in event &&
+              typeof event.sent === 'number' &&
+              event.sent < answeredAt,
           )
+          // The server stamps its answer halfway through the round trip, in whole milliseconds.
           for (const { sent } of pings.slice(answered.get(socket) ?? 0))
-            socket.receive({ type: 'clock', sent, at: sent })
+            socket.receive({ type: 'clock', sent, at: Math.round((sent + answeredAt) / 2) })
           answered.set(socket, pings.length)
         }
         await vi.advanceTimersByTimeAsync(100)
@@ -518,8 +529,7 @@ describe('slots in countdowns on two servers', () => {
     // A round trip quicker than any before reads South's clock 800 ms behind: the slot comes
     // 800 ms later on this tab's clock, as the card shows.
     const SHIFT_MS = 800
-    freshMillisecond()
-    const sent = Math.floor(clock())
+    const sent = clock()
     south.receive({ type: 'clock', sent, at: sent - SHIFT_MS })
     await vi.advanceTimersByTimeAsync(200)
     expect(armed()).toEqual([
@@ -536,8 +546,7 @@ describe('slots in countdowns on two servers', () => {
     await sync(north)
     // A quicker round trip moves South's slot 800 ms later, past North's: South keeps the tab.
     const SHIFT_MS = 800
-    freshMillisecond()
-    const sent = Math.floor(clock())
+    const sent = clock()
     south.receive({ type: 'clock', sent, at: sent - SHIFT_MS })
     await vi.advanceTimersByTimeAsync(200)
     expect(armed()).toEqual([
@@ -549,10 +558,9 @@ describe('slots in countdowns on two servers', () => {
 
   it('silences a slot a clock correction puts in the past, and never arms it again', async () => {
     const { south, armed } = await armedOnSouth()
-    // A quicker round trip reads South's clock two seconds ahead: the slot has already passed.
-    freshMillisecond()
-    const sent = Math.floor(clock())
-    south.receive({ type: 'clock', sent, at: sent + 2_000 })
+    // A quicker round trip reads South's clock a slot's wait ahead: the slot has already passed.
+    const sent = clock()
+    south.receive({ type: 'clock', sent, at: sent + SLOT_IN_MS })
     await vi.advanceTimersByTimeAsync(SLOT_IN_MS + 1_000)
     expect(armed()).toEqual([{ slotIn: SLOT_IN_MS, silenced: true }])
   })
@@ -567,14 +575,14 @@ describe('slots in countdowns on two servers', () => {
   })
 
   it('never arms a slot again when a quicker clock sample puts it back in the future', async () => {
-    const { south, pastSlots, armed } = await armedOnSouth()
-    await pastSlots()
+    const { south, now, armed } = await armedOnSouth()
+    // Just past the slot, so the correction below puts it back ahead.
+    await vi.advanceTimersByTimeAsync(now + SLOT_IN_MS + 100 - clock())
     expect(armed()).toHaveLength(1)
     // A round trip quicker than any before reads South's clock 800 ms behind: the slot that passed
     // looks ahead again.
     const SHIFT_MS = 800
-    freshMillisecond()
-    const sent = Math.floor(clock())
+    const sent = clock()
     south.receive({ type: 'clock', sent, at: sent - SHIFT_MS })
     await vi.advanceTimersByTimeAsync(SHIFT_MS + 1_000)
     expect(armed()).toHaveLength(1)
@@ -590,16 +598,11 @@ describe('slots in countdowns on two servers', () => {
       (event): event is { type: 'clock'; sent: number } => event.type === 'clock',
     )
     if (ping === undefined) throw new Error('Expected North to ask for its clock')
-    const later = performance.now() + 1
-    while (performance.now() < later) {
-      // Answer a real millisecond on, so the round trip reads above zero.
-    }
     north.receive({ type: 'clock', sent: ping.sent, at: ping.sent + 2_000 })
     await vi.advanceTimersByTimeAsync(300)
     expect(armed()).toEqual([])
     // A quicker round trip reads North's clock right: the slot is ahead again, and arms once.
-    freshMillisecond()
-    const sent = Math.floor(clock())
+    const sent = clock()
     north.receive({ type: 'clock', sent, at: sent })
     await vi.advanceTimersByTimeAsync(2_000)
     expect(armed()).toEqual([{ slotIn: 1_000, silenced: false }])
@@ -615,5 +618,41 @@ describe('slots in countdowns on two servers', () => {
     await receive(south, [])
     await vi.advanceTimersByTimeAsync(SLOT_IN_MS + 1_000)
     expect(armed()).toEqual([{ slotIn: SLOT_IN_MS, silenced: true }])
+  })
+})
+
+describe('presence while in a lobby', () => {
+  /** The viewports a socket published, in order. */
+  const viewports = (socket: FakeWebSocket) =>
+    socket.sent
+      .map((data) => JSON.parse(data) as { type: string; viewport?: unknown })
+      .filter((event) => event.type === 'presence-update' && 'viewport' in event)
+      .map(({ viewport }) => viewport)
+  const at = (x: number) => ({ x, y: 0, w: 10, h: 10 })
+
+  it("shares where this tab looks with its lobby's server alone, and with every server once out", async () => {
+    const { presence, north, south } = await load()
+    const look = async (x: number) => {
+      presence.setPresenceViewport(at(x))
+      await vi.advanceTimersByTimeAsync(5_000)
+    }
+    await look(1)
+    expect(viewports(south).at(-1)).toEqual(at(1))
+    // In a lobby on North: South loses the viewport and hears no later one.
+    await receive(north, [
+      lobbyOf(northLobby.id, beaOnNorth, [{ sessionId: SELF_SESSION, painter, drafted: 0 }]),
+    ])
+    await look(2)
+    expect(viewports(north).at(-1)).toEqual(at(2))
+    expect(viewports(south).at(-1)).toBeNull()
+    expect(viewports(south)).not.toContainEqual(at(2))
+    // Watching a lobby keeps it on North too.
+    await receive(north, [{ ...northLobby, watching: [{ sessionId: SELF_SESSION, painter }] }])
+    await look(3)
+    expect(viewports(south)).not.toContainEqual(at(3))
+    // Out of the lobby, South hears it again.
+    await receive(north, [northLobby])
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(viewports(south).at(-1)).toEqual(at(3))
   })
 })

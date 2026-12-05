@@ -4,8 +4,19 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "env": ["CAELESTIS_TARGET", "CAELESTIS_BUILD_ID", "VITE_CAELESTIS_SERVER"],
-      "outputs": ["dist/**", "build/**", ".svelte-kit/cloudflare/**"]
+      "env": [
+        "CAELESTIS_TARGET",
+        "CAELESTIS_BUILD_ID",
+        "CAELESTIS_BASE_PATH",
+        "VITE_CAELESTIS_SERVER"
+      ],
+      "outputs": [
+        "dist/**",
+        "build/**",
+        ".svelte-kit/cloudflare/**",
+        ".svelte-kit/cloudflare-tmp/**",
+        ".svelte-kit/output/server/**"
+      ]
     },
     "dev": {
       "dependsOn": ["^build"],

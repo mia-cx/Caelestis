@@ -1,8 +1,10 @@
+import type { AppearanceEditorIntent, AppearancePresetModel } from '../appearance/model.js'
 import type { BackfillIntent, BackfillModel } from '../backfill/model.js'
 import type { CaptureRunIntent, CaptureRunModel } from '../capture/model.js'
 import type { ClaimModeIntent, ClaimModeModel } from '../claim/model.js'
 import type { NotificationsIntent, NotificationsModel } from '../notifications/model.js'
 import type { OverlayControlsIntent, OverlayControlsModel } from '../overlay/model.js'
+import type { PainterMenuIntent, PainterMenuModel } from '../painter-menu/model.js'
 import type { PanelIntent, PanelModel } from '../panel/model.js'
 import type { PaletteProgressModel } from '../progress/model.js'
 import type { RailControlModel } from '../rail/model.js'
@@ -10,7 +12,7 @@ import type { ServerDetailsIntent, ServerDetailsModel } from '../server-details/
 import type { ExtensionSettingsModel, GlobalSettingsIntent } from '../settings/model.js'
 import type { ShortcutHelpIntent, ShortcutHelpModel } from '../shortcut-help/model.js'
 import type { Box } from '../studio/layout.js'
-import type { TemplateStudioIntent, TemplateStudioModel } from '../studio/model.js'
+import type { StudioWindowId, TemplateStudioIntent, TemplateStudioModel } from '../studio/model.js'
 import type { TagManagerIntent, TagManagerModel } from '../tags/model.js'
 
 /**
@@ -30,11 +32,27 @@ export interface CaelestisElementTable {
     props: { model: OverlayControlsModel }
     intent: OverlayControlsIntent
   }
+  'caelestis-painter-menu': {
+    props: { model: PainterMenuModel | undefined }
+    intent: PainterMenuIntent
+  }
   'caelestis-palette-progress': { props: { model: PaletteProgressModel }; intent: never }
   'caelestis-panel': { props: { model: PanelModel }; intent: PanelIntent }
+  'caelestis-pixel-preset': {
+    props: { model: AppearancePresetModel }
+    intent: Extract<AppearanceEditorIntent, { type: 'pixel-preset' }>
+  }
   'caelestis-rail-control': { props: { model: RailControlModel }; intent: never }
   'caelestis-server-details': { props: { model: ServerDetailsModel }; intent: ServerDetailsIntent }
   'caelestis-shortcut-help': { props: { model: ShortcutHelpModel }; intent: ShortcutHelpIntent }
+  'caelestis-studio-panels': {
+    props: {
+      model: TemplateStudioModel
+      /** The windows, top to bottom, each the panels it holds as tabs. */
+      groups: readonly (readonly StudioWindowId[])[]
+    }
+    intent: TemplateStudioIntent
+  }
   'caelestis-tag-manager': { props: { model: TagManagerModel }; intent: TagManagerIntent }
   'caelestis-template-studio': {
     props: {

@@ -8,11 +8,13 @@ import {
   isTransientStatus,
   type LeaderboardResponse,
   LIVE_PROTOCOL_V2,
+  type LinkedAccountsResponse,
   liveCredentialProtocol,
   type Manifest,
   type PainterHistoryResponse,
   type PainterTotalsResponse,
   type ProgressHistoryResponse,
+  type ProgressWindow,
   resolveServerUrl,
   type ServerAsset,
   type ServerAssetKind,
@@ -24,7 +26,8 @@ import {
   tileImagePath,
   uuidV7,
 } from '@caelestis/shared'
-import { LIVE_PATH, READ_PROXY, STORAGE_KEYS } from '../deployment.js'
+import { READ_PROXY_PATH } from '../base-path.js'
+import { LIVE_PATH, STORAGE_KEYS } from '../deployment.js'
 import { sanitizeServerInfo } from '../server-info.js'
 import { frontendClientAccept } from './client-metrics.js'
 
@@ -75,7 +78,7 @@ export const readToken = (): string | null => storedConnection().token
 export const serverAssetUrl = (kind: ServerAssetKind, asset: ServerAsset): string => {
   const path = `${apiVersionPath()}${serverAssetPath(kind, asset)}`
   return typeof window === 'undefined' || usesServerReadProxy()
-    ? `${READ_PROXY}${path}`
+    ? `${READ_PROXY_PATH}${path}`
     : `${readServerUrl()}${path}`
 }
 
@@ -98,7 +101,7 @@ export const writeConnection = (url: string, token: string | null): void => {
 export const openLiveSocket = (season: number, admin: boolean): WebSocket => {
   const proxy = usesServerReadProxy()
   const endpoint = new URL(
-    `${proxy ? READ_PROXY : readServerUrl()}${apiVersionPath()}${LIVE_PATH}`,
+    `${proxy ? READ_PROXY_PATH : readServerUrl()}${apiVersionPath()}${LIVE_PATH}`,
     window.location.href,
   )
   endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -165,7 +168,7 @@ const request = async (
     reconciles ? frontendClientAccept('recovery', 'connect') : frontendClientAccept(),
   )
   if (token !== null) headers.set('authorization', `Bearer ${token}`)
-  const endpoint = `${proxy ? READ_PROXY : readServerUrl()}${versionPath}${path}`
+  const endpoint = `${proxy ? READ_PROXY_PATH : readServerUrl()}${versionPath}${path}`
   const response = await fetchWithTransientRetry(endpoint, { ...init, headers })
   if (!response.ok) {
     let message = response.statusText
@@ -220,6 +223,9 @@ export const probeAdminScope = async (season: number): Promise<boolean> => {
   }
 }
 
+/** Which Wplace accounts connected from one browser, network or machine; admin tokens only. */
+export const getLinkedAccounts = (): Promise<LinkedAccountsResponse> => json('/admin/accounts')
+
 /** Read canvas observations for one immutable artwork version, independently of placement pace. */
 export const getProgressHistory = (
   templateId: string,
@@ -236,8 +242,11 @@ export const getTemplateProgressHistory = (
   templateId: string,
   from: number,
   to: number,
+  notBefore?: number,
 ): Promise<TemplateProgressHistoryResponse> =>
-  json(`/telemetry/progress/${encodeURIComponent(templateId)}?from=${from}&to=${to}`)
+  json(
+    `/telemetry/progress/${encodeURIComponent(templateId)}?from=${from}&to=${to}${notBefore === undefined ? '' : `&notBefore=${notBefore}`}`,
+  )
 
 export const getHistory = (
   templateIds: readonly string[],
@@ -251,18 +260,45 @@ export const getHistory = (
       (options.maxResolution === undefined ? '' : `&maxResolution=${options.maxResolution}`),
   )
 
+/** Template positions as `.`-separated runs, consecutive ones as `first-last`. */
+const positionRuns = (positions: readonly number[]): string => {
+  const runs: [number, number][] = []
+  for (const position of [...positions].sort((a, b) => a - b)) {
+    const run = runs.at(-1)
+    if (run !== undefined && run[1] + 1 === position) run[1] = position
+    else runs.push([position, position])
+  }
+  return runs.map(([first, last]) => (first === last ? `${first}` : `${first}-${last}`)).join('.')
+}
+
 /** Who painted in a range and how much, leading first: the list to pick painters from. */
 export const getPainterTotals = (
   templateIds: readonly string[],
   from: number,
   to: number,
-  options: { readonly limit?: number } = {},
-): Promise<PainterTotalsResponse> =>
-  json(
+  options: {
+    readonly limit?: number
+    readonly windows?: readonly (ProgressWindow & { readonly id: string })[]
+  } = {},
+): Promise<PainterTotalsResponse> => {
+  const indices = new Map(templateIds.map((id, index) => [id, index]))
+  const groups = new Map<string, number[]>()
+  for (const { id, start, end } of options.windows ?? []) {
+    const index = indices.get(id)
+    if (index === undefined || (start === null && end === null)) continue
+    const key = `${start ?? ''}:${end ?? ''}`
+    const group = groups.get(key)
+    if (group === undefined) groups.set(key, [index])
+    else group.push(index)
+  }
+  const windows = [...groups].map(([key, group]) => `${key}:${positionRuns(group)}`)
+  return json(
     `/telemetry/painters?templateIds=${templateIds.map(encodeURIComponent).join(',')}` +
       `&from=${from}&to=${to}` +
-      (options.limit === undefined ? '' : `&limit=${options.limit}`),
+      (options.limit === undefined ? '' : `&limit=${options.limit}`) +
+      (windows.length === 0 ? '' : `&windows=${encodeURIComponent(windows.join(','))}`),
   )
+}
 
 /**
  * The named painters' buckets on the same ladder as `getHistory`, so painter lines share its

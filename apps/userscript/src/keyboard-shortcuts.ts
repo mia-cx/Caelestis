@@ -1,4 +1,5 @@
 import {
+  currentShortcutPlatform,
   type KeyBinding,
   keyBindingReleasedBy,
   SHORTCUTS,
@@ -14,7 +15,7 @@ import { requestMapFrame } from './map-view.js'
 import { setOverlayPeekActive } from './overlay-peek.js'
 import { cycleFocusedColour, navigateFocusedSelectedColour } from './palette-navigation.js'
 import { getState, onlySelectedColourFor, setOnlySelectedColourFor, setState } from './settings.js'
-import { activeShortcutBindings, currentShortcutPlatform, shortcutFor } from './shortcuts.js'
+import { activeShortcutBindings, shortcutFor } from './shortcuts.js'
 import { isForwardedEvent, simulatedInputAllowed } from './simulated-input.js'
 import { ownsGroup } from './templates/catalog.js'
 import { isMoving } from './templates/move.js'
@@ -22,10 +23,9 @@ import { focusedTemplate } from './templates/nearest.js'
 import {
   setAppearance,
   setLocalVisible,
-  setOwnsGroup,
   toggleAppearanceBoolean,
 } from './templates/template-edits.js'
-import { toggleSurfaceAppearance } from './ui/appearance.js'
+import { patchSurfaceAppearance, toggleSurfaceAppearance } from './ui/appearance.js'
 import { refreshOverlayMenu, toggleOverlayMenu } from './ui/overlay-menu.js'
 import { togglePanel } from './ui/panel.js'
 import { toggleShortcutHelp } from './ui/shortcut-help.js'
@@ -118,13 +118,17 @@ export const installKeyboardShortcuts = (
     repaintPeek(false)
   }
 
-  const setOpacity = ({ shortcut }: ShortcutContext): boolean => {
-    const focused = focusedTemplate()
+  /** The focused template's own opacity, or the canvas's default when it uses the defaults. */
+  const setOpacity = ({ shortcut, allianceSurface }: ShortcutContext): boolean => {
     const opacity = SHORTCUTS[shortcut].opacity
-    if (focused === null || opacity === undefined) return false
-    void setOwnsGroup(focused.id, 'pixels', true).then((owned) => {
-      if (owned) void setAppearance(focused.id, { opacity })
-    })
+    if (opacity === undefined) return false
+    const focused = focusedTemplate()
+    if (focused !== null && ownsGroup(focused, 'pixels')) {
+      void setAppearance(focused.id, { opacity })
+      return true
+    }
+    patchSurfaceAppearance(allianceSurface ?? WORLD_TEMPLATE_SURFACE, { opacity })
+    if (allianceSurface === null) requestMapFrame()
     return true
   }
   const cycle = (direction: -1 | 1) => (): boolean => {

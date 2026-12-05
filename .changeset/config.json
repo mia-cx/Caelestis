@@ -12,6 +12,7 @@
     "@caelestis/social",
     "@caelestis/storage",
     "@caelestis/ui",
+    "@caelestis/web",
     "@caelestis/wire-schema"
   ],
   "privatePackages": {

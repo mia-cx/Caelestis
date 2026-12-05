@@ -56,7 +56,7 @@ interface ShortcutRow {
   readonly defaults: readonly KeyBinding[]
   /** Holding the chord repeats the action. Every other action fires once per press. */
   readonly repeats?: true
-  /** The focused overlay's opacity the action sets. */
+  /** The opacity the action sets: the focused overlay's own, or its canvas's default. */
   readonly opacity?: number
 }
 
@@ -203,6 +203,19 @@ export const simulatedShortcutNote = (
  */
 export const KEY_CAPTURE_ATTRIBUTE = 'data-caelestis-key-capture'
 
+/**
+ * Text fields, where Space types instead of painting (Wplace's paint hold skips the same ones),
+ * and the settings control while it records a chord.
+ */
+const TEXT_FIELD = `input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [${KEY_CAPTURE_ATTRIBUTE}]`
+
+/**
+ * Whether a key event belongs to a text field rather than to shortcuts or painting. Reads the
+ * composed path, so a field inside a shadow root still counts after the event is retargeted.
+ */
+export const typingInTextField = (event: Event): boolean =>
+  event.composedPath().some((target) => target instanceof Element && target.matches(TEXT_FIELD))
+
 const MODIFIER_KEYS = new Set([
   'Alt',
   'AltGraph',
@@ -327,6 +340,48 @@ export const resolveShortcutBindings = (overrides: ShortcutOverrides = {}): Shor
   const resolved = {} as Record<ShortcutId, readonly KeyBinding[]>
   for (const id of SHORTCUT_IDS) resolved[id] = overrides[id] ?? SHORTCUTS[id].defaults
   return resolved
+}
+
+/**
+ * The action a pressed chord triggers under `bindings`, or nothing.
+ *
+ * Actions are tried in a fixed order and the first match wins, so a chord can never fire two of
+ * them even if stored bindings somehow overlap.
+ */
+export const shortcutForStroke = (
+  bindings: ShortcutBindings,
+  pressed: KeyBinding,
+  repeat: boolean,
+): ShortcutId | null => {
+  // A recorded physical key outranks a default character: after a layout change the same physical
+  // key can start reporting a default's character, and the user's own choice must keep winning.
+  for (const physical of [true, false]) {
+    for (const id of SHORTCUT_IDS) {
+      const matched = bindings[id].some(
+        (binding) => (binding.code !== '') === physical && keyBindingMatches(binding, pressed),
+      )
+      if (!matched) continue
+      // Repeats are intentional for undo and redo: holding the chord walks the history. Every
+      // other shortcut remains single-shot.
+      if (repeat && SHORTCUTS[id].repeats !== true) return null
+      return id
+    }
+  }
+  return null
+}
+
+interface ShortcutPlatformSource {
+  readonly platform?: string
+  readonly userAgent?: string
+  readonly userAgentData?: { readonly platform?: string }
+}
+
+/** Resolve the keyboard convention without relying on the character produced by a key. */
+export const currentShortcutPlatform = (): ShortcutPlatform => {
+  if (typeof navigator === 'undefined') return 'windows-linux'
+  const source: ShortcutPlatformSource = navigator
+  const platform = source.userAgentData?.platform || source.platform || source.userAgent || ''
+  return /mac|iphone|ipad|ipod/i.test(platform) ? 'mac' : 'windows-linux'
 }
 
 /**

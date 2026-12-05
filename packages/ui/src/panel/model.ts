@@ -1,3 +1,4 @@
+import type { PresenceBanScope } from '@caelestis/shared'
 import type { AppearanceEditorIntent, AppearanceEditorModel } from '../appearance/model.js'
 import type { SettingsIntent, SettingsModel } from '../settings/model.js'
 import type { TemplateTreeIntent, TemplateTreeModel } from '../tree/model.js'
@@ -42,6 +43,23 @@ export interface PainterRowModel {
   readonly activity: string
   /** Whether Fly to has somewhere to go: their drafted pixels or their viewport. */
   readonly canFly: boolean
+  /**
+   * Where this painter can ban them, as an administrator of a server that sees them: `event` on an
+   * event server's canvas, `server` on any. Absent or empty offers no ban.
+   */
+  readonly banScopes?: readonly PresenceBanScope[]
+}
+
+/** Someone banned from a server this painter administers, with Unban. */
+export interface BannedRowModel {
+  /** Their server, Wplace account and ban scope; stable across renders. */
+  readonly key: string
+  readonly name: string
+  readonly userId: number
+  /** Whether they are banned from the event or from the whole server. */
+  readonly scope: PresenceBanScope
+  /** The server they are banned from, named when more than one server lists bans. */
+  readonly server?: string
 }
 
 /** One region claim, as the Painters drawer lists them. */
@@ -67,6 +85,8 @@ export interface PresenceSummaryModel {
   readonly online: number
   readonly connected: boolean
   readonly players: readonly PainterRowModel[]
+  /** Everyone banned from the servers this painter administers; absent when they administer none. */
+  readonly banned?: readonly BannedRowModel[]
   /** Every known region claim, the current painter's first. */
   readonly claims?: readonly ClaimRowModel[]
   /** Whether the claim tool can start: signed in, connected, and not already open. */
@@ -82,6 +102,10 @@ export type PanelIntent =
   | { readonly type: 'favourites-visibility'; readonly showOthers: boolean }
   | { readonly type: 'region-claim' }
   | { readonly type: 'presence-fly'; readonly key: string }
+  /** Ban the painter of a Painters row within `scope`; the userscript asks to confirm first. */
+  | { readonly type: 'presence-ban'; readonly key: string; readonly scope: PresenceBanScope }
+  /** Lift a ban, by its `BannedRowModel` key. */
+  | { readonly type: 'presence-unban'; readonly key: string }
   | { readonly type: 'claim-fly'; readonly key: string }
   | { readonly type: 'claim-clear'; readonly key: string }
   | { readonly type: 'favourites-tree'; readonly intent: TemplateTreeIntent }

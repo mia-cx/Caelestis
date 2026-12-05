@@ -73,6 +73,7 @@ Store that file securely and exclude it from Git. It contains the administrator 
 | `storage.adapter` | `filesystem` or `s3` |
 | `persistence.enabled` | `true` for SQLite or filesystem objects |
 | `ingress` | Your ingress class, hostname, and existing TLS Secret |
+| `server.clientIpHeader` | `x-forwarded-for` behind Traefik or nginx, so [linked accounts](Event-servers#find-linked-accounts) can compare networks |
 
 For PostgreSQL or MariaDB with S3, you can disable the application PVC.
 

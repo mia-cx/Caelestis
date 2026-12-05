@@ -1,5 +1,11 @@
 # @caelestis/frontend
 
+## 1.2.0
+
+### Minor Changes
+
+- e2cfd03: Administrators can open Linked accounts on the dashboard to see which Wplace accounts connected from the same browser, network or machine in the last 30 days.
+
 ## 1.1.0
 
 ### Minor Changes

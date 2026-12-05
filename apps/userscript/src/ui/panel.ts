@@ -76,7 +76,7 @@ import {
   type PanelView,
   panelTitle,
 } from './panel-scope.js'
-import { clearClaim, flyToClaim, flyToPainter } from './presence-actions.js'
+import { banRow, clearClaim, flyToClaim, flyToPainter, unbanRow } from './presence-actions.js'
 import {
   installRail,
   mountAllianceRail,
@@ -372,6 +372,12 @@ const handlePanelIntent = (panel: PanelHost, intent: PanelIntent): void => {
       break
     case 'presence-fly':
       flyToPainter(intent.key)
+      break
+    case 'presence-ban':
+      banRow(intent.key, intent.scope)
+      break
+    case 'presence-unban':
+      unbanRow(intent.key)
       break
     case 'claim-fly':
       flyToClaim(intent.key)

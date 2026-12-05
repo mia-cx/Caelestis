@@ -20,7 +20,8 @@ Use `caelestis-menu-separator` for the hairline between groups of related action
 between two non-empty groups, never at either end of a menu. A submenu is another `caelestis-menu`
 opened from a `menuitem` that carries `aria-haspopup="menu"` and a trailing chevron. It opens on
 mouse hover, tap, Enter, Space, and ArrowRight; ArrowLeft and Escape close it and return focus to
-its trigger. Checkable rows use `menuitemcheckbox` with a trailing check when set.
+its trigger. Hover acts once the mouse rests on a row, so crossing a sibling on the way into an
+open submenu keeps it open. `ContextMenu.svelte` is that menu at the pointer, with its submenus. Checkable rows use `menuitemcheckbox` with a trailing check when set.
 
 Keep native select, popover, and existing keyboard behavior. Selected marks and action icons
 occupy the leading icon column; searchable multi-select lists may retain their trailing checks.

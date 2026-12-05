@@ -22,6 +22,8 @@ server:
   openAccess: false
   # Serve Wplace event tools, such as capture runs for Territory Weekend.
   eventServer: false
+  # Header the ingress sets to the client's IP, such as x-forwarded-for, for linked accounts.
+  clientIpHeader: ''
   basePath: /backend
   existingSecret: caelestis-server
 database:

@@ -41,7 +41,7 @@ export class StatusReadModelObject extends forwardingObject<Coordinator>()(
       () => counters,
       serverInfo(config, config.serverId),
       () => alarmWatcher(env).schedule(),
-      (tokenHash, surface) => rooms(season, surface).closeCredential(tokenHash),
+      (surface) => rooms(season, surface),
       env.REQUEST_METRICS,
       { liveSubscribers: config.liveSubscriberLimit },
     )

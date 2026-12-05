@@ -477,11 +477,12 @@ export const connectNativeTemplates = async (
   processing: { resize?: typeof resizeWplaceImage } = {},
 ): Promise<NativeTemplates> => {
   const found = await findWplaceModules({
+    // Wplace keeps its storage key names in a shared module, so match the stores by their code.
     metadata: (source) =>
-      source.includes('template-overlays') && source.includes('subscribeChange'),
+      /commitPendingChanges\(\)\{/.test(source) && source.includes('subscribeChange('),
     image: (source) =>
-      source.includes('wplace-templates') &&
-      source.includes('Template blob change listener failed.'),
+      source.includes('Template blob change listener failed.') &&
+      source.includes('Overlay save aborted.'),
     alliance: (source) => source.includes('async getAllianceTemplates('),
   })
   const page = pageWindow()

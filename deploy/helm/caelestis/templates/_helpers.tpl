@@ -82,6 +82,9 @@ containers:
       - { name: OPEN_ACCESS, value: {{ .Values.server.openAccess | quote }} }
       - { name: EVENT_SERVER, value: {{ .Values.server.eventServer | quote }} }
       - { name: BASE_PATH, value: {{ .Values.server.basePath | quote }} }
+      {{- with .Values.server.clientIpHeader }}
+      - { name: CLIENT_IP_HEADER, value: {{ . | quote }} }
+      {{- end }}
       {{- with .Values.server.origin }}
       - { name: ORIGIN, value: {{ . | quote }} }
       {{- end }}

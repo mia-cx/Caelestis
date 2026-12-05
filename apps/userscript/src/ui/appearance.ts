@@ -23,6 +23,7 @@ import {
   GROUP_FIELDS,
   PIXEL_STYLE_PRESETS,
   pixelStylePresetOf,
+  pixelStylePresetPatch,
 } from '../templates/appearance.js'
 import { hiddenColoursFor } from '../templates/colour-filter.js'
 import {
@@ -171,7 +172,7 @@ export const handleAppearanceIntent = (
       store.commit({
         properties: GROUP_FIELDS.pixels,
         label: 'pixel style',
-        patch: () => preset.values,
+        patch: () => pixelStylePresetPatch(preset),
       })
       break
     }
@@ -243,6 +244,12 @@ export const toggleSurfaceAppearance = (surface: TemplateSurface, key: Appearanc
   const values = getSurfaceAppearance(surface)
   commitSurfaceAppearance(surface, { ...values, [key]: !values[key] })
 }
+
+/** Change some of a canvas's defaults, for shortcuts. */
+export const patchSurfaceAppearance = (
+  surface: TemplateSurface,
+  patch: Partial<Appearance>,
+): void => commitSurfaceAppearance(surface, { ...getSurfaceAppearance(surface), ...patch })
 
 /**
  * A canvas's defaults as a store. Committed changes notify state listeners, which redraw; a

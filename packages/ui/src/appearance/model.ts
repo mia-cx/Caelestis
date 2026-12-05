@@ -8,7 +8,9 @@ export type AppearanceNumberKey =
   | 'contrastOutlineSize'
   | 'unpaintedLimit'
   | 'markerSize'
+  | 'markerThickness'
   | 'selectedMarkerSize'
+  | 'selectedMarkerThickness'
   | 'otherOpacity'
 
 export type AppearanceBooleanKey =
@@ -41,9 +43,11 @@ export interface AppearanceValuesModel {
   readonly unpaintedLimit: number
   readonly markerColour: string
   readonly markerSize: number
+  readonly markerThickness: number
   readonly markSelectedColour: boolean
   readonly selectedMarkerColour: string
   readonly selectedMarkerSize: number
+  readonly selectedMarkerThickness: number
   readonly dimOthers: boolean
   readonly otherOpacity: number
   readonly otherColour: string | null

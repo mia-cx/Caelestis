@@ -33,9 +33,25 @@ test('release credentials cross both reusable workflow boundaries and portable p
   const release = workflow('portable-release')
   assert.match(outer, /uses: .*portable-release\.yml/)
   assert.match(outer, /secrets: inherit/)
-  assert.match(job(release, 'cloudflare'), /secrets: inherit/)
   assert.match(job(release, 'publish'), /needs: validate/)
+  // A release without reusable PR proof runs live acceptance itself; publication never waits on it.
+  assert.match(job(release, 'cloudflare'), /if: \$\{\{ !inputs.checks_validated \}\}/)
+  assert.match(job(release, 'cloudflare'), /secrets: inherit/)
   assert.doesNotMatch(job(release, 'publish'), /needs:.*cloudflare/)
+  const cloudflare = job(workflow('portable-ci'), 'cloudflare')
+  assert.match(cloudflare, /uses: .*portable-cloudflare\.yml/)
+  assert.match(cloudflare, /secrets: inherit/)
+  assert.match(
+    cloudflare,
+    /if: github.event_name == 'pull_request' && github.head_ref == 'changeset-release\/main'/,
+  )
+})
+
+test('no workflow tests on a schedule', () => {
+  for (const name of ['portable-ci', 'portable-cloudflare']) {
+    const source = readFileSync(new URL(`../workflows/${name}.yml`, import.meta.url), 'utf8')
+    assert.doesNotMatch(source, /\n {2}schedule:/)
+  }
 })
 
 test('validated releases skip only pure checks and retain deployment and portable artifact producers', () => {
@@ -88,6 +104,7 @@ test('validated releases skip only pure checks and retain deployment and portabl
     'Apply backend database migrations',
     'Deploy docs',
     'Deploy frontend',
+    'Deploy product site',
     'Ensure share image queue',
     'Deploy backend',
   ]) {
@@ -103,12 +120,12 @@ test('validated releases skip only pure checks and retain deployment and portabl
   for (const name of ['deploy', 'portable-release', 'portable-ci']) {
     assert.match(workflow(name), /checks_validated:\n[\s\S]*?type: boolean\n {8}default: false/)
   }
-  for (const name of ['release-tooling', 'runtime', 'chart']) {
+  for (const name of ['release-tooling', 'runtime', 'chart', 'compose', 'helm']) {
     assert.match(job(portable, name), /if: .* && !inputs.checks_validated/)
   }
-  for (const name of ['image', 'compose', 'helm', 'scan']) {
-    assert.match(job(portable, name), /if: needs.changes.outputs.stacks == 'true'/)
-    assert.doesNotMatch(job(portable, name), /checks_validated/)
+  // Published images are rebuilt after merge, so they are always scanned.
+  for (const name of ['image', 'scan']) {
+    assert.match(job(portable, name), /if: needs.changes.outputs.stacks == 'true'\n/)
   }
   assert.match(job(portable, 'image'), /name: portable-images-\$\{\{ matrix.arch \}\}/)
   const releaseChecks = step(portable, 'Check release code')
@@ -133,7 +150,7 @@ test('validated releases skip only pure checks and retain deployment and portabl
   }
 })
 
-test('portable release gates require every artifact job even when pure checks are reused', () => {
+test('portable release gates require every proof on the release PR and only images after it', () => {
   const portable = readFileSync(new URL('../workflows/portable-ci.yml', import.meta.url), 'utf8')
   const gate = portable.match(/node --input-type=module -e '([\s\S]*?)'/)[1]
   const results = Object.fromEntries(
@@ -147,22 +164,43 @@ test('portable release gates require every artifact job even when pure checks ar
       'compose',
       'helm',
       'scan',
+      'cloudflare',
     ].map((name) => [name, { result: 'success' }]),
   )
   results.changes.outputs = { server: 'true', stacks: 'true', tooling: 'true' }
-  const run = (reused) =>
+  const run = ({ reused = false, releasePr = false } = {}) =>
     spawnSync(process.execPath, ['--input-type=module', '-e', gate], {
-      env: { ...process.env, RESULTS: JSON.stringify(results), CHECKS_VALIDATED: String(reused) },
+      env: {
+        ...process.env,
+        RESULTS: JSON.stringify(results),
+        CHECKS_VALIDATED: String(reused),
+        RELEASE_PR: String(releasePr),
+      },
       encoding: 'utf8',
     })
-  assert.equal(run(false).status, 0)
-  for (const name of ['release-tooling', 'runtime', 'chart']) results[name].result = 'skipped'
-  assert.equal(run(true).status, 0)
-  assert.notEqual(run(false).status, 0)
-  for (const name of ['image', 'compose', 'helm', 'scan']) {
+  assert.equal(run({ releasePr: true }).status, 0)
+  for (const result of ['skipped', 'failure', 'cancelled']) {
+    results.cloudflare.result = result
+    assert.notEqual(
+      run({ releasePr: true }).status,
+      0,
+      `cloudflare: ${result} passes no release PR`,
+    )
+  }
+  results.cloudflare.result = 'skipped'
+  assert.equal(run().status, 0)
+  const proofs = ['release-tooling', 'runtime', 'chart', 'compose', 'helm']
+  for (const name of proofs) results[name].result = 'skipped'
+  assert.equal(run({ reused: true }).status, 0)
+  assert.notEqual(run().status, 0)
+  for (const name of ['image', 'scan']) {
     for (const result of ['skipped', 'failure', 'cancelled']) {
       results[name].result = result
-      assert.notEqual(run(true).status, 0, `${name}: ${result} cannot authorize publication`)
+      assert.notEqual(
+        run({ reused: true }).status,
+        0,
+        `${name}: ${result} cannot authorize publication`,
+      )
     }
     results[name].result = 'success'
   }

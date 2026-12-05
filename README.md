@@ -2,7 +2,7 @@
 
 [![Install userscript](https://img.shields.io/badge/Install-userscript-6d28d9)](https://github.com/mia-cx/Caelestis/releases/latest/download/caelestis.user.js)
 [![Userscript downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/mia-cx/Caelestis/main/badges/userscript-downloads.json)](https://github.com/mia-cx/Caelestis/releases)
-[![Discord server](https://img.shields.io/discord/1157300973618872411?label=Discord&logo=discord&logoColor=white)](https://discord.gg/thequilt)
+[![Discord server](https://img.shields.io/discord/1157300973618872411?label=Discord&logo=discord&logoColor=white)](https://discord.gg/b7gQFHhQkk)
 [![Latest release](https://img.shields.io/github/v/release/mia-cx/Caelestis?label=latest%20release)](https://github.com/mia-cx/Caelestis/releases/latest)
 [![Userscript CI](https://github.com/mia-cx/Caelestis/actions/workflows/userscript-ci.yml/badge.svg)](https://github.com/mia-cx/Caelestis/actions/workflows/userscript-ci.yml)
 
@@ -16,13 +16,15 @@ Its web dashboard shows templates, contributions, and timelapses outside Wplace.
 
 ## Install
 
-In Firefox, add [Caelestis from Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/). In Chrome or Edge, use a userscript manager and the [Caelestis userscript installer](https://github.com/mia-cx/Caelestis/releases/latest/download/caelestis.user.js).
+<a href="https://addons.mozilla.org/en-US/firefox/addon/caelestis/"><img alt="Get the add-on for Firefox" src="apps/docs/vault/images/install/banner-firefox-add-ons.svg" height="60"></a> <a href="https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb"><img alt="Available in the Chrome Web Store" src="apps/docs/vault/images/install/banner-chrome-web-store.png" height="60"></a>
 
-Open Wplace and click the Caelestis moon. If you already use the userscript, leave it enabled when you install the extension so your settings transfer. Follow the [installation guide](https://docs.caelest.is/start-here/install/) or [place your first template](https://docs.caelest.is/start-here/getting-started/).
+Other browsers can run the [Caelestis userscript](https://github.com/mia-cx/Caelestis/releases/latest/download/caelestis.user.js) in a userscript manager.
+
+Open Wplace and click the Caelestis moon. If you already use the userscript, leave it enabled when you install the extension so your settings transfer. Follow the [installation guide](https://caelest.is/docs/start-here/install/) or [place your first template](https://caelest.is/docs/start-here/getting-started/).
 
 ## Templates
 
-Use the [template studio](https://docs.caelest.is/use-caelestis/template-studio/) to crop, scale and dither an image with Wplace colours. On the world map you can also import Blue Marble and native `.wplace` files at their saved positions. Work on an alliance HQ, avatar or banner inside its editor.
+Use the [template studio](https://caelest.is/docs/use-caelestis/template-studio/) to crop, scale and dither an image with Wplace colours. On the world map you can also import Blue Marble and native `.wplace` files at their saved positions. Work on an alliance HQ, avatar or banner inside its editor.
 
 Organise artwork with folders, tags and filters. Export the artwork as PNG or keep its placement in a `.wplace` file. Back up local templates before clearing Wplace's site data.
 
@@ -51,28 +53,28 @@ The dashboard shows recorded progress, painting pace, contributions, and timelap
 ## Run your own server
 
 The backend stores shared artwork and progress. The frontend serves the dashboard.
-Run both with [Docker](https://docs.caelest.is/run-a-server/run-with-docker/)
-or [Cloudflare](https://docs.caelest.is/run-a-server/deploy-on-cloudflare/).
+Run both with [Docker](https://caelest.is/docs/run-a-server/run-with-docker/)
+or [Cloudflare](https://caelest.is/docs/run-a-server/deploy-on-cloudflare/).
 
-Docker uses SQLite and filesystem storage by default. The [self-hosting guides](https://docs.caelest.is/run-a-server/self-hosting/)
+Docker uses SQLite and filesystem storage by default. The [self-hosting guides](https://caelest.is/docs/run-a-server/self-hosting/)
 also cover PostgreSQL, MariaDB, CNPG, S3, and Kubernetes.
 
 ## Guides
 
 | Task | Guide |
 | --- | --- |
-| Import and organise artwork | [Templates](https://docs.caelest.is/use-caelestis/templates/) |
-| Adjust pixels, outlines, and markers | [Overlay and painting](https://docs.caelest.is/use-caelestis/overlay-and-painting/) |
-| Join a group's server | [Connect to a server](https://docs.caelest.is/start-here/connect-to-a-server/) |
-| Change sharing or keyboard bindings | [Settings and shortcuts](https://docs.caelest.is/use-caelestis/settings-and-shortcuts/) |
-| Fix a problem | [Troubleshooting](https://docs.caelest.is/use-caelestis/troubleshooting/) |
+| Import and organise artwork | [Templates](https://caelest.is/docs/use-caelestis/templates/) |
+| Adjust pixels, outlines, and markers | [Overlay and painting](https://caelest.is/docs/use-caelestis/overlay-and-painting/) |
+| Join a group's server | [Connect to a server](https://caelest.is/docs/start-here/connect-to-a-server/) |
+| Change sharing or keyboard bindings | [Settings and shortcuts](https://caelest.is/docs/use-caelestis/settings-and-shortcuts/) |
+| Fix a problem | [Troubleshooting](https://caelest.is/docs/use-caelestis/troubleshooting/) |
 
 ## Project links
 
-- [Documentation](https://docs.caelest.is/)
+- [Documentation](https://caelest.is/docs/)
 - [Dashboard](https://caelest.is)
 - [Releases](https://github.com/mia-cx/Caelestis/releases)
-- [The Quilt Discord](https://discord.gg/thequilt)
+- [The Quilt Discord](https://discord.gg/b7gQFHhQkk)
 - [Issue tracker](https://github.com/mia-cx/Caelestis/issues)
 
 ## Contribute

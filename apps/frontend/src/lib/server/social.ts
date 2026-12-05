@@ -2,8 +2,9 @@ import type { Manifest, ServerInfo, Template, TemplateStatus } from '@caelestis/
 import { API_VERSION_PATH, progressFromStatus, serverAssetPath } from '@caelestis/shared'
 import { DEFAULT_SOCIAL_IMAGE, SOCIAL_IMAGE_HEIGHT, SOCIAL_IMAGE_WIDTH } from '@caelestis/social'
 import type { ObjectInfo } from '@caelestis/storage'
-import { READ_PROXY } from '#lib/deployment.js'
+import { BASE_PATH, READ_PROXY_PATH } from '#lib/base-path.js'
 import { pageTitle } from '#lib/server-info.js'
+import { resolve } from '$app/paths'
 import { discordComponentEmbed } from './discord-embed.js'
 
 interface SocialContext {
@@ -31,7 +32,7 @@ const configuredPreview = (url: URL, server: ServerInfo | null): SocialImage | n
   if (server?.previewImage === undefined) return null
   return {
     image: new URL(
-      `${READ_PROXY}${API_VERSION_PATH}${serverAssetPath('preview', server.previewImage)}`,
+      `${READ_PROXY_PATH}${API_VERSION_PATH}${serverAssetPath('preview', server.previewImage)}`,
       url.origin,
     ).href,
     imageType: server.previewImage.contentType,
@@ -76,14 +77,15 @@ const pageMetadata = async (
     siteName,
     url: new URL(url.pathname, url.origin).href,
     ...(configuredPreview(url, server) ?? {
-      image: new URL(DEFAULT_SOCIAL_IMAGE, url.origin).href,
+      image: new URL(`${BASE_PATH}${DEFAULT_SOCIAL_IMAGE}`, url.origin).href,
       imageType: 'image/png',
       imageWidth: 1200,
       imageHeight: 630,
       imageAlt: 'Caelestis · Wplace templates, progress and timelapses',
     }),
   }
-  const [kind, encodedId] = url.pathname.split('/').filter(Boolean)
+  // SvelteKit serves only under the base path, so the route starts after it.
+  const [kind, encodedId] = url.pathname.slice(BASE_PATH.length).split('/').filter(Boolean)
   let id: string | undefined
   try {
     id = encodedId === undefined ? undefined : decodeURIComponent(encodedId)
@@ -113,7 +115,10 @@ const pageMetadata = async (
   metadata.description = `${template.totalPixels.toLocaleString('en-US')} pixels on Wplace.${painted} Watch the timelapse and follow its progress.`
   const image = await ensureImage?.(template)
   if (image != null) {
-    const imageUrl = new URL(`/social/template/${encodeURIComponent(template.id)}.gif`, url.origin)
+    const imageUrl = new URL(
+      resolve('/social/template/[id].gif', { id: encodeURIComponent(template.id) }),
+      url.origin,
+    )
     imageUrl.searchParams.set('v', image.etag)
     return {
       ...metadata,

@@ -1,4 +1,4 @@
-import type { RegionDocument, RegionShapePixels } from '@caelestis/shared'
+import { type RegionDocument, type RegionShapePixels, typingInTextField } from '@caelestis/shared'
 import {
   type CaelestisElement,
   type CaptureAction,
@@ -40,7 +40,7 @@ import { isMapPress, mapPointAt, swallowNextClick } from './map-pointer.js'
 import { isMapInteractionTarget, screenProjection } from './map-view.js'
 import { EDITOR_LAYER } from './ui/metrics.js'
 import { applyWplaceTheme } from './ui/theme.js'
-import { MAP_CANVAS, OPEN_DIALOG, typingInTextField } from './wplace-dom.js'
+import { MAP_CANVAS, OPEN_DIALOG } from './wplace-dom.js'
 import { dismissWplacePixelCard } from './wplace-pixel-card.js'
 
 /**

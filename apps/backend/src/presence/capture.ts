@@ -1,5 +1,7 @@
 import {
   CAPTURE_ANCHOR_INSET,
+  CAPTURE_CODE_ALPHABET,
+  CAPTURE_CODE_LENGTH,
   CAPTURE_LEAD_MS,
   type CaptureClientEvent,
   type CaptureMember,
@@ -16,7 +18,6 @@ import {
   captureLockLimit,
   capturePainterCount,
   captureReady,
-  captureShortfall,
   captureStep,
   captureWall,
   captureWatching,
@@ -115,8 +116,32 @@ type RunEvent = Exclude<
 >
 type OwnEvent = Exclude<
   RunEvent,
-  { readonly type: 'capture-new' | 'capture-join' | 'capture-watch' | 'capture-take-host' }
+  {
+    readonly type:
+      | 'capture-new'
+      | 'capture-new-private'
+      | 'capture-join'
+      | 'capture-join-code'
+      | 'capture-watch'
+      | 'capture-take-host'
+  }
 >
+
+/** A private lobby's code, unlike `taken`: the server's alone to make. */
+const newCode = (taken: ReadonlySet<string | undefined> = new Set()): string => {
+  for (;;) {
+    const picks = crypto.getRandomValues(new Uint32Array(CAPTURE_CODE_LENGTH))
+    const code = Array.from(
+      picks,
+      (pick) => CAPTURE_CODE_ALPHABET[pick % CAPTURE_CODE_ALPHABET.length],
+    ).join('')
+    if (!taken.has(code)) return code
+  }
+}
+
+/** Whether a session is in a lobby: in a place it hasn't left, waiting, or watching. */
+const inCapture = (run: CaptureRun, sessionId: string): boolean =>
+  memberOf(run, sessionId) || watches(run, sessionId)
 
 /**
  * A team's lobbies after one event, or the same array when the event changes nothing or is not
@@ -149,7 +174,7 @@ export const applyCaptureEvent = (
     client: actor.client,
     ...(readies ? { ready: false } : {}),
   })
-  if (event.type === 'capture-new') {
+  if (event.type === 'capture-new' || event.type === 'capture-new-private') {
     const left = leaveCaptures(runs, actor.sessionId, now)
     if (left === null) return runs
     const { painters, staggerMs, guards = 0, leadMs = CAPTURE_LEAD_MS } = event
@@ -173,12 +198,22 @@ export const applyCaptureEvent = (
       leadMs,
       // A tab that predates it sends none, and its lobby reaches the default depth.
       ...(anchorInset === undefined ? {} : { anchorInset }),
+      ...(event.type === 'capture-new-private'
+        ? { code: newCode(new Set(runs.map(({ code }) => code))) }
+        : {}),
       cut: 0,
     }
     return [...left, opened]
   }
-  if (event.type === 'capture-join') {
-    const target = runs.find(({ id }) => id === event.run)
+  if (event.type === 'capture-join' || event.type === 'capture-join-code') {
+    // A private lobby is joined by its code; by its id, only from watching it.
+    const target =
+      event.type === 'capture-join-code'
+        ? runs.find(({ code }) => code !== undefined && code === event.code)
+        : runs.find(
+            (run) =>
+              run.id === event.run && (run.code === undefined || watches(run, actor.sessionId)),
+          )
     if (target === undefined || memberOf(target, actor.sessionId)) return runs
     // A painter is one member: joining again from a new tab or socket in the same browser takes
     // back their place, leg and slot, also once the countdown has started. The painter id is the
@@ -210,7 +245,10 @@ export const applyCaptureEvent = (
     return next.every(fits) ? next : runs
   }
   if (event.type === 'capture-watch') {
-    const target = runs.find(({ id }) => id === event.run)
+    // Someone outside a private lobby joins it by its code before stepping back to watch.
+    const target = runs.find(
+      (run) => run.id === event.run && (run.code === undefined || inCapture(run, actor.sessionId)),
+    )
     if (target === undefined || watches(target, actor.sessionId)) return runs
     const left = leaveCaptures(runs, actor.sessionId, now)
     if (left === null) return runs
@@ -232,7 +270,7 @@ export const applyCaptureEvent = (
         admin && !hosts && memberOf(own, actor.sessionId)
         ? { ...own, host: actor.sessionId }
         : own
-      : applyOwnEvent(own, event, actor.sessionId, admin || hosts, now, connected)
+      : applyOwnEvent(own, event, actor.sessionId, admin || hosts, now, connected, runs)
   if (next === own) return runs
   return next === null
     ? runs.filter((run) => run !== own)
@@ -247,6 +285,8 @@ const applyOwnEvent = (
   hosting: boolean,
   now: number,
   connected: ReadonlyMap<string, CaptureSeatOwner>,
+  /** The team's lobbies, so a new code is unlike every one of theirs. */
+  team: readonly CaptureRun[],
 ): CaptureRun | null => {
   switch (event.type) {
     case 'capture-leave':
@@ -290,6 +330,10 @@ const applyOwnEvent = (
     }
     case 'capture-close':
       return hosting ? null : run
+    case 'capture-code':
+      return hosting && run.code !== undefined
+        ? { ...run, code: newCode(new Set(team.map(({ code }) => code))) }
+        : run
     case 'capture-stop': {
       if (!hosting || run.startsAt === null || now > (captureEndsAt(run) ?? 0)) return run
       const { steps: _, ...stopped } = run
@@ -397,7 +441,6 @@ const applyOwnEvent = (
       const { recess: _, spur: __, gained: ___, centre: ____, ...seated } = seatedAll(run)
       // A spur locks with no `wall`, so tabs that predate it see the lobby still choosing.
       const locked = 'spur' in event ? { wall: null, spur: event.spur } : { wall: event.wall }
-      const pixels = 'spur' in event ? event.spur : event.wall
       const next = {
         ...seated,
         ...locked,
@@ -406,13 +449,10 @@ const applyOwnEvent = (
         ...(gained === undefined ? {} : { gained }),
         ...(centre === undefined ? {} : { centre }),
       }
-      // Every leg must fit a painter's charges, every guard the lobby has needs its zone, and a
-      // wall planned before the inset last changed reaches the wrong depth.
-      if (
-        anchorInset !== captureAnchorInset(run) ||
-        guardZones.length !== captureGuardCount(next) ||
-        captureShortfall(pixels.length / 2, capturePainterCount(next)) > 0
-      )
+      // Every guard the lobby has needs its zone, and a wall planned before the inset last changed
+      // reaches the wrong depth. However few painters there are, the host may lock it in: what the
+      // legs leave uncut waits for whoever drafts it.
+      if (anchorInset !== captureAnchorInset(run) || guardZones.length !== captureGuardCount(next))
         return run
       // A tab that can't read the wall would hold a leg it never sees: those tabs watch instead,
       // and the host locks in again for who is left.
@@ -933,13 +973,21 @@ const pinCoordinator = (run: CaptureRun): CaptureRun => {
 }
 
 /**
- * The lobbies as sessions receive them: without the browser each place or watcher belongs to, and
- * for a tab that doesn't read wide lobbies, only the narrow ones.
+ * The lobbies as session `sessionId` receives them: without the browser each place or watcher
+ * belongs to, private lobbies only if it is in them (none without a session), and for a tab that
+ * doesn't read wide lobbies, only the narrow ones.
  */
-export const sentCaptures = (runs: readonly CaptureRun[], wide = true): readonly CaptureRun[] => {
+export const sentCaptures = (
+  runs: readonly CaptureRun[],
+  wide = true,
+  sessionId?: string,
+): readonly CaptureRun[] => {
   const sent = <T extends CaptureWatcher>(entries: readonly T[]) =>
     entries.map(({ client: _, ...entry }) => entry)
   return runs
+    .filter(
+      (run) => run.code === undefined || (sessionId !== undefined && inCapture(run, sessionId)),
+    )
     .filter((run) => wide || narrow(run))
     .map(({ waiting, watching, ...run }) => ({
       ...run,
@@ -948,6 +996,21 @@ export const sentCaptures = (runs: readonly CaptureRun[], wide = true): readonly
       ...(watching === undefined ? {} : { watching: sent(watching) }),
     }))
 }
+
+/**
+ * Each session in a private lobby, by the lobby's id: their viewports and drafts reach only the
+ * others in it.
+ */
+export const privateCaptureSessions = (runs: readonly CaptureRun[]): Map<string, string> =>
+  new Map(
+    runs
+      .filter((run) => run.code !== undefined)
+      .flatMap((run) =>
+        [...captureEveryone(run), ...captureWatching(run)]
+          .filter((entry) => inCapture(run, entry.sessionId))
+          .map((entry) => [entry.sessionId, run.id] as const),
+      ),
+  )
 
 /** The lobbies that started their countdown between `before` and `after`. */
 export const newlyStarted = (

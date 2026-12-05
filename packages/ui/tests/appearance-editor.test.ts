@@ -2,6 +2,7 @@ import { mount, tick, unmount } from 'svelte'
 import { afterEach, describe, expect, it } from 'vitest'
 import AppearanceEditor from '../src/appearance/AppearanceEditor.svelte'
 import type { AppearanceEditorIntent, AppearanceEditorModel } from '../src/appearance/model.js'
+import { DEFAULT_APPEARANCE } from '../src/appearance/values.js'
 
 const mounted: object[] = []
 afterEach(async () => {
@@ -14,27 +15,7 @@ const render = async (pixelsOwned: boolean) => {
   const intents: AppearanceEditorIntent[] = []
   const model = {
     variant: 'overlay',
-    values: {
-      size: 1,
-      radius: 0,
-      translateX: 0,
-      translateY: 0,
-      rotation: 0,
-      opacity: 1,
-      contrastOutline: false,
-      contrastOutlineSize: 1,
-      markerSize: 9,
-      markMismatch: true,
-      markerColour: '#ffffff',
-      markUnpainted: false,
-      unpaintedLimit: 0.05,
-      dimOthers: false,
-      otherOpacity: 0.15,
-      markSelectedColour: false,
-      selectedMarkerSize: 9,
-      selectedMarkerColour: '#ffffff',
-      otherColour: null,
-    },
+    values: DEFAULT_APPEARANCE,
     sliders: [
       {
         key: 'opacity',

@@ -3,6 +3,7 @@ import { artboardPixelsFor } from '../active-artboard.js'
 import type { ArtboardPixels } from '../gl/artboard-pixels.js'
 import { type NativePixelSnapshot, nativePixelWindow } from '../native-pixels.js'
 import type { PlacedPixels, PlacedTemplate, TemplateArtwork } from './catalog.js'
+import { uncoveredTemplate } from './occlusion.js'
 import { classifyPixel, colourSlot, type ProgressCounts } from './pixel-tally.js'
 import type { ColourTargetKind } from './progress-types.js'
 import { forEachPixel, type SparsePixels } from './sparse-pixels.js'
@@ -75,7 +76,8 @@ export const artboardCounts = (template: PlacedPixels, pixels: ArtboardPixels): 
 const lastCounts = new WeakMap<TemplateArtwork, ProgressCounts>()
 
 /** An alliance template's counts against the editor showing its surface, if one is open. */
-export const artboardProgressCounts = (template: PlacedTemplate): ProgressCounts | undefined => {
+export const artboardProgressCounts = (shown: PlacedTemplate): ProgressCounts | undefined => {
+  const template = uncoveredTemplate(shown)
   const pixels = template.artwork.pixels
   if (pixels === null) return lastCounts.get(template.artwork)
   const counts = artboardCounts({ ...template, pixels }, artboardPixelsFor(template.surface))

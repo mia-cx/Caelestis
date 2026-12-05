@@ -17,7 +17,6 @@ export const studioModel = (changes: Partial<TemplateStudioModel> = {}): Templat
     stretched: false,
     resize: 'area',
     anchor: 'center',
-    locked: false,
   },
   origin: { x: 0, y: 0 },
   palette: { scope: 'all', ownedKnown: false, colours: [] },

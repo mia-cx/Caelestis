@@ -61,6 +61,7 @@ const counting = {
   gained: null,
   result: null,
   canStop: false,
+  code: null,
 } satisfies CaptureRunModel
 
 const gathering = { ...counting, phase: 'gathering', canRun: true } satisfies CaptureRunModel
@@ -193,7 +194,13 @@ describe('the card collapsing to its bar', () => {
     const list = { ...counting, phase: 'list', collapsed: true, members: [], role: null } as const
     // A lobby counting down is listed to watch, but isn't open.
     const started = { ...lobby, id: 'three', started: true, canJoin: false }
-    const server = { id: 'https://a.test', name: 'North', canOpen: true, lobbies: [lobby, started] }
+    const server = {
+      id: 'https://a.test',
+      name: 'North',
+      canOpen: true,
+      canOpenPrivate: false,
+      lobbies: [lobby, started],
+    }
     const other = { ...server, id: 'https://b.test', lobbies: [{ ...lobby, id: 'two' }] }
     expect(bar(render({ ...list, servers: [server, other] }))?.textContent).toContain('2 open')
     expect(
@@ -247,6 +254,7 @@ describe('the lobby list', () => {
     id: 'https://north.test',
     name: 'North',
     canOpen: true,
+    canOpenPrivate: false,
     lobbies: [
       { id: 'one', name: 'Ada', members: 3, started: false, canJoin: true, canWatch: true },
       { id: 'two', name: 'Cy', members: 1, started: false, canJoin: false, canWatch: false },
@@ -289,12 +297,39 @@ describe('the lobby list', () => {
     expect(button(unwritable, 'New lobby')).toBeNull()
   })
 
+  it('opens a private lobby, and joins one by the code typed, where the server has them', async () => {
+    const intents: CaptureRunIntent[] = []
+    const card = render({ ...listing, servers: [{ ...north, canOpenPrivate: true }] }, intents)
+    button(card, 'New private lobby')?.click()
+    expect(intents.at(-1)).toEqual({ type: 'open', server: 'https://north.test', private: true })
+    const field = card.querySelector<HTMLInputElement>('input[aria-label="Private lobby code"]')
+    const join = card.querySelector<HTMLButtonElement>('.code-join button')
+    expect(join?.disabled).toBe(true)
+    if (field === null) throw new Error('Expected the code field')
+    // Typed as said aloud: lower case, a space.
+    field.value = 'abc def'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await tick()
+    expect(join?.disabled).toBe(false)
+    join?.click()
+    expect(intents.at(-1)).toEqual({
+      type: 'join-code',
+      server: 'https://north.test',
+      code: 'ABCDEF',
+    })
+    // A server without private lobbies offers neither.
+    const older = render(listing)
+    expect(button(older, 'New private lobby')).toBeNull()
+    expect(older.querySelector('.code-join')).toBeNull()
+  })
+
   it("lists each server's lobbies under its name, with New lobby on each it can write to", () => {
     const intents: CaptureRunIntent[] = []
     const south = {
       id: 'https://south.test',
       name: 'South',
       canOpen: true,
+      canOpenPrivate: false,
       lobbies: [
         { id: 'three', name: 'Bea', members: 2, started: false, canJoin: true, canWatch: true },
         // A lobby counting down is watched from its own server's group too.
@@ -550,7 +585,7 @@ describe('whoever runs a lobby', () => {
     expect(button(render({ ...gathering, anchorInset: 10 }), 'Deeper inset')?.disabled).toBe(true)
   })
 
-  it('locks in a proposal that fits, and says how many painters one that does not needs', () => {
+  it('locks in any proposal, saying how many more painters one too long for the lobby needs', () => {
     const intents: CaptureRunIntent[] = []
     const proposal = {
       label: 'Into purple',
@@ -576,10 +611,13 @@ describe('whoever runs a lobby', () => {
       intents,
     )
     const [fits, long] = [...card.querySelectorAll<HTMLButtonElement>('.plans button')]
-    expect(long?.disabled).toBe(true)
     expect(card.textContent).toContain('Needs 2 more painters')
     fits?.click()
-    expect(intents).toEqual([{ type: 'lock', id: 'fits' }])
+    long?.click()
+    expect(intents).toEqual([
+      { type: 'lock', id: 'fits' },
+      { type: 'lock', id: 'long' },
+    ])
     // Nothing is locked in yet, so there is no countdown to start.
     expect(button(card, 'Start countdown')).toBeNull()
   })
@@ -627,7 +665,7 @@ describe('whoever runs a lobby', () => {
     expect(button(empty, `Lock in ${own.label}`)?.disabled).toBe(true)
     const long = render({ ...planning, proposals: [{ ...own, needs: 1 }] })
     expect(long.textContent).toContain('Needs 1 more painter')
-    expect(button(long, `Lock in ${own.label}`)?.disabled).toBe(true)
+    expect(button(long, `Lock in ${own.label}`)?.disabled).toBe(false)
     // Past what a lock-in carries, whoever joins: too many pixels, or spread too far.
     const over = render({ ...planning, proposals: [{ ...own, over: 4 }] })
     expect(over.textContent).toContain('Too long: 4 pixels over')
@@ -937,5 +975,18 @@ describe('Show my line', () => {
     expect(
       button(render({ ...counting, phase: 'gathering', canShowLine: false }), 'Show my line'),
     ).toBeNull()
+  })
+})
+
+describe('a private lobby', () => {
+  it('shows its code to everyone in it, with a new code for whoever runs it', () => {
+    const intents: CaptureRunIntent[] = []
+    const painting = render({ ...gathering, canRun: false, code: 'ABCDEF' })
+    expect(painting.querySelector('.code-share')?.textContent).toContain('ABCDEF')
+    expect(button(painting, 'Copy code')).not.toBeNull()
+    expect(button(painting, 'New code')).toBeNull()
+    button(render({ ...gathering, code: 'ABCDEF' }, intents), 'New code')?.click()
+    expect(intents).toEqual([{ type: 'new-code' }])
+    expect(render(gathering).querySelector('.code-share')).toBeNull()
   })
 })

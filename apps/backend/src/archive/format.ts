@@ -127,6 +127,7 @@ export const ARCHIVE_TABLES: readonly ArchiveTable[] = [
   describe(schema.workActivity),
   describe(schema.workRegions),
   describe(schema.workRegionDeletions),
+  describe(schema.presenceBans),
 ]
 
 /** One pass over a table: its rows, or its deferred references once every row exists. */
@@ -158,10 +159,14 @@ export const quoted = (name: string) => `"${name}"`
  * Tables deliberately outside the archive. The GC cursor is an object-store listing token that
  * means nothing to another provider, so a restored server starts its scan from the beginning.
  * Credentials stay with the server that issued them: restoring them would bring back every token
- * revoked after the snapshot. A restore reads past these tables' rows in older archives.
+ * revoked after the snapshot. Moderation sightings expire within 30 days and their IP hashes are
+ * keyed by this server's own secret, which never leaves it. A restore reads past these tables' rows
+ * in older archives.
  */
 export const UNARCHIVED_TABLES: readonly string[] = [
   schema.accessTokens,
+  schema.accountDevices,
+  schema.serverSecrets,
   schema.tileBlobGcState,
   schema.archiveOperation,
   schema.archiveLease,

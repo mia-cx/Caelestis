@@ -72,7 +72,6 @@
         <Toggle
           label={feature.label}
           checked={simulatedInputOn(model.simulatedInput, id)}
-          disabled={feature.extends !== undefined && !simulatedInputOn(model.simulatedInput, feature.extends)}
           onChange={(value) => onIntent?.({ type: 'set-simulated-input', id, value })}
         />
       {/snippet}

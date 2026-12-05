@@ -230,9 +230,9 @@ describe('template lifetime progress', () => {
     await backend.sql.writeTileMeasurements(updatedId, { x: 0, y: 0 }, [
       { hash, correct: 1, wrong: 9, blank: 0 },
     ])
-    const read = async () => {
+    const read = async (to = now) => {
       const response = await backend.app.fetch(
-        authorized(`/telemetry/progress/${templateId}?from=${day}&to=${now}`),
+        authorized(`/telemetry/progress/${templateId}?from=${day}&to=${to}`),
       )
       expect(response.status).toBe(200)
       return response.json() as Promise<TemplateProgressHistoryResponse>
@@ -257,9 +257,48 @@ describe('template lifetime progress', () => {
         },
       ])
     }
-    assertHistory(await read())
+    assertHistory(await read(now))
     await backend.sql.foldTileHistory(3, { x: 0, y: 0 }, seconds(now))
-    assertHistory(await read())
+    assertHistory(await read(now + 1))
+  })
+
+  it('caches repeated progress reads without bypassing publication visibility', async () => {
+    const backend = await fixture()
+    const readFrames = vi.spyOn(backend.sql, 'readTemplateProgressFrames')
+    const url = `/telemetry/progress/${templateId}?from=${start}&to=${start + 600}`
+
+    const first = await backend.app.fetch(authorized(url))
+    expect(first.status).toBe(200)
+    expect(first.headers.get('cache-control')).toBe('private, max-age=300')
+    expect(first.headers.get('vary')).toBe('Authorization')
+    const firstBody = await first.json()
+    const callsAfterFirst = readFrames.mock.calls.length
+    expect(callsAfterFirst).toBeGreaterThan(0)
+
+    const second = await backend.app.fetch(authorized(url))
+    expect(second.status).toBe(200)
+    expect(await second.json()).toEqual(firstBody)
+    expect(readFrames).toHaveBeenCalledTimes(callsAfterFirst)
+
+    const anonymous = await backend.app.fetch(new Request(`https://backend.test/v1${url}`))
+    expect(anonymous.status).toBe(404)
+  })
+
+  it('never shares a cached read between a capture window and the open range', async () => {
+    const backend = await fixture()
+    const range = `from=${start + 60}&to=${start + 150}`
+    const read = async (query: string) => {
+      const response = await backend.app.fetch(
+        authorized(`/telemetry/progress/${templateId}?${query}`),
+      )
+      expect(response.status).toBe(200)
+      return ((await response.json()) as TemplateProgressHistoryResponse).samples
+    }
+    const carried = expect.objectContaining({ at: start + 60, correct: 7 })
+
+    expect(await read(range)).toContainEqual(carried)
+    expect(await read(`${range}&notBefore=${start + 60}`)).not.toContainEqual(carried)
+    expect(await read(range)).toContainEqual(carried)
   })
 
   it('preserves the publication boundary for the complete history', async () => {
@@ -285,4 +324,55 @@ describe('template lifetime progress', () => {
       samples: expect.arrayContaining([expect.objectContaining({ at: start + 30, correct: 7 })]),
     })
   })
+
+  it('keeps the final daily capture in a one-day historical range', async () => {
+    const day = Math.floor(start / 86_400) * 86_400
+    const end = day + 86_400
+    const now = day + 40 * 86_400
+    vi.spyOn(Date, 'now').mockReturnValue(now * 1_000)
+    const backend = await createTestBackend()
+    await backend.sql.createTemplate(version(originalId, day, 10, [0]))
+    await observe(backend.sql, originalId, 0, day + 600, 5, 5)
+    await backend.sql.foldTileHistory(3, { x: 0, y: 0 }, seconds(now))
+    const response = await backend.app.fetch(
+      authorized(`/telemetry/progress/${templateId}?from=${day}&to=${end}&notBefore=${day}`),
+    )
+    expect(response.status).toBe(200)
+    const history = (await response.json()) as TemplateProgressHistoryResponse
+    expect(history.resolution).toBe(86_400)
+    expect(history.samples).toContainEqual(expect.objectContaining({ at: end - 1, correct: 5 }))
+    const playback = await backend.app.fetch(
+      authorized(`/telemetry/tiles/0/0/history?season=3&from=${day}&to=${end}`),
+    )
+    expect(playback.status).toBe(200)
+    expect(await playback.json()).toMatchObject({
+      frames: [{ bucketStart: day, at: end - 1 }],
+    })
+  })
+
+  it.each([
+    { resolution: 3_600, age: 3 * 86_400 },
+    { resolution: 86_400, age: 40 * 86_400 },
+  ])(
+    'aligns capped and uncapped captures on the $resolution-second grid',
+    async ({ resolution, age }) => {
+      const day = Math.floor(start / 86_400) * 86_400
+      const end = day + 86_400
+      const now = day + age
+      vi.spyOn(Date, 'now').mockReturnValue(now * 1_000)
+      const backend = await createTestBackend()
+      await backend.sql.createTemplate(version(originalId, day, 10, [0]))
+      await observe(backend.sql, originalId, 0, end - 1, 7, 3)
+      await backend.sql.foldTileHistory(3, { x: 0, y: 0 }, seconds(now))
+      for (const to of [end, end + resolution]) {
+        const response = await backend.app.fetch(
+          authorized(`/telemetry/progress/${templateId}?from=${day}&to=${to}&notBefore=${day}`),
+        )
+        expect(response.status).toBe(200)
+        const history = (await response.json()) as TemplateProgressHistoryResponse
+        expect(history.resolution).toBe(resolution)
+        expect(history.samples).toContainEqual(expect.objectContaining({ at: end - 1, correct: 7 }))
+      }
+    },
+  )
 })

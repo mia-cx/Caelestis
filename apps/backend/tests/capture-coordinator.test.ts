@@ -382,6 +382,18 @@ describe('settings', () => {
     expect(only(apply(runs, lock(40))).wall).toEqual(wall(40))
   })
 
+  it('lock in a wall too long for its painters, and count down once someone drafts what the legs leave', () => {
+    // Two painters carry 120 pixels in legs, so 150 leaves 30 uncut in the middle.
+    let runs = apply(opened([2]), lock(150))
+    expect(only(runs).wall).toEqual(wall(150))
+    expect(legs(runs)).toEqual([60, 60])
+    runs = apply(draftAll(runs), { type: 'capture-go' })
+    expect(only(runs).startsAt).toBeNull()
+    runs = report(runs, 1, 60, covering(150, 0, 150))
+    runs = apply(runs, { type: 'capture-go' })
+    expect(only(runs).startsAt).not.toBeNull()
+  })
+
   it('lock in a spur out from one anchor, legs one step apart, and unlock it whole', () => {
     const spur = (pixels: number, guardZones: number[][] = []): Event => ({
       type: 'capture-lock',
@@ -396,8 +408,6 @@ describe('settings', () => {
     const run = { ...only(runs), startsAt: 0 }
     expect([0, 1, 2, 3].map((index) => captureSlot(run, index))).toEqual([0, 500, 1_000, 0])
     expect(legs(runs)).toEqual([30, 30, 30, 1])
-    // Every leg must still fit a painter's charges.
-    expect(apply(runs, spur(200, [[0, 1]]))).toBe(runs)
     // A tab gets it as it was locked.
     const [sent] = JSON.parse(JSON.stringify(sentCaptures(runs)))
     expect(decodeCaptureRun(sent)).toEqual(only(sentCaptures(runs)))
@@ -456,12 +466,6 @@ describe('locking in a wall', () => {
     // The coordinator's leg is the middle of the wall, painted last.
     const closing = captureLines(only(runs))[2] ?? []
     expect(closing.slice(0, 2)).toEqual([50, 0])
-  })
-
-  it('refuses a wall with a leg past 60 pixels', () => {
-    const runs = opened([2])
-    expect(apply(runs, lock(121))).toBe(runs)
-    expect(only(apply(runs, lock(120))).wall).toEqual(wall(120))
   })
 
   it('refuses a wall planned for a different number of guards', () => {
@@ -1128,8 +1132,12 @@ describe('watching', () => {
   })
 
   it('refuses a watcher past the most a lobby sends', () => {
-    let runs = opened([])
-    for (let id = 2; id <= MAX_CAPTURE_MEMBERS; id++) runs = watch(runs, actor(id))
+    // The coordinator, watched by everyone else up to one short of the most members.
+    const watching = Array.from({ length: MAX_CAPTURE_MEMBERS - 2 }, (_, index) => {
+      const { sessionId, painter, client } = actor(index + 2)
+      return { sessionId, painter, client }
+    })
+    const runs = watch([{ ...only(opened([])), watching }], actor(MAX_CAPTURE_MEMBERS))
     expect(watchers(runs)).toHaveLength(MAX_CAPTURE_MEMBERS - 1)
     expect(watch(runs, actor(MAX_CAPTURE_MEMBERS + 1))).toBe(runs)
     expect(join(runs, actor(MAX_CAPTURE_MEMBERS + 1))).toBe(runs)
@@ -1232,8 +1240,13 @@ describe('acting on another member', () => {
   })
 
   it('keeps a full lobby within what clients accept when its move would add a watcher', () => {
-    let runs = apply(opened([2]), lock(40))
-    for (let id = 3; id <= MAX_CAPTURE_MEMBERS; id++) runs = join(runs, actor(id))
+    // Locked for painters 1 and 2, and joined since by everyone else up to the most members.
+    const locked = only(apply(opened([2]), lock(40)))
+    const rest = Array.from({ length: MAX_CAPTURE_MEMBERS - 3 }, (_, index) => {
+      const { sessionId, painter, client } = actor(index + 3)
+      return { sessionId, painter, client, drafted: 0, joined: index + 2 }
+    })
+    const runs = join([{ ...locked, waiting: rest }], actor(MAX_CAPTURE_MEMBERS))
     expect(captureEveryone(only(runs))).toHaveLength(MAX_CAPTURE_MEMBERS)
     // After a lock-in the place stays behind as well as the watcher: one entry too many.
     expect(apply(runs, sideline(2))).toBe(runs)
@@ -2001,5 +2014,45 @@ describe('what a locked wall gains', () => {
     // A wall locked by a tab that sends neither gains nothing it can show.
     expect(only(apply(locked, lock(60)))).not.toHaveProperty('gained')
     expect(only(apply(locked, lock(60)))).not.toHaveProperty('centre')
+  })
+})
+
+describe('a private lobby', () => {
+  const openedPrivate = () => apply([], { type: 'capture-new-private', ...SETTINGS })
+
+  it('opens with a code, which its members alone are sent the lobby with', () => {
+    const runs = openedPrivate()
+    expect(only(runs).code).toMatch(/^[A-Z]{6}$/)
+    expect(sentCaptures(runs, true, 's1')).toHaveLength(1)
+    expect(sentCaptures(runs, true, 's2')).toEqual([])
+    expect(sentCaptures(runs)).toEqual([])
+  })
+
+  it('takes painters by its code, never by its id', () => {
+    const runs = openedPrivate()
+    const { id, code = '' } = only(runs)
+    expect(apply(runs, { type: 'capture-join', run: id }, actor(2))).toBe(runs)
+    expect(apply(runs, { type: 'capture-watch', run: id }, actor(2))).toBe(runs)
+    expect(apply(runs, { type: 'capture-join-code', code: 'ZZZZZZ' }, actor(2))).toBe(runs)
+    const joined = apply(runs, { type: 'capture-join-code', code }, actor(2))
+    expect(order(joined)).toEqual([2, 1])
+    // In it, they step back to watch and join again as in any lobby.
+    const watching = apply(joined, { type: 'capture-watch', run: id }, actor(2))
+    expect(captureWatching(only(watching)).map(({ sessionId }) => sessionId)).toEqual(['s2'])
+    expect(order(apply(watching, { type: 'capture-join', run: id }, actor(2)))).toEqual([2, 1])
+  })
+
+  it('gets a new code from its host alone, and the old one joins nobody', () => {
+    const opened = openedPrivate()
+    const before = only(opened).code ?? ''
+    const runs = apply(opened, { type: 'capture-join-code', code: before }, actor(2))
+    expect(order(runs)).toEqual([2, 1])
+    expect(apply(runs, { type: 'capture-code' }, actor(2))).toBe(runs)
+    const renewed = apply(runs, { type: 'capture-code' })
+    expect(only(renewed).code).toMatch(/^[A-Z]{6}$/)
+    expect(only(renewed).code).not.toBe(before)
+    expect(apply(renewed, { type: 'capture-join-code', code: before ?? '' }, actor(3))).toBe(
+      renewed,
+    )
   })
 })

@@ -1,16 +1,16 @@
 {
   "name": "@caelestis/frontend",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node dev.mjs",
     "build": "vite build",
-    "deploy": "pnpm build && wrangler deploy",
+    "deploy": "CAELESTIS_BASE_PATH=/frontend pnpm build && wrangler deploy",
     "preview": "vite preview",
     "prepare": "svelte-kit sync || echo ''",
     "check": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json",
-    "test": "vitest run",
+    "test": "vitest run && CAELESTIS_BASE_PATH=/frontend vitest run src/tests/server-contracts.test.ts",
     "clean": "rm -rf dist .turbo .svelte-kit"
   },
   "dependencies": {

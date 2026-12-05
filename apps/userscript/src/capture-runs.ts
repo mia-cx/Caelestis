@@ -39,6 +39,7 @@ import {
   MAX_CAPTURE_PAINTERS,
   maxCaptureGuards,
   NARROW_CAPTURE_BOUNDS,
+  normaliseCaptureCode,
   normaliseCaptureSettings,
   PALETTE_RGB,
   packBits,
@@ -90,6 +91,7 @@ import {
   sessionDrafts,
   setPresenceTeam,
   syncCaptureClock,
+  useLobbyServer,
 } from './presence-client.js'
 import { presenceCss } from './presence-colour.js'
 import { hasServerAdminToken, serverLabel } from './server-connections.js'
@@ -122,6 +124,10 @@ const HELD_MAP_MS = 30_000
 const WATCH_GRACE_MS = 3_000
 /** How often a member's drafted count is re-read and the countdown redrawn. */
 const TICK_MS = 100
+/** How long a code typed to join a private lobby has for its lobby to arrive. */
+const CODE_ANSWER_MS = 4_000
+/** Counts code joins, so only the latest says it failed. */
+let codeAttempts = 0
 /** How long the card stays on "done" after the last slot before it may be closed. */
 const DONE_AFTER_MS = 3_000
 /** Room to schedule a cue that is due now, so Web Audio does not drop it as already past. */
@@ -1483,6 +1489,7 @@ const model = (view: Shown | null): CaptureRunModel | null => {
         : null,
     turns: run === null ? 0 : captureSteps(run),
     startsAt: phase === 'countdown' && startAt !== null ? startAt - performance.timeOrigin : null,
+    code: run?.code ?? null,
     ...(status === undefined ? {} : { message: status }),
   }
 }
@@ -1498,6 +1505,7 @@ const serversOf = (views: readonly Shown[]): CaptureRunModel['servers'] =>
       id: view.server.url,
       name: currentLabel(view),
       canOpen: view.canWrite,
+      canOpenPrivate: view.canWrite && view.server.info?.capturePrivate === 1,
       lobbies: view.runs
         .map((run) => ({
           id: run.id,
@@ -1583,7 +1591,12 @@ const handleIntent = (intent: CaptureRunIntent): void => {
             const most = boundsOn(chosen.server).painters
             const painters = Math.min(saved.painters, most)
             const guards = Math.min(saved.guards, most)
-            sendCapture(chosen.server, { type: 'capture-new', ...saved, painters, guards })
+            sendCapture(chosen.server, {
+              type: intent.private === true ? 'capture-new-private' : 'capture-new',
+              ...saved,
+              painters,
+              guards,
+            })
           }
         })
         .catch(() => {
@@ -1607,6 +1620,32 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       syncCaptureClock(chosen.server)
       break
     }
+    case 'join-code': {
+      const chosen = eventViews().find((shown) => shown.server.url === intent.server)
+      const code = normaliseCaptureCode(intent.code)
+      if (chosen === undefined || code === null) break
+      primeCaptureAudio()
+      if (!sendCapture(chosen.server, { type: 'capture-join-code', code })) {
+        message = 'Not connected to that server yet. Try again in a moment.'
+        break
+      }
+      syncCaptureClock(chosen.server)
+      // The server answers a join it refuses with nothing: once the lobby would have arrived, say
+      // so for this attempt alone, without guessing whether the code or the countdown refused it.
+      const attempt = ++codeAttempts
+      setTimeout(() => {
+        if (attempt !== codeAttempts) return
+        const after = eventViews().find((shown) => shown.server.url === intent.server)
+        if (after === undefined || after.run !== null) return
+        message =
+          "Couldn't join with that code. Check it with the host: a lobby counting down takes no one new."
+        render()
+      }, CODE_ANSWER_MS)
+      break
+    }
+    case 'new-code':
+      sendCapture(server, { type: 'capture-code' })
+      break
     case 'leave':
       sendCapture(server, { type: 'capture-leave' })
       break
@@ -1988,7 +2027,11 @@ const render = (): void => {
     disarmLeft(true)
     watchAnchor(null, null, -1)
   }
-  const next = territoryEventLive(Date.now()) ? model(active()) : null
+  const view = active()
+  // Presence goes to the lobby this tab uses, should a reconnect leave it in two. Every presence
+  // change and tick ends here, after a clock sync or an armed slot has settled which one it is.
+  useLobbyServer(view?.run == null ? null : view.server.url)
+  const next = territoryEventLive(Date.now()) ? model(view) : null
   if (next === null || accountIdentity() === null) {
     removeElement()
     if (timer !== null) clearInterval(timer)

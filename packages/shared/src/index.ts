@@ -1,4 +1,5 @@
 export * from './access.js'
+export * from './account-links.js'
 export * from './backfill.js'
 export * from './bitmask.js'
 export * from './capture-run.js'
@@ -15,6 +16,7 @@ export * from './live.js'
 export * from './live-paint.js'
 export * from './manifest.js'
 export * from './mismatch-mask.js'
+export * from './motion.js'
 export * from './numbers.js'
 export {
   PALETTE_RGB,
@@ -29,6 +31,7 @@ export {
   decodePng,
   decodeWplaceIndexedPng,
   encodeIndexedPng,
+  encodeIndexedPngNow,
   type IndexedImage,
   PngError,
   pngSize,

@@ -93,6 +93,25 @@ describe('global settings in the extension', () => {
     })
   })
 
+  it('keep picking starts on only where the old drag pick worked, and then stays as set', async () => {
+    const loaded = async (store: Map<string, string>) =>
+      (await extensionContext(store)).state.loadState().simulatedInput
+    const parentOff = sharedStore({
+      simulatedInput: { 'drag-pick': true, 'middle-click-pick': true },
+    })
+    parentOff.set('caelestis.setting.simulatedInput.middle-click-pick', 'false')
+    const bothOn = sharedStore({ simulatedInput: { 'drag-pick': true } })
+    bothOn.set('caelestis.setting.simulatedInput.middle-click-pick', 'true')
+
+    expect(await loaded(parentOff)).toEqual({})
+    expect(await loaded(bothOn)).toEqual({ 'keep-picking': true })
+
+    ;(await extensionContext(parentOff)).state.storeSimulatedInput('keep-picking', true)
+    ;(await extensionContext(bothOn)).state.storeSimulatedInput('keep-picking', false)
+    expect(await loaded(parentOff)).toEqual({ 'keep-picking': true })
+    expect(await loaded(bothOn)).toEqual({})
+  })
+
   it('a tab save keeps a popup switch it has not heard about yet', async () => {
     const store = sharedStore({ shareTiles: true })
     const tab = await extensionContext(store)

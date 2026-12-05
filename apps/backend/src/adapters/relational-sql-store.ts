@@ -1,9 +1,12 @@
 import { archiveGate, fencedConnection } from '../archive/fence.js'
 import { RelationalAccessTokenStore } from '../auth/relational.js'
 import type { AccessTokenStore } from '../auth/store.js'
+import { RelationalAccountDeviceStore } from '../moderation/relational.js'
+import type { AccountDeviceStore } from '../moderation/store.js'
 import { RelationalNodeStore } from '../nodes/relational.js'
 import type { NodeStore } from '../nodes/store.js'
 import type { SqlStore } from '../ports/sql-store.js'
+import { type PresenceBanStore, RelationalPresenceBanStore } from '../presence/ban-store.js'
 import { RelationalServerSettingsStore } from '../server/relational.js'
 import type { ServerSettingsStore } from '../server/store.js'
 import { RelationalTagStore } from '../tags/relational.js'
@@ -74,6 +77,7 @@ export const relationalSqlStore = (
     ...methodsOf<TemplateStore>(new (features.templates ?? RelationalTemplateStore)(database)),
     ...methodsOf<TagStore>(new (features.tags ?? RelationalTagStore)(database)),
     ...methodsOf<AccessTokenStore>(new (features.tokens ?? RelationalAccessTokenStore)(database)),
+    ...methodsOf<AccountDeviceStore>(new RelationalAccountDeviceStore(database)),
     ...methodsOf<ServerSettingsStore>(
       new (features.settings ?? RelationalServerSettingsStore)(database),
     ),
@@ -81,5 +85,6 @@ export const relationalSqlStore = (
     ...methodsOf<TileStore>(new (features.tiles ?? RelationalTileStore)(database)),
     ...methodsOf<AlarmStore>(new (features.alarms ?? RelationalAlarmStore)(database)),
     ...methodsOf<HistoryStore>(new (features.history ?? RelationalHistoryStore)(database)),
+    ...methodsOf<PresenceBanStore>(new RelationalPresenceBanStore(database)),
   }
 }

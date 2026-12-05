@@ -26,8 +26,7 @@ type ShortcutPart =
   /** Only this part stops: "Committing". */
   | { readonly part: string }
 
-/** Generic over its own ids so the table below can name them before they exist. */
-export interface SimulatedInputDefinition<Id extends string = SimulatedInput> {
+export interface SimulatedInputDefinition {
   readonly label: string
   /** What the feature does, naming the keys it rides on. */
   readonly hint: readonly HintPart[]
@@ -36,8 +35,6 @@ export interface SimulatedInputDefinition<Id extends string = SimulatedInput> {
    * starts off, since Wplace can start recording it at any time.
    */
   readonly flags: readonly WplaceInputFlag[]
-  /** The feature this one extends, which must be on for it to apply. */
-  readonly extends?: Id
   /** Shortcuts that simulate input through this feature, and what each loses while it is off. */
   readonly shortcuts?: Readonly<Partial<Record<ShortcutId, ShortcutPart>>>
   /**
@@ -49,19 +46,7 @@ export interface SimulatedInputDefinition<Id extends string = SimulatedInput> {
 
 /** In the order Dangerous settings lists them. */
 const SIMULATED_INPUT_TABLE = {
-  'picker-reads-templates': {
-    label: 'Picker reads templates',
-    hint: [
-      "Wplace's picker picks the template colour, then the placed one, by clicking the palette.",
-    ],
-    flags: ['UntrustedPalette'],
-  },
-  'middle-click-pick': {
-    label: 'Middle-click picks template colours',
-    hint: ['Middle-click on the map picks the template colour by clicking the palette.'],
-    flags: ['UntrustedPalette'],
-  },
-  'drag-pick': {
+  'keep-picking': {
     label: 'Keep picking while dragging',
     hint: [
       'Holding the middle button picks each template colour it passes, so ',
@@ -69,7 +54,6 @@ const SIMULATED_INPUT_TABLE = {
       ' paints the template as you drag.',
     ],
     flags: ['UntrustedPalette', 'UntrustedPointer'],
-    extends: 'middle-click-pick',
   },
   'cursor-refresh': {
     label: 'Update cursor after flying',
@@ -113,7 +97,7 @@ const SIMULATED_INPUT_TABLE = {
     flags: ['UntrustedPaintSubmit'],
     shortcuts: { 'paint-action': { part: 'Committing' }, 'shade-swap': { part: 'Committing' } },
   },
-} as const satisfies Record<string, SimulatedInputDefinition<string>>
+} as const satisfies Record<string, SimulatedInputDefinition>
 
 export type SimulatedInput = keyof typeof SIMULATED_INPUT_TABLE
 
@@ -153,8 +137,6 @@ export const simulatedPartOf = (shortcut: ShortcutId): SimulatedShortcutPart | u
   return undefined
 }
 
-/** A switch applies only while the feature it extends is on as well. */
-export const simulatedInputOn = (switches: SimulatedInputSwitches, id: SimulatedInput): boolean => {
-  const parent = SIMULATED_INPUT[id].extends
-  return switches[id] === true && (parent === undefined || simulatedInputOn(switches, parent))
-}
+/** Whether the painter switched this feature on. */
+export const simulatedInputOn = (switches: SimulatedInputSwitches, id: SimulatedInput): boolean =>
+  switches[id] === true

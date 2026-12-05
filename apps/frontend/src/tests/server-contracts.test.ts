@@ -10,8 +10,10 @@ import { render } from 'svelte/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getPlatformProxy } from 'wrangler'
 import { handle } from '../hooks.server'
+import { BASE_PATH } from '../lib/base-path'
 import SocialMetadata from '../lib/components/SocialMetadata.svelte'
 import { fetchBackend } from '../lib/server/backend'
+import { leaveFormerHost } from '../lib/server/dashboard-move'
 import { COMPONENT_EMBED_MAX_BYTES } from '../lib/server/discord-embed'
 import { socialMetadata } from '../lib/server/social'
 import { load } from '../routes/+layout.server'
@@ -133,10 +135,10 @@ describe('server-side read boundaries', () => {
       return [response.status, response.headers.get('location')]
     }
 
-    expect(await forwarded('https://caelest.is/docs')).toEqual([308, 'https://docs.caelest.is/'])
-    expect(await forwarded('https://caelest.is/docs/start-here/?q=token')).toEqual([
+    expect(await forwarded('https://raid.example/docs')).toEqual([308, 'https://caelest.is/docs/'])
+    expect(await forwarded('https://raid.example/docs/start-here/?q=token')).toEqual([
       308,
-      'https://docs.caelest.is/start-here/?q=token',
+      'https://caelest.is/docs/start-here/?q=token',
     ])
     expect(resolve).not.toHaveBeenCalled()
   })
@@ -186,25 +188,47 @@ describe('server-side read boundaries', () => {
     }
 
     const visit = (url: string, init: RequestInit = {}) =>
-      handle({ event: requestEvent(url, vi.fn<typeof fetch>(), init), resolve: vi.fn() })
+      leaveFormerHost(new Request(url, init), new URL(url))
     const pageVisit = (url: string) => visit(url, { headers: { 'sec-fetch-dest': 'document' } })
-    const move = (fields: FormData, origin = 'https://caelestis.mia.cx') =>
-      visit('https://caelest.is/moved', { method: 'POST', body: fields, headers: { origin } })
+    const move = (fields: FormData, origin = 'https://caelestis.mia.cx') => {
+      const url = 'https://caelest.is/frontend/moved'
+      const init = { method: 'POST', body: fields, headers: { origin } }
+      return handle({ event: requestEvent(url, vi.fn<typeof fetch>(), init), resolve: vi.fn() })
+    }
 
     it('redirects crawlers and non-page requests with a 308', async () => {
       const response = await visit('https://caelestis.mia.cx/folder/abc?view=grid')
 
       expect([response.status, response.headers.get('location')]).toEqual([
         308,
-        'https://caelest.is/folder/abc?view=grid',
+        'https://caelest.is/frontend/folder/abc?view=grid',
       ])
+    })
+
+    it('sends docs links to the same docs page on caelest.is, outside the dashboard', async () => {
+      const docs = 'https://caelest.is/docs/start-here/install/?q=token'
+
+      expect(
+        (await visit('https://caelestis.mia.cx/docs/start-here/install/?q=token')).headers.get(
+          'location',
+        ),
+      ).toBe(docs)
+      expect(
+        await runPage(
+          await pageVisit('https://caelestis.mia.cx/docs/start-here/install/?q=token'),
+          new MemoryStorage({}),
+        ),
+      ).toEqual({ replaced: docs })
+      expect((await visit('https://caelestis.mia.cx/docsets')).headers.get('location')).toBe(
+        'https://caelest.is/frontend/docsets',
+      )
     })
 
     it('sends a visitor without saved state straight to the same page on caelest.is', async () => {
       const response = await pageVisit('https://caelestis.mia.cx/folder/abc?view=grid')
 
       expect(await runPage(response, new MemoryStorage({ unrelated: 'x' }))).toEqual({
-        replaced: 'https://caelest.is/folder/abc?view=grid',
+        replaced: 'https://caelest.is/frontend/folder/abc?view=grid',
       })
     })
 
@@ -216,12 +240,12 @@ describe('server-side read boundaries', () => {
         unrelated: 'x',
       })
       const { posted } = await runPage(await pageVisit('https://caelestis.mia.cx/folder/abc'), old)
-      expect(posted?.action).toBe('https://caelest.is/moved')
+      expect(posted?.action).toBe('https://caelest.is/frontend/moved')
 
       const current = new MemoryStorage({ 'caelestis:theme': 'caelestis' })
       const arrival = await runPage(await move(posted?.fields ?? new FormData()), current)
 
-      expect(arrival.replaced).toBe('/folder/abc')
+      expect(arrival.replaced).toBe('/frontend/folder/abc')
       expect({ ...current }).toEqual({
         'caelestis:server': 'https://raid.example/backend',
         'caelestis:token': 'secret',
@@ -237,7 +261,7 @@ describe('server-side read boundaries', () => {
 
       const arrival = await runPage(await move(fields), current)
 
-      expect(arrival.replaced).toBe('/')
+      expect(arrival.replaced).toBe('/frontend/')
       expect({ ...current }).toEqual({ 'caelestis:server': 'https://other.example' })
     })
 
@@ -294,10 +318,13 @@ describe('server-side read boundaries', () => {
 })
 
 describe('public social metadata and stored image routes', () => {
+  /** The dashboard as this build serves it: under /frontend when run with the official base. */
+  const dashboard = `https://frontend.test${BASE_PATH}`
+
   it('only published templates receive template metadata and strips private query parameters', async () => {
     const data = manifest()
     const context = { server: data.server, manifest: data, statuses: [] }
-    const url = new URL(`https://frontend.test/artwork/${template().id}?token=private`)
+    const url = new URL(`${dashboard}/artwork/${template().id}?token=private`)
     const metadata = await socialMetadata(url, context)
     expect(metadata.title).toBe('Artwork · Test world')
     expect(metadata.url).not.toContain('?')
@@ -306,9 +333,9 @@ describe('public social metadata and stored image routes', () => {
       manifest: manifest({ templates: [template({ published: false })] }),
     })
     expect(hidden.title).toBe('Test world · Caelestis')
-    expect(
-      (await socialMetadata(new URL('https://frontend.test/artwork/%ZZ'), context)).imageType,
-    ).toBe('image/png')
+    expect((await socialMetadata(new URL(`${dashboard}/artwork/%ZZ`), context)).imageType).toBe(
+      'image/png',
+    )
   })
 
   describe('Discord component embed', () => {
@@ -330,7 +357,7 @@ describe('public social metadata and stored image routes', () => {
     it('lays out the home page with a canonical action and the configured invite', async () => {
       const data = manifest({ server: { ...server, discordInviteUrl: invite } })
       const metadata = await socialMetadata(
-        new URL('https://user:secret@frontend.test/?token=private#fragment'),
+        new URL(`https://user:secret@frontend.test${BASE_PATH}/?token=private#fragment`),
         { server: data.server, manifest: data, statuses: [] },
       )
       const embed = embedOf(metadata)
@@ -340,7 +367,7 @@ describe('public social metadata and stored image routes', () => {
         { media: { url: metadata.image }, description: metadata.imageAlt },
       ])
       expect(buttons(embed)).toEqual([
-        { type: 2, style: 5, url: 'https://frontend.test/', label: 'Open in Caelestis' },
+        { type: 2, style: 5, url: `${dashboard}/`, label: 'Open in Caelestis' },
         { type: 2, style: 5, url: invite, label: 'Join Discord' },
       ])
     })
@@ -349,7 +376,7 @@ describe('public social metadata and stored image routes', () => {
       const folder = { id: 'folder-1', parentId: null, path: '/folder-1', name: 'Skyline' }
       const data = manifest({ nodes: [folder as Manifest['nodes'][number]] })
       const embed = embedOf(
-        await socialMetadata(new URL('https://frontend.test/folder/folder-1'), {
+        await socialMetadata(new URL(`${dashboard}/folder/folder-1`), {
           server: data.server,
           manifest: data,
           statuses: [],
@@ -360,7 +387,7 @@ describe('public social metadata and stored image routes', () => {
         {
           type: 2,
           style: 5,
-          url: 'https://frontend.test/folder/folder-1',
+          url: `${dashboard}/folder/folder-1`,
           label: 'Open in Caelestis',
         },
       ])
@@ -368,7 +395,7 @@ describe('public social metadata and stored image routes', () => {
 
     it('shows published template progress over its timelapse, falling back to the site image', async () => {
       const data = manifest()
-      const url = new URL(`https://frontend.test/artwork/${template().id}`)
+      const url = new URL(`${dashboard}/artwork/${template().id}`)
       const context = {
         server: data.server,
         manifest: data,
@@ -380,14 +407,14 @@ describe('public social metadata and stored image routes', () => {
       expect(text(animated)).toContain('4 pixels on Wplace. 50% painted correctly.')
       expect(gallery(animated)).toEqual([
         {
-          media: { url: `https://frontend.test/social/template/${template().id}.gif?v=gif-1` },
+          media: { url: `${dashboard}/social/template/${template().id}.gif?v=gif-1` },
           description: 'Painting timelapse of Artwork on Wplace',
         },
       ])
       const still = embedOf(await socialMetadata(url, context, async () => null))
       expect(gallery(still)).toEqual([
         {
-          media: { url: 'https://frontend.test/social/site.png' },
+          media: { url: `${dashboard}/social/site.png` },
           description: expect.any(String),
         },
       ])
@@ -395,14 +422,11 @@ describe('public social metadata and stored image routes', () => {
 
     it("leaves out a replaced artwork's previous progress", async () => {
       const data = manifest()
-      const metadata = await socialMetadata(
-        new URL(`https://frontend.test/artwork/${template().id}`),
-        {
-          server: data.server,
-          manifest: data,
-          statuses: [{ templateId: template().id, correct: 2, total: 2 } as TemplateStatus],
-        },
-      )
+      const metadata = await socialMetadata(new URL(`${dashboard}/artwork/${template().id}`), {
+        server: data.server,
+        manifest: data,
+        statuses: [{ templateId: template().id, correct: 2, total: 2 } as TemplateStatus],
+      })
       expect(metadata.description).toBe(
         '4 pixels on Wplace. Watch the timelapse and follow its progress.',
       )
@@ -410,10 +434,11 @@ describe('public social metadata and stored image routes', () => {
 
     it('reveals nothing about an unpublished template', async () => {
       const data = manifest({ templates: [template({ published: false, name: 'Secret plan' })] })
-      const metadata = await socialMetadata(
-        new URL(`https://frontend.test/artwork/${template().id}`),
-        { server: data.server, manifest: data, statuses: [] },
-      )
+      const metadata = await socialMetadata(new URL(`${dashboard}/artwork/${template().id}`), {
+        server: data.server,
+        manifest: data,
+        statuses: [],
+      })
       expect(metadata.discordEmbed).not.toContain('Secret plan')
       expect(text(embedOf(metadata))).toContain('## Test world · Caelestis')
     })
@@ -423,23 +448,23 @@ describe('public social metadata and stored image routes', () => {
       ['HEAD', legacyPageHead],
     ] as const)('redirects /template/ %s requests to /artwork/', async (_method, handler) => {
       const event = {
-        url: new URL('https://frontend.test/template/abc?x=1'),
+        url: new URL(`${dashboard}/template/abc?x=1`),
         params: { id: 'abc' },
       } as Parameters<typeof handler>[0]
       await expect(handler(event)).rejects.toMatchObject({
         status: 308,
-        location: '/artwork/abc?x=1',
+        location: `${BASE_PATH}/artwork/abc?x=1`,
       })
     })
 
     it('redirects encode unusual ids', async () => {
       const event = {
-        url: new URL('https://frontend.test/template/a%2Fb%20c'),
+        url: new URL(`${dashboard}/template/a%2Fb%20c`),
         params: { id: 'a/b c' },
       } as Parameters<typeof legacyPageGet>[0]
       await expect(legacyPageGet(event)).rejects.toMatchObject({
         status: 308,
-        location: '/artwork/a%2Fb%20c',
+        location: `${BASE_PATH}/artwork/a%2Fb%20c`,
       })
     })
 
@@ -452,7 +477,7 @@ describe('public social metadata and stored image routes', () => {
         },
       })
       const context = { server: data.server, manifest: data, statuses: [] }
-      const metadata = await socialMetadata(new URL('https://frontend.test/'), context)
+      const metadata = await socialMetadata(new URL(`${dashboard}/`), context)
       const content = text(embedOf(metadata))
       expect(content).toContain(
         '\\</script\\>\\<!\\-\\- \\[Free nitro\\]\\(https://evil.test\\) \\@everyone',
@@ -462,7 +487,7 @@ describe('public social metadata and stored image routes', () => {
       expect(new TextEncoder().encode(metadata.discordEmbed ?? '').length).toBeLessThanOrEqual(
         COMPONENT_EMBED_MAX_BYTES,
       )
-      const long = new URL(`https://frontend.test/folder/${'x'.repeat(COMPONENT_EMBED_MAX_BYTES)}`)
+      const long = new URL(`${dashboard}/folder/${'x'.repeat(COMPONENT_EMBED_MAX_BYTES)}`)
       const fallback = await socialMetadata(long, context)
       expect(fallback.discordEmbed).toBeNull()
       expect(fallback.title).toBe(metadata.title)
@@ -470,7 +495,7 @@ describe('public social metadata and stored image routes', () => {
 
     it('server-renders the payload as an inline script beside the Open Graph tags', async () => {
       const data = manifest()
-      const metadata = await socialMetadata(new URL('https://frontend.test/'), {
+      const metadata = await socialMetadata(new URL(`${dashboard}/`), {
         server: data.server,
         manifest: data,
         statuses: [],

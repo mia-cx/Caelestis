@@ -12,6 +12,7 @@ import { IngestTimings } from '../src/metrics/ingest-timing.js'
 import { snapshotCapacity } from '../src/node/capacity.js'
 import { openMemoryDatabase } from '../src/node/memory-stores.js'
 import { PresenceCoordinator, type PresenceHost } from '../src/presence/coordinator.js'
+import type { PresenceConnection } from '../src/presence/port.js'
 
 class Socket implements LiveSocket {
   readyState = 1
@@ -39,6 +40,7 @@ const session = (index: number, viewport: { x: number; y: number }, renewedAt: n
     painter: { wplaceUserId: index, displayName: `Painter ${index}` },
     tokenHash: String(index).padStart(64, '0'),
     clientHash: String(index).padStart(64, '0'),
+    browserHash: String(index).padStart(64, '0'),
     credentialScope: 'report',
     anonymous: false,
     revocable: false,
@@ -50,6 +52,28 @@ const session = (index: number, viewport: { x: number; y: number }, renewedAt: n
     lastSeenAt: Date.now(),
     renewedAt,
   })
+
+/** The session id of `session(index)`. */
+const sessionIdOf = (index: number) => String(index).padStart(16, '0')
+
+/** Painter `painter` connecting from browser `browser` on a token of its own. */
+const rejoin = (
+  painter: number,
+  browser: number,
+  credentialScope: 'report' | 'admin' = 'report',
+): PresenceConnection => ({
+  season: 0,
+  surface: WORLD_TEMPLATE_SURFACE,
+  painter: { wplaceUserId: painter, displayName: `Painter ${painter}` },
+  tokenHash: String(painter * 1_000 + browser).padStart(64, 'f'),
+  clientHash: String(painter * 1_000 + browser).padStart(64, 'f'),
+  browserHash: String(browser).padStart(64, '0'),
+  credentialScope,
+  anonymous: false,
+  revocable: false,
+  metricClient: 'userscript',
+  metricClientVersion: 'development',
+})
 
 for (const renewing of ['observer', 'mover'] as const)
   it(`keeps a presence update that arrives while the ${renewing}'s claims renew`, async () => {
@@ -108,8 +132,12 @@ for (const renewing of ['observer', 'mover'] as const)
     }
   })
 
-/** A room over `sockets`, with every credential it routes revocation to recorded in `routed`. */
-/** `timer` leaves the room's own tick timer running; otherwise each test ticks it by hand. */
+/**
+ * A room over `sockets`, with every credential it routes revocation to recorded in `routed`.
+ * `timer` leaves the room's own tick timer running; otherwise each test ticks it by hand.
+ * `hibernate` returns a fresh coordinator over the same sockets and storage, as a Durable Object
+ * woken from hibernation gets.
+ */
 const openRoom = async (sockets: Socket[], { eventServer = false, timer = false } = {}) => {
   const store = openMemoryDatabase()
   const database = coordinatorDatabase(store.connection)
@@ -126,18 +154,21 @@ const openRoom = async (sockets: Socket[], { eventServer = false, timer = false 
     upgradeResponse: () => new Response(null),
     waitUntil: () => {},
   }
-  const coordinator = new PresenceCoordinator(
-    host,
-    { season: 0, surface: WORLD_TEMPLATE_SURFACE },
-    store.sql,
-    new IngestTimings(),
-    async (tokenHash) => {
-      routed.push(tokenHash)
-    },
-    eventServer,
-  )
-  if (!timer) coordinator.stop()
-  return { store, coordinator, routed }
+  const hibernate = () => {
+    const coordinator = new PresenceCoordinator(
+      host,
+      { season: 0, surface: WORLD_TEMPLATE_SURFACE },
+      store.sql,
+      new IngestTimings(),
+      async (tokenHash) => {
+        routed.push(tokenHash)
+      },
+      eventServer,
+    )
+    if (!timer) coordinator.stop()
+    return coordinator
+  }
+  return { store, coordinator: hibernate(), routed, hibernate }
 }
 
 it('serves the room around a socket whose attachment an earlier deploy wrote', async () => {
@@ -151,7 +182,7 @@ it('serves the room around a socket whose attachment an earlier deploy wrote', a
   }
 })
 
-it('sends the nearest teammates, ties by session ID, up to the peer cap', async () => {
+it('sends the nearest peers of every team, ties by session ID, up to the peer cap', async () => {
   const placed = (index: number, x: number, y: number, team?: number) => {
     const socket = session(index, { x, y }, Date.now())
     socket.serializeAttachment({ ...(socket.deserializeAttachment() as object), team })
@@ -163,7 +194,7 @@ it('sends the nearest teammates, ties by session ID, up to the peer cap', async 
     placed(200 + step, step * 16, 0, 0),
     placed(100 + step, 0, step * 16, 0),
   ]).flat()
-  // Nearer than every teammate, but on another team or on none.
+  // As near as the nearest teammates, on another team or on none.
   const strangers = [placed(300, 0, 0, 1), placed(301, 0, 0)]
   const { store, coordinator } = await openRoom([observer, ...teammates, ...strangers], {
     eventServer: true,
@@ -171,7 +202,13 @@ it('sends the nearest teammates, ties by session ID, up to the peer cap', async 
   const id = (index: number) => String(index).padStart(16, '0')
   try {
     await coordinator.alarm()
-    const nearest = Array.from({ length: 32 }, (_, step) => [id(100 + step), id(200 + step)]).flat()
+    const nearest = [
+      id(100),
+      id(200),
+      id(300),
+      id(301),
+      ...Array.from({ length: 30 }, (_, step) => [id(101 + step), id(201 + step)]).flat(),
+    ]
     const ready = observer.events.at(-1)
     expect(ready?.type).toBe('presence-ready')
     expect(ready?.type === 'presence-ready' && ready.peers.map((peer) => peer.sessionId)).toEqual(
@@ -187,7 +224,7 @@ it('sends the nearest teammates, ties by session ID, up to the peer cap', async 
     expect(observer.events.at(-1)).toMatchObject({
       type: 'presence-delta',
       upsert: [{ sessionId: id(134) }],
-      remove: [id(231)],
+      remove: [id(230)],
     })
   } finally {
     await store.close()
@@ -275,6 +312,7 @@ it('routes revocation only to a room that admitted the credential', async () => 
     surface: WORLD_TEMPLATE_SURFACE,
     painter: { wplaceUserId: 7, displayName: 'Painter 7' },
     tokenHash,
+    browserHash: 'c'.repeat(64),
     credentialScope: 'report',
     anonymous: false,
     revocable: true,
@@ -287,6 +325,280 @@ it('routes revocation only to a room that admitted the credential', async () => 
     expect((await coordinator.connect({ ...connection, clientHash: 'b'.repeat(64) })).ok).toBe(true)
     expect(routed).toEqual([tokenHash])
   } finally {
+    await store.close()
+  }
+})
+
+/** The peers a socket was last told it sees, from its ready and every delta since. */
+const sees = (socket: Socket) => {
+  const seen = new Set<string>()
+  for (const event of socket.events) {
+    if (event.type === 'presence-ready') for (const peer of event.peers) seen.add(peer.sessionId)
+    if (event.type !== 'presence-delta') continue
+    for (const peer of event.upsert) seen.add(peer.sessionId)
+    for (const removed of event.remove) seen.delete(removed)
+  }
+  return [...seen].sort()
+}
+
+/** Storage whose next read of any team's capture lobbies fails, and every other read succeeds. */
+const failNextCaptureRead = () => {
+  const state = { failed: false }
+  const get = SqlCoordinatorStorage.prototype.get
+  const spy = vi.spyOn(SqlCoordinatorStorage.prototype, 'get').mockImplementation(async function (
+    this: SqlCoordinatorStorage,
+    key,
+  ) {
+    if (!state.failed && key.startsWith('capture-runs:')) {
+      state.failed = true
+      throw new Error('storage unavailable')
+    }
+    return get.call(this, key)
+  })
+  return { state, restore: () => spy.mockRestore() }
+}
+
+/** Painter `index` on team 0 of an event server, at `x`. */
+const teammate = (index: number, x: number) => {
+  const socket = session(index, { x, y: 0 }, Date.now())
+  socket.serializeAttachment({ ...(socket.deserializeAttachment() as object), team: 0 })
+  return socket
+}
+
+it('opens a lobby once the read a failed lobby change waited on can be made again', async () => {
+  const [opener, mate] = [teammate(1, 0), teammate(2, 10)]
+  const { store, coordinator } = await openRoom([opener, mate], { eventServer: true })
+  const send = (event: object) => coordinator.webSocketMessage(opener, JSON.stringify(event))
+  const lobbies = () =>
+    mate.events.flatMap((event) => (event.type === 'capture-runs' ? [event.runs] : []))
+  const storage = failNextCaptureRead()
+  try {
+    // The team's first lobby read, which this change waits on, fails.
+    send({ type: 'capture-new', painters: 3, staggerMs: 500 })
+    await vi.waitFor(() => expect(storage.state.failed).toBe(true))
+    // Let the failure settle in full before the next change.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    send({ type: 'capture-new', painters: 3, staggerMs: 500 })
+    await vi.waitFor(() => expect(lobbies().at(-1)).toHaveLength(1))
+  } finally {
+    storage.restore()
+    await store.close()
+  }
+})
+
+it('shows teammates to each other again on a quiet tick once their lobbies can be read', async () => {
+  const [first, second] = [teammate(1, 0), teammate(2, 10)]
+  const { store, coordinator } = await openRoom([first, second], { eventServer: true })
+  const storage = failNextCaptureRead()
+  try {
+    // Lobbies that can't be read might be private: each keeps to itself.
+    await coordinator.alarm()
+    expect(sees(first)).toEqual([])
+    // Nothing else changes before the next tick, whose read succeeds.
+    await coordinator.alarm()
+    expect(sees(first)).toEqual([sessionIdOf(2)])
+    expect(sees(second)).toEqual([sessionIdOf(1)])
+  } finally {
+    storage.restore()
+    await store.close()
+  }
+})
+
+it("shows a private lobby's members only to each other, and its list only to them", async () => {
+  const placed = (index: number, x: number) => {
+    const socket = session(index, { x, y: 0 }, Date.now())
+    socket.serializeAttachment({ ...(socket.deserializeAttachment() as object), team: 0 })
+    return socket
+  }
+  const [host, guest, outsider] = [placed(1, 0), placed(2, 10), placed(3, 20)]
+  const { store, coordinator } = await openRoom([host, guest, outsider], { eventServer: true })
+  const id = (index: number) => String(index).padStart(16, '0')
+  const lobbies = (socket: Socket) =>
+    socket.events.flatMap((event) => (event.type === 'capture-runs' ? [event.runs] : []))
+  try {
+    await coordinator.alarm()
+    expect(sees(outsider)).toEqual([id(1), id(2)])
+    const send = (socket: Socket, event: object) =>
+      coordinator.webSocketMessage(socket, JSON.stringify(event))
+    send(host, { type: 'capture-new-private', painters: 3, staggerMs: 500 })
+    await vi.waitFor(() => expect(lobbies(host).at(-1)?.[0]?.code).toMatch(/^[A-Z]{6}$/))
+    const code = lobbies(host).at(-1)?.[0]?.code
+    // Its id goes to nobody outside it, so joining by id joins nothing.
+    expect(lobbies(guest).flat()).toEqual([])
+    send(guest, { type: 'capture-join-code', code })
+    await vi.waitFor(() => expect(lobbies(guest).at(-1)?.[0]?.members).toHaveLength(2))
+    await coordinator.alarm()
+    expect(sees(guest)).toEqual([id(1), id(3)])
+    expect(sees(host)).toEqual([id(2), id(3)])
+    expect(sees(outsider)).toEqual([])
+    expect(lobbies(outsider).flat()).toEqual([])
+    // Out of the lobby, the guest is everyone's to see again.
+    send(guest, { type: 'capture-leave' })
+    await vi.waitFor(() => expect(lobbies(guest).at(-1)).toEqual([]))
+    await coordinator.alarm()
+    expect(sees(outsider)).toEqual([id(2)])
+  } finally {
+    await store.close()
+  }
+})
+
+it('keeps a draft made in a private lobby from everyone else once the lobby closes, across hibernation', async () => {
+  const placed = (index: number, x: number) => {
+    const socket = session(index, { x, y: 0 }, Date.now())
+    socket.serializeAttachment({ ...(socket.deserializeAttachment() as object), team: 0 })
+    return socket
+  }
+  const [host, guest, outsider] = [placed(1, 0), placed(2, 10), placed(3, 20)]
+  const room = await openRoom([host, guest, outsider], { eventServer: true })
+  const { store } = room
+  let { coordinator } = room
+  const send = (socket: Socket, event: object) =>
+    coordinator.webSocketMessage(socket, JSON.stringify(event))
+  const lobbies = (socket: Socket) =>
+    socket.events.flatMap((event) => (event.type === 'capture-runs' ? [event.runs] : []))
+  /** Every draft rect the outsider was ever sent for the guest. */
+  const guestDrafts = () =>
+    outsider.events.flatMap((event) =>
+      event.type === 'presence-delta' || event.type === 'presence-ready'
+        ? ('upsert' in event ? event.upsert : event.peers)
+            .filter((peer) => peer.sessionId === String(2).padStart(16, '0') && peer.draft !== null)
+            .map((peer) => peer.draft?.rect)
+        : [],
+    )
+  // Both pixels of its two-pixel rect drafted.
+  const secret = { rect: { x: 40, y: 0, w: 2, h: 1 }, pixels: 2, mask: 'wA==' }
+  try {
+    await coordinator.alarm()
+    send(host, { type: 'capture-new-private', painters: 3, staggerMs: 500 })
+    await vi.waitFor(() => expect(lobbies(host).at(-1)?.[0]?.code).toMatch(/^[A-Z]{6}$/))
+    send(guest, { type: 'capture-join-code', code: lobbies(host).at(-1)?.[0]?.code })
+    await vi.waitFor(() => expect(lobbies(guest).at(-1)?.[0]?.members).toHaveLength(2))
+    send(guest, { type: 'presence-update', draft: secret })
+    await coordinator.alarm()
+    // The room hibernates before the lobby closes and again after, forgetting all it held.
+    coordinator = room.hibernate()
+    await coordinator.alarm()
+    send(host, { type: 'capture-close' })
+    await vi.waitFor(() => expect(lobbies(guest).at(-1)).toEqual([]))
+    await coordinator.alarm()
+    coordinator = room.hibernate()
+    await coordinator.alarm()
+    // The guest's tab sends the same draft again, as its heartbeat does: still nobody else's.
+    send(guest, {
+      type: 'presence-update',
+      viewport: { x: 10, y: 0, w: 800, h: 800 },
+      draft: secret,
+    })
+    await coordinator.alarm()
+    expect(guestDrafts()).toEqual([])
+    // A new draft is shared as any is.
+    const next = { rect: { x: 50, y: 0, w: 1, h: 1 }, pixels: 1 }
+    send(guest, { type: 'presence-update', draft: next })
+    await coordinator.alarm()
+    // Drafts reach peers snapped to the server's grid.
+    expect(guestDrafts()).toEqual([{ x: 48, y: 0, w: 8, h: 8 }])
+  } finally {
+    await store.close()
+  }
+})
+
+it("bans a painter's account and browser at an administrator's word, until they lift it", async () => {
+  const admin = session(1, { x: 0, y: 0 }, Date.now())
+  admin.serializeAttachment({
+    ...(admin.deserializeAttachment() as object),
+    credentialScope: 'admin',
+  })
+  const spy = session(2, { x: 10, y: 0 }, Date.now())
+  // The administrator's own second account, in the administrator's browser.
+  const alt = session(3, { x: 20, y: 0 }, Date.now())
+  alt.serializeAttachment({
+    ...(alt.deserializeAttachment() as object),
+    browserHash: String(1).padStart(64, '0'),
+  })
+  const { store, coordinator } = await openRoom([admin, spy, alt], { eventServer: true })
+  const send = (socket: Socket, event: object) =>
+    coordinator.webSocketMessage(socket, JSON.stringify(event))
+  const bans = () =>
+    admin.events.flatMap((event) => (event.type === 'presence-bans' ? [event.bans] : [])).at(-1)
+  try {
+    // Nobody else bans, and no administrator bans themselves by any of their sessions.
+    send(spy, { type: 'presence-ban', sessionId: sessionIdOf(1) })
+    send(admin, { type: 'presence-ban', sessionId: sessionIdOf(1) })
+    send(admin, { type: 'presence-ban', sessionId: sessionIdOf(3) })
+    await coordinator.alarm()
+    expect([admin.readyState, alt.readyState]).toEqual([1, 1])
+    send(admin, { type: 'presence-ban', sessionId: sessionIdOf(2) })
+    await vi.waitFor(() => expect(spy.readyState).toBe(3))
+    expect(bans()).toEqual([
+      { wplaceUserId: 2, displayName: 'Painter 2', at: expect.any(Number), scope: 'event' },
+    ])
+    // Neither the account from another browser nor another account from that browser on a new
+    // token gets in. An administrator's credential still does.
+    expect((await coordinator.connect(rejoin(2, 9))).status).toBe(403)
+    expect((await coordinator.connect(rejoin(9, 2))).status).toBe(403)
+    expect((await coordinator.connect(rejoin(2, 2, 'admin'))).status).not.toBe(403)
+    send(admin, { type: 'presence-unban', wplaceUserId: 2 })
+    await vi.waitFor(() => expect(bans()).toEqual([]))
+    expect((await coordinator.connect(rejoin(9, 2))).status).not.toBe(403)
+  } finally {
+    await store.close()
+  }
+})
+
+it('bans by account alone between sockets restored from before browser hashes', async () => {
+  const restored = (index: number, credentialScope = 'report') => {
+    const socket = session(index, { x: 0, y: 0 }, Date.now())
+    const { browserHash: _, ...held } = socket.deserializeAttachment() as Record<string, unknown>
+    socket.serializeAttachment({ ...held, credentialScope })
+    return socket
+  }
+  const admin = restored(1, 'admin')
+  const spy = restored(2)
+  const bystander = restored(3)
+  const { store, coordinator } = await openRoom([admin, spy, bystander], { eventServer: true })
+  try {
+    coordinator.webSocketMessage(
+      admin,
+      JSON.stringify({ type: 'presence-ban', sessionId: sessionIdOf(2) }),
+    )
+    await vi.waitFor(() => expect(spy.readyState).toBe(3))
+    expect(bystander.readyState).toBe(1)
+    // A new browser of the bystander's is no more banned than the bystander.
+    expect((await coordinator.connect(rejoin(3, 3))).status).not.toBe(403)
+  } finally {
+    await store.close()
+  }
+})
+
+it('closes a session admitted while its ban was being stored', async () => {
+  const admin = session(1, { x: 0, y: 0 }, Date.now())
+  admin.serializeAttachment({
+    ...(admin.deserializeAttachment() as object),
+    credentialScope: 'admin',
+  })
+  const spy = session(2, { x: 10, y: 0 }, Date.now())
+  const { store, coordinator } = await openRoom([admin, spy], { eventServer: true })
+  const joiner = rejoin(2, 9)
+  // The ban is stored and enforced after admission read the bans, before the socket attaches.
+  const get = SqlCoordinatorStorage.prototype.get
+  const read = vi.spyOn(SqlCoordinatorStorage.prototype, 'get').mockImplementation(async function (
+    this: SqlCoordinatorStorage,
+    key,
+  ) {
+    if (key.endsWith(joiner.clientHash)) {
+      coordinator.webSocketMessage(
+        admin,
+        JSON.stringify({ type: 'presence-ban', sessionId: sessionIdOf(2) }),
+      )
+      await vi.waitFor(() => expect(spy.readyState).toBe(3))
+    }
+    return get.call(this, key)
+  })
+  try {
+    await coordinator.connect(joiner)
+    expect(coordinator.occupants().map(({ painter }) => painter.wplaceUserId)).toEqual([1])
+  } finally {
+    read.mockRestore()
     await store.close()
   }
 })

@@ -57,13 +57,16 @@ jobs:
           pnpm check
           pnpm test
 
+      # The official dashboard lives under /frontend (apps/frontend/vite.config.ts).
       - name: Build deployment artifacts
+        env:
+          CAELESTIS_BASE_PATH: /frontend
         run: pnpm build
 
       - name: Apply backend database migrations
         run: pnpm --dir apps/backend exec wrangler d1 migrations apply DB --remote
 
-      # Dashboards forward /docs to the docs site, so it goes live first.
+      # Self-hosted dashboards forward /docs to caelest.is/docs, so the docs go live first.
       - name: Deploy docs
         run: pnpm --dir apps/docs exec wrangler deploy
 
@@ -71,6 +74,10 @@ jobs:
       # failure leaves reads open, and a frontend failure never closes reads for the old frontend.
       - name: Deploy frontend
         run: pnpm --dir apps/frontend exec wrangler deploy
+
+      # After the frontend, which gives up the caelest.is custom domains to the product site.
+      - name: Deploy product site
+        run: pnpm --dir apps/web exec wrangler deploy
 
       # The backend binds the share-GIF queue, and a deploy fails if it does not exist yet.
       - name: Ensure share image queue

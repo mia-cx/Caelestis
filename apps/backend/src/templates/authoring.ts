@@ -131,7 +131,9 @@ const colourTotals = (
 
 /**
  * Refuse authoring that does not describe these pixels. The server cannot rerun the processor, so
- * it checks everything it can: the source bytes, their size, and the output size.
+ * it checks everything it can: the source bytes, their size, and the output size. A version keeps
+ * only its painted pixels, so a move or copy uploads the output cropped, and any size that fits
+ * inside the output passes.
  */
 const checkAuthoring = async (
   authoring: TemplateAuthoringInput,
@@ -146,8 +148,8 @@ const checkAuthoring = async (
   const size = pngSize(source)
   if (size.width !== recipe.source.width || size.height !== recipe.source.height)
     throw new StoreTemplateError('source image size does not match its recipe')
-  if (recipe.width !== width || recipe.height !== height)
-    throw new StoreTemplateError(`recipe output is not ${width}x${height}`)
+  if (width > recipe.width || height > recipe.height)
+    throw new StoreTemplateError(`recipe output is smaller than ${width}x${height}`)
 }
 
 /** Decode, check and slice an upload, refusing what the pipeline cannot store. Writes nothing. */
@@ -304,21 +306,7 @@ export const replaceStoredTemplate = async (
   if (existing === null) {
     throw new TemplateNotFoundError(`template does not exist: ${templateId}`)
   }
-  let currentBbox: PixelBounds | null = null
-  if (existing.currentVersionId !== null) {
-    const current = await sql.readTemplateVersion(existing.currentVersionId)
-    if (current === null) {
-      throw new TemplateNotFoundError(
-        `current version does not exist: ${existing.currentVersionId}`,
-      )
-    }
-    currentBbox = current.bbox
-  }
-  assertSameTemplate(
-    templateId,
-    { surface: existing.surface, bbox: currentBbox },
-    { surface: input.surface, bbox: upload.sliced.bbox },
-  )
+  assertSameTemplate(templateId, existing.surface, input.surface)
   const version = await uploadVersion(blobs, templateId, input, upload)
   await sql.addTemplateVersion(version)
   return storedTemplate(sql, version, upload.report)

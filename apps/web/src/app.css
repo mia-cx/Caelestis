@@ -1,0 +1,325 @@
+/*
+ * The Caelestis product site: the dashboard's palette, FalseType on its pixel type scale, flat
+ * map-paper panels and stair-stepped corners. DESIGN.md records the choices.
+ */
+@import 'tailwindcss';
+/* FalseType, the pixel unit and the stair-stepped corner polygons. */
+@import '@caelestis/ui/pixel-grid.css';
+
+:root {
+  /* The site is the night sky, so it is always dark. */
+  color-scheme: dark;
+
+  /* The dashboard's night palette (apps/frontend/src/app.css): violet paper. */
+  --paper: oklch(20% 0.013 285);
+  --surface: oklch(23% 0.014 285);
+  --rule: oklch(32% 0.016 285);
+  --text: oklch(92% 0.008 90);
+  --muted: color-mix(in oklab, var(--text) 66%, transparent);
+  /* Wplace's canvas blue. */
+  --accent: oklch(70% 0.125 253);
+  --on-accent: oklch(18% 0.04 253);
+  /* The demo's map: Wplace draws its canvas over OpenStreetMap land. */
+  --map: oklch(30% 0.02 200);
+
+  /*
+   * Wplace's pixel chrome, as the extension draws it (packages/ui/src/foundations): ink frames,
+   * a shaded well, and a white thumb with a one-pixel bottom-right bevel.
+   */
+  --ink: oklch(12% 0.01 285);
+  --well: oklch(32% 0.016 285);
+  --well-shade: color-mix(in oklab, var(--well) 75%, var(--ink));
+  --thumb: oklch(88% 0.008 285);
+  --bevel: color-mix(in oklab, var(--thumb) 70%, var(--ink));
+
+  /* The hero moon's box. Narrow, it shares the screen with the copy under it. */
+  --moon-size: min(24dvh, 30rem);
+}
+
+@media (min-width: 64rem) {
+  :root {
+    --moon-size: min(38dvh, 30rem);
+  }
+}
+
+/*
+ * The extension's own elements (@caelestis/ui) in Wplace's pixel style, on the site's palette:
+ * the theme contract the userscript's bridge (apps/userscript/src/ui/theme.ts) fills from Wplace.
+ * Set on the hosts, so it outranks the defaults each element declares on :host.
+ */
+:where(caelestis-overlay-controls, caelestis-rail-control, caelestis-pixel-preset, caelestis-studio-panels) {
+  --caelestis-surface: var(--surface);
+  --caelestis-raised-surface: var(--paper);
+  --caelestis-text: var(--text);
+  --caelestis-muted-text: var(--muted);
+  --caelestis-border: var(--rule);
+  --caelestis-focus: var(--accent);
+  --caelestis-primary: var(--accent);
+  --caelestis-primary-content: var(--on-accent);
+  --caelestis-warning: oklch(76% 0.15 75);
+  --caelestis-warning-content: black;
+  --caelestis-success: oklch(75% 0.14 154);
+  --caelestis-success-content: white;
+  --caelestis-danger: oklch(64% 0.2 27);
+  --caelestis-danger-content: white;
+  --caelestis-radius: 0;
+  --caelestis-pill-radius: 0;
+  --caelestis-shadow: 6px 6px 0 rgb(0 0 0 / 0.3);
+  --caelestis-popover-shadow: 4px 4px 0 rgb(0 0 0 / 0.3);
+  --caelestis-font: var(--font-sans);
+  --caelestis-pixel-ink: var(--ink);
+  --caelestis-pixel-shadow: rgb(0 0 0 / 0.3);
+  --caelestis-pixel-button: var(--well);
+  --caelestis-pixel-button-light: var(--thumb);
+  --caelestis-pixel-button-shade: var(--well-shade);
+  --caelestis-pixel-primary-light: color-mix(in oklab, var(--accent) 65%, white);
+  --caelestis-pixel-primary-shade: color-mix(in oklab, var(--accent) 60%, black);
+  --caelestis-pixel-field-shade: var(--well);
+  --caelestis-pixel-well: var(--well);
+  --caelestis-pixel-well-shade: var(--well-shade);
+  --caelestis-pixel-thumb: var(--thumb);
+}
+
+/*
+ * The overlay menu is sized for Wplace: 12px compact type. On the page it scales by 1.5 so its
+ * text lands on FalseType's 18px grid, the size of the copy. Lengths set on the zoomed host, its padding included, are
+ * zoomed too, so each one is divided back by the zoom. Phones keep the extension's own size,
+ * where the scaled menu would be too narrow to use.
+ */
+.menu {
+  --menu-zoom: 1;
+  zoom: var(--menu-zoom);
+}
+
+@media (min-width: 40rem) {
+  .menu {
+    --menu-zoom: 1.5;
+  }
+}
+
+.menu-floating {
+  width: calc(min(29.25rem, 100vw - 2rem) / var(--menu-zoom));
+  max-height: calc(70dvh / var(--menu-zoom) - 2.5rem);
+  /* The menu's padding hangs below the host's capped height; keep it clear of the button below. */
+  margin-bottom: 3rem;
+  /* It grows out of the Appearance button under it. */
+  transform-origin: bottom right;
+}
+
+/*
+ * The template studio's panels (lib/studio/StudioPanel.svelte). Their body type is 14px, so from
+ * 40rem they scale by 18/14 to land on the copy's 18px, and lengths on the zoomed host are divided
+ * back by the zoom, as the overlay menu's are. Phones keep the extension's size at full width.
+ * Taller than their room, the panels scroll as one: a third of the screen when stacked between the
+ * planet and the text, and the screen beside them.
+ */
+.studio-panels {
+  --studio-zoom: 1;
+  zoom: var(--studio-zoom);
+  max-height: calc(33dvh / var(--studio-zoom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  /* Room for the windows' drop shadows, which the scroll box would clip. */
+  padding: 0 6px 6px 0;
+}
+
+@media (min-width: 40rem) {
+  .studio-panels {
+    --studio-zoom: calc(18 / 14);
+    width: calc(min(24rem, 100vw - 2rem) / var(--studio-zoom));
+  }
+}
+
+@media (min-width: 64rem) {
+  .studio-panels {
+    max-height: calc((100dvh - 6rem) / var(--studio-zoom));
+  }
+}
+
+/*
+ * The Appearance settings fold into their button and back as one view transition. Only they are
+ * captured, so the page and the canvas keep running underneath.
+ */
+:root {
+  view-transition-name: none;
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+/* The hero's presets gather into the Appearance button one after another, and fan back out. */
+::view-transition-group(preset-0),
+::view-transition-group(preset-1),
+::view-transition-group(preset-2),
+::view-transition-group(preset-3) {
+  animation-duration: 460ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+::view-transition-group(preset-1) {
+  animation-delay: 40ms;
+}
+
+::view-transition-group(preset-2) {
+  animation-delay: 80ms;
+}
+
+::view-transition-group(preset-3) {
+  animation-delay: 120ms;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-rule: var(--rule);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+
+  --font-sans: 'FalseType', ui-rounded, system-ui, -apple-system, sans-serif;
+
+  /*
+   * FalseType draws whole pixels at multiples of 6px on 2x displays, and copy needs 12px caps to
+   * read. Every line height is 4/3 of its size, which keeps baselines on the grid.
+   */
+  --text-base: 1.125rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.5rem;
+  --text-lg--line-height: 2rem;
+  --text-xl: 2.25rem;
+  --text-xl--line-height: 3rem;
+  /* Headlines set tighter, still on whole grid units: 36 on 42, 60 on 72. */
+  --text-hero: 2.25rem;
+  --text-hero--line-height: 2.625rem;
+  --text-hero-lg: 3.75rem;
+  --text-hero-lg--line-height: 4.5rem;
+
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    /* FalseType has one face: no kerning, ligatures or faked bold and italic to smear its pixels. */
+    font-kerning: none;
+    font-variant-ligatures: none;
+    font-synthesis: none;
+  }
+
+  body {
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    color: var(--text);
+    background-color: var(--paper);
+  }
+
+  /* A page of slides: one wheel tick or swipe moves a whole slide. The footer is the last stop. */
+  html:has([data-slide]) {
+    scroll-snap-type: y mandatory;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html:has([data-slide]) {
+      scroll-behavior: smooth;
+    }
+  }
+
+  [data-slide] {
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+
+  /* Paging from the keyboard focuses the slide itself, which needs no ring around the screen. */
+  [data-slide]:focus {
+    outline: none;
+  }
+
+  html:has([data-slide]) footer {
+    scroll-snap-align: end;
+  }
+
+  :focus-visible {
+    outline: var(--ui-px) solid var(--accent);
+    outline-offset: calc(-1 * var(--ui-px));
+  }
+
+  a {
+    text-decoration-line: underline;
+    text-decoration-thickness: var(--px);
+    text-underline-offset: var(--ui-px);
+  }
+}
+
+@layer components {
+  /* A floating panel on the map paper, stair-cornered like the dashboard's cards. */
+  .panel {
+    background: var(--surface);
+    clip-path: var(--pixel-corners-lg);
+  }
+
+  /* Store install buttons and other primary actions. */
+  .action {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 3rem;
+    padding-inline: 1.5rem;
+    background: var(--accent);
+    color: var(--on-accent);
+    text-decoration: none;
+    clip-path: var(--pixel-btn-outer);
+  }
+
+  .action:hover {
+    background: color-mix(in oklab, var(--accent) 88%, var(--text));
+  }
+
+  /* A bevelled pixel button: ink frame, shade along the bottom and right, pressed fills blue. */
+  .pixel-button {
+    min-height: 2.75rem;
+    padding-inline: 0.75rem;
+    border: 2px solid var(--ink);
+    background: var(--thumb);
+    color: var(--ink);
+    box-shadow: inset -2px -2px 0 var(--bevel);
+  }
+
+  a.pixel-button {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+  }
+
+  .pixel-button:active {
+    box-shadow: inset 2px 2px 0 var(--bevel);
+  }
+
+
+  /* Rendered Markdown in legal policies. */
+  .legal-prose {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+
+  .legal-prose h2 {
+    margin-top: 1.5rem;
+    font-size: var(--text-lg);
+    line-height: var(--text-lg--line-height);
+  }
+
+  .legal-prose ul {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding-left: 1.5rem;
+    list-style: square;
+  }
+}

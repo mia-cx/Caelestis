@@ -1,6 +1,8 @@
 import {
   type CaptureClientEvent,
   type CaptureRun,
+  captureEveryone,
+  captureWatching,
   decodePresenceServerEvent,
   isEventServer,
   liveCredentialProtocol,
@@ -11,6 +13,8 @@ import {
   PRESENCE_PROTOCOL_V1,
   PRESENCE_QUICK_CLAIMS_MIN_MS,
   PRESENCE_VIEWPORT_MIN_MS,
+  type PresenceBan,
+  type PresenceBanScope,
   type PresenceClientEvent,
   type PresenceDraft,
   type PresencePeer,
@@ -121,6 +125,11 @@ interface Connection {
   captures: readonly CaptureRun[]
   /** Whether the server lets this socket's credential write, as its ready event said. */
   canWrite: boolean
+  /**
+   * Everyone banned from the room or the whole server, each with its scope, as the server tells an
+   * administrator's socket; empty otherwise.
+   */
+  bans: readonly PresenceBan[]
   clock: ClockSample | null
   /** When the last clock sync burst started, so callers may ask as often as they like. */
   clockSyncAt: number
@@ -239,7 +248,7 @@ const armHeartbeat = (connection: Connection): void => {
     connection.heartbeatTimer = null
     // The full state goes with the heartbeat, so a server that hibernated and lost this session's
     // draft mask gets it back without any extra message.
-    const draft = canPublish() ? (connection.sent.draft ?? null) : null
+    const draft = effective(connection).draft === null ? null : (connection.sent.draft ?? null)
     const sent =
       draft === null
         ? send(connection, { type: 'presence-heartbeat' })
@@ -276,16 +285,61 @@ const drain = (connection: Connection): void => {
   }, sendWait(connection))
 }
 
-/** What this tab is willing to publish to `connection` right now: the local state, or nothing. */
-const effective = (connection: Connection): typeof local => ({
-  ...(canPublish() ? local : { viewport: null, draft: null }),
-  // A hidden tab is still painting; its quick claims end with the paint session or the tab.
-  // An event server takes none.
-  quickClaims:
-    getState().sharePresence && !isEventServer(connection.server.info) ? local.quickClaims : [],
-  // The team is no presence of its own: a hidden tab still needs its team's capture lobbies.
-  team: local.team,
-})
+/**
+ * Whether this tab is in one of `connection`'s capture lobbies: painting, waiting or watching, and
+ * not marked as having left a place it painted.
+ */
+const inLobby = ({ sessionId, captures }: Connection): boolean =>
+  sessionId !== null &&
+  captures.some(
+    (run) =>
+      captureEveryone(run).some(
+        (member) => member.sessionId === sessionId && member.left !== true,
+      ) || captureWatching(run).some((watcher) => watcher.sessionId === sessionId),
+  )
+
+/** The server of the capture lobby this tab uses, as the capture card chose it; see `useLobbyServer`. */
+let usedLobby: string | null = null
+
+/**
+ * Tell presence which server's capture lobby this tab uses, by URL, or null outside one. A tab a
+ * reconnect leaves in two lobbies at once publishes to the one in use.
+ */
+export const useLobbyServer = (url: string | null): void => {
+  if (url === usedLobby) return
+  usedLobby = url
+  scheduleAll()
+}
+
+/**
+ * The connection whose capture lobby this tab is in, the one in use when it is in several; null
+ * when it is in none; undefined when it is in several and none is in use, which shares with none.
+ */
+const lobbyConnection = (): Connection | null | undefined => {
+  const lobbies = [...connections.values()].filter(inLobby)
+  if (lobbies.length === 0) return null
+  const used = lobbies.find((connection) => connection.server.url === usedLobby)
+  return used ?? (lobbies.length === 1 ? lobbies[0] : undefined)
+}
+
+/**
+ * What this tab is willing to publish to `connection` right now: the local state, or nothing.
+ * While it is in a capture lobby, only that lobby's server hears where it looks and what it
+ * drafts, so another server's teams never see a capture before it lands.
+ */
+const effective = (connection: Connection): typeof local => {
+  const lobby = lobbyConnection()
+  const shares = canPublish() && (lobby === null || lobby === connection)
+  return {
+    ...(shares ? local : { viewport: null, draft: null }),
+    // A hidden tab is still painting; its quick claims end with the paint session or the tab.
+    // An event server takes none.
+    quickClaims:
+      getState().sharePresence && !isEventServer(connection.server.info) ? local.quickClaims : [],
+    // The team is no presence of its own: a hidden tab still needs its team's capture lobbies.
+    team: local.team,
+  }
+}
 
 /**
  * Per channel: what to publish, whether it differs from what was sent, and how long until it may
@@ -422,11 +476,16 @@ const applyServerEvent = (connection: Connection, event: PresenceServerEvent): b
     case 'regions':
       receiveClaims(server, event.regions, event.ownedRegionIds)
       return true
+    case 'presence-bans':
+      connection.bans = event.bans
+      return true
     case 'claims-renewed':
       renewClaims(server, event.ids, event.expiresAt)
       return true
     case 'capture-runs':
       connection.captures = event.runs
+      // Joining or leaving a lobby here changes what every other server may hear.
+      scheduleAll()
       return false
     case 'clock': {
       // The server answered halfway through the round trip, as near as one trip can tell; the
@@ -458,6 +517,7 @@ const closeConnection = (connection: Connection): void => {
   connection.socket = null
   connection.sessionId = null
   connection.captures = []
+  connection.bans = []
   connection.clock = null
   revision++
   if (socket !== null && socket.readyState < WebSocket.CLOSING) {
@@ -578,11 +638,14 @@ const open = (connection: Connection): void => {
     connection.socket = null
     connection.sessionId = null
     connection.captures = []
+    connection.bans = []
     connection.clock = null
     endLiveClaims(server)
     clearTimers(connection)
     connection.peers = new Map()
     changed()
+    // Out of its lobby with the socket: the other servers may hear this tab again.
+    scheduleAll()
     if (isCurrentServerConnection(server) && eligible(server)) scheduleReconnect(connection)
   })
 }
@@ -612,6 +675,7 @@ const reconcile = (): void => {
       peers: new Map(),
       captures: [],
       canWrite: false,
+      bans: [],
       clock: null,
       clockSyncAt: Number.NEGATIVE_INFINITY,
       sentAt: [],
@@ -639,10 +703,18 @@ const reconcile = (): void => {
 
 const isOpen = (connection: Connection): boolean => connection.socket?.readyState === WebSocket.OPEN
 
+/** One open connection that sees a merged peer, and the peer's session id on that server. */
+interface PeerSource {
+  readonly connection: Connection
+  readonly sessionId: string
+}
+
 let shared: {
   readonly revision: number
   readonly open: readonly boolean[]
   readonly peers: readonly PresencePeer[]
+  /** Each merged peer's key, its `sessionId` in `peers`, to every connection that sees it. */
+  readonly seenBy: ReadonlyMap<string, readonly PeerSource[]>
   readonly regions: readonly RegionClaim[]
 } | null = null
 
@@ -656,6 +728,7 @@ const merged = (): NonNullable<typeof shared> => {
   )
     return shared
   const peers = new Map<string, PresencePeer>()
+  const seenBy = new Map<string, PeerSource[]>()
   // A painter seen on an event server and a regular one keeps the team the newest event copy
   // reported, whichever copy is newest overall.
   const teams = new Map<string, { readonly team: TerritoryTeam; readonly order: number }>()
@@ -668,6 +741,7 @@ const merged = (): NonNullable<typeof shared> => {
           peer.publisherId === undefined
             ? `${connection.server.url}:${peer.sessionId}`
             : `${peer.painter.wplaceUserId}:${peer.publisherId}`
+        seenBy.set(key, [...(seenBy.get(key) ?? []), { connection, sessionId: peer.sessionId }])
         const order = receivedOrder.get(peer) ?? 0
         const previous = peers.get(key)
         if (previous === undefined || order > (receivedOrder.get(previous) ?? 0))
@@ -687,6 +761,7 @@ const merged = (): NonNullable<typeof shared> => {
       const team = teams.get(key)?.team
       return { ...peer, sessionId: key, ...(team === undefined ? {} : { team }) }
     }),
+    seenBy,
     regions: [...regions.values()],
   }
   return shared
@@ -702,6 +777,69 @@ export const presenceView = (): PresenceView => {
     connected: open.includes(true),
     me: accountIdentity(),
   }
+}
+
+const BAN_SCOPES = ['event', 'server'] as const satisfies readonly PresenceBanScope[]
+
+/**
+ * Where to ban the merged peer `sessionId` (as `presenceView` keys it) within `scope`: an open
+ * connection that sees it and where this tab's credential is admin, with the peer's session id
+ * there. An `event` ban needs an event server; this tab's presence is always on the world canvas,
+ * which is the event's canvas there. A `server` ban needs a server that advertises it: an older one
+ * reads every ban as a room ban.
+ */
+const banSource = (sessionId: string, scope: PresenceBanScope): PeerSource | undefined =>
+  merged()
+    .seenBy.get(sessionId)
+    ?.find(
+      ({ connection }) =>
+        connection.server.isAdmin &&
+        isOpen(connection) &&
+        (scope === 'server'
+          ? connection.server.info?.presenceServerBans === 1
+          : connection.server.info?.capture === 1),
+    )
+
+/** The scopes this tab can ban the painter of peer `sessionId` within; empty when none. */
+export const banScopes = (sessionId: string): PresenceBanScope[] =>
+  BAN_SCOPES.filter((scope) => banSource(sessionId, scope) !== undefined)
+
+/** Whether this tab can ban the painter of peer `sessionId`: an admin of a server that sees it. */
+export const canBanPainter = (sessionId: string): boolean => banScopes(sessionId).length > 0
+
+/** The server a ban of peer `sessionId`'s painter within `scope` goes to, if any. */
+export const banServer = (
+  sessionId: string,
+  scope: PresenceBanScope,
+): ServerConnection | undefined => banSource(sessionId, scope)?.connection.server
+
+/** Ban the painter of peer `sessionId` within `scope`, on a server this tab is an admin of. */
+export const banPainter = (sessionId: string, scope: PresenceBanScope): void => {
+  const source = banSource(sessionId, scope)
+  if (source !== undefined)
+    enqueue(source.connection, () => ({ type: 'presence-ban', sessionId: source.sessionId, scope }))
+}
+
+/** Everyone banned from each server this tab is an admin of, by server URL. */
+export const presenceBans = (): readonly {
+  readonly server: ServerConnection
+  readonly ban: PresenceBan
+}[] =>
+  [...connections.values()]
+    .filter((connection) => connection.server.isAdmin)
+    .flatMap((connection) => connection.bans.map((ban) => ({ server: connection.server, ban })))
+
+/** Lift a ban within `scope` on a server this tab is an admin of. */
+export const unbanPainter = (
+  serverUrl: string,
+  wplaceUserId: number,
+  scope: PresenceBanScope,
+): void => {
+  const connection = [...connections.values()].find(
+    (held) => held.server.url === serverUrl && held.server.isAdmin && isOpen(held),
+  )
+  if (connection !== undefined)
+    enqueue(connection, () => ({ type: 'presence-unban', wplaceUserId, scope }))
 }
 
 /** A server's capture lobbies, as one connected socket sees them. */

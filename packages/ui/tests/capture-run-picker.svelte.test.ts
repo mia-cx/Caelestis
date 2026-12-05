@@ -65,6 +65,7 @@ const lobby = (members: readonly CaptureRunMember[]): CaptureRunModel => ({
   gained: null,
   result: null,
   canStop: false,
+  code: null,
 })
 
 // Happy DOM has no popover: this one opens and closes as a browser's does, telling the menu first.

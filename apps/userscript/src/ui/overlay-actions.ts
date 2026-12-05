@@ -32,7 +32,7 @@ import { forgetTemplateCopy } from '../templates/template-copies.js'
 import { removeLocalTemplate, setLocalVisible } from '../templates/template-edits.js'
 import { localTemplateKey } from '../tree-keys.js'
 import { appearanceEditorModel } from './appearance.js'
-import { requestConfirmation } from './notification-host.js'
+import { requestConfirmation, showAmbientToast } from './notification-host.js'
 import { type OverlayFailureKey, overlayFailures } from './overlay-failures.js'
 import {
   appearanceFor,
@@ -218,6 +218,8 @@ const commitLifecycle = (
 const moveServerDraft = async (id: string, originX: number, originY: number): Promise<boolean> => {
   const refused = (message: string): false => {
     overlayFailures.record(id, 'move', () => message)
+    // The menu that lists failures is closed while the template is being placed.
+    showAmbientToast(message, 'error')
     return false
   }
   const before = templateFor(id)
@@ -715,6 +717,7 @@ export const menuSignature = (template: PlacedTemplate): string => {
     appearance.unpaintedLimit,
     appearance.markerColour,
     appearance.markerSize,
+    appearance.markerThickness,
     appearance.dimOthers,
     appearance.otherOpacity,
     appearance.otherColour,

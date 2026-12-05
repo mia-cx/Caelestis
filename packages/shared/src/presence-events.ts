@@ -4,6 +4,7 @@ import {
   isPresenceDraft,
   isPresenceRect,
   isQuickClaimList,
+  type PresenceBan,
   type PresencePeer,
   type PresenceServerEvent,
   type RegionClaim,
@@ -129,6 +130,27 @@ export const decodePresenceServerEvent = (
     case 'clock':
       if (!isSafeInteger(event.sent) || !isSafeInteger(event.at)) return null
       return { type: 'clock', sent: event.sent, at: event.at }
+    case 'presence-bans':
+      if (!Array.isArray(event.bans)) return null
+      return {
+        type: 'presence-bans',
+        // A server before scopes sends only the room's bans, which are `event` bans.
+        bans: event.bans.flatMap((ban): PresenceBan[] =>
+          isRecord(ban) &&
+          isSafeInteger(ban.wplaceUserId) &&
+          typeof ban.displayName === 'string' &&
+          isSafeInteger(ban.at)
+            ? [
+                {
+                  wplaceUserId: ban.wplaceUserId,
+                  displayName: ban.displayName,
+                  at: ban.at,
+                  scope: ban.scope === 'server' ? 'server' : 'event',
+                },
+              ]
+            : [],
+        ),
+      }
     default:
       return 'unknown'
   }

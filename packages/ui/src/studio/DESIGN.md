@@ -4,7 +4,7 @@ The map is the canvas. The draft draws where the template will go, and everythin
 
 ## On the map
 
-The draft carries a handle on every corner and edge (`apps/userscript/src/templates/studio-frame.ts`). Corners keep its proportions and edges stretch one side; Shift swaps the two, live mid-drag. Dragging inside the draft moves it, as any template moves.
+The draft carries a handle on every corner and edge (`apps/userscript/src/templates/studio-frame.ts`, its geometry in `frame-geometry.ts`). Corners keep its proportions and edges stretch one side; Shift swaps the two, live mid-drag. Dragging inside the draft moves it, as any template moves.
 
 The image itself shows only on the map; no window previews it. Before there is one, a card in the middle of the map offers a file, the clipboard or a web address, and an image dropped or pasted anywhere loads too. A new draft lands in the middle of the view at any zoom.
 

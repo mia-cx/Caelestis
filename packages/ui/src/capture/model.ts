@@ -85,6 +85,8 @@ export interface CaptureServer {
   readonly name: string
   /** This painter can open a lobby on it. */
   readonly canOpen: boolean
+  /** This painter can open a private lobby on it, and join one by its code. */
+  readonly canOpenPrivate: boolean
   /** Its lobbies: those whose countdown has not started first, then those to watch, each largest first. */
   readonly lobbies: readonly CaptureLobby[]
 }
@@ -96,7 +98,7 @@ export interface CaptureProposal {
   /** Territory the wall would gain, and the pixels it paints. */
   readonly gained: number
   readonly pixels: number
-  /** More painters the lobby needs before every leg fits a painter's charges; 0 to lock in. */
+  /** More painters the lobby needs before every leg fits a painter's charges; a hint, not a gate. */
   readonly needs: number
   /** The host drew it: Redraw opens it in the editor again. */
   readonly own: boolean
@@ -226,6 +228,8 @@ export interface CaptureRunModel {
   } | null
   /** Whoever runs the lobby can still cancel the countdown: until the closing leg's slot. */
   readonly canStop: boolean
+  /** A private lobby's code, which is the only way to join it; null for an open lobby. */
+  readonly code: string | null
   /** A short status or error, e.g. "Join the event in Wplace's event panel first." */
   readonly message?: string
 }
@@ -243,8 +247,12 @@ export type CaptureRunIntent =
   | { readonly type: 'set-plan-mode'; readonly mode: CapturePlanMode }
   /** Press or release this painter's Ready. */
   | { readonly type: 'set-ready'; readonly ready: boolean }
-  /** Open a lobby on a server, by its `CaptureServer` id, and join it. */
-  | { readonly type: 'open'; readonly server: string }
+  /** Open a lobby on a server, by its `CaptureServer` id, and join it; private, with a code. */
+  | { readonly type: 'open'; readonly server: string; readonly private?: boolean }
+  /** Join the private lobby on a server with the code the painter typed. */
+  | { readonly type: 'join-code'; readonly server: string; readonly code: string }
+  /** For the host of a private lobby: a new code, so the old one joins nobody. */
+  | { readonly type: 'new-code' }
   /** Paint in lobby `id`, or without one, switch from watching this lobby to painting in it. */
   | { readonly type: 'join'; readonly id?: string }
   /** Watch lobby `id`, or without one, step back from painting in this lobby to watching it. */

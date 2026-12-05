@@ -207,6 +207,8 @@ export const nodes = sqliteTable(
     path: text('path').notNull(),
     name: text('name').notNull(),
     description: text('description'),
+    progressStart: integer('progress_start_seconds').$type<Seconds>(),
+    progressEnd: integer('progress_end_seconds').$type<Seconds>(),
     /** Ephemeral claim tying a confirmed cascade snapshot to its atomic delete batch. */
     deleteToken: text('delete_token'),
     createdAtMs: integer('created_at_ms').$type<Millis>().notNull(),
@@ -344,6 +346,8 @@ export const templates = sqliteTable(
     timelapseFrozenAt: integer('timelapse_frozen_at_ms').$type<Millis>(),
     /** When an administrator marked this artwork complete, or null while work is live. */
     finishedAt: integer('finished_at_ms').$type<Millis>(),
+    progressStart: integer('progress_start_seconds').$type<Seconds>(),
+    progressEnd: integer('progress_end_seconds').$type<Seconds>(),
     /**
      * Who created this template.
      *
@@ -456,6 +460,19 @@ export const accessTokens = sqliteTable(
     check('access_tokens_revoked_check', sql`${table.revoked} IN (0, 1)`),
   ],
 )
+
+/**
+ * Painters an administrator banned from the whole server: a Wplace account and every browser it
+ * connected from when banned, so neither joins presence in any room or season again.
+ */
+export const presenceBans = sqliteTable('presence_bans', {
+  wplaceUserId: integer('wplace_user_id').primaryKey(),
+  /** Their Wplace name when banned. */
+  displayName: text('display_name').notNull(),
+  bannedAtMs: integer('banned_at_ms').$type<Millis>().notNull(),
+  /** The banned browsers' `browserHash`es, as a JSON array. */
+  browsers: text('browsers').notNull(),
+})
 
 export const telemetryBuckets = sqliteTable(
   'telemetry_buckets',
@@ -668,6 +685,42 @@ export const painters = sqliteTable('painters', {
   wplaceUserId: integer('wplace_user_id').primaryKey(),
   displayName: text('display_name').notNull(),
   seenAtMs: integer('seen_at_ms').$type<Millis>().notNull(),
+})
+
+/**
+ * Where each Wplace account connected presence from, for moderators looking for one person
+ * behind several accounts: one row per account, browser and network, upserted on every connect.
+ * The IP is never stored, only its HMAC under the `ip` server secret. The gc job deletes rows
+ * nobody has connected from for 30 days.
+ */
+export const accountDevices = sqliteTable(
+  'account_devices',
+  {
+    wplaceUserId: integer('wplace_user_id').notNull(),
+    /** The browser's client id hashed without its credential, as presence's `browserHash`. */
+    browserHash: text('browser_hash').notNull(),
+    /** HMAC-SHA256 of the client IP; empty when the host could not tell the IP. */
+    ipHash: text('ip_hash').notNull(),
+    displayName: text('display_name').notNull(),
+    userAgent: text('user_agent'),
+    acceptLanguage: text('accept_language'),
+    secChUa: text('sec_ch_ua'),
+    secChUaPlatform: text('sec_ch_ua_platform'),
+    secChUaMobile: text('sec_ch_ua_mobile'),
+    firstSeenMs: integer('first_seen_ms').$type<Millis>().notNull(),
+    lastSeenMs: integer('last_seen_ms').$type<Millis>().notNull(),
+    connections: integer('connections').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.wplaceUserId, table.browserHash, table.ipHash] }),
+    index('account_devices_last_seen_idx').on(table.lastSeenMs),
+  ],
+)
+
+/** Secrets this server makes for itself on first use and never exports, by name. */
+export const serverSecrets = sqliteTable('server_secrets', {
+  name: text('name').primaryKey(),
+  value: text('value').notNull(),
 })
 
 export const tileHistory = sqliteTable(

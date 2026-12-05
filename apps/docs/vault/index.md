@@ -32,7 +32,7 @@ The backend stores shared artwork and progress. The frontend serves the dashboar
 ## Project links
 
 - [GitHub releases](https://github.com/mia-cx/Caelestis/releases)
-- [Official dashboard](https://caelest.is)
-- [The Quilt Discord](https://discord.gg/thequilt)
+- [Official dashboard](https://caelest.is/frontend/)
+- [The Quilt Discord](https://discord.gg/b7gQFHhQkk)
 - [Report a bug](https://github.com/mia-cx/Caelestis/issues/new/choose)
 - [Contribute](Contributing)

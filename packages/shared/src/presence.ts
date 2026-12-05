@@ -90,8 +90,8 @@ export interface PresenceUpdate {
   /** Rectangles claimed for the current paint session; `[]` clears them. */
   readonly quickClaims?: readonly PresenceRect[]
   /**
-   * On an event server, the painter's event team: viewports, drafts and capture runs are shared
-   * within a team only, so a session that has not said shares and sees none of them.
+   * On an event server, the painter's event team: capture runs are shared within a team only, so a
+   * session that has not said sees none of them. Viewports and drafts reach every team.
    */
   readonly team?: TerritoryTeam
   /**
@@ -122,7 +122,40 @@ export interface PresenceUpdate {
 export type PresenceClientEvent =
   | PresenceUpdate
   | { readonly type: 'presence-heartbeat' }
+  /**
+   * An administrator bans the painter of session `sessionId` within `scope`: their Wplace account
+   * and the browser it connected from, so neither connects again. Without a scope, as servers before
+   * scopes read it, the ban is `event`. A server that predates bans drops it.
+   */
+  | {
+      readonly type: 'presence-ban'
+      readonly sessionId: string
+      readonly scope?: PresenceBanScope
+    }
+  /** An administrator lifts a ban on a Wplace account, and the browsers banned with it. */
+  | {
+      readonly type: 'presence-unban'
+      readonly wplaceUserId: number
+      readonly scope?: PresenceBanScope
+    }
   | CaptureClientEvent
+
+/**
+ * Where a ban holds: `event` keeps the painter out of one presence room (a season and drawing
+ * surface, the event's canvas on an event server); `server` keeps them out of every room the server
+ * has, in every season.
+ */
+export type PresenceBanScope = 'event' | 'server'
+
+/** A painter banned from a server, as its administrators see the list. */
+export interface PresenceBan {
+  readonly wplaceUserId: number
+  /** Their Wplace name when banned. */
+  readonly displayName: string
+  /** When they were banned, in epoch milliseconds. */
+  readonly at: number
+  readonly scope: PresenceBanScope
+}
 
 /** One online painter session as every peer sees it. */
 export interface PresencePeer {
@@ -182,6 +215,11 @@ export type PresenceServerEvent =
       readonly regions: readonly RegionClaim[]
       readonly ownedRegionIds?: readonly string[]
     }
+  /**
+   * To administrators only: everyone banned from the room and from the server, when they connect and
+   * on change. A painter banned in both scopes is listed once per scope.
+   */
+  | { readonly type: 'presence-bans'; readonly bans: readonly PresenceBan[] }
   | CaptureServerEvent
 
 export interface RegionClaimRequest {

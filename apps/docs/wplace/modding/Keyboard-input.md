@@ -45,7 +45,7 @@ Stopping a key the player pressed is safe: Wplace never sees it. Sending Wplace 
 
 ## The paint target after a camera move
 
-Wplace paints at the last mouse position it received. If a mod moves the camera under a still mouse, the next Space press paints where the mouse pointed before the move. Caelestis holds back Space presses until the player's mouse moves again, and dispatches nothing ([`paint-target-guard.ts`](https://github.com/mia-cx/Caelestis/blob/main/apps/userscript/src/paint-target-guard.ts)). If your mod moves the camera, consider doing the same, so your users don't paint where they did not mean to.
+Wplace paints at the last mouse position it received. If a mod moves the camera under a still mouse, the next Space press paints where the mouse pointed before the move, and Space held through the move draws a line from there on the next mouse move. Wplace's own arrow-key pans behave the same way, and players use that line on purpose. Refreshing the target takes a forwarded mouse move, which Wplace flags as `UntrustedPointer`, so Caelestis does it only behind the **Update cursor after flying** setting ([`cursor-refresh.ts`](https://github.com/mia-cx/Caelestis/blob/main/apps/userscript/src/cursor-refresh.ts)).
 
 ## Caelestis and this note
 

@@ -1,5 +1,7 @@
 import type * as Shared from '@caelestis/shared'
 import {
+  CAPTURE_CODE_ALPHABET,
+  CAPTURE_CODE_LENGTH,
   CAPTURE_LEAD_STEP_MS,
   CAPTURE_STAGGER_STEP_MS,
   isCompactCaptureLine,
@@ -47,6 +49,7 @@ import {
   PALETTE_SIZE,
   parseDiscordInviteUrl,
   parseHomeCopy,
+  parseProgressWindow,
   parseTemplateTags,
   SCOPES,
   SERVER_ASSET_CONTENT_TYPES,
@@ -263,6 +266,10 @@ const CaptureLead = integerBetween(MIN_CAPTURE_LEAD_MS, MAX_CAPTURE_LEAD_MS).che
 const CaptureAnchorInset = integerBetween(MIN_CAPTURE_ANCHOR_INSET, MAX_CAPTURE_ANCHOR_INSET)
 /** How many of a locked wall's cells each end's recess holds, A then B. */
 const CaptureRecess = Schema.Tuple([CaptureAnchorInset, CaptureAnchorInset])
+/** A private lobby's code, as the server makes them. */
+const CaptureCode = Schema.String.check(
+  Schema.isPattern(new RegExp(`^[${CAPTURE_CODE_ALPHABET}]{${CAPTURE_CODE_LENGTH}}$`)),
+)
 /** The territory a locked wall gains: at most the whole arena. */
 const CaptureGained = integerBetween(0, TERRITORY_ARENA.size ** 2)
 
@@ -334,6 +341,8 @@ export const CaptureRun = Schema.Struct({
   // wall and from tabs that predate them.
   gained: Schema.optionalKey(CaptureGained),
   centre: Schema.optionalKey(CaptureGained),
+  // A private lobby's code; only those in it are sent the lobby at all.
+  code: Schema.optionalKey(CaptureCode),
   cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
 }).pipe(
   Schema.check(
@@ -361,19 +370,39 @@ const CaptureLock = {
   centre: Schema.optionalKey(CaptureGained),
 }
 
+/** The settings a lobby opens with, private or not. */
+const CaptureLobbyOpening = {
+  painters: CaptureSettings.painters,
+  staggerMs: CaptureSettings.staggerMs,
+  guards: Schema.optionalKey(CaptureSettings.guards),
+  leadMs: Schema.optionalKey(CaptureLead),
+  distribution: Schema.optionalKey(CaptureSettings.distribution),
+  waitForReady: Schema.optionalKey(Schema.Boolean),
+  anchorInset: Schema.optionalKey(CaptureAnchorInset),
+}
+
+/** Where a presence ban holds: one room (`event`) or the whole server. */
+const PresenceBanScope = Schema.Literals(['event', 'server'])
+
 export const PresenceClientEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal('presence-heartbeat') }),
+  // An administrator's; a server that predates them drops them.
   Schema.Struct({
-    type: Schema.Literal('capture-new'),
-    painters: CaptureSettings.painters,
-    staggerMs: CaptureSettings.staggerMs,
-    guards: Schema.optionalKey(CaptureSettings.guards),
-    leadMs: Schema.optionalKey(CaptureLead),
-    distribution: Schema.optionalKey(CaptureSettings.distribution),
-    waitForReady: Schema.optionalKey(Schema.Boolean),
-    anchorInset: Schema.optionalKey(CaptureAnchorInset),
+    type: Schema.Literal('presence-ban'),
+    sessionId: PresenceSessionId,
+    scope: Schema.optionalKey(PresenceBanScope),
   }),
+  Schema.Struct({
+    type: Schema.Literal('presence-unban'),
+    wplaceUserId: integerBetween(0, Number.MAX_SAFE_INTEGER),
+    scope: Schema.optionalKey(PresenceBanScope),
+  }),
+  Schema.Struct({ type: Schema.Literal('capture-new'), ...CaptureLobbyOpening }),
+  // A private lobby; a server that predates it rejects it outright rather than open it for all.
+  Schema.Struct({ type: Schema.Literal('capture-new-private'), ...CaptureLobbyOpening }),
   Schema.Struct({ type: Schema.Literal('capture-join'), run: Identifier }),
+  Schema.Struct({ type: Schema.Literal('capture-join-code'), code: CaptureCode }),
+  Schema.Struct({ type: Schema.Literal('capture-code') }),
   Schema.Struct({ type: Schema.Literal('capture-watch'), run: Identifier }),
   Schema.Struct({ type: Schema.Literal('capture-leave') }),
   Schema.Struct({ type: Schema.Literal('capture-kick'), member: PresenceSessionId }),
@@ -614,6 +643,17 @@ export const PresenceServerEvent = Schema.Union([
     runs: boundedArray(CaptureRun, MAX_PRESENCE_SUBSCRIBERS),
   }),
   Schema.Struct({ type: Schema.Literal('clock'), sent: Epoch, at: Epoch }),
+  Schema.Struct({
+    type: Schema.Literal('presence-bans'),
+    bans: Schema.Array(
+      Schema.Struct({
+        wplaceUserId: integerBetween(0, Number.MAX_SAFE_INTEGER),
+        displayName: Name,
+        at: Epoch,
+        scope: PresenceBanScope,
+      }),
+    ),
+  }),
 ])
 
 const BoundingBoxStruct = Schema.Struct({
@@ -680,6 +720,8 @@ export const ServerInfo = Schema.Struct({
   presence: Schema.optionalKey(Schema.Literal(1)),
   capture: Schema.optionalKey(Schema.Literal(1)),
   capturePainters: Schema.optionalKey(integerBetween(1, MAX_CAPTURE_PAINTERS)),
+  capturePrivate: Schema.optionalKey(Schema.Literal(1)),
+  presenceServerBans: Schema.optionalKey(Schema.Literal(1)),
   livePaintParts: Schema.optionalKey(Schema.Literal(1)),
   discordInviteUrl: Schema.optionalKey(DiscordInviteUrl),
   version: Schema.optionalKey(boundedString(64)),
@@ -759,7 +801,13 @@ const TemplateTags = boundedArray(Schema.Struct({ id: Identifier, name: Name }),
   Schema.check(booleanFilter((tags) => parseTemplateTags(tags) !== null, 'valid unique tags')),
 )
 
+const ProgressWindow = Schema.declare<Shared.ProgressWindow>(
+  (value): value is Shared.ProgressWindow => parseProgressWindow(value) !== null,
+  { description: 'valid progress start and end dates' },
+)
+
 export const Node = Schema.Struct({
+  progressWindow: Schema.optionalKey(ProgressWindow),
   tags: Schema.optionalKey(TemplateTags),
   id: Identifier,
   parentId: Schema.NullOr(Identifier),
@@ -775,6 +823,7 @@ export const Chunk = Schema.Struct({
 })
 
 export const Template = Schema.Struct({
+  progressWindow: Schema.optionalKey(ProgressWindow),
   tags: Schema.optionalKey(TemplateTags),
   id: Identifier,
   nodeId: Schema.NullOr(Identifier),
@@ -811,6 +860,7 @@ const SurfaceChunk = Schema.Struct({
 })
 
 const SurfaceTemplate = Schema.Struct({
+  progressWindow: Schema.optionalKey(ProgressWindow),
   tags: Schema.optionalKey(TemplateTags),
   id: Identifier,
   nodeId: Schema.NullOr(Identifier),
@@ -1646,6 +1696,7 @@ export const CanvasTilesResponse = CanvasTilesResponseStruct.pipe(
 
 const TileHistoryFrameStruct = Schema.Struct({
   bucketStart: Seconds,
+  at: Schema.optionalKey(Seconds),
   hash: Hash,
   reporters: NonNegativeInteger,
 })
