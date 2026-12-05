@@ -128,11 +128,12 @@ export class Sky {
     | { readonly key: string; readonly steps: Generator<void, Uint8ClampedArray<ArrayBuffer>> }
     | undefined
   /**
-   * The far level last drawn whole, and the colour filter it was drawn with; a level other than
-   * it, or a filter, waits to swap in at once.
+   * The far level last drawn whole, and the colour filter and zoom it was drawn with; a level other
+   * than it, a filter, or a zoom that leaves tiles missing waits to swap in at once.
    */
   private shownLevel = -1
   private shownFilter = ''
+  private shownZoom = 0
   /** Whether the last far view had all its tiles, and how many times one has since loading. */
   private wasReady = true
   private completions = 0
@@ -586,14 +587,18 @@ export class Sky {
         this.prepare(view, next.level, next.region, false, shown, filter, deadline)
       }
     }
-    // A level not shown yet, or not since the filter changed, waits to swap in whole.
-    const fresh = !ready && (level !== this.shownLevel || filter !== this.shownFilter)
+    // A level not shown yet, or not since the filter or zoom changed, waits to swap in whole. Only
+    // a pan keeps the level's tiles on screen and stands in for the strips it uncovers.
+    const fresh =
+      !ready &&
+      (level !== this.shownLevel || filter !== this.shownFilter || view.cs !== this.shownZoom)
     // Redraw whole each time the view's tiles are all in, filling what stood in for them; a pan
     // that uncovers missing tiles draws their stand-ins in its strips and redraws nothing else.
     if (ready && (level !== this.shownLevel || !this.wasReady)) this.completions++
     if (ready) {
       this.shownLevel = level
       this.shownFilter = filter
+      this.shownZoom = view.cs
     }
     this.wasReady = ready
     // While a new level waits, its stand-ins change only with the level they come from, or as the
@@ -605,9 +610,16 @@ export class Sky {
     return { level, fresh, from, key }
   }
 
-  /** Whether tile (tx, ty) of `level` lies outside the universe, where nothing is drawn. */
+  /**
+   * Whether tile (tx, ty) of `level` lies outside the universe, where nothing is drawn: a level
+   * shipped whole that has no such tile.
+   */
   private outside(level: number, tx: number, ty: number) {
-    return level >= WHOLE_LEVELS && this.shipped?.has(`${level}:${tx}:${ty}`) === false
+    return (
+      level >= WHOLE_LEVELS &&
+      level <= BACKDROP &&
+      this.shipped?.has(`${level}:${tx}:${ty}`) === false
+    )
   }
 
   /** Whether a stand-in can draw from tile (tx, ty) of `level`: it is in, or has nothing to draw. */
@@ -629,8 +641,13 @@ export class Sky {
    */
   private standInLevel(view: View, level: number): number | undefined {
     const near = this.shownLevel >= 0 && Math.abs(this.shownLevel - level) <= 2
-    const candidates = new Set([...(near ? [this.shownLevel] : []), level, level - 1, level - 2])
-    for (let up = 1; level + up <= Math.max(BACKDROP, level + 3); up++) candidates.add(level + up)
+    // Nearest first, finer before coarser; no more than two levels finer, as each tile then draws
+    // sixteen.
+    const candidates = new Set([...(near ? [this.shownLevel] : []), level])
+    for (let away = 1; level + away <= Math.max(BACKDROP, level + 3); away++) {
+      if (away <= 2) candidates.add(level - away)
+      candidates.add(level + away)
+    }
     const { x0, y0, x1, y1 } = this.range(view, level)
     const covers = (from: number) => {
       if (from < 0) return false
