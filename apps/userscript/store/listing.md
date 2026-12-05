@@ -29,14 +29,15 @@ Caelestis
 | Store | Field | Limit | Source |
 | --- | --- | --- | --- |
 | Chrome | Summary | 132 characters, plain text | Manifest `description` |
+| Safari | Manifest description | 112 characters, enforced on App Store upload | Manifest `description` |
 | Edge | Short description | Not stated | Manifest `description`, read-only in Partner Center |
 | AMO | Summary | 250 characters, no links | Manifest `description`, editable on AMO |
 
 Chrome shows the summary in search results and on category pages.
-The 122-character copy below is the manifest `description` in `apps/userscript/build.mjs`.
+The 108-character copy below is the manifest `description` in `apps/userscript/build.mjs`.
 
 ```text
-Template overlay for Wplace. Place your pixel art on the map, find the pixels left to paint, and paint with your alliance.
+Template overlay for Wplace. Place your pixel art on the map, find what's left to paint, and paint together.
 ```
 
 ### Description
