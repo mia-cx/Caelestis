@@ -156,6 +156,45 @@ test('a zoom from a settled view finds the next three levels each way ready', ()
   expect(reached).toEqual([1, 0, 3, 4, 5].map((level) => ({ level, ready: true })))
 })
 
+test('a fast zoom out stands in at one resolution, not finer where the last view was', async () => {
+  // Each fetched tile remembers its level.
+  vi.stubGlobal('fetch', (url: string) => {
+    const response = { ok: true, blob: async () => new Blob([url]) }
+    if (!holdShipped || url.startsWith('8/')) return Promise.resolve(response)
+    return new Promise((resolve) => held.push(() => resolve(response)))
+  })
+  vi.stubGlobal('createImageBitmap', async (blob: Blob) => ({
+    ...tile('fetched'),
+    level: (await blob.text()).split('/')[0],
+  }))
+  const sky = new Sky([], tileUrl)
+  const cs = 1 / 40
+  const view = viewAt(DEEP.x, DEEP.y, cs)
+  const anchor = { x: 160, y: 100 }
+  sky.settleFar(view, 1, everything, '', anchor)
+  await flush()
+  expect(sky.settleFar(view, 1, everything, '', anchor)).toMatchObject({ level: 5, fresh: false })
+  await flush()
+
+  // Out past the level 6 tiles made ready around the pointer, the rest still on their way.
+  holdShipped = true
+  const next = 1 / 120
+  const zoomed = {
+    ...view,
+    cs: next,
+    ox: anchor.x - ((anchor.x - view.ox) * next) / cs,
+    oy: anchor.y - ((anchor.y - view.oy) * next) / cs,
+  }
+  const state = sky.settleFar(zoomed, 1, everything, '', anchor)
+  const { ctx, drawn } = recorder(1)
+  sky.drawFar(ctx, zoomed, whole(zoomed), state)
+
+  expect(state).toMatchObject({ level: 6, fresh: true })
+  expect(drawn.length).toBeGreaterThan(0)
+  const levels = new Set(drawn.map(({ tile }) => (tile as FakeTile & { level: string }).level))
+  expect(levels.size).toBe(1)
+})
+
 test('a shipped tile arriving after a colour is hidden never shows', async () => {
   const sky = new Sky([], tileUrl)
   holdShipped = true

@@ -531,9 +531,10 @@ export class Sky {
    * The level drawn is the coarsest whose pixels are no larger than a device pixel: tiles are pixel
    * art and draw nearest-neighbour, so a tile pixel only ever shrinks, and each device pixel shows
    * exactly one of them, never a stretched or blended one. Its missing tiles load or build here,
-   * within `BUILD_MS` a frame, a tile a step at a time so none holds a frame long. A level not shown yet draws from stand-ins alone until all of its
-   * tiles are in, then swaps in whole, so a new level never fills in tile by tile; once shown, it
-   * stands in only for tiles a pan uncovers. `key` changes whenever the drawing would: call this
+   * within `BUILD_MS` a frame, a tile a step at a time so none holds a frame long. A level not
+   * shown yet draws from stand-ins alone, all from one level so the screen shows one resolution,
+   * until all of its tiles are in, then swaps in whole, so a new level never fills in tile by
+   * tile; once shown, it stands in only for tiles a pan uncovers. `key` changes whenever the drawing would: call this
    * every frame and redraw when it does.
    */
   settleFar(
@@ -595,9 +596,67 @@ export class Sky {
       this.shownFilter = filter
     }
     this.wasReady = ready
-    // While a new level waits, the stand-ins improve only as the backdrop arrives.
-    const key = fresh ? `${level} waiting ${this.backdrop.size}` : `${level} ${this.completions}`
-    return { level, fresh, key }
+    // While a new level waits, its stand-ins change only with the level they come from, or as the
+    // backdrop arrives.
+    const from = fresh ? this.standInLevel(view, level) : undefined
+    const key = fresh
+      ? `${level} waiting ${from} ${this.backdrop.size}`
+      : `${level} ${this.completions}`
+    return { level, fresh, from, key }
+  }
+
+  /** Whether tile (tx, ty) of `level` lies outside the universe, where nothing is drawn. */
+  private outside(level: number, tx: number, ty: number) {
+    return level >= WHOLE_LEVELS && this.shipped?.has(`${level}:${tx}:${ty}`) === false
+  }
+
+  /** Whether a stand-in can draw from tile (tx, ty) of `level`: it is in, or has nothing to draw. */
+  private standsIn(level: number, tx: number, ty: number) {
+    const key = `${level}:${tx}:${ty}`
+    return (
+      this.tiles.has(key) ||
+      this.stale.has(key) ||
+      this.backdrop.has(key) ||
+      this.outside(level, tx, ty)
+    )
+  }
+
+  /**
+   * The one level every tile of a view of `level` on its way stands in from, so the screen shows
+   * one resolution rather than finer tiles where the last view was and coarser ones past it: the
+   * level last shown if it covers the screen, else the nearest that does, finer first. Undefined
+   * until one does, as before the backdrop arrives.
+   */
+  private standInLevel(view: View, level: number): number | undefined {
+    const near = this.shownLevel >= 0 && Math.abs(this.shownLevel - level) <= 2
+    const candidates = new Set([...(near ? [this.shownLevel] : []), level, level - 1, level - 2])
+    for (let up = 1; level + up <= Math.max(BACKDROP, level + 3); up++) candidates.add(level + up)
+    const { x0, y0, x1, y1 } = this.range(view, level)
+    const covers = (from: number) => {
+      if (from < 0) return false
+      for (let ty = y0; ty <= y1; ty++) {
+        for (let tx = x0; tx <= x1; tx++) {
+          const key = `${level}:${tx}:${ty}`
+          if (from === level) {
+            // The same level, drawn before the colour filter changed.
+            if (!this.stale.has(key) && !this.backdrop.has(key) && !this.outside(level, tx, ty))
+              return false
+          } else if (from > level) {
+            const up = from - level
+            if (!this.standsIn(from, tx >> up, ty >> up)) return false
+          } else {
+            const side = 1 << (level - from)
+            for (let n = 0; n < side * side; n++) {
+              const cx = tx * side + (n % side)
+              const cy = ty * side + Math.floor(n / side)
+              if (!this.standsIn(from, cx, cy)) return false
+            }
+          }
+        }
+      }
+      return true
+    }
+    return [...candidates].find(covers)
   }
 
   /**
@@ -617,7 +676,7 @@ export class Sky {
 
   /**
    * Draw tile (tx, ty) of `level` at `at` from the grid of tiles `down` levels finer, when all of
-   * them are in. Returns whether it drew.
+   * them are in, or with `partial` whichever are. Returns whether it drew.
    */
   private fromChildren(
     ctx: Context,
@@ -626,19 +685,21 @@ export class Sky {
     tx: number,
     ty: number,
     at: Region,
+    partial = false,
   ) {
     const side = 1 << down
-    const children: ImageBitmap[] = []
+    const children: (ImageBitmap | undefined)[] = []
     for (let n = 0; n < side * side; n++) {
       const child = this.standInTile(
         `${level - down}:${tx * side + (n % side)}:${ty * side + Math.floor(n / side)}`,
       )
-      if (!child) return false
+      if (!child && !partial) return false
       children.push(child)
     }
     const width = at.width / side
     const height = at.height / side
     children.forEach((child, n) => {
+      if (!child) return
       ctx.drawImage(
         child,
         at.x + (n % side) * width,
@@ -648,6 +709,18 @@ export class Sky {
       )
     })
     return true
+  }
+
+  /** Draw tile (tx, ty) of `level` at `at` from what level `from` has over it. */
+  private fromLevel(ctx: Context, from: number, level: number, tx: number, ty: number, at: Region) {
+    if (from > level) this.fromParent(ctx, from - level, level, tx, ty, at)
+    // Children outside the universe have nothing to draw; the rest are in.
+    else if (from < level) this.fromChildren(ctx, level - from, level, tx, ty, at, true)
+    else {
+      const key = `${level}:${tx}:${ty}`
+      const before = this.stale.get(key) ?? this.backdrop.get(key)
+      if (before) ctx.drawImage(before, at.x, at.y, at.width, at.height)
+    }
   }
 
   /** Draw `region` of the far view as `settleFar` said: its level's tiles, or stand-ins alone. */
@@ -665,6 +738,7 @@ export class Sky {
         )
         const tile = state.fresh ? undefined : this.lookup(`${state.level}:${tx}:${ty}`)
         if (tile) ctx.drawImage(tile, at.x, at.y, at.width, at.height)
+        else if (state.from !== undefined) this.fromLevel(ctx, state.from, state.level, tx, ty, at)
         else this.standIn(ctx, state.level, tx, ty, at)
       }
     }
@@ -672,13 +746,12 @@ export class Sky {
   }
 
   /**
-   * Draw a tile not ready yet from what is: the level last shown, up to two levels away; the tile
-   * as drawn before the colour filter changed; its four children when all are in, as just after
-   * zooming out; or else the part of the nearest coarser tile that covers it.
+   * Draw a tile not ready yet from what is, tile by tile, where no one level covers the view: the
+   * level last shown, up to two levels away; the tile as drawn before the colour filter changed;
+   * its four children when all are in, as just after zooming out; or else the part of the nearest
+   * coarser tile that covers it.
    */
   private standIn(ctx: Context, level: number, tx: number, ty: number, at: Region) {
-    // The level last shown stands in everywhere it can, so a level on its way shows as one
-    // resolution rather than a patchwork of them.
     const gap = this.shownLevel - level
     if (this.shownLevel >= 0 && gap !== 0 && Math.abs(gap) <= 2) {
       const drew =
@@ -755,6 +828,8 @@ export interface FarState {
   readonly level: number
   /** `level` is not on screen yet and some of its tiles are still coming: draw stand-ins alone. */
   readonly fresh: boolean
+  /** The level every stand-in comes from while `fresh`, when one covers the screen. */
+  readonly from?: number
   /** Changes whenever the drawing would. */
   readonly key: string
 }
