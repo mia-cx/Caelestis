@@ -1,0 +1,158 @@
+<!doctype html>
+<!-- PROTOTYPE, throwaway (#1210). Built by build.mjs into settings-nav.html. Two variants of the
+     nested Settings and Appearance, ?variant=pages|accordions, over Wplace's map in Wplace's look. -->
+<html lang="en" data-theme="custom-winter" data-game-ui style="--pixel-font-density: 1">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Settings navigation prototype</title>
+    <style>/*WPLACE_CSS*/</style>
+    <style>
+      :root { --ink: var(--pixel-ink, #2a2a3a); --muted: var(--pixel-muted, color-mix(in oklch, var(--color-base-content) 62%, transparent)); --panel-w: 360px; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe3f5; }
+      .map { position: fixed; inset: 0; overflow: hidden; }
+      .map img { position: absolute; width: 1000px; height: 1000px; image-rendering: pixelated; }
+
+      /* The Caelestis panel: full height on the right, Wplace's pixel panel look. */
+      .panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(var(--panel-w), 100%); display: flex; flex-direction: column; padding: 0 !important; font-size: 14px; line-height: 1.35; }
+      .panel-head { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 10px; border-bottom: 2px solid var(--ink); background: var(--color-base-100); }
+      .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
+      .brand svg { width: 20px; height: 20px; color: var(--color-primary); }
+      .brand .close { margin-left: auto; }
+      .brand .close svg { width: 18px; height: 18px; color: currentColor; }
+      .panel [role='tablist'] { display: grid; grid-template-columns: 1fr 1fr; }
+      .panel [role='tab'] { font-weight: 700; font-size: 13px; height: 30px; cursor: pointer; font-family: inherit; }
+      #body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--color-base-200); }
+
+      /* Grouped lists, shared by both variants. */
+      .list { margin: 0 12px 12px; border: 2px solid var(--ink); background: var(--color-base-100); }
+      .list > * + * { border-top: 2px solid var(--color-base-300); }
+      .row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 10px; margin: 0; }
+      .row.depth-1 { padding-left: 30px; }
+      .row.depth-2 { padding-left: 50px; }
+      .row.off { opacity: 0.45; }
+      .row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+      .row-text small, .muted { color: var(--muted); font-size: 12px; line-height: 1.3; }
+      .row .toggle { flex: none; }
+      .row kbd.kbd-xs { font-size: 11px; height: 18px; min-width: 18px; padding-inline: 4px; }
+      .flags { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+      .flags code { font: 11px/1.3 ui-monospace, monospace; padding: 0 4px; border: 2px solid var(--ink); background: var(--color-base-200); color: var(--color-base-content); }
+      .group-title { margin: 14px 16px 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+      .note { margin: 4px 16px 10px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+      .slider-row { flex-direction: column; align-items: stretch; gap: 6px; }
+      .slider-head { display: flex; justify-content: space-between; }
+      .slider-head output { font: 700 12px/1 ui-monospace, monospace; color: var(--muted); align-self: center; }
+      .slider-row input[type='range'] { width: 100%; }
+      .select-row { flex-wrap: wrap; }
+      .select-row .select { flex: 1 1 100%; }
+      .choice-row { flex-wrap: wrap; }
+      .seg { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 100%; }
+      .seg .btn { flex: 1 1 auto; }
+      .field-row .input { flex: 1; min-width: 0; }
+      .field-row .select { width: 92px; flex: none; }
+      .buttons { flex-wrap: wrap; gap: 6px; }
+      input.colour { width: 40px; height: 28px; padding: 0; border: 2px solid var(--ink); background: none; cursor: pointer; }
+      input.colour::-webkit-color-swatch-wrapper { padding: 0; }
+      input.colour::-webkit-color-swatch { border: 0; }
+      .key-row { min-height: 40px; }
+      .key-btn { display: inline-flex; gap: 4px; align-items: center; justify-content: center; min-width: 84px; min-height: 30px; padding: 2px 6px; background: none; border: 2px dashed transparent; cursor: pointer; font: inherit; color: inherit; }
+      .key-btn:hover:not(:disabled) { border-color: var(--color-base-300); }
+      .key-btn.recording { border-color: var(--color-primary); }
+      .palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(26px, 1fr)); gap: 4px; padding: 10px; }
+      .swatch { aspect-ratio: 1; border: 2px solid var(--ink); background: var(--c); cursor: pointer; padding: 0; position: relative; }
+      .swatch.hidden-colour { opacity: 0.25; }
+      .swatch.hidden-colour::after { content: ''; position: absolute; inset: 45% -2px auto; height: 2px; background: var(--ink); rotate: -45deg; }
+      .profile .metrics { flex: 1; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+      .profile .metrics > div { display: flex; justify-content: space-between; }
+      .profile .metrics span { color: var(--muted); }
+      .profile-actions { justify-content: flex-end !important; gap: 6px; margin-top: 4px; }
+
+      /* Rows that open something: a page in one variant, an accordion head in the other. */
+      .tile { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border: 2px solid var(--ink); background: var(--color-primary); color: var(--color-primary-content, #fff); }
+      .tile svg { width: 16px; height: 16px; }
+      .tile.danger { background: var(--color-error); }
+      .nav-row, .acc-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 10px; border: 0; background: var(--color-base-100); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+      .nav-row:hover, .acc-head:hover { background: color-mix(in oklch, var(--color-base-100) 92%, var(--color-base-content)); }
+      .nav-label { flex: 1; min-width: 0; font-weight: 600; }
+      .danger > .nav-label, .nav-row.danger .nav-label, .acc.danger > .acc-head .nav-label, .nav-title.danger { color: var(--color-error); }
+      .summary { color: var(--muted); font-size: 13px; white-space: nowrap; }
+      .chev, .caret { width: 18px; height: 18px; flex: none; opacity: 0.55; }
+      .caret { transition: rotate 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+      .acc-head[aria-expanded='true'] .caret { rotate: 180deg; opacity: 0.9; }
+      :focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+
+      /* Variant: pages. */
+      .nav-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; min-height: 44px; padding: 0 6px; background: var(--color-base-100); border-bottom: 2px solid var(--ink); }
+      .back { justify-self: start; display: inline-flex; align-items: center; gap: 0; max-width: 100%; padding: 6px 6px 6px 0; border: 0; background: none; color: var(--color-primary); font: inherit; font-weight: 700; cursor: pointer; }
+      .back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .back svg { width: 22px; height: 22px; flex: none; }
+      .nav-title { margin: 0; font-size: 15px; font-weight: 700; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+      .viewport { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+      .page { position: absolute; inset: 0; overflow-y: auto; background: var(--color-base-200); padding: 12px 0 80px; will-change: transform; }
+      .page:not(:last-child) { pointer-events: none; }
+
+      /* Variant: accordions. */
+      /* Padding sits on the content, not the scroller, so sticky heads meet the scroller's top edge. */
+      .acc-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+      .acc-content { padding: 12px 0 80px; }
+      .acc.level-0 { margin: 0 12px 8px; border: 2px solid var(--ink); background: var(--color-base-100); }
+      .acc.level-0 > .acc-head { position: sticky; top: 0; z-index: 3; }
+      .acc > .acc-head[aria-expanded='true'] { border-bottom: 2px solid var(--ink); }
+      /* clip, not hidden: hidden would make each body a scroll container and unstick nested heads. */
+      .acc-body { overflow: clip; padding: 10px 0 2px; background: var(--color-base-200); }
+      .acc-body .list { margin: 0 10px 10px; }
+      .acc-body .group-title { margin-inline: 14px; }
+      .acc-body .note { margin-inline: 14px; }
+      .acc.level-1, .acc.level-2 { margin: 0 10px 10px; border: 2px solid var(--ink); background: var(--color-base-100); }
+      .acc.level-1 > .acc-head { position: sticky; top: 48px; z-index: 2; min-height: 44px; }
+      .acc.level-1 > .acc-head { scroll-margin-top: 52px; }
+      .acc.level-2 > .acc-head { scroll-margin-top: 96px; }
+      .acc.level-2 > .acc-head { min-height: 42px; }
+      .acc.level-1 .tile, .acc.level-2 .tile { width: 22px; height: 22px; }
+      .acc.level-1 .tile svg, .acc.level-2 .tile svg { width: 14px; height: 14px; }
+
+      .toast { position: fixed; top: 14px; left: 14px; padding: 8px 12px !important; font-size: 13px; opacity: 0; translate: 0 -6px; transition: opacity 160ms, translate 160ms; pointer-events: none; z-index: 50; }
+      .toast.show { opacity: 1; translate: 0 0; }
+      dialog.pixel-panel { width: min(420px, 92vw); max-height: 80vh; padding: 0 !important; }
+      dialog .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 2px solid var(--ink); font-weight: 700; }
+      dialog .dialog-body { overflow-y: auto; max-height: calc(80vh - 56px); padding-bottom: 8px; background: var(--color-base-200); }
+      dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+
+      /* The prototype's own controls: dark, monospace, obviously not part of the design. */
+      .proto-switch { position: fixed; left: 50%; bottom: 14px; translate: -50%; z-index: 1000; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: #111; color: #eee; font: 12px/1 ui-monospace, monospace; box-shadow: 0 6px 20px rgb(0 0 0 / 0.45); white-space: nowrap; }
+      .proto-switch button { height: 28px; min-width: 28px; padding: 0 10px; border: 0; border-radius: 999px; background: #2a2a33; color: #eee; font: inherit; cursor: pointer; }
+      .proto-switch button:hover { background: #3a3a46; }
+      .proto-switch .label { padding: 0 8px; color: #fc6; }
+      .readout { position: fixed; left: 12px; bottom: 60px; z-index: 999; width: min(380px, calc(100vw - 24px)); max-height: 45vh; overflow: auto; margin: 0; padding: 8px 10px; border-radius: 6px; background: #111e; color: #9f9; font: 11px/1.45 ui-monospace, monospace; white-space: pre-wrap; }
+      @media (prefers-reduced-motion: reduce) { .caret, .toast { transition: none; } }
+    </style>
+  </head>
+  <body>
+    <div class="map" id="map"></div>
+    <aside class="panel pixel-panel" id="panel" aria-label="Caelestis">
+      <header class="panel-head">
+        <div class="brand"><span id="brand-icon"></span>Caelestis<button class="btn btn-ghost btn-sm btn-square close" aria-label="Close panel" id="close-icon"></button></div>
+        <div role="tablist" aria-label="Caelestis panel">
+          <button role="tab" data-tab="settings" aria-selected="true">Settings</button>
+          <button role="tab" data-tab="appearance" aria-selected="false">Appearance</button>
+        </div>
+      </header>
+      <div id="body"></div>
+    </aside>
+    <div class="toast pixel-panel" id="toast" role="status"></div>
+    <dialog class="pixel-panel" id="reference" aria-label="Keyboard shortcuts">
+      <div class="dialog-head">Keyboard shortcuts<button class="btn btn-sm" id="reference-close">Close</button></div>
+      <div class="dialog-body" id="reference-body"></div>
+    </dialog>
+    <pre class="readout" id="readout"></pre>
+    <div class="proto-switch" role="group" aria-label="Prototype variant">
+      <button id="prev" aria-label="Previous variant">←</button>
+      <span class="label" id="variant-label"></span>
+      <button id="next" aria-label="Next variant">→</button>
+      <button id="toggle-readout">State</button>
+    </div>
+    <script>window.TILES = /*TILES*/;</script>
+    <script>/*SCRIPT*/</script>
+  </body>
+</html>
