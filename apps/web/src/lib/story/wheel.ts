@@ -2,7 +2,7 @@
  * Mouse wheel and trackpad zoom as Wplace's map, MapLibre, does it. A step zooms by
  * 2 / (1 + e^-|delta × rate|): never more than 2×, a mouse notch about 1.1×. Mouse notches ease
  * over a moment, each one carrying on at the speed the last had reached; trackpads, which send many
- * small deltas, follow the fingers.
+ * small deltas, follow the fingers. The zoom keys ease the same way, as Wplace's keyboard handler.
  */
 
 /** Chrome on macOS sends mouse wheel deltas in multiples of this. */
@@ -11,6 +11,11 @@ const WHEEL_RATE = 1 / 450
 const TRACKPAD_RATE = 1 / 100
 /** How long one mouse notch eases its zoom for. */
 const EASE_MS = 200
+/** MapLibre starts a notch's ease this far in, so its first frame already moves. */
+const EASE_LEAD_MS = 5
+/** How long a zoom key eases its zoom for, and how. */
+const KEY_MS = 300
+const KEY_EASE: Easing = (t) => t * (2 - t)
 /** After this long without wheel events, a gesture's kind is decided afresh. */
 const KIND_GAP_MS = 400
 /** How long a fresh, unclear event waits for a fast follower that would mark a trackpad. */
@@ -43,13 +48,22 @@ export class WheelZoom {
   #kind: 'wheel' | 'trackpad' | undefined
   #last = Number.NEGATIVE_INFINITY
   #held: { delta: number; at: number } | undefined
-  #ease: { from: number; to: number; start: number; curve: Easing } | undefined
+  #ease:
+    | {
+        by: 'wheel' | 'key'
+        from: number
+        to: number
+        start: number
+        duration: number
+        curve: Easing
+      }
+    | undefined
   #lastCurve: { start: number; curve: Easing } | undefined
 
   /** `bound` keeps a cell size inside the zoom's limits. */
   constructor(readonly bound: (cellSize: number) => number) {}
 
-  /** Whether a notch's zoom is easing, so the view is moving and should not settle yet. */
+  /** Whether a notch's or key's zoom is easing, so the view is moving and should not settle yet. */
   get easing() {
     return this.#ease !== undefined
   }
@@ -77,7 +91,14 @@ export class WheelZoom {
     return this.#step(held + step, cellSize, now)
   }
 
-  /** The cell size at `now` while a notch eases, else undefined. */
+  /** Takes a zoom key at `now`: `factor` times the current zoom, eased in `frame`. */
+  key(factor: number, cellSize: number, now: number) {
+    this.#held = undefined
+    const to = this.bound(cellSize * factor)
+    this.#ease = { by: 'key', from: cellSize, to, start: now, duration: KEY_MS, curve: KEY_EASE }
+  }
+
+  /** The cell size at `now` while a notch or key eases, else undefined. */
   frame(cellSize: number, now: number): number | undefined {
     const held = this.#held
     if (held && now - held.at >= KIND_WAIT_MS) {
@@ -87,7 +108,7 @@ export class WheelZoom {
     }
     const ease = this.#ease
     if (!ease) return
-    const t = Math.max(0, Math.min(1, (now - ease.start + 5) / EASE_MS))
+    const t = Math.max(0, Math.min(1, (now - ease.start) / ease.duration))
     if (t === 1) this.#ease = undefined
     return ease.from * (ease.to / ease.from) ** ease.curve(t)
   }
@@ -106,8 +127,17 @@ export class WheelZoom {
       this.#ease = undefined
       return this.bound(cellSize * factor)
     }
-    const to = this.bound((this.#ease?.to ?? cellSize) * factor)
-    this.#ease = { from: cellSize, to, start: now, curve: this.#curve(now) }
+    // Notches add up; a notch that cuts into a key's ease starts from where the view is.
+    const base = this.#ease?.by === 'wheel' ? this.#ease.to : cellSize
+    const to = this.bound(base * factor)
+    this.#ease = {
+      by: 'wheel',
+      from: cellSize,
+      to,
+      start: now - EASE_LEAD_MS,
+      duration: EASE_MS,
+      curve: this.#curve(now),
+    }
   }
 
   /** A notch mid-ease starts at the speed the last one had reached, so a run of notches flows. */
