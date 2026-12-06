@@ -5,8 +5,8 @@ GitHub provides the runners. Each Kubernetes test creates its own kind cluster a
 
 | Run | Coverage |
 | --- | --- |
-| Every PR and main push that touches the server | Local Cloudflare Workers, adapter contracts under Node and Bun, chart schemas |
-| Changesets release PR | Everything, once per release: the above, plus all six Compose combinations per backend runtime on amd64 and ARM64, Node/Bun Helm with SQLite/filesystem, CNPG/S3, and MariaDB/S3, image scans, previous-version upgrades, database connection-loss recovery, CNPG primary switchover, and live Cloudflare acceptance: a real, isolated D1/R2/Durable Object deployment, shared acceptance tests, backend redeployment, and cleanup. The bot opens the PR, so approve its workflow run, and then its `stack-tests` deployment for Cloudflare, when you are ready to prove the release |
+| Every PR and main push that touches the server | Local Cloudflare Workers, adapter contracts under Node and Bun (in parallel jobs), chart schemas |
+| Changesets release PR | Everything, once per release: the above, plus repository lint, checks and tests; six Compose stacks that pair every database, storage, backend runtime, and architecture (amd64 and ARM64) at least once; Helm with SQLite/filesystem on Node and CNPG/S3 and MariaDB/S3 on Node and Bun; image scans; previous-version upgrades; database connection-loss recovery; CNPG primary switchover; and live Cloudflare acceptance: a real, isolated D1/R2/Durable Object deployment, shared acceptance tests, backend redeployment, and cleanup. The bot opens the PR, so approve its workflow run when you are ready to prove the release |
 | PR or main push touching `.github/`, `.changeset/`, an app manifest or changelog, or the root manifests | The release tooling tests (`pnpm test:release`), regardless of the server gate |
 | PR or main push without server or tooling changes | Nothing. The `changes` job finds no backend, frontend, shared package, deploy, Dockerfile, root workspace, or stack-test file, so every job skips and `stack-tests` reports success |
 | Extended manual runs | The release PR's portable checks, on demand |

@@ -128,22 +128,20 @@ test('validated releases skip only pure checks and retain deployment and portabl
     assert.match(job(portable, name), /if: needs.changes.outputs.stacks == 'true'\n/)
   }
   assert.match(job(portable, 'image'), /name: portable-images-\$\{\{ matrix.arch \}\}/)
-  const releaseChecks = step(portable, 'Check release code')
-  assert.match(
-    releaseChecks,
-    /if: github.event_name == 'pull_request' && github.head_ref == 'changeset-release\/main'/,
-  )
+  const releasePr =
+    /if: github.event_name == 'pull_request' && github.head_ref == 'changeset-release\/main'/
+  const releaseCheckJob = job(portable, 'release-checks')
+  assert.match(releaseCheckJob, releasePr)
+  const releaseChecks = step(releaseCheckJob, 'Check release code')
   for (const command of ['lint', 'check', 'test']) {
     assert.ok(step(deploy, 'Check code').includes(`pnpm ${command}`))
     assert.ok(releaseChecks.includes(`pnpm ${command}`))
   }
-  for (const source of [job(portable, 'runtime'), job(workflow('userscript-ci'), 'build')]) {
+  const userscriptCi = job(workflow('userscript-ci'), 'build')
+  assert.match(step(userscriptCi, 'Upload the tested release tree'), releasePr)
+  for (const source of [releaseCheckJob, userscriptCi]) {
     assert.match(step(source, 'Record the tested release tree'), /git rev-parse 'HEAD\^\{tree\}'/)
     const evidence = step(source, 'Upload the tested release tree')
-    assert.match(
-      evidence,
-      /if: github.event_name == 'pull_request' && github.head_ref == 'changeset-release\/main'/,
-    )
     assert.match(evidence, /name: release-check-tree/)
     assert.match(evidence, /path: \$\{\{ runner.temp \}\}\/release-check-tree.txt/)
     assert.match(evidence, /if-no-files-found: error/)
@@ -156,8 +154,8 @@ test('portable release gates require every proof on the release PR and only imag
   const results = Object.fromEntries(
     [
       'changes',
-      'matrix',
       'release-tooling',
+      'release-checks',
       'runtime',
       'chart',
       'image',
@@ -179,15 +177,15 @@ test('portable release gates require every proof on the release PR and only imag
       encoding: 'utf8',
     })
   assert.equal(run({ releasePr: true }).status, 0)
-  for (const result of ['skipped', 'failure', 'cancelled']) {
-    results.cloudflare.result = result
-    assert.notEqual(
-      run({ releasePr: true }).status,
-      0,
-      `cloudflare: ${result} passes no release PR`,
-    )
+  for (const name of ['cloudflare', 'release-checks']) {
+    for (const result of ['skipped', 'failure', 'cancelled']) {
+      results[name].result = result
+      assert.notEqual(run({ releasePr: true }).status, 0, `${name}: ${result} passes no release PR`)
+    }
+    results[name].result = 'success'
   }
   results.cloudflare.result = 'skipped'
+  results['release-checks'].result = 'skipped'
   assert.equal(run().status, 0)
   const proofs = ['release-tooling', 'runtime', 'chart', 'compose', 'helm']
   for (const name of proofs) results[name].result = 'skipped'

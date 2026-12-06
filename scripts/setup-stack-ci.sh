@@ -216,12 +216,11 @@ step "Continue to summary, create the token, and copy it."
 ask_secret CLOUDFLARE_TEST_API_TOKEN "Test API token:"
 [[ -n "$CLOUDFLARE_TEST_API_TOKEN" ]] || { say "A token is required."; exit 1; }
 write_env CLOUDFLARE_TEST_API_TOKEN "$CLOUDFLARE_TEST_API_TOKEN"
-# This secret belongs to the test environment, not the repository-wide secret store. Main and
-# same-repository pull requests may enter it, so every job that does waits for the maintainer's
-# approval; a PR cannot edit its way past that.
-reviewer_id="$(gh api user --jq .id)"
+# This secret belongs to the test environment, not the repository-wide secret store. Only main and
+# same-repository pull requests may enter it; fork and Dependabot runs never receive it. The bot's
+# release PR already waits for the maintainer to approve its workflow run.
 gh api --method PUT "repos/$GH_REPO/environments/stack-tests" --input - >/dev/null <<JSON
-{"wait_timer":0,"prevent_self_review":false,"reviewers":[{"type":"User","id":$reviewer_id}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+{"wait_timer":0,"reviewers":[],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
 JSON
 policies="$(gh api "repos/$GH_REPO/environments/stack-tests/deployment-branch-policies" --jq '.branch_policies[].name')"
 for branch in main 'refs/pull/*/merge'; do
