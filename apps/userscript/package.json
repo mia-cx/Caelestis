@@ -14,7 +14,8 @@
     "inject": "node dev-inject.mjs",
     "inject:watch": "node dev-inject.mjs --watch",
     "browser": "node chromium.mjs",
-    "browser:relaunch": "node chromium.mjs --relaunch"
+    "browser:relaunch": "node chromium.mjs --relaunch",
+    "prototype:layout": "node prototype/edit-layout/build.mjs --watch"
   },
   "dependencies": {
     "@caelestis/shared": "workspace:*",
