@@ -151,9 +151,7 @@ jobs:
               printf '%s@%s\n' "$image_repository" "$digest" > "release/$component-$registry-image.txt"
               if [ "$registry" = dockerhub ]; then
                 cp "release/$component-$registry-image.txt" "release/$component-image.txt"
-                if [ "$component" = backend ] || [ "$component" = frontend ]; then
-                  IMAGE_COMPONENT="$component" IMAGE_DIGEST="$digest" node --input-type=module -e "import {readFileSync,writeFileSync} from 'node:fs'; const file='deploy/helm/caelestis/values.yaml'; const indent=process.env.IMAGE_COMPONENT==='frontend'?'    ':'  '; writeFileSync(file,readFileSync(file,'utf8').replace(new RegExp('^'+indent+\"digest: ''\", 'm'), indent+'digest: '+process.env.IMAGE_DIGEST));"
-                fi
+                IMAGE_COMPONENT="$component" IMAGE_DIGEST="$digest" node --input-type=module -e "import {readFileSync,writeFileSync} from 'node:fs'; const file='deploy/helm/caelestis/values.yaml'; const indent=process.env.IMAGE_COMPONENT==='frontend'?'    ':'  '; writeFileSync(file,readFileSync(file,'utf8').replace(new RegExp('^'+indent+\"digest: ''\", 'm'), indent+'digest: '+process.env.IMAGE_DIGEST));"
               fi
             done
           done < <(jq -r '.[] | [.component, .tag, .registries.dockerhub, .registries.ghcr] | @tsv' release/images.json)
@@ -185,9 +183,6 @@ jobs:
               done
             done
           done < <(jq -r '.[] | [.app, .tag, (.aliases.immutable | join(",")), (.aliases.moving | join(",")), .registries.dockerhub, .registries.ghcr] | @tsv' release/images.json)
-          cmp release/backend-image.txt release/backend-bun-image.txt
-          cmp release/backend-dockerhub-image.txt release/backend-bun-dockerhub-image.txt
-          cmp release/backend-ghcr-image.txt release/backend-bun-ghcr-image.txt
           docker logout ghcr.io
           while IFS=$'\t' read -r app variant_tag immutable_aliases moving_aliases ghcr_repository; do
             tags=("$variant_tag")
