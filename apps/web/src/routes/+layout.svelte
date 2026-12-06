@@ -42,6 +42,7 @@
       <nav aria-label="Project">
         <ul class="flex flex-wrap gap-x-6 gap-y-2">
           <li><a href={DOCS_PATH}>Docs</a></li>
+          <li><a href="/about/">About</a></li>
           <li><a href="/legal/privacy/">Privacy</a></li>
           <li><a href={GITHUB_URL}>GitHub</a></li>
           <li><a href={DISCORD_URL}>Discord</a></li>
