@@ -7,7 +7,7 @@ import {
   TRANSPARENT_INDEX,
   WPLACE_PALETTE,
 } from '@caelestis/shared'
-import { type Appearance, presetColours } from '@caelestis/ui/appearance'
+import { type Appearance, presetColours, withSetting } from '@caelestis/ui/appearance'
 import {
   type Box,
   DEFAULT_STUDIO_LAYOUT,
@@ -285,7 +285,9 @@ export class StudioScene {
     const ratio = ctx.getTransform().a || 1
     const key = `${dark}${JSON.stringify(appearance)}`
     const margin = Math.ceil(
-      (appearance.contrastOutlineSize / 8) * cs + appearance.markerSize / 2 + 2,
+      (appearance.templateMarker.outlineThickness / 8) * cs +
+        appearance.mismatchMarker.width / 2 +
+        2,
     )
     const span = (cells: number) => Math.ceil((cells * cs + margin * 2) * ratio)
     const cache = this.#cache
@@ -312,7 +314,11 @@ export class StudioScene {
           originX: left,
           originY: top,
           // The renderer sets its own alpha, so the fade goes in through the overlay's opacity.
-          appearance: { ...appearance, opacity: appearance.opacity * opacity },
+          appearance: withSetting(
+            appearance,
+            'template.opacity',
+            appearance.templateMarker.opacity * opacity,
+          ),
           dark,
         })
         return

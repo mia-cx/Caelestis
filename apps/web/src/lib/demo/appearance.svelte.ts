@@ -6,10 +6,13 @@ import {
   type ColourPresetId,
   DEFAULT_APPEARANCE,
   hiddenForPreset,
+  type MarkerStyle,
+  markerSetting,
   PIXEL_STYLE_PRESETS,
   type PixelStyle,
   type PixelStylePresetId,
-  pixelStylePresetPatch,
+  withPixelStylePreset,
+  withSetting,
 } from '@caelestis/ui/appearance'
 import type { AppearanceEditorIntent, OverlayControlsModel } from '@caelestis/ui/elements'
 import { cubicOut } from 'svelte/easing'
@@ -26,25 +29,21 @@ import { setting } from '../setting.js'
 /** How long a pixel style preset takes to morph into the next. */
 const STYLE_MS = 240
 const pixelStyle = ({
-  size,
-  radius,
-  translateX,
-  translateY,
-  rotation,
-  opacity,
-}: Appearance): PixelStyle => ({
-  size,
-  radius,
-  translateX,
-  translateY,
-  rotation,
-  opacity,
-})
+  templateMarker: { width, rounding, offsetX, offsetY, rotation, opacity },
+}: Appearance): PixelStyle => ({ width, rounding, offsetX, offsetY, rotation, opacity })
+
+/** `appearance` with its template marker swapped for what `preset` makes of it. */
+const withPreset = (
+  appearance: Appearance,
+  preset: (typeof PIXEL_STYLE_PRESETS)[number] | undefined,
+): Appearance =>
+  preset
+    ? { ...appearance, templateMarker: withPixelStylePreset(appearance.templateMarker, preset) }
+    : appearance
 
 /** The extension's defaults in its Small pixel style, with mismatch markers on for the story. */
 const START: Appearance = {
-  ...DEFAULT_APPEARANCE,
-  ...(PIXEL_STYLE_PRESETS[0] ? pixelStylePresetPatch(PIXEL_STYLE_PRESETS[0]) : {}),
+  ...withPreset(DEFAULT_APPEARANCE, PIXEL_STYLE_PRESETS[0]),
   markMismatch: true,
 }
 
@@ -54,7 +53,11 @@ const savedVisible = setting('overlay-visible', true)
 const PALETTE = WPLACE_PALETTE.filter((colour) => colour.index !== TRANSPARENT_INDEX)
 
 /** A hidden overlay draws nothing over the canvas: no stamps, outline or markers. */
-const HIDDEN: Partial<Appearance> = { opacity: 0, contrastOutline: false, markMismatch: false }
+const hidden = (appearance: Appearance): Appearance => ({
+  ...appearance,
+  templateMarker: { ...appearance.templateMarker, opacity: 0, outline: false },
+  markMismatch: false,
+})
 
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -85,10 +88,11 @@ export class OverlayAppearance {
    * the studio shows its draft. Changes meanwhile apply to both, and only the visitor's is saved,
    * so a reload or a shortcut there never keeps the studio's look.
    */
-  showOver(id: PixelStylePresetId, patch: Partial<Appearance>) {
+  showOver(id: PixelStylePresetId, style: Partial<MarkerStyle>) {
     const preset = PIXEL_STYLE_PRESETS.find((candidate) => candidate.id === id)
     this.#own ??= this.values
-    this.#show({ ...this.values, ...(preset ? pixelStylePresetPatch(preset) : {}), ...patch })
+    const shown = withPreset(this.values, preset)
+    this.#show({ ...shown, templateMarker: { ...shown.templateMarker, ...style } })
   }
 
   /** Bring back the visitor's own look, with whatever they changed since `showOver`. */
@@ -106,8 +110,12 @@ export class OverlayAppearance {
 
   /** What the canvas draws: the values, with a preset's morph in flight, or nothing when hidden. */
   get shown(): Appearance {
-    const shown = { ...this.values, ...this.#style.current }
-    return this.visible && !this.peeking ? shown : { ...shown, ...HIDDEN }
+    const tweened = this.#style.current
+    const shown = {
+      ...this.values,
+      templateMarker: { ...this.values.templateMarker, ...tweened, height: tweened.width },
+    }
+    return this.visible && !this.peeking ? shown : hidden(shown)
   }
 
   /** The extension's overlay menu for these values. */
@@ -136,9 +144,9 @@ export class OverlayAppearance {
     }
   }
 
-  #set(patch: Partial<Appearance>, morph = false) {
-    this.values = { ...this.values, ...patch }
-    if (this.#own) this.#own = { ...this.#own, ...patch }
+  #set(update: (appearance: Appearance) => Appearance, morph = false) {
+    this.values = update(this.values)
+    if (this.#own) this.#own = update(this.#own)
     savedLook.set(this.#own ?? this.values)
     this.#style.set(pixelStyle(this.values), { duration: morph && !reducedMotion() ? STYLE_MS : 0 })
   }
@@ -146,24 +154,36 @@ export class OverlayAppearance {
   /** Apply one of the menu's appearance intents. */
   handle(intent: AppearanceEditorIntent) {
     switch (intent.type) {
+      case 'preview-marker':
+      case 'commit-marker':
+      case 'set-marker': {
+        const changed = markerSetting(intent.kind, intent.key)
+        const { value } = intent
+        return this.#set((appearance) => withSetting(appearance, changed, value))
+      }
       case 'preview-number':
       case 'commit-number':
-        return this.#set({ [intent.key]: intent.value })
       case 'set-boolean':
-        return this.#set({ [intent.key]: intent.value })
       case 'set-colour':
       case 'preview-colour':
-      case 'commit-colour':
-        return this.#set({ [intent.key]: intent.value })
+      case 'commit-colour': {
+        const { key, value } = intent
+        return this.#set((appearance) => withSetting(appearance, key, value))
+      }
       case 'pixel-preset': {
         const preset = PIXEL_STYLE_PRESETS.find(({ id }) => id === intent.id)
-        return preset && this.#set(pixelStylePresetPatch(preset), true)
+        return preset && this.#set((appearance) => withPreset(appearance, preset), true)
       }
-      case 'colour-preset':
-        return this.#set({ hiddenColours: hiddenForPreset(intent.id as ColourPresetId, null) })
+      case 'colour-preset': {
+        const hiddenColours = hiddenForPreset(intent.id as ColourPresetId, null)
+        return this.#set((appearance) => ({ ...appearance, hiddenColours }))
+      }
       case 'toggle-colour': {
-        const others = this.values.hiddenColours.filter((index) => index !== intent.index)
-        return this.#set({ hiddenColours: intent.visible ? others : [...others, intent.index] })
+        const { index, visible } = intent
+        return this.#set((appearance) => {
+          const others = appearance.hiddenColours.filter((one) => one !== index)
+          return { ...appearance, hiddenColours: visible ? others : [...others, index] }
+        })
       }
     }
   }

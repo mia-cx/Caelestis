@@ -612,7 +612,8 @@
       if ('nebulae' in plan) {
         if (plan.nebulae) life.sky.drawNebulae(sky, view, region)
         // Cells just outside the region spill into it: stamps past their cell, and crosshairs.
-        const spill = 3 + (look.markerSize / 2 + look.markerThickness) / cs
+        const cross = look.mismatchMarker
+        const spill = 3 + (cross.width / 2 + cross.thickness * cross.width) / cs
         const left = (region.x - ox) / cs - spill
         const top = (region.y - oy) / cs - spill
         const right = (region.x + region.width - ox) / cs + spill
@@ -620,7 +621,7 @@
         drawCells(sky, { ...stars, cells: life.sky.within(left, top, right, bottom) })
         return
       }
-      sky.globalAlpha = look.opacity
+      sky.globalAlpha = look.templateMarker.opacity
       life.sky.drawFar(sky, view, region, plan.far)
       sky.globalAlpha = 1
       drawCellMarkers(sky, { ...stars, cells: life.damagedStars() })

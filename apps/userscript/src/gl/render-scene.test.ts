@@ -49,7 +49,7 @@ it('reuses a settled scene until something outside the template changes', () => 
   expect(filtered?.[6 * 4 + 3]).toBe(255)
 
   // A slider gesture previews without touching state.
-  setAppearancePreview(shown.id, 'opacity', 0.25)
+  setAppearancePreview(shown.id, 'template.opacity', 0.25)
   frame(5000)
-  expect(frame(6000).templates[0]?.appearance.opacity).toBe(0.25)
+  expect(frame(6000).templates[0]?.appearance.templateMarker.opacity).toBe(0.25)
 })

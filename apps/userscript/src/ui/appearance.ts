@@ -14,14 +14,19 @@ import {
   setSurfaceAppearance,
 } from '../settings.js'
 import {
-  APPEARANCE_CONTROLS,
   type Appearance,
+  type AppearanceSetting,
+  type AppearanceSettingValue,
   appearanceSliders,
   DEFAULT_APPEARANCE,
-  GROUP_FIELDS,
+  kindSliderLabel,
+  MARKER_LABELS,
+  markerSetting,
+  markerSettingOf,
   PIXEL_STYLE_PRESETS,
   pixelStylePresetOf,
-  pixelStylePresetPatch,
+  withPixelStylePreset,
+  withSetting,
 } from '../templates/appearance.js'
 import { hiddenColoursFor } from '../templates/colour-filter.js'
 import {
@@ -72,7 +77,7 @@ export const appearanceEditorModel = ({
   AppearanceEditorModel,
   'values' | 'sliders' | 'pixelPresets' | 'colourPresets' | 'palette' | 'paintOpen'
 > => {
-  const activePixelPreset = pixelStylePresetOf(values)
+  const activePixelPreset = pixelStylePresetOf(values.templateMarker)
   const activePreset = activeColourPreset(values.hiddenColours)
   return {
     values,
@@ -101,9 +106,14 @@ export const appearanceEditorModel = ({
   }
 }
 
-/** How a refusal names an appearance property: its slider's label, or the key without one. */
-export const appearanceLabel = (key: keyof Appearance): string =>
-  APPEARANCE_CONTROLS.find((control) => control.key === key)?.label.toLowerCase() ?? key
+/** How a refusal names a setting: "mismatch marker size", "only under", "dimOthers". */
+export const appearanceLabel = (setting: AppearanceSetting): string => {
+  const marker = markerSettingOf(setting)
+  if (marker !== null) return `${marker.kind} marker ${MARKER_LABELS[marker.key].toLowerCase()}`
+  return setting === 'unpaintedLimit' || setting === 'otherOpacity'
+    ? kindSliderLabel(setting).toLowerCase()
+    : setting
+}
 
 /** One change to save: what it touches, how a refusal names it, and the patch over stored values. */
 export interface AppearanceChange {
@@ -117,11 +127,14 @@ export interface AppearanceChange {
 /** Where an appearance editor keeps what it changes. */
 export interface AppearanceStore {
   /** Show a dragged value without saving it. */
-  readonly preview: <K extends keyof Appearance>(key: K, value: Appearance[K]) => void
+  readonly preview: <Setting extends AppearanceSetting>(
+    setting: Setting,
+    value: AppearanceSettingValue<Setting>,
+  ) => void
   /** Save the value a drag ended on, labelled for a refusal. */
-  readonly commitPreview: <K extends keyof Appearance>(
-    key: K,
-    value: Appearance[K],
+  readonly commitPreview: <Setting extends AppearanceSetting>(
+    setting: Setting,
+    value: AppearanceSettingValue<Setting>,
     label: string,
   ) => void
   readonly commit: (change: AppearanceChange) => void
@@ -146,30 +159,44 @@ export const handleAppearanceIntent = (
       store.picker?.(intent.open)
       break
     case 'preview-number':
-      store.preview(intent.key, intent.value)
-      break
     case 'preview-colour':
       store.preview(intent.key, intent.value)
       break
+    case 'preview-marker':
+      store.preview(markerSetting(intent.kind, intent.key), intent.value)
+      break
     case 'commit-number':
+    case 'commit-colour':
       store.commitPreview(intent.key, intent.value, appearanceLabel(intent.key))
       break
-    case 'commit-colour':
-      store.commitPreview(intent.key, intent.value, intent.key)
+    case 'commit-marker': {
+      const setting = markerSetting(intent.kind, intent.key)
+      store.commitPreview(setting, intent.value, appearanceLabel(setting))
       break
+    }
     case 'set-boolean':
     case 'set-colour': {
       const { key, value } = intent
       store.commit({ properties: [key], label: key, patch: () => ({ [key]: value }) })
       break
     }
+    case 'set-marker': {
+      const setting = markerSetting(intent.kind, intent.key)
+      const { value } = intent
+      store.commit({
+        properties: [setting],
+        label: appearanceLabel(setting),
+        patch: (base) => withSetting(base, setting, value),
+      })
+      break
+    }
     case 'pixel-preset': {
       const preset = PIXEL_STYLE_PRESETS.find((candidate) => candidate.id === intent.id)
       if (preset === undefined) break
       store.commit({
-        properties: GROUP_FIELDS.pixels,
+        properties: ['templateMarker'],
         label: 'pixel style',
-        patch: () => pixelStylePresetPatch(preset),
+        patch: (base) => ({ templateMarker: withPixelStylePreset(base.templateMarker, preset) }),
       })
       break
     }
@@ -237,11 +264,11 @@ export const toggleSurfaceAppearance = (surface: TemplateSurface, key: Appearanc
   commitSurfaceAppearance(surface, { ...values, [key]: !values[key] })
 }
 
-/** Change some of a canvas's defaults, for shortcuts. */
-export const patchSurfaceAppearance = (
+/** Change a canvas's defaults from their current values, for shortcuts. */
+export const updateSurfaceAppearance = (
   surface: TemplateSurface,
-  patch: Partial<Appearance>,
-): void => commitSurfaceAppearance(surface, { ...getSurfaceAppearance(surface), ...patch })
+  update: (current: Appearance) => Appearance,
+): void => commitSurfaceAppearance(surface, update(getSurfaceAppearance(surface)))
 
 /**
  * A canvas's defaults as a store. Committed changes notify state listeners, which redraw; a
@@ -250,11 +277,12 @@ export const patchSurfaceAppearance = (
 export const surfaceAppearanceStore = (surface: TemplateSurface): AppearanceStore => {
   const commit = (next: Appearance): void => commitSurfaceAppearance(surface, next)
   return {
-    preview: (key, value) => {
-      previewSurfaceAppearance(surface, { ...getSurfaceAppearance(surface), [key]: value })
+    preview: (setting, value) => {
+      previewSurfaceAppearance(surface, withSetting(getSurfaceAppearance(surface), setting, value))
       redraw()
     },
-    commitPreview: (key, value) => commit({ ...getSurfaceAppearance(surface), [key]: value }),
+    commitPreview: (setting, value) =>
+      commit(withSetting(getSurfaceAppearance(surface), setting, value)),
     commit: ({ patch }) => {
       const values = getSurfaceAppearance(surface)
       commit({ ...values, ...patch(values) })

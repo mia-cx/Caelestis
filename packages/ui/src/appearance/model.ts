@@ -1,26 +1,21 @@
-export type AppearanceNumberKey =
-  | 'size'
-  | 'radius'
-  | 'translateX'
-  | 'translateY'
-  | 'rotation'
-  | 'opacity'
-  | 'contrastOutlineSize'
-  | 'unpaintedLimit'
-  | 'markerSize'
-  | 'markerThickness'
-  | 'selectedMarkerSize'
-  | 'selectedMarkerThickness'
-  | 'otherOpacity'
+import type { Appearance, MarkerKind, MarkerStyle } from './values.js'
+
+/** A number that stays with one kind: the mismatch marker's unpainted limit and fade. */
+export type AppearanceNumberKey = 'unpaintedLimit' | 'otherOpacity'
 
 export type AppearanceBooleanKey =
-  | 'contrastOutline'
   | 'markMismatch'
   | 'markUnpainted'
   | 'markSelectedColour'
+  | 'markOverflow'
   | 'dimOthers'
 
-export type AppearanceColourKey = 'markerColour' | 'selectedMarkerColour' | 'otherColour'
+export type AppearanceColourKey = 'otherColour'
+
+/** A marker style control that a slider edits. */
+export type MarkerNumberKey = {
+  [Key in keyof MarkerStyle]: MarkerStyle[Key] extends number ? Key : never
+}[keyof MarkerStyle]
 
 export type AppearanceGroupKey = 'pixels' | 'markers' | 'colours'
 
@@ -29,43 +24,31 @@ export interface AppearanceGroupModel {
   readonly locked?: boolean
 }
 
-export interface AppearanceValuesModel {
-  readonly size: number
-  readonly radius: number
-  readonly translateX: number
-  readonly translateY: number
-  readonly rotation: number
-  readonly opacity: number
-  readonly contrastOutline: boolean
-  readonly contrastOutlineSize: number
-  readonly markMismatch: boolean
-  readonly markUnpainted: boolean
-  readonly unpaintedLimit: number
-  readonly markerColour: string
-  readonly markerSize: number
-  readonly markerThickness: number
-  readonly markSelectedColour: boolean
-  readonly selectedMarkerColour: string
-  readonly selectedMarkerSize: number
-  readonly selectedMarkerThickness: number
-  readonly dimOthers: boolean
-  readonly otherOpacity: number
-  readonly otherColour: string | null
-}
+export type AppearanceValuesModel = Omit<Appearance, 'hiddenColours'>
 
-export interface AppearanceSliderModel {
-  readonly key: AppearanceNumberKey
-  /** Pixel sliders list in model order; marker sliders sit under the switch they refine. */
-  readonly group: 'pixels' | 'markers'
+/** One slider: a control of one kind's marker style, or a setting that stays with one kind. */
+export type AppearanceSliderModel = (
+  | { readonly kind: MarkerKind; readonly key: MarkerNumberKey }
+  | { readonly kind?: undefined; readonly key: AppearanceNumberKey }
+) & {
   readonly label: string
   readonly value: number
   readonly defaultValue: number
   readonly min: number
   readonly max: number
   readonly step: number
-  readonly format: 'percent' | 'degrees' | 'pixels' | 'decimal-pixels'
+  readonly format: 'percent' | 'degrees' | 'pixels' | 'decimal-pixels' | 'count'
   readonly disabled?: boolean
 }
+
+/** One control of one kind's marker style, with a value of that control's type. */
+export type MarkerValue = {
+  [Key in keyof MarkerStyle]: {
+    readonly kind: MarkerKind
+    readonly key: Key
+    readonly value: MarkerStyle[Key]
+  }
+}[keyof MarkerStyle]
 
 export interface AppearancePresetModel {
   readonly id: string
@@ -104,6 +87,12 @@ export type AppearanceEditorIntent =
   | { readonly type: 'layout'; readonly settled?: boolean }
   /** A colour picker opened or closed; hosts hold rebuilds while one is open. */
   | { readonly type: 'picker'; readonly open: boolean }
+  /** A slider or colour picker moving; nothing is saved yet. */
+  | ({ readonly type: 'preview-marker' } & MarkerValue)
+  /** The value a slider or colour picker settled on. */
+  | ({ readonly type: 'commit-marker' } & MarkerValue)
+  /** A switch or choice, saved at once. */
+  | ({ readonly type: 'set-marker' } & MarkerValue)
   | {
       readonly type: 'preview-number'
       readonly key: AppearanceNumberKey

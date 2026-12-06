@@ -1,56 +1,79 @@
 import { PALETTE_SIZE, TRANSPARENT_INDEX, WPLACE_PALETTE } from '@caelestis/shared'
-import type { AppearanceNumberKey, AppearancePresetModel, AppearanceSliderModel } from './model.js'
+import type {
+  AppearanceNumberKey,
+  AppearancePresetModel,
+  AppearanceSliderModel,
+  MarkerNumberKey,
+} from './model.js'
+
+/** Every kind of marker Caelestis draws, in the order Appearance lists them (docs/marker-styles.md). */
+export const MARKER_KINDS = ['template', 'mismatch', 'target', 'overflow'] as const
+export type MarkerKind = (typeof MARKER_KINDS)[number]
+
+export type MarkerShape = 'polygon' | 'cross' | 'star'
 
 /**
- * How one overlay is drawn.
+ * How one kind of marker looks. Every kind takes the same style; docs/marker-styles.md lists the
+ * controls and their order.
  *
- * Every pixel is a square, and the controls deform it. There is no shape *mode*, because a mode list
- * is just a handful of frozen points in this space with worse names — "Dot" is a full-radius stamp
- * at a small size, and "Corner" is a rotated stamp translated into a corner and clipped.
+ * Lengths are in canvas pixels while `scaleWithZoom` is on, so the marker grows as the map zooms
+ * in, and in CSS pixels while it is off, so it stays one size at any zoom.
  *
- * Each stamp is clipped to its own cell, so translating or rotating past the edge cuts the stamp off
- * rather than bleeding into the neighbouring pixel. That clipping is what makes partial corners and
- * wedges reachable at all.
- *
- * Order matters: **translate, then rotate**, both about the cell's centre. The offset is therefore
- * measured along the stamp's own axes, so rotating a translated stamp swings it around rather than
- * sliding it sideways.
- *
- * None of this costs per-pixel CPU work. The fragment shader evaluates the stamp in cell space at
- * draw time, so the shape is independent of the pixel grid it sits on.
+ * The template marker deforms a square per pixel: offset, then rotate, both about the cell's
+ * centre, so rotating an offset stamp swings it around rather than sliding it sideways. Each stamp
+ * is clipped to its own cell, so a stamp past 100% is *cropped* rather than drawn larger, and the
+ * crop is the shape: a square turned 45° only reaches the corners past √2, and 200% covers the cell
+ * from any angle, which is what makes clean half-cell triangles and corner wedges reachable.
  */
-
-export interface Appearance {
-  /**
-   * Stamp size as a fraction of the cell, 0..2.
-   *
-   * Above 1 is deliberate and useful rather than a mistake to clamp away. The stamp is clipped to
-   * its cell, so an oversized one is not bigger — it is *cropped*, and the crop is the shape. A
-   * square rotated 45 degrees only reaches the cell's corners once its side passes √2, so filling a
-   * corner cleanly is impossible at 100% no matter where it is translated: the diagonal always cuts
-   * short and leaves a notch. 2 covers the cell from any angle, which makes clean half-cell
-   * triangles and corner wedges reachable.
-   */
-  readonly size: number
-  /** Corner rounding as a fraction of half the stamp: 0 is a square, 1 is a circle. */
-  readonly radius: number
-  /** Offset in cell widths, -1..1, applied before rotation. */
-  readonly translateX: number
-  readonly translateY: number
-  /** Rotation of each stamp in degrees. 45 turns squares into diamonds. */
+export interface MarkerStyle {
+  readonly shape: MarkerShape
+  /** Polygon corners, 3..12. */
+  readonly sides: number
+  /** Star points, 4..12. */
+  readonly points: number
+  /** A star's inner radius as a fraction of its outer one. */
+  readonly innerRadius: number
+  /** A cross's arm width as a fraction of its size, so it keeps its weight as the size changes. */
+  readonly thickness: number
+  readonly width: number
+  /** Equal to `width` unless `splitSize` is on. */
+  readonly height: number
+  readonly splitSize: boolean
+  /** Corner rounding as a fraction of half the shape: 0 is sharp, 1 is fully round. */
+  readonly rounding: number
+  /** Degrees. 45 turns a square into a diamond. */
   readonly rotation: number
+  /** Applied before rotation, in the same unit as the size. */
+  readonly offsetX: number
+  readonly offsetY: number
   readonly opacity: number
-  /** Whether template pixels receive a contrasting silhouette below Wplace's painted art. */
-  readonly contrastOutline: boolean
-  /** Underlay-outline thickness scale, mapped to a fraction of each canvas pixel. */
-  readonly contrastOutlineSize: number
+  readonly scaleWithZoom: boolean
+  /** A contrasting silhouette below Wplace's painted art. */
+  readonly outline: boolean
+  /** Outline scale, mapped to a fraction of each canvas pixel. */
+  readonly outlineThickness: number
+  /**
+   * `#rrggbb`. Not a palette colour: a marker must never read as a pixel. The template marker
+   * ignores it and draws each pixel in its template colour.
+   */
+  readonly colour: string
+}
+
+/** The appearance field that holds one kind's style. */
+export type MarkerField = `${MarkerKind}Marker`
+
+export const markerField = <Kind extends MarkerKind>(kind: Kind): `${Kind}Marker` => `${kind}Marker`
+
+/** How one overlay is drawn: a style per marker kind, and the settings that stay with one kind. */
+export interface Appearance {
+  readonly templateMarker: MarkerStyle
+  readonly mismatchMarker: MarkerStyle
+  readonly targetMarker: MarkerStyle
+  readonly overflowMarker: MarkerStyle
   /** Palette indices hidden for this overlay specifically. */
   readonly hiddenColours: readonly number[]
   /**
    * Mark every pixel the canvas disagrees with.
-   *
-   * Not called "enhance", which is what the scripts this borrows from call it and which says nothing
-   * about what it does. It marks; the thing it draws is a marker.
    *
    * Only pixels this overlay is actually drawing can disagree: a filtered colour is one the user has
    * said to stop showing, and the wildcard index asserts no colour at all, so neither can be wrong.
@@ -67,39 +90,26 @@ export interface Appearance {
   /**
    * How much of a template may still be unpainted before the above stops applying.
    *
-   * A fraction of the pixels the template asserts a colour for, and the reason the switch above is
-   * usable at all. Turning it on over a template nobody has started is a marker on every pixel of it,
-   * which is a solid wall of crosshairs that says nothing — the answer is already visible, in that
-   * none of it is built. The same switch on a template with eleven pixels left is exactly the map of
-   * what is left to do.
-   *
-   * So the switch means "mark the remainder once there is little enough of it to be a to-do list",
-   * and this is where little enough falls.
+   * A fraction of the pixels the template asserts a colour for. Turning the switch on over a template
+   * nobody has started is a marker on every pixel of it, which says nothing; the same switch on a
+   * template with eleven pixels left is exactly the map of what is left to do. So the switch means
+   * "mark the remainder once there is little enough of it to be a to-do list", and this is where
+   * little enough falls.
    */
   readonly unpaintedLimit: number
-  /** The crosshair's colour, as hex. Not a palette colour: a marker must never read as a pixel. */
-  readonly markerColour: string
-  /** Its size in CSS pixels — the same size at every zoom, so this is the whole of it. */
-  readonly markerSize: number
-  /** Its line width in CSS pixels, the same at every zoom. */
-  readonly markerThickness: number
-  /** Mark every overlay pixel that asks for Wplace's currently selected paint colour. */
+  /** Mark every overlay pixel that asks for Wplace's currently selected paint colour: the target marker. */
   readonly markSelectedColour: boolean
-  /** The selected-colour crosshair's colour, kept separate from mismatch magenta. */
-  readonly selectedMarkerColour: string
-  /** Selected-colour crosshair size in CSS pixels. */
-  readonly selectedMarkerSize: number
-  /** Selected-colour crosshair line width in CSS pixels. */
-  readonly selectedMarkerThickness: number
+  /** Mark drafts outside every template or on pixels that are already correct, while painting. */
+  readonly markOverflow: boolean
   /**
-   * Whether markers you cannot act on right now are drawn differently from the ones you can.
+   * Whether mismatch markers you cannot act on right now are drawn differently from the ones you can.
    *
    * A switch of its own rather than a value that happens to mean "off", so it can be switched off
    * while keeping the fade and colour it uses.
    */
   readonly dimOthers: boolean
   /**
-   * How strongly to fade a marker whose colour is not the one in your hand, 0..1.
+   * How strongly to fade a mismatch marker whose colour is not the one in your hand, 0..1.
    *
    * Only means anything while follow-the-selection is on, which is the state where "could I fix
    * this right now" has an answer.
@@ -123,30 +133,53 @@ export interface Appearance {
  */
 export const UNPAINTED_LIMIT_MAX = 0.2
 
-export const DEFAULT_APPEARANCE: Appearance = {
-  size: 0.6,
-  radius: 0,
-  translateX: 0,
-  translateY: 0,
+/** A "+" 12 CSS pixels across with 2px arms, the same size at every zoom. */
+const POINT_MARKER: MarkerStyle = {
+  shape: 'cross',
+  sides: 4,
+  points: 5,
+  innerRadius: 0.5,
+  thickness: 2 / 12,
+  width: 12,
+  height: 12,
+  splitSize: false,
+  rounding: 0,
   rotation: 0,
-  opacity: 0.85,
-  contrastOutline: true,
-  contrastOutlineSize: 0.4,
+  offsetX: 0,
+  offsetY: 0,
+  opacity: 1,
+  scaleWithZoom: false,
+  outline: false,
+  outlineThickness: 0.4,
+  colour: '#ff00ff',
+}
+
+export const DEFAULT_APPEARANCE: Appearance = {
+  templateMarker: {
+    ...POINT_MARKER,
+    shape: 'polygon',
+    thickness: 0.2,
+    width: 0.6,
+    height: 0.6,
+    opacity: 0.85,
+    scaleWithZoom: true,
+    outline: true,
+    colour: '#ffffff',
+  },
+  // Magenta, deliberately not a palette colour: nothing wplace can paint should be mistaken for a
+  // marker.
+  mismatchMarker: POINT_MARKER,
+  // Cyan stays distinct from both mismatch magenta and the paint palette in grayscale by shape and
+  // placement, while remaining easy to find against Wplace's pale and dark map regions.
+  targetMarker: { ...POINT_MARKER, colour: '#00e5ff' },
+  // An "x", so a wasted draft never reads as a "+" asking for paint.
+  overflowMarker: { ...POINT_MARKER, rotation: 45, colour: '#ff3b30' },
   hiddenColours: [],
   markMismatch: false,
   markUnpainted: false,
   unpaintedLimit: 0.05,
-  // Magenta, deliberately not a palette colour: nothing wplace can paint should be mistaken for a
-  // marker.
-  markerColour: '#ff00ff',
-  markerSize: 12,
-  markerThickness: 2,
   markSelectedColour: false,
-  // Cyan stays distinct from both mismatch magenta and the paint palette in grayscale by shape and
-  // placement, while remaining easy to find against Wplace's pale and dark map regions.
-  selectedMarkerColour: '#00e5ff',
-  selectedMarkerSize: 12,
-  selectedMarkerThickness: 2,
+  markOverflow: true,
   dimOthers: true,
   // Other colours' markers stay at full strength in a second colour, so they read as "not this
   // pass" without disappearing on dense artwork.
@@ -154,98 +187,144 @@ export const DEFAULT_APPEARANCE: Appearance = {
   otherColour: '#ffff00',
 }
 
+/** One editable value: a setting that stays with one kind, or one control of one kind's style. */
+export type AppearanceSetting =
+  | Exclude<keyof Appearance, MarkerField>
+  | `${MarkerKind}.${keyof MarkerStyle}`
+
+export type AppearanceSettingValue<Setting extends AppearanceSetting> =
+  Setting extends `${MarkerKind}.${infer Key extends keyof MarkerStyle}`
+    ? MarkerStyle[Key]
+    : Setting extends keyof Appearance
+      ? Appearance[Setting]
+      : never
+
+/** The setting for one control of one kind's style: `template.width`. */
+export const markerSetting = <Key extends keyof MarkerStyle>(
+  kind: MarkerKind,
+  key: Key,
+): `${MarkerKind}.${Key}` => `${kind}.${key}`
+
+/** The kind and control a marker setting names, or null for a setting that stays with one kind. */
+export const markerSettingOf = (
+  setting: AppearanceSetting,
+): { readonly kind: MarkerKind; readonly key: keyof MarkerStyle } | null => {
+  const [kind, key] = setting.split('.')
+  return key === undefined ? null : { kind: kind as MarkerKind, key: key as keyof MarkerStyle }
+}
+
+/** `style` with one control changed. An unsplit size keeps its height equal to its width. */
+export const withMarkerValue = <Key extends keyof MarkerStyle>(
+  style: MarkerStyle,
+  key: Key,
+  value: MarkerStyle[Key],
+): MarkerStyle => {
+  const next = { ...style, [key]: value }
+  return next.splitSize ? next : { ...next, height: next.width }
+}
+
+export const settingValue = <Setting extends AppearanceSetting>(
+  appearance: Appearance,
+  setting: Setting,
+): AppearanceSettingValue<Setting> => {
+  const marker = markerSettingOf(setting)
+  const value =
+    marker === null
+      ? appearance[setting as keyof Appearance]
+      : appearance[markerField(marker.kind)][marker.key]
+  return value as AppearanceSettingValue<Setting>
+}
+
+export const withSetting = <Setting extends AppearanceSetting>(
+  appearance: Appearance,
+  setting: Setting,
+  value: AppearanceSettingValue<Setting>,
+): Appearance => {
+  const marker = markerSettingOf(setting)
+  if (marker === null) return { ...appearance, [setting]: value }
+  const field = markerField(marker.kind)
+  return {
+    ...appearance,
+    [field]: withMarkerValue(
+      appearance[field],
+      marker.key,
+      value as MarkerStyle[typeof marker.key],
+    ),
+  }
+}
+
 export type PixelStylePresetId = 'small' | 'full' | 'corner' | 'diamond'
 export type PixelStyle = Pick<
-  Appearance,
-  'size' | 'radius' | 'translateX' | 'translateY' | 'rotation' | 'opacity'
+  MarkerStyle,
+  'width' | 'rounding' | 'offsetX' | 'offsetY' | 'rotation' | 'opacity'
 >
 
 /**
- * Wplace's three pixel-style shortcuts and Caelestis's diamond, expressed through the deformable
- * stamp controls.
+ * Wplace's three pixel-style shortcuts and Caelestis's diamond, expressed through the template
+ * marker's controls.
  *
- * They are shortcuts rather than modes: choosing one fills the six sliders and sets the contrast
- * outline, and moving any slider afterward simply leaves the preset. This keeps every shape
- * editable instead of hiding behaviour behind a lasting enum. Stamps that leave most of their cell
- * open (small, diamond) get the outline; stamps that cover it (full, corner) need none.
+ * They are shortcuts rather than modes: choosing one fills the sliders and sets the contrast
+ * outline, and moving any slider afterward simply leaves the preset. Stamps that leave most of
+ * their cell open (small, diamond) get the outline; stamps that cover it (full, corner) need none.
  */
 export const PIXEL_STYLE_PRESETS: ReadonlyArray<{
   readonly id: PixelStylePresetId
   readonly label: string
   readonly values: PixelStyle
-  readonly contrastOutline: boolean
+  readonly outline: boolean
 }> = [
   {
     id: 'small',
     label: 'Small pixel',
-    values: {
-      size: 0.6,
-      radius: 0,
-      translateX: 0,
-      translateY: 0,
-      rotation: 0,
-      opacity: 1,
-    },
-    contrastOutline: true,
+    values: { width: 0.6, rounding: 0, offsetX: 0, offsetY: 0, rotation: 0, opacity: 1 },
+    outline: true,
   },
   {
     id: 'full',
     label: 'Full pixel',
-    values: {
-      size: 1,
-      radius: 0,
-      translateX: 0,
-      translateY: 0,
-      rotation: 0,
-      opacity: 0.6,
-    },
-    contrastOutline: false,
+    values: { width: 1, rounding: 0, offsetX: 0, offsetY: 0, rotation: 0, opacity: 0.6 },
+    outline: false,
   },
   {
     id: 'corner',
     label: 'Corner',
-    values: {
-      size: 1.5,
-      radius: 0,
-      translateX: -0.75,
-      translateY: 0,
-      rotation: 45,
-      opacity: 1,
-    },
-    contrastOutline: false,
+    values: { width: 1.5, rounding: 0, offsetX: -0.75, offsetY: 0, rotation: 45, opacity: 1 },
+    outline: false,
   },
   {
     id: 'diamond',
     label: 'Diamond',
-    values: {
-      size: 0.45,
-      radius: 0.5,
-      translateX: 0,
-      translateY: 0,
-      rotation: 45,
-      opacity: 1,
-    },
-    contrastOutline: true,
+    values: { width: 0.45, rounding: 0.5, offsetX: 0, offsetY: 0, rotation: 45, opacity: 1 },
+    outline: true,
   },
 ]
 
-/** What choosing a preset sets: its six stamp values and its contrast outline. */
-export const pixelStylePresetPatch = (
+/** The template marker a preset makes of `style`: a square of the preset's values and outline. */
+export const withPixelStylePreset = (
+  style: MarkerStyle,
   preset: (typeof PIXEL_STYLE_PRESETS)[number],
-): PixelStyle & Pick<Appearance, 'contrastOutline'> => ({
+): MarkerStyle => ({
+  ...style,
   ...preset.values,
-  contrastOutline: preset.contrastOutline,
+  shape: 'polygon',
+  sides: 4,
+  height: preset.values.width,
+  splitSize: false,
+  scaleWithZoom: true,
+  outline: preset.outline,
 })
 
-export const pixelStylePresetOf = (appearance: Appearance): PixelStylePresetId | null => {
+export const pixelStylePresetOf = (style: MarkerStyle): PixelStylePresetId | null => {
+  if (style.shape !== 'polygon' || style.sides !== 4 || style.splitSize || !style.scaleWithZoom)
+    return null
   for (const preset of PIXEL_STYLE_PRESETS) {
     if (
-      preset.values.size === appearance.size &&
-      preset.values.radius === appearance.radius &&
-      preset.values.translateX === appearance.translateX &&
-      preset.values.translateY === appearance.translateY &&
-      preset.values.rotation === appearance.rotation &&
-      preset.values.opacity === appearance.opacity
+      preset.values.width === style.width &&
+      preset.values.rounding === style.rounding &&
+      preset.values.offsetX === style.offsetX &&
+      preset.values.offsetY === style.offsetY &&
+      preset.values.rotation === style.rotation &&
+      preset.values.opacity === style.opacity
     ) {
       return preset.id
     }
@@ -253,160 +332,94 @@ export const pixelStylePresetOf = (appearance: Appearance): PixelStylePresetId |
   return null
 }
 
+/** What each marker control is called, in the editor and in a refusal. */
+export const MARKER_LABELS: Record<keyof MarkerStyle, string> = {
+  shape: 'Shape',
+  sides: 'Sides',
+  points: 'Points',
+  innerRadius: 'Inner radius',
+  thickness: 'Thickness',
+  width: 'Size',
+  height: 'Height',
+  splitSize: 'Split size',
+  rounding: 'Rounding',
+  rotation: 'Rotation',
+  offsetX: 'Offset X',
+  offsetY: 'Offset Y',
+  opacity: 'Opacity',
+  scaleWithZoom: 'Scale with zoom',
+  outline: 'Contrast outline',
+  outlineThickness: 'Outline thickness',
+  colour: 'Colour',
+}
+
+type SliderLimits = Pick<AppearanceSliderModel, 'min' | 'max' | 'step' | 'format'>
+
+/** Size and offset read in canvas pixels while a style scales with zoom, in CSS pixels otherwise. */
+const sizeLimits = ({ scaleWithZoom }: MarkerStyle): SliderLimits =>
+  scaleWithZoom
+    ? { min: 0.1, max: 2, step: 0.05, format: 'percent' }
+    : { min: 3, max: 33, step: 1, format: 'pixels' }
+
+// A full cell each way, not half. Half only reaches the cell's edge, which with an oversized stamp
+// is nowhere near the end of the useful range: sliding a 200% stamp a whole cell is what leaves a
+// thin band or clears the cell entirely, and both are shapes worth having.
+const offsetLimits = ({ scaleWithZoom }: MarkerStyle): SliderLimits =>
+  scaleWithZoom
+    ? { min: -1, max: 1, step: 0.05, format: 'percent' }
+    : { min: -16, max: 16, step: 1, format: 'pixels' }
+
+const MARKER_SLIDER_LIMITS: Record<MarkerNumberKey, (style: MarkerStyle) => SliderLimits> = {
+  width: sizeLimits,
+  height: sizeLimits,
+  offsetX: offsetLimits,
+  offsetY: offsetLimits,
+  sides: () => ({ min: 3, max: 12, step: 1, format: 'count' }),
+  points: () => ({ min: 4, max: 12, step: 1, format: 'count' }),
+  innerRadius: () => ({ min: 0.1, max: 0.9, step: 0.05, format: 'percent' }),
+  thickness: () => ({ min: 0.05, max: 1, step: 0.01, format: 'percent' }),
+  rounding: () => ({ min: 0, max: 1, step: 0.05, format: 'percent' }),
+  rotation: () => ({ min: 0, max: 90, step: 1, format: 'degrees' }),
+  opacity: () => ({ min: 0.05, max: 1, step: 0.05, format: 'percent' }),
+  outlineThickness: () => ({ min: 0.25, max: 2, step: 0.05, format: 'decimal-pixels' }),
+}
+
 /**
- * Every appearance slider: its group, limits and readout. Pixel sliders show in this order; the
- * appearance editor places the marker sliders under the switches they depend on.
+ * The controls each kind's renderer draws today, so the editor never offers one that does nothing.
+ * Shapes, split size and scale with zoom join when one shape renderer draws every kind.
  */
-export const APPEARANCE_CONTROLS: ReadonlyArray<{
-  key: AppearanceNumberKey
-  group: 'pixels' | 'markers'
-  label: string
-  min: number
-  max: number
-  step: number
-  format: AppearanceSliderModel['format']
-}> = [
-  {
-    key: 'size',
-    group: 'pixels',
-    label: 'Size',
-    min: 0.1,
-    // Past 1 the stamp is cropped by its own cell rather than drawn larger, which is what makes a
-    // filled corner or a clean half-cell triangle possible at all.
-    max: 2,
-    step: 0.05,
-    format: 'percent',
-  },
-  {
-    key: 'radius',
-    group: 'pixels',
-    label: 'Rounding',
-    min: 0,
-    max: 1,
-    step: 0.05,
-    format: 'percent',
-  },
-  {
-    key: 'translateX',
-    group: 'pixels',
-    // A full cell each way, not half. Half only reaches the cell's edge, which with an oversized
-    // stamp is nowhere near the end of the useful range — sliding a 200% stamp a whole cell is what
-    // leaves a thin band or clears the cell entirely, and both are shapes worth having.
-    label: 'Offset X',
-    min: -1,
-    max: 1,
-    step: 0.05,
-    format: 'percent',
-  },
-  {
-    key: 'translateY',
-    group: 'pixels',
-    label: 'Offset Y',
-    min: -1,
-    max: 1,
-    step: 0.05,
-    format: 'percent',
-  },
-  {
-    key: 'rotation',
-    group: 'pixels',
-    label: 'Rotation',
-    min: 0,
-    max: 90,
-    step: 1,
-    format: 'degrees',
-  },
-  {
-    key: 'opacity',
-    group: 'pixels',
-    label: 'Opacity',
-    min: 0.05,
-    max: 1,
-    step: 0.05,
-    format: 'percent',
-  },
-  {
-    key: 'contrastOutlineSize',
-    group: 'pixels',
-    label: 'Outline thickness',
-    min: 0.25,
-    max: 2,
-    step: 0.05,
-    format: 'decimal-pixels',
-  },
-  {
-    key: 'markerSize',
-    group: 'markers',
-    label: 'Size',
-    min: 3,
-    max: 33,
-    step: 1,
-    format: 'pixels',
-  },
-  {
-    key: 'markerThickness',
-    group: 'markers',
-    label: 'Thickness',
-    min: 1,
-    max: 8,
-    step: 1,
-    format: 'pixels',
-  },
-  {
-    key: 'unpaintedLimit',
-    group: 'markers',
+export const MARKER_SLIDERS: Record<MarkerKind, readonly MarkerNumberKey[]> = {
+  template: ['width', 'rounding', 'rotation', 'offsetX', 'offsetY', 'opacity', 'outlineThickness'],
+  mismatch: ['width', 'thickness'],
+  target: ['width', 'thickness'],
+  overflow: [],
+}
+
+/** The settings that stay with the mismatch marker. */
+const KIND_SLIDER_LIMITS: Record<AppearanceNumberKey, SliderLimits & { readonly label: string }> = {
+  unpaintedLimit: {
     label: 'Only under',
     min: 0,
     max: UNPAINTED_LIMIT_MAX,
     step: 0.005,
     format: 'percent',
   },
-  {
-    key: 'otherOpacity',
-    group: 'markers',
-    label: 'Faded to',
-    min: 0.05,
-    max: 1,
-    step: 0.05,
-    format: 'percent',
-  },
-  {
-    key: 'selectedMarkerSize',
-    group: 'markers',
-    label: 'Size',
-    min: 3,
-    max: 33,
-    step: 1,
-    format: 'pixels',
-  },
-  {
-    key: 'selectedMarkerThickness',
-    group: 'markers',
-    label: 'Thickness',
-    min: 1,
-    max: 8,
-    step: 1,
-    format: 'pixels',
-  },
-]
+  otherOpacity: { label: 'Faded to', min: 0.05, max: 1, step: 0.05, format: 'percent' },
+}
 
-/** A slider is inert while the switch it refines is off, or while the whole editor is. */
-const sliderDisabled = (key: AppearanceNumberKey, values: Appearance): boolean => {
-  switch (key) {
-    case 'contrastOutlineSize':
-      return !values.contrastOutline
-    case 'markerSize':
-    case 'markerThickness':
-      return !values.markMismatch
-    case 'unpaintedLimit':
-      return !values.markMismatch || !values.markUnpainted
-    case 'otherOpacity':
-      return !values.markMismatch || !values.dimOthers
-    case 'selectedMarkerSize':
-    case 'selectedMarkerThickness':
-      return !values.markSelectedColour
-    default:
-      return false
+export const kindSliderLabel = (key: AppearanceNumberKey): string => KIND_SLIDER_LIMITS[key].label
+
+/** Whether a kind's markers are drawn at all, so its controls are live. */
+const markerOn = (kind: MarkerKind, values: Appearance): boolean => {
+  switch (kind) {
+    case 'template':
+      return true
+    case 'mismatch':
+      return values.markMismatch
+    case 'target':
+      return values.markSelectedColour
+    case 'overflow':
+      return values.markOverflow
   }
 }
 
@@ -415,19 +428,37 @@ export const appearanceSliders = (
   values: Appearance,
   defaults: Appearance,
   disabled = false,
-): AppearanceSliderModel[] =>
-  APPEARANCE_CONTROLS.map(({ key, group, label, min, max, step, format }) => ({
-    key,
-    group,
-    label,
-    value: values[key],
-    defaultValue: defaults[key],
-    min,
-    max,
-    step,
-    format,
-    ...(disabled || sliderDisabled(key, values) ? { disabled: true } : {}),
-  }))
+): AppearanceSliderModel[] => [
+  ...MARKER_KINDS.flatMap((kind) => {
+    const style = values[markerField(kind)]
+    const fallback = defaults[markerField(kind)]
+    const off = disabled || !markerOn(kind, values)
+    return MARKER_SLIDERS[kind].map(
+      (key): AppearanceSliderModel => ({
+        kind,
+        key,
+        label: MARKER_LABELS[key],
+        ...MARKER_SLIDER_LIMITS[key](style),
+        value: style[key],
+        defaultValue: fallback[key],
+        ...(off || (key === 'outlineThickness' && !style.outline) ? { disabled: true } : {}),
+      }),
+    )
+  }),
+  ...(['unpaintedLimit', 'otherOpacity'] as const).map(
+    (key): AppearanceSliderModel => ({
+      key,
+      ...KIND_SLIDER_LIMITS[key],
+      value: values[key],
+      defaultValue: defaults[key],
+      ...(disabled ||
+      !values.markMismatch ||
+      !(key === 'unpaintedLimit' ? values.markUnpainted : values.dimOthers)
+        ? { disabled: true }
+        : {}),
+    }),
+  ),
+]
 
 /** Named colour sets an overlay can show at once: all, free, premium, or the painter's own. */
 export type ColourPresetId = 'all' | 'free' | 'premium' | 'owned'
@@ -500,7 +531,7 @@ export const appearancePresets = (
   values: Appearance,
   owned: ReadonlySet<number> | null,
 ): { pixelPresets: AppearancePresetModel[]; colourPresets: AppearancePresetModel[] } => {
-  const activePixel = pixelStylePresetOf(values)
+  const activePixel = pixelStylePresetOf(values.templateMarker)
   const activeColour = activeColourPreset(values.hiddenColours, owned)
   return {
     pixelPresets: PIXEL_STYLE_PRESETS.map(({ id, label }) => ({

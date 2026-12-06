@@ -27,7 +27,7 @@ import { selectedColour } from '../wplace-paint.js'
 import { LAYER_IDS } from './layer-stack.js'
 import { markerDensityMemoryBytes, visibleListPoints, visibleSourceRect } from './marker-density.js'
 import { budgetMarkers, markerStyles } from './marker-frame.js'
-import { MarkerRenderer, type MarkerStyle } from './marker-renderer.js'
+import { type MarkerDrawStyle, MarkerRenderer } from './marker-renderer.js'
 import { worldRenderScene } from './render-scene.js'
 
 let worldMarkerRenderer: MarkerRenderer | null = null
@@ -68,7 +68,7 @@ const drawMarkers = (
   gl: WebGL2RenderingContext,
   tile: TileQuad,
   pixels: readonly MarkList[],
-  style: MarkerStyle,
+  style: MarkerDrawStyle,
   fade: number,
   sampleRate = 1,
 ): number => {
@@ -169,7 +169,7 @@ const drawVisible = (
   type Work = {
     tile: TileQuad
     marks: MarkList
-    style: MarkerStyle
+    style: MarkerDrawStyle
     fade: number
   }
   const selectedWork: Work[] = []

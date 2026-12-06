@@ -1,15 +1,22 @@
 import type { TemplateSurface } from '@caelestis/shared'
 import { onlySelectedColourFor } from '../settings.js'
-import { type Appearance, toRgbUnit } from '../templates/appearance.js'
+import { type Appearance, type MarkerStyle, toRgbUnit } from '../templates/appearance.js'
 import { type BatchableMarkerWork, batchMarkerWork, type MarkerBatch } from './marker-batching.js'
 import { markerSampleRate } from './marker-density.js'
-import type { MarkerStyle } from './marker-renderer.js'
+import type { MarkerDrawStyle } from './marker-renderer.js'
 
 /**
  * One frame of markers, the same way on the world map and an alliance artboard: how a template's
  * markers look, and how many of them the viewport budget draws. Hosts supply only where each batch
  * lands.
  */
+
+/** The "+" the marker renderer draws for a style: its size, arm width and colour in CSS pixels. */
+const crossOf = (style: MarkerStyle): Pick<MarkerDrawStyle, 'size' | 'thickness' | 'colour'> => ({
+  size: style.width,
+  thickness: style.thickness * style.width,
+  colour: toRgbUnit(style.colour),
+})
 
 /**
  * A template's two marker looks: its mismatches, and the remaining pixels of the colour selected
@@ -19,11 +26,9 @@ export const markerStyles = (
   appearance: Appearance,
   surface: TemplateSurface,
   selected: number | null,
-): { readonly mismatch: MarkerStyle; readonly selected: MarkerStyle } => ({
+): { readonly mismatch: MarkerDrawStyle; readonly selected: MarkerDrawStyle } => ({
   mismatch: {
-    size: appearance.markerSize,
-    thickness: appearance.markerThickness,
-    colour: toRgbUnit(appearance.markerColour),
+    ...crossOf(appearance.mismatchMarker),
     // One switch above both: off means every marker is drawn the same, and the fade and the second
     // colour keep their values for whenever it goes back on.
     otherColour:
@@ -34,9 +39,7 @@ export const markerStyles = (
     selected: onlySelectedColourFor(surface) && selected !== null ? selected : -1,
   },
   selected: {
-    size: appearance.selectedMarkerSize,
-    thickness: appearance.selectedMarkerThickness,
-    colour: toRgbUnit(appearance.selectedMarkerColour),
+    ...crossOf(appearance.targetMarker),
     otherColour: null,
     otherOpacity: 1,
     selected: -1,

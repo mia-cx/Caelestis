@@ -117,14 +117,15 @@ const stamps = new Map<string, ImageBitmap>()
 
 function stamp(cs: number, appearance: Appearance, colour: string, grow: number) {
   const ratio = globalThis.devicePixelRatio || 1
+  const style = appearance.templateMarker
   const look = [
     cs,
     ratio,
-    appearance.size,
-    appearance.radius,
-    appearance.rotation,
-    appearance.translateX,
-    appearance.translateY,
+    style.width,
+    style.rounding,
+    style.rotation,
+    style.offsetX,
+    style.offsetY,
   ].join()
   const key = `${look} ${colour} ${grow}`
   const cached = stamps.get(key)
@@ -149,16 +150,16 @@ function stamp(cs: number, appearance: Appearance, colour: string, grow: number)
   if (ctx) {
     ctx.scale(ratio, ratio)
     ctx.translate(outer / 2, outer / 2)
-    const half = (appearance.size * cs) / 2
-    ctx.rotate((appearance.rotation * Math.PI) / 180)
-    ctx.translate(appearance.translateX * cs, appearance.translateY * cs)
+    const half = (style.width * cs) / 2
+    ctx.rotate((style.rotation * Math.PI) / 180)
+    ctx.translate(style.offsetX * cs, style.offsetY * cs)
     ctx.beginPath()
     ctx.roundRect(
       -half - grow,
       -half - grow,
       (half + grow) * 2,
       (half + grow) * 2,
-      appearance.radius * half + grow,
+      style.rounding * half + grow,
     )
     ctx.fillStyle = colour
     ctx.fill()
@@ -202,14 +203,14 @@ function drawOutline(ctx: Context2D, cells: readonly Cell[], layer: CellLayer) {
   ring.setTransform(ctx.getTransform())
   ring.clearRect(0, 0, width, height)
   const colour = layer.dark ? '#ffffff' : '#000000'
-  const grow = (layer.appearance.contrastOutlineSize / 8) * layer.cellSize
+  const grow = (layer.appearance.templateMarker.outlineThickness / 8) * layer.cellSize
   drawStamps(ring, cells, layer, () => colour, grow)
   ring.globalCompositeOperation = 'destination-out'
   drawStamps(ring, cells, layer, () => colour)
   ring.globalCompositeOperation = 'source-over'
   ctx.save()
   ctx.resetTransform()
-  ctx.globalAlpha = OUTLINE_ALPHA * layer.appearance.opacity
+  ctx.globalAlpha = OUTLINE_ALPHA * layer.appearance.templateMarker.opacity
   ctx.drawImage(outlineCanvas, 0, 0)
   ctx.restore()
 }
@@ -217,9 +218,10 @@ function drawOutline(ctx: Context2D, cells: readonly Cell[], layer: CellLayer) {
 /** Crosshairs `size` CSS pixels across, centred on each cell. */
 function drawMarkers(ctx: Context2D, cells: readonly Cell[], layer: CellLayer) {
   const { cellSize: cs, originX, originY, appearance } = layer
-  const arm = appearance.markerSize / 2
-  ctx.strokeStyle = appearance.markerColour
-  ctx.lineWidth = appearance.markerThickness
+  const { width, thickness, colour } = appearance.mismatchMarker
+  const arm = width / 2
+  ctx.strokeStyle = colour
+  ctx.lineWidth = thickness * width
   ctx.beginPath()
   // Far out, many markers land on the same spot; one crosshair per half its size says it all.
   // Spots follow the map rather than the screen, and cells are taken in a fixed order, so a strip
@@ -273,15 +275,16 @@ export function drawCells(ctx: Context2D, layer: CellLayer): void {
     : layer.cells
   const detailed = cs > FAST_STAMP_PIXELS
 
-  if (appearance.contrastOutline && detailed) drawOutline(ctx, shown, layer)
+  const style = appearance.templateMarker
+  if (style.outline && detailed) drawOutline(ctx, shown, layer)
 
   const whole = (cell: Cell) => [originX + cell.x * cs, originY + cell.y * cs, cs] as const
   fillSquares(ctx, layer.cells, (cell) => cell.painted, whole)
 
-  ctx.globalAlpha = appearance.opacity
+  ctx.globalAlpha = style.opacity
   if (detailed) drawStamps(ctx, shown, layer, (cell) => cell.colour)
   else {
-    const side = Math.max(1, Math.min(cs, Math.round(appearance.size * cs)))
+    const side = Math.max(1, Math.min(cs, Math.round(style.width * cs)))
     const inset = (cs - side) / 2
     fillSquares(
       ctx,

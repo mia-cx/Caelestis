@@ -55,13 +55,17 @@ interface RetainedTemplate {
 const sameNumbers = (left: readonly number[], right: readonly number[]): boolean =>
   left.length === right.length && left.every((value, index) => value === right[index])
 
+/** Field by field, one level into each marker style, since composing rebuilds them every frame. */
 const sameAppearance = (left: Appearance, right: Appearance): boolean =>
   left === right ||
   Object.entries(left).every(([key, value]) => {
-    const other = right[key as keyof Appearance]
-    return Array.isArray(value) && Array.isArray(other)
-      ? sameNumbers(value, other)
-      : value === other
+    const other: unknown = right[key as keyof Appearance]
+    if (Array.isArray(value) && Array.isArray(other)) return sameNumbers(value, other)
+    if (typeof value === 'object' && value !== null && typeof other === 'object' && other !== null)
+      return Object.entries(value).every(
+        ([field, one]) => one === (other as Record<string, unknown>)[field],
+      )
+    return value === other
   })
 
 const sameBytes = (left: Uint8Array, right: Uint8Array): boolean => {
@@ -216,7 +220,7 @@ export class RenderScene {
       const transitioned = this.appearances.advance(template.id, target, now, interactive)
       const outline = this.outlineFades.advance(
         template.id,
-        transitioned.appearance.contrastOutline ? 1 : 0,
+        transitioned.appearance.templateMarker.outline ? 1 : 0,
         now,
       )
       const palette =

@@ -1,7 +1,12 @@
-import type { Appearance } from '../templates/appearance.js'
+import {
+  type Appearance,
+  type AppearanceSetting,
+  type AppearanceSettingValue,
+  withSetting,
+} from '../templates/appearance.js'
 
-type DraftKey = keyof Appearance
-type DraftValue = Appearance[DraftKey]
+type DraftKey = AppearanceSetting
+type DraftValue = AppearanceSettingValue<AppearanceSetting>
 export type AppearanceUpdater = (base: Appearance) => Partial<Appearance>
 
 /**
@@ -20,11 +25,11 @@ class OverlayAppearanceState {
   readonly #intents = new Map<string, Map<string, Map<number, AppearanceUpdater>>>()
   #sequence = 0
 
-  draftFor<K extends DraftKey>(id: string, property: K): Appearance[K] | undefined {
-    return this.#drafts.get(id)?.get(property) as Appearance[K] | undefined
+  draftFor<K extends DraftKey>(id: string, property: K): AppearanceSettingValue<K> | undefined {
+    return this.#drafts.get(id)?.get(property) as AppearanceSettingValue<K> | undefined
   }
 
-  setDraft<K extends DraftKey>(id: string, property: K, value: Appearance[K]): void {
+  setDraft<K extends DraftKey>(id: string, property: K, value: AppearanceSettingValue<K>): void {
     const forTemplate = this.#drafts.get(id) ?? new Map<DraftKey, DraftValue>()
     forTemplate.set(property, value)
     this.#drafts.set(id, forTemplate)
@@ -59,7 +64,7 @@ class OverlayAppearanceState {
   drafted(id: string, stored: Appearance): Appearance {
     let appearance = this.current(id, stored)
     for (const [property, value] of this.#drafts.get(id) ?? []) {
-      appearance = { ...appearance, [property]: value }
+      appearance = withSetting(appearance, property, value)
     }
     return appearance
   }

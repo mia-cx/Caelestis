@@ -10,7 +10,7 @@ afterEach(async () => {
   document.body.replaceChildren()
 })
 
-/** Mounts the overlay editor with one Opacity slider in the pixels group. */
+/** Mounts the overlay editor with one template marker Opacity slider. */
 const render = async (pixelsOwned: boolean) => {
   const intents: AppearanceEditorIntent[] = []
   const model = {
@@ -18,8 +18,8 @@ const render = async (pixelsOwned: boolean) => {
     values: DEFAULT_APPEARANCE,
     sliders: [
       {
+        kind: 'template',
         key: 'opacity',
-        group: 'pixels',
         label: 'Opacity',
         value: 0.5,
         defaultValue: 1,
@@ -46,7 +46,7 @@ const render = async (pixelsOwned: boolean) => {
   await tick()
   const slider = target.querySelector('input[aria-label="Opacity"]') as HTMLInputElement
   const useDefaults = target.querySelector(
-    'input[aria-label="Use default pixels"]',
+    'input[aria-label="Use default template markers"]',
   ) as HTMLInputElement
   return { intents, slider, useDefaults }
 }
@@ -61,9 +61,9 @@ describe('appearance editor intent boundary', () => {
     slider.dispatchEvent(new Event('change', { bubbles: true }))
     slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
     expect(intents).toEqual([
-      { type: 'preview-number', key: 'opacity', value: 0.6 },
-      { type: 'preview-number', key: 'opacity', value: 0.7 },
-      { type: 'commit-number', key: 'opacity', value: 0.7 },
+      { type: 'preview-marker', kind: 'template', key: 'opacity', value: 0.6 },
+      { type: 'preview-marker', kind: 'template', key: 'opacity', value: 0.7 },
+      { type: 'commit-marker', kind: 'template', key: 'opacity', value: 0.7 },
     ])
   })
 

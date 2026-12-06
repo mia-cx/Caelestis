@@ -22,7 +22,12 @@ import {
   serverScopeKey,
   serverTemplateTreeKey,
 } from '../tree-keys.js'
-import { type Appearance, type AppearanceGroup, GROUP_FIELDS } from './appearance.js'
+import {
+  type Appearance,
+  type AppearanceGroup,
+  GROUP_FIELDS,
+  withTemplateOpacity,
+} from './appearance.js'
 import { validatePlacement } from './placement.js'
 import { nodeChainVisible, serverNodeParents, serverNodesRevision } from './server-nodes.js'
 import { cutPixels, type SparsePixels } from './sparse-pixels.js'
@@ -598,9 +603,10 @@ export const appearanceOf = (template: PlacedTemplate): Appearance => {
   const nativeOpacity =
     native?.status === 'linked' && native.opacityOverride === true ? native.opacity : undefined
   const sourceOpacity = template.origin === 'wplace' ? template.sourceOpacity : undefined
-  const inherited = sourceOpacity === undefined ? global : { ...global, opacity: sourceOpacity }
+  const inherited =
+    sourceOpacity === undefined ? global : withTemplateOpacity(global, sourceOpacity)
   if (own === null || template.owns.length === 0)
-    return nativeOpacity === undefined ? inherited : { ...inherited, opacity: nativeOpacity }
+    return nativeOpacity === undefined ? inherited : withTemplateOpacity(inherited, nativeOpacity)
 
   // Field by field, from whichever side owns that field's group: a template that has taken over its
   // markers still follows the global sliders for its shape.
@@ -608,8 +614,8 @@ export const appearanceOf = (template: PlacedTemplate): Appearance => {
   for (const group of template.owns) {
     for (const field of GROUP_FIELDS[group]) composed[field] = own[field]
   }
-  if (nativeOpacity !== undefined) composed.opacity = nativeOpacity
-  return composed as unknown as Appearance
+  const appearance = composed as unknown as Appearance
+  return nativeOpacity === undefined ? appearance : withTemplateOpacity(appearance, nativeOpacity)
 }
 
 /** Whether this template answers for itself on one group, or follows the defaults. */

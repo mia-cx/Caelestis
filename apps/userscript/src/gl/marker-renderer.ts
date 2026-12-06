@@ -79,7 +79,7 @@ const compile = (gl: WebGL2RenderingContext, type: number, source: string): WebG
   return shader
 }
 
-export interface MarkerStyle {
+export interface MarkerDrawStyle {
   /** CSS pixels. The renderer converts this to the current device scale. */
   readonly size: number
   readonly thickness: number
@@ -274,7 +274,7 @@ export class MarkerRenderer {
     return this.uniforms.get(name) ?? null
   }
 
-  private applyStyle(style: MarkerStyle, fade: number): void {
+  private applyStyle(style: MarkerDrawStyle, fade: number): void {
     const gl = this.gl
     const scale = deviceScale(gl)
     gl.uniform1f(this.uniform('u_size'), style.size * scale)
@@ -346,7 +346,7 @@ export class MarkerRenderer {
   draw(
     projection: MarkerProjection,
     lists: readonly MarkList[],
-    style: MarkerStyle,
+    style: MarkerDrawStyle,
     fade: number,
     sampleRate = 1,
   ): number {

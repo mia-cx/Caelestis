@@ -17,15 +17,12 @@ import { cycleFocusedColour, navigateFocusedSelectedColour } from './palette-nav
 import { getState, onlySelectedColourFor, setOnlySelectedColourFor, setState } from './settings.js'
 import { activeShortcutBindings, shortcutFor } from './shortcuts.js'
 import { isForwardedEvent, simulatedInputAllowed } from './simulated-input.js'
+import { type Appearance, withSetting, withTemplateOpacity } from './templates/appearance.js'
 import { ownsGroup } from './templates/catalog.js'
 import { isMoving } from './templates/move.js'
 import { focusedTemplate } from './templates/nearest.js'
-import {
-  setAppearance,
-  setLocalVisible,
-  toggleAppearanceBoolean,
-} from './templates/template-edits.js'
-import { patchSurfaceAppearance, toggleSurfaceAppearance } from './ui/appearance.js'
+import { setLocalVisible, updateAppearance } from './templates/template-edits.js'
+import { toggleSurfaceAppearance, updateSurfaceAppearance } from './ui/appearance.js'
 import { refreshOverlayMenu, toggleOverlayMenu } from './ui/overlay-menu.js'
 import { togglePanel } from './ui/panel.js'
 import { toggleShortcutHelp } from './ui/shortcut-help.js'
@@ -56,7 +53,7 @@ const toggleMarkerKind = (
 ): void => {
   const focused = focusedTemplate()
   if (focused !== null && ownsGroup(focused, 'markers')) {
-    void toggleAppearanceBoolean(focused.id, property)
+    void updateAppearance(focused.id, (current) => ({ ...current, [property]: !current[property] }))
     // Its menu may be open on the switch this moved, and it does not rebuild on a redraw.
     refreshOverlayMenu()
     return
@@ -64,17 +61,21 @@ const toggleMarkerKind = (
   toggleSurfaceAppearance(allianceSurface ?? WORLD_TEMPLATE_SURFACE, property)
 }
 
+/** The contrast outline is the template marker's own. */
+const toggleOutline = (current: Appearance): Appearance =>
+  withSetting(current, 'template.outline', !current.templateMarker.outline)
+
 const toggleRings = (allianceSurface: AllianceSurface | null): void => {
   const focused = focusedTemplate()
   if (focused !== null && ownsGroup(focused, 'pixels')) {
-    void toggleAppearanceBoolean(focused.id, 'contrastOutline').then((changed) => {
+    void updateAppearance(focused.id, toggleOutline).then((changed) => {
       if (!changed) return
       refreshOverlayMenu()
       if (allianceSurface === null) requestMapFrame()
     })
     return
   }
-  toggleSurfaceAppearance(allianceSurface ?? WORLD_TEMPLATE_SURFACE, 'contrastOutline')
+  updateSurfaceAppearance(allianceSurface ?? WORLD_TEMPLATE_SURFACE, toggleOutline)
   if (allianceSurface === null) requestMapFrame()
 }
 
@@ -124,10 +125,12 @@ export const installKeyboardShortcuts = (
     if (opacity === undefined) return false
     const focused = focusedTemplate()
     if (focused !== null && ownsGroup(focused, 'pixels')) {
-      void setAppearance(focused.id, { opacity })
+      void updateAppearance(focused.id, (current) => withTemplateOpacity(current, opacity))
       return true
     }
-    patchSurfaceAppearance(allianceSurface ?? WORLD_TEMPLATE_SURFACE, { opacity })
+    updateSurfaceAppearance(allianceSurface ?? WORLD_TEMPLATE_SURFACE, (current) =>
+      withTemplateOpacity(current, opacity),
+    )
     if (allianceSurface === null) requestMapFrame()
     return true
   }

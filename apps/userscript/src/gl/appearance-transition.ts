@@ -1,44 +1,54 @@
-import { type Appearance, type PixelStyle, pixelStylePresetOf } from '../templates/appearance.js'
+import { type Appearance, type MarkerStyle, pixelStylePresetOf } from '../templates/appearance.js'
 import { FADE_MS, fadeProgress } from './fade.js'
 
+/** The template marker's controls a preset moves through, rather than jumps between. */
 const FIELDS = [
-  'size',
-  'radius',
-  'translateX',
-  'translateY',
+  'width',
+  'height',
+  'rounding',
+  'offsetX',
+  'offsetY',
   'rotation',
   'opacity',
-] as const satisfies readonly (keyof PixelStyle)[]
+] as const satisfies readonly (keyof MarkerStyle)[]
 
-const styleOf = (appearance: Appearance): PixelStyle => ({
-  size: appearance.size,
-  radius: appearance.radius,
-  translateX: appearance.translateX,
-  translateY: appearance.translateY,
-  rotation: appearance.rotation,
-  opacity: appearance.opacity,
+type TweenedStyle = Pick<MarkerStyle, (typeof FIELDS)[number]>
+
+const styleOf = ({ templateMarker: style }: Appearance): TweenedStyle => ({
+  width: style.width,
+  height: style.height,
+  rounding: style.rounding,
+  offsetX: style.offsetX,
+  offsetY: style.offsetY,
+  rotation: style.rotation,
+  opacity: style.opacity,
 })
 
-const sameStyle = (left: PixelStyle, right: PixelStyle): boolean =>
+const sameStyle = (left: TweenedStyle, right: TweenedStyle): boolean =>
   FIELDS.every((field) => left[field] === right[field])
 
-const interpolate = (from: PixelStyle, to: PixelStyle, progress: number): PixelStyle => ({
-  size: from.size + (to.size - from.size) * progress,
-  radius: from.radius + (to.radius - from.radius) * progress,
-  translateX: from.translateX + (to.translateX - from.translateX) * progress,
-  translateY: from.translateY + (to.translateY - from.translateY) * progress,
-  rotation: from.rotation + (to.rotation - from.rotation) * progress,
-  opacity: from.opacity + (to.opacity - from.opacity) * progress,
-})
+const interpolate = (from: TweenedStyle, to: TweenedStyle, progress: number): TweenedStyle => {
+  const between = (field: (typeof FIELDS)[number]): number =>
+    from[field] + (to[field] - from[field]) * progress
+  return {
+    width: between('width'),
+    height: between('height'),
+    rounding: between('rounding'),
+    offsetX: between('offsetX'),
+    offsetY: between('offsetY'),
+    rotation: between('rotation'),
+    opacity: between('opacity'),
+  }
+}
 
-const withStyle = (appearance: Appearance, style: PixelStyle): Appearance => ({
+const withStyle = (appearance: Appearance, style: TweenedStyle): Appearance => ({
   ...appearance,
-  ...style,
+  templateMarker: { ...appearance.templateMarker, ...style },
 })
 
 interface Transition {
-  readonly from: PixelStyle
-  readonly target: PixelStyle
+  readonly from: TweenedStyle
+  readonly target: TweenedStyle
   readonly since: number
   readonly moving: boolean
 }
@@ -65,7 +75,7 @@ export const prefersReducedMotion = (): boolean =>
 export const appearanceTransitionSet = (): AppearanceTransitions => {
   const transitions = new Map<string, Transition>()
 
-  const valueAt = (transition: Transition, now: number): PixelStyle =>
+  const valueAt = (transition: Transition, now: number): TweenedStyle =>
     transition.moving
       ? interpolate(transition.from, transition.target, fadeProgress(now - transition.since))
       : transition.target
@@ -82,7 +92,8 @@ export const appearanceTransitionSet = (): AppearanceTransitions => {
       if (!sameStyle(existing.target, next)) {
         const current = valueAt(existing, now)
         const moving =
-          !prefersReducedMotion() && (interactive || pixelStylePresetOf(target) !== null)
+          !prefersReducedMotion() &&
+          (interactive || pixelStylePresetOf(target.templateMarker) !== null)
         transitions.set(id, { from: moving ? current : next, target: next, since: now, moving })
         return { appearance: moving ? withStyle(target, current) : target, done: !moving }
       }

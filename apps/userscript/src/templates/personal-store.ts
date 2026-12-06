@@ -32,6 +32,10 @@ const exclusive = <T>(operation: () => Promise<T>): Promise<T> => {
   return pending
 }
 
+/** The world's default template marker opacity, which a native copy takes when it owns none. */
+const worldOpacity = (): number =>
+  getSurfaceAppearance(WORLD_TEMPLATE_SURFACE).templateMarker.opacity
+
 const isWorld = (template: TemplateSave): boolean => template.surface.kind === 'world'
 
 /** A loaded record. Its pixels are null when it was loaded as metadata. */
@@ -170,8 +174,8 @@ const migrate = async (api: NativeTemplates, template: TemplateSave): Promise<Te
         originalHeight: pending.height,
         opacity:
           (pending.owns?.includes('pixels') ?? pending.appearance != null)
-            ? (pending.appearance?.opacity ?? getSurfaceAppearance(WORLD_TEMPLATE_SURFACE).opacity)
-            : getSurfaceAppearance(WORLD_TEMPLATE_SURFACE).opacity,
+            ? (pending.appearance?.templateMarker.opacity ?? worldOpacity())
+            : worldOpacity(),
       },
       null,
       await nativeImage({ ...pending, indices: joinPixels(await pixelsOf(pending)) }),
@@ -325,11 +329,13 @@ export const saveTemplate = async (
       const ownsPixels = template.owns?.includes('pixels') === true
       const opacityChanged =
         ownsPixels !== (previous.owns?.includes('pixels') === true) ||
-        (ownsPixels && template.appearance?.opacity !== previous.appearance?.opacity)
+        (ownsPixels &&
+          template.appearance?.templateMarker.opacity !==
+            previous.appearance?.templateMarker.opacity)
       const opacity = opacityChanged
         ? ownsPixels && template.appearance != null
-          ? template.appearance.opacity
-          : getSurfaceAppearance(WORLD_TEMPLATE_SURFACE).opacity
+          ? template.appearance.templateMarker.opacity
+          : worldOpacity()
         : snapshot.template.opacity
       const changed =
         JSON.stringify(patch) !== JSON.stringify(nativeMetadata(linked)) ||
