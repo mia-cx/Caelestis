@@ -10,12 +10,11 @@ import { createInterface } from 'node:readline'
 import { description, distribution, fixtures, schedule, traffic } from './traffic.mjs'
 
 // node scripts/runtime-benchmark/run.mjs [output directory]
-// NODE_BINARY, BUN_BINARY, BENCH_REPEATS, BENCH_WARMUP_MS, BENCH_MEASURE_MS,
+// NODE_BINARY, BENCH_REPEATS, BENCH_WARMUP_MS, BENCH_MEASURE_MS,
 // BENCH_VARIANTS, BENCH_SERVER_CPUS and BENCH_DATABASE_CPUS override the recorded defaults.
 const output = resolve(process.argv[2] ?? `test-results/runtime-benchmark/${Date.now()}`)
 await mkdir(output, { recursive: true })
 const node = process.env.NODE_BINARY ?? process.execPath
-const bun = process.env.BUN_BINARY ?? 'bun'
 const repeats = Number(process.env.BENCH_REPEATS ?? 3)
 const warmupMs = Number(process.env.BENCH_WARMUP_MS ?? 35000)
 const measuredMs = Number(process.env.BENCH_MEASURE_MS ?? 60000)
@@ -25,7 +24,7 @@ assert.ok(
   [10, 100, 256, 288, 320, 384, 1000].includes(users),
   'BENCH_USERS must be 10, 100, 256, 288, 320, 384, or 1000',
 )
-const variants = (process.env.BENCH_VARIANTS ?? 'node,bun-compat,bun-native').split(',')
+const variants = (process.env.BENCH_VARIANTS ?? 'node').split(',')
 const miniflareOnly = variants.length === 1 && variants[0] === 'miniflare'
 const requestedBuild = resolve(process.env.BENCH_BUILD ?? 'apps/backend/dist')
 assert.ok(
@@ -75,8 +74,7 @@ const report = {
   measuredMs,
   repeats,
   diagnosticCpuProfile: process.env.BENCH_CPU_PROFILE === '1',
-  transport:
-    'production NodeLiveHost and shared coordinators; bun-native selects the production Bun HTTP/WebSocket adapter',
+  transport: 'production Node HTTP/WebSocket server, NodeLiveHost and shared coordinators',
   database: 'isolated local PostgreSQL 18, fresh database per run, TLS disabled',
   objects: 'local filesystem; no S3, Traefik, frontend rendering or Wplace HTTP traffic',
   ...(miniflareOnly
@@ -101,7 +99,6 @@ const report = {
   },
   versions: {
     node: execFileSync(node, ['--version'], { encoding: 'utf8' }).trim(),
-    bun: execFileSync(bun, ['--version'], { encoding: 'utf8' }).trim(),
   },
   traceSha256: createHash('sha256').update(traceJson).digest('hex'),
   fixtures: {
@@ -173,13 +170,7 @@ try {
     const snapshot = join(directory, 'backend')
     backendDirectory = join(snapshot, 'dist')
     await cp(requestedBuild, backendDirectory, { recursive: true })
-    for (const name of [
-      'node_modules',
-      'package.json',
-      'migrations',
-      'migrations-postgres',
-      'migrations-mariadb',
-    ])
+    for (const name of ['node_modules', 'package.json', 'migrations', 'migrations-postgres'])
       await symlink(resolve('apps/backend', name), join(snapshot, name))
     const modified = statusSource.replace(
       `export const MAX_LIVE_SUBSCRIBERS = ${currentLimit};`,
@@ -234,7 +225,7 @@ try {
       ...variants.slice(0, repeat % variants.length),
     ]
     for (const variant of order) {
-      assert.ok(['node', 'bun-compat', 'bun-native', 'miniflare'].includes(variant))
+      assert.ok(['node', 'miniflare'].includes(variant))
       const label = `${repeat + 1}-${variant}`
       const database = `run_${repeat}_${variant.replaceAll('-', '_')}`
       if (!miniflareOnly) docker('exec', container, 'createdb', '-U', 'postgres', database)
@@ -248,7 +239,7 @@ try {
         [
           '-c',
           serverCpus,
-          variant === 'node' || miniflareOnly ? node : bun,
+          node,
           ...(variant === 'node' && process.env.BENCH_CPU_PROFILE === '1'
             ? ['--cpu-prof', `--cpu-prof-dir=${output}`]
             : []),
@@ -268,7 +259,6 @@ try {
             DB_ADAPTER: 'postgres',
             PG_TLS_MODE: 'disable',
             DATABASE_URL: `postgres://postgres:benchmark-local-only@127.0.0.1:${pgPort}/${database}`,
-            BENCH_TRANSPORT: variant === 'bun-native' ? 'native' : 'node',
             BENCH_BACKEND_DIRECTORY: backendDirectory,
           },
           stdio: ['pipe', 'pipe', 'pipe'],

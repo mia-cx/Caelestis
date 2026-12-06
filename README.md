@@ -57,7 +57,7 @@ Run both with [Docker](https://caelest.is/docs/run-a-server/run-with-docker/)
 or [Cloudflare](https://caelest.is/docs/run-a-server/deploy-on-cloudflare/).
 
 Docker uses SQLite and filesystem storage by default. The [self-hosting guides](https://caelest.is/docs/run-a-server/self-hosting/)
-also cover PostgreSQL, MariaDB, CNPG, S3, and Kubernetes.
+also cover PostgreSQL, CNPG, S3, and Kubernetes.
 
 ## Guides
 

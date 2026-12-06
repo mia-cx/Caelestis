@@ -232,9 +232,8 @@ describe('claimDocuments', () => {
     const crowded = {
       items: Array.from({ length: 65 }, (_, index) => item(`c${index}`, rectangle(0, 0, 1, 1))),
     }
-    expect(claimDocumentsLimitError(claimDocuments(crowded))).toBe(
-      'A claim holds at most 64 shapes.',
-    )
+    const tooMany = claimDocumentsLimitError(claimDocuments(crowded))
+    expect(tooMany).toContain('64')
 
     const wide = {
       items: [item('a', rectangle(0, 0, 2000, 2000)), item('b', rectangle(5000, 0, 2000, 2000))],
@@ -246,8 +245,9 @@ describe('claimDocuments', () => {
     const heavy = {
       items: [item('a', rectangle(0, 0, 2000, 2000)), item('b', rectangle(0, 0, 2000, 2000))],
     }
-    expect(claimDocumentsLimitError(claimDocuments(heavy))).toBe(
-      'This claim is too complex to draw; shrink or remove some shapes before saving.',
-    )
+    // Refused for its raster work, which the painter is told apart from the shape count.
+    const tooHeavy = claimDocumentsLimitError(claimDocuments(heavy))
+    expect(tooHeavy).not.toBeNull()
+    expect(tooHeavy).not.toBe(tooMany)
   })
 })

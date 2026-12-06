@@ -2,7 +2,6 @@ import { resolve } from 'node:path'
 import { pathToFileURL, URL } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { closeObjectStorage, nodeObjectStorage } from '@caelestis/storage/node'
-import { bun } from './bun.js'
 import { readNodeConfig } from './config.js'
 import { openNodeRuntime } from './runtime.js'
 import { type FrontendHandler, listenNodeServer } from './server.js'
@@ -66,10 +65,7 @@ try {
     const module: { handler: FrontendHandler } | undefined = config.frontendHandler
       ? await import(pathToFileURL(resolve(config.frontendHandler)).href)
       : undefined
-    if (bun && module) throw new Error('The Bun backend requires the separate Node frontend image')
-    const server = bun
-      ? await bun.listenBunServer(runtime, config)
-      : await listenNodeServer(runtime, config, module?.handler)
+    const server = await listenNodeServer(runtime, config, module?.handler)
     await hold(() => server.close())
     process.once('SIGTERM', () => {
       void shutdown()

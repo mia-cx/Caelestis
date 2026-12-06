@@ -53,6 +53,8 @@ A refused territory paint keeps its draft for a re-tap. The event's Paint panel 
 
 ## Boundaries
 
+Self-hosted servers run on Node with SQLite or PostgreSQL. Docker Compose offers both; the Helm chart offers PostgreSQL only, through CNPG. Every supported platform multiplies the code to maintain and the release proof. Caelestis ships no Bun image, because Bun isn't faster for most of the server's CPU time, and no MariaDB adapter, because fewer database paradigms keep the codebase maintainable. MariaDB servers move by server archive.
+Each release is proved once, on its release pull request, by pairwise stacks: every pair of database, object storage, and architecture runs together at least once, rather than the full cross product.
 Ditherette remains a separate project consumed through its published npm/WASM interface.
 Canvas observations determine progress. Paint reports provide contribution evidence.
 Wplace session cookies, CAPTCHA tokens, and raw request bodies stay outside Caelestis contracts.

@@ -40,15 +40,10 @@ const descendantsOf = (node: NodeRecord, path: SQL | string): SQL =>
   and(scopeWhere(nodes, node.season, node.surface), pathStartsWith(path)) as SQL
 
 /**
- * The path index per schema: SQLite and PostgreSQL split world and alliance paths, MariaDB keys
- * both on one generated column. Only this index makes a path conflict; an id collision on the
- * primary key stays untyped, so the caller is not sent after the wrong recovery.
+ * The path indexes, split by world and alliance paths. Only these make a path conflict; an id
+ * collision on the primary key stays untyped, so the caller is not sent after the wrong recovery.
  */
-const NODE_PATH_UNIQUE = [
-  'nodes_world_path_idx',
-  'nodes_alliance_surface_path_idx',
-  'nodes_surface_path_idx',
-]
+const NODE_PATH_UNIQUE = ['nodes_world_path_idx', 'nodes_alliance_surface_path_idx']
 const NODE_PATH_CHECK = ['nodes_path_check']
 
 /**

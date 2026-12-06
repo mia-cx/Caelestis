@@ -47,13 +47,6 @@ test('release credentials cross both reusable workflow boundaries and portable p
   )
 })
 
-test('no workflow tests on a schedule', () => {
-  for (const name of ['portable-ci', 'portable-cloudflare']) {
-    const source = readFileSync(new URL(`../workflows/${name}.yml`, import.meta.url), 'utf8')
-    assert.doesNotMatch(source, /\n {2}schedule:/)
-  }
-})
-
 test('validated releases skip only pure checks and retain deployment and portable artifact producers', () => {
   const workflow = (name) =>
     readFileSync(new URL(`../workflows/${name}.yml`, import.meta.url), 'utf8')
@@ -128,22 +121,20 @@ test('validated releases skip only pure checks and retain deployment and portabl
     assert.match(job(portable, name), /if: needs.changes.outputs.stacks == 'true'\n/)
   }
   assert.match(job(portable, 'image'), /name: portable-images-\$\{\{ matrix.arch \}\}/)
-  const releaseChecks = step(portable, 'Check release code')
-  assert.match(
-    releaseChecks,
-    /if: github.event_name == 'pull_request' && github.head_ref == 'changeset-release\/main'/,
-  )
+  const releasePr =
+    /if: github.event_name == 'pull_request' && github.head_ref == 'changeset-release\/main'/
+  const releaseCheckJob = job(portable, 'release-checks')
+  assert.match(releaseCheckJob, releasePr)
+  const releaseChecks = step(releaseCheckJob, 'Check release code')
   for (const command of ['lint', 'check', 'test']) {
     assert.ok(step(deploy, 'Check code').includes(`pnpm ${command}`))
     assert.ok(releaseChecks.includes(`pnpm ${command}`))
   }
-  for (const source of [job(portable, 'runtime'), job(workflow('userscript-ci'), 'build')]) {
+  const userscriptCi = job(workflow('userscript-ci'), 'build')
+  assert.match(step(userscriptCi, 'Upload the tested release tree'), releasePr)
+  for (const source of [releaseCheckJob, userscriptCi]) {
     assert.match(step(source, 'Record the tested release tree'), /git rev-parse 'HEAD\^\{tree\}'/)
     const evidence = step(source, 'Upload the tested release tree')
-    assert.match(
-      evidence,
-      /if: github.event_name == 'pull_request' && github.head_ref == 'changeset-release\/main'/,
-    )
     assert.match(evidence, /name: release-check-tree/)
     assert.match(evidence, /path: \$\{\{ runner.temp \}\}\/release-check-tree.txt/)
     assert.match(evidence, /if-no-files-found: error/)
@@ -156,8 +147,8 @@ test('portable release gates require every proof on the release PR and only imag
   const results = Object.fromEntries(
     [
       'changes',
-      'matrix',
       'release-tooling',
+      'release-checks',
       'runtime',
       'chart',
       'image',
@@ -179,15 +170,15 @@ test('portable release gates require every proof on the release PR and only imag
       encoding: 'utf8',
     })
   assert.equal(run({ releasePr: true }).status, 0)
-  for (const result of ['skipped', 'failure', 'cancelled']) {
-    results.cloudflare.result = result
-    assert.notEqual(
-      run({ releasePr: true }).status,
-      0,
-      `cloudflare: ${result} passes no release PR`,
-    )
+  for (const name of ['cloudflare', 'release-checks']) {
+    for (const result of ['skipped', 'failure', 'cancelled']) {
+      results[name].result = result
+      assert.notEqual(run({ releasePr: true }).status, 0, `${name}: ${result} passes no release PR`)
+    }
+    results[name].result = 'success'
   }
   results.cloudflare.result = 'skipped'
+  results['release-checks'].result = 'skipped'
   assert.equal(run().status, 0)
   const proofs = ['release-tooling', 'runtime', 'chart', 'compose', 'helm']
   for (const name of proofs) results[name].result = 'skipped'
@@ -537,18 +528,19 @@ test('portable releases separate immutable versions from app-scoped moving alias
   const identity = portableVersion('2.3.4', '5.6.7')
   const images = portableImages(identity, 'Example/Project')
   assert.equal(identity.chartVersion, '2.3.4+frontend.5.6.7')
-  assert.equal(images[0].source, 'backend-bun')
+  assert.deepEqual(
+    images.map((image) => image.source),
+    ['backend', 'frontend'],
+  )
   assert.deepEqual(
     images.map((image) => image.aliases),
     [
       { immutable: ['2.3.4'], moving: ['2.3', '2', 'latest'] },
-      { immutable: ['2.3.4-node'], moving: ['2.3-node', '2-node', 'latest-node'] },
-      { immutable: ['2.3.4-bun'], moving: ['2.3-bun', '2-bun', 'latest-bun'] },
       { immutable: ['5.6.7'], moving: ['5.6', '5', 'latest'] },
     ],
   )
   assert.equal(images[0].registries.ghcr, 'ghcr.io/example/caelestis-backend')
-  assert.equal(images[3].registries.ghcr, 'ghcr.io/example/caelestis-frontend')
+  assert.equal(images[1].registries.ghcr, 'ghcr.io/example/caelestis-frontend')
   for (const version of ['01.2.3', '1.2', '1.2.3-beta', '../bad'])
     assert.throws(() => portableVersion(version, '1.0.0'))
   assert.throws(() => portableImages(identity, '../bad/repository'))

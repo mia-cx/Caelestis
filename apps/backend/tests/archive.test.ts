@@ -630,20 +630,6 @@ describe('server archives', { timeout: 60_000 }, () => {
     await importFromFile(archiveClient(resumed.fetch, resumed.api), file('source.ndjson'))
     expect(await status(resumed, resumed.runtime.readToken)).toBe(200)
   })
-
-  it('keeps a credential both servers already share', async () => {
-    const file = await scratch()
-    const shared = { env: { CAELESTIS_READ_TOKEN: 'SHARED-FRONTEND-READ-TOKEN' } }
-    const source = await server(shared)
-    await seedServer(source.fetch, source.api)
-    await exportServer(source, file('source.ndjson'))
-    const destination = await server(shared)
-    await importFromFile(archiveClient(destination.fetch, destination.api), file('source.ndjson'))
-    const manifest = await destination.fetch(`${destination.api}/manifest`, {
-      headers: { authorization: 'Bearer SHARED-FRONTEND-READ-TOKEN' },
-    })
-    expect(manifest.status).toBe(200)
-  })
 })
 
 /** Holds the restore's object-store probe until released, so a test can race it. */

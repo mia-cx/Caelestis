@@ -31,7 +31,7 @@ for (let pair = 0; pair < 3; pair++) {
     const args = browser
       ? ['scripts/benchmark-wplace-collaboration.mjs', build, file, '1', '--raid']
       : helm
-        ? ['scripts/test-helm-stack.mjs', build, frontend, 'cnpg', destination]
+        ? ['scripts/test-helm-stack.mjs', build, frontend, destination]
         : ['scripts/runtime-benchmark/run.mjs', destination]
     await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, args, {
@@ -62,7 +62,7 @@ for (let pair = 0; pair < 3; pair++) {
                   BENCH_REPEATS: '1',
                   BENCH_SCENARIO: process.env.BENCH_SCENARIO ?? 'raid',
                   BENCH_USERS: process.env.BENCH_USERS ?? '256',
-                  BENCH_VARIANTS: process.env.BENCH_VARIANTS ?? 'node,bun-compat',
+                  BENCH_VARIANTS: process.env.BENCH_VARIANTS ?? 'node',
                 }),
         },
       })

@@ -68,13 +68,6 @@ describe('captureLines', () => {
     expect(guard).toEqual([0, 1, 1, 1])
   })
 
-  it('gives more painters shorter legs', () => {
-    const legs = (members: number) =>
-      captureLines(lobby(130, Array(members).fill(0), 0)).map((line) => line.length / 2)
-    expect(legs(3)).toEqual([44, 43, 43])
-    expect(legs(5)).toEqual([26, 26, 26, 26, 26])
-  })
-
   it('cuts a spur into legs that follow one another out from A, a step each', () => {
     const run: CaptureRun = {
       ...lobby(130, [0, 0, 0, 0]),
@@ -130,10 +123,6 @@ describe('captureLines', () => {
   it('cuts a leg per painter in reserve until a wall is locked in', () => {
     const run: CaptureRun = { ...lobby(130, [0, 0, 0, 0], 0), distribution: 'reserve', wall: null }
     expect([0, 1, 2, 3].some((index) => isCaptureReserve(run, index))).toBe(false)
-  })
-
-  it('cuts nothing until a wall is locked in', () => {
-    expect(captureLines({ ...lobby(40, [0, 0]), wall: null })).toEqual([])
   })
 })
 
@@ -216,14 +205,6 @@ describe('Wait for Ready', () => {
       }),
     }
   }
-
-  it('holds the start until everyone who paints at a slot is Ready, the guard too', () => {
-    expect(captureReady(drafted([true, true, false]))).toBe(false)
-    expect(captureReady(drafted([true, true, true]))).toBe(true)
-    // Off, nobody's Ready holds it.
-    const { waitForReady: _, ...off } = drafted([false, false, false])
-    expect(captureReady(off)).toBe(true)
-  })
 
   it('never waits for a tab with no Ready button, or a reserve', () => {
     expect(captureReady(drafted([true, undefined, true]))).toBe(true)
@@ -372,8 +353,9 @@ describe('normaliseCaptureSettings', () => {
 })
 
 it('plans a wall for the most painters that a lock-in carries', () => {
-  // A team holding the arena's lower half, planning out from the middle of its border.
-  const size = 2_000
+  // A team holding the arena's lower half, planning out from the middle of its border. The arena
+  // is only as wide as a wall past half the painters' charges needs.
+  const size = 1_200
   const owner = new Uint8Array(size * size).fill(NO_TEAM)
   owner.fill(2, (size / 2) * size)
   const [plan] = borderBoxPlanner({

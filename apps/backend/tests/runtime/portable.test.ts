@@ -34,10 +34,7 @@ it('serves authenticated HTTP and upgrades, revokes, and closes real WebSockets'
       onOwnershipLost() {},
     },
   )
-  const listener = process.versions.bun
-    ? (await import('../../src/bun/server.js')).listenBunServer
-    : listenNodeServer
-  const server = await listener(runtime, config)
+  const server = await listenNodeServer(runtime, config)
   cleanups.push(() => server.close())
   const base = `http://127.0.0.1:${server.port}`
   expect((await fetch(`${base}/health/ready`)).status).toBe(200)
@@ -154,10 +151,7 @@ it('reports the configured live limit and counts upgrades on the unversioned ali
     new FilesystemObjectStorage(join(directory, 'objects')),
     { onOwnershipLost() {} },
   )
-  const listener = process.versions.bun
-    ? (await import('../../src/bun/server.js')).listenBunServer
-    : listenNodeServer
-  const server = await listener(runtime, config)
+  const server = await listenNodeServer(runtime, config)
   cleanups.push(() => server.close())
   const live = new WebSocket(
     `ws://127.0.0.1:${server.port}/backend/telemetry/live?season=0&scope=public&stateVector=1`,

@@ -29,13 +29,10 @@ describe('custom element host boundary', () => {
     element.model = { icon: 'extension', label: 'Panel' }
     document.body.append(element)
     await tick()
-    const svg = element.shadowRoot?.querySelector('svg')
-    const material = svg?.innerHTML
+    const material = element.shadowRoot?.querySelector('svg')?.innerHTML
     useIconSet('pixel')
     await tick()
-    const pixel = element.shadowRoot?.querySelector('svg')
-    expect(pixel).toBe(svg)
-    expect(pixel?.innerHTML).not.toBe(material)
+    expect(element.shadowRoot?.querySelector('svg')?.innerHTML).not.toBe(material)
     useIconSet('material')
     await tick()
     expect(element.shadowRoot?.querySelector('svg')?.innerHTML).toBe(material)

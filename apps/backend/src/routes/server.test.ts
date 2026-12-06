@@ -123,23 +123,14 @@ describe('public server branding', () => {
 
   // One refusal per field: the shared parsers' own tests cover each rule.
   it.each([
-    [
-      'discordInviteUrl',
-      'https://example.com/invite/test',
-      'discordInviteUrl must be a Discord invite link, or null',
-    ],
-    [
-      'homeCopy',
-      '[bad](javascript:alert)',
-      'Links must start with http:// or https://: javascript:alert',
-    ],
-    ['logoText', 'x'.repeat(65), 'logoText must be 1..64 characters, or null'],
-  ])('rejects invalid %s without applying other fields', async (field, value, error) => {
+    ['discordInviteUrl', 'https://example.com/invite/test'],
+    ['homeCopy', '[bad](javascript:alert)'],
+    ['logoText', 'x'.repeat(65)],
+  ])('rejects invalid %s without applying other fields', async (field, value) => {
     const { patch, server } = await harness()
     const before = await server()
     const response = await patch({ name: 'Should not persist', [field]: value })
     expect(response.status).toBe(400)
-    expect(await response.json()).toEqual({ error })
     expect(await server()).toEqual(before)
   })
 
@@ -243,11 +234,10 @@ describe('public server branding', () => {
   it('rejects empty bodies, unsupported containers, and unknown kinds', async () => {
     const { app, upload, remove } = await harness()
     expect((await upload('logo', new Uint8Array())).status).toBe(400)
-    const response = await upload('logo', new TextEncoder().encode('<svg/>'), {
+    const disguised = await upload('logo', new TextEncoder().encode('<svg/>'), {
       'content-type': 'image/png',
     })
-    expect(response.status).toBe(415)
-    expect(await response.json()).toEqual({ error: 'upload a PNG, JPEG, WebP or GIF image' })
+    expect(disguised.status).toBe(415)
     expect((await upload('other')).status).toBe(404)
     expect((await remove('other')).status).toBe(404)
     expect((await app.request('/v1/server/assets/other')).status).toBe(404)

@@ -10,17 +10,16 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.bun.json",
+    "build": "tsc -p tsconfig.json",
     "start:node": "cd ../.. && node apps/backend/dist/node/main.js",
-    "start:bun": "cd ../.. && bun apps/backend/dist/node/main.js",
-    "check": "tsc -p tsconfig.check.json && tsc -p tsconfig.bun.json --noEmit && tsc -p tsconfig.test.json",
+    "check": "tsc -p tsconfig.check.json && tsc -p tsconfig.test.json",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "dev": "pnpm db:migrate:local && node dev.mjs",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:integration:docker": "node scripts/test-integration-docker.mjs",
-    "test:runtime": "vitest run --config vitest.runtime.config.ts && bun --bun node_modules/vitest/vitest.mjs run --config vitest.runtime.config.ts",
+    "test:runtime": "vitest run --config vitest.runtime.config.ts",
     "test:d1": "vitest run --config vitest.d1.config.ts",
     "test:worker": "vitest run --config vitest.worker.config.ts",
     "clean": "rm -rf dist .turbo"
@@ -35,14 +34,12 @@
     "effect": "4.1.7",
     "fzstd": "0.1.1",
     "hono": "^4.13.23",
-    "mariadb": "^3.5.5",
     "pg": "^8.23.1",
     "ws": "^8.23.1"
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "^3.1182.0",
     "@cloudflare/workers-types": "^5.20261129.1",
-    "@types/bun": "1.4.5",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",

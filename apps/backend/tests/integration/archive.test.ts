@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { CreateBucketCommand, DeleteBucketCommand } from '@aws-sdk/client-s3'
 import { S3ObjectStorage } from '@caelestis/storage/s3'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MariaConnection } from '../../src/adapters/node/mariadb-connection.js'
 import { PostgresConnection } from '../../src/adapters/node/postgres-connection.js'
 import { exportToFile, finishExport, importFromFile } from '../../src/archive/cli.js'
 import type { NodeConfig } from '../../src/node/config.js'
@@ -17,47 +16,28 @@ import {
 } from '../support/archive.js'
 
 const postgresUrl = process.env.CAELESTIS_TEST_POSTGRES_URL
-const mariaUrl = process.env.CAELESTIS_TEST_MARIADB_URL
 const s3Endpoint = process.env.CAELESTIS_TEST_S3_ENDPOINT
-if ((postgresUrl === undefined) === (mariaUrl === undefined))
-  throw new Error('Select exactly one disposable integration database URL.')
+if (postgresUrl === undefined) throw new Error('Set a disposable CAELESTIS_TEST_POSTGRES_URL.')
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 
-/** A disposable schema or database in the selected server, for one destination. */
+/** A disposable schema in the PostgreSQL server, for one destination. */
 const externalDatabase = async (): Promise<(config: NodeConfig) => NodeConfig> => {
   const name = `caelestis_archive_${crypto.randomUUID().replaceAll('-', '')}`
-  if (postgresUrl !== undefined) {
-    const admin = new PostgresConnection({ connectionString: postgresUrl, ssl: false })
-    await admin.pool.query(`CREATE SCHEMA ${name}`)
-    cleanups.push(async () => {
-      await admin.pool.query(`DROP SCHEMA IF EXISTS ${name} CASCADE`)
-      await admin.close()
-    })
-    return (config) => ({
-      ...config,
-      adapter: 'postgres',
-      pg: { connectionString: postgresUrl, options: `-c search_path=${name}`, ssl: false },
-    })
-  }
-  const url = new URL(mariaUrl ?? '')
-  const maria = {
-    host: url.hostname,
-    port: Number(url.port || 3306),
-    user: url.username,
-    password: url.password,
-    ssl: false,
-  }
-  const admin = new MariaConnection({ ...maria, database: url.pathname.slice(1) })
-  await admin.prepare(`CREATE DATABASE ${name}`).run()
+  const admin = new PostgresConnection({ connectionString: postgresUrl, ssl: false })
+  await admin.pool.query(`CREATE SCHEMA ${name}`)
   cleanups.push(async () => {
-    await admin.prepare(`DROP DATABASE IF EXISTS ${name}`).run()
+    await admin.pool.query(`DROP SCHEMA IF EXISTS ${name} CASCADE`)
     await admin.close()
   })
-  return (config) => ({ ...config, adapter: 'mariadb', maria: { ...maria, database: name } })
+  return (config) => ({
+    ...config,
+    adapter: 'postgres',
+    pg: { connectionString: postgresUrl, options: `-c search_path=${name}`, ssl: false },
+  })
 }
 
 /** A fresh S3 bucket when the service is configured; the filesystem otherwise. */
@@ -84,7 +64,7 @@ const objectStore = async () => {
 }
 
 describe('server archives across relational adapters', { timeout: 120_000 }, () => {
-  it(`moves SQLite and filesystem data through ${postgresUrl ? 'PostgreSQL' : 'MariaDB'}${s3Endpoint ? ' and S3' : ''} and back`, async () => {
+  it(`moves SQLite and filesystem data through PostgreSQL${s3Endpoint ? ' and S3' : ''} and back`, async () => {
     const directory = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), 'caelestis-archive-'))
     cleanups.push(() => rm(directory, { recursive: true, force: true }))
     const file = (name: string) => join(directory, name)

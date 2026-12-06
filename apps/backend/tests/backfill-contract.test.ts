@@ -137,15 +137,10 @@ describe('template backfill contract', () => {
       [175, diff(1, 0)],
     ])
     let downloads = 0
-    const archive = new EralyonArchive(
-      Object.assign(
-        async () => {
-          downloads++
-          return new Response(week)
-        },
-        { preconnect: fetch.preconnect },
-      ),
-    )
+    const archive = new EralyonArchive(async () => {
+      downloads++
+      return new Response(week)
+    })
     const tile = { x: 3, y: 4 }
     const read = async (id: number) => {
       const pixels = await archive.tile(id, tile)
@@ -185,14 +180,11 @@ describe('template backfill contract', () => {
     ])
     const downloads = new Map<string, number>()
     const archive = new EralyonArchive(
-      Object.assign(
-        async (input: string | URL | Request) => {
-          const url = String(input)
-          downloads.set(url, (downloads.get(url) ?? 0) + 1)
-          return new Response(week)
-        },
-        { preconnect: fetch.preconnect },
-      ),
+      async (input: string | URL | Request) => {
+        const url = String(input)
+        downloads.set(url, (downloads.get(url) ?? 0) + 1)
+        return new Response(week)
+      },
       // A decoded week costs its download and a tile of pixels; these downloads are tiny.
       (cachedWeeks + 1) * TILE_SIZE * TILE_SIZE - 1,
     )

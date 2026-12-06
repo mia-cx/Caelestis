@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
-import type { ConnectionConfig } from 'mariadb'
 import type { PoolConfig } from 'pg'
 import { parseServerConfig, wholeNumberVariable } from '../server/config.js'
 
@@ -9,13 +8,13 @@ type Environment = Readonly<Record<string, string | undefined>>
 
 const TLS_MODES = ['verify-full', 'require', 'disable']
 
-/** A database client's TLS settings from `<prefix>_TLS_MODE` and its certificate files. */
-const tlsOptions = (env: Environment, prefix: 'PG' | 'MARIADB') => {
-  const mode = env[`${prefix}_TLS_MODE`] ?? 'verify-full'
-  if (!TLS_MODES.includes(mode)) throw new Error(`Unsupported ${prefix}_TLS_MODE`)
+/** PostgreSQL's TLS settings from `PG_TLS_MODE` and its certificate files. */
+const tlsOptions = (env: Environment) => {
+  const mode = env.PG_TLS_MODE ?? 'verify-full'
+  if (!TLS_MODES.includes(mode)) throw new Error('Unsupported PG_TLS_MODE')
   if (mode === 'disable') return false
   const file = (kind: 'CA' | 'CERT' | 'KEY') => {
-    const path = env[`${prefix}_TLS_${kind}_FILE`]
+    const path = env[`PG_TLS_${kind}_FILE`]
     return path ? readFileSync(path, 'utf8') : undefined
   }
   const [ca, cert, key] = [file('CA'), file('CERT'), file('KEY')]
@@ -48,11 +47,11 @@ export const readNodeConfig = (env: Environment = process.env) => {
   if (env.BASE_PATH === '/')
     throw new Error('BASE_PATH must not be the root: the frontend serves it')
   const adapter = env.DB_ADAPTER ?? 'sqlite'
-  if (adapter !== 'sqlite' && adapter !== 'postgres' && adapter !== 'mariadb')
+  if (adapter !== 'sqlite' && adapter !== 'postgres')
     throw new Error(`Unsupported DB_ADAPTER: ${adapter}`)
   const port = wholeNumberVariable(env, 'PORT', 3000)
   if (port > 65535) throw new Error('PORT must be at most 65535')
-  const pgTls = tlsOptions(env, 'PG')
+  const pgTls = tlsOptions(env)
   if (
     env.DATABASE_URL &&
     [...new URL(env.DATABASE_URL).searchParams.keys()].some((key) => key.startsWith('ssl'))
@@ -71,17 +70,6 @@ export const readNodeConfig = (env: Environment = process.env) => {
     ...(env.DATABASE_URL ? { connectionString: env.DATABASE_URL } : {}),
     ssl: pgTls,
   }
-  const mariaTls = tlsOptions(env, 'MARIADB')
-  if (adapter === 'mariadb' && (!env.MARIADB_HOST || !env.MARIADB_DATABASE || !env.MARIADB_USER))
-    throw new Error('MariaDB requires MARIADB_HOST, MARIADB_DATABASE, and MARIADB_USER')
-  const maria: ConnectionConfig = {
-    ...(env.MARIADB_HOST ? { host: env.MARIADB_HOST } : {}),
-    port: wholeNumberVariable(env, 'MARIADB_PORT', 3306),
-    ...(env.MARIADB_DATABASE ? { database: env.MARIADB_DATABASE } : {}),
-    ...(env.MARIADB_USER ? { user: env.MARIADB_USER } : {}),
-    ...(env.MARIADB_PASSWORD ? { password: env.MARIADB_PASSWORD } : {}),
-    ssl: mariaTls,
-  }
   return {
     ...server,
     /** The backend's mount on this listener; the legacy mount answers too. */
@@ -89,7 +77,6 @@ export const readNodeConfig = (env: Environment = process.env) => {
     adapter,
     port,
     pg,
-    maria,
     host: env.HOST ?? '0.0.0.0',
     databaseFile: env.SQLITE_FILE ?? resolve(env.DATA_DIRECTORY ?? './data', 'caelestis.sqlite'),
     readToken: env.CAELESTIS_READ_TOKEN,

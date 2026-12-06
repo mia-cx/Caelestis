@@ -61,16 +61,15 @@ Run these separate checks when the change affects their boundary:
 | `pnpm test:shuffle` | Repeat the default suite with shuffled Vitest cases and files. |
 | `pnpm test:coverage` | Package line, branch, and function diagnostics in `test-results/coverage/`; no percentage gate. |
 | `pnpm test:browser` | Production worker, refresh recovery, canvas behavior, and the open main menu's page height in an owned debug Chromium tab; reuses `CDP_PORT` or port 9222, otherwise starts an isolated browser. |
-| `pnpm test:runtime` | Real HTTP/WebSocket lifecycle with temporary SQLite in Node and Bun; Bun must be installed. |
+| `pnpm test:runtime` | Real HTTP/WebSocket lifecycle with temporary SQLite. |
 | `pnpm test:performance` | Warmed classification/encoding benchmark, separate from default and coverage runs. |
 | `pnpm test:worker` | Shared host configuration, the job table, the composed Worker over local Durable Objects, and a migrated local D1 binding. |
-| `pnpm test:databases` | Shared PostgreSQL/MariaDB contracts in disposable Docker containers, under Node and Bun. |
-| `pnpm test:services` | PostgreSQL, MariaDB, and S3 contracts against explicitly supplied disposable endpoints. |
+| `pnpm test:databases` | Shared PostgreSQL contracts in a disposable Docker container. |
+| `pnpm test:services` | PostgreSQL and S3 contracts against explicitly supplied disposable endpoints. |
 
-The service command requires `CAELESTIS_TEST_POSTGRES_URL`, `CAELESTIS_TEST_MARIADB_URL`, and
-`CAELESTIS_TEST_S3_ENDPOINT`. Each database invocation owns a temporary schema/database.
+The service command requires `CAELESTIS_TEST_POSTGRES_URL` and `CAELESTIS_TEST_S3_ENDPOINT`.
+Each database case owns a temporary schema.
 S3 uses the test credentials and bucket lifecycle in `packages/storage/src/test/contract.test.ts`.
-Use `node scripts/test-services.mjs --bun` to repeat those contracts under Bun.
 
 Deployment and load validation remain separate. See [stack testing](docs/stack-testing.md).
 The [suite map](docs/testing/README.md) records the chosen contracts and exclusions.

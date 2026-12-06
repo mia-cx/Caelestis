@@ -1,4 +1,4 @@
-export type SqlDialectName = 'sqlite' | 'postgres' | 'mariadb'
+export type SqlDialectName = 'sqlite' | 'postgres'
 
 export interface SqlResult<T = Record<string, unknown>> {
   readonly results: T[]

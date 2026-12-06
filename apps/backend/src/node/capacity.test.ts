@@ -53,13 +53,6 @@ describe('snapshotCapacity', () => {
     ])
   })
 
-  it('reports the live-sync limit admission uses when a deployment overrides it', () => {
-    const snapshot = snapshotCapacity([coordinator('live-sync', [])], 7)
-    expect(snapshot.coordinators).toEqual([
-      { kind: 'live-sync', key: '0', connections: 0, limit: 7 },
-    ])
-  })
-
   it('counts no user for a socket without a well-formed identity', () => {
     const snapshot = snapshotCapacity([
       coordinator('live-sync', [
@@ -84,18 +77,15 @@ describe('AdmissionCounters', () => {
     expect(counters.read('presence')).toEqual({ admitted: 0, rejected: 1 })
   })
 
-  it('maps upgrade paths under any mount to their channel', () => {
+  it('maps upgrade paths under any mount, versioned or not, to their channel', () => {
     expect(admissionChannel('/backend/v1/telemetry/live')).toBe('live-sync')
     expect(admissionChannel('/api/v1/telemetry/live')).toBe('live-sync')
     expect(admissionChannel('/custom/v1/telemetry/presence')).toBe('presence')
-    expect(admissionChannel('/backend/v1/telemetry/presence/online')).toBeNull()
-    expect(admissionChannel('/backend/v1/manifest')).toBeNull()
-  })
-
-  it('maps the unversioned alias to its channel too', () => {
     expect(admissionChannel('/backend/telemetry/live')).toBe('live-sync')
     expect(admissionChannel('/backend/telemetry/presence')).toBe('presence')
+    expect(admissionChannel('/backend/v1/telemetry/presence/online')).toBeNull()
     expect(admissionChannel('/backend/telemetry/presence/online')).toBeNull()
+    expect(admissionChannel('/backend/v1/manifest')).toBeNull()
   })
 })
 

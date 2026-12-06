@@ -13,9 +13,7 @@ type Alarm = { actor: string; due_at: number; generation: string }
 const databaseNow = (dialect: CoordinatorDatabase['dialect']): string =>
   dialect === 'postgres'
     ? '(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::BIGINT'
-    : dialect === 'mariadb'
-      ? 'FLOOR(UNIX_TIMESTAMP(NOW(3)) * 1000)'
-      : "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
+    : "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
 
 /**
  * At-least-once wakeups remain persisted until their handler succeeds or replaces the alarm.

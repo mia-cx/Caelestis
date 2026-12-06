@@ -14,23 +14,18 @@ export const portableVersion = (backend, frontend) => {
     backend,
     frontend,
     imageTag,
-    nodeImageTag: `${imageTag}-node`,
-    bunImageTag: `${imageTag}-bun`,
     chartVersion: `${backend}+frontend.${frontend}`,
     tag: `server-${imageTag}`,
   }
 }
 
-/** Build immutable patch and moving semantic aliases for one runtime variant. */
-export const semanticImageTags = (version, suffix = '') => {
+/** Build the immutable patch alias and moving semantic aliases for one app version. */
+export const semanticImageTags = (version) => {
   const [major, minor] = version.split('.')
-  return {
-    immutable: [`${version}${suffix}`],
-    moving: [`${major}.${minor}${suffix}`, `${major}${suffix}`, `latest${suffix}`],
-  }
+  return { immutable: [version], moving: [`${major}.${minor}`, major, 'latest'] }
 }
 
-/** Map every published variant to the same package name in both registries. */
+/** Map both published images to their package names in both registries. */
 export const portableImages = (identity, githubRepository) => {
   const match = /^([A-Za-z0-9_.-]+)\/[A-Za-z0-9_.-]+$/.exec(githubRepository)
   if (!match) throw new Error('GITHUB_REPOSITORY must contain an owner and repository')
@@ -38,40 +33,13 @@ export const portableImages = (identity, githubRepository) => {
     dockerhub: `docker.io/miacx/${repository}`,
     ghcr: `ghcr.io/${match[1].toLowerCase()}/${repository}`,
   })
-  return [
-    {
-      app: 'backend',
-      component: 'backend',
-      source: 'backend-bun',
-      tag: identity.imageTag,
-      aliases: semanticImageTags(identity.backend),
-    },
-    {
-      app: 'backend',
-      component: 'backend-node',
-      source: 'backend',
-      tag: identity.nodeImageTag,
-      aliases: semanticImageTags(identity.backend, '-node'),
-    },
-    {
-      app: 'backend',
-      component: 'backend-bun',
-      source: 'backend-bun',
-      tag: identity.bunImageTag,
-      aliases: semanticImageTags(identity.backend, '-bun'),
-    },
-    {
-      app: 'frontend',
-      component: 'frontend',
-      source: 'frontend',
-      tag: identity.imageTag,
-      aliases: semanticImageTags(identity.frontend),
-    },
-  ].map((image) => ({
-    ...image,
-    registries: registries(
-      `caelestis-${image.component.startsWith('backend') ? 'backend' : 'frontend'}`,
-    ),
+  return ['backend', 'frontend'].map((app) => ({
+    app,
+    component: app,
+    source: app,
+    tag: identity.imageTag,
+    aliases: semanticImageTags(identity[app]),
+    registries: registries(`caelestis-${app}`),
   }))
 }
 
@@ -104,18 +72,19 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
       }))
   writeFileSync(
     resolve(values['output-dir'], 'versions.json'),
-    `${JSON.stringify({ ...identity, commit: sha, postgresMigrations: migrations('apps/backend/migrations-postgres'), mariaMigrations: migrations('apps/backend/migrations-mariadb'), sqliteMigrations: migrations('apps/backend/migrations'), runtimeSchema: 1 }, null, 2)}\n`,
+    `${JSON.stringify({ ...identity, commit: sha, postgresMigrations: migrations('apps/backend/migrations-postgres'), sqliteMigrations: migrations('apps/backend/migrations'), runtimeSchema: 1 }, null, 2)}\n`,
   )
   writeFileSync(
     resolve(values['output-dir'], 'images.json'),
     `${JSON.stringify(images, null, 2)}\n`,
   )
-  const backendRepositories = images[0].registries
-  const frontendRepositories = images.at(-1).registries
+  const [backendImage, frontendImage] = images
+  const backendRepositories = backendImage.registries
+  const frontendRepositories = frontendImage.registries
   const tags = (image) => [...image.aliases.immutable, ...image.aliases.moving].join('`, `')
   writeFileSync(
     resolve(values['output-dir'], 'notes.md'),
-    `Caelestis server with backend ${identity.backend} and frontend ${identity.frontend}.\n\nThe default Bun backend uses paired tag \`${identity.imageTag}\` and semantic tags \`${tags(images[0])}\`. Explicit Bun tags use \`${identity.bunImageTag}\`, \`${tags(images[2])}\`; Node tags use \`${identity.nodeImageTag}\`, \`${tags(images[1])}\`. The Node frontend uses paired tag \`${identity.imageTag}\` and semantic tags \`${tags(images[3])}\`. Runtime versions are recorded in versions.json and each image's labels.\n\nImages are published to Docker Hub (\`${backendRepositories.dockerhub}\`, \`${frontendRepositories.dockerhub}\`) and GHCR (\`${backendRepositories.ghcr}\`, \`${frontendRepositories.ghcr}\`). Registry-specific digest references are attached as \`*-dockerhub-image.txt\` and \`*-ghcr-image.txt\`.\n\nChart version: \`${identity.chartVersion}\`. The chart defaults to Bun and the separate Node frontend from Docker Hub.\n\nSee [self-hosting instructions](https://github.com/${githubRepository}/blob/${sha}/docs/self-hosting.md) for runtime selection, migrations, and backups.\n`,
+    `Caelestis server with backend ${identity.backend} and frontend ${identity.frontend}.\n\nThe backend and frontend use paired tag \`${identity.imageTag}\`. Backend semantic tags are \`${tags(backendImage)}\`; frontend semantic tags are \`${tags(frontendImage)}\`. Runtime versions are recorded in versions.json and each image's labels.\n\nImages are published to Docker Hub (\`${backendRepositories.dockerhub}\`, \`${frontendRepositories.dockerhub}\`) and GHCR (\`${backendRepositories.ghcr}\`, \`${frontendRepositories.ghcr}\`). Registry-specific digest references are attached as \`*-dockerhub-image.txt\` and \`*-ghcr-image.txt\`.\n\nChart version: \`${identity.chartVersion}\`. The chart defaults to both images from Docker Hub.\n\nSee [self-hosting instructions](https://github.com/${githubRepository}/blob/${sha}/docs/self-hosting.md) for migrations and backups.\n`,
   )
   if (values['github-output'])
     appendFileSync(

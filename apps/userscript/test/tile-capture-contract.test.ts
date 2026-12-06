@@ -33,8 +33,9 @@ const decode = async (source: Blob): Promise<FakeBitmap> => {
 const rgbaOf = (bitmap: FakeBitmap) => {
   const data = new Uint8ClampedArray(4_000_000)
   bitmap.colours.forEach((colour, p) => {
-    const [r, g, b] = WPLACE_PALETTE[colour]?.rgb ?? [0, 0, 0]
-    data.set([r, g, b, 255], p * 4)
+    const rgb = WPLACE_PALETTE[colour]?.rgb
+    if (rgb !== undefined) data.set(rgb, p * 4)
+    data[p * 4 + 3] = 255
   })
   return { data }
 }

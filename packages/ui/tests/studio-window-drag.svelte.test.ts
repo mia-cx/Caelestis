@@ -1,4 +1,4 @@
-import { flushSync, mount } from 'svelte'
+import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, expect, it } from 'vitest'
 import type { StudioLayout, TemplateStudioIntent } from '../src/studio/model.js'
 import TemplateStudio from '../src/studio/TemplateStudio.svelte'
@@ -13,7 +13,10 @@ const layout: StudioLayout = {
   ],
 }
 
-afterEach(() => {
+let studio: object | undefined
+afterEach(async () => {
+  if (studio !== undefined) await unmount(studio)
+  studio = undefined
   document.body.replaceChildren()
 })
 
@@ -30,7 +33,7 @@ const pointer = (type: string, x: number, y: number, buttons: number) =>
 
 it('drops a dragged window where it was when its release never arrived', () => {
   const layouts: StudioLayout[] = []
-  mount(TemplateStudio, {
+  studio = mount(TemplateStudio, {
     target: document.body,
     props: {
       model: studioModel({ layout }),

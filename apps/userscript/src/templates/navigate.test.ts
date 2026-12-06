@@ -38,4 +38,8 @@ it('flies a live map', async () => {
   const { navigateTo } = await withMap({ getCanvas: () => ({ isConnected: true }), flyTo })
   expect(navigateTo(target, { reload: false })).toBe(true)
   expect(flyTo).toHaveBeenCalledOnce()
+  // Web Mercator: world pixel 1,000,000 of 2,048,000 on both axes.
+  const [lng, lat] = flyTo.mock.calls[0]?.[0].center ?? []
+  expect(lng).toBeCloseTo(-4.21875, 6)
+  expect(lat).toBeCloseTo(4.214943, 6)
 })

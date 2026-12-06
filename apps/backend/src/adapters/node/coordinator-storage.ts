@@ -36,8 +36,8 @@ export class SqlCoordinatorStorage implements CoordinatorStorage {
   }
 
   /**
-   * Version 2 adds fenced job claims. MariaDB commits DDL immediately, so each column is added
-   * idempotently and the version bump is the last step.
+   * Version 2 adds fenced job claims. Each column is added idempotently and the version bump is
+   * the last step, so an interrupted upgrade resumes.
    */
   private static async migrateToClaims(database: CoordinatorDatabase): Promise<void> {
     for (const column of ['claimed_by TEXT', 'claimed_until BIGINT']) {
