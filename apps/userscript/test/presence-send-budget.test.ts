@@ -31,11 +31,14 @@ it('keeps sending after the system clock steps backwards', async () => {
   for (let sent = 0; sent < MAX_PRESENCE_MESSAGES_PER_SECOND * 2; sent++)
     presence.sendCapture(server, { type: 'capture-leave' })
   await vi.advanceTimersByTimeAsync(0)
-  const before = socket.sent.length
+  const leaves = () =>
+    socket.sent.filter((data) => JSON.parse(data).type === 'capture-leave').length
+  const before = leaves()
+  expect(before).toBeLessThan(MAX_PRESENCE_MESSAGES_PER_SECOND * 2)
   // The wall clock jumps an hour back, as on a clock correction, and the budget's second passes.
   vi.setSystemTime(Date.now() - HOUR_MS)
   await vi.advanceTimersByTimeAsync(2_000)
-  expect(socket.sent.length).toBeGreaterThan(before)
+  expect(leaves()).toBeGreaterThan(before)
 })
 
 it('keeps sending quick-claim updates after the system clock steps backwards', async () => {

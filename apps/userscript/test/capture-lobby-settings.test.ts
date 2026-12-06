@@ -15,7 +15,11 @@ vi.mock('../src/event-team.js', () => ({
   readEventTeam: async () => 0,
   installEventTeam: () => {},
 }))
-vi.mock('../src/capture-planning.js', () => ({ planProposals: async () => [] }))
+// The planner proposes nothing and measures an empty centre that no fill would close.
+vi.mock('../src/capture-planning.js', () => ({
+  runPlannerJob: async ({ kind }: { kind: 'plan' | 'centre' | 'fills' }) =>
+    ({ plan: [], centre: new Uint32Array(), fills: false })[kind],
+}))
 const audio = vi.hoisted(() => ({ cues: [] as { at: number; tone: string }[] }))
 vi.mock('../src/capture-cues.js', () => ({
   primeCaptureAudio: () => {},

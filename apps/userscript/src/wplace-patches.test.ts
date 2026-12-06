@@ -77,12 +77,24 @@ describe('highlight-order patch', () => {
 
   it('lets every move through when switched off', () => {
     const map = orderedMap(['water', FILL, 'pixel-art-layer', WHITE, COLOUR])
+    // Every move that reaches MapLibre's own moveLayer.
+    const reached: [string, string | undefined][] = []
+    const move = map.moveLayer
+    map.moveLayer = function (id: string, before?: string) {
+      reached.push([id, before])
+      return move.call(this, id, before)
+    }
     setWplacePatchEnabled('highlight-order', false)
     applyWplacePatches(map)
     wplaceListener(map)
-    const moves = map.moves
     wplaceListener(map)
-    expect(map.moves).toBeGreaterThan(moves)
+    const listened: [string, string | undefined][] = [
+      [FILL, 'pixel-art-layer'],
+      [WHITE, undefined],
+      [COLOUR, undefined],
+      [IMAGE, undefined],
+    ]
+    expect(reached).toEqual([...listened, ...listened])
   })
 
   it('never blocks moves of other layers, including Caelestis layers', () => {

@@ -71,8 +71,11 @@ it('lets a superseded scene go once the pointer leaves the map', async () => {
   scenes.current = peerScene()
   pointAt(document.body, 20)
   renderPresenceLabels(frame, projection)
-  // A new WeakRef holds its target until the current job ends, so collect after yielding.
-  await new Promise((done) => setTimeout(done, 0))
-  collect()
+  // A new WeakRef holds its target until the current job ends, so collect after yielding, a few
+  // times over, as one collection need not clear every weak reference.
+  for (let attempt = 0; attempt < 10 && first.deref() !== undefined; attempt++) {
+    await new Promise((done) => setTimeout(done, 0))
+    collect()
+  }
   expect(first.deref()).toBeUndefined()
 })

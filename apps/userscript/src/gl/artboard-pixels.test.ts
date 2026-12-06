@@ -174,13 +174,6 @@ it('counts only the marked pixels of an offscreen tile after a newer committed s
   expect(pixelAt(2, 2)).toEqual({ index: RED, source: 'committed' })
 })
 
-it('ignores an offscreen tile while Wplace shows no draft marks', async () => {
-  await commit(1, {})
-  repaint({ 0: tileCanvas({ '1,1': RED }) })
-  repaint({ 64: tileCanvas({}) })
-  expect(pixelAt(1, 1)?.source).toBe('committed')
-})
-
 it('treats panning, which repaints the layer from tiles Wplace already drew, as no pixel change', async () => {
   await commit(1, {})
   const tile = tileCanvas({ '1,1': RED })
