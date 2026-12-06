@@ -251,6 +251,21 @@ const signature = async (url: string): Promise<string | null> => {
   }
 }
 
+/** The latest patched map's in-view Wplace tiles, or null when that map has left the page. */
+let viewedTiles: (() => Tile[] | null) | null = null
+
+/**
+ * Whether Wplace's map shows tile `x`, `y` now. Wplace refreshes the tiles it shows, so a download of
+ * one of them stays current; a copy of any other tile may be old.
+ */
+export const mapShowsTile = (x: number, y: number): boolean => {
+  try {
+    return viewedTiles?.()?.some((tile) => tile.x === x && tile.y === y) ?? false
+  } catch {
+    return false
+  }
+}
+
 /**
  * The latest patched map's reload of its visible tiles: every one, or only those `wanted` picks.
  * Returns the tiles it reloaded, or null when that map has left the page.
@@ -377,6 +392,8 @@ export const patchTileRefresh = (map: PatchableMap): void => {
     }
     return original.call(receiver, SOURCE)
   }
+  viewedTiles = () =>
+    map.getCanvas?.().isConnected === false ? null : inViewTiles(managerFor(map))
   reloadVisible = (wanted) => {
     if (map.getCanvas?.().isConnected === false) return null
     let visible: Tile[] | null = null

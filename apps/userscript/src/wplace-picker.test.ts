@@ -24,6 +24,7 @@ import { setWplacePatchEnabled } from './wplace-switches.js'
 const page = vi.hoisted(() => ({
   alliance: null as ActiveAllianceSurface | null,
   artboard: { committed: [], draft: [] } as NativePixelSnapshot,
+  mapShows: true,
 }))
 
 // Wplace owns projection and native tile reads. Keep our template lookup and swatch selection real.
@@ -45,6 +46,7 @@ vi.mock('./world-native-pixels.js', () => ({
   worldNativePixels: () => ({ committed: [], draft: [] }),
 }))
 vi.mock('./templates/move.js', () => ({ isMoving: () => false }))
+vi.mock('./wplace-tile-refresh.js', () => ({ mapShowsTile: () => page.mapShows }))
 
 const colour = (name: string) => {
   const entry = WPLACE_PALETTE.find((candidate) => candidate.name === name)
@@ -124,6 +126,7 @@ const installPicker = (simulatedInput: SimulatedInputSwitches): (() => void) => 
     document.body.replaceChildren()
     page.alliance = null
     page.artboard = { committed: [], draft: [] }
+    page.mapShows = true
   }
 }
 
@@ -380,30 +383,51 @@ it('answers picks off the template from the tile the map loaded, and downloads i
   const canvas = document.querySelector('canvas')
   if (canvas === null) throw new Error('Missing picker fixture canvas')
 
-  // The map loaded the tile black; someone has since painted it white on the server.
   const tile = serveTile(black.index)
-  await tile.loadMap()
-  tile.place(white.index)
-  tile.network.mockClear()
+  // Wplace picks with its tool on the click, and with the middle button on the mousedown.
   let pick: Promise<number[]> | null = null
   canvas.addEventListener('click', () => {
     pick = tile.readPick()
   })
-  const pickWithTool = (): Promise<number[]> | null => {
+  canvas.addEventListener('mousedown', (event) => {
+    if (event.button === 1) pick = tile.readPick()
+  })
+  const pickWith = (button: 0 | 1): Promise<number[]> | null => {
     pick = null
-    const at = { button: 0, clientX: 10, clientY: 10, bubbles: true, cancelable: true }
+    const at = { button, clientX: 10, clientY: 10, bubbles: true, cancelable: true }
     canvas.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerId: 1 }))
-    canvas.dispatchEvent(new MouseEvent('click', at))
+    canvas.dispatchEvent(new MouseEvent(button === 0 ? 'click' : 'mousedown', at))
     return pick
   }
 
   const teardown = installPicker({})
   try {
-    expect(await pickWithTool()).toEqual([...black.rgb, 255])
+    // Start with no kept tiles, then the map loads the tile black, and someone paints it white.
+    setWplacePatchEnabled('pick-tile', false)
+    setWplacePatchEnabled('pick-tile', true)
+    await tile.loadMap()
+    tile.place(white.index)
+    tile.network.mockClear()
+
+    expect(await pickWith(0)).toEqual([...black.rgb, 255])
+    expect(tile.network).not.toHaveBeenCalled()
+
+    // Wplace refreshes only the tiles its map shows, so a copy of any other tile may be old.
+    page.mapShows = false
+    expect(await pickWith(0)).toEqual([...white.rgb, 255])
+    expect(tile.network).toHaveBeenCalledTimes(1)
+    page.mapShows = true
+    await tile.loadMap()
+    tile.place(black.index)
+    tile.network.mockClear()
+
+    // A middle-click off every template falls through to Wplace's pick even with drag picking on.
+    setState({ simulatedInput: { 'keep-picking': true } })
+    expect(await pickWith(1)).toEqual([...white.rgb, 255])
     expect(tile.network).not.toHaveBeenCalled()
 
     setWplacePatchEnabled('pick-tile', false)
-    expect(await pickWithTool()).toEqual([...white.rgb, 255])
+    expect(await pickWith(0)).toEqual([...black.rgb, 255])
     expect(tile.network).toHaveBeenCalledTimes(1)
   } finally {
     setWplacePatchEnabled('pick-tile', true)

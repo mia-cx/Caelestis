@@ -10,6 +10,7 @@ import { observePageRequests, type RequestRoute } from './page-requests.js'
 import { onFetchedTile } from './tile-attribution.js'
 import { tileFromUrl } from './wplace-raster.js'
 import { isWplacePatchEnabled, onWplacePatchChange } from './wplace-switches.js'
+import { mapShowsTile } from './wplace-tile-refresh.js'
 
 /**
  * Wplace's own world picker, answered without a download, with a template colour where one is drawn.
@@ -21,9 +22,9 @@ import { isWplacePatchEnabled, onWplacePatchChange } from './wplace-switches.js'
  * rendered map. Tiles are served `no-store`, so every such pick downloads the whole tile again.
  *
  * So this answers that tile request before it is sent. Over a template pixel the answer is a tile
- * holding the template colour at the picked pixel, which trips no flag. Elsewhere it is the tile as
- * Wplace last downloaded it for the map, which Wplace's own refresh keeps current (the `pick-tile`
- * patch). A tile the map has not loaded is left to the network.
+ * holding the template colour at the picked pixel, which trips no flag. Elsewhere it is Wplace's
+ * last download of that tile, but only while the map shows it, since Wplace's refresh keeps only
+ * the tiles it shows current (the `pick-tile` patch). Any other pick is left to the network.
  *
  * Wplace sends the request from inside its handler, so the answer holds only while the event Wplace
  * picks on is dispatched: the map's own tile loads come later and never see it.
@@ -41,8 +42,8 @@ interface Pick {
 let armed: Pick | null = null
 
 /**
- * Wplace's last download of each tile, most recent last. A pick lands on a tile on screen, which the
- * map loaded moments ago, so a few screens of tiles is plenty; each is a PNG of a few hundred KB.
+ * Wplace's last download of each tile, most recent last. Only tiles the map shows are answered from,
+ * so a few screens of tiles is plenty; each is a PNG of a few hundred KB.
  */
 const KEEP_LOADED_TILES = 16
 const loadedTiles = new Map<string, Uint8Array<ArrayBuffer>>()
@@ -96,7 +97,9 @@ const pickRoute: RequestRoute = (request) => {
   const body =
     pick.index !== null
       ? templatePickTile(pick, pick.index)
-      : (loadedTiles.get(tileKey(tile)) ?? null)
+      : mapShowsTile(tile.x, tile.y)
+        ? (loadedTiles.get(tileKey(tile)) ?? null)
+        : null
   if (body === null) return undefined
   return {
     answer: () => {

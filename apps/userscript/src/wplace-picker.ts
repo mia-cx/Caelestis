@@ -260,13 +260,13 @@ export const installColourPicker = (): void => {
       if (!isPaintOpen()) return
 
       const drags = simulatedInputAllowed('keep-picking')
-      if (point.alliance === null && !drags) {
-        // Wplace's own middle-click pick answers on its mousedown.
-        nativePickButton = 1
+      const index =
+        drags || point.alliance !== null ? overlayIndexAt(point.surface, point.x, point.y) : null
+      if (index === null || !selectPaintColour(index)) {
+        // Wplace's own middle-click pick answers this press on its mousedown.
+        if (point.alliance === null) nativePickButton = 1
         return
       }
-      const index = overlayIndexAt(point.surface, point.x, point.y)
-      if (index === null || !selectPaintColour(index)) return
 
       // Only now, once the colour is actually set. Stopping the event on a pick we then failed to
       // answer would leave the middle click doing nothing at all, which is worse than their answer.
