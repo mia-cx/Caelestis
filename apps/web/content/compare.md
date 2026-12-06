@@ -13,102 +13,95 @@ The Caelestis team wrote this page. Wplace's own overlays come first, as the bas
 
 :yes: Yes, :no: No, :unknown: Not stated
 
-| Install | Chrome | Firefox | Edge | Safari | Android | iPhone and iPad |
+| Install | [Wplace](#wplace-built-in) | [Blue Marble](#blue-marble) | [Caelestis](#caelestis) | [Mr. Wplace](#mr-wplace) | [Gliz](#wplace-gliz) | [Template Manager](#wplacelive-template-manager) |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Wplace (built in)](#wplace-built-in) | :yes: | :yes: | :yes: | :yes: | :yes: <sup>[1](#note-1)</sup> | :yes: |
-| [Blue Marble](#blue-marble) | :yes: <sup>[2](#note-2)</sup> | :yes: <sup>[3](#note-3)</sup> | :yes: <sup>[2](#note-2)</sup> | :yes: <sup>[2](#note-2)</sup> | :unknown: <sup>[4](#note-4)</sup> | :unknown: <sup>[4](#note-4)</sup> |
-| [Caelestis](#caelestis) | :yes: | :yes: | :yes: <sup>[2](#note-2)</sup> | :yes: <sup>[5](#note-5)</sup> | :yes: <sup>[6](#note-6)</sup> | :yes: <sup>[7](#note-7)</sup> |
-| [Mr. Wplace](#mr-wplace) | :yes: | :yes: | :yes: | :unknown: | :yes: <sup>[8](#note-8)</sup> | :yes: <sup>[9](#note-9)</sup> |
-| [Wplace Gliz](#wplace-gliz) | :yes: <sup>[2](#note-2)</sup> | :yes: | :yes: | :unknown: | :yes: <sup>[10](#note-10)</sup> | :unknown: |
-| [Template Manager](#wplacelive-template-manager) | :yes: <sup>[2](#note-2)</sup> | :unknown: | :unknown: | :unknown: | :unknown: <sup>[11](#note-11)</sup> | :unknown: <sup>[11](#note-11)</sup> |
+| Chrome | :yes: | :yes: <sup>[1](#note-1)</sup> | :yes: | :yes: | :yes: <sup>[1](#note-1)</sup> | :yes: <sup>[1](#note-1)</sup> |
+| Firefox | :yes: | :yes: <sup>[2](#note-2)</sup> | :yes: | :yes: | :yes: | :unknown: |
+| Edge | :yes: | :yes: <sup>[1](#note-1)</sup> | :yes: <sup>[1](#note-1)</sup> | :yes: | :yes: | :unknown: |
+| Safari | :yes: | :yes: <sup>[1](#note-1)</sup> | :yes: <sup>[3](#note-3)</sup> | :unknown: | :unknown: | :unknown: |
+| Android | :yes: <sup>[4](#note-4)</sup> | :unknown: <sup>[5](#note-5)</sup> | :yes: <sup>[6](#note-6)</sup> | :yes: <sup>[7](#note-7)</sup> | :yes: <sup>[8](#note-8)</sup> | :unknown: <sup>[9](#note-9)</sup> |
+| iPhone and iPad | :yes: | :unknown: <sup>[5](#note-5)</sup> | :yes: <sup>[10](#note-10)</sup> | :yes: <sup>[11](#note-11)</sup> | :unknown: | :unknown: <sup>[9](#note-9)</sup> |
 
 <ol start="1">
-<li id="note-1">Wplace also has an Android app.</li>
-<li id="note-2">As a userscript.</li>
-<li id="note-3">As a userscript; its README says some Firefox versions work and some don’t.</li>
-<li id="note-4">Blue Marble’s README says it works on mobile devices, without naming them.</li>
-<li id="note-5">In the works; the userscript works today.</li>
+<li id="note-1">As a userscript.</li>
+<li id="note-2">As a userscript; its README says some Firefox versions work and some don’t.</li>
+<li id="note-3">In the works; the userscript works today.</li>
+<li id="note-4">Wplace also has an Android app.</li>
+<li id="note-5">Blue Marble’s README says it works on mobile devices, without naming them.</li>
 <li id="note-6">Firefox for Android.</li>
-<li id="note-7">Through the Userscripts app.</li>
-<li id="note-8">Edge Canary or Firefox Nightly.</li>
-<li id="note-9">Through the Orion browser.</li>
-<li id="note-10">Firefox, or Edge Canary by extension ID.</li>
-<li id="note-11">Template Manager’s README claims mobile support, without naming devices.</li>
+<li id="note-7">Edge Canary or Firefox Nightly.</li>
+<li id="note-8">Firefox, or Edge Canary by extension ID.</li>
+<li id="note-9">Template Manager’s README claims mobile support, without naming devices.</li>
+<li id="note-10">Through the Userscripts app.</li>
+<li id="note-11">Through the Orion browser.</li>
 </ol>
 
-| Templates | Image to palette | Dithering | Owned colours only | Several at once | Imports Blue Marble | Imports .wplace |
+| Templates | [Wplace](#wplace-built-in) | [Blue Marble](#blue-marble) | [Caelestis](#caelestis) | [Mr. Wplace](#mr-wplace) | [Gliz](#wplace-gliz) | [Template Manager](#wplacelive-template-manager) |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Wplace (built in)](#wplace-built-in) | :yes: | :yes: | :unknown: | :unknown: | :unknown: | :yes: |
-| [Blue Marble](#blue-marble) | :no: <sup>[12](#note-12)</sup> | :no: | :no: | :unknown: | :unknown: | :unknown: |
-| [Caelestis](#caelestis) | :yes: | :yes: | :yes: | :yes: | :yes: | :yes: |
-| [Mr. Wplace](#mr-wplace) | :yes: | :yes: <sup>[13](#note-13)</sup> | :unknown: | :yes: <sup>[14](#note-14)</sup> | :unknown: <sup>[15](#note-15)</sup> | :unknown: |
-| [Wplace Gliz](#wplace-gliz) | :yes: | :yes: | :unknown: <sup>[16](#note-16)</sup> | :unknown: <sup>[17](#note-17)</sup> | :unknown: | :unknown: |
-| [Template Manager](#wplacelive-template-manager) | :yes: | :unknown: | :unknown: | :yes: | :unknown: | :unknown: |
+| Image to palette | :yes: | :no: <sup>[12](#note-12)</sup> | :yes: | :yes: | :yes: | :yes: |
+| Dithering | :yes: | :no: | :yes: | :yes: <sup>[13](#note-13)</sup> | :yes: | :unknown: |
+| Owned colours only | :unknown: | :no: | :yes: | :unknown: | :unknown: <sup>[14](#note-14)</sup> | :unknown: |
+| Several at once | :unknown: | :unknown: | :yes: | :yes: <sup>[15](#note-15)</sup> | :unknown: <sup>[16](#note-16)</sup> | :yes: |
+| Imports Blue Marble | :unknown: | :unknown: | :yes: | :unknown: <sup>[17](#note-17)</sup> | :unknown: | :unknown: |
+| Imports .wplace | :yes: | :unknown: | :yes: | :unknown: | :unknown: | :unknown: |
 
 <ol start="12">
 <li id="note-12">Blue Marble’s site recommends an outside converter.</li>
 <li id="note-13">Bayer matrix.</li>
-<li id="note-14">As layers.</li>
-<li id="note-15">Mr. Wplace imports Skirk Marble template JSON.</li>
-<li id="note-16">Gliz can leave out premium colours.</li>
-<li id="note-17">Gliz saves many templates.</li>
+<li id="note-14">Gliz can leave out premium colours.</li>
+<li id="note-15">As layers.</li>
+<li id="note-16">Gliz saves many templates.</li>
+<li id="note-17">Mr. Wplace imports Skirk Marble template JSON.</li>
 </ol>
 
-| Painting | Wrong-pixel markers | Markers keep their size | One colour at a time | Progress counts | Progress history |
-| --- | --- | --- | --- | --- | --- |
-| [Wplace (built in)](#wplace-built-in) | :yes: <sup>[18](#note-18)</sup> | :unknown: | :yes: | :yes: <sup>[19](#note-19)</sup> | :unknown: |
-| [Blue Marble](#blue-marble) | :unknown: <sup>[20](#note-20)</sup> | :unknown: | :yes: | :yes: | :unknown: |
-| [Caelestis](#caelestis) | :yes: | :yes: | :yes: | :yes: | :yes: <sup>[21](#note-21)</sup> |
-| [Mr. Wplace](#mr-wplace) | :yes: <sup>[22](#note-22)</sup> | :unknown: <sup>[23](#note-23)</sup> | :yes: | :yes: | :yes: <sup>[24](#note-24)</sup> |
-| [Wplace Gliz](#wplace-gliz) | :yes: | :unknown: | :unknown: | :yes: | :unknown: |
-| [Template Manager](#wplacelive-template-manager) | :unknown: | :unknown: | :yes: | :unknown: | :unknown: |
+| Painting | [Wplace](#wplace-built-in) | [Blue Marble](#blue-marble) | [Caelestis](#caelestis) | [Mr. Wplace](#mr-wplace) | [Gliz](#wplace-gliz) | [Template Manager](#wplacelive-template-manager) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Wrong-pixel markers | :yes: <sup>[18](#note-18)</sup> | :unknown: <sup>[19](#note-19)</sup> | :yes: | :yes: <sup>[20](#note-20)</sup> | :yes: | :unknown: |
+| Markers keep their size | :unknown: | :unknown: | :yes: | :unknown: <sup>[21](#note-21)</sup> | :unknown: | :unknown: |
+| One colour at a time | :yes: | :yes: | :yes: | :yes: | :unknown: | :yes: |
+| Progress counts | :yes: <sup>[22](#note-22)</sup> | :yes: | :yes: | :yes: | :yes: | :unknown: |
+| Progress history | :unknown: | :unknown: | :yes: <sup>[23](#note-23)</sup> | :yes: <sup>[24](#note-24)</sup> | :unknown: | :unknown: |
 
 <ol start="18">
 <li id="note-18">A red X on wrong pixels, a grey question mark on missing ones.</li>
-<li id="note-19">Remaining pixels and percentage for every colour.</li>
-<li id="note-20">Blue Marble counts wrong pixels; its pages don’t describe marking them.</li>
-<li id="note-21">With a Caelestis server, on the web dashboard.</li>
-<li id="note-22">Greys unpainted pixels.</li>
-<li id="note-23">Mr. Wplace has giant cross, diamond and ring modes.</li>
+<li id="note-19">Blue Marble counts wrong pixels; its pages don’t describe marking them.</li>
+<li id="note-20">Greys unpainted pixels.</li>
+<li id="note-21">Mr. Wplace has giant cross, diamond and ring modes.</li>
+<li id="note-22">Remaining pixels and percentage for every colour.</li>
+<li id="note-23">With a Caelestis server, on the web dashboard.</li>
 <li id="note-24">Tile snapshots you save.</li>
 </ol>
 
-| Alliance | Sharing | Painters live |
-| --- | --- | --- |
-| [Wplace (built in)](#wplace-built-in) | :yes: <sup>[25](#note-25)</sup> | :unknown: |
-| [Blue Marble](#blue-marble) | :unknown: | :unknown: |
-| [Caelestis](#caelestis) | :yes: <sup>[26](#note-26)</sup> | :yes: <sup>[27](#note-27)</sup> |
-| [Mr. Wplace](#mr-wplace) | :yes: <sup>[28](#note-28)</sup> | :unknown: |
-| [Wplace Gliz](#wplace-gliz) | :yes: <sup>[29](#note-29)</sup> | :unknown: |
-| [Template Manager](#wplacelive-template-manager) | :yes: <sup>[30](#note-30)</sup> | :unknown: |
+| Alliance | [Wplace](#wplace-built-in) | [Blue Marble](#blue-marble) | [Caelestis](#caelestis) | [Mr. Wplace](#mr-wplace) | [Gliz](#wplace-gliz) | [Template Manager](#wplacelive-template-manager) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sharing | :yes: <sup>[25](#note-25)</sup> | :unknown: | :yes: <sup>[26](#note-26)</sup> | :yes: <sup>[27](#note-27)</sup> | :yes: <sup>[28](#note-28)</sup> | :yes: <sup>[29](#note-29)</sup> |
+| Painters live | :unknown: | :unknown: | :yes: <sup>[30](#note-30)</sup> | :unknown: | :unknown: | :unknown: |
 
 <ol start="25">
 <li id="note-25">Through the alliance overlay library, or as a .wplace file.</li>
 <li id="note-26">Live, on a Caelestis server someone in the alliance runs.</li>
-<li id="note-27">With a Caelestis server.</li>
-<li id="note-28">As images with their location.</li>
-<li id="note-29">An image with its coordinates in the file name.</li>
-<li id="note-30">Exported images carry the name and coordinates.</li>
+<li id="note-27">As images with their location.</li>
+<li id="note-28">An image with its coordinates in the file name.</li>
+<li id="note-29">Exported images carry the name and coordinates.</li>
+<li id="note-30">With a Caelestis server.</li>
 </ol>
 
-| Project | Open source | Free | Updated in 2026 | Never paints for you |
-| --- | --- | --- | --- | --- |
-| [Wplace (built in)](#wplace-built-in) | :unknown: | :unknown: | :yes: <sup>[31](#note-31)</sup> | :yes: |
-| [Blue Marble](#blue-marble) | :yes: <sup>[32](#note-32)</sup> | :yes: | :yes: <sup>[33](#note-33)</sup> | :yes: |
-| [Caelestis](#caelestis) | :yes: <sup>[34](#note-34)</sup> | :yes: | :yes: <sup>[35](#note-35)</sup> | :yes: |
-| [Mr. Wplace](#mr-wplace) | :yes: <sup>[32](#note-32)</sup> | :yes: | :yes: <sup>[36](#note-36)</sup> | :unknown: |
-| [Wplace Gliz](#wplace-gliz) | :yes: <sup>[32](#note-32)</sup> | :yes: | :yes: <sup>[37](#note-37)</sup> | :unknown: |
-| [Template Manager](#wplacelive-template-manager) | :yes: <sup>[38](#note-38)</sup> | :yes: | :yes: <sup>[39](#note-39)</sup> | :yes: |
+| Project | [Wplace](#wplace-built-in) | [Blue Marble](#blue-marble) | [Caelestis](#caelestis) | [Mr. Wplace](#mr-wplace) | [Gliz](#wplace-gliz) | [Template Manager](#wplacelive-template-manager) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Open source | :unknown: | :yes: <sup>[31](#note-31)</sup> | :yes: <sup>[32](#note-32)</sup> | :yes: <sup>[31](#note-31)</sup> | :yes: <sup>[31](#note-31)</sup> | :yes: <sup>[33](#note-33)</sup> |
+| Free | :unknown: | :yes: | :yes: | :yes: | :yes: | :yes: |
+| Updated in 2026 | :yes: <sup>[34](#note-34)</sup> | :yes: <sup>[35](#note-35)</sup> | :yes: <sup>[36](#note-36)</sup> | :yes: <sup>[37](#note-37)</sup> | :yes: <sup>[38](#note-38)</sup> | :yes: <sup>[39](#note-39)</sup> |
+| Never paints for you | :yes: | :yes: | :yes: | :unknown: | :unknown: | :yes: |
 
 <ol start="31">
-<li id="note-31">Overlay changes in v1.7.22 and v1.7.23, released after 1 November 2026.</li>
-<li id="note-32">MPL-2.0.</li>
-<li id="note-33">0.96.0 on 1 December 2026.</li>
-<li id="note-34">MCX License, based on MPL-2.0.</li>
-<li id="note-35">1.14.0 on 2 December 2026.</li>
-<li id="note-36">2.17.5 on 4 December 2026.</li>
-<li id="note-37">1.76.0 on 10 April 2026.</li>
-<li id="note-38">Greasy Fork lists MIT.</li>
+<li id="note-31">MPL-2.0.</li>
+<li id="note-32">MCX License, based on MPL-2.0.</li>
+<li id="note-33">Greasy Fork lists MIT.</li>
+<li id="note-34">Overlay changes in v1.7.22 and v1.7.23, released after 1 November 2026.</li>
+<li id="note-35">0.96.0 on 1 December 2026.</li>
+<li id="note-36">1.14.0 on 2 December 2026.</li>
+<li id="note-37">2.17.5 on 4 December 2026.</li>
+<li id="note-38">1.76.0 on 10 April 2026.</li>
 <li id="note-39">1.11.1 on 3 February 2026.</li>
 </ol>
 
