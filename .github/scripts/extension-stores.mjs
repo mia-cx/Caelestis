@@ -39,6 +39,14 @@ const APP_STORE_APP_ID = '6842353825'
 /** The platforms safari-upload.sh uploads, as App Store Connect names them. */
 const TESTFLIGHT_PLATFORMS = ['IOS', 'MAC_OS']
 const TESTFLIGHT_NOTES_LIMIT = 4_000
+/** External TestFlight states of a build that Beta App Review already has, or has passed. */
+const SUBMITTED_STATES = new Set([
+  'WAITING_FOR_BETA_REVIEW',
+  'IN_BETA_REVIEW',
+  'BETA_APPROVED',
+  'READY_FOR_BETA_TESTING',
+  'IN_BETA_TESTING',
+])
 const PROCESSING_POLL_MS = 30_000
 /** Half an hour of processing, at PROCESSING_POLL_MS. */
 const PROCESSING_POLL_LIMIT = 60
@@ -66,22 +74,29 @@ const request = async (url, init) => {
   return { response, body: text === '' ? {} : JSON.parse(text) }
 }
 
-/** The version's changelog bullets as plain text, fitted to a store's limit. */
-const storeNotes = (version, limit) => {
-  const changelog = readFileSync(
-    new URL('../../apps/userscript/CHANGELOG.md', import.meta.url),
-    'utf8',
-  )
-  return fitReleaseNotes(
+const readChangelog = () =>
+  readFileSync(new URL('../../apps/userscript/CHANGELOG.md', import.meta.url), 'utf8')
+
+/**
+ * The versions' changelog bullets as plain text, fitted to a store's limit. Pass them newest first;
+ * with more than one, each starts with its version number.
+ */
+const storeNotes = (versions, limit) => {
+  const changelog = readChangelog()
+  const plain = (version) =>
     releaseNotesFor(changelog, version)
       .split('\n')
       .filter((line) => !line.startsWith('#'))
       .map((line) => line.replace(/^- [0-9a-f]{7,}: /, '- '))
       .join('\n')
-      .trim(),
+      .trim()
+  return fitReleaseNotes(
+    versions.length === 1
+      ? plain(versions[0])
+      : versions.map((version) => `${version}\n${plain(version)}`).join('\n\n'),
     limit,
     // biome-ignore lint/suspicious/noUndeclaredEnvVars: This script runs directly in GitHub Actions, outside Turbo.
-    `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/tag/userscript-v${version}`,
+    `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/tag/userscript-v${versions[0]}`,
   )
 }
 
@@ -252,7 +267,7 @@ const firefox = async (zip, source) => {
   const work = mkdtempSync(join(tmpdir(), 'caelestis-amo-'))
   const extension = join(work, 'extension')
   execFileSync('unzip', ['-q', zip, '-d', extension])
-  const notes = storeNotes(version, AMO_RELEASE_NOTES_LIMIT)
+  const notes = storeNotes([version], AMO_RELEASE_NOTES_LIMIT)
   const metadata = join(work, 'amo.json')
   writeFileSync(
     metadata,
@@ -333,38 +348,77 @@ const testflight = async (zip, build) => {
   )
   const group = groups.data[0]
   if (group === undefined) throw new Error('TestFlight has no group with a public link')
-  const whatsNew = storeNotes(version, TESTFLIGHT_NOTES_LIMIT)
+  // Releases in the changelog older than this one, newest first.
+  const releases = [...readChangelog().matchAll(/^## (\S+)\s*$/gm)].map(([, release]) => release)
+  const older = releases.slice(releases.indexOf(version) + 1)
 
-  for (const platform of TESTFLIGHT_PLATFORMS) {
+  /** Notes for every release since the platform's last version on TestFlight, so none goes unmentioned. */
+  const whatsNewFor = async (platform) => {
+    const { body } = await api(
+      'GET',
+      `preReleaseVersions?filter[app]=${APP_STORE_APP_ID}&filter[platform]=${platform}&limit=200`,
+    )
+    const onTestFlight = new Set(body.data.map(({ attributes }) => attributes.version))
+    const last = older.findIndex((release) => onTestFlight.has(release))
+    return storeNotes(
+      [version, ...(last === -1 ? [] : older.slice(0, last))],
+      TESTFLIGHT_NOTES_LIMIT,
+    )
+  }
+
+  const publish = async (platform) => {
     const name = `${platform} ${version} (${build})`
-    // App Store Connect processes an upload for several minutes before TestFlight can use it.
+    // App Store Connect processes an upload, then readies it for external testing, which takes
+    // minutes. A rerun finds the build further along and finishes what's left.
     let id
-    for (let attempt = 1; id === undefined; attempt++) {
+    let state
+    for (let attempt = 1; ; attempt++) {
       const { body } = await api(
         'GET',
-        `builds?filter[app]=${APP_STORE_APP_ID}&filter[version]=${build}&filter[preReleaseVersion.version]=${version}&filter[preReleaseVersion.platform]=${platform}`,
+        `builds?filter[app]=${APP_STORE_APP_ID}&filter[version]=${build}&filter[preReleaseVersion.version]=${version}&filter[preReleaseVersion.platform]=${platform}&include=buildBetaDetail`,
       )
-      const state = body.data[0]?.attributes.processingState
-      if (state === 'VALID') id = body.data[0].id
-      else if (state !== undefined && state !== 'PROCESSING')
-        throw new Error(`App Store Connect marked ${name} ${state}`)
-      else if (attempt === PROCESSING_POLL_LIMIT)
+      id = body.data[0]?.id
+      state = body.included?.[0]?.attributes.externalBuildState
+      if (state !== undefined && state !== 'PROCESSING') break
+      if (attempt === PROCESSING_POLL_LIMIT)
         throw new Error(`App Store Connect is still processing ${name}`)
-      else await wait(PROCESSING_POLL_MS)
+      await wait(PROCESSING_POLL_MS)
     }
+    if (state !== 'READY_FOR_BETA_SUBMISSION' && !SUBMITTED_STATES.has(state))
+      throw new Error(`TestFlight can't send ${name} to Beta App Review: ${state}`)
     const buildRef = { data: { type: 'builds', id } }
 
-    await api('POST', 'betaBuildLocalizations', {
-      type: 'betaBuildLocalizations',
-      attributes: { locale: 'en-US', whatsNew },
-      relationships: { build: buildRef },
-    })
+    const whatsNew = await whatsNewFor(platform)
+    const { body: localizations } = await api('GET', `builds/${id}/betaBuildLocalizations`)
+    const localization = localizations.data.find(({ attributes }) => attributes.locale === 'en-US')
+    if (localization === undefined) {
+      await api('POST', 'betaBuildLocalizations', {
+        type: 'betaBuildLocalizations',
+        attributes: { locale: 'en-US', whatsNew },
+        relationships: { build: buildRef },
+      })
+    } else {
+      await api('PATCH', `betaBuildLocalizations/${localization.id}`, {
+        type: 'betaBuildLocalizations',
+        id: localization.id,
+        attributes: { whatsNew },
+      })
+    }
+    // Adding a build the group already has changes nothing.
     await api('POST', `betaGroups/${group.id}/relationships/builds`, [buildRef.data])
-    await api('POST', 'betaAppReviewSubmissions', {
-      type: 'betaAppReviewSubmissions',
-      relationships: { build: buildRef },
-    })
+    if (state === 'READY_FOR_BETA_SUBMISSION') {
+      await api('POST', 'betaAppReviewSubmissions', {
+        type: 'betaAppReviewSubmissions',
+        relationships: { build: buildRef },
+      })
+    }
   }
+
+  // One platform failing still leaves the other to finish.
+  const failures = (await Promise.allSettled(TESTFLIGHT_PLATFORMS.map(publish)))
+    .filter(({ status }) => status === 'rejected')
+    .map(({ reason }) => reason.message)
+  if (failures.length > 0) throw new Error(failures.join('\n'))
 }
 
 const stores = { chrome, edge, firefox, testflight }

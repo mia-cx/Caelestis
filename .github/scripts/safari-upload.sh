@@ -51,14 +51,17 @@ upload() {
     -exportPath "$work/$type" \
     "${signing[@]}"
 
-  xcrun altool --upload-package "$work/$type/$package" \
+  # A rerun after the other platform failed finds this build already uploaded, and moves on.
+  if ! xcrun altool --upload-package "$work/$type/$package" \
     --type "$type" \
     --apple-id "$APP_STORE_APP_ID" \
     --bundle-id cx.mia.caelestis \
     --bundle-version "$build" \
     --bundle-short-version-string "$version" \
     --apiKey "$APP_STORE_CONNECT_KEY_ID" \
-    --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
+    --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" 2>&1 | tee "$work/$type.log"; then
+    grep -q 'ITMS-4238' "$work/$type.log"
+  fi
 }
 
 upload iOS ios Caelestis.ipa
