@@ -126,6 +126,24 @@
       .proto-switch .label { padding: 0 8px; color: #fc6; }
       .readout { position: fixed; left: 12px; bottom: 60px; z-index: 999; width: min(380px, calc(100vw - 24px)); max-height: 45vh; overflow: auto; margin: 0; padding: 8px 10px; border-radius: 6px; background: #111e; color: #9f9; font: 11px/1.45 ui-monospace, monospace; white-space: pre-wrap; }
       @media (prefers-reduced-motion: reduce) { .caret, .toast { transition: none; } }
+      /* Free-floating: one surface, no cards. Groups come from space and type, never from boxes. */
+      .panel-head, .nav-bar { border-bottom: 0; }
+      #body, .page, .acc-body, .nav-row, .acc-head, .nav-bar, .panel-head { background: var(--color-base-100); }
+      .list { margin: 0 4px 16px; border: 0; background: none; }
+      .list > * + * { border-top: 0; }
+      .row { padding: 8px 12px; }
+      .group-title { margin: 18px 16px 4px; }
+      .tile { width: 20px; height: 20px; border: 0; background: none; color: var(--color-base-content); }
+      .tile.danger { background: none; color: var(--color-error); }
+      .flags code { border: 0; padding: 0; background: none; color: var(--muted); }
+      .flags code + code::before { content: '· '; }
+      .acc.level-0, .acc.level-1, .acc.level-2 { margin: 0; border: 0; background: none; }
+      .acc > .acc-head[aria-expanded='true'] { border-bottom: 0; }
+      .acc-body { padding: 0 0 8px 18px; }
+      .acc-body .list { margin: 0 0 8px; }
+      .acc-body .note, .acc-body .group-title { margin-inline: 12px; }
+      .acc.level-1 > .acc-head { top: 48px; }
+      .nav-row:hover, .acc-head:hover { background: color-mix(in oklch, var(--color-base-100) 94%, var(--color-base-content)); }
     </style>
   </head>
   <body>
