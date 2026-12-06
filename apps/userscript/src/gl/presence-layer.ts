@@ -407,8 +407,11 @@ class PresenceLayer {
   private readonly masks = new Map<string, MaskTexture>()
   private readonly retained = new Map<SceneItemId, Item>()
   private readonly fades = ramps()
-  /** How far each of your own claims has stepped aside under the pointer, 0 to 1. */
-  private readonly hovers = ramps()
+  /**
+   * How far each fill has stepped aside, 0 to 1. A new item starts where it should be, since the
+   * item's own fade carries its arrival: a viewport without a fill arrives without one.
+   */
+  private readonly hovers = ramps({ startAt: 'target' })
   private readonly motions = new Map<SceneItemId, Motion>()
   private readonly corners = new Float32Array(QUAD_FLOATS)
 
