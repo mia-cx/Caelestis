@@ -314,12 +314,17 @@ const compute = (layout: Layout, W: number, H: number): Computed => {
     reach[dock] = { main: longest, cross: crossOffset > 0 ? crossOffset - GAP : 0 }
   }
 
-  // Corners take up to half their edge; edge centres fit between them and slide aside.
-  const half = (span: number) => (span - 2 * EDGE - GAP) / 2
-  layoutDock('tl', EDGE, EDGE + half(H))
-  layoutDock('tr', EDGE, EDGE + half(H))
-  layoutDock('bl', H - EDGE - half(H), H - EDGE)
-  layoutDock('br', H - EDGE - half(H), H - EDGE)
+  // A corner takes the length its longest row needs. Two corners on one edge only overflow when
+  // together they don't fit, and then each keeps at least half the edge. Edge centres get what's
+  // left between them and slide aside, so they overflow last of all, when no space is left.
+  const natural = (dock: DockId) =>
+    Math.max(0, ...layout.docks[dock].map((row) => row.reduce((sum, id, i) => sum + (i ? GAP : 0) + mainLen(id, FLOW[dock].axis), 0)))
+  const edge = H - 2 * EDGE
+  const limit = (other: DockId) => Math.max((edge - GAP) / 2, edge - (natural(other) > 0 ? natural(other) + GAP : 0))
+  layoutDock('tl', EDGE, EDGE + limit('bl'))
+  layoutDock('tr', EDGE, EDGE + limit('br'))
+  layoutDock('bl', H - EDGE - limit('tl'), H - EDGE)
+  layoutDock('br', H - EDGE - limit('tr'), H - EDGE)
   const below = (dock: DockId) => (reach[dock]!.main > 0 ? EDGE + reach[dock]!.main + GAP : EDGE)
   const above = (dock: DockId) => (reach[dock]!.main > 0 ? H - EDGE - reach[dock]!.main - GAP : H - EDGE)
   const beside = (dock: DockId) => (reach[dock]!.cross > 0 ? EDGE + reach[dock]!.cross + GAP : EDGE)
