@@ -43,10 +43,10 @@ Words are defined in [`CONTEXT.md`](../../CONTEXT.md): layout, active layout, st
 
 **The panel**
 - The panel's home is the **template tree**. Settings and Appearance are reached by buttons.
-- The panel has its own **button rail** along the edge that touches the screen. On that rail, **Settings** and **Appearance** sit at the very bottom, then a separator, then a dock of controls and toggles.
-  - In the mock, colour mode, mismatch markers, other painters and claims started there.
-  - The rail sits on the panel's screen-edge side.
-- The panel **docks to a screen edge and pushes the map stage in**. Its inner edge becomes the map stage's edge, so the map docks reflow and nothing on the map is ever covered. It resizes from its inner edge, between 260 and 720px.
+- The panel has its own **button rail** below its header, on the side nearer the screen edge. Colour mode, mismatch markers, other painters and claims start at its top; **Appearance** and **Settings** sit at its foot, below a separator.
+- The panel **floats just inside the rail its button is in**, on that button's side, and covers the map beneath it. It doesn't push the map in: Mia tried that on live Wplace and rejected it. It resizes from its inner edge, between 260 and 720px.
+- On a phone the panel fills the screen.
+- Popped out, the template tree stays in front and Settings or Appearance open in a sidebar beside it.
 - The panel's rail is a dock on the panel's stage. In edit layout, controls drag between it and the map stage.
 - Every per-template action in the map's three-dot template menu is also in the template tree's context menu.
 - Creating a template keeps its three visible entries in the open panel: "Import a template", the Import button on a hovered server or folder row, and Capture from canvas in a row's actions menu.
@@ -106,7 +106,7 @@ Build prototypes as real code on a branch (`feat/layout-editor`, or a short-live
 
 ## Suggested order
 
-1. Build the panel as a stage in the real userscript. It docks to an edge and pushes the map in, opens on the template tree, has its own rail with Settings and Appearance at the bottom, and opens on its button's side. This resolves "Prototype the panel as a stage with its own rail".
+1. Finish "Prototype the panel as a stage with its own rail" with Mia: the floating panel with its own rail is on `feat/layout-editor`.
 2. Port the layout model from `prototype/edit-layout-wplace` into `apps/userscript/src`, and build edit layout against the real rail and panel.
 3. Build settings as pages, with Appearance separate.
 4. Then the visual system, which is still fog on the overhaul map.
