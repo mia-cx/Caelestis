@@ -26,7 +26,7 @@
 </script>
 
 {#if model}
-  <div class="pane" class:docked={model.side !== undefined}>
+  <div class="pane">
     <!-- The rail's controls come from the host's light DOM. Native slots, written as svelte:element
          so Svelte doesn't read them as its own legacy slots. -->
     {#snippet rail()}
@@ -72,13 +72,6 @@
   @media (prefers-reduced-motion: reduce) {
     .pane { transition: none !important; }
   }
-
-  /* Docked to a screen edge, rail and panel are one surface: flush and square, with a single edge
-     where it meets the map. Pixel chrome draws that edge in Wplace's ink, as deep as its frames. */
-  .pane.docked { --panel-radius: 0; --panel-shadow: none; --docked-edge: 1px solid var(--caelestis-border); background: var(--caelestis-surface); box-shadow: var(--caelestis-shadow); }
-  :host([data-caelestis-style='pixel']) .pane.docked { --docked-edge: 3px solid var(--caelestis-pixel-ink); }
-  :host([data-side='right']) .pane { border-inline-start: var(--docked-edge); }
-  :host([data-side='left']) .pane { border-inline-end: var(--docked-edge); }
 
   /* Appearance and Settings sit at the rail's foot, below a separator. */
   .rail-end { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-block-start: auto; }

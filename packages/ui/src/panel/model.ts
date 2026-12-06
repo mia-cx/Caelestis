@@ -10,8 +10,8 @@ export interface PanelModel {
   readonly title?: string
   readonly showSettings?: boolean
   /**
-   * The screen edge the panel docks to. It slides in from that edge and resizes from the other.
-   * Absent for a panel that floats in a stage of its own, like the alliance drawer.
+   * The side of the screen the panel opens on, beside the rail its button is in. It slides in from
+   * that edge and resizes from the other. Absent for the alliance drawer, which opens on the right.
    */
   readonly side?: 'left' | 'right'
   /**
@@ -19,7 +19,7 @@ export interface PanelModel {
    * `rail` and its Appearance and Settings buttons as `rail-end`, which then leave the header.
    */
   readonly rail?: boolean
-  /** The whole docked width, rail included. */
+  /** The panel's whole width, rail included. Equal min and max widths leave nothing to resize. */
   readonly width: number
   readonly minWidth: number
   readonly maxWidth: number
