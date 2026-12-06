@@ -5,9 +5,7 @@ import type {
   AppearanceGroupKey,
 } from '@caelestis/ui/elements'
 import { redraw } from '../map-view.js'
-import { MARKER_BUDGET_OPTIONS } from '../marker-budget.js'
 import {
-  getState,
   getSurfaceAppearance,
   onlySelectedColourFor,
   previewSurfaceAppearance,
@@ -132,7 +130,6 @@ export interface AppearanceStore {
   /** A colour picker opened or closed; the host holds rebuilds while one is open. */
   readonly picker?: (open: boolean) => void
   readonly onlySelectedColour?: (on: boolean) => void
-  readonly markerBudget?: (budget: number) => void
   readonly groupOwned?: (group: AppearanceGroupKey, owned: boolean) => void
 }
 
@@ -192,9 +189,6 @@ export const handleAppearanceIntent = (
     case 'only-selected-colour':
       store.onlySelectedColour?.(intent.value)
       break
-    case 'marker-budget':
-      store.markerBudget?.(intent.value)
-      break
     case 'set-group-owned':
       store.groupOwned?.(intent.group, intent.owned)
       break
@@ -218,8 +212,6 @@ export const surfaceAppearanceModel = (surface: TemplateSurface): AppearanceEdit
     showOnlySelectedColour: true,
     showMarkers: true,
     ...(selectedColourName === undefined ? {} : { selectedColourName }),
-    markerBudget: getState().markerBudget,
-    markerBudgetOptions: MARKER_BUDGET_OPTIONS,
   }
 }
 
@@ -284,9 +276,5 @@ export const surfaceAppearanceStore = (surface: TemplateSurface): AppearanceStor
       }
     },
     onlySelectedColour: (on) => setOnlySelectedColourFor(surface, on),
-    markerBudget: (budget) => {
-      const option = MARKER_BUDGET_OPTIONS.find((candidate) => candidate === budget)
-      if (option !== undefined) setState({ markerBudget: option })
-    },
   }
 }

@@ -96,8 +96,6 @@ export interface AppearanceEditorModel {
   readonly showMarkers?: boolean
   readonly paintOpen: boolean
   readonly selectedColourName?: string
-  readonly markerBudget?: number
-  readonly markerBudgetOptions?: readonly number[]
   readonly groups?: Readonly<Record<AppearanceGroupKey, AppearanceGroupModel>>
   readonly disabled?: boolean
 }
@@ -132,7 +130,6 @@ export type AppearanceEditorIntent =
   | { readonly type: 'colour-preset'; readonly id: string }
   | { readonly type: 'toggle-colour'; readonly index: number; readonly visible: boolean }
   | { readonly type: 'only-selected-colour'; readonly value: boolean }
-  | { readonly type: 'marker-budget'; readonly value: number }
   | {
       readonly type: 'set-group-owned'
       readonly group: AppearanceGroupKey

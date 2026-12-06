@@ -4,6 +4,7 @@
   import Icon from '../foundations/Icon.svelte'
   import SettingRow from '../foundations/SettingRow.svelte'
   import Toggle from '../foundations/Toggle.svelte'
+  import NavRow from '../foundations/NavRow.svelte'
   import GlobalSettings from './GlobalSettings.svelte'
   import { shift, tokenized } from '../foundations/motion.js'
   import type { IconName } from '../foundations/icons.svelte.js'
@@ -190,12 +191,7 @@
 <MenuStyles />
 
 {#snippet navRow(id: PageId, icon: IconName, summary = '', danger = false)}
-  <button class="nav-row" class:danger type="button" onclick={() => open(id)}>
-    <span class="chip" aria-hidden="true"><Icon name={icon} /></span>
-    <span class="nav-label">{pageTitle(id)}</span>
-    {#if summary !== ''}<span class="nav-summary">{summary}</span>{/if}
-    <span class="chevron" aria-hidden="true"><Icon name="chevronRight" size="1rem" /></span>
-  </button>
+  <NavRow label={pageTitle(id)} {icon} {summary} {danger} onclick={() => open(id)} />
 {/snippet}
 
 <div class="settings">
@@ -381,13 +377,9 @@
   .page-head { display: flex; align-items: center; gap: 0.25rem; padding: 0.5rem var(--caelestis-content-inset, 1rem) 0.25rem calc(var(--caelestis-content-inset, 1rem) - 0.5rem); }
   .page-head h3 { margin: 0; font: 700 1rem/1.25 var(--caelestis-font); }
   .nav-list { display: flex; flex-direction: column; padding-block: 0.5rem; }
-  .nav-row { display: flex; inline-size: 100%; align-items: center; gap: 0.75rem; min-block-size: 3rem; padding: 0.25rem var(--caelestis-content-inset, 1rem); border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-  @media (hover: hover) { .nav-row:hover, .server-head:hover { background: color-mix(in oklab, var(--caelestis-text) 6%, transparent); } }
-  .nav-row:focus-visible, .server-head:focus-visible { outline: 2px solid var(--caelestis-focus); outline-offset: -2px; }
-  .nav-row.danger { color: var(--caelestis-danger); }
-  .chip { display: grid; flex: 0 0 auto; place-items: center; inline-size: 1.75rem; block-size: 1.75rem; border-radius: var(--caelestis-radius); background: var(--caelestis-raised-surface); }
-  .nav-label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .nav-summary, .muted { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; color: var(--caelestis-muted-text); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
+  @media (hover: hover) { .server-head:hover { background: color-mix(in oklab, var(--caelestis-text) 6%, transparent); } }
+  .server-head:focus-visible { outline: 2px solid var(--caelestis-focus); outline-offset: -2px; }
+  .muted { color: var(--caelestis-muted-text); font-size: 0.75rem; }
   .chevron { display: grid; flex: 0 0 auto; place-items: center; color: var(--caelestis-muted-text); }
   .keyboard-actions { display: flex; align-items: center; gap: 0.5rem; padding-inline-end: var(--caelestis-content-inset, 1rem); }
   .keyboard-actions .subtle { flex: 1; }

@@ -1,6 +1,8 @@
 <script lang="ts">
   import MenuStyles from '../foundations/MenuStyles.svelte'
-  import { prefersReducedMotion } from '../foundations/motion.js'
+  import { prefersReducedMotion, shift, tokenized } from '../foundations/motion.js'
+  import Button from '../foundations/Button.svelte'
+  import NavRow from '../foundations/NavRow.svelte'
   import SettingRow from '../foundations/SettingRow.svelte'
   import SectionHeader from '../foundations/SectionHeader.svelte'
   import SliderRow from '../foundations/SliderRow.svelte'
@@ -52,6 +54,26 @@
     // Without motion no transitionend follows, so the toggle itself is the settle.
     emit({ type: 'layout', settled: prefersReducedMotion() })
   }
+  /**
+   * The defaults editor nests like Settings: Pixels, Markers and Colours each open as a page with
+   * a back button. A template's compact overlay menu keeps its collapsible groups.
+   */
+  const TITLES: Record<AppearanceGroupKey, string> = { pixels: 'Pixels', markers: 'Markers', colours: 'Colours' }
+  let page = $state<AppearanceGroupKey | null>(null)
+  /** 1 while going deeper, -1 while coming back, so the page slide runs the right way. */
+  let direction = $state(1)
+  const open = (key: AppearanceGroupKey): void => { direction = 1; page = key }
+  const back = (): void => { direction = -1; page = null }
+  const slide = tokenized(shift, '--caelestis-duration-fast')
+  const pixelSummary = $derived(model.pixelPresets.find((preset) => preset.active)?.label ?? 'Custom')
+  const markerSummary = $derived(
+    [model.values.markMismatch && 'Mismatched', model.values.markSelectedColour && 'Selected'].filter(Boolean).join(' · ') || 'Off',
+  )
+  const colourSummary = $derived(
+    model.colourPresets.find((preset) => preset.active)?.label ??
+      `${model.palette.filter((colour) => colour.visible).length} of ${model.palette.length}`,
+  )
+
   /** The accordion settled — the host re-measures the menu's final natural height. */
   const groupSettled = (event: TransitionEvent): void => {
     if (event.propertyName === 'grid-template-rows') emit({ type: 'layout', settled: true })
@@ -160,16 +182,6 @@
       </SettingRow>
     </div>
     </div>
-
-    {#if model.markerBudget !== undefined && model.markerBudgetOptions !== undefined}
-      <SettingRow label="Visible marker limit" hint="Approximate GPU target per marker kind across the viewport" {compact}>
-        {#snippet children()}
-          <select class="caelestis-select" aria-label="Visible marker limit" value={model.markerBudget} onchange={(event) => emit({ type: 'marker-budget', value: Number(event.currentTarget.value) })}>
-            {#each model.markerBudgetOptions as value}<option {value}>{value.toLocaleString()}</option>{/each}
-          </select>
-        {/snippet}
-      </SettingRow>
-    {/if}
 {/snippet}
 
 {#snippet colours()}
@@ -197,15 +209,44 @@
 {/snippet}
 
 <div class:compact class="editor">
-  {@render section('pixels', compact ? 'Pixels' : 'Appearance', 'tune', pixels)}
-  {#if model.showMarkers !== false}{@render section('markers', 'Markers', 'search', markers)}{/if}
-  {@render section('colours', 'Colours', 'palette', colours)}
+  {#if compact}
+    {@render section('pixels', 'Pixels', 'tune', pixels)}
+    {#if model.showMarkers !== false}{@render section('markers', 'Markers', 'search', markers)}{/if}
+    {@render section('colours', 'Colours', 'palette', colours)}
+  {:else}
+    {#each [page] as shown (shown ?? 'root')}
+      <div class="page" in:slide|global={{ distance: '--caelestis-distance-large', dx: direction, blur: '--caelestis-blur-small' }} out:slide|global={{ distance: '--caelestis-distance-large', dx: -direction, blur: '--caelestis-blur-small' }}>
+        {#if shown === null}
+          <nav class="nav-list" aria-label="Appearance">
+            <NavRow label={TITLES.pixels} icon="gridView" summary={pixelSummary} onclick={() => open('pixels')} />
+            {#if model.showMarkers !== false}<NavRow label={TITLES.markers} icon="search" summary={markerSummary} onclick={() => open('markers')} />{/if}
+            <NavRow label={TITLES.colours} icon="palette" summary={colourSummary} onclick={() => open('colours')} />
+          </nav>
+        {:else}
+          <div class="page-head">
+            <Button label="Back to Appearance" kind="ghost" size="small" iconOnly onclick={back}><Icon name="arrowBack" /></Button>
+            <h3>{TITLES[shown]}</h3>
+            {#if group(shown) !== undefined}
+              <label class="defaults"><Toggle label={`Use default ${shown}`} compact checked={!group(shown)?.owned} disabled={model.disabled || group(shown)?.locked === true} onChange={(checked) => emit({ type: 'set-group-owned', group: shown, owned: !checked })} /> Use defaults</label>
+            {/if}
+          </div>
+          <fieldset disabled={groupDisabled(shown)}>
+            {@render (shown === 'pixels' ? pixels : shown === 'markers' ? markers : colours)()}
+          </fieldset>
+        {/if}
+      </div>
+    {/each}
+  {/if}
 </div>
 
 <style>
-  .editor { flex: 1; min-block-size: 0; overflow-y: auto; padding-block-end: 0.75rem; color: var(--caelestis-text); font: 400 0.875rem/1.3 var(--caelestis-font); }
-  .editor.compact { padding: 0; font-size: 0.75rem; }
-  .editor:not(.compact) > section { max-inline-size: 48rem; margin-inline: auto; }
+  .editor { display: grid; flex: 1; min-block-size: 0; color: var(--caelestis-text); font: 400 0.875rem/1.3 var(--caelestis-font); }
+  .editor.compact { display: block; overflow-y: auto; padding: 0; font-size: 0.75rem; }
+  /* Outgoing and incoming pages share one grid cell, so the slide never shifts layout. */
+  .page { grid-area: 1 / 1; min-block-size: 0; overflow-y: auto; padding-block-end: 0.75rem; }
+  .nav-list { display: flex; flex-direction: column; padding-block: 0.5rem; }
+  .page-head { display: flex; align-items: center; gap: 0.25rem; padding: 0.5rem var(--caelestis-content-inset, 1rem) 0.25rem calc(var(--caelestis-content-inset, 1rem) - 0.5rem); }
+  .page-head h3 { flex: 1; margin: 0; font: 700 1rem/1.25 var(--caelestis-font); }
   .defaults { display: flex; align-items: center; gap: 0.5rem; color: var(--caelestis-muted-text); font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
   fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   fieldset:disabled { opacity: 0.7; pointer-events: none; }

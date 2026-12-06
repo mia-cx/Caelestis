@@ -60,7 +60,7 @@
   }
 </script>
 
-<label class:compact class:hierarchy={depth !== undefined} class:disabled={disabled} data-depth={depth} style:--depth={depth ?? 0}>
+<label class:compact class:hierarchy={depth !== undefined} class:disabled={disabled} data-depth={depth}>
   <span class="name">{label}</span>
   <span class="control">
     <input
@@ -106,7 +106,8 @@
   button[hidden] { visibility: hidden; }
   button:hover { background: color-mix(in oklab, currentColor 10%, transparent); }
   button:focus-visible { outline: 2px solid var(--caelestis-focus); outline-offset: 2px; }
-  .hierarchy { grid-template-columns: minmax(0, 1fr) 8.5rem; padding-block: 0.5rem; padding-inline-start: calc(1.25rem * var(--depth)); }
+  /* A dependent setting lines up with the one it depends on; it greys out rather than indents. */
+  .hierarchy { grid-template-columns: minmax(0, 1fr) 8.5rem; padding-block: 0.5rem; }
   .hierarchy .control { gap: 0.5rem; }
   .hierarchy.compact { grid-template-columns: minmax(0, 1fr) 8.5rem; padding-block: 0.25rem; }
   .hierarchy:is([data-depth='1'], [data-depth='2']) .name { font-size: 0.75rem; opacity: 0.8; }
