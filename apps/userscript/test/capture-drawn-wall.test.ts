@@ -204,11 +204,23 @@ const selection = (pixels: readonly number[]) => {
 /** Decoding and simulating the whole arena twice is real work on a loaded machine. */
 const ARENA_WORK_MS = 20_000
 
+/**
+ * Until `check` passes. The tab plans and reads the map on timers, so each check first moves the
+ * fake clock a planning interval on, rather than waiting that long for real.
+ */
+const until = (check: () => unknown) =>
+  vi.waitFor(
+    async () => {
+      await vi.advanceTimersByTimeAsync(500)
+      await check()
+    },
+    { timeout: ARENA_WORK_MS, interval: 5 },
+  )
+
 /** Until the planner offers the drawn wall, planned for what is on screen now. */
 const planned = () =>
-  vi.waitFor(
-    () => expect(card().model?.proposals.some(({ own, planning }) => own && !planning)).toBe(true),
-    { timeout: ARENA_WORK_MS, interval: 100 },
+  until(() =>
+    expect(card().model?.proposals.some(({ own, planning }) => own && !planning)).toBe(true),
   )
 
 /** A hook out of Blue's border, drawn bottom row first: 21 pixels around 9 by 5. */
@@ -544,16 +556,10 @@ it('starts a countdown with no wall, its painters grouped by how far their draft
   const socket = await hosting(3)
   const third = (2).toString(16).padStart(16, 'd')
   // Planning settles first, so its message can't replace the one the start leaves.
-  await vi.waitFor(() => expect(card().model?.message).toContain('No wall fits here'), {
-    timeout: ARENA_WORK_MS,
-    interval: 100,
-  })
+  await until(() => expect(card().model?.message).toContain('No wall fits here'))
   // Until this tab sees every painter's draft, it can't tell who goes when.
   intent({ type: 'go' })
-  await vi.waitFor(() => expect(card().model?.message).toContain("Can't see the drafts of"), {
-    timeout: ARENA_WORK_MS,
-    interval: 100,
-  })
+  await until(() => expect(card().model?.message).toContain("Can't see the drafts of"))
   expect(sent(socket, 'capture-go-free')).toEqual([{ type: 'capture-go-free', run: 'run', cut: 0 }])
   // The teammate drafts a row out of Blue's border; the third painter carries it on. This tab
   // drafted nothing, so it paints after both.
@@ -581,10 +587,7 @@ it('starts a countdown with no wall, its painters grouped by how far their draft
   await vi.advanceTimersByTimeAsync(600)
   expect(card().model).toMatchObject({ locked: false, canStart: true })
   intent({ type: 'go' })
-  await vi.waitFor(() => expect(sent(socket, 'capture-go-free')).toHaveLength(2), {
-    timeout: ARENA_WORK_MS,
-    interval: 100,
-  })
+  await until(() => expect(sent(socket, 'capture-go-free')).toHaveLength(2))
   expect(sent(socket, 'capture-go-free')[1]).toEqual({
     type: 'capture-go-free',
     run: 'run',
@@ -646,24 +649,12 @@ const finished = async ({
   network.png = await snapshot(held, cut)
   await vi.advanceTimersByTimeAsync(5_000)
   socket.receive({ type: 'capture-runs', runs: [locked] })
-  await vi.waitFor(
-    async () => {
-      await vi.advanceTimersByTimeAsync(100)
-      expect(sent(socket, 'capture-drafted').at(-1)?.drafted).toBe(3)
-    },
-    { timeout: ARENA_WORK_MS, interval: 100 },
-  )
+  await until(() => expect(sent(socket, 'capture-drafted').at(-1)?.drafted).toBe(3))
   // Locked in again on the same map: the new cut learns its centre from that same read.
   if (relock) {
     locked = { ...locked, cut: 1 }
     socket.receive({ type: 'capture-runs', runs: [locked] })
-    await vi.waitFor(
-      async () => {
-        await vi.advanceTimersByTimeAsync(100)
-        expect(sent(socket, 'capture-drafted').at(-1)?.cut).toBe(1)
-      },
-      { timeout: ARENA_WORK_MS, interval: 100 },
-    )
+    await until(() => expect(sent(socket, 'capture-drafted').at(-1)?.cut).toBe(1))
   }
   // The closing leg was painted a while ago, on the server's clock, which this tab's matches;
   // nobody's paint has landed on Wplace's map yet.
@@ -680,10 +671,7 @@ const finished = async ({
   ) => {
     network.png = await snapshot(holds, taken)
     await vi.advanceTimersByTimeAsync(5_000)
-    await vi.waitFor(() => expect(card().model?.result).toEqual(expected), {
-      timeout: ARENA_WORK_MS,
-      interval: 100,
-    })
+    await until(() => expect(card().model?.result).toEqual(expected))
   }
   return { lock, reads }
 }
