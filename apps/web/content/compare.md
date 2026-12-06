@@ -127,7 +127,7 @@ Our extension and userscript. The template studio turns an image into a template
 
 Drawback: Sharing with an alliance needs a Caelestis server, and someone in the alliance has to run it with Docker or on Cloudflare.
 
-Checked on 6 December 2026: [Install guide](/docs/start-here/install/), [Templates](/docs/use-caelestis/templates/), [Template studio](/docs/use-caelestis/template-studio/), [Overlay and painting](/docs/use-caelestis/overlay-and-painting/), [Progress and collaboration](/docs/use-caelestis/progress-and-collaboration/), [Self-hosting](/docs/run-a-server/self-hosting/), [Chrome Web Store](https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb), [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/).
+Checked on 6 December 2026: [Install guide](/docs/start-here/install/), [Templates](https://caelest.is/docs/use-caelestis/templates/), [Template studio](/docs/use-caelestis/template-studio/), [Overlay and painting](/docs/use-caelestis/overlay-and-painting/), [Progress and collaboration](/docs/use-caelestis/progress-and-collaboration/), [Self-hosting](/docs/run-a-server/self-hosting/), [Chrome Web Store](https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb), [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/).
 
 ## Mr. Wplace
 
@@ -164,7 +164,7 @@ Caelestis draws its markers at a fixed size on screen, so they stay visible when
 
 ## Try Caelestis
 
-Add it from your browser's store, or follow the [install guide](/docs/start-here/install/) for the userscript and for iPhone and iPad. Using Wplace's own overlays? [Caelestis reads your personal and alliance templates](/docs/use-caelestis/templates/), so they're already in its library. Coming from Blue Marble? [Import your Blue Marble export](/docs/use-caelestis/templates/) and it lands at its saved position.
+Add it from your browser's store, or follow the [install guide](/docs/start-here/install/) for the userscript and for iPhone and iPad. Using Wplace's own overlays? [Caelestis reads your personal and alliance templates](https://caelest.is/docs/use-caelestis/templates/), so they're already in its library. Coming from Blue Marble? [Import your Blue Marble export](https://caelest.is/docs/use-caelestis/templates/) and it lands at its saved position.
 
 - [Chrome Web Store](https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb)
 - [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/)

@@ -53,7 +53,7 @@ You create tokens in the Caelestis panel on Wplace, label each one with who has 
 
 ## Folders and publishing
 
-Group templates into folders and subfolders. Administrators publish or unpublish a template or a whole folder. Painters and the dashboard see published artwork only. See [Templates](/docs/use-caelestis/templates/).
+Group templates into folders and subfolders. Administrators publish or unpublish a template or a whole folder. Painters and the dashboard see published artwork only. See [Templates](https://caelest.is/docs/use-caelestis/templates/).
 
 ## Your own dashboard
 

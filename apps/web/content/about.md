@@ -9,8 +9,6 @@ Caelestis adds image templates and painting tools to [Wplace](https://wplace.liv
 
 Caelestis is made by [Mia](https://mia.cx) and the people who send changes to its [GitHub repository](https://github.com/mia-cx/Caelestis).
 
-[CHECK] Mia's own words on why she started Caelestis.
-
 ## Get it
 
 - [Chrome Web Store](https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb)

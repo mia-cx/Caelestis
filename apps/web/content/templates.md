@@ -49,7 +49,7 @@ Wplace's column comes from its [overlays guide](https://wplace.live/guides/overl
 
 ![Caelestis zoomed out over a large artwork on Wplace: crosshairs on the sleeve mark pixels still waiting for the selected colour, and each palette swatch counts the pixels left.](images/templates/markers-zoomed-out.webp)
 
-**A library for many templates.** Keep templates in folders with tags, filter them, and sort by remaining work. Import a Blue Marble export or a `.wplace` file at its saved position, or capture artwork straight from the canvas. A template can hold up to 64 megapixels. See [templates](/docs/use-caelestis/templates/).
+**A library for many templates.** Keep templates in folders with tags, filter them, and sort by remaining work. Import a Blue Marble export or a `.wplace` file at its saved position, or capture artwork straight from the canvas. A template can hold up to 64 megapixels. See [templates](https://caelest.is/docs/use-caelestis/templates/).
 
 **An alliance that paints together.** On a Caelestis server, your alliance shares templates that update live, sees each painter's viewport and drafts, and claims regions to paint. The web dashboard shows shared progress and plays each template's history as a timelapse. See [progress and collaboration](/docs/use-caelestis/progress-and-collaboration/).
 
@@ -57,7 +57,7 @@ The catch: alliance sharing needs a Caelestis server, and someone in the allianc
 
 ## Your Wplace templates come with you
 
-Caelestis syncs its local templates with your Wplace personal templates, so the overlays you made in Wplace show up in its library, and its own folders, appearance and source images are kept alongside them. Your alliance's Wplace templates appear in the library too. Inside your alliance's headquarters, avatar and banner editors, Caelestis places templates on that canvas as well. See [Wplace templates and events](/docs/use-caelestis/templates/) and [alliance canvases](/docs/use-caelestis/alliance-canvases/).
+Caelestis syncs its local templates with your Wplace personal templates, so the overlays you made in Wplace show up in its library, and its own folders, appearance and source images are kept alongside them. Your alliance's Wplace templates appear in the library too. Inside your alliance's headquarters, avatar and banner editors, Caelestis places templates on that canvas as well. See [Wplace templates and events](https://caelest.is/docs/use-caelestis/templates/) and [alliance canvases](/docs/use-caelestis/alliance-canvases/).
 
 Like Wplace's overlays, Caelestis never paints for you: you place every pixel and press Wplace's Paint button yourself. Read [whether Caelestis is safe to use](/safe/).
 

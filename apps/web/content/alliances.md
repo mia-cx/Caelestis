@@ -3,7 +3,7 @@ title: Coordinate your Wplace alliance
 description: Run a Wplace alliance from one Caelestis server, with shared templates, live drafts and claims, progress and timelapses on the web, and an invite link per painter.
 ---
 
-Caelestis gives a Wplace alliance one shared server. You put the artwork in its folders, and every member who connects sees the same templates on Wplace. Members can see where the others are looking and what they have drafted, and can claim the area they plan to paint. The dashboard shows each artwork's progress and timelapse in any browser. You can use the official server at caelest.is or run your own. Caelestis is free and open source.
+Caelestis gives a Wplace alliance one shared server. You put the artwork in its folders, and every member who connects sees the same templates on Wplace. Members can see where the others are looking and what they have drafted, and can claim the area they plan to paint. The dashboard shows each artwork's progress and timelapse in any browser. Someone in the alliance runs the server with Docker or on Cloudflare. Caelestis is free and open source.
 
 ## Share templates from one server
 
@@ -13,7 +13,7 @@ An administrator adds artwork to the server's folders, from an image, a Blue Mar
 - A template can be up to 64 megapixels.
 - Server folders also work inside your alliance's headquarters, avatar and banner editors, so the alliance's own canvases get the same shared templates.
 
-Read [Templates](/docs/use-caelestis/templates/) and [Alliance canvases](/docs/use-caelestis/alliance-canvases/).
+Read [Templates](https://caelest.is/docs/use-caelestis/templates/) and [Alliance canvases](/docs/use-caelestis/alliance-canvases/).
 
 ## See where your members paint
 
@@ -61,12 +61,7 @@ Read [Authentication and tokens](/docs/run-a-server/authentication-and-tokens/).
 
 ## Get a server
 
-| | Official server | Your own server |
-| --- | --- | --- |
-| Setup | :yes: Nothing to run | :no: A server and an HTTPS address |
-| Dashboard | [caelest.is/frontend](https://caelest.is/frontend/) | Your address, name, logo and Discord button |
-| Members' data | :unknown: [CHECK] Who runs it, its policy | :yes: You decide what it keeps |
-| Tokens | :unknown: [CHECK] How an alliance joins | :yes: You make every one |
+Shared templates live on a Caelestis server, and someone in your alliance runs it, with its own address, name, logo and Discord button on the dashboard. You decide what it keeps and make every token.
 
 A self-hosted server runs with Docker and SQLite out of the box, or on PostgreSQL, S3 storage, Kubernetes with Helm, or Cloudflare Workers. Your dashboard is public to anyone who can reach its address unless you restrict it at your proxy. Read [Run your own Caelestis server](/self-host/) or the [self-hosting guide](/docs/run-a-server/self-hosting/).
 
