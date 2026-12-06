@@ -1,15 +1,30 @@
 ---
 title: Wplace overlays compared
-description: Wplace's built-in overlays next to Blue Marble, Caelestis, Mr. Wplace, Gliz and Template Manager on 23 criteria, checked straight from their own pages.
+description: Wplace's built-in overlays cover one artwork you paint alone. Here's what Blue Marble, Caelestis, Mr. Wplace, Gliz and Template Manager add on top.
 ---
 
-Wplace actually has overlays built in now: they convert an image to the palette, mark wrong and missing pixels, show one colour at a time, count what's left, and share with your alliance. Caelestis adds markers that keep their size when you zoom out, live templates, claims and drafts on an alliance server, and progress history with timelapses. Out of the store extensions, Mr. Wplace packs the most extras into one install, and Blue Marble is still the best known, though since 1 December 2026 its README says nobody maintains it.
+Wplace has overlays built in now, and if you paint one artwork on your own they're probably all you need: you upload an image, Wplace converts it to its palette, marks wrong and missing pixels, shows one colour at a time and counts what's left. A mod like Caelestis or Mr. Wplace is worth installing when you want more than that, like art bigger than 4,096 pixels on a side or an alliance that paints together live.
 
-None of them describe painting for you. Wplace's overlays guide says the reference does not place pixels on the shared map, and Blue Marble's and Template Manager's READMEs both say they won't. Mr. Wplace's and Wplace Gliz's pages talk about overlays, highlights and counts, never automatic painting, and [in Caelestis you place every pixel yourself and submit with Wplace's own Paint button.](/safe/)
+I make Caelestis, so keep that in mind when you read my picks. Every fact about another tool comes from its own README, website, store listing or patch notes, checked on 6 December 2026, and every tool gets one real drawback, mine included (Wplace's row also uses the Wplace modding guide, which the Caelestis team keeps). Overlay Pro, Easeler and Wplace Tracer aren't here cause their own pages show no update since August or September 2025.
 
-The Caelestis team wrote this page, so you know where I'm coming from. Wplace's own overlays go first as the baseline, and the mods follow alphabetically. Every fact about another tool comes from its own README, website, store listing or patch notes, checked on 6 December 2026 (Wplace's row also pulls from the Wplace modding guide, which the Caelestis team keeps). Overlay Pro, Easeler and Wplace Tracer are left out cause their own pages show no update since August or September 2025.
+## What a mod adds
 
-## Wplace overlays on the same criteria
+Pick by the thing you want that Wplace's own overlays don't do:
+
+- **Art bigger than 4,096 pixels on a side.** Wplace caps every overlay at 4,096 pixels on a side, and [Caelestis templates go up to 64 megapixels](https://caelest.is/docs/use-caelestis/templates/).
+- **Wrong pixels you can spot zoomed out.** Caelestis draws its crosshair markers at the same size on screen at every zoom, so a griefed pixel on a huge artwork still shows up without zooming into every corner of it. Mr. Wplace has giant cross, diamond and ring marker modes.
+- **Only the colours you own.** The Caelestis template studio can build a template from just the colours your Wplace account owns, and Gliz can leave out the premium ones.
+- **An alliance that paints together live.** Wplace already shares overlays through the alliance overlay library. With a Caelestis server your alliance also draws claims, sees each other's viewports and drafts live, and follows progress history and timelapses on a web dashboard, but someone in the alliance has to run that server.
+- **Fixing griefed art from a snapshot.** Mr. Wplace saves tile snapshots and shows a tile's old state on the map, plus paint refill notifications, bookmarks and text drawing.
+- **A way off Blue Marble.** Since 1 December 2026, Blue Marble's README says nobody maintains it. Caelestis imports Blue Marble exports straight to their saved positions, and Mr. Wplace imports Skirk Marble template JSON.
+- **iPhone and iPad.** Wplace's own overlays already work there. Caelestis runs through the Userscripts app (a Safari extension is in the works), and Mr. Wplace through the Orion browser.
+
+<figure class="flex flex-col gap-3">
+<img src="images/markers-zoomed-out.webp" alt="A large artwork on Wplace seen zoomed out. Crosshair markers on the sleeve show pixels still waiting for the selected colour, and each palette swatch shows how many pixels of that colour remain." width="1310" height="900" loading="lazy" class="panel">
+<figcaption class="text-muted">Caelestis zoomed out over a large artwork: the crosshairs on the sleeve mark the pixels still waiting for the selected colour, and each swatch counts what's left.</figcaption>
+</figure>
+
+## Side by side
 
 :yes: Yes, :no: No, :unknown: Not stated
 
@@ -105,9 +120,10 @@ The Caelestis team wrote this page, so you know where I'm coming from. Wplace's 
 <li id="note-39">1.11.1 on 3 February 2026.</li>
 </ol>
 
+
 ## Wplace (built in)
 
-These are Wplace's own overlays, sitting under Overlays on the map once you log in. You upload a PNG, WebP, JPG, ORA or PSD file (or a .wplace share file) and Wplace converts it to its palette for you. In paint mode it puts a red X on wrong pixels and a grey question mark on missing ones, lets you show just the colour selected in the palette, and counts how many pixels are left of each colour. To share one you export a .wplace file, and alliance members with the permission can share artwork through the alliance's overlay library.
+Wplace's own overlays sit under Overlays on the map once you log in. You upload a PNG, WebP, JPG, ORA or PSD file (or a .wplace share file), and it converts the image to the palette, puts a red X on wrong pixels and a grey question mark on missing ones, shows just the colour you selected, and counts what's left of each colour. You share an overlay as a .wplace file, or through your alliance's overlay library if you have the permission.
 
 Drawback: an overlay caps out at 4,096 pixels on a side, which is the limit its patch notes give for both personal and alliance overlays.
 
@@ -115,7 +131,7 @@ Checked on 6 December 2026: [Overlays guide](https://wplace.live/guides/overlays
 
 ## Blue Marble
 
-Still the best-known Wplace overlay. It's a userscript that drops a PNG or WEBP image onto the canvas at the coordinates you type in, counts correct and wrong pixels, and hides the colours you aren't painting. Unlike Wplace's own overlays (which convert an image to the palette on upload), Blue Marble doesn't do conversion, so its site points you to an outside converter in stead.
+The best-known Wplace overlay. It's a userscript that puts a PNG or WEBP image on the canvas at the coordinates you type in, counts correct and wrong pixels, and hides the colours you aren't painting. It doesn't convert images to the palette, so its site points you to an outside converter.
 
 Drawback: since 1 December 2026 its README opens with "This project is currently unmaintained."
 
@@ -123,7 +139,7 @@ Checked on 6 December 2026: [GitHub README](https://github.com/SwingTheVine/Wpla
 
 ## Caelestis
 
-The extension and userscript I make. You turn an image into a template in the template studio, keep any number of templates in folders, and use crosshair markers to spot wrong and unpainted pixels. Next to Wplace's own overlays, it adds markers that keep their size zoomed out and imports Blue Marble exports straight to their saved positions, and if you connect a server your alliance can share templates and claims, see each other's viewports and drafts live, and follow progress and timelapses on the web dashboard. It also reads your Wplace personal and alliance templates so everything stays in its library. A Safari extension for Mac, iPhone and iPad is in the works, and until that's out the userscript runs in Safari on iPhone and iPad through the Userscripts app.
+The extension and userscript I make. You build templates in the template studio (crop, scale, levels and curves, and several dithering algorithms against the Wplace palette), keep any number of them in folders, and it reads your Wplace personal and alliance templates into the same library. A Safari extension for Mac, iPhone and iPad is in the works.
 
 Drawback: alliance sharing needs a Caelestis server, so someone in your alliance has to run it with Docker or on Cloudflare.
 
@@ -131,7 +147,7 @@ Checked on 6 December 2026: [Install guide](/docs/start-here/install/), [Templat
 
 ## Mr. Wplace
 
-Pretty much a whole toolkit as much as an overlay. Templates sit in layers with dithering and image adjustments, and around that you get paint refill notifications, bookmarks, text drawing, and tile snapshots (it also imports Skirk Marble template JSON). Next to Wplace's own overlays, the snapshots are probably the clearest extra: save a tile, then show its old state on the map when you need to repair griefed art.
+Pretty much a whole toolkit around the overlay: templates in layers with dithering and image adjustments, tile snapshots, paint refill notifications, bookmarks and text drawing, and it imports Skirk Marble template JSON.
 
 Drawback: on iPhone its README sends you to the Orion browser in stead of Safari.
 
@@ -139,7 +155,7 @@ Checked on 6 December 2026: [GitHub README](https://github.com/C20-40A/mr-wplace
 
 ## Wplace Gliz
 
-A Blue Marble fork that adds Wplace palette conversion with optional dithering, saved templates, wrong-pixel highlighting, and a palette filtered down to just the colours a template uses. You share a template as an image with its coordinates in the file name. Wplace's own overlays convert, mark and count now too, and Gliz adds a background colour you can pick behind the template.
+A Blue Marble fork that adds palette conversion with optional dithering, saved templates, wrong-pixel highlighting, a palette filtered down to the colours a template uses, and a background colour you pick behind the template. You share a template as an image with its coordinates in the file name.
 
 Drawback: there's no Chrome Web Store listing, so on Chrome you have to install it as a userscript.
 
@@ -147,24 +163,15 @@ Checked on 6 December 2026: [GitHub README](https://github.com/yui-ho/WPlace-GGl
 
 ## wplace.live Template Manager
 
-A userscript its author built cause Blue Marble didn't have what their alliance needed: several templates, built-in colour matching and resizing, showing only chosen colours, and exported images that carry the template's name and coordinates. Wplace's own overlays cover most of that now too (converting images, showing one colour, and exporting a share file that keeps its position).
+A userscript its author built cause Blue Marble didn't have what their alliance needed: several templates, colour matching and resizing, showing only chosen colours, and exported images that carry the template's name and coordinates.
 
 Drawback: its last update was on 3 February 2026, and its README says only Tampermonkey is tested.
 
 Checked on 6 December 2026: [GitHub README](https://github.com/CedricKassen/wplace-template-manager), [Greasy Fork](https://greasyfork.org/en/scripts/546388-wplace-live-template-manager).
 
-## Spotting wrong pixels zoomed out
-
-Caelestis draws markers at a fixed size on screen so they don't vanish when single pixels get too tiny to see, which means you can find a griefed or missing pixel on a big artwork without zooming into every part of it. None of the other tools' pages (Wplace's included) describe markers that keep their size like that.
-
-<figure class="flex flex-col gap-3">
-<img src="images/markers-zoomed-out.webp" alt="A large artwork on Wplace seen zoomed out. Crosshair markers on the sleeve show pixels still waiting for the selected colour, and each palette swatch shows how many pixels of that colour remain." width="1310" height="900" loading="lazy" class="panel">
-<figcaption class="text-muted">Caelestis zoomed out over a large artwork: the crosshairs on the sleeve mark the pixels still waiting for the selected colour, and each swatch counts what's left.</figcaption>
-</figure>
-
 ## Try Caelestis
 
-Grab it from your browser's store if you wanna try it, or follow the [install guide](/docs/start-here/install/) for the userscript and for iPhone and iPad. If you're already using Wplace's own overlays, [Caelestis reads your personal and alliance templates](https://caelest.is/docs/use-caelestis/templates/) so they're already sitting in its library, and if you're coming from Blue Marble, [import your Blue Marble export](https://caelest.is/docs/use-caelestis/templates/) and it lands right at its saved position.
+Grab it from your browser's store if you wanna try it, or follow the [install guide](/docs/start-here/install/) for the userscript and for iPhone and iPad. If you're on Wplace's own overlays now, [Caelestis reads your personal and alliance templates](https://caelest.is/docs/use-caelestis/templates/) so they're already in its library, and if you're coming from Blue Marble, [import your Blue Marble export](https://caelest.is/docs/use-caelestis/templates/) and it lands right at its saved position.
 
 - [Chrome Web Store](https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb)
 - [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/)
