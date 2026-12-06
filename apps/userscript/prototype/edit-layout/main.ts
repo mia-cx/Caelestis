@@ -1,9 +1,11 @@
 // PROTOTYPE, throwaway: answers "how should edit layout look and behave?" (#1199, map #1195).
 // No tests, no persistence: layouts live in memory and reset on reload. Words follow CONTEXT.md.
-import arrowDown from '@iconify-icons/pixelarticons/arrow-down'
-import arrowLeft from '@iconify-icons/pixelarticons/arrow-left'
-import arrowRight from '@iconify-icons/pixelarticons/arrow-right'
-import arrowUp from '@iconify-icons/pixelarticons/arrow-up'
+import chevronDown from '@iconify-icons/pixelarticons/chevron-down'
+import chevronLeft from '@iconify-icons/pixelarticons/chevron-left'
+import chevronRight from '@iconify-icons/pixelarticons/chevron-right'
+import chevronUp from '@iconify-icons/pixelarticons/chevron-up'
+import download from '@iconify-icons/pixelarticons/download'
+import upload from '@iconify-icons/pixelarticons/upload'
 import brush from '@iconify-icons/pixelarticons/brush'
 import chart from '@iconify-icons/pixelarticons/chart'
 import check from '@iconify-icons/pixelarticons/check'
@@ -227,7 +229,7 @@ const FLOW: Record<DockId, { axis: 'x' | 'y'; from: 'start' | 'end' | 'centre'; 
   l: { axis: 'y', from: 'centre', inward: 1 },
 }
 const OVERFLOW_ARROW: Record<DockId, Icon> = {
-  tl: arrowDown, tr: arrowDown, bl: arrowUp, br: arrowUp, t: arrowDown, b: arrowUp, l: arrowRight, r: arrowLeft,
+  tl: chevronDown, tr: chevronDown, bl: chevronUp, br: chevronUp, t: chevronDown, b: chevronUp, l: chevronRight, r: chevronLeft,
 }
 
 interface Computed { rects: Map<string, Rect>; docks: Record<DockId, DockGeometry> }
@@ -575,8 +577,8 @@ const openMenu = (rect: Rect, dock: DockId | null) => {
      ${layouts.map((each, i) => `<button class="row" data-act="switch" data-i="${i}">${i === active ? svg(check) : '<svg></svg>'}${each.name}</button>`).join('')}
      <button class="row" data-act="new">${svg(plus)}New layout</button>
      <hr>
-     <button class="row" data-act="export">${svg(arrowUp)}Export layout</button>
-     <button class="row" data-act="import">${svg(arrowDown)}Import layout</button>`,
+     <button class="row" data-act="export">${svg(upload)}Export layout</button>
+     <button class="row" data-act="import">${svg(download)}Import layout</button>`,
     dock ? sideFor(dock) : 'down',
   )
   pop.querySelectorAll<HTMLElement>('button.row').forEach((button) =>
