@@ -46,17 +46,6 @@ FROM runtime AS backend
 COPY --from=build /output/apps/backend ./apps/backend
 CMD ["node", "apps/backend/dist/node/main.js"]
 
-FROM oven/bun:1.4.2-debian@sha256:4f6e31d1a54d6a3dd312daef655fc998101b5043d52e12592ac293ef04b9bc73 AS bun
-
-FROM backend AS backend-bun
-USER root
-COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
-# Existing operator commands and health checks use the image's selected runtime.
-RUN ln -sf /usr/local/bin/bun /usr/local/bin/node
-LABEL cx.mia.caelestis.runtime="bun" cx.mia.caelestis.runtime.version="1.4.2"
-USER node
-CMD ["bun", "apps/backend/dist/node/main.js"]
-
 FROM runtime AS frontend
 COPY --from=build /output/apps/frontend ./apps/frontend
 CMD ["node", "apps/frontend/node/main.mjs"]

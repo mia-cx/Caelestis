@@ -13,9 +13,6 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- end -}}
 {{- define "caelestis.pod" -}}
-{{- if and (not .Values.persistence.enabled) (or (eq .Values.database.adapter "sqlite") (eq .Values.storage.adapter "filesystem")) -}}
-{{- fail "SQLite and filesystem storage require persistence.enabled=true" -}}
-{{- end -}}
 automountServiceAccountToken: false
 terminationGracePeriodSeconds: 45
 securityContext:
@@ -75,8 +72,8 @@ containers:
     env:
       - { name: PORT, value: '3001' }
       - { name: REPLICAS, value: '1' }
-      - { name: DB_ADAPTER, value: {{ .Values.database.adapter | quote }} }
-      - { name: OBJECT_STORAGE, value: {{ .Values.storage.adapter | quote }} }
+      - { name: DB_ADAPTER, value: postgres }
+      - { name: OBJECT_STORAGE, value: s3 }
       - { name: SERVER_NAME, value: {{ .Values.server.name | quote }} }
       - { name: SEASON, value: {{ .Values.server.season | quote }} }
       - { name: OPEN_ACCESS, value: {{ .Values.server.openAccess | quote }} }
@@ -91,7 +88,6 @@ containers:
       {{- with .Values.server.description }}
       - { name: SERVER_DESCRIPTION, value: {{ . | quote }} }
       {{- end }}
-      {{- if eq .Values.database.adapter "postgres" }}
       - { name: PGHOST, value: {{ required "database.host must name the PostgreSQL primary service" .Values.database.host | quote }} }
       - { name: PGPORT, value: {{ .Values.database.port | quote }} }
       - { name: PG_TLS_MODE, value: {{ .Values.database.tls.mode | quote }} }
@@ -105,29 +101,11 @@ containers:
       {{- if .Values.database.tls.existingSecret }}
       - { name: PG_TLS_CA_FILE, value: /etc/caelestis/database/ca.crt }
       {{- end }}
-      {{- end }}
-      {{- if eq .Values.database.adapter "mariadb" }}
-      - { name: MARIADB_HOST, value: {{ required "database.host must name the MariaDB primary" .Values.database.host | quote }} }
-      - { name: MARIADB_PORT, value: {{ .Values.database.port | quote }} }
-      - { name: MARIADB_TLS_MODE, value: {{ .Values.database.tls.mode | quote }} }
-      {{- range $name, $key := dict "MARIADB_USER" .Values.database.secretKeys.username "MARIADB_PASSWORD" .Values.database.secretKeys.password "MARIADB_DATABASE" .Values.database.secretKeys.database }}
-      - name: {{ $name }}
-        valueFrom:
-          secretKeyRef:
-            name: {{ required "database.existingSecret must contain application credentials" $.Values.database.existingSecret | quote }}
-            key: {{ $key | quote }}
-      {{- end }}
-      {{- if .Values.database.tls.existingSecret }}
-      - { name: MARIADB_TLS_CA_FILE, value: /etc/caelestis/database/ca.crt }
-      {{- end }}
-      {{- end }}
-      {{- if eq .Values.storage.adapter "s3" }}
       - { name: S3_BUCKET, value: {{ required "storage.s3.bucket is required" .Values.storage.s3.bucket | quote }} }
       - { name: S3_REGION, value: {{ .Values.storage.s3.region | quote }} }
       - { name: S3_FORCE_PATH_STYLE, value: {{ .Values.storage.s3.forcePathStyle | quote }} }
       {{- with .Values.storage.s3.endpoint }}
       - { name: S3_ENDPOINT, value: {{ . | quote }} }
-      {{- end }}
       {{- end }}
       {{- with .Values.extraEnv }}
       {{- toYaml . | nindent 6 }}
@@ -170,30 +148,24 @@ containers:
           secretKeyRef:
             name: {{ required "server.existingSecret must contain ADMIN_TOKEN and CAELESTIS_READ_TOKEN" .Values.server.existingSecret | quote }}
             key: CAELESTIS_READ_TOKEN
-      - { name: OBJECT_STORAGE, value: {{ .Values.storage.adapter | quote }} }
+      - { name: OBJECT_STORAGE, value: s3 }
       {{- with .Values.server.origin }}
       - { name: ORIGIN, value: {{ . | quote }} }
       {{- end }}
-      {{- if eq .Values.storage.adapter "s3" }}
       - { name: S3_BUCKET, value: {{ .Values.storage.s3.bucket | quote }} }
       - { name: S3_REGION, value: {{ .Values.storage.s3.region | quote }} }
       - { name: S3_FORCE_PATH_STYLE, value: {{ .Values.storage.s3.forcePathStyle | quote }} }
       {{- with .Values.storage.s3.endpoint }}
       - { name: S3_ENDPOINT, value: {{ . | quote }} }
       {{- end }}
-      {{- end }}
     volumeMounts:
       - { name: data, mountPath: /data/objects, subPath: objects }
       - { name: frontend-tmp, mountPath: /tmp }
   {{- end }}
 volumes:
+  # Rendered images and map tiles; PostgreSQL and S3 hold the authoritative state.
   - name: data
-    {{- if .Values.persistence.enabled }}
-    persistentVolumeClaim:
-      claimName: {{ default (include "caelestis.name" .) .Values.persistence.existingClaim }}
-    {{- else }}
     emptyDir: {}
-    {{- end }}
   - name: tmp
     emptyDir: {}
   - name: frontend-tmp
