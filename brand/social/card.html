@@ -1,0 +1,106 @@
+<!doctype html>
+<!--
+  The 1200×630 share cards: a still of caelest.is's hero (apps/web/DESIGN.md), the pixel moon in a
+  starfield on the site's night paper. Render both after a brand change:
+
+    shoot() {
+      chromium --headless --hide-scrollbars --allow-file-access-from-files --window-size=1200,630 \
+        --virtual-time-budget=2000 --screenshot="$2" "file://$PWD/brand/social/card.html?card=$1"
+    }
+    shoot site apps/web/static/social.png
+    shoot dashboard apps/frontend/static/social/site.png
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: 'FalseType';
+        src: url('../../packages/ui/src/fonts/FalseType.woff2') format('woff2');
+      }
+      :root {
+        /* apps/web/src/app.css */
+        --paper: oklch(20% 0.013 285);
+        --text: oklch(92% 0.008 90);
+        --muted: color-mix(in oklab, var(--text) 66%, transparent);
+        /* One art pixel of the moon, and the stars' grid. */
+        --cell: 20px;
+      }
+      * { margin: 0; box-sizing: border-box; }
+      body {
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        position: relative;
+        background: var(--paper);
+        color: var(--text);
+        font-family: 'FalseType', sans-serif;
+      }
+      .copy {
+        position: absolute;
+        left: 80px;
+        top: 0;
+        bottom: 0;
+        width: 600px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 27px;
+      }
+      .name { font-size: 36px; line-height: 45px; }
+      h1 { font-size: 60px; line-height: 72px; font-weight: normal; }
+      .host { font-size: 24px; line-height: 30px; color: var(--muted); }
+      .moon {
+        position: absolute;
+        /* On the grid, centred between the copy's right edge and the card's, as on the site's hero. */
+        left: calc(39 * var(--cell));
+        top: calc(8 * var(--cell));
+        width: calc(16 * var(--cell));
+        height: calc(16 * var(--cell));
+        image-rendering: pixelated;
+      }
+      .star { position: absolute; width: var(--cell); height: var(--cell); }
+    </style>
+  </head>
+  <body>
+    <div class="copy">
+      <p class="name">Caelestis</p>
+      <h1 id="line">Stop squinting at your Wplace overlay</h1>
+      <p class="host">caelest.is</p>
+    </div>
+    <img class="moon" src="../logo/caelestis-16.png" alt="" />
+    <script>
+      // Every server's dashboard falls back to its card, so it keeps its own line and names no host.
+      if (new URLSearchParams(location.search).get('card') === 'dashboard') {
+        document.getElementById('line').textContent = 'Wplace templates, progress and timelapses'
+        document.querySelector('.host').remove()
+      }
+
+      // The hero's star templates and colours (apps/web/src/lib/story/world.ts), on the moon's grid.
+      const SPRITES = {
+        sparkle: ['...G...', '...G...', '..GOG..', 'GGOWOGG', '..GOG..', '...G...', '...G...'],
+        plus: ['.G.', 'GWG', '.G.'],
+        twinkle: ['..B..', '.BWB.', 'BWWWB', '.BWB.', '..B..'],
+        dot: ['O'],
+      }
+      const COLOURS = { G: '#F6AA09', O: '#FF7F27', W: '#FFFFFF', B: '#4093E4' }
+      // Top-left cells, placed around the moon (cells 39–54 by 8–23) and clear of the copy.
+      const STARS = [
+        ['sparkle', 28, 1], ['plus', 55, 3], ['twinkle', 54, 25], ['plus', 33, 25],
+        ['dot', 44, 4], ['dot', 37, 6], ['dot', 58, 14], ['dot', 36, 20], ['dot', 48, 27],
+        ['dot', 6, 3], ['dot', 18, 28], ['plus', 9, 26], ['dot', 57, 21], ['dot', 41, 29],
+      ]
+      for (const [name, left, top] of STARS)
+        for (const [y, row] of SPRITES[name].entries())
+          for (const [x, key] of [...row].entries()) {
+            if (!COLOURS[key]) continue
+            const cell = document.createElement('div')
+            cell.className = 'star'
+            cell.style.left = `${(left + x) * 20}px`
+            cell.style.top = `${(top + y) * 20}px`
+            cell.style.background = COLOURS[key]
+            document.body.append(cell)
+          }
+    </script>
+  </body>
+</html>
