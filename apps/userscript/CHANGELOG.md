@@ -1,5 +1,12 @@
 # @caelestis/userscript
 
+## 1.16.2
+
+### Patch Changes
+
+- 9c7ee9e: Templates from current Blue Marble versions import at their position, from a JSON export or a downloaded PNG.
+- c0b61eb: Wplace's colour picker and middle-click pick read the tile already on screen instead of downloading it again, with a **Pick from loaded tiles** switch under Wplace performance.
+
 ## 1.16.1
 
 ### Patch Changes
