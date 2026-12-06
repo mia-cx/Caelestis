@@ -15,8 +15,10 @@ import { overlayIndexAt } from './paint-cell.js'
 import { setState } from './settings.js'
 import { installHeldKeyTracker, isForwardedEvent } from './simulated-input.js'
 import { addLocalTemplate, removeLocalTemplate } from './templates/template-edits.js'
+import { observeTileResponses } from './tile-attribution.js'
 import { isPaintOpen, watchPaintSelection } from './wplace-paint.js'
 import { installColourPicker } from './wplace-picker.js'
+import { setWplacePatchEnabled } from './wplace-switches.js'
 
 // Each test sets the alliance editor it shows and the native art Wplace has drawn in it.
 const page = vi.hoisted(() => ({
@@ -50,26 +52,41 @@ const colour = (name: string) => {
   return entry
 }
 
+const TILE_URL = 'https://backend.wplace.live/files/s0/tiles/0/0.png'
+
+const filledTile = (index: number) =>
+  encodeIndexedPngNow(TILE_SIZE, 201, new Uint8Array(TILE_SIZE * 201).fill(index))
+
 /**
- * Serve Wplace's canvas tile 0,0 filled with `placedIndex`, through the page request observer the
- * pick answer rides on. `readPick` reads canvas pixel 100, 200 from the tile Wplace fetches now, as
- * Wplace's world pick reads it.
+ * Serve Wplace's canvas tile 0,0 filled with `placedIndex` from `network`, through the page request
+ * observer the pick answer rides on; `place` changes what the server holds. `readPick` reads canvas
+ * pixel 100, 200 from the tile Wplace fetches now, as Wplace's world pick reads it, and `loadMap`
+ * downloads the tile as the map does.
  */
 const serveTile = (placedIndex: number) => {
-  const placed = encodeIndexedPngNow(
-    TILE_SIZE,
-    201,
-    new Uint8Array(TILE_SIZE * 201).fill(placedIndex),
-  )
-  window.fetch = vi.fn(async () => new Response(placed)) as typeof fetch
+  let placed = filledTile(placedIndex)
+  const network = vi.fn(async () => new Response(placed))
+  window.fetch = network as typeof fetch
   const requests = installPageRequestObserver(window)
+  observeTileResponses()
   const readPick = async (): Promise<number[]> => {
-    const response = await window.fetch('https://backend.wplace.live/files/s0/tiles/0/0.png')
+    const response = await window.fetch(TILE_URL)
     const { width, pixels } = await decodePng(new Uint8Array(await response.arrayBuffer()))
     const at = (200 * width + 100) * 4
     return [...pixels.subarray(at, at + 4)]
   }
-  return { readPick, restore: () => requests?.restore() }
+  const loadMap = async (): Promise<void> => {
+    await (await window.fetch(TILE_URL)).arrayBuffer()
+  }
+  return {
+    readPick,
+    loadMap,
+    network,
+    place: (index: number) => {
+      placed = filledTile(index)
+    },
+    restore: () => requests?.restore(),
+  }
 }
 
 /**
@@ -341,6 +358,7 @@ it('leaves world picks to Wplace, whose tile read finds the template colour, and
       [...white.rgb, 255],
       [...white.rgb, 255],
     ])
+    expect(tile.network).not.toHaveBeenCalled()
     // Once the picking event is over, the map's own tile loads get the real tile.
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(await tile.readPick()).toEqual([...black.rgb, 255])
@@ -348,6 +366,49 @@ it('leaves world picks to Wplace, whose tile read finds the template colour, and
     tile.restore()
     teardown()
     await removeLocalTemplate(template.id)
+  }
+})
+
+it('answers picks off the template from the tile the map loaded, and downloads it with that patch off', async () => {
+  const white = colour('White')
+  const black = colour('Black')
+  document.body.innerHTML = `
+    <div class="maplibregl-canvas-container"><canvas></canvas></div>
+    <button class="btn-primary" aria-label="Color Picker" aria-pressed="true"></button>
+    <button id="color-${white.index + 1}" aria-label="White"></button>
+  `
+  const canvas = document.querySelector('canvas')
+  if (canvas === null) throw new Error('Missing picker fixture canvas')
+
+  // The map loaded the tile black; someone has since painted it white on the server.
+  const tile = serveTile(black.index)
+  await tile.loadMap()
+  tile.place(white.index)
+  tile.network.mockClear()
+  let pick: Promise<number[]> | null = null
+  canvas.addEventListener('click', () => {
+    pick = tile.readPick()
+  })
+  const pickWithTool = (): Promise<number[]> | null => {
+    pick = null
+    const at = { button: 0, clientX: 10, clientY: 10, bubbles: true, cancelable: true }
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerId: 1 }))
+    canvas.dispatchEvent(new MouseEvent('click', at))
+    return pick
+  }
+
+  const teardown = installPicker({})
+  try {
+    expect(await pickWithTool()).toEqual([...black.rgb, 255])
+    expect(tile.network).not.toHaveBeenCalled()
+
+    setWplacePatchEnabled('pick-tile', false)
+    expect(await pickWithTool()).toEqual([...white.rgb, 255])
+    expect(tile.network).toHaveBeenCalledTimes(1)
+  } finally {
+    setWplacePatchEnabled('pick-tile', true)
+    tile.restore()
+    teardown()
   }
 })
 

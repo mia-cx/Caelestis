@@ -68,9 +68,9 @@ On the Territory Weekend arena, `B` opens **Paint** and `Shift+B` opens **Swap s
 
 In Wplace's accessibility settings, **FalseType font** changes the font and **Caelestis cursors** changes the pointer artwork. Both switches also appear in the extension popup.
 
-Under **Wplace performance**, **Stop idle redraws** and **Settle event outlines** reduce map redraws. **Download changed tiles only** checks visible tiles for changes between full refreshes. **Reload drafted tiles only** refreshes tiles affected by draft edits. **Skip identical tile reads** avoids reading the same pixels twice. **Pause hidden marker animations** pauses the event marker animation while it is hidden.
+Under **Wplace performance**, **Stop idle redraws** and **Settle event outlines** reduce map redraws. **Download changed tiles only** checks visible tiles for changes between full refreshes. **Reload drafted tiles only** refreshes tiles affected by draft edits. **Pick from loaded tiles** lets Wplace's colour picker read the tile already on screen instead of downloading it again. **Skip identical tile reads** avoids reading the same pixels twice. **Pause hidden marker animations** pauses the event marker animation while it is hidden.
 
-![The six Wplace performance switches, all on.](images/settings/wplace-performance.png)
+![The seven Wplace performance switches, all on.](images/settings/wplace-performance.png)
 
 ## Diagnostics
 

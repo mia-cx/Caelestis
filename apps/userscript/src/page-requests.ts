@@ -6,7 +6,8 @@ import { captureFetchUrlGetters, isGetFetch, urlForFetchInput } from './wplace-r
  * Wplace's own requests, observed from the one wrapper around the page's `fetch`.
  *
  * Routes say which requests they care about and see the responses Wplace receives. Nothing here
- * changes a request; only a route answering a tile may hand Wplace an equivalent substitute response.
+ * changes a request; only a route answering a tile may hand Wplace an equivalent substitute response,
+ * or answer the request itself so it is never sent.
  */
 
 /** One page fetch, as the routes see it, read without re-running the page's own conversions. */
@@ -26,8 +27,13 @@ export interface PageRequest {
   readonly fetch: typeof globalThis.fetch
 }
 
-/** What a route does with a request it took: watch, or for a tile adapt, the response. */
+/** What a route does with a request it took: watch, or for a tile adapt or answer, the response. */
 export interface RequestObservation {
+  /**
+   * Wplace's response, made here so the request is never sent. The first route that answers wins,
+   * and every other route sees the request fail.
+   */
+  readonly answer?: () => Response
   /** The response Wplace is about to receive; return it, or an equivalent substitute. */
   readonly response?: (response: Response) => Response
   /** The request never produced a response: the native fetch threw or rejected. */
@@ -121,6 +127,17 @@ export const installPageRequestObserver = (
         if (covered) count('fetch:tap moved in front of another fetch wrapper')
       }
       const observations = observe(args, realm, urlGetters, nativeFetch)
+      const answering = observations.find((observation) => observation.answer !== undefined)
+      if (answering?.answer !== undefined) {
+        try {
+          const answer = answering.answer()
+          settle(observations.filter((observation) => observation !== answering))
+          return realm.Promise.resolve(answer)
+        } catch {
+          // A route that cannot answer leaves the request to the network.
+          count('fetch:route failed')
+        }
+      }
       let pending: ReturnType<typeof fetch>
       try {
         pending = nativeFetch.apply(this as never, args)
