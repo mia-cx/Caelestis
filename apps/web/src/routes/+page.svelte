@@ -109,5 +109,9 @@
     endorse it.
   </p>
   <StoreBadges />
+  <p class="max-w-[36rem] text-muted">
+    Wondering about your Wplace account? <a href="/safe/">Read whether Caelestis is safe to use.</a>
+    Using another overlay? <a href="/compare/">See how Wplace overlays compare.</a>
+  </p>
   <SlideNav previous={{ href: '#moon', label: 'Back to the start' }} />
 </section>

@@ -21,6 +21,7 @@ The v1.x milestone holds extension store publication, localisation, reported cli
 Safari gets the same extension build through the Xcode wrapper in `apps/safari`, for macOS, iOS, and iPadOS; Safari 27 runs its page-world content script unchanged.
 The v2 milestone holds personal authentication, campaign coordination, and server federation.
 
+Marketing pages are Markdown notes in `apps/web/content/`, a Svartz vault mounted at caelest.is's root: each note is a page at `/<name>/`, written to the Earshot course's decision-page rules (`apps/web/content/README.md`).
 Search and AI answers: caelest.is is crawlable and indexable; painters comparing Wplace overlays find comparisons that leave Caelestis out. Growth comes from decision pages on caelest.is and from the third-party comparisons, paced one page a week ([audit and plan](docs/research/seo-2026-12.md)).
 
 GitHub maps and milestones are the delivery record.
