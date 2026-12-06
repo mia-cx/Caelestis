@@ -24,6 +24,7 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
 - **Close.** The fifth slide: a heading, the project line, and the store badges again. The footer is the last scroll stop.
 - **Settings persist.** The overlay's look, whether it shows, and the studio's planet, its settings and its place on the map are nanostores persistent atoms in localStorage (`src/lib/setting.ts`), read back over their defaults so an old or damaged value falls back field by field. While the studio shows its own look, the visitor's stays the saved one.
 - Install actions are the stores' official badges, never restyled.
+- `/wplace-overlays/` compares Caelestis with other Wplace overlays, with no client JavaScript. Tools are listed alphabetically, each with one real drawback, Caelestis included. Every fact about another tool comes from that tool's own pages, re-checked whenever `CHECKED_ON` in `tools.ts` changes, and a cell its pages don't answer says "Not stated". The table scrolls inside its own box on phones, with the criteria column pinned.
 - Legal policies are single-column documents at `/legal/<policy>/`, with no client JavaScript. Once a policy has more than one version, each page lists every version.
 
 ## Style
