@@ -14,7 +14,6 @@ import grid from '@iconify-icons/pixelarticons/grid'
 import infoBox from '@iconify-icons/pixelarticons/info-box'
 import keyboard from '@iconify-icons/pixelarticons/keyboard'
 import lock from '@iconify-icons/pixelarticons/lock'
-import mapIcon from '@iconify-icons/pixelarticons/map'
 import moon from '@iconify-icons/pixelarticons/moon'
 import server from '@iconify-icons/pixelarticons/server'
 import shield from '@iconify-icons/pixelarticons/shield'
@@ -240,18 +239,16 @@ const SETTINGS: Page = page('settings', 'Settings', moon, [
     { t: 'group', title: 'Painting', children: [{ t: 'custom', html: () => keyRows('Painting') }] },
     { t: 'group', title: 'Overlay', children: [{ t: 'custom', html: () => keyRows('Overlay') }] },
   ], { summary: () => (customisedKeys().length > 0 ? 'Customised' : '') }),
-  page('wplace', 'Wplace', mapIcon, [
-    page('accessibility', 'Accessibility', eye, [
-      toggle('falseType', 'FalseType font'),
-      toggle('cursors', 'Caelestis cursors'),
-    ]),
+  page('accessibility', 'Accessibility', eye, [
     { t: 'choice', name: 'theme', label: 'Theme', options: [['light', 'Light'], ['dark', 'Dark']], active: () => values.theme as string, pick: (id) => { values.theme = id; applyTheme() } },
-    page('performance', 'Performance', speedFast, [
-      { t: 'note', text: "Caelestis fixes waste in Wplace's own client. Turn a fix off if Wplace looks or behaves wrong." },
-      ...PATCHES.map(([id, label, hint]) => toggle(`patch:${id}`, label, hint)),
-      { t: 'select', key: 'markerBudget', label: 'Visible marker limit', hint: 'Approximate GPU target per marker kind across the viewport', options: [4096, 8192, 16384, 32768, 65536, 131072].map((n) => [n, n.toLocaleString('en')] as const) },
-    ], { summary: () => `${count(PATCHES.map(([id]) => `patch:${id}`))} of ${PATCHES.length} fixes` }),
+    toggle('falseType', 'FalseType font'),
+    toggle('cursors', 'Caelestis cursors'),
   ]),
+  page('performance', 'Performance', speedFast, [
+    { t: 'note', text: "Caelestis fixes waste in Wplace's own client. Turn a fix off if Wplace looks or behaves wrong." },
+    ...PATCHES.map(([id, label, hint]) => toggle(`patch:${id}`, label, hint)),
+    { t: 'select', key: 'markerBudget', label: 'Visible marker limit', hint: 'Approximate GPU target per marker kind across the viewport', options: [4096, 8192, 16384, 32768, 65536, 131072].map((n) => [n, n.toLocaleString('en')] as const) },
+  ], { summary: () => `${count(PATCHES.map(([id]) => `patch:${id}`))} of ${PATCHES.length} fixes` }),
   page('about', 'About', infoBox, [
     { t: 'custom', html: () => '<div class="row"><span class="row-text"><span>Userscript</span></span><span class="muted">1.16.1</span></div>' },
     { t: 'group', title: 'Extension', children: [
