@@ -2,6 +2,36 @@
 
 Caelestis adds templates and painting tools to Wplace. This glossary names the things painters and contributors talk about.
 
+## Markers
+
+**Marker**:
+A shape Caelestis draws on a canvas pixel to show something about it. Every marker has a kind and a marker style.
+_Avoid_: Indicator, dot, stamp
+
+**Marker style**:
+How one kind of marker looks: its shape, size, rounding, rotation, offset, opacity, outline, whether it scales with zoom, and its colour. Every kind takes the same style.
+_Avoid_: Pixel style (for the general case), marker settings
+
+**Template marker**:
+The marker for each pixel a template asks for, drawn in that pixel's template colour. It is what shows a template on the map.
+_Avoid_: Overlay pixel, template pixel (for the drawn shape)
+
+**Mismatch marker**:
+The marker for a pixel that differs from what its template asks for.
+_Avoid_: Error marker, wrong-pixel marker
+
+**Target marker**:
+The marker for a pixel that still needs the colour selected in Wplace's paint drawer.
+_Avoid_: Selected colour marker
+
+**Overflow marker**:
+The marker for a drafted pixel that lands outside every template, or on a pixel that is already correct.
+_Avoid_: Waste marker, out-of-bounds marker
+
+**Draft**:
+A pixel placed in Wplace's paint mode and not yet submitted.
+_Avoid_: Pending pixel, queued pixel
+
 ## Layout
 
 **Layout**:
