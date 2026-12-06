@@ -108,8 +108,8 @@ import { BACKEND_ORIGIN } from './wplace-raster.js'
  * Lobbies live in a server's presence room (`presence-client` holds them). This module lists the
  * team's lobbies, shows the one this painter is in, plans walls live from Wplace's territory map
  * for the lobby's host until one is locked in, reports how much of this painter's leg is
- * drafted, draws every leg on the map, and at this painter's slot presses Paint when the Dangerous
- * settings switch allows it.
+ * drafted, draws every leg on the map, and counts down to this painter's slot, where they press
+ * Paint themselves.
  *
  * Slots are on the server's clock. Joining and starting each sync this tab's clock against the
  * server's, so a slot lands at the same instant in every browser whatever its latency or skew.
