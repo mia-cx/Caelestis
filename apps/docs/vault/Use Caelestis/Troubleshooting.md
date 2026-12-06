@@ -70,7 +70,7 @@ Read its logs before changing configuration.
 | Error area | Check |
 | --- | --- |
 | Database ownership | Only one active backend uses this database. |
-| PostgreSQL or MariaDB connection | The host is reachable and writable. Check the credentials and TLS settings. |
+| PostgreSQL connection | The host is reachable and writable. Check the credentials and TLS settings. |
 | PostgreSQL pooling | Use a direct connection or session pooling, not transaction pooling. |
 | SQLite lock or permissions | Storage supports POSIX locks and is writable by UID/GID 1000. |
 | Object storage | The bucket exists and credentials permit the required operations. |

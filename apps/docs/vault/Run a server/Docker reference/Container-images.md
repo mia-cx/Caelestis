@@ -11,7 +11,7 @@ Compose runs the `latest` backend and frontend images from Docker Hub. Pin both 
 | Backend | `miacx/caelestis-backend` | `ghcr.io/mia-cx/caelestis-backend` |
 | Frontend | `miacx/caelestis-frontend` | `ghcr.io/mia-cx/caelestis-frontend` |
 
-The release workflow builds `linux/amd64` and `linux/arm64`. The paired backend image uses Bun. Choose the release's Node backend image reference if you need Node. Use the same frontend with either runtime.
+The release workflow builds `linux/amd64` and `linux/arm64`. Both images run on Node.
 
 ## Find a release pair
 
