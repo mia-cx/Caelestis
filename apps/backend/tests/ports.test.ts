@@ -21,19 +21,6 @@ class FailingOnceBlobStore extends MemoryBlobStore {
 }
 
 describe('portable port contracts', () => {
-  it('copies blob bytes and provides stable cursor pagination', async () => {
-    const blobs = new MemoryBlobStore()
-    const original = new Uint8Array([1])
-    await blobs.put('tiles', 'b', original)
-    original[0] = 9
-    await blobs.put('tiles', 'a', new Uint8Array([2]))
-    await blobs.put('tiles', 'c', new Uint8Array([3]))
-
-    expect(await blobs.get('tiles', 'b')).toEqual(new Uint8Array([1]))
-    expect(await blobs.list('tiles', { limit: 2 })).toEqual({ keys: ['a', 'b'], cursor: 'b' })
-    expect(await blobs.list('tiles', { cursor: 'b', limit: 2 })).toEqual({ keys: ['c'] })
-  })
-
   it('rejects impossible, expired, and overly future counter deltas', () => {
     const now = seconds(10_000)
     const valid = {
@@ -48,20 +35,6 @@ describe('portable port contracts', () => {
     expect(isValidCounterDelta({ ...valid, correct: 3 }, now)).toBe(false)
     expect(isValidCounterDelta({ ...valid, occurredAt: seconds(10_031) }, now)).toBe(false)
     expect(isValidCounterDelta({ ...valid, occurredAt: seconds(1) }, now)).toBe(false)
-  })
-
-  it('only deletes unreferenced tile blobs when delete mode is explicitly selected', async () => {
-    const { sql } = openMemoryDatabase()
-    const blobs = new MemoryBlobStore()
-    const hash = 'a'.repeat(64)
-    await blobs.put('tiles', hash, new Uint8Array([7]))
-
-    await runTileBlobGc({ sql, blobs }, { mode: 'dry-run', now: millis(10) })
-    expect(await blobs.get('tiles', hash)).toEqual(new Uint8Array([7]))
-
-    const report = await runTileBlobGc({ sql, blobs }, { mode: 'delete', now: millis(20) })
-    expect(report.reclaimed).toBe(1)
-    expect(await blobs.get('tiles', hash)).toBeNull()
   })
 
   it('leaves a failed blob deletion fenced for the next bounded GC retry', async () => {

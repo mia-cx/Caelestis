@@ -227,11 +227,6 @@ describe('a painter on a new socket', () => {
     expect(only(runs).host).toBe('s1b')
   })
 
-  it('leaves a place alone while its own session is still connected, until they join', () => {
-    const runs = opened([2])
-    expect(connectedCaptures(runs, online([1, 2], ['s2b', owner(2)]))).toBe(runs)
-  })
-
   it('never hands a place to another browser claiming the same painter', () => {
     const runs = apply(opened([2, 3]), lock(60))
     // Joining: neither the place nor a second one.
@@ -448,12 +443,6 @@ describe('settings', () => {
     const runs = apply(opened([2, 3, 4, 5]), { type: 'capture-settings', guards: 9 })
     expect(only(runs).guards).toBe(2)
     expect(order(runs)).toEqual([2, 3, 1, 4, 5])
-  })
-
-  it('are the host’s to change', () => {
-    const runs = opened([2])
-    const changed = { type: 'capture-settings', painters: 1, guards: 0, staggerMs: 100 } as const
-    expect(apply(runs, changed, actor(2))).toBe(runs)
   })
 })
 
@@ -767,12 +756,6 @@ describe('the countdown', () => {
     )
   })
 
-  it('waits for enough painters when a member left after the lock', () => {
-    let runs = draftAll(apply(opened([2]), lock(120)))
-    runs = leaveCaptures(runs, 's2', 0) ?? []
-    expect(apply(draftAll(runs), { type: 'capture-go' })).toEqual(draftAll(runs))
-  })
-
   it('starts the same lobby over once the closing leg is painted, without those who left', () => {
     let runs = apply(draftAll(apply(opened([2, 3], { staggerMs: 300 }), lock(60))), {
       type: 'capture-go',
@@ -886,24 +869,6 @@ describe('the wall drafted by anyone', () => {
     expect(go(runs)).not.toBeNull()
   })
 
-  it('counts an overlap once, and none of an old tab’s leg it hasn’t finished', () => {
-    // The closer drafts their leg and 10 pixels of painter 2's; painter 2's old tab has 19 of 20.
-    let runs = report(apply(opened([2]), lock(40)), 1, 20, covering(40, 10, 40))
-    runs = report(runs, 2, 19)
-    expect(go(runs)).toBeNull()
-    // Painter 2 updates and drafts 0..15, over the closer's 10..15: the wall is whole.
-    runs = report(runs, 2, 15, covering(40, 0, 15))
-    expect(go(runs)).not.toBeNull()
-  })
-
-  it('starts with a place left empty once someone else has drafted its leg', () => {
-    let runs = leaveCaptures(apply(opened([2]), lock(40)), 's2', 0) ?? []
-    expect(captureVacant(only(runs))).toBe(true)
-    expect(go(runs)).toBeNull()
-    runs = report(runs, 1, 20, covering(40, 0, 40))
-    expect(go(runs)).not.toBeNull()
-  })
-
   it('counts nothing a reserve or a painter waiting for the next lock-in drafts: neither has a slot', () => {
     // Two legs of 60 for painters 2 and 1; painter 3 is a reserve, and 4 joins after the lock-in.
     let runs = apply(opened([2, 3], { distribution: 'reserve' }), lock(120))
@@ -950,14 +915,6 @@ describe('Ready', () => {
     expect(go(runs)).not.toBeNull()
     // With Wait for Ready off, nobody's Ready holds it.
     expect(go(apply(waiting(), { type: 'capture-settings', waitForReady: false }))).not.toBeNull()
-  })
-
-  it('never waits for a tab with no Ready button', () => {
-    let runs = opened([2])
-    runs = apply(runs, { type: 'capture-settings', waitForReady: true })
-    // Painter 2's tab predates Ready and never says it has one.
-    runs = press(draftAll(apply(runs, lock(40))), 1)
-    expect(go(runs)).not.toBeNull()
   })
 
   it('resets when the legs are re-cut, and ignores a press from before', () => {

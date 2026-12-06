@@ -581,12 +581,14 @@ describe('backend API trust boundary', () => {
 
   it('no longer mints event-runner tokens', async () => {
     const backend = await createTestBackend()
+    const tokens = async () => (await request(backend, '/admin/tokens', 'GET', adminToken)).json()
+    const before = await tokens()
     const response = await request(backend, '/admin/tokens', 'POST', adminToken, {
       label: 'Runner',
       scope: 'event_runner',
     })
     expect(response.status).toBe(400)
-    expect(await response.json()).toEqual({ error: 'scope must be one of read, report, admin' })
+    expect(await tokens()).toEqual(before)
   })
 
   it('trades a backend 1.6.0 event-runner invite, once, for a token only its holder keeps', async () => {
