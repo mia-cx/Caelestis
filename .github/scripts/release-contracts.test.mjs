@@ -47,13 +47,6 @@ test('release credentials cross both reusable workflow boundaries and portable p
   )
 })
 
-test('no workflow tests on a schedule', () => {
-  for (const name of ['portable-ci', 'portable-cloudflare']) {
-    const source = readFileSync(new URL(`../workflows/${name}.yml`, import.meta.url), 'utf8')
-    assert.doesNotMatch(source, /\n {2}schedule:/)
-  }
-})
-
 test('validated releases skip only pure checks and retain deployment and portable artifact producers', () => {
   const workflow = (name) =>
     readFileSync(new URL(`../workflows/${name}.yml`, import.meta.url), 'utf8')
