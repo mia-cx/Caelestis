@@ -28,11 +28,7 @@ const runtime = await openNodeRuntime(
     },
   },
 )
-// Exercise the same HTTP and socket adapter selected by each production image.
-const server =
-  process.env.BENCH_TRANSPORT === 'native'
-    ? await (await import(new URL('bun/server.js', backend))).listenBunServer(runtime, config)
-    : await listenNodeServer(runtime, config)
+const server = await listenNodeServer(runtime, config)
 const { port } = server
 
 let baseline

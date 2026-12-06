@@ -535,18 +535,19 @@ test('portable releases separate immutable versions from app-scoped moving alias
   const identity = portableVersion('2.3.4', '5.6.7')
   const images = portableImages(identity, 'Example/Project')
   assert.equal(identity.chartVersion, '2.3.4+frontend.5.6.7')
-  assert.equal(images[0].source, 'backend-bun')
+  assert.deepEqual(
+    images.map((image) => image.source),
+    ['backend', 'frontend'],
+  )
   assert.deepEqual(
     images.map((image) => image.aliases),
     [
       { immutable: ['2.3.4'], moving: ['2.3', '2', 'latest'] },
-      { immutable: ['2.3.4-node'], moving: ['2.3-node', '2-node', 'latest-node'] },
-      { immutable: ['2.3.4-bun'], moving: ['2.3-bun', '2-bun', 'latest-bun'] },
       { immutable: ['5.6.7'], moving: ['5.6', '5', 'latest'] },
     ],
   )
   assert.equal(images[0].registries.ghcr, 'ghcr.io/example/caelestis-backend')
-  assert.equal(images[3].registries.ghcr, 'ghcr.io/example/caelestis-frontend')
+  assert.equal(images[1].registries.ghcr, 'ghcr.io/example/caelestis-frontend')
   for (const version of ['01.2.3', '1.2', '1.2.3-beta', '../bad'])
     assert.throws(() => portableVersion(version, '1.0.0'))
   assert.throws(() => portableImages(identity, '../bad/repository'))

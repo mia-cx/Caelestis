@@ -60,13 +60,13 @@ jobs:
           VALIDATED: ${{ inputs.checks_validated }}
         run: |
           # Compose runs a pairwise covering set rather than the full cross product: every pair of
-          # database, storage, runtime, and architecture runs together at least once.
+          # database, storage, and architecture runs together at least once.
           if [ "$EXTENDED" = true ]; then
             echo 'architectures=["amd64","arm64"]' >> "$GITHUB_OUTPUT"
-            echo 'compose=[{"database":"sqlite","storage":"filesystem","runtime":"node","arch":"amd64"},{"database":"sqlite","storage":"s3","runtime":"bun","arch":"arm64"},{"database":"postgres","storage":"filesystem","runtime":"bun","arch":"arm64"},{"database":"postgres","storage":"s3","runtime":"node","arch":"amd64"},{"database":"mariadb","storage":"filesystem","runtime":"node","arch":"arm64"},{"database":"mariadb","storage":"s3","runtime":"bun","arch":"amd64"}]' >> "$GITHUB_OUTPUT"
+            echo 'compose=[{"database":"sqlite","storage":"filesystem","arch":"amd64"},{"database":"sqlite","storage":"s3","arch":"arm64"},{"database":"postgres","storage":"filesystem","arch":"arm64"},{"database":"postgres","storage":"s3","arch":"amd64"}]' >> "$GITHUB_OUTPUT"
           else
             echo 'architectures=["amd64"]' >> "$GITHUB_OUTPUT"
-            echo 'compose=[{"database":"sqlite","storage":"filesystem","runtime":"node","arch":"amd64"},{"database":"sqlite","storage":"s3","runtime":"bun","arch":"amd64"},{"database":"postgres","storage":"filesystem","runtime":"bun","arch":"amd64"},{"database":"postgres","storage":"s3","runtime":"node","arch":"amd64"},{"database":"mariadb","storage":"filesystem","runtime":"node","arch":"amd64"},{"database":"mariadb","storage":"s3","runtime":"bun","arch":"amd64"}]' >> "$GITHUB_OUTPUT"
+            echo 'compose=[{"database":"sqlite","storage":"filesystem","arch":"amd64"},{"database":"sqlite","storage":"s3","arch":"amd64"},{"database":"postgres","storage":"filesystem","arch":"amd64"},{"database":"postgres","storage":"s3","arch":"amd64"}]' >> "$GITHUB_OUTPUT"
           fi
           # A validated release publishes and scans both architectures but runs no stacks, so it
           # needs no upgrade baseline.
@@ -204,20 +204,9 @@ jobs:
   runtime:
     needs: changes
     if: needs.changes.outputs.server == 'true' && !inputs.checks_validated
-    strategy:
-      fail-fast: false
-      matrix:
-        runtime: [node, bun]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
-      mariadb:
-        image: mariadb:11.8@sha256:2d2f4095530294735a857cfe22bb101e19b0849b416911c796ec4aa81b164a62
-        env:
-          MARIADB_ROOT_PASSWORD: portable-test
-          MARIADB_DATABASE: caelestis
-        ports: ['3306:3306']
-        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
       postgres:
         image: postgres:17@sha256:67f41722b7a8cbdb868a44a4995c846eddfdc2973bccb291ce937dce88ad5675
         env:
@@ -227,7 +216,6 @@ jobs:
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       CAELESTIS_TEST_POSTGRES_URL: postgresql://postgres:portable-test@127.0.0.1:5432/caelestis
-      CAELESTIS_TEST_MARIADB_URL: mariadb://root:portable-test@127.0.0.1:3306/caelestis
       CAELESTIS_TEST_S3_ENDPOINT: http://127.0.0.1:9000
       CAELESTIS_TEST_FRONTEND_HANDLER: ${{ github.workspace }}/apps/frontend/build/handler.js
     steps:
@@ -250,45 +238,27 @@ jobs:
           CAELESTIS_BUILD_ID: ${{ inputs.release_sha || github.sha }}
         run: pnpm --filter @caelestis/backend... --filter @caelestis/frontend... build
       - name: Check the backend and frontend
-        if: matrix.runtime == 'node'
         run: pnpm --filter @caelestis/backend... --filter @caelestis/frontend... check
       - name: Test every database and object-storage contract
-        if: matrix.runtime == 'node'
         run: |
           test -n "$CAELESTIS_TEST_POSTGRES_URL"
-          test -n "$CAELESTIS_TEST_MARIADB_URL"
           test -n "$CAELESTIS_TEST_S3_ENDPOINT"
           pnpm --filter @caelestis/backend --filter @caelestis/frontend --filter @caelestis/storage --filter @caelestis/wire-schema exec vitest run --maxWorkers=1 --testTimeout=30000 --hookTimeout=30000
           pnpm test:services
+          pnpm test:runtime
           pnpm test:worker
           pnpm test:social
           pnpm test:performance
           node --test scripts/stack-tests/*.test.mjs
           node --test scripts/runtime-benchmark/resources.test.mjs
-      - name: Test backend and storage contracts under the pinned Bun runtime
-        if: matrix.runtime == 'bun'
-        run: |
-          docker create --name bun-runtime oven/bun:1.4.2-debian@sha256:4f6e31d1a54d6a3dd312daef655fc998101b5043d52e12592ac293ef04b9bc73
-          docker cp bun-runtime:/usr/local/bin/bun "$RUNNER_TEMP/bun"
-          docker rm bun-runtime
-          chmod +x "$RUNNER_TEMP/bun"
-          export PATH="$RUNNER_TEMP:$PATH"
-          test "$(bun --version)" = 1.4.2
-          pnpm --filter @caelestis/backend --filter @caelestis/storage exec bun --bun node_modules/vitest/vitest.mjs run --maxWorkers=1 --testTimeout=30000 --hookTimeout=30000
-          node scripts/test-services.mjs --bun
-          pnpm test:runtime
-          CAELESTIS_PERFORMANCE=1 pnpm --filter @caelestis/backend exec bun --bun node_modules/vitest/vitest.mjs run src/telemetry/classification.test.ts
-          pnpm --filter @caelestis/social exec bun --bun node_modules/vitest/vitest.mjs run
       - name: Build the Cloudflare deployment
-        if: matrix.runtime == 'node'
         run: |
           pnpm --filter @caelestis/frontend build
           pnpm --filter @caelestis/backend exec wrangler deploy --dry-run --outdir /tmp/caelestis-worker
       - name: Exercise both Workers and real local bindings
-        if: matrix.runtime == 'node'
         run: node scripts/test-cloudflare-stack.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && matrix.runtime == 'node'
+        if: always()
         with:
           name: cloudflare-local-results
           path: test-results/
@@ -313,7 +283,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
           RELEASE_SHA: ${{ inputs.release_sha || github.sha }}
         run: |
-          for component in backend backend-bun frontend; do
+          for component in backend frontend; do
             docker buildx build --target "$component" --platform "linux/$ARCH" \
               --build-arg CAELESTIS_BUILD_ID="$RELEASE_SHA" \
               --cache-from "type=gha,scope=$component-$ARCH" \
@@ -341,12 +311,6 @@ jobs:
           syft-version: v1.51.1
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          image: caelestis-backend-bun:test
-          output-file: images/backend-bun-sbom.spdx.json
-          upload-artifact: false
-          syft-version: v1.51.1
-      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
           image: caelestis-frontend:test
           output-file: images/frontend-sbom.spdx.json
           upload-artifact: false
@@ -356,10 +320,10 @@ jobs:
           EXTENDED: ${{ needs.changes.outputs.extended }}
         run: |
           mkdir -p images
-          images=(caelestis-backend:test caelestis-backend-bun:test caelestis-frontend:test)
+          images=(caelestis-backend:test caelestis-frontend:test)
           if [ "$EXTENDED" = true ]; then images+=(caelestis-backend:baseline caelestis-frontend:baseline); fi
           docker save "${images[@]}" -o images/images.tar
-          docker inspect caelestis-backend:test caelestis-backend-bun:test caelestis-frontend:test > images/image-configs.json
+          docker inspect caelestis-backend:test caelestis-frontend:test > images/image-configs.json
           (cd images && sha256sum images.tar *.json > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -406,29 +370,17 @@ jobs:
         env:
           DATABASE: ${{ matrix.database }}
           STORAGE: ${{ matrix.storage }}
-          BACKEND: ${{ matrix.runtime == 'bun' && 'caelestis-backend-bun:test' || 'caelestis-backend:test' }}
-        run: node scripts/test-portable-compose.mjs "$BACKEND" caelestis-frontend:test "$DATABASE" "$STORAGE"
+        run: node scripts/test-portable-compose.mjs caelestis-backend:test caelestis-frontend:test "$DATABASE" "$STORAGE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: compose-${{ matrix.arch }}-${{ matrix.runtime }}-${{ matrix.database }}-${{ matrix.storage }}
+          name: compose-${{ matrix.arch }}-${{ matrix.database }}-${{ matrix.storage }}
           path: test-results/
           retention-days: 7
 
   helm:
     needs: [changes, image]
     if: needs.changes.outputs.stacks == 'true' && !inputs.checks_validated
-    strategy:
-      fail-fast: false
-      # Connection-loss recovery differs by runtime driver, so the server databases run on both
-      # runtimes. SQLite's chart path is runtime-agnostic; compose covers its drivers.
-      matrix:
-        include:
-          - { stack: sqlite, runtime: node }
-          - { stack: cnpg, runtime: node }
-          - { stack: cnpg, runtime: bun }
-          - { stack: mariadb, runtime: node }
-          - { stack: mariadb, runtime: bun }
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -457,15 +409,12 @@ jobs:
         run: |
           (cd images && sha256sum --check SHA256SUMS)
           docker load -i images/images.tar
-      - name: Install and exercise the shipped Helm chart
-        env:
-          STACK: ${{ matrix.stack }}
-          BACKEND: ${{ matrix.runtime == 'bun' && 'caelestis-backend-bun:test' || 'caelestis-backend:test' }}
-        run: node scripts/test-helm-stack.mjs "$BACKEND" caelestis-frontend:test "$STACK"
+      - name: Install and exercise the shipped Helm chart on CNPG
+        run: node scripts/test-helm-stack.mjs caelestis-backend:test caelestis-frontend:test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: helm-${{ matrix.runtime }}-${{ matrix.stack }}
+          name: helm-cnpg
           path: test-results/
           retention-days: 7
 
@@ -477,7 +426,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [backend, backend-bun, frontend]
+        component: [backend, frontend]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -522,16 +471,14 @@ jobs:
           echo '9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  /tmp/kubeconform.tar.gz' | sha256sum --check
           tar -xzf /tmp/kubeconform.tar.gz -C "$RUNNER_TEMP" kubeconform
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Validate storage variants and migration job
+      - name: Validate the CNPG example and migration job
         run: |
-          helm lint deploy/helm/caelestis
-          helm template local deploy/helm/caelestis | kubeconform -strict -summary
+          helm lint deploy/helm/caelestis -f deploy/helm/cnpg-s3.example.yaml
           helm template cnpg deploy/helm/caelestis -f deploy/helm/cnpg-s3.example.yaml | kubeconform -strict -summary
-          helm template mariadb deploy/helm/caelestis -f deploy/helm/mariadb-s3.example.yaml | kubeconform -strict -summary
-          helm template migrate deploy/helm/caelestis --set replicaCount=0,migration.enabled=true | kubeconform -strict -summary
-          if helm template invalid deploy/helm/caelestis --set replicaCount=2; then exit 1; fi
-          if helm template invalid deploy/helm/caelestis --set persistence.enabled=false; then exit 1; fi
-          if helm template invalid deploy/helm/caelestis --set migration.enabled=true; then exit 1; fi
+          helm template migrate deploy/helm/caelestis -f deploy/helm/cnpg-s3.example.yaml --set replicaCount=0,migration.enabled=true | kubeconform -strict -summary
+          if helm template invalid deploy/helm/caelestis; then exit 1; fi
+          if helm template invalid deploy/helm/caelestis -f deploy/helm/cnpg-s3.example.yaml --set replicaCount=2; then exit 1; fi
+          if helm template invalid deploy/helm/caelestis -f deploy/helm/cnpg-s3.example.yaml --set migration.enabled=true; then exit 1; fi
 
   cloudflare:
     # Live Cloudflare acceptance runs once per release, on its pull request.

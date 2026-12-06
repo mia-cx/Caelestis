@@ -36,9 +36,6 @@ const summary = (sample) =>
   }
 const backend = report.containers?.find((container) => container.name === 'backend')
 const backendImage = backend?.image?.replace(/^docker\.io\/library\//, '') ?? null
-const runtime = backendImage?.includes(':bun-')
-  ? { bun: report.runtime?.bun }
-  : { node: report.runtime?.node }
 const metrics = result.serverMetrics
 const serverMetrics = metrics && {
   durationMs: metrics.durationMs,
@@ -62,7 +59,7 @@ const run = {
   change: options.change ?? null,
   // The configured trace size, not the count online at the end, which a failed run cuts short.
   users: report.description?.users ?? null,
-  runtime,
+  runtime: { node: report.runtime?.node },
   passed: report.passed === true,
   completed: result.phase === 'measured' && report.error == null,
   failure: report.error ? String(report.error.message ?? report.error).split('\n')[0] : null,
