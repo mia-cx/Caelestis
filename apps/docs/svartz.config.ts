@@ -9,7 +9,7 @@ export default defineConfig({
       target: { type: 'host' },
       theme: { base: '@svartz/theme-wiki' },
       site: {
-        title: 'Caelestis',
+        title: 'Caelestis docs',
         description: 'Image templates and painting tools for Wplace.',
         url: 'https://caelest.is/docs',
       },

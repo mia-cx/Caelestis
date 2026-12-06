@@ -1,5 +1,5 @@
 ---
-title: Caelestis
+title: Wplace templates with Caelestis
 ---
 
 Place an image template on [Wplace](https://wplace.live) with the Caelestis extension or userscript. Import your artwork, place it on the map, and adjust the overlay to see where each colour belongs.
