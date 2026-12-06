@@ -8,7 +8,7 @@
     <title>Settings navigation prototype</title>
     <style>/*WPLACE_CSS*/</style>
     <style>
-      :root { --ink: var(--pixel-ink, #2a2a3a); --muted: var(--pixel-muted, color-mix(in oklch, var(--color-base-content) 62%, transparent)); --panel-w: 360px; }
+      :root { --ink: var(--pixel-ink, #2a2a3a); --muted: var(--pixel-muted, color-mix(in oklch, var(--color-base-content) 62%, transparent)); --panel-w: 420px; }
       * { box-sizing: border-box; }
       html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe3f5; }
       .map { position: fixed; inset: 0; overflow: hidden; }
@@ -149,11 +149,15 @@
       .row.depth-1, .row.depth-2 { padding-left: 12px; }
       .acc-body { padding-left: 28px; }
       .nav-row, .acc-head { padding-left: 10px; padding-right: 12px; }
+      /* Drag the panel's left edge to resize it, 260 to 720px, as the real panel allows. */
+      .resize-handle { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 10; cursor: ew-resize; }
+      .resize-handle:hover, .resize-handle.dragging, .resize-handle:focus-visible { background: color-mix(in oklch, var(--color-primary) 40%, transparent); outline: none; }
     </style>
   </head>
   <body>
     <div class="map" id="map"></div>
     <aside class="panel pixel-panel" id="panel" aria-label="Caelestis">
+      <div class="resize-handle" id="resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize the panel" tabindex="0"></div>
       <header class="panel-head">
         <div class="brand"><span id="brand-icon"></span>Caelestis<button class="btn btn-ghost btn-sm btn-square close" aria-label="Close panel" id="close-icon"></button></div>
         <div role="tablist" aria-label="Caelestis panel">
@@ -177,5 +181,30 @@
     </div>
     <script>window.TILES = /*TILES*/;</script>
     <script>/*SCRIPT*/</script>
+<script>
+      // PROTOTYPE: panel resizing, kept for this session only.
+      ;(() => {
+        const MIN = 260, MAX = 720, STEP = 20
+        const root = document.documentElement
+        const handle = document.getElementById('resize-handle')
+        const set = (w) => root.style.setProperty('--panel-w', Math.round(Math.min(MAX, Math.max(MIN, w))) + 'px')
+        handle.addEventListener('pointerdown', (event) => {
+          event.preventDefault()
+          handle.setPointerCapture(event.pointerId)
+          handle.classList.add('dragging')
+          const move = (e) => set(innerWidth - e.clientX)
+          const up = () => { handle.classList.remove('dragging'); handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up) }
+          handle.addEventListener('pointermove', move)
+          handle.addEventListener('pointerup', up)
+        })
+        handle.addEventListener('keydown', (event) => {
+          const now = parseFloat(getComputedStyle(root).getPropertyValue('--panel-w'))
+          if (event.key === 'ArrowLeft') set(now + STEP)
+          else if (event.key === 'ArrowRight') set(now - STEP)
+          else return
+          event.preventDefault()
+        })
+      })()
+    </script>
   </body>
 </html>
