@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CreateBucketCommand, DeleteBucketCommand } from '@aws-sdk/client-s3'
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import { FilesystemObjectStorage } from '../filesystem.js'
 import { type ObjectStorage, validateObjectKey, validateObjectPage } from '../index.js'
 import { R2ObjectStorage } from '../r2.js'
@@ -84,15 +84,19 @@ verifyContract('filesystem object storage', async () => {
   return new FilesystemObjectStorage(directory)
 })
 
+// One local R2 for the file; each contract case writes under its own prefix.
+let miniflare: Miniflare | undefined
+afterAll(async () => {
+  await miniflare?.dispose()
+})
 verifyContract('R2 object storage', async () => {
-  const miniflare = new Miniflare(
+  miniflare ??= new Miniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: 'export default { fetch() { return new Response(null) } }',
       r2Buckets: ['objects'],
     }),
   )
-  cleanups.push(() => miniflare.dispose())
   return new R2ObjectStorage(await miniflare.getR2Bucket('objects'))
 })
 
