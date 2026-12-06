@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Archives the iOS Safari app around the built extension in apps/userscript/dist/extension, signs it
-# for the App Store, and uploads it to App Store Connect, where it lands in TestFlight.
+# Archives the iOS and macOS Safari apps around the built extension in apps/userscript/dist/extension,
+# signs them for the App Store, and uploads them to App Store Connect, where they land in TestFlight.
 #
 # Usage: safari-upload.sh <build-number>
 #
@@ -31,27 +31,41 @@ signing=(
   -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
 )
 
-xcodebuild archive \
-  -project apps/safari/Caelestis/Caelestis.xcodeproj \
-  -scheme 'Caelestis (iOS)' \
-  -configuration Release \
-  -destination 'generic/platform=iOS' \
-  -archivePath "$work/Caelestis.xcarchive" \
-  MARKETING_VERSION="$version" \
-  CURRENT_PROJECT_VERSION="$build" \
-  "${signing[@]}"
+# usage: upload <platform> <App Store Connect platform> <altool type> <exported package>
+upload() {
+  local platform="$1" store_platform="$2" type="$3" package="$4"
 
-xcodebuild -exportArchive \
-  -archivePath "$work/Caelestis.xcarchive" \
-  -exportOptionsPlist apps/safari/ExportOptions.plist \
-  -exportPath "$work/export" \
-  "${signing[@]}"
+  # A rerun after the other platform failed finds this build already uploaded, and moves on.
+  if node .github/scripts/app-store-connect.mjs uploaded "$store_platform" "$version" "$build"; then
+    echo "App Store Connect already has $platform $version ($build)."
+    return
+  fi
 
-xcrun altool --upload-package "$work/export/Caelestis.ipa" \
-  --type ios \
-  --apple-id "$APP_STORE_APP_ID" \
-  --bundle-id cx.mia.caelestis \
-  --bundle-version "$build" \
-  --bundle-short-version-string "$version" \
-  --apiKey "$APP_STORE_CONNECT_KEY_ID" \
-  --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
+  xcodebuild archive \
+    -project apps/safari/Caelestis/Caelestis.xcodeproj \
+    -scheme "Caelestis ($platform)" \
+    -configuration Release \
+    -destination "generic/platform=$platform" \
+    -archivePath "$work/$type.xcarchive" \
+    MARKETING_VERSION="$version" \
+    CURRENT_PROJECT_VERSION="$build" \
+    "${signing[@]}"
+
+  xcodebuild -exportArchive \
+    -archivePath "$work/$type.xcarchive" \
+    -exportOptionsPlist apps/safari/ExportOptions.plist \
+    -exportPath "$work/$type" \
+    "${signing[@]}"
+
+  xcrun altool --upload-package "$work/$type/$package" \
+    --type "$type" \
+    --apple-id "$APP_STORE_APP_ID" \
+    --bundle-id cx.mia.caelestis \
+    --bundle-version "$build" \
+    --bundle-short-version-string "$version" \
+    --apiKey "$APP_STORE_CONNECT_KEY_ID" \
+    --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
+}
+
+upload iOS IOS ios Caelestis.ipa
+upload macOS MAC_OS macos Caelestis.pkg
