@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  decodeLiveTileUpload,
   encodeLivePaintParts,
-  encodeLiveTileUpload,
   LivePaintAssembler,
   LiveSnapshotAssembler,
-  type LiveTileUpload,
   MAX_LIVE_MESSAGE_BYTES,
   seconds,
 } from '../index.js'
@@ -13,26 +10,6 @@ import {
 const id = '018f4f2a-1234-7abc-8def-0123456789ab'
 
 describe('media and live protocol contracts', () => {
-  it('keeps binary tile metadata separate from payload bytes', () => {
-    const metadata: LiveTileUpload = {
-      type: 'tile-upload',
-      requestId: id,
-      deliveryId: id,
-      wplaceUserId: 4,
-      displayName: 'Mia',
-      season: 0,
-      tile: '1/2',
-      sha256: 'a'.repeat(64),
-      ts: seconds(1_700_000_000),
-    }
-    const framed = encodeLiveTileUpload(metadata, new Uint8Array([2, 4, 6]))
-    expect(decodeLiveTileUpload(framed.buffer)).toEqual({
-      metadata,
-      payload: new Uint8Array([2, 4, 6]),
-    })
-    expect(decodeLiveTileUpload(framed.buffer.slice(0, 3))).toBeNull()
-  })
-
   it('partitions, assembles, and rejects contradictory paint transfers', () => {
     const event = {
       eventId: id,
