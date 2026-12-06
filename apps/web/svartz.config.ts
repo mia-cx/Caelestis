@@ -20,7 +20,7 @@ export default defineConfig({
         description: 'Image templates and painting tools for Wplace.',
         url: 'https://caelest.is',
       },
-      // The site's sitemap.xml route lists notes beside its own pages. Notes need no feed, and
+      // The site's sitemap-pages.xml route lists notes beside its own pages. Notes need no feed, and
       // share the site's card (/social.png) rather than generated ones.
       discovery: {
         feed: { enabled: false },

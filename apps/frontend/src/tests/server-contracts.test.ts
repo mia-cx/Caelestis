@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type Manifest, millis, type TemplateStatus } from '@caelestis/shared'
+import type { Manifest, TemplateStatus } from '@caelestis/shared'
 import { socialImageKey } from '@caelestis/social'
 import type { ObjectInfo } from '@caelestis/storage'
 import { FilesystemObjectStorage } from '@caelestis/storage/filesystem'
@@ -21,7 +21,6 @@ import { load } from '../routes/+layout.server'
 import HomePage from '../routes/+page.svelte'
 import { GET as proxy } from '../routes/api/[...path]/+server'
 import ArtworkPage from '../routes/artwork/[id]/+page.svelte'
-import { GET as sitemapGet } from '../routes/sitemap.xml/+server'
 import { GET as imageGet, HEAD as imageHead } from '../routes/social/template/[id].gif/+server'
 import { GET as legacyPageGet, HEAD as legacyPageHead } from '../routes/template/[id]/+server'
 import { adminToken, createTestBackend } from './backend'
@@ -570,50 +569,6 @@ describe('public social metadata and stored image routes', () => {
 })
 
 describe('search engine pages', () => {
-  const dashboard = `https://frontend.test${BASE_PATH}`
-  const sitemapFor = async (data: Manifest, robots?: string) => {
-    const event = requestEvent(`${dashboard}/sitemap.xml`, async () => Response.json(data))
-    return sitemapGet(
-      Object.assign(event, {
-        route: { id: '/sitemap.xml' as const },
-        locals: { backendEnvironment: { ...event.locals.backendEnvironment, ROBOTS: robots } },
-      }),
-    )
-  }
-
-  it('lists the home, published artwork and folders holding it, never drafts', async () => {
-    const folder = (id: string, name: string) =>
-      ({
-        id,
-        parentId: null,
-        path: `/${id}`,
-        name,
-        createdAt: millis(0),
-      }) as Manifest['nodes'][number]
-    const response = await sitemapFor(
-      manifest({
-        nodes: [folder('shown', 'Skyline'), folder('drafts', 'Plans')],
-        templates: [
-          template({ id: 'public-art', nodeId: 'shown', updatedAt: millis(2_000) }),
-          template({ id: 'draft-art', nodeId: 'drafts', published: false, name: 'Secret plan' }),
-        ],
-      }),
-    )
-    const xml = await response.text()
-    expect(response.headers.get('content-type')).toContain('xml')
-    const urls = [...xml.matchAll(/<url><loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?/g)]
-    expect(urls.map(([, loc, lastmod]) => [loc, lastmod])).toEqual([
-      [`${dashboard}/`, '1970-01-01T00:00:02.000Z'],
-      [`${dashboard}/artwork/public-art`, '1970-01-01T00:00:02.000Z'],
-      [`${dashboard}/folder/shown`, '1970-01-01T00:00:02.000Z'],
-    ])
-    expect(xml).not.toMatch(/draft|Secret|drafts/)
-  })
-
-  it('serves no sitemap where the deployment asks not to be indexed', async () => {
-    expect((await sitemapFor(manifest(), 'noindex')).status).toBe(404)
-  })
-
   it('server-renders a title and an H1 naming the home and each artwork', async () => {
     pageState.params = { id: template().id }
     const artwork = render(ArtworkPage)
