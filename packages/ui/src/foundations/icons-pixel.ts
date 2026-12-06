@@ -59,9 +59,11 @@ import server from '@iconify-icons/pixelarticons/server'
 import shapes from '@iconify-icons/pixelarticons/shapes'
 import share from '@iconify-icons/pixelarticons/share'
 import sharpCorner from '@iconify-icons/pixelarticons/sharp-corner'
+import shield from '@iconify-icons/pixelarticons/shield'
 import sliders from '@iconify-icons/pixelarticons/sliders'
 import snowflake from '@iconify-icons/pixelarticons/snowflake'
 import sortAlphabetic from '@iconify-icons/pixelarticons/sort-alphabetic'
+import speedFast from '@iconify-icons/pixelarticons/speed-fast'
 import square from '@iconify-icons/pixelarticons/square'
 import squareCursor from '@iconify-icons/pixelarticons/square-cursor'
 import star from '@iconify-icons/pixelarticons/star'
@@ -141,8 +143,10 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   server,
   settings: gear,
   share,
+  shield,
   snowflake,
   sort: sortAlphabetic,
+  speed: speedFast,
   tag: label,
   taskAlt: checkboxOn,
   trash,

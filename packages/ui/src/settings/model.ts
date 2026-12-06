@@ -137,6 +137,11 @@ export interface SettingsModel extends GlobalSettingsModel {
   readonly addServerPending?: boolean
   readonly addServerMessage?: string
   readonly colourNavigationOrder: 'unpainted-first' | 'mismatched-first'
+  /** Whether Wplace shows its dark theme, which Accessibility switches. */
+  readonly darkTheme?: boolean
+  /** The visible marker limit, one of `markerBudgetOptions`. */
+  readonly markerBudget: number
+  readonly markerBudgetOptions: readonly number[]
   readonly shortcuts: ShortcutSettingsModel
   readonly profile?: {
     readonly note: string
@@ -175,6 +180,13 @@ export type SettingsIntent =
     }
   | { readonly type: 'set-boolean'; readonly key: SettingsBooleanKey; readonly value: boolean }
   | { readonly type: 'set-wplace-patch'; readonly id: string; readonly enabled: boolean }
+  | {
+      readonly type: 'set-accessibility'
+      readonly key: AccessibilitySettingKey
+      readonly value: boolean
+    }
+  | { readonly type: 'set-dark-theme'; readonly value: boolean }
+  | { readonly type: 'set-marker-budget'; readonly value: number }
   | { readonly type: 'import-from-other-build' }
   | { readonly type: 'send-to-other-build' }
   | {

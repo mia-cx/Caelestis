@@ -12,6 +12,7 @@ import { applyGlobalSettingsIntent, globalSettingsModel } from '../global-settin
 import { consumeInvite } from '../invite.js'
 import { notifyListeners } from '../listeners.js'
 import { redraw } from '../map-view.js'
+import { MARKER_BUDGET_OPTIONS } from '../marker-budget.js'
 import { runningBuild } from '../page-claim.js'
 import { isProfileEnabled, profileReport, profileSnapshot, resetProfile } from '../profile.js'
 import {
@@ -23,6 +24,8 @@ import {
 } from '../server-connections.js'
 import { getState, MAX_CONNECTED_SERVERS, setState } from '../settings.js'
 import { activeShortcutBindings } from '../shortcuts.js'
+import { wplaceOptions } from '../wplace-switches.js'
+import { isWplaceDarkTheme, toggleWplaceTheme } from '../wplace-theme.js'
 import {
   accessTokensModel,
   createServerAccessToken,
@@ -124,6 +127,10 @@ export const settingsModel = (): SettingsModel => {
     ...globalSettingsModel('tab'),
     // The extension's store updates it, so there is no update notification to switch.
     notifyUpdates: extension ? undefined : state.notifyUpdates,
+    accessibility: { falseType: wplaceOptions().falseType, cursors: wplaceOptions().cursors },
+    darkTheme: isWplaceDarkTheme(),
+    markerBudget: state.markerBudget,
+    markerBudgetOptions: MARKER_BUDGET_OPTIONS,
     shortcuts: {
       platform: currentShortcutPlatform(),
       bindings: activeShortcutBindings(),
@@ -436,6 +443,20 @@ export const handleSettingsIntent = (intent: SettingsIntent): void => {
       // Redraws this view through the change listener installed with the panel.
       applyGlobalSettingsIntent(intent, 'tab')
       break
+    case 'set-accessibility':
+      applyGlobalSettingsIntent(intent, 'tab')
+      refreshSettings()
+      break
+    case 'set-dark-theme':
+      // The switch can finish a frame later, when it has to go through Wplace's settings dialog.
+      if (isWplaceDarkTheme() !== intent.value) toggleWplaceTheme()
+      requestAnimationFrame(refreshSettings)
+      break
+    case 'set-marker-budget': {
+      const option = MARKER_BUDGET_OPTIONS.find((candidate) => candidate === intent.value)
+      if (option !== undefined) setState({ markerBudget: option })
+      break
+    }
     case 'set-shortcut-binding': {
       const { overrides, displaced } = assignShortcutBinding(
         getState().shortcutOverrides,

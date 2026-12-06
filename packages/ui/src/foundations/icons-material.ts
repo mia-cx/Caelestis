@@ -63,7 +63,9 @@ import search from '@iconify-icons/material-symbols/search'
 import settings from '@iconify-icons/material-symbols/settings'
 import shapesGlyph from '@iconify-icons/material-symbols/shapes'
 import share from '@iconify-icons/material-symbols/share'
+import shield from '@iconify-icons/material-symbols/shield'
 import sortByAlphaRounded from '@iconify-icons/material-symbols/sort-by-alpha-rounded'
+import speed from '@iconify-icons/material-symbols/speed'
 import starGlyph from '@iconify-icons/material-symbols/star'
 import taskAlt from '@iconify-icons/material-symbols/task-alt'
 import tune from '@iconify-icons/material-symbols/tune'
@@ -153,8 +155,10 @@ export const ICONS = define({
   server: dns,
   settings,
   share,
+  shield,
   snowflake: acUnit,
   sort: sortByAlphaRounded,
+  speed,
   tag: labelOutline,
   taskAlt,
   trash: deleteOutline,
