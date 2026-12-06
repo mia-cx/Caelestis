@@ -9,12 +9,7 @@ This is where the Caelestis interface overhaul stands. It's written for a sessio
 
 Read both map bodies first. Each lists its decisions with a one-line gist and a link to the ticket that holds the detail.
 
-Open tickets on the overhaul map:
-
-| Ticket | State |
-| --- | --- |
-| [Prototype settings as pages and as accordions](https://github.com/mia-cx/Caelestis/issues/1210) | Mia hasn't picked yet. Since the review, the mock is a single surface with no cards and one alignment column per level, Accessibility and Performance are top-level pages, and the panel resizes. |
-| [Prototype the panel as a stage with its own rail](https://github.com/mia-cx/Caelestis/issues/1211) | Not started. A mock version was cancelled. Build it in the real userscript. |
+The open ticket on the overhaul map is [Prototype the panel as a stage with its own rail](https://github.com/mia-cx/Caelestis/issues/1211), built in the real userscript on `feat/layout-editor`.
 
 The problem Mia named: "it's just unclear in terms of hierarchy. everything lives in the button rail right now. just incoherent".
 
@@ -50,7 +45,7 @@ Words are defined in [`CONTEXT.md`](../../CONTEXT.md): layout, active layout, st
 - The panel's home is the **template tree**. Settings and Appearance are reached by buttons.
 - The panel has its own **button rail** along the edge that touches the screen. On that rail, **Settings** and **Appearance** sit at the very bottom, then a separator, then a dock of controls and toggles.
   - In the mock, colour mode, mismatch markers, other painters and claims started there.
-  - Confirm with Mia whether the rail goes on the screen-edge side or the inner side.
+  - The rail sits on the panel's screen-edge side.
 - The panel **docks to a screen edge and pushes the map stage in**. Its inner edge becomes the map stage's edge, so the map docks reflow and nothing on the map is ever covered. It resizes from its inner edge, between 260 and 720px.
 - The panel's rail is a dock on the panel's stage. In edit layout, controls drag between it and the map stage.
 - Every per-template action in the map's three-dot template menu is also in the template tree's context menu.
@@ -60,12 +55,11 @@ Words are defined in [`CONTEXT.md`](../../CONTEXT.md): layout, active layout, st
 **Settings**
 - Settings nest by category like iOS Settings. Appearance is separate, and nested too.
 - The top level: Servers, Notifications, Other painters, Privacy and sharing, Painting, Keyboard, Accessibility, Performance, About.
-  - "Other painters" might still become "Presence". Confirm with Mia.
   - Accessibility holds the theme, the FalseType font and Caelestis cursors. Performance holds the client fixes and the visible marker limit.
 - The dangerous switches sit two levels down, so nobody finds them by accident: **Painting › Danger zone**. Each switch lists the Pawtect flags it sets.
 - The FalseType font, Caelestis cursors and the theme also stay in Wplace's own settings.
 - The extension popup mirrors the Settings page. Rows that need a Wplace tab show disabled with a note.
-- Pages (iOS navigation) or accordions is still open in "Prototype settings as pages and as accordions".
+- Settings navigate as pages, like iOS: each category is its own page with a back button.
 
 **Visual rules from Mia**
 - No cards inside cards. Content floats free on one surface, grouped by space and type, never by borders or nested boxes.
@@ -103,8 +97,8 @@ The Wplace capture cache lives on hephaestus. On the Mac, re-run `capture.mjs` i
 The repo already has the tooling (see `apps/userscript/dev-inject.mjs` and `apps/userscript/chromium.mjs`):
 
 1. `pnpm install`.
-2. `node apps/userscript/dev-inject.mjs --watch` builds the userscript, makes sure a Chromium with CDP on port 9222 is running (it starts one if needed), injects the bundle into wplace.live before any page script, and rebuilds and reloads on every change. `n` opens another injected tab, `r` rebuilds, `q` quits. `--shot out.png` takes a screenshot and exits, which is useful for checking.
-3. Chromium uses its default profile on purpose, so Wplace stays signed in. If Mia's Caelestis extension is installed in that profile, disable it there while injecting, or both copies run.
+2. `CDP_PORT=9223 node apps/userscript/dev-inject.mjs --watch` builds the userscript, makes sure a Chromium with CDP on that port is running (it starts one if needed), injects the bundle into wplace.live before any page script, and rebuilds and reloads on every change. `n` opens another injected tab, `r` rebuilds, `q` quits. `--shot out.png` takes a screenshot and exits, which is useful for checking. On Pegasus, Helium holds port 9222, so the dev Chromium uses 9223.
+3. Chromium uses its default profile on purpose, so Wplace stays signed in. Any other Caelestis copy in that profile must be off while injecting, or both run: Violentmonkey is disabled there for that reason.
 4. Follow AGENTS.md's browser rules: Chromium.app in debug mode, started in the background (`open -g`), with `Emulation.setFocusEmulationEnabled` held on a CDP session. Never use Helium or the T3 browser.
 5. If Mia must open something served from the Mac, plain `http://localhost` is fine. From another machine, use an IP address: Helium upgrades named hosts to HTTPS.
 
@@ -112,11 +106,10 @@ Build prototypes as real code on a branch (`feat/layout-editor`, or a short-live
 
 ## Suggested order
 
-1. Ask Mia to pick pages or accordions for settings, and to confirm the panel rail's side and the "Other painters" name.
-2. Build the panel as a stage in the real userscript. It docks to an edge and pushes the map in, opens on the template tree, has its own rail with Settings and Appearance at the bottom, and opens on its button's side. This resolves "Prototype the panel as a stage with its own rail".
-3. Port the layout model from `prototype/edit-layout-wplace` into `apps/userscript/src`, and build edit layout against the real rail and panel.
-4. Build settings in the chosen style, with Appearance separate.
-5. Then the visual system, which is still fog on the overhaul map.
+1. Build the panel as a stage in the real userscript. It docks to an edge and pushes the map in, opens on the template tree, has its own rail with Settings and Appearance at the bottom, and opens on its button's side. This resolves "Prototype the panel as a stage with its own rail".
+2. Port the layout model from `prototype/edit-layout-wplace` into `apps/userscript/src`, and build edit layout against the real rail and panel.
+3. Build settings as pages, with Appearance separate.
+4. Then the visual system, which is still fog on the overhaul map.
 
 ## Other open items from the same session
 
