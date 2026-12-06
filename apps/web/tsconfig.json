@@ -7,5 +7,5 @@
     // (sveltejs/language-tools#3142). The same mapping as a path alias keeps them typed.
     "paths": { "#lib/*": ["./src/lib/*"] }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts", "svartz.config.ts"]
 }
