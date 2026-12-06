@@ -192,9 +192,11 @@ const touches = (owner: Uint8Array, size: number, x: number, y: number, team: nu
     return nx >= 0 && ny >= 0 && nx < size && ny < size && owner[ny * size + nx] === team
   })
 
+// These run over the whole 4M-pixel arena several times per plan: indexed loops and typed-array
+// stacks (each pixel is pushed at most once) keep them off the iterator and array-growth paths.
 const countTeam = (owner: Uint8Array, team: number): number => {
   let count = 0
-  for (const value of owner) if (value === team) count++
+  for (let at = 0; at < owner.length; at++) if (owner[at] === team) count++
   return count
 }
 
@@ -204,31 +206,44 @@ const countTeam = (owner: Uint8Array, team: number): number => {
  * reaches is enclosed and becomes the team's.
  */
 const enclose = (owner: Uint8Array, size: number, team: number): void => {
-  const open = new Uint8Array(owner.length)
-  const stack: number[] = []
+  // The arena inside a one-pixel ring, so every arena pixel has eight neighbours at fixed offsets.
+  // The ring counts as already reached; the team's pixels as never reachable.
+  const width = size + 2
+  const REACHED = 1
+  const WALL = 2
+  const state = new Uint8Array(width * width).fill(REACHED)
+  for (let y = 0; y < size; y++) {
+    const row = (y + 1) * width + 1
+    for (let x = 0; x < size; x++) state[row + x] = owner[y * size + x] === team ? WALL : 0
+  }
+  const stack = new Int32Array(owner.length)
+  let top = 0
   const seed = (at: number) => {
-    if (open[at] === 1 || owner[at] === team) return
-    open[at] = 1
-    stack.push(at)
+    if (state[at] !== 0) return
+    state[at] = REACHED
+    stack[top++] = at
   }
-  for (let i = 0; i < size; i++) {
-    seed(i)
-    seed((size - 1) * size + i)
-    seed(i * size)
-    seed(i * size + size - 1)
+  for (let i = 1; i <= size; i++) {
+    seed(width + i)
+    seed(size * width + i)
+    seed(i * width + 1)
+    seed(i * width + size)
   }
-  while (stack.length > 0) {
-    const at = stack.pop() as number
-    const x = at % size
-    const y = (at - x) / size
-    for (let dy = -1; dy <= 1; dy++)
-      for (let dx = -1; dx <= 1; dx++) {
-        const nx = x + dx
-        const ny = y + dy
-        if (nx >= 0 && ny >= 0 && nx < size && ny < size) seed(ny * size + nx)
-      }
+  while (top > 0) {
+    const at = stack[--top] as number
+    seed(at - width - 1)
+    seed(at - width)
+    seed(at - width + 1)
+    seed(at - 1)
+    seed(at + 1)
+    seed(at + width - 1)
+    seed(at + width)
+    seed(at + width + 1)
   }
-  for (let at = 0; at < owner.length; at++) if (open[at] === 0) owner[at] = team
+  for (let y = 0; y < size; y++) {
+    const row = (y + 1) * width + 1
+    for (let x = 0; x < size; x++) if (state[row + x] !== REACHED) owner[y * size + x] = team
+  }
 }
 
 /** Drop the team's territory that no longer reaches its home corner through shared sides. */
@@ -237,21 +252,21 @@ const dropIslands = (owner: Uint8Array, size: number, team: TerritoryTeam): void
   const home = (corner.y ? size - 1 : 0) * size + (corner.x ? size - 1 : 0)
   if (owner[home] !== team) return
   const linked = new Uint8Array(owner.length)
-  const stack = [home]
-  linked[home] = 1
-  while (stack.length > 0) {
-    const at = stack.pop() as number
+  const stack = new Int32Array(owner.length)
+  let top = 0
+  const link = (at: number) => {
+    if (linked[at] === 1 || owner[at] !== team) return
+    linked[at] = 1
+    stack[top++] = at
+  }
+  link(home)
+  while (top > 0) {
+    const at = stack[--top] as number
     const x = at % size
-    const y = (at - x) / size
-    for (const [dx, dy] of SIDES) {
-      const nx = x + dx
-      const ny = y + dy
-      if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue
-      const next = ny * size + nx
-      if (linked[next] === 1 || owner[next] !== team) continue
-      linked[next] = 1
-      stack.push(next)
-    }
+    if (x > 0) link(at - 1)
+    if (x < size - 1) link(at + 1)
+    if (at >= size) link(at - size)
+    if (at < owner.length - size) link(at + size)
   }
   for (let at = 0; at < owner.length; at++)
     if (owner[at] === team && linked[at] === 0) owner[at] = NO_TEAM
