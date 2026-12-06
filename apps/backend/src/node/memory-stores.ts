@@ -3,7 +3,7 @@ import { type Millis, millis, uuidV7 } from '@caelestis/shared'
 import { MemoryBlobStore } from '../adapters/memory/memory-blob-store.js'
 import { coordinatorDatabase } from '../adapters/node/coordinator-database.js'
 import { SqlCoordinatorStorage } from '../adapters/node/coordinator-storage.js'
-import type { SqliteConnection } from '../adapters/node/sqlite-connection.js'
+import { SqliteConnection } from '../adapters/node/sqlite-connection.js'
 import { relationalSqlStore } from '../adapters/relational-sql-store.js'
 import { TelemetryCoordinator } from '../coordination/telemetry.js'
 import type { SqlStore } from '../ports/sql-store.js'
@@ -13,7 +13,6 @@ import type {
   TileObservation,
   TileStore,
 } from '../telemetry/tiles/store.js'
-import { sqliteConnection } from './database.js'
 
 /** Builds the relational stores; a test swaps in a feature subclass to inject faults or delays. */
 type SqlFactory = (connection: SqliteConnection) => SqlStore
@@ -22,7 +21,7 @@ type SqlFactory = (connection: SqliteConnection) => SqlStore
 export const openMemoryDatabase = (
   store: SqlFactory = (connection) => relationalSqlStore(connection),
 ) => {
-  const connection = sqliteConnection(':memory:')
+  const connection = new SqliteConnection(':memory:')
   connection.migrate(join(import.meta.dirname, '../../migrations'))
   return { connection, sql: store(connection), close: async () => connection.close() }
 }

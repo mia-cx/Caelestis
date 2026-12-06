@@ -1,6 +1,6 @@
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { serialQueue } from '../../runtime/serial-queue.js'
 import { sqliteConstraintViolation } from '../constraint-violation.js'
-import type { SqliteDatabase, SqliteValue } from '../database-driver.js'
 import type {
   SqlConnection,
   SqlResult,
@@ -14,9 +14,8 @@ import {
   type StatementDriver,
 } from './driver-statement.js'
 import { assertUnchanged, readMigrations } from './migrations.js'
-import { nodeSqliteDatabase } from './sqlite-driver.js'
 
-const binding = (value: unknown): SqliteValue => {
+const binding = (value: unknown): SQLInputValue => {
   if (
     value === null ||
     typeof value === 'string' ||
@@ -30,37 +29,37 @@ const binding = (value: unknown): SqliteValue => {
 }
 
 /** Persistent SQLite connection with serialized access across asynchronous transaction callbacks. */
-export class SqliteConnection
-  implements TransactionalSqlConnection, StatementDriver<SqliteDatabase>
-{
+export class SqliteConnection implements TransactionalSqlConnection, StatementDriver<DatabaseSync> {
   readonly dialect = 'sqlite'
-  readonly sqlite: SqliteDatabase
+  readonly sqlite: DatabaseSync
   private readonly queue = serialQueue()
 
-  constructor(filename: string, sqlite: SqliteDatabase = nodeSqliteDatabase(filename)) {
-    this.sqlite = sqlite
+  constructor(filename: string) {
+    this.sqlite = new DatabaseSync(filename)
     this.sqlite.exec(
       'PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000',
     )
   }
 
-  withClient<T>(operation: (sqlite: SqliteDatabase) => Promise<T>): Promise<T> {
+  withClient<T>(operation: (sqlite: DatabaseSync) => Promise<T>): Promise<T> {
     return this.queue(() => operation(this.sqlite))
   }
 
   /** Run one statement, throwing SQLite's constraint failures as typed violations. */
   async execute(
-    sqlite: SqliteDatabase,
+    sqlite: DatabaseSync,
     query: string,
     values: readonly unknown[],
   ): Promise<Executed> {
     try {
       const statement = sqlite.prepare(query)
       const bound = values.map(binding)
-      const columns = statement.columns()
+      const columns = statement.columns().map(({ name }) => name)
       if (columns.length === 0)
         return { rows: [], columns, changes: Number(statement.run(...bound).changes) }
-      const rows = statement.raw(...bound) as unknown[][]
+      statement.setReturnArrays(true)
+      // `setReturnArrays` makes each row an array; @types/node still types rows as records.
+      const rows = statement.all(...bound) as unknown as unknown[][]
       return { rows, columns, changes: /\breturning\b/i.test(query) ? rows.length : 0 }
     } catch (error) {
       throw sqliteConstraintViolation(error) ?? error

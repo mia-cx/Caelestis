@@ -48,7 +48,7 @@ export const moveCounterOperation = async (
 
 /**
  * The fence every counter import or cleanup must move inside its own transaction: it really
- * modifies the operation's row (MariaDB reports no-op updates as zero rows), so contending
+ * modifies the operation's row, so contending
  * writers serialize on it and a revoked grant reports zero changes.
  */
 const claimCounterState = async (

@@ -64,9 +64,7 @@ export class RelationalPresenceBanStore extends RelationalStore implements Prese
     const appended =
       this.client.dialect === 'postgres'
         ? sql`CASE WHEN strpos(${browsers}, ${quoted}) > 0 THEN ${browsers} ELSE (${browsers}::jsonb || jsonb_build_array(${browserHash}::text))::text END`
-        : this.client.dialect === 'mariadb'
-          ? sql`IF(LOCATE(${quoted}, ${browsers}) > 0, ${browsers}, JSON_ARRAY_APPEND(${browsers}, '$', ${browserHash}))`
-          : sql`CASE WHEN instr(${browsers}, ${quoted}) > 0 THEN ${browsers} ELSE json_insert(${browsers}, '$[#]', ${browserHash}) END`
+        : sql`CASE WHEN instr(${browsers}, ${quoted}) > 0 THEN ${browsers} ELSE json_insert(${browsers}, '$[#]', ${browserHash}) END`
     await this.database
       .insert(presenceBans)
       .values({
