@@ -153,6 +153,8 @@ export interface State {
   readonly showPresence: boolean
   /** With `showPresence`: their viewports and drafts. */
   readonly showPresenceViewports: boolean
+  /** With `showPresenceViewports`: tint inside their viewports, not just the edges. */
+  readonly fillPresenceViewports: boolean
   /** With `showPresence`: region claims, theirs and yours. */
   readonly showPresenceClaims: boolean
   /** With `showPresenceClaims`: draw claims only while Wplace's paint drawer is open. */
@@ -210,6 +212,12 @@ const flag = (fallback: boolean) => ({
 })
 
 const globalFlag = (fallback: boolean): GlobalField => ({ ...flag(fallback), global: true })
+
+/**
+ * A touch screen has no pointer to hover with, so a viewport's fill never steps aside there and
+ * stays over the pixels being painted.
+ */
+const hoverless = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches
 
 const uniqueStrings = (stored: unknown, keep: (key: string) => boolean = () => true): string[] =>
   Array.isArray(stored)
@@ -496,6 +504,7 @@ const FIELDS = {
   sharePresence: globalFlag(true),
   showPresence: globalFlag(true),
   showPresenceViewports: globalFlag(true),
+  fillPresenceViewports: globalFlag(!hoverless),
   showPresenceClaims: globalFlag(true),
   showPresenceClaimsOnlyWhilePainting: globalFlag(false),
   notifyRegressions: globalFlag(false),

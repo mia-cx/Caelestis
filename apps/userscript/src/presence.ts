@@ -7,6 +7,7 @@ import { presenceLabelMemoryBytes, renderPresenceLabels } from './presence-label
 import { observePresenceFrame } from './presence-local.js'
 import { onSceneHoverChange } from './presence-scene.js'
 import { registerProfileMemorySource } from './profile.js'
+import { onStateChange } from './settings.js'
 import { installPainterMenu } from './ui/painter-menu.js'
 
 /** Install presence once: where this tab is looking and drafting, and the other painters' tags. */
@@ -19,6 +20,8 @@ export const installPresenceFeatures = (): void => {
   // MapLibre coalesces message bursts into one frame, which also refreshes the screen controls.
   onPresenceChange(requestMapFrame)
   onSceneHoverChange(requestMapFrame)
+  // A switch, here or from the popup, changes what the layer draws.
+  onStateChange(requestMapFrame)
   // The socket is throttled inside, so feeding it every frame costs a rect comparison.
   onMapFrame(observePresenceFrame, 'Presence viewport')
   onMapFrame((frame) => {

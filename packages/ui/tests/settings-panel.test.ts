@@ -19,6 +19,7 @@ const settings = (): SettingsModel => ({
   sharePresence: true,
   showPresence: true,
   showPresenceViewports: true,
+  fillPresenceViewports: true,
   showPresenceClaims: true,
   showPresenceClaimsOnlyWhilePainting: false,
   debugLogging: false,

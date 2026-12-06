@@ -27,6 +27,7 @@ import {
   recordProfileWorkload,
   registerProfileMemorySource,
 } from '../profile.js'
+import { getState } from '../settings.js'
 import { currentQuads, isDrawingTiles } from '../tile-frame.js'
 import { ramps } from './fade.js'
 import { LAYER_IDS } from './layer-stack.js'
@@ -406,8 +407,11 @@ class PresenceLayer {
   private readonly masks = new Map<string, MaskTexture>()
   private readonly retained = new Map<SceneItemId, Item>()
   private readonly fades = ramps()
-  /** How far each of your own claims has stepped aside under the pointer, 0 to 1. */
-  private readonly hovers = ramps()
+  /**
+   * How far each fill has stepped aside, 0 to 1. A new item starts where it should be, since the
+   * item's own fade carries its arrival: a viewport without a fill arrives without one.
+   */
+  private readonly hovers = ramps({ startAt: 'target' })
   private readonly motions = new Map<SceneItemId, Motion>()
   private readonly corners = new Float32Array(QUAD_FLOATS)
 
@@ -669,14 +673,17 @@ class PresenceLayer {
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
         gl.disable(gl.DEPTH_TEST)
         gl.uniform1f(this.uniform(gl, 'u_scale'), deviceScale)
+        const viewportFill = getState().fillPresenceViewports
         for (const { item, fade } of drawn) {
           const style = STYLES[item.kind]
           // Your own claim, or any painter's viewport, under the pointer: the fill and pattern
           // fade out over the shared ramp and the outline stays, so the pixels underneath show
-          // in their true colours. Other painters' claims keep their fill.
+          // in their true colours. Other painters' claims keep their fill. Viewports without a
+          // fill stay stepped aside.
           let aside = 0
-          if (item.mine === true || item.kind === 'viewport' || item.kind === 'painting') {
-            const target = hovered.has(item.key) ? 1 : 0
+          const viewport = item.kind === 'viewport' || item.kind === 'painting'
+          if (item.mine === true || viewport) {
+            const target = hovered.has(item.key) || (viewport && !viewportFill) ? 1 : 0
             const ramp = this.hovers.advance(item.key, target, now)
             aside = ramp.value
             if (!ramp.done) animating = true

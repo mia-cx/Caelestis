@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { importStateModules } from './state-modules.js'
 
 const STATE_KEY = 'caelestis.state.v2'
@@ -124,5 +124,31 @@ describe('global settings in the extension', () => {
     const reloaded = (await extensionContext(store)).state.loadState()
     expect(reloaded.panelWidth).toBe(500)
     expect(reloaded.shareTiles).toBe(false)
+  })
+})
+
+describe("filling painters' viewports", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const onScreen = (hover: boolean) =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(hover: none)' && !hover,
+    }))
+
+  it('starts on where a pointer hovers and off on a touch screen', async () => {
+    onScreen(true)
+    expect((await extensionContext(new Map())).state.loadState().fillPresenceViewports).toBe(true)
+    onScreen(false)
+    expect((await extensionContext(new Map())).state.loadState().fillPresenceViewports).toBe(false)
+  })
+
+  it('keeps a touch screen painter turning the fill back on', async () => {
+    onScreen(false)
+    const store = new Map<string, string>()
+    ;(await extensionContext(store)).state.storeGlobalSetting('fillPresenceViewports', true)
+
+    expect((await extensionContext(store)).state.loadState().fillPresenceViewports).toBe(true)
   })
 })
