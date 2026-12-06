@@ -28,6 +28,10 @@ const WPLACE_PATCHES = {
     label: 'Reload drafted tiles only',
     hint: 'Placing or erasing a draft pixel reloads only the tiles whose drafts changed, not every visible tile.',
   },
+  'pick-tile': {
+    label: 'Pick from loaded tiles',
+    hint: "Wplace's colour picker reads the tile already on screen instead of downloading it again.",
+  },
   'capture-dedupe': {
     label: 'Skip identical tile reads',
     hint: "Caelestis skips re-reading a tile's pixels when Wplace downloads an identical copy.",

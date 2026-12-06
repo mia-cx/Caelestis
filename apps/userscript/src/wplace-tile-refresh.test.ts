@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resetWplaceSwitches, setWplacePatchEnabled } from './wplace-switches.js'
 import {
   installServiceWorkerTap,
+  mapShowsTile,
   patchTileRefresh,
   reloadVisibleWplaceTiles,
   watchCaptureScope,
@@ -64,12 +65,13 @@ const preview = (tile: { x: number; y: number }, x = 1, color = 10) => ({
 const fakeMap = (tiles = [A, B, C, D]) => {
   const reset = vi.fn()
   const errored = new Set<typeof A>()
+  const loading = new Set<typeof A>()
   const manager = {
     _inViewTiles: {
       getAllTiles: () =>
         tiles.map((tile) => ({
           tileID: { canonical: tile },
-          state: errored.has(tile) ? 'errored' : 'loaded',
+          state: errored.has(tile) ? 'errored' : loading.has(tile) ? 'loading' : 'loaded',
         })),
     },
     _outOfViewCache: { reset },
@@ -88,7 +90,7 @@ const fakeMap = (tiles = [A, B, C, D]) => {
     refreshTiles: original,
   }
   patchTileRefresh(map)
-  return { map, original, reset, source, manager, errored }
+  return { map, original, reset, source, manager, errored, loading }
 }
 
 const settle = async () => {
@@ -329,6 +331,17 @@ describe('capture scope refresh', () => {
     watchCaptureScope()(true, new Set())
     await vi.advanceTimersByTimeAsync(0)
     expect(original).not.toHaveBeenCalled()
+  })
+})
+
+describe('tiles the map shows', () => {
+  it('counts only loaded in-view tiles, not one still loading after it came back into view', () => {
+    realm()
+    const { loading } = fakeMap([A, B])
+    loading.add(B)
+    expect(mapShowsTile(A.x, A.y)).toBe(true)
+    expect(mapShowsTile(B.x, B.y)).toBe(false)
+    expect(mapShowsTile(C.x, C.y)).toBe(false)
   })
 })
 

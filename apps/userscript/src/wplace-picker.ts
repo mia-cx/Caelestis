@@ -49,7 +49,8 @@ import { answerPickNow, installPickTileRoute } from './wplace-pick-tile.js'
  *
  * On the world map Wplace flags an untrusted swatch click on the account, so picks there are left to
  * Wplace's own picker tool and middle-click pick, which still get the template colour: the tile they
- * read the pick from holds that colour (see `wplace-pick-tile.ts`). Only `keep-picking`, picking on
+ * read the pick from holds that colour, and is answered without a download (see
+ * `wplace-pick-tile.ts`). Only `keep-picking`, picking on
  * while the middle button stays down, clicks swatches there, behind its simulated-input switch.
  * Wplace's alliance canvases (HQ, avatar, banner) check no input at all, so picks there click the
  * template colour's swatch.
@@ -95,9 +96,8 @@ export const installColourPicker = (): void => {
     const target = event.target
     if (!(target instanceof Element)) return
     const point = pickerPointAt(target, event.clientX, event.clientY)
-    if (point === null) return
-    const index = overlayIndexAt(point.surface, point.x, point.y)
-    if (index !== null) answerPickNow(point.x, point.y, index)
+    if (point === null || point.alliance !== null) return
+    answerPickNow(point.x, point.y, overlayIndexAt(point.surface, point.x, point.y))
   }
   window.addEventListener(
     'mousedown',
@@ -259,15 +259,14 @@ export const installColourPicker = (): void => {
       // exists while the drawer is open. With it closed there is nothing to hand a colour to.
       if (!isPaintOpen()) return
 
-      const index = overlayIndexAt(point.surface, point.x, point.y)
-      if (index === null) return
       const drags = simulatedInputAllowed('keep-picking')
-      if (point.alliance === null && !drags) {
-        // Wplace's own middle-click pick answers on its mousedown.
-        nativePickButton = 1
+      const index =
+        drags || point.alliance !== null ? overlayIndexAt(point.surface, point.x, point.y) : null
+      if (index === null || !selectPaintColour(index)) {
+        // Wplace's own middle-click pick answers this press on its mousedown.
+        if (point.alliance === null) nativePickButton = 1
         return
       }
-      if (!selectPaintColour(index)) return
 
       // Only now, once the colour is actually set. Stopping the event on a pick we then failed to
       // answer would leave the middle click doing nothing at all, which is worse than their answer.

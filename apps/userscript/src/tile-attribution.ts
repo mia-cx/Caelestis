@@ -97,7 +97,11 @@ export const tileOfBitmap = (bitmap: ImageBitmap): TileCoord | undefined =>
 export const digestOfBlob = (blob: Blob): Promise<ArrayBuffer | null> | undefined =>
   digestOfBlobs.get(blob)
 
-type FetchedTileListener = (tile: TileCoord, bytes: Uint8Array, observedAt: number) => void
+type FetchedTileListener = (
+  tile: TileCoord,
+  bytes: Uint8Array<ArrayBuffer>,
+  observedAt: number,
+) => void
 type FetchedTileInterest = (tile: TileCoord) => boolean
 const fetchedTileListeners = new Map<FetchedTileListener, FetchedTileInterest | null>()
 
