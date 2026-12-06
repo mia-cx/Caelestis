@@ -19,6 +19,9 @@
   /* Wplace's canvas blue. */
   --accent: oklch(70% 0.125 253);
   --on-accent: oklch(18% 0.04 253);
+  /* Answers in comparison tables, in the extension's success and danger colours. */
+  --yes: oklch(75% 0.14 154);
+  --no: oklch(64% 0.2 27);
   /* The demo's map: Wplace draws its canvas over OpenStreetMap land. */
   --map: oklch(30% 0.02 200);
 
@@ -302,24 +305,108 @@
   }
 
 
-  /* Rendered Markdown in legal policies. */
-  .legal-prose {
+  /*
+   * Rendered Markdown: legal policies and the pages from content/. Svartz wraps a page's body in
+   * .sv-prose, which lays out as if its children were the prose's own.
+   */
+  .page-prose,
+  .page-prose > .sv-prose {
     display: flex;
     flex-direction: column;
     gap: 1.5rem;
   }
 
-  .legal-prose h2 {
+  .page-prose h2 {
     margin-top: 1.5rem;
     font-size: var(--text-lg);
     line-height: var(--text-lg--line-height);
   }
 
-  .legal-prose ul {
+  .page-prose ul,
+  .page-prose ol {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
     padding-left: 1.5rem;
     list-style: square;
+  }
+
+  .page-prose ol {
+    list-style: decimal;
+  }
+
+  /* Svartz's link arrows and heading anchors are smooth line icons; the site draws in pixels. */
+  .page-prose :is(.sv-link-external-icon, .heading-anchor) {
+    display: none;
+  }
+
+  /*
+   * A table is its own stair-cornered panel. One wider than the text column grows out of it evenly
+   * on both sides, up to the header's width; wider still, it scrolls inside itself with its first
+   * column pinned, so each row keeps its name. 100cqw is the page's width (routes/[...slug]).
+   */
+  .page-prose table {
+    display: block;
+    align-self: center;
+    width: max-content;
+    max-width: min(100cqw - 2rem, 86rem);
+    overflow-x: auto;
+    /* Holds the glyphs' screen-reader text, which is absolutely placed, inside the scroll box. */
+    position: relative;
+    border-collapse: collapse;
+    background: var(--surface);
+    clip-path: var(--pixel-corners-lg);
+    scrollbar-width: thin;
+  }
+
+  @media (min-width: 40rem) {
+    .page-prose table {
+      max-width: min(100cqw - 4rem, 86rem);
+    }
+  }
+
+  .page-prose :is(th, td) {
+    padding: 0.75rem 1.125rem;
+    text-align: left;
+    vertical-align: top;
+    white-space: nowrap;
+  }
+
+  .page-prose tbody tr > * {
+    border-top: var(--ui-px) solid var(--rule);
+  }
+
+  .page-prose th {
+    color: var(--muted);
+    font-weight: normal;
+  }
+
+  .page-prose :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: inset calc(-1 * var(--ui-px)) 0 var(--rule);
+  }
+
+  /* :yes: :no: :unknown: (src/lib/glyphs.ts), one FalseType pixel per glyph pixel. */
+  .glyph svg {
+    display: inline-block;
+    width: calc(12 * var(--px));
+    height: calc(12 * var(--px));
+    vertical-align: calc(-2 * var(--px));
+    fill: currentColor;
+  }
+
+  .glyph-yes {
+    color: var(--yes);
+  }
+
+  .glyph-no {
+    color: var(--no);
+  }
+
+  .glyph-unknown {
+    color: var(--muted);
   }
 }
