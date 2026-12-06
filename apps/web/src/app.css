@@ -19,6 +19,9 @@
   /* Wplace's canvas blue. */
   --accent: oklch(70% 0.125 253);
   --on-accent: oklch(18% 0.04 253);
+  /* Yes and no in the overlay comparison: the extension's success and danger colours. */
+  --yes: oklch(75% 0.14 154);
+  --no: oklch(64% 0.2 27);
   /* The demo's map: Wplace draws its canvas over OpenStreetMap land. */
   --map: oklch(30% 0.02 200);
 
@@ -58,9 +61,9 @@
   --caelestis-primary-content: var(--on-accent);
   --caelestis-warning: oklch(76% 0.15 75);
   --caelestis-warning-content: black;
-  --caelestis-success: oklch(75% 0.14 154);
+  --caelestis-success: var(--yes);
   --caelestis-success-content: white;
-  --caelestis-danger: oklch(64% 0.2 27);
+  --caelestis-danger: var(--no);
   --caelestis-danger-content: white;
   --caelestis-radius: 0;
   --caelestis-pill-radius: 0;
@@ -178,6 +181,8 @@
   --color-muted: var(--muted);
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
+  --color-yes: var(--yes);
+  --color-no: var(--no);
 
   --font-sans: 'FalseType', ui-rounded, system-ui, -apple-system, sans-serif;
 
