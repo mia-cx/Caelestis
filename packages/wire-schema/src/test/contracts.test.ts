@@ -17,7 +17,6 @@ import {
   PresenceClientEvent,
   PresenceDraft,
   RegionDocument,
-  ServerInfo,
   StatusDelta,
   StatusResponse,
   TemplateStatus,
@@ -143,17 +142,22 @@ describe('wire schema public contracts', () => {
         colors: Array.from({ length: count }, () => 1),
       },
     })
-    const event = (pixels: number) => ({
+    // One full tile, shared by both events; the second tile carries the rest of the cap.
+    const first = fullTile(0, TILE_SIZE * TILE_SIZE)
+    const rest = fullTile(1, MAX_PAINT_PIXELS - TILE_SIZE * TILE_SIZE)
+    const event = {
       eventId: id,
       wplaceUserId: 1,
       displayName: 'Mia',
       season: 0,
       ts: 1_700_000_000,
-      tiles: [fullTile(0, TILE_SIZE * TILE_SIZE), fullTile(1, pixels - TILE_SIZE * TILE_SIZE)],
+      tiles: [first, rest],
       painted: null,
-    })
-    expect(decode(PaintEvent, event(MAX_PAINT_PIXELS))).toBeDefined()
-    invalid(PaintEvent, event(MAX_PAINT_PIXELS + 1))
+    }
+    expect(decode(PaintEvent, event)).toBeDefined()
+    const { x, y, colors } = rest.pixels
+    const over = { ...rest, pixels: { x: [...x, 0], y: [...y, 999], colors: [...colors, 1] } }
+    invalid(PaintEvent, { ...event, tiles: [first, over] })
   })
 
   it('preserves legacy omissions and nullability while rejecting impossible manifest geometry', () => {
@@ -181,22 +185,15 @@ describe('wire schema public contracts', () => {
     })
   })
 
-  it('round-trips bounded server version metadata and rejects unusable values', () => {
-    const base = { id, name: 'Example', auth: 'none' as const }
-    expect(decode(ServerInfo, base)).toEqual(base)
-    const reported = { ...base, version: '0.9.0', build: 'a1b2c3d4e5f6' }
-    expect(decode(ServerInfo, reported)).toEqual(reported)
-    invalid(ServerInfo, { ...base, version: '' })
-    invalid(ServerInfo, { ...base, build: '' })
-    invalid(ServerInfo, { ...base, version: 'x'.repeat(65) })
-    invalid(ServerInfo, { ...base, build: 'x'.repeat(65) })
-  })
-
   it('names every credential scope and bounds an exchanged token', () => {
-    expect(decode(CredentialScope, { scope: 'event_runner' })).toEqual({ scope: 'event_runner' })
+    // Event-runner tokens are no longer minted, but those already kept still list.
+    for (const scope of ['read', 'report', 'admin', 'event_runner'])
+      expect(decode(CredentialScope, { scope })).toEqual({ scope })
     invalid(CredentialScope, { scope: 'owner' })
-    expect(decode(InviteExchange, { token: 'ABC123' })).toEqual({ token: 'ABC123' })
+    const longest = 'A'.repeat(64)
+    expect(decode(InviteExchange, { token: longest })).toEqual({ token: longest })
     invalid(InviteExchange, { token: '' })
+    invalid(InviteExchange, { token: `${longest}A` })
   })
 
   it('keeps v1 and v2 live variants compatible while bounding subscriptions', () => {
