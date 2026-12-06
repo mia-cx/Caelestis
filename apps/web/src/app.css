@@ -302,20 +302,26 @@
   }
 
 
-  /* Rendered Markdown in legal policies. */
-  .legal-prose {
+  /* Single-column documents: legal policies and the safety page. */
+  .document-prose {
     display: flex;
     flex-direction: column;
     gap: 1.5rem;
   }
 
-  .legal-prose h2 {
+  .document-prose h2 {
     margin-top: 1.5rem;
     font-size: var(--text-lg);
     line-height: var(--text-lg--line-height);
   }
 
-  .legal-prose ul {
+  /* FalseType has no monospace face, and a system one breaks the pixel grid. */
+  .document-prose code {
+    font-family: inherit;
+    color: var(--muted);
+  }
+
+  .document-prose ul {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;

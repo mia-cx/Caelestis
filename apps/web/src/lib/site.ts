@@ -12,5 +12,6 @@ export const STORES = {
 } as const
 
 export const INSTALL_GUIDE = `${DOCS_PATH}start-here/install/`
+export const SAFETY_PATH = '/is-caelestis-safe/'
 export const GITHUB_URL = 'https://github.com/mia-cx/Caelestis'
 export const DISCORD_URL = 'https://discord.gg/b7gQFHhQkk'

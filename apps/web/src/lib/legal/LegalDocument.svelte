@@ -33,7 +33,7 @@
     </p>
   {/if}
 
-  <div class="legal-prose">
+  <div class="document-prose">
     {@html shown.html}
   </div>
 

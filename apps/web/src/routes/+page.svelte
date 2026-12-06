@@ -1,6 +1,6 @@
 <script lang="ts">
   import Seo from '#lib/Seo.svelte'
-  import { DASHBOARD_PATH, DOCS_PATH, INSTALL_GUIDE, SITE_URL } from '#lib/site.js'
+  import { DASHBOARD_PATH, DOCS_PATH, INSTALL_GUIDE, SAFETY_PATH, SITE_URL } from '#lib/site.js'
   import StoreBadges from '#lib/StoreBadges.svelte'
   import { attachDeck } from '#lib/story/deck.js'
   import SlideNav from '#lib/story/SlideNav.svelte'
@@ -109,5 +109,8 @@
     endorse it.
   </p>
   <StoreBadges />
+  <p class="text-muted">
+    Wondering about your Wplace account? <a href={SAFETY_PATH}>Read whether Caelestis is safe to use.</a>
+  </p>
   <SlideNav previous={{ href: '#moon', label: 'Back to the start' }} />
 </section>

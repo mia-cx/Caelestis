@@ -1,7 +1,7 @@
 <script lang="ts">
   import '../app.css'
   import { page } from '$app/state'
-  import { DASHBOARD_PATH, DISCORD_URL, DOCS_PATH, GITHUB_URL } from '#lib/site.js'
+  import { DASHBOARD_PATH, DISCORD_URL, DOCS_PATH, GITHUB_URL, SAFETY_PATH } from '#lib/site.js'
 
   let { children } = $props()
   // The homepage's first slide fills the screen, so the header lies over it.
@@ -42,6 +42,7 @@
       <nav aria-label="Project">
         <ul class="flex flex-wrap gap-x-6 gap-y-2">
           <li><a href={DOCS_PATH}>Docs</a></li>
+          <li><a href={SAFETY_PATH}>Safety</a></li>
           <li><a href="/legal/privacy/">Privacy</a></li>
           <li><a href={GITHUB_URL}>GitHub</a></li>
           <li><a href={DISCORD_URL}>Discord</a></li>
