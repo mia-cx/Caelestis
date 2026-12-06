@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.16.0
+
+### Minor Changes
+
+- 76c9363: Add a Fill painters' viewports switch that leaves only their edges, off by default on touch screens, where no pointer hovers to move the fill aside.
+
 ## 1.15.0
 
 ### Minor Changes
