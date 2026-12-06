@@ -2,6 +2,7 @@
 import FolderSection from '#lib/components/FolderSection.svelte'
 import HomeCopy from '#lib/components/HomeCopy.svelte'
 import TemplateCard from '#lib/components/TemplateCard.svelte'
+import { HOME_HEADING, pageTitle } from '#lib/server-info.js'
 import { useApp } from '#lib/state/app.svelte.js'
 
 const app = useApp()
@@ -13,6 +14,12 @@ const sustainedAlarms = $derived(
   activeAlarms.filter((alarm) => alarm.kind === 'sustained-griefing').length,
 )
 </script>
+
+<svelte:head>
+  <title>{pageTitle(app.server?.name, HOME_HEADING)}</title>
+</svelte:head>
+
+<h1 class="mb-4 text-2xl font-bold">{HOME_HEADING}</h1>
 
 {#if app.error !== null}
   <div class="alert alert-error">

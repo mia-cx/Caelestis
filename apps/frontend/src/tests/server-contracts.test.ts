@@ -16,8 +16,11 @@ import { fetchBackend } from '../lib/server/backend'
 import { leaveFormerHost } from '../lib/server/dashboard-move'
 import { COMPONENT_EMBED_MAX_BYTES } from '../lib/server/discord-embed'
 import { socialMetadata } from '../lib/server/social'
+import { HOME_HEADING } from '../lib/server-info'
 import { load } from '../routes/+layout.server'
+import HomePage from '../routes/+page.svelte'
 import { GET as proxy } from '../routes/api/[...path]/+server'
+import ArtworkPage from '../routes/artwork/[id]/+page.svelte'
 import { GET as imageGet, HEAD as imageHead } from '../routes/social/template/[id].gif/+server'
 import { GET as legacyPageGet, HEAD as legacyPageHead } from '../routes/template/[id]/+server'
 import { adminToken, createTestBackend } from './backend'
@@ -25,6 +28,15 @@ import { manifest, server, template } from './fixtures'
 
 const workers = vi.hoisted(() => ({ env: {} as App.HostEnv }))
 vi.mock('cloudflare:workers', () => workers)
+const pageState = vi.hoisted(() => ({ params: {} as Record<string, string> }))
+vi.mock('$app/state', () => ({ page: pageState }))
+vi.mock('#lib/state/app.svelte.js', async (original) => {
+  const { appState } = await import('./fixtures')
+  return {
+    ...(await original<typeof import('#lib/state/app.svelte.js')>()),
+    useApp: () => appState(),
+  }
+})
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -486,7 +498,7 @@ describe('public social metadata and stored image routes', () => {
       const long = new URL(`${dashboard}/folder/${'x'.repeat(COMPONENT_EMBED_MAX_BYTES)}`)
       const fallback = await socialMetadata(long, context)
       expect(fallback.discordEmbed).toBeNull()
-      expect(fallback.title).toBe(metadata.title)
+      expect(fallback.description).toBe(metadata.description)
     })
 
     it('server-renders the payload as an inline script beside the Open Graph tags', async () => {
@@ -500,7 +512,7 @@ describe('public social metadata and stored image routes', () => {
       expect(head).toContain(
         `<script id="discord:component-embed" type="application/vnd.discord.component-embed+json">${metadata.discordEmbed}</script>`,
       )
-      expect(head).toContain('<meta property="og:title" content="Test world · Caelestis"')
+      expect(head).toContain(`<meta property="og:title" content="${HOME_HEADING} · Test world"`)
       const fallback = render(SocialMetadata, {
         props: { metadata: { ...metadata, discordEmbed: null } },
       })
@@ -553,5 +565,17 @@ describe('public social metadata and stored image routes', () => {
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
+  })
+})
+
+describe('search engine pages', () => {
+  it('server-renders a title and an H1 naming the home and each artwork', async () => {
+    pageState.params = { id: template().id }
+    const artwork = render(ArtworkPage)
+    expect(artwork.head).toContain('<title>Artwork · Test world</title>')
+    expect(artwork.body).toMatch(/<h1[^>]*>Artwork<\/h1>/)
+    const home = render(HomePage)
+    expect(home.head).toContain(`<title>${HOME_HEADING} · Test world</title>`)
+    expect(home.body).toMatch(new RegExp(`<h1[^>]*>${HOME_HEADING}</h1>`))
   })
 })
