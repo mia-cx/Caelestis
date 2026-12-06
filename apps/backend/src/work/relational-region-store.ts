@@ -201,11 +201,6 @@ export class RelationalRegionStore extends RelationalStore implements RegionStor
         region.expiresAt ?? Date.now() + REGION_CLAIM_TTL_MS,
       )
       .run()
-      .catch(async (error: unknown) => {
-        // MariaDB rejects a retired ID through its NOT NULL insert guard. SQLite/Postgres skip it.
-        if (await this.isRegionDeleted(region.id)) return { meta: { changes: 0 } }
-        throw error
-      })
     return result.meta.changes === 1
   }
 
@@ -256,7 +251,6 @@ export class RelationalRegionStore extends RelationalStore implements RegionStor
         state: 'active',
       })
       .where(and(eq(workRegions.id, id), ownedBy(writer), ne(workRegions.state, 'deleted')))
-    // Read back in the same batch rather than `UPDATE ... RETURNING`, which MariaDB lacks.
     const [, read] = await this.database.batch([
       update,
       this.database

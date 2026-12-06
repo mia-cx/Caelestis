@@ -4,9 +4,9 @@ import { millis, type TemplateSurface, uuidV7 } from '@caelestis/shared'
 import type { ObjectStorage } from '@caelestis/storage'
 import { coordinatorDatabase } from '../adapters/node/coordinator-database.js'
 import { SqlCoordinatorStorage } from '../adapters/node/coordinator-storage.js'
-import { MariaConnection } from '../adapters/node/mariadb-connection.js'
 import { PostgresConnection } from '../adapters/node/postgres-connection.js'
 import { DurableScheduler } from '../adapters/node/scheduler.js'
+import { SqliteConnection } from '../adapters/node/sqlite-connection.js'
 import { claimSqliteOwnership } from '../adapters/node/sqlite-ownership.js'
 import { closeProcessWrites } from '../archive/fence.js'
 import { readArchiveOperation } from '../archive/operation-row.js'
@@ -32,7 +32,6 @@ import { runAlarmWatcherCycle, scheduleAlarmWakeup } from '../telemetry/alarm-wa
 import { derivedArtifactWriter } from '../telemetry/derived-artifact-writer.js'
 import { AdmissionCounters, EventLoopLag, snapshotCapacity } from './capacity.js'
 import type { NodeConfig } from './config.js'
-import { sqliteConnection } from './database.js'
 import { NodeLiveHost } from './live.js'
 import { provisionReadToken } from './read-token.js'
 
@@ -85,25 +84,13 @@ const parseWoken = (name: string): Woken | null => {
  * SQLite file is claimed before it opens.
  */
 const openConnection = (config: NodeConfig) => {
-  switch (config.adapter) {
-    case 'mariadb': {
-      const connection = new MariaConnection(config.maria)
-      return {
-        connection,
-        migrations: 'migrations-mariadb',
-        claim: (lost: (error: Error) => void) => connection.claimOwnership(lost),
-      }
-    }
-    case 'postgres': {
-      const connection = new PostgresConnection(config.pg)
-      return {
-        connection,
-        migrations: 'migrations-postgres',
-        claim: (lost: (error: Error) => void) => connection.claimOwnership(lost),
-      }
-    }
-    default:
-      return { connection: sqliteConnection(config.databaseFile), migrations: 'migrations' }
+  if (config.adapter === 'sqlite')
+    return { connection: new SqliteConnection(config.databaseFile), migrations: 'migrations' }
+  const connection = new PostgresConnection(config.pg)
+  return {
+    connection,
+    migrations: 'migrations-postgres',
+    claim: (lost: (error: Error) => void) => connection.claimOwnership(lost),
   }
 }
 

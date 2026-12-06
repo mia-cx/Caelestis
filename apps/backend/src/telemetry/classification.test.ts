@@ -156,7 +156,7 @@ describe('classifyChunk', () => {
         return performance.now() - startedAt
       }
       // Warm the encoder as well as both classifiers. A cold encode used to count only against
-      // the optimized path, making the comparison depend on Bun's JIT compilation timing.
+      // the optimized path, making the comparison depend on JIT compilation timing.
       for (let round = 0; round < 5; round++) {
         measure(classifyChunk)
         measure(referenceClassify)
