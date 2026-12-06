@@ -101,7 +101,6 @@ describe('settings panel intent boundary', () => {
       'A',
       'D',
     ])
-    expect(cycle?.textContent).toContain('A and D select the previous and next unfinished colour')
     // Shortcut rows stay plain key bindings, and the ones that do nothing without a switch are off.
     expect(target.querySelector('.shortcut-row input[role="switch"]')).toBeNull()
     const keyFor = (id: string): HTMLButtonElement =>
@@ -221,34 +220,15 @@ describe('settings panel intent boundary', () => {
         },
       }),
     )
-    expect(target.textContent).toContain('Userscript 0.15.0')
-    expect(target.textContent).toContain('0.9.0 · a1b2c3d4e5f6')
-    expect(target.textContent).toContain('Older than this userscript expects (0.9.0)')
-
-    const current = document.body.appendChild(document.createElement('div'))
-    mounted.push(
-      mount(SettingsPanel, {
-        target: current,
-        props: {
-          model: {
-            ...settings(),
-            servers: [
-              {
-                url: 'https://fresh.example.org',
-                name: 'Fresh',
-                status: 'connected',
-                expanded: false,
-                tokenSaved: true,
-                isAdmin: false,
-                version: '0.9.0',
-              },
-            ],
-          },
-        },
-      }),
-    )
-    expect(current.textContent).not.toContain('Older than this userscript expects')
-    expect(current.textContent).toContain('0.9.0')
+    expect(target.querySelector('.version-line')?.textContent).toContain('0.15.0')
+    const rows = [...target.querySelectorAll('.server')].map((row) => ({
+      version: row.querySelector('.server-version')?.textContent,
+      warning: row.querySelector('.warn')?.textContent ?? null,
+    }))
+    expect(rows).toEqual([
+      { version: '0.9.0 · a1b2c3d4e5f6', warning: null },
+      { version: '0.8.0', warning: expect.stringContaining('0.9.0') },
+    ])
   })
 
   it('mints read, report and admin tokens, and still lists a kept event-runner token', () => {

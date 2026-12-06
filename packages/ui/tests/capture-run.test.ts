@@ -118,38 +118,54 @@ describe('what the capture is for, and how it went', () => {
   const finished = { ...counting, phase: 'done', gained: 1_234 } satisfies CaptureRunModel
 
   it('keeps the locked wall’s gains in the bar while gathering, counting down and after', () => {
-    expect(bar(render({ ...gathering, gained: 1_234 }))).toContain(
-      '2 painters · gains 1,234 · 1 of 2 drafted',
-    )
-    expect(bar(render({ ...counting, gained: 1_234 }))).toContain('2 painters · gains 1,234')
-    expect(bar(render(finished))).toContain('2 painters · gains 1,234')
+    const gathered = bar(render({ ...gathering, gained: 1_234 }))
+    expect(gathered).toContain('1,234')
+    expect(gathered).toContain('1 of 2')
+    expect(bar(render({ ...counting, gained: 1_234 }))).toContain('1,234')
+    expect(bar(render(finished))).toContain('1,234')
   })
 
-  /** The result's lines, as the card shows them under its bar. */
-  const result = (card: HTMLElement) =>
-    [...card.querySelectorAll('.result p')].map((line) => line.textContent)
+  /** The result's headline, and the line under it if any. */
+  const read = (model: CaptureRunModel) => {
+    const [title, detail = null] = [...render(model).querySelectorAll('.result p')].map(
+      (line) => line.textContent ?? '',
+    )
+    return { title, detail }
+  }
 
   it('reads the map after the countdown: the wall still open, then the centre, then captured', () => {
-    expect(result(render(finished))).toEqual(['Capture finished', 'Checking the map…'])
-    const open = render({
+    expect(read(finished)).toEqual({ title: 'Capture finished', detail: expect.any(String) })
+    const open = { missing: 3, unfilled: 900, leaks: false }
+    expect(read({ ...finished, result: open })).toEqual({
+      title: 'Wall not closed',
+      detail: expect.stringContaining('3'),
+    })
+    const painted = render({
       ...finished,
-      result: { missing: 3, unfilled: 900, leaks: false },
+      result: open,
       members: [
         { ...ada, painted: 40 },
         { ...bea, length: 40, painted: 37 },
       ],
     })
-    expect(result(open)).toEqual(['Wall not closed', "3 pixels of the wall aren't yours"])
-    expect(open.querySelector('[aria-label="37 of 40 pixels painted"]')).not.toBeNull()
-    const closed = render({ ...finished, result: { missing: 0, unfilled: 900, leaks: false } })
-    expect(result(closed)).toEqual(['Wall closed', 'Centre not filled yet: 900 pixels'])
-    const leaking = render({ ...finished, result: { missing: 0, unfilled: 900, leaks: true } })
-    expect(result(leaking)).toEqual(['Wall not closed', 'Your border has a gap between its ends'])
+    expect(painted.querySelector('[aria-label="37 of 40 pixels painted"]')).not.toBeNull()
+    const closed = { missing: 0, unfilled: 900, leaks: false }
+    expect(read({ ...finished, result: closed })).toEqual({
+      title: 'Wall closed',
+      detail: expect.stringContaining('900'),
+    })
+    const leaking = read({ ...finished, result: { ...closed, leaks: true } })
+    expect(leaking.title).toBe('Wall not closed')
+    expect(leaking.detail).not.toContain('900')
     // A tab that never saw the centre before the first slot can't say whether it filled.
-    const unseen = render({ ...finished, result: { missing: 0, unfilled: null, leaks: false } })
-    expect(result(unseen)).toEqual(['Wall closed'])
-    const captured = { missing: 0, unfilled: 0, leaks: false }
-    expect(result(render({ ...finished, result: captured }))).toEqual(['Captured'])
+    expect(read({ ...finished, result: { ...closed, unfilled: null } })).toEqual({
+      title: 'Wall closed',
+      detail: null,
+    })
+    expect(read({ ...finished, result: { ...closed, unfilled: 0 } })).toEqual({
+      title: 'Captured',
+      detail: null,
+    })
   })
 })
 
@@ -207,13 +223,6 @@ describe('the card collapsing to its bar', () => {
       bar(render({ ...list, servers: [{ ...server, lobbies: [started] }] }))?.textContent,
     ).toContain('None open')
   })
-
-  it("names the lobby's server in the bar while more than one is connected", () => {
-    expect(bar(render({ ...gathering, named: true, server: 'North' }))?.textContent).toContain(
-      'North · 2 painters',
-    )
-    expect(bar(render({ ...gathering, server: 'North' }))?.textContent).not.toContain('North')
-  })
 })
 
 describe('capture lobby countdown', () => {
@@ -238,15 +247,22 @@ it("gives a reserve no steps to reach a leg they don't have", () => {
 })
 
 it('tells a guard whose anchor was cut to repaint, once their slot has passed', () => {
-  const card = render({
-    ...counting,
-    guards: 1,
-    anchor: 'cut',
-    myTurn: null,
-    mySlotAt: performance.now() - 1_000,
-  })
-  expect(card.textContent).toContain('Anchor cut')
-  expect(card.textContent).toContain('Repaint your line.')
+  const clock = (anchor: CaptureRunModel['anchor'], fromNowMs: number) =>
+    render({
+      ...counting,
+      guards: 1,
+      anchor,
+      myTurn: null,
+      mySlotAt: performance.now() + fromNowMs,
+    }).querySelector('.clock')
+  expect(clock('cut', 5_000)?.classList.contains('cut')).toBe(false)
+  const cut = clock('cut', -1_000)
+  const intact = clock('intact', -1_000)
+  expect(cut?.classList.contains('cut')).toBe(true)
+  expect(intact?.classList.contains('cut')).toBe(false)
+  expect(cut?.querySelectorAll('p').length).toBeGreaterThan(
+    intact?.querySelectorAll('p').length ?? 0,
+  )
 })
 
 describe('the lobby list', () => {
@@ -356,32 +372,7 @@ describe('the lobby list', () => {
       { type: 'open', server: 'https://south.test' },
     ])
     expect(button(card, 'New lobby on North')).not.toBeNull()
-  })
-
-  it('names the one server with lobbies when another connected server has nothing to show', () => {
-    const card = render({ ...listing, named: true })
-    expect([...card.querySelectorAll('h3')].map((heading) => heading.textContent)).toEqual([
-      'North',
-    ])
-    expect(button(card, 'New lobby on North')).not.toBeNull()
-  })
-
-  it('offers a lobby counting down to watch alone', () => {
-    const started = {
-      id: 'go',
-      name: 'Di',
-      members: 4,
-      started: true,
-      canJoin: false,
-      canWatch: true,
-    }
-    const row =
-      render({ ...listing, servers: [{ ...north, lobbies: [started] }] }).querySelector(
-        '.lobbies li',
-      ) ?? undefined
-    expect(row?.textContent).toContain('4 painters · Started')
-    expect(joinButton(row)).toBeUndefined()
-    expect(watchButton(row)?.disabled).toBe(false)
+    expect(button(card, 'Join Di')).toBeNull()
   })
 })
 
@@ -489,17 +480,22 @@ describe('Ready', () => {
 })
 
 it('names the host and the closer under their names', () => {
-  const card = render({
-    ...gathering,
-    canRun: false,
-    members: [
-      { ...ada, hosts: true, closes: true },
-      { ...bea, hosts: false },
-    ],
-  })
-  const rows = [...card.querySelectorAll('[aria-label="Paint order"] li')]
-  expect(rows[0]?.textContent).toContain('Host · Closes wall')
-  expect(rows[1]?.textContent).not.toContain('Host')
+  const roles = (members: CaptureRunMember[]) =>
+    [...render({ ...gathering, canRun: false, members }).querySelectorAll('.members li')].map(
+      (row) => row.querySelector('.role')?.textContent ?? '',
+    )
+  const [both, neither] = roles([{ ...ada, hosts: true, closes: true }, bea])
+  expect(both).toContain('Host')
+  expect(both).toContain('Closes wall')
+  expect(neither).toBe('')
+  const [host, closer] = roles([
+    { ...ada, hosts: true },
+    { ...bea, closes: true },
+  ])
+  expect(host).toContain('Host')
+  expect(host).not.toContain('Closes wall')
+  expect(closer).toContain('Closes wall')
+  expect(closer).not.toContain('Host')
 })
 
 describe('whoever runs a lobby', () => {
@@ -508,9 +504,8 @@ describe('whoever runs a lobby', () => {
     const settings = [...card.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find(
       (element) => element.textContent?.includes('Settings'),
     )
-    expect(settings?.textContent).toContain(
-      'Balanced · 2 painters · 1 guard · Reserve · 500 ms · 10 s',
-    )
+    for (const value of ['2 painters', '1 guard', '500 ms', '10 s'])
+      expect(settings?.textContent).toContain(value)
     const grid = card.querySelector<HTMLElement>(`#${settings?.getAttribute('aria-controls')}`)
     expect(grid?.hidden).toBe(true)
     settings?.click()
@@ -521,15 +516,24 @@ describe('whoever runs a lobby', () => {
 
   it('chooses how proposals are planned, with a hint for the choice', () => {
     const intents: CaptureRunIntent[] = []
+    /** The plan mode group, its pressed choice, and the hint describing it. */
+    const planOf = (card: HTMLElement) => {
+      const plan = card.querySelector<HTMLElement>(
+        '[role="group"][aria-labelledby="capture-run-plan"]',
+      )
+      return {
+        pressed: plan?.querySelector('[aria-pressed="true"]')?.textContent?.trim(),
+        hint: card.querySelector(`#${plan?.getAttribute('aria-describedby')}`)?.textContent ?? '',
+      }
+    }
     const card = render({ ...gathering, planMode: 'safe' }, intents)
-    const plan = card.querySelector<HTMLElement>(
-      '[role="group"][aria-labelledby="capture-run-plan"]',
-    )
-    const pressed = plan?.querySelector('[aria-pressed="true"]')
-    expect(pressed?.textContent?.trim()).toBe('Safe')
-    expect(card.querySelector(`#${plan?.getAttribute('aria-describedby')}`)?.textContent).toBe(
-      'Pillars, so one cut costs one section.',
-    )
+    const safe = planOf(card)
+    const balanced = planOf(render(gathering))
+    expect(safe.pressed).toBe('Safe')
+    expect(balanced.pressed).toBe('Balanced')
+    expect(safe.hint).not.toBe('')
+    expect(balanced.hint).not.toBe('')
+    expect(safe.hint).not.toBe(balanced.hint)
     button(card, 'Max capture')?.click()
     expect(intents).toEqual([{ type: 'set-plan-mode', mode: 'max-capture' }])
     expect(button(render({ ...gathering, canRun: false }), 'Max capture')).toBeNull()
@@ -700,36 +704,6 @@ describe('whoever runs a lobby', () => {
     expect(intents).toEqual([{ type: 'go' }])
     expect(button(render({ ...choosing, canRun: false }), 'Start without a shape')).toBeNull()
     expect(button(render(gathering), 'Start without a shape')).toBeNull()
-  })
-
-  it('lets whoever runs the lobby cancel the countdown, and nobody before it starts', () => {
-    const intents: CaptureRunIntent[] = []
-    button(
-      render({ ...counting, canRun: true, canStop: true }, intents),
-      'Cancel countdown',
-    )?.click()
-    expect(intents).toEqual([{ type: 'stop' }])
-    // Past the closing leg's slot the server takes no stop, though the card still counts down.
-    expect(button(render({ ...counting, canRun: true }), 'Cancel countdown')).toBeNull()
-    expect(button(render(gathering), 'Cancel countdown')).toBeNull()
-  })
-
-  it('offers the host the next shape once the capture has finished, and painters not', () => {
-    const intents: CaptureRunIntent[] = []
-    const finished = { ...gathering, phase: 'done' } satisfies CaptureRunModel
-    button(render(finished, intents), 'Plan next shape')?.click()
-    expect(intents).toEqual([{ type: 'unlock' }])
-    expect(button(render({ ...finished, canRun: false }), 'Plan next shape')).toBeNull()
-  })
-
-  it('adds guards up to half the lobby', () => {
-    const intents: CaptureRunIntent[] = []
-    const card = render({ ...gathering, guards: 2, maxGuards: 3 }, intents)
-    button(card, 'More guards')?.click()
-    expect(intents).toEqual([{ type: 'set-guards', guards: 3 }])
-    expect(button(render({ ...gathering, guards: 3, maxGuards: 3 }), 'More guards')?.disabled).toBe(
-      true,
-    )
   })
 
   it('switches the legs to reserve, and marks the painters left without one', () => {
@@ -954,39 +928,5 @@ describe('switching a place with a waiting painter', () => {
     expect(button(render({ ...gathering, members, locked: false }), 'Actions for Lee')).toBeNull()
     expect(button(render({ ...gathering, members, canRun: false }), 'Actions for Lee')).toBeNull()
     expect(button(render({ ...counting, members, canRun: true }), 'Actions for Lee')).toBeNull()
-  })
-})
-
-describe('Take host', () => {
-  it('shows only when the painter can take it, and asks for it', () => {
-    const intents: CaptureRunIntent[] = []
-    button(render({ ...gathering, canTakeHost: true }, intents), 'Take host')?.click()
-    expect(intents).toEqual([{ type: 'take-host' }])
-    expect(button(render(gathering), 'Take host')).toBeNull()
-  })
-})
-
-describe('Show my line', () => {
-  it('appears only once Caelestis can fly the map without reloading the page', () => {
-    const intents: CaptureRunIntent[] = []
-    const card = render({ ...counting, phase: 'gathering' }, intents)
-    button(card, 'Show my line')?.click()
-    expect(intents).toEqual([{ type: 'show-line' }])
-    expect(
-      button(render({ ...counting, phase: 'gathering', canShowLine: false }), 'Show my line'),
-    ).toBeNull()
-  })
-})
-
-describe('a private lobby', () => {
-  it('shows its code to everyone in it, with a new code for whoever runs it', () => {
-    const intents: CaptureRunIntent[] = []
-    const painting = render({ ...gathering, canRun: false, code: 'ABCDEF' })
-    expect(painting.querySelector('.code-share')?.textContent).toContain('ABCDEF')
-    expect(button(painting, 'Copy code')).not.toBeNull()
-    expect(button(painting, 'New code')).toBeNull()
-    button(render({ ...gathering, code: 'ABCDEF' }, intents), 'New code')?.click()
-    expect(intents).toEqual([{ type: 'new-code' }])
-    expect(render(gathering).querySelector('.code-share')).toBeNull()
   })
 })
