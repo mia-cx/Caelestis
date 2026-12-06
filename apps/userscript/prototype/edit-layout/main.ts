@@ -846,8 +846,12 @@ const targetAt = (px: number, py: number, x: number, y: number, w: number, h: nu
 
 const tiles = (window as unknown as { TILES: Record<string, string> }).TILES
 const map = $('map')
-map.innerHTML = ['1037-703', '1038-703', '1037-704', '1038-704']
-  .map((name, i) => `<img src="${tiles[name]}" style="position:absolute;left:calc(50% + ${(i % 2) * 1000 - 1000}px);top:calc(50% + ${Math.floor(i / 2) * 1000 - 1000}px);width:1000px;height:1000px;image-rendering:pixelated" alt="">`)
+// Tiles keyed "x-y", laid out around the middle of the stage at one map pixel per screen pixel.
+const keys = Object.keys(tiles).map((key) => key.split('-').map(Number) as [number, number])
+const [x0, x1] = [Math.min(...keys.map(([x]) => x)), Math.max(...keys.map(([x]) => x))]
+const [y0, y1] = [Math.min(...keys.map(([, y]) => y)), Math.max(...keys.map(([, y]) => y))]
+map.innerHTML = keys
+  .map(([x, y]) => `<img src="${tiles[`${x}-${y}`]}" style="position:absolute;left:calc(50% + ${(x - x0) * 1000 - ((x1 - x0 + 1) * 1000) / 2}px);top:calc(50% + ${(y - y0) * 1000 - ((y1 - y0 + 1) * 1000) / 2}px);width:1000px;height:1000px;image-rendering:pixelated" alt="">`)
   .join('')
 
 $<HTMLSelectElement>('screen').addEventListener('change', (event) => {

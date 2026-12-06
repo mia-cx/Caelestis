@@ -51,7 +51,9 @@ const profile = captured.body.match(/<div tabindex="0" role="button"[^>]*data-to
 if (profile) wplace['Show profile'] = profile
 
 const tiles = {}
-for (const name of ['1037/703', '1038/703', '1037/704', '1038/704']) {
+// Enough tiles around Paris to cover a wide screen: four across, three down.
+const names = [702, 703, 704].flatMap((y) => [1036, 1037, 1038, 1039].map((x) => `${x}/${y}`))
+for (const name of names) {
   const file = join(cache, 'tiles', `${name.replace('/', '-')}.png`)
   const png = await download(`https://backend.wplace.live/files/s0/tiles/${name}.png`, file, 'binary')
   tiles[name.replace('/', '-')] = `data:image/png;base64,${png.toString('base64')}`

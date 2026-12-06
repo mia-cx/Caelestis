@@ -18,7 +18,7 @@
         font-family: ui-sans-serif, system-ui, sans-serif;
       }
       * { box-sizing: border-box; }
-      html, body { margin: 0; background: none; }
+      html, body { margin: 0; height: 100%; background: #20212b; }
       body { display: flex; flex-direction: column; }
 
       /* The prototype's own bar sits outside the stage, so it is never part of the design. */
@@ -28,8 +28,7 @@
       }
       .proto-bar button, .proto-bar select { font: inherit; background: #2a2a33; color: #eee; border: 1px solid #444; border-radius: 4px; padding: 3px 8px; cursor: pointer; }
       .proto-bar .tag { color: #fc6; }
-      /* A fixed height, so the page also renders inside a frame that sizes to its content. */
-      .frame { height: 760px; display: grid; place-items: center; overflow: auto; padding: 10px 0; }
+      .frame { flex: 1; min-height: 0; display: grid; place-items: center; overflow: auto; padding: 8px; }
 
       .stage {
         position: relative; overflow: hidden; background: #cfe3f5;
@@ -124,8 +123,8 @@
       .actions button.primary { background: var(--primary); color: #fff; }
       .hint { font-size: 11px; opacity: 0.6; margin-top: 8px; }
 
-      .toast { position: absolute; left: 50%; top: 40%; translate: -50%; background: var(--ink); color: #fff; padding: 6px 10px; font: 12px/1 ui-monospace, monospace; z-index: 70; opacity: 0; transition: opacity 200ms; pointer-events: none; }
-      .toast.show { opacity: 1; }
+      .proto-toast { position: absolute; left: 50%; top: 40%; translate: -50%; background: var(--ink); color: #fff; padding: 6px 10px; font: 12px/1 ui-monospace, monospace; z-index: 70; opacity: 0; transition: opacity 200ms; pointer-events: none; }
+      .proto-toast.show { opacity: 1; }
 
       .state { position: fixed; right: 10px; bottom: 10px; width: 360px; max-height: 420px; overflow: auto; background: #111d; color: #9f9; font: 11px/1.35 ui-monospace, monospace; padding: 8px; white-space: pre; display: none; z-index: 100; border: 1px solid #444; }
       .state.show { display: block; }
@@ -159,7 +158,7 @@
           <button id="done" class="primary">Done</button>
         </div>
       </div>
-      <div class="toast" id="toast"></div>
+      <div class="proto-toast" id="toast"></div>
     </div></div>
     <pre class="state" id="state"></pre>
     <dialog id="io"><p id="io-title"></p><textarea id="io-text"></textarea><div class="actions"><button id="io-close">Close</button><button id="io-apply" class="primary">Import</button></div></dialog>
