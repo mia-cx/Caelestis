@@ -319,12 +319,18 @@ const compute = (layout: Layout, W: number, H: number): Computed => {
   // left between them and slide aside, so they overflow last of all, when no space is left.
   const natural = (dock: DockId) =>
     Math.max(0, ...layout.docks[dock].map((row) => row.reduce((sum, id, i) => sum + (i ? GAP : 0) + mainLen(id, FLOW[dock].axis), 0)))
+  // A centre dock with items always keeps room for at least its overflow button between the corners.
   const edge = H - 2 * EDGE
-  const limit = (other: DockId) => Math.max((edge - GAP) / 2, edge - (natural(other) > 0 ? natural(other) + GAP : 0))
-  layoutDock('tl', EDGE, EDGE + limit('bl'))
-  layoutDock('tr', EDGE, EDGE + limit('br'))
-  layoutDock('bl', H - EDGE - limit('tl'), H - EDGE)
-  layoutDock('br', H - EDGE - limit('tr'), H - EDGE)
+  const reserve = (centre: DockId) => (natural(centre) > 0 ? OVERFLOW_SIZE + 2 * GAP : 0)
+  const limit = (other: DockId, centre: DockId) =>
+    Math.max(
+      (edge - reserve(centre) - GAP) / 2,
+      edge - reserve(centre) - (natural(other) > 0 ? natural(other) + GAP : 0),
+    )
+  layoutDock('tl', EDGE, EDGE + limit('bl', 'l'))
+  layoutDock('tr', EDGE, EDGE + limit('br', 'r'))
+  layoutDock('bl', H - EDGE - limit('tl', 'l'), H - EDGE)
+  layoutDock('br', H - EDGE - limit('tr', 'r'), H - EDGE)
   const below = (dock: DockId) => (reach[dock]!.main > 0 ? EDGE + reach[dock]!.main + GAP : EDGE)
   const above = (dock: DockId) => (reach[dock]!.main > 0 ? H - EDGE - reach[dock]!.main - GAP : H - EDGE)
   const beside = (dock: DockId) => (reach[dock]!.cross > 0 ? EDGE + reach[dock]!.cross + GAP : EDGE)
