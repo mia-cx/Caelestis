@@ -1,13 +1,15 @@
 ---
 title: Wplace templates on iPhone, iPad and Android
-description: Run Caelestis in Safari on iPhone and iPad with the free Userscripts app, or in Firefox for Android. A Safari extension is in the works.
+description: On iPhone or iPad, the free Userscripts app lets you paint with Caelestis in Safari. On Android you can use Firefox. I'm working on a Safari extension too.
 ---
 
-You can paint from Caelestis templates on iPhone and iPad today. Caelestis runs in Safari as a userscript, through the free Userscripts app from the App Store. On Android, add the Caelestis add-on to Firefox for Android. A Caelestis extension for Safari on iPhone, iPad and Mac is in the works. If you only need one overlay, Wplace's own overlays work on phones with nothing to install.
+If you just want one overlay on your phone, Wplace's own overlays work with nothing to install. To paint from Caelestis templates on iPhone or iPad today, get the free Userscripts app from the App Store and run the userscript in Safari. In Firefox for Android you can install the Caelestis add-on.
+
+I'm working on a Safari extension for iPhone, iPad and Mac too.
 
 ## iPhone and iPad: Caelestis in the Userscripts app
 
-1. Get [Userscripts by Justin Wasack](https://apps.apple.com/app/userscripts/id1463298887) from the App Store. Open it once and note its folder: **Userscripts** in **On My iPhone** or **On My iPad**.
+1. Get [Userscripts by Justin Wasack](https://apps.apple.com/app/userscripts/id1463298887) from the App Store and open it once. Its folder is called **Userscripts**, under **On My iPhone** or **On My iPad**.
 2. Open **Settings** → **Apps** → **Safari** → **Extensions** → **Userscripts** and turn on **Allow Extension**.
 
    ![Apps, Safari, Extensions and Userscripts in iPhone Settings, then the Allow Extension switch turned on.](images/iphone/userscripts-03-enable.webp)
@@ -22,27 +24,31 @@ You can paint from Caelestis templates on iPhone and iPad today. Caelestis runs 
 
    ![The Caelestis moon, circled, among Wplace's map controls on an iPhone.](images/iphone/caelestis-button.webp)
 
-Userscripts checks for new versions of Caelestis but doesn't install them on its own. To update, open its popup in Safari, tap **Show updates**, then **Check Updates**. [Caelestis on iPhone and iPad](/docs/start-here/iphone-and-ipad/) in the docs walks through every step with more screenshots.
+Userscripts checks for new versions of Caelestis, but installing the update is up to you. Open the Userscripts popup in Safari, tap **Show updates**, then **Check Updates**. If you'd like more screenshots, [Caelestis on iPhone and iPad](/docs/start-here/iphone-and-ipad/) shows every step.
 
 Sources: [Userscripts in the App Store](https://apps.apple.com/app/userscripts/id1463298887) (free, iOS 15 or later). Checked on 6 December 2026.
 
 ## A Safari extension for iPhone, iPad and Mac is in the works
 
-Caelestis is being built as a Safari extension for iPhone, iPad and Mac, from the same code as the Chrome and Firefox extensions. It will need iOS 18 or macOS 13 or later. It isn't in the App Store yet. Until it is, the userscript gives you the same Caelestis panel, because the extension and the userscript share one interface at each version.
+I'm building the Safari extension for iPhone, iPad and Mac from the same code as the Chrome and Firefox extensions. It'll need iOS 18 or macOS 13 or later, and it isn't in the App Store yet.
+
+You can use the userscript in the meantime. You get the same Caelestis panel either way, cause the userscript and the extension share one interface at each version.
 
 ## Android: Caelestis in Firefox for Android
 
-Install [Caelestis from Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/) in Firefox on your phone, then open Wplace and tap the moon. The listing marks the add-on as working in Firefox for Android 142 and later. It asks for storage and for access to `wplace.live`, and no other site. Read [whether Caelestis is safe to use](/safe/).
+Open Firefox on your phone, install [Caelestis from Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/), then open Wplace and tap the moon. The listing says it works in Firefox for Android 142 and later. It asks for storage and the only site it asks to access is `wplace.live`. There's more on [whether Caelestis is safe to use](/safe/).
 
 Source: [Caelestis on Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/). Checked on 6 December 2026.
 
 ## What Wplace's own overlays do on a phone
 
-Wplace has overlays built in, and they need no app or add-on. Log in and open **Overlays** from the map. Upload a PNG, WebP, JPG, ORA or PSD image and Wplace converts it to its colours. In paint mode you set the overlay's opacity and can show only the colour selected in the palette. Wrong pixels get a red X and missing ones a grey question mark. You share an overlay as a `.wplace` file, or through your alliance's overlay library if you have the permission.
+For Wplace's built-in overlays you don't need an app or an add-on. Log in, open **Overlays** from the map and upload a PNG, WebP, JPG, ORA or PSD image. Wplace converts it to its colours.
 
-Wplace's patch notes cover phones too. Version 1.6.1 lets you collapse the overlay paint controls into one button on mobile. Version 1.6.6 fixed pinch zoom in the overlay creator on phones and tablets. Wplace also has an Android app.
+In paint mode you can set the opacity or show just the colour you've selected in the palette. A red X means the pixel is the wrong colour and a grey question mark means it's missing. To share the overlay, send someone the `.wplace` file or use your alliance's overlay library if you have permission.
 
-Caelestis adds to this. It imports Blue Marble exports at their saved positions, and its markers keep the same size on screen as you zoom out. With a Caelestis server someone in your group runs, your alliance shares templates and sees where each painter is working. See [how Wplace overlays compare](/compare/).
+A couple of things in Wplace's patch notes are handy on a phone. Version 1.6.1 lets you collapse the overlay paint controls into one button on mobile, and version 1.6.6 fixed pinch zoom in the overlay creator on phones and tablets. Wplace also has an Android app.
+
+If you already have a Blue Marble export, Caelestis can import it at its saved position. Its markers stay the same size on screen as you zoom out, and if someone in your group runs a Caelestis server, your alliance can share templates and see where everyone's painting. See [how Wplace overlays compare](/compare/).
 
 Sources: [A guide to Wplace overlays](https://wplace.live/guides/overlays), [Wplace patch notes](https://wplace.live/patch-notes). Checked on 6 December 2026.
 

@@ -1,51 +1,53 @@
 ---
 title: Coordinate your Wplace alliance
-description: Run a Wplace alliance from one Caelestis server, with shared templates, live drafts and claims, progress and timelapses on the web, and an invite link per painter.
+description: Invite each painter to your Wplace alliance's Caelestis server to share templates, live drafts and claims, and watch progress and timelapses on the web.
 ---
 
-Caelestis gives a Wplace alliance one shared server. You put the artwork in its folders, and every member who connects sees the same templates on Wplace. Members can see where the others are looking and what they have drafted, and can claim the area they plan to paint. The dashboard shows each artwork's progress and timelapse in any browser. Someone in the alliance runs the server with Docker or on Cloudflare. Caelestis is free and open source.
+Put your alliance's artwork in folders on one Caelestis server and everyone who connects sees the same templates on Wplace. You can see where the others are looking and which pixels they've drafted, and claim the bit you plan to paint.
+
+Someone in your alliance runs the server with Docker or on Cloudflare. Open the dashboard in any browser to check each artwork's progress and watch its timelapse. Caelestis is free and open source.
 
 ## Share templates from one server
 
-An administrator adds artwork to the server's folders, from an image, a Blue Marble JSON export or a `.wplace` file. Painters connect once, and the server's templates appear under its name in their template panel.
+If you're an administrator, you can add an image, a Blue Marble JSON export or a `.wplace` file to the server's folders. Painters only have to connect once. After that they'll find the templates under the server's name in their template panel.
 
-- **Publish** and **Unpublish** decide what members see. Only administrators see unpublished artwork and its source image, so you can prepare the next piece before you show it.
+- Use **Publish** and **Unpublish** to choose what members see. Only administrators can see unpublished artwork and its source image, so you can get the next piece ready before anyone else sees it.
 - A template can be up to 64 megapixels.
-- Server folders also work inside your alliance's headquarters, avatar and banner editors, so the alliance's own canvases get the same shared templates.
+- You can use those same folders in the editors for your alliance's headquarters, avatar and banner, so the shared templates work on the alliance's own canvases too.
 
 Read [Templates](https://caelest.is/docs/use-caelestis/templates/) and [Alliance canvases](/docs/use-caelestis/alliance-canvases/).
 
 ## See where your members paint
 
-With **Share where I am** on, each painter shares their viewport and their unsubmitted draft pixels while their tab is open. Members with **Show other painters** on see those viewports and drafts on the map, live. The Painters drawer lists the people near you, and a button beside each name flies you to where they are.
+Turn on **Share where I am** to share the part of the map you're looking at and any pixels you've drafted but haven't submitted. Members with **Show other painters** on see both live on the map while your tab is open. The Painters drawer lists who's near you, and the button beside a name flies you there.
 
-Claims tell everyone which area is taken:
+To let everyone know which bit you're taking, you can claim it.
 
-- **For this session.** While sharing where they are, with Wplace's paint drawer open, a painter can hold Ctrl and drag a rectangle. It clears when the painter closes the drawer or the tab.
-- **Region claims.** A painter with a report or administrator token draws the area they plan to paint, with shape, pen, brush, lasso and selection tools, and saves it. A saved claim expires after 30 days unless its owner renews it by connecting.
+- **For this session.** While you're sharing where you are, open Wplace's paint drawer, hold Ctrl and drag a rectangle. Closing the drawer or the tab clears the claim.
+- **Region claims.** With a report or administrator token you can draw the area you plan to paint (with the shape, pen, brush, lasso and selection tools) and save it. A saved claim expires after 30 days unless its owner renews it by connecting.
 
 ![The claim editor over a Wplace artwork, with its drawing tools on the left and Save claims at the top.](images/alliances/claim-editor.webp)
 
-An administrator can ban a griefer from the Painters drawer. The ban covers their Wplace account and the browser they connected from, and they stop seeing anyone's viewport or draft.
+If someone's griefing, an administrator can ban them from the Painters drawer. That covers their Wplace account and the browser they connected from, so they can no longer see anyone's viewport or draft.
 
-Each painter chooses what they share. **Report my activity**, **Share tiles** and **Share where I am** are separate switches in Settings. Read [Progress and collaboration](/docs/use-caelestis/progress-and-collaboration/).
+You choose what you share. **Report my activity**, **Share tiles** and **Share where I am** each have their own switch in Settings. See [Progress and collaboration](/docs/use-caelestis/progress-and-collaboration/).
 
 ## Watch progress and timelapses on the web
 
-The dashboard shows your server's published artwork outside Wplace, so members can check on it from any browser. A shared link previews in Discord, with a timelapse where the server has one.
+You can check the server's published artwork without opening Wplace. The dashboard works in any browser, and if you share a link in Discord the preview includes a timelapse when the server has one.
 
-- **Timelapse.** Play back any template or folder, or drag the timeline to a date. The progress chart's playhead moves with it.
-- **Progress and pace.** See correct and mismatched pixels over time, pace over windows from 30 minutes to 30 days, and a completion estimate.
-- **Colours.** **Progress by colour** sorts the colours by how many pixels still need them, so you know which colours to ask for.
-- **Contributions.** A leaderboard and a daily heatmap of reported placements, for everyone or for one painter.
+- **Timelapse.** Pick any template or folder and play it back. If you drag the timeline to a date, the playhead on the progress chart moves with it.
+- **Progress and pace.** See how many pixels are right or mismatched over time, how fast you're painting over windows from 30 minutes to 30 days, and when you're likely to finish.
+- **Colours.** Open **Progress by colour** to see which colours to ask for. They're sorted by how many pixels still need each one.
+- **Contributions.** Check the leaderboard and the daily heatmap of reported placements for everyone or just one painter.
 
 ![A folder timelapse paused on 31 October, with the progress and pace chart's playhead at the same date.](images/alliances/timelapse.webp)
 
-Progress comes from the pixels observed on the canvas, so it counts paint from people who don't use Caelestis too. Paint reports say who placed which pixels. An administrator can mark a template **Finished**, which also freezes its timelapse, and grief warnings flag when correct pixels start disappearing. Read [Dashboard](/docs/use-caelestis/dashboard/).
+Progress comes from what Caelestis sees on the canvas, so if someone paints without Caelestis their pixels still count. Paint reports tell you who placed which pixels. Grief warnings tell you when correct pixels start disappearing, and when an administrator marks a template **Finished**, its timelapse freezes too. See [Dashboard](/docs/use-caelestis/dashboard/).
 
 ## Hand out access with tokens and invite links
 
-Each token gives access to one server, at one of three levels:
+A token works on one server and you choose which of three levels of access to give it.
 
 | Token | What it allows | Give it to |
 | --- | --- | --- |
@@ -53,7 +55,7 @@ Each token gives access to one server, at one of three levels:
 | **Report** | Read, plus paint reports, presence, favourites and your own claims | Painters |
 | **Admin** | Report, plus managing templates, unpublished artwork and tokens | The people who run the alliance's art |
 
-When you create a token, Caelestis also gives you an invite link. A painter opens it in a browser with Caelestis installed, and Wplace opens already connected. Label each token with the person it's for. If a token leaks, delete it in **Access tokens** and it stops working. The reports it already sent stay.
+Create a token for a painter and label it with their name. Caelestis gives you an invite link too, so if they open it in a browser with Caelestis installed, Wplace opens already connected. If the token leaks, delete it in **Access tokens**. It stops working and you keep the reports it already sent.
 
 ![The Access token created dialog for Madeline, with Copy token and Copy invite link.](images/alliances/invite-link.webp)
 
@@ -61,19 +63,19 @@ Read [Authentication and tokens](/docs/run-a-server/authentication-and-tokens/).
 
 ## Get a server
 
-Shared templates live on a Caelestis server, and someone in your alliance runs it, with its own address, name, logo and Discord button on the dashboard. You decide what it keeps and make every token.
+Someone in your alliance runs the Caelestis server where your shared templates live. You get your own address, name, logo and Discord button on the dashboard, and you decide what the server keeps and who gets each token you make.
 
-A self-hosted server runs with Docker and SQLite out of the box, or on PostgreSQL, S3 storage, Kubernetes with Helm, or Cloudflare Workers. Your dashboard is public to anyone who can reach its address unless you restrict it at your proxy. Read [Run your own Caelestis server](/self-host/) or the [self-hosting guide](/docs/run-a-server/self-hosting/).
+Docker with SQLite works out of the box. You can also use PostgreSQL, store artwork on S3, run on Kubernetes with Helm, or use Cloudflare Workers. Anyone who can reach the dashboard's address can see it unless you restrict access at your proxy. See [Run your own Caelestis server](/self-host/) or the [self-hosting guide](/docs/run-a-server/self-hosting/).
 
 ## What to know first
 
-- Tokens belong to the server, not to a person. Painters can pass a token on, and a ban never revokes one, so give each member their own and delete it when they leave.
+- Tokens belong to the server. A painter can pass theirs on and banning them doesn't revoke it, so give each member their own token and delete it when they leave.
 - Every member needs Caelestis installed to see the shared templates and drafts. On iPhone and iPad it runs as a userscript through the Userscripts app.
 
-To compare Caelestis with other Wplace overlays, see [the comparison](/compare/).
+Here's [how Caelestis compares with other Wplace overlays](/compare/).
 
 ## Start
 
 1. Install Caelestis from the [Chrome Web Store](https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/), or get [the userscript](https://github.com/mia-cx/Caelestis/releases/latest/download/caelestis.user.js) for other browsers. The [install guide](/docs/start-here/install/) covers each one.
 2. [Connect to a server](/docs/start-here/connect-to-a-server/) with your administrator token, or [set up your own](/self-host/).
-3. Create a Report token for each member and send them its invite link.
+3. Make a Report token for each member and send them the invite link for their token.
