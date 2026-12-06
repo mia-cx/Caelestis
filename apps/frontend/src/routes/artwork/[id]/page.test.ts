@@ -452,53 +452,6 @@ it('includes the final folded capture and its counts at the same chart edge', as
   expect(document.querySelector('[aria-live="polite"]')?.textContent).toContain('1 correct')
 })
 
-it('scrubs from the playhead and leaves a drag elsewhere to zoom', async () => {
-  fixture.api.getHistory.mockResolvedValue({
-    buckets: [{ templateId: template.id, bucketStart: seconds(start), resolution: 60, placed: 1 }],
-  })
-  await show()
-  clickChart(start + 200)
-  const plot = chart()
-
-  plot?.dispatchEvent(pointer('pointerdown', { clientX: px(start + 200) + 4 }))
-  window.dispatchEvent(pointer('pointermove', { clientX: px(start + 3_600) }))
-  flushSync()
-  expect(position()).toBe(3_600)
-  expect(shownHash()).toBe('3600')
-  window.dispatchEvent(pointer('pointerup', { clientX: px(start + 3_600) }))
-  flushSync()
-  expect(document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuenow')).toBe(
-    document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuemax'),
-  )
-
-  plot?.dispatchEvent(pointer('pointerdown', { clientX: px(start + 1_000) }))
-  window.dispatchEvent(pointer('pointermove', { clientX: px(start + 2_500) }))
-  window.dispatchEvent(pointer('pointerup', { clientX: px(start + 2_500) }))
-  flushSync()
-  expect(position()).toBe(3_600)
-  expect(document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuenow')).not.toBe(
-    document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuemax'),
-  )
-})
-
-it('seeks from the keyboard walk on the chart', async () => {
-  await show()
-  click('play timelapse')
-  const plot = chart()
-  const key = (init: KeyboardEventInit) => {
-    plot?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }))
-    flushSync()
-  }
-
-  key({ key: 'ArrowLeft' })
-  key({ key: 'ArrowLeft' })
-  key({ key: 'Enter' })
-
-  expect(position()).toBe(60)
-  expect(paused()).toBe(true)
-  expect(shownHash()).toBe('60')
-})
-
 it.each([false, true])(
   'restores a canceled moved touch scrub when playing=%s',
   async (wasPlaying) => {

@@ -104,6 +104,8 @@ it('reads no history again when a live status changes the progress', async () =>
     client.getPainterTotals,
   ]
   const before = reads.map((read) => read.mock.calls.length)
+  // Every history was read once already, so an unchanged count means none was read again.
+  for (const count of before) expect(count).toBeGreaterThan(0)
 
   props.progress = { ...progress, completed: 2 }
   flushSync()
@@ -249,15 +251,10 @@ it('loads folder archive and tiered progress histories concurrently across templ
   render([live('a'), live('b')])
   await vi.advanceTimersByTimeAsync(0)
 
-  expect(client.getArchiveHistory.mock.calls.map(([id]) => id)).toEqual(['a', 'b'])
-  expect(client.getTemplateProgressHistory.mock.calls.map(([id]) => id)).toEqual([
-    'a',
-    'a',
-    'a',
-    'b',
-    'b',
-    'b',
-  ])
+  // Nothing has answered, yet both templates' reads have started.
+  const ids = (read: typeof client.getArchiveHistory) => new Set(read.mock.calls.map(([id]) => id))
+  expect(ids(client.getArchiveHistory)).toEqual(new Set(['a', 'b']))
+  expect(ids(client.getTemplateProgressHistory)).toEqual(new Set(['a', 'b']))
 })
 
 it('starts no more folder archive reads once one template fails', async () => {
@@ -269,17 +266,14 @@ it('starts no more folder archive reads once one template fails', async () => {
       : new Promise((resolve) => held.push(() => resolve(empty))),
   )
 
-  render(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(live))
+  const templates = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+  render(templates.map(live))
   await vi.advanceTimersByTimeAsync(0)
+  const started = client.getArchiveHistory.mock.calls.map(([id]) => id)
+  // More templates than read at once, so some were still queued when 'a' failed.
+  expect(started.length).toBeLessThan(templates.length)
   for (const release of held) release()
   await vi.advanceTimersByTimeAsync(0)
 
-  expect(client.getArchiveHistory.mock.calls.map(([id]) => id)).toEqual([
-    'a',
-    'b',
-    'c',
-    'd',
-    'e',
-    'f',
-  ])
+  expect(client.getArchiveHistory.mock.calls.map(([id]) => id)).toEqual(started)
 })

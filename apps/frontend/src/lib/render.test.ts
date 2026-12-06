@@ -91,13 +91,15 @@ it('draws a tile at both ends when captures span every longitude', () => {
 it('keeps decoded images within the pixel budget, dropping the least recently used', async () => {
   const MEGAPIXEL_SIDE = 1_024
   // A loaded image of one megapixel per URL; the browser decodes nothing here.
+  const loads: string[] = []
   vi.stubGlobal(
     'Image',
     class {
       naturalWidth = MEGAPIXEL_SIDE
       naturalHeight = MEGAPIXEL_SIDE
       onload: (() => void) | null = null
-      set src(_url: string) {
+      set src(url: string) {
+        loads.push(url)
         queueMicrotask(() => this.onload?.())
       }
     },
@@ -108,10 +110,10 @@ it('keeps decoded images within the pixel budget, dropping the least recently us
     await chunkImage(`once-${index}`)
     await chunkImage('reused')
   }
-  chunkImageUrl.mockClear()
+  loads.length = 0
   await chunkImage('reused')
+  expect(loads).toEqual([])
   await chunkImage('once-0')
-
-  expect(chunkImageUrl.mock.calls).toEqual([['once-0']])
+  expect(loads).toEqual(['blob:once-0'])
   vi.unstubAllGlobals()
 })
