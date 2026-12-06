@@ -15,6 +15,9 @@ export const sanitizeServerInfo = ({
 
 const PRODUCT = 'Caelestis'
 
+/** The dashboard home's heading, and the page part of its document title. */
+export const HOME_HEADING = 'Wplace artwork progress and timelapses'
+
 /** A document title: the page, then the server, then the product unless the server is it. */
 export const pageTitle = (serverName: string | undefined, page?: string): string => {
   const site = serverName ?? PRODUCT

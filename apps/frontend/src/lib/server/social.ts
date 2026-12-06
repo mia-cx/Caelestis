@@ -3,7 +3,7 @@ import { API_VERSION_PATH, progressFromStatus, serverAssetPath } from '@caelesti
 import { DEFAULT_SOCIAL_IMAGE, SOCIAL_IMAGE_HEIGHT, SOCIAL_IMAGE_WIDTH } from '@caelestis/social'
 import type { ObjectInfo } from '@caelestis/storage'
 import { BASE_PATH, READ_PROXY_PATH } from '#lib/base-path.js'
-import { pageTitle } from '#lib/server-info.js'
+import { HOME_HEADING, pageTitle } from '#lib/server-info.js'
 import { resolve } from '$app/paths'
 import { discordComponentEmbed } from './discord-embed.js'
 
@@ -86,6 +86,7 @@ const pageMetadata = async (
   }
   // SvelteKit serves only under the base path, so the route starts after it.
   const [kind, encodedId] = url.pathname.slice(BASE_PATH.length).split('/').filter(Boolean)
+  if (kind === undefined) metadata.title = pageTitle(server?.name, HOME_HEADING)
   let id: string | undefined
   try {
     id = encodedId === undefined ? undefined : decodeURIComponent(encodedId)
@@ -112,7 +113,7 @@ const pageMetadata = async (
     progress === undefined || progress.total === 0
       ? ''
       : ` ${Math.round((progress.completed / progress.total) * 100)}% painted correctly.`
-  metadata.description = `${template.totalPixels.toLocaleString('en-US')} pixels on Wplace.${painted} Watch the timelapse and follow its progress.`
+  metadata.description = `${template.name}: ${template.totalPixels.toLocaleString('en-US')} pixels on Wplace.${painted} Watch its timelapse and follow its progress.`
   const image = await ensureImage?.(template)
   if (image != null) {
     const imageUrl = new URL(
