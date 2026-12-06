@@ -1944,11 +1944,9 @@ describe('a lobby past 16 painters', () => {
 
   it('never closes the lobby by moving its every painter out', () => {
     // An administrator who reads spurs watches a lobby whose only painter's tab predates them.
-    const runs = apply(
-      opened([]),
-      { type: 'capture-watch', run: only(opened([])).id },
-      actor(9, 'admin'),
-    )
+    const lobby = opened([])
+    const runs = apply(lobby, { type: 'capture-watch', run: only(lobby).id }, actor(9, 'admin'))
+    expect(captureWatching(only(runs)).map(({ painter }) => painter.wplaceUserId)).toEqual([9])
     const connected = new Map([
       ['s1', { ...owner(1), spurs: false }] as const,
       ['s9', owner(9)] as const,
@@ -1961,6 +1959,9 @@ describe('a lobby past 16 painters', () => {
       connected,
     )
     expect(locked).toBe(runs)
+    const current = new Map([...connected, ['s1', owner(1)] as const])
+    const spurLock = { type: 'capture-lock', spur: wall(40), guardZones: [] } as const
+    expect(only(apply(runs, spurLock, actor(9, 'admin'), 0, current)).spur).toEqual(wall(40))
   })
 
   it('moves a tab that can’t read it to watching', () => {

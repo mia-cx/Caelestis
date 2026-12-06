@@ -217,7 +217,10 @@ describe('server manifest admission', () => {
       build: 'a1b2c3d4e5f6',
     })
     for (const value of ['', 'x'.repeat(65), 9, null]) {
-      expect(parseServerInfo({ ...base, version: value, build: value })).toMatchObject(base)
+      const info = parseServerInfo({ ...base, version: value, build: value })
+      expect(info).toMatchObject(base)
+      expect(info).not.toHaveProperty('version')
+      expect(info).not.toHaveProperty('build')
     }
   })
 
