@@ -9,7 +9,7 @@ test('replays a disconnected exchange with a fresh connection', async () => {
     connections++
     if (connections === 1) throw new WebSocketDisconnected('deployment replaced the object')
     return 'duplicate'
-  })
+  }, 0)
   assert.equal(await result, 'duplicate')
   assert.equal(connections, 2)
 })
@@ -20,7 +20,7 @@ test('does not retry an application failure after reconnecting', async () => {
     connections++
     if (connections === 1) throw new WebSocketDisconnected('deployment')
     assert.equal('recorded', 'duplicate', 'the previous event must survive the redeploy')
-  })
+  }, 0)
   const rejected = assert.rejects(result, assert.AssertionError)
   await rejected
   assert.equal(connections, 2)
@@ -31,7 +31,7 @@ test('bounds persistent disconnects to three attempts', async () => {
   const result = reconnectWebSocket(async () => {
     connections++
     throw new WebSocketDisconnected('offline')
-  })
+  }, 0)
   const rejected = assert.rejects(result, WebSocketDisconnected)
   await rejected
   assert.equal(connections, 3)

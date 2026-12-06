@@ -15,7 +15,7 @@ test('replays a buffered request only when workers.dev has not routed it to the 
     return calls.length === 1 ? missingRoute() : new Response('created', { status: 201 })
   })
   const request = { method: 'POST', body: JSON.stringify({ name: 'reporter' }) }
-  const response = await workersDevFetch('https://test.workers.dev/admin/tokens', request)
+  const response = await workersDevFetch('https://test.workers.dev/admin/tokens', request, 0)
   assert.equal(response.status, 201)
   assert.deepEqual(calls, [
     ['https://test.workers.dev/admin/tokens', request],
