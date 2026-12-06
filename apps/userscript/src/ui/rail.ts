@@ -189,14 +189,23 @@ const syncAllianceModes = (active = activeAllianceSurface()): void => {
   syncModel(ALLIANCE_MISMATCH_MODE_ID, allianceMismatchModel(active.surface))
 }
 
-/** Every world rail button in rail order; the first ones win the slots when the column is short. */
-const worldButtons = (): RailControl[] => [
+/** The map rail's buttons in rail order; the first ones win the slots when the column is short. */
+const worldButtons = (): RailControl[] => [worldPanelButton()]
+
+/** The button that opens the world panel. It never hides, and the panel opens on its side. */
+export const worldPanelButton = (): RailControl =>
   railControl(BUTTON_ID) ??
-    mountRailButton({
-      id: BUTTON_ID,
-      model: panelButtonModel('world'),
-      activate: () => panel?.toggleWorld(),
-    }),
+  mountRailButton({
+    id: BUTTON_ID,
+    model: panelButtonModel('world'),
+    activate: () => panel?.toggleWorld(),
+  })
+
+/**
+ * The controls on the panel's own rail, in order. The panel mounts them while it is open; each is
+ * found by id first, so a reopened panel shows the same elements.
+ */
+export const panelRailControls = (): RailControl[] => [
   railControl(COLOUR_MODE_ID) ??
     mountRailButton({
       id: COLOUR_MODE_ID,
@@ -209,7 +218,6 @@ const worldButtons = (): RailControl[] => [
         syncColourMode()
       },
     }),
-  // The always-reachable switch for the global marker default.
   railControl(MISMATCH_MODE_ID) ??
     mountRailButton({
       id: MISMATCH_MODE_ID,
@@ -219,7 +227,6 @@ const worldButtons = (): RailControl[] => [
         syncMismatchMode()
       },
     }),
-  // The always-reachable switch for other painters, so it works where there is no keyboard.
   railControl(PRESENCE_MODE_ID) ??
     mountRailButton({
       id: PRESENCE_MODE_ID,
@@ -229,7 +236,6 @@ const worldButtons = (): RailControl[] => [
         syncPresenceMode()
       },
     }),
-  // The always-reachable way into the region claim tool.
   railControl(CLAIM_TOOL_ID) ??
     mountRailButton({
       id: CLAIM_TOOL_ID,

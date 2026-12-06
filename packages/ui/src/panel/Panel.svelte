@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte'
+  import { onDestroy, type Snippet, tick } from 'svelte'
   import { cancelSurfaceClose, closeSurface, prefersReducedMotion, shift, surfaceCloseDurationMs, tokenized } from '../foundations/motion.js'
   import Logo from '../brand/Logo.svelte'
   import Button from '../foundations/Button.svelte'
@@ -11,7 +11,12 @@
   import SettingsPanel from '../settings/SettingsPanel.svelte'
   import type { PanelIntent, PanelModel, PanelView } from './model.js'
 
-  let { model, onIntent }: { model: PanelModel; onIntent?: (intent: PanelIntent) => void } = $props()
+  let { model, onIntent, rail }: {
+    model: PanelModel
+    onIntent?: (intent: PanelIntent) => void
+    /** The panel's own rail, drawn below the header on its screen-edge side. */
+    rail?: Snippet | undefined
+  } = $props()
   let width = $state(0)
   let held = false
   let resizing = $state(false)
@@ -117,12 +122,15 @@
     emit({ type: 'navigate', view: model.view === view ? 'tree' : view })
   }
 
+  /** Which way the inner edge grows the panel: leftwards when it docks right, rightwards when left. */
+  const growth = $derived(model.side === 'left' ? 1 : -1)
+
   const keydown = (event: KeyboardEvent): void => {
-    const step = event.key === 'ArrowLeft' ? 16 : event.key === 'ArrowRight' ? -16 : 0
+    const step = event.key === 'ArrowLeft' ? -16 : event.key === 'ArrowRight' ? 16 : 0
     if (step === 0) return
     event.preventDefault()
     held = true
-    width = clamp(width + step)
+    width = clamp(width + growth * step)
     emit({ type: 'resize-preview', width })
   }
 
@@ -147,7 +155,7 @@
 
   const pointermove = (event: PointerEvent): void => {
     if (!resizing) return
-    width = clamp(startWidth - (event.clientX - startX))
+    width = clamp(startWidth + growth * (event.clientX - startX))
     emit({ type: 'resize-preview', width })
   }
 
@@ -157,12 +165,14 @@
 <svelte:window onpointermove={pointermove} onpointerup={commit} onpointercancel={commit} />
 
 {#snippet contents()}
-<section class="panel caelestis-panel-surface" aria-label="Caelestis">
+<!-- Docked to a screen edge, the host draws the one surface around rail and panel. -->
+<section class="panel" class:caelestis-panel-surface={poppedOut || model.side === undefined} aria-label="Caelestis">
   {#if !poppedOut}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     class:resizing
+    class:end={model.side === 'left'}
     class="resize"
     role="separator"
     aria-label="Resize panel"
@@ -198,21 +208,28 @@
         <Icon name={poppedOut ? 'dock' : 'popout'} />
       </Button>
     </div>
-    <div class="group">
-      <Button label="Appearance" kind="ghost" size="small" iconOnly pressed={model.view === 'appearance'} onclick={() => navigate('appearance')}>
-        <Icon name="tune" />
-      </Button>
-      {#if model.showSettings !== false}
-        <Button label="Settings" kind="outline" size="small" iconOnly pressed={model.view === 'settings'} onclick={() => navigate('settings')}>
-          <Icon name="settings" />
+    <!-- With a rail of its own, the panel's Appearance and Settings buttons live at its foot. -->
+    {#if !model.rail}
+      <div class="group">
+        <Button label="Appearance" kind="ghost" size="small" iconOnly pressed={model.view === 'appearance'} onclick={() => navigate('appearance')}>
+          <Icon name="tune" />
         </Button>
-      {/if}
-    </div>
+        {#if model.showSettings !== false}
+          <Button label="Settings" kind="outline" size="small" iconOnly pressed={model.view === 'settings'} onclick={() => navigate('settings')}>
+            <Icon name="settings" />
+          </Button>
+        {/if}
+      </div>
+    {/if}
     <Button label="Close" kind="ghost" size="small" iconOnly onclick={() => { if (poppedOut) void dock(); else emit({ type: 'close' }) }}>
       <Icon name="close" />
     </Button>
   </header>
 
+  <div class="main" class:rail-end={model.side === 'right'}>
+  {#if rail !== undefined}
+    <nav class="rail" aria-label="Caelestis controls">{@render rail()}</nav>
+  {/if}
   <div class="body">
     {#each [model.view] as view (view)}
       <div class="page" in:page|global={{ distance: '--caelestis-distance-large', dx: pageDir, blur: '--caelestis-blur-small' }} out:page|global={{ distance: '--caelestis-distance-large', dx: -pageDir, blur: '--caelestis-blur-small' }}>
@@ -228,6 +245,7 @@
         {/if}
       </div>
     {/each}
+  </div>
   </div>
 </section>
 {/snippet}
@@ -253,14 +271,21 @@
   }
   dialog .panel { border-radius: var(--caelestis-radius); }
   .panel { container: panel / inline-size; }
-  .panel { --caelestis-content-inset: 1rem; position: relative; display: flex; flex-direction: column; min-block-size: 0; block-size: 100%; overflow: hidden; border-radius: var(--caelestis-radius); background: var(--caelestis-surface); color: var(--caelestis-text); box-shadow: var(--caelestis-shadow); }
+  .panel { --caelestis-content-inset: 1rem; position: relative; display: flex; flex-direction: column; min-block-size: 0; block-size: 100%; overflow: hidden; border-radius: var(--panel-radius, var(--caelestis-radius)); background: var(--caelestis-surface); color: var(--caelestis-text); box-shadow: var(--panel-shadow, var(--caelestis-shadow)); }
   header { display: flex; flex: 0 0 auto; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem 0.75rem 1.25rem; border-block-end: 1px solid var(--caelestis-border); }
   h2 { flex: 1; min-inline-size: 0; margin: 0; overflow: hidden; font: 700 1rem/1.25 var(--caelestis-font); text-overflow: ellipsis; white-space: nowrap; }
   /* A group's buttons sit together; a hairline after each keeps them apart from the next. */
-  .group { display: flex; flex-shrink: 0; align-items: center; gap: 0.125rem; padding-inline-end: 0.5rem; border-inline-end: 1px solid var(--caelestis-border); }  .body { display: grid; flex: 1; min-block-size: 0; }
+  .group { display: flex; flex-shrink: 0; align-items: center; gap: 0.125rem; padding-inline-end: 0.5rem; border-inline-end: 1px solid var(--caelestis-border); }
+  /* Below the header: the rail on the screen-edge side, then the current view. */
+  .main { display: flex; flex: 1; min-block-size: 0; }
+  .main.rail-end { flex-direction: row-reverse; }
+  /* Wplace's rail rhythm: 8px from the screen edge, a button gap between buttons. */
+  .rail { display: flex; flex: none; flex-direction: column; align-items: center; gap: 0.75rem; padding: 0.5rem; }
+  .body { display: grid; flex: 1; min-block-size: 0; min-inline-size: 0; }
   /* Outgoing and incoming pages share one grid cell so the swap never shifts layout. */
   .page { grid-area: 1 / 1; display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0; }
   .resize { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 1; inline-size: 6px; cursor: ew-resize; }
+  .resize.end { inset-inline: auto 0; }
   .resize:hover::after, .resize.resizing::after, .resize:focus-visible::after { content: ''; position: absolute; inset: 0 2px 0 1px; border-radius: var(--caelestis-pill-radius); background: var(--caelestis-primary); opacity: 0.5; }
   .resize:focus-visible { outline: none; }
   /* Too narrow for the title and every control on one row: the title row keeps back or the mark,

@@ -66,7 +66,7 @@ import {
   surfaceAppearanceStore,
 } from './appearance.js'
 import { positionChargeForecast } from './charge-forecast.js'
-import { CLEAR_OF_RAIL, EDGE, GAP, PANEL_LAYER } from './metrics.js'
+import { GAP, PANEL_LAYER } from './metrics.js'
 import { mountNotificationsIn, showToast, syncToastPlacement } from './notification-host.js'
 import { glideOverlayControls, invalidateOverlayControlsEdge } from './overlay-menu.js'
 import {
@@ -76,15 +76,19 @@ import {
   type PanelView,
   panelTitle,
 } from './panel-scope.js'
+import { onStageResize, type PanelSide, pushStage } from './panel-stage.js'
 import { banRow, clearClaim, flyToClaim, flyToPainter, unbanRow } from './presence-actions.js'
 import {
   installRail,
   mountAllianceRail,
+  panelRailControls,
   positionAllianceRail,
   positionRail,
   syncPanelButtons,
   unmountAllianceRail,
+  worldPanelButton,
 } from './rail.js'
+import { mountRailButton, type RailControl } from './rail-button.js'
 import {
   handleSettingsIntent,
   onSettingsViewChange,
@@ -150,6 +154,60 @@ const currentPanel = (): PanelHost | null =>
 /** Settings belong to the whole tab, so only the world panel shows them. */
 const showsSettings = (): boolean => panelSurface.kind === 'world'
 
+/**
+ * The world panel is a stage of its own: it docks to a screen edge, pushes the map stage in, and
+ * carries its own rail. The alliance drawer still floats inside its editor.
+ */
+const docksToScreenEdge = (): boolean => panelSessions.scope() === 'world'
+
+/** The screen edge the world panel docks to: the side its button was on when it opened. */
+let panelSide: PanelSide = 'right'
+const sideOfPanelButton = (): PanelSide => {
+  const button = worldPanelButton().getBoundingClientRect()
+  return button.left + button.width / 2 < document.documentElement.clientWidth / 2
+    ? 'left'
+    : 'right'
+}
+
+/** Appearance and Settings, at the foot of the panel's rail. */
+const RAIL_VIEWS = [
+  { view: 'appearance', id: 'caelestis-panel-appearance', icon: 'tune', label: 'Appearance' },
+  { view: 'settings', id: 'caelestis-panel-settings', icon: 'settings', label: 'Settings' },
+] as const
+
+const railViewModel = ({ view, icon, label }: (typeof RAIL_VIEWS)[number]) => ({
+  icon,
+  label,
+  pressed: currentView() === view,
+})
+
+/** Show which of the rail's views is open. */
+const syncRailViews = (): void => {
+  for (const entry of RAIL_VIEWS) {
+    const button = document.getElementById(entry.id) as RailControl | null
+    if (button !== null) button.model = railViewModel(entry)
+  }
+}
+
+/** Put the panel's rail controls and view buttons in its slots, reusing the ones already mounted. */
+const mountPanelRail = (panel: PanelHost): void => {
+  for (const control of panelRailControls()) {
+    control.slot = 'rail'
+    panel.append(control)
+  }
+  for (const entry of RAIL_VIEWS) {
+    const button =
+      (document.getElementById(entry.id) as RailControl | null) ??
+      mountRailButton({
+        id: entry.id,
+        model: railViewModel(entry),
+        activate: () => showView(currentView() === entry.view ? 'tree' : entry.view),
+      })
+    button.slot = 'rail-end'
+    panel.append(button)
+  }
+}
+
 /** The panel's laid-out width; a freshly connected element has no box yet, so its model's. */
 const currentPanelWidth = (panel: PanelHost): number =>
   panel.getBoundingClientRect().width || panel.model.width
@@ -158,6 +216,7 @@ const panelModel = (width = panelWidthForViewport(getState().panelWidth)): Panel
   view: currentView(),
   title: panelTitle(panelSurface),
   showSettings: showsSettings(),
+  ...(docksToScreenEdge() ? { side: panelSide, rail: true } : {}),
   width,
   minWidth: minimumPanelWidth(),
   maxWidth: maximumPanelWidth(),
@@ -336,6 +395,7 @@ const showView = (view: PanelView): void => {
     if (view === 'appearance') refreshAccount(refreshView)
   }
   panel.model = panelModel(currentPanelWidth(panel))
+  syncRailViews()
   syncSettingsVisible()
   notifyWorldTreeVisible()
   log(`panel view: ${view}`)
@@ -343,6 +403,12 @@ const showView = (view: PanelView): void => {
 
 const handleSettings = (intent: SettingsIntent): void => {
   if (showsSettings()) handleSettingsIntent(intent)
+}
+
+/** Push the map stage in by the world panel's `width`; a null width gives the room back. */
+const pushMapStage = (width: number | null, glideMs = 0): void => {
+  if (!docksToScreenEdge()) return
+  pushStage(width === null ? null : panelSide, width ?? 0, glideMs)
 }
 
 /** Make room beside the alliance drawer at `width`, and line its rail up again. */
@@ -398,12 +464,14 @@ const handlePanelIntent = (panel: PanelHost, intent: PanelIntent): void => {
       mountNotificationsIn(intent.open ? (panel.shadowRoot?.querySelector('dialog') ?? null) : null)
       break
     case 'resize-preview':
+      pushMapStage(intent.width)
       insetAllianceDrawer(intent.width)
       invalidateOverlayControlsEdge()
       redraw()
       break
     case 'resize-commit':
       setState({ panelWidth: intent.width })
+      pushMapStage(intent.width)
       insetAllianceDrawer(intent.width)
       break
     case 'appearance':
@@ -425,24 +493,28 @@ const handlePanelIntent = (panel: PanelHost, intent: PanelIntent): void => {
 
 const buildPanel = (): PanelHost => {
   const panel = (panelHost?.ownerDocument ?? document).createElement('caelestis-panel')
-  const alliance = panelSessions.scope() === 'alliance'
   panel.id = currentPanelId()
   panel.setAttribute('aria-label', panelTitle(panelSurface))
-  Object.assign(panel.style, {
-    position: alliance ? 'absolute' : 'fixed',
-    right: alliance ? '0' : `${CLEAR_OF_RAIL}px`,
-    top: alliance ? `${allianceStage?.offsetTop ?? 0}px` : `${EDGE}px`,
-    bottom: alliance ? '0' : `${EDGE}px`,
-    zIndex: PANEL_LAYER,
-    display: 'block',
-    minHeight: '0',
-    overflow: 'hidden',
-    borderRadius: 'var(--caelestis-radius)',
-  } satisfies Partial<CSSStyleDeclaration>)
-  // The drawer slide runs on the inner pane, which must clear the host's right offset to leave
-  // the viewport entirely: CLEAR_OF_RAIL for the world panel, nothing for the alliance drawer.
-  panel.style.setProperty('--pane-inset', alliance ? '0px' : `${CLEAR_OF_RAIL}px`)
+  Object.assign(
+    panel.style,
+    docksToScreenEdge()
+      ? ({ position: 'fixed', top: '0', bottom: '0', [panelSide]: '0' } as const)
+      : ({
+          position: 'absolute',
+          right: '0',
+          top: `${allianceStage?.offsetTop ?? 0}px`,
+          bottom: '0',
+          borderRadius: 'var(--caelestis-radius)',
+        } as const),
+    {
+      zIndex: PANEL_LAYER,
+      display: 'block',
+      minHeight: '0',
+      overflow: 'hidden',
+    } satisfies Partial<CSSStyleDeclaration>,
+  )
   panel.model = panelModel()
+  if (docksToScreenEdge()) mountPanelRail(panel)
   applyWplaceTheme(panel)
   panel.addEventListener('caelestis-panel-intent', (event) =>
     handlePanelIntent(panel, event.detail),
@@ -458,6 +530,7 @@ const setOpen = (next: boolean): void => {
     cancelTreeActionSetup(new Error('panel closed'))
     mountNotificationsIn(null)
     if (existing !== null) closeSurface(existing, () => existing.remove())
+    pushMapStage(null, existing === null ? 0 : surfaceCloseDurationMs(existing))
     if (panelSessions.scope() === 'alliance') {
       allianceDrawerInset.clear()
       const active = activeAllianceSurface()
@@ -473,18 +546,19 @@ const setOpen = (next: boolean): void => {
   // A node still running its exit transition is reused so the reopen reverses in place.
   if (existing !== null && !cancelSurfaceClose(existing)) return
   if (existing !== null) existing.dataset.state = 'open'
+  else if (docksToScreenEdge()) panelSide = sideOfPanelButton()
   insetAllianceDrawer(panelWidthForViewport(getState().panelWidth))
   const host = panelHost ?? document.body
   const panel = existing ?? buildPanel()
-  if (existing === null) {
-    host.appendChild(panel)
-    openSurface(panel)
-  }
-  // The panel's measured left edge is now the map controls' right edge; they glide over to it.
-  // Armed before showView, which already repositions the controls. Read from the theme token
-  // Panel.element's --pane-open-dur points at: a fresh host's shadow styles attach a microtask
-  // after connection, so --pane-open-dur itself still reads empty here.
-  glideOverlayControls(surfaceCloseDurationMs(panel, '--caelestis-duration-medium'))
+  if (existing === null) host.appendChild(panel)
+  // The map stage and the controls anchored on it glide in step with the slide. It starts once the
+  // panel's shadow styles exist, a frame or more after connection, and those define its duration:
+  // read from the theme token Panel.element's --pane-open-dur points at.
+  openSurface(panel, () => {
+    const openMs = surfaceCloseDurationMs(panel, '--caelestis-duration-medium')
+    glideOverlayControls(openMs)
+    pushMapStage(panelWidthForViewport(getState().panelWidth), openMs)
+  })
   // Refreshes skip a closed panel, so whatever the claimed list was built from may have moved.
   markClaimedTreeStale()
   showView(currentView())
@@ -513,6 +587,7 @@ const togglePanelFor = (scope: PanelScope): void => {
 }
 
 const unmountSelectedPanel = (): void => {
+  pushMapStage(null)
   mountNotificationsIn(null)
   document.getElementById(currentPanelId())?.remove()
   syncToastPlacement(currentPanelId())
@@ -600,6 +675,11 @@ export const installPanel = (): void => {
       allianceDrawerInset.apply(active.stage, width, GAP)
     },
   })
+  // Our map rail and the charge countdown line up with Wplace's docks, which glide with the stage.
+  onStageResize(() => {
+    positionRail()
+    positionChargeForecast()
+  })
   onClaimEditorChange(closePanelForMobileDrawing)
   // The Painters drawer's claim button follows the editor opening and closing, not every drag step.
   let claimModeWasActive = isClaimModeActive()
@@ -627,6 +707,7 @@ export const installPanel = (): void => {
     if (panel !== null) {
       const width = panelWidthForViewport(getState().panelWidth)
       panel.model = panelModel(width)
+      if (panelOpen()) pushMapStage(width)
       if (allianceStage !== null) allianceDrawerInset.apply(allianceStage, width, GAP)
     }
     const active = activeAllianceSurface()
