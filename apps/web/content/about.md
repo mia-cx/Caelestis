@@ -1,13 +1,13 @@
 ---
 title: About Caelestis
-description: Caelestis is a free, open-source Wplace extension made by Mia. Where to install it, read its docs, follow its source and talk to the people who use it.
+description: I'm Mia and I make Caelestis, a free, open-source Wplace extension. Here's where to get it, read the docs and the code, or talk to other painters.
 ---
 
-Caelestis adds image templates and painting tools to [Wplace](https://wplace.live). It is free, open source and has no ads. Wplace does not make or endorse it.
+Caelestis is the extension I make for [Wplace](https://wplace.live). It adds image templates and painting tools, and it's free and open source with no ads. Wplace doesn't make or endorse it.
 
 ## Who makes it
 
-Caelestis is made by [Mia](https://mia.cx) and the people who send changes to its [GitHub repository](https://github.com/mia-cx/Caelestis).
+I'm [Mia](https://mia.cx), and I build Caelestis with the people who send changes to the [GitHub repository](https://github.com/mia-cx/Caelestis).
 
 ## Get it
 
@@ -17,6 +17,6 @@ Caelestis is made by [Mia](https://mia.cx) and the people who send changes to it
 
 ## Learn and ask
 
-- [The docs](/docs/) cover installing, placing templates, painting with a group and running a server.
-- [The Discord server](https://discord.gg/b7gQFHhQkk) is where painters ask questions and report bugs.
-- [The source](https://github.com/mia-cx/Caelestis) is on GitHub under the MCX License, which is based on the Mozilla Public License 2.0.
+[The docs](/docs/) walk you through installing Caelestis, placing templates, painting together and running your own server. Painters ask questions and report bugs in [the Discord server](https://discord.gg/b7gQFHhQkk).
+
+You can read [the source on GitHub](https://github.com/mia-cx/Caelestis). It's under the MCX License, which is based on the Mozilla Public License 2.0.
