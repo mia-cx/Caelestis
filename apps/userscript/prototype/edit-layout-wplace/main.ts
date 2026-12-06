@@ -244,8 +244,43 @@ const rules = (shown: Layout, rects: Map<string, Rect>) => {
 }`)
     if (def.scales !== undefined && z !== 1) out.push(`${def.box} > ${def.scales} { zoom: ${z} !important; }`)
   }
+  out.push(panelRule(rects))
   out.push('}')
   return out.join('\n')
+}
+
+// ---- The Caelestis panel follows its button --------------------------------------------------
+
+/** Where the panel's left edge goes while the Caelestis button sits in the left half; null on the right. */
+let panelLeft: number | null = null
+const PANEL_GAP = 8
+
+const panelRule = (rects: Map<string, Rect>) => {
+  const button = rects.get('c-menu')
+  panelLeft = button !== undefined && button.x + button.w / 2 < innerWidth / 2 ? button.x + button.w + PANEL_GAP : null
+  return panelLeft === null ? '' : `#caelestis-panel { right: auto !important; left: ${panelLeft}px !important; }`
+}
+
+/** The panel's pane slides in from the right; on the left it slides in from the left. */
+const SLIDE_FROM_LEFT = `
+:host([data-clp-side='left']) .pane { transform: translateX(calc(-100% - var(--clp-left, 0px))); }
+:host([data-clp-side='left'][data-state='open']) .pane { transform: none; }
+:host([data-clp-side='left'][data-state='closing']) .pane { transform: translateX(calc(-100% - var(--clp-left, 0px))); }`
+
+const syncPanelSide = () => {
+  const panel = document.getElementById('caelestis-panel')
+  if (panel === null) return
+  if (panel.shadowRoot !== null && panel.shadowRoot.getElementById('clp-side') === null) {
+    const style = document.createElement('style')
+    style.id = 'clp-side'
+    style.textContent = SLIDE_FROM_LEFT
+    panel.shadowRoot.append(style)
+  }
+  if (panelLeft === null) panel.removeAttribute('data-clp-side')
+  else {
+    panel.setAttribute('data-clp-side', 'left')
+    panel.style.setProperty('--clp-left', `${panelLeft}px`)
+  }
 }
 
 const writeRules = (text: string) => {
@@ -466,6 +501,7 @@ const render = () => {
     moved = true
   }
   if (moved) writeRules(rules(shown, rects))
+  syncPanelSide()
   if (measure()) schedule()
 
   for (const def of ITEMS) {
