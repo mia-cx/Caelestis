@@ -122,6 +122,8 @@ it('offers no ban where this tab is not an administrator', async () => {
     ],
     remove: [],
   })
+  // The painter is on screen, so the refusal is the tab's role, not a missing peer.
   const [peer] = presence.presenceView().peers
-  expect(peer !== undefined && presence.canBanPainter(peer.sessionId)).toBe(false)
+  if (peer === undefined) throw new Error('Expected the painter on screen')
+  expect(presence.canBanPainter(peer.sessionId)).toBe(false)
 })

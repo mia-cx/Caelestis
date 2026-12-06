@@ -1,218 +1,92 @@
-import { readFile } from 'node:fs/promises'
-import {
-  decodePng,
-  PALETTE_RGB,
-  quantiseToPalette,
-  TILE_SIZE,
-  TRANSPARENT_INDEX,
-} from '@caelestis/shared'
+import { encodeIndexedPng, TRANSPARENT_INDEX } from '@caelestis/shared'
 import { describe, expect, it, vi } from 'vitest'
+import { installBitmapDecoder } from './image-decoder.js'
 
-interface MarbleTemplateFixture {
-  readonly name: string
-  readonly coords: string
-  readonly tiles: Record<string, string>
+const T = TRANSPARENT_INDEX
+
+/**
+ * A tile as Blue Marble embeds it: drawn three times larger, each pixel's colour at the centre of
+ * its three by three block and the rest transparent.
+ */
+const marbleTile = async (width: number, rows: readonly (readonly number[])[]) => {
+  const stamped = new Uint8Array(width * 3 * rows.length * 3).fill(T)
+  for (const [y, row] of rows.entries())
+    for (const [x, index] of row.entries()) stamped[(y * 3 + 1) * width * 3 + x * 3 + 1] = index
+  const png = await encodeIndexedPng(width * 3, rows.length * 3, stamped)
+  return `data:image/png;base64,${Buffer.from(png).toString('base64')}`
 }
 
-interface MarbleFixture {
-  readonly templates: Record<string, MarbleTemplateFixture>
+/**
+ * One template starting two pixels before the edge of tile (10, 20) and running on into tile
+ * (11, 20): two columns in the first tile, three in the next, with transparent gaps in both.
+ */
+const marbleExport = async () => ({
+  whoami: 'BlueMarble',
+  schemaVersion: '1.0.0',
+  templateCount: 1,
+  templates: {
+    '10, 20, 998, 5': {
+      name: 'Across the seam',
+      coords: '10, 20, 998, 5',
+      tiles: {
+        '0010,0020,998,005': await marbleTile(2, [
+          [1, 2],
+          [T, 3],
+        ]),
+        '0011,0020,000,005': await marbleTile(3, [
+          [4, T, 5],
+          [6, 7, 8],
+        ]),
+      },
+    },
+  },
+})
+
+/** The template both tiles make, stitched at the seam. */
+const stitched = {
+  name: 'Across the seam',
+  source: 'marble',
+  originX: 10_998,
+  originY: 20_005,
+  width: 5,
+  height: 2,
+  opaque: 8,
+  moved: 0,
 }
-
-interface DecodedBitmap {
-  readonly width: number
-  readonly height: number
-  readonly pixels: Uint8Array
-  close(): void
-}
-
-const fixturePath =
-  '../../fixtures/berrycamp/wplace-templates/quantized/rooms/prologue/a/__prologue-a.json'
-
-const parseCoords = (value: string): readonly [number, number, number, number] => {
-  const coords = value.split(',').map((part) => Number(part.trim()))
-  if (coords.length !== 4 || coords.some((part) => !Number.isSafeInteger(part))) {
-    throw new Error(`fixture has invalid coordinates: ${value}`)
-  }
-  return coords as [number, number, number, number]
-}
-
-const base64Bytes = (value: string): Uint8Array =>
-  new Uint8Array(Buffer.from(value.replace(/^data:image\/png;base64,/i, ''), 'base64'))
-
-// The oracle and the stubbed browser decoder read the same 3x-scaled tiles. Decoding them was most
-// of this test's runtime, and doing it twice pushed contended CI runners past the timeout.
-const decodedPngs = new Map<string, ReturnType<typeof decodePng>>()
-
-const decodePngOnce = (bytes: Uint8Array): ReturnType<typeof decodePng> => {
-  const key = Buffer.from(bytes).toString('base64')
-  const decoded = decodedPngs.get(key) ?? decodePng(bytes)
-  decodedPngs.set(key, decoded)
-  return decoded
-}
-
-const decodeMarblePixels = async (
-  source: string,
-): Promise<{
-  readonly width: number
-  readonly height: number
-  readonly pixels: Uint8Array
-}> => {
-  const encoded = await decodePngOnce(base64Bytes(source))
-  if (encoded.width % 3 !== 0 || encoded.height % 3 !== 0) {
-    throw new Error('fixture tile does not use Blue Marble 3x encoding')
-  }
-  const width = encoded.width / 3
-  const height = encoded.height / 3
-  const pixels = new Uint8Array(width * height * 4)
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const sourceOffset = ((y * 3 + 1) * encoded.width + x * 3 + 1) * 4
-      pixels.set(encoded.pixels.subarray(sourceOffset, sourceOffset + 4), (y * width + x) * 4)
-    }
-  }
-  return { width, height, pixels }
-}
-
-const transparentPixels = (indices: Uint8Array): number =>
-  indices.reduce((count, index) => count + Number(index === TRANSPARENT_INDEX), 0)
-
-const installImageDecoder = (): void => {
-  vi.stubGlobal('createImageBitmap', async (blob: Blob): Promise<DecodedBitmap> => {
-    const image = await decodePngOnce(new Uint8Array(await blob.arrayBuffer()))
-    return { ...image, close: () => {} }
-  })
-
-  class TestOffscreenCanvas {
-    #bitmap: DecodedBitmap | null = null
-
-    constructor(
-      readonly width: number,
-      readonly height: number,
-    ) {}
-
-    getContext(): {
-      drawImage: (image: DecodedBitmap) => void
-      getImageData: () => ImageData
-    } {
-      return {
-        drawImage: (image) => {
-          this.#bitmap = image
-        },
-        getImageData: () => {
-          if (this.#bitmap === null) throw new Error('image decoder did not draw a bitmap')
-          return {
-            data: new Uint8ClampedArray(this.#bitmap.pixels),
-          } as ImageData
-        },
-      }
-    }
-  }
-
-  vi.stubGlobal('OffscreenCanvas', TestOffscreenCanvas)
-}
-
-const expectedTemplate = async (fixture: MarbleFixture) => {
-  const [entry] = Object.values(fixture.templates)
-  if (entry === undefined) throw new Error('fixture has no templates')
-  const [tileX, tileY, pixelX, pixelY] = parseCoords(entry.coords)
-  const originX = tileX * TILE_SIZE + pixelX
-  const originY = tileY * TILE_SIZE + pixelY
-  const pieces = await Promise.all(
-    Object.entries(entry.tiles).map(async ([key, source]) => {
-      const [x, y, offsetX, offsetY] = parseCoords(key)
-      const image = await decodeMarblePixels(source)
-      return {
-        originX: x * TILE_SIZE + offsetX,
-        originY: y * TILE_SIZE + offsetY,
-        ...image,
-      }
-    }),
-  )
-  const width = Math.max(...pieces.map((piece) => piece.originX + piece.width)) - originX
-  const height = Math.max(...pieces.map((piece) => piece.originY + piece.height)) - originY
-  const indices = new Uint8Array(width * height).fill(TRANSPARENT_INDEX)
-  const movedPixels = new Uint8Array(indices.length)
-  let moved = 0
-  let opaque = 0
-
-  for (const piece of pieces) {
-    const quantised = quantiseToPalette(piece.pixels)
-    for (let y = 0; y < piece.height; y++) {
-      for (let x = 0; x < piece.width; x++) {
-        const source = y * piece.width + x
-        const index = quantised.indices[source] ?? TRANSPARENT_INDEX
-        if (index === TRANSPARENT_INDEX) continue
-        const destination = (piece.originY - originY + y) * width + piece.originX - originX + x
-        if (indices[destination] === TRANSPARENT_INDEX) opaque++
-        const palette = PALETTE_RGB[index]
-        const offset = source * 4
-        const movedHere = Number(
-          piece.pixels[offset] !== palette?.[0] ||
-            piece.pixels[offset + 1] !== palette?.[1] ||
-            piece.pixels[offset + 2] !== palette?.[2],
-        )
-        moved += movedHere - (movedPixels[destination] ?? 0)
-        movedPixels[destination] = movedHere
-        indices[destination] = index
-      }
-    }
-  }
-
-  return { entry, originX, originY, width, height, indices, opaque, moved }
-}
+const stitchedIndices = [
+  [1, 2, 4, T, 5],
+  [T, 3, 6, 7, 8],
+].flat()
 
 describe('Blue Marble import contract', () => {
-  it('imports the embedded prologue image and restores its canonical pixels from IndexedDB', async () => {
-    installImageDecoder()
-    const fixture = JSON.parse(await readFile(fixturePath, 'utf8')) as MarbleFixture
-    const expected = await expectedTemplate(fixture)
+  it('imports a template across a tile seam and restores its pixels from IndexedDB', async () => {
+    installBitmapDecoder()
     const { importFile } = await import('../src/templates/import.js')
-    const localStoreEdits = await import('../src/templates/template-edits.js')
+    const edits = await import('../src/templates/template-edits.js')
     const [imported] = await importFile(
-      new File([JSON.stringify(fixture)], '__prologue-a.json', { type: 'application/json' }),
+      new File([JSON.stringify(await marbleExport())], 'seam.json', { type: 'application/json' }),
       { x: 0, y: 0 },
     )
 
-    expect(imported).toMatchObject({
-      name: expected.entry.name,
-      source: 'marble',
-      originX: expected.originX,
-      originY: expected.originY,
-      width: expected.width,
-      height: expected.height,
-      opaque: expected.opaque,
-      moved: expected.moved,
-    })
-    if (imported === undefined) throw new Error('fixture import produced no template')
-    expect(Buffer.compare(imported.indices, expected.indices)).toBe(0)
-    expect(transparentPixels(imported.indices)).toBe(transparentPixels(expected.indices))
+    expect(imported).toMatchObject(stitched)
+    if (imported === undefined) throw new Error('the export imported no template')
+    expect([...imported.indices]).toEqual(stitchedIndices)
 
-    const admitted = await localStoreEdits.addLocalTemplate(imported, undefined, true)
+    const admitted = await edits.addLocalTemplate(imported, undefined, true)
     vi.resetModules()
-    const restoredStoreCatalog = await import('../src/templates/catalog.js')
-    const restoredStoreResidency = await import('../src/templates/residency.js')
-    const restoredStoreRestore = await import('../src/templates/restore.js')
-    const restoredStoreEdits = await import('../src/templates/template-edits.js')
+    const catalog = await import('../src/templates/catalog.js')
+    const residency = await import('../src/templates/residency.js')
+    const restore = await import('../src/templates/restore.js')
+    const restoredEdits = await import('../src/templates/template-edits.js')
     ;(await import('../src/templates/pixel-loaders.js')).installPixelLoaders()
     try {
-      await restoredStoreRestore.restoreLocalTemplates()
-      const restored = restoredStoreCatalog.templateById(admitted.id)
-      expect(restored).toMatchObject({
-        name: expected.entry.name,
-        source: 'marble',
-        originX: expected.originX,
-        originY: expected.originY,
-        width: expected.width,
-        height: expected.height,
-        opaque: expected.opaque,
-        moved: expected.moved,
-        everPlaced: true,
-      })
-      if (restored === undefined) throw new Error('Persisted template did not restore')
-      const pixels = await restoredStoreResidency.templatePixels(restored)
-      expect(Buffer.compare(pixels, expected.indices)).toBe(0)
+      await restore.restoreLocalTemplates()
+      const restored = catalog.templateById(admitted.id)
+      expect(restored).toMatchObject({ ...stitched, everPlaced: true })
+      if (restored === undefined) throw new Error('the saved template did not restore')
+      expect([...(await residency.templatePixels(restored))]).toEqual(stitchedIndices)
     } finally {
-      await restoredStoreEdits.removeLocalTemplate(admitted.id)
+      await restoredEdits.removeLocalTemplate(admitted.id)
     }
   })
 })

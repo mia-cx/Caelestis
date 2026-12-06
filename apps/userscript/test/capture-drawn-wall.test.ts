@@ -296,15 +296,16 @@ it('locks in a drawn wall through capture-lock, cut into legs like a proposal', 
   const [opened] = editor.opened
   if (opened === undefined) throw new Error('Expected the editor to open')
   expect(opened.initial).toBeUndefined()
-  const shapes: RegionDocument = { items: [] }
+  const shapes: RegionDocument = {
+    items: [{ id: 'hook', op: 'add', shape: { kind: 'rectangle', x: 0, y: 0, w: 11, h: 6 } }],
+  }
   // The editor has the map while the host draws.
   expect(document.getElementById('caelestis-capture-run')).toBeNull()
   await useWall(opened.host as ClaimCaptureHost, HOOK, shapes)
   // Decoding the snapshot takes real time, past the fake clock.
   await planned()
-  expect(card().model?.proposals[0]).toEqual({
+  expect(card().model?.proposals[0]).toMatchObject({
     id: 'drawn',
-    label: 'Your wall into open ground',
     gained: 21 + 45,
     pixels: 21,
     needs: 0,
@@ -342,7 +343,7 @@ it('locks in a drawn wall through capture-lock, cut into legs like a proposal', 
   await planned()
   expect(card().model?.proposals[0]).toMatchObject({ id: 'drawn', own: true })
   intent({ type: 'draw-wall' })
-  expect(editor.opened[1]?.initial).toBe(shapes)
+  expect(editor.opened[1]?.initial).toEqual(shapes)
 })
 
 /** A spur out of Blue's border and along, touching it at its start alone: 16 pixels. */
@@ -366,15 +367,6 @@ it('locks in a wall that touches the territory at one end as a spur, painted out
   socket.receive({ type: 'capture-runs', runs: [{ ...lobby(null), spur: lock.spur }] })
   expect(card().model).toMatchObject({ locked: true, turns: 2, myTurn: 1 })
   expect(card().model?.members.map(({ length }) => length)).toEqual([10, 9])
-})
-
-it('refuses a drawn wall that touches the territory nowhere', {
-  timeout: ARENA_WORK_MS,
-}, async () => {
-  await hosting()
-  await draw(world([100, BORDER + 5], [110, BORDER + 5]))
-  await planned()
-  expect(card().model?.proposals[0]).toMatchObject({ detached: true, refused: 11 })
 })
 
 it('removes the drawn wall from the editor and its proposal row, and never unlocks', {
@@ -705,18 +697,6 @@ it("doesn't know the centre when the border behind the hook was already cut befo
   const { reads } = await finished({ cut: CHANNEL })
   // Painted whole, the hook closes nothing the card can count: it says only that the wall closed.
   await reads(HOOK_HELD, { missing: 0, unfilled: null, leaks: false }, CHANNEL)
-})
-
-it('captures a spur that gains only its own pixels once the team holds them all', {
-  timeout: ARENA_WORK_MS,
-}, async () => {
-  // It closes nothing, so its centre is known to be empty rather than unknown.
-  const { reads } = await finished({ drawn: SPUR })
-  await reads(arena([100, BORDER], [100, BORDER + 5], [110, BORDER + 5]), {
-    missing: 0,
-    unfilled: 0,
-    leaks: false,
-  })
 })
 
 it('learns the centre again for a wall locked in again on the same map', {

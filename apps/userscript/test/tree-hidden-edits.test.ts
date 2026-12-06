@@ -80,6 +80,13 @@ const MANIFEST_ONLY_KEY = serverTemplateKey(
   WORLD_TEMPLATE_SURFACE,
 )
 
+/** The warnings shown, by what they name and their tone, not their wording. */
+const warned = (named: string | RegExp) => {
+  const message =
+    typeof named === 'string' ? expect.stringContaining(named) : expect.stringMatching(named)
+  return [[message, 'warning']]
+}
+
 afterEach(async () => {
   setScopeVisible(MANIFEST_ONLY_KEY, true)
   await abort()
@@ -94,7 +101,7 @@ describe('hidden templates and folders', () => {
 
     choose(`local:${id}`, 'Move')
 
-    expect(showToast).toHaveBeenCalledWith('“Target” is hidden. Show it first.', 'warning')
+    expect(vi.mocked(showToast).mock.calls).toEqual(warned('Target'))
     expect(movingId()).toBeNull()
     expect(catalog.templateById(id)?.visible).toBe(false)
   })
@@ -106,10 +113,7 @@ describe('hidden templates and folders', () => {
 
     choose(`local:${id}`, 'Move')
 
-    expect(showToast).toHaveBeenCalledWith(
-      '“Target” is in a hidden folder. Show the folder first.',
-      'warning',
-    )
+    expect(vi.mocked(showToast).mock.calls).toEqual(warned(/folder/i))
     expect(movingId()).toBeNull()
   })
 
@@ -143,7 +147,7 @@ describe('hidden templates and folders', () => {
       returnToCanvas: item.returnToCanvas === true,
     })
 
-    expect(showToast).toHaveBeenCalledWith('“Pending” is hidden. Show it first.', 'warning')
+    expect(vi.mocked(showToast).mock.calls).toEqual(warned('Pending'))
     expect(document.querySelector('input[type="file"]')).toBeNull()
   })
 
@@ -154,10 +158,7 @@ describe('hidden templates and folders', () => {
 
     choose(`lf:${inner}`, 'Import template')
 
-    expect(showToast).toHaveBeenCalledWith(
-      '“Inner” is in a hidden folder. Show the folder first.',
-      'warning',
-    )
+    expect(vi.mocked(showToast).mock.calls).toEqual(warned(/folder/i))
     expect(document.querySelector('input[type="file"]')).toBeNull()
   })
 })

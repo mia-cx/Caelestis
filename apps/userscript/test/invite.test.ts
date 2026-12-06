@@ -31,9 +31,26 @@ const load = async () => {
   return { ...modules, connected, clearHash, accept }
 }
 
+/** A network spy for invites that must never reach it. */
+const installNoNetwork = () => {
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  window.fetch = fetch
+  return fetch
+}
+
+/** The notifications shown, by message. */
+const toastMessages = () =>
+  (
+    document.getElementById('caelestis-notifications') as
+      | (HTMLElement & { model?: { toasts: readonly { message: string }[] } })
+      | null
+  )?.model?.toasts.map((toast) => toast.message)
+
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.resetModules()
+  document.getElementById('caelestis-notifications')?.remove()
 })
 
 it('connects a new server with the invite token and tells connect listeners', async () => {
@@ -84,6 +101,7 @@ it('leaves an event-runner invite unspent when the connection list is full', asy
     })
 
   expect((await invite.accept(inviteToken))?.kind).toBe('full')
+  expect(invite.getState().servers.some((server) => server.url === origin)).toBe(false)
 
   await invite.removeServer('https://full-0.test')
   expect((await invite.accept(inviteToken))?.kind).toBe('connected')
@@ -112,7 +130,7 @@ it('keeps an exchanged invite for a retry when the manifest fails, and the old t
 })
 
 it('leaves a fragment that is not an invite alone', async () => {
-  const fetch = await installBackend()
+  const fetch = installNoNetwork()
   const invite = await load()
 
   expect(await invite.consumeInvite('#foo.bar', invite.clearHash)).toBeNull()
@@ -121,7 +139,7 @@ it('leaves a fragment that is not an invite alone', async () => {
 })
 
 it('clears a malformed invite without probing', async () => {
-  const fetch = await installBackend()
+  const fetch = installNoNetwork()
   const invite = await load()
 
   const outcome = await invite.consumeInvite(
@@ -221,25 +239,6 @@ it('stores nothing for an unreachable server', async () => {
   expect(invite.getState().servers).toEqual([])
 })
 
-it('refuses a server past the connection limit', async () => {
-  await installBackend()
-  const invite = await load()
-  for (let index = 0; index < invite.MAX_CONNECTED_SERVERS; index++)
-    invite.upsertServer({
-      url: `https://full-${index}.test`,
-      info: null,
-      token: null,
-      status: 'unreachable',
-      isAdmin: false,
-      season: null,
-    })
-
-  const outcome = await invite.accept(readToken)
-
-  expect(outcome?.kind).toBe('full')
-  expect(invite.getState().servers.some((server) => server.url === origin)).toBe(false)
-})
-
 it('answers a second invite busy while one is in flight, without probing it', async () => {
   const fetch = await installBackend()
   const invite = await load()
@@ -271,18 +270,13 @@ it('tells the painter an opened invite connected even with action feedback off',
 
   await openInviteFromLocation()
 
-  const toasts = document.getElementById('caelestis-notifications') as
-    | (HTMLElement & { model?: { toasts: readonly { message: string }[] } })
-    | null
-  expect(toasts?.model?.toasts.map((toast) => toast.message)).toEqual([
-    'Connected to Userscript contract server.',
-  ])
+  expect(getState().servers).toMatchObject([{ url: origin, status: 'connected' }])
+  // One notice, naming the server it connected.
+  expect(toastMessages()).toEqual([expect.stringContaining('Userscript contract server')])
   expect(location.hash).toBe('')
 })
 
 it('lets a disconnect that starts mid-invite win, and says the invite was cancelled', async () => {
-  // An earlier test's toasts stay in the document; this one reads only its own.
-  document.getElementById('caelestis-notifications')?.remove()
   const fetch = await installBackend()
   vi.resetModules()
   const { getState } = await import('../src/settings.js')
@@ -314,10 +308,5 @@ it('lets a disconnect that starts mid-invite win, and says the invite was cancel
 
   expect(connected).not.toHaveBeenCalled()
   expect(getState().servers).toEqual([])
-  const toasts = document.getElementById('caelestis-notifications') as
-    | (HTMLElement & { model?: { toasts: readonly { message: string }[] } })
-    | null
-  expect(toasts?.model?.toasts.map((toast) => toast.message)).toContain(
-    'The invite was cancelled because the server was disconnected.',
-  )
+  expect(toastMessages()).toContainEqual(expect.stringMatching(/cancel/i))
 })

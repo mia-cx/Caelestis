@@ -23,7 +23,11 @@ vi.mock('../src/event-team.js', () => ({
   eventTeamUnjoined: () => false,
   installEventTeam: () => {},
 }))
-vi.mock('../src/capture-planning.js', () => ({ planProposals: async () => [] }))
+// The planner proposes nothing and measures an empty centre that no fill would close.
+vi.mock('../src/capture-planning.js', () => ({
+  runPlannerJob: async ({ kind }: { kind: 'plan' | 'centre' | 'fills' }) =>
+    ({ plan: [], centre: new Uint32Array(), fills: false })[kind],
+}))
 /** The beeps scheduled for each slot armed, in order, and whether each was silenced since. */
 const audio = vi.hoisted(() => ({
   cues: [] as unknown[],

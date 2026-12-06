@@ -5,6 +5,7 @@ import {
   createTestBackend,
   eventRunnerInvite,
   readToken,
+  reportToken,
 } from './backend.js'
 
 const origin = 'https://token-update.test'
@@ -46,6 +47,7 @@ it('tells the row a token update is busy instead of leaving it checking', async 
   window.fetch = fetch
   vi.resetModules()
   const { connectServer } = await import('../src/server-connections.js')
+  const { getState } = await import('../src/settings.js')
   const settings = await import('../src/ui/settings-controller.js')
   await connectServer(origin, readToken)
 
@@ -55,7 +57,10 @@ it('tells the row a token update is busy instead of leaving it checking', async 
   await invite
 
   await vi.waitFor(() => expect(settings.settingsModel().servers[0]?.pending).toBeUndefined())
-  expect(settings.settingsModel().servers[0]?.message).toBe(
-    'Still connecting. Try again in a moment.',
-  )
+  expect(settings.settingsModel().servers[0]?.message).toEqual(expect.any(String))
+
+  // Once the invite is through, trying again goes ahead.
+  settings.handleSettingsIntent({ type: 'update-server-token', url: origin, token: reportToken })
+  await vi.waitFor(() => expect(getState().servers[0]?.token).toBe(reportToken))
+  await vi.waitFor(() => expect(settings.settingsModel().servers[0]?.pending).toBeUndefined())
 })

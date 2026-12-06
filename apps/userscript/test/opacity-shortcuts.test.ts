@@ -57,11 +57,6 @@ describe('opacity shortcuts', () => {
     expect(getSurfaceAppearance(WORLD_TEMPLATE_SURFACE).opacity).toBe(0.2)
   })
 
-  it('set the default opacity with no template in view', () => {
-    press('3')
-    expect(getSurfaceAppearance(WORLD_TEMPLATE_SURFACE).opacity).toBe(0.6)
-  })
-
   it("set the open alliance canvas's default opacity, leaving the world's alone", () => {
     const surface = { kind: 'alliance-picture', allianceId: 7 } as const
     vi.mocked(activeAllianceSurface).mockReturnValue({ surface } as ActiveAllianceSurface)

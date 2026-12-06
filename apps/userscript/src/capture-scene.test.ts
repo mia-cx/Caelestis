@@ -79,7 +79,16 @@ describe('enclosedArea', () => {
       return [pixel.x, pixel.y]
     })
     const area = enclosedArea(quadrant(), GREEN, [hook])
-    expect(area?.count).toBe(2)
+    if (area == null) throw new Error('Expected the hook to enclose an area')
+    const hatched = [...area.mask.entries()]
+      .filter(([, set]) => set)
+      .map(([at]) => ({
+        x: area.rect.x + (at % area.rect.w),
+        y: area.rect.y + Math.floor(at / area.rect.w),
+      }))
+    // The one column inside the hook, from its top bar down to the territory.
+    expect(hatched).toEqual([world(21, 18), world(21, 19)])
+    expect(area.count).toBe(2)
   })
 })
 
@@ -175,6 +184,7 @@ describe('the guard’s anchor', () => {
       wall: flat(plan.wall),
       guardZones: plan.guardZones.map(flat),
     }
+    expect(plan.guardZones.map((zone) => zone.length > 0)).toEqual([true, true])
     for (const [k, zone] of plan.guardZones.entries()) {
       const rects = anchorRects(stepped, 2 + k, GUARD_MARGIN)
       for (const { x, y } of zone)

@@ -128,27 +128,22 @@ describe('display claims', () => {
   })
 })
 
-describe('claims visible', () => {
-  const flags = {
-    showPresence: true,
-    showPresenceClaims: true,
-    showPresenceClaimsOnlyWhilePainting: false,
+it('shows claims while presence and claims are on, and only with the drawer open when asked', () => {
+  const rows = [
+    // presence, claims, only while painting, drawer open → shown
+    [true, true, false, false, true],
+    [true, true, false, true, true],
+    [true, true, true, false, false],
+    [true, true, true, true, true],
+    [true, false, true, true, false],
+    [false, true, true, true, false],
+  ] as const
+  for (const [showPresence, showPresenceClaims, onlyWhilePainting, paintOpen, shown] of rows) {
+    const flags = {
+      showPresence,
+      showPresenceClaims,
+      showPresenceClaimsOnlyWhilePainting: onlyWhilePainting,
+    }
+    expect(claimsVisible(flags, paintOpen)).toBe(shown)
   }
-
-  it('shows claims with the drawer open or closed by default', () => {
-    expect(claimsVisible(flags, false)).toBe(true)
-    expect(claimsVisible(flags, true)).toBe(true)
-  })
-
-  it('shows claims only while painting when asked', () => {
-    const painting = { ...flags, showPresenceClaimsOnlyWhilePainting: true }
-    expect(claimsVisible(painting, false)).toBe(false)
-    expect(claimsVisible(painting, true)).toBe(true)
-  })
-
-  it('keeps claims hidden while painting if claims or painters are off', () => {
-    const painting = { ...flags, showPresenceClaimsOnlyWhilePainting: true }
-    expect(claimsVisible({ ...painting, showPresenceClaims: false }, true)).toBe(false)
-    expect(claimsVisible({ ...painting, showPresence: false }, true)).toBe(false)
-  })
 })
