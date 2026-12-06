@@ -9,7 +9,7 @@
   import TemplateTree from '../tree/TemplateTree.svelte'
   import PanelDrawers from './PanelDrawers.svelte'
   import SettingsPanel from '../settings/SettingsPanel.svelte'
-  import type { PanelIntent, PanelModel, PanelView } from './model.js'
+  import type { PanelCrumb, PanelIntent, PanelModel, PanelView } from './model.js'
 
   let { model, onIntent, rail }: {
     model: PanelModel
@@ -165,7 +165,31 @@
 
   const viewTitle = (view: PanelView): string =>
     view === 'tree' ? (model.title ?? 'Caelestis') : view === 'settings' ? 'Settings' : 'Appearance'
-  const title = $derived(viewTitle(mainView))
+
+  /**
+   * The pages open inside Settings and Appearance. The header leads back one page at a time,
+   * naming the page it goes back to rather than showing a full trail.
+   */
+  let settingsPath = $state<PanelCrumb[]>([])
+  let appearancePath = $state<PanelCrumb[]>([])
+  $effect(() => {
+    if (model.view !== 'tree') return
+    settingsPath = []
+    appearancePath = []
+  })
+  const pathOf = (view: PanelView): readonly PanelCrumb[] =>
+    view === 'settings' ? settingsPath : view === 'appearance' ? appearancePath : []
+  const currentTitle = (view: PanelView): string => pathOf(view).at(-1)?.title ?? viewTitle(view)
+  const previousTitle = (view: PanelView): string => {
+    const path = pathOf(view)
+    return path.length === 0 ? viewTitle('tree') : (path.at(-2)?.title ?? viewTitle(view))
+  }
+  const goBack = (view: PanelView): void => {
+    const path = pathOf(view)
+    if (path.length === 0) emit({ type: 'navigate', view: 'tree' })
+    else if (view === 'settings') settingsPath = path.slice(0, -1)
+    else appearancePath = path.slice(0, -1)
+  }
 </script>
 
 <svelte:window onpointermove={pointermove} onpointerup={commit} onpointercancel={commit} />
@@ -198,13 +222,11 @@
        with Close set apart at the end. -->
   <header>
     {#if mainView !== 'tree'}
-      <Button label="Back to templates" kind="ghost" size="small" iconOnly onclick={() => emit({ type: 'navigate', view: 'tree' })}>
-        <Icon name="arrowBack" />
-      </Button>
+      {@render backLink(mainView)}
     {:else}
       <Logo />
     {/if}
-    <h2>{title}</h2>
+    <h2>{currentTitle(mainView)}</h2>
     <div class="group">
       <Button label="Reload tiles" kind="ghost" size="small" iconOnly onclick={() => emit({ type: 'reload-tiles' })}>
         <Icon name="reset" />
@@ -240,7 +262,8 @@
   {#if sideView !== undefined}
     <aside class="sidebar" aria-label={viewTitle(sideView)}>
       <div class="sidebar-head">
-        <h3>{viewTitle(sideView)}</h3>
+        {#if pathOf(sideView).length > 0}{@render backLink(sideView)}{/if}
+        <h3>{currentTitle(sideView)}</h3>
         <Button label={`Close ${viewTitle(sideView)}`} kind="ghost" size="small" iconOnly onclick={() => emit({ type: 'navigate', view: 'tree' })}>
           <Icon name="close" />
         </Button>
@@ -259,6 +282,12 @@
 </section>
 {/snippet}
 
+{#snippet backLink(view: PanelView)}
+  <button class="back" type="button" aria-label={`Back to ${previousTitle(view)}`} onclick={() => goBack(view)}>
+    <Icon name="arrowBack" size="1rem" /><span>{previousTitle(view)}</span>
+  </button>
+{/snippet}
+
 {#snippet viewContents(view: PanelView)}
   {#if view === 'tree' && tree !== undefined}
     <TemplateTree model={tree} onIntent={(intent) => forward({ type: 'tree', intent })} />
@@ -266,9 +295,9 @@
       <PanelDrawers model={model.drawers} onIntent={forward} />
     {/if}
   {:else if view === 'appearance' && model.appearance !== undefined}
-    <AppearanceEditor model={model.appearance} onIntent={(intent) => emit({ type: 'appearance', intent })} />
+    <AppearanceEditor model={model.appearance} bind:path={appearancePath} onIntent={(intent) => emit({ type: 'appearance', intent })} />
   {:else if view === 'settings' && model.settings !== undefined}
-    <SettingsPanel model={model.settings} onIntent={(intent) => emit({ type: 'settings', intent })} />
+    <SettingsPanel model={model.settings} bind:path={settingsPath} onIntent={(intent) => emit({ type: 'settings', intent })} />
   {/if}
 {/snippet}
 
@@ -307,6 +336,11 @@
   .sidebar { display: flex; flex: none; flex-direction: column; inline-size: min(28rem, 45%); min-block-size: 0; }
   .sidebar-head { display: flex; flex: none; align-items: center; gap: 0.5rem; padding: 0.5rem 0.5rem 0 var(--caelestis-content-inset); }
   h3 { flex: 1; margin: 0; font: 700 0.875rem/1.25 var(--caelestis-font); }
+  /* Back to the previous page, named, rather than a full trail. */
+  .back { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 0.25rem; min-inline-size: 0; max-inline-size: 40%; block-size: 2rem; margin-inline-start: -0.375rem; padding-inline: 0.375rem; border: 0; border-radius: var(--caelestis-radius); background: transparent; color: var(--caelestis-muted-text); font: 400 0.875rem/1 var(--caelestis-font); cursor: pointer; }
+  .back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (hover: hover) { .back:hover { background: color-mix(in oklab, var(--caelestis-text) 6%, transparent); color: var(--caelestis-text); } }
+  .back:focus-visible { outline: 2px solid var(--caelestis-focus); outline-offset: 2px; }
   /* Outgoing and incoming pages share one grid cell so the swap never shifts layout. */
   .page { grid-area: 1 / 1; display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0; }
   .resize { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 1; inline-size: 6px; cursor: ew-resize; }

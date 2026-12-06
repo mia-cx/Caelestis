@@ -5,6 +5,12 @@ import type { TemplateTreeIntent, TemplateTreeModel } from '../tree/model.js'
 
 export type PanelView = 'tree' | 'settings' | 'appearance'
 
+/** A page open inside Settings or Appearance, which the panel's header leads back from. */
+export interface PanelCrumb {
+  readonly id: string
+  readonly title: string
+}
+
 export interface PanelModel {
   readonly view: PanelView
   readonly title?: string

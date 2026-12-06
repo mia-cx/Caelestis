@@ -1,8 +1,8 @@
 <script lang="ts">
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { prefersReducedMotion, shift, tokenized } from '../foundations/motion.js'
-  import Button from '../foundations/Button.svelte'
   import NavRow from '../foundations/NavRow.svelte'
+  import type { PanelCrumb } from '../panel/model.js'
   import SettingRow from '../foundations/SettingRow.svelte'
   import SectionHeader from '../foundations/SectionHeader.svelte'
   import SliderRow from '../foundations/SliderRow.svelte'
@@ -20,7 +20,16 @@
     AppearanceSliderModel,
   } from './model.js'
 
-  let { model, onIntent }: { model: AppearanceEditorModel; onIntent?: (intent: AppearanceEditorIntent) => void } = $props()
+  let {
+    model,
+    onIntent,
+    path = $bindable([]),
+  }: {
+    model: AppearanceEditorModel
+    onIntent?: (intent: AppearanceEditorIntent) => void
+    /** The page open below the list, in the defaults editor. The panel's header shows the way back. */
+    path?: PanelCrumb[]
+  } = $props()
   const emit = (intent: AppearanceEditorIntent): void => onIntent?.(intent)
   const format = (slider: AppearanceSliderModel): ((value: number) => string) => {
     switch (slider.format) {
@@ -59,11 +68,15 @@
    * a back button. A template's compact overlay menu keeps its collapsible groups.
    */
   const TITLES: Record<AppearanceGroupKey, string> = { pixels: 'Pixels', markers: 'Markers', colours: 'Colours' }
-  let page = $state<AppearanceGroupKey | null>(null)
+  const page = $derived((path.at(-1)?.id ?? null) as AppearanceGroupKey | null)
   /** 1 while going deeper, -1 while coming back, so the page slide runs the right way. */
   let direction = $state(1)
-  const open = (key: AppearanceGroupKey): void => { direction = 1; page = key }
-  const back = (): void => { direction = -1; page = null }
+  let depth = 0
+  $effect.pre(() => {
+    direction = path.length >= depth ? 1 : -1
+    depth = path.length
+  })
+  const open = (key: AppearanceGroupKey): void => { path = [{ id: key, title: TITLES[key] }] }
   const slide = tokenized(shift, '--caelestis-duration-fast')
   const pixelSummary = $derived(model.pixelPresets.find((preset) => preset.active)?.label ?? 'Custom')
   const markerSummary = $derived(
@@ -223,13 +236,11 @@
             <NavRow label={TITLES.colours} icon="palette" summary={colourSummary} onclick={() => open('colours')} />
           </nav>
         {:else}
-          <div class="page-head">
-            <Button label="Back to Appearance" kind="ghost" size="small" iconOnly onclick={back}><Icon name="arrowBack" /></Button>
-            <h3>{TITLES[shown]}</h3>
-            {#if group(shown) !== undefined}
+          {#if group(shown) !== undefined}
+            <div class="page-head">
               <label class="defaults"><Toggle label={`Use default ${shown}`} compact checked={!group(shown)?.owned} disabled={model.disabled || group(shown)?.locked === true} onChange={(checked) => emit({ type: 'set-group-owned', group: shown, owned: !checked })} /> Use defaults</label>
-            {/if}
-          </div>
+            </div>
+          {/if}
           <fieldset disabled={groupDisabled(shown)}>
             {@render (shown === 'pixels' ? pixels : shown === 'markers' ? markers : colours)()}
           </fieldset>
@@ -245,8 +256,7 @@
   /* Outgoing and incoming pages share one grid cell, so the slide never shifts layout. */
   .page { grid-area: 1 / 1; min-block-size: 0; overflow-y: auto; padding-block-end: 0.75rem; }
   .nav-list { display: flex; flex-direction: column; padding-block: 0.5rem; }
-  .page-head { display: flex; align-items: center; gap: 0.25rem; padding: 0.5rem var(--caelestis-content-inset, 1rem) 0.25rem calc(var(--caelestis-content-inset, 1rem) - 0.5rem); }
-  .page-head h3 { flex: 1; margin: 0; font: 700 1rem/1.25 var(--caelestis-font); }
+  .page-head { display: flex; justify-content: flex-end; padding: 0.5rem var(--caelestis-content-inset, 1rem) 0; }
   .defaults { display: flex; align-items: center; gap: 0.5rem; color: var(--caelestis-muted-text); font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
   fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   fieldset:disabled { opacity: 0.7; pointer-events: none; }

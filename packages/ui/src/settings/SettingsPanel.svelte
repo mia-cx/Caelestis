@@ -5,6 +5,7 @@
   import SettingRow from '../foundations/SettingRow.svelte'
   import Toggle from '../foundations/Toggle.svelte'
   import NavRow from '../foundations/NavRow.svelte'
+  import type { PanelCrumb } from '../panel/model.js'
   import GlobalSettings from './GlobalSettings.svelte'
   import { shift, tokenized } from '../foundations/motion.js'
   import type { IconName } from '../foundations/icons.svelte.js'
@@ -21,7 +22,16 @@
   } from '@caelestis/shared'
   import type { AccessTokenScope, GlobalSettingsIntent, SettingsIntent, SettingsModel, SettingsServerModel } from './model.js'
 
-  let { model, onIntent }: { model: SettingsModel; onIntent?: (intent: SettingsIntent) => void } = $props()
+  let {
+    model,
+    onIntent,
+    path = $bindable([]),
+  }: {
+    model: SettingsModel
+    onIntent?: (intent: SettingsIntent) => void
+    /** The pages open below the top level. The panel's header shows the way back. */
+    path?: PanelCrumb[]
+  } = $props()
   const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = ['Painting', 'Overlay']
   const SHORTCUT_ACTIONS = SHORTCUT_IDS.map((id) => ({ id, ...SHORTCUTS[id] }))
   const shortcutActionLabel = (id: ShortcutId): string => SHORTCUTS[id].label
@@ -101,28 +111,31 @@
     about: 'About',
     diagnostics: 'Diagnostics',
   }
-  let path = $state<PageId[]>([])
   /** 1 while going deeper, -1 while coming back, so the page slide runs the right way. */
   let direction = $state(1)
-  const current = $derived(path.at(-1))
+  let depth = 0
+  $effect.pre(() => {
+    direction = path.length >= depth ? 1 : -1
+    depth = path.length
+  })
+  const current = $derived(path.at(-1)?.id as PageId | undefined)
   const serverOf = (id: PageId | undefined): SettingsServerModel | undefined =>
     id?.startsWith('server:') ? model.servers.find((server) => `server:${server.url}` === id) : undefined
-  const pageTitle = (id: PageId | undefined): string =>
-    id === undefined ? 'Settings' : id.startsWith('server:') ? (serverOf(id)?.name ?? 'Server') : TITLES[id as keyof typeof TITLES]
+  const pageTitle = (id: PageId): string =>
+    id.startsWith('server:') ? (serverOf(id)?.name ?? 'Server') : TITLES[id as keyof typeof TITLES]
 
-  // A server's page shows its token and access tokens, which load while it is open.
   const open = (id: PageId): void => {
-    direction = 1
-    path = [...path, id]
-    const server = serverOf(id)
-    if (server !== undefined) emit({ type: 'toggle-server', url: server.url, expanded: true })
+    path = [...path, { id, title: pageTitle(id) }]
   }
-  const back = (): void => {
-    const server = serverOf(current)
-    direction = -1
-    path = path.slice(0, -1)
-    if (server !== undefined) emit({ type: 'toggle-server', url: server.url, expanded: false })
-  }
+  // A server's page shows its token and access tokens, which load only while it is open.
+  let openServer: string | undefined
+  $effect(() => {
+    const url = serverOf(current)?.url
+    if (url === openServer) return
+    if (openServer !== undefined) emit({ type: 'toggle-server', url: openServer, expanded: false })
+    if (url !== undefined) emit({ type: 'toggle-server', url, expanded: true })
+    openServer = url
+  })
   // A server that disconnects takes its page with it.
   $effect(() => {
     if (current?.startsWith('server:') && serverOf(current) === undefined) path = path.slice(0, -1)
@@ -197,12 +210,6 @@
 <div class="settings">
   {#each [current] as page (page ?? 'root')}
     <div class="settings-page" in:slide|global={{ distance: '--caelestis-distance-large', dx: direction, blur: '--caelestis-blur-small' }} out:slide|global={{ distance: '--caelestis-distance-large', dx: -direction, blur: '--caelestis-blur-small' }}>
-      {#if page !== undefined}
-        <div class="page-head">
-          <Button label={`Back to ${pageTitle(path.at(-2))}`} kind="ghost" size="small" iconOnly onclick={back}><Icon name="arrowBack" /></Button>
-          <h3>{pageTitle(page)}</h3>
-        </div>
-      {/if}
       {@render pageContents(page)}
     </div>
   {/each}
@@ -374,8 +381,6 @@
   .settings { display: grid; flex: 1; min-block-size: 0; color: var(--caelestis-text); font: 400 0.875rem/1.35 var(--caelestis-font); }
   /* Outgoing and incoming pages share one grid cell, so the slide never shifts layout. */
   .settings-page { grid-area: 1 / 1; min-block-size: 0; overflow-y: auto; padding-block-end: 0.75rem; }
-  .page-head { display: flex; align-items: center; gap: 0.25rem; padding: 0.5rem var(--caelestis-content-inset, 1rem) 0.25rem calc(var(--caelestis-content-inset, 1rem) - 0.5rem); }
-  .page-head h3 { margin: 0; font: 700 1rem/1.25 var(--caelestis-font); }
   .nav-list { display: flex; flex-direction: column; padding-block: 0.5rem; }
   @media (hover: hover) { .server-head:hover { background: color-mix(in oklab, var(--caelestis-text) 6%, transparent); } }
   .server-head:focus-visible { outline: 2px solid var(--caelestis-focus); outline-offset: -2px; }
