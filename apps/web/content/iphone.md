@@ -32,7 +32,7 @@ Caelestis is being built as a Safari extension for iPhone, iPad and Mac, from th
 
 ## Android: Caelestis in Firefox for Android
 
-Install [Caelestis from Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/) in Firefox on your phone, then open Wplace and tap the moon. The listing marks the add-on as working in Firefox for Android 142 and later. It asks for storage and for access to `wplace.live`, and no other site.
+Install [Caelestis from Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/) in Firefox on your phone, then open Wplace and tap the moon. The listing marks the add-on as working in Firefox for Android 142 and later. It asks for storage and for access to `wplace.live`, and no other site. Read [whether Caelestis is safe to use](/safe/).
 
 Source: [Caelestis on Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/). Checked on 6 December 2026.
 
@@ -42,7 +42,7 @@ Wplace has overlays built in, and they need no app or add-on. Log in and open **
 
 Wplace's patch notes cover phones too. Version 1.6.1 lets you collapse the overlay paint controls into one button on mobile. Version 1.6.6 fixed pinch zoom in the overlay creator on phones and tablets. Wplace also has an Android app.
 
-Caelestis adds to this. It imports Blue Marble exports at their saved positions, and its markers keep the same size on screen as you zoom out. With a Caelestis server someone in your group runs, your alliance shares templates and sees where each painter is working.
+Caelestis adds to this. It imports Blue Marble exports at their saved positions, and its markers keep the same size on screen as you zoom out. With a Caelestis server someone in your group runs, your alliance shares templates and sees where each painter is working. See [how Wplace overlays compare](/compare/).
 
 Sources: [A guide to Wplace overlays](https://wplace.live/guides/overlays), [Wplace patch notes](https://wplace.live/patch-notes). Checked on 6 December 2026.
 

@@ -37,7 +37,7 @@ Sources: [Wplace's overlays guide](https://wplace.live/guides/overlays), [Wplace
 | Live viewports | :unknown: Not described | :yes: On a Caelestis server |
 | Progress history | :unknown: Not described | :yes: Timelapses, on a Caelestis server |
 
-Wplace's column comes from its [overlays guide](https://wplace.live/guides/overlays) and [patch notes](https://wplace.live/patch-notes), checked on 6 December 2026. "Not described" means those pages don't mention it. Caelestis's column comes from [its docs](/docs/).
+Wplace's column comes from its [overlays guide](https://wplace.live/guides/overlays) and [patch notes](https://wplace.live/patch-notes), checked on 6 December 2026. "Not described" means those pages don't mention it. Caelestis's column comes from [its docs](/docs/). For other overlays as well, see [Wplace overlays compared](/compare/).
 
 ## What Caelestis adds
 
@@ -59,7 +59,7 @@ The catch: alliance sharing needs a Caelestis server, and someone in the allianc
 
 Caelestis syncs its local templates with your Wplace personal templates, so the overlays you made in Wplace show up in its library, and its own folders, appearance and source images are kept alongside them. Your alliance's Wplace templates appear in the library too. Inside your alliance's headquarters, avatar and banner editors, Caelestis places templates on that canvas as well. See [Wplace templates and events](/docs/use-caelestis/templates/) and [alliance canvases](/docs/use-caelestis/alliance-canvases/).
 
-Like Wplace's overlays, Caelestis never paints for you: you place every pixel and press Wplace's Paint button yourself.
+Like Wplace's overlays, Caelestis never paints for you: you place every pixel and press Wplace's Paint button yourself. Read [whether Caelestis is safe to use](/safe/).
 
 ## Try it
 

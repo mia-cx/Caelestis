@@ -66,5 +66,7 @@ Sources: [Blue Marble's README](https://github.com/SwingTheVine/Wplace-BlueMarbl
 
 ## Get Caelestis
 
+Comparing other overlays too? See [Wplace overlays compared](/compare/). Wondering about your account? Read [whether Caelestis is safe to use](/safe/).
+
 1. Install it from the [Chrome Web Store](https://chromewebstore.google.com/detail/caelestis/jmbohgmekgjlfdkoffmlmmcmbibhcdfb) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/caelestis/), or install [the userscript](https://github.com/mia-cx/Caelestis/releases/latest/download/caelestis.user.js) for other browsers. On iPhone and iPad, follow [Caelestis on iPhone and iPad](/docs/start-here/iphone-and-ipad/).
 2. Follow the [install guide](/docs/start-here/install/), then move your first Blue Marble template with the steps above.

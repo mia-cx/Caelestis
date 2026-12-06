@@ -1,6 +1,6 @@
 ---
 title: Wplace overlays compared
-description: Wplace's built-in overlays beside Blue Marble, Caelestis, Mr. Wplace, Wplace Gliz and wplace.live Template Manager on 23 criteria, each checked against the tool's own pages on 6 December 2026.
+description: Wplace's built-in overlays beside Blue Marble, Caelestis, Mr. Wplace, Gliz and Template Manager on 23 criteria, checked against each tool's own pages.
 ---
 
 Wplace has overlays built in: they convert an image to the palette, mark wrong and missing pixels, show one colour at a time, count what's left, and share with your alliance. Caelestis adds markers that keep their size zoomed out, live templates, claims and drafts on an alliance server, and progress history with timelapses. Mr. Wplace packs the most extras into one store extension. Blue Marble is the best known, but since 1 December 2026 its README says nobody maintains it.
@@ -20,7 +20,7 @@ The Caelestis team wrote this page. Wplace's own overlays come first, as the bas
 | [Caelestis](#caelestis) | :yes: | :yes: | :yes: <sup>[2](#note-2)</sup> | :yes: <sup>[5](#note-5)</sup> | :yes: <sup>[6](#note-6)</sup> | :yes: <sup>[7](#note-7)</sup> |
 | [Mr. Wplace](#mr-wplace) | :yes: | :yes: | :yes: | :unknown: | :yes: <sup>[8](#note-8)</sup> | :yes: <sup>[9](#note-9)</sup> |
 | [Wplace Gliz](#wplace-gliz) | :yes: <sup>[2](#note-2)</sup> | :yes: | :yes: | :unknown: | :yes: <sup>[10](#note-10)</sup> | :unknown: |
-| [wplace.live Template Manager](#wplacelive-template-manager) | :yes: <sup>[2](#note-2)</sup> | :unknown: | :unknown: | :unknown: | :unknown: <sup>[11](#note-11)</sup> | :unknown: <sup>[11](#note-11)</sup> |
+| [Template Manager](#wplacelive-template-manager) | :yes: <sup>[2](#note-2)</sup> | :unknown: | :unknown: | :unknown: | :unknown: <sup>[11](#note-11)</sup> | :unknown: <sup>[11](#note-11)</sup> |
 
 <ol start="1">
 <li id="note-1">Wplace also has an Android app.</li>
@@ -43,7 +43,7 @@ The Caelestis team wrote this page. Wplace's own overlays come first, as the bas
 | [Caelestis](#caelestis) | :yes: | :yes: | :yes: | :yes: | :yes: | :yes: |
 | [Mr. Wplace](#mr-wplace) | :yes: | :yes: <sup>[13](#note-13)</sup> | :unknown: | :yes: <sup>[14](#note-14)</sup> | :unknown: <sup>[15](#note-15)</sup> | :unknown: |
 | [Wplace Gliz](#wplace-gliz) | :yes: | :yes: | :unknown: <sup>[16](#note-16)</sup> | :unknown: <sup>[17](#note-17)</sup> | :unknown: | :unknown: |
-| [wplace.live Template Manager](#wplacelive-template-manager) | :yes: | :unknown: | :unknown: | :yes: | :unknown: | :unknown: |
+| [Template Manager](#wplacelive-template-manager) | :yes: | :unknown: | :unknown: | :yes: | :unknown: | :unknown: |
 
 <ol start="12">
 <li id="note-12">Blue Marble’s site recommends an outside converter.</li>
@@ -61,7 +61,7 @@ The Caelestis team wrote this page. Wplace's own overlays come first, as the bas
 | [Caelestis](#caelestis) | :yes: | :yes: | :yes: | :yes: | :yes: <sup>[21](#note-21)</sup> |
 | [Mr. Wplace](#mr-wplace) | :yes: <sup>[22](#note-22)</sup> | :unknown: <sup>[23](#note-23)</sup> | :yes: | :yes: | :yes: <sup>[24](#note-24)</sup> |
 | [Wplace Gliz](#wplace-gliz) | :yes: | :unknown: | :unknown: | :yes: | :unknown: |
-| [wplace.live Template Manager](#wplacelive-template-manager) | :unknown: | :unknown: | :yes: | :unknown: | :unknown: |
+| [Template Manager](#wplacelive-template-manager) | :unknown: | :unknown: | :yes: | :unknown: | :unknown: |
 
 <ol start="18">
 <li id="note-18">A red X on wrong pixels, a grey question mark on missing ones.</li>
@@ -80,7 +80,7 @@ The Caelestis team wrote this page. Wplace's own overlays come first, as the bas
 | [Caelestis](#caelestis) | :yes: <sup>[26](#note-26)</sup> | :yes: <sup>[27](#note-27)</sup> |
 | [Mr. Wplace](#mr-wplace) | :yes: <sup>[28](#note-28)</sup> | :unknown: |
 | [Wplace Gliz](#wplace-gliz) | :yes: <sup>[29](#note-29)</sup> | :unknown: |
-| [wplace.live Template Manager](#wplacelive-template-manager) | :yes: <sup>[30](#note-30)</sup> | :unknown: |
+| [Template Manager](#wplacelive-template-manager) | :yes: <sup>[30](#note-30)</sup> | :unknown: |
 
 <ol start="25">
 <li id="note-25">Through the alliance overlay library, or as a .wplace file.</li>
@@ -98,7 +98,7 @@ The Caelestis team wrote this page. Wplace's own overlays come first, as the bas
 | [Caelestis](#caelestis) | :yes: <sup>[34](#note-34)</sup> | :yes: | :yes: <sup>[35](#note-35)</sup> | :yes: |
 | [Mr. Wplace](#mr-wplace) | :yes: <sup>[32](#note-32)</sup> | :yes: | :yes: <sup>[36](#note-36)</sup> | :unknown: |
 | [Wplace Gliz](#wplace-gliz) | :yes: <sup>[32](#note-32)</sup> | :yes: | :yes: <sup>[37](#note-37)</sup> | :unknown: |
-| [wplace.live Template Manager](#wplacelive-template-manager) | :yes: <sup>[38](#note-38)</sup> | :yes: | :yes: <sup>[39](#note-39)</sup> | :yes: |
+| [Template Manager](#wplacelive-template-manager) | :yes: <sup>[38](#note-38)</sup> | :yes: | :yes: <sup>[39](#note-39)</sup> | :yes: |
 
 <ol start="31">
 <li id="note-31">Overlay changes in v1.7.22 and v1.7.23, released after 1 November 2026.</li>

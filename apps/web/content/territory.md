@@ -1,5 +1,6 @@
 ---
 title: Territory event capture lobbies for Wplace teams
+draft: true
 description: Caelestis capture lobbies cut a team's wall into legs and count each painter down to their slot in Wplace's Territory event. You press Paint yourself.
 ---
 
@@ -74,7 +75,7 @@ For moderation, an event server records which Wplace accounts connect from which
 
 ## Why you press Paint yourself
 
-A countdown that clicked Paint at the exact slot would be an unfair edge, so Caelestis only tells you when. The [Wplace modding guide](https://github.com/mia-cx/Caelestis/blob/main/apps/docs/wplace/modding/index.md#ground-rules) also notes that a mod that paints for the player breaks Wplace's rules and gets its users flagged.
+A countdown that clicked Paint at the exact slot would be an unfair edge, so Caelestis only tells you when. The [Wplace modding guide](https://github.com/mia-cx/Caelestis/blob/main/apps/docs/wplace/modding/index.md#ground-rules) also notes that a mod that paints for the player breaks Wplace's rules and gets its users flagged. Read [whether Caelestis is safe to use](/safe/).
 
 ## Get Caelestis
 

@@ -2,7 +2,7 @@
 title: Templates
 ---
 
-Import artwork, organise it into folders, or export a copy from the template panel.
+Import artwork, organise it into folders, or export a copy from the template panel. New to templates, or coming from Wplace's own overlays? Start with [Wplace templates, built in and with Caelestis](https://caelest.is/templates/).
 
 ## Import artwork
 
