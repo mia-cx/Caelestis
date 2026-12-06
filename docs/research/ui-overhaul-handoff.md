@@ -53,7 +53,8 @@ Words are defined in [`CONTEXT.md`](../../CONTEXT.md): layout, active layout, st
 - The alliance editor's panel has the same structure, scoped to its canvas.
 
 **Settings**
-- Settings nest by category like iOS Settings. Appearance is separate, and nested too.
+- Settings nest by category like iOS Settings. The header's back link names the page it returns to, with the current title beside it.
+- Appearance is separate: one long list in its existing order (Pixels, Markers, Colours), each group collapsible. Every fine-tuning slider stays, and more tuning is coming, so presets never replace them.
 - The top level: Servers, Notifications, Other painters, Privacy and sharing, Painting, Keyboard, Accessibility, Performance, About.
   - Accessibility holds the theme, the FalseType font and Caelestis cursors. Performance holds the client fixes and the visible marker limit.
 - The dangerous switches sit two levels down, so nobody finds them by accident: **Painting › Danger zone**. Each switch lists the Pawtect flags it sets.
@@ -108,7 +109,7 @@ Build prototypes as real code on a branch (`feat/layout-editor`, or a short-live
 
 1. Finish "Prototype the panel as a stage with its own rail" with Mia: the floating panel with its own rail is on `feat/layout-editor`.
 2. Port the layout model from `prototype/edit-layout-wplace` into `apps/userscript/src`, and build edit layout against the real rail and panel.
-3. Build settings as pages, with Appearance separate.
+3. Settings as pages and Appearance as one collapsible list are built; the extension popup still has to mirror Settings.
 4. Then the visual system, which is still fog on the overhaul map.
 
 ## Other open items from the same session

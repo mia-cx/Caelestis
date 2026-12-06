@@ -1,8 +1,6 @@
 <script lang="ts">
   import MenuStyles from '../foundations/MenuStyles.svelte'
-  import { prefersReducedMotion, shift, tokenized } from '../foundations/motion.js'
-  import NavRow from '../foundations/NavRow.svelte'
-  import type { PanelCrumb } from '../panel/model.js'
+  import { prefersReducedMotion } from '../foundations/motion.js'
   import SettingRow from '../foundations/SettingRow.svelte'
   import SectionHeader from '../foundations/SectionHeader.svelte'
   import SliderRow from '../foundations/SliderRow.svelte'
@@ -20,16 +18,7 @@
     AppearanceSliderModel,
   } from './model.js'
 
-  let {
-    model,
-    onIntent,
-    path = $bindable([]),
-  }: {
-    model: AppearanceEditorModel
-    onIntent?: (intent: AppearanceEditorIntent) => void
-    /** The page open below the list, in the defaults editor. The panel's header shows the way back. */
-    path?: PanelCrumb[]
-  } = $props()
+  let { model, onIntent }: { model: AppearanceEditorModel; onIntent?: (intent: AppearanceEditorIntent) => void } = $props()
   const emit = (intent: AppearanceEditorIntent): void => onIntent?.(intent)
   const format = (slider: AppearanceSliderModel): ((value: number) => string) => {
     switch (slider.format) {
@@ -63,30 +52,6 @@
     // Without motion no transitionend follows, so the toggle itself is the settle.
     emit({ type: 'layout', settled: prefersReducedMotion() })
   }
-  /**
-   * The defaults editor nests like Settings: Pixels, Markers and Colours each open as a page with
-   * a back button. A template's compact overlay menu keeps its collapsible groups.
-   */
-  const TITLES: Record<AppearanceGroupKey, string> = { pixels: 'Pixels', markers: 'Markers', colours: 'Colours' }
-  const page = $derived((path.at(-1)?.id ?? null) as AppearanceGroupKey | null)
-  /** 1 while going deeper, -1 while coming back, so the page slide runs the right way. */
-  let direction = $state(1)
-  let depth = 0
-  $effect.pre(() => {
-    direction = path.length >= depth ? 1 : -1
-    depth = path.length
-  })
-  const open = (key: AppearanceGroupKey): void => { path = [{ id: key, title: TITLES[key] }] }
-  const slide = tokenized(shift, '--caelestis-duration-fast')
-  const pixelSummary = $derived(model.pixelPresets.find((preset) => preset.active)?.label ?? 'Custom')
-  const markerSummary = $derived(
-    [model.values.markMismatch && 'Mismatched', model.values.markSelectedColour && 'Selected'].filter(Boolean).join(' · ') || 'Off',
-  )
-  const colourSummary = $derived(
-    model.colourPresets.find((preset) => preset.active)?.label ??
-      `${model.palette.filter((colour) => colour.visible).length} of ${model.palette.length}`,
-  )
-
   /** The accordion settled — the host re-measures the menu's final natural height. */
   const groupSettled = (event: TransitionEvent): void => {
     if (event.propertyName === 'grid-template-rows') emit({ type: 'layout', settled: true })
@@ -97,7 +62,7 @@
 
 {#snippet section(key: AppearanceGroupKey, title: string, icon: IconName, body: Snippet)}
   <section>
-    <SectionHeader {title} icon={compact ? undefined : icon} expanded={expanded[key]} onToggle={compact ? () => toggleGroup(key) : undefined}>
+    <SectionHeader {title} {icon} expanded={expanded[key]} onToggle={() => toggleGroup(key)}>
       {#snippet actions()}
         {#if group(key) !== undefined}
         <label class="defaults"><Toggle label={`Use default ${key}`} compact checked={!group(key)?.owned} disabled={model.disabled || group(key)?.locked === true} onChange={(checked) => emit({ type: 'set-group-owned', group: key, owned: !checked })} /> Use defaults</label>
@@ -115,7 +80,7 @@
 {#snippet nestedSlider(key: AppearanceNumberKey, depth: number)}
   {@const slider = markerSlider(key)}
   {#if slider !== undefined}
-    <SliderRow {...slider} {compact} {depth} resettable={false} format={format(slider)} onInput={(value) => sliderInput(key, value)} onCommit={(value) => sliderCommit(key, value)} onReset={(value) => sliderCommit(key, value)} />
+    <SliderRow {...slider} {compact} {depth} resettable={!compact} format={format(slider)} onInput={(value) => sliderInput(key, value)} onCommit={(value) => sliderCommit(key, value)} onReset={(value) => sliderCommit(key, value)} />
   {/if}
 {/snippet}
 
@@ -222,50 +187,25 @@
 {/snippet}
 
 <div class:compact class="editor">
-  {#if compact}
-    {@render section('pixels', 'Pixels', 'tune', pixels)}
-    {#if model.showMarkers !== false}{@render section('markers', 'Markers', 'search', markers)}{/if}
-    {@render section('colours', 'Colours', 'palette', colours)}
-  {:else}
-    {#each [page] as shown (shown ?? 'root')}
-      <div class="page" in:slide|global={{ distance: '--caelestis-distance-large', dx: direction, blur: '--caelestis-blur-small' }} out:slide|global={{ distance: '--caelestis-distance-large', dx: -direction, blur: '--caelestis-blur-small' }}>
-        {#if shown === null}
-          <nav class="nav-list" aria-label="Appearance">
-            <NavRow label={TITLES.pixels} icon="gridView" summary={pixelSummary} onclick={() => open('pixels')} />
-            {#if model.showMarkers !== false}<NavRow label={TITLES.markers} icon="search" summary={markerSummary} onclick={() => open('markers')} />{/if}
-            <NavRow label={TITLES.colours} icon="palette" summary={colourSummary} onclick={() => open('colours')} />
-          </nav>
-        {:else}
-          {#if group(shown) !== undefined}
-            <div class="page-head">
-              <label class="defaults"><Toggle label={`Use default ${shown}`} compact checked={!group(shown)?.owned} disabled={model.disabled || group(shown)?.locked === true} onChange={(checked) => emit({ type: 'set-group-owned', group: shown, owned: !checked })} /> Use defaults</label>
-            </div>
-          {/if}
-          <fieldset disabled={groupDisabled(shown)}>
-            {@render (shown === 'pixels' ? pixels : shown === 'markers' ? markers : colours)()}
-          </fieldset>
-        {/if}
-      </div>
-    {/each}
-  {/if}
+  {@render section('pixels', 'Pixels', 'tune', pixels)}
+  {#if model.showMarkers !== false}{@render section('markers', 'Markers', 'search', markers)}{/if}
+  {@render section('colours', 'Colours', 'palette', colours)}
 </div>
 
 <style>
-  .editor { display: grid; flex: 1; min-block-size: 0; color: var(--caelestis-text); font: 400 0.875rem/1.3 var(--caelestis-font); }
-  .editor.compact { display: block; overflow-y: auto; padding: 0; font-size: 0.75rem; }
-  /* Outgoing and incoming pages share one grid cell, so the slide never shifts layout. */
-  .page { grid-area: 1 / 1; min-block-size: 0; overflow-y: auto; padding-block-end: 0.75rem; }
-  .nav-list { display: flex; flex-direction: column; padding-block: 0.5rem; }
-  .page-head { display: flex; justify-content: flex-end; padding: 0.5rem var(--caelestis-content-inset, 1rem) 0; }
+  .editor { flex: 1; min-block-size: 0; overflow-y: auto; padding-block-end: 0.75rem; color: var(--caelestis-text); font: 400 0.875rem/1.3 var(--caelestis-font); }
+  .editor.compact { padding: 0; font-size: 0.75rem; }
+  /* Group headers line up with their rows' labels. */
+  .editor:not(.compact) > section > :global(.section) { padding-inline: var(--caelestis-content-inset, 1rem); }
   .defaults { display: flex; align-items: center; gap: 0.5rem; color: var(--caelestis-muted-text); font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
   fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   fieldset:disabled { opacity: 0.7; pointer-events: none; }
-  /* Compact groups accord in and out of their header (transitions.dev 21): grid rows carry the
-     height, the inner wrapper clips and fades. Non-compact never toggles, so this is scoped. */
-  .compact .acc-panel { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--caelestis-duration-quick) var(--caelestis-ease-smooth-out); }
-  .compact .acc[data-open='true'] .acc-panel { grid-template-rows: 1fr; transition-duration: var(--caelestis-duration-fast); }
-  .compact .acc-inner { overflow: hidden; min-block-size: 0; opacity: 0; filter: blur(var(--caelestis-blur-small)); transition: opacity var(--caelestis-duration-quick) var(--caelestis-ease-smooth-out), filter var(--caelestis-duration-quick) var(--caelestis-ease-smooth-out); }
-  .compact .acc[data-open='true'] .acc-inner { opacity: 1; filter: none; transition-duration: var(--caelestis-duration-fast); }
+  /* Groups accord in and out of their header (transitions.dev 21): grid rows carry the height,
+     the inner wrapper clips and fades. */
+  .acc-panel { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--caelestis-duration-quick) var(--caelestis-ease-smooth-out); }
+  .acc[data-open='true'] .acc-panel { grid-template-rows: 1fr; transition-duration: var(--caelestis-duration-fast); }
+  .acc-inner { overflow: hidden; min-block-size: 0; opacity: 0; filter: blur(var(--caelestis-blur-small)); transition: opacity var(--caelestis-duration-quick) var(--caelestis-ease-smooth-out), filter var(--caelestis-duration-quick) var(--caelestis-ease-smooth-out); }
+  .acc[data-open='true'] .acc-inner { opacity: 1; filter: none; transition-duration: var(--caelestis-duration-fast); }
   @media (prefers-reduced-motion: reduce) {
     .acc-panel, .acc-inner { transition: none !important; }
   }
@@ -273,6 +213,14 @@
   .sliders { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); column-gap: 0.75rem; }
   .sliders :global(label) { grid-column: 1 / -1; grid-template-columns: subgrid; }
   .compact .sliders { column-gap: 0.5rem; }
+  /* Marker sliders share one label column too, so their tracks start together like the pixel
+     sliders'. Switch and colour rows span the width, their controls at the end. */
+  .editor:not(.compact) { --slider-label-column: 8.5rem; }
+  .editor:not(.compact) .sliders { grid-template-columns: var(--slider-label-column) minmax(0, 1fr); }
+  .editor:not(.compact) .marker-settings { display: grid; grid-template-columns: var(--slider-label-column) minmax(0, 1fr); column-gap: 0.75rem; }
+  .editor:not(.compact) .marker-settings :is(.nested, .nested > div) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .editor:not(.compact) .marker-settings :global(.row) { grid-column: 1 / -1; }
+  .editor:not(.compact) .marker-settings :global(label.hierarchy) { grid-column: 1 / -1; grid-template-columns: subgrid; }
   .compact .sliders, .compact .marker-settings { padding-inline: 0.25rem; }
   .disabled { opacity: 0.45; }
   .presets, .same-colour, .colour-toolbar { display: flex; align-items: center; gap: 0.25rem; }

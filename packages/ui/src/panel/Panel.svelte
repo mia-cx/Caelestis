@@ -167,18 +167,14 @@
     view === 'tree' ? (model.title ?? 'Caelestis') : view === 'settings' ? 'Settings' : 'Appearance'
 
   /**
-   * The pages open inside Settings and Appearance. The header leads back one page at a time,
-   * naming the page it goes back to rather than showing a full trail.
+   * The pages open inside Settings. The header leads back one page at a time, naming the page it
+   * goes back to rather than showing a full trail.
    */
   let settingsPath = $state<PanelCrumb[]>([])
-  let appearancePath = $state<PanelCrumb[]>([])
   $effect(() => {
-    if (model.view !== 'tree') return
-    settingsPath = []
-    appearancePath = []
+    if (model.view === 'tree') settingsPath = []
   })
-  const pathOf = (view: PanelView): readonly PanelCrumb[] =>
-    view === 'settings' ? settingsPath : view === 'appearance' ? appearancePath : []
+  const pathOf = (view: PanelView): readonly PanelCrumb[] => (view === 'settings' ? settingsPath : [])
   const currentTitle = (view: PanelView): string => pathOf(view).at(-1)?.title ?? viewTitle(view)
   const previousTitle = (view: PanelView): string => {
     const path = pathOf(view)
@@ -187,8 +183,7 @@
   const goBack = (view: PanelView): void => {
     const path = pathOf(view)
     if (path.length === 0) emit({ type: 'navigate', view: 'tree' })
-    else if (view === 'settings') settingsPath = path.slice(0, -1)
-    else appearancePath = path.slice(0, -1)
+    else settingsPath = path.slice(0, -1)
   }
 </script>
 
@@ -295,7 +290,7 @@
       <PanelDrawers model={model.drawers} onIntent={forward} />
     {/if}
   {:else if view === 'appearance' && model.appearance !== undefined}
-    <AppearanceEditor model={model.appearance} bind:path={appearancePath} onIntent={(intent) => emit({ type: 'appearance', intent })} />
+    <AppearanceEditor model={model.appearance} onIntent={(intent) => emit({ type: 'appearance', intent })} />
   {:else if view === 'settings' && model.settings !== undefined}
     <SettingsPanel model={model.settings} bind:path={settingsPath} onIntent={(intent) => emit({ type: 'settings', intent })} />
   {/if}

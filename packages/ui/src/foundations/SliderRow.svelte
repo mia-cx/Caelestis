@@ -108,7 +108,7 @@
   button:focus-visible { outline: 2px solid var(--caelestis-focus); outline-offset: 2px; }
   /* A dependent setting lines up with the one it depends on; it greys out rather than indents. */
   .hierarchy { grid-template-columns: minmax(0, 1fr) 8.5rem; padding-block: 0.5rem; }
-  .hierarchy .control { gap: 0.5rem; }
+  .hierarchy.compact .control { gap: 0.5rem; }
   .hierarchy.compact { grid-template-columns: minmax(0, 1fr) 8.5rem; padding-block: 0.25rem; }
   .hierarchy:is([data-depth='1'], [data-depth='2']) .name { font-size: 0.75rem; opacity: 0.8; }
 </style>
