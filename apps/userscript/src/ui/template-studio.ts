@@ -41,7 +41,7 @@ import { getState, setState } from '../settings.js'
 import { setTemplateDraft } from '../templates/catalog.js'
 import { presetColours } from '../templates/colour-presets.js'
 import type { DitheretteEngine } from '../templates/ditherette.js'
-import { decodeToRgba, newTemplateId } from '../templates/import.js'
+import { decodeToRgba, marbleDownload, newTemplateId } from '../templates/import.js'
 import {
   beginDraftPlacement,
   endDraftPlacement,
@@ -579,16 +579,23 @@ const loadSource = async (
       // A new image starts where the template is, as large as fits inside its current size.
       setScale(Math.min(target.width / decoded.width, target.height / decoded.height))
     } else {
-      // A new image starts at identity scale, or as large as an alliance canvas takes, centred in view.
+      // A new image starts at identity scale, or as large as an alliance canvas takes, centred in
+      // view. A Blue Marble download starts where its file name says it was on the world map.
       setScale(1)
+      const download = target.surface.kind === 'world' ? marbleDownload(sourceName) : null
       const centre = surfaceCentre()
-      if (centre !== null)
+      if (download !== null) origin = { x: download.x, y: download.y }
+      else if (centre !== null)
         origin = {
           x: Math.round(centre.x - settings.output.width / 2),
           y: Math.round(centre.y - settings.output.height / 2),
         }
       if (name === '')
-        name = sourceName.replace(/\.[^.]+$/, '').slice(0, MAX_TEMPLATE_NAME_LENGTH) || 'Image'
+        name =
+          (download?.name ?? sourceName.replace(/\.[^.]+$/, '')).slice(
+            0,
+            MAX_TEMPLATE_NAME_LENGTH,
+          ) || 'Image'
     }
     processed = null
     loadingSource = false

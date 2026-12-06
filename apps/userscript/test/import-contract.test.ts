@@ -89,4 +89,27 @@ describe('Blue Marble import contract', () => {
       await restoredEdits.removeLocalTemplate(admitted.id)
     }
   })
+
+  // Proves a Blue Marble 0.88+ export, which has no coords, lands where its tile keys put it.
+  it('places a schema 2 template from its tile keys', async () => {
+    installBitmapDecoder()
+    const { importFile } = await import('../src/templates/import.js')
+    const { schemaVersion: _, templates, ...meta } = await marbleExport()
+    const { coords: __, ...template } = templates['10, 20, 998, 5']
+    const schema2 = {
+      ...meta,
+      scriptVersion: '0.96.0',
+      schemaVersion: '2.0.0',
+      templates: {
+        '0 $Z': { ...template, enabled: true, pixels: { total: 10, colors: { '-2': 2, '1': 8 } } },
+      },
+    }
+    const [imported] = await importFile(
+      new File([JSON.stringify(schema2)], 'BlueMarble.json', { type: 'application/json' }),
+      { x: 0, y: 0 },
+    )
+
+    expect(imported).toMatchObject(stitched)
+    expect([...(imported?.indices ?? [])]).toEqual(stitchedIndices)
+  })
 })
