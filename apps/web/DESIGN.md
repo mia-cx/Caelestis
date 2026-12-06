@@ -25,6 +25,7 @@ caelest.is answers one question for a Wplace painter who already uses an overlay
 - **Settings persist.** The overlay's look, whether it shows, and the studio's planet, its settings and its place on the map are nanostores persistent atoms in localStorage (`src/lib/setting.ts`), read back over their defaults so an old or damaged value falls back field by field. While the studio shows its own look, the visitor's stays the saved one.
 - Install actions are the stores' official badges, never restyled.
 - Legal policies are single-column documents at `/legal/<policy>/`, with no client JavaScript. Once a policy has more than one version, each page lists every version.
+- Pages such as `/about/` and the comparisons are Markdown in `content/`, a Svartz vault mounted at the site's root (`svartz.config.ts`). They render in the policies' single-column layout and styles (`.page-prose`), with no client JavaScript. Tables are stair-cornered panels that grow out of the column up to the header's width, then scroll inside themselves with the first column pinned; `:yes:`, `:no:` and `:unknown:` draw pixel glyphs on FalseType's grid (`src/lib/glyphs.ts`). `content/README.md` is the writers' guide.
 
 ## Style
 
