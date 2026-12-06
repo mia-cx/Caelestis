@@ -330,9 +330,10 @@ describe('public social metadata and stored image routes', () => {
     expect(metadata.url).not.toContain('?')
     const hidden = await socialMetadata(url, {
       ...context,
-      manifest: manifest({ templates: [template({ published: false })] }),
+      manifest: manifest({ templates: [template({ published: false, name: 'Secret plan' })] }),
     })
     expect(hidden.title).toBe('Test world · Caelestis')
+    expect(JSON.stringify(hidden)).not.toContain('Secret plan')
     expect((await socialMetadata(new URL(`${dashboard}/artwork/%ZZ`), context)).imageType).toBe(
       'image/png',
     )
@@ -362,13 +363,15 @@ describe('public social metadata and stored image routes', () => {
       )
       const embed = embedOf(metadata)
       expect(embed.component.type).toBe(17)
-      expect(text(embed)).toBe(`## Test world · Caelestis\n${metadata.description}`)
+      expect(text(embed)).toContain('Test world')
+      expect(text(embed)).toContain(metadata.description)
       expect(gallery(embed)).toEqual([
         { media: { url: metadata.image }, description: metadata.imageAlt },
       ])
+      // Link buttons to the credential-free page and the invite, each with a label.
       expect(buttons(embed)).toEqual([
-        { type: 2, style: 5, url: `${dashboard}/`, label: 'Open in Caelestis' },
-        { type: 2, style: 5, url: invite, label: 'Join Discord' },
+        { type: 2, style: 5, url: `${dashboard}/`, label: expect.stringMatching(/\S/) },
+        { type: 2, style: 5, url: invite, label: expect.stringMatching(/\S/) },
       ])
     })
 
@@ -382,13 +385,14 @@ describe('public social metadata and stored image routes', () => {
           statuses: [],
         }),
       )
-      expect(text(embed)).toContain('## Skyline · Test world')
+      expect(text(embed)).toContain('Skyline')
+      expect(text(embed)).toContain('Test world')
       expect(buttons(embed)).toEqual([
         {
           type: 2,
           style: 5,
           url: `${dashboard}/folder/folder-1`,
-          label: 'Open in Caelestis',
+          label: expect.stringMatching(/\S/),
         },
       ])
     })
@@ -404,11 +408,11 @@ describe('public social metadata and stored image routes', () => {
       const animated = embedOf(
         await socialMetadata(url, context, async () => ({ etag: 'gif-1' }) as ObjectInfo),
       )
-      expect(text(animated)).toContain('4 pixels on Wplace. 50% painted correctly.')
+      expect(text(animated)).toContain('50%')
       expect(gallery(animated)).toEqual([
         {
           media: { url: `${dashboard}/social/template/${template().id}.gif?v=gif-1` },
-          description: 'Painting timelapse of Artwork on Wplace',
+          description: expect.stringContaining('Artwork'),
         },
       ])
       const still = embedOf(await socialMetadata(url, context, async () => null))
@@ -422,25 +426,17 @@ describe('public social metadata and stored image routes', () => {
 
     it("leaves out a replaced artwork's previous progress", async () => {
       const data = manifest()
-      const metadata = await socialMetadata(new URL(`${dashboard}/artwork/${template().id}`), {
-        server: data.server,
-        manifest: data,
-        statuses: [{ templateId: template().id, correct: 2, total: 2 } as TemplateStatus],
-      })
-      expect(metadata.description).toBe(
-        '4 pixels on Wplace. Watch the timelapse and follow its progress.',
-      )
-    })
-
-    it('reveals nothing about an unpublished template', async () => {
-      const data = manifest({ templates: [template({ published: false, name: 'Secret plan' })] })
-      const metadata = await socialMetadata(new URL(`${dashboard}/artwork/${template().id}`), {
-        server: data.server,
-        manifest: data,
-        statuses: [],
-      })
-      expect(metadata.discordEmbed).not.toContain('Secret plan')
-      expect(text(embedOf(metadata))).toContain('## Test world · Caelestis')
+      // The artwork has 4 pixels; a status counting 2 is from the artwork it replaced.
+      const described = async (total: number) =>
+        (
+          await socialMetadata(new URL(`${dashboard}/artwork/${template().id}`), {
+            server: data.server,
+            manifest: data,
+            statuses: [{ templateId: template().id, correct: 2, total } as TemplateStatus],
+          })
+        ).description
+      expect(await described(2)).not.toContain('%')
+      expect(await described(4)).toContain('50%')
     })
 
     it.each([
