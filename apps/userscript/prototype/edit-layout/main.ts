@@ -333,6 +333,19 @@ const compute = (layout: Layout, W: number, H: number): Computed => {
   layoutDock('tr', EDGE, EDGE + limit('br', 'r'))
   layoutDock('bl', H - EDGE - limit('tl', 'l'), H - EDGE)
   layoutDock('br', H - EDGE - limit('tr', 'r'), H - EDGE)
+  // A corner rarely fills its limit exactly. If a corner overflowed, it takes back what the other
+  // corner and the centre's one reserved button leave unused, the top corner first.
+  const regrow = (dock: DockId, lo: number, hi: number) => {
+    for (const id of layout.docks[dock].flat()) rects.delete(id)
+    rects.delete(`overflow:${dock}`)
+    layoutDock(dock, lo, hi)
+  }
+  const used = (dock: DockId) => (reach[dock]!.main > 0 ? reach[dock]!.main + GAP : 0)
+  for (const [top, bottom, centre] of [['tl', 'bl', 'l'], ['tr', 'br', 'r']] as const) {
+    const room = edge - reserve(centre)
+    if (docks[top].overflow.length > 0) regrow(top, EDGE, EDGE + room - used(bottom))
+    if (docks[bottom].overflow.length > 0) regrow(bottom, H - EDGE - (room - used(top)), H - EDGE)
+  }
   const below = (dock: DockId) => (reach[dock]!.main > 0 ? EDGE + reach[dock]!.main + GAP : EDGE)
   const above = (dock: DockId) => (reach[dock]!.main > 0 ? H - EDGE - reach[dock]!.main - GAP : H - EDGE)
   const beside = (dock: DockId) => (reach[dock]!.cross > 0 ? EDGE + reach[dock]!.cross + GAP : EDGE)
