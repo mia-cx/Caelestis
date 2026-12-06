@@ -3,7 +3,7 @@ title: "Blue Marble alternative: move your templates to Caelestis"
 description: Blue Marble is unmaintained since 1 December 2026. Caelestis is a free Wplace overlay that takes your Blue Marble templates. What carries over, and how to move.
 ---
 
-On 1 December 2026, SwingTheVine marked Blue Marble as unmaintained. Caelestis is a free, open-source Wplace overlay you can move to: an extension for Chrome and Firefox, and a userscript for other browsers. Your Blue Marble templates come with you. Download them from Blue Marble's Template Wizard, import each image into Caelestis, and type in the position from its file name.
+On 1 December 2026, SwingTheVine marked Blue Marble as unmaintained. Caelestis is a free, open-source Wplace overlay you can move to: an extension for Chrome and Firefox, and a userscript for other browsers. Your Blue Marble templates come with you. Download them from Blue Marble's Template Wizard and import each image into Caelestis. It opens where it was on the map, under its own name.
 
 Thank you, SwingTheVine, for Blue Marble. Its README invites anyone to fork the project and distribute a maintained copy, and its code is open under the Mozilla Public License 2.0. If you would rather keep Blue Marble itself, a maintained fork is the way its author suggests.
 
@@ -12,32 +12,25 @@ Thank you, SwingTheVine, for Blue Marble. Its README invites anyone to fork the 
 You need Blue Marble still enabled, and [Caelestis installed](/docs/start-here/install/) in the same browser. Both can run on Wplace at once while you move.
 
 1. In Blue Marble's main window, click the wizard button (🧙, **Template Wizard**). Click **Download all templates**. Blue Marble saves each template as a PNG at its real size, one image pixel per map pixel.
-2. Note each file's name. It starts with the template's position in Blue Marble's coordinates: tile X, tile Y, pixel X and pixel Y, then the template's name. `323-1784-809-148_Strawberry.png` sits in tile 323, 1784, at pixel 809, 148.
-3. On Wplace, open the Caelestis moon. Click the import button beside **Local**, or **Import a template** below the list, and choose one of the PNGs. It opens in the [template studio](/docs/use-caelestis/template-studio/) at 100% scale.
+2. On Wplace, open the Caelestis moon. Click the import button beside **Local**, or **Import a template** below the list, and choose one of the PNGs. It opens in the [template studio](/docs/use-caelestis/template-studio/) at 100% scale, at the position its file name records, named after the template. A file named `323-1784-809-148_Strawberry.png` opens in tile 323, 1784, at pixel 809, 148, named `Strawberry`.
 
    ![The Caelestis panel with the import button beside Local circled, and Import a template below the list.](images/blue-marble/import-template.webp)
 
-4. In **Size**, open **More options**. Under **Position**, enter the template's top-left corner in map pixels: X is tile X × 1000 + pixel X, and Y is tile Y × 1000 + pixel Y. For the strawberry, X is 323809 and Y is 1784148.
+3. In **Palette**, choose **All**. The studio starts with only the colours your Wplace account owns, and swaps any other colour for the nearest owned one.
+4. Click **Save**. The template appears under **Local**.
 
-   ![The studio's Size window with More options open, showing Position X and Y fields and a Centre in view button.](images/blue-marble/studio-position.webp)
-
-5. In **Palette**, choose **All**. The studio starts with only the colours your Wplace account owns, and swaps any other colour for the nearest owned one.
-6. Shorten the **Template name** to drop the coordinates, then click **Save**. The template appears under **Local**.
-
-Repeat steps 3 to 6 for each PNG. Once your artwork lines up on the map, you can turn Blue Marble off in your userscript manager.
+Repeat steps 2 to 4 for each PNG. Once your artwork lines up on the map, you can turn Blue Marble off in your userscript manager.
 
 ## Import Blue Marble .json files
 
-Caelestis also imports Blue Marble's older `.json` format in one step, where each template in the file has a `coords` line. Choose the file in step 3. Each template in it, up to 64 per file, lands at its saved position with its name. Caelestis moves any colour that isn't a Wplace colour to the nearest one and tells you how many pixels it moved.
-
-Blue Marble's current storage format has no `coords` line, and Caelestis doesn't read it yet. Use the PNG steps above for templates from a current Blue Marble.
+Caelestis also imports Blue Marble `.json` files in one step, in both its older format and the one it has used since version 0.88. Choose the file in step 2. Each template in it, up to 64 per file, lands at its saved position with its name. Caelestis moves any colour that isn't a Wplace colour to the nearest one and tells you how many pixels it moved.
 
 ## What carries over
 
 - **Pixels and size.** Each PNG holds the template's pixels at their size on the map.
-- **Position.** The file name holds it, and you type it into the studio once.
+- **Position.** The file name holds it, and Caelestis places the template there.
 - **Colours.** Pixels already in Wplace colours stay as they are with **Palette** on **All**. The studio's **Dither** starts on **None**, so it doesn't mix colours unless you ask.
-- **Name.** The file name becomes the template name.
+- **Name.** The part of the file name after the position becomes the template name. Blue Marble writes spaces as hyphens when it downloads, so `My Template` arrives as `My-Template`.
 
 Blue Marble's colour filter choices, which templates were enabled, and its settings stay in Blue Marble. In Caelestis, set colours per template under **Colours** in the template display menu, as [Overlay and painting](/docs/use-caelestis/overlay-and-painting/) shows.
 
