@@ -219,6 +219,27 @@ describe('template studio', () => {
     expect(origin.y).toBe(Math.round(32 - output.height / 2))
   })
 
+  // Proves a PNG from Blue Marble's "Download all templates" opens where it was on the map.
+  it('places a Blue Marble download at the position its file name records', async () => {
+    installBitmapDecoder()
+    openTemplateStudio({
+      kind: 'create',
+      destination: 'Local',
+      surface: WORLD_TEMPLATE_SURFACE,
+      save: async () => true,
+    })
+    handleTemplateStudioIntent({
+      type: 'file',
+      file: new File([await smallPng], '1231-47-183-593_My-Template.png', { type: 'image/png' }),
+    })
+    await ready()
+
+    expect(templateStudioModel()).toMatchObject({
+      name: 'My-Template',
+      origin: { x: 1_231_183, y: 47_593 },
+    })
+  })
+
   it('waits for an image still loading before it saves', async () => {
     const save = vi.fn(async () => true)
     await openOnImage({

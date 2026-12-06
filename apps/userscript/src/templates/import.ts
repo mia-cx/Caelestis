@@ -648,14 +648,15 @@ const importMarble = async (file: MarbleFile): Promise<ImportedTemplate[]> => {
       warn('skipping Marble template with oversized metadata', String(error))
       continue
     }
-    const parts = parseMarbleCoords(typeof entry.coords === 'string' ? entry.coords : '', ',')
-    if (parts === null) {
+    // Schema 1 declares `coords`; schema 2 (Blue Marble 0.88+) drops them for the tile keys alone.
+    const declared =
+      entry.coords === undefined
+        ? undefined
+        : parseMarbleCoords(typeof entry.coords === 'string' ? entry.coords : '', ',')
+    if (declared === null) {
       warn(`skipping Marble template "${key}": unreadable coords`, entry.coords)
       continue
     }
-    const [tileX, tileY, pixelX, pixelY] = parts as [number, number, number, number]
-    const originX = tileX * TILE_SIZE + pixelX
-    const originY = tileY * TILE_SIZE + pixelY
 
     // Read and validate every fixed PNG header before allocating a decoder bitmap. This makes
     // placement and aggregate-budget failures cheap even when a later piece invalidates the record.
@@ -741,6 +742,16 @@ const importMarble = async (file: MarbleFile): Promise<ImportedTemplate[]> => {
     }
     if (malformed || prepared.length === 0) continue
 
+    // Declared coords win over the tiles' extent, keeping any transparent margin before the first
+    // tile. Without them, the template starts at its top-left tile, as Blue Marble itself reads it.
+    const originX =
+      declared === undefined
+        ? Math.min(...prepared.map((piece) => piece.x))
+        : declared[0] * TILE_SIZE + declared[2]
+    const originY =
+      declared === undefined
+        ? Math.min(...prepared.map((piece) => piece.y))
+        : declared[1] * TILE_SIZE + declared[3]
     let maxX = originX
     let maxY = originY
     for (const piece of prepared) {
@@ -831,8 +842,6 @@ const importMarble = async (file: MarbleFile): Promise<ImportedTemplate[]> => {
       name,
       source: 'marble',
       sortOrder: marbleSortOrder(key, out.length),
-      // The declared coords win over the assembled extent. Including the space before the first
-      // decoded tile preserves transparent/native margins instead of shifting the fixed-size art.
       originX,
       originY,
       width,
@@ -905,8 +914,8 @@ export const importFile = async (
     if (isJson) {
       const parsed: unknown = JSON.parse(await file.text())
       if (!isRecord(parsed)) return []
-      // Tell them apart by shape rather than by extension: both ship as .json, and Marble's export
-      // has no version marker to check.
+      // Tell them apart by shape rather than by extension: both ship as .json, and only Blue
+      // Marble's export holds `templates`.
       result =
         parsed.templates !== undefined ? await importMarble(parsed) : await importWplace(parsed)
     } else {
@@ -967,6 +976,20 @@ const parseMarbleCoords = (
   if (raw.length !== 4 || raw.some((part) => !/^-?\d+$/.test(part.trim()))) return null
   const parts = raw.map((part) => Number(part.trim()))
   return validMarbleCoords(parts) ? (parts as [number, number, number, number]) : null
+}
+
+/**
+ * Where a PNG from Blue Marble's "Download all templates" belongs, from its file name:
+ * `tileX-tileY-pixelX-pixelY_Name.png`. Null for any other file name.
+ */
+export const marbleDownload = (
+  fileName: string,
+): { readonly x: number; readonly y: number; readonly name: string } | null => {
+  const match = /^(\d+-\d+-\d+-\d+)_(.*)\.png$/i.exec(fileName)
+  const coords = match?.[1] === undefined ? null : parseMarbleCoords(match[1], '-')
+  if (coords === null) return null
+  const [tileX, tileY, pixelX, pixelY] = coords
+  return { x: tileX * TILE_SIZE + pixelX, y: tileY * TILE_SIZE + pixelY, name: match?.[2] ?? '' }
 }
 
 const marbleSortOrder = (key: string, fallback: number): number => {
