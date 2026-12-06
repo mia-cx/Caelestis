@@ -101,11 +101,12 @@ export const compute = (layout: Layout, W: number, H: number, dims: Dims): Compu
   /** How far each corner reaches along its edge, and how thick its rows are. */
   const reach: Partial<Record<DockId, { main: number; cross: number }>> = {}
 
-  const layoutDock = (dock: DockId, lo: number, hi: number) => {
+  /** Lays out one dock between lo and hi along its edge, fitting at most `capacity` of that length. */
+  const layoutDock = (dock: DockId, lo: number, hi: number, capacity = hi - lo) => {
     const { axis, from, inward } = FLOW[dock]
     const span = axis === 'y' ? H : W
     const crossSpan = axis === 'y' ? W : H
-    const available = hi - lo
+    const available = Math.min(hi - lo, capacity)
     const overflow: string[] = []
     let overflowAt: Rect | null = null
     const bands: Band[] = []
@@ -176,17 +177,45 @@ export const compute = (layout: Layout, W: number, H: number, dims: Dims): Compu
     reach[dock] = { main: longest, cross: crossOffset > 0 ? crossOffset - GAP : 0 }
   }
 
-  // Corners take up to half their edge; edge centres fit between them and slide aside.
-  const half = (span: number) => (span - 2 * EDGE - GAP) / 2
-  layoutDock('tl', EDGE, EDGE + half(H))
-  layoutDock('tr', EDGE, EDGE + half(H))
-  layoutDock('bl', H - EDGE - half(H), H - EDGE)
-  layoutDock('br', H - EDGE - half(H), H - EDGE)
+  // A corner takes the length its longest row needs. Two corners on one edge only overflow when
+  // together they don't fit, and then each keeps at least half the edge. Edge centres get what's
+  // left between them and slide aside, so they overflow last of all, when no space is left.
+  const needed = (dock: DockId) =>
+    Math.max(0, ...layout.docks[dock].map((row) =>
+      row.filter((id) => dims(id, layout) !== null).reduce((sum, id, i) => sum + (i ? GAP : 0) + mainLen(id, FLOW[dock].axis), 0)))
+  // A centre dock with items always keeps room for at least its overflow button between the corners.
+  const edge = H - 2 * EDGE
+  const reserve = (centre: DockId) => (needed(centre) > 0 ? OVERFLOW_SIZE + 2 * GAP : 0)
+  const limit = (other: DockId, centre: DockId) =>
+    Math.max(
+      (edge - reserve(centre) - GAP) / 2,
+      edge - reserve(centre) - (needed(other) > 0 ? needed(other) + GAP : 0),
+    )
+  layoutDock('tl', EDGE, EDGE + limit('bl', 'l'))
+  layoutDock('tr', EDGE, EDGE + limit('br', 'r'))
+  layoutDock('bl', H - EDGE - limit('tl', 'l'), H - EDGE)
+  layoutDock('br', H - EDGE - limit('tr', 'r'), H - EDGE)
+  // A corner rarely fills its limit exactly. If a corner overflowed, it takes back what the other
+  // corner and the centre's one reserved button leave unused, the top corner first.
+  const regrow = (dock: DockId, lo: number, hi: number) => {
+    for (const id of layout.docks[dock].flat()) rects.delete(id)
+    rects.delete(`overflow:${dock}`)
+    layoutDock(dock, lo, hi)
+  }
+  const taken = (dock: DockId) => (reach[dock]!.main > 0 ? reach[dock]!.main + GAP : 0)
+  for (const [top, bottom, centre] of [['tl', 'bl', 'l'], ['tr', 'br', 'r']] as const) {
+    const room = edge - reserve(centre)
+    if (docks[top].overflow.length > 0) regrow(top, EDGE, EDGE + room - taken(bottom))
+    if (docks[bottom].overflow.length > 0) regrow(bottom, H - EDGE - (room - taken(top)), H - EDGE)
+  }
   const below = (dock: DockId) => (reach[dock]!.main > 0 ? EDGE + reach[dock]!.main + GAP : EDGE)
   const above = (dock: DockId) => (reach[dock]!.main > 0 ? H - EDGE - reach[dock]!.main - GAP : H - EDGE)
   const beside = (dock: DockId) => (reach[dock]!.cross > 0 ? EDGE + reach[dock]!.cross + GAP : EDGE)
-  layoutDock('r', below('tr'), above('br'))
-  layoutDock('l', below('tl'), above('bl'))
+  // While a corner beside it overflows, a centre dock keeps one slot: its overflow button, or its
+  // only item. The corners have first claim on the edge.
+  const crowded = (a: DockId, b: DockId) => (docks[a].overflow.length + docks[b].overflow.length > 0 ? OVERFLOW_SIZE : Infinity)
+  layoutDock('r', below('tr'), above('br'), crowded('tr', 'br'))
+  layoutDock('l', below('tl'), above('bl'), crowded('tl', 'bl'))
   layoutDock('t', beside('tl'), W - beside('tr'))
   layoutDock('b', beside('bl'), W - beside('br'))
 

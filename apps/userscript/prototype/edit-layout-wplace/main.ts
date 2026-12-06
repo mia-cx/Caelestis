@@ -3,12 +3,12 @@
 // stylesheet rules only, matched by label because Wplace re-creates them, and never reparents,
 // clicks or dispatches events to a Wplace node (docs/research/wplace-controls.md on
 // research/wplace-controls). Layouts live in this browser's localStorage. Words follow CONTEXT.md.
-import arrowDown from '@iconify-icons/pixelarticons/arrow-down'
-import arrowLeft from '@iconify-icons/pixelarticons/arrow-left'
-import arrowRight from '@iconify-icons/pixelarticons/arrow-right'
-import arrowUp from '@iconify-icons/pixelarticons/arrow-up'
 import brush from '@iconify-icons/pixelarticons/brush'
 import check from '@iconify-icons/pixelarticons/check'
+import chevronDown from '@iconify-icons/pixelarticons/chevron-down'
+import chevronLeft from '@iconify-icons/pixelarticons/chevron-left'
+import chevronRight from '@iconify-icons/pixelarticons/chevron-right'
+import chevronUp from '@iconify-icons/pixelarticons/chevron-up'
 import clock from '@iconify-icons/pixelarticons/clock'
 import colorsSwatch from '@iconify-icons/pixelarticons/colors-swatch'
 import crop from '@iconify-icons/pixelarticons/crop'
@@ -362,8 +362,9 @@ const setRect = (el: HTMLElement, rect: Rect) => {
   el.style.height = `${rect.h}px`
 }
 
-const OVERFLOW_ARROW: Record<DockId, Icon> = {
-  tl: arrowDown, tr: arrowDown, bl: arrowUp, br: arrowUp, t: arrowDown, b: arrowUp, l: arrowRight, r: arrowLeft,
+/** Overflow buttons point away from their dock's edge. */
+const OVERFLOW_CARET: Record<DockId, Icon> = {
+  tl: chevronDown, tr: chevronDown, bl: chevronUp, br: chevronUp, t: chevronDown, b: chevronUp, l: chevronRight, r: chevronLeft,
 }
 
 const handleFor = (id: string) => {
@@ -383,7 +384,7 @@ const overflowButtonFor = (dock: DockId) => {
   el = document.createElement('button')
   el.className = 'btn btn-square shadow-md clp-overflow clp-live'
   el.setAttribute('aria-label', `More in ${DOCK_NAMES[dock].toLowerCase()}`)
-  el.innerHTML = svg(OVERFLOW_ARROW[dock])
+  el.innerHTML = svg(OVERFLOW_CARET[dock])
   el.addEventListener('click', () => {
     if (draft !== null) return openOverflowChips(dock)
     openDock = openDock === dock ? null : dock
