@@ -431,22 +431,27 @@ jobs:
           "$RUNNER_TEMP/caelestis-extension.zip"
           "$RUNNER_TEMP/caelestis-extension-source.zip"
 
-  # Wrap the same verified extension in the iOS Safari app and upload it to App Store Connect, where it
-  # lands in TestFlight. Submitting a build for App Review stays a manual step there.
+  # Wrap the same verified extension in the iOS and macOS Safari apps and upload them to App Store
+  # Connect. Each build goes to TestFlight's public group once Beta App Review passes it. Submitting
+  # a build for App Review stays a manual step there.
   safari:
-    name: Upload Safari app to App Store Connect
+    name: Upload Safari apps to App Store Connect
     needs: [version, userscript]
     if: >-
       !cancelled() && needs.version.result == 'success' &&
       (needs.userscript.outputs.verified == 'true' || inputs.retry_extension_submission)
     runs-on: xcode-27
-    timeout-minutes: 30
+    # Each platform archives and uploads, and App Store Connect can take half an hour to process them.
+    timeout-minutes: 90
     environment: extension-stores
     permissions:
       contents: read
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.userscript.outputs.tag }}
+      APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -478,11 +483,10 @@ jobs:
           unzip -q caelestis-extension.zip -d "$GITHUB_WORKSPACE/apps/userscript/dist/extension"
 
       - name: Upload to App Store Connect
-        env:
-          APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: .github/scripts/safari-upload.sh "${{ github.run_number }}"
+
+      - name: Send the builds to public TestFlight
+        run: node .github/scripts/extension-stores.mjs testflight "$RUNNER_TEMP/caelestis-extension.zip" "${{ github.run_number }}"
 
   deployed-apps:
     name: Tag deployed frontend and backend

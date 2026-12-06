@@ -17,5 +17,8 @@ Settings while `enable-guide.mp4`, a looping demo of the switches to flip, float
 in picture. From iOS 26.2 it also asks Safari whether Caelestis is on, opens Settings at the extension
 itself, and once Caelestis is on, offers Wplace in Safari.
 
+Each userscript release uploads both apps to App Store Connect and sends them to Beta App Review for
+the [public TestFlight](https://testflight.apple.com/join/7fCg824A). App Store review stays manual.
+
 Apple's `safari-web-extension-packager` generated this project, and the iOS app replaced its
 template. Don't regenerate it with `--rebuild-project`, which would bring the template back.

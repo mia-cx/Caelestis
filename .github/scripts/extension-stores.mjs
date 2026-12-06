@@ -5,6 +5,7 @@
  *   node .github/scripts/extension-stores.mjs chrome <extension.zip>
  *   node .github/scripts/extension-stores.mjs edge <extension.zip>
  *   node .github/scripts/extension-stores.mjs firefox <extension.zip> <source.zip>
+ *   node .github/scripts/extension-stores.mjs testflight <extension.zip> <build-number>
  *
  * Chrome: CHROME_SERVICE_ACCOUNT_KEY, CHROME_PUBLISHER_ID, CHROME_ITEM_ID. A version the store
  * already has is skipped. A submission of an older version still in review is cancelled in favour
@@ -13,6 +14,9 @@
  * is skipped.
  * Firefox: AMO_JWT_ISSUER, AMO_JWT_SECRET. Skipped until the add-on exists on addons.mozilla.org,
  * and when it already has this version.
+ * TestFlight: APP_STORE_CONNECT_KEY, APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID. Takes each
+ * build that safari-upload.sh uploaded once App Store Connect has processed it, adds the release
+ * notes as What to Test, puts it in the group with a public link, and sends it to Beta App Review.
  *
  * Each store publishes the version once its review approves it.
  */
@@ -30,9 +34,17 @@ const POLL_MS = 5_000
 const POLL_LIMIT = 60
 const WEB_EXT = 'web-ext@10.8.0'
 const ADDON_ID = 'caelestis@mia.cx'
+/** App Store Connect's ID for the Caelestis app record. */
+const APP_STORE_APP_ID = '6842353825'
+/** The platforms safari-upload.sh uploads, as App Store Connect names them. */
+const TESTFLIGHT_PLATFORMS = ['IOS', 'MAC_OS']
+const TESTFLIGHT_NOTES_LIMIT = 4_000
+const PROCESSING_POLL_MS = 30_000
+/** Half an hour of processing, at PROCESSING_POLL_MS. */
+const PROCESSING_POLL_LIMIT = 60
 
 const notice = (message) => console.log(`::notice::${message}`)
-const wait = () => new Promise((resolve) => setTimeout(resolve, POLL_MS))
+const wait = (ms = POLL_MS) => new Promise((resolve) => setTimeout(resolve, ms))
 const seconds = () => Math.floor(Date.now() / 1000)
 const jwtPart = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
 
@@ -52,6 +64,25 @@ const request = async (url, init) => {
   const text = await response.text()
   if (!response.ok) throw new Error(`${init.method} ${url} failed with ${response.status}: ${text}`)
   return { response, body: text === '' ? {} : JSON.parse(text) }
+}
+
+/** The version's changelog bullets as plain text, fitted to a store's limit. */
+const storeNotes = (version, limit) => {
+  const changelog = readFileSync(
+    new URL('../../apps/userscript/CHANGELOG.md', import.meta.url),
+    'utf8',
+  )
+  return fitReleaseNotes(
+    releaseNotesFor(changelog, version)
+      .split('\n')
+      .filter((line) => !line.startsWith('#'))
+      .map((line) => line.replace(/^- [0-9a-f]{7,}: /, '- '))
+      .join('\n')
+      .trim(),
+    limit,
+    // biome-ignore lint/suspicious/noUndeclaredEnvVars: This script runs directly in GitHub Actions, outside Turbo.
+    `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/tag/userscript-v${version}`,
+  )
 }
 
 const chrome = async (zip) => {
@@ -221,21 +252,7 @@ const firefox = async (zip, source) => {
   const work = mkdtempSync(join(tmpdir(), 'caelestis-amo-'))
   const extension = join(work, 'extension')
   execFileSync('unzip', ['-q', zip, '-d', extension])
-  const changelog = readFileSync(
-    new URL('../../apps/userscript/CHANGELOG.md', import.meta.url),
-    'utf8',
-  )
-  const notes = fitReleaseNotes(
-    releaseNotesFor(changelog, version)
-      .split('\n')
-      .filter((line) => !line.startsWith('#'))
-      .map((line) => line.replace(/^- [0-9a-f]{7,}: /, '- '))
-      .join('\n')
-      .trim(),
-    AMO_RELEASE_NOTES_LIMIT,
-    // biome-ignore lint/suspicious/noUndeclaredEnvVars: This script runs directly in GitHub Actions, outside Turbo.
-    `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/tag/userscript-v${version}`,
-  )
+  const notes = storeNotes(version, AMO_RELEASE_NOTES_LIMIT)
   const metadata = join(work, 'amo.json')
   writeFileSync(
     metadata,
@@ -280,10 +297,82 @@ const firefox = async (zip, source) => {
   throw new Error(`web-ext sign exited with ${signed.status ?? signed.signal}`)
 }
 
-const stores = { chrome, edge, firefox }
+const testflight = async (zip, build) => {
+  const found = credentials('App Store Connect', [
+    'APP_STORE_CONNECT_KEY',
+    'APP_STORE_CONNECT_KEY_ID',
+    'APP_STORE_CONNECT_ISSUER_ID',
+  ])
+  if (found === null) return
+  const [key, keyId, issuer] = found
+  const version = manifestVersion(zip)
+  const api = (method, path, data) => {
+    const unsigned = `${jwtPart({ alg: 'ES256', kid: keyId, typ: 'JWT' })}.${jwtPart({
+      iss: issuer,
+      aud: 'appstoreconnect-v1',
+      iat: seconds(),
+      exp: seconds() + 600,
+    })}`
+    const signature = createSign('SHA256')
+      .update(unsigned)
+      .sign({ key, dsaEncoding: 'ieee-p1363' }, 'base64url')
+    return request(`https://api.appstoreconnect.apple.com/v1/${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${unsigned}.${signature}`,
+        'Content-Type': 'application/json',
+      },
+      body: data === undefined ? undefined : JSON.stringify({ data }),
+    })
+  }
+
+  // The group with a public link, which anyone can join.
+  const { body: groups } = await api(
+    'GET',
+    `betaGroups?filter[app]=${APP_STORE_APP_ID}&filter[publicLinkEnabled]=true`,
+  )
+  const group = groups.data[0]
+  if (group === undefined) throw new Error('TestFlight has no group with a public link')
+  const whatsNew = storeNotes(version, TESTFLIGHT_NOTES_LIMIT)
+
+  for (const platform of TESTFLIGHT_PLATFORMS) {
+    const name = `${platform} ${version} (${build})`
+    // App Store Connect processes an upload for several minutes before TestFlight can use it.
+    let id
+    for (let attempt = 1; id === undefined; attempt++) {
+      const { body } = await api(
+        'GET',
+        `builds?filter[app]=${APP_STORE_APP_ID}&filter[version]=${build}&filter[preReleaseVersion.version]=${version}&filter[preReleaseVersion.platform]=${platform}`,
+      )
+      const state = body.data[0]?.attributes.processingState
+      if (state === 'VALID') id = body.data[0].id
+      else if (state !== undefined && state !== 'PROCESSING')
+        throw new Error(`App Store Connect marked ${name} ${state}`)
+      else if (attempt === PROCESSING_POLL_LIMIT)
+        throw new Error(`App Store Connect is still processing ${name}`)
+      else await wait(PROCESSING_POLL_MS)
+    }
+    const buildRef = { data: { type: 'builds', id } }
+
+    await api('POST', 'betaBuildLocalizations', {
+      type: 'betaBuildLocalizations',
+      attributes: { locale: 'en-US', whatsNew },
+      relationships: { build: buildRef },
+    })
+    await api('POST', `betaGroups/${group.id}/relationships/builds`, [buildRef.data])
+    await api('POST', 'betaAppReviewSubmissions', {
+      type: 'betaAppReviewSubmissions',
+      relationships: { build: buildRef },
+    })
+  }
+}
+
+const stores = { chrome, edge, firefox, testflight }
 const [store, ...files] = process.argv.slice(2)
 const submit = stores[store]
 if (submit === undefined || files.length === 0) {
-  throw new Error('Usage: extension-stores.mjs chrome|edge <zip> | firefox <zip> <source.zip>')
+  throw new Error(
+    'Usage: extension-stores.mjs chrome|edge <zip> | firefox <zip> <source.zip> | testflight <zip> <build-number>',
+  )
 }
 await submit(...files)
