@@ -242,11 +242,12 @@ const compute = (layout: Layout, W: number, H: number): Computed => {
   /** How far each corner reaches along its edge, and how thick its rows are. */
   const reach: Partial<Record<DockId, { main: number; cross: number }>> = {}
 
-  const layoutDock = (dock: DockId, lo: number, hi: number) => {
+  /** Lays out one dock between lo and hi along its edge, fitting at most `capacity` of that length. */
+  const layoutDock = (dock: DockId, lo: number, hi: number, capacity = hi - lo) => {
     const { axis, from, inward } = FLOW[dock]
     const span = axis === 'y' ? H : W
     const crossSpan = axis === 'y' ? W : H
-    const available = hi - lo
+    const available = Math.min(hi - lo, capacity)
     const overflow: string[] = []
     let overflowAt: Rect | null = null
     const bands: Band[] = []
@@ -349,8 +350,11 @@ const compute = (layout: Layout, W: number, H: number): Computed => {
   const below = (dock: DockId) => (reach[dock]!.main > 0 ? EDGE + reach[dock]!.main + GAP : EDGE)
   const above = (dock: DockId) => (reach[dock]!.main > 0 ? H - EDGE - reach[dock]!.main - GAP : H - EDGE)
   const beside = (dock: DockId) => (reach[dock]!.cross > 0 ? EDGE + reach[dock]!.cross + GAP : EDGE)
-  layoutDock('r', below('tr'), above('br'))
-  layoutDock('l', below('tl'), above('bl'))
+  // While a corner beside it overflows, a centre dock keeps one slot: its overflow button, or its
+  // only item. The corners have first claim on the edge.
+  const crowded = (a: DockId, b: DockId) => (docks[a].overflow.length + docks[b].overflow.length > 0 ? OVERFLOW_SIZE : Infinity)
+  layoutDock('r', below('tr'), above('br'), crowded('tr', 'br'))
+  layoutDock('l', below('tl'), above('bl'), crowded('tl', 'bl'))
   layoutDock('t', beside('tl'), W - beside('tr'))
   layoutDock('b', beside('bl'), W - beside('br'))
 
