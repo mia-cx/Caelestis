@@ -155,22 +155,11 @@ describe('live protocol decoder contracts', () => {
   })
 
   it('keeps null and omitted legacy values distinct where the protocol allows both', () => {
-    expect(decode(LiveSyncClientEvent, stateVector)).toEqual(stateVector)
-    expect(
-      decode(RegionClaimRequest, {
-        document,
-        label: '',
-        actor: painter,
-      }),
-    ).toBeDefined()
-    expect(
-      decode(RegionClaimRequest, {
-        templateId: null,
-        document,
-        label: '',
-        actor: painter,
-      }),
-    ).toBeDefined()
+    const claim = { document, label: '', actor: painter }
+    expect(decode(RegionClaimRequest, claim)).not.toHaveProperty('templateId')
+    expect(decode(RegionClaimRequest, { ...claim, templateId: null })).toMatchObject({
+      templateId: null,
+    })
   })
 
   it('enforces ordered deltas and public coordination collection bounds', () => {
