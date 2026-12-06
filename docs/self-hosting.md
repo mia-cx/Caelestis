@@ -1,12 +1,12 @@
 # Self-hosting Caelestis
 
-Separate containers serve the backend and SvelteKit frontend. Choose Node or Bun for the backend; the frontend uses Node.
+Separate Node containers serve the backend and SvelteKit frontend.
 The frontend forwards backend HTTP and WebSocket requests.
 It supports these independent adapter choices:
 
 | Data | Cloudflare | Self-hosted |
 | --- | --- | --- |
-| Relational records | D1 | SQLite, PostgreSQL including CNPG, or MariaDB 11.8 |
+| Relational records | D1 | SQLite, or PostgreSQL including CNPG |
 | Blobs and social images | R2 | Filesystem or S3-compatible storage |
 | Live state, counters, and jobs | Durable Objects | Persistent coordinator tables in the selected database |
 
@@ -20,22 +20,13 @@ Use a local filesystem or block-backed persistent volume with working POSIX lock
 The chart rejects multiple replicas and uses `Recreate` updates. Horizontal application scaling requires a future coordination adapter.
 Durable jobs already claim a fenced, renewable lease in `runtime_alarms` before they run, so processes that later share one database run each job once. A crashed owner's claim expires after 30 seconds.
 
-## Choose Node or Bun
+## Images
 
-Each server release publishes matching backend variants for `linux/amd64` and `linux/arm64`:
-
-| Backend tags | Runtime | Use |
-| --- | --- | --- |
-| `latest`, `1`, `1.2`, `1.2.3` | Bun 1.4.2 | Default |
-| `latest-bun`, `1-bun`, `1.2-bun`, `1.2.3-bun` | Bun 1.4.2 | Explicit Bun |
-| `latest-node`, `1-node`, `1.2-node`, `1.2.3-node` | Node 24.22.3 | Explicit Node |
-
-The frontend publishes `latest`, major, minor, and patch tags for its own version.
+Each server release publishes backend and frontend images for `linux/amd64` and `linux/arm64`. Both run Node 24.22.3.
+Each app publishes `latest`, major, minor, and patch tags for its own version, such as `latest`, `1`, `1.2`, and `1.2.3`.
 Patch tags stay immutable. Latest, major, and minor aliases move only when that app receives a release.
-Each server release also has a paired tag, for example `backend-1.2.3-frontend-4.5.6`.
-The paired backend tag uses Bun. Its `-bun` and `-node` forms select either runtime explicitly.
-The frontend uses the unsuffixed paired tag.
-Release `versions.json` and image labels record runtime versions; the Dockerfile pins their source images by digest.
+Each server release also has a paired tag for both images, for example `backend-1.2.3-frontend-4.5.6`.
+Release `versions.json` and image labels record the Node version; the Dockerfile pins the base image by digest.
 
 Each release publishes the same tested tags to both registries:
 
@@ -44,18 +35,13 @@ Each release publishes the same tested tags to both registries:
 | Docker Hub | `docker.io/miacx/caelestis-backend` | `docker.io/miacx/caelestis-frontend` |
 | GHCR | `ghcr.io/mia-cx/caelestis-backend` | `ghcr.io/mia-cx/caelestis-frontend` |
 
-Bun uses native HTTP, WebSockets, and SQLite statements behind the portable adapters.
-Routes, authentication, claims, coordination, migrations, and transaction rules have one shared implementation.
-PostgreSQL, MariaDB, and S3 use the existing drivers under Bun. Bun.SQL does not preserve our JSON/numeric contracts,
-and Bun's S3 API lacks the conditional writes and custom metadata required by the object-storage contract.
-Filesystem atomic writes and the social renderer use Bun's implementations of the existing filesystem and worker APIs.
 Cloudflare Workers remain a separate deployment target. Miniflare is development and test tooling.
 On Cloudflare, the backend Worker refreshes share GIFs itself. A daily cron queues each published template,
 and its Queue consumer renders one per invocation. Create the queue named in
 `apps/backend/wrangler.self-hosted.example.toml` before the first deploy. Renders need up to five minutes of CPU,
 so this requires the Workers Paid plan.
 
-Compose runs the `latest` Bun backend by default. To pin a server release instead, set these references in `.env`:
+Compose runs the `latest` images by default. To pin a server release instead, set these references in `.env`:
 
 ```dotenv
 CAELESTIS_BACKEND_IMAGE=miacx/caelestis-backend:backend-1.2.3-frontend-4.5.6
@@ -63,26 +49,10 @@ CAELESTIS_FRONTEND_IMAGE=miacx/caelestis-frontend:backend-1.2.3-frontend-4.5.6
 ```
 
 Run `docker compose pull`, then `docker compose up -d --wait` with your usual stack files.
-For a local Bun build, use `docker build --target backend-bun -t miacx/caelestis-backend:local .`
-and set `CAELESTIS_BACKEND_IMAGE` to that tag. The `backend` Docker target builds Node.
-The Bun image aliases `node` to Bun, so existing migration, health-check, and S3 initialization commands use the selected runtime.
 
-Published Helm charts pin the default Bun backend and Node frontend digests. To select Node, override
-`image.digest` with the release's `backend-node-image.txt` digest. To select by tag instead, clear that digest:
-
-```sh
-helm upgrade --install caelestis oci://ghcr.io/mia-cx/caelestis/charts/caelestis \
-  --version YOUR_CHART_VERSION -f your-values.yaml \
-  --set-string image.tag=YOUR_IMAGE_TAG-node --set-string image.digest= \
-  --wait --timeout 10m
-```
-
-The chart defaults to Docker Hub. To use GHCR, override `image.repository` and `frontend.image.repository`.
-Also set their matching digests from the release's `backend-ghcr-image.txt` and `frontend-ghcr-image.txt` files.
-Keep the chart's matching frontend image. The database, object storage, and existing secrets are shared across runtimes.
-Switching runtimes at the same app version requires a backend restart and WebSocket reconnect, with no data conversion.
-Select the matching unsuffixed or `-bun` image to switch back. For an app-version downgrade, follow the backup/restore procedure below.
-The Bun backend requires the separate Node frontend; the optional combined `FRONTEND_HANDLER` mode is Node-only.
+Published Helm charts pin both image digests from Docker Hub. To use GHCR, override `image.repository` and
+`frontend.image.repository`, and set their matching digests from the release's `backend-ghcr-image.txt` and
+`frontend-ghcr-image.txt` files.
 
 ## Run with Docker
 
@@ -168,10 +138,8 @@ Run these commands from the repository root. Set the required passwords in `.env
 | --- | --- | --- |
 | SQLite + filesystem | `-f compose.yaml` | None |
 | PostgreSQL + filesystem | `-f compose.yaml -f deploy/compose/postgres.yaml` | `POSTGRES_PASSWORD` |
-| MariaDB + filesystem | `-f compose.yaml -f deploy/compose/mariadb.yaml` | `MARIADB_PASSWORD` |
 | SQLite + local S3 | `-f compose.yaml -f deploy/compose/s3.yaml` | `MINIO_ROOT_PASSWORD` |
 | PostgreSQL + local S3 | `-f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml` | Both passwords |
-| MariaDB + local S3 | `-f compose.yaml -f deploy/compose/mariadb.yaml -f deploy/compose/s3.yaml` | Both passwords |
 | Existing CNPG + filesystem | `-f compose.yaml -f deploy/compose/cnpg.yaml` | `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PG_TLS_CA_FILE` |
 
 Append `up -d --wait` to start. Use the same `-f` options for subsequent commands, including `down`.
@@ -244,14 +212,14 @@ The URL changes when the tunnel restarts. Repeat steps 2 and 3 after that happen
 Run `docker compose stop cloudflared` to close public access while keeping the stack available at localhost.
 Run `docker compose down` to stop the stack and preserve its data.
 
-To validate all six database/storage combinations with disposable Docker stacks:
+To validate all four database/storage combinations with disposable Docker stacks:
 
 ```sh
 CAELESTIS_TEST_EXTENDED=true node scripts/test-portable-image.mjs miacx/caelestis-backend:local miacx/caelestis-frontend:local
 ```
 
 These checks use separate project names and volumes. They cover acceptance, ownership, crash recovery, migrations,
-and PostgreSQL/MariaDB connection-loss recovery. They leave the manual test stack running.
+and PostgreSQL connection-loss recovery. They leave the manual test stack running.
 
 To include a real native `.wplace` import in every combination, set `CAELESTIS_TEST_WPLACE` to its local path:
 
@@ -269,9 +237,6 @@ A cluster-only `.svc` hostname usually cannot resolve outside Kubernetes. Use a 
 `PG_TLS_CA_FILE` names a local certificate file mounted read-only into the backend; the example keeps hostname verification enabled.
 For an application running inside the cluster, use the CNPG Helm example instead.
 
-MariaDB uses one InnoDB session with a database-scoped ownership lock. It fails closed if that session disconnects.
-Use a direct connection to one writable primary. MySQL and PlanetScale are separate adapters and are not implied by MariaDB support.
-
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -281,10 +246,7 @@ Use a direct connection to one writable primary. MySQL and PlanetScale are separ
 | `ORIGIN` | request origin | Public frontend origin, for example `https://caelestis.example.com` |
 | `DATA_DIRECTORY` | `/data` in the image; `./data` from source | Persistent local directory |
 | `OBJECT_DIRECTORY` | `$DATA_DIRECTORY/objects`; `/objects` in Compose | Shared filesystem object directory, mounted into both containers |
-| `DB_ADAPTER` | `sqlite` | `sqlite`, `postgres`, or `mariadb` |
-| `MARIADB_HOST`, `MARIADB_PORT`, `MARIADB_DATABASE`, `MARIADB_USER`, `MARIADB_PASSWORD` | unset; port `3306` | MariaDB application connection |
-| `MARIADB_TLS_MODE` | `verify-full` | `verify-full`, `require`, or `disable`; disable only for a private local connection |
-| `MARIADB_TLS_CA_FILE`, `MARIADB_TLS_CERT_FILE`, `MARIADB_TLS_KEY_FILE` | unset | Optional CA and client certificate files |
+| `DB_ADAPTER` | `sqlite` | `sqlite` or `postgres` |
 | `SQLITE_FILE` | `$DATA_DIRECTORY/caelestis.sqlite` | Database file; keep its WAL and owner files beside it |
 | `DATABASE_URL` | unset | PostgreSQL URL without SSL query parameters |
 | `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` | Driver defaults | Alternative PostgreSQL connection fields |
@@ -369,8 +331,8 @@ Back up and migrate `sources/` with the rest of the blob store. Losing it leaves
 
 ## Kubernetes and CNPG
 
-Start from [`deploy/helm/cnpg-s3.example.yaml`](../deploy/helm/cnpg-s3.example.yaml).
-For MariaDB, use [`deploy/helm/mariadb-s3.example.yaml`](../deploy/helm/mariadb-s3.example.yaml), with its primary hostname, port, application Secret, and CA.
+The chart runs on PostgreSQL and S3-compatible object storage. Start from
+[`deploy/helm/cnpg-s3.example.yaml`](../deploy/helm/cnpg-s3.example.yaml).
 Set `database.host` to your CNPG cluster's `-rw` service.
 Set `database.existingSecret` to its application secret with `username`, `password`, and `dbname` keys.
 Use the application database owner, which needs permission to create and migrate tables. Do not use the PostgreSQL superuser.
@@ -386,8 +348,7 @@ Create `server.existingSecret` with different `ADMIN_TOKEN` and `CAELESTIS_READ_
 Create `storage.s3.existingSecret` with the standard AWS credential variable names.
 Secret contents belong in Kubernetes Secrets or your external secret manager, outside Helm values.
 The chart also supports `extraEnv` entries with `secretKeyRef` for other credentials.
-For filesystem storage or SQLite, leave persistence enabled and configure your storage class or existing claim.
-For PostgreSQL plus S3, `/data` holds nothing persistent, so persistence may be disabled.
+`/data` is an `emptyDir` that caches rendered images and map tiles; PostgreSQL and S3 hold all persistent state.
 
 ```sh
 helm upgrade --install caelestis deploy/helm/caelestis \
@@ -395,8 +356,8 @@ helm upgrade --install caelestis deploy/helm/caelestis \
   --set image.tag=YOUR_IMAGE_TAG,frontend.image.tag=YOUR_IMAGE_TAG --wait --timeout 10m
 ```
 
-The chart creates a pod containing separate backend and frontend images, a Service, optional Ingress, and optional PVC.
-It does not provision a database or S3. The frontend mounts only the PVC's object directory.
+The chart creates a pod containing separate backend and frontend images, a Service, and optional Ingress.
+It does not provision a database or S3.
 Ingress TLS uses an existing TLS Secret. Add ingress-controller annotations for your WebSocket timeout policy.
 Set `server.origin` to the public HTTPS origin in your Helm values.
 Service-account token mounting is disabled. If you use workload identity, adapt the chart's pod configuration to that provider.
@@ -404,9 +365,8 @@ Service-account token mounting is disabled. If you use workload identity, adapt 
 ## Migrations, upgrades, and rollback
 
 Startup acquires ownership before applying migrations or accepting traffic.
-SQLite uses the existing D1 migration sequence. PostgreSQL and MariaDB have equivalent baselines and ordered migrations.
+SQLite uses the existing D1 migration sequence. PostgreSQL has an equivalent baseline and ordered migrations.
 All adapters record migration checksums and reject modified migration files.
-MariaDB DDL commits implicitly. Its migration journal detects incomplete migrations and refuses to start until the pre-migration backup is restored.
 Coordinator format 1 includes durable JSON state, scheduled wakeups, counters, and retry/idempotency records.
 Counter acceptance and flush acknowledgements retain the existing retry semantics.
 Backfills, alarm verification, tile mirroring, garbage collection, and daily social rendering resume from durable wakeups.
@@ -434,10 +394,10 @@ docker run --rm --env-file .env -v caelestis-data:/data IMAGE \
 
 Migrations have no automatic down direction. An older binary may not understand a newer schema.
 Rollback requires restoring the pre-upgrade database and matching object backup, then starting the previous pinned image.
-A Helm rollback alone does not reverse database changes. PVCs carry Helm's keep policy and survive uninstall.
+A Helm rollback alone does not reverse database changes.
 Stop the application before copying SQLite and filesystem data. For PostgreSQL/S3, back up both while writes are stopped.
 Include coordinator tables and tokens when backing up PostgreSQL. A CNPG database backup alone does not include application objects.
-To move a server between Cloudflare, Node, Bun, databases, or object stores, use a
+To move a server between Cloudflare, Docker, Kubernetes, databases, or object stores, use a
 [server archive](server-archives.md). It works without access to the source provider afterwards.
 
 ## Versions and development checks
@@ -448,7 +408,7 @@ Latest, major, and minor aliases move when the corresponding app version changes
 Its Helm version is `1.2.3+frontend.4.5.6`, stored at `oci://ghcr.io/mia-cx/caelestis/charts/caelestis`.
 OCI represents the chart version's `+` as `_`. Pass the original version to Helm.
 Published charts pin both image digests. Pin chart versions when upgrading.
-Server GitHub Releases contain the chart, registry-specific Node/Bun backend and frontend digests, runtime and app versions,
+Server GitHub Releases contain the chart, registry-specific backend and frontend digests, runtime and app versions,
 migration checksums, image configurations, SBOMs, commit, and `SHA256SUMS`.
 The `*-dockerhub-image.txt` and `*-ghcr-image.txt` assets contain immutable references for each registry.
 The legacy `*-image.txt` assets continue to identify the Docker Hub images.
@@ -474,9 +434,7 @@ node apps/frontend/node/main.mjs
 node scripts/test-portable-image.mjs miacx/caelestis-backend:local miacx/caelestis-frontend:local
 ```
 
-For Bun, build the same sources and run `bun apps/backend/dist/node/main.js` instead.
-Use the Bun version pinned in the Dockerfile. `pnpm --filter @caelestis/backend start:node` and `start:bun`
-provide equivalent startup commands from the backend package.
+`pnpm --filter @caelestis/backend start:node` provides the same backend startup command from the backend package.
 
 See [stack testing](stack-testing.md) for the CI matrix, isolated CNPG tests, upgrade checks, and one-time account setup.
 

@@ -37,11 +37,11 @@ The user's later policy replaces the issue's coverage thresholds with diagnostic
 | Local folder → upload → backend → manifest → userscript | `transplant.integration.test.ts` sends real requests to the built backend. Indexed pixels survive PNG upload and manifest admission. Source removal follows successful admission. |
 | Browser import → stored pixels | `import-contract.test.ts` imports a saved Blue Marble document, independently reads its centre pixels, and restores the exact persisted palette indices. |
 | HTTP template → SQLite → manifest | `sqlite-http.test.ts` migrates a temporary database and verifies upload, publication, and conditional manifest reads. |
-| Persistence adapters | Memory, SQLite, and real D1 run one shared node/template scenario. PostgreSQL/MariaDB run shared relational contracts under Node and Bun. Filesystem, R2, and S3 share object-store contracts. |
+| Persistence adapters | Memory, SQLite, and real D1 run one shared node/template scenario. PostgreSQL runs the shared relational contracts. Filesystem, R2, and S3 share object-store contracts. |
 | Authentication → client state | Frontend session tests connect the real frontend API/state to the real backend. Userscript probes reject replaced credentials and stale replies. |
 | Pixels → counts → clients | Real encoded tiles produce persisted classification counts and mismatch masks. The browser runs the actual generated worker through `scanInWorker`, including transfer, cached scans, and forgetting. |
 | Producer → wire decoder | Shared multipart paint, tile uploads, live frames, snapshots, and wire schemas agree on valid messages and reject malformed boundaries. |
-| Host → live connection | Separate Node/Bun tests open real listeners, revoke authenticated presence connections, deliver live events, and close sockets during shutdown. |
+| Host → live connection | Node tests open real listeners, revoke authenticated presence connections, deliver live events, and close sockets during shutdown. |
 
 Cross-server transfer refusals preserve source data. Work-item tests retain authoritative state after
 stale revisions. Coordinator tests retain pending accounting through flush failure and avoid duplicate credit.

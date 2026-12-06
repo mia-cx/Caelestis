@@ -10,7 +10,6 @@ Choose a database and object store before starting the stack. Start with `compos
 | --- | --- | --- |
 | SQLite | `compose.yaml` | Base + `deploy/compose/s3.yaml` |
 | PostgreSQL | Base + `deploy/compose/postgres.yaml` | Base + PostgreSQL + S3 files |
-| MariaDB | Base + `deploy/compose/mariadb.yaml` | Base + MariaDB + S3 files |
 | Existing CNPG | Base + `deploy/compose/cnpg.yaml` | Base + CNPG + S3 files |
 
 For an external S3 provider, configure the bucket in `.env` instead of adding the RustFS file.
@@ -20,7 +19,6 @@ For an external S3 provider, configure the bucket in `.env` instead of adding th
 Clone the repository and configure the common environment values as shown in [Run with Docker](Run-with-Docker#1-download-caelestis). Choose the guide for your database or object store.
 
 - [PostgreSQL](Docker-Compose-with-PostgreSQL)
-- [MariaDB](Docker-Compose-with-MariaDB)
 - [Existing CNPG](Docker-Compose-with-CNPG)
 - [Local or external S3](S3-object-storage)
 

@@ -4,7 +4,7 @@ title: S3 object storage
 
 Store template artwork, tile history and social images in a local or external S3-compatible bucket.
 
-You can combine S3 with SQLite, PostgreSQL, MariaDB, or CNPG. Choose the store before importing data. Changing the adapter does not copy existing objects.
+You can combine S3 with SQLite, PostgreSQL, or CNPG. Choose the store before importing data. Changing the adapter does not copy existing objects.
 
 ## Local RustFS
 

@@ -27,7 +27,7 @@ You can use it on your own without a server. A server lets a group share templat
 
 The backend stores shared artwork and progress. The frontend serves the dashboard. You can run both with [Docker](Run-with-Docker) or on [Cloudflare](Deploy-on-Cloudflare).
 
-[Self-hosting](Self-hosting) compares the deployment options. The Docker guides cover SQLite, PostgreSQL, MariaDB, CNPG, and S3 storage separately.
+[Self-hosting](Self-hosting) compares the deployment options. The Docker guides cover SQLite, PostgreSQL, CNPG, and S3 storage separately.
 
 ## Project links
 
