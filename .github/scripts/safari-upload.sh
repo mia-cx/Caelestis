@@ -31,9 +31,15 @@ signing=(
   -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
 )
 
-# usage: upload <platform> <altool type> <exported package>
+# usage: upload <platform> <App Store Connect platform> <altool type> <exported package>
 upload() {
-  local platform="$1" type="$2" package="$3"
+  local platform="$1" store_platform="$2" type="$3" package="$4"
+
+  # A rerun after the other platform failed finds this build already uploaded, and moves on.
+  if node .github/scripts/app-store-connect.mjs uploaded "$store_platform" "$version" "$build"; then
+    echo "App Store Connect already has $platform $version ($build)."
+    return
+  fi
 
   xcodebuild archive \
     -project apps/safari/Caelestis/Caelestis.xcodeproj \
@@ -51,18 +57,15 @@ upload() {
     -exportPath "$work/$type" \
     "${signing[@]}"
 
-  # A rerun after the other platform failed finds this build already uploaded, and moves on.
-  if ! xcrun altool --upload-package "$work/$type/$package" \
+  xcrun altool --upload-package "$work/$type/$package" \
     --type "$type" \
     --apple-id "$APP_STORE_APP_ID" \
     --bundle-id cx.mia.caelestis \
     --bundle-version "$build" \
     --bundle-short-version-string "$version" \
     --apiKey "$APP_STORE_CONNECT_KEY_ID" \
-    --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" 2>&1 | tee "$work/$type.log"; then
-    grep -q 'ITMS-4238' "$work/$type.log"
-  fi
+    --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
 }
 
-upload iOS ios Caelestis.ipa
-upload macOS macos Caelestis.pkg
+upload iOS IOS ios Caelestis.ipa
+upload macOS MAC_OS macos Caelestis.pkg

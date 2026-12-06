@@ -25,6 +25,7 @@ import { createSign } from 'node:crypto'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { APP_STORE_APP_ID, appStoreConnect, buildQuery } from './app-store-connect.mjs'
 import { fitReleaseNotes, releaseNotesFor } from './release-notes.mjs'
 
 const AMO_RELEASE_NOTES_LIMIT = 3_000
@@ -34,8 +35,6 @@ const POLL_MS = 5_000
 const POLL_LIMIT = 60
 const WEB_EXT = 'web-ext@10.8.0'
 const ADDON_ID = 'caelestis@mia.cx'
-/** App Store Connect's ID for the Caelestis app record. */
-const APP_STORE_APP_ID = '6842353825'
 /** The platforms safari-upload.sh uploads, as App Store Connect names them. */
 const TESTFLIGHT_PLATFORMS = ['IOS', 'MAC_OS']
 const TESTFLIGHT_NOTES_LIMIT = 4_000
@@ -321,28 +320,10 @@ const testflight = async (zip, build) => {
   if (found === null) return
   const [key, keyId, issuer] = found
   const version = manifestVersion(zip)
-  const api = (method, path, data) => {
-    const unsigned = `${jwtPart({ alg: 'ES256', kid: keyId, typ: 'JWT' })}.${jwtPart({
-      iss: issuer,
-      aud: 'appstoreconnect-v1',
-      iat: seconds(),
-      exp: seconds() + 600,
-    })}`
-    const signature = createSign('SHA256')
-      .update(unsigned)
-      .sign({ key, dsaEncoding: 'ieee-p1363' }, 'base64url')
-    return request(`https://api.appstoreconnect.apple.com/v1/${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${unsigned}.${signature}`,
-        'Content-Type': 'application/json',
-      },
-      body: data === undefined ? undefined : JSON.stringify({ data }),
-    })
-  }
+  const api = appStoreConnect({ key, keyId, issuer })
 
   // The group with a public link, which anyone can join.
-  const { body: groups } = await api(
+  const groups = await api(
     'GET',
     `betaGroups?filter[app]=${APP_STORE_APP_ID}&filter[publicLinkEnabled]=true`,
   )
@@ -354,11 +335,11 @@ const testflight = async (zip, build) => {
 
   /** Notes for every release since the platform's last version on TestFlight, so none goes unmentioned. */
   const whatsNewFor = async (platform) => {
-    const { body } = await api(
+    const trains = await api(
       'GET',
       `preReleaseVersions?filter[app]=${APP_STORE_APP_ID}&filter[platform]=${platform}&limit=200`,
     )
-    const onTestFlight = new Set(body.data.map(({ attributes }) => attributes.version))
+    const onTestFlight = new Set(trains.data.map(({ attributes }) => attributes.version))
     const last = older.findIndex((release) => onTestFlight.has(release))
     return storeNotes(
       [version, ...(last === -1 ? [] : older.slice(0, last))],
@@ -373,10 +354,7 @@ const testflight = async (zip, build) => {
     let id
     let state
     for (let attempt = 1; ; attempt++) {
-      const { body } = await api(
-        'GET',
-        `builds?filter[app]=${APP_STORE_APP_ID}&filter[version]=${build}&filter[preReleaseVersion.version]=${version}&filter[preReleaseVersion.platform]=${platform}&include=buildBetaDetail`,
-      )
+      const body = await api('GET', buildQuery(platform, version, build))
       id = body.data[0]?.id
       state = body.included?.[0]?.attributes.externalBuildState
       if (state !== undefined && state !== 'PROCESSING') break
@@ -389,7 +367,7 @@ const testflight = async (zip, build) => {
     const buildRef = { data: { type: 'builds', id } }
 
     const whatsNew = await whatsNewFor(platform)
-    const { body: localizations } = await api('GET', `builds/${id}/betaBuildLocalizations`)
+    const localizations = await api('GET', `builds/${id}/betaBuildLocalizations`)
     const localization = localizations.data.find(({ attributes }) => attributes.locale === 'en-US')
     if (localization === undefined) {
       await api('POST', 'betaBuildLocalizations', {
