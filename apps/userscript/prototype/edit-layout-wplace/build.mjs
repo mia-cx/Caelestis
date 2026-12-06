@@ -1,7 +1,9 @@
 // PROTOTYPE, throwaway (#1200). Builds caelestis-layout-prototype.user.js, a userscript that runs
 // edit layout on wplace.live beside the normal Caelestis.
 //   node build.mjs           build once
-//   node build.mjs --serve   serve this folder on every interface, port 4720, rebuilding on each request
+//   node build.mjs --serve   rebuild on every change and serve it on every interface, port 4720
+import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { context } from 'esbuild'
 
 const here = new URL('.', import.meta.url)
@@ -36,7 +38,14 @@ const ctx = await context({
   logLevel: 'info',
 })
 if (process.argv.includes('--serve')) {
-  await ctx.serve({ host: '0.0.0.0', port: PORT, servedir: here.pathname })
+  // Plain node:http, because esbuild's own server refuses any Host but localhost and its IPs.
+  await ctx.watch()
+  const file = new URL(FILE, here)
+  createServer((request, response) => {
+    if (request.url?.split('?')[0] !== `/${FILE}`) return response.writeHead(404).end()
+    response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' })
+    response.end(readFileSync(file))
+  }).listen(PORT, '0.0.0.0')
   console.log(`Install from http://${HOST}:${PORT}/${FILE}`)
 } else {
   await ctx.rebuild()
