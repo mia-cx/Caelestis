@@ -1,5 +1,6 @@
 {
   "changelog": "@changesets/cli/changelog",
+  "format": false,
   "commit": false,
   "fixed": [],
   "linked": [],
