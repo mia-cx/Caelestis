@@ -34,7 +34,7 @@ const look = (appearance: Appearance) => {
 }
 
 /** The same look, read the way the renderer read a record from before marker styles. */
-const flatLook = (record: Record<string, number | string | boolean>) => ({
+const flatLook = (record: Readonly<Record<string, unknown>>) => ({
   stamp: [
     record.size,
     record.size,
