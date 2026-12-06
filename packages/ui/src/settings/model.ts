@@ -7,6 +7,7 @@ export type SettingsBooleanKey =
   | 'sharePresence'
   | 'showPresence'
   | 'showPresenceViewports'
+  | 'fillPresenceViewports'
   | 'showPresenceClaims'
   | 'showPresenceClaimsOnlyWhilePainting'
   | 'debugLogging'
@@ -79,6 +80,7 @@ export interface GlobalSettingsModel {
   readonly sharePresence: boolean
   readonly showPresence: boolean
   readonly showPresenceViewports: boolean
+  readonly fillPresenceViewports: boolean
   readonly showPresenceClaims: boolean
   readonly showPresenceClaimsOnlyWhilePainting: boolean
   readonly debugLogging: boolean

@@ -42,6 +42,7 @@ These switches control toast messages inside Wplace.
 | Share where I am | Shares your viewport and paint drafts while this tab is open. |
 | Show other painters | Shows or hides painters and claims on your map. |
 | Show painters' viewports | Shows where painters are looking and what they have drafted. |
+| Fill painters' viewports | Tints inside their viewports. Off shows only the edges. Off by default on touch screens. |
 | Show region claims | Shows saved claim regions. Your own claim fill steps aside under the pointer. |
 | Claims only while painting | Shows claims only while Wplace's paint drawer is open. |
 

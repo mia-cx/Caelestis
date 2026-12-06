@@ -27,6 +27,7 @@ import {
   recordProfileWorkload,
   registerProfileMemorySource,
 } from '../profile.js'
+import { getState } from '../settings.js'
 import { currentQuads, isDrawingTiles } from '../tile-frame.js'
 import { ramps } from './fade.js'
 import { LAYER_IDS } from './layer-stack.js'
@@ -669,14 +670,17 @@ class PresenceLayer {
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
         gl.disable(gl.DEPTH_TEST)
         gl.uniform1f(this.uniform(gl, 'u_scale'), deviceScale)
+        const viewportFill = getState().fillPresenceViewports
         for (const { item, fade } of drawn) {
           const style = STYLES[item.kind]
           // Your own claim, or any painter's viewport, under the pointer: the fill and pattern
           // fade out over the shared ramp and the outline stays, so the pixels underneath show
-          // in their true colours. Other painters' claims keep their fill.
+          // in their true colours. Other painters' claims keep their fill. Viewports without a
+          // fill stay stepped aside.
           let aside = 0
-          if (item.mine === true || item.kind === 'viewport' || item.kind === 'painting') {
-            const target = hovered.has(item.key) ? 1 : 0
+          const viewport = item.kind === 'viewport' || item.kind === 'painting'
+          if (item.mine === true || viewport) {
+            const target = hovered.has(item.key) || (viewport && !viewportFill) ? 1 : 0
             const ramp = this.hovers.advance(item.key, target, now)
             aside = ramp.value
             if (!ramp.done) animating = true
