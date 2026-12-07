@@ -81,8 +81,14 @@ let panel: RailPanel | null = null
 const railControl = (id: string, doc: Document = document): RailControl | null =>
   doc.getElementById(id) as RailControl | null
 
+/**
+ * The panel rail's toggles, made once and kept while off the page: edit layout puts each on the
+ * panel's rail, on the map, or nowhere while it's hidden or the panel is closed.
+ */
+const toggles = new Map<string, RailControl>()
+
 const syncModel = (id: string, model: RailControlModel): void => {
-  const button = railControl(id)
+  const button = toggles.get(id) ?? railControl(id)
   if (button !== null) button.model = model
 }
 
@@ -195,52 +201,59 @@ export const worldPanelButton = (): RailControl =>
     activate: () => panel?.toggleWorld(),
   })
 
+const TOGGLES = {
+  colour: {
+    id: COLOUR_MODE_ID,
+    model: () => colourModel(),
+    activate: () => {
+      setOnlySelectedColourFor(
+        WORLD_TEMPLATE_SURFACE,
+        !onlySelectedColourFor(WORLD_TEMPLATE_SURFACE),
+      )
+      syncColourMode()
+    },
+  },
+  markers: {
+    id: MISMATCH_MODE_ID,
+    model: mismatchModel,
+    activate: () => {
+      toggleSurfaceAppearance(WORLD_TEMPLATE_SURFACE, 'markMismatch')
+      syncMismatchMode()
+    },
+  },
+  painters: {
+    id: PRESENCE_MODE_ID,
+    model: presenceModel,
+    activate: () => {
+      setState({ showPresence: !getState().showPresence })
+      syncPresenceMode()
+    },
+  },
+  claims: {
+    id: CLAIM_TOOL_ID,
+    model: claimModel,
+    activate: () => {
+      if (isClaimModeActive()) stopClaimMode()
+      else openClaimTool()
+      syncClaimTool()
+    },
+  },
+} as const
+
 /**
- * The controls on the panel's own rail, in order. The panel mounts them while it is open; each is
- * found by id first, so a reopened panel shows the same elements.
+ * One of the toggles that start on the panel's rail: colour mode, mismatch markers, other painters
+ * and claims. Always the same element, wherever the layout puts it, so it keeps its state.
  */
-export const panelRailControls = (): RailControl[] => [
-  railControl(COLOUR_MODE_ID) ??
-    mountRailButton({
-      id: COLOUR_MODE_ID,
-      model: colourModel(),
-      activate: () => {
-        setOnlySelectedColourFor(
-          WORLD_TEMPLATE_SURFACE,
-          !onlySelectedColourFor(WORLD_TEMPLATE_SURFACE),
-        )
-        syncColourMode()
-      },
-    }),
-  railControl(MISMATCH_MODE_ID) ??
-    mountRailButton({
-      id: MISMATCH_MODE_ID,
-      model: mismatchModel(),
-      activate: () => {
-        toggleSurfaceAppearance(WORLD_TEMPLATE_SURFACE, 'markMismatch')
-        syncMismatchMode()
-      },
-    }),
-  railControl(PRESENCE_MODE_ID) ??
-    mountRailButton({
-      id: PRESENCE_MODE_ID,
-      model: presenceModel(),
-      activate: () => {
-        setState({ showPresence: !getState().showPresence })
-        syncPresenceMode()
-      },
-    }),
-  railControl(CLAIM_TOOL_ID) ??
-    mountRailButton({
-      id: CLAIM_TOOL_ID,
-      model: claimModel(),
-      activate: () => {
-        if (isClaimModeActive()) stopClaimMode()
-        else openClaimTool()
-        syncClaimTool()
-      },
-    }),
-]
+export const panelToggleId = (name: keyof typeof TOGGLES): string => TOGGLES[name].id
+
+export const panelToggle = (name: keyof typeof TOGGLES): RailControl => {
+  const { id, model, activate } = TOGGLES[name]
+  const existing = toggles.get(id)
+  if (existing !== undefined) return existing
+  const button = mountRailButton({ id, model: model(), activate })
+  toggles.set(id, button)
+  return button
+}
 
 /** Wplace's rail spacing, last measured; kept while their rail is gone, as in the paint drawer. */
 let railGap = GAP
@@ -250,9 +263,10 @@ let railGap = GAP
  *
  * Not appended *into* their rail: that would look native and disappear with it, and it disappears
  * exactly when the paint drawer opens, which is when these controls are most wanted. Owning the
- * container decouples the two.
+ * container decouples the two. Panel toggles a layout moves onto the map live here too, each placed
+ * by its own layout rule.
  */
-const railContainer = (): HTMLElement => {
+export const railContainer = (): HTMLElement => {
   const existing = document.getElementById(RAIL_ID)
   if (existing !== null) return existing
   const el = document.createElement('div')

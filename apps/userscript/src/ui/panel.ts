@@ -66,7 +66,7 @@ import {
   surfaceAppearanceStore,
 } from './appearance.js'
 import { positionChargeForecast } from './charge-forecast.js'
-import { openEditLayout } from './layout.js'
+import { followPanel, isEditingLayout, onEditLayoutChange, openEditLayout } from './layout.js'
 import { CLEAR_OF_RAIL, EDGE, GAP, PANEL_LAYER } from './metrics.js'
 import { mountNotificationsIn, showToast, syncToastPlacement } from './notification-host.js'
 import { glideOverlayControls, invalidateOverlayControlsEdge } from './overlay-menu.js'
@@ -81,7 +81,6 @@ import { banRow, clearClaim, flyToClaim, flyToPainter, unbanRow } from './presen
 import {
   installRail,
   mountAllianceRail,
-  panelRailControls,
   positionAllianceRail,
   positionRail,
   syncPanelButtons,
@@ -231,7 +230,10 @@ const syncRailViews = (): void => {
 
 const EDIT_LAYOUT_ID = 'caelestis-panel-edit-layout'
 
-/** Edit layout leaves the panel: it closes, and the map stage takes the whole screen. */
+/**
+ * Edit layout keeps the panel open, docked, with its rail as one more dock. It sits at the rail's
+ * foot, outside every layout, so it can't be moved or hidden away.
+ */
 const editLayoutButton = (): RailControl =>
   (document.getElementById(EDIT_LAYOUT_ID) as RailControl | null) ??
   mountRailButton({
@@ -242,17 +244,15 @@ const editLayoutButton = (): RailControl =>
         showToast('Close the paint drawer to edit the layout.', 'warning')
         return
       }
-      setOpen(false)
       openEditLayout()
     },
   })
 
-/** Put the panel's rail controls and view buttons in its slots, reusing the ones already mounted. */
+/**
+ * Put the panel's view buttons and Edit layout at its rail's foot, reusing the ones already
+ * mounted. The layout fills the rest of the rail.
+ */
 const mountPanelRail = (panel: PanelHost): void => {
-  for (const control of panelRailControls()) {
-    control.slot = 'rail'
-    panel.append(control)
-  }
   const editLayout = editLayoutButton()
   editLayout.slot = 'rail-end'
   panel.append(editLayout)
@@ -277,7 +277,7 @@ const panelModel = (width = panelWidthForViewport(getState().panelWidth)): Panel
   view: currentView(),
   title: panelTitle(panelSurface),
   showSettings: showsSettings(),
-  ...(hasOwnRail() ? { side: panelSide, rail: true } : {}),
+  ...(hasOwnRail() ? { side: panelSide, rail: true, editingLayout: isEditingLayout() } : {}),
   width,
   minWidth: minimumPanelWidth(),
   maxWidth: maximumPanelWidth(),
@@ -516,6 +516,7 @@ const handlePanelIntent = (panel: PanelHost, intent: PanelIntent): void => {
       mountNotificationsIn(intent.open ? (panel.shadowRoot?.querySelector('dialog') ?? null) : null)
       poppedOut = intent.open
       showView(currentView())
+      followPanel(surfaceCloseDurationMs(panel, '--caelestis-duration-medium'))
       break
     case 'resize-preview':
       insetAllianceDrawer(intent.width)
@@ -581,7 +582,11 @@ const setOpen = (next: boolean): void => {
   if (!panelOpen()) {
     cancelTreeActionSetup(new Error('panel closed'))
     mountNotificationsIn(null)
-    if (existing !== null) closeSurface(existing, () => existing.remove())
+    if (existing !== null)
+      closeSurface(existing, () => {
+        existing.remove()
+        followPanel(0)
+      })
     poppedOut = false
     if (panelSessions.scope() === 'alliance') {
       allianceDrawerInset.clear()
@@ -591,6 +596,7 @@ const setOpen = (next: boolean): void => {
     syncSettingsVisible()
     // Map-anchored controls glide into the reclaimed width in lockstep with the drawer.
     glideOverlayControls(existing === null ? 0 : surfaceCloseDurationMs(existing))
+    followPanel(existing === null ? 0 : surfaceCloseDurationMs(existing))
     redraw()
     syncToastPlacement(currentPanelId())
     return
@@ -603,12 +609,16 @@ const setOpen = (next: boolean): void => {
   const host = panelHost ?? document.body
   const panel = existing ?? buildPanel()
   if (existing === null) host.appendChild(panel)
+  // The layout fills the rail on the next frame, then keeps its items with the panel as it slides.
+  followPanel(0)
   // Map-anchored controls glide out of the panel's way in step with its slide. That starts once the
   // panel's shadow styles exist, a frame or more after connection, and they define its duration:
   // read from the theme token Panel.element's --pane-open-dur points at.
-  openSurface(panel, () =>
-    glideOverlayControls(surfaceCloseDurationMs(panel, '--caelestis-duration-medium')),
-  )
+  openSurface(panel, () => {
+    const slide = surfaceCloseDurationMs(panel, '--caelestis-duration-medium')
+    glideOverlayControls(slide)
+    followPanel(slide)
+  })
   // Refreshes skip a closed panel, so whatever the claimed list was built from may have moved.
   markClaimedTreeStale()
   showView(currentView())
@@ -724,6 +734,11 @@ export const installPanel = (): void => {
     },
   })
   onClaimEditorChange(closePanelForMobileDrawing)
+  // Edit layout dims the panel around its rail, and docks it if it's popped out.
+  onEditLayoutChange(() => {
+    const panel = currentPanel()
+    if (panel !== null && hasOwnRail()) panel.model = panelModel(currentPanelWidth(panel))
+  })
   // The Painters drawer's claim button follows the editor opening and closing, not every drag step.
   let claimModeWasActive = isClaimModeActive()
   onClaimEditorChange(() => {

@@ -1,5 +1,5 @@
 import {
-  applyLayoutChanges,
+  applyLayoutDocument,
   awayFromDock,
   DOCKS,
   type DockId,
@@ -10,17 +10,19 @@ import {
   ITEM_SIZE_PX,
   type ItemSize,
   LAYOUT_DOCUMENT_VERSION,
+  type Layout,
   type LayoutDocument,
   type LayoutRect,
   layoutChanges,
   layoutGeometry,
+  moveItem,
   OVERFLOW_BUTTON,
   parseLayoutDocument,
-  placeItem,
   resizeItem,
   type Stage,
   type StageGeometry,
   type StageLayout,
+  stageOfItem,
   untouchedItems,
   uuidV7,
 } from '@caelestis/shared'
@@ -30,22 +32,30 @@ import type {
   EditLayoutModel,
   EditLayoutSide,
 } from '@caelestis/ui/elements'
+import { PANEL_ID } from '../chrome-ids.js'
 import { log } from '../debug.js'
 import { errorText } from '../error-text.js'
 import { onStoredValueChange, storedValue, storeValue } from '../stored-values.js'
 import { isWplaceMutation } from '../wplace-dom.js'
 import { isPaintOpen } from '../wplace-paint.js'
 import { positionChargeForecast } from './charge-forecast.js'
-import { DEFAULT_LAYOUT, LAYOUT_ITEMS, type LayoutItem, layoutItem } from './layout-items.js'
-import { EDGE, EDITOR_LAYER } from './metrics.js'
+import {
+  DEFAULT_LAYOUT,
+  LAYOUT_ITEMS,
+  type LayoutItem,
+  layoutItem,
+  type StageName,
+} from './layout-items.js'
+import { EDGE, EDITOR_LAYER, PANEL_CONTROL_LAYER } from './metrics.js'
 import { showAmbientToast } from './notification-host.js'
-import { positionRail } from './rail.js'
+import { positionRail, railContainer } from './rail.js'
 import { applyWplaceTheme, wplaceUiGap } from './theme.js'
 
 /**
- * The active layout on Wplace's map stage, and edit layout, which changes it.
+ * The active layout on Wplace's map stage and the Caelestis panel's stage, and edit layout, which
+ * changes it.
  *
- * Items are moved, sized and hidden with stylesheet rules only, matched by selector because
+ * Map items are moved, sized and hidden with stylesheet rules only, matched by selector because
  * Wplace re-creates its controls at will. Nothing here reparents, clicks or dispatches events to a
  * Wplace node: Svelte removes nodes by range, and Pawtect watches input. The rules sit in a cascade
  * layer declared before Wplace's stylesheets, where `!important` outranks Tailwind's own layered
@@ -53,9 +63,14 @@ import { applyWplaceTheme, wplaceUiGap } from './theme.js'
  *
  * An item still at its default spot and size gets no rule at all, so the default layout leaves
  * Wplace exactly as Wplace draws it; the geometry reads such an item's real rect instead.
+ *
+ * The panel's stage has one dock, its button rail, which the panel draws as a column. Our own
+ * toggles sit in it as themselves. Anything else on the rail gets an empty slot its size there,
+ * and a rule places it over the slot, lifting its dock above the panel.
  */
 
 type EditLayoutHost = CaelestisElement<'caelestis-edit-layout'>
+type StagedLayout = Layout<StageName>
 
 const HOST_ID = 'caelestis-edit-layout'
 const RULES_ID = 'caelestis-layout-rules'
@@ -65,37 +80,42 @@ const EDITING = 'data-caelestis-edit-layout'
 const ACTIVE_KEY = 'caelestis.local.active-layout'
 /** One key per layout, so later layouts can sync one by one. */
 const LAYOUT_KEY_PREFIX = 'caelestis.layout.'
-const MAP_STAGE = 'map'
 const LAYOUT_NAME = 'My layout'
 /** How far a dock's zone shows past its items in edit layout. */
 const ZONE_MARGIN = 4
+/** How near the panel's rail the pointer has to be for a drop to join it. */
+const RAIL_REACH = 24
+const RAIL_SLOT_PREFIX = 'caelestis-rail-slot-'
+/** How long renders keep following a panel after its rail comes back from the popout. */
+const DOCK_SETTLE_MS = 300
 
 // ---- The saved layout -------------------------------------------------------------------------
 
 let activeId: string | null = null
 
 /** The saved layout, or the default when there is none or it can't be read. */
-const loadLayout = (): StageLayout => {
+const loadLayout = (): StagedLayout => {
   try {
     activeId = storedValue(ACTIVE_KEY)
     const text = activeId === null ? null : storedValue(`${LAYOUT_KEY_PREFIX}${activeId}`)
     const saved = text === null ? null : parseLayoutDocument(JSON.parse(text))
     if (saved !== null)
-      return applyLayoutChanges(DEFAULT_LAYOUT, saved.stages[MAP_STAGE] ?? {}, (id) =>
-        layoutItem.has(id),
-      )
+      return applyLayoutDocument(DEFAULT_LAYOUT, saved.stages, (id) => layoutItem.has(id))
   } catch (error) {
     log(`saved layout unreadable, using the default: ${errorText(error)}`)
   }
   return DEFAULT_LAYOUT
 }
 
-const saveLayout = (layout: StageLayout): void => {
+const saveLayout = (layout: StagedLayout): void => {
   activeId ??= uuidV7()
   const saved: LayoutDocument = {
     version: LAYOUT_DOCUMENT_VERSION,
     name: LAYOUT_NAME,
-    stages: { [MAP_STAGE]: layoutChanges(layout, DEFAULT_LAYOUT) },
+    stages: {
+      map: layoutChanges(layout.map, DEFAULT_LAYOUT.map),
+      panel: layoutChanges(layout.panel, DEFAULT_LAYOUT.panel),
+    },
   }
   try {
     storeValue(`${LAYOUT_KEY_PREFIX}${activeId}`, JSON.stringify(saved))
@@ -108,14 +128,18 @@ const saveLayout = (layout: StageLayout): void => {
 
 // ---- State ------------------------------------------------------------------------------------
 
-let saved: StageLayout = DEFAULT_LAYOUT
+let saved: StagedLayout = DEFAULT_LAYOUT
 /** The working copy while edit layout is open; null outside it. */
-let draft: StageLayout | null = null
-/** The item the pointer carries, where its corner sits from the pointer, and where it would land. */
+let draft: StagedLayout | null = null
+/**
+ * The item the pointer carries, where its corner sits from the pointer, and where it would land:
+ * a spot on the `to` stage.
+ */
 let drag: {
   readonly id: string
   readonly offset: { readonly x: number; readonly y: number }
   readonly at: { readonly x: number; readonly y: number }
+  readonly to: StageName
   readonly target: DropTarget | null
 } | null = null
 let selected: string | null = null
@@ -127,19 +151,32 @@ let rulesStyle: HTMLStyleElement | null = null
 /** Body children made inert while editing, so Wplace and Caelestis take no pointer or focus. */
 let inerted: Element[] = []
 
-const current = (): StageLayout => draft ?? saved
+const current = (): StagedLayout => draft ?? saved
 
 /** Whether edit layout is open, so other keyboard handlers stand aside. */
 export const isEditingLayout = (): boolean => draft !== null
 
+const editListeners = new Set<() => void>()
+
+/** Follow edit layout opening and closing. */
+export const onEditLayoutChange = (listener: () => void): void => {
+  editListeners.add(listener)
+}
+
+/** The stage an item is on; one the layout doesn't know yet starts on the map. */
+const homeOf = (layout: StagedLayout, id: string): StageName => stageOfItem(layout, id) ?? 'map'
+
+const onRail = (layout: StagedLayout, id: string): boolean =>
+  layout.panel.docks.rail.some((row) => row.includes(id))
+
 // ---- Reading the page -------------------------------------------------------------------------
 
 const element = (item: LayoutItem): HTMLElement | null =>
-  document.querySelector<HTMLElement>(item.box)
+  item.element?.() ?? document.querySelector<HTMLElement>(item.box)
 
 /** On the page as its owner shows it right now. The layout's own `display: none` doesn't count. */
 const shownByOwner = (el: HTMLElement | null): boolean =>
-  el !== null &&
+  el?.isConnected === true &&
   !el.hidden &&
   el.style.visibility !== 'hidden' &&
   el.parentElement?.checkVisibility() === true
@@ -151,13 +188,14 @@ const natural = new Map<string, Extent>()
 const zooms = new Map<string, number>()
 /** Where each item's containing block starts: a transformed Wplace dock moves `position: fixed`. */
 const origins = new Map<string, { x: number; y: number }>()
-/** Items with a rule of ours now; the rest sit where their owner draws them. */
+/** Items placed by a rule of ours now; the rest sit where their owner draws them. */
 let ruled = new Set<string>()
 
 /** Reads each item's natural size; true when one changed. */
 const measure = (): boolean => {
   let changed = false
   for (const item of LAYOUT_ITEMS) {
+    if (!onPage.has(item.id)) continue
     const rect = element(item)?.getBoundingClientRect()
     if (rect === undefined || rect.width === 0 || rect.height === 0) continue
     const zoom = zooms.get(item.id) ?? 1
@@ -177,15 +215,23 @@ const zoomFor = (item: LayoutItem, size: ItemSize): number => {
   return ITEM_SIZE_PX[size] / (natural.get(item.id)?.h ?? ITEM_SIZE_PX[item.size])
 }
 
-const sizeOf = (layout: StageLayout, item: LayoutItem): ItemSize =>
+const sizeIn = (layout: StageLayout, item: LayoutItem): ItemSize =>
   layout.sizes[item.id] ?? item.size
+
+/** An item's size on its own stage. */
+const sizeOf = (layout: StagedLayout, item: LayoutItem): ItemSize =>
+  sizeIn(layout[homeOf(layout, item.id)], item)
+
+/** An item's size on screen at `size`. */
+const extentAt = (item: LayoutItem, size: ItemSize): Extent => {
+  const base = natural.get(item.id) ?? { w: ITEM_SIZE_PX[item.size], h: ITEM_SIZE_PX[item.size] }
+  const zoom = zoomFor(item, size)
+  return { w: base.w * zoom, h: base.h * zoom }
+}
 
 const dims: Stage['measure'] = (id, layout) => {
   const item = layoutItem.get(id)
-  if (item === undefined || !onPage.has(id)) return null
-  const base = natural.get(id) ?? { w: ITEM_SIZE_PX[item.size], h: ITEM_SIZE_PX[item.size] }
-  const zoom = zoomFor(item, sizeOf(layout, item))
-  return { w: base.w * zoom, h: base.h * zoom }
+  return item === undefined || !onPage.has(id) ? null : extentAt(item, sizeIn(layout, item))
 }
 
 /** Where the owner draws an item: readable only while it has no rule and isn't being dragged. */
@@ -202,7 +248,7 @@ const stage = (): Stage => ({
   edge: EDGE,
   gap: wplaceUiGap(),
   measure: dims,
-  owners: { defaults: DEFAULT_LAYOUT, drawn },
+  owners: { defaults: DEFAULT_LAYOUT.map, drawn },
 })
 
 const containingBlockOrigin = (el: HTMLElement): { x: number; y: number } => {
@@ -226,6 +272,123 @@ const containingBlockOrigin = (el: HTMLElement): { x: number; y: number } => {
   return { x: 0, y: 0 }
 }
 
+// ---- The panel's rail -------------------------------------------------------------------------
+
+/** The panel's rail while the panel is open and docked; popped out, it sits in the top layer. */
+const railDock = (): HTMLElement | null => {
+  const dock = document
+    .getElementById(PANEL_ID)
+    ?.shadowRoot?.querySelector<HTMLElement>('[data-layout-dock="rail"]')
+  return dock == null || dock.closest('dialog') !== null ? null : dock
+}
+
+/** The empty slots that hold a place on the rail for items placed over them. */
+const slots = new Map<string, HTMLElement>()
+
+const slotFor = (id: string, size: Extent): HTMLElement => {
+  let slot = slots.get(id)
+  if (slot === undefined) {
+    slot = document.createElement('div')
+    slot.id = `${RAIL_SLOT_PREFIX}${id}`
+    slot.setAttribute('aria-hidden', 'true')
+    slots.set(id, slot)
+  }
+  slot.style.width = `${size.w}px`
+  slot.style.height = `${size.h}px`
+  slot.style.flex = 'none'
+  return slot
+}
+
+/**
+ * Puts each item where `layout` says it lives: the panel's rail in order, our toggles in our rail
+ * container on the map, and hidden toggles off the page. The carried item stays where it is, and
+ * a slot marks where it would land on the rail.
+ */
+const arrange = (layout: StagedLayout): void => {
+  const panel = document.getElementById(PANEL_ID)
+  const docked = railDock() !== null
+  const carried = drag === null ? undefined : layoutItem.get(drag.id)?.element?.()
+  const rail: HTMLElement[] = []
+  for (const id of layout.panel.docks.rail.flat()) {
+    const item = layoutItem.get(id)
+    if (item === undefined) continue
+    const own = item.element?.()
+    if (own !== undefined && own !== carried) rail.push(own)
+    else if (docked && shownByOwner(element(item)))
+      rail.push(slotFor(id, extentAt(item, sizeIn(layout.panel, item))))
+  }
+  if (panel !== null) {
+    const now = [...panel.children].filter((child) => child.slot === 'rail')
+    const kept = now.filter((child) => child !== carried)
+    if (kept.length !== rail.length || kept.some((child, i) => child !== rail[i])) {
+      for (const child of kept) if (!rail.some((each) => each === child)) child.remove()
+      for (const child of rail) {
+        child.slot = 'rail'
+        panel.append(child)
+      }
+    }
+  }
+  for (const item of LAYOUT_ITEMS) {
+    const own = item.element?.()
+    if (own === undefined) continue
+    if (own === carried) {
+      // A hidden toggle carried out of the tray needs a place on the page to follow the pointer.
+      if (!own.isConnected) railContainer().append(own)
+      continue
+    }
+    const home = homeOf(layout, item.id)
+    if (home === 'map' && !layout.map.hidden.includes(item.id)) {
+      if (own.parentElement === railContainer()) continue
+      own.removeAttribute('slot')
+      railContainer().append(own)
+    } else if (panel === null || !onRail(layout, item.id)) own.remove()
+  }
+}
+
+/** Where each item on the rail sits now, read after `arrange`. */
+const railRects = (layout: StagedLayout): Map<string, LayoutRect> => {
+  const rects = new Map<string, LayoutRect>()
+  if (railDock() === null) return rects
+  for (const id of layout.panel.docks.rail.flat()) {
+    const item = layoutItem.get(id)
+    const own = drag?.id === id ? undefined : item?.element?.()
+    const el = own ?? slots.get(id)
+    if (el === undefined || !el.isConnected) continue
+    const rect = el.getBoundingClientRect()
+    rects.set(id, { x: rect.x, y: rect.y, w: rect.width, h: rect.height })
+  }
+  return rects
+}
+
+const railZone = (): LayoutRect | null => {
+  const rect = railDock()?.getBoundingClientRect()
+  return rect === undefined ? null : { x: rect.x, y: rect.y, w: rect.width, h: rect.height }
+}
+
+/** Where the rail last drew its items, for drop targeting. */
+let lastRailRects = new Map<string, LayoutRect>()
+
+/** A spot on the rail for a drop with the pointer at (x, y), or null when it's not near it. */
+const railTarget = (
+  layout: StagedLayout,
+  id: string,
+  pointer: { readonly x: number; readonly y: number },
+): DropTarget | null => {
+  const zone = railZone()
+  // Only items that can hide can sit on the rail: it leaves the screen with the panel.
+  if (zone === null || layoutItem.get(id)?.hideable !== true) return null
+  const dx = Math.max(zone.x - pointer.x, 0, pointer.x - (zone.x + zone.w))
+  const dy = Math.max(zone.y - pointer.y, 0, pointer.y - (zone.y + zone.h))
+  if (Math.hypot(dx, dy) > RAIL_REACH) return null
+  const others = (layout.panel.docks.rail[0] ?? []).filter((each) => each !== id)
+  let index = 0
+  for (const [i, each] of others.entries()) {
+    const rect = lastRailRects.get(each)
+    if (rect !== undefined && rect.y + rect.h / 2 < pointer.y) index = i + 1
+  }
+  return { kind: 'dock', dock: 'rail', row: 0, index }
+}
+
 // ---- Rules ------------------------------------------------------------------------------------
 
 const BASE_RULES = `html[${EDITING}] #map { filter: brightness(0.4) saturate(0.7) !important; }`
@@ -233,14 +396,17 @@ const MOVE = 'var(--caelestis-duration-fast, 250ms) cubic-bezier(0.22, 1, 0.36, 
 
 /** What was last written, so items can drop their rule before the next geometry reads them. */
 let written: {
-  readonly layout: StageLayout
+  readonly layout: StagedLayout
   readonly rects: ReadonlyMap<string, LayoutRect>
   readonly untouched: ReadonlySet<string>
 } = { layout: DEFAULT_LAYOUT, rects: new Map(), untouched: new Set() }
 
-/** Rules for every item on the page that isn't `untouched`: placed at its rect, or hidden. */
+/**
+ * Rules for every item on the page that isn't `untouched`: placed at its rect, or hidden. An
+ * untouched item keeps its owner's placement, scaled when it isn't at its owner's size.
+ */
 const writeRules = (
-  layout: StageLayout,
+  layout: StagedLayout,
   rects: ReadonlyMap<string, LayoutRect>,
   untouched: ReadonlySet<string>,
 ): void => {
@@ -249,8 +415,14 @@ const writeRules = (
   const out = ['@layer caelestis-layout {', BASE_RULES]
   const next = new Set<string>()
   for (const item of LAYOUT_ITEMS) {
-    if (untouched.has(item.id) || !onPage.has(item.id)) {
+    if (!onPage.has(item.id)) {
       zooms.delete(item.id)
+      continue
+    }
+    const zoom = zoomFor(item, sizeOf(layout, item))
+    zooms.set(item.id, zoom)
+    if (untouched.has(item.id)) {
+      if (zoom !== 1) out.push(`${item.box} { zoom: ${zoom} !important; }`)
       continue
     }
     next.add(item.id)
@@ -259,8 +431,6 @@ const writeRules = (
       out.push(`${item.box} { display: none !important; }`)
       continue
     }
-    const zoom = zoomFor(item, sizeOf(layout, item))
-    zooms.set(item.id, zoom)
     // `zoom` scales the element's own `left` and `top` too, so they're given unscaled.
     const own = item.scales === undefined ? zoom : 1
     const origin = origins.get(item.id) ?? { x: 0, y: 0 }
@@ -276,6 +446,8 @@ const writeRules = (
 }`)
     if (item.scales !== undefined && zoom !== 1)
       out.push(`${item.box} > ${item.scales} { zoom: ${zoom} !important; }`)
+    if (item.lift !== undefined && item.element === undefined && onRail(layout, item.id))
+      out.push(`${item.lift} { z-index: ${PANEL_CONTROL_LAYER} !important; }`)
   }
   out.push('}')
   ruled = next
@@ -351,7 +523,7 @@ const inflate = (rect: LayoutRect, by: number): LayoutRect => ({
 
 /** The tapped item's toolbar opens toward the screen's centre, past its whole dock. */
 const toolbarFor = (
-  layout: StageLayout,
+  layout: StagedLayout,
   placed: StageGeometry,
   rects: ReadonlyMap<string, LayoutRect>,
 ): EditLayoutModel['toolbar'] => {
@@ -363,8 +535,12 @@ const toolbarFor = (
   const along = Math.abs(rect.y + rect.h / 2 - height / 2) / height
   const side: EditLayoutSide =
     across > along ? (rect.x < width / 2 ? 'right' : 'left') : rect.y < height / 2 ? 'down' : 'up'
-  const dock = dockOfItem(layout, item.id)
-  const zone = dock === null ? null : placed.docks[dock].zone
+  const dock = dockOfItem(layout.map, item.id)
+  const zone = onRail(layout, item.id)
+    ? railZone()
+    : dock === null || dock === 'rail'
+      ? null
+      : placed.docks[dock].zone
   const anchor =
     zone === null
       ? rect
@@ -383,8 +559,8 @@ const toolbarFor = (
 }
 
 const modelFor = (
-  base: StageLayout,
-  shown: StageLayout,
+  base: StagedLayout,
+  shown: StagedLayout,
   placed: StageGeometry,
   rects: ReadonlyMap<string, LayoutRect>,
 ): EditLayoutModel => {
@@ -399,9 +575,10 @@ const modelFor = (
     return item === undefined ? [] : [{ id, label: item.label }]
   }
   const target = drag?.target ?? null
-  const dragged = drag === null ? null : dims(drag.id, shown)
+  const dragged = drag === null ? null : dims(drag.id, shown[drag.to])
   const menuAt = openDock === null ? null : placed.docks[openDock].overflowAt
   const toolbar = drag === null ? toolbarFor(shown, placed, rects) : undefined
+  const rail = railZone()
   return {
     ...empty,
     editing: true,
@@ -409,12 +586,23 @@ const modelFor = (
       const rect = rects.get(item.id)
       return rect === undefined ? [] : [{ id: item.id, label: item.label, owner: item.owner, rect }]
     }),
-    zones: DOCKS.map((dock) => ({
-      dock,
-      rect: inflate(placed.docks[dock].zone, ZONE_MARGIN),
-      target: target?.kind === 'dock' && target.dock === dock,
-    })),
-    hidden: base.hidden.flatMap(chip),
+    zones: [
+      ...DOCKS.map((dock) => ({
+        dock,
+        rect: inflate(placed.docks[dock].zone, ZONE_MARGIN),
+        target: target?.kind === 'dock' && target.dock === dock,
+      })),
+      ...(rail === null
+        ? []
+        : [
+            {
+              dock: 'rail' as const,
+              rect: inflate(rail, ZONE_MARGIN),
+              target: target?.kind === 'dock' && target.dock === 'rail',
+            },
+          ]),
+    ],
+    hidden: [...base.map.hidden, ...base.panel.hidden].flatMap(chip),
     trayTarget: target?.kind === 'hidden',
     ...(selected === null ? {} : { selected }),
     ...(drag === null ? {} : { dragging: drag.id }),
@@ -435,32 +623,43 @@ const modelFor = (
   }
 }
 
+/** Until when renders follow the panel frame by frame, while it slides or docks. */
+let followUntil = 0
+
 /** Reads the page, places every item, writes the rules and redraws the overlay. */
 const render = (): void => {
   if (host === null) return
   if (draft !== null && isPaintOpen()) leaveEditLayout(false)
+  const base = current()
+  let shown = base
+  // While dragging, every other item makes way for the spot the drop would take.
+  if (drag?.target != null) shown = moveItem(base, drag.id, drag.to, drag.target, stage())
+  arrange(shown)
   onPage = new Set(
     LAYOUT_ITEMS.filter((item) => shownByOwner(element(item))).map((item) => item.id),
   )
   measure()
-  const base = current()
-  let shown = base
-  // While dragging, every other item makes way for the spot the drop would take.
-  if (drag?.target != null) shown = placeItem(base, drag.id, drag.target, stage())
   // Items back at their default spot drop their rule first, so their owner's placement can be
   // read. Not mid-drag: the dragged item leaving its row moves the owner's placement under it.
   if (drag === null) {
-    const back = untouchedItems(shown, DEFAULT_LAYOUT, (id) => onPage.has(id))
+    const back = untouchedItems(shown.map, DEFAULT_LAYOUT.map, (id) => onPage.has(id))
     if ([...back].some((id) => ruled.has(id)))
       writeRules(written.layout, written.rects, new Set([...written.untouched, ...back]))
   }
-  const placed = layoutGeometry(shown, stage())
+  const placed = layoutGeometry(shown.map, stage())
   geometry = placed
   const rects = new Map(placed.rects)
-  if (draft === null && openDock !== null) lineUpOverflow(openDock, shown, placed, rects, stage())
+  if (draft === null && openDock !== null)
+    lineUpOverflow(openDock, shown.map, placed, rects, stage())
   const untouched = new Set(placed.untouched)
+  lastRailRects = railRects(shown)
+  for (const [id, rect] of lastRailRects) {
+    rects.set(id, rect)
+    // Our own toggles sit in the rail's column; the rest are placed over their slots.
+    if (layoutItem.get(id)?.element !== undefined) untouched.add(id)
+  }
   if (drag !== null) {
-    const size = dims(drag.id, shown)
+    const size = dims(drag.id, shown[drag.to])
     if (size !== null)
       rects.set(drag.id, { x: drag.at.x - drag.offset.x, y: drag.at.y - drag.offset.y, ...size })
     untouched.delete(drag.id)
@@ -469,7 +668,10 @@ const render = (): void => {
   // its controls are fixed, or a transformed one, moves where `left` and `top` count from.
   writeRules(shown, rects, untouched)
   if (updateOrigins()) writeRules(shown, rects, untouched)
-  if (measure()) schedule()
+  // A popped-out panel docks back for edit layout; follow it until its rail is back and settled.
+  if (draft !== null && document.getElementById(PANEL_ID) !== null && railDock() === null)
+    followUntil = performance.now() + DOCK_SETTLE_MS
+  if (measure() || performance.now() < followUntil) schedule()
   host.model = modelFor(base, shown, placed, rects)
 }
 
@@ -481,6 +683,15 @@ const schedule = (): void => {
     scheduled = false
     render()
   })
+}
+
+/**
+ * The panel opened, closed, popped out or docked: its rail's items follow it frame by frame for
+ * `ms`, while it moves.
+ */
+export const followPanel = (ms: number): void => {
+  followUntil = Math.max(followUntil, performance.now() + ms)
+  schedule()
 }
 
 // ---- Edit layout ------------------------------------------------------------------------------
@@ -499,6 +710,7 @@ export const openEditLayout = (): void => {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   document.documentElement.setAttribute(EDITING, '')
   log('edit layout opened')
+  for (const listener of editListeners) listener()
   render()
 }
 
@@ -516,16 +728,21 @@ const leaveEditLayout = (save: boolean): void => {
   inerted = []
   document.documentElement.removeAttribute(EDITING)
   log(save ? 'edit layout done' : 'edit layout cancelled')
+  for (const listener of editListeners) listener()
   render()
 }
 
 /** Follow the pointer carrying an item: where it is, and where a drop would land. */
-const carry = (intent: Extract<EditLayoutIntent, { type: 'drag' }>, layout: StageLayout): void => {
+const carry = (intent: Extract<EditLayoutIntent, { type: 'drag' }>, layout: StagedLayout): void => {
   const at = { x: intent.x, y: intent.y }
+  const home = homeOf(layout, intent.id)
   let offset = drag?.id === intent.id ? drag.offset : null
   if (offset === null) {
-    const size = dims(intent.id, layout) ?? { w: OVERFLOW_BUTTON, h: OVERFLOW_BUTTON }
-    const rect = intent.from === 'item' ? geometry?.rects.get(intent.id) : undefined
+    const size = dims(intent.id, layout[home]) ?? { w: OVERFLOW_BUTTON, h: OVERFLOW_BUTTON }
+    const rect =
+      intent.from === 'item'
+        ? (lastRailRects.get(intent.id) ?? geometry?.rects.get(intent.id))
+        : undefined
     // A chip has no spot on screen yet, so the item grows out of the pointer.
     offset =
       rect === undefined
@@ -535,12 +752,14 @@ const carry = (intent: Extract<EditLayoutIntent, { type: 'drag' }>, layout: Stag
     openDock = null
   }
   const hideable = layoutItem.get(intent.id)?.hideable === true
-  const target: DropTarget | null = intent.overTray
-    ? hideable
-      ? { kind: 'hidden' }
-      : null
-    : dropTarget(layout, intent.id, stage(), at, { x: at.x - offset.x, y: at.y - offset.y })
-  drag = { id: intent.id, offset, at, target }
+  const rail = intent.overTray ? null : railTarget(layout, intent.id, at)
+  const corner = { x: at.x - offset.x, y: at.y - offset.y }
+  const [to, target]: [StageName, DropTarget | null] = intent.overTray
+    ? [home, hideable ? { kind: 'hidden' } : null]
+    : rail !== null
+      ? ['panel', rail]
+      : ['map', dropTarget(layout.map, intent.id, stage(), at, corner)]
+  drag = { id: intent.id, offset, at, to, target }
 }
 
 const handleIntent = (intent: EditLayoutIntent): void => {
@@ -556,18 +775,22 @@ const handleIntent = (intent: EditLayoutIntent): void => {
       carry(intent, layout)
       break
     case 'drop':
-      if (drag?.target != null) draft = placeItem(layout, drag.id, drag.target, stage())
+      if (drag?.target != null) draft = moveItem(layout, drag.id, drag.to, drag.target, stage())
       drag = null
       break
     case 'tap':
       selected = selected === intent.id ? null : intent.id
       openDock = null
       break
-    case 'size':
-      draft = resizeItem(layout, intent.id, intent.size)
+    case 'size': {
+      const home = homeOf(layout, intent.id)
+      const next: Record<StageName, StageLayout> = { ...layout }
+      next[home] = resizeItem(layout[home], intent.id, intent.size)
+      draft = next
       break
+    }
     case 'hide':
-      draft = placeItem(layout, intent.id, { kind: 'hidden' }, stage())
+      draft = moveItem(layout, intent.id, homeOf(layout, intent.id), { kind: 'hidden' }, stage())
       selected = null
       break
     case 'dismiss':
@@ -628,8 +851,16 @@ const BLOCKED_EVENTS = [
   'touchend',
 ] as const
 
-/** Our own items' changes that move them: the rail following Wplace's, the countdown following Paint. */
-const OUR_ITEMS = new Set(['caelestis-rail', 'caelestis-rail-button', 'caelestis-charge-forecast'])
+/**
+ * Our own elements whose changes move items: the rail following Wplace's, the countdown following
+ * Paint, and the panel the rail's items sit on.
+ */
+const OUR_ITEMS = new Set([
+  'caelestis-rail',
+  'caelestis-rail-button',
+  'caelestis-charge-forecast',
+  PANEL_ID,
+])
 
 const mountHost = (): EditLayoutHost => {
   const el = document.createElement('caelestis-edit-layout')
@@ -655,7 +886,7 @@ const mountHost = (): EditLayoutHost => {
   return el
 }
 
-/** Apply the saved layout to the map stage and keep it applied as Wplace redraws. */
+/** Apply the saved layout to every stage and keep it applied as Wplace redraws. */
 export const installLayout = (): void => {
   saved = loadLayout()
   rulesStyle = document.createElement('style')

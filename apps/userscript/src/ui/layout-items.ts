@@ -1,10 +1,19 @@
-import { emptyDocks, ITEM_SIZES, type ItemSize, type StageLayout } from '@caelestis/shared'
+import {
+  emptyDocks,
+  ITEM_SIZES,
+  type ItemSize,
+  type Layout,
+  type StageLayout,
+} from '@caelestis/shared'
+import { panelToggle, panelToggleId } from './rail.js'
+
+/** The stages edit layout arranges: Wplace's map, and the Caelestis panel with its rail. */
+export type StageName = 'map' | 'panel'
 
 /**
- * The controls and widgets on Wplace's map stage that edit layout arranges: Wplace's own, matched
- * by their English labels or by structure, and Caelestis's, by id. A Wplace control that doesn't
- * match (another language, or one Caelestis doesn't know yet) is no layout item, and stays where
- * Wplace puts it.
+ * The controls and widgets edit layout arranges: Wplace's own on the map, matched by their English
+ * labels or by structure, and Caelestis's, by id. A Wplace control that doesn't match (another
+ * language, or one Caelestis doesn't know yet) is no layout item, and stays where Wplace puts it.
  */
 export interface LayoutItem {
   readonly id: string
@@ -18,8 +27,21 @@ export interface LayoutItem {
   readonly box: string
   /** Selects the child that scales, where scaling the whole box would scale its popup too. */
   readonly scales?: string
-  /** Paint and the Caelestis button are always on screen. */
+  /**
+   * Paint and the Caelestis button are always on screen. Items that can hide can also go on the
+   * panel's rail, which hides them while the panel is closed.
+   */
   readonly hideable: boolean
+  /**
+   * Selects what lifts above the panel while the item sits on the panel's rail: the dock its owner
+   * keeps it in, which stacks below the panel.
+   */
+  readonly lift?: string
+  /**
+   * A control the layout itself puts on its stage, created once: in the panel's rail, or in our
+   * rail container on the map. Other items stay where their owner mounts them.
+   */
+  readonly element?: () => HTMLElement
 }
 
 /** Wplace's map stage. Its docks are this element's children; the paint drawer is one too. */
@@ -27,6 +49,9 @@ const STAGE = '.disable-pinch-zoom'
 
 const byTooltip = (tooltip: string) =>
   `${STAGE} > :not(.game-floating-panel) button[data-tooltip="${tooltip}"]`
+
+/** The Wplace dock that holds a match for `inner`. */
+const dockHolding = (inner: string) => `${STAGE} > :not(.game-floating-panel):has(${inner})`
 
 const wplace = (
   id: string,
@@ -43,7 +68,24 @@ const wplace = (
   size,
   box,
   hideable: true,
+  lift: dockHolding(`button[data-tooltip="${label}"]`),
   ...more,
+})
+
+const toggle = (
+  id: string,
+  label: string,
+  name: Parameters<typeof panelToggle>[0],
+): LayoutItem => ({
+  id,
+  label,
+  owner: 'caelestis',
+  kind: 'control',
+  sizes: ITEM_SIZES,
+  size: 'm',
+  box: `#${panelToggleId(name)}`,
+  hideable: true,
+  element: () => panelToggle(name),
 })
 
 export const LAYOUT_ITEMS: readonly LayoutItem[] = [
@@ -53,11 +95,13 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   // Signed out only. It has no label, so it matches by place: the top-right dock's first button.
   wplace('w-login', 'Log in', 'm', `${STAGE} > .right-safe-2 > .flex-col > button.btn-primary`, {
     sizes: ['m'],
+    lift: `${STAGE} > .right-safe-2`,
   }),
   // The dropdown moves as a whole so its panel stays under the button; only the button scales.
   wplace('w-profile', 'Profile', 'l', `${STAGE} .dropdown:has(> [data-tooltip="Show profile"])`, {
     sizes: ['m', 'l'],
     scales: '[data-tooltip="Show profile"]',
+    lift: dockHolding('[data-tooltip="Show profile"]'),
   }),
   // Store carries its sale in its label, so it matches by prefix.
   wplace(
@@ -65,6 +109,7 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
     'Store',
     'm',
     `${STAGE} > :not(.game-floating-panel) button[data-tooltip^="Store"]`,
+    { lift: dockHolding('button[data-tooltip^="Store"]') },
   ),
   wplace('w-leaderboard', 'Leaderboard', 'm'),
   wplace('w-search', 'Search', 'm'),
@@ -78,6 +123,7 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   }),
   wplace('w-welcome', 'What is Wplace?', 'l', `${STAGE} button:has(> .what-is-wplace-globe)`, {
     sizes: ['l'],
+    lift: dockHolding('.what-is-wplace-globe'),
   }),
   {
     id: 'c-menu',
@@ -98,36 +144,62 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
     size: 'm',
     box: '#caelestis-charge-forecast',
     hideable: true,
+    lift: '#caelestis-charge-forecast',
   },
+  toggle('c-colour', 'Selected colour', 'colour'),
+  toggle('c-markers', 'Mismatch markers', 'markers'),
+  toggle('c-painters', 'Other painters', 'painters'),
+  toggle('c-claims', 'Claims', 'claims'),
 ]
 
 export const layoutItem = new Map(LAYOUT_ITEMS.map((item) => [item.id, item]))
 
+/** Each item's own size, for the items a stage starts with. */
+const sizesOf = (ids: readonly string[]): StageLayout['sizes'] =>
+  Object.fromEntries(
+    ids.flatMap((id) => {
+      const item = layoutItem.get(id)
+      return item === undefined ? [] : [[id, item.size]]
+    }),
+  )
+
+const MAP_DOCKS = {
+  tl: [['w-info', 'w-zoom-in', 'w-zoom-out']],
+  tr: [
+    [
+      'w-login',
+      'w-profile',
+      'w-store',
+      'w-leaderboard',
+      'w-search',
+      'w-alliance',
+      'w-overlays',
+      'c-menu',
+    ],
+  ],
+  bl: [['w-settings']],
+  br: [['w-favourites']],
+  b: [['w-paint', 'w-welcome'], ['c-countdown']],
+}
+
+const RAIL = [['c-colour', 'c-markers', 'c-painters', 'c-claims']]
+
 /**
  * Wplace as Wplace draws it, with the Caelestis button under its rail and the countdown above
- * Paint, where Caelestis already puts them. Items at these spots keep their owner's placement.
+ * Paint, where Caelestis already puts them, and the panel's toggles on its rail. Items at these
+ * spots keep their owner's placement.
  */
-export const DEFAULT_LAYOUT: StageLayout = {
-  docks: {
-    ...emptyDocks(),
-    tl: [['w-info', 'w-zoom-in', 'w-zoom-out']],
-    tr: [
-      [
-        'w-login',
-        'w-profile',
-        'w-store',
-        'w-leaderboard',
-        'w-search',
-        'w-alliance',
-        'w-overlays',
-        'c-menu',
-      ],
-    ],
-    bl: [['w-settings']],
-    br: [['w-favourites']],
-    b: [['w-paint', 'w-welcome'], ['c-countdown']],
+export const DEFAULT_LAYOUT: Layout<StageName> = {
+  map: {
+    docks: { ...emptyDocks(), ...MAP_DOCKS },
+    floating: {},
+    hidden: [],
+    sizes: sizesOf(Object.values(MAP_DOCKS).flat(2)),
   },
-  floating: {},
-  hidden: [],
-  sizes: Object.fromEntries(LAYOUT_ITEMS.map((item) => [item.id, item.size])),
+  panel: {
+    docks: { ...emptyDocks(), rail: RAIL },
+    floating: {},
+    hidden: [],
+    sizes: sizesOf(RAIL.flat()),
+  },
 }
