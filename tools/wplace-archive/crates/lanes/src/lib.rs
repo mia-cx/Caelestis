@@ -9,6 +9,7 @@
 use std::{
     collections::HashMap,
     net::{IpAddr, Ipv6Addr},
+    pin::pin,
     sync::{
         Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -154,13 +155,19 @@ impl RoundRobinLanePool {
         }
         Err(*held.values().min().expect("every address is held"))
     }
+
+    /// Whether a 429 holds `address` now.
+    fn is_held(&self, address: Ipv6Addr) -> bool {
+        let held = self.held.lock().expect("held lanes poisoned");
+        held.get(&address).is_some_and(|until| *until > Instant::now())
+    }
 }
 
 impl LanePool for RoundRobinLanePool {
     async fn acquire(&self) -> Lane {
-        loop {
+        'choose: loop {
             // Registered before choosing, so a hold placed from here on can't be missed.
-            let newly_held = self.newly_held.notified();
+            let mut newly_held = pin!(self.newly_held.notified());
             let source = match self.pick() {
                 Ok(address) => address,
                 // Every address is held: wait for the first release, then choose again, since
@@ -170,11 +177,17 @@ impl LanePool for RoundRobinLanePool {
                     continue;
                 }
             };
-            // Waiting on the chosen address's budget is safe to abandon: a new hold, perhaps
-            // on this very address, sends us back to choose again.
-            tokio::select! {
-                () = self.limiter.acquire(source) => return Lane { source: IpAddr::V6(source) },
-                () = newly_held => {}
+            loop {
+                // Waiting on the chosen address's budget is safe to abandon: a new hold wakes
+                // us, and only a hold on this very address sends us back to choose again.
+                tokio::select! {
+                    () = self.limiter.acquire(source) => return Lane { source: IpAddr::V6(source) },
+                    () = newly_held.as_mut() => {}
+                }
+                newly_held.set(self.newly_held.notified());
+                if self.is_held(source) {
+                    continue 'choose;
+                }
             }
         }
     }
@@ -354,5 +367,29 @@ mod tests {
         sources.sort();
         assert_eq!(sources, [first.source, second.source, second.source]);
         assert!(start.elapsed() <= Duration::from_millis(6_020), "took {:?}", start.elapsed());
+    }
+
+    /// A hold on another lane doesn't move a waiter off its own lane, which would waste the
+    /// permit it was about to get.
+    #[tokio::test]
+    async fn a_hold_elsewhere_leaves_a_waiter_on_its_lane() {
+        pause();
+        let pool = AddressPool::derive(net("2001:db8::/64"), 3, Spread::Flat).unwrap();
+        let lanes = RoundRobinLanePool::new(pool, 1.0, 1_000.0, 1);
+        let start = Instant::now();
+        let (a, b) = (lanes.acquire().await, lanes.acquire().await);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let c = lanes.acquire().await;
+        assert_ne!(a.source, c.source);
+
+        // The next turn is `a`, whose permit comes back at 1 s; `c`'s at 1.5 s.
+        let hold_b = async {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            lanes.penalize(&b, Duration::from_secs(10));
+        };
+        let (lane, ()) = tokio::join!(lanes.acquire(), hold_b);
+
+        assert_eq!(lane.source, a.source);
+        assert!(start.elapsed() <= Duration::from_millis(1_020), "took {:?}", start.elapsed());
     }
 }
