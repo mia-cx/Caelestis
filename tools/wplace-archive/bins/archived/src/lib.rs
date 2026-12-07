@@ -249,6 +249,10 @@ where
         () = stop.stopped() => return None,
         lane = lanes.acquire() => lane,
     };
+    // Stop may have fired on another thread while the lane was being granted.
+    if stop.is_stopped() {
+        return None;
+    }
     let sent = Instant::now();
     let known = store.etag_of(tile).await.unwrap_or(None);
     let outcome = fetcher.fetch(tile, known, &lane).await;
@@ -485,15 +489,19 @@ mod tests {
         let events = || temporal.lock().unwrap().snapshot().iter().map(|a| a.events).sum::<u64>();
         let painted = |metrics: &Metrics| metrics.snapshot().counters.get(PAINTED).copied().unwrap_or(0);
 
+        // Long enough for several visits even on a slow disk; the counts below need at least
+        // two in the first run and one in the second.
+        let window = Duration::from_millis(500);
         let first = Metrics::new();
-        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &first, PACING, EPOCH, &stop_after(Duration::from_millis(200)), |_| {})
+        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &first, PACING, EPOCH, &stop_after(window), |_| {})
             .await;
         assert!(painted(&first) >= 2, "polled several times: {}", painted(&first));
         assert_eq!(events(), painted(&first) - 1, "every change but the first sighting");
 
         let second = Metrics::new();
-        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &second, PACING, EPOCH, &stop_after(Duration::from_millis(200)), |_| {})
+        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &second, PACING, EPOCH, &stop_after(window), |_| {})
             .await;
+        assert!(painted(&second) >= 1, "polled again after the restart");
         let expected = painted(&first) - 1 + painted(&second) - 1;
         assert_eq!(events(), expected, "nor the first answer after the restart");
     }
