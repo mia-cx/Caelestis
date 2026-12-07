@@ -10,8 +10,12 @@
 //! Rates are smoothed estimates, never zero: a bucket with little data leans on its region's
 //! average, and a region with little data leans on [`PRIOR_RATE_PER_TILE`], so a cold tile is
 //! still polled eventually.
+//!
+//! [`TemporalModel`] implements serde's `Serialize` and `Deserialize`, so a caller can save
+//! what it has learned and reload it after a restart.
 
 use chrono::{DateTime, Datelike, Timelike};
+use serde::{Deserialize, Serialize};
 use wpa_contracts::{CANVAS_TILES, TileId};
 
 /// Longitude bands the canvas is split into. Each spans 11.25° (45 minutes of solar time).
@@ -38,7 +42,7 @@ const REGION_PSEUDO_SECS: f64 = DAY_SECS as f64;
 const BUCKET_PSEUDO_SECS: f64 = HOUR_SECS;
 
 /// Learned change counts per region, bucketed by local time. See the crate docs.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TemporalModel {
     regions: [Region; REGIONS],
     /// Earliest and latest recorded change, bounding the time the model has observed.
@@ -57,12 +61,37 @@ pub struct RegionActivity {
     pub events: u64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct Region {
     /// Indexed by `day_of_week * 24 + hour_of_day`.
+    #[serde(with = "counts")]
     hour_of_week: [u64; HOURS_PER_WEEK],
+    #[serde(with = "counts")]
     week_of_year: [u64; WEEKS_PER_YEAR],
     total: u64,
+}
+
+/// Serde for count arrays longer than the 32 elements serde derives for, as a sequence.
+mod counts {
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer, const N: usize>(
+        counts: &[u64; N],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        counts.as_slice().serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>, const N: usize>(
+        deserializer: D,
+    ) -> Result<[u64; N], D::Error> {
+        let counts = Vec::<u64>::deserialize(deserializer)?;
+        let len = counts.len();
+        counts
+            .try_into()
+            .map_err(|_| D::Error::invalid_length(len, &format!("{N} counts").as_str()))
+    }
 }
 
 impl Region {
@@ -292,5 +321,27 @@ mod tests {
             model.expected_rate(GREENWICH, active_week)
                 > model.expected_rate(GREENWICH, quiet_week)
         );
+    }
+
+    #[test]
+    fn learned_activity_survives_a_bincode_round_trip() {
+        let mut model = TemporalModel::new();
+        for minute in 0..90 {
+            model.record(GREENWICH, JAN_1_2024 + 3 * DAY + 20 * HOUR + minute * 60);
+        }
+        model.record(ANTIMERIDIAN_WEST, JAN_1_2025);
+
+        let bytes = bincode::serialize(&model).unwrap();
+        let restored: TemporalModel = bincode::deserialize(&bytes).unwrap();
+
+        assert_eq!(restored.snapshot(), model.snapshot());
+        for tile in [GREENWICH, ANTIMERIDIAN_WEST] {
+            for at in [JAN_1_2024 + 10 * DAY + 20 * HOUR, JAN_1_2025 + 5 * HOUR] {
+                assert_eq!(
+                    restored.expected_rate(tile, at),
+                    model.expected_rate(tile, at)
+                );
+            }
+        }
     }
 }

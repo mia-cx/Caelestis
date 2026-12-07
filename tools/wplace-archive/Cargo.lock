@@ -1847,6 +1847,8 @@ dependencies = [
 name = "wpa-schedule"
 version = "0.0.0"
 dependencies = [
+ "bincode",
+ "serde",
  "wpa-contracts",
 ]
 
@@ -1867,7 +1869,9 @@ dependencies = [
 name = "wpa-temporal"
 version = "0.0.0"
 dependencies = [
+ "bincode",
  "chrono",
+ "serde",
  "wpa-contracts",
 ]
 
