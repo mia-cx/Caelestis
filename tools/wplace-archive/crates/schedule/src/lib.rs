@@ -2,9 +2,10 @@
 //!
 //! Learns each tile's change rate from its poll outcomes, blends it with an
 //! [`ActivityModel`] prior, and hands out the tiles most worth polling now.
-//! Implements [`Scheduler`].
+//! Tiles are kept ordered by due time, so a call costs about its budget, not the
+//! size of the working set. Implements [`Scheduler`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
 use wpa_contracts::{Outcome, Scheduler, TileId};
@@ -36,6 +37,8 @@ const EWMA_ALPHA: f64 = 0.3;
 const MAX_CHANGE_PROBABILITY: f64 = 0.99;
 /// How many polls of its own history a tile needs before it outweighs the model.
 const MODEL_PRIOR_POLLS: f64 = 2.0;
+/// How many earliest-due tiles per unit of budget compete in one ranking.
+const RANKING_WINDOW: usize = 4;
 
 /// What a tile looked like the last time it answered.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -65,11 +68,18 @@ struct TileState {
 /// Every tile [`next_due`](Scheduler::next_due) returns is leased: it is not offered again
 /// until [`record`](Scheduler::record) reports it (`Outcome::Err` included), or
 /// `max_interval` passes without a report.
+///
+/// `tiles` holds each tile's state; `queue` orders the same tiles by `(next_due, index)`.
+/// [`next_due`](Scheduler::next_due) ranks only the `RANKING_WINDOW × budget` earliest-due
+/// tiles, so it costs O(budget · log n) and a tile deep in a large backlog waits its turn
+/// even if it is hot. [`record`](Scheduler::record) is O(log n).
 pub struct AdaptiveScheduler<A: ActivityModel> {
     model: A,
     config: SchedulerConfig,
     created: Instant,
     tiles: HashMap<TileId, TileState>,
+    /// `(next_due, tile index)` for every tile in `tiles`; kept in step by `take` and `put`.
+    queue: BTreeSet<(Instant, u32)>,
 }
 
 impl<A: ActivityModel> AdaptiveScheduler<A> {
@@ -77,21 +87,35 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
     /// due immediately. Tiles recorded later join the set.
     pub fn new(model: A, config: SchedulerConfig, tiles: impl IntoIterator<Item = TileId>) -> Self {
         let created = Instant::now();
-        let tiles = tiles
+        let tiles: HashMap<_, _> = tiles
             .into_iter()
             .map(|tile| (tile, TileState::seed(created, config.min_interval)))
             .collect();
+        let queue = tiles.keys().map(|tile| (created, tile.index())).collect();
         Self {
             model,
             config,
             created,
             tiles,
+            queue,
         }
     }
 
     /// When `tile` is next due, if it is in the working set.
     pub fn due_at(&self, tile: TileId) -> Option<Instant> {
         self.tiles.get(&tile).map(|state| state.next_due)
+    }
+
+    /// Removes `tile` from the working set, for a change to its state that `put` writes back.
+    fn take(&mut self, tile: TileId) -> Option<TileState> {
+        let state = self.tiles.remove(&tile)?;
+        self.queue.remove(&(state.next_due, tile.index()));
+        Some(state)
+    }
+
+    fn put(&mut self, tile: TileId, state: TileState) {
+        self.queue.insert((state.next_due, tile.index()));
+        self.tiles.insert(tile, state);
     }
 
     fn unix(&self, at: Instant) -> u64 {
@@ -178,13 +202,18 @@ impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
     fn next_due(&mut self, now: Instant, budget: usize) -> Vec<TileId> {
         let now_unix = self.unix(now);
         let mut due: Vec<Candidate> = self
-            .tiles
+            .queue
             .iter()
-            .filter(|(_, state)| state.next_due <= now)
-            .map(|(&tile, state)| Candidate {
-                tile,
-                rate: self.rate(tile, state, now_unix),
-                last_polled: state.last_polled,
+            .take_while(|&&(next_due, _)| next_due <= now)
+            .take(budget.saturating_mul(RANKING_WINDOW))
+            .map(|&(_, index)| {
+                let tile = TileId::from_index(index);
+                let state = &self.tiles[&tile];
+                Candidate {
+                    tile,
+                    rate: self.rate(tile, state, now_unix),
+                    last_polled: state.last_polled,
+                }
             })
             .collect();
 
@@ -205,8 +234,9 @@ impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
         let lease = now + self.config.max_interval;
         due.into_iter()
             .map(|Candidate { tile, .. }| {
-                if let Some(state) = self.tiles.get_mut(&tile) {
+                if let Some(mut state) = self.take(tile) {
                     state.next_due = lease;
+                    self.put(tile, state);
                 }
                 tile
             })
@@ -214,11 +244,10 @@ impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
     }
 
     fn record(&mut self, tile: TileId, outcome: &Outcome, at: Instant) {
-        let config = &self.config;
         let mut state = self
-            .tiles
-            .remove(&tile)
-            .unwrap_or_else(|| TileState::seed(at, config.min_interval));
+            .take(tile)
+            .unwrap_or_else(|| TileState::seed(at, self.config.min_interval));
+        let config = &self.config;
 
         let seen = match outcome {
             Outcome::Empty => Seen::Empty,
@@ -229,14 +258,14 @@ impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
                 state.interval =
                     (state.interval * 2).clamp(config.min_interval, config.max_interval);
                 state.next_due = at + state.interval;
-                self.tiles.insert(tile, state);
+                self.put(tile, state);
                 return;
             }
         };
         state.observe(seen, at, config.min_interval);
         state.interval = self.interval(tile, &state, self.unix(at));
         state.next_due = at + state.interval;
-        self.tiles.insert(tile, state);
+        self.put(tile, state);
     }
 }
 
