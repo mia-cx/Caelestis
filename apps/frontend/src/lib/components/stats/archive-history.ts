@@ -49,13 +49,21 @@ export const combineArchiveSamples = (
       const complete =
         samples.length > 0 &&
         samples.every((sample) => sample?.correct != null && sample.mismatched !== null)
+      // A history may span artwork versions, so each sample carries the version it was scored
+      // against and that version's total; the basis stands in where a scope has no sample here.
+      const sampleOf = (index: number) => byHistory[index]?.get(at)
       return {
         at,
         snapshotId,
-        total: active.reduce((sum, index) => sum + (histories[index]?.basis?.total ?? 0), 0),
+        total: active.reduce(
+          (sum, index) => sum + (sampleOf(index)?.total ?? histories[index]?.basis?.total ?? 0),
+          0,
+        ),
         revision: JSON.stringify(
           histories.map((history, index) =>
-            inProgressWindow(at, windows[index]) ? history.basis?.versionId : null,
+            inProgressWindow(at, windows[index])
+              ? (sampleOf(index)?.revision ?? history.basis?.versionId)
+              : null,
           ),
         ),
         correct: complete ? samples.reduce((sum, sample) => sum + (sample?.correct ?? 0), 0) : null,

@@ -69,7 +69,10 @@ export interface ArchiveProgressSample {
   readonly correct: number | null
   readonly mismatched: number | null
   readonly total: number
-  /** Composite artwork basis when several imported histories are combined. */
+  /**
+   * The artwork version this sample was scored against, as one template's history can span
+   * versions; a composite of them when several imported histories are combined.
+   */
   readonly revision?: string
 }
 

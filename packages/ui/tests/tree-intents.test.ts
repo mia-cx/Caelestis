@@ -72,6 +72,42 @@ describe('template tree keyboard and rename intents', () => {
     ])
   })
 
+  it('leaves a renamed row’s overlaying actions out of the page, so Tab cannot reach them', async () => {
+    const row = (key: string) => ({
+      type: 'row' as const,
+      key,
+      name: key,
+      icon: 'image' as const,
+      depth: 0,
+      parentKey: null,
+      container: false,
+      expanded: false,
+      visible: true,
+      progress: { completed: 50, mismatched: 20, unpainted: 30, known: 100, total: 100 },
+    })
+    const target = document.body.appendChild(document.createElement('div'))
+    mounted.push(
+      mount(TemplateTree, {
+        target,
+        props: {
+          model: {
+            query: '',
+            sort: { field: 'custom', direction: 'asc' },
+            renamingKey: 'renaming',
+            entries: [row('renaming'), row('other')],
+          } satisfies TemplateTreeModel,
+          onIntent: () => {},
+        },
+      }),
+    )
+    await tick()
+    const expandButton = (key: string) =>
+      target.querySelector(`[data-caelestis-tree-key="${key}"] [data-action="expand-progress"]`)
+    expect(target.querySelector('input[aria-label="Rename renaming"]')).not.toBeNull()
+    expect(expandButton('renaming')).toBeNull()
+    expect(expandButton('other')).not.toBeNull()
+  })
+
   it('offers a drop inside a folder only when both rows allow reparenting', async () => {
     const row = (key: string, container: boolean, canReparent: boolean) => ({
       type: 'row' as const,
