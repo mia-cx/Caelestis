@@ -51,7 +51,9 @@
     "@caelestis/shared": "workspace:*",
     "@iconify-icons/material-symbols": "2.0.11",
     "@iconify-icons/pixelarticons": "2.0.0",
-    "@iconify-icons/simple-icons": "^2.0.12"
+    "@iconify-icons/simple-icons": "^2.0.12",
+    "@internationalized/date": "^3.12.4",
+    "bits-ui": "^2.22.0"
   },
   "peerDependencies": {
     "ditherette": "1.0.3",

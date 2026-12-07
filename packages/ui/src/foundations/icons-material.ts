@@ -16,6 +16,7 @@ import block from '@iconify-icons/material-symbols/block'
 import brushGlyph from '@iconify-icons/material-symbols/brush'
 import bugReport from '@iconify-icons/material-symbols/bug-report'
 import check from '@iconify-icons/material-symbols/check'
+import chevronLeft from '@iconify-icons/material-symbols/chevron-left'
 import chevronRight from '@iconify-icons/material-symbols/chevron-right'
 import circleGlyph from '@iconify-icons/material-symbols/circle'
 import close from '@iconify-icons/material-symbols/close'
@@ -100,6 +101,7 @@ export const ICONS = define({
   bell: notifications,
   caret: arrowRight,
   check,
+  chevronLeft,
   chevronRight,
   close,
   createFolder: createNewFolder,

@@ -10,6 +10,7 @@ import cancel from '@iconify-icons/pixelarticons/cancel'
 import check from '@iconify-icons/pixelarticons/check'
 import checkboxOn from '@iconify-icons/pixelarticons/checkbox-on'
 import chevronDown from '@iconify-icons/pixelarticons/chevron-down'
+import chevronLeft from '@iconify-icons/pixelarticons/chevron-left'
 import chevronRight from '@iconify-icons/pixelarticons/chevron-right'
 import chevronUp from '@iconify-icons/pixelarticons/chevron-up'
 import chevronsVertical from '@iconify-icons/pixelarticons/chevrons-vertical'
@@ -88,6 +89,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   bell: notification,
   caret: arrowRight,
   check,
+  chevronLeft,
   chevronRight,
   close,
   createFolder: folderPlus,
