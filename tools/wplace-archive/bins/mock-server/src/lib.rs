@@ -2,6 +2,7 @@
 //!
 //! Each tile is read from disk on its first request and served from memory after, so the fixture
 //! can outrun the client it benchmarks. The tile tree is treated as fixed while the server runs.
+//! An optional [`Limit`] rate limits each client like a real edge would.
 
 use std::{
     collections::HashMap,
@@ -21,6 +22,9 @@ use axum::{
 };
 use rand::seq::IndexedRandom;
 use tokio::sync::OnceCell;
+
+mod limit;
+pub use limit::Limit;
 
 /// One tile's bytes and validators, ready to serve.
 struct Tile {
@@ -42,8 +46,16 @@ struct Fixture {
 }
 
 /// Build the fixture router. A sample directory enables fallback for missing tiles.
-pub fn router(root: PathBuf, sample_dir: Option<PathBuf>, latency: Option<Duration>) -> Router {
-    Router::new()
+///
+/// With a `limit`, each client is rate limited by its address, so the router must be served
+/// with `into_make_service_with_connect_info::<SocketAddr>()`.
+pub fn router(
+    root: PathBuf,
+    sample_dir: Option<PathBuf>,
+    latency: Option<Duration>,
+    limit: Option<Limit>,
+) -> Router {
+    let router = Router::new()
         .route("/files/s0/tiles/{x}/{file}", get(get_tile))
         .with_state(Arc::new(Fixture {
             root,
@@ -51,7 +63,14 @@ pub fn router(root: PathBuf, sample_dir: Option<PathBuf>, latency: Option<Durati
             latency,
             tiles: RwLock::default(),
             samples: OnceCell::new(),
-        }))
+        }));
+    match limit {
+        Some(limit) => router.layer(axum::middleware::from_fn_with_state(
+            Arc::new(limit::Limiter::new(limit)),
+            limit::enforce,
+        )),
+        None => router,
+    }
 }
 
 async fn get_tile(

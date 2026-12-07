@@ -12,7 +12,8 @@ async fn start(router: Router) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     // Each test owns its runtime, which stops the server when the test ends.
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let service = router.into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
     format!("http://{addr}/files/s0/tiles")
 }
 
@@ -26,7 +27,7 @@ async fn serves_tiles_and_honors_the_current_etag() {
         .unwrap()
         .set_times(FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)))
         .unwrap();
-    let base = start(wpa_mock::router(root.path().to_path_buf(), None, None)).await;
+    let base = start(wpa_mock::router(root.path().to_path_buf(), None, None, None)).await;
     let url = format!("{base}/12/34.png");
     let client = Client::new();
 
@@ -80,6 +81,7 @@ async fn substitutes_a_sample_for_a_missing_tile() {
         root.path().to_path_buf(),
         Some(samples.path().to_path_buf()),
         None,
+        None,
     ))
     .await;
     let url = format!("{base}/12/34.png");
@@ -106,4 +108,33 @@ async fn substitutes_a_sample_for_a_missing_tile() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+/// A client over its budget is told to wait, and another client keeps its own budget.
+#[tokio::test]
+async fn limits_each_client_and_says_how_long_to_wait() {
+    let root = tempdir().unwrap();
+    let limit = wpa_mock::Limit {
+        rate: 1.0,
+        burst: 2,
+        ipv6_prefix: 128,
+    };
+    let base = start(wpa_mock::router(root.path().to_path_buf(), None, None, Some(limit))).await;
+    let url = format!("{base}/12/34.png");
+    let from = |address: [u8; 4]| {
+        Client::builder()
+            .local_address(std::net::IpAddr::from(address))
+            .build()
+            .unwrap()
+    };
+    let (busy, idle) = (from([127, 0, 0, 1]), from([127, 0, 0, 2]));
+
+    for _ in 0..2 {
+        assert_eq!(busy.get(&url).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+    }
+    let limited = busy.get(&url).send().await.unwrap();
+    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(limited.headers()[header::RETRY_AFTER], "1");
+
+    assert_eq!(idle.get(&url).send().await.unwrap().status(), StatusCode::NOT_FOUND);
 }
