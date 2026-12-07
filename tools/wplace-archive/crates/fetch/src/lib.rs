@@ -32,8 +32,8 @@ pub struct HttpFetcher {
 }
 
 impl HttpFetcher {
-    /// `base_url` (e.g. `https://backend.example`, with or without a trailing `/`) is joined
-    /// with `path_tmpl` rendered per tile (e.g. `/files/s0/tiles/{x}/{y}.png`).
+    /// `base_url` (e.g. `https://backend.example`) is joined with `path_tmpl` rendered per
+    /// tile (e.g. `/files/s0/tiles/{x}/{y}.png`) by exactly one `/`, whichever side has it.
     pub fn new(base_url: String, path_tmpl: String, user_agent: String) -> anyhow::Result<Self> {
         Url::parse(&base_url).with_context(|| format!("invalid base url {base_url:?}"))?;
         Ok(Self {
@@ -63,7 +63,8 @@ impl HttpFetcher {
 
 impl Fetcher for HttpFetcher {
     async fn fetch(&self, tile: TileId, known: Option<ETag>, lane: &Lane) -> Outcome {
-        let url = format!("{}{}", self.base_url, tile.render_path(&self.path_tmpl));
+        let path = tile.render_path(&self.path_tmpl);
+        let url = format!("{}/{}", self.base_url, path.trim_start_matches('/'));
         let client = match self.client_for(lane.source) {
             Ok(client) => client,
             Err(err) => return Outcome::Err(format!("client for {}: {err}", lane.source)),
@@ -124,12 +125,31 @@ mod tests {
     }
 
     async fn serve() -> HttpFetcher {
+        serve_with("", "/tiles/{x}/{y}.png").await
+    }
+
+    /// A fetcher whose base URL ends in `base_suffix`, rendering paths from `path_tmpl`.
+    async fn serve_with(base_suffix: &str, path_tmpl: &str) -> HttpFetcher {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        // A trailing slash on the base URL must not double the path's leading one.
-        let base_url = format!("http://{}/", listener.local_addr().unwrap());
+        let base_url = format!("http://{}{base_suffix}", listener.local_addr().unwrap());
         let app = Router::new().route("/tiles/{x}/{y}", get(tile));
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        HttpFetcher::new(base_url, "/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap()
+        HttpFetcher::new(base_url, path_tmpl.into(), "wpa-test".into()).unwrap()
+    }
+
+    /// The base URL and path join with exactly one `/`, whichever side carries it.
+    #[tokio::test]
+    async fn base_and_path_join_with_one_slash() {
+        for (base_suffix, path_tmpl) in [
+            ("", "/tiles/{x}/{y}.png"),
+            ("/", "/tiles/{x}/{y}.png"),
+            ("/", "tiles/{x}/{y}.png"),
+            ("", "tiles/{x}/{y}.png"),
+        ] {
+            let fetcher = serve_with(base_suffix, path_tmpl).await;
+            let outcome = fetcher.fetch(TileId::new(1, 2), None, &LANE).await;
+            assert!(matches!(outcome, Outcome::Painted { .. }), "{base_suffix:?} {path_tmpl:?}: {outcome:?}");
+        }
     }
 
     const LANE: Lane = Lane {

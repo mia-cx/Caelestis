@@ -60,7 +60,8 @@ impl Limiter {
             *tokens -= 1.0;
             return Ok(());
         }
-        Err(Duration::from_secs_f64((1.0 - *tokens) / rate))
+        // A tiny rate can put the wait past what a `Duration` holds; wait "forever" instead.
+        Err(Duration::try_from_secs_f64((1.0 - *tokens) / rate).unwrap_or(Duration::MAX))
     }
 }
 

@@ -130,31 +130,37 @@ impl RoundRobinLanePool {
         }
     }
 
-    /// The next address in turn that no 429 holds, or, when every address is held, the one
-    /// released soonest.
-    fn pick(&self) -> Ipv6Addr {
+    /// The next address in turn that no 429 holds, or, when every address is held, when the
+    /// first of them is released.
+    fn pick(&self) -> Result<Ipv6Addr, Instant> {
         let addresses = self.pool.addresses();
         let turn = || addresses[self.next.fetch_add(1, Ordering::Relaxed) % addresses.len()];
         let mut held = self.held.lock().expect("held lanes poisoned");
         if held.is_empty() {
-            return turn();
+            return Ok(turn());
         }
         let now = Instant::now();
         held.retain(|_, until| *until > now);
         for _ in 0..addresses.len() {
             let address = turn();
             if !held.contains_key(&address) {
-                return address;
+                return Ok(address);
             }
         }
-        let soonest = held.iter().min_by_key(|(_, until)| **until);
-        *soonest.expect("every address is held").0
+        Err(*held.values().min().expect("every address is held"))
     }
 }
 
 impl LanePool for RoundRobinLanePool {
     async fn acquire(&self) -> Lane {
-        let source = self.pick();
+        let source = loop {
+            match self.pick() {
+                Ok(address) => break address,
+                // Every address is held: wait for the first release, then choose again, since
+                // another 429 may have extended that hold in the meantime.
+                Err(released) => tokio::time::sleep_until(released).await,
+            }
+        };
         self.limiter.acquire(source).await;
         Lane {
             source: IpAddr::V6(source),
@@ -287,5 +293,27 @@ mod tests {
 
         assert!(sources.iter().all(|&source| source != held.source), "{sources:?}");
         assert!(start.elapsed() < Duration::from_secs(1));
+    }
+
+    /// With every lane held, a waiter takes whichever lane is released first, even when the
+    /// one that was due first gets its hold extended while it waits.
+    #[tokio::test]
+    async fn with_every_lane_held_a_waiter_takes_the_first_released() {
+        pause();
+        let pool = AddressPool::derive(net("2001:db8::/64"), 2, Spread::Flat).unwrap();
+        let lanes = RoundRobinLanePool::new(pool, 100.0, 1_000.0, 1);
+        let (first, second) = (lanes.acquire().await, lanes.acquire().await);
+        lanes.penalize(&first, Duration::from_secs(2));
+        lanes.penalize(&second, Duration::from_secs(5));
+        let start = Instant::now();
+
+        let extend = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            lanes.penalize(&first, Duration::from_secs(10));
+        };
+        let (lane, ()) = tokio::join!(lanes.acquire(), extend);
+
+        assert_eq!(lane.source, second.source);
+        assert!((Duration::from_secs(5)..=Duration::from_millis(5_020)).contains(&start.elapsed()));
     }
 }
