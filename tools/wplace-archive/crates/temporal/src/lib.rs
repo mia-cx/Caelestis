@@ -11,6 +11,11 @@
 //! average, and a region with little data leans on [`PRIOR_RATE_PER_TILE`], so a cold tile is
 //! still polled eventually.
 //!
+//! Rates are changes per second *watched*: the caller reports every poll with
+//! [`TemporalModel::observe`], and time between polls counts only when they are at most
+//! [`MAX_OBSERVATION_GAP_SECS`] apart. Quiet polling lowers a region's rate, and downtime
+//! between runs doesn't dilute it.
+//!
 //! [`TemporalModel`] implements serde's `Serialize` and `Deserialize`, so a caller can save
 //! what it has learned and reload it after a restart.
 
@@ -40,14 +45,20 @@ const WEEKS_PER_YEAR: usize = 52;
 const REGION_PSEUDO_SECS: f64 = DAY_SECS as f64;
 /// Observation time a bucket is worth before its own data outweighs the region average.
 const BUCKET_PSEUDO_SECS: f64 = HOUR_SECS;
+/// The longest gap between two observations that still counts as watched time. A longer gap
+/// means the archiver wasn't running.
+pub const MAX_OBSERVATION_GAP_SECS: u64 = 5 * 60;
 
 /// Learned change counts per region, bucketed by local time. See the crate docs.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TemporalModel {
     /// Boxed: the counts are about 56 KB, too large to copy around the stack.
     regions: Box<[Region; REGIONS]>,
-    /// Earliest and latest recorded change, bounding the time the model has observed.
-    observed: Option<(u64, u64)>,
+    /// Seconds watched: the sum of gaps between observations, each at most
+    /// `MAX_OBSERVATION_GAP_SECS`.
+    watched_secs: u64,
+    /// The latest observation.
+    last_seen: Option<u64>,
 }
 
 /// Change events seen in one region during one local hour of one weekday, summed over all weeks.
@@ -119,11 +130,24 @@ impl TemporalModel {
     pub fn new() -> Self {
         Self {
             regions: Box::new([Region::EMPTY; REGIONS]),
-            observed: None,
+            watched_secs: 0,
+            last_seen: None,
         }
     }
 
-    /// Note that `tile` changed at `at_unix` (seconds since the epoch).
+    /// Note a poll at `at_unix` (seconds since the epoch), whatever it found, so the time
+    /// since the previous one counts as watched.
+    pub fn observe(&mut self, at_unix: u64) {
+        if let Some(last) = self.last_seen {
+            let gap = at_unix.saturating_sub(last);
+            if gap <= MAX_OBSERVATION_GAP_SECS {
+                self.watched_secs += gap;
+            }
+        }
+        self.last_seen = Some(self.last_seen.map_or(at_unix, |last| last.max(at_unix)));
+    }
+
+    /// Note that `tile` changed at `at_unix` (seconds since the epoch). Also an observation.
     pub fn record(&mut self, tile: TileId, at_unix: u64) {
         let region = region_of(tile);
         let local = local_time(region, at_unix);
@@ -131,24 +155,19 @@ impl TemporalModel {
         counts.hour_of_week[local.hour_of_week] += 1;
         counts.week_of_year[local.week_of_year] += 1;
         counts.total += 1;
-        self.observed = Some(match self.observed {
-            Some((first, last)) => (first.min(at_unix), last.max(at_unix)),
-            None => (at_unix, at_unix),
-        });
+        self.observe(at_unix);
     }
 
     /// Expected change events per second for `tile` around `now_unix`.
     ///
     /// Estimated from the region's count for `now_unix`'s local hour of the week, scaled by its
-    /// week of the year once a full year has been observed, and spread evenly over the region's
-    /// tiles. Always positive.
+    /// week of the year once a full year has been watched, and spread evenly over the region's
+    /// tiles. Watched time is assumed to cover the hours of the week evenly. Always positive.
     pub fn expected_rate(&self, tile: TileId, now_unix: u64) -> f64 {
         let region = region_of(tile);
         let counts = &self.regions[region];
         let local = local_time(region, now_unix);
-        let span = self
-            .observed
-            .map_or(0.0, |(first, last)| (last - first) as f64);
+        let span = self.watched_secs as f64;
 
         let prior = PRIOR_RATE_PER_TILE * TILES_PER_REGION;
         let region_rate =
@@ -304,11 +323,36 @@ mod tests {
         );
     }
 
+    /// Poll once a minute from `from` to `to`, finding nothing new.
+    fn watch(model: &mut TemporalModel, from: u64, to: u64) {
+        for at in (from..=to).step_by(60) {
+            model.observe(at);
+        }
+    }
+
+    /// Rates are per second watched: a week of quiet polling after a burst lowers them,
+    /// while a week offline leaves them where they were.
+    #[test]
+    fn quiet_watching_lowers_the_rate_and_downtime_does_not() {
+        let mut model = TemporalModel::new();
+        let burst = JAN_1_2024 + 20 * HOUR;
+        for minute in 0..60 {
+            model.record(GREENWICH, burst + minute * 60);
+        }
+        let after_burst = burst + HOUR;
+        let (mut watched, mut offline) = (model.clone(), model.clone());
+        watch(&mut watched, after_burst, after_burst + WEEK);
+        offline.observe(after_burst + WEEK);
+
+        let at = after_burst + WEEK + 30 * 60;
+        assert!(watched.expected_rate(GREENWICH, at) < model.expected_rate(GREENWICH, at));
+        assert_eq!(offline.expected_rate(GREENWICH, at), model.expected_rate(GREENWICH, at));
+    }
+
     #[test]
     fn active_week_of_year_raises_the_rate_once_a_year_is_observed() {
         let mut model = TemporalModel::new();
-        model.record(GREENWICH, JAN_1_2024);
-        model.record(GREENWICH, JAN_1_2024 + 2 * 365 * DAY);
+        watch(&mut model, JAN_1_2024, JAN_1_2024 + 2 * 365 * DAY);
         for jan_1 in [JAN_1_2024, JAN_1_2025] {
             for minute in 0..100 {
                 model.record(GREENWICH, jan_1 + 70 * DAY + HOUR + minute * 60);
