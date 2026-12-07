@@ -1,5 +1,6 @@
 import {
   type CanvasTileSummary,
+  inProgressWindow,
   type ProgressWindow,
   parseTileKey,
   type Seconds,
@@ -11,7 +12,7 @@ import { untrack } from 'svelte'
 import { getArchiveHistory, getTileHistory } from '#lib/api/client.js'
 import { STORAGE_KEYS } from '#lib/deployment.js'
 import { Persisted } from '#lib/persisted.svelte.js'
-import { inProgressWindow, tileProgressWindow } from '#lib/progress-window.js'
+import { tileProgressWindow } from '#lib/progress-window.js'
 import { type TimelapseLayout, timelapseLayout } from '#lib/render.js'
 import { frameAt, playbackSpeed, TimelapseClock, transportScale } from '#lib/timelapse.js'
 

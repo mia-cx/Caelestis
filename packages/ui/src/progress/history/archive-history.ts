@@ -2,9 +2,9 @@ import {
   type ArchiveHistory,
   type ArchiveProgressSample,
   DAY_SECONDS,
+  inProgressWindow,
   type ProgressWindow,
 } from '@caelestis/shared'
-import { inProgressWindow } from '#lib/progress-window.js'
 import { observedProgressIntervals } from './progress-history.js'
 
 /** Sum only complete observations for the entire selected scope, preserving explicit gaps. */

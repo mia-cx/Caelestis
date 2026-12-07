@@ -1,10 +1,10 @@
 import {
   type ArchiveProgressSample,
   DAY_SECONDS,
+  inProgressWindow,
   type ProgressSample,
   type ProgressWindow,
 } from '@caelestis/shared'
-import { inProgressWindow } from '#lib/progress-window.js'
 
 /** Consecutive UTC capture dates count as daily observations despite hour-level drift. */
 const isDailyArchiveInterval = (interval: {

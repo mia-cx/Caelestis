@@ -1,14 +1,12 @@
+import type { ArchiveHistory, ProgressSample } from '@caelestis/shared'
 import {
-  type ArchiveHistory,
-  DAY_SECONDS,
-  HOUR_SECONDS,
-  HOURLY_TILE_HISTORY_SECONDS,
-  type ProgressSample,
-  RAW_TILE_HISTORY_SECONDS,
-} from '@caelestis/shared'
+  combineArchiveBeforeNative,
+  combineArchiveSamples,
+  combineProgressSamples,
+  firstNativeAt,
+  readProgressTiers,
+} from '@caelestis/ui/progress-history'
 import { getArchiveHistory, getTemplateProgressHistory } from '#lib/api/client.js'
-import { combineArchiveBeforeNative, combineArchiveSamples } from './archive-history.js'
-import { combineProgressSamples, firstNativeAt } from './progress-history.js'
 import type { StatsScope } from './stats-scope.svelte.js'
 
 /** Current counts stream separately; saved history needs only a slow refresh. */
@@ -121,7 +119,13 @@ export class ProgressReads {
           const until = Math.min(end, template.progressWindow?.end ?? Infinity)
           return from >= until
             ? Promise.resolve([])
-            : readTiers(template.id, from, until, notBefore)
+            : readProgressTiers(
+                async (tierFrom, tierTo) =>
+                  (await getTemplateProgressHistory(template.id, tierFrom, tierTo, notBefore))
+                    .samples,
+                from,
+                until,
+              )
         },
         () => cancelled,
       )
@@ -144,38 +148,4 @@ export class ProgressReads {
       }
     })
   }
-}
-
-/**
- * A lifetime read can be daily. The server keeps hourly measurements for a week and every
- * measurement for a day, so short pace windows read those finer tiers too.
- */
-const readTiers = async (
-  templateId: string,
-  start: number,
-  end: number,
-  notBefore?: number,
-): Promise<readonly ProgressSample[]> => {
-  const recentStarts = [
-    // A day inside the hourly tier's retention, on its grid.
-    Math.floor((end - HOURLY_TILE_HISTORY_SECONDS + DAY_SECONDS) / HOUR_SECONDS) * HOUR_SECONDS,
-    // Inside the raw day by more than `end` can trail the server's clock.
-    end - RAW_TILE_HISTORY_SECONDS + 10 * 60,
-  ].filter((recentStart) => start < recentStart)
-  const [lifetime, ...recents] = await Promise.all([
-    getTemplateProgressHistory(templateId, start, end, notBefore),
-    ...recentStarts.map((recentStart) =>
-      getTemplateProgressHistory(templateId, recentStart, end, notBefore),
-    ),
-  ])
-  const samples = new Map(lifetime.samples.map((sample) => [sample.at, sample]))
-  for (const recent of recents) {
-    let covered = false
-    for (const sample of recent.samples) {
-      if (sample.correct !== null) covered = true
-      // Only the leading unknowns lack the state carried by the lifetime read.
-      if (covered) samples.set(sample.at, sample)
-    }
-  }
-  return [...samples.values()].sort((a, b) => a.at - b.at)
 }

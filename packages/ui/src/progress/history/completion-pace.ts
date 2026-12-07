@@ -3,7 +3,7 @@ import {
   archiveCountsFor,
   type ObservedProgressSample,
   observedProgressIntervals,
-} from './progress-history'
+} from './progress-history.js'
 
 /** Average signed progress within each artwork revision; null uses the full elapsed lifetime. */
 export const completionPace = (

@@ -16,6 +16,11 @@ import {
   TRANSPARENT_INDEX,
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
+import {
+  combineArchiveSamples,
+  combineProgressSamples,
+  mergeObservedProgress,
+} from '@caelestis/ui/progress-history'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   type ApiError,
@@ -38,11 +43,6 @@ import {
   tileImageUrl,
   writeConnection,
 } from '../lib/api/client'
-import { combineArchiveSamples } from '../lib/components/stats/archive-history'
-import {
-  combineProgressSamples,
-  mergeObservedProgress,
-} from '../lib/components/stats/progress-history'
 import { adminToken, authorized, createTestBackend, frontendFetch } from './backend'
 
 const fixtureNow = 1_700_010_000

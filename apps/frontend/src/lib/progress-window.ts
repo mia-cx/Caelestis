@@ -57,9 +57,6 @@ export const resolveProgressWindows = (manifest: Manifest): ReadonlyMap<string, 
   return templates
 }
 
-export const inProgressWindow = (at: number, window: ProgressWindow | undefined): boolean =>
-  at >= (window?.start ?? -Infinity) && at < (window?.end ?? Infinity)
-
 /** A shared tile can show any time covered by the outer bounds of its capturing templates. */
 export const tileProgressWindow = (
   templates: readonly { readonly progressWindow?: ProgressWindow }[],

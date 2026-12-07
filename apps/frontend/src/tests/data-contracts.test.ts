@@ -1,25 +1,24 @@
 import { type ArchiveHistory, seconds } from '@caelestis/shared'
 import { mergeArchiveFrames } from '@caelestis/social'
-import { describe, expect, it } from 'vitest'
 import {
   archiveContributionDays,
+  clipSeries,
   combineArchiveBeforeNative,
   combineArchiveSamples,
-} from '../lib/components/stats/archive-history'
+  combineProgressSamples,
+  completionPace,
+  firstNativeAt,
+  mergeObservedProgress,
+  progressSegments,
+  rollingIntervalPace,
+} from '@caelestis/ui/progress-history'
+import { describe, expect, it } from 'vitest'
 import { contributionPainters } from '../lib/components/stats/community.svelte'
-import { completionPace } from '../lib/components/stats/completion-pace'
-import { progressSegments } from '../lib/components/stats/pace-model'
 import {
   selectAllPainters,
   togglePainterSelection,
 } from '../lib/components/stats/pace-selection.svelte'
 import { painterColour, rankPainters } from '../lib/components/stats/painter-identity'
-import {
-  combineProgressSamples,
-  firstNativeAt,
-  mergeObservedProgress,
-} from '../lib/components/stats/progress-history'
-import { clipSeries, rollingIntervalPace } from '../lib/components/stats/progress-pace'
 import { clampWindow } from '../lib/components/stats/time-window.svelte'
 import { template } from './fixtures'
 

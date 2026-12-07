@@ -23,6 +23,10 @@ export const parseProgressWindow = (value: unknown): ProgressWindow | null => {
   return { start: start === null ? null : seconds(start), end: end === null ? null : seconds(end) }
 }
 
+/** Whether `at` (seconds) falls inside a progress window; no window covers all time. */
+export const inProgressWindow = (at: number, window: ProgressWindow | undefined): boolean =>
+  at >= (window?.start ?? -Infinity) && at < (window?.end ?? Infinity)
+
 /** Canonical chunk-grid coordinate. World keys are non-negative; centred surfaces may be signed. */
 export type SurfaceChunkKey = `${number}/${number}`
 

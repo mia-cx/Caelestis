@@ -6,6 +6,29 @@
 <script lang="ts">
   import { DAY_SECONDS, formatCount, formatPixels, type HistoryBucket, type PainterTotal } from '@caelestis/shared'
   import { prefersReducedMotion } from '@caelestis/ui/motion'
+  import {
+    axisScale,
+    brushSeries,
+    clipSeries,
+    hasActivity,
+    lerpProgress,
+    lerpRate,
+    nearestSorted,
+    type ObservedProgressSample,
+    type PaceRatePoint,
+    type PainterHistorySource,
+    paceAt,
+    paceLines,
+    painterLines,
+    painterSource,
+    progressSegments,
+    type Readout,
+    readoutAt,
+    snapTime,
+    snapTimes,
+    type TimeWindow,
+    timeTickStep,
+  } from '@caelestis/ui/progress-history'
   import { untrack } from 'svelte'
   import { cubicOut } from 'svelte/easing'
   import { Tween } from 'svelte/motion'
@@ -13,37 +36,13 @@
   import { formatTime } from '#lib/time-format.js'
   import PaceHoverCard, { ARCHIVE_SOURCE, type PaceRow } from './PaceHoverCard.svelte'
   import PacePicker from './PacePicker.svelte'
-  import {
-    brushSeries,
-    hasActivity,
-    lerpProgress,
-    paceLines,
-    painterLines,
-    painterSource,
-    progressSegments,
-    type Readout,
-    readoutAt,
-    snapTimes,
-  } from './pace-model.js'
   import type { PaceSelection } from './pace-selection.svelte.js'
   import { painterColour, painterLabel } from './painter-identity.js'
   import PainterPicker from './PainterPicker.svelte'
-  import type { ObservedProgressSample } from './progress-history.js'
   import { DRAG_THRESHOLD_PX, followPointer } from './pointer-drag.js'
-  import {
-    axisScale,
-    clipSeries,
-    lerpRate,
-    nearestSorted,
-    type PaceRatePoint,
-    type PainterHistorySource,
-    paceAt,
-    snapTime,
-    timeTickStep,
-  } from './progress-pace.js'
   import RangeBrush from './RangeBrush.svelte'
   import RangePresets from './RangePresets.svelte'
-  import { ChartWindow, type TimeWindow } from './time-window.svelte.js'
+  import { ChartWindow } from './time-window.svelte.js'
 
   let {
     samples,

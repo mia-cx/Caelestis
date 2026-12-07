@@ -2,11 +2,11 @@
 
 import type { Progress, ProgressSample } from '@caelestis/shared'
 import { DAY_SECONDS, millis, seconds, type Template, type TemplateStatus } from '@caelestis/shared'
+import type { PainterHistorySource } from '@caelestis/ui/progress-history'
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AppState } from '#lib/state/app.svelte.js'
 import { appState, manifest, template } from '../../../tests/fixtures'
-import type { PainterHistorySource } from './progress-pace'
 
 const client = vi.hoisted(() => ({
   getArchiveHistory: vi.fn(),

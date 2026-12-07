@@ -13,7 +13,13 @@ export const PACE_WINDOWS = [
   { key: '30d', seconds: 30 * DAY_SECONDS },
 ] as const
 
-type PaceWindowKey = (typeof PACE_WINDOWS)[number]['key']
+export type PaceWindowKey = (typeof PACE_WINDOWS)[number]['key']
+
+/** A span of chart time, in seconds. */
+export interface TimeWindow {
+  readonly from: number
+  readonly to: number
+}
 
 /** Retained reported activity for one painter rolling window. */
 export interface PainterHistorySource {

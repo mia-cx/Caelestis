@@ -33,6 +33,10 @@
       "types": "./dist/foundations/motion.d.ts",
       "default": "./dist/foundations/motion.js"
     },
+    "./progress-history": {
+      "types": "./dist/progress/history/index.d.ts",
+      "default": "./dist/progress/history/index.js"
+    },
     "./pixel-grid.css": "./dist/pixel-grid.css"
   },
   "main": "./dist/index.js",
