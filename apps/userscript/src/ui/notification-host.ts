@@ -202,11 +202,10 @@ export const syncToastPlacement = (panelId = activePanelId): void => {
 }
 
 /**
- * Move the notifications into a modal container, or back to the body with `null`.
+ * Move the notifications into a container, or back to the body with `null`.
  *
- * A modal dialog makes everything outside it inert and paints over it, so toasts that stay in the
- * body are neither visible nor dismissible while the panel is popped out. Moving the same element
- * keeps every retained error and running timer.
+ * In the popped-out panel they sit by the screen's edge instead of beside the docked panel's
+ * empty spot. Moving the same element keeps every retained error and running timer.
  */
 export const mountNotificationsIn = (container: HTMLElement | null): void => {
   mountTarget = container

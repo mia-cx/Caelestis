@@ -52,11 +52,12 @@
     })
   }
 
-  // The host hears about the modal after it opens and before it closes, so anything it needs to
-  // show above the popout, such as toasts, can move into the dialog while it exists.
+  // The popout isn't modal: a modal sits in the top layer, above anything the host places over the
+  // rail's slots, and makes the rest of the page inert. A backdrop stands in for the modal's. The
+  // host hears about it after it opens and before it closes, so it can follow the rail.
   $effect(() => {
     if (poppedOut && !closingPopout && dialog != null && !dialog.open) {
-      dialog.showModal()
+      dialog.show()
       emit({ type: 'popout', open: true })
       morph(dialog, false)
     }
@@ -302,7 +303,10 @@
 <ModalStyles />
 
 {#if poppedOut}
-  <dialog bind:this={dialog} class="caelestis-modal" aria-label="Caelestis menu" oncancel={(event) => { event.preventDefault(); void dock() }} onclick={(event) => { if (event.target === dialog) void dock() }}>
+  <!-- Escape docks through the dialog's close request; the backdrop is for the pointer. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="backdrop" class:closing={closingPopout} onclick={() => void dock()}></div>
+  <dialog bind:this={dialog} class="caelestis-modal" aria-label="Caelestis menu" closedby="closerequest" oncancel={(event) => { event.preventDefault(); void dock() }}>
     {@render contents()}
   </dialog>
 {:else}
@@ -319,6 +323,14 @@
     position: fixed; inset: 0; inline-size: 96vw; block-size: 96dvh; max-inline-size: none; max-block-size: none; margin: auto; padding: 0; border: 1px solid var(--caelestis-border); border-radius: var(--caelestis-radius); overflow: visible; color: inherit; background: transparent;
   }
   dialog .panel { border-radius: var(--caelestis-radius); }
+  /* The modal backdrop's look, from ModalStyles, timed like the popout. */
+  .backdrop {
+    position: fixed; inset: 0; background: rgb(0 0 0 / 0.4);
+    transition: opacity var(--caelestis-duration-medium) var(--caelestis-ease-smooth-out);
+    @starting-style { opacity: 0; }
+  }
+  .backdrop.closing { opacity: 0; pointer-events: none; transition-duration: var(--caelestis-duration-fast); }
+  @media (prefers-reduced-motion: reduce) { .backdrop { transition: none; } }
   .panel { container: panel / inline-size; }
   .panel { --caelestis-content-inset: 1rem; position: relative; display: flex; flex-direction: column; min-block-size: 0; block-size: 100%; overflow: hidden; border-radius: var(--panel-radius, var(--caelestis-radius)); background: var(--caelestis-surface); color: var(--caelestis-text); box-shadow: var(--panel-shadow, var(--caelestis-shadow)); }
   header { display: flex; flex: 0 0 auto; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem 0.75rem 1.25rem; border-block-end: 1px solid var(--caelestis-border); }

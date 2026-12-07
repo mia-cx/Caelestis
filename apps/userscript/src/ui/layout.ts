@@ -66,7 +66,8 @@ import { applyWplaceTheme, wplaceUiGap } from './theme.js'
  *
  * The panel's stage has one dock, its button rail, which the panel draws as a column. Our own
  * toggles sit in it as themselves. Anything else on the rail gets an empty slot its size there,
- * and a rule places it over the slot, lifting its dock above the panel.
+ * and a rule places it over the slot, lifting its dock above the panel. The popped-out panel isn't
+ * modal, so this holds there too; the lifted dock's other controls hide while it's popped out.
  */
 
 type EditLayoutHost = CaelestisElement<'caelestis-edit-layout'>
@@ -274,12 +275,31 @@ const containingBlockOrigin = (el: HTMLElement): { x: number; y: number } => {
 
 // ---- The panel's rail -------------------------------------------------------------------------
 
-/** The panel's rail while the panel is open and docked; popped out, it sits in the top layer. */
+/** The popped-out panel fading as it docks, whose rail is on its way back to the docked panel. */
+const CLOSING_POPOUT = 'dialog:not([open])'
+
+const popoutClosing = (): boolean =>
+  document.getElementById(PANEL_ID)?.shadowRoot?.querySelector(CLOSING_POPOUT) != null
+
+/** The panel's rail while the panel is open, docked or popped out. */
 const railDock = (): HTMLElement | null => {
   const dock = document
     .getElementById(PANEL_ID)
     ?.shadowRoot?.querySelector<HTMLElement>('[data-layout-dock="rail"]')
-  return dock == null || dock.closest('dialog') !== null ? null : dock
+  return dock == null || dock.closest(CLOSING_POPOUT) !== null ? null : dock
+}
+
+/**
+ * The Wplace docks lifted above the panel for the rail items they hold, while the panel is popped
+ * out: its other controls are then under the popout, where the lift would put them over it.
+ */
+const liftedOverPopout = (layout: StagedLayout): HTMLElement[] => {
+  if (railDock()?.closest('dialog') == null) return []
+  return layout.panel.docks.rail.flat().flatMap((id) => {
+    const lift = layoutItem.get(id)?.lift
+    const dock = lift === undefined ? null : document.querySelector<HTMLElement>(lift)
+    return dock === null ? [] : [dock]
+  })
 }
 
 /** The empty slots that hold a place on the rail for items placed over them. */
@@ -306,7 +326,7 @@ const slotFor = (id: string, size: Extent): HTMLElement => {
  */
 const arrange = (layout: StagedLayout): void => {
   const panel = document.getElementById(PANEL_ID)
-  const docked = railDock() !== null
+  const railShown = railDock() !== null
   const carried = drag === null ? undefined : layoutItem.get(drag.id)?.element?.()
   const rail: HTMLElement[] = []
   for (const id of layout.panel.docks.rail.flat()) {
@@ -314,7 +334,7 @@ const arrange = (layout: StagedLayout): void => {
     if (item === undefined) continue
     const own = item.element?.()
     if (own !== undefined && own !== carried) rail.push(own)
-    else if (docked && shownByOwner(element(item)))
+    else if (railShown && shownByOwner(element(item)))
       rail.push(slotFor(id, extentAt(item, sizeIn(layout.panel, item))))
   }
   if (panel !== null) {
@@ -414,11 +434,15 @@ const writeRules = (
   const animate = draft !== null && !matchMedia('(prefers-reduced-motion: reduce)').matches
   const out = ['@layer caelestis-layout {', BASE_RULES]
   const next = new Set<string>()
+  const lifted = liftedOverPopout(layout)
   for (const item of LAYOUT_ITEMS) {
     if (!onPage.has(item.id)) {
       zooms.delete(item.id)
       continue
     }
+    const el = element(item)
+    if (!onRail(layout, item.id) && lifted.some((dock) => el !== null && dock.contains(el)))
+      out.push(`${item.box} { visibility: hidden !important; }`)
     const zoom = zoomFor(item, sizeOf(layout, item))
     zooms.set(item.id, zoom)
     if (untouched.has(item.id)) {
@@ -668,9 +692,8 @@ const render = (): void => {
   // its controls are fixed, or a transformed one, moves where `left` and `top` count from.
   writeRules(shown, rects, untouched)
   if (updateOrigins()) writeRules(shown, rects, untouched)
-  // A popped-out panel docks back for edit layout; follow it until its rail is back and settled.
-  if (draft !== null && document.getElementById(PANEL_ID) !== null && railDock() === null)
-    followUntil = performance.now() + DOCK_SETTLE_MS
+  // Follow a docking popout until its rail is back and settled, however long it takes to fade.
+  if (popoutClosing()) followUntil = performance.now() + DOCK_SETTLE_MS
   if (measure() || performance.now() < followUntil) schedule()
   host.model = modelFor(base, shown, placed, rects)
 }
