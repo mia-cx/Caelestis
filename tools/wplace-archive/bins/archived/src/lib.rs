@@ -249,12 +249,13 @@ where
         () = stop.stopped() => return None,
         lane = lanes.acquire() => lane,
     };
-    // Stop may have fired on another thread while the lane was being granted.
+    let known = store.etag_of(tile).await.unwrap_or(None);
+    // Stop may have fired on another thread while the lane was granted or the validator read;
+    // this is the last point before anything is sent.
     if stop.is_stopped() {
         return None;
     }
     let sent = Instant::now();
-    let known = store.etag_of(tile).await.unwrap_or(None);
     let outcome = fetcher.fetch(tile, known, &lane).await;
     let latency = sent.elapsed();
     let at_unix = clock.now_unix();
@@ -307,12 +308,15 @@ fn tally(metrics: &Metrics, outcome: &Outcome, latency: Duration) {
 /// Keep up to `pacing.concurrency` tiles in flight until `stop` fires. Whenever a slot frees
 /// up, the [`Scheduler`] is asked for that many due tiles, and each outcome is fed back as it
 /// lands so cadence adapts, and counted in `metrics`. With nothing due, the loop checks again
-/// after `pacing.idle`. Every `pacing.checkpoint_every` it passes the scheduler to `checkpoint`.
+/// after `pacing.idle`. Every `pacing.checkpoint_every` it passes the scheduler to
+/// `checkpoint`, even while every request is waiting.
 ///
 /// Once stopped, tiles still waiting for a lane are dropped unsent and stay leased, so a
 /// checkpoint saves them as due; requests already sent finish and are recorded. The final
-/// checkpoint is the caller's. Wall-clock time for the activity model advances from
-/// `epoch_unix` by the real time elapsed since the loop began.
+/// checkpoint is the caller's. If the store fails for good ([`TileStore::check`]), the run
+/// ends at once with that error, since nothing fetched after it would be kept. Wall-clock
+/// time for the activity model advances from `epoch_unix` by the real time elapsed since the
+/// loop began.
 #[allow(clippy::too_many_arguments)]
 pub async fn run<L, F, St, C>(
     lanes: &L,
@@ -325,7 +329,8 @@ pub async fn run<L, F, St, C>(
     epoch_unix: u64,
     stop: &Stop,
     mut checkpoint: impl FnMut(&C),
-) where
+) -> anyhow::Result<()>
+where
     L: LanePool,
     F: Fetcher,
     St: TileStore,
@@ -338,10 +343,12 @@ pub async fn run<L, F, St, C>(
     let mut in_flight = FuturesUnordered::new();
     let mut last_checkpoint = clock.started;
     loop {
+        store.check()?;
         if last_checkpoint.elapsed() >= checkpoint_every {
             checkpoint(scheduler);
             last_checkpoint = Instant::now();
         }
+        let next_checkpoint = tokio::time::Instant::from_std(last_checkpoint + checkpoint_every);
         let stopping = stop.is_stopped();
         if !stopping && in_flight.len() < concurrency {
             for tile in scheduler.next_due(Instant::now(), concurrency - in_flight.len()) {
@@ -354,7 +361,7 @@ pub async fn run<L, F, St, C>(
         }
         if in_flight.is_empty() {
             if stopping {
-                break;
+                return Ok(());
             }
             tokio::select! {
                 () = tokio::time::sleep(idle) => {}
@@ -363,7 +370,7 @@ pub async fn run<L, F, St, C>(
             continue;
         }
         // Wake for the next finished request, after `idle` when a free slot may find new work,
-        // or on stop.
+        // for the next checkpoint, or on stop.
         let room = !stopping && in_flight.len() < concurrency;
         tokio::select! {
             Some((tile, visited)) = in_flight.next() => {
@@ -373,6 +380,7 @@ pub async fn run<L, F, St, C>(
                 }
             }
             () = tokio::time::sleep(idle), if room => {}
+            () = tokio::time::sleep_until(next_checkpoint) => {}
             () = stop.stopped(), if !stopping => {}
         }
     }
@@ -441,7 +449,8 @@ mod tests {
 
         let stop = stop_after(Duration::from_millis(300));
         run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &metrics, PACING, EPOCH, &stop, |_| {})
-            .await;
+            .await
+            .unwrap();
 
         let counters = metrics.snapshot().counters;
         let count = |name: &str| counters.get(name).copied().unwrap_or(0);
@@ -494,16 +503,106 @@ mod tests {
         let window = Duration::from_millis(500);
         let first = Metrics::new();
         run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &first, PACING, EPOCH, &stop_after(window), |_| {})
-            .await;
+            .await
+            .unwrap();
         assert!(painted(&first) >= 2, "polled several times: {}", painted(&first));
         assert_eq!(events(), painted(&first) - 1, "every change but the first sighting");
 
         let second = Metrics::new();
         run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &second, PACING, EPOCH, &stop_after(window), |_| {})
-            .await;
+            .await
+            .unwrap();
         assert!(painted(&second) >= 1, "polled again after the restart");
         let expected = painted(&first) - 1 + painted(&second) - 1;
         assert_eq!(events(), expected, "nor the first answer after the restart");
+    }
+
+    /// A store that has failed for good, as after a failed journal sync.
+    struct FailedStore;
+
+    impl TileStore for FailedStore {
+        async fn etag_of(&self, _: TileId) -> anyhow::Result<Option<ETag>> {
+            Ok(None)
+        }
+        async fn put(&self, _: TileId, _: &[u8], _: ETag) -> anyhow::Result<bool> {
+            Ok(true)
+        }
+        async fn clear(&self, _: TileId) -> anyhow::Result<bool> {
+            Ok(false)
+        }
+        fn check(&self) -> anyhow::Result<()> {
+            Err(anyhow::anyhow!("the revision journal failed"))
+        }
+    }
+
+    /// Once the store can't keep revisions, the run ends with its error instead of polling on.
+    #[tokio::test]
+    async fn run_ends_with_the_store_failure() {
+        let lanes = FixedLanePool::new(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)], RATE);
+        let fetcher =
+            HttpFetcher::new(mock().await, "/files/s0/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap();
+        let temporal = Arc::new(Mutex::new(TemporalModel::new()));
+        let config = SchedulerConfig {
+            min_interval: Duration::from_millis(10),
+            max_interval: Duration::from_millis(50),
+            refetch_404: Duration::from_millis(50),
+            explore_fraction: 0.0,
+            frontier_share: 0.25,
+            epoch_unix: EPOCH,
+        };
+        let mut scheduler =
+            AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, [TileId::new(1, 1)]);
+        let stop = stop_after(Duration::from_secs(30));
+        let start = Instant::now();
+
+        let ended =
+            run(&lanes, &fetcher, &FailedStore, &mut scheduler, &temporal, &Metrics::new(), PACING, EPOCH, &stop, |_| {})
+                .await;
+
+        let error = ended.expect_err("the run must fail");
+        assert!(format!("{error:#}").contains("journal failed"), "{error:#}");
+        assert!(start.elapsed() < Duration::from_secs(5), "ended promptly");
+    }
+
+    /// Checkpoints keep their cadence while every request waits out a long 429, when no
+    /// completion would wake the loop.
+    #[tokio::test]
+    async fn checkpoints_keep_their_cadence_while_every_request_waits() {
+        let throttle = || async {
+            (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "60")]).into_response()
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new().route("/files/s0/tiles/{x}/{y}", get(throttle));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let lanes = FixedLanePool::new(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)], RATE);
+        let fetcher =
+            HttpFetcher::new(base, "/files/s0/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        let temporal = Arc::new(Mutex::new(TemporalModel::new()));
+        let config = SchedulerConfig {
+            min_interval: Duration::from_secs(5),
+            max_interval: Duration::from_secs(86_400),
+            refetch_404: Duration::from_secs(600),
+            explore_fraction: 0.0,
+            frontier_share: 0.25,
+            epoch_unix: EPOCH,
+        };
+        let seeds = [TileId::new(1, 1), TileId::new(2, 2)];
+        let mut scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, seeds);
+        // As many slots as tiles: with every slot waiting, nothing else wakes the loop.
+        let pacing = Pacing { concurrency: 2, checkpoint_every: Duration::from_millis(50), ..PACING };
+        let mut checkpoints = 0;
+
+        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &Metrics::new(), pacing, EPOCH, &stop_after(Duration::from_millis(400)), |_| {
+            checkpoints += 1;
+        })
+        .await
+        .unwrap();
+
+        assert!(checkpoints >= 5, "only {checkpoints} checkpoints in 400 ms");
     }
 
     /// Stopping during a 429 penalty drops the tiles still waiting for the lane: the run ends
@@ -542,7 +641,8 @@ mod tests {
         let start = Instant::now();
 
         run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &metrics, PACING, EPOCH, &stop, |_| {})
-            .await;
+            .await
+            .unwrap();
 
         assert!(start.elapsed() < Duration::from_secs(5), "took {:?}", start.elapsed());
         assert_eq!(requests.load(Ordering::Relaxed), 1, "only the request before the penalty");
@@ -576,7 +676,8 @@ mod tests {
         run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &first, pacing, EPOCH, &stop, |s| {
             last_export = Some(s.export(Instant::now()));
         })
-        .await;
+        .await
+            .unwrap();
 
         let path = dir.path().join("learned.bin");
         let model = temporal.lock().unwrap().clone();
@@ -588,7 +689,8 @@ mod tests {
         let second = Metrics::new();
         let stop = stop_after(Duration::from_millis(200));
         run(&lanes, &fetcher, &store, &mut restored, &temporal, &second, PACING, EPOCH, &stop, |_| {})
-            .await;
+            .await
+            .unwrap();
 
         let counters = first.snapshot().counters;
         assert_eq!((counters.get(PAINTED), counters.get(EMPTY)), (Some(&1), Some(&1)));

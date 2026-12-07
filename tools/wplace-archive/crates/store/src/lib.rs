@@ -22,7 +22,7 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, anyhow};
@@ -57,9 +57,13 @@ struct Journal {
     file: File,
     len: u64,
     synced: Instant,
-    /// Set when a failed append couldn't be trimmed back off: every later append fails, so
-    /// none can complete the fragment into a malformed line.
-    broken: bool,
+    /// The first unrecoverable failure: a sync that failed, or a failed append that couldn't
+    /// be trimmed back off. It never clears, because Linux reports a writeback error only once
+    /// and a later sync can succeed after data was lost. Every later append and sync fails
+    /// with it, and [`TileStore::check`] reports it.
+    failure: Arc<OnceLock<String>>,
+    #[cfg(test)]
+    fail_next_sync: bool,
 }
 
 /// A deduplicating blob store for tile bytes. Implements [`TileStore`].
@@ -73,6 +77,8 @@ pub struct BlobStore {
     journal_path: PathBuf,
     current: Arc<RwLock<HashMap<TileId, Current>>>,
     journal: Arc<Mutex<Journal>>,
+    /// The journal's failure, readable without waiting on its lock.
+    failure: Arc<OnceLock<String>>,
     objects: Arc<AtomicUsize>,
     /// Numbers each object write's temp file, so concurrent writers never share one.
     writes: AtomicUsize,
@@ -85,8 +91,7 @@ impl BlobStore {
     /// Fails if another process has it open.
     pub fn open(root: &Path) -> anyhow::Result<Self> {
         let objects_dir = root.join(OBJECTS_DIR);
-        fs::create_dir_all(&objects_dir)
-            .with_context(|| format!("creating {}", objects_dir.display()))?;
+        create_dir_durably(&objects_dir)?;
         let lock = File::create(root.join(LOCK_FILE))
             .with_context(|| format!("creating the lock in {}", root.display()))?;
         lock.try_lock().map_err(|error| match error {
@@ -118,6 +123,7 @@ impl BlobStore {
         file.set_len(whole)
             .with_context(|| format!("trimming {}", journal_path.display()))?;
 
+        let failure = Arc::new(OnceLock::new());
         Ok(Self {
             root: root.to_owned(),
             journal_path,
@@ -126,8 +132,11 @@ impl BlobStore {
                 file,
                 len: whole,
                 synced: Instant::now(),
-                broken: false,
+                failure: failure.clone(),
+                #[cfg(test)]
+                fail_next_sync: false,
             })),
+            failure,
             objects: Arc::new(AtomicUsize::new(count_objects(&objects_dir)?)),
             writes: AtomicUsize::new(0),
             _lock: lock,
@@ -160,9 +169,19 @@ impl BlobStore {
     }
 
     /// Sync the journal now. Call it before relying on every revision so far surviving a
-    /// power loss, such as before saving a checkpoint or on shutdown.
+    /// power loss, such as before saving a checkpoint or on shutdown. Once the journal has
+    /// failed, this always fails.
     pub fn sync(&self) -> io::Result<()> {
         self.journal.lock().expect("journal poisoned").sync()
+    }
+
+    /// Make the next journal sync fail, as a failing disk would, and make it due on the next
+    /// append.
+    #[cfg(test)]
+    fn fail_next_sync(&self) {
+        let mut journal = self.journal.lock().expect("journal poisoned");
+        journal.fail_next_sync = true;
+        journal.synced = Instant::now().checked_sub(SYNC_EVERY).expect("uptime past a second");
     }
 
     /// Append `revision` on the blocking pool, after `before` (an object write) succeeds,
@@ -179,11 +198,12 @@ impl BlobStore {
             before()?;
             let mut journal = journal.lock().expect("journal poisoned");
             journal.append(&line)?;
-            // The line is in the history now, so it is the tile's current revision even if
-            // the sync below fails; a failed sync breaks the journal, so nothing can follow
-            // it with a duplicate.
+            // The line is in the history now, so it is the tile's current revision whatever
+            // the sync below does. A failed sync fails the journal for good, so nothing can
+            // follow it with a duplicate, and `check` reports it.
             apply(&mut current.write().expect("store state poisoned"), revision)?;
-            Ok(journal.sync_if_due()?)
+            journal.sync_if_due();
+            Ok(())
         })
         .await?
     }
@@ -238,40 +258,62 @@ impl TileStore for BlobStore {
         self.append(revision, || Ok(())).await?;
         Ok(true)
     }
+
+    fn check(&self) -> anyhow::Result<()> {
+        match self.failure.get() {
+            Some(failure) => Err(anyhow!("the revision journal failed: {failure}; reopen the store")),
+            None => Ok(()),
+        }
+    }
 }
 
 impl Journal {
-    /// Append one whole line. A write that fails partway is trimmed back off; if even that
-    /// fails, the journal refuses further appends rather than let one complete the fragment
-    /// into a malformed line.
-    fn append(&mut self, line: &[u8]) -> io::Result<()> {
-        if self.broken {
-            return Err(io::Error::other(
-                "the revision journal failed to write or sync; reopen the store",
-            ));
+    /// The recorded failure, if any, as an error.
+    fn failed(&self) -> io::Result<()> {
+        match self.failure.get() {
+            Some(failure) => Err(io::Error::other(failure.clone())),
+            None => Ok(()),
         }
+    }
+
+    /// Record `error` as the journal's failure (the first one wins) and return it.
+    fn fail(&self, what: &str, error: io::Error) -> io::Error {
+        let _ = self.failure.set(format!("{what}: {error}"));
+        error
+    }
+
+    /// Append one whole line. A write that fails partway is trimmed back off; if even that
+    /// fails, the journal fails for good rather than let a later append complete the
+    /// fragment into a malformed line.
+    fn append(&mut self, line: &[u8]) -> io::Result<()> {
+        self.failed()?;
         if let Err(error) = self.file.write_all(line) {
-            self.broken = self.file.set_len(self.len).is_err();
+            if let Err(trim) = self.file.set_len(self.len) {
+                self.fail("trimming a partial line", trim);
+            }
             return Err(error);
         }
         self.len += line.len() as u64;
         Ok(())
     }
 
-    /// Sync if the last sync is [`SYNC_EVERY`] old.
-    fn sync_if_due(&mut self) -> io::Result<()> {
-        match self.synced.elapsed() >= SYNC_EVERY {
-            true => self.sync(),
-            false => Ok(()),
+    /// Sync if the last sync is [`SYNC_EVERY`] old. A failure is recorded, not returned:
+    /// the line before it was stored, and [`TileStore::check`] reports the failure.
+    fn sync_if_due(&mut self) {
+        if self.synced.elapsed() >= SYNC_EVERY {
+            let _recorded = self.sync();
         }
     }
 
-    /// Sync now. A failure breaks the journal: what reached the disk is unknown, so later
-    /// appends are refused until the store is reopened.
+    /// Sync now. A failure fails the journal for good: what reached the disk is unknown.
     fn sync(&mut self) -> io::Result<()> {
+        self.failed()?;
+        #[cfg(test)]
+        if std::mem::take(&mut self.fail_next_sync) {
+            return Err(self.fail("syncing the journal", io::Error::other("injected failure")));
+        }
         if let Err(error) = self.file.sync_data() {
-            self.broken = true;
-            return Err(error);
+            return Err(self.fail("syncing the journal", error));
         }
         self.synced = Instant::now();
         Ok(())
@@ -282,8 +324,22 @@ impl Drop for Journal {
     /// A last-chance sync for a store dropped without [`BlobStore::sync`]; its error has
     /// nowhere to go, which is why shutdown calls `sync` first.
     fn drop(&mut self) {
-        let _ = self.file.sync_data();
+        if self.failure.get().is_none() {
+            let _ = self.file.sync_data();
+        }
     }
+}
+
+/// Create `dir` and any missing ancestors, syncing each new one's parent so the whole path
+/// survives a crash.
+fn create_dir_durably(dir: &Path) -> anyhow::Result<()> {
+    let missing: Vec<&Path> = dir.ancestors().take_while(|ancestor| !ancestor.exists()).collect();
+    fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    for created in missing.into_iter().rev() {
+        let parent = created.parent().filter(|parent| !parent.as_os_str().is_empty());
+        sync_dir(parent.unwrap_or(Path::new(".")))?;
+    }
+    Ok(())
 }
 
 /// Make a directory's entries durable.
@@ -550,6 +606,26 @@ mod tests {
         assert_eq!(hashes.len(), 3);
         assert_eq!((hashes[0].is_some(), hashes[1].is_none()), (true, true));
         assert_eq!(hashes[0], hashes[2]);
+    }
+
+    /// A failed sync fails the store for good. The revision whose append hit it is stored and
+    /// current; `check` reports the failure; and a later sync can't report success, as one
+    /// could on Linux after the kernel dropped the unwritten pages.
+    #[tokio::test]
+    async fn a_failed_sync_fails_the_store_for_good() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        let tile = TileId::new(6, 6);
+        store.check().unwrap();
+
+        store.fail_next_sync();
+        assert!(store.put(tile, b"A", etag("1")).await.unwrap(), "stored despite the sync");
+        assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("1")));
+
+        assert!(store.check().is_err());
+        assert!(store.sync().is_err(), "a later sync still fails");
+        assert!(store.put(tile, b"B", etag("2")).await.is_err());
+        assert_eq!(store.history(tile).unwrap().len(), 1, "no duplicate, nothing after");
     }
 
     /// Only one process may write a store: a second open fails until the first is dropped.

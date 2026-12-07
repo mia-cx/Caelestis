@@ -99,6 +99,9 @@ pub trait TileStore: Send + Sync {
     /// Record that `tile` is gone (404) and forget its validator. Returns whether that is a
     /// new revision: `false` when the store held nothing for it.
     async fn clear(&self, tile: TileId) -> anyhow::Result<bool>;
+    /// `Err` once the store can no longer record revisions reliably. The caller should stop:
+    /// nothing it fetches from then on would be kept.
+    fn check(&self) -> anyhow::Result<()>;
 }
 
 /// Decides which tiles are due and learns from each outcome.

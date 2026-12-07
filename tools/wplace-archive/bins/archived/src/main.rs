@@ -132,6 +132,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     )?;
     let store = BlobStore::open(&config.storage.path)
         .with_context(|| format!("opening store at {}", config.storage.path.display()))?;
+    let store = Arc::new(store);
     let learned_path = config.storage.path.join(LEARNED_FILE);
     let learned = Learned::load(&learned_path)?;
 
@@ -207,28 +208,32 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         idle: IDLE,
         checkpoint_every: CHECKPOINT_EVERY,
     };
-    // Snapshot on the loop, write off it; skip a checkpoint while the last one is still writing.
-    // The revisions go to disk first, so a checkpoint never saves a cadence ahead of them.
+    // Snapshot on the loop; sync and write off it, skipping a checkpoint while the last one is
+    // still writing. The revisions go to disk first, so a checkpoint never saves a cadence
+    // ahead of them; if they can't, the checkpoint is skipped and the run stops on the
+    // store's failure.
     let mut writing: Option<tokio::task::JoinHandle<()>> = None;
     let checkpoint = |scheduler: &AdaptiveScheduler<TemporalPrior>| {
         if writing.as_ref().is_some_and(|write| !write.is_finished()) {
             return;
         }
-        if let Err(error) = store.sync() {
-            eprintln!("checkpoint skipped: syncing the revision journal failed: {error}");
-            return;
-        }
         let learned = snapshot(scheduler);
-        let path = learned_path.clone();
+        let (store, path) = (store.clone(), learned_path.clone());
         writing = Some(tokio::task::spawn_blocking(move || {
+            if let Err(error) = store.sync() {
+                eprintln!("checkpoint skipped: syncing the revision journal failed: {error}");
+                return;
+            }
             if let Err(error) = learned.save(&path) {
                 eprintln!("checkpoint failed: {error:#}");
             }
         }));
     };
-    run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &metrics, pacing, now_unix(), &stop, checkpoint)
-        .await;
+    let ran =
+        run(&lanes, &fetcher, &*store, &mut scheduler, &temporal, &metrics, pacing, now_unix(), &stop, checkpoint)
+            .await;
     println!("stopped. {}", totals(&metrics.snapshot()));
+    ran?;
 
     if let Some(write) = writing {
         write.await?;
