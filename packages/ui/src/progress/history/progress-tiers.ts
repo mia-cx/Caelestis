@@ -12,7 +12,8 @@ export type ReadProgress = (from: number, to: number) => Promise<readonly Progre
 /**
  * A template's saved progress over `[start, end)`. A lifetime read can be daily. The server keeps
  * hourly measurements for a week and every measurement for a day, so short pace windows read those
- * finer tiers too.
+ * finer tiers too. Those only refine the lifetime read, so one that fails leaves its span at the
+ * coarser resolution; only a failed lifetime read fails the whole.
  */
 export const readProgressTiers = async (
   read: ReadProgress,
@@ -25,9 +26,14 @@ export const readProgressTiers = async (
     // Inside the raw day by more than `end` can trail the server's clock.
     end - RAW_TILE_HISTORY_SECONDS + 10 * 60,
   ].filter((recentStart) => start < recentStart)
-  const [lifetime = [], ...recents] = await Promise.all([
+  const [lifetime, ...recents] = await Promise.all([
     read(start, end),
-    ...recentStarts.map((recentStart) => read(recentStart, end)),
+    ...recentStarts.map((recentStart) =>
+      read(recentStart, end).catch((error: unknown) => {
+        console.warn('Finer progress history failed; using the coarser tier.', error)
+        return []
+      }),
+    ),
   ])
   const samples = new Map(lifetime.map((sample) => [sample.at, sample]))
   for (const recent of recents) {
