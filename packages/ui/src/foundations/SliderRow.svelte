@@ -54,7 +54,6 @@
   }
 
   const reset = (): void => {
-    if (disabled || Object.is(local, defaultValue)) return
     local = defaultValue
     onReset?.(defaultValue)
   }
@@ -82,9 +81,7 @@
     <span class="readout">{format(local)}</span>
     {#if resettable}<button
       type="button"
-      hidden={Object.is(local, defaultValue)}
-      disabled={disabled}
-      aria-disabled={disabled}
+      disabled={disabled || Object.is(local, defaultValue)}
       aria-label={`Reset ${label.toLowerCase()}`}
       title={`Reset ${label.toLowerCase()}`}
       onclick={reset}
@@ -103,8 +100,9 @@
   .readout { flex: 0 0 2.75rem; color: var(--caelestis-muted-text); text-align: end; font-size: 0.72rem; font-variant-numeric: tabular-nums; }
   .compact .readout { flex-basis: 2.5rem; }
   button { display: grid; flex: 0 0 1.5rem; place-items: center; inline-size: 1.5rem; block-size: 1.5rem; padding: 0; border: 0; border-radius: var(--caelestis-pill-radius); background: transparent; color: inherit; cursor: pointer; }
-  button[hidden] { visibility: hidden; }
-  button:hover { background: color-mix(in oklab, currentColor 10%, transparent); }
+  /* At the default the reset stays in place, greyed out, so every row keeps the same right edge. */
+  button:disabled { opacity: 0.3; cursor: default; }
+  button:hover:not(:disabled) { background: color-mix(in oklab, currentColor 10%, transparent); }
   button:focus-visible { outline: 2px solid var(--caelestis-focus); outline-offset: 2px; }
   /* A dependent setting lines up with the one it depends on; it greys out rather than indents. */
   .hierarchy { grid-template-columns: minmax(0, 1fr) 8.5rem; padding-block: 0.5rem; }
