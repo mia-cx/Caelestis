@@ -95,7 +95,7 @@
 >
   {#if model.editing}
     {#each model.zones as zone (zone.dock)}
-      <div class="zone" class:target={zone.target} style={box(zone.rect)}></div>
+      <div class="zone" class:rail={zone.dock === 'rail'} class:target={zone.target} style={box(zone.rect)}></div>
     {/each}
     {#if model.guide !== undefined}<div class="guide" style={box(model.guide)}></div>{/if}
     {#each model.items as item (item.id)}
@@ -170,6 +170,9 @@
 
   .zone { border: 2px dashed rgb(255 255 255 / 0.45); border-radius: var(--caelestis-radius); pointer-events: none; }
   .zone.target { border-style: solid; border-color: white; background: rgb(255 255 255 / 0.12); }
+  /* The panel's rail sits on the panel's own surface, not the dimmed map. */
+  .zone.rail { border-color: color-mix(in oklab, var(--caelestis-text) 40%, transparent); }
+  .zone.rail.target { border-color: var(--caelestis-primary); background: color-mix(in oklab, var(--caelestis-primary) 12%, transparent); }
   .guide { border: 2px dotted var(--caelestis-primary); pointer-events: none; }
 
   .handle { padding: 0; border: 0; border-radius: var(--caelestis-radius); background: transparent; cursor: grab; touch-action: none; }

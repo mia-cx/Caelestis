@@ -29,9 +29,12 @@
   <div class="pane">
     <!-- The rail's controls come from the host's light DOM. Native slots, written as svelte:element
          so Svelte doesn't read them as its own legacy slots. -->
+    <!-- The rail's controls are a dock: edit layout reads its box from `data-layout-dock`. -->
     {#snippet rail()}
-      <svelte:element this={'slot'} name="rail" />
-      <div class="rail-end">
+      <div class="rail-dock" data-layout-dock="rail">
+        <svelte:element this={'slot'} name="rail" />
+      </div>
+      <div class="rail-end" class:dimmed={model.editingLayout}>
         <hr />
         <svelte:element this={'slot'} name="rail-end" />
       </div>
@@ -73,7 +76,10 @@
     .pane { transition: none !important; }
   }
 
+  /* The rail's controls fill it down to its foot, so the whole column takes drops. */
+  .rail-dock { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 0.75rem; align-self: stretch; }
   /* Appearance and Settings sit at the rail's foot, below a separator. */
   .rail-end { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-block-start: auto; }
+  .rail-end.dimmed { filter: brightness(0.4) saturate(0.7); }
   hr { align-self: stretch; margin: 0; border: 0; border-block-start: 1px solid var(--caelestis-border); }
 </style>

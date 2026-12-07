@@ -1,4 +1,4 @@
-import type { DockId, ItemSize, LayoutRect } from '@caelestis/shared'
+import type { DockId, ItemSize, LayoutRect, StageDockId } from '@caelestis/shared'
 
 /** One control or widget as edit layout shows it: a handle over where it sits on screen. */
 export interface EditLayoutItem {
@@ -30,8 +30,9 @@ export interface EditLayoutModel {
   }[]
   /** The rest is for edit layout only. */
   readonly items: readonly EditLayoutItem[]
+  /** Every dock on screen, the panel's rail included while the panel is open. */
   readonly zones: readonly {
-    readonly dock: DockId
+    readonly dock: StageDockId
     readonly rect: LayoutRect
     readonly target: boolean
   }[]

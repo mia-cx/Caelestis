@@ -25,6 +25,11 @@ export interface PanelModel {
    * `rail` and its Appearance and Settings buttons as `rail-end`, which then leave the header.
    */
   readonly rail?: boolean
+  /**
+   * While edit layout is open the panel stays docked and dims all but its rail's controls, which
+   * edit layout arranges. A popped-out panel docks back.
+   */
+  readonly editingLayout?: boolean
   /** The panel's whole width, rail included. Equal min and max widths leave nothing to resize. */
   readonly width: number
   readonly minWidth: number
