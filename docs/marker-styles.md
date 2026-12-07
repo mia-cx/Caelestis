@@ -120,3 +120,4 @@ Each slice ships working end to end:
 2. One shape renderer for every kind: the template pass and the point markers draw the same shapes, sprites included, from the same style.
 3. Appearance rebuilt as described above.
 4. The overflow marker: finding drafts outside templates or on correct pixels, and drawing them while painting.
+5. The template marker's outline contrasting the map beneath it. The outline draws under Wplace's art, and at that point in the frame the map's own colours aren't there to invert yet: blending against them gives white everywhere. Until this slice finds where the map's colour can be read, the outline is black on the light map and white on the dark one.

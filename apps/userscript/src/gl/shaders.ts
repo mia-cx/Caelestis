@@ -92,7 +92,7 @@ vec4 cellColour(vec2 texel) {
   }
   uint index = texelFetch(u_indices, cell, 0).r & 63u;
   vec4 entry = texelFetch(u_palette, ivec2(int(index), 0), 0);
-  // Alpha covers both the wildcard index — always 0 — and how far through the filter's fade the
+  // Alpha covers both transparent — always 0 — and how far through the filter's fade the
   // colour is, which is why it is carried through rather than rounded to a yes or a no.
   return vec4(entry.rgb, entry.a);
 }
@@ -148,7 +148,7 @@ void main() {
   uint stored = texelFetch(u_indices, cell, 0).r;
   uint index = stored & 63u;
   vec4 entry = texelFetch(u_palette, ivec2(int(index), 0), 0);
-  // Nothing at all to draw: the wildcard index, or a colour whose fade has finished leaving.
+  // Nothing at all to draw: transparent, or a colour whose fade has finished leaving.
   if (entry.a <= 0.0) discard;
 
   float coverage = 1.0;
