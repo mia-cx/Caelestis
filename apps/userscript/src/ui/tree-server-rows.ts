@@ -161,7 +161,14 @@ const serverSource = (
   const entries: Array<{ parentId: string | null; item: TreeItem }> = []
   for (const node of rows.nodes) {
     const nodeKey = nodeTreeKey(server, node.id)
-    const target: TreeTarget = { server, surface, nodeId: node.id, key: nodeKey, name: node.name }
+    const target: TreeTarget = {
+      server,
+      surface,
+      nodeId: node.id,
+      key: nodeKey,
+      name: node.name,
+      showOnly: () => source.showOnly(nodeKey, root.switch),
+    }
     entries.push({
       parentId: renderedParent(nodeKey, node.parentId),
       item: {

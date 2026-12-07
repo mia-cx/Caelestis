@@ -97,13 +97,12 @@ export const showContextMenu = (
         : {}),
     }
   }
-  contextMenu = {
-    id,
-    ...menu,
-    items: MENU_GROUPS.flatMap((group) =>
-      (groups[group] ?? []).flatMap((entry) => (entry === null ? [] : [toItem(entry, group)])),
-    ),
-  }
+  const items = MENU_GROUPS.flatMap((group) =>
+    (groups[group] ?? []).flatMap((entry) => (entry === null ? [] : [toItem(entry, group)])),
+  )
+  // A row with nothing to offer opens no menu, rather than an empty box.
+  if (items.length === 0) return
+  contextMenu = { id, ...menu, items }
   contextActions = actions
   contextRerender = rerender
   rerender()
