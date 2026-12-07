@@ -2,8 +2,9 @@
 //!
 //! Learns each tile's change rate from its poll outcomes, blends it with an
 //! [`ActivityModel`] prior, and hands out the tiles most worth polling now.
-//! Tiles are kept ordered by due time, so a call costs about its budget, not the
-//! size of the working set. Implements [`Scheduler`].
+//! Tiles are kept ordered by due time in two queues, known-active tiles and the
+//! frontier, so a call costs about its budget, not the size of the working set, and a
+//! wave of due frontier probes cannot bury a due active tile. Implements [`Scheduler`].
 //!
 //! [`AdaptiveScheduler::export`] snapshots what the scheduler has learned as a serde
 //! [`SchedulerState`], with times in wall-clock Unix milliseconds, and
@@ -21,7 +22,7 @@ pub trait ActivityModel: Send + Sync {
     fn expected_rate(&self, tile: TileId, now_unix: u64) -> f64;
 }
 
-/// Cadence bounds and the explore/exploit split.
+/// Cadence bounds and how [`next_due`](Scheduler::next_due) splits its picks.
 #[derive(Clone, Debug)]
 pub struct SchedulerConfig {
     /// Hard floor: a tile is never polled faster than this.
@@ -30,8 +31,14 @@ pub struct SchedulerConfig {
     pub max_interval: Duration,
     /// Cadence for tiles last seen `Empty` (the 404 frontier probe).
     pub refetch_404: Duration,
-    /// Share of each budget, `0..=1`, spent on the least-recently-polled due tiles.
+    /// Share of picks, `0..=1`, spent on the least-recently-polled due tiles instead of the
+    /// hottest. A fraction of a pick carries over to the next call, so the share holds when
+    /// every call asks for one tile.
     pub explore_fraction: f64,
+    /// Share of picks, `0..=1`, guaranteed to frontier tiles (never answered, or last seen
+    /// `Empty`) while known-active tiles are due too; whatever one side cannot use goes to the
+    /// other. Carries over between calls like `explore_fraction`. `0.25` is a good default.
+    pub frontier_share: f64,
     /// Wall-clock seconds at the `Instant` the scheduler was created; localizes `now` for the model.
     pub epoch_unix: u64,
 }
@@ -42,8 +49,10 @@ const EWMA_ALPHA: f64 = 0.3;
 const MAX_CHANGE_PROBABILITY: f64 = 0.99;
 /// How many polls of its own history a tile needs before it outweighs the model.
 const MODEL_PRIOR_POLLS: f64 = 2.0;
-/// How many earliest-due tiles per unit of budget compete in one ranking.
+/// How many earliest-due tiles per pick compete in one ranking.
 const RANKING_WINDOW: usize = 4;
+/// Absorbs float rounding in carried shares, so ten picks at `0.1` make a whole one.
+const CARRY_EPSILON: f64 = 1e-9;
 const MILLIS_PER_SEC: u64 = 1_000;
 
 /// What a tile looked like the last time it answered.
@@ -54,9 +63,19 @@ enum Seen {
     Painted,
 }
 
+/// Which due queue a tile waits in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Class {
+    /// Never answered, or last seen `Empty`: probes for new paint.
+    Frontier = 0,
+    /// Last seen `Painted` or `Unchanged`: revisits of known paint.
+    Active = 1,
+}
+
 struct TileState {
-    /// Last successful observation; `None` until the tile first answers.
-    last_polled: Option<Instant>,
+    /// Wall-clock Unix milliseconds of the last successful observation; `None` until the
+    /// tile first answers. Unlike an `Instant`, it stays meaningful across a reboot.
+    last_polled: Option<u64>,
     next_due: Instant,
     /// The cadence last set for this tile; errors back off from it.
     interval: Duration,
@@ -89,6 +108,8 @@ struct SavedTile {
     own_rate: f64,
     samples: u32,
     last_outcome: Option<Seen>,
+    /// In flight at export; due as soon as the scheduler is restored.
+    leased: bool,
 }
 
 /// Polls each tile about as often as it is expected to change.
@@ -98,36 +119,47 @@ struct SavedTile {
 /// `max_interval` passes without a report. A tile reported `Outcome::Throttled` is due again
 /// at once, since the limit was on the lane.
 ///
-/// `tiles` holds each tile's state; `queue` orders the same tiles by `(next_due, index)`.
-/// [`next_due`](Scheduler::next_due) ranks only the `RANKING_WINDOW × budget` earliest-due
-/// tiles, so it costs O(budget · log n) and a tile deep in a large backlog waits its turn
-/// even if it is hot. [`record`](Scheduler::record) is O(log n).
+/// `tiles` holds each tile's state; `queues` orders the same tiles by `(next_due, index)`,
+/// one queue per [`Class`]. [`next_due`](Scheduler::next_due) first splits its budget: the
+/// frontier gets `frontier_share` of it, and whatever one class has no due tiles for goes to
+/// the other. Within a class it ranks only the `RANKING_WINDOW × picks` earliest-due tiles,
+/// hottest first, with `explore_fraction` of the picks going to the stalest instead. A call
+/// costs O(budget · log n), and a due active tile never waits behind the frontier's backlog.
+/// [`record`](Scheduler::record) is O(log n).
 pub struct AdaptiveScheduler<A: ActivityModel> {
     model: A,
     config: SchedulerConfig,
     created: Instant,
     tiles: HashMap<TileId, TileState>,
-    /// `(next_due, tile index)` for every tile in `tiles`; kept in step by `take` and `put`.
-    queue: BTreeSet<(Instant, u32)>,
+    /// `(next_due, tile index)` for every tile in `tiles`, indexed by [`Class`]; kept in step
+    /// by `take` and `put`.
+    queues: [BTreeSet<(Instant, u32)>; 2],
+    /// The fraction of a frontier pick owed to the next call.
+    frontier_credit: f64,
+    /// The fraction of an explore pick owed to the next call, per [`Class`].
+    explore_credit: [f64; 2],
 }
 
 impl<A: ActivityModel> AdaptiveScheduler<A> {
     /// `tiles` seeds the working set (e.g. the known-active bounding region); every seed is
-    /// due immediately. Tiles recorded later join the set.
+    /// due immediately and starts on the frontier. Tiles recorded later join the set.
     pub fn new(model: A, config: SchedulerConfig, tiles: impl IntoIterator<Item = TileId>) -> Self {
         let created = Instant::now();
-        let tiles: HashMap<_, _> = tiles
+        let seeds = tiles
             .into_iter()
             .map(|tile| (tile, TileState::seed(created, config.min_interval)))
             .collect();
-        let queue = tiles.keys().map(|tile| (created, tile.index())).collect();
-        Self {
+        let mut scheduler = Self {
             model,
             config,
             created,
-            tiles,
-            queue,
-        }
+            tiles: HashMap::new(),
+            queues: Default::default(),
+            frontier_credit: 0.0,
+            explore_credit: [0.0; 2],
+        };
+        scheduler.replace_tiles(seeds);
+        scheduler
     }
 
     /// When `tile` is next due, if it is in the working set.
@@ -136,29 +168,35 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
     }
 
     /// Snapshots every tile's learned cadence and due time. A tile leased by
-    /// [`next_due`](Scheduler::next_due) but not yet recorded is saved as due at `now`, since
-    /// its lease ends with the process.
+    /// [`next_due`](Scheduler::next_due) but not yet recorded is saved as leased and due at
+    /// `now`, since its lease ends with the process.
     pub fn export(&self, now: Instant) -> SchedulerState {
         let tiles = self
             .tiles
             .iter()
             .map(|(tile, state)| SavedTile {
                 index: tile.index(),
-                last_polled_ms: state.last_polled.map(|at| self.unix_ms(at)),
+                last_polled_ms: state.last_polled,
                 next_due_ms: self.unix_ms(if state.leased { now } else { state.next_due }),
                 interval_ms: millis(state.interval),
                 ewma_change: state.ewma_change,
                 own_rate: state.own_rate,
                 samples: state.samples,
                 last_outcome: state.last_outcome,
+                leased: state.leased,
             })
             .collect();
         SchedulerState { tiles }
     }
 
-    /// Rebuilds a scheduler from an [`export`](Self::export), keeping each tile's wall-clock
-    /// due time under the new `config.epoch_unix`; a time already past is due now. Tiles in
-    /// `seeds` but not in `state` join due now, as in [`new`](Self::new).
+    /// Rebuilds a scheduler from an [`export`](Self::export) under a new `config`, whose
+    /// `epoch_unix` places the restart on the wall clock. Learned rates carry over unchanged,
+    /// and each saved interval is held to the new bounds: clamped to the cadence bounds, or
+    /// the new `refetch_404` for an empty tile. A tile that has answered is due that interval
+    /// after its saved last poll, so a config change applies at once. A tile leased at export
+    /// is due now, and a tile that never answered keeps its saved due time. A due time
+    /// already past is due now. Tiles in `seeds` but not in `state` join due now, as in
+    /// [`new`](Self::new).
     pub fn restore(
         model: A,
         config: SchedulerConfig,
@@ -167,14 +205,13 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
     ) -> Self {
         let mut scheduler = Self::new(model, config, []);
         let created = scheduler.created;
-        let min_interval = scheduler.config.min_interval;
         let mut tiles: HashMap<_, _> = state
             .tiles
             .into_iter()
             .map(|saved| {
-                let state = TileState {
-                    last_polled: saved.last_polled_ms.map(|ms| scheduler.instant(ms)),
-                    next_due: scheduler.instant(saved.next_due_ms),
+                let mut state = TileState {
+                    last_polled: saved.last_polled_ms,
+                    next_due: created,
                     interval: Duration::from_millis(saved.interval_ms),
                     ewma_change: saved.ewma_change,
                     own_rate: saved.own_rate,
@@ -182,36 +219,49 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
                     last_outcome: saved.last_outcome,
                     leased: false,
                 };
+                state.interval = scheduler.bounded(&state);
+                state.next_due = match state.last_polled {
+                    _ if saved.leased => created,
+                    Some(last) => scheduler.instant(last + millis(state.interval)),
+                    None => scheduler.instant(saved.next_due_ms),
+                };
                 (TileId::from_index(saved.index), state)
             })
             .collect();
+        let min_interval = scheduler.config.min_interval;
         for seed in seeds {
             tiles
                 .entry(seed)
                 .or_insert_with(|| TileState::seed(created, min_interval));
         }
-        scheduler.queue = tiles
-            .iter()
-            .map(|(tile, state)| (state.next_due, tile.index()))
-            .collect();
-        scheduler.tiles = tiles;
+        scheduler.replace_tiles(tiles);
         scheduler
+    }
+
+    /// Makes `tiles` the working set, building both queues in bulk.
+    fn replace_tiles(&mut self, tiles: HashMap<TileId, TileState>) {
+        let mut queues: [Vec<(Instant, u32)>; 2] = Default::default();
+        for (tile, state) in &tiles {
+            queues[state.class() as usize].push((state.next_due, tile.index()));
+        }
+        self.queues = queues.map(BTreeSet::from_iter);
+        self.tiles = tiles;
     }
 
     /// Removes `tile` from the working set, for a change to its state that `put` writes back.
     fn take(&mut self, tile: TileId) -> Option<TileState> {
         let state = self.tiles.remove(&tile)?;
-        self.queue.remove(&(state.next_due, tile.index()));
+        self.queues[state.class() as usize].remove(&(state.next_due, tile.index()));
         Some(state)
     }
 
     fn put(&mut self, tile: TileId, state: TileState) {
-        self.queue.insert((state.next_due, tile.index()));
+        self.queues[state.class() as usize].insert((state.next_due, tile.index()));
         self.tiles.insert(tile, state);
     }
 
     fn unix(&self, at: Instant) -> u64 {
-        self.config.epoch_unix + at.saturating_duration_since(self.created).as_secs()
+        self.unix_ms(at) / MILLIS_PER_SEC
     }
 
     /// Wall-clock Unix milliseconds of `at`, which may precede `created` after a restore.
@@ -223,8 +273,8 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         }
     }
 
-    /// The inverse of `unix_ms`. A time the platform's `Instant` cannot reach before
-    /// `created` clamps to `created`.
+    /// The inverse of `unix_ms`, for due times. A time the platform's `Instant` cannot reach
+    /// before `created` clamps to `created`, which is just as due.
     fn instant(&self, unix_ms: u64) -> Instant {
         let epoch_ms = self.config.epoch_unix * MILLIS_PER_SEC;
         match unix_ms.checked_sub(epoch_ms) {
@@ -255,6 +305,64 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         let (min, max) = (self.config.min_interval, self.config.max_interval);
         Duration::from_secs_f64((1.0 / rate).clamp(min.as_secs_f64(), max.as_secs_f64()))
     }
+
+    /// `state.interval` under the current config: `refetch_404` for an empty tile, otherwise
+    /// clamped to the cadence bounds.
+    fn bounded(&self, state: &TileState) -> Duration {
+        if state.last_outcome == Some(Seen::Empty) {
+            return self.config.refetch_404;
+        }
+        state
+            .interval
+            .clamp(self.config.min_interval, self.config.max_interval)
+    }
+
+    /// How many tiles of `class` are due at `now`, counting no further than `limit`.
+    fn due_count(&self, class: Class, now: Instant, limit: usize) -> usize {
+        self.queues[class as usize]
+            .iter()
+            .take_while(|&&(next_due, _)| next_due <= now)
+            .take(limit)
+            .count()
+    }
+
+    /// Picks `n` due tiles of `class` out of its `RANKING_WINDOW × n` earliest due: the
+    /// hottest, except that the explore share goes to the least recently polled.
+    fn pick(&mut self, class: Class, now: Instant, n: usize) -> Vec<TileId> {
+        let explore = carry(
+            &mut self.explore_credit[class as usize],
+            n,
+            self.config.explore_fraction,
+        );
+        let exploit = n - explore;
+        let now_unix = self.unix(now);
+        let mut due: Vec<Candidate> = self.queues[class as usize]
+            .iter()
+            .take_while(|&&(next_due, _)| next_due <= now)
+            .take(n.saturating_mul(RANKING_WINDOW))
+            .map(|&(_, index)| {
+                let tile = TileId::from_index(index);
+                let state = &self.tiles[&tile];
+                Candidate {
+                    tile,
+                    rate: self.rate(tile, state, now_unix),
+                    last_polled: state.last_polled,
+                }
+            })
+            .collect();
+
+        // Hottest first, then the stalest of the rest; tile index breaks ties deterministically.
+        take_smallest(&mut due, exploit, |a, b| {
+            b.rate
+                .total_cmp(&a.rate)
+                .then(a.tile.index().cmp(&b.tile.index()))
+        });
+        take_smallest(&mut due[exploit..], explore, |a, b| {
+            (a.last_polled, a.tile.index()).cmp(&(b.last_polled, b.tile.index()))
+        });
+        due.truncate(n);
+        due.into_iter().map(|candidate| candidate.tile).collect()
+    }
 }
 
 impl TileState {
@@ -271,9 +379,16 @@ impl TileState {
         }
     }
 
-    /// Folds one observation into the change estimate. The first observation has no
-    /// earlier poll to attribute a change to, so it only sets the baseline.
-    fn observe(&mut self, seen: Seen, at: Instant, min_gap: Duration) {
+    fn class(&self) -> Class {
+        match self.last_outcome {
+            Some(Seen::Painted | Seen::Unchanged) => Class::Active,
+            Some(Seen::Empty) | None => Class::Frontier,
+        }
+    }
+
+    /// Folds one observation at wall-clock `at_ms` into the change estimate. The first
+    /// observation has no earlier poll to attribute a change to, so it only sets the baseline.
+    fn observe(&mut self, seen: Seen, at_ms: u64, min_gap: Duration) {
         if let Some(last) = self.last_polled {
             let changed = if seen == Seen::Painted { 1.0 } else { 0.0 };
             self.ewma_change = if self.samples == 0 {
@@ -283,20 +398,28 @@ impl TileState {
             };
             self.samples = self.samples.saturating_add(1);
             // Invert P(change in gap) = 1 - e^(-rate * gap) for a Poisson change process.
-            let gap = at
-                .saturating_duration_since(last)
+            let gap = Duration::from_millis(at_ms.saturating_sub(last))
                 .max(min_gap)
                 .as_secs_f64();
             let probability = self.ewma_change.min(MAX_CHANGE_PROBABILITY);
             self.own_rate = -(1.0 - probability).ln() / gap;
         }
-        self.last_polled = Some(at);
+        self.last_polled = Some(at_ms);
         self.last_outcome = Some(seen);
     }
 }
 
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Whole picks owed out of `n` at `fraction`, with `credit` holding the fraction of a pick
+/// carried between calls, so a share below one pick per call still comes due.
+fn carry(credit: &mut f64, n: usize, fraction: f64) -> usize {
+    let owed = *credit + n as f64 * fraction.clamp(0.0, 1.0);
+    let whole = (owed + CARRY_EPSILON).floor().min(n as f64);
+    *credit = (owed - whole).max(0.0);
+    whole as usize
 }
 
 /// Moves the `k` smallest items under `cmp` to the front of `items`, sorted.
@@ -314,53 +437,35 @@ fn take_smallest<T>(items: &mut [T], k: usize, cmp: impl Fn(&T, &T) -> std::cmp:
 struct Candidate {
     tile: TileId,
     rate: f64,
-    last_polled: Option<Instant>,
+    last_polled: Option<u64>,
 }
 
 impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
     fn next_due(&mut self, now: Instant, budget: usize) -> Vec<TileId> {
-        let now_unix = self.unix(now);
-        let mut due: Vec<Candidate> = self
-            .queue
-            .iter()
-            .take_while(|&&(next_due, _)| next_due <= now)
-            .take(budget.saturating_mul(RANKING_WINDOW))
-            .map(|&(_, index)| {
-                let tile = TileId::from_index(index);
-                let state = &self.tiles[&tile];
-                Candidate {
-                    tile,
-                    rate: self.rate(tile, state, now_unix),
-                    last_polled: state.last_polled,
-                }
-            })
-            .collect();
+        // The frontier is owed its share; whatever either class has no due tiles for goes to
+        // the other.
+        let frontier_due = self.due_count(Class::Frontier, now, budget);
+        let active_due = self.due_count(Class::Active, now, budget);
+        let share = carry(
+            &mut self.frontier_credit,
+            budget,
+            self.config.frontier_share,
+        );
+        let active = (budget - share.min(frontier_due)).min(active_due);
+        let frontier = (budget - active).min(frontier_due);
 
-        let explore = (budget as f64 * self.config.explore_fraction.clamp(0.0, 1.0)).round();
-        let exploit = (budget - (explore as usize).min(budget)).min(due.len());
-
-        // Hottest first, then the stalest of the rest; tile index breaks ties deterministically.
-        take_smallest(&mut due, exploit, |a, b| {
-            b.rate
-                .total_cmp(&a.rate)
-                .then(a.tile.index().cmp(&b.tile.index()))
-        });
-        take_smallest(&mut due[exploit..], budget - exploit, |a, b| {
-            (a.last_polled, a.tile.index()).cmp(&(b.last_polled, b.tile.index()))
-        });
-        due.truncate(budget);
+        let mut picked = self.pick(Class::Active, now, active);
+        picked.extend(self.pick(Class::Frontier, now, frontier));
 
         let lease = now + self.config.max_interval;
-        due.into_iter()
-            .map(|Candidate { tile, .. }| {
-                if let Some(mut state) = self.take(tile) {
-                    state.next_due = lease;
-                    state.leased = true;
-                    self.put(tile, state);
-                }
-                tile
-            })
-            .collect()
+        for &tile in &picked {
+            if let Some(mut state) = self.take(tile) {
+                state.next_due = lease;
+                state.leased = true;
+                self.put(tile, state);
+            }
+        }
+        picked
     }
 
     fn record(&mut self, tile: TileId, outcome: &Outcome, at: Instant) {
@@ -390,7 +495,7 @@ impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
                 return;
             }
         };
-        state.observe(seen, at, config.min_interval);
+        state.observe(seen, self.unix_ms(at), config.min_interval);
         state.interval = self.interval(tile, &state, self.unix(at));
         state.next_due = at + state.interval;
         self.put(tile, state);
@@ -413,8 +518,10 @@ mod tests {
     const MIN: Duration = Duration::from_secs(5);
     const MAX: Duration = Duration::from_secs(24 * 60 * 60);
     const REFETCH_404: Duration = Duration::from_secs(10 * 60);
+    const FRONTIER_SHARE: f64 = 0.25;
     /// One change an hour.
     const HOURLY: f64 = 1.0 / 3600.0;
+    const HOUR: Duration = Duration::from_secs(60 * 60);
 
     fn config(explore_fraction: f64) -> SchedulerConfig {
         SchedulerConfig {
@@ -422,6 +529,7 @@ mod tests {
             max_interval: MAX,
             refetch_404: REFETCH_404,
             explore_fraction,
+            frontier_share: FRONTIER_SHARE,
             epoch_unix: 1_700_000_000,
         }
     }
@@ -435,6 +543,14 @@ mod tests {
 
     fn tiles(n: u16) -> Vec<TileId> {
         (0..n).map(|x| TileId::new(x, 0)).collect()
+    }
+
+    /// Exported times are whole milliseconds, so a restored time may be off by one.
+    fn assert_close(actual: Duration, expected: Duration) {
+        assert!(
+            actual.abs_diff(expected) <= Duration::from_millis(1),
+            "{actual:?} != {expected:?}"
+        );
     }
 
     /// Polls `tile` exactly when due, `polls` times, returning the final interval.
@@ -467,10 +583,7 @@ mod tests {
         let tile = TileId::new(1, 1);
         let mut scheduler = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [tile]);
         let early = poll_when_due(&mut scheduler, tile, &Outcome::Unchanged, 3);
-        assert!(
-            early > Duration::from_secs(3600) && early < MAX,
-            "{early:?}"
-        );
+        assert!(early > HOUR && early < MAX, "{early:?}");
         assert_eq!(
             poll_when_due(&mut scheduler, tile, &Outcome::Unchanged, 100),
             MAX
@@ -503,8 +616,8 @@ mod tests {
         assert!(scheduler.next_due(now + MIN, 100).is_empty());
     }
 
-    /// Three due tiles: `hot` (changes every poll), `warm` (recently polled, hotter than
-    /// the prior), and `cold` (never polled). Budget is two.
+    /// Three due active tiles: `hot` (changes every poll), `warm` (recently polled, hotter
+    /// than the prior), and `cold` (polled once, longest ago). Budget is two.
     fn explore_scenario(explore_fraction: f64) -> Vec<TileId> {
         let [hot, warm, cold] = [TileId::new(0, 0), TileId::new(1, 0), TileId::new(2, 0)];
         let mut scheduler = AdaptiveScheduler::new(
@@ -513,12 +626,13 @@ mod tests {
             [hot, warm, cold],
         );
         let t0 = Instant::now();
+        scheduler.record(cold, &Outcome::Unchanged, t0);
         scheduler.record(hot, &painted(), t0);
         scheduler.record(hot, &painted(), t0 + MIN);
         scheduler.record(warm, &Outcome::Unchanged, t0);
         scheduler.record(warm, &painted(), t0 + Duration::from_secs(60));
 
-        let now = t0 + Duration::from_secs(200);
+        let now = t0 + Duration::from_secs(700);
         scheduler.next_due(now, 2)
     }
 
@@ -527,6 +641,61 @@ mod tests {
         let [hot, warm, cold] = [TileId::new(0, 0), TileId::new(1, 0), TileId::new(2, 0)];
         assert_eq!(explore_scenario(0.0), [hot, warm]);
         assert_eq!(explore_scenario(0.5), [hot, cold]);
+    }
+
+    /// Under load every call asks for one tile. Two cold tiles, polled longest ago, stay due
+    /// among hotter ones; at `explore_fraction = 0.2` every fifth pick goes to the stalest.
+    #[test]
+    fn explore_share_survives_single_slot_calls() {
+        let seeds = tiles(12);
+        let (cold, hot) = seeds.split_at(2);
+        let mut scheduler = AdaptiveScheduler::new(Constant(HOURLY), config(0.2), seeds.clone());
+        let t0 = Instant::now();
+        for &tile in cold {
+            scheduler.record(tile, &Outcome::Unchanged, t0);
+        }
+        for &tile in hot {
+            scheduler.record(tile, &painted(), t0 + HOUR);
+            scheduler.record(tile, &painted(), t0 + HOUR + MIN);
+        }
+
+        let now = t0 + HOUR + MIN * 2;
+        let explored: Vec<usize> = (0..10)
+            .map(|_| scheduler.next_due(now, 1))
+            .enumerate()
+            .filter(|(_, picked)| cold.contains(&picked[0]))
+            .map(|(call, _)| call)
+            .collect();
+        assert_eq!(explored, [4, 9]);
+    }
+
+    /// Every seed is due at startup. A painted tile due seconds later must not wait behind
+    /// that whole frontier wave, yet the frontier keeps its share while both are backlogged,
+    /// and either side's unused share goes to the other.
+    #[test]
+    fn active_tiles_and_the_frontier_share_a_backlog() {
+        let active = tiles(100);
+        let frontier = (0..1000).map(|x| TileId::new(x, 1));
+        let mut scheduler = AdaptiveScheduler::new(
+            Constant(1.0),
+            config(0.0),
+            frontier.chain(active.iter().copied()),
+        );
+        let t0 = scheduler.created;
+        for &tile in &active {
+            scheduler.record(tile, &painted(), t0);
+        }
+        let now = t0 + MIN;
+        let is_active = |tile: &TileId| active.contains(tile);
+
+        let picks: Vec<TileId> = (0..8).flat_map(|_| scheduler.next_due(now, 1)).collect();
+        assert!(is_active(&picks[0]));
+        assert_eq!(picks.iter().filter(|tile| !is_active(tile)).count(), 2);
+
+        // 94 active tiles are left for a frontier share of 50; the frontier takes the rest.
+        let picks = scheduler.next_due(now, 200);
+        assert_eq!(picks.iter().filter(|tile| is_active(tile)).count(), 94);
+        assert_eq!(picks.len(), 200);
     }
 
     #[test]
@@ -587,11 +756,75 @@ mod tests {
             [tile],
         );
 
-        let new_left = new.due_at(tile).unwrap() - new.created;
-        assert!(new_left.abs_diff(left - downtime) <= Duration::from_millis(1));
+        assert_close(new.due_at(tile).unwrap() - new.created, left - downtime);
         let (before, after) = (&old.tiles[&tile], &new.tiles[&tile]);
         assert_eq!(new.rate(tile, after, 0), old.rate(tile, before, 0));
-        assert!(after.interval.abs_diff(before.interval) <= Duration::from_millis(1));
+        assert_close(after.interval, before.interval);
+    }
+
+    /// `Instant` cannot reach before boot, but a saved last poll of any age must still anchor
+    /// the next learned gap: the restored tile learns what an uninterrupted one would.
+    #[test]
+    fn a_last_poll_from_years_ago_survives_restore() {
+        const DECADE: Duration = Duration::from_secs(10 * 365 * 24 * 60 * 60);
+        let tile = TileId::new(1, 1);
+        let mut old = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [tile]);
+        let t0 = old.created;
+        old.record(tile, &Outcome::Unchanged, t0);
+
+        let mut a_decade_on = config(0.0);
+        a_decade_on.epoch_unix += DECADE.as_secs();
+        let mut new = AdaptiveScheduler::restore(
+            Constant(HOURLY),
+            a_decade_on,
+            through_bincode(old.export(t0)),
+            [tile],
+        );
+        let at = new.created;
+        new.record(tile, &painted(), at);
+
+        let mut uninterrupted = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [tile]);
+        let u0 = uninterrupted.created;
+        uninterrupted.record(tile, &Outcome::Unchanged, u0);
+        uninterrupted.record(tile, &painted(), u0 + DECADE);
+        assert_eq!(
+            new.due_at(tile).unwrap() - at,
+            uninterrupted.due_at(tile).unwrap() - (u0 + DECADE)
+        );
+    }
+
+    /// A restart under a new config applies it to every answered tile at once, measured from
+    /// its last poll; a tile in flight at export is still due at once.
+    #[test]
+    fn restore_applies_new_cadence_bounds_from_the_last_poll() {
+        let [leased, active, empty] = [TileId::new(0, 0), TileId::new(1, 0), TileId::new(2, 0)];
+        let mut old =
+            AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [leased, active, empty]);
+        let t0 = old.created;
+        let minutes = |n: u64| Duration::from_secs(n * 60);
+        old.record(leased, &Outcome::Unchanged, t0); // due in an hour
+        old.record(active, &Outcome::Unchanged, t0 + minutes(30)); // due in an hour
+        old.record(empty, &Outcome::Empty, t0 + minutes(50)); // due in REFETCH_404
+        let export_at = t0 + HOUR;
+        assert_eq!(old.next_due(export_at, 1), [leased]);
+
+        let mut tighter = config(0.0);
+        tighter.epoch_unix += HOUR.as_secs();
+        tighter.min_interval = 2 * HOUR;
+        tighter.refetch_404 = minutes(20);
+        let mut new = AdaptiveScheduler::restore(
+            Constant(HOURLY),
+            tighter,
+            through_bincode(old.export(export_at)),
+            [],
+        );
+
+        let created = new.created;
+        assert_close(new.due_at(active).unwrap() - created, minutes(90));
+        assert_close(new.due_at(empty).unwrap() - created, minutes(10));
+        assert_eq!(new.next_due(created, 10), [leased]);
+        let (before, after) = (&old.tiles[&active], &new.tiles[&active]);
+        assert_eq!(new.rate(active, after, 0), old.rate(active, before, 0));
     }
 
     #[test]
