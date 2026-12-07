@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest'
+import {
+  type DockId,
+  dropTarget,
+  emptyDocks,
+  type LayoutRect,
+  layoutGeometry,
+  placeItem,
+  type Stage,
+  type StageLayout,
+} from './layout.js'
+
+/** A 1000 × 600 stage, 8px from the edge and between items, every item a 40px square. */
+const stage = (change: Partial<Stage> = {}): Stage => ({
+  width: 1000,
+  height: 600,
+  edge: 8,
+  gap: 8,
+  measure: () => ({ w: 40, h: 40 }),
+  ...change,
+})
+
+const ids = (prefix: string, count: number) =>
+  Array.from({ length: count }, (_, i) => `${prefix}${i + 1}`)
+
+const layout = (docks: Partial<Record<DockId, string[][]>>): StageLayout => ({
+  docks: { ...emptyDocks(), ...docks },
+  floating: {},
+  hidden: [],
+  sizes: {},
+})
+
+const shown = (geometry: ReturnType<typeof layoutGeometry>, items: readonly string[]) =>
+  items.filter((id) => geometry.rects.has(id))
+
+describe('dock geometry', () => {
+  it('lets a corner reach past half its edge while the opposite corner leaves room', () => {
+    // 8 buttons need 376px of the 584px edge; the bottom corner's 2 need 88.
+    const geometry = layoutGeometry(layout({ tr: [ids('a', 8)], br: [ids('b', 2)] }), stage())
+    expect(geometry.docks.tr.overflow).toEqual([])
+    expect(geometry.rects.get('a8')).toEqual({ x: 952, y: 344, w: 40, h: 40 })
+    expect(geometry.rects.get('b1')).toEqual({ x: 952, y: 552, w: 40, h: 40 })
+  })
+
+  it('splits a crowded edge between its corners, keeps the centre a slot, and regrows the top', () => {
+    // 10 buttons in each corner can't share 584px. Each keeps half of what's left after the right
+    // centre dock's reserved slot (40 + 2 × 8): 260px, so 4 buttons and an overflow button. Then
+    // the top corner takes back what the bottom one leaves unused: 5 buttons and its overflow.
+    const tr = ids('a', 10)
+    const br = ids('b', 10)
+    const geometry = layoutGeometry(layout({ tr: [tr], br: [br], r: [['c1']] }), stage())
+    expect(shown(geometry, tr)).toEqual(ids('a', 5))
+    expect(geometry.docks.tr.overflowAt).toEqual({ x: 952, y: 248, w: 40, h: 40 })
+    expect(shown(geometry, br)).toEqual(ids('b', 4))
+    expect(geometry.docks.br.overflowAt).toEqual({ x: 952, y: 360, w: 40, h: 40 })
+    // The centre's one item sits in the slot between them.
+    expect(geometry.rects.get('c1')).toEqual({ x: 952, y: 296, w: 40, h: 40 })
+  })
+
+  it('shrinks an edge centre to one slot, its overflow button, while a corner beside it overflows', () => {
+    const geometry = layoutGeometry(
+      layout({ tr: [ids('a', 10)], br: [ids('b', 10)], r: [['c1', 'c2']] }),
+      stage(),
+    )
+    expect(shown(geometry, ['c1', 'c2'])).toEqual([])
+    expect(geometry.docks.r.overflow).toEqual(['c1', 'c2'])
+    expect(geometry.docks.r.overflowAt).toEqual({ x: 952, y: 296, w: 40, h: 40 })
+  })
+
+  it('leaves items where their owner draws them until their spot or size changes', () => {
+    // The owner draws the top-right column 10px apart, which the layout would space 8px.
+    const drawn = new Map<string, LayoutRect>(
+      ['a1', 'a2', 'a3'].map((id, i) => [id, { x: 950, y: 10 + i * 50, w: 40, h: 40 }]),
+    )
+    const defaults = layout({ tr: [['a1', 'a2', 'a3', 'c1']] })
+    const owners = { defaults, drawn: (id: string) => drawn.get(id) ?? null }
+    const untouched = layoutGeometry(defaults, stage({ owners }))
+    expect(untouched.rects.get('a2')).toEqual(drawn.get('a2'))
+    // Our own item follows the owner's column, a gap below its last button.
+    expect(untouched.rects.get('c1')).toEqual({ x: 950, y: 158, w: 40, h: 40 })
+
+    const moved = layoutGeometry(
+      placeItem(defaults, 'a2', { kind: 'dock', dock: 'bl', row: 0, index: 0 }, stage()),
+      stage({ owners }),
+    )
+    expect([...moved.untouched]).toEqual(['a1'])
+    expect(moved.rects.get('a3')).toEqual({ x: 950, y: 58, w: 40, h: 40 })
+  })
+})
+
+describe('placing and dropping', () => {
+  const base = layout({ tr: [['a1', 'a2', 'a3']], bl: [['b1']] })
+
+  it('puts an item into a dock row, a new row, a floating spot, or the hidden items', () => {
+    const into = placeItem(base, 'b1', { kind: 'dock', dock: 'tr', row: 0, index: 1 }, stage())
+    expect(into.docks.tr).toEqual([['a1', 'b1', 'a2', 'a3']])
+    expect(into.docks.bl).toEqual([])
+
+    const row = placeItem(base, 'a1', { kind: 'dock', dock: 'tr', row: 1, index: 0 }, stage())
+    expect(row.docks.tr).toEqual([['a2', 'a3'], ['a1']])
+
+    // Floating keeps its distance from the nearest corner: here the bottom right.
+    const float = placeItem(base, 'a1', { kind: 'float', x: 800, y: 400 }, stage())
+    expect(float.floating.a1).toEqual({ corner: 'br', dx: 160, dy: 160 })
+    expect(layoutGeometry(float, stage({ width: 1200 })).rects.get('a1')).toEqual({
+      x: 1000,
+      y: 400,
+      w: 40,
+      h: 40,
+    })
+
+    const hidden = placeItem(base, 'a3', { kind: 'hidden' }, stage())
+    expect(hidden.hidden).toEqual(['a3'])
+    expect(hidden.docks.tr).toEqual([['a1', 'a2']])
+  })
+
+  it('drops between the dock items the pointer falls between', () => {
+    // a1 and a2 are centred at y 28 and 76 once b1 is lifted out; the pointer is between them.
+    const target = dropTarget(base, 'b1', stage(), { x: 970, y: 60 }, { x: 950, y: 40 })
+    expect(target).toEqual({ kind: 'dock', dock: 'tr', row: 0, index: 1 })
+  })
+
+  it('starts a new row past a dock’s last one', () => {
+    const target = dropTarget(base, 'b1', stage(), { x: 925, y: 60 }, { x: 905, y: 40 })
+    expect(target).toEqual({ kind: 'dock', dock: 'tr', row: 1, index: 0 })
+  })
+
+  it('floats a drop away from every dock, snapped to the gap from its nearest corner', () => {
+    const target = dropTarget(base, 'b1', stage(), { x: 323, y: 221 }, { x: 303, y: 201 })
+    expect(target).toEqual({ kind: 'float', x: 304, y: 200 })
+    const right = dropTarget(base, 'b1', stage(), { x: 723, y: 421 }, { x: 703, y: 401 })
+    // 257px from the right edge and 159px from the bottom snap to 256 and 160.
+    expect(right).toEqual({ kind: 'float', x: 704, y: 400 })
+  })
+})
