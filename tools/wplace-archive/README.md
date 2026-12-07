@@ -21,7 +21,7 @@ prototypes against a local mock so no test traffic reaches production.
 | `crates/metrics` | counters / rates / percentiles | gpt-6.2-sol |
 | `crates/lanes` | derive + bind IPv6 source addresses | opus-5.5 |
 | `crates/fetch` | conditional-GET hot path | opus-5.5 |
-| `crates/store` | content-addressed, deduplicated blobs + pointer journal | opus-5.5 |
+| `crates/store` | content-addressed, deduplicated blobs + timestamped revision journal | opus-5.5 |
 | `crates/schedule` | per-tile change-rate EWMA, tiles ordered by due time | opus-5.5 |
 | `crates/temporal` | per-region activity model (bonus dataset) | opus-5.5 |
 | `bins/archived` | orchestrator (`wplace-archive`) | opus-5.5 |
