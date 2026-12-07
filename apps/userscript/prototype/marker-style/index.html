@@ -1,0 +1,922 @@
+<!doctype html>
+<!-- PROTOTYPE, throwaway: the marker style standard (docs/marker-styles.md) with Caelestis's real panel
+     styles. `node build.mjs` inlines harvest/*.css (taken from the live panel on Wplace) into index.html. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Marker style prototype</title>
+<style>@font-face { font-family: FalseType; src: url("data:font/woff2;base64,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") format("woff2"); font-weight: 100 900; size-adjust: 112.5%; font-display: block; }</style>
+<style>body { margin: 0; } #app { display: block; max-width: 30rem; margin: 0 auto; }</style>
+</head>
+<body>
+<div id="app" data-caelestis-style="pixel"></div>
+
+<template id="styles">
+<style>:host {display:block;min-block-size:0;}
+  /* The userscript mounts/removes this host directly; the JS helper drives it through data-state.
+     The slide lives on .pane, not :host: the host's layout box stays untransformed so the map
+     controls measuring its edge always see the resting position, and a transformed ancestor would
+     pin position:fixed descendants for the whole dwell — so at rest (data-state gone or open)
+     there is no transform and no will-change. --pane-inset is how far the host sits from the edge
+     it slides out over, set inline by the mounter; data-side='left' slides it out to the left. */:host {--pane-open-dur: var(--caelestis-duration-medium);--pane-close-dur: var(--caelestis-duration-fast);--pane-inset: 0px;--pane-dir: 1;--pane-ease: var(--caelestis-ease-smooth-out);--caelestis-surface-close-duration: var(--pane-close-dur);}:host([data-side='left']) {--pane-dir: -1;}.pane.svelte-1al9jm9 {block-size:100%;min-block-size:0;}.pane.svelte-1al9jm9 {transform:translateX(calc(var(--pane-dir) * (100% + var(--pane-inset))));opacity:0;transition:transform var(--pane-open-dur) var(--pane-ease),
+      opacity   var(--pane-open-dur) var(--pane-ease);}:host([data-state='open']) .pane.svelte-1al9jm9 {transform:none;opacity:1;}:host([data-state='closing']) .pane.svelte-1al9jm9 {transform:translateX(calc(var(--pane-dir) * (100% + var(--pane-inset))));opacity:0;pointer-events:none;transition-duration:var(--pane-close-dur);}
+  @media (prefers-reduced-motion: reduce) {.pane.svelte-1al9jm9 {transition:none !important;}
+  }
+
+  /* Appearance and Settings sit at the rail's foot, below a separator. */.rail-end.svelte-1al9jm9 {display:flex;flex-direction:column;align-items:center;gap:0.75rem;margin-block-start:auto;}hr.svelte-1al9jm9 {align-self:stretch;margin:0;border:0;border-block-start:1px solid var(--caelestis-border);}
+.docked.svelte-ss4zd2 {block-size:100%;min-block-size:0;}
+  /* The popout morphs out of the docked panel instead of scaling, so it only fades. */dialog.svelte-ss4zd2 {--modal-open-dur: var(--caelestis-duration-medium);--modal-close-dur: var(--caelestis-duration-fast);--modal-scale: none;position:fixed;inset:0;inline-size:96vw;block-size:768px;max-inline-size:none;max-block-size:none;margin:auto;padding:0;border:1px solid var(--caelestis-border);border-radius:var(--caelestis-radius);overflow:visible;color:inherit;background:transparent;}dialog.svelte-ss4zd2 .panel:where(.svelte-ss4zd2) {border-radius:var(--caelestis-radius);}.panel.svelte-ss4zd2 {container:panel / inline-size;}.panel.svelte-ss4zd2 {--caelestis-content-inset: 1rem;position:relative;display:flex;flex-direction:column;min-block-size:0;block-size:100%;overflow:hidden;border-radius:var(--panel-radius, var(--caelestis-radius));background:var(--caelestis-surface);color:var(--caelestis-text);box-shadow:var(--panel-shadow, var(--caelestis-shadow));}header.svelte-ss4zd2 {display:flex;flex:0 0 auto;align-items:center;gap:0.5rem;padding:0.75rem 1rem 0.75rem 1.25rem;border-block-end:1px solid var(--caelestis-border);}h2.svelte-ss4zd2 {flex:1;min-inline-size:0;margin:0;overflow:hidden;font:700 1rem/1.25 var(--caelestis-font);text-overflow:ellipsis;white-space:nowrap;}
+  /* A group's buttons sit together; a hairline after each keeps them apart from the next. */.group.svelte-ss4zd2 {display:flex;flex-shrink:0;align-items:center;gap:0.125rem;padding-inline-end:0.5rem;border-inline-end:1px solid var(--caelestis-border);}
+  /* Below the header: the rail on the screen-edge side, then the current view. */.main.svelte-ss4zd2 {display:flex;flex:1;min-block-size:0;}.main.rail-end.svelte-ss4zd2 {flex-direction:row-reverse;}
+  /* Wplace's rail rhythm: 8px from the screen edge, a button gap between buttons. */.rail.svelte-ss4zd2 {display:flex;flex:none;flex-direction:column;align-items:center;gap:0.75rem;padding:0.5rem;}.body.svelte-ss4zd2 {display:grid;flex:1;min-block-size:0;min-inline-size:0;}.sidebar.svelte-ss4zd2 {display:flex;flex:none;flex-direction:column;inline-size:min(28rem, 45%);min-block-size:0;}.sidebar-head.svelte-ss4zd2 {display:flex;flex:none;align-items:center;gap:0.5rem;padding:0.5rem 0.5rem 0 var(--caelestis-content-inset);}h3.svelte-ss4zd2 {flex:1;margin:0;font:700 0.875rem/1.25 var(--caelestis-font);}
+  /* Back to the previous page, named, rather than a full trail. */.back.svelte-ss4zd2 {display:inline-flex;flex:0 1 auto;align-items:center;gap:0.25rem;min-inline-size:0;max-inline-size:40%;block-size:2rem;margin-inline-start:-0.375rem;padding-inline:0.375rem;border:0;border-radius:var(--caelestis-radius);background:transparent;color:var(--caelestis-muted-text);font:400 0.875rem/1 var(--caelestis-font);cursor:pointer;}.back.svelte-ss4zd2 span:where(.svelte-ss4zd2) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  @media (hover: hover) {.back.svelte-ss4zd2:hover {background:color-mix(in oklab, var(--caelestis-text) 6%, transparent);color:var(--caelestis-text);} }.back.svelte-ss4zd2:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:2px;}
+  /* Outgoing and incoming pages share one grid cell so the swap never shifts layout. */.page.svelte-ss4zd2 {grid-area:1 / 1;display:flex;flex-direction:column;min-block-size:0;min-inline-size:0;}.resize.svelte-ss4zd2 {position:absolute;inset-block:0;inset-inline-start:0;z-index:1;inline-size:6px;cursor:ew-resize;}.resize.end.svelte-ss4zd2 {inset-inline:auto 0;}.resize.svelte-ss4zd2:hover::after, .resize.resizing.svelte-ss4zd2::after, .resize.svelte-ss4zd2:focus-visible::after {content:'';position:absolute;inset:0 2px 0 1px;border-radius:var(--caelestis-pill-radius);background:var(--caelestis-primary);opacity:0.5;}.resize.svelte-ss4zd2:focus-visible {outline:none;}
+  /* Too narrow for the title and every control on one row: the title row keeps back or the mark,
+     the title and Close; the two groups move to a second row beneath it. */
+  @container panel (max-width: 24rem) {header.svelte-ss4zd2 {flex-wrap:wrap;row-gap:0.5rem;padding-inline:0.75rem 0.5rem;}h2.svelte-ss4zd2 {flex-basis:calc(100% - 5rem);}.group.svelte-ss4zd2 {order:1;}.group.svelte-ss4zd2:last-of-type {border-inline-end:0;}
+  }
+dialog.caelestis-modal {--modal-open-dur: var(--caelestis-duration-fast);--modal-close-dur: var(--caelestis-duration-quick);--modal-scale: var(--caelestis-scale-large);--modal-ease: var(--caelestis-ease-smooth-out);--caelestis-surface-close-duration: var(--modal-close-dur);scale:var(--modal-scale);opacity:0;pointer-events:none;transition:scale   var(--modal-close-dur) var(--modal-ease),
+      opacity var(--modal-close-dur) var(--modal-ease),
+      overlay var(--modal-close-dur) var(--modal-ease) allow-discrete,
+      display var(--modal-close-dur) var(--modal-ease) allow-discrete;}dialog.caelestis-modal[open] {scale:none;opacity:1;pointer-events:auto;transition:scale   var(--modal-open-dur) var(--modal-ease),
+      opacity var(--modal-open-dur) var(--modal-ease),
+      overlay var(--modal-open-dur) var(--modal-ease) allow-discrete,
+      display var(--modal-open-dur) var(--modal-ease) allow-discrete;
+    @starting-style {scale:var(--modal-scale);opacity:0; }}dialog.caelestis-modal::backdrop {background:rgb(0 0 0 / 0.4);opacity:0;transition:opacity var(--modal-close-dur) var(--modal-ease),
+      overlay var(--modal-close-dur) var(--modal-ease) allow-discrete,
+      display var(--modal-close-dur) var(--modal-ease) allow-discrete;}dialog.caelestis-modal[open]::backdrop {opacity:1;transition-duration:var(--modal-open-dur);
+    @starting-style {opacity:0; }}
+  @media (prefers-reduced-motion: reduce) {dialog.caelestis-modal, dialog.caelestis-modal::backdrop {transition:none !important;}
+  }
+
+  /* Zero-specificity default, so utility classes such as Tailwind's size-* override it. A pixel-grid host sets --icon-size. */:where(svg.svelte-1knrnbd) {width:var(--icon-size, 1rem);height:var(--icon-size, 1rem);flex-shrink:0;}
+button.svelte-81ag84 {--button-size: 2.5rem;--button-padding: 1rem;--button-font-size: 0.875rem;--button-colour: var(--caelestis-raised-surface);--button-foreground: var(--caelestis-text);display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;gap:0.375rem;inline-size:unset;block-size:var(--button-size);min-block-size:0;padding-inline:var(--button-padding);border:var(--caelestis-border-width) solid color-mix(in oklab, var(--button-colour), #000 calc(var(--caelestis-depth) * 5%));border-radius:var(--caelestis-radius);outline-color:var(--button-colour);background:var(--button-colour);color:var(--button-foreground);box-shadow:0 0.5px 0 0.5px oklch(100% 0 0 / calc(var(--caelestis-depth) * 6%)) inset,
+      0 3px 2px -2px color-mix(in oklab, var(--button-colour) calc(var(--caelestis-depth) * 30%), transparent),
+      0 4px 3px -2px color-mix(in oklab, var(--button-colour) calc(var(--caelestis-depth) * 30%), transparent);font:600 var(--button-font-size)/1 var(--caelestis-font);cursor:pointer;touch-action:manipulation;user-select:none;}button.compact.svelte-81ag84 {--button-size: 1.5rem;--button-padding: 0.5rem;--button-font-size: 0.6875rem;}button.small.svelte-81ag84 {--button-size: 2rem;--button-padding: 0.75rem;--button-font-size: 0.75rem;}button.icon-only.svelte-81ag84 {inline-size:var(--button-size);padding-inline:0;border-radius:var(--caelestis-pill-radius);}button.primary.svelte-81ag84 {--button-colour: var(--caelestis-primary);--button-foreground: var(--caelestis-primary-content);}button.success.svelte-81ag84 {--button-colour: var(--caelestis-success);--button-foreground: var(--caelestis-success-content);}button.warning.svelte-81ag84 {--button-colour: var(--caelestis-warning);--button-foreground: var(--caelestis-warning-content);}button.danger.svelte-81ag84 {--button-colour: var(--caelestis-danger);--button-foreground: var(--caelestis-danger-content);}button.ghost.svelte-81ag84, button.danger-ghost.svelte-81ag84 {border-color:transparent;background:transparent;box-shadow:none;}button.danger-ghost.svelte-81ag84 {color:var(--caelestis-danger);}button.outline.svelte-81ag84 {border:max(1px, var(--caelestis-border-width)) solid color-mix(in oklab, currentColor 45%, transparent);background:transparent;box-shadow:none;}button.outline[aria-pressed='true'].svelte-81ag84 {border-color:var(--caelestis-primary);background:color-mix(in oklab, var(--caelestis-primary) 14%, transparent);}button[aria-pressed='true'].svelte-81ag84 {--button-colour: color-mix(in oklab, var(--caelestis-raised-surface) 95%, #000);box-shadow:none;}
+  @media (hover: hover) {button.svelte-81ag84:hover:not(:disabled, [aria-disabled='true']) {background:color-mix(in oklab, var(--button-colour), #000 7%);}button.svelte-81ag84:is(.ghost:where(.svelte-81ag84), .danger-ghost:where(.svelte-81ag84), .outline:where(.svelte-81ag84)):hover:not(:disabled, [aria-disabled='true']) {background:color-mix(in oklab, currentColor 10%, transparent);}
+  }button.svelte-81ag84:active:not(:disabled, [aria-disabled='true']) {translate:0 0.5px;box-shadow:none;}button.svelte-81ag84:is(:where(.svelte-81ag84):disabled, [aria-disabled='true']:where(.svelte-81ag84)) {pointer-events:none;cursor:not-allowed;opacity:0.3;}button.svelte-81ag84:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:2px;}
+
+  @media (prefers-reduced-motion: no-preference) {button.svelte-81ag84 {transition:color 200ms, background-color 200ms, border-color 200ms, box-shadow 200ms, transform 200ms;}
+  }
+
+  @media (forced-colors: active) {button.svelte-81ag84 {border-color:ButtonText;}button.svelte-81ag84:is(.primary:where(.svelte-81ag84), .success:where(.svelte-81ag84), .warning:where(.svelte-81ag84), .danger:where(.svelte-81ag84)) {background:Highlight;color:HighlightText;}
+  }
+
+  /* Pixel chrome: the .caelestis-bevel stack from PixelStyles does the drawing; these rules only
+     steer its --bevel-* inputs and re-assert the stack over the classic backgrounds. */:host([data-caelestis-style='pixel']) button.svelte-81ag84 {--bevel-size: var(--button-size);border-radius:0;}:host([data-caelestis-style='pixel']) button.primary.svelte-81ag84 {--bevel-color: var(--caelestis-primary);--bevel-light: var(--caelestis-pixel-primary-light);--bevel-dark: var(--caelestis-pixel-primary-shade);--button-foreground: var(--caelestis-primary-content);background:var(--bevel-stack);}:host([data-caelestis-style='pixel']) button.svelte-81ag84:is(.success:where(.svelte-81ag84), .warning:where(.svelte-81ag84), .danger:where(.svelte-81ag84)) {--bevel-light: color-mix(in srgb, var(--bevel-color) 65%, white);--bevel-dark: color-mix(in srgb, var(--bevel-color) 62%, black);background:var(--bevel-stack);}:host([data-caelestis-style='pixel']) button.success.svelte-81ag84 {--bevel-color: var(--caelestis-success);}:host([data-caelestis-style='pixel']) button.warning.svelte-81ag84 {--bevel-color: var(--caelestis-warning);}:host([data-caelestis-style='pixel']) button.danger.svelte-81ag84 {--bevel-color: var(--caelestis-danger);}:host([data-caelestis-style='pixel']) button.svelte-81ag84:is(.ghost:where(.svelte-81ag84), .danger-ghost:where(.svelte-81ag84)) {--bevel-fill: transparent;--bevel-frame: transparent;--bevel-top: transparent;--bevel-bottom: transparent;background:var(--bevel-stack);}
+  /* The ink frame without the raised faces: flat, but framed like every other pixel control. */:host([data-caelestis-style='pixel']) button.outline.svelte-81ag84 {--bevel-fill: transparent;--bevel-top: transparent;--bevel-bottom: transparent;background:var(--bevel-stack);}
+  @media (hover: hover) {:host([data-caelestis-style='pixel']) button.svelte-81ag84:is(.ghost:where(.svelte-81ag84), .danger-ghost:where(.svelte-81ag84), .outline:where(.svelte-81ag84)):hover:not(:disabled, [aria-disabled='true']) {--bevel-fill: color-mix(in oklab, currentColor 10%, transparent);background:var(--bevel-stack);}
+  }:host([data-caelestis-style='pixel']) button.svelte-81ag84:focus-visible {outline:2px solid var(--caelestis-primary);outline-offset:2px;}
+.editor.svelte-1ym9vln {flex:1;min-block-size:0;overflow-y:auto;padding-block-end:0.75rem;color:var(--caelestis-text);font:400 0.875rem/1.3 var(--caelestis-font);}.editor.compact.svelte-1ym9vln {padding:0;font-size:0.75rem;}
+  /* Group headers line up with their rows' labels. */.editor.svelte-1ym9vln:not(.compact) > section:where(.svelte-1ym9vln) > .section {padding-inline:var(--caelestis-content-inset, 1rem);}.defaults.svelte-1ym9vln {display:flex;align-items:center;gap:0.5rem;color:var(--caelestis-muted-text);font-size:0.75rem;font-weight:400;white-space:nowrap;}fieldset.svelte-1ym9vln {min-inline-size:0;margin:0;padding:0;border:0;}fieldset.svelte-1ym9vln:disabled {opacity:0.7;pointer-events:none;}
+  /* Groups accord in and out of their header (transitions.dev 21): grid rows carry the height,
+     the inner wrapper clips and fades. */.acc-panel.svelte-1ym9vln {display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--caelestis-duration-quick) var(--caelestis-ease-smooth-out);}.acc[data-open='true'].svelte-1ym9vln .acc-panel:where(.svelte-1ym9vln) {grid-template-rows:1fr;transition-duration:var(--caelestis-duration-fast);}.acc-inner.svelte-1ym9vln {overflow:hidden;min-block-size:0;opacity:0;filter:blur(var(--caelestis-blur-small));transition:opacity var(--caelestis-duration-quick) var(--caelestis-ease-smooth-out), filter var(--caelestis-duration-quick) var(--caelestis-ease-smooth-out);}.acc[data-open='true'].svelte-1ym9vln .acc-inner:where(.svelte-1ym9vln) {opacity:1;filter:none;transition-duration:var(--caelestis-duration-fast);}
+  @media (prefers-reduced-motion: reduce) {.acc-panel.svelte-1ym9vln, .acc-inner.svelte-1ym9vln {transition:none !important;}
+  }
+  /* Every group shares one label column, so every slider track starts and ends at the same x.
+     Switch and colour rows span the width, their controls at the end. */.editor.svelte-1ym9vln {--slider-label-column: 8.5rem;}.editor.compact.svelte-1ym9vln {--slider-label-column: 6.5rem;}.settings.svelte-1ym9vln {display:grid;grid-template-columns:var(--slider-label-column) minmax(0, 1fr);column-gap:0.75rem;padding-inline:var(--caelestis-content-inset, 1rem);}.compact.svelte-1ym9vln .settings:where(.svelte-1ym9vln) {column-gap:0.5rem;padding-inline:0.25rem;}.settings.svelte-1ym9vln .nested:where(.svelte-1ym9vln) {display:grid;grid-column:1 / -1;grid-template-columns:subgrid;}.settings.svelte-1ym9vln .row {grid-column:1 / -1;}.settings.svelte-1ym9vln label.hierarchy {grid-column:1 / -1;grid-template-columns:subgrid;}.disabled.svelte-1ym9vln {opacity:0.45;}.presets.svelte-1ym9vln, .same-colour.svelte-1ym9vln, .colour-toolbar.svelte-1ym9vln {display:flex;align-items:center;gap:0.25rem;}.choice.svelte-1ym9vln {--button-base-colour: var(--caelestis-raised-surface);--button-colour: var(--button-base-colour);display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;border:var(--caelestis-border-width) solid color-mix(in oklab, var(--button-colour), #000 calc(var(--caelestis-depth) * 5%));outline-color:var(--button-colour);background:var(--button-colour);color:var(--caelestis-text);box-shadow:0 0.5px 0 0.5px oklch(100% 0 0 / calc(var(--caelestis-depth) * 6%)) inset, 0 3px 2px -2px color-mix(in oklab, var(--button-colour) calc(var(--caelestis-depth) * 30%), transparent);font:600 0.75rem/1 var(--caelestis-font);cursor:pointer;}.choice.svelte-1ym9vln {block-size:1.5rem;padding-inline:0.5rem;border-radius:var(--caelestis-radius);font-size:0.6875rem;}.only-selected.svelte-1ym9vln {inline-size:1.5rem;padding-inline:0;}.choice.active.svelte-1ym9vln {--button-base-colour: var(--caelestis-primary);color:var(--caelestis-primary-content);box-shadow:none;}
+  @media (hover: hover) {.choice.svelte-1ym9vln:hover {--button-colour: color-mix(in oklab, var(--button-base-colour), #000 7%);} }.colour-toolbar.svelte-1ym9vln {flex-wrap:wrap;justify-content:space-between;padding:0 var(--caelestis-content-inset, 1rem) 0.5rem;}.compact.svelte-1ym9vln .colour-toolbar:where(.svelte-1ym9vln) {padding-inline:0;}.swatches.svelte-1ym9vln {container-type:inline-size;padding:0 var(--caelestis-content-inset, 1rem);}.compact.svelte-1ym9vln .swatches:where(.svelte-1ym9vln) {padding-inline:0;}.palette.svelte-1ym9vln {display:grid;grid-template-columns:repeat(4, 1fr);gap:0.5rem;}
+  @container (min-width: 17.5rem) {.palette.svelte-1ym9vln {grid-template-columns:repeat(8, 1fr);} }
+  @container (min-width: 35.5rem) {.palette.svelte-1ym9vln {grid-template-columns:repeat(16, 1fr);} }
+  @container (min-width: 71.5rem) {.palette.svelte-1ym9vln {grid-template-columns:repeat(32, 1fr);} }.palette-swatch.svelte-1ym9vln {position:relative;min-inline-size:1.5rem;aspect-ratio:1;padding:0;border:1px solid rgb(0 0 0 / 0.25);border-radius:var(--caelestis-pill-radius);outline:2px solid transparent;outline-offset:1px;opacity:0.7;cursor:pointer;transition:opacity 100ms ease-out, outline-color 100ms ease-out;}.palette-swatch[data-on='true'].svelte-1ym9vln {outline-color:var(--caelestis-text);opacity:1;}.palette-swatch[data-on='false'].svelte-1ym9vln::after {content:'';position:absolute;inset-inline-start:15%;inset-block-start:calc(50% - 1px);inline-size:70%;block-size:2px;border-radius:var(--caelestis-pill-radius);background:currentColor;box-shadow:0 0 0 1px var(--caelestis-surface);transform:rotate(-45deg);pointer-events:none;}.swatch-badge.svelte-1ym9vln {position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity 80ms ease-out;pointer-events:none;}.palette-swatch.svelte-1ym9vln:hover .swatch-badge:where(.svelte-1ym9vln), .palette-swatch.svelte-1ym9vln:focus-visible .swatch-badge:where(.svelte-1ym9vln) {opacity:1;}.swatch-badge.svelte-1ym9vln > span:where(.svelte-1ym9vln) {display:flex;align-items:center;justify-content:center;inline-size:72%;block-size:72%;border-radius:var(--caelestis-pill-radius);box-sizing:border-box;}.palette-swatch[data-on='true'].svelte-1ym9vln .swatch-badge:where(.svelte-1ym9vln) > span:where(.svelte-1ym9vln) {background:var(--caelestis-text);color:var(--caelestis-surface);}.palette-swatch[data-on='false'].svelte-1ym9vln .swatch-badge:where(.svelte-1ym9vln) > span:where(.svelte-1ym9vln) {border:1.5px solid var(--caelestis-text);background:var(--caelestis-surface);color:var(--caelestis-text);}button.svelte-1ym9vln:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:2px;}button.svelte-1ym9vln:disabled, button[aria-disabled='true'].svelte-1ym9vln {pointer-events:none;cursor:not-allowed;opacity:0.3;}
+  @media (forced-colors: active) {.palette-swatch[data-on='true'].svelte-1ym9vln {outline:3px solid CanvasText;} }
+.caelestis-select, .caelestis-menu {--menu-radius: var(--caelestis-radius);--menu-item-radius: var(--caelestis-radius);--menu-padding: 0.25rem;--menu-surface: var(--caelestis-surface);--menu-text: var(--caelestis-text);--menu-border: var(--caelestis-border);--menu-hover: color-mix(in oklab, var(--menu-text) 10%, transparent);box-sizing:border-box;color:var(--menu-text);
+    /* A host on its own type sets --menu-font; the userscript keeps the system face over Wplace. */font:var(--menu-font, 400 0.875rem/1.35 var(--caelestis-font));}select.caelestis-select {appearance:none;min-inline-size:0;max-inline-size:100%;block-size:2rem;padding-inline:0.75rem 1.75rem;border:1px solid var(--menu-border);border-radius:var(--menu-radius);background-color:var(--menu-surface);background-image:linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);background-position:calc(100% - 20px) calc(1px + 50%), calc(100% - 16.1px) calc(1px + 50%);background-repeat:no-repeat;background-size:4px 4px;box-shadow:0 1px color-mix(in oklab, var(--menu-text) 10%, transparent) inset;cursor:pointer;touch-action:manipulation;}
+  @supports (appearance: base-select) {select.caelestis-select, select.caelestis-select::picker(select) {appearance:base-select;}
+  }select.caelestis-select::picker-icon {display:none;}
+  /* The face `selectFace` adds: the chosen option, cut short with an ellipsis before the caret. */.caelestis-select-face {display:flex;align-items:center;inline-size:100%;min-inline-size:0;padding:0;border:0;background:none;color:inherit;font:inherit;}.caelestis-select-face selectedcontent {display:block;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}.caelestis-menu {box-sizing:border-box;padding:var(--menu-padding);border:1px solid var(--menu-border);border-radius:var(--menu-radius);background:var(--menu-surface);color:var(--menu-text);box-shadow:var(--menu-shadow, 0 8px 24px #0002);}
+  /* Keep picker selectors separate so unsupported browsers retain custom-menu styles. */select.caelestis-select::picker(select) {box-sizing:border-box;padding:var(--menu-padding);border:1px solid var(--menu-border);border-radius:var(--menu-radius);background:var(--menu-surface);color:var(--menu-text);box-shadow:0 8px 24px #0002;}select.caelestis-select::picker(select) {margin-block:0.5rem;max-block-size:min(24rem, 560px);}.caelestis-menu-item, select.caelestis-select option {box-sizing:border-box;display:flex;align-items:center;gap:0.5rem;min-block-size:2rem;padding:0.375rem 0.625rem;border:0;border-radius:var(--menu-item-radius);background:transparent;color:inherit;font:inherit;text-align:start;white-space:normal;cursor:pointer;}.caelestis-menu-separator {flex:0 0 auto;block-size:1px;margin:var(--menu-padding) 0.375rem;border:0;background:var(--menu-border);}.caelestis-menu-item:is(:hover, :focus-visible, [data-selected]),
+  select.caelestis-select option:is(:hover, :focus-visible) {background:var(--menu-hover);}.caelestis-menu-item:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:-2px;}select.caelestis-select:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:2px;}select.caelestis-select:disabled, .caelestis-menu-item:is(:disabled, [data-disabled]) {opacity:0.5;cursor:not-allowed;}
+
+  /*
+   * A floating menu or popover placed by `anchorPopover`: it scales and fades out of its anchor.
+   * A popover opens with `:popover-open`. A surface mounted and removed through
+   * `openSurface`/`closeSurface` carries `data-surface`, and its `data-state` drives the motion.
+   */.caelestis-dropdown {--dropdown-open-dur: var(--caelestis-duration-fast);--dropdown-close-dur: var(--caelestis-duration-quick);--dropdown-pre-scale: var(--caelestis-scale-medium);--dropdown-closing-scale: var(--caelestis-scale-tiny);--dropdown-ease: var(--caelestis-ease-smooth-out);--caelestis-surface-close-duration: var(--dropdown-close-dur);position:fixed;inset:auto;margin:0;z-index:60;flex-direction:column;max-inline-size:calc(100vw - 1rem);max-block-size:calc(800px - 1rem);overflow:auto;transform:scale(var(--dropdown-pre-scale));opacity:0;pointer-events:none;transition:transform var(--dropdown-close-dur) var(--dropdown-ease),
+      opacity var(--dropdown-close-dur) var(--dropdown-ease),
+      overlay var(--dropdown-close-dur) var(--dropdown-ease) allow-discrete,
+      display var(--dropdown-close-dur) var(--dropdown-ease) allow-discrete;will-change:transform, opacity;}.caelestis-dropdown:is(:popover-open:not([data-surface]), [data-surface][data-state='open']) {display:flex;transform:scale(1);opacity:1;pointer-events:auto;transition:transform var(--dropdown-open-dur) var(--dropdown-ease),
+      opacity var(--dropdown-open-dur) var(--dropdown-ease),
+      overlay var(--dropdown-open-dur) var(--dropdown-ease) allow-discrete,
+      display var(--dropdown-open-dur) var(--dropdown-ease) allow-discrete;}.caelestis-dropdown:popover-open:not([data-surface]) {
+    @starting-style {transform:scale(var(--dropdown-pre-scale));opacity:0; }}.caelestis-dropdown[data-surface]:popover-open {display:flex;}.caelestis-dropdown[data-surface][data-state='closing'] {transform:scale(var(--dropdown-closing-scale));}
+  @media (prefers-reduced-motion: reduce) {.caelestis-dropdown {transition:none !important;}
+  }
+
+  /* The field look: a search box and the square triggers that sit beside it. */.caelestis-field-look {border:var(--caelestis-border-width) solid color-mix(in oklab, var(--caelestis-text) 20%, transparent);border-radius:var(--caelestis-radius);background:var(--caelestis-surface);box-shadow:0 1px color-mix(in oklab, var(--caelestis-text) 10%, transparent) inset;}
+.section.svelte-8aipwi {display:flex;align-items:center;gap:0.5rem;padding:1.25rem var(--caelestis-content-inset, 1rem) 0.5rem;color:var(--caelestis-text);}.chip.svelte-8aipwi {display:grid;flex:0 0 auto;place-items:center;inline-size:1.75rem;block-size:1.75rem;border-radius:var(--caelestis-radius);background:var(--caelestis-raised-surface);}h2.svelte-8aipwi {margin:0;color:inherit;font:600 0.875rem/1.25 var(--caelestis-font);}.actions.svelte-8aipwi {display:flex;margin-inline-start:auto;align-items:center;}.compact.svelte-8aipwi {gap:0.5rem;padding:0.5rem 0 0.25rem;}.compact.svelte-8aipwi button:where(.svelte-8aipwi) {display:flex;flex:1;align-items:center;gap:0.25rem;min-inline-size:0;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;text-align:start;}.compact.svelte-8aipwi h2:where(.svelte-8aipwi) {color:color-mix(in srgb, currentColor 60%, transparent);font-size:0.75rem;font-weight:600;letter-spacing:0.025em;text-transform:uppercase;}.caret.svelte-8aipwi {display:grid;flex:0 0 auto;place-items:center;opacity:0.6;transition:transform var(--caelestis-duration-quick) var(--caelestis-ease-smooth-out);}.caret.open.svelte-8aipwi {transform:rotate(90deg);}.compact.svelte-8aipwi button:where(.svelte-8aipwi):focus-visible {border-radius:var(--caelestis-radius);outline:2px solid var(--caelestis-focus);outline-offset:2px;}
+.row.svelte-vem2g4 {display:flex;align-items:center;justify-content:space-between;gap:1rem;min-block-size:3rem;padding:0.5rem var(--caelestis-content-inset, 1rem);color:var(--caelestis-text);font:400 0.875rem/1.25 var(--caelestis-font);}.copy.svelte-vem2g4 {display:flex;flex:1;min-inline-size:0;flex-direction:column;}small.svelte-vem2g4 {color:var(--caelestis-muted-text);font-size:0.75rem;}.control.svelte-vem2g4 {display:flex;flex:0 0 auto;align-items:center;justify-content:flex-end;}.compact.svelte-vem2g4 {min-block-size:2rem;padding:0.25rem;gap:0.75rem;font-size:0.75rem;}.compact.svelte-vem2g4 .copy:where(.svelte-vem2g4) {opacity:0.8;}
+  /* A dependent setting lines up with the one it depends on; it greys out rather than indents. */.hierarchy.svelte-vem2g4 {display:grid;grid-template-columns:minmax(0, 1fr) 8.5rem;gap:0.75rem;min-block-size:0;padding:0.375rem 0;}.hierarchy.svelte-vem2g4 .control:where(.svelte-vem2g4) {min-inline-size:0;}.hierarchy.svelte-vem2g4:is([data-depth='1']:where(.svelte-vem2g4), [data-depth='2']:where(.svelte-vem2g4)) .copy:where(.svelte-vem2g4) {font-size:0.75rem;opacity:0.8;}.hierarchy.compact.svelte-vem2g4 {padding-block:0.25rem;}
+.pixel-preset.svelte-sj9hpp {--button-base-colour: var(--caelestis-raised-surface);--button-colour: var(--button-base-colour);display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;inline-size:2rem;block-size:2rem;padding:0;border:var(--caelestis-border-width) solid color-mix(in oklab, var(--button-colour), #000 calc(var(--caelestis-depth) * 5%));border-radius:var(--caelestis-pill-radius);outline-color:var(--button-colour);background:var(--button-colour);color:var(--caelestis-text);box-shadow:0 0.5px 0 0.5px oklch(100% 0 0 / calc(var(--caelestis-depth) * 6%)) inset, 0 3px 2px -2px color-mix(in oklab, var(--button-colour) calc(var(--caelestis-depth) * 30%), transparent);cursor:pointer;}.pixel-preset.active.svelte-sj9hpp {--button-base-colour: color-mix(in oklab, var(--caelestis-raised-surface) 95%, #000);box-shadow:none;}
+  @media (hover: hover) {.pixel-preset.svelte-sj9hpp:hover {--button-colour: color-mix(in oklab, var(--button-base-colour), #000 7%);} }.preset-icon.svelte-sj9hpp {display:block;position:relative;inline-size:1rem;block-size:1rem;box-sizing:border-box;overflow:hidden;border:1.5px solid currentColor;}.preset-icon.small.svelte-sj9hpp::after {content:'';position:absolute;display:block;inset:0.21875rem;background:currentColor;}.preset-icon.full.svelte-sj9hpp {background:currentColor;}.preset-icon.corner.svelte-sj9hpp {background:currentColor;clip-path:polygon(0 0, 100% 0, 0 100%);}.preset-icon.diamond.svelte-sj9hpp::after {content:'';position:absolute;display:block;inset:0.25rem;border-radius:0.125rem;background:currentColor;rotate:45deg;}
+label.svelte-rygeu9 {display:grid;grid-template-columns:minmax(5rem, auto) minmax(0, 1fr);align-items:center;gap:0.75rem;min-block-size:0;padding:0.5rem 0;color:var(--caelestis-text);font:400 0.875rem/1.2 var(--caelestis-font);}label.compact.svelte-rygeu9 {grid-template-columns:minmax(3.5rem, auto) minmax(0, 1fr);gap:0.5rem;font-size:0.75rem;}label.disabled.svelte-rygeu9 {opacity:0.45;}.control.svelte-rygeu9 {display:flex;min-inline-size:0;align-items:center;gap:0.75rem;}.compact.svelte-rygeu9 .control:where(.svelte-rygeu9) {gap:0.5rem;}input.svelte-rygeu9 {flex:1;min-inline-size:0;inline-size:clamp(3rem, 20rem, 100%);}.readout.svelte-rygeu9 {flex:0 0 2.75rem;color:var(--caelestis-muted-text);text-align:end;font-size:0.72rem;font-variant-numeric:tabular-nums;}.compact.svelte-rygeu9 .readout:where(.svelte-rygeu9) {flex-basis:2.5rem;}button.svelte-rygeu9 {display:grid;flex:0 0 1.5rem;place-items:center;inline-size:1.5rem;block-size:1.5rem;padding:0;border:0;border-radius:var(--caelestis-pill-radius);background:transparent;color:inherit;cursor:pointer;}button[hidden].svelte-rygeu9 {visibility:hidden;}button.svelte-rygeu9:hover {background:color-mix(in oklab, currentColor 10%, transparent);}button.svelte-rygeu9:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:2px;}
+  /* A dependent setting lines up with the one it depends on; it greys out rather than indents. */.hierarchy.svelte-rygeu9 {grid-template-columns:minmax(0, 1fr) 8.5rem;padding-block:0.5rem;}.hierarchy.compact.svelte-rygeu9 .control:where(.svelte-rygeu9) {gap:0.5rem;}.hierarchy.compact.svelte-rygeu9 {grid-template-columns:minmax(0, 1fr) 8.5rem;padding-block:0.25rem;}.hierarchy.svelte-rygeu9:is([data-depth='1']:where(.svelte-rygeu9), [data-depth='2']:where(.svelte-rygeu9)) .name:where(.svelte-rygeu9) {font-size:0.75rem;opacity:0.8;}
+.caelestis-slider {appearance:none;block-size:1rem;overflow:hidden;border:0;border-radius:var(--caelestis-radius);background:transparent;color:var(--caelestis-primary);cursor:pointer;vertical-align:middle;}.caelestis-slider::-webkit-slider-runnable-track {inline-size:100%;block-size:0.5rem;border-radius:var(--caelestis-radius);background:linear-gradient(to right, currentColor var(--fill), color-mix(in oklab, currentColor 10%, transparent) var(--fill));}.caelestis-slider::-webkit-slider-thumb {appearance:none;position:relative;inset-block-start:50%;inline-size:1rem;block-size:1rem;border:0.25rem solid currentColor;border-radius:var(--caelestis-radius);background:var(--caelestis-surface);transform:translateY(-50%);}.caelestis-slider::-moz-range-track {inline-size:100%;block-size:0.5rem;border-radius:var(--caelestis-radius);background:color-mix(in oklab, currentColor 10%, transparent);}.caelestis-slider::-moz-range-progress {block-size:0.5rem;background:currentColor;}.caelestis-slider::-moz-range-thumb {inline-size:0.5rem;block-size:0.5rem;border:0.25rem solid currentColor;border-radius:var(--caelestis-radius);background:var(--caelestis-surface);}.caelestis-slider:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:2px;}:host([data-caelestis-style='pixel']) .caelestis-slider {border-radius:0;background:none;overflow:visible;}
+  /* Each engine drops a whole rule over a pseudo-element it does not know, so they stay apart. */:host([data-caelestis-style='pixel']) .caelestis-slider::-webkit-slider-runnable-track {box-sizing:border-box;block-size:8px;border:2px solid var(--caelestis-pixel-ink);border-radius:0;background:linear-gradient(to right, var(--caelestis-primary) var(--fill), var(--caelestis-pixel-well-shade) var(--fill));}:host([data-caelestis-style='pixel']) .caelestis-slider::-moz-range-track {box-sizing:border-box;block-size:8px;border:2px solid var(--caelestis-pixel-ink);border-radius:0;background:linear-gradient(to right, var(--caelestis-primary) var(--fill), var(--caelestis-pixel-well-shade) var(--fill));}:host([data-caelestis-style='pixel']) .caelestis-slider::-moz-range-progress {block-size:4px;background:var(--caelestis-primary);}:host([data-caelestis-style='pixel']) .caelestis-slider::-webkit-slider-thumb {appearance:none;box-sizing:border-box;inline-size:16px;block-size:16px;border:2px solid var(--caelestis-pixel-ink);border-radius:0;background:var(--caelestis-pixel-thumb);box-shadow:inset -2px -2px 0 var(--caelestis-pixel-button-shade);}:host([data-caelestis-style='pixel']) .caelestis-slider::-moz-range-thumb {box-sizing:border-box;inline-size:16px;block-size:16px;border:2px solid var(--caelestis-pixel-ink);border-radius:0;background:var(--caelestis-pixel-thumb);box-shadow:inset -2px -2px 0 var(--caelestis-pixel-button-shade);}:host([data-caelestis-style='pixel']) .caelestis-slider:disabled {opacity:0.55;cursor:not-allowed;}:host([data-caelestis-style='pixel']) .caelestis-slider:focus-visible {outline:2px solid var(--caelestis-primary);outline-offset:2px;}
+  @media (forced-colors: active) {:host([data-caelestis-style='pixel']) .caelestis-slider::-webkit-slider-runnable-track {border-color:CanvasText;background:Canvas;}:host([data-caelestis-style='pixel']) .caelestis-slider::-moz-range-track {border-color:CanvasText;background:Canvas;}:host([data-caelestis-style='pixel']) .caelestis-slider::-webkit-slider-thumb {border-color:CanvasText;background:Highlight;box-shadow:none;}:host([data-caelestis-style='pixel']) .caelestis-slider::-moz-range-thumb {border-color:CanvasText;background:Highlight;box-shadow:none;}
+  }
+input.svelte-cbw738 {--toggle-size: 1.25rem;--toggle-padding: calc(var(--toggle-size) * 0.125);--toggle-colour: color-mix(in oklab, var(--caelestis-text) 50%, transparent);
+    /* The thumb's resting offset is the column it jumps to; --toggle-travel is that column's width. */--toggle-dur: var(--caelestis-duration-fast);--toggle-travel: calc(var(--toggle-size) - (var(--caelestis-border-width) + var(--toggle-padding)) * 2);--toggle-ov1: 1px;--toggle-ov2: 0px;--toggle-ease: var(--caelestis-ease-bounce);appearance:none;position:relative;display:inline-grid;flex-shrink:0;grid-template-columns:0fr 1fr 1fr;place-content:center;inline-size:calc((var(--toggle-size) * 2) - (var(--caelestis-border-width) + var(--toggle-padding)) * 2);block-size:var(--toggle-size);margin:0;padding:var(--toggle-padding);border:var(--caelestis-border-width) solid currentColor;border-radius:var(--caelestis-radius);background:transparent;color:var(--toggle-colour);box-shadow:0 1px color-mix(in oklab, currentColor calc(var(--caelestis-depth) * 10%), transparent) inset;cursor:pointer;transition:color var(--caelestis-duration-fast);}input.svelte-cbw738::before {content:'';position:relative;grid-column:2;grid-row:1;inline-size:100%;block-size:100%;aspect-ratio:1;border-radius:var(--caelestis-radius);background:currentColor;translate:0 0;will-change:translate;box-shadow:0 -1px oklch(0% 0 0 / calc(var(--caelestis-depth) * 10%)) inset,
+      0 8px 0 -4px oklch(100% 0 0 / calc(var(--caelestis-depth) * 10%)) inset,
+      0 1px color-mix(in oklab, currentColor calc(var(--caelestis-depth) * 10%), transparent);}input.svelte-cbw738:checked {--toggle-colour: var(--caelestis-primary);grid-template-columns:1fr 1fr 0fr;background:var(--caelestis-surface);}input.compact.svelte-cbw738 {--toggle-size: 1rem;}input.svelte-cbw738:disabled {cursor:not-allowed;opacity:0.3;}input.svelte-cbw738:focus-visible {outline:2px solid currentColor;outline-offset:2px;}
+
+  /* The layout jump is instant; the keyframes replay it as a two-step overshoot so a mid-flight
+     retoggle continues from wherever the thumb actually is. */input.is-init.svelte-cbw738:checked::before { animation: svelte-cbw738-toggle-thumb-on var(--toggle-dur) var(--toggle-ease) both;}input.is-init.svelte-cbw738:not(:checked)::before { animation: svelte-cbw738-toggle-thumb-off var(--toggle-dur) var(--toggle-ease) both;}
+
+  @keyframes svelte-cbw738-toggle-thumb-on {
+    0% { translate: calc(-1 * var(--toggle-travel)) 0; }
+    55% { translate: var(--toggle-ov1) 0; }
+    80% { translate: calc(-1 * var(--toggle-ov2)) 0; }
+    100% { translate: 0 0; }
+  }
+  @keyframes svelte-cbw738-toggle-thumb-off {
+    0% { translate: var(--toggle-travel) 0; }
+    55% { translate: calc(-1 * var(--toggle-ov1)) 0; }
+    80% { translate: var(--toggle-ov2) 0; }
+    100% { translate: 0 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {input.svelte-cbw738 {transition:none;}input.svelte-cbw738::before { animation: none !important;}
+  }
+
+  /* Pixel chrome: Wplace's .toggle — well-shade track, square ink thumb, checked goes primary. */:host([data-caelestis-style='pixel']) input.svelte-cbw738 {--caelestis-border-width: 2px;border:2px solid var(--caelestis-pixel-ink);border-radius:0;background:var(--caelestis-pixel-well-shade);box-shadow:inset 3px 3px 0 var(--caelestis-pixel-field-shade);transition-timing-function:steps(2, end);}:host([data-caelestis-style='pixel']) input.svelte-cbw738::before {box-sizing:border-box;border:2px solid var(--caelestis-pixel-ink);border-radius:0;background:var(--caelestis-pixel-thumb);box-shadow:inset -2px -2px 0 var(--caelestis-pixel-button-shade);transition-timing-function:steps(2, end);}:host([data-caelestis-style='pixel']) input.svelte-cbw738:checked {background:var(--caelestis-primary);box-shadow:inset 3px 3px 0 var(--caelestis-pixel-primary-shade);color:var(--caelestis-primary-content);}:host([data-caelestis-style='pixel']) input.svelte-cbw738:focus-visible {outline:2px solid var(--caelestis-primary);outline-offset:2px;}
+  @media (forced-colors: active) {:host([data-caelestis-style='pixel']) input.svelte-cbw738 {border-color:CanvasText;background:Canvas;box-shadow:none;}:host([data-caelestis-style='pixel']) input.svelte-cbw738::before {border-color:CanvasText;background:Canvas;box-shadow:none;}:host([data-caelestis-style='pixel']) input.svelte-cbw738:checked {background:Highlight;box-shadow:none;}:host([data-caelestis-style='pixel']) input.svelte-cbw738:checked::before {background:HighlightText;}
+  }
+.swatch.svelte-1y0qcia, .preview.svelte-1y0qcia {display:block;inline-size:1.75rem;block-size:1.75rem;flex:0 0 auto;border:1px solid var(--caelestis-border);border-radius:var(--caelestis-radius);}.swatch.svelte-1y0qcia {padding:0;cursor:pointer;}.swatch.svelte-1y0qcia:disabled {cursor:not-allowed;opacity:0.45;}.picker.svelte-1y0qcia {--dropdown-open-dur: var(--caelestis-duration-fast);--dropdown-close-dur: var(--caelestis-duration-quick);--dropdown-pre-scale: var(--caelestis-scale-medium);--dropdown-closing-scale: var(--caelestis-scale-tiny);--dropdown-ease: var(--caelestis-ease-smooth-out);position:fixed;inset:auto;z-index:50;inline-size:min(15rem, calc(100vw - 1rem));margin:0;padding:1rem;border:1px solid var(--caelestis-border);border-radius:var(--caelestis-radius);background:var(--caelestis-surface);color:var(--caelestis-text);box-shadow:var(--caelestis-popover-shadow);
+    /* The picker opens above the swatch it edits. */transform-origin:bottom center;transform:scale(var(--dropdown-pre-scale));opacity:0;pointer-events:none;transition:transform var(--dropdown-close-dur) var(--dropdown-ease),
+      opacity   var(--dropdown-close-dur) var(--dropdown-ease),
+      overlay   var(--dropdown-close-dur) var(--dropdown-ease) allow-discrete,
+      display   var(--dropdown-close-dur) var(--dropdown-ease) allow-discrete;will-change:transform, opacity;}.picker.svelte-1y0qcia:popover-open {transform:scale(1);opacity:1;pointer-events:auto;transition:transform var(--dropdown-open-dur) var(--dropdown-ease),
+      opacity   var(--dropdown-open-dur) var(--dropdown-ease),
+      overlay   var(--dropdown-open-dur) var(--dropdown-ease) allow-discrete,
+      display   var(--dropdown-open-dur) var(--dropdown-ease) allow-discrete;
+    @starting-style {transform:scale(var(--dropdown-pre-scale));opacity:0; }}
+  @media (prefers-reduced-motion: reduce) {.picker.svelte-1y0qcia {transition:none !important;}
+  }.sv.svelte-1y0qcia {position:relative;inline-size:100%;aspect-ratio:1.35;overflow:hidden;border-radius:var(--caelestis-radius);cursor:crosshair;touch-action:none;}.handle.svelte-1y0qcia {position:absolute;inline-size:0.8rem;block-size:0.8rem;border:2px solid white;border-radius:50%;box-shadow:0 0 0 1px black;transform:translate(-50%, -50%);pointer-events:none;}.hue.svelte-1y0qcia {inline-size:100%;margin-block:0.65rem 0.35rem;accent-color:var(--caelestis-primary);}.bottom.svelte-1y0qcia {display:flex;align-items:center;gap:0.5rem;}.hex.svelte-1y0qcia {min-inline-size:0;flex:1;block-size:2rem;padding-inline:0.5rem;border:1px solid var(--caelestis-border);border-radius:var(--caelestis-radius);background:var(--caelestis-raised-surface);color:inherit;font:500 0.8rem var(--caelestis-mono-font);}.swatch.svelte-1y0qcia:focus-visible, .sv.svelte-1y0qcia:focus-visible, .hue.svelte-1y0qcia:focus-visible, .hex.svelte-1y0qcia:focus-visible {outline:3px solid color-mix(in oklch, var(--caelestis-focus) 55%, transparent);outline-offset:2px;}
+
+  /* No scroll area hands a gesture on to the page. Chromium latches a gesture to the scroller that
+     takes it, so a flick up at the top of a list would otherwise send the flick back down to the
+     unscrollable page, and the list wouldn't move. */:host * {box-sizing:border-box;overscroll-behavior:contain;}
+
+  /* Notched frame: a 2px ink border drawn as four edge gradients, corners left open. */:host([data-caelestis-style='pixel']) :is(.caelestis-surface, .caelestis-panel-surface, .caelestis-menu),
+  :host([data-caelestis-style='pixel']) select.caelestis-select::picker(select) {--pixel-edge: 2px;--pixel-inner: calc(100% - var(--pixel-edge) * 2);border:var(--pixel-edge) solid transparent;background:linear-gradient(var(--caelestis-pixel-ink), var(--caelestis-pixel-ink)) top center / var(--pixel-inner) var(--pixel-edge),
+      linear-gradient(var(--caelestis-pixel-ink), var(--caelestis-pixel-ink)) bottom center / var(--pixel-inner) var(--pixel-edge),
+      linear-gradient(var(--caelestis-pixel-ink), var(--caelestis-pixel-ink)) left center / var(--pixel-edge) var(--pixel-inner),
+      linear-gradient(var(--caelestis-pixel-ink), var(--caelestis-pixel-ink)) right center / var(--pixel-edge) var(--pixel-inner),
+      linear-gradient(var(--surface-fill, var(--caelestis-surface)), var(--surface-fill, var(--caelestis-surface))) center / var(--pixel-inner) 100%,
+      linear-gradient(var(--surface-fill, var(--caelestis-surface)), var(--surface-fill, var(--caelestis-surface))) center / 100% var(--pixel-inner);background-repeat:no-repeat;background-origin:border-box;background-clip:border-box;border-radius:0;box-shadow:var(--caelestis-popover-shadow);backdrop-filter:none;}
+  /* Wplace's .modal-box: a deeper edge with an inner bottom-right shade. */:host([data-caelestis-style='pixel']) .caelestis-panel-surface {--pixel-edge: 3px;box-shadow:inset -3px -3px 0 var(--caelestis-border), var(--caelestis-shadow);}:host([data-caelestis-style='pixel']) :is(.caelestis-field, select.caelestis-select) {border:2px solid var(--caelestis-pixel-ink);border-radius:0;background-color:var(--caelestis-surface);box-shadow:inset 3px 3px 0 var(--caelestis-pixel-field-shade);}:host([data-caelestis-style='pixel']) :is(.caelestis-field:focus-within, .caelestis-field:focus, select.caelestis-select:focus) {border-color:var(--caelestis-primary);outline:2px solid var(--caelestis-primary);outline-offset:2px;}:host([data-caelestis-style='pixel']) .caelestis-field::placeholder,
+  :host([data-caelestis-style='pixel']) .caelestis-field ::placeholder {color:var(--caelestis-muted-text);}:host([data-caelestis-style='pixel']) .caelestis-badge {border-color:var(--caelestis-pixel-ink);border-radius:0;box-shadow:none;}
+
+  /*
+   * Wplace's .btn bevel: an ink frame plus light top/left and dark bottom/right faces, drawn
+   * over --bevel-fill. States only change the --bevel-* inputs; the component then re-asserts
+   * `background: var(--bevel-stack)` so the stack still beats its own classic `background:`.
+   */:host([data-caelestis-style='pixel']) .caelestis-bevel {--bevel-size: 2rem;--bevel-frame-width: clamp(2px, calc(var(--bevel-size) / 8 - 3px), 3px);--bevel-depth: clamp(3px, calc(var(--bevel-size) / 8), 7px);--bevel-frame: var(--caelestis-pixel-ink);--bevel-color: var(--caelestis-pixel-button);--bevel-fill: var(--bevel-color);--bevel-light: var(--caelestis-pixel-button-light);--bevel-dark: var(--caelestis-pixel-button-shade);--bevel-top: var(--bevel-light);--bevel-bottom: var(--bevel-dark);--bevel-inner: calc(100% - var(--bevel-frame-width) * 2);--bevel-image: linear-gradient(var(--bevel-fill), var(--bevel-fill));
+    /* no-repeat + border-box live inside each layer so `background: var(--bevel-stack)` alone
+       re-asserts the full picture — a bare shorthand would reset them and the frame would tile. */--bevel-stack:
+      linear-gradient(var(--bevel-frame), var(--bevel-frame)) top center / var(--bevel-inner) var(--bevel-frame-width) no-repeat border-box,
+      linear-gradient(var(--bevel-frame), var(--bevel-frame)) bottom center / var(--bevel-inner) var(--bevel-frame-width) no-repeat border-box,
+      linear-gradient(var(--bevel-frame), var(--bevel-frame)) left center / var(--bevel-frame-width) var(--bevel-inner) no-repeat border-box,
+      linear-gradient(var(--bevel-frame), var(--bevel-frame)) right center / var(--bevel-frame-width) var(--bevel-inner) no-repeat border-box,
+      linear-gradient(var(--bevel-top), var(--bevel-top)) left var(--bevel-frame-width) top var(--bevel-frame-width) / var(--bevel-inner) calc(var(--bevel-depth) - var(--bevel-frame-width)) no-repeat border-box,
+      linear-gradient(var(--bevel-top), var(--bevel-top)) left var(--bevel-frame-width) top var(--bevel-frame-width) / calc(var(--bevel-depth) - var(--bevel-frame-width)) var(--bevel-inner) no-repeat border-box,
+      linear-gradient(var(--bevel-bottom), var(--bevel-bottom)) right var(--bevel-frame-width) bottom var(--bevel-frame-width) / var(--bevel-inner) calc(var(--bevel-depth) - var(--bevel-frame-width)) no-repeat border-box,
+      linear-gradient(var(--bevel-bottom), var(--bevel-bottom)) right var(--bevel-frame-width) bottom var(--bevel-frame-width) / calc(var(--bevel-depth) - var(--bevel-frame-width)) var(--bevel-inner) no-repeat border-box,
+      var(--bevel-image) center / var(--bevel-inner) 100% no-repeat border-box,
+      var(--bevel-image) center / 100% var(--bevel-inner) no-repeat border-box;border-color:transparent;border-radius:0;background:var(--bevel-stack);box-shadow:none;text-shadow:none;transition-property:color, opacity;}:host([data-caelestis-style='pixel']) .caelestis-bevel:hover:not(:disabled, [disabled], [aria-disabled='true'], [aria-pressed='true'], [aria-checked='true']) {--bevel-fill: color-mix(in srgb, var(--bevel-color) 90%, white);background:var(--bevel-stack);}:host([data-caelestis-style='pixel']) .caelestis-bevel:active:not(:disabled, [disabled], [aria-disabled='true']) {--bevel-top: var(--bevel-dark);--bevel-bottom: var(--bevel-light);background:var(--bevel-stack);}
+  /* Wplace .game-button[aria-pressed=true]: a soft primary fill under a primary frame. A chosen
+     radio among bevelled choices reads the same. */:host([data-caelestis-style='pixel']) .caelestis-bevel:is([aria-pressed='true'], [aria-checked='true']):not(:disabled, [disabled], [aria-disabled='true']) {--bevel-color: color-mix(in srgb, var(--caelestis-primary) 18%, var(--caelestis-surface));--bevel-light: color-mix(in srgb, var(--caelestis-primary) 35%, var(--caelestis-surface));--bevel-dark: color-mix(in srgb, var(--caelestis-primary) 80%, black);--bevel-frame: var(--caelestis-primary);--bevel-top: var(--bevel-dark);--bevel-bottom: var(--bevel-light);color:var(--caelestis-text);background:var(--bevel-stack);}:host([data-caelestis-style='pixel']) .caelestis-bevel:is(:disabled, [disabled], [aria-disabled='true']) {--bevel-fill: var(--caelestis-raised-surface);--bevel-frame: color-mix(in srgb, var(--caelestis-text) 25%, var(--caelestis-raised-surface));--bevel-top: transparent;--bevel-bottom: transparent;background:var(--bevel-stack);color:color-mix(in srgb, var(--caelestis-text) 45%, var(--caelestis-raised-surface));filter:none;}:host([data-caelestis-style='pixel']) .caelestis-bevel:focus-visible {outline:2px solid var(--caelestis-primary);outline-offset:2px;}
+
+  @media (forced-colors: active) {:host([data-caelestis-style='pixel']) :is(.caelestis-surface, .caelestis-panel-surface, .caelestis-menu, .caelestis-field, .caelestis-badge),
+    :host([data-caelestis-style='pixel']) select.caelestis-select,
+    :host([data-caelestis-style='pixel']) select.caelestis-select::picker(select) {border-color:CanvasText;background:Canvas;color:CanvasText;box-shadow:none;}:host([data-caelestis-style='pixel']) .caelestis-bevel,
+    :host([data-caelestis-style='pixel']) .caelestis-bevel:hover:not(:disabled, [disabled], [aria-disabled='true'], [aria-pressed='true'], [aria-checked='true']) {border:2px solid ButtonText;background:ButtonFace;color:ButtonText;box-shadow:none;}:host([data-caelestis-style='pixel']) .caelestis-bevel:is(:active, [aria-pressed='true'], [aria-checked='true']):not(:disabled, [disabled], [aria-disabled='true']) {background:Highlight;color:HighlightText;}
+  }
+:where(:root, :host) {--caelestis-radius: calc(0.7rem + 1px);--caelestis-pill-radius: 999px;--caelestis-border-width: 1px;--caelestis-depth: 1;--caelestis-font: ui-sans-serif, system-ui, sans-serif;--caelestis-mono-font: ui-monospace, monospace;--caelestis-touch-target: 2.5rem;--caelestis-shadow: 0 24px 80px rgb(0 0 0 / 0.35);--caelestis-popover-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 10px 24px -6px rgb(0 0 0 / 0.28);--caelestis-duration-stagger: 40ms;--caelestis-duration-micro: 80ms;--caelestis-duration-quick: 150ms;--caelestis-duration-fast: 250ms;--caelestis-duration-medium: 350ms;--caelestis-ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);--caelestis-ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);--caelestis-distance-micro: 4px;--caelestis-distance-small: 6px;--caelestis-distance-base: 8px;--caelestis-distance-medium: 12px;--caelestis-distance-large: 30px;--caelestis-scale-large: 0.96;--caelestis-scale-medium: 0.97;--caelestis-scale-small: 0.98;--caelestis-scale-tiny: 0.99;--caelestis-blur-small: 2px;}
+img.svelte-1i9v9xy {display:block;flex-shrink:0;image-rendering:pixelated;pointer-events:none;}
+.browser.svelte-ywo0y2 {position:relative;display:flex;flex:1;min-block-size:0;min-inline-size:0;overflow:hidden;}.scroller.svelte-ywo0y2 {flex:1;min-block-size:0;min-inline-size:0;overflow:auto;container-type:inline-size;}.progress-pane.svelte-ywo0y2 {--pane-open-dur: var(--caelestis-duration-fast);--pane-close-dur: var(--caelestis-duration-quick);--pane-shift: var(--caelestis-distance-medium);--pane-ease: var(--caelestis-ease-smooth-out);--caelestis-surface-close-duration: var(--pane-close-dur);flex:0 0 20rem;min-block-size:0;border-inline-start:1px solid var(--caelestis-border);background:var(--caelestis-surface);transform:translateX(var(--pane-shift));opacity:0;transition:transform var(--pane-open-dur) var(--pane-ease),
+      opacity   var(--pane-open-dur) var(--pane-ease);will-change:transform, opacity;}.progress-pane.svelte-ywo0y2[data-state='open'] {transform:translateX(0);opacity:1;}.progress-pane.svelte-ywo0y2[data-state='closing'] {transform:translateX(var(--pane-shift));opacity:0;pointer-events:none;transition-duration:var(--pane-close-dur);}
+  @media (prefers-reduced-motion: reduce) {.progress-pane.svelte-ywo0y2 {transition:none !important;}
+  }
+  /* Entering rows start collapsed so the grow reads from the first painted frame. */
+  @media (prefers-reduced-motion: no-preference) {.tree.svelte-ywo0y2:not(.preview-grid) .row.entering:where(.svelte-ywo0y2) {min-block-size:0;block-size:0;padding-block:0;margin-block-start:calc(-1 * var(--tree-row-gap));overflow:hidden;opacity:0;}
+  }.progress-pane.overlaid.svelte-ywo0y2 {position:absolute;inset:0;z-index:3;border-inline-start:0;}.tree.svelte-ywo0y2 {--tree-row-gap: 0.125rem;display:flex;flex-direction:column;gap:var(--tree-row-gap);padding-block:0.5rem;color:var(--caelestis-text);font:400 0.875rem/1.25 var(--caelestis-font);}.row.svelte-ywo0y2 {--icon-swap-dur: var(--caelestis-duration-quick);--icon-swap-ease: var(--caelestis-ease-smooth-out);--icon-swap-blur: var(--caelestis-blur-small);position:relative;display:flex;flex-direction:column;justify-content:center;gap:0.25rem;min-block-size:2rem;margin-inline:0.5rem;padding:0.25rem 0.5rem;border-radius:var(--caelestis-radius);outline:none;}.row-heading.svelte-ywo0y2 {display:flex;flex-wrap:nowrap;align-items:center;gap:0.25rem;min-inline-size:0;white-space:nowrap;}.connector.svelte-ywo0y2 {position:absolute;inset-block:0;inset-inline-start:0.45rem;opacity:0.28;pointer-events:none;}.connector-vertical.svelte-ywo0y2, .connector-current.svelte-ywo0y2 {position:absolute;inset-block-start:0;border-inline-start:1px solid currentColor;}.connector-vertical.svelte-ywo0y2, .connector-current.continues.svelte-ywo0y2 {inset-block-end:0;}.connector-current.svelte-ywo0y2:not(.continues) {block-size:16px;}.connector-elbow.svelte-ywo0y2 {position:absolute;top:16px;inset-inline-end:4px;border-block-start:1px solid currentColor;}.row.tall-heading.svelte-ywo0y2 .connector-current:where(.svelte-ywo0y2):not(.continues) {block-size:20px;}.row.tall-heading.svelte-ywo0y2 .connector-elbow:where(.svelte-ywo0y2) {top:20px;}.row.svelte-ywo0y2:hover, .row.svelte-ywo0y2:focus-visible {background:var(--caelestis-raised-surface);}.row.focused-template.svelte-ywo0y2 {background:color-mix(in oklab, var(--caelestis-primary) 12%, transparent);}.row.focused-template.svelte-ywo0y2::before {content:'';position:absolute;inset-block:0.25rem;inset-inline-start:0;inline-size:3px;border-radius:var(--caelestis-pill-radius);background:var(--caelestis-primary);}.row.regression-alarm.svelte-ywo0y2 {--row-alarm-color: oklch(from var(--caelestis-warning) l c 55);}.row.grief-alarm.svelte-ywo0y2 {--row-alarm-color: var(--caelestis-danger);}.row.regression-alarm.svelte-ywo0y2, .row.grief-alarm.svelte-ywo0y2 {background:color-mix(in oklab, var(--row-alarm-color) 14%, transparent);box-shadow:inset 0 0 0 1px color-mix(in oklab, var(--row-alarm-color) 65%, transparent);}.row.regression-alarm.svelte-ywo0y2:hover, .row.grief-alarm.svelte-ywo0y2:hover {background:color-mix(in oklab, var(--row-alarm-color) 20%, transparent);}.row.svelte-ywo0y2:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:-2px;}.row.muted.svelte-ywo0y2 {opacity:0.55;}.row.dragging.svelte-ywo0y2 {opacity:0.25;}.row.drop-before.svelte-ywo0y2 {box-shadow:inset 0 2px var(--caelestis-primary);}.row.drop-after.svelte-ywo0y2 {box-shadow:inset 0 -2px var(--caelestis-primary);}.row.drop-inside.svelte-ywo0y2 {outline:2px dashed var(--caelestis-primary);}.caret.svelte-ywo0y2 {display:grid;flex:0 0 1rem;inline-size:1rem;place-items:center;transition:transform var(--caelestis-duration-quick) var(--caelestis-ease-smooth-out);}.caret.open.svelte-ywo0y2 {transform:rotate(90deg);}.kind.svelte-ywo0y2 {display:inline-flex;flex:0 0 auto;}.name.svelte-ywo0y2 {min-inline-size:2rem;overflow:hidden;flex:1;text-overflow:ellipsis;white-space:nowrap;}.rename.svelte-ywo0y2 {min-inline-size:4rem;flex:1;}.meta.svelte-ywo0y2 {color:var(--caelestis-muted-text);font-size:0.75rem;}.actions.svelte-ywo0y2 {display:flex;align-items:center;margin-inline-start:auto;transition:opacity var(--icon-swap-dur) var(--icon-swap-ease), filter var(--icon-swap-dur) var(--icon-swap-ease);}.row-tail.svelte-ywo0y2 {display:grid;flex:0 1 6.5rem;inline-size:6.5rem;min-inline-size:min-content;align-items:center;}.row-tail.svelte-ywo0y2 > :where(.svelte-ywo0y2) {grid-area:1 / 1;}.row-tail.svelte-ywo0y2 > .actions:where(.svelte-ywo0y2) {justify-self:end;}.icon-action.svelte-ywo0y2 {display:grid;place-items:center;inline-size:2rem;block-size:2rem;min-inline-size:2rem;min-block-size:2rem;padding:0;border:0;border-radius:var(--caelestis-pill-radius);background:transparent;color:inherit;cursor:pointer;}.icon-action.svelte-ywo0y2:hover {background:color-mix(in oklch, currentColor 8%, transparent);}.visibility.svelte-ywo0y2 {position:relative;display:grid;flex:0 0 1.5rem;place-items:center;inline-size:1.5rem;block-size:1.5rem;cursor:pointer;}.visibility.svelte-ywo0y2 input:where(.svelte-ywo0y2) {position:absolute;inline-size:1px;block-size:1px;opacity:0;pointer-events:none;}.visibility.svelte-ywo0y2 > span:where(.svelte-ywo0y2) {display:grid;place-items:center;inline-size:1.5rem;block-size:1.5rem;border:1px solid color-mix(in oklab, currentColor 44%, transparent);border-radius:var(--caelestis-pill-radius);}.visibility.svelte-ywo0y2 svg {inline-size:1rem;block-size:1rem;fill:currentColor;}.visibility.svelte-ywo0y2:focus-within {outline:2px solid var(--caelestis-focus);border-radius:var(--caelestis-pill-radius);}.progress.svelte-ywo0y2 {inline-size:100%;min-inline-size:0;transition:opacity var(--icon-swap-dur) var(--icon-swap-ease), filter var(--icon-swap-dur) var(--icon-swap-ease);}.progress-detail.svelte-ywo0y2 {display:flex;min-inline-size:0;flex-direction:column;gap:0.25rem;padding:0.2rem 0 0.35rem;padding-inline-start:var(--progress-detail-offset);color:var(--caelestis-muted-text);font-size:0.68rem;}.progress-disclosure.svelte-ywo0y2 {position:relative;display:flex;min-inline-size:0;padding-inline-end:1.625rem;}.progress-summary.svelte-ywo0y2 {container-type:inline-size;display:flex;flex:1;min-inline-size:0;flex-direction:column;gap:0.2rem;}.progress-summary.svelte-ywo0y2 .meter-wrap {inline-size:100%;}.progress-detail-action.svelte-ywo0y2 {position:absolute;inset-block-start:-0.4375rem;inset-inline-end:0;inline-size:1.5rem;block-size:1.5rem;min-inline-size:1.5rem;min-block-size:1.5rem;}.progress-legend.svelte-ywo0y2 {display:flex;min-inline-size:0;align-items:center;gap:0.625rem;font-size:0.625rem;font-variant-numeric:tabular-nums;}.progress-legend.svelte-ywo0y2 span:where(.svelte-ywo0y2) {display:inline-flex;flex-shrink:0;align-items:center;gap:0.2rem;white-space:nowrap;}.progress-legend.svelte-ywo0y2 span:where(.svelte-ywo0y2)::before {content:'';inline-size:0.375rem;block-size:0.375rem;border-radius:999px;background:currentColor;}.progress-legend.svelte-ywo0y2 .completed:where(.svelte-ywo0y2) {color:var(--caelestis-success);}.progress-legend.svelte-ywo0y2 .mismatched:where(.svelte-ywo0y2) {color:var(--caelestis-danger);}.progress-legend.svelte-ywo0y2 .unpainted:where(.svelte-ywo0y2) {opacity:0.62;}.progress-legend.svelte-ywo0y2 .coverage:where(.svelte-ywo0y2) {margin-inline-start:auto;opacity:0.55;white-space:nowrap;}.progress-legend.svelte-ywo0y2 .coverage:where(.svelte-ywo0y2)::before {display:none;}
+  @container (max-width: 15rem) {.progress-legend.svelte-ywo0y2 {display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));column-gap:0.25rem;}.progress-legend.svelte-ywo0y2 .coverage:where(.svelte-ywo0y2) {grid-column:1 / -1;}
+  }
+  @container (max-width: 9rem) {.progress-legend.svelte-ywo0y2 {grid-template-columns:1fr;row-gap:0.125rem;}.progress-legend.svelte-ywo0y2 .coverage:where(.svelte-ywo0y2) {margin-inline-start:0;}
+  }.notice.svelte-ywo0y2 {display:flex;align-items:center;gap:0.5rem;min-block-size:1.75rem;padding-inline-end:0.75rem;color:var(--caelestis-muted-text);font-size:0.72rem;}.standalone.svelte-ywo0y2 {display:flex;}.standalone.compact.svelte-ywo0y2 {justify-content:flex-start;padding:0 0.75rem 0.5rem 2.25rem;}.standalone.ghost.svelte-ywo0y2 {justify-content:center;padding:0.5rem 0.75rem 0;}.standalone-icon.svelte-ywo0y2 {display:inline-flex;flex:0 0 auto;opacity:0.6;}.notice.svelte-ywo0y2 button:where(.svelte-ywo0y2) {border:0;border-radius:var(--caelestis-radius);background:var(--caelestis-raised-surface);color:inherit;cursor:pointer;}
+  @media (hover: hover) {.actions.svelte-ywo0y2 {opacity:0;filter:blur(var(--icon-swap-blur));pointer-events:none;}.row.svelte-ywo0y2:hover .actions:where(.svelte-ywo0y2), .row.svelte-ywo0y2:focus-within .actions:where(.svelte-ywo0y2) {opacity:1;filter:blur(0);pointer-events:auto;}.row.svelte-ywo0y2:hover .row-tail:where(.svelte-ywo0y2) > .progress:where(.svelte-ywo0y2), .row.svelte-ywo0y2:focus-within .row-tail:where(.svelte-ywo0y2) > .progress:where(.svelte-ywo0y2) {opacity:0;filter:blur(var(--icon-swap-blur));pointer-events:none;}
+  }
+  @media (prefers-reduced-motion: reduce) {.actions.svelte-ywo0y2, .progress.svelte-ywo0y2 {transition:none;}
+  }
+  /* Without hover there is no way to reveal row actions, so the context menu (press-and-hold) is the
+     only action surface in tree mode: the meter and the icon buttons go, and the name gets the row. */
+  @media (hover: none) {.tree.svelte-ywo0y2:not(.preview-grid) .row-tail:where(.svelte-ywo0y2), .tree.svelte-ywo0y2:not(.preview-grid) .row-heading:where(.svelte-ywo0y2) > .actions:where(.svelte-ywo0y2) {display:none;}.row.svelte-ywo0y2 {-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}.row.svelte-ywo0y2 input:where(.svelte-ywo0y2) {-webkit-user-select:text;user-select:text;}
+  }.tree.preview-grid.svelte-ywo0y2 {position:relative;display:grid;grid-template-columns:repeat(auto-fill, minmax(min(100%, 13rem), 1fr));align-content:start;align-items:start;gap:0.5rem;padding:0.5rem;}.preview-grid.svelte-ywo0y2 > :where(.svelte-ywo0y2):not(.preview-card) {grid-column:1 / -1;min-inline-size:0;margin-inline:0;}.preview-grid.svelte-ywo0y2 .folder-heading:where(.svelte-ywo0y2) {border-block-end:1px solid var(--caelestis-border);border-radius:0;}.row.preview-card.svelte-ywo0y2 {min-inline-size:0;margin:0;padding:0.5rem;gap:0.5rem;border:1px solid var(--caelestis-border);border-radius:var(--caelestis-radius);background:var(--caelestis-surface);}.preview-card.focused-template.svelte-ywo0y2 {border-color:color-mix(in oklab, var(--caelestis-primary) 65%, var(--caelestis-border));background:color-mix(in oklab, var(--caelestis-primary) 8%, var(--caelestis-surface));}.preview-card.focused-template.svelte-ywo0y2::before {display:none;}.preview-card.regression-alarm.svelte-ywo0y2, .preview-card.grief-alarm.svelte-ywo0y2 {background:color-mix(in oklab, var(--row-alarm-color) 14%, var(--caelestis-surface));}.artwork.svelte-ywo0y2 {display:block;inline-size:100%;padding:0;border:0;border-radius:var(--caelestis-radius);overflow:hidden;color:inherit;cursor:pointer;}.artwork.svelte-ywo0y2:disabled {cursor:default;}.artwork.svelte-ywo0y2:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:-2px;}.card-caption.svelte-ywo0y2 {display:flex;justify-content:space-between;gap:0.5rem;color:var(--caelestis-muted-text);font-size:0.68rem;}.card-caption.svelte-ywo0y2 span:where(.svelte-ywo0y2):first-child {min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}.card-caption.svelte-ywo0y2 span:where(.svelte-ywo0y2):last-child {flex-shrink:0;font-variant-numeric:tabular-nums;}.folder-path.svelte-ywo0y2 {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--caelestis-muted-text);font-size:0.68rem;}.preview-card.svelte-ywo0y2 .row-heading:where(.svelte-ywo0y2) {flex-wrap:wrap;row-gap:0.25rem;}.preview-card.svelte-ywo0y2 .name:where(.svelte-ywo0y2), .preview-card.svelte-ywo0y2 .rename:where(.svelte-ywo0y2) {order:-1;flex:1 0 100%;min-inline-size:0;font-weight:600;}.preview-card.svelte-ywo0y2 .rename:where(.svelte-ywo0y2) {inline-size:100%;}.preview-grid.svelte-ywo0y2 .actions:where(.svelte-ywo0y2) {opacity:1;pointer-events:auto;}.preview-card.svelte-ywo0y2 .progress-detail:where(.svelte-ywo0y2) {padding:0;}.card-progress.svelte-ywo0y2 {display:flex;align-items:center;gap:0.375rem;inline-size:100%;min-block-size:1.5rem;padding:0;border:0;border-radius:var(--caelestis-radius);background:transparent;color:inherit;cursor:pointer;}.card-progress.svelte-ywo0y2:hover {background:var(--caelestis-raised-surface);}.card-progress.svelte-ywo0y2:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:2px;}.card-progress.svelte-ywo0y2 .meter-wrap {flex:1;}.preview-grid.svelte-ywo0y2 .folder-heading:where(.svelte-ywo0y2) .row-tail:where(.svelte-ywo0y2) {display:flex;flex:0 0 auto;inline-size:auto;}.preview-grid.svelte-ywo0y2 .folder-heading:where(.svelte-ywo0y2) .row-tail:where(.svelte-ywo0y2) > .progress:where(.svelte-ywo0y2) {display:none;}
+  @container (max-width: 24rem) {.preview-grid.svelte-ywo0y2 .folder-heading:where(.svelte-ywo0y2) .row-heading:where(.svelte-ywo0y2) {flex-wrap:wrap;}.preview-grid.svelte-ywo0y2 .folder-heading:where(.svelte-ywo0y2) .name:where(.svelte-ywo0y2) {flex:1 0 calc(100% - 4rem);min-inline-size:0;}
+  }
+.toolbar.svelte-16ptjaj {position:relative;z-index:2;display:flex;flex:0 0 auto;align-items:center;gap:0.25rem;margin:0.75rem var(--caelestis-content-inset, 1rem);}.view-switcher.svelte-16ptjaj {display:flex;flex:0 0 auto;border:1px solid var(--caelestis-border);border-radius:var(--caelestis-radius);overflow:hidden;}.view-switcher.svelte-16ptjaj button:where(.svelte-16ptjaj) {display:grid;place-items:center;inline-size:2rem;block-size:2rem;border:0;background:var(--caelestis-surface);color:var(--caelestis-muted-text);cursor:pointer;}.view-switcher.svelte-16ptjaj button[aria-pressed='true']:where(.svelte-16ptjaj) {background:var(--caelestis-raised-surface);color:var(--caelestis-primary);box-shadow:inset 0 -2px var(--caelestis-primary);}.view-switcher.svelte-16ptjaj button:where(.svelte-16ptjaj):focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:-2px;}.search.svelte-16ptjaj {display:flex;flex:1;align-items:center;gap:0.5rem;min-inline-size:0;block-size:2rem;padding-inline:0.75rem;}.search.svelte-16ptjaj svg {opacity:0.55;}.search.svelte-16ptjaj input:where(.svelte-16ptjaj) {flex:1;min-inline-size:0;border:0;outline:0;background:transparent;color:inherit;font:inherit;}
+
+  /*
+   * DaisyUI idioms rebuilt on the panel's theme tokens, since the shadow root cannot reach wplace's
+   * stylesheet: the trigger is a `btn btn-square btn-sm` that turns `btn-soft btn-primary` while
+   * filters apply, with an `indicator-item badge badge-primary badge-xs` count; the popover is a
+   * `dropdown-content menu`, legends are `menu-title` rows, and each choice is a menu item carrying a
+   * `checkbox checkbox-sm checkbox-primary`.
+   */.filter-trigger.svelte-1c1krlf {position:relative;display:grid;place-items:center;flex:0 0 2rem;inline-size:2rem;block-size:2rem;padding:0;color:inherit;cursor:pointer;transition:color 200ms, background-color 200ms, border-color 200ms;}.filter-trigger.svelte-1c1krlf:hover {background:var(--caelestis-raised-surface);}.filter-trigger.active.svelte-1c1krlf {border-color:color-mix(in oklab, var(--caelestis-primary) 10%, var(--caelestis-surface));background:color-mix(in oklab, var(--caelestis-primary) 8%, var(--caelestis-surface));color:var(--caelestis-primary);box-shadow:none;}.filter-trigger.active.svelte-1c1krlf:hover {background:color-mix(in oklab, var(--caelestis-primary) 16%, var(--caelestis-surface));}.filter-trigger.svelte-1c1krlf:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:2px;}.badge.svelte-1c1krlf {position:absolute;inset-block-start:0;inset-inline-end:0;display:inline-flex;align-items:center;justify-content:center;block-size:1rem;min-inline-size:1rem;padding-inline:calc(0.5rem - var(--caelestis-border-width));border:var(--caelestis-border-width) solid var(--caelestis-primary);border-radius:var(--caelestis-radius);background:var(--caelestis-primary);color:var(--caelestis-primary-content);box-shadow:0 0 0 2px var(--caelestis-surface);font:600 0.625rem/1 var(--caelestis-font);translate:40% -40%;pointer-events:none;}.filter-menu.svelte-1c1krlf {inline-size:15rem;}.heading.svelte-1c1krlf {display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.25rem 0.25rem 0.5rem 0.75rem;border-block-end:1px solid color-mix(in oklab, var(--caelestis-text) 10%, transparent);}.title.svelte-1c1krlf {font-weight:600;}.clear.svelte-1c1krlf {display:inline-flex;align-items:center;block-size:1.5rem;padding-inline:0.5rem;border:var(--caelestis-border-width) solid transparent;border-radius:var(--caelestis-radius);background:transparent;color:var(--caelestis-primary);font:600 0.6875rem/1 var(--caelestis-font);cursor:pointer;transition:background-color 200ms, color 200ms;}.clear.svelte-1c1krlf:hover:not(:disabled) {background:color-mix(in oklab, var(--caelestis-primary) 12%, transparent);}.clear.svelte-1c1krlf:disabled {color:var(--caelestis-muted-text);opacity:0.5;cursor:not-allowed;}.clear.svelte-1c1krlf:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:2px;}fieldset.svelte-1c1krlf {display:flex;flex-direction:column;min-inline-size:0;margin:0;padding:0;border:0;}legend.svelte-1c1krlf {padding:0.625rem 0.75rem 0.25rem;color:color-mix(in oklab, var(--caelestis-text) 40%, transparent);font-size:0.75rem;font-weight:600;}.choice.svelte-1c1krlf {user-select:none;transition:background-color 200ms;}.choice.svelte-1c1krlf:has(:where(.svelte-1c1krlf):focus-visible) {background:color-mix(in oklab, var(--caelestis-text) 10%, transparent);}.choice.svelte-1c1krlf span:where(.svelte-1c1krlf) {min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+  /* Filters-applied is not a pressed toggle; pixel mode marks it with a primary frame. */:host([data-caelestis-style='pixel']) .filter-trigger.active.svelte-1c1krlf {--bevel-frame: var(--caelestis-primary);color:var(--caelestis-primary);background:var(--bevel-stack);box-shadow:none;}
+
+  @media (prefers-reduced-motion: reduce) {.filter-trigger.svelte-1c1krlf, .clear.svelte-1c1krlf, .choice.svelte-1c1krlf {transition:none;}
+  }
+
+  @media (forced-colors: active) {.filter-trigger.svelte-1c1krlf, .clear.svelte-1c1krlf {border-color:ButtonText;}.badge.svelte-1c1krlf {background:Highlight;color:HighlightText;}
+  }
+.tag-filter.svelte-fxr03e {min-inline-size:0;padding:0.625rem 0.25rem 0.25rem;}.title.svelte-fxr03e {display:block;margin:0 0.5rem 0.375rem;color:var(--caelestis-muted-text);font-size:0.75rem;font-weight:600;}.box.svelte-fxr03e {display:flex;flex-wrap:wrap;align-items:center;gap:0.25rem;min-block-size:2.25rem;padding:0.375rem;border:1px solid var(--caelestis-border);border-radius:var(--caelestis-radius);background:var(--caelestis-surface);}.box.svelte-fxr03e:focus-within {outline:2px solid var(--caelestis-focus);outline-offset:1px;}.chip.svelte-fxr03e {display:inline-flex;align-items:center;max-inline-size:100%;padding-inline-start:0.375rem;border-radius:0.25rem;background:var(--caelestis-raised-surface);font-size:0.75rem;}.chip.svelte-fxr03e > span:where(.svelte-fxr03e) {overflow-wrap:anywhere;min-inline-size:0;}.chip.svelte-fxr03e button:where(.svelte-fxr03e) {display:grid;place-items:center;flex:0 0 1.5rem;inline-size:1.5rem;block-size:1.5rem;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;}input.svelte-fxr03e {flex:1 1 7rem;inline-size:7rem;min-inline-size:0;block-size:1.5rem;padding:0;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-size:0.8125rem;}input.svelte-fxr03e::placeholder {color:var(--caelestis-muted-text);}.suggestions.svelte-fxr03e {position:fixed;inset:auto;margin:0;max-block-size:10rem;overflow-y:auto;flex-direction:column;}.suggestions.svelte-fxr03e:popover-open {display:flex;}.suggestions.svelte-fxr03e button:where(.svelte-fxr03e) {flex-direction:column;align-items:flex-start;flex-shrink:0;gap:0.125rem;overflow-wrap:anywhere;}.suggestions.svelte-fxr03e button.highlighted:where(.svelte-fxr03e) {background:var(--menu-hover);}small.svelte-fxr03e, .empty.svelte-fxr03e {color:var(--caelestis-muted-text);font-size:0.6875rem;}.empty.svelte-fxr03e {padding:0.5rem;}button.svelte-fxr03e:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:-2px;}
+  @media (forced-colors: active) {.box.svelte-fxr03e, .chip.svelte-fxr03e, .suggestions.svelte-fxr03e {border:1px solid ButtonText;}.suggestions.svelte-fxr03e button.highlighted:where(.svelte-fxr03e) {background:Highlight;color:HighlightText;} }
+
+  /* DaisyUI's checkbox-sm/checkbox-primary look, drawn from Caelestis tokens alone. */.checkbox.svelte-12e6wwx {--input-color: var(--caelestis-primary);--size: 1.25rem;box-sizing:border-box;appearance:none;display:inline-block;position:relative;flex-shrink:0;vertical-align:middle;width:var(--size);height:var(--size);margin:0;padding:0.1875rem;border:var(--caelestis-border-width) solid var(--input-color);border-radius:var(--caelestis-radius);background-color:transparent;color:var(--caelestis-primary-content);box-shadow:0 1px oklch(0% 0 0 / calc(var(--caelestis-depth) * 0.1)) inset;cursor:pointer;transition:background-color 200ms, box-shadow 200ms;}.checkbox.svelte-12e6wwx::before {content:'';display:block;width:100%;height:100%;background-color:currentColor;box-shadow:0 3px oklch(100% 0 0 / calc(var(--caelestis-depth) * 0.1)) inset;clip-path:polygon(20% 100%, 20% 80%, 50% 80%, 50% 80%, 70% 80%, 70% 100%);opacity:0;rotate:45deg;transition:clip-path 300ms 100ms, opacity 100ms 100ms;}.checkbox.svelte-12e6wwx:checked {background-color:var(--input-color);box-shadow:0 8px 0 -4px oklch(100% 0 0 / calc(var(--caelestis-depth) * 0.1)) inset, 0 1px oklch(0% 0 0 / calc(var(--caelestis-depth) * 0.1));}.checkbox.svelte-12e6wwx:checked::before {clip-path:polygon(20% 100%, 20% 80%, 50% 80%, 50% 0%, 70% 0%, 70% 100%);opacity:1;}.checkbox.svelte-12e6wwx:focus-visible {outline:2px solid var(--input-color);outline-offset:2px;}.checkbox.svelte-12e6wwx:disabled {cursor:not-allowed;opacity:0.2;}
+  @media (prefers-reduced-motion: reduce) {.checkbox.svelte-12e6wwx, .checkbox.svelte-12e6wwx::before {transition:none;} }
+  @media (forced-colors: active) {.checkbox.svelte-12e6wwx {border-color:ButtonText;}.checkbox.svelte-12e6wwx:checked {background:Highlight;}.checkbox.svelte-12e6wwx:checked::before {background:HighlightText;}
+  }
+
+  /* Pixel chrome: Wplace's .checkbox — field-shaded square, primary with sunken shade when on. */:host([data-caelestis-style='pixel']) .checkbox.svelte-12e6wwx {border:2px solid var(--caelestis-pixel-ink);border-radius:0;background:var(--caelestis-surface);box-shadow:inset 3px 3px 0 var(--caelestis-pixel-field-shade);}:host([data-caelestis-style='pixel']) .checkbox.svelte-12e6wwx::before {border-radius:0;}:host([data-caelestis-style='pixel']) .checkbox.svelte-12e6wwx:checked {background:var(--caelestis-primary);box-shadow:inset 3px 3px 0 var(--caelestis-pixel-primary-shade);}:host([data-caelestis-style='pixel']) .checkbox.svelte-12e6wwx:focus-visible {outline:2px solid var(--caelestis-primary);outline-offset:2px;}
+  @media (forced-colors: active) {:host([data-caelestis-style='pixel']) .checkbox.svelte-12e6wwx {border-color:CanvasText;background:Canvas;box-shadow:none;}:host([data-caelestis-style='pixel']) .checkbox.svelte-12e6wwx:checked {background:Highlight;box-shadow:none;}
+  }
+.sort-trigger.svelte-1qjjmep {display:grid;place-items:center;flex:0 0 2rem;inline-size:2rem;block-size:2rem;padding:0;color:inherit;cursor:pointer;}.sort-menu.svelte-1qjjmep {inline-size:11rem;}.sort-menu.svelte-1qjjmep button:where(.svelte-1qjjmep) {inline-size:100%;}.sort-trigger.svelte-1qjjmep:hover {background:var(--caelestis-raised-surface);}.check.svelte-1qjjmep {display:flex;flex:0 0 1rem;inline-size:1rem;}.sort-trigger.svelte-1qjjmep:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:-2px;}
+
+  /* 12.5rem seats every current label on one line at 14px; wrapping stays as the fallback for long translations. */.context-menu.svelte-twvv74 {inline-size:12.5rem;}.context-menu.svelte-twvv74 button:where(.svelte-twvv74) {inline-size:100%;}.context-menu.svelte-twvv74 button.danger:where(.svelte-twvv74) {color:var(--caelestis-danger);}.context-menu.svelte-twvv74 .menu-trailing {margin-inline-start:auto;opacity:0.7;}
+  /* The Painters drawer's swatch, centred in the icon column. */.swatch.svelte-twvv74 {flex:0 0 auto;inline-size:0.625rem;block-size:0.625rem;margin-inline:calc((var(--icon-size, 1rem) - 0.625rem) / 2);border-radius:50%;outline:1px solid color-mix(in oklab, currentColor 25%, transparent);}.submenu-host.svelte-twvv74 {display:flex;flex:0 0 auto;flex-direction:column;}.submenu.svelte-twvv74 {position:fixed;inset:auto;margin:0;z-index:61;display:flex;min-inline-size:8rem;max-inline-size:calc(100vw - 1rem);flex-direction:column;}
+.lifecycle.svelte-k0zd9w {display:inline-flex;flex:0 0 auto;align-items:center;font:1rem/1 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;}.template-icon.svelte-k0zd9w {position:relative;display:inline-flex;}.template-icon.svelte-k0zd9w:empty {display:none;}.indicator.svelte-k0zd9w {display:inline-flex;align-items:center;justify-content:center;inline-size:1rem;block-size:1rem;}.indicator.overlay.svelte-k0zd9w {position:absolute;inset-inline-end:-0.25rem;inset-block-end:-0.1875rem;inline-size:0.75rem;block-size:0.75rem;font-size:0.625rem;}
+.alarm.svelte-1i2ygct {position:relative;display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;inline-size:1rem;block-size:1rem;font:1rem/1 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;}.alarm.compact.svelte-1i2ygct {font-size:0.875rem;}.alarm-description.svelte-1i2ygct {position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+.meter-wrap.svelte-j9usab {display:flex;min-inline-size:0;align-items:center;gap:0.5rem;}.track.svelte-j9usab {display:flex;flex:1;min-inline-size:0;block-size:0.75rem;overflow:hidden;border:1px solid var(--caelestis-border);border-radius:var(--caelestis-radius);background-color:var(--caelestis-raised-surface);background-image:var(--caelestis-track-pattern, repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in oklch, var(--caelestis-text) 10%, transparent) 3px 4px));}.track.small.svelte-j9usab {block-size:0.375rem;border:0;}.track.svelte-j9usab span:where(.svelte-j9usab) {block-size:100%;}.completed.svelte-j9usab {background:var(--caelestis-success);}.completed.alarm.svelte-j9usab {opacity:0.25;}.mismatched.svelte-j9usab {background:var(--caelestis-danger);}.unpainted.svelte-j9usab {background:color-mix(in oklch, var(--caelestis-text) 20%, transparent);}.percent.svelte-j9usab {flex:0 0 5ch;min-inline-size:0;text-align:end;font-family:inherit;font-size:var(--caelestis-meter-size, 0.85rem);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;}.percent.small.svelte-j9usab {font-size:var(--caelestis-meter-small-size, 0.625rem);}.alarm-text.svelte-j9usab {color:var(--caelestis-danger);}
+
+  /* Read by screen readers, so each Ban and Unban names its painter; never seen. */.hidden.svelte-rhfhms {position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}.drawer.svelte-rhfhms {--acc-expand: var(--caelestis-duration-fast);--acc-collapse: var(--caelestis-duration-fast);--acc-chevron: var(--caelestis-duration-fast);--acc-ease: var(--caelestis-ease-smooth-out);--acc-blur: var(--caelestis-blur-small);border-block-start:1px solid var(--caelestis-border);flex:0 0 auto;font:400 13px/1.4 var(--caelestis-font);}.t-acc-head.svelte-rhfhms {display:flex;align-items:center;justify-content:space-between;min-block-size:44px;border-radius:var(--caelestis-radius);padding:10px 12px;font-weight:600;background:var(--caelestis-raised-surface);}.count.svelte-rhfhms {color:var(--caelestis-muted-text);font-weight:400;margin-inline-start:6px;}.list.svelte-rhfhms {max-block-size:min(220px, 320px);overflow-y:auto;padding:0 0 6px;}.options.svelte-rhfhms {padding:0.25rem 0.75rem 0;}.presence.svelte-rhfhms {padding:0.5rem 0.75rem 0.5rem;}.claim-actions.svelte-rhfhms {display:flex;flex-wrap:wrap;gap:0.35rem;margin-block-end:0.35rem;}.players.svelte-rhfhms {display:flex;flex-direction:column;margin:0;padding:0;list-style:none;}.group-label.svelte-rhfhms {margin:0.5rem 0 0.125rem;font-size:0.6875rem;font-weight:600;line-height:1.5;letter-spacing:0.02em;text-transform:uppercase;color:var(--caelestis-muted-text);}.group-label.svelte-rhfhms .count:where(.svelte-rhfhms) {margin-inline-start:0.25rem;letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums;}.player.svelte-rhfhms {display:flex;align-items:center;gap:0.5rem;min-block-size:1.75rem;font-size:0.75rem;}.swatch.svelte-rhfhms {flex:0 0 auto;inline-size:0.625rem;block-size:0.625rem;border-radius:50%;outline:1px solid color-mix(in oklab, currentColor 25%, transparent);}.player-text.svelte-rhfhms {display:flex;flex:1 1 auto;min-inline-size:0;align-items:baseline;gap:0.375rem;overflow:hidden;white-space:nowrap;}.player-name.svelte-rhfhms {display:flex;min-inline-size:0;align-items:baseline;gap:0.25rem;}.player-name.svelte-rhfhms strong:where(.svelte-rhfhms) {min-inline-size:0;overflow:hidden;text-overflow:ellipsis;}.player-name.svelte-rhfhms small:where(.svelte-rhfhms) {flex:0 0 auto;font-size:0.6875rem;font-variant-numeric:tabular-nums;color:var(--caelestis-muted-text);}.team.svelte-rhfhms {display:inline-flex;align-items:center;gap:0.25rem;}.team-swatch.svelte-rhfhms {inline-size:0.5rem;block-size:0.5rem;border-radius:2px;}.player-activity.svelte-rhfhms {flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;color:var(--caelestis-muted-text);}.player-actions.svelte-rhfhms {display:flex;gap:0.15rem;flex:0 0 auto;}button.svelte-rhfhms {width:100%;text-align:start;border:0;border-radius:var(--caelestis-radius);background:transparent;color:inherit;font:inherit;cursor:pointer;padding:7px 6px;}button.svelte-rhfhms:hover {background:color-mix(in oklab, currentColor 10%, transparent);}button.svelte-rhfhms:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:-2px;}.empty.svelte-rhfhms {margin:0.375rem 1rem 0.5rem;font-size:12px;line-height:1.5;color:var(--caelestis-muted-text);}.presence.svelte-rhfhms .empty:where(.svelte-rhfhms) {margin-inline:0;}.notice.svelte-rhfhms {display:flex;align-items:center;justify-content:space-between;gap:0.75rem;margin:0.25rem 0.5rem;padding:0.375rem 0.375rem 0.375rem 0.625rem;border-radius:var(--caelestis-radius);background:color-mix(in oklab, var(--caelestis-danger) 10%, transparent);color:var(--caelestis-text);font-size:12px;line-height:1.35;}.notice.svelte-rhfhms > span:where(.svelte-rhfhms) {min-inline-size:0;overflow-wrap:anywhere;}.t-acc-panel.svelte-rhfhms {display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--acc-collapse) var(--acc-ease);}.t-acc[data-open='true'].svelte-rhfhms .t-acc-panel:where(.svelte-rhfhms) {grid-template-rows:1fr;transition:grid-template-rows var(--acc-expand) var(--acc-ease);}.t-acc-panel-inner.svelte-rhfhms {overflow:hidden;opacity:0;filter:blur(var(--acc-blur));transition:opacity var(--acc-collapse) var(--acc-ease),
+      filter var(--acc-collapse) var(--acc-ease);}.t-acc[data-open='true'].svelte-rhfhms .t-acc-panel-inner:where(.svelte-rhfhms) {opacity:1;filter:blur(0);transition:opacity var(--acc-expand) var(--acc-ease),
+      filter var(--acc-expand) var(--acc-ease);}.t-acc-chevron.svelte-rhfhms {display:inline-flex;transform:scaleY(1);transform-origin:center;transition:transform var(--acc-chevron) var(--acc-ease);}.t-acc[data-open='true'].svelte-rhfhms .t-acc-chevron:where(.svelte-rhfhms) {transform:scaleY(-1);}
+  @media (prefers-reduced-motion: reduce) {.t-acc-panel.svelte-rhfhms,
+    .t-acc-panel-inner.svelte-rhfhms,
+    .t-acc-chevron.svelte-rhfhms {transition:none !important;}
+  }
+.favourites.svelte-1ehwo0c {inline-size:15rem;}.favourites.svelte-1ehwo0c:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:-2px;}.marker.svelte-1ehwo0c {position:relative;display:inline-flex;align-items:center;justify-content:center;inline-size:1rem;block-size:1rem;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;}.marker.svelte-1ehwo0c::before {content:'';position:absolute;inset:-0.375rem -0.25rem;border-radius:var(--caelestis-radius);}.marker.svelte-1ehwo0c:hover::before, .marker[aria-expanded='true'].svelte-1ehwo0c::before {background:color-mix(in oklab, currentColor 10%, transparent);}.marker.svelte-1ehwo0c:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:3px;}.count.svelte-1ehwo0c {position:absolute;inset-inline-end:-0.25rem;inset-block-start:-0.375rem;display:grid;place-items:center;inline-size:1.125rem;block-size:0.75rem;border-radius:var(--caelestis-radius);background:var(--caelestis-raised-surface);color:var(--caelestis-text);outline:1px solid var(--caelestis-surface);font:600 0.5rem/1 var(--caelestis-font);font-variant-numeric:tabular-nums;}.count.mine.svelte-1ehwo0c {color:var(--caelestis-primary);}.head.svelte-1ehwo0c {display:flex;align-items:baseline;justify-content:space-between;gap:0.5rem;min-block-size:1.75rem;padding:0.375rem 0.5rem 0.125rem;}.title.svelte-1ehwo0c {min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:0.8125rem;}.meta.svelte-1ehwo0c {flex:0 0 auto;color:var(--caelestis-muted-text);font-variant-numeric:tabular-nums;}.people.svelte-1ehwo0c {display:flex;flex-direction:column;margin:0;padding:0;list-style:none;}.person.svelte-1ehwo0c {display:flex;align-items:center;justify-content:space-between;gap:0.5rem;min-block-size:1.75rem;padding-inline:0.5rem 0.125rem;}.who.svelte-1ehwo0c {display:flex;min-inline-size:0;align-items:baseline;gap:0.25rem;overflow-wrap:anywhere;}.name.svelte-1ehwo0c {min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}small.svelte-1ehwo0c,
+  .empty.svelte-1ehwo0c {color:var(--caelestis-muted-text);}small.svelte-1ehwo0c {flex:0 0 auto;font-size:0.6875rem;font-variant-numeric:tabular-nums;}.actions.svelte-1ehwo0c {display:flex;flex-direction:column;margin-block-start:0.25rem;padding-block-start:0.25rem;border-block-start:1px solid var(--caelestis-border);}.action.svelte-1ehwo0c {inline-size:100%;}.action.svelte-1ehwo0c svg {flex:0 0 auto;color:var(--caelestis-muted-text);}.action[aria-expanded='true'].svelte-1ehwo0c {background:var(--menu-hover);}form.svelte-1ehwo0c {display:grid;gap:0.5rem;margin-block-start:0.25rem;padding:0.5rem 0.5rem 0.25rem;border-block-start:1px solid var(--caelestis-border);}label.svelte-1ehwo0c {display:grid;gap:0.25rem;color:var(--caelestis-muted-text);font-size:0.6875rem;font-weight:600;}input.svelte-1ehwo0c {box-sizing:border-box;inline-size:100%;min-inline-size:0;block-size:1.75rem;padding:0 0.5rem;font:400 0.75rem/1 var(--caelestis-font);color:var(--caelestis-text);background:var(--caelestis-surface);border:1px solid var(--caelestis-border);border-radius:var(--caelestis-radius);}.form-actions.svelte-1ehwo0c {display:flex;justify-content:flex-end;gap:0.25rem;}input.svelte-1ehwo0c:focus-visible {outline:2px solid var(--caelestis-focus);outline-offset:2px;}</style>
+<style>:host { --caelestis-border-width: 2px; --caelestis-depth: 1; --caelestis-surface: #fff; --caelestis-raised-surface: #f2f7fe; --caelestis-text: #394e6a; --caelestis-border: #e3e9f4; --caelestis-focus: #0069ff; --caelestis-primary: #0069ff; --caelestis-primary-content: #fff; --caelestis-warning: #a36000; --caelestis-warning-content: #fff; --caelestis-success: #007d82; --caelestis-success-content: #fff; --caelestis-danger: #c74a51; --caelestis-danger-content: #fff; --caelestis-pixel-ink: #1b2a44; --caelestis-pixel-shadow: #0214314d; --caelestis-pixel-button: #e3e9f4; --caelestis-pixel-button-light: #fff; --caelestis-pixel-button-shade: #aebbd0; --caelestis-pixel-primary-light: #5a9dff; --caelestis-pixel-primary-shade: #003f9e; --caelestis-pixel-field-shade: #d3dcea; --caelestis-pixel-well: #e3e9f4; --caelestis-pixel-well-shade: #c5cfdf; --caelestis-pixel-thumb: #fff; --caelestis-radius: 0; --caelestis-pill-radius: 0; --caelestis-shadow: 6px 6px 0 #0214314d; --caelestis-popover-shadow: 4px 4px 0 #0214314d; --caelestis-muted-text: #52647d; --caelestis-font: "FalseType", "Pixelify Sans", "WPlace Pixel Mono", "Fusion Pixel Chinese", ui-sans-serif, system-ui, sans-serif; --caelestis-mono-font: "FalseType", "WPlace Pixel Mono", "Pixelify Sans", "Fusion Pixel Chinese", ui-monospace, monospace; --caelestis-duration-medium: 350ms; --caelestis-duration-fast: 250ms; --caelestis-ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1); --caelestis-duration-quick: 150ms; --caelestis-scale-large: 0.96; --caelestis-blur-small: 2px; --caelestis-scale-medium: 0.97; --caelestis-scale-tiny: 0.99; --caelestis-ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1); --caelestis-distance-medium: 12px; --caelestis-content-inset: 1rem; }</style>
+<style>
+  /* Only layout of the prototype's own: every control below is a real Caelestis class. */
+  .panel { display: block; color: var(--caelestis-text); font: 400 0.875rem/1.3 var(--caelestis-font); }
+  .editor { padding-block-end: 0.75rem; }
+  .group[data-open='false'] .body { display: none; }
+  .rows { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); column-gap: 0.75rem; padding-inline: var(--caelestis-content-inset); }
+  .rows > * { grid-column: 1 / -1; }
+  /* Slider rows share the label column, so every track starts at one x; other rows span the width. */
+  .rows > label.hierarchy { display: grid; grid-template-columns: subgrid; align-items: center; }
+  .rows > .row.hierarchy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  /* Every one-line row is as tall as a slider row, so the list keeps one rhythm. */
+  .rows > .row.hierarchy { min-block-size: 2.75rem; padding-block: 0.375rem; }
+  .rows > label.hierarchy .control, .rows > .row.hierarchy .control { display: flex; align-items: center; gap: 0.5rem; justify-content: flex-end; min-inline-size: 0; }
+  .rows > label.hierarchy .control input[type=range] { flex: 1; min-inline-size: 0; }
+  /* A sub-section heading: its title in the label column, a summary in the value column while it is
+     collapsed, and its caret in the reset column, so it adds a level without indenting anything. */
+  .sub { display: grid; grid-template-columns: minmax(0, 1fr) auto 1.5rem; align-items: center; gap: 0.5rem; inline-size: 100%; min-block-size: 2.75rem; margin-block-start: 0.25rem; padding: 0; border: 0; border-block-start: 1px solid var(--caelestis-border); background: none; color: var(--caelestis-text); font: 600 0.8125rem/1.2 var(--caelestis-font); text-align: start; cursor: pointer; }
+  .sub-summary { color: var(--caelestis-muted-text); font-weight: 400; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+  .sub .caret { justify-self: center; }
+  .off { opacity: 0.45; }
+  /* A greyed-out row fades once; its disabled buttons don't fade again on top. */
+  .off .choice:disabled { opacity: 1; }
+  /* A typed value: the real field frame, holding the number and its unit. */
+  .entry { display: inline-flex; align-items: center; flex: 0 0 4.75rem; inline-size: 4.75rem; block-size: 1.75rem; padding-inline: 0.375rem; }
+  .entry input { inline-size: 100%; min-inline-size: 0; border: 0; padding: 0; background: none; color: inherit; font: inherit; font-size: 0.8125rem; text-align: end; font-variant-numeric: tabular-nums; outline: none; }
+  .entry span { padding-inline-start: 0.2rem; color: var(--caelestis-muted-text); font-size: 0.75rem; }
+  .hex input { text-align: start; }
+  /* Every row ends in a reset, greyed out at the default, so every row keeps one right edge. */
+  .panel .reset:disabled { opacity: 0.3; cursor: default; }
+  .panel .reset:disabled:hover { background: transparent; }
+  .reset-slot { flex: 0 0 1.5rem; inline-size: 1.5rem; }
+  .note { margin: 0; color: var(--caelestis-muted-text); font-size: 0.75rem; }
+  .kind-note { padding-block-end: 0.25rem; }
+  /* A kind's switch sits at the right end of its header. */
+  .section .section-toggle { flex: 1; }
+  /* The live markers, drawn on a strip of canvas where that kind of marker shows up. */
+  .previews { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-block: 0.25rem 0.5rem; }
+  .previews figure { margin: 0; min-inline-size: 0; }
+  .preview { display: block; inline-size: 100%; block-size: 10rem; border-radius: var(--caelestis-radius); }
+  .previews figcaption { margin-block-start: 0.25rem; color: var(--caelestis-muted-text); font-size: 0.6875rem; }
+  .color-input, .file-input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; pointer-events: none; }
+  /* As large as the preset buttons above, so the two rows of pictures read as one set. */
+  .choice.icon-choice.svelte-1ym9vln { inline-size: 2rem; block-size: 2rem; padding: 0; }
+  .icon-choice svg { flex: 0 0 1rem; inline-size: 1rem; block-size: 1rem; }
+  .sprite-thumb { flex: 0 0 1.75rem; inline-size: 1.75rem; block-size: 1.75rem; }
+</style>
+</template>
+
+<script>
+const KINDS = [['template', 'Template markers'], ['mismatch', 'Mismatch markers'], ['target', 'Target markers'], ['overflow', 'Overflow markers']]
+const SWITCH = { mismatch: ['Mark mismatched pixels', 'Pixels that differ from the template.'], target: ['Mark target pixels', 'Pixels that still need the colour selected in Wplace.'], overflow: ['Mark overflow', 'Drafts outside every template, or on a correct pixel. Shows while painting.'] }
+const C = (key, label, kind, min, max, step, unit) => ({ key, label, kind, min, max, step, unit })
+
+/**
+ * Every length is in pixels: screen pixels, the same size at any zoom, or art pixels, one per canvas
+ * pixel, so the marker grows as the map zooms in. Each length control has a range per unit.
+ */
+const LENGTH = {
+  //            art pixels            screen pixels
+  size:      [[0.05, 2, 0.05],      [2, 64, 1]],
+  radius:    [[0.025, 1, 0.025],    [1, 32, 0.5]],
+  thickness: [[0.01, 1, 0.01],      [0.5, 24, 0.5]],
+  rounding:  [[0, 1, 0.01],         [0, 32, 0.5]],
+  offset:    [[-1, 1, 0.05],        [-32, 32, 1]],
+  outline:   [[0.01, 0.5, 0.01],    [0.5, 8, 0.5]],
+}
+const length = (s, key, label, range, unit = s.unit) => {
+  const [min, max, step] = LENGTH[range][unit === 'art' ? 0 : 1]
+  return C(key, label, 'range', min, max, step, 'px')
+}
+/** The rows each shape owns: what it is made of, each measured the way that shape is described. */
+const SHAPE_ROWS = {
+  polygon: (s) => [C('sides', 'Sides', 'count', 3, 12, 1, ''), ...(s.split ? [length(s, 'width', 'Width', 'size'), length(s, 'height', 'Height', 'size')] : [length(s, 'size', 'Size', 'size')])],
+  star: (s) => [C('points', 'Points', 'count', 3, 12, 1, ''), length(s, 'outerRadius', 'Outer radius', 'radius'), length(s, 'innerRadius', 'Inner radius', 'radius')],
+  cross: (s) => [C('arms', 'Arms', 'count', 2, 8, 1, ''), length(s, 'length', 'Length', 'size'), length(s, 'thickness', 'Thickness', 'thickness')],
+}
+/** Degrees after which the shape looks the same again, so rotating further adds nothing. */
+const symmetry = (s) => Math.round((360 / (s.shape === 'sprite' ? 1 : s.shape === 'star' ? s.points : s.shape === 'cross' ? s.arms : s.sides)) * 100) / 100
+/** The furthest the shape turns either way: half its symmetry, in whole degrees so 0 stays on the slider. */
+const turn = (s) => Math.floor(symmetry(s) / 2)
+/**
+ * Change something that sets the shape's symmetry, keeping the rotation at the same place along
+ * its slider: a square at +45° becomes a triangle at +60°.
+ */
+const keepRotation = (s, change) => {
+  const share = s.rotation / symmetry(s)
+  change()
+  s.rotation = Math.max(-turn(s), Math.min(turn(s), Math.round(share * symmetry(s))))
+}
+/** Whether the shape has concave corners for Inner corners to round. A polygon never does. */
+const hasInnerCorners = (s) => s.shape === 'cross' ? s.arms > 2 : s.shape === 'star'
+const shown = (c, v) => (c.unit === '%' ? Math.round(v * 1000) / 10 : Math.round(v * 1000) / 1000)
+const stored = (c, v) => (c.unit === '%' ? v / 100 : v)
+const clamp = (c, v) => Math.min(c.max, Math.max(c.min, v))
+
+/** Screen pixels per art pixel in each preview. */
+const ZOOM = { out: 8, in: 24 }
+/** The scale unit switches convert at, so nothing jumps in the zoomed-in preview. */
+const CELL = ZOOM.in
+/** Lengths measured in the marker's unit; the outline has a unit of its own. */
+const LENGTH_KEYS = ['size', 'width', 'height', 'outerRadius', 'innerRadius', 'length', 'thickness', 'outerRounding', 'innerRounding', 'offsetX', 'offsetY']
+const unitOf = (key) => (key === 'outlineThickness' ? 'outlineUnit' : LENGTH_KEYS.includes(key) ? 'unit' : null)
+
+const base = (over) => ({ on: true, shape: 'polygon', unit: 'art', sides: 4, split: false, size: 0.6, width: 0.6, height: 0.6, points: 5, outerRadius: 0.4, innerRadius: 0.2, arms: 4, length: 0.6, thickness: 0.1, outerRounding: 0, innerRounding: 0, rotation: 0, offsetX: 0, offsetY: 0, sprite: 'sample', opacity: 0.85, outline: true, outlineUnit: 'art', outlineThickness: 0.05, colour: '#ff00ff', ...over })
+/** A marker measured in screen pixels: today's 12px cross, 2px thick. */
+const screen = (over) => base({ shape: 'cross', unit: 'screen', size: 12, width: 12, height: 12, outerRadius: 7, innerRadius: 3, length: 12, thickness: 2, opacity: 1, outline: false, outlineUnit: 'screen', outlineThickness: 1, ...over })
+const styles = {
+  template: base({}),
+  mismatch: screen({ colour: '#ff00ff' }),
+  target: screen({ colour: '#00e5ff' }),
+  overflow: screen({ rotation: 45, colour: '#ff3b30' }),
+}
+/** Each kind's defaults, which every reset returns to. */
+const DEFAULTS = JSON.parse(JSON.stringify(styles))
+/** A default as it reads in its current unit: a length converts at the preview's scale. */
+const defaultOf = (k, key) => {
+  const d = DEFAULTS[k][key], unit = unitOf(key)
+  if (unit === null || DEFAULTS[k][unit] === styles[k][unit]) return d
+  return d * (styles[k][unit] === 'art' ? 1 / CELL : CELL)
+}
+const isDefault = (k, key) => {
+  const v = styles[k][key], d = defaultOf(k, key)
+  return typeof v === 'number' ? Math.abs(v - d) < 1e-9 : v === d
+}
+const RESET_ICON = '<svg fill="currentColor" aria-hidden="true" class="svelte-1knrnbd" viewBox="0 0 24 24" shape-rendering="crispEdges" style="width: 0.75rem; height: 0.75rem;"><g fill="currentColor"><path d="M16 4h2v6h-2zm-2-2h2v2h-2zm0 2h2v8h-2zM4 8H2v5h2z"></path><path d="M4 6h16v2H4zm4 14H6v-6h2zm2 2H8v-2h2zm0-2H8v-8h2zm10-4h2v-5h-2z"></path><path d="M20 18H4v-2h16z"></path></g></svg>'
+/** Caelestis's own slider reset button, greyed out while the value is the default. */
+const reset = (k, key, label) =>
+  `<button type="button" class="svelte-rygeu9 reset" data-kind="${k}" data-reset="${key}" aria-label="Reset ${label.toLowerCase()}" title="Reset ${label.toLowerCase()}" ${isDefault(k, key) ? 'disabled' : ''}>${RESET_ICON}</button>`
+/** The reset's space on a row with nothing to reset. */
+const NO_RESET = '<span class="reset-slot" aria-hidden="true"></span>'
+/** Whether every setting of a kind is at its default, for its header's reset. */
+const isKindDefault = (k) => Object.keys(DEFAULTS[k]).every((key) => isDefault(k, key))
+const syncReset = (k, key) => {
+  const button = panel.querySelector(`[data-kind="${k}"][data-reset="${key}"]`)
+  if (button !== null) button.disabled = isDefault(k, key)
+  panel.querySelector(`[data-kind="${k}"][data-reset-kind]`).disabled = isKindDefault(k)
+}
+const open = { template: true, mismatch: true, target: false, overflow: false }
+/** Controls on screen, by kind and key, so an edit finds its own limits. */
+let controls = {}
+
+const CARET = '<svg fill="currentColor" aria-hidden="true" class="svelte-1knrnbd" viewBox="0 0 24 24" shape-rendering="crispEdges" style="width: 0.75rem; height: 0.75rem;"><g fill="currentColor"><path d="M4 11v2h16v-2zm12 2v2h2v-2zm-2 2v2h2v-2zm-2 2v2h2v-2zm4-6V9h2v2z"></path><path d="M14 15V7h2v8zm-2 2V5h2v12z"></path></g></svg>'
+
+const entry = (k, c, v, disabled) =>
+  `<span class="entry caelestis-field"><input inputmode="decimal" data-kind="${k}" data-key="${c.key}" data-entry value="${shown(c, v)}" aria-label="${c.label}" ${disabled ? 'disabled' : ''}><span>${c.unit}</span></span>`
+
+function control(k, c, disabled = false) {
+  controls[`${k}.${c.key}`] = c
+  const v = styles[k][c.key]
+  const fill = ((v - c.min) / (c.max - c.min)) * 100
+  return `<label data-depth="0" class="svelte-rygeu9 hierarchy ${disabled ? 'off' : ''}"><span class="name svelte-rygeu9">${c.label}</span><span class="control svelte-rygeu9"><input type="range" class="caelestis-slider svelte-rygeu9" data-kind="${k}" data-key="${c.key}" min="${c.min}" max="${c.max}" step="${c.step}" value="${v}" aria-label="${c.label}" title="Double-click or middle-click to reset" style="--fill: ${fill}%" ${disabled ? 'disabled' : ''}>${entry(k, c, v, disabled)}${reset(k, c.key, c.label)}</span></label>`
+}
+function toggle(k, key, label, hint = '', disabled = false) {
+  return `<div class="row svelte-vem2g4 hierarchy ${disabled ? 'off' : ''}"><div class="copy svelte-vem2g4"><span>${label}</span>${hint ? `<small class="svelte-vem2g4">${hint}</small>` : ''}</div><div class="control svelte-vem2g4"><input type="checkbox" role="switch" aria-label="${label}" class="svelte-cbw738" data-kind="${k}" data-key="${key}" ${styles[k][key] ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${reset(k, key, label)}</div></div>`
+}
+const choices = (k, field, options, active, disabled) =>
+  `<div class="presets svelte-1ym9vln" role="group">${options.map(([id, label]) => `<button type="button" class="choice caelestis-bevel svelte-1ym9vln ${active === id ? 'active' : ''}" aria-pressed="${active === id}" data-kind="${k}" data-${field}="${id}" ${disabled ? 'disabled' : ''}>${label}</button>`).join('')}</div>`
+
+const n = (v) => Math.round(v * 1000) / 1000
+const SHAPE_NAMES = { polygon: 'Polygon', star: 'Star', cross: 'Cross', sprite: 'Sprite' }
+/** What a collapsed section holds, so a changed value never hides behind its heading. */
+const shapeSummary = (s) =>
+  s.shape === 'sprite' ? `${SPRITES.get(s.sprite)?.name ?? 'No image'} · ${n(s.size)} px`
+  : s.shape === 'polygon' ? `${s.sides} sides · ${s.split ? `${n(s.width)} × ${n(s.height)}` : n(s.size)} px`
+  : s.shape === 'star' ? `${s.points} points · ${n(s.outerRadius)} / ${n(s.innerRadius)} px`
+  : `${s.arms} arms · ${n(s.length)} × ${n(s.thickness)} px`
+const fillSummary = (k) => {
+  const s = styles[k]
+  return `${k === 'template' ? 'Template colours' : s.colour} · ${Math.round(s.opacity * 100)}%${s.outline ? ' · outlined' : ''}`
+}
+const positionSummary = (s) => `${n(s.rotation)}° · ${n(s.offsetX)}, ${n(s.offsetY)} px`
+
+/** Open sections by `kind.section`; every section starts collapsed, showing its summary. */
+const subOpen = {}
+const isOpen = (k, id) => subOpen[`${k}.${id}`] ?? false
+/**
+ * One collapsible section: its title in the label column, a summary in the value column while
+ * collapsed, its caret in the reset column. Nothing indents.
+ */
+function sub(k, id, title, summary, off, body) {
+  const o = isOpen(k, id)
+  return `<button type="button" class="sub ${off ? 'off' : ''}" data-sub="${k}.${id}" aria-expanded="${o}"><span>${title}</span><span class="sub-summary">${o ? '' : summary}</span><span class="caret svelte-8aipwi ${o ? 'open' : ''}">${CARET}</span></button>${o ? body : ''}`
+}
+
+/** Each shape drawn as itself; the sprite as a picture, since it is whatever image is chosen. */
+const SHAPE_ICONS = {
+  polygon: '<path d="M8 1.5L13.6 4.75V11.25L8 14.5L2.4 11.25V4.75Z"/>',
+  star: '<path d="M8 1.5L9.7 6.15L14.66 6.34L10.76 9.4L12.11 14.16L8 11.4L3.89 14.16L5.24 9.4L1.34 6.34L6.3 6.15Z"/>',
+  cross: '<path d="M6.5 2h3v4.5H14v3H9.5V14h-3V9.5H2v-3h4.5z"/>',
+  sprite: '<path fill-rule="evenodd" d="M1.5 2.5h13v11h-13zM3 4v8h10V4z"/><path d="M4 11l2.5-3.5 2 2.5 1.5-1.5 2 2.5z"/><path d="M10 5h2v2h-2z"/>',
+}
+const shapeChoices = (k, active, disabled) =>
+  `<div class="presets svelte-1ym9vln" role="group" aria-label="Shape">${Object.entries(SHAPE_ICONS).map(([id, icon]) => `<button type="button" class="choice icon-choice caelestis-bevel svelte-1ym9vln ${active === id ? 'active' : ''}" aria-pressed="${active === id}" data-kind="${k}" data-shape="${id}" aria-label="${SHAPE_NAMES[id]}" title="${SHAPE_NAMES[id]}" ${disabled ? 'disabled' : ''}><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">${icon}</svg></button>`).join('')}</div>`
+
+function group(k, title) {
+  const s = styles[k]
+  const off = k !== 'template' && !s.on
+  let rows = (k === 'template' ? '' : `<p class="note kind-note">${SWITCH[k][1]}</p>`) + `<div class="previews">${[['out', 'Zoomed out'], ['in', 'Zoomed in']].map(([zoom, caption]) => `<figure><canvas class="preview" data-preview="${k}" data-zoom="${zoom}" aria-label="${title}, ${caption.toLowerCase()}"></canvas><figcaption>${caption}</figcaption></figure>`).join('')}</div>`
+  if (k === 'template') {
+    rows += `<div class="row svelte-vem2g4 hierarchy"><div class="copy svelte-vem2g4"><span>Presets</span></div><div class="control svelte-vem2g4"><div class="presets svelte-1ym9vln" role="group">${['small', 'full', 'corner', 'diamond'].map((id) => `<button type="button" class="pixel-preset caelestis-bevel svelte-sj9hpp" data-kind="${k}" data-preset="${id}" aria-label="${id}" title="${id}"><span aria-hidden="true" class="preset-icon ${id} svelte-sj9hpp"></span></button>`).join('')}</div>${NO_RESET}</div></div>`
+  }
+  const shapeRow = `<div class="row svelte-vem2g4 hierarchy ${off ? 'off' : ''}"><div class="copy svelte-vem2g4"><span>Shape</span></div><div class="control svelte-vem2g4">${shapeChoices(k, s.shape, off)}${reset(k, 'shape', 'Shape')}</div></div>`
+  rows += `<div class="row svelte-vem2g4 hierarchy ${off ? 'off' : ''}"><div class="copy svelte-vem2g4"><span>Measured in</span><small class="svelte-vem2g4">${s.unit === 'art' ? 'Grows as the map zooms in.' : 'The same size at any zoom.'}</small></div><div class="control svelte-vem2g4">${choices(k, 'unit', [['screen', 'Screen pixels'], ['art', 'Art pixels']], s.unit, off)}${reset(k, 'unit', 'Unit')}</div></div>`
+  rows += shapeRow
+  // The chosen shape's own settings, under that shape's name.
+  let shapeRows
+  if (s.shape === 'sprite') {
+    shapeRows = `<div class="row svelte-vem2g4 hierarchy ${off ? 'off' : ''}"><div class="copy svelte-vem2g4"><span>Image</span><small class="svelte-vem2g4">PNG or SVG, recoloured to the marker colour.</small></div><div class="control svelte-vem2g4"><canvas class="sprite-thumb" data-thumb="${k}" aria-hidden="true"></canvas><button type="button" class="choice caelestis-bevel svelte-1ym9vln" data-kind="${k}" data-pick-sprite ${off ? 'disabled' : ''}>Choose…</button><input class="file-input" type="file" accept="image/png,image/svg+xml" data-kind="${k}" data-sprite-file tabindex="-1" aria-hidden="true">${reset(k, 'sprite', 'Image')}</div></div>`
+    shapeRows += control(k, length(s, 'size', 'Size', 'size'), off)
+  } else {
+    const [count, ...lengths] = SHAPE_ROWS[s.shape](s)
+    shapeRows = control(k, count, off)
+    if (s.shape === 'polygon') shapeRows += toggle(k, 'split', 'Separate width and height', '', off)
+    for (const c of lengths) shapeRows += control(k, c, off)
+    shapeRows += control(k, length(s, 'outerRounding', s.shape === 'polygon' ? 'Corners' : 'Outer corners', 'rounding'), off)
+    if (s.shape !== 'polygon') shapeRows += control(k, length(s, 'innerRounding', 'Inner corners', 'rounding'), off || !hasInnerCorners(s))
+  }
+  rows += sub(k, 'shape', SHAPE_NAMES[s.shape], shapeSummary(s), off, shapeRows)
+  const outlineOff = off || !s.outline
+  const outlineUnit = `<div class="row svelte-vem2g4 hierarchy ${outlineOff ? 'off' : ''}"><div class="copy svelte-vem2g4"><span>Outline measured in</span></div><div class="control svelte-vem2g4">${choices(k, 'outline-unit', [['screen', 'Screen pixels'], ['art', 'Art pixels']], s.outlineUnit, outlineOff)}${reset(k, 'outlineUnit', 'Outline unit')}</div></div>`
+  const outlineRows = control(k, C('opacity', 'Opacity', 'range', 0.05, 1, 0.01, '%'), off) + toggle(k, 'outline', 'Contrast outline', '', off) + outlineUnit + control(k, length(s, 'outlineThickness', 'Outline thickness', 'outline', s.outlineUnit), outlineOff)
+  const positionRows = control(k, C('rotation', 'Rotation', 'range', -turn(s), turn(s), 1, '°'), off) + control(k, length(s, 'offsetX', 'Offset X', 'offset'), off) + control(k, length(s, 'offsetY', 'Offset Y', 'offset'), off)
+  const colourRow = k === 'template' ? `<div class="row svelte-vem2g4 hierarchy"><div class="copy svelte-vem2g4"><span>Colour</span></div><div class="control svelte-vem2g4"><p class="note">Each pixel's template colour</p>${NO_RESET}</div></div>`
+    : `<div class="row svelte-vem2g4 hierarchy ${off ? 'off' : ''}"><div class="copy svelte-vem2g4"><span>Colour</span></div><div class="control svelte-vem2g4"><button class="swatch svelte-1y0qcia" type="button" data-kind="${k}" data-swatch aria-label="Pick a colour" style="background: ${s.colour}"></button><input class="color-input" type="color" data-kind="${k}" data-key="colour" value="${s.colour}" tabindex="-1" aria-hidden="true"><span class="entry hex caelestis-field"><input data-kind="${k}" data-key="colour" data-hex value="${s.colour}" aria-label="Colour as hex" maxlength="7"></span>${reset(k, 'colour', 'Colour')}</div></div>`
+  rows += sub(k, 'fill', 'Fill and outline', fillSummary(k), off, colourRow + outlineRows)
+  rows += sub(k, 'position', 'Position', positionSummary(s), off, positionRows)
+  return `<section class="group svelte-1ym9vln" data-open="${open[k]}"><div class="section svelte-8aipwi compact"><button class="section-toggle svelte-8aipwi" type="button" aria-expanded="${open[k]}" data-toggle="${k}"><span class="caret svelte-8aipwi ${open[k] ? 'open' : ''}">${CARET}</span><h2 class="svelte-8aipwi">${title}</h2></button>${k === 'template' ? '' : `<input type="checkbox" role="switch" aria-label="${SWITCH[k][0]}" title="${SWITCH[k][0]}" class="svelte-cbw738" data-kind="${k}" data-key="on" ${s.on ? 'checked' : ''}>`}<button type="button" class="svelte-rygeu9 reset" data-kind="${k}" data-reset-kind aria-label="Reset all ${title.toLowerCase()} settings" title="Reset all ${title.toLowerCase()} settings" ${isKindDefault(k) ? 'disabled' : ''}>${RESET_ICON}</button></div><div class="body"><div class="rows">${rows}</div></div></section>`
+}
+
+const host = document.getElementById('app')
+const root = host.attachShadow({ mode: 'open' })
+root.append(document.getElementById('styles').content.cloneNode(true))
+const panel = document.createElement('div')
+panel.className = 'panel caelestis-panel-surface'
+root.append(panel)
+
+function render() {
+  controls = {}
+  panel.innerHTML = `<div class="editor svelte-1ym9vln">${KINDS.map(([k, t]) => group(k, t)).join('')}</div>`
+  drawAll()
+}
+
+/** Set one value and bring every control showing it into line, without rebuilding its row. */
+function setValue(k, key, v) {
+  const s = styles[k]
+  s[key] = v
+  if (key === 'size') { s.width = v; s.height = v }
+  const c = controls[`${k}.${key}`]
+  for (const el of panel.querySelectorAll(`[data-kind="${k}"][data-key="${key}"]`)) {
+    if (el.type === 'range') { el.value = v; el.style.setProperty('--fill', `${((v - c.min) / (c.max - c.min)) * 100}%`) }
+    else if (el.dataset.entry !== undefined && root.activeElement !== el) el.value = shown(c, v)
+  }
+  syncReset(k, key)
+  const inner = panel.querySelector(`input[type=range][data-kind="${k}"][data-key=innerRounding]`)
+  if (inner !== null && (k === 'template' || s.on)) {
+    const off = !hasInnerCorners(s)
+    const row = inner.closest('label')
+    for (const el of row.querySelectorAll('input')) el.disabled = off
+    row.classList.toggle('off', off)
+  }
+  drawAll()
+}
+/**
+ * Set a value from its slider or field. A count sets the shape's symmetry, so the rotation slider
+ * takes the new range and keeps its place along it.
+ */
+function apply(k, key, v) {
+  if (controls[`${k}.${key}`].kind !== 'count') { setValue(k, key, v); return }
+  const s = styles[k]
+  keepRotation(s, () => { s[key] = Math.round(v) })
+  const rotation = controls[`${k}.rotation`]
+  rotation.min = -turn(s); rotation.max = turn(s)
+  // Rotation has no slider on screen while Position is collapsed.
+  const slider = panel.querySelector(`input[type=range][data-kind="${k}"][data-key=rotation]`)
+  if (slider !== null) { slider.min = rotation.min; slider.max = rotation.max }
+  setValue(k, key, s[key])
+  setValue(k, 'rotation', s.rotation)
+}
+/** Splitting starts width and height at the polygon's own proportions, so nothing jumps. */
+function setSplit(s, on) {
+  s.split = on
+  if (!on) { s.size = Math.max(s.width, s.height); return }
+  const [w, h] = polygonBox(s.sides), longest = Math.max(w, h)
+  s.width = (s.size * w) / longest; s.height = (s.size * h) / longest
+}
+
+panel.addEventListener('input', (e) => {
+  const t = e.target, k = t.dataset.kind, key = t.dataset.key
+  if (!k || !key) return
+  const s = styles[k]
+  if (t.type === 'checkbox') {
+    if (key === 'split') setSplit(s, t.checked)
+    else s[key] = t.checked
+    // A kind turned off folds away; turned on, it opens to show what it now marks.
+    if (key === 'on') open[k] = t.checked
+    render()
+  } else if (key === 'colour') {
+    if (/^#[0-9a-f]{6}$/i.test(t.value)) {
+      s.colour = t.value.toLowerCase()
+      for (const el of panel.querySelectorAll(`[data-kind="${k}"][data-key=colour]`)) if (el !== t) el.value = s.colour
+      panel.querySelector(`[data-kind="${k}"][data-swatch]`).style.background = s.colour
+      syncReset(k, 'colour')
+      drawAll()
+    }
+  } else if (t.type === 'range') apply(k, key, Number(t.value))
+  // A typed value applies as soon as it is a number in range; leaving the field tidies it up.
+  else if (t.dataset.entry !== undefined && t.value.trim() !== '') {
+    const c = controls[`${k}.${key}`], v = stored(c, Number(t.value.replace(',', '.')))
+    if (Number.isFinite(v) && v >= c.min && v <= c.max) apply(k, key, v)
+  }
+})
+panel.addEventListener('change', (e) => {
+  const t = e.target, k = t.dataset.kind, key = t.dataset.key
+  if (t.dataset.spriteFile !== undefined) {
+    const file = t.files?.[0]
+    if (file) loadSprite(k, file).then(render)
+    return
+  }
+  if (!k || t.dataset.entry === undefined) return
+  const c = controls[`${k}.${key}`]
+  apply(k, key, clamp(c, stored(c, Number(t.value.replace(',', '.')) || 0)))
+  t.value = shown(c, styles[k][key])
+})
+panel.addEventListener('keydown', (e) => {
+  const t = e.target
+  if (t.dataset?.entry === undefined || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+  e.preventDefault()
+  const k = t.dataset.kind, c = controls[`${k}.${t.dataset.key}`]
+  apply(k, c.key, clamp(c, styles[k][c.key] + (e.key === 'ArrowUp' ? c.step : -c.step) * (e.shiftKey ? 10 : 1)))
+  t.value = shown(c, styles[k][c.key])
+})
+/**
+ * Put one setting back to its default. A count or the shape keeps the rotation's place on its
+ * slider; the unit converts every length back; a slider value updates in place.
+ */
+function resetValue(k, key) {
+  const s = styles[k]
+  if (key === 'unit') { panel.querySelector(`[data-kind="${k}"][data-unit="${DEFAULTS[k].unit}"]`).click(); return }
+  if (key === 'outlineUnit') { panel.querySelector(`[data-kind="${k}"][data-outline-unit="${DEFAULTS[k].outlineUnit}"]`).click(); return }
+  if (key === 'shape') { keepRotation(s, () => { s.shape = DEFAULTS[k].shape }); render(); return }
+  if (key === 'split') { setSplit(s, DEFAULTS[k].split); render(); return }  if (typeof DEFAULTS[k][key] !== 'number') { s[key] = DEFAULTS[k][key]; render(); return }
+  apply(k, key, defaultOf(k, key))
+}
+// Double-clicking or middle-clicking a slider puts it back to its default, like its reset button.
+panel.addEventListener('dblclick', (e) => {
+  const t = e.target
+  if (t.type === 'range' && !t.disabled) resetValue(t.dataset.kind, t.dataset.key)
+})
+panel.addEventListener('mousedown', (e) => {
+  // Without this, a middle press starts the browser's autoscroll instead.
+  if (e.button === 1 && e.target.type === 'range') e.preventDefault()
+})
+panel.addEventListener('auxclick', (e) => {
+  const t = e.target
+  if (e.button === 1 && t.type === 'range' && !t.disabled) { e.preventDefault(); resetValue(t.dataset.kind, t.dataset.key) }
+})
+panel.addEventListener('click', (e) => {
+  const t = e.target.closest('button')
+  if (!t) return
+  if (t.dataset.toggle) { open[t.dataset.toggle] = !open[t.dataset.toggle]; render(); return }
+  if (t.dataset.sub) { const [kind, id] = t.dataset.sub.split('.'); subOpen[t.dataset.sub] = !isOpen(kind, id); render(); return }
+  if (t.dataset.reset) { resetValue(t.dataset.kind, t.dataset.reset); return }
+  // A header's reset puts the whole kind back, its switch included; a kind that comes back on opens.
+  if (t.dataset.resetKind !== undefined) {
+    const k = t.dataset.kind
+    styles[k] = structuredClone(DEFAULTS[k])
+    if (k !== 'template') open[k] = styles[k].on
+    render()
+    return
+  }
+  const k = t.dataset.kind, s = styles[k]
+  if (t.dataset.swatch !== undefined) { panel.querySelector(`input[type=color][data-kind="${k}"]`).click(); return }
+  if (t.dataset.pickSprite !== undefined) { panel.querySelector(`input[type=file][data-kind="${k}"]`).click(); return }
+  if (t.dataset.shape) keepRotation(s, () => { s.shape = t.dataset.shape })
+  // Switching unit converts every length at the preview's scale, so the marker keeps its look there.
+  if (t.dataset.unit && t.dataset.unit !== s.unit) {
+    const by = t.dataset.unit === 'art' ? 1 / CELL : CELL
+    for (const key of LENGTH_KEYS) s[key] *= by
+    s.unit = t.dataset.unit
+  }
+  if (t.dataset.outlineUnit && t.dataset.outlineUnit !== s.outlineUnit) {
+    s.outlineThickness *= t.dataset.outlineUnit === 'art' ? 1 / CELL : CELL
+    s.outlineUnit = t.dataset.outlineUnit
+  }
+  // The template presets, in art pixels; Rounding 0.5 was half the stamp, so the diamond's is a radius.
+  const presets = { small: { size: 0.6, outerRounding: 0, rotation: 0, offsetX: 0, opacity: 1, outline: true }, full: { size: 1, outerRounding: 0, rotation: 0, offsetX: 0, opacity: 0.6, outline: false }, corner: { size: 1.5, outerRounding: 0, rotation: 45, offsetX: -0.75, opacity: 1, outline: false }, diamond: { size: 0.45, outerRounding: 0.1125, rotation: 45, offsetX: 0, opacity: 1, outline: true } }
+  if (t.dataset.preset) Object.assign(s, { shape: 'polygon', unit: 'art', outlineUnit: 'art', sides: 4, innerRounding: 0, split: false, offsetY: 0, outlineThickness: 0.05 }, presets[t.dataset.preset], { width: presets[t.dataset.preset].size, height: presets[t.dataset.preset].size })
+  render()
+})
+
+// ---- Shapes: every shape is one outline of outer (convex) and inner (concave) corners ---------
+/** A regular polygon's corners on the unit circle, pointing up, even ones flat on their base. */
+const polygonCorners = (sides) => {
+  const turn = sides % 2 === 0 ? Math.PI / sides : 0
+  return Array.from({ length: sides }, (_, i) => {
+    const a = Math.PI / 2 + turn + ((2 * Math.PI) / sides) * i
+    return [Math.cos(a), -Math.sin(a)]
+  })
+}
+/** The width and height of that polygon's box. */
+const polygonBox = (sides) => {
+  const corners = polygonCorners(sides), xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1])
+  return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]
+}
+/**
+ * The shape's corners in screen pixels, centred on the origin, each outer (convex) or inner
+ * (concave). `px` is screen pixels per unit: 1 for screen pixels, the zoom for art pixels.
+ */
+function outline(s, px) {
+  const corners = []
+  if (s.shape === 'cross') {
+    const step = (2 * Math.PI) / s.arms, half = (s.thickness * px) / 2, end = (s.length * px) / 2
+    for (let k = 0; k < s.arms; k++) {
+      const a = -Math.PI / 2 + k * step, dir = [Math.cos(a), Math.sin(a)], perp = [-dir[1], dir[0]]
+      corners.push({ x: dir[0] * end - perp[0] * half, y: dir[1] * end - perp[1] * half, inner: false })
+      corners.push({ x: dir[0] * end + perp[0] * half, y: dir[1] * end + perp[1] * half, inner: false })
+      const b = a + step / 2, reach = half / Math.sin(step / 2)
+      corners.push({ x: Math.cos(b) * reach, y: Math.sin(b) * reach, inner: true })
+    }
+    return corners
+  }
+  if (s.shape === 'star') {
+    const outer = s.outerRadius * px, inner = Math.min(s.innerRadius, s.outerRadius) * px
+    for (let i = 0; i < s.points * 2; i++) {
+      const a = -Math.PI / 2 + (Math.PI / s.points) * i, r = i % 2 ? inner : outer
+      corners.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, inner: i % 2 === 1 })
+    }
+    return corners
+  }
+  // A regular polygon, flat on its base, centred on its own centre so it turns in place. Size scales
+  // it evenly until the longer side of its unrotated box reaches the size, so its sides stay equal
+  // and a square fills its pixel; only a split width and height stretch it.
+  const [boxW, boxH] = polygonBox(s.sides)
+  const even = (s.size * px) / Math.max(boxW, boxH)
+  const sx = s.split ? (s.width * px) / boxW : even, sy = s.split ? (s.height * px) / boxH : even
+  for (const [x, y] of polygonCorners(s.sides)) corners.push({ x: x * sx, y: y * sy, inner: false })
+  return corners
+}
+/** Round each corner by its radius in pixels, or as far as it can before the arcs meet. */
+function shapePath(s, px) {
+  const pts = outline(s, px)
+  const n = pts.length, p = new Path2D()
+  const mid = (a, b) => [(a.x + b.x) / 2, (a.y + b.y) / 2]
+  p.moveTo(...mid(pts[n - 1], pts[0]))
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n], c = pts[i], next = pts[(i + 1) % n]
+    const u = [prev.x - c.x, prev.y - c.y], v = [next.x - c.x, next.y - c.y]
+    const lu = Math.hypot(...u), lv = Math.hypot(...v)
+    const angle = Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (lu * lv))))
+    const most = angle > Math.PI - 1e-3 ? 0 : (Math.min(lu, lv) / 2) * Math.tan(angle / 2)
+    p.arcTo(c.x, c.y, ...mid(c, next), Math.min(most, (c.inner ? s.innerRounding : s.outerRounding) * px))
+  }
+  p.closePath()
+  return p
+}
+/**
+ * Draw one marker on the pixel centred at (cx, cy). The shape's centroid sits on the pixel's
+ * centre and it rotates about that point; the offset then moves it along its own axes.
+ */
+function drawMarker(ctx, s, cx, cy, cell, colour) {
+  const px = s.unit === 'art' ? cell : 1
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.rotate((s.rotation * Math.PI) / 180)
+  ctx.translate(s.offsetX * px, s.offsetY * px)
+  if (s.shape === 'sprite') { drawSprite(ctx, s, px, cell, colour); ctx.restore(); return }
+  const path = shapePath(s, px)
+  // Drawn under the fill and twice as wide, so the outline shows its thickness outside the shape.
+  if (s.outline) { ctx.lineWidth = s.outlineThickness * (s.outlineUnit === 'art' ? cell : 1) * 2; ctx.strokeStyle = '#000'; ctx.lineJoin = 'round'; ctx.stroke(path) }
+  ctx.globalAlpha = s.opacity
+  ctx.fillStyle = colour
+  ctx.fill(path)
+  ctx.restore()
+}
+
+// ---- Sprites: a chosen PNG or SVG in greyscale averaging 50% grey, tinted like any marker -----
+/** Loaded sprites by id: the greyscale canvas, its file name, and the tints made from it. */
+const SPRITES = new Map()
+/** The longest side a sprite is kept at: SVGs rasterise to it, larger PNGs shrink to it. */
+const SPRITE_SIZE = 128
+let spriteCount = 0
+
+/**
+ * Greyscale by luma, then bent so the opaque pixels average 50% grey: a gamma keeps black and
+ * white where they are, and a shift covers what a gamma can't move, like an all-white image.
+ */
+function toMidGrey(data) {
+  const n = data.length / 4, grey = new Float64Array(n), weight = new Float64Array(n)
+  let total = 0
+  for (let i = 0; i < n; i++) {
+    weight[i] = data[i * 4 + 3] / 255
+    total += weight[i]
+    grey[i] = (0.2126 * data[i * 4] + 0.7152 * data[i * 4 + 1] + 0.0722 * data[i * 4 + 2]) / 255
+  }
+  if (total === 0) return
+  const mean = (f) => { let sum = 0; for (let i = 0; i < n; i++) sum += f(grey[i]) * weight[i]; return sum / total }
+  // The average falls as the gamma grows; halve the range until it sits on 50%.
+  let lo = -6, hi = 6
+  for (let step = 0; step < 40; step++) { const mid = (lo + hi) / 2; if (mean((g) => g ** 2 ** mid) > 0.5) lo = mid; else hi = mid }
+  const gamma = 2 ** ((lo + hi) / 2)
+  for (let i = 0; i < n; i++) grey[i] **= gamma
+  const shift = 0.5 - mean((g) => g)
+  for (let i = 0; i < n; i++) data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = Math.round(Math.min(1, Math.max(0, grey[i] + shift)) * 255)
+}
+
+function addSprite(id, name, source, width, height) {
+  const canvas = document.createElement('canvas')
+  canvas.width = width; canvas.height = height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  ctx.drawImage(source, 0, 0, width, height)
+  const image = ctx.getImageData(0, 0, width, height)
+  toMidGrey(image.data)
+  ctx.putImageData(image, 0, 0)
+  SPRITES.set(id, { name, canvas, tints: new Map(), black: null })
+}
+
+async function loadSprite(k, file) {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    const w = img.naturalWidth || SPRITE_SIZE, h = img.naturalHeight || SPRITE_SIZE, long = Math.max(w, h)
+    // An SVG has no pixels of its own, so it rasterises at full size; a small PNG keeps its pixels.
+    const scale = file.type === 'image/svg+xml' ? SPRITE_SIZE / long : Math.min(1, SPRITE_SIZE / long)
+    const id = `file-${++spriteCount}`
+    addSprite(id, file.name, img, Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)))
+    styles[k].sprite = id
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/** The sprite in one colour. Hard light keeps 50% grey at the colour, darkening below and lightening above. */
+function tinted(sprite, colour) {
+  const cached = sprite.tints.get(colour)
+  if (cached !== undefined) return cached
+  const tint = document.createElement('canvas')
+  tint.width = sprite.canvas.width; tint.height = sprite.canvas.height
+  const ctx = tint.getContext('2d')
+  ctx.fillStyle = colour; ctx.fillRect(0, 0, tint.width, tint.height)
+  ctx.globalCompositeOperation = 'hard-light'; ctx.drawImage(sprite.canvas, 0, 0)
+  ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(sprite.canvas, 0, 0)
+  sprite.tints.set(colour, tint)
+  return tint
+}
+/** The sprite's shape in black, for its contrast outline. */
+function silhouette(sprite) {
+  if (sprite.black !== null) return sprite.black
+  const black = document.createElement('canvas')
+  black.width = sprite.canvas.width; black.height = sprite.canvas.height
+  const ctx = black.getContext('2d')
+  ctx.fillRect(0, 0, black.width, black.height)
+  ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(sprite.canvas, 0, 0)
+  return (sprite.black = black)
+}
+/** Draw a sprite marker at the origin, its longest side at the marker's size. */
+function drawSprite(ctx, s, px, cell, colour) {
+  const sprite = SPRITES.get(s.sprite)
+  if (sprite === undefined) return
+  const { canvas } = sprite, long = Math.max(canvas.width, canvas.height)
+  const w = (s.size * px * canvas.width) / long, h = (s.size * px * canvas.height) / long
+  // Pixel art scales up crisp; anything drawn smaller than its source smooths.
+  ctx.imageSmoothingEnabled = w < canvas.width
+  if (s.outline) {
+    const r = s.outlineThickness * (s.outlineUnit === 'art' ? cell : 1), black = silhouette(sprite)
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * 2 * Math.PI; ctx.drawImage(black, Math.cos(a) * r - w / 2, Math.sin(a) * r - h / 2, w, h) }
+  }
+  ctx.globalAlpha = s.opacity
+  ctx.drawImage(tinted(sprite, colour), -w / 2, -h / 2, w, h)
+}
+
+/** The sprite every marker starts with: an original four-point sparkle, shaded so its greyscale has depth. */
+{
+  const sample = document.createElement('canvas')
+  sample.width = sample.height = 64
+  const ctx = sample.getContext('2d')
+  ctx.scale(4, 4)
+  ctx.fillStyle = '#f6c945'; ctx.fill(new Path2D('M8 0L10 6L16 8L10 10L8 16L6 10L0 8L6 6Z'))
+  ctx.fillStyle = '#9a6b12'; ctx.fill(new Path2D('M8 0L10 6L8 8ZM16 8L10 10L8 8ZM8 16L6 10L8 8ZM0 8L6 6L8 8Z'))
+  addSprite('sample', 'Sparkle', sample, 64, 64)
+}
+
+// ---- Previews: each kind of marker on a patch of canvas where it shows up ---------------------
+/** A small section of Mia's own artwork, Floyd–Steinberg dithered to the Wplace palette. */
+const ART = [["#e8d45f","#87ff5e","#e8d45f","#84c573","#84c573","#fffabc","#d2d2d2","#84c573","#f9dd3b","#fffabc","#b3b9d1","#4a6b3a","#000000","#000000","#000000","#333941"],["#87ff5e","#e8d45f","#84c573","#84c573","#f9dd3b","#ffffff","#bbfaf2","#60f7f2","#fffabc","#bbfaf2","#5a944a","#4a6b3a","#333941","#333941","#3c3c3c","#3c3c3c"],["#e8d45f","#87ff5e","#c5ad31","#84c573","#fffabc","#ffffff","#bbfaf2","#bbfaf2","#d2d2d2","#fffabc","#4a6b3a","#3c3c3c","#4a6b3a","#4a6b3a","#4a6b3a","#4a6b3a"],["#e8d45f","#84c573","#84c573","#fffabc","#ffffff","#bbfaf2","#bbfaf2","#bbfaf2","#bbfaf2","#84c573","#5a944a","#3c3c3c","#5a944a","#4a6b3a","#3c3c3c","#4a6b3a"],["#84c573","#84c573","#e8d45f","#fffabc","#ffffff","#b3b9d1","#60f7f2","#ffffff","#60f7f2","#4a6b3a","#5a944a","#4a6b3a","#5a944a","#4a6b3a","#4a6b3a","#684634"],["#84c573","#c5ad31","#fffabc","#ffffff","#10aea6","#948c6b","#ffffff","#ffffff","#84c573","#4a6b3a","#5a944a","#4a6b3a","#5a944a","#4a6b3a","#3c3c3c","#4a6b3a"],["#5a944a","#e8d45f","#ffffff","#d2d2d2","#4a6b3a","#10aea6","#ffffff","#ffffff","#4a6b3a","#4a6b3a","#5a944a","#0eb968","#4a6b3a","#5a944a","#4a6b3a","#4a6b3a"],["#84c573","#ffffff","#bbfaf2","#0c816e","#684634","#d2d2d2","#ffffff","#ffffff","#4a6b3a","#3c3c3c","#0eb968","#84c573","#5a944a","#0eb968","#3c3c3c","#684634"]]
+const W = ART[0].length, H = ART.length
+const TEMPLATE = ART.flatMap((row, y) => row.map((c, x) => [x, y, c]))
+/** The colour selected in Wplace for the target scene, and the one being drafted for overflow. */
+const SELECTED = '#84c573', DRAFTING = '#4a6b3a'
+const key = ([x, y]) => `${x},${y}`
+const among = (cells) => { const keys = new Set(cells.map(key)); return (p) => keys.has(key(p)) }
+/**
+ * What the canvas holds under each kind, in template coordinates: pixels painted, drafts not yet
+ * placed, template pixels still to paint (which show template markers), and where this kind marks.
+ */
+const SCENES = (() => {
+  const wrong = { '3,2': '#ed1c24', '6,4': '#4093e4', '12,5': '#f6aa09' }
+  // The selected colour's pixels on the right are still to paint.
+  const needsTarget = ([x, , c]) => c === SELECTED && x >= 7
+  // Two drafts fill missing pixels; the rest land on a correct pixel or outside the template.
+  const ofDrafting = TEMPLATE.filter(([, , c]) => c === DRAFTING)
+  const drafted = among(ofDrafting.slice(-2)), waiting = among(ofDrafting.slice(-3, -2))
+  const overflow = [[...ofDrafting[0].slice(0, 2), DRAFTING], [-3, 1, DRAFTING], [-2, 5, DRAFTING], [W + 1, 2, DRAFTING], [W + 2, 6, DRAFTING]]
+  return {
+    template: { painted: TEMPLATE.filter(([x]) => x < 7), todo: TEMPLATE.filter(([x]) => x >= 7), marked: [] },
+    mismatch: { painted: TEMPLATE.map(([x, y, c]) => [x, y, wrong[`${x},${y}`] ?? c]), todo: [], marked: TEMPLATE.filter(([x, y]) => `${x},${y}` in wrong) },
+    target: { painted: TEMPLATE.filter((p) => !needsTarget(p)), todo: TEMPLATE.filter(needsTarget), marked: TEMPLATE.filter(needsTarget) },
+    overflow: { painted: TEMPLATE.filter((p) => !drafted(p) && !waiting(p)), drafts: [...TEMPLATE.filter(drafted), ...overflow], todo: TEMPLATE.filter(waiting), marked: overflow },
+  }
+})()
+
+/** Where each kind's zoomed-in view centres, in template pixels: where its markers are. */
+const FOCUS = { template: [7, 4], mismatch: [4.5, 3.5], target: [9.5, 4], overflow: [14.5, 3] }
+
+function drawAll() {
+  const dpr = window.devicePixelRatio || 1
+  for (const canvas of panel.querySelectorAll('canvas[data-preview]')) {
+    const k = canvas.dataset.preview, s = styles[k], scene = SCENES[k], cell = ZOOM[canvas.dataset.zoom]
+    const w = canvas.clientWidth, h = canvas.clientHeight
+    canvas.width = w * dpr; canvas.height = h * dpr
+    const ctx = canvas.getContext('2d')
+    ctx.scale(dpr, dpr)
+    // Zoomed out shows the whole template; zoomed in centres on this kind's markers.
+    const [fx, fy] = canvas.dataset.zoom === 'out' ? [W / 2, H / 2] : FOCUS[k]
+    const ox = Math.round(w / 2 - fx * cell), oy = Math.round(h / 2 - fy * cell)
+    const left = (x) => ox + x * cell, top = (y) => oy + y * cell
+    ctx.fillStyle = '#e8edf5'; ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = 'rgba(27, 42, 68, 0.07)'; ctx.lineWidth = 1; ctx.beginPath()
+    for (let x = ((ox % cell) + cell) % cell; x < w; x += cell) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, h) }
+    for (let y = ((oy % cell) + cell) % cell; y < h; y += cell) { ctx.moveTo(0, y + 0.5); ctx.lineTo(w, y + 0.5) }
+    ctx.stroke()
+    for (const [x, y, c] of [...scene.painted, ...(scene.drafts ?? [])]) { ctx.fillStyle = c; ctx.fillRect(left(x), top(y), cell, cell) }
+    // A template marker stays inside its own pixel.
+    for (const [x, y, c] of scene.todo) {
+      ctx.save(); ctx.beginPath(); ctx.rect(left(x), top(y), cell, cell); ctx.clip()
+      drawMarker(ctx, styles.template, left(x) + cell / 2, top(y) + cell / 2, cell, c)
+      ctx.restore()
+    }
+    if (k !== 'template' && s.on) for (const [x, y] of scene.marked) drawMarker(ctx, s, left(x) + cell / 2, top(y) + cell / 2, cell, s.colour)
+  }
+  // The chosen sprite as it was processed: greyscale, averaging 50% grey.
+  for (const thumb of panel.querySelectorAll('canvas[data-thumb]')) {
+    const sprite = SPRITES.get(styles[thumb.dataset.thumb].sprite), size = thumb.clientWidth * dpr
+    thumb.width = thumb.height = size
+    if (sprite === undefined) continue
+    const ctx = thumb.getContext('2d'), { canvas } = sprite, scale = size / Math.max(canvas.width, canvas.height)
+    ctx.imageSmoothingEnabled = scale < 1
+    ctx.drawImage(canvas, (size - canvas.width * scale) / 2, (size - canvas.height * scale) / 2, canvas.width * scale, canvas.height * scale)
+  }
+}
+window.addEventListener('resize', drawAll)
+render()
+</script>
+</body>
+</html>

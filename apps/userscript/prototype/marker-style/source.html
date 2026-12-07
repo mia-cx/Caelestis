@@ -1,0 +1,673 @@
+<!doctype html>
+<!-- PROTOTYPE, throwaway: the marker style standard (docs/marker-styles.md) with Caelestis's real panel
+     styles. `node build.mjs` inlines harvest/*.css (taken from the live panel on Wplace) into index.html. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Marker style prototype</title>
+<style>/*FONT*/</style>
+<style>body { margin: 0; } #app { display: block; max-width: 30rem; margin: 0 auto; }</style>
+</head>
+<body>
+<div id="app" data-caelestis-style="pixel"></div>
+
+<template id="styles">
+<style>/*PANEL_CSS*/</style>
+<style>:host { /*TOKENS*/ --caelestis-content-inset: 1rem; }</style>
+<style>
+  /* Only layout of the prototype's own: every control below is a real Caelestis class. */
+  .panel { display: block; color: var(--caelestis-text); font: 400 0.875rem/1.3 var(--caelestis-font); }
+  .editor { padding-block-end: 0.75rem; }
+  .group[data-open='false'] .body { display: none; }
+  .rows { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); column-gap: 0.75rem; padding-inline: var(--caelestis-content-inset); }
+  .rows > * { grid-column: 1 / -1; }
+  /* Slider rows share the label column, so every track starts at one x; other rows span the width. */
+  .rows > label.hierarchy { display: grid; grid-template-columns: subgrid; align-items: center; }
+  .rows > .row.hierarchy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  /* Every one-line row is as tall as a slider row, so the list keeps one rhythm. */
+  .rows > .row.hierarchy { min-block-size: 2.75rem; padding-block: 0.375rem; }
+  .rows > label.hierarchy .control, .rows > .row.hierarchy .control { display: flex; align-items: center; gap: 0.5rem; justify-content: flex-end; min-inline-size: 0; }
+  .rows > label.hierarchy .control input[type=range] { flex: 1; min-inline-size: 0; }
+  /* A sub-section heading: its title in the label column, a summary in the value column while it is
+     collapsed, and its caret in the reset column, so it adds a level without indenting anything. */
+  .sub { display: grid; grid-template-columns: minmax(0, 1fr) auto 1.5rem; align-items: center; gap: 0.5rem; inline-size: 100%; min-block-size: 2.75rem; margin-block-start: 0.25rem; padding: 0; border: 0; border-block-start: 1px solid var(--caelestis-border); background: none; color: var(--caelestis-text); font: 600 0.8125rem/1.2 var(--caelestis-font); text-align: start; cursor: pointer; }
+  .sub-summary { color: var(--caelestis-muted-text); font-weight: 400; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+  .sub .caret { justify-self: center; }
+  .off { opacity: 0.45; }
+  /* A greyed-out row fades once; its disabled buttons don't fade again on top. */
+  .off .choice:disabled { opacity: 1; }
+  /* A typed value: the real field frame, holding the number and its unit. */
+  .entry { display: inline-flex; align-items: center; flex: 0 0 4.75rem; inline-size: 4.75rem; block-size: 1.75rem; padding-inline: 0.375rem; }
+  .entry input { inline-size: 100%; min-inline-size: 0; border: 0; padding: 0; background: none; color: inherit; font: inherit; font-size: 0.8125rem; text-align: end; font-variant-numeric: tabular-nums; outline: none; }
+  .entry span { padding-inline-start: 0.2rem; color: var(--caelestis-muted-text); font-size: 0.75rem; }
+  .hex input { text-align: start; }
+  /* Every row ends in a reset, greyed out at the default, so every row keeps one right edge. */
+  .panel .reset:disabled { opacity: 0.3; cursor: default; }
+  .panel .reset:disabled:hover { background: transparent; }
+  .reset-slot { flex: 0 0 1.5rem; inline-size: 1.5rem; }
+  .note { margin: 0; color: var(--caelestis-muted-text); font-size: 0.75rem; }
+  .kind-note { padding-block-end: 0.25rem; }
+  /* A kind's switch sits at the right end of its header. */
+  .section .section-toggle { flex: 1; }
+  /* The live markers, drawn on a strip of canvas where that kind of marker shows up. */
+  .previews { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-block: 0.25rem 0.5rem; }
+  .previews figure { margin: 0; min-inline-size: 0; }
+  .preview { display: block; inline-size: 100%; block-size: 10rem; border-radius: var(--caelestis-radius); }
+  .previews figcaption { margin-block-start: 0.25rem; color: var(--caelestis-muted-text); font-size: 0.6875rem; }
+  .color-input, .file-input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; pointer-events: none; }
+  /* As large as the preset buttons above, so the two rows of pictures read as one set. */
+  .choice.icon-choice.svelte-1ym9vln { inline-size: 2rem; block-size: 2rem; padding: 0; }
+  .icon-choice svg { flex: 0 0 1rem; inline-size: 1rem; block-size: 1rem; }
+  .sprite-thumb { flex: 0 0 1.75rem; inline-size: 1.75rem; block-size: 1.75rem; }
+</style>
+</template>
+
+<script>
+const KINDS = [['template', 'Template markers'], ['mismatch', 'Mismatch markers'], ['target', 'Target markers'], ['overflow', 'Overflow markers']]
+const SWITCH = { mismatch: ['Mark mismatched pixels', 'Pixels that differ from the template.'], target: ['Mark target pixels', 'Pixels that still need the colour selected in Wplace.'], overflow: ['Mark overflow', 'Drafts outside every template, or on a correct pixel. Shows while painting.'] }
+const C = (key, label, kind, min, max, step, unit) => ({ key, label, kind, min, max, step, unit })
+
+/**
+ * Every length is in pixels: screen pixels, the same size at any zoom, or art pixels, one per canvas
+ * pixel, so the marker grows as the map zooms in. Each length control has a range per unit.
+ */
+const LENGTH = {
+  //            art pixels            screen pixels
+  size:      [[0.05, 2, 0.05],      [2, 64, 1]],
+  radius:    [[0.025, 1, 0.025],    [1, 32, 0.5]],
+  thickness: [[0.01, 1, 0.01],      [0.5, 24, 0.5]],
+  rounding:  [[0, 1, 0.01],         [0, 32, 0.5]],
+  offset:    [[-1, 1, 0.05],        [-32, 32, 1]],
+  outline:   [[0.01, 0.5, 0.01],    [0.5, 8, 0.5]],
+}
+const length = (s, key, label, range, unit = s.unit) => {
+  const [min, max, step] = LENGTH[range][unit === 'art' ? 0 : 1]
+  return C(key, label, 'range', min, max, step, 'px')
+}
+/** The rows each shape owns: what it is made of, each measured the way that shape is described. */
+const SHAPE_ROWS = {
+  polygon: (s) => [C('sides', 'Sides', 'count', 3, 12, 1, ''), ...(s.split ? [length(s, 'width', 'Width', 'size'), length(s, 'height', 'Height', 'size')] : [length(s, 'size', 'Size', 'size')])],
+  star: (s) => [C('points', 'Points', 'count', 3, 12, 1, ''), length(s, 'outerRadius', 'Outer radius', 'radius'), length(s, 'innerRadius', 'Inner radius', 'radius')],
+  cross: (s) => [C('arms', 'Arms', 'count', 2, 8, 1, ''), length(s, 'length', 'Length', 'size'), length(s, 'thickness', 'Thickness', 'thickness')],
+}
+/** Degrees after which the shape looks the same again, so rotating further adds nothing. */
+const symmetry = (s) => Math.round((360 / (s.shape === 'sprite' ? 1 : s.shape === 'star' ? s.points : s.shape === 'cross' ? s.arms : s.sides)) * 100) / 100
+/** The furthest the shape turns either way: half its symmetry, in whole degrees so 0 stays on the slider. */
+const turn = (s) => Math.floor(symmetry(s) / 2)
+/**
+ * Change something that sets the shape's symmetry, keeping the rotation at the same place along
+ * its slider: a square at +45° becomes a triangle at +60°.
+ */
+const keepRotation = (s, change) => {
+  const share = s.rotation / symmetry(s)
+  change()
+  s.rotation = Math.max(-turn(s), Math.min(turn(s), Math.round(share * symmetry(s))))
+}
+/** Whether the shape has concave corners for Inner corners to round. A polygon never does. */
+const hasInnerCorners = (s) => s.shape === 'cross' ? s.arms > 2 : s.shape === 'star'
+const shown = (c, v) => (c.unit === '%' ? Math.round(v * 1000) / 10 : Math.round(v * 1000) / 1000)
+const stored = (c, v) => (c.unit === '%' ? v / 100 : v)
+const clamp = (c, v) => Math.min(c.max, Math.max(c.min, v))
+
+/** Screen pixels per art pixel in each preview. */
+const ZOOM = { out: 8, in: 24 }
+/** The scale unit switches convert at, so nothing jumps in the zoomed-in preview. */
+const CELL = ZOOM.in
+/** Lengths measured in the marker's unit; the outline has a unit of its own. */
+const LENGTH_KEYS = ['size', 'width', 'height', 'outerRadius', 'innerRadius', 'length', 'thickness', 'outerRounding', 'innerRounding', 'offsetX', 'offsetY']
+const unitOf = (key) => (key === 'outlineThickness' ? 'outlineUnit' : LENGTH_KEYS.includes(key) ? 'unit' : null)
+
+const base = (over) => ({ on: true, shape: 'polygon', unit: 'art', sides: 4, split: false, size: 0.6, width: 0.6, height: 0.6, points: 5, outerRadius: 0.4, innerRadius: 0.2, arms: 4, length: 0.6, thickness: 0.1, outerRounding: 0, innerRounding: 0, rotation: 0, offsetX: 0, offsetY: 0, sprite: 'sample', opacity: 0.85, outline: true, outlineUnit: 'art', outlineThickness: 0.05, colour: '#ff00ff', ...over })
+/** A marker measured in screen pixels: today's 12px cross, 2px thick. */
+const screen = (over) => base({ shape: 'cross', unit: 'screen', size: 12, width: 12, height: 12, outerRadius: 7, innerRadius: 3, length: 12, thickness: 2, opacity: 1, outline: false, outlineUnit: 'screen', outlineThickness: 1, ...over })
+const styles = {
+  template: base({}),
+  mismatch: screen({ colour: '#ff00ff' }),
+  target: screen({ colour: '#00e5ff' }),
+  overflow: screen({ rotation: 45, colour: '#ff3b30' }),
+}
+/** Each kind's defaults, which every reset returns to. */
+const DEFAULTS = JSON.parse(JSON.stringify(styles))
+/** A default as it reads in its current unit: a length converts at the preview's scale. */
+const defaultOf = (k, key) => {
+  const d = DEFAULTS[k][key], unit = unitOf(key)
+  if (unit === null || DEFAULTS[k][unit] === styles[k][unit]) return d
+  return d * (styles[k][unit] === 'art' ? 1 / CELL : CELL)
+}
+const isDefault = (k, key) => {
+  const v = styles[k][key], d = defaultOf(k, key)
+  return typeof v === 'number' ? Math.abs(v - d) < 1e-9 : v === d
+}
+const RESET_ICON = '<svg fill="currentColor" aria-hidden="true" class="svelte-1knrnbd" viewBox="0 0 24 24" shape-rendering="crispEdges" style="width: 0.75rem; height: 0.75rem;"><g fill="currentColor"><path d="M16 4h2v6h-2zm-2-2h2v2h-2zm0 2h2v8h-2zM4 8H2v5h2z"></path><path d="M4 6h16v2H4zm4 14H6v-6h2zm2 2H8v-2h2zm0-2H8v-8h2zm10-4h2v-5h-2z"></path><path d="M20 18H4v-2h16z"></path></g></svg>'
+/** Caelestis's own slider reset button, greyed out while the value is the default. */
+const reset = (k, key, label) =>
+  `<button type="button" class="svelte-rygeu9 reset" data-kind="${k}" data-reset="${key}" aria-label="Reset ${label.toLowerCase()}" title="Reset ${label.toLowerCase()}" ${isDefault(k, key) ? 'disabled' : ''}>${RESET_ICON}</button>`
+/** The reset's space on a row with nothing to reset. */
+const NO_RESET = '<span class="reset-slot" aria-hidden="true"></span>'
+/** Whether every setting of a kind is at its default, for its header's reset. */
+const isKindDefault = (k) => Object.keys(DEFAULTS[k]).every((key) => isDefault(k, key))
+const syncReset = (k, key) => {
+  const button = panel.querySelector(`[data-kind="${k}"][data-reset="${key}"]`)
+  if (button !== null) button.disabled = isDefault(k, key)
+  panel.querySelector(`[data-kind="${k}"][data-reset-kind]`).disabled = isKindDefault(k)
+}
+const open = { template: true, mismatch: true, target: false, overflow: false }
+/** Controls on screen, by kind and key, so an edit finds its own limits. */
+let controls = {}
+
+const CARET = '<svg fill="currentColor" aria-hidden="true" class="svelte-1knrnbd" viewBox="0 0 24 24" shape-rendering="crispEdges" style="width: 0.75rem; height: 0.75rem;"><g fill="currentColor"><path d="M4 11v2h16v-2zm12 2v2h2v-2zm-2 2v2h2v-2zm-2 2v2h2v-2zm4-6V9h2v2z"></path><path d="M14 15V7h2v8zm-2 2V5h2v12z"></path></g></svg>'
+
+const entry = (k, c, v, disabled) =>
+  `<span class="entry caelestis-field"><input inputmode="decimal" data-kind="${k}" data-key="${c.key}" data-entry value="${shown(c, v)}" aria-label="${c.label}" ${disabled ? 'disabled' : ''}><span>${c.unit}</span></span>`
+
+function control(k, c, disabled = false) {
+  controls[`${k}.${c.key}`] = c
+  const v = styles[k][c.key]
+  const fill = ((v - c.min) / (c.max - c.min)) * 100
+  return `<label data-depth="0" class="svelte-rygeu9 hierarchy ${disabled ? 'off' : ''}"><span class="name svelte-rygeu9">${c.label}</span><span class="control svelte-rygeu9"><input type="range" class="caelestis-slider svelte-rygeu9" data-kind="${k}" data-key="${c.key}" min="${c.min}" max="${c.max}" step="${c.step}" value="${v}" aria-label="${c.label}" title="Double-click or middle-click to reset" style="--fill: ${fill}%" ${disabled ? 'disabled' : ''}>${entry(k, c, v, disabled)}${reset(k, c.key, c.label)}</span></label>`
+}
+function toggle(k, key, label, hint = '', disabled = false) {
+  return `<div class="row svelte-vem2g4 hierarchy ${disabled ? 'off' : ''}"><div class="copy svelte-vem2g4"><span>${label}</span>${hint ? `<small class="svelte-vem2g4">${hint}</small>` : ''}</div><div class="control svelte-vem2g4"><input type="checkbox" role="switch" aria-label="${label}" class="svelte-cbw738" data-kind="${k}" data-key="${key}" ${styles[k][key] ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${reset(k, key, label)}</div></div>`
+}
+const choices = (k, field, options, active, disabled) =>
+  `<div class="presets svelte-1ym9vln" role="group">${options.map(([id, label]) => `<button type="button" class="choice caelestis-bevel svelte-1ym9vln ${active === id ? 'active' : ''}" aria-pressed="${active === id}" data-kind="${k}" data-${field}="${id}" ${disabled ? 'disabled' : ''}>${label}</button>`).join('')}</div>`
+
+const n = (v) => Math.round(v * 1000) / 1000
+const SHAPE_NAMES = { polygon: 'Polygon', star: 'Star', cross: 'Cross', sprite: 'Sprite' }
+/** What a collapsed section holds, so a changed value never hides behind its heading. */
+const shapeSummary = (s) =>
+  s.shape === 'sprite' ? `${SPRITES.get(s.sprite)?.name ?? 'No image'} · ${n(s.size)} px`
+  : s.shape === 'polygon' ? `${s.sides} sides · ${s.split ? `${n(s.width)} × ${n(s.height)}` : n(s.size)} px`
+  : s.shape === 'star' ? `${s.points} points · ${n(s.outerRadius)} / ${n(s.innerRadius)} px`
+  : `${s.arms} arms · ${n(s.length)} × ${n(s.thickness)} px`
+const fillSummary = (k) => {
+  const s = styles[k]
+  return `${k === 'template' ? 'Template colours' : s.colour} · ${Math.round(s.opacity * 100)}%${s.outline ? ' · outlined' : ''}`
+}
+const positionSummary = (s) => `${n(s.rotation)}° · ${n(s.offsetX)}, ${n(s.offsetY)} px`
+
+/** Open sections by `kind.section`; every section starts collapsed, showing its summary. */
+const subOpen = {}
+const isOpen = (k, id) => subOpen[`${k}.${id}`] ?? false
+/**
+ * One collapsible section: its title in the label column, a summary in the value column while
+ * collapsed, its caret in the reset column. Nothing indents.
+ */
+function sub(k, id, title, summary, off, body) {
+  const o = isOpen(k, id)
+  return `<button type="button" class="sub ${off ? 'off' : ''}" data-sub="${k}.${id}" aria-expanded="${o}"><span>${title}</span><span class="sub-summary">${o ? '' : summary}</span><span class="caret svelte-8aipwi ${o ? 'open' : ''}">${CARET}</span></button>${o ? body : ''}`
+}
+
+/** Each shape drawn as itself; the sprite as a picture, since it is whatever image is chosen. */
+const SHAPE_ICONS = {
+  polygon: '<path d="M8 1.5L13.6 4.75V11.25L8 14.5L2.4 11.25V4.75Z"/>',
+  star: '<path d="M8 1.5L9.7 6.15L14.66 6.34L10.76 9.4L12.11 14.16L8 11.4L3.89 14.16L5.24 9.4L1.34 6.34L6.3 6.15Z"/>',
+  cross: '<path d="M6.5 2h3v4.5H14v3H9.5V14h-3V9.5H2v-3h4.5z"/>',
+  sprite: '<path fill-rule="evenodd" d="M1.5 2.5h13v11h-13zM3 4v8h10V4z"/><path d="M4 11l2.5-3.5 2 2.5 1.5-1.5 2 2.5z"/><path d="M10 5h2v2h-2z"/>',
+}
+const shapeChoices = (k, active, disabled) =>
+  `<div class="presets svelte-1ym9vln" role="group" aria-label="Shape">${Object.entries(SHAPE_ICONS).map(([id, icon]) => `<button type="button" class="choice icon-choice caelestis-bevel svelte-1ym9vln ${active === id ? 'active' : ''}" aria-pressed="${active === id}" data-kind="${k}" data-shape="${id}" aria-label="${SHAPE_NAMES[id]}" title="${SHAPE_NAMES[id]}" ${disabled ? 'disabled' : ''}><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">${icon}</svg></button>`).join('')}</div>`
+
+function group(k, title) {
+  const s = styles[k]
+  const off = k !== 'template' && !s.on
+  let rows = (k === 'template' ? '' : `<p class="note kind-note">${SWITCH[k][1]}</p>`) + `<div class="previews">${[['out', 'Zoomed out'], ['in', 'Zoomed in']].map(([zoom, caption]) => `<figure><canvas class="preview" data-preview="${k}" data-zoom="${zoom}" aria-label="${title}, ${caption.toLowerCase()}"></canvas><figcaption>${caption}</figcaption></figure>`).join('')}</div>`
+  if (k === 'template') {
+    rows += `<div class="row svelte-vem2g4 hierarchy"><div class="copy svelte-vem2g4"><span>Presets</span></div><div class="control svelte-vem2g4"><div class="presets svelte-1ym9vln" role="group">${['small', 'full', 'corner', 'diamond'].map((id) => `<button type="button" class="pixel-preset caelestis-bevel svelte-sj9hpp" data-kind="${k}" data-preset="${id}" aria-label="${id}" title="${id}"><span aria-hidden="true" class="preset-icon ${id} svelte-sj9hpp"></span></button>`).join('')}</div>${NO_RESET}</div></div>`
+  }
+  const shapeRow = `<div class="row svelte-vem2g4 hierarchy ${off ? 'off' : ''}"><div class="copy svelte-vem2g4"><span>Shape</span></div><div class="control svelte-vem2g4">${shapeChoices(k, s.shape, off)}${reset(k, 'shape', 'Shape')}</div></div>`
+  rows += `<div class="row svelte-vem2g4 hierarchy ${off ? 'off' : ''}"><div class="copy svelte-vem2g4"><span>Measured in</span><small class="svelte-vem2g4">${s.unit === 'art' ? 'Grows as the map zooms in.' : 'The same size at any zoom.'}</small></div><div class="control svelte-vem2g4">${choices(k, 'unit', [['screen', 'Screen pixels'], ['art', 'Art pixels']], s.unit, off)}${reset(k, 'unit', 'Unit')}</div></div>`
+  rows += shapeRow
+  // The chosen shape's own settings, under that shape's name.
+  let shapeRows
+  if (s.shape === 'sprite') {
+    shapeRows = `<div class="row svelte-vem2g4 hierarchy ${off ? 'off' : ''}"><div class="copy svelte-vem2g4"><span>Image</span><small class="svelte-vem2g4">PNG or SVG, recoloured to the marker colour.</small></div><div class="control svelte-vem2g4"><canvas class="sprite-thumb" data-thumb="${k}" aria-hidden="true"></canvas><button type="button" class="choice caelestis-bevel svelte-1ym9vln" data-kind="${k}" data-pick-sprite ${off ? 'disabled' : ''}>Choose…</button><input class="file-input" type="file" accept="image/png,image/svg+xml" data-kind="${k}" data-sprite-file tabindex="-1" aria-hidden="true">${reset(k, 'sprite', 'Image')}</div></div>`
+    shapeRows += control(k, length(s, 'size', 'Size', 'size'), off)
+  } else {
+    const [count, ...lengths] = SHAPE_ROWS[s.shape](s)
+    shapeRows = control(k, count, off)
+    if (s.shape === 'polygon') shapeRows += toggle(k, 'split', 'Separate width and height', '', off)
+    for (const c of lengths) shapeRows += control(k, c, off)
+    shapeRows += control(k, length(s, 'outerRounding', s.shape === 'polygon' ? 'Corners' : 'Outer corners', 'rounding'), off)
+    if (s.shape !== 'polygon') shapeRows += control(k, length(s, 'innerRounding', 'Inner corners', 'rounding'), off || !hasInnerCorners(s))
+  }
+  rows += sub(k, 'shape', SHAPE_NAMES[s.shape], shapeSummary(s), off, shapeRows)
+  const outlineOff = off || !s.outline
+  const outlineUnit = `<div class="row svelte-vem2g4 hierarchy ${outlineOff ? 'off' : ''}"><div class="copy svelte-vem2g4"><span>Outline measured in</span></div><div class="control svelte-vem2g4">${choices(k, 'outline-unit', [['screen', 'Screen pixels'], ['art', 'Art pixels']], s.outlineUnit, outlineOff)}${reset(k, 'outlineUnit', 'Outline unit')}</div></div>`
+  const outlineRows = control(k, C('opacity', 'Opacity', 'range', 0.05, 1, 0.01, '%'), off) + toggle(k, 'outline', 'Contrast outline', '', off) + outlineUnit + control(k, length(s, 'outlineThickness', 'Outline thickness', 'outline', s.outlineUnit), outlineOff)
+  const positionRows = control(k, C('rotation', 'Rotation', 'range', -turn(s), turn(s), 1, '°'), off) + control(k, length(s, 'offsetX', 'Offset X', 'offset'), off) + control(k, length(s, 'offsetY', 'Offset Y', 'offset'), off)
+  const colourRow = k === 'template' ? `<div class="row svelte-vem2g4 hierarchy"><div class="copy svelte-vem2g4"><span>Colour</span></div><div class="control svelte-vem2g4"><p class="note">Each pixel's template colour</p>${NO_RESET}</div></div>`
+    : `<div class="row svelte-vem2g4 hierarchy ${off ? 'off' : ''}"><div class="copy svelte-vem2g4"><span>Colour</span></div><div class="control svelte-vem2g4"><button class="swatch svelte-1y0qcia" type="button" data-kind="${k}" data-swatch aria-label="Pick a colour" style="background: ${s.colour}"></button><input class="color-input" type="color" data-kind="${k}" data-key="colour" value="${s.colour}" tabindex="-1" aria-hidden="true"><span class="entry hex caelestis-field"><input data-kind="${k}" data-key="colour" data-hex value="${s.colour}" aria-label="Colour as hex" maxlength="7"></span>${reset(k, 'colour', 'Colour')}</div></div>`
+  rows += sub(k, 'fill', 'Fill and outline', fillSummary(k), off, colourRow + outlineRows)
+  rows += sub(k, 'position', 'Position', positionSummary(s), off, positionRows)
+  return `<section class="group svelte-1ym9vln" data-open="${open[k]}"><div class="section svelte-8aipwi compact"><button class="section-toggle svelte-8aipwi" type="button" aria-expanded="${open[k]}" data-toggle="${k}"><span class="caret svelte-8aipwi ${open[k] ? 'open' : ''}">${CARET}</span><h2 class="svelte-8aipwi">${title}</h2></button>${k === 'template' ? '' : `<input type="checkbox" role="switch" aria-label="${SWITCH[k][0]}" title="${SWITCH[k][0]}" class="svelte-cbw738" data-kind="${k}" data-key="on" ${s.on ? 'checked' : ''}>`}<button type="button" class="svelte-rygeu9 reset" data-kind="${k}" data-reset-kind aria-label="Reset all ${title.toLowerCase()} settings" title="Reset all ${title.toLowerCase()} settings" ${isKindDefault(k) ? 'disabled' : ''}>${RESET_ICON}</button></div><div class="body"><div class="rows">${rows}</div></div></section>`
+}
+
+const host = document.getElementById('app')
+const root = host.attachShadow({ mode: 'open' })
+root.append(document.getElementById('styles').content.cloneNode(true))
+const panel = document.createElement('div')
+panel.className = 'panel caelestis-panel-surface'
+root.append(panel)
+
+function render() {
+  controls = {}
+  panel.innerHTML = `<div class="editor svelte-1ym9vln">${KINDS.map(([k, t]) => group(k, t)).join('')}</div>`
+  drawAll()
+}
+
+/** Set one value and bring every control showing it into line, without rebuilding its row. */
+function setValue(k, key, v) {
+  const s = styles[k]
+  s[key] = v
+  if (key === 'size') { s.width = v; s.height = v }
+  const c = controls[`${k}.${key}`]
+  for (const el of panel.querySelectorAll(`[data-kind="${k}"][data-key="${key}"]`)) {
+    if (el.type === 'range') { el.value = v; el.style.setProperty('--fill', `${((v - c.min) / (c.max - c.min)) * 100}%`) }
+    else if (el.dataset.entry !== undefined && root.activeElement !== el) el.value = shown(c, v)
+  }
+  syncReset(k, key)
+  const inner = panel.querySelector(`input[type=range][data-kind="${k}"][data-key=innerRounding]`)
+  if (inner !== null && (k === 'template' || s.on)) {
+    const off = !hasInnerCorners(s)
+    const row = inner.closest('label')
+    for (const el of row.querySelectorAll('input')) el.disabled = off
+    row.classList.toggle('off', off)
+  }
+  drawAll()
+}
+/**
+ * Set a value from its slider or field. A count sets the shape's symmetry, so the rotation slider
+ * takes the new range and keeps its place along it.
+ */
+function apply(k, key, v) {
+  if (controls[`${k}.${key}`].kind !== 'count') { setValue(k, key, v); return }
+  const s = styles[k]
+  keepRotation(s, () => { s[key] = Math.round(v) })
+  const rotation = controls[`${k}.rotation`]
+  rotation.min = -turn(s); rotation.max = turn(s)
+  // Rotation has no slider on screen while Position is collapsed.
+  const slider = panel.querySelector(`input[type=range][data-kind="${k}"][data-key=rotation]`)
+  if (slider !== null) { slider.min = rotation.min; slider.max = rotation.max }
+  setValue(k, key, s[key])
+  setValue(k, 'rotation', s.rotation)
+}
+/** Splitting starts width and height at the polygon's own proportions, so nothing jumps. */
+function setSplit(s, on) {
+  s.split = on
+  if (!on) { s.size = Math.max(s.width, s.height); return }
+  const [w, h] = polygonBox(s.sides), longest = Math.max(w, h)
+  s.width = (s.size * w) / longest; s.height = (s.size * h) / longest
+}
+
+panel.addEventListener('input', (e) => {
+  const t = e.target, k = t.dataset.kind, key = t.dataset.key
+  if (!k || !key) return
+  const s = styles[k]
+  if (t.type === 'checkbox') {
+    if (key === 'split') setSplit(s, t.checked)
+    else s[key] = t.checked
+    // A kind turned off folds away; turned on, it opens to show what it now marks.
+    if (key === 'on') open[k] = t.checked
+    render()
+  } else if (key === 'colour') {
+    if (/^#[0-9a-f]{6}$/i.test(t.value)) {
+      s.colour = t.value.toLowerCase()
+      for (const el of panel.querySelectorAll(`[data-kind="${k}"][data-key=colour]`)) if (el !== t) el.value = s.colour
+      panel.querySelector(`[data-kind="${k}"][data-swatch]`).style.background = s.colour
+      syncReset(k, 'colour')
+      drawAll()
+    }
+  } else if (t.type === 'range') apply(k, key, Number(t.value))
+  // A typed value applies as soon as it is a number in range; leaving the field tidies it up.
+  else if (t.dataset.entry !== undefined && t.value.trim() !== '') {
+    const c = controls[`${k}.${key}`], v = stored(c, Number(t.value.replace(',', '.')))
+    if (Number.isFinite(v) && v >= c.min && v <= c.max) apply(k, key, v)
+  }
+})
+panel.addEventListener('change', (e) => {
+  const t = e.target, k = t.dataset.kind, key = t.dataset.key
+  if (t.dataset.spriteFile !== undefined) {
+    const file = t.files?.[0]
+    if (file) loadSprite(k, file).then(render)
+    return
+  }
+  if (!k || t.dataset.entry === undefined) return
+  const c = controls[`${k}.${key}`]
+  apply(k, key, clamp(c, stored(c, Number(t.value.replace(',', '.')) || 0)))
+  t.value = shown(c, styles[k][key])
+})
+panel.addEventListener('keydown', (e) => {
+  const t = e.target
+  if (t.dataset?.entry === undefined || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+  e.preventDefault()
+  const k = t.dataset.kind, c = controls[`${k}.${t.dataset.key}`]
+  apply(k, c.key, clamp(c, styles[k][c.key] + (e.key === 'ArrowUp' ? c.step : -c.step) * (e.shiftKey ? 10 : 1)))
+  t.value = shown(c, styles[k][c.key])
+})
+/**
+ * Put one setting back to its default. A count or the shape keeps the rotation's place on its
+ * slider; the unit converts every length back; a slider value updates in place.
+ */
+function resetValue(k, key) {
+  const s = styles[k]
+  if (key === 'unit') { panel.querySelector(`[data-kind="${k}"][data-unit="${DEFAULTS[k].unit}"]`).click(); return }
+  if (key === 'outlineUnit') { panel.querySelector(`[data-kind="${k}"][data-outline-unit="${DEFAULTS[k].outlineUnit}"]`).click(); return }
+  if (key === 'shape') { keepRotation(s, () => { s.shape = DEFAULTS[k].shape }); render(); return }
+  if (key === 'split') { setSplit(s, DEFAULTS[k].split); render(); return }  if (typeof DEFAULTS[k][key] !== 'number') { s[key] = DEFAULTS[k][key]; render(); return }
+  apply(k, key, defaultOf(k, key))
+}
+// Double-clicking or middle-clicking a slider puts it back to its default, like its reset button.
+panel.addEventListener('dblclick', (e) => {
+  const t = e.target
+  if (t.type === 'range' && !t.disabled) resetValue(t.dataset.kind, t.dataset.key)
+})
+panel.addEventListener('mousedown', (e) => {
+  // Without this, a middle press starts the browser's autoscroll instead.
+  if (e.button === 1 && e.target.type === 'range') e.preventDefault()
+})
+panel.addEventListener('auxclick', (e) => {
+  const t = e.target
+  if (e.button === 1 && t.type === 'range' && !t.disabled) { e.preventDefault(); resetValue(t.dataset.kind, t.dataset.key) }
+})
+panel.addEventListener('click', (e) => {
+  const t = e.target.closest('button')
+  if (!t) return
+  if (t.dataset.toggle) { open[t.dataset.toggle] = !open[t.dataset.toggle]; render(); return }
+  if (t.dataset.sub) { const [kind, id] = t.dataset.sub.split('.'); subOpen[t.dataset.sub] = !isOpen(kind, id); render(); return }
+  if (t.dataset.reset) { resetValue(t.dataset.kind, t.dataset.reset); return }
+  // A header's reset puts the whole kind back, its switch included; a kind that comes back on opens.
+  if (t.dataset.resetKind !== undefined) {
+    const k = t.dataset.kind
+    styles[k] = structuredClone(DEFAULTS[k])
+    if (k !== 'template') open[k] = styles[k].on
+    render()
+    return
+  }
+  const k = t.dataset.kind, s = styles[k]
+  if (t.dataset.swatch !== undefined) { panel.querySelector(`input[type=color][data-kind="${k}"]`).click(); return }
+  if (t.dataset.pickSprite !== undefined) { panel.querySelector(`input[type=file][data-kind="${k}"]`).click(); return }
+  if (t.dataset.shape) keepRotation(s, () => { s.shape = t.dataset.shape })
+  // Switching unit converts every length at the preview's scale, so the marker keeps its look there.
+  if (t.dataset.unit && t.dataset.unit !== s.unit) {
+    const by = t.dataset.unit === 'art' ? 1 / CELL : CELL
+    for (const key of LENGTH_KEYS) s[key] *= by
+    s.unit = t.dataset.unit
+  }
+  if (t.dataset.outlineUnit && t.dataset.outlineUnit !== s.outlineUnit) {
+    s.outlineThickness *= t.dataset.outlineUnit === 'art' ? 1 / CELL : CELL
+    s.outlineUnit = t.dataset.outlineUnit
+  }
+  // The template presets, in art pixels; Rounding 0.5 was half the stamp, so the diamond's is a radius.
+  const presets = { small: { size: 0.6, outerRounding: 0, rotation: 0, offsetX: 0, opacity: 1, outline: true }, full: { size: 1, outerRounding: 0, rotation: 0, offsetX: 0, opacity: 0.6, outline: false }, corner: { size: 1.5, outerRounding: 0, rotation: 45, offsetX: -0.75, opacity: 1, outline: false }, diamond: { size: 0.45, outerRounding: 0.1125, rotation: 45, offsetX: 0, opacity: 1, outline: true } }
+  if (t.dataset.preset) Object.assign(s, { shape: 'polygon', unit: 'art', outlineUnit: 'art', sides: 4, innerRounding: 0, split: false, offsetY: 0, outlineThickness: 0.05 }, presets[t.dataset.preset], { width: presets[t.dataset.preset].size, height: presets[t.dataset.preset].size })
+  render()
+})
+
+// ---- Shapes: every shape is one outline of outer (convex) and inner (concave) corners ---------
+/** A regular polygon's corners on the unit circle, pointing up, even ones flat on their base. */
+const polygonCorners = (sides) => {
+  const turn = sides % 2 === 0 ? Math.PI / sides : 0
+  return Array.from({ length: sides }, (_, i) => {
+    const a = Math.PI / 2 + turn + ((2 * Math.PI) / sides) * i
+    return [Math.cos(a), -Math.sin(a)]
+  })
+}
+/** The width and height of that polygon's box. */
+const polygonBox = (sides) => {
+  const corners = polygonCorners(sides), xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1])
+  return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]
+}
+/**
+ * The shape's corners in screen pixels, centred on the origin, each outer (convex) or inner
+ * (concave). `px` is screen pixels per unit: 1 for screen pixels, the zoom for art pixels.
+ */
+function outline(s, px) {
+  const corners = []
+  if (s.shape === 'cross') {
+    const step = (2 * Math.PI) / s.arms, half = (s.thickness * px) / 2, end = (s.length * px) / 2
+    for (let k = 0; k < s.arms; k++) {
+      const a = -Math.PI / 2 + k * step, dir = [Math.cos(a), Math.sin(a)], perp = [-dir[1], dir[0]]
+      corners.push({ x: dir[0] * end - perp[0] * half, y: dir[1] * end - perp[1] * half, inner: false })
+      corners.push({ x: dir[0] * end + perp[0] * half, y: dir[1] * end + perp[1] * half, inner: false })
+      const b = a + step / 2, reach = half / Math.sin(step / 2)
+      corners.push({ x: Math.cos(b) * reach, y: Math.sin(b) * reach, inner: true })
+    }
+    return corners
+  }
+  if (s.shape === 'star') {
+    const outer = s.outerRadius * px, inner = Math.min(s.innerRadius, s.outerRadius) * px
+    for (let i = 0; i < s.points * 2; i++) {
+      const a = -Math.PI / 2 + (Math.PI / s.points) * i, r = i % 2 ? inner : outer
+      corners.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, inner: i % 2 === 1 })
+    }
+    return corners
+  }
+  // A regular polygon, flat on its base, centred on its own centre so it turns in place. Size scales
+  // it evenly until the longer side of its unrotated box reaches the size, so its sides stay equal
+  // and a square fills its pixel; only a split width and height stretch it.
+  const [boxW, boxH] = polygonBox(s.sides)
+  const even = (s.size * px) / Math.max(boxW, boxH)
+  const sx = s.split ? (s.width * px) / boxW : even, sy = s.split ? (s.height * px) / boxH : even
+  for (const [x, y] of polygonCorners(s.sides)) corners.push({ x: x * sx, y: y * sy, inner: false })
+  return corners
+}
+/** Round each corner by its radius in pixels, or as far as it can before the arcs meet. */
+function shapePath(s, px) {
+  const pts = outline(s, px)
+  const n = pts.length, p = new Path2D()
+  const mid = (a, b) => [(a.x + b.x) / 2, (a.y + b.y) / 2]
+  p.moveTo(...mid(pts[n - 1], pts[0]))
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n], c = pts[i], next = pts[(i + 1) % n]
+    const u = [prev.x - c.x, prev.y - c.y], v = [next.x - c.x, next.y - c.y]
+    const lu = Math.hypot(...u), lv = Math.hypot(...v)
+    const angle = Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (lu * lv))))
+    const most = angle > Math.PI - 1e-3 ? 0 : (Math.min(lu, lv) / 2) * Math.tan(angle / 2)
+    p.arcTo(c.x, c.y, ...mid(c, next), Math.min(most, (c.inner ? s.innerRounding : s.outerRounding) * px))
+  }
+  p.closePath()
+  return p
+}
+/**
+ * Draw one marker on the pixel centred at (cx, cy). The shape's centroid sits on the pixel's
+ * centre and it rotates about that point; the offset then moves it along its own axes.
+ */
+function drawMarker(ctx, s, cx, cy, cell, colour) {
+  const px = s.unit === 'art' ? cell : 1
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.rotate((s.rotation * Math.PI) / 180)
+  ctx.translate(s.offsetX * px, s.offsetY * px)
+  if (s.shape === 'sprite') { drawSprite(ctx, s, px, cell, colour); ctx.restore(); return }
+  const path = shapePath(s, px)
+  // Drawn under the fill and twice as wide, so the outline shows its thickness outside the shape.
+  if (s.outline) { ctx.lineWidth = s.outlineThickness * (s.outlineUnit === 'art' ? cell : 1) * 2; ctx.strokeStyle = '#000'; ctx.lineJoin = 'round'; ctx.stroke(path) }
+  ctx.globalAlpha = s.opacity
+  ctx.fillStyle = colour
+  ctx.fill(path)
+  ctx.restore()
+}
+
+// ---- Sprites: a chosen PNG or SVG in greyscale averaging 50% grey, tinted like any marker -----
+/** Loaded sprites by id: the greyscale canvas, its file name, and the tints made from it. */
+const SPRITES = new Map()
+/** The longest side a sprite is kept at: SVGs rasterise to it, larger PNGs shrink to it. */
+const SPRITE_SIZE = 128
+let spriteCount = 0
+
+/**
+ * Greyscale by luma, then bent so the opaque pixels average 50% grey: a gamma keeps black and
+ * white where they are, and a shift covers what a gamma can't move, like an all-white image.
+ */
+function toMidGrey(data) {
+  const n = data.length / 4, grey = new Float64Array(n), weight = new Float64Array(n)
+  let total = 0
+  for (let i = 0; i < n; i++) {
+    weight[i] = data[i * 4 + 3] / 255
+    total += weight[i]
+    grey[i] = (0.2126 * data[i * 4] + 0.7152 * data[i * 4 + 1] + 0.0722 * data[i * 4 + 2]) / 255
+  }
+  if (total === 0) return
+  const mean = (f) => { let sum = 0; for (let i = 0; i < n; i++) sum += f(grey[i]) * weight[i]; return sum / total }
+  // The average falls as the gamma grows; halve the range until it sits on 50%.
+  let lo = -6, hi = 6
+  for (let step = 0; step < 40; step++) { const mid = (lo + hi) / 2; if (mean((g) => g ** 2 ** mid) > 0.5) lo = mid; else hi = mid }
+  const gamma = 2 ** ((lo + hi) / 2)
+  for (let i = 0; i < n; i++) grey[i] **= gamma
+  const shift = 0.5 - mean((g) => g)
+  for (let i = 0; i < n; i++) data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = Math.round(Math.min(1, Math.max(0, grey[i] + shift)) * 255)
+}
+
+function addSprite(id, name, source, width, height) {
+  const canvas = document.createElement('canvas')
+  canvas.width = width; canvas.height = height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  ctx.drawImage(source, 0, 0, width, height)
+  const image = ctx.getImageData(0, 0, width, height)
+  toMidGrey(image.data)
+  ctx.putImageData(image, 0, 0)
+  SPRITES.set(id, { name, canvas, tints: new Map(), black: null })
+}
+
+async function loadSprite(k, file) {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    const w = img.naturalWidth || SPRITE_SIZE, h = img.naturalHeight || SPRITE_SIZE, long = Math.max(w, h)
+    // An SVG has no pixels of its own, so it rasterises at full size; a small PNG keeps its pixels.
+    const scale = file.type === 'image/svg+xml' ? SPRITE_SIZE / long : Math.min(1, SPRITE_SIZE / long)
+    const id = `file-${++spriteCount}`
+    addSprite(id, file.name, img, Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)))
+    styles[k].sprite = id
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/** The sprite in one colour. Hard light keeps 50% grey at the colour, darkening below and lightening above. */
+function tinted(sprite, colour) {
+  const cached = sprite.tints.get(colour)
+  if (cached !== undefined) return cached
+  const tint = document.createElement('canvas')
+  tint.width = sprite.canvas.width; tint.height = sprite.canvas.height
+  const ctx = tint.getContext('2d')
+  ctx.fillStyle = colour; ctx.fillRect(0, 0, tint.width, tint.height)
+  ctx.globalCompositeOperation = 'hard-light'; ctx.drawImage(sprite.canvas, 0, 0)
+  ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(sprite.canvas, 0, 0)
+  sprite.tints.set(colour, tint)
+  return tint
+}
+/** The sprite's shape in black, for its contrast outline. */
+function silhouette(sprite) {
+  if (sprite.black !== null) return sprite.black
+  const black = document.createElement('canvas')
+  black.width = sprite.canvas.width; black.height = sprite.canvas.height
+  const ctx = black.getContext('2d')
+  ctx.fillRect(0, 0, black.width, black.height)
+  ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(sprite.canvas, 0, 0)
+  return (sprite.black = black)
+}
+/** Draw a sprite marker at the origin, its longest side at the marker's size. */
+function drawSprite(ctx, s, px, cell, colour) {
+  const sprite = SPRITES.get(s.sprite)
+  if (sprite === undefined) return
+  const { canvas } = sprite, long = Math.max(canvas.width, canvas.height)
+  const w = (s.size * px * canvas.width) / long, h = (s.size * px * canvas.height) / long
+  // Pixel art scales up crisp; anything drawn smaller than its source smooths.
+  ctx.imageSmoothingEnabled = w < canvas.width
+  if (s.outline) {
+    const r = s.outlineThickness * (s.outlineUnit === 'art' ? cell : 1), black = silhouette(sprite)
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * 2 * Math.PI; ctx.drawImage(black, Math.cos(a) * r - w / 2, Math.sin(a) * r - h / 2, w, h) }
+  }
+  ctx.globalAlpha = s.opacity
+  ctx.drawImage(tinted(sprite, colour), -w / 2, -h / 2, w, h)
+}
+
+/** The sprite every marker starts with: an original four-point sparkle, shaded so its greyscale has depth. */
+{
+  const sample = document.createElement('canvas')
+  sample.width = sample.height = 64
+  const ctx = sample.getContext('2d')
+  ctx.scale(4, 4)
+  ctx.fillStyle = '#f6c945'; ctx.fill(new Path2D('M8 0L10 6L16 8L10 10L8 16L6 10L0 8L6 6Z'))
+  ctx.fillStyle = '#9a6b12'; ctx.fill(new Path2D('M8 0L10 6L8 8ZM16 8L10 10L8 8ZM8 16L6 10L8 8ZM0 8L6 6L8 8Z'))
+  addSprite('sample', 'Sparkle', sample, 64, 64)
+}
+
+// ---- Previews: each kind of marker on a patch of canvas where it shows up ---------------------
+/** A small section of Mia's own artwork, Floyd–Steinberg dithered to the Wplace palette. */
+const ART = [["#e8d45f","#87ff5e","#e8d45f","#84c573","#84c573","#fffabc","#d2d2d2","#84c573","#f9dd3b","#fffabc","#b3b9d1","#4a6b3a","#000000","#000000","#000000","#333941"],["#87ff5e","#e8d45f","#84c573","#84c573","#f9dd3b","#ffffff","#bbfaf2","#60f7f2","#fffabc","#bbfaf2","#5a944a","#4a6b3a","#333941","#333941","#3c3c3c","#3c3c3c"],["#e8d45f","#87ff5e","#c5ad31","#84c573","#fffabc","#ffffff","#bbfaf2","#bbfaf2","#d2d2d2","#fffabc","#4a6b3a","#3c3c3c","#4a6b3a","#4a6b3a","#4a6b3a","#4a6b3a"],["#e8d45f","#84c573","#84c573","#fffabc","#ffffff","#bbfaf2","#bbfaf2","#bbfaf2","#bbfaf2","#84c573","#5a944a","#3c3c3c","#5a944a","#4a6b3a","#3c3c3c","#4a6b3a"],["#84c573","#84c573","#e8d45f","#fffabc","#ffffff","#b3b9d1","#60f7f2","#ffffff","#60f7f2","#4a6b3a","#5a944a","#4a6b3a","#5a944a","#4a6b3a","#4a6b3a","#684634"],["#84c573","#c5ad31","#fffabc","#ffffff","#10aea6","#948c6b","#ffffff","#ffffff","#84c573","#4a6b3a","#5a944a","#4a6b3a","#5a944a","#4a6b3a","#3c3c3c","#4a6b3a"],["#5a944a","#e8d45f","#ffffff","#d2d2d2","#4a6b3a","#10aea6","#ffffff","#ffffff","#4a6b3a","#4a6b3a","#5a944a","#0eb968","#4a6b3a","#5a944a","#4a6b3a","#4a6b3a"],["#84c573","#ffffff","#bbfaf2","#0c816e","#684634","#d2d2d2","#ffffff","#ffffff","#4a6b3a","#3c3c3c","#0eb968","#84c573","#5a944a","#0eb968","#3c3c3c","#684634"]]
+const W = ART[0].length, H = ART.length
+const TEMPLATE = ART.flatMap((row, y) => row.map((c, x) => [x, y, c]))
+/** The colour selected in Wplace for the target scene, and the one being drafted for overflow. */
+const SELECTED = '#84c573', DRAFTING = '#4a6b3a'
+const key = ([x, y]) => `${x},${y}`
+const among = (cells) => { const keys = new Set(cells.map(key)); return (p) => keys.has(key(p)) }
+/**
+ * What the canvas holds under each kind, in template coordinates: pixels painted, drafts not yet
+ * placed, template pixels still to paint (which show template markers), and where this kind marks.
+ */
+const SCENES = (() => {
+  const wrong = { '3,2': '#ed1c24', '6,4': '#4093e4', '12,5': '#f6aa09' }
+  // The selected colour's pixels on the right are still to paint.
+  const needsTarget = ([x, , c]) => c === SELECTED && x >= 7
+  // Two drafts fill missing pixels; the rest land on a correct pixel or outside the template.
+  const ofDrafting = TEMPLATE.filter(([, , c]) => c === DRAFTING)
+  const drafted = among(ofDrafting.slice(-2)), waiting = among(ofDrafting.slice(-3, -2))
+  const overflow = [[...ofDrafting[0].slice(0, 2), DRAFTING], [-3, 1, DRAFTING], [-2, 5, DRAFTING], [W + 1, 2, DRAFTING], [W + 2, 6, DRAFTING]]
+  return {
+    template: { painted: TEMPLATE.filter(([x]) => x < 7), todo: TEMPLATE.filter(([x]) => x >= 7), marked: [] },
+    mismatch: { painted: TEMPLATE.map(([x, y, c]) => [x, y, wrong[`${x},${y}`] ?? c]), todo: [], marked: TEMPLATE.filter(([x, y]) => `${x},${y}` in wrong) },
+    target: { painted: TEMPLATE.filter((p) => !needsTarget(p)), todo: TEMPLATE.filter(needsTarget), marked: TEMPLATE.filter(needsTarget) },
+    overflow: { painted: TEMPLATE.filter((p) => !drafted(p) && !waiting(p)), drafts: [...TEMPLATE.filter(drafted), ...overflow], todo: TEMPLATE.filter(waiting), marked: overflow },
+  }
+})()
+
+/** Where each kind's zoomed-in view centres, in template pixels: where its markers are. */
+const FOCUS = { template: [7, 4], mismatch: [4.5, 3.5], target: [9.5, 4], overflow: [14.5, 3] }
+
+function drawAll() {
+  const dpr = window.devicePixelRatio || 1
+  for (const canvas of panel.querySelectorAll('canvas[data-preview]')) {
+    const k = canvas.dataset.preview, s = styles[k], scene = SCENES[k], cell = ZOOM[canvas.dataset.zoom]
+    const w = canvas.clientWidth, h = canvas.clientHeight
+    canvas.width = w * dpr; canvas.height = h * dpr
+    const ctx = canvas.getContext('2d')
+    ctx.scale(dpr, dpr)
+    // Zoomed out shows the whole template; zoomed in centres on this kind's markers.
+    const [fx, fy] = canvas.dataset.zoom === 'out' ? [W / 2, H / 2] : FOCUS[k]
+    const ox = Math.round(w / 2 - fx * cell), oy = Math.round(h / 2 - fy * cell)
+    const left = (x) => ox + x * cell, top = (y) => oy + y * cell
+    ctx.fillStyle = '#e8edf5'; ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = 'rgba(27, 42, 68, 0.07)'; ctx.lineWidth = 1; ctx.beginPath()
+    for (let x = ((ox % cell) + cell) % cell; x < w; x += cell) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, h) }
+    for (let y = ((oy % cell) + cell) % cell; y < h; y += cell) { ctx.moveTo(0, y + 0.5); ctx.lineTo(w, y + 0.5) }
+    ctx.stroke()
+    for (const [x, y, c] of [...scene.painted, ...(scene.drafts ?? [])]) { ctx.fillStyle = c; ctx.fillRect(left(x), top(y), cell, cell) }
+    // A template marker stays inside its own pixel.
+    for (const [x, y, c] of scene.todo) {
+      ctx.save(); ctx.beginPath(); ctx.rect(left(x), top(y), cell, cell); ctx.clip()
+      drawMarker(ctx, styles.template, left(x) + cell / 2, top(y) + cell / 2, cell, c)
+      ctx.restore()
+    }
+    if (k !== 'template' && s.on) for (const [x, y] of scene.marked) drawMarker(ctx, s, left(x) + cell / 2, top(y) + cell / 2, cell, s.colour)
+  }
+  // The chosen sprite as it was processed: greyscale, averaging 50% grey.
+  for (const thumb of panel.querySelectorAll('canvas[data-thumb]')) {
+    const sprite = SPRITES.get(styles[thumb.dataset.thumb].sprite), size = thumb.clientWidth * dpr
+    thumb.width = thumb.height = size
+    if (sprite === undefined) continue
+    const ctx = thumb.getContext('2d'), { canvas } = sprite, scale = size / Math.max(canvas.width, canvas.height)
+    ctx.imageSmoothingEnabled = scale < 1
+    ctx.drawImage(canvas, (size - canvas.width * scale) / 2, (size - canvas.height * scale) / 2, canvas.width * scale, canvas.height * scale)
+  }
+}
+window.addEventListener('resize', drawAll)
+render()
+</script>
+</body>
+</html>
