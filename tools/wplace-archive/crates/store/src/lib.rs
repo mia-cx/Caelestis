@@ -10,14 +10,14 @@
 //! left by a crash, and compacts it to one line per tile with a temp file + rename.
 
 use std::collections::HashMap;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
-use tokio::sync::Mutex;
 use wpa_contracts::{ETag, TileId, TileStore};
 
 const OBJECTS_DIR: &str = "objects";
@@ -40,17 +40,19 @@ struct Current {
 
 struct State {
     pointers: HashMap<TileId, Current>,
-    journal: tokio::fs::File,
+    journal: File,
 }
 
 /// A deduplicating blob store for tile bytes. Implements [`TileStore`].
 ///
-/// `put`s are serialized behind one lock, so the object write and its journal line land
-/// in order and a pointer never names a missing object.
+/// Objects are immutable, so `put`s write them concurrently; only the journal append and
+/// pointer update share a lock. An object is on disk before any journal line names it.
 pub struct BlobStore {
     root: PathBuf,
     state: Mutex<State>,
     objects: AtomicUsize,
+    /// Numbers each object write's temp file, so concurrent writers never share one.
+    writes: AtomicUsize,
 }
 
 impl BlobStore {
@@ -77,11 +79,9 @@ impl BlobStore {
 
         Ok(Self {
             root: root.to_owned(),
-            state: Mutex::new(State {
-                pointers,
-                journal: tokio::fs::File::from_std(journal),
-            }),
+            state: Mutex::new(State { pointers, journal }),
             objects: AtomicUsize::new(count_objects(&objects_dir)?),
+            writes: AtomicUsize::new(0),
         })
     }
 
@@ -101,7 +101,7 @@ impl BlobStore {
 
 impl TileStore for BlobStore {
     async fn etag_of(&self, tile: TileId) -> anyhow::Result<Option<ETag>> {
-        let state = self.state.lock().await;
+        let state = self.state.lock().expect("store state poisoned");
         Ok(state
             .pointers
             .get(&tile)
@@ -110,17 +110,11 @@ impl TileStore for BlobStore {
 
     async fn put(&self, tile: TileId, bytes: &[u8], etag: ETag) -> anyhow::Result<()> {
         let hash = blake3::hash(bytes);
-        let mut state = self.state.lock().await;
-
         let object = self.object_path(&hash);
-        if !tokio::fs::try_exists(&object).await? {
-            let shard = object
-                .parent()
-                .expect("object paths sit inside a shard directory");
-            tokio::fs::create_dir_all(shard).await?;
-            let temp = object.with_extension(TEMP_EXTENSION);
-            tokio::fs::write(&temp, bytes).await?;
-            tokio::fs::rename(&temp, &object).await?;
+        let write = self.writes.fetch_add(1, Ordering::Relaxed);
+        let temp = object.with_extension(format!("{write}.{TEMP_EXTENSION}"));
+        let body = bytes.to_vec();
+        if tokio::task::spawn_blocking(move || write_object(&object, &temp, &body)).await?? {
             self.objects.fetch_add(1, Ordering::Relaxed);
         }
 
@@ -130,12 +124,33 @@ impl TileStore for BlobStore {
             etag: etag.0.clone(),
         })?;
         line.push(b'\n');
-        state.journal.write_all(&line).await?;
-        state.journal.flush().await?;
-
+        // One unbuffered append per line: a crash can tear only the final line.
+        let mut state = self.state.lock().expect("store state poisoned");
+        state.journal.write_all(&line)?;
         state.pointers.insert(tile, Current { hash, etag });
         Ok(())
     }
+}
+
+/// Write `bytes` as `object` unless it already exists, staging it at `temp`.
+/// Returns whether this call created the object.
+fn write_object(object: &Path, temp: &Path, bytes: &[u8]) -> io::Result<bool> {
+    if object.exists() {
+        return Ok(false);
+    }
+    fs::create_dir_all(object.parent().expect("object paths sit inside a shard directory"))?;
+    fs::write(temp, bytes)?;
+    // Unlike a rename, a hard link refuses to replace an object another writer just published.
+    let created = match fs::hard_link(temp, object) {
+        Ok(()) => true,
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => false,
+        Err(err) => {
+            let _ = fs::remove_file(temp);
+            return Err(err);
+        }
+    };
+    fs::remove_file(temp)?;
+    Ok(created)
 }
 
 /// Rebuild the pointer map from journal text. A final line without its newline is a
@@ -235,6 +250,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(store.object_count(), 2);
+    }
+
+    /// Concurrent puts of one body race to publish the same object: all succeed, one object
+    /// lands, and no staging file is left behind.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_identical_puts_publish_one_object() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(BlobStore::open(dir.path()).unwrap());
+
+        let puts: Vec<_> = (0..64)
+            .map(|x| {
+                let store = store.clone();
+                tokio::spawn(async move { store.put(TileId::new(x, 0), b"same", etag("1")).await })
+            })
+            .collect();
+        for put in puts {
+            put.await.unwrap().unwrap();
+        }
+
+        assert_eq!(store.object_count(), 1);
+        let shards: Vec<_> = fs::read_dir(dir.path().join(OBJECTS_DIR)).unwrap().collect();
+        assert_eq!(shards.len(), 1);
+        let files = fs::read_dir(shards[0].as_ref().unwrap().path()).unwrap().count();
+        assert_eq!(files, 1, "only the object itself, no temp files");
     }
 
     #[tokio::test]
