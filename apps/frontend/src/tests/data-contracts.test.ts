@@ -276,6 +276,29 @@ describe('observed progress and archive precedence', () => {
     ).toEqual([[10], [30]])
   })
 
+  it('keeps each imported sample’s own artwork version and total, so a size change is not painting', () => {
+    const basis = {
+      templateId: template().id,
+      versionId: 'larger',
+      name: 'Artwork',
+      season: 1,
+      bbox: { minX: 0, minY: 0, maxX: 2, maxY: 1 },
+      total: 2,
+      chunks: [],
+    }
+    // Two identical daily captures, scored before and after the artwork grew by a pixel.
+    const samples = [
+      { ...archive(0, 1), mismatched: 0, total: 1, revision: 'smaller' },
+      { ...archive(86400, 2), mismatched: 0, total: 2, revision: 'larger' },
+    ]
+    const values = combineArchiveSamples([{ source: 'eralyon', basis, samples, frames: [] }])
+    expect(values.map(({ correct, total }) => ({ correct, total }))).toEqual([
+      { correct: 1, total: 1 },
+      { correct: 2, total: 2 },
+    ])
+    expect([...archiveContributionDays(values, 4 * 86400)]).toEqual([])
+  })
+
   it('credits daily archive gains to their capture date and skips missing capture days', () => {
     const captures = [archive(0, 5), archive(86400, 3), archive(3 * 86400, 9)]
     expect([...archiveContributionDays(captures, 4 * 86400)]).toEqual([[86400, 0]])

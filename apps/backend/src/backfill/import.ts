@@ -434,33 +434,53 @@ export class TemplateBackfill implements BackfillImporter {
     return summary
   }
 
+  /**
+   * Imported history read through `versionId`, which may be newer than the artwork it scored.
+   *
+   * Every import scored against this version or an earlier one contributes, and at each snapshot
+   * the newest import holding it wins. A new version so keeps the archive scored against the
+   * artwork it replaced, as native history keeps its earlier counts, and an import that stopped
+   * partway (just started, cancelled, or a first one between a tile's frame and its snapshot's
+   * sample) only replaces the snapshots it reached. Each import drops what its own version's native
+   * history covers. The basis is the newest import that contributed, or the newest at all.
+   * Version IDs are UUIDv7 and storage lists keys in byte order, so imports arrive oldest first.
+   */
   async history(versionId: string, tile?: TileCoord): Promise<ArchiveHistory> {
-    const basis = (await this.storage.get<BackfillBasis>(`basis:${versionId}`)) ?? null
-    if (basis === null) return { source: 'eralyon', basis: null, samples: [], frames: [] }
-    const firstLive = await this.sql.readFirstTemplateObservation(versionId)
-    const samples =
-      tile === undefined
-        ? [
-            ...(
-              await this.storage.list<ArchiveProgressSample>({ prefix: `sample:${versionId}:` })
-            ).values(),
-          ]
-        : []
-    const frames =
-      tile === undefined
-        ? []
-        : [
-            ...(
-              await this.storage.list<Observation>({ prefix: tilePrefix(versionId, tile) })
-            ).values(),
-          ].map(({ at, snapshotId, hash }) => ({ at, snapshotId, hash }))
-    const beforeLive = ({ at }: { at: number }) => firstLive === null || at < firstLive
-    return {
-      source: 'eralyon',
-      basis,
-      samples: samples.filter(beforeLive),
-      frames: frames.filter(beforeLive),
+    const through = `basis:${versionId}`
+    const bases = [...(await this.storage.list<BackfillBasis>({ prefix: 'basis:' })).entries()]
+      .filter(([key]) => key <= through)
+      .map(([, basis]) => basis)
+    let basis = bases.at(-1) ?? null
+    const samples = new Map<number, ArchiveProgressSample>()
+    const frames = new Map<number, ArchiveTileFrame>()
+    for (const candidate of bases) {
+      const firstLive = await this.sql.readFirstTemplateObservation(candidate.versionId)
+      const beforeLive = (at: number) => firstLive === null || at < firstLive
+      let contributed = false
+      if (tile === undefined) {
+        const prefix = `sample:${candidate.versionId}:`
+        for (const sample of (await this.storage.list<ArchiveProgressSample>({ prefix })).values())
+          if (beforeLive(sample.at)) {
+            // Merged samples can span artwork versions, so each names the one it was scored against.
+            samples.set(sample.snapshotId, { ...sample, revision: candidate.versionId })
+            contributed = true
+          }
+      } else {
+        const prefix = tilePrefix(candidate.versionId, tile)
+        for (const { at, snapshotId, hash } of (
+          await this.storage.list<Observation>({ prefix })
+        ).values())
+          if (beforeLive(at)) {
+            frames.set(snapshotId, { at, snapshotId, hash })
+            contributed = true
+          }
+      }
+      if (contributed) basis = candidate
     }
+    const bySnapshot = <Entry extends { readonly snapshotId: number }>(
+      entries: Map<number, Entry>,
+    ): Entry[] => [...entries.values()].sort((left, right) => left.snapshotId - right.snapshotId)
+    return { source: 'eralyon', basis, samples: bySnapshot(samples), frames: bySnapshot(frames) }
   }
 
   /**
