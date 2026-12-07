@@ -62,6 +62,9 @@ const BY_STYLE = {
 const styleOf = (root: HTMLElement): CaelestisStyle =>
   root.hasAttribute('data-game-ui') && !root.hasAttribute('data-standard-ui') ? 'pixel' : 'classic'
 
+/** The space Wplace keeps between its controls: 8px in its pixel UI, 12px in the classic one. */
+export const wplaceUiGap = (): number => (styleOf(document.documentElement) === 'pixel' ? 8 : 12)
+
 const painted = new Set<WeakRef<HTMLElement>>()
 const observed = new WeakSet<Document>()
 let iconStyle: CaelestisStyle | undefined

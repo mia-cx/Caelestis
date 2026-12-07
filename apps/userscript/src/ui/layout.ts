@@ -1,0 +1,705 @@
+import {
+  applyLayoutChanges,
+  awayFromDock,
+  DOCKS,
+  type DockId,
+  type DropTarget,
+  dockOfItem,
+  dropTarget,
+  type Extent,
+  ITEM_SIZE_PX,
+  type ItemSize,
+  LAYOUT_DOCUMENT_VERSION,
+  type LayoutDocument,
+  type LayoutRect,
+  layoutChanges,
+  layoutGeometry,
+  OVERFLOW_BUTTON,
+  parseLayoutDocument,
+  placeItem,
+  resizeItem,
+  type Stage,
+  type StageGeometry,
+  type StageLayout,
+  untouchedItems,
+  uuidV7,
+} from '@caelestis/shared'
+import type {
+  CaelestisElement,
+  EditLayoutIntent,
+  EditLayoutModel,
+  EditLayoutSide,
+} from '@caelestis/ui/elements'
+import { log } from '../debug.js'
+import { errorText } from '../error-text.js'
+import { onStoredValueChange, storedValue, storeValue } from '../stored-values.js'
+import { isWplaceMutation } from '../wplace-dom.js'
+import { isPaintOpen } from '../wplace-paint.js'
+import { positionChargeForecast } from './charge-forecast.js'
+import { DEFAULT_LAYOUT, LAYOUT_ITEMS, type LayoutItem, layoutItem } from './layout-items.js'
+import { EDGE, EDITOR_LAYER } from './metrics.js'
+import { showAmbientToast } from './notification-host.js'
+import { positionRail } from './rail.js'
+import { applyWplaceTheme, wplaceUiGap } from './theme.js'
+
+/**
+ * The active layout on Wplace's map stage, and edit layout, which changes it.
+ *
+ * Items are moved, sized and hidden with stylesheet rules only, matched by selector because
+ * Wplace re-creates its controls at will. Nothing here reparents, clicks or dispatches events to a
+ * Wplace node: Svelte removes nodes by range, and Pawtect watches input. The rules sit in a cascade
+ * layer declared before Wplace's stylesheets, where `!important` outranks Tailwind's own layered
+ * `!important` rules such as `[hidden]`.
+ *
+ * An item still at its default spot and size gets no rule at all, so the default layout leaves
+ * Wplace exactly as Wplace draws it; the geometry reads such an item's real rect instead.
+ */
+
+type EditLayoutHost = CaelestisElement<'caelestis-edit-layout'>
+
+const HOST_ID = 'caelestis-edit-layout'
+const RULES_ID = 'caelestis-layout-rules'
+/** On `<html>` while edit layout is open, which dims the map. */
+const EDITING = 'data-caelestis-edit-layout'
+/** The active layout's id, per device: it never moves between builds. */
+const ACTIVE_KEY = 'caelestis.local.active-layout'
+/** One key per layout, so later layouts can sync one by one. */
+const LAYOUT_KEY_PREFIX = 'caelestis.layout.'
+const MAP_STAGE = 'map'
+const LAYOUT_NAME = 'My layout'
+/** How far a dock's zone shows past its items in edit layout. */
+const ZONE_MARGIN = 4
+
+// ---- The saved layout -------------------------------------------------------------------------
+
+let activeId: string | null = null
+
+/** The saved layout, or the default when there is none or it can't be read. */
+const loadLayout = (): StageLayout => {
+  try {
+    activeId = storedValue(ACTIVE_KEY)
+    const text = activeId === null ? null : storedValue(`${LAYOUT_KEY_PREFIX}${activeId}`)
+    const saved = text === null ? null : parseLayoutDocument(JSON.parse(text))
+    if (saved !== null)
+      return applyLayoutChanges(DEFAULT_LAYOUT, saved.stages[MAP_STAGE] ?? {}, (id) =>
+        layoutItem.has(id),
+      )
+  } catch (error) {
+    log(`saved layout unreadable, using the default: ${errorText(error)}`)
+  }
+  return DEFAULT_LAYOUT
+}
+
+const saveLayout = (layout: StageLayout): void => {
+  activeId ??= uuidV7()
+  const saved: LayoutDocument = {
+    version: LAYOUT_DOCUMENT_VERSION,
+    name: LAYOUT_NAME,
+    stages: { [MAP_STAGE]: layoutChanges(layout, DEFAULT_LAYOUT) },
+  }
+  try {
+    storeValue(`${LAYOUT_KEY_PREFIX}${activeId}`, JSON.stringify(saved))
+    storeValue(ACTIVE_KEY, activeId)
+  } catch (error) {
+    log(`layout not saved: ${errorText(error)}`)
+    showAmbientToast('Could not save the layout.', 'error')
+  }
+}
+
+// ---- State ------------------------------------------------------------------------------------
+
+let saved: StageLayout = DEFAULT_LAYOUT
+/** The working copy while edit layout is open; null outside it. */
+let draft: StageLayout | null = null
+/** The item the pointer carries, where its corner sits from the pointer, and where it would land. */
+let drag: {
+  readonly id: string
+  readonly offset: { readonly x: number; readonly y: number }
+  readonly at: { readonly x: number; readonly y: number }
+  readonly target: DropTarget | null
+} | null = null
+let selected: string | null = null
+/** The dock whose overflow menu is open. */
+let openDock: DockId | null = null
+let geometry: StageGeometry | null = null
+let host: EditLayoutHost | null = null
+let rulesStyle: HTMLStyleElement | null = null
+/** Body children made inert while editing, so Wplace and Caelestis take no pointer or focus. */
+let inerted: Element[] = []
+
+const current = (): StageLayout => draft ?? saved
+
+/** Whether edit layout is open, so other keyboard handlers stand aside. */
+export const isEditingLayout = (): boolean => draft !== null
+
+// ---- Reading the page -------------------------------------------------------------------------
+
+const element = (item: LayoutItem): HTMLElement | null =>
+  document.querySelector<HTMLElement>(item.box)
+
+/** On the page as its owner shows it right now. The layout's own `display: none` doesn't count. */
+const shownByOwner = (el: HTMLElement | null): boolean =>
+  el !== null &&
+  !el.hidden &&
+  el.style.visibility !== 'hidden' &&
+  el.parentElement?.checkVisibility() === true
+
+let onPage = new Set<string>()
+/** Each item's size before the layout scales it, read off the page. */
+const natural = new Map<string, Extent>()
+/** The zoom each item's rule applies now. */
+const zooms = new Map<string, number>()
+/** Where each item's containing block starts: a transformed Wplace dock moves `position: fixed`. */
+const origins = new Map<string, { x: number; y: number }>()
+/** Items with a rule of ours now; the rest sit where their owner draws them. */
+let ruled = new Set<string>()
+
+/** Reads each item's natural size; true when one changed. */
+const measure = (): boolean => {
+  let changed = false
+  for (const item of LAYOUT_ITEMS) {
+    const rect = element(item)?.getBoundingClientRect()
+    if (rect === undefined || rect.width === 0 || rect.height === 0) continue
+    const zoom = zooms.get(item.id) ?? 1
+    const size = { w: Math.round(rect.width / zoom), h: Math.round(rect.height / zoom) }
+    const old = natural.get(item.id)
+    if (old?.w === size.w && old.h === size.h) continue
+    natural.set(item.id, size)
+    changed = true
+  }
+  return changed
+}
+
+/** A control scales to the button height of its size; a widget scales from its own size. */
+const zoomFor = (item: LayoutItem, size: ItemSize): number => {
+  if (size === item.size) return 1
+  if (item.kind === 'widget') return ITEM_SIZE_PX[size] / ITEM_SIZE_PX[item.size]
+  return ITEM_SIZE_PX[size] / (natural.get(item.id)?.h ?? ITEM_SIZE_PX[item.size])
+}
+
+const sizeOf = (layout: StageLayout, item: LayoutItem): ItemSize =>
+  layout.sizes[item.id] ?? item.size
+
+const dims: Stage['measure'] = (id, layout) => {
+  const item = layoutItem.get(id)
+  if (item === undefined || !onPage.has(id)) return null
+  const base = natural.get(id) ?? { w: ITEM_SIZE_PX[item.size], h: ITEM_SIZE_PX[item.size] }
+  const zoom = zoomFor(item, sizeOf(layout, item))
+  return { w: base.w * zoom, h: base.h * zoom }
+}
+
+/** Where the owner draws an item: readable only while it has no rule and isn't being dragged. */
+const drawn = (id: string): LayoutRect | null => {
+  const item = layoutItem.get(id)
+  if (item === undefined || ruled.has(id) || drag?.id === id) return null
+  const rect = element(item)?.getBoundingClientRect()
+  return rect === undefined ? null : { x: rect.x, y: rect.y, w: rect.width, h: rect.height }
+}
+
+const stage = (): Stage => ({
+  width: document.documentElement.clientWidth,
+  height: document.documentElement.clientHeight,
+  edge: EDGE,
+  gap: wplaceUiGap(),
+  measure: dims,
+  owners: { defaults: DEFAULT_LAYOUT, drawn },
+})
+
+const containingBlockOrigin = (el: HTMLElement): { x: number; y: number } => {
+  for (let node = el.parentElement; node !== null; node = node.parentElement) {
+    const style = getComputedStyle(node)
+    const contains =
+      style.transform !== 'none' ||
+      style.translate !== 'none' ||
+      style.scale !== 'none' ||
+      style.rotate !== 'none' ||
+      style.perspective !== 'none' ||
+      style.filter !== 'none' ||
+      style.backdropFilter !== 'none' ||
+      /paint|layout|strict|content/.test(style.contain) ||
+      /transform|perspective|filter/.test(style.willChange) ||
+      style.containerType !== 'normal'
+    if (!contains) continue
+    const rect = node.getBoundingClientRect()
+    return { x: rect.left + node.clientLeft, y: rect.top + node.clientTop }
+  }
+  return { x: 0, y: 0 }
+}
+
+// ---- Rules ------------------------------------------------------------------------------------
+
+const BASE_RULES = `html[${EDITING}] #map { filter: brightness(0.4) saturate(0.7) !important; }`
+const MOVE = 'var(--caelestis-duration-fast, 250ms) cubic-bezier(0.22, 1, 0.36, 1)'
+
+/** What was last written, so items can drop their rule before the next geometry reads them. */
+let written: {
+  readonly layout: StageLayout
+  readonly rects: ReadonlyMap<string, LayoutRect>
+  readonly untouched: ReadonlySet<string>
+} = { layout: DEFAULT_LAYOUT, rects: new Map(), untouched: new Set() }
+
+/** Rules for every item on the page that isn't `untouched`: placed at its rect, or hidden. */
+const writeRules = (
+  layout: StageLayout,
+  rects: ReadonlyMap<string, LayoutRect>,
+  untouched: ReadonlySet<string>,
+): void => {
+  written = { layout, rects, untouched }
+  const animate = draft !== null && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const out = ['@layer caelestis-layout {', BASE_RULES]
+  const next = new Set<string>()
+  for (const item of LAYOUT_ITEMS) {
+    if (untouched.has(item.id) || !onPage.has(item.id)) {
+      zooms.delete(item.id)
+      continue
+    }
+    next.add(item.id)
+    const rect = rects.get(item.id)
+    if (rect === undefined) {
+      out.push(`${item.box} { display: none !important; }`)
+      continue
+    }
+    const zoom = zoomFor(item, sizeOf(layout, item))
+    zooms.set(item.id, zoom)
+    // `zoom` scales the element's own `left` and `top` too, so they're given unscaled.
+    const own = item.scales === undefined ? zoom : 1
+    const origin = origins.get(item.id) ?? { x: 0, y: 0 }
+    const transition = !animate
+      ? ''
+      : drag?.id === item.id
+        ? 'transition: none !important;'
+        : `transition: left ${MOVE}, top ${MOVE} !important;`
+    out.push(`${item.box} {
+  position: fixed !important; left: ${(rect.x - origin.x) / own}px !important;
+  top: ${(rect.y - origin.y) / own}px !important; right: auto !important; bottom: auto !important;
+  margin: 0 !important; ${own === 1 ? '' : `zoom: ${zoom} !important;`} ${transition}
+}`)
+    if (item.scales !== undefined && zoom !== 1)
+      out.push(`${item.box} > ${item.scales} { zoom: ${zoom} !important; }`)
+  }
+  out.push('}')
+  ruled = next
+  const text = out.join('\n')
+  if (rulesStyle === null || rulesStyle.textContent === text) return
+  rulesStyle.textContent = text
+  // Our own items' owners place them against Wplace's controls, which the rules just moved.
+  positionRail()
+  positionChargeForecast()
+}
+
+/** Reads each ruled item's containing block; true when one moved, so the rules need rewriting. */
+const updateOrigins = (): boolean => {
+  let moved = false
+  for (const item of LAYOUT_ITEMS) {
+    const el = element(item)
+    if (el === null || !ruled.has(item.id)) continue
+    const origin = containingBlockOrigin(el)
+    const old = origins.get(item.id)
+    if (old?.x === origin.x && old.y === origin.y) continue
+    origins.set(item.id, origin)
+    moved = true
+  }
+  return moved
+}
+
+// ---- Rendering --------------------------------------------------------------------------------
+
+/** Outside edit layout, an open overflow menu lines its real controls up away from its dock. */
+const lineUpOverflow = (
+  dock: DockId,
+  layout: StageLayout,
+  placed: StageGeometry,
+  rects: Map<string, LayoutRect>,
+  { width, height, edge, gap }: Stage,
+): void => {
+  const at = placed.docks[dock].overflowAt
+  if (at === null) return
+  const side = awayFromDock(dock)
+  let cursor = 0
+  for (const id of placed.docks[dock].overflow) {
+    const size = dims(id, layout)
+    if (size === null) continue
+    const { w, h } = size
+    const x =
+      side === 'left'
+        ? at.x - gap - cursor - w
+        : side === 'right'
+          ? at.x + at.w + gap + cursor
+          : at.x + at.w / 2 - w / 2
+    const y =
+      side === 'up'
+        ? at.y - gap - cursor - h
+        : side === 'down'
+          ? at.y + at.h + gap + cursor
+          : at.y + at.h / 2 - h / 2
+    rects.set(id, {
+      x: Math.min(Math.max(x, edge), width - edge - w),
+      y: Math.min(Math.max(y, edge), height - edge - h),
+      w,
+      h,
+    })
+    cursor += (side === 'up' || side === 'down' ? h : w) + gap
+  }
+}
+
+const inflate = (rect: LayoutRect, by: number): LayoutRect => ({
+  x: rect.x - by,
+  y: rect.y - by,
+  w: rect.w + 2 * by,
+  h: rect.h + 2 * by,
+})
+
+/** The tapped item's toolbar opens toward the screen's centre, past its whole dock. */
+const toolbarFor = (
+  layout: StageLayout,
+  placed: StageGeometry,
+  rects: ReadonlyMap<string, LayoutRect>,
+): EditLayoutModel['toolbar'] => {
+  const item = selected === null ? undefined : layoutItem.get(selected)
+  const rect = item === undefined ? undefined : rects.get(item.id)
+  if (item === undefined || rect === undefined) return undefined
+  const { width, height } = stage()
+  const across = Math.abs(rect.x + rect.w / 2 - width / 2) / width
+  const along = Math.abs(rect.y + rect.h / 2 - height / 2) / height
+  const side: EditLayoutSide =
+    across > along ? (rect.x < width / 2 ? 'right' : 'left') : rect.y < height / 2 ? 'down' : 'up'
+  const dock = dockOfItem(layout, item.id)
+  const zone = dock === null ? null : placed.docks[dock].zone
+  const anchor =
+    zone === null
+      ? rect
+      : side === 'left' || side === 'right'
+        ? { ...rect, x: zone.x, w: zone.w }
+        : { ...rect, y: zone.y, h: zone.h }
+  return {
+    id: item.id,
+    label: item.label,
+    anchor,
+    side,
+    size: sizeOf(layout, item),
+    sizes: item.sizes,
+    hideable: item.hideable,
+  }
+}
+
+const modelFor = (
+  base: StageLayout,
+  shown: StageLayout,
+  placed: StageGeometry,
+  rects: ReadonlyMap<string, LayoutRect>,
+): EditLayoutModel => {
+  const overflow = DOCKS.flatMap((dock) => {
+    const rect = placed.docks[dock].overflowAt
+    return rect === null ? [] : [{ dock, rect, side: awayFromDock(dock), open: openDock === dock }]
+  })
+  const empty = { editing: false, overflow, items: [], zones: [], hidden: [], trayTarget: false }
+  if (draft === null) return empty
+  const chip = (id: string) => {
+    const item = layoutItem.get(id)
+    return item === undefined ? [] : [{ id, label: item.label }]
+  }
+  const target = drag?.target ?? null
+  const dragged = drag === null ? null : dims(drag.id, shown)
+  const menuAt = openDock === null ? null : placed.docks[openDock].overflowAt
+  const toolbar = drag === null ? toolbarFor(shown, placed, rects) : undefined
+  return {
+    ...empty,
+    editing: true,
+    items: LAYOUT_ITEMS.flatMap((item) => {
+      const rect = rects.get(item.id)
+      return rect === undefined ? [] : [{ id: item.id, label: item.label, owner: item.owner, rect }]
+    }),
+    zones: DOCKS.map((dock) => ({
+      dock,
+      rect: inflate(placed.docks[dock].zone, ZONE_MARGIN),
+      target: target?.kind === 'dock' && target.dock === dock,
+    })),
+    hidden: base.hidden.flatMap(chip),
+    trayTarget: target?.kind === 'hidden',
+    ...(selected === null ? {} : { selected }),
+    ...(drag === null ? {} : { dragging: drag.id }),
+    ...(target?.kind === 'float' && dragged !== null
+      ? { guide: { x: target.x, y: target.y, ...dragged } }
+      : {}),
+    ...(toolbar === undefined ? {} : { toolbar }),
+    ...(openDock === null || menuAt === null
+      ? {}
+      : {
+          overflowMenu: {
+            dock: openDock,
+            anchor: menuAt,
+            side: awayFromDock(openDock),
+            items: placed.docks[openDock].overflow.flatMap(chip),
+          },
+        }),
+  }
+}
+
+/** Reads the page, places every item, writes the rules and redraws the overlay. */
+const render = (): void => {
+  if (host === null) return
+  if (draft !== null && isPaintOpen()) leaveEditLayout(false)
+  onPage = new Set(
+    LAYOUT_ITEMS.filter((item) => shownByOwner(element(item))).map((item) => item.id),
+  )
+  measure()
+  const base = current()
+  let shown = base
+  // While dragging, every other item makes way for the spot the drop would take.
+  if (drag?.target != null) shown = placeItem(base, drag.id, drag.target, stage())
+  // Items back at their default spot drop their rule first, so their owner's placement can be
+  // read. Not mid-drag: the dragged item leaving its row moves the owner's placement under it.
+  if (drag === null) {
+    const back = untouchedItems(shown, DEFAULT_LAYOUT, (id) => onPage.has(id))
+    if ([...back].some((id) => ruled.has(id)))
+      writeRules(written.layout, written.rects, new Set([...written.untouched, ...back]))
+  }
+  const placed = layoutGeometry(shown, stage())
+  geometry = placed
+  const rects = new Map(placed.rects)
+  if (draft === null && openDock !== null) lineUpOverflow(openDock, shown, placed, rects, stage())
+  const untouched = new Set(placed.untouched)
+  if (drag !== null) {
+    const size = dims(drag.id, shown)
+    if (size !== null)
+      rects.set(drag.id, { x: drag.at.x - drag.offset.x, y: drag.at.y - drag.offset.y, ...size })
+    untouched.delete(drag.id)
+  }
+  // Write, then correct for any containing block the write revealed: a dock that collapses once
+  // its controls are fixed, or a transformed one, moves where `left` and `top` count from.
+  writeRules(shown, rects, untouched)
+  if (updateOrigins()) writeRules(shown, rects, untouched)
+  if (measure()) schedule()
+  host.model = modelFor(base, shown, placed, rects)
+}
+
+let scheduled = false
+const schedule = (): void => {
+  if (scheduled) return
+  scheduled = true
+  requestAnimationFrame(() => {
+    scheduled = false
+    render()
+  })
+}
+
+// ---- Edit layout ------------------------------------------------------------------------------
+
+/**
+ * Open edit layout: the rest of the page stops responding, the map dims, and the docks show. The
+ * caller keeps it away from Wplace's paint drawer, which must stay closed.
+ */
+export const openEditLayout = (): void => {
+  if (host === null || draft !== null) return
+  draft = saved
+  selected = null
+  openDock = null
+  inerted = [...document.body.children].filter((el) => el !== host && !el.hasAttribute('inert'))
+  for (const el of inerted) el.setAttribute('inert', '')
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  document.documentElement.setAttribute(EDITING, '')
+  log('edit layout opened')
+  render()
+}
+
+const leaveEditLayout = (save: boolean): void => {
+  if (draft === null) return
+  if (save) {
+    saved = draft
+    saveLayout(saved)
+  }
+  draft = null
+  drag = null
+  selected = null
+  openDock = null
+  for (const el of inerted) el.removeAttribute('inert')
+  inerted = []
+  document.documentElement.removeAttribute(EDITING)
+  log(save ? 'edit layout done' : 'edit layout cancelled')
+  render()
+}
+
+/** Follow the pointer carrying an item: where it is, and where a drop would land. */
+const carry = (intent: Extract<EditLayoutIntent, { type: 'drag' }>, layout: StageLayout): void => {
+  const at = { x: intent.x, y: intent.y }
+  let offset = drag?.id === intent.id ? drag.offset : null
+  if (offset === null) {
+    const size = dims(intent.id, layout) ?? { w: OVERFLOW_BUTTON, h: OVERFLOW_BUTTON }
+    const rect = intent.from === 'item' ? geometry?.rects.get(intent.id) : undefined
+    // A chip has no spot on screen yet, so the item grows out of the pointer.
+    offset =
+      rect === undefined
+        ? { x: size.w / 2, y: size.h / 2 }
+        : { x: intent.grab.x - rect.x, y: intent.grab.y - rect.y }
+    selected = null
+    openDock = null
+  }
+  const hideable = layoutItem.get(intent.id)?.hideable === true
+  const target: DropTarget | null = intent.overTray
+    ? hideable
+      ? { kind: 'hidden' }
+      : null
+    : dropTarget(layout, intent.id, stage(), at, { x: at.x - offset.x, y: at.y - offset.y })
+  drag = { id: intent.id, offset, at, target }
+}
+
+const handleIntent = (intent: EditLayoutIntent): void => {
+  if (intent.type === 'overflow') {
+    openDock = openDock === intent.dock ? null : intent.dock
+    render()
+    return
+  }
+  const layout = draft
+  if (layout === null) return
+  switch (intent.type) {
+    case 'drag':
+      carry(intent, layout)
+      break
+    case 'drop':
+      if (drag?.target != null) draft = placeItem(layout, drag.id, drag.target, stage())
+      drag = null
+      break
+    case 'tap':
+      selected = selected === intent.id ? null : intent.id
+      openDock = null
+      break
+    case 'size':
+      draft = resizeItem(layout, intent.id, intent.size)
+      break
+    case 'hide':
+      draft = placeItem(layout, intent.id, { kind: 'hidden' }, stage())
+      selected = null
+      break
+    case 'dismiss':
+      selected = null
+      openDock = null
+      drag = null
+      break
+    case 'reset':
+      draft = DEFAULT_LAYOUT
+      selected = null
+      openDock = null
+      break
+    case 'done':
+    case 'cancel':
+      leaveEditLayout(intent.type === 'done')
+      return
+  }
+  render()
+}
+
+/**
+ * While editing, no key reaches Wplace or Caelestis: they stop at the window, where only Escape
+ * acts. It closes a popover first, then finishes as Done. Outside edit layout, Escape closes an
+ * open overflow menu.
+ */
+const onKey = (event: KeyboardEvent): void => {
+  if (draft === null) {
+    if (event.type === 'keydown' && event.key === 'Escape' && openDock !== null) {
+      openDock = null
+      render()
+    }
+    return
+  }
+  event.stopImmediatePropagation()
+  if (event.type !== 'keydown' || event.key !== 'Escape') return
+  event.preventDefault()
+  if (selected !== null || openDock !== null) {
+    selected = null
+    openDock = null
+    render()
+  } else leaveEditLayout(true)
+}
+
+/** Pointer input that lands on the overlay while editing goes no further than it. */
+const BLOCKED_EVENTS = [
+  'pointerdown',
+  'pointerup',
+  'pointermove',
+  'pointercancel',
+  'mousedown',
+  'mouseup',
+  'mousemove',
+  'click',
+  'dblclick',
+  'contextmenu',
+  'touchstart',
+  'touchmove',
+  'touchend',
+] as const
+
+/** Our own items' changes that move them: the rail following Wplace's, the countdown following Paint. */
+const OUR_ITEMS = new Set(['caelestis-rail', 'caelestis-rail-button', 'caelestis-charge-forecast'])
+
+const mountHost = (): EditLayoutHost => {
+  const el = document.createElement('caelestis-edit-layout')
+  el.id = HOST_ID
+  el.style.zIndex = EDITOR_LAYER
+  applyWplaceTheme(el)
+  el.model = { editing: false, overflow: [], items: [], zones: [], hidden: [], trayTarget: false }
+  el.addEventListener('caelestis-edit-layout-intent', (event) => handleIntent(event.detail))
+  for (const type of BLOCKED_EVENTS)
+    el.addEventListener(type, (event) => {
+      if (draft !== null) event.stopPropagation()
+    })
+  el.addEventListener(
+    'wheel',
+    (event) => {
+      if (draft === null) return
+      event.stopPropagation()
+      event.preventDefault()
+    },
+    { passive: false },
+  )
+  document.body.append(el)
+  return el
+}
+
+/** Apply the saved layout to the map stage and keep it applied as Wplace redraws. */
+export const installLayout = (): void => {
+  saved = loadLayout()
+  rulesStyle = document.createElement('style')
+  rulesStyle.id = RULES_ID
+  // First in the head, so its cascade layer comes before every one of Wplace's.
+  document.head.prepend(rulesStyle)
+  host = mountHost()
+  for (const type of ['keydown', 'keyup', 'keypress'] as const)
+    window.addEventListener(type, onKey, true)
+  // Outside edit layout, a click anywhere else closes an overflow menu after doing its own job.
+  window.addEventListener(
+    'click',
+    (event) => {
+      if (draft !== null || openDock === null || host === null) return
+      if (event.composedPath().includes(host)) return
+      openDock = null
+      schedule()
+    },
+    true,
+  )
+  // Wplace re-creates its controls and moves its docks; every change outside the map re-reads the
+  // page, as do our own items moving.
+  new MutationObserver((records) => {
+    const relevant = records.some((record) => {
+      const target = record.target
+      if (target instanceof Element && target.closest('#map') !== null) return false
+      if (record.type === 'attributes' && target instanceof Element && OUR_ITEMS.has(target.id))
+        return true
+      return isWplaceMutation(record)
+    })
+    if (relevant) schedule()
+  }).observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ['class', 'style', 'hidden', 'aria-label', 'data-tooltip'],
+  })
+  window.addEventListener('resize', schedule)
+  // The same layout saved in another tab on this device.
+  onStoredValueChange((key) => {
+    if (draft !== null || (key !== ACTIVE_KEY && !key.startsWith(LAYOUT_KEY_PREFIX))) return
+    saved = loadLayout()
+    schedule()
+  })
+  render()
+  log('layout installed')
+}

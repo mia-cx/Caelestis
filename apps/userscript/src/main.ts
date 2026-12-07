@@ -33,6 +33,7 @@ import { installStudioFrame } from './templates/studio-frame.js'
 import { installTerritoryRefusals } from './territory-refusals.js'
 import { installTilePixelCapture } from './tile-capture-scope.js'
 import { installChargeForecast } from './ui/charge-forecast.js'
+import { installLayout } from './ui/layout.js'
 import { installOverlayControls, showAllianceOverlayControls } from './ui/overlay-menu.js'
 import { installPanel } from './ui/panel.js'
 import { openInviteFromLocation } from './ui/settings-controller.js'
@@ -143,6 +144,8 @@ export const installFeatures = (): void => {
   step('map view', installMapView)
   step('tree copy', installTreeCopy)
   step('panel', () => afterDocumentLoads(installPanel))
+  // After the panel, whose rail and countdown are items of the layout.
+  step('layout', () => afterDocumentLoads(installLayout))
   // Invite links ride in the fragment. Consume one only once the panel exists — its toast is how
   // the outcome is reported — and again whenever the fragment changes in an open tab.
   step('invite links', () => {

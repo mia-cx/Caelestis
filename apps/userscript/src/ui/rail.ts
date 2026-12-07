@@ -31,7 +31,6 @@ import { mountRailButton, type RailControl } from './rail-button.js'
 import {
   findWplaceRail,
   onWplaceLayoutChange,
-  wplaceButtonBelow,
   wplaceFreeTop,
   wplaceRailGap,
 } from './wplace-rail.js'
@@ -62,8 +61,6 @@ const MISMATCH_MODE_ID = 'caelestis-mismatch-mode'
 const PRESENCE_MODE_ID = 'caelestis-presence-mode'
 const CLAIM_TOOL_ID = 'caelestis-claim-tool-mode'
 const RAIL_ID = 'caelestis-rail'
-const MORE_ID = 'caelestis-rail-more'
-const TRAY_ID = 'caelestis-rail-tray'
 const ALLIANCE_BUTTON_ID = 'caelestis-alliance-rail-button'
 const ALLIANCE_COLOUR_MODE_ID = 'caelestis-alliance-colour-mode'
 const ALLIANCE_MISMATCH_MODE_ID = 'caelestis-alliance-mismatch-mode'
@@ -189,9 +186,6 @@ const syncAllianceModes = (active = activeAllianceSurface()): void => {
   syncModel(ALLIANCE_MISMATCH_MODE_ID, allianceMismatchModel(active.surface))
 }
 
-/** The map rail's buttons in rail order; the first ones win the slots when the column is short. */
-const worldButtons = (): RailControl[] => [worldPanelButton()]
-
 /** The button that opens the world panel. It never hides, and the panel opens on its side. */
 export const worldPanelButton = (): RailControl =>
   railControl(BUTTON_ID) ??
@@ -250,8 +244,6 @@ export const panelRailControls = (): RailControl[] => [
 
 /** Wplace's rail spacing, last measured; kept while their rail is gone, as in the paint drawer. */
 let railGap = GAP
-let moreControl: RailControl | null = null
-let tray: HTMLElement | null = null
 
 /**
  * Our own rail, beneath wplace's when they have one and in its place when they do not.
@@ -276,80 +268,6 @@ const railContainer = (): HTMLElement => {
   return el
 }
 
-const trayOpen = (): boolean => tray !== null && !tray.hidden
-
-const moreModel = (): RailControlModel => ({
-  icon: 'kebab',
-  label: 'More Caelestis controls',
-  popup: 'menu',
-  controls: TRAY_ID,
-  expanded: trayOpen(),
-})
-
-const setTrayOpen = (open: boolean): void => {
-  if (tray === null || trayOpen() === open) return
-  tray.hidden = !open
-  if (moreControl !== null) moreControl.model = moreModel()
-  if (open) {
-    window.addEventListener('pointerdown', closeTrayOutside, true)
-    window.addEventListener('keydown', closeTrayOnEscape)
-  } else {
-    window.removeEventListener('pointerdown', closeTrayOutside, true)
-    window.removeEventListener('keydown', closeTrayOnEscape)
-  }
-}
-
-const closeTrayOutside = (event: PointerEvent): void => {
-  const target = event.target as Node
-  if (tray?.contains(target) === true || moreControl?.contains(target) === true) return
-  setTrayOpen(false)
-}
-
-const closeTrayOnEscape = (event: KeyboardEvent): void => {
-  if (event.key !== 'Escape') return
-  setTrayOpen(false)
-  moreControl?.focus()
-}
-
-/** The rail's last slot when the column is short: opens the buttons that did not fit. */
-const moreButton = (): RailControl => {
-  moreControl ??= mountRailButton({
-    id: MORE_ID,
-    model: moreModel(),
-    activate: () => setTrayOpen(!trayOpen()),
-  })
-  return moreControl
-}
-
-/**
- * The popout beside More: a row of the overflowed rail buttons, the same elements the rail would
- * have shown, so their state and handlers carry over untouched. A button in it does its job and
- * the tray closes, like a menu.
- */
-const trayContainer = (): HTMLElement => {
-  if (tray !== null) return tray
-  tray = document.createElement('div')
-  tray.id = TRAY_ID
-  Object.assign(tray.style, { display: 'flex', alignItems: 'center' })
-  tray.setAttribute('role', 'menu')
-  tray.setAttribute('aria-label', 'More Caelestis controls')
-  Object.assign(tray.style, { position: 'fixed', zIndex: '30' })
-  tray.hidden = true
-  tray.addEventListener('click', (event) => {
-    if (event.target !== tray) setTrayOpen(false)
-  })
-  document.body.appendChild(tray)
-  return tray
-}
-
-/** Put exactly these children in this order, touching only the ones out of place. */
-const place = (host: HTMLElement, children: readonly HTMLElement[]): void => {
-  children.forEach((child, index) => {
-    if (host.children[index] !== child) host.insertBefore(child, host.children[index] ?? null)
-  })
-  while (host.children.length > children.length) host.lastElementChild?.remove()
-}
-
 /** Write `top`/`right` only when they change, so an unmoved rail leaves layout clean. */
 const setFixedOffset = (el: HTMLElement, top: number, right: number): void => {
   const topPx = `${top}px`
@@ -359,15 +277,12 @@ const setFixedOffset = (el: HTMLElement, top: number, right: number): void => {
 }
 
 /**
- * Keep our rail where wplace's is, and following it when it moves.
+ * Keep the Caelestis button under Wplace's rail, and following it when it moves. That is its spot
+ * in the default layout; a layout that moves it places it with a rule over this.
  *
  * Read from their rail's own box rather than from a copy of their Tailwind offsets: they own that
  * layout and are free to change it. The fallback is the paint-drawer case, where their rail is
  * gone and only the Store button, when they show it while painting, is left in the corner.
- *
- * The column ends above whatever wplace button sits below it — My location, the profile button,
- * the paint drawer. Buttons that do not fit move behind More rather than into a second column,
- * because the space to the left belongs to each overlay's own controls.
  */
 export const positionRail = (): void => {
   const rail = railContainer()
@@ -386,20 +301,9 @@ export const positionRail = (): void => {
     beside ? theirs.bottom + gap : EDGE,
     gap,
   )
-  const below = wplaceButtonBelow({ left: columnRight - RAIL_BUTTON, right: columnRight, top })
-  const floor = below === null ? window.innerHeight - EDGE : below - gap
-  const slots = Math.max(1, Math.floor((floor - top + gap) / (RAIL_BUTTON + gap)))
-  const buttons = worldButtons()
-  const fits = slots >= buttons.length
   setFixedOffset(rail, top, right)
-  place(rail, fits ? buttons : [...buttons.slice(0, slots - 1), moreButton()])
-  place(trayContainer(), fits ? [] : buttons.slice(slots - 1))
-  if (fits) setTrayOpen(false)
-  const tray = trayContainer()
-  setFixedOffset(tray, top + (slots - 1) * (RAIL_BUTTON + gap), right + RAIL_BUTTON + gap)
-  const gapPx = `${gap}px`
-  if (rail.style.gap !== gapPx) rail.style.gap = gapPx
-  if (tray.style.gap !== gapPx) tray.style.gap = gapPx
+  const button = worldPanelButton()
+  if (button.parentElement !== rail) rail.append(button)
 }
 
 let allianceRailObserver: MutationObserver | null = null

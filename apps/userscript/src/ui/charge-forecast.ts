@@ -23,7 +23,6 @@ const chip = (): HTMLElement => {
   Object.assign(el.style, {
     position: 'fixed',
     zIndex: '30',
-    transform: 'translateX(-50%)',
     pointerEvents: 'none',
     padding: '0.125rem 0.625rem',
     borderRadius: 'var(--caelestis-pill-radius)',
@@ -48,11 +47,18 @@ export const renderChargeForecast = (): void => {
   // Written only on change: the tick runs every second, and a rewrite is DOM churn even when the
   // countdown reads the same.
   const text = forecast.full ? 'Charges full' : `Full in ${formatCountdown(forecast.fullInMs)}`
-  if (el.textContent !== text) el.textContent = text
+  if (el.textContent !== text) {
+    el.textContent = text
+    // A new width moves its centre.
+    positionChargeForecast()
+  }
   el.title = `${Math.floor(forecast.count)} of ${forecast.max} charges`
 }
 
-/** Follow Wplace's Paint button; called with the rail whenever their layout may have moved. */
+/**
+ * Follow Wplace's Paint button; called with the rail whenever their layout may have moved. Centred
+ * by its own width rather than a transform, so a layout rule can place it like any other item.
+ */
 export const positionChargeForecast = (): void => {
   const el = chip()
   const anchor = paintDockButton()?.getBoundingClientRect()
@@ -60,7 +66,7 @@ export const positionChargeForecast = (): void => {
     el.style.visibility = 'hidden'
     return
   }
-  const left = `${anchor.left + anchor.width / 2}px`
+  const left = `${anchor.left + anchor.width / 2 - el.offsetWidth / 2}px`
   const bottom = `${window.innerHeight - anchor.top + GAP / 2}px`
   el.style.visibility = ''
   if (el.style.left !== left) el.style.left = left

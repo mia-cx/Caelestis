@@ -58,7 +58,7 @@ import { ensureLocalTags } from '../templates/tags.js'
 import { reloadTiles } from '../tile-pixels.js'
 import { serverTemplateTreeKey } from '../tree-keys.js'
 import { refreshAccount } from '../wplace-account.js'
-import { onPaintSelectionChange } from '../wplace-paint.js'
+import { isPaintOpen, onPaintSelectionChange } from '../wplace-paint.js'
 import { onWplacePatchChange } from '../wplace-switches.js'
 import {
   handleAppearanceIntent,
@@ -66,6 +66,7 @@ import {
   surfaceAppearanceStore,
 } from './appearance.js'
 import { positionChargeForecast } from './charge-forecast.js'
+import { openEditLayout } from './layout.js'
 import { CLEAR_OF_RAIL, EDGE, GAP, PANEL_LAYER } from './metrics.js'
 import { mountNotificationsIn, showToast, syncToastPlacement } from './notification-host.js'
 import { glideOverlayControls, invalidateOverlayControlsEdge } from './overlay-menu.js'
@@ -228,12 +229,33 @@ const syncRailViews = (): void => {
   }
 }
 
+const EDIT_LAYOUT_ID = 'caelestis-panel-edit-layout'
+
+/** Edit layout leaves the panel: it closes, and the map stage takes the whole screen. */
+const editLayoutButton = (): RailControl =>
+  (document.getElementById(EDIT_LAYOUT_ID) as RailControl | null) ??
+  mountRailButton({
+    id: EDIT_LAYOUT_ID,
+    model: { icon: 'layout', label: 'Edit layout' },
+    activate: () => {
+      if (isPaintOpen()) {
+        showToast('Close the paint drawer to edit the layout.', 'warning')
+        return
+      }
+      setOpen(false)
+      openEditLayout()
+    },
+  })
+
 /** Put the panel's rail controls and view buttons in its slots, reusing the ones already mounted. */
 const mountPanelRail = (panel: PanelHost): void => {
   for (const control of panelRailControls()) {
     control.slot = 'rail'
     panel.append(control)
   }
+  const editLayout = editLayoutButton()
+  editLayout.slot = 'rail-end'
+  panel.append(editLayout)
   for (const entry of RAIL_VIEWS) {
     const button =
       (document.getElementById(entry.id) as RailControl | null) ??
