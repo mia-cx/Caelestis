@@ -613,7 +613,7 @@
         if (plan.nebulae) life.sky.drawNebulae(sky, view, region)
         // Cells just outside the region spill into it: stamps past their cell, and crosshairs.
         const cross = look.mismatchMarker
-        const spill = 3 + (cross.width / 2 + cross.thickness * cross.width) / cs
+        const spill = 3 + (cross.length / 2 + cross.thickness) / cs
         const left = (region.x - ox) / cs - spill
         const top = (region.y - oy) / cs - spill
         const right = (region.x + region.width - ox) / cs + spill

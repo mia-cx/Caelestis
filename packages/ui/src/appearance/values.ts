@@ -1,4 +1,11 @@
 import { PALETTE_SIZE, TRANSPARENT_INDEX, WPLACE_PALETTE } from '@caelestis/shared'
+import {
+  type MarkerGeometry,
+  type MarkerShape,
+  markerSymmetry,
+  polygonBox,
+  rotationLimit,
+} from './marker-shape.js'
 import type {
   AppearanceNumberKey,
   AppearancePresetModel,
@@ -6,51 +13,41 @@ import type {
   MarkerNumberKey,
 } from './model.js'
 
+export * from './marker-shape.js'
+
 /** Every kind of marker Caelestis draws, in the order Appearance lists them (docs/marker-styles.md). */
 export const MARKER_KINDS = ['template', 'mismatch', 'target', 'overflow'] as const
 export type MarkerKind = (typeof MARKER_KINDS)[number]
 
-export type MarkerShape = 'polygon' | 'cross' | 'star'
+export const MARKER_SHAPES: readonly MarkerShape[] = ['polygon', 'star', 'cross', 'sprite']
+
+/**
+ * What a length is measured in. An art pixel is one canvas pixel, so a marker measured in them
+ * grows as the map zooms in; a screen pixel is one CSS pixel, the same size at any zoom.
+ */
+export type MarkerUnit = 'art' | 'screen'
 
 /**
  * How one kind of marker looks. Every kind takes the same style; docs/marker-styles.md lists the
- * controls and their order.
+ * controls, their order and their ranges.
  *
- * Lengths are in canvas pixels while `scaleWithZoom` is on, so the marker grows as the map zooms
- * in, and in CSS pixels while it is off, so it stays one size at any zoom.
- *
- * The template marker deforms a square per pixel: offset, then rotate, both about the cell's
- * centre, so rotating an offset stamp swings it around rather than sliding it sideways. Each stamp
- * is clipped to its own cell, so a stamp past 100% is *cropped* rather than drawn larger, and the
- * crop is the shape: a square turned 45° only reaches the corners past √2, and 200% covers the cell
- * from any angle, which is what makes clean half-cell triangles and corner wedges reachable.
+ * The shape's lengths, its corners and its offset are in `unit`; the outline is in `outlineUnit`.
+ * The marker's centre sits on its pixel's centre and turns about it; the offset then moves it along
+ * its own turned axes. A template marker is clipped to its own pixel.
  */
-export interface MarkerStyle {
-  readonly shape: MarkerShape
-  /** Polygon corners, 3..12. */
-  readonly sides: number
-  /** Star points, 4..12. */
-  readonly points: number
-  /** A star's inner radius as a fraction of its outer one. */
-  readonly innerRadius: number
-  /** A cross's arm width as a fraction of its size, so it keeps its weight as the size changes. */
-  readonly thickness: number
-  readonly width: number
-  /** Equal to `width` unless `splitSize` is on. */
-  readonly height: number
-  readonly splitSize: boolean
-  /** Corner rounding as a fraction of half the shape: 0 is sharp, 1 is fully round. */
-  readonly rounding: number
-  /** Degrees. 45 turns a square into a diamond. */
-  readonly rotation: number
-  /** Applied before rotation, in the same unit as the size. */
+export interface MarkerStyle extends MarkerGeometry {
+  readonly unit: MarkerUnit
+  /**
+   * A sprite's image, already greyscale and averaging 50% grey, as a PNG data URL at most
+   * `SPRITE_SIZE` pixels on its longest side. Null is the built-in sparkle.
+   */
+  readonly sprite: string | null
   readonly offsetX: number
   readonly offsetY: number
   readonly opacity: number
-  readonly scaleWithZoom: boolean
-  /** A contrasting silhouette below Wplace's painted art. */
+  /** A contrast outline below the fill, `outlineThickness` outside the shape's edge. */
   readonly outline: boolean
-  /** Outline scale, mapped to a fraction of each canvas pixel. */
+  readonly outlineUnit: MarkerUnit
   readonly outlineThickness: number
   /**
    * `#rrggbb`. Not a palette colour: a marker must never read as a pixel. The template marker
@@ -58,6 +55,9 @@ export interface MarkerStyle {
    */
   readonly colour: string
 }
+
+/** The longest side a sprite is kept at: an SVG is drawn at it, a larger PNG shrinks to it. */
+export const SPRITE_SIZE = 128
 
 /** The appearance field that holds one kind's style. */
 export type MarkerField = `${MarkerKind}Marker`
@@ -133,39 +133,55 @@ export interface Appearance {
  */
 export const UNPAINTED_LIMIT_MAX = 0.2
 
-/** A "+" 12 CSS pixels across with 2px arms, the same size at every zoom. */
-const POINT_MARKER: MarkerStyle = {
-  shape: 'cross',
+/** A small square in each pixel, in art pixels, as Wplace's small pixel style draws it. */
+const TEMPLATE_MARKER: MarkerStyle = {
+  shape: 'polygon',
+  unit: 'art',
   sides: 4,
-  points: 5,
-  innerRadius: 0.5,
-  thickness: 2 / 12,
-  width: 12,
-  height: 12,
   splitSize: false,
-  rounding: 0,
+  size: 0.6,
+  width: 0.6,
+  height: 0.6,
+  points: 5,
+  outerRadius: 0.4,
+  innerRadius: 0.2,
+  arms: 4,
+  length: 0.6,
+  thickness: 0.1,
+  outerRounding: 0,
+  innerRounding: 0,
+  sprite: null,
   rotation: 0,
   offsetX: 0,
   offsetY: 0,
+  opacity: 0.85,
+  outline: true,
+  outlineUnit: 'art',
+  outlineThickness: 0.05,
+  colour: '#ffffff',
+}
+
+/** A "+" 12 screen pixels across with 2px arms, the same size at every zoom. */
+const POINT_MARKER: MarkerStyle = {
+  ...TEMPLATE_MARKER,
+  shape: 'cross',
+  unit: 'screen',
+  size: 12,
+  width: 12,
+  height: 12,
+  outerRadius: 7,
+  innerRadius: 3,
+  length: 12,
+  thickness: 2,
   opacity: 1,
-  scaleWithZoom: false,
   outline: false,
-  outlineThickness: 0.4,
+  outlineUnit: 'screen',
+  outlineThickness: 1,
   colour: '#ff00ff',
 }
 
 export const DEFAULT_APPEARANCE: Appearance = {
-  templateMarker: {
-    ...POINT_MARKER,
-    shape: 'polygon',
-    thickness: 0.2,
-    width: 0.6,
-    height: 0.6,
-    opacity: 0.85,
-    scaleWithZoom: true,
-    outline: true,
-    colour: '#ffffff',
-  },
+  templateMarker: TEMPLATE_MARKER,
   // Magenta, deliberately not a palette colour: nothing wplace can paint should be mistaken for a
   // marker.
   mismatchMarker: POINT_MARKER,
@@ -199,7 +215,7 @@ export type AppearanceSettingValue<Setting extends AppearanceSetting> =
       ? Appearance[Setting]
       : never
 
-/** The setting for one control of one kind's style: `template.width`. */
+/** The setting for one control of one kind's style: `template.size`. */
 export const markerSetting = <Key extends keyof MarkerStyle>(
   kind: MarkerKind,
   key: Key,
@@ -213,14 +229,169 @@ export const markerSettingOf = (
   return key === undefined ? null : { kind: kind as MarkerKind, key: key as keyof MarkerStyle }
 }
 
-/** `style` with one control changed. An unsplit size keeps its height equal to its width. */
+/** The lengths measured in a style's `unit`: the shape's, its corners and its offset. */
+export const MARKER_LENGTHS = [
+  'size',
+  'width',
+  'height',
+  'length',
+  'outerRadius',
+  'innerRadius',
+  'thickness',
+  'outerRounding',
+  'innerRounding',
+  'offsetX',
+  'offsetY',
+] as const satisfies readonly MarkerNumberKey[]
+
+/** Every length of a style: the shape's in `unit`, and the outline's in `outlineUnit`. */
+export type MarkerLengthKey = (typeof MARKER_LENGTHS)[number] | 'outlineThickness'
+
+/** A number control's range and the step its slider moves in. */
+export interface MarkerLimits {
+  readonly min: number
+  readonly max: number
+  readonly step: number
+}
+
+type LengthScale = 'size' | 'radius' | 'thickness' | 'rounding' | 'offset' | 'outline'
+
+const limits = (min: number, max: number, step: number): MarkerLimits => ({ min, max, step })
+
+/** Each length's range in art pixels and in screen pixels (docs/marker-styles.md, Units). */
+const LENGTH_LIMITS: Record<LengthScale, Record<MarkerUnit, MarkerLimits>> = {
+  size: { art: limits(0.05, 2, 0.05), screen: limits(2, 64, 1) },
+  radius: { art: limits(0.025, 1, 0.025), screen: limits(1, 32, 0.5) },
+  thickness: { art: limits(0.01, 1, 0.01), screen: limits(0.5, 24, 0.5) },
+  rounding: { art: limits(0, 1, 0.01), screen: limits(0, 32, 0.5) },
+  offset: { art: limits(-1, 1, 0.05), screen: limits(-32, 32, 1) },
+  outline: { art: limits(0.01, 0.5, 0.01), screen: limits(0.5, 8, 0.5) },
+}
+
+const SCALE_OF: Record<MarkerLengthKey, LengthScale> = {
+  size: 'size',
+  width: 'size',
+  height: 'size',
+  length: 'size',
+  outerRadius: 'radius',
+  innerRadius: 'radius',
+  thickness: 'thickness',
+  outerRounding: 'rounding',
+  innerRounding: 'rounding',
+  offsetX: 'offset',
+  offsetY: 'offset',
+  outlineThickness: 'outline',
+}
+
+const isLength = (key: MarkerNumberKey): key is MarkerLengthKey => key in SCALE_OF
+
+/** The unit a length is measured in. */
+export const unitOf = (style: MarkerStyle, key: MarkerLengthKey): MarkerUnit =>
+  key === 'outlineThickness' ? style.outlineUnit : style.unit
+
+/**
+ * The range of one number control of `style`. Lengths depend on their unit, and rotation on the
+ * shape's symmetry: it runs from minus to plus half of it.
+ */
+export const markerLimits = (style: MarkerStyle, key: MarkerNumberKey): MarkerLimits => {
+  switch (key) {
+    case 'sides':
+    case 'points':
+      return limits(3, 12, 1)
+    case 'arms':
+      return limits(2, 8, 1)
+    case 'rotation': {
+      const turn = rotationLimit(style)
+      return limits(-turn, turn, 1)
+    }
+    case 'opacity':
+      return limits(0.05, 1, 0.01)
+    default:
+      return LENGTH_LIMITS[SCALE_OF[key]][unitOf(style, key)]
+  }
+}
+
+const clampTo = ({ min, max }: MarkerLimits, value: number): number =>
+  Math.min(max, Math.max(min, value))
+
+/**
+ * The rotation `next` keeps when its shape or count changes from `previous`: the same place along
+ * the slider, so +45° on a square becomes +60° on a triangle.
+ */
+const keptRotation = (previous: MarkerStyle, next: MarkerStyle): number =>
+  clampTo(
+    markerLimits(next, 'rotation'),
+    Math.round((previous.rotation / markerSymmetry(previous)) * markerSymmetry(next)),
+  )
+
+/**
+ * `style` with one control changed. A new shape or count keeps the rotation's place along its
+ * slider; Size sets width and height too; separating width and height starts them at the
+ * polygon's own proportions, so nothing jumps.
+ */
 export const withMarkerValue = <Key extends keyof MarkerStyle>(
   style: MarkerStyle,
   key: Key,
   value: MarkerStyle[Key],
 ): MarkerStyle => {
-  const next = { ...style, [key]: value }
-  return next.splitSize ? next : { ...next, height: next.width }
+  const next: MarkerStyle = { ...style, [key]: value }
+  switch (key) {
+    case 'shape':
+    case 'sides':
+    case 'points':
+    case 'arms':
+      return { ...next, rotation: keptRotation(style, next) }
+    case 'size':
+      return { ...next, width: next.size, height: next.size }
+    case 'splitSize': {
+      if (!next.splitSize) return { ...next, size: Math.max(style.width, style.height) }
+      const [width, height] = polygonBox(style.sides)
+      const longest = Math.max(width, height)
+      return {
+        ...next,
+        width: (style.size * width) / longest,
+        height: (style.size * height) / longest,
+      }
+    }
+    default:
+      return next
+  }
+}
+
+/**
+ * `style` measured in another unit, every length that unit covers converted at `screenPerArt`
+ * screen pixels per art pixel, so the marker looks the same at that zoom. A length the new unit
+ * cannot reach stops at its range.
+ */
+export const withMarkerUnit = (
+  style: MarkerStyle,
+  field: 'unit' | 'outlineUnit',
+  unit: MarkerUnit,
+  screenPerArt: number,
+): MarkerStyle => {
+  if (style[field] === unit) return style
+  const next: MarkerStyle = { ...style, [field]: unit }
+  const by = unit === 'art' ? 1 / screenPerArt : screenPerArt
+  const keys: readonly MarkerLengthKey[] = field === 'unit' ? MARKER_LENGTHS : ['outlineThickness']
+  const converted: Partial<Record<MarkerLengthKey, number>> = {}
+  for (const key of keys) converted[key] = clampTo(markerLimits(next, key), style[key] * by)
+  return { ...next, ...converted }
+}
+
+/**
+ * The default `key` resets to on `style`, read in the style's current unit: a length whose unit
+ * differs from the default's converts at `screenPerArt`.
+ */
+export const markerDefault = (
+  style: MarkerStyle,
+  fallback: MarkerStyle,
+  key: MarkerNumberKey,
+  screenPerArt: number,
+): number => {
+  const value = fallback[key]
+  const range = markerLimits(style, key)
+  if (!isLength(key) || unitOf(style, key) === unitOf(fallback, key)) return clampTo(range, value)
+  return clampTo(range, value * (unitOf(style, key) === 'art' ? 1 / screenPerArt : screenPerArt))
 }
 
 export const settingValue = <Setting extends AppearanceSetting>(
@@ -256,16 +427,16 @@ export const withSetting = <Setting extends AppearanceSetting>(
 export type PixelStylePresetId = 'small' | 'full' | 'corner' | 'diamond'
 export type PixelStyle = Pick<
   MarkerStyle,
-  'width' | 'rounding' | 'offsetX' | 'offsetY' | 'rotation' | 'opacity'
+  'size' | 'outerRounding' | 'offsetX' | 'offsetY' | 'rotation' | 'opacity'
 >
 
 /**
  * Wplace's three pixel-style shortcuts and Caelestis's diamond, expressed through the template
- * marker's controls.
+ * marker's controls in art pixels.
  *
- * They are shortcuts rather than modes: choosing one fills the sliders and sets the contrast
- * outline, and moving any slider afterward simply leaves the preset. Stamps that leave most of
- * their cell open (small, diamond) get the outline; stamps that cover it (full, corner) need none.
+ * They are shortcuts rather than modes: choosing one sets the controls and the contrast outline,
+ * and moving any control afterward simply leaves the preset. Stamps that leave most of their cell
+ * open (small, diamond) get the outline; stamps that cover it (full, corner) need none.
  */
 export const PIXEL_STYLE_PRESETS: ReadonlyArray<{
   readonly id: PixelStylePresetId
@@ -276,25 +447,26 @@ export const PIXEL_STYLE_PRESETS: ReadonlyArray<{
   {
     id: 'small',
     label: 'Small pixel',
-    values: { width: 0.6, rounding: 0, offsetX: 0, offsetY: 0, rotation: 0, opacity: 1 },
+    values: { size: 0.6, outerRounding: 0, offsetX: 0, offsetY: 0, rotation: 0, opacity: 1 },
     outline: true,
   },
   {
     id: 'full',
     label: 'Full pixel',
-    values: { width: 1, rounding: 0, offsetX: 0, offsetY: 0, rotation: 0, opacity: 0.6 },
+    values: { size: 1, outerRounding: 0, offsetX: 0, offsetY: 0, rotation: 0, opacity: 0.6 },
     outline: false,
   },
   {
     id: 'corner',
     label: 'Corner',
-    values: { width: 1.5, rounding: 0, offsetX: -0.75, offsetY: 0, rotation: 45, opacity: 1 },
+    values: { size: 1.5, outerRounding: 0, offsetX: -0.75, offsetY: 0, rotation: 45, opacity: 1 },
     outline: false,
   },
   {
+    // Rounded by a quarter of its side, as the first diamond was.
     id: 'diamond',
     label: 'Diamond',
-    values: { width: 0.45, rounding: 0.5, offsetX: 0, offsetY: 0, rotation: 45, opacity: 1 },
+    values: { size: 0.45, outerRounding: 0.1125, offsetX: 0, offsetY: 0, rotation: 45, opacity: 1 },
     outline: true,
   },
 ]
@@ -307,20 +479,24 @@ export const withPixelStylePreset = (
   ...style,
   ...preset.values,
   shape: 'polygon',
+  unit: 'art',
   sides: 4,
-  height: preset.values.width,
   splitSize: false,
-  scaleWithZoom: true,
+  width: preset.values.size,
+  height: preset.values.size,
+  innerRounding: 0,
   outline: preset.outline,
+  outlineUnit: 'art',
+  outlineThickness: TEMPLATE_MARKER.outlineThickness,
 })
 
 export const pixelStylePresetOf = (style: MarkerStyle): PixelStylePresetId | null => {
-  if (style.shape !== 'polygon' || style.sides !== 4 || style.splitSize || !style.scaleWithZoom)
+  if (style.shape !== 'polygon' || style.sides !== 4 || style.splitSize || style.unit !== 'art')
     return null
   for (const preset of PIXEL_STYLE_PRESETS) {
     if (
-      preset.values.width === style.width &&
-      preset.values.rounding === style.rounding &&
+      preset.values.size === style.size &&
+      preset.values.outerRounding === style.outerRounding &&
       preset.values.offsetX === style.offsetX &&
       preset.values.offsetY === style.offsetY &&
       preset.values.rotation === style.rotation &&
@@ -335,68 +511,84 @@ export const pixelStylePresetOf = (style: MarkerStyle): PixelStylePresetId | nul
 /** What each marker control is called, in the editor and in a refusal. */
 export const MARKER_LABELS: Record<keyof MarkerStyle, string> = {
   shape: 'Shape',
+  unit: 'Measured in',
   sides: 'Sides',
-  points: 'Points',
-  innerRadius: 'Inner radius',
-  thickness: 'Thickness',
-  width: 'Size',
+  splitSize: 'Separate width and height',
+  size: 'Size',
+  width: 'Width',
   height: 'Height',
-  splitSize: 'Split size',
-  rounding: 'Rounding',
+  points: 'Points',
+  outerRadius: 'Outer radius',
+  innerRadius: 'Inner radius',
+  arms: 'Arms',
+  length: 'Length',
+  thickness: 'Thickness',
+  outerRounding: 'Outer corners',
+  innerRounding: 'Inner corners',
+  sprite: 'Image',
   rotation: 'Rotation',
   offsetX: 'Offset X',
   offsetY: 'Offset Y',
   opacity: 'Opacity',
-  scaleWithZoom: 'Scale with zoom',
   outline: 'Contrast outline',
+  outlineUnit: 'Outline measured in',
   outlineThickness: 'Outline thickness',
   colour: 'Colour',
 }
 
-type SliderLimits = Pick<AppearanceSliderModel, 'min' | 'max' | 'step' | 'format'>
+/** A control's label on `style`: a polygon has only outer corners, so they are just Corners. */
+export const markerLabel = (style: MarkerStyle, key: keyof MarkerStyle): string =>
+  key === 'outerRounding' && style.shape === 'polygon' ? 'Corners' : MARKER_LABELS[key]
 
-/** Size and offset read in canvas pixels while a style scales with zoom, in CSS pixels otherwise. */
-const sizeLimits = ({ scaleWithZoom }: MarkerStyle): SliderLimits =>
-  scaleWithZoom
-    ? { min: 0.1, max: 2, step: 0.05, format: 'percent' }
-    : { min: 3, max: 33, step: 1, format: 'pixels' }
-
-// A full cell each way, not half. Half only reaches the cell's edge, which with an oversized stamp
-// is nowhere near the end of the useful range: sliding a 200% stamp a whole cell is what leaves a
-// thin band or clears the cell entirely, and both are shapes worth having.
-const offsetLimits = ({ scaleWithZoom }: MarkerStyle): SliderLimits =>
-  scaleWithZoom
-    ? { min: -1, max: 1, step: 0.05, format: 'percent' }
-    : { min: -16, max: 16, step: 1, format: 'pixels' }
-
-const MARKER_SLIDER_LIMITS: Record<MarkerNumberKey, (style: MarkerStyle) => SliderLimits> = {
-  width: sizeLimits,
-  height: sizeLimits,
-  offsetX: offsetLimits,
-  offsetY: offsetLimits,
-  sides: () => ({ min: 3, max: 12, step: 1, format: 'count' }),
-  points: () => ({ min: 4, max: 12, step: 1, format: 'count' }),
-  innerRadius: () => ({ min: 0.1, max: 0.9, step: 0.05, format: 'percent' }),
-  thickness: () => ({ min: 0.05, max: 1, step: 0.01, format: 'percent' }),
-  rounding: () => ({ min: 0, max: 1, step: 0.05, format: 'percent' }),
-  rotation: () => ({ min: 0, max: 90, step: 1, format: 'degrees' }),
-  opacity: () => ({ min: 0.05, max: 1, step: 0.05, format: 'percent' }),
-  outlineThickness: () => ({ min: 0.25, max: 2, step: 0.05, format: 'decimal-pixels' }),
+/** The number controls of a style's shape section, in order (docs/marker-styles.md). */
+export const shapeControls = (style: MarkerStyle): readonly MarkerNumberKey[] => {
+  switch (style.shape) {
+    case 'polygon':
+      return [
+        'sides',
+        ...(style.splitSize ? (['width', 'height'] as const) : (['size'] as const)),
+        'outerRounding',
+      ]
+    case 'star':
+      return ['points', 'outerRadius', 'innerRadius', 'outerRounding', 'innerRounding']
+    case 'cross':
+      return ['arms', 'length', 'thickness', 'outerRounding', 'innerRounding']
+    case 'sprite':
+      return ['size']
+  }
 }
 
-/**
- * The controls each kind's renderer draws today, so the editor never offers one that does nothing.
- * Shapes, split size and scale with zoom join when one shape renderer draws every kind.
- */
-export const MARKER_SLIDERS: Record<MarkerKind, readonly MarkerNumberKey[]> = {
-  template: ['width', 'rounding', 'rotation', 'offsetX', 'offsetY', 'opacity', 'outlineThickness'],
-  mismatch: ['width', 'thickness'],
-  target: ['width', 'thickness'],
-  overflow: [],
+/** Every number control of a style, in the order Appearance lists them. */
+export const markerControls = (style: MarkerStyle): readonly MarkerNumberKey[] => [
+  ...shapeControls(style),
+  'opacity',
+  'outlineThickness',
+  'rotation',
+  'offsetX',
+  'offsetY',
+]
+
+/** The format a control's value reads in. */
+const formatOf = (key: MarkerNumberKey): AppearanceSliderModel['format'] => {
+  switch (key) {
+    case 'sides':
+    case 'points':
+    case 'arms':
+      return 'count'
+    case 'rotation':
+      return 'degrees'
+    case 'opacity':
+      return 'percent'
+    default:
+      return 'decimal-pixels'
+  }
 }
 
 /** The settings that stay with the mismatch marker. */
-const KIND_SLIDER_LIMITS: Record<AppearanceNumberKey, SliderLimits & { readonly label: string }> = {
+const KIND_SLIDER_LIMITS: Record<
+  AppearanceNumberKey,
+  MarkerLimits & { readonly label: string; readonly format: AppearanceSliderModel['format'] }
+> = {
   unpaintedLimit: {
     label: 'Only under',
     min: 0,
@@ -409,39 +601,48 @@ const KIND_SLIDER_LIMITS: Record<AppearanceNumberKey, SliderLimits & { readonly 
 
 export const kindSliderLabel = (key: AppearanceNumberKey): string => KIND_SLIDER_LIMITS[key].label
 
+/** The switch that turns a kind's markers on, or null for the template marker, which is always on. */
+export const MARKER_SWITCHES = {
+  template: null,
+  mismatch: 'markMismatch',
+  target: 'markSelectedColour',
+  overflow: 'markOverflow',
+} as const satisfies Record<MarkerKind, keyof Appearance | null>
+
 /** Whether a kind's markers are drawn at all, so its controls are live. */
-const markerOn = (kind: MarkerKind, values: Appearance): boolean => {
-  switch (kind) {
-    case 'template':
-      return true
-    case 'mismatch':
-      return values.markMismatch
-    case 'target':
-      return values.markSelectedColour
-    case 'overflow':
-      return values.markOverflow
-  }
+export const markerOn = (kind: MarkerKind, values: Appearance): boolean => {
+  const key = MARKER_SWITCHES[kind]
+  return key === null || values[key]
 }
 
-/** The appearance editor's sliders for `values`, resetting to `defaults`. */
+/**
+ * The appearance editor's sliders for `values`, resetting to `defaults`. A length whose unit
+ * differs from its default's resets to that default converted at `screenPerArt`.
+ */
 export const appearanceSliders = (
   values: Appearance,
   defaults: Appearance,
+  screenPerArt: number,
   disabled = false,
 ): AppearanceSliderModel[] => [
   ...MARKER_KINDS.flatMap((kind) => {
     const style = values[markerField(kind)]
     const fallback = defaults[markerField(kind)]
     const off = disabled || !markerOn(kind, values)
-    return MARKER_SLIDERS[kind].map(
+    return markerControls(style).map(
       (key): AppearanceSliderModel => ({
         kind,
         key,
-        label: MARKER_LABELS[key],
-        ...MARKER_SLIDER_LIMITS[key](style),
+        label: markerLabel(style, key),
+        ...markerLimits(style, key),
+        format: formatOf(key),
         value: style[key],
-        defaultValue: fallback[key],
-        ...(off || (key === 'outlineThickness' && !style.outline) ? { disabled: true } : {}),
+        defaultValue: markerDefault(style, fallback, key, screenPerArt),
+        ...(off ||
+        (key === 'outlineThickness' && !style.outline) ||
+        (key === 'innerRounding' && style.shape === 'cross' && style.arms <= 2)
+          ? { disabled: true }
+          : {}),
       }),
     )
   }),

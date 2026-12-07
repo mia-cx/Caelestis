@@ -42,13 +42,15 @@ export type AppearanceSliderModel = (
 }
 
 /** One control of one kind's marker style, with a value of that control's type. */
-export type MarkerValue = {
-  [Key in keyof MarkerStyle]: {
-    readonly kind: MarkerKind
-    readonly key: Key
-    readonly value: MarkerStyle[Key]
-  }
-}[keyof MarkerStyle]
+export type MarkerValue =
+  | { readonly kind: MarkerKind; readonly key: MarkerNumberKey; readonly value: number }
+  | {
+      [Key in Exclude<keyof MarkerStyle, MarkerNumberKey>]: {
+        readonly kind: MarkerKind
+        readonly key: Key
+        readonly value: MarkerStyle[Key]
+      }
+    }[Exclude<keyof MarkerStyle, MarkerNumberKey>]
 
 export interface AppearancePresetModel {
   readonly id: string

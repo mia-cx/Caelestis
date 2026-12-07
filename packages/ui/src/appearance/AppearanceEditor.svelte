@@ -36,7 +36,9 @@
   const sliderIntent = (slider: AppearanceSliderModel, commit: boolean, value: number): AppearanceEditorIntent =>
     slider.kind === undefined
       ? { type: commit ? 'commit-number' : 'preview-number', key: slider.key, value }
-      : { type: commit ? 'commit-marker' : 'preview-marker', kind: slider.kind, key: slider.key, value }
+      : commit
+        ? { type: 'commit-marker', kind: slider.kind, key: slider.key, value }
+        : { type: 'preview-marker', kind: slider.kind, key: slider.key, value }
   const markerSlider = (kind: MarkerKind, key: MarkerNumberKey): AppearanceSliderModel | undefined =>
     model.sliders.find((slider) => slider.kind === kind && slider.key === key)
   const kindSlider = (key: AppearanceNumberKey): AppearanceSliderModel | undefined =>
@@ -112,7 +114,7 @@
         </div>
       {/snippet}
     </SettingRow>
-    {#each ['width', 'rounding', 'rotation', 'offsetX', 'offsetY', 'opacity'] as const as key (key)}
+    {#each ['size', 'outerRounding', 'rotation', 'offsetX', 'offsetY', 'opacity'] as const as key (key)}
       {@render slider(markerSlider('template', key), 0)}
     {/each}
     <SettingRow label="Contrast outline" hint={compact ? undefined : 'Visible behind the overlay until Wplace art covers it'} {compact} depth={0}>
@@ -133,7 +135,7 @@
       {/snippet}
     </SettingRow>
     <div class:disabled={!on} class="nested">
-      {@render slider(markerSlider('mismatch', 'width'), 1)}
+      {@render slider(markerSlider('mismatch', 'length'), 1)}
       {@render slider(markerSlider('mismatch', 'thickness'), 1)}
       {@render markerColour('mismatch', 'Mismatch marker colour', !on)}
       <SettingRow label="Include unpainted pixels" {compact} depth={1}>
@@ -169,7 +171,7 @@
       {/snippet}
     </SettingRow>
     <div class:disabled={!on} class="nested">
-      {@render slider(markerSlider('target', 'width'), 1)}
+      {@render slider(markerSlider('target', 'length'), 1)}
       {@render slider(markerSlider('target', 'thickness'), 1)}
       {@render markerColour('target', 'Target marker colour', !on)}
     </div>

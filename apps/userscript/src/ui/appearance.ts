@@ -4,7 +4,7 @@ import type {
   AppearanceEditorModel,
   AppearanceGroupKey,
 } from '@caelestis/ui/elements'
-import { redraw } from '../map-view.js'
+import { cssPixelsPerCanvasPixel, redraw } from '../map-view.js'
 import {
   getSurfaceAppearance,
   onlySelectedColourFor,
@@ -81,7 +81,7 @@ export const appearanceEditorModel = ({
   const activePreset = activeColourPreset(values.hiddenColours)
   return {
     values,
-    sliders: appearanceSliders(values, defaults, disabled),
+    sliders: appearanceSliders(values, defaults, cssPixelsPerCanvasPixel().x, disabled),
     pixelPresets: PIXEL_STYLE_PRESETS.map((preset) => ({
       id: preset.id,
       label: preset.label,

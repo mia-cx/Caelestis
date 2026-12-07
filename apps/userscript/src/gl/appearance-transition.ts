@@ -3,42 +3,32 @@ import { FADE_MS, fadeProgress } from './fade.js'
 
 /** The template marker's controls a preset moves through, rather than jumps between. */
 const FIELDS = [
+  'size',
   'width',
   'height',
-  'rounding',
+  'outerRounding',
   'offsetX',
   'offsetY',
   'rotation',
   'opacity',
 ] as const satisfies readonly (keyof MarkerStyle)[]
 
-type TweenedStyle = Pick<MarkerStyle, (typeof FIELDS)[number]>
+type Field = (typeof FIELDS)[number]
+type TweenedStyle = Pick<MarkerStyle, Field>
 
-const styleOf = ({ templateMarker: style }: Appearance): TweenedStyle => ({
-  width: style.width,
-  height: style.height,
-  rounding: style.rounding,
-  offsetX: style.offsetX,
-  offsetY: style.offsetY,
-  rotation: style.rotation,
-  opacity: style.opacity,
-})
+const styleOf = ({ templateMarker: style }: Appearance): TweenedStyle => {
+  const tweened: Partial<Record<Field, number>> = {}
+  for (const field of FIELDS) tweened[field] = style[field]
+  return tweened as TweenedStyle
+}
 
 const sameStyle = (left: TweenedStyle, right: TweenedStyle): boolean =>
   FIELDS.every((field) => left[field] === right[field])
 
 const interpolate = (from: TweenedStyle, to: TweenedStyle, progress: number): TweenedStyle => {
-  const between = (field: (typeof FIELDS)[number]): number =>
-    from[field] + (to[field] - from[field]) * progress
-  return {
-    width: between('width'),
-    height: between('height'),
-    rounding: between('rounding'),
-    offsetX: between('offsetX'),
-    offsetY: between('offsetY'),
-    rotation: between('rotation'),
-    opacity: between('opacity'),
-  }
+  const between: Partial<Record<Field, number>> = {}
+  for (const field of FIELDS) between[field] = from[field] + (to[field] - from[field]) * progress
+  return between as TweenedStyle
 }
 
 const withStyle = (appearance: Appearance, style: TweenedStyle): Appearance => ({

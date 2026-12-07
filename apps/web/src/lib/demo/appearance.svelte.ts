@@ -26,11 +26,14 @@ import { setting } from '../setting.js'
  * paint drawer, so the highlight-selected-colour button is left out.
  */
 
+/** Screen pixels per art pixel the menu converts lengths at: the sky's usual zoom. */
+const DEMO_SCREEN_PER_ART = 24
+
 /** How long a pixel style preset takes to morph into the next. */
 const STYLE_MS = 240
 const pixelStyle = ({
-  templateMarker: { width, rounding, offsetX, offsetY, rotation, opacity },
-}: Appearance): PixelStyle => ({ width, rounding, offsetX, offsetY, rotation, opacity })
+  templateMarker: { size, outerRounding, offsetX, offsetY, rotation, opacity },
+}: Appearance): PixelStyle => ({ size, outerRounding, offsetX, offsetY, rotation, opacity })
 
 /** `appearance` with its template marker swapped for what `preset` makes of it. */
 const withPreset = (
@@ -47,7 +50,9 @@ const START: Appearance = {
   markMismatch: true,
 }
 
-const savedLook = setting('appearance', START)
+// Versioned: a look saved with the first marker style model measured lengths in fractions, which
+// read field by field as pixels would draw it wrong.
+const savedLook = setting('appearance-v2', START)
 const savedVisible = setting('overlay-visible', true)
 
 const PALETTE = WPLACE_PALETTE.filter((colour) => colour.index !== TRANSPARENT_INDEX)
@@ -113,7 +118,12 @@ export class OverlayAppearance {
     const tweened = this.#style.current
     const shown = {
       ...this.values,
-      templateMarker: { ...this.values.templateMarker, ...tweened, height: tweened.width },
+      templateMarker: {
+        ...this.values.templateMarker,
+        ...tweened,
+        width: tweened.size,
+        height: tweened.size,
+      },
     }
     return this.visible && !this.peeking ? shown : hidden(shown)
   }
@@ -128,7 +138,7 @@ export class OverlayAppearance {
       appearance: {
         variant: 'overlay',
         values,
-        sliders: appearanceSliders(values, DEFAULT_APPEARANCE),
+        sliders: appearanceSliders(values, DEFAULT_APPEARANCE, DEMO_SCREEN_PER_ART),
         ...appearancePresets(values, null),
         palette: PALETTE.map(({ index, name, hex, kind }) => ({
           index,

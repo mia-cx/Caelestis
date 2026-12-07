@@ -201,15 +201,16 @@ export class TemplatePass {
       gl.bindTexture(gl.TEXTURE_2D, entry.palette)
       gl.uniform1i(this.uniform('u_palette'), 1)
       const style = appearance.templateMarker
-      gl.uniform1f(this.uniform('u_stampSize'), style.width)
-      gl.uniform1f(this.uniform('u_stampRadius'), style.rounding)
+      gl.uniform1f(this.uniform('u_stampSize'), style.size)
+      gl.uniform1f(
+        this.uniform('u_stampRadius'),
+        Math.min(1, style.outerRounding / (style.size / 2)),
+      )
       gl.uniform2f(this.uniform('u_stampOffset'), style.offsetX, style.offsetY)
       gl.uniform1f(this.uniform('u_stampRotation'), (style.rotation * Math.PI) / 180)
       if (kind === 'outline') {
         gl.uniform1f(this.uniform('u_fade'), fade * style.opacity * outlineFade * frame.peekOpacity)
-        // Keep the persisted control scale, but render it as 3.125%..25% of a canvas pixel, so it
-        // grows and shrinks with Wplace's pixels as the map zooms.
-        gl.uniform1f(this.uniform('u_outlineWidth'), style.outlineThickness / 8)
+        gl.uniform1f(this.uniform('u_outlineWidth'), style.outlineThickness)
       } else {
         gl.uniform1f(this.uniform('u_fade'), fade * frame.peekOpacity)
         gl.uniform1f(this.uniform('u_opacity'), style.opacity)

@@ -4,10 +4,16 @@ import {
   type AppearanceNumberKey,
   DEFAULT_APPEARANCE,
   MARKER_KINDS,
+  MARKER_SHAPES,
+  type MarkerField,
   type MarkerNumberKey,
-  type MarkerShape,
   type MarkerStyle,
+  type MarkerUnit,
   markerField,
+  markerLimits,
+  markerSymmetry,
+  rotationLimit,
+  SPRITE_SIZE,
   UNPAINTED_LIMIT_MAX,
   withSetting,
 } from '@caelestis/ui/elements'
@@ -27,6 +33,7 @@ export {
   MARKER_LABELS,
   type MarkerKind,
   type MarkerStyle,
+  type MarkerUnit,
   markerField,
   markerSetting,
   markerSettingOf,
@@ -35,6 +42,7 @@ export {
   pixelStylePresetOf,
   settingValue,
   UNPAINTED_LIMIT_MAX,
+  withMarkerUnit,
   withPixelStylePreset,
   withSetting,
 } from '@caelestis/ui/elements'
@@ -74,13 +82,154 @@ interface Range {
   readonly max: number
 }
 
-const MARKER_SHAPES: readonly MarkerShape[] = ['polygon', 'cross', 'star']
+const KIND_RANGES: Record<AppearanceNumberKey, Range> = {
+  unpaintedLimit: { min: 0, max: UNPAINTED_LIMIT_MAX },
+  otherOpacity: { min: 0, max: 1 },
+}
+
+/** Every number control of a style, in the order they are read: counts before the rotation. */
+const MARKER_NUMBER_KEYS = [
+  'sides',
+  'points',
+  'arms',
+  'size',
+  'width',
+  'height',
+  'outerRadius',
+  'innerRadius',
+  'length',
+  'thickness',
+  'outerRounding',
+  'innerRounding',
+  'rotation',
+  'offsetX',
+  'offsetY',
+  'opacity',
+  'outlineThickness',
+] as const satisfies readonly MarkerNumberKey[]
+
+const UNITS: readonly MarkerUnit[] = ['art', 'screen']
 
 /**
- * The valid range of every marker control. Stored values are clamped into it; edits must fall in it.
- * Size and offset are in canvas pixels while a style scales with zoom, in CSS pixels otherwise.
+ * The largest stored sprite: a 128 × 128 PNG of noise, base64-encoded. Anything bigger was not
+ * written by Caelestis.
  */
-const markerRange = (key: MarkerNumberKey, scaleWithZoom: boolean): Range => {
+const MAX_SPRITE_URL = 4 * 1024 * SPRITE_SIZE
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** `value` clamped into `range`, or `fallback` (clamped too) when it is not a finite number. */
+const clamped = (value: unknown, fallback: number, { min, max }: Range): number =>
+  Math.min(
+    max,
+    Math.max(min, typeof value === 'number' && Number.isFinite(value) ? value : fallback),
+  )
+
+/** A stored sprite, or null for the built-in sparkle. */
+const sprite = (raw: unknown): string | null =>
+  typeof raw === 'string' &&
+  raw.startsWith('data:image/png;base64,') &&
+  raw.length <= MAX_SPRITE_URL
+    ? raw
+    : null
+
+const unit = (raw: unknown, fallback: MarkerUnit): MarkerUnit =>
+  UNITS.find((one) => one === raw) ?? fallback
+
+/** A stored marker style, made safe to use: every control present, typed, and in range. */
+const normaliseStyle = (raw: Record<string, unknown>, fallback: MarkerStyle): MarkerStyle => {
+  // The units, shape and counts first: every other range depends on them.
+  let style: MarkerStyle = {
+    ...fallback,
+    shape: MARKER_SHAPES.find((shape) => shape === raw.shape) ?? fallback.shape,
+    unit: unit(raw.unit, fallback.unit),
+    outlineUnit: unit(raw.outlineUnit, fallback.outlineUnit),
+    splitSize: typeof raw.splitSize === 'boolean' ? raw.splitSize : fallback.splitSize,
+    sprite: raw.sprite === undefined ? fallback.sprite : sprite(raw.sprite),
+    outline: typeof raw.outline === 'boolean' ? raw.outline : fallback.outline,
+    colour: colour(raw.colour) ?? fallback.colour,
+  }
+  for (const key of MARKER_NUMBER_KEYS) {
+    const value = clamped(raw[key], fallback[key], markerLimits(style, key))
+    const whole = key === 'sides' || key === 'points' || key === 'arms' || key === 'rotation'
+    style = { ...style, [key]: whole ? Math.round(value) : value }
+  }
+  return style.splitSize ? style : { ...style, width: style.size, height: style.size }
+}
+
+/**
+ * The first marker style model, from before units and per-shape lengths: lengths in canvas pixels
+ * while `scaleWithZoom` was on and CSS pixels while it was off, a cross's arm width and a star's
+ * inner radius as fractions of the size, rounding as a fraction of half the shape, and an outline
+ * scale an eighth of which was its width in canvas pixels.
+ */
+interface FirstStyle {
+  readonly shape: 'polygon' | 'cross' | 'star'
+  readonly sides: number
+  readonly points: number
+  readonly innerRadius: number
+  readonly thickness: number
+  readonly width: number
+  readonly height: number
+  readonly splitSize: boolean
+  readonly rounding: number
+  readonly rotation: number
+  readonly offsetX: number
+  readonly offsetY: number
+  readonly opacity: number
+  readonly scaleWithZoom: boolean
+  readonly outline: boolean
+  readonly outlineThickness: number
+  readonly colour: string
+}
+
+type FirstNumberKey = {
+  [Key in keyof FirstStyle]: FirstStyle[Key] extends number ? Key : never
+}[keyof FirstStyle]
+
+const FIRST_POINT: FirstStyle = {
+  shape: 'cross',
+  sides: 4,
+  points: 5,
+  innerRadius: 0.5,
+  thickness: 2 / 12,
+  width: 12,
+  height: 12,
+  splitSize: false,
+  rounding: 0,
+  rotation: 0,
+  offsetX: 0,
+  offsetY: 0,
+  opacity: 1,
+  scaleWithZoom: false,
+  outline: false,
+  outlineThickness: 0.4,
+  colour: '#ff00ff',
+}
+
+/** The first model's defaults, which a record of it falls back to for anything it lacks. */
+const FIRST_DEFAULTS: Record<MarkerField, FirstStyle> = {
+  templateMarker: {
+    ...FIRST_POINT,
+    shape: 'polygon',
+    thickness: 0.2,
+    width: 0.6,
+    height: 0.6,
+    opacity: 0.85,
+    scaleWithZoom: true,
+    outline: true,
+    colour: '#ffffff',
+  },
+  mismatchMarker: FIRST_POINT,
+  targetMarker: { ...FIRST_POINT, colour: '#00e5ff' },
+  overflowMarker: { ...FIRST_POINT, rotation: 45, colour: '#ff3b30' },
+}
+
+const FIRST_SHAPES: readonly FirstStyle['shape'][] = ['polygon', 'cross', 'star']
+
+/** The first model's ranges, which its stored values are clamped into before converting. */
+const firstRange = (key: FirstNumberKey, scaleWithZoom: boolean): Range => {
   switch (key) {
     case 'width':
     case 'height':
@@ -94,8 +243,7 @@ const markerRange = (key: MarkerNumberKey, scaleWithZoom: boolean): Range => {
       return { min: 4, max: 12 }
     case 'innerRadius':
       return { min: 0.1, max: 0.9 }
-    // Wider than its slider: an older 3px cross with 8px arms is 267% of its size, and still has to
-    // read back as drawn.
+    // An older 3px cross with 8px arms is 267% of its size, and still has to read back as drawn.
     case 'thickness':
       return { min: 0.01, max: 3 }
     case 'rounding':
@@ -109,57 +257,21 @@ const markerRange = (key: MarkerNumberKey, scaleWithZoom: boolean): Range => {
   }
 }
 
-const KIND_RANGES: Record<AppearanceNumberKey, Range> = {
-  unpaintedLimit: { min: 0, max: UNPAINTED_LIMIT_MAX },
-  otherOpacity: { min: 0, max: 1 },
-}
-
-const MARKER_NUMBER_KEYS = [
-  'sides',
-  'points',
-  'innerRadius',
-  'thickness',
-  'width',
-  'height',
-  'rounding',
-  'rotation',
-  'offsetX',
-  'offsetY',
-  'opacity',
-  'outlineThickness',
-] as const satisfies readonly MarkerNumberKey[]
-
-/** The point-marker ranges before marker styles: sizes and arm widths in whole CSS pixels. */
-const FLAT_POINT_SIZE: Range = { min: 3, max: 33 }
-const FLAT_POINT_THICKNESS: Range = { min: 1, max: 8 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
-/** `value` clamped into `range`, or `fallback` (clamped too) when it is not a finite number. */
-const clamped = (value: unknown, fallback: number, { min, max }: Range): number =>
-  Math.min(
-    max,
-    Math.max(min, typeof value === 'number' && Number.isFinite(value) ? value : fallback),
-  )
-
-/** A stored marker style, made safe to use: every control present, typed, and in range. */
-const normaliseStyle = (raw: Record<string, unknown>, fallback: MarkerStyle): MarkerStyle => {
+/** A stored first-model style, every field present and in its old range. */
+const readFirstStyle = (raw: Record<string, unknown>, fallback: FirstStyle): FirstStyle => {
   const scaleWithZoom =
     typeof raw.scaleWithZoom === 'boolean' ? raw.scaleWithZoom : fallback.scaleWithZoom
-  const splitSize = typeof raw.splitSize === 'boolean' ? raw.splitSize : fallback.splitSize
-  const number = (key: MarkerNumberKey): number =>
-    clamped(raw[key], fallback[key], markerRange(key, scaleWithZoom))
-  const width = number('width')
+  const number = (key: FirstNumberKey): number =>
+    clamped(raw[key], fallback[key], firstRange(key, scaleWithZoom))
   return {
-    shape: MARKER_SHAPES.find((shape) => shape === raw.shape) ?? fallback.shape,
+    shape: FIRST_SHAPES.find((shape) => shape === raw.shape) ?? fallback.shape,
     sides: Math.round(number('sides')),
     points: Math.round(number('points')),
     innerRadius: number('innerRadius'),
     thickness: number('thickness'),
-    width,
-    height: splitSize ? number('height') : width,
-    splitSize,
+    width: number('width'),
+    height: number('height'),
+    splitSize: typeof raw.splitSize === 'boolean' ? raw.splitSize : fallback.splitSize,
     rounding: number('rounding'),
     rotation: number('rotation'),
     offsetX: number('offsetX'),
@@ -173,7 +285,72 @@ const normaliseStyle = (raw: Record<string, unknown>, fallback: MarkerStyle): Ma
 }
 
 /**
- * The template marker of a record from before marker styles, whose stamp lived in flat fields.
+ * The same look as a first-model style, in today's controls.
+ *
+ * The first model's renderer drew a rounded square for the template marker and a "+" for the
+ * others, so its lengths map onto those shapes: the square's size and corner radius, the cross's
+ * length and arm width. A cross whose arms were wider than it was long drew a filled square, which
+ * is what a cross whose thickness equals its length draws. A rotation the shape repeats within
+ * folds back into its range, and the offset turns with it, so the marker stays where it was.
+ */
+const fromFirstStyle = (first: FirstStyle, fallback: MarkerStyle): MarkerStyle => {
+  const unit: MarkerUnit = first.scaleWithZoom ? 'art' : 'screen'
+  const shaped = {
+    ...fallback,
+    shape: first.shape,
+    sides: first.sides,
+    arms: 4,
+    points: first.points,
+  }
+  const symmetry = markerSymmetry(shaped)
+  const turn = rotationLimit(shaped)
+  const rotation =
+    first.rotation > turn
+      ? first.rotation - symmetry * Math.round(first.rotation / symmetry)
+      : first.rotation
+  const folded = ((first.rotation - rotation) * Math.PI) / 180
+  const cos = Math.cos(folded)
+  const sin = Math.sin(folded)
+  const rounding = (first.rounding * first.width) / 2
+  // Only the drawn shape's lengths: the others keep their defaults for whenever it changes.
+  const lengths = {
+    polygon: {
+      splitSize: first.splitSize,
+      size: first.width,
+      width: first.width,
+      height: first.height,
+      outerRounding: rounding,
+    },
+    cross: { length: first.width, thickness: Math.min(first.thickness * first.width, first.width) },
+    star: {
+      outerRadius: first.width / 2,
+      innerRadius: (first.innerRadius * first.width) / 2,
+      outerRounding: rounding,
+    },
+  }[first.shape]
+  return normaliseStyle(
+    {
+      ...shaped,
+      unit,
+      ...lengths,
+      rotation,
+      offsetX: first.offsetX * cos - first.offsetY * sin,
+      offsetY: first.offsetX * sin + first.offsetY * cos,
+      opacity: first.opacity,
+      outline: first.outline,
+      // Only a marker in canvas pixels ever drew its outline, at an eighth of the stored scale.
+      ...(unit === 'art'
+        ? { outlineUnit: 'art', outlineThickness: first.outlineThickness / 8 }
+        : {}),
+      colour: first.colour,
+    },
+    fallback,
+  )
+}
+
+/**
+ * The template marker of a record from before marker styles, whose stamp lived in flat fields, in
+ * the first model's controls.
  *
  * A record from before the deformable pixel carries `shape`, and its `size` was ignored whenever
  * that shape was `full`, which is what every template got by default. Reading those numbers now
@@ -198,9 +375,9 @@ const flatTemplateMarker = (source: Record<string, unknown>): Record<string, unk
   }
 }
 
-type Stamp = Pick<MarkerStyle, 'width' | 'rounding' | 'offsetX' | 'offsetY' | 'rotation'>
+type Stamp = Pick<FirstStyle, 'width' | 'rounding' | 'offsetX' | 'offsetY' | 'rotation'>
 
-/** The stamp a pre-deformable `shape`/`anchor` record drew, in today's controls. */
+/** The stamp a pre-deformable `shape`/`anchor` record drew, in the first model's controls. */
 const legacyStamp = (source: Record<string, unknown>): Stamp => {
   const size = clamped(source.size, 1 / 3, { min: 0.05, max: 1 })
   const anchor =
@@ -236,28 +413,27 @@ const legacyStamp = (source: Record<string, unknown>): Stamp => {
         rotation: 45,
       }
     default: {
-      const { width, rounding, offsetX, offsetY, rotation } = DEFAULT_APPEARANCE.templateMarker
+      const { width, rounding, offsetX, offsetY, rotation } = FIRST_DEFAULTS.templateMarker
       return { width, rounding, offsetX, offsetY, rotation }
     }
   }
 }
 
 /**
- * A "+" marker of a record from before marker styles: `markerSize`, `markerThickness` and
- * `markerColour` for mismatches, the same under `selectedMarker` for the target marker. Its arm
- * width was whole CSS pixels; a style keeps it as a fraction of the size.
+ * A "+" marker of a record from before marker styles, in the first model's controls:
+ * `markerSize`, `markerThickness` and `markerColour` for mismatches, the same under
+ * `selectedMarker` for the target marker. Its arm width was whole CSS pixels.
  */
 const flatPointMarker = (
   source: Record<string, unknown>,
   prefix: 'marker' | 'selectedMarker',
-  fallback: MarkerStyle,
+  fallback: FirstStyle,
 ): Record<string, unknown> => {
-  const size = clamped(source[`${prefix}Size`], fallback.width, FLAT_POINT_SIZE)
-  const thickness = clamped(
-    source[`${prefix}Thickness`],
-    fallback.thickness * fallback.width,
-    FLAT_POINT_THICKNESS,
-  )
+  const size = clamped(source[`${prefix}Size`], fallback.width, { min: 3, max: 33 })
+  const thickness = clamped(source[`${prefix}Thickness`], fallback.thickness * fallback.width, {
+    min: 1,
+    max: 8,
+  })
   return {
     width: size,
     height: size,
@@ -274,23 +450,21 @@ const flatPointMarker = (
  * every transform in the renderer. Numbers are also clamped, because a stored value from an older
  * range is worse than no value at all.
  *
- * Records written before marker styles keep the stamp and crosses in flat fields; they read back
- * as the same styles, so they draw exactly as they did.
+ * Three generations of record read back with the same look: flat fields from before marker
+ * styles, the first marker style model (`scaleWithZoom`, lengths as fractions), and today's
+ * (`unit`, lengths in pixels).
  *
  * Returns null for an appearance that says nothing, so the overlay falls back to the global default
  * rather than to a half-populated object.
  */
 export const normaliseAppearance = (raw: unknown): Appearance | null => {
   if (!isRecord(raw)) return null
-  const style = (
-    field: keyof Pick<
-      Appearance,
-      'templateMarker' | 'mismatchMarker' | 'targetMarker' | 'overflowMarker'
-    >,
-    flat: () => Record<string, unknown>,
-  ): MarkerStyle => {
+  const style = (field: MarkerField, flat: () => Record<string, unknown>): MarkerStyle => {
     const stored = raw[field]
-    return normaliseStyle(isRecord(stored) ? stored : flat(), DEFAULT_APPEARANCE[field])
+    const fallback = DEFAULT_APPEARANCE[field]
+    if (isRecord(stored) && 'unit' in stored) return normaliseStyle(stored, fallback)
+    const first = readFirstStyle(isRecord(stored) ? stored : flat(), FIRST_DEFAULTS[field])
+    return fromFirstStyle(first, fallback)
   }
   const number = (key: AppearanceNumberKey): number =>
     clamped(raw[key], DEFAULT_APPEARANCE[key], KIND_RANGES[key])
@@ -307,10 +481,10 @@ export const normaliseAppearance = (raw: unknown): Appearance | null => {
   return {
     templateMarker: style('templateMarker', () => flatTemplateMarker(raw)),
     mismatchMarker: style('mismatchMarker', () =>
-      flatPointMarker(raw, 'marker', DEFAULT_APPEARANCE.mismatchMarker),
+      flatPointMarker(raw, 'marker', FIRST_DEFAULTS.mismatchMarker),
     ),
     targetMarker: style('targetMarker', () =>
-      flatPointMarker(raw, 'selectedMarker', DEFAULT_APPEARANCE.targetMarker),
+      flatPointMarker(raw, 'selectedMarker', FIRST_DEFAULTS.targetMarker),
     ),
     overflowMarker: style('overflowMarker', () => ({})),
     hiddenColours: hidden,
@@ -331,19 +505,22 @@ export const normaliseAppearance = (raw: unknown): Appearance | null => {
 /** Whether every control of a style is present, typed and in range. */
 const isValidStyle = (value: unknown): boolean => {
   if (!isRecord(value)) return false
-  const scaleWithZoom = value.scaleWithZoom
-  if (typeof scaleWithZoom !== 'boolean') return false
-  return (
-    MARKER_SHAPES.some((shape) => shape === value.shape) &&
-    MARKER_NUMBER_KEYS.every((key) => {
-      const field = value[key]
-      const { min, max } = markerRange(key, scaleWithZoom)
-      return typeof field === 'number' && Number.isFinite(field) && field >= min && field <= max
-    }) &&
-    typeof value.splitSize === 'boolean' &&
-    typeof value.outline === 'boolean' &&
-    colour(value.colour) !== null
+  if (
+    !MARKER_SHAPES.some((shape) => shape === value.shape) ||
+    !UNITS.some((one) => one === value.unit) ||
+    !UNITS.some((one) => one === value.outlineUnit) ||
+    typeof value.splitSize !== 'boolean' ||
+    typeof value.outline !== 'boolean' ||
+    colour(value.colour) === null ||
+    (value.sprite !== null && sprite(value.sprite) === null)
   )
+    return false
+  const style = value as unknown as MarkerStyle
+  return MARKER_NUMBER_KEYS.every((key) => {
+    const field = value[key]
+    const { min, max } = markerLimits(style, key)
+    return typeof field === 'number' && Number.isFinite(field) && field >= min && field <= max
+  })
 }
 
 /** Whether an edited appearance's marker styles and colour filter are all valid, so it may be saved. */
@@ -394,14 +571,18 @@ export const toRgbUnit = (hex: string): [number, number, number] => [
 ]
 
 /**
- * Whether this template marker is just the source pixels, untouched.
+ * Whether this template marker is just the source pixels, untouched: a square in art pixels
+ * covering its whole pixel, centred and unturned.
  *
  * Opacity is excluded on purpose: it is its own uniform at draw time, so it never forces the
- * stamp's distance field.
+ * stamp's shape.
  */
 export const isPlain = (style: MarkerStyle): boolean =>
-  style.width >= 1 &&
-  style.rounding === 0 &&
+  style.shape === 'polygon' &&
+  style.sides === 4 &&
+  style.unit === 'art' &&
+  (style.splitSize ? Math.min(style.width, style.height) : style.size) >= 1 &&
+  style.outerRounding === 0 &&
   style.offsetX === 0 &&
   style.offsetY === 0 &&
   style.rotation === 0

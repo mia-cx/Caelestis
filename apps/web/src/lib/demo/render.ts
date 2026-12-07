@@ -121,8 +121,8 @@ function stamp(cs: number, appearance: Appearance, colour: string, grow: number)
   const look = [
     cs,
     ratio,
-    style.width,
-    style.rounding,
+    style.size,
+    style.outerRounding,
     style.rotation,
     style.offsetX,
     style.offsetY,
@@ -150,7 +150,7 @@ function stamp(cs: number, appearance: Appearance, colour: string, grow: number)
   if (ctx) {
     ctx.scale(ratio, ratio)
     ctx.translate(outer / 2, outer / 2)
-    const half = (style.width * cs) / 2
+    const half = (style.size * cs) / 2
     ctx.rotate((style.rotation * Math.PI) / 180)
     ctx.translate(style.offsetX * cs, style.offsetY * cs)
     ctx.beginPath()
@@ -159,7 +159,7 @@ function stamp(cs: number, appearance: Appearance, colour: string, grow: number)
       -half - grow,
       (half + grow) * 2,
       (half + grow) * 2,
-      style.rounding * half + grow,
+      Math.min(half, style.outerRounding * cs) + grow,
     )
     ctx.fillStyle = colour
     ctx.fill()
@@ -203,7 +203,7 @@ function drawOutline(ctx: Context2D, cells: readonly Cell[], layer: CellLayer) {
   ring.setTransform(ctx.getTransform())
   ring.clearRect(0, 0, width, height)
   const colour = layer.dark ? '#ffffff' : '#000000'
-  const grow = (layer.appearance.templateMarker.outlineThickness / 8) * layer.cellSize
+  const grow = layer.appearance.templateMarker.outlineThickness * layer.cellSize
   drawStamps(ring, cells, layer, () => colour, grow)
   ring.globalCompositeOperation = 'destination-out'
   drawStamps(ring, cells, layer, () => colour)
@@ -218,10 +218,10 @@ function drawOutline(ctx: Context2D, cells: readonly Cell[], layer: CellLayer) {
 /** Crosshairs `size` CSS pixels across, centred on each cell. */
 function drawMarkers(ctx: Context2D, cells: readonly Cell[], layer: CellLayer) {
   const { cellSize: cs, originX, originY, appearance } = layer
-  const { width, thickness, colour } = appearance.mismatchMarker
-  const arm = width / 2
+  const { length, thickness, colour } = appearance.mismatchMarker
+  const arm = length / 2
   ctx.strokeStyle = colour
-  ctx.lineWidth = thickness * width
+  ctx.lineWidth = thickness
   ctx.beginPath()
   // Far out, many markers land on the same spot; one crosshair per half its size says it all.
   // Spots follow the map rather than the screen, and cells are taken in a fixed order, so a strip
@@ -284,7 +284,7 @@ export function drawCells(ctx: Context2D, layer: CellLayer): void {
   ctx.globalAlpha = style.opacity
   if (detailed) drawStamps(ctx, shown, layer, (cell) => cell.colour)
   else {
-    const side = Math.max(1, Math.min(cs, Math.round(style.width * cs)))
+    const side = Math.max(1, Math.min(cs, Math.round(style.size * cs)))
     const inset = (cs - side) / 2
     fillSquares(
       ctx,

@@ -13,8 +13,8 @@ import type { MarkerDrawStyle } from './marker-renderer.js'
 
 /** The "+" the marker renderer draws for a style: its size, arm width and colour in CSS pixels. */
 const crossOf = (style: MarkerStyle): Pick<MarkerDrawStyle, 'size' | 'thickness' | 'colour'> => ({
-  size: style.width,
-  thickness: style.thickness * style.width,
+  size: style.length,
+  thickness: style.thickness,
   colour: toRgbUnit(style.colour),
 })
 

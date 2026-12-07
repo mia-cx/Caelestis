@@ -285,9 +285,7 @@ export class StudioScene {
     const ratio = ctx.getTransform().a || 1
     const key = `${dark}${JSON.stringify(appearance)}`
     const margin = Math.ceil(
-      (appearance.templateMarker.outlineThickness / 8) * cs +
-        appearance.mismatchMarker.width / 2 +
-        2,
+      appearance.templateMarker.outlineThickness * cs + appearance.mismatchMarker.length / 2 + 2,
     )
     const span = (cells: number) => Math.ceil((cells * cs + margin * 2) * ratio)
     const cache = this.#cache
