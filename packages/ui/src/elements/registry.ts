@@ -7,6 +7,7 @@ import type { OverlayControlsIntent, OverlayControlsModel } from '../overlay/mod
 import type { PainterMenuIntent, PainterMenuModel } from '../painter-menu/model.js'
 import type { PanelIntent, PanelModel } from '../panel/model.js'
 import type { PaletteProgressModel } from '../progress/model.js'
+import type { ProgressDatesIntent, ProgressDatesModel } from '../progress-dates/model.js'
 import type { RailControlModel } from '../rail/model.js'
 import type { ServerDetailsIntent, ServerDetailsModel } from '../server-details/model.js'
 import type { ExtensionSettingsModel, GlobalSettingsIntent } from '../settings/model.js'
@@ -37,6 +38,7 @@ export interface CaelestisElementTable {
     intent: PainterMenuIntent
   }
   'caelestis-palette-progress': { props: { model: PaletteProgressModel }; intent: never }
+  'caelestis-progress-dates': { props: { model: ProgressDatesModel }; intent: ProgressDatesIntent }
   'caelestis-panel': { props: { model: PanelModel }; intent: PanelIntent }
   'caelestis-pixel-preset': {
     props: { model: AppearancePresetModel }

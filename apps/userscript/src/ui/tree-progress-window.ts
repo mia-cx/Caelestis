@@ -1,9 +1,9 @@
 import { DAY_SECONDS, parseProgressWindow } from '@caelestis/shared'
-import { closeOperation, showOperation, updateOperation } from '../application/tree-presentation.js'
 import { refreshEditedSurface } from '../application/tree-server.js'
 import { patchNodeProgressWindow, patchTemplate } from '../server-api.js'
 import { hasServerAdminToken, isCurrentServerConnection } from '../server-connections.js'
 import { manifestRows } from '../server-manifests.js'
+import { openModalHost } from './modal-host.js'
 import type { TreeTarget } from './tree-context.js'
 import { templateStateOf } from './tree-server-template.js'
 
@@ -13,6 +13,7 @@ const dateInput = (at: number | null | undefined): string =>
 const dateSeconds = (date: string, offset = 0): number | null =>
   date === '' ? null : Date.parse(`${date}T00:00:00Z`) / 1_000 + offset
 
+/** Open the progress dates dialog for a server template or folder; admin tokens only. */
 export const editProgressWindow = (target: TreeTarget, rerender: () => void): void => {
   const { server, nodeId, templateId, surface } = target
   if (server === null || (nodeId === null && templateId === undefined)) return
@@ -23,39 +24,35 @@ export const editProgressWindow = (target: TreeTarget, rerender: () => void): vo
       : templateStateOf(target)
   if (existing == null) return
   const window = existing.progressWindow
-  const note =
-    'Dates are UTC and include the entire end date. Leave either blank to use the folder range when available.'
-  const operation = showOperation(
+  const dialog = openModalHost(
+    'caelestis-progress-dates',
     {
-      label: `Progress dates for “${target.name}”`,
-      note,
-      confirmLabel: 'Save',
-      progressDates: {
+      name: target.name,
+      folder: templateId === undefined,
+      dates: {
         start: dateInput(window?.start),
         end: dateInput(window?.end == null ? null : window.end - DAY_SECONDS),
       },
+      busy: false,
+      error: null,
     },
-    rerender,
     {
-      onConfirm: (_value, dates) => {
-        if (dates === undefined) return
+      onIntent: (intent) => {
         const progressWindow = parseProgressWindow({
-          start: dateSeconds(dates.start),
-          end: dateSeconds(dates.end, DAY_SECONDS),
+          start: dateSeconds(intent.dates.start),
+          end: dateSeconds(intent.dates.end, DAY_SECONDS),
         })
         if (progressWindow === null) {
-          updateOperation(operation, {
-            note: 'Use valid dates with the start on or before the end.',
-          })
+          dialog.update({ error: 'Set the start on or before the end.' })
           return
         }
         if (!isCurrentServerConnection(server) || !hasServerAdminToken(server)) {
-          updateOperation(operation, {
-            note: 'Server connection changed. Close and reopen progress dates.',
+          dialog.update({
+            error: 'The server connection changed. Close and reopen progress dates.',
           })
           return
         }
-        updateOperation(operation, { pending: true, cancellable: false, note })
+        dialog.update({ busy: true, error: null })
         const save =
           templateId === undefined && nodeId !== null
             ? patchNodeProgressWindow(server, nodeId, progressWindow)
@@ -64,10 +61,10 @@ export const editProgressWindow = (target: TreeTarget, rerender: () => void): vo
               : patchTemplate(server, templateId, { progressWindow })
         void save?.then(async (result) => {
           if (!result.ok) {
-            updateOperation(operation, { pending: false, cancellable: true, note: result.message })
+            dialog.update({ busy: false, error: result.message })
             return
           }
-          closeOperation(operation)
+          dialog.close()
           await refreshEditedSurface(server, surface, rerender)
         })
       },
