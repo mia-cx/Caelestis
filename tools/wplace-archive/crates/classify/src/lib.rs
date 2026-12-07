@@ -6,11 +6,14 @@ use wpa_contracts::{ETag, Outcome};
 
 /// The wait assumed when a 429 carries no `Retry-After` in delay-seconds.
 pub const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(1);
+/// The longest `Retry-After` honoured. The header is the server's word, and an absurd value
+/// would otherwise hold a lane forever or overflow the deadline computed from it.
+pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Interpret a tile response, requiring a validator to archive a painted tile.
 ///
-/// A 429 becomes [`Outcome::Throttled`] for its `Retry-After` in delay-seconds; a missing header
-/// or an HTTP-date waits [`DEFAULT_RETRY_AFTER`].
+/// A 429 becomes [`Outcome::Throttled`] for its `Retry-After` in delay-seconds, capped at
+/// [`MAX_RETRY_AFTER`]; a missing header or an HTTP-date waits [`DEFAULT_RETRY_AFTER`].
 pub fn classify(
     status: u16,
     etag_header: Option<&str>,
@@ -30,7 +33,7 @@ pub fn classify(
         429 => Outcome::Throttled {
             retry_after: retry_after_header
                 .and_then(|value| value.trim().parse().ok())
-                .map_or(DEFAULT_RETRY_AFTER, Duration::from_secs),
+                .map_or(DEFAULT_RETRY_AFTER, |secs| Duration::from_secs(secs).min(MAX_RETRY_AFTER)),
         },
         _ => Outcome::Err(format!("unexpected status {status}")),
     }
@@ -65,6 +68,7 @@ mod tests {
             (429, None, Some("7"), throttled(7)),
             (429, None, None, throttled(1)),
             (429, None, Some("Wed, 21 Oct 2026 07:28:00 GMT"), throttled(1)),
+            (429, None, Some("18446744073709551615"), throttled(24 * 60 * 60)),
             (500, None, None, Outcome::Err("unexpected status 500".into())),
         ];
 

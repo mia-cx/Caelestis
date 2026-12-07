@@ -7,7 +7,7 @@ edition = "2024"
 version = "0.0.0"
 license = "MIT"
 repository = "https://github.com/mia-cx/Caelestis"
-rust-version = "1.85"
+rust-version = "1.89"   # File::try_lock in wpa-store
 
 # Shared deps. Crates opt in with `foo.workspace = true` as they grow — the
 # scaffold itself pulls in nothing heavy so `cargo check` stays instant.
