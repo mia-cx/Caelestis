@@ -88,6 +88,9 @@ struct TileState {
     last_outcome: Option<Seen>,
     /// Handed out by `next_due` and not yet reported to `record`.
     leased: bool,
+    /// Restored and not yet answered since: the gap to its next answer spans the downtime,
+    /// which says nothing about how often it changes, so that answer only sets a new baseline.
+    resumed: bool,
 }
 
 /// Everything an [`AdaptiveScheduler`] has learned, from [`AdaptiveScheduler::export`].
@@ -218,6 +221,7 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
                     samples: saved.samples,
                     last_outcome: saved.last_outcome,
                     leased: false,
+                    resumed: saved.last_polled_ms.is_some(),
                 };
                 state.interval = scheduler.bounded(&state);
                 state.next_due = match state.last_polled {
@@ -376,6 +380,7 @@ impl TileState {
             samples: 0,
             last_outcome: None,
             leased: false,
+            resumed: false,
         }
     }
 
@@ -387,9 +392,11 @@ impl TileState {
     }
 
     /// Folds one observation at wall-clock `at_ms` into the change estimate. The first
-    /// observation has no earlier poll to attribute a change to, so it only sets the baseline.
+    /// observation, and the first after a restore, has no earlier poll in a watched span to
+    /// attribute a change to, so it only sets the baseline.
     fn observe(&mut self, seen: Seen, at_ms: u64, min_gap: Duration) {
-        if let Some(last) = self.last_polled {
+        let resumed = std::mem::replace(&mut self.resumed, false);
+        if let Some(last) = self.last_polled.filter(|_| !resumed) {
             let changed = if seen == Seen::Painted { 1.0 } else { 0.0 };
             self.ewma_change = if self.samples == 0 {
                 changed
@@ -762,35 +769,33 @@ mod tests {
         assert_close(after.interval, before.interval);
     }
 
-    /// `Instant` cannot reach before boot, but a saved last poll of any age must still anchor
-    /// the next learned gap: the restored tile learns what an uninterrupted one would.
+    /// The first answer after a restore spans the downtime, so it only re-baselines: a hot
+    /// tile restored after two days keeps its cadence instead of learning from the outage,
+    /// and the answer after that learns from a gap measured since the restart.
     #[test]
-    fn a_last_poll_from_years_ago_survives_restore() {
-        const DECADE: Duration = Duration::from_secs(10 * 365 * 24 * 60 * 60);
+    fn the_first_answer_after_restore_learns_nothing_from_the_downtime() {
+        const TWO_DAYS: Duration = Duration::from_secs(2 * 24 * 60 * 60);
         let tile = TileId::new(1, 1);
         let mut old = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [tile]);
         let t0 = old.created;
-        old.record(tile, &Outcome::Unchanged, t0);
+        let hot = poll_when_due(&mut old, tile, &painted(), 6);
+        assert!(hot < Duration::from_secs(60), "{hot:?}");
+        let exported_at = old.due_at(tile).unwrap();
 
-        let mut a_decade_on = config(0.0);
-        a_decade_on.epoch_unix += DECADE.as_secs();
+        let mut two_days_on = config(0.0);
+        two_days_on.epoch_unix += (exported_at - t0 + TWO_DAYS).as_secs();
         let mut new = AdaptiveScheduler::restore(
             Constant(HOURLY),
-            a_decade_on,
-            through_bincode(old.export(t0)),
+            two_days_on,
+            through_bincode(old.export(exported_at)),
             [tile],
         );
         let at = new.created;
         new.record(tile, &painted(), at);
+        assert_close(new.due_at(tile).unwrap() - at, hot);
 
-        let mut uninterrupted = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [tile]);
-        let u0 = uninterrupted.created;
-        uninterrupted.record(tile, &Outcome::Unchanged, u0);
-        uninterrupted.record(tile, &painted(), u0 + DECADE);
-        assert_eq!(
-            new.due_at(tile).unwrap() - at,
-            uninterrupted.due_at(tile).unwrap() - (u0 + DECADE)
-        );
+        new.record(tile, &painted(), at + hot);
+        assert!(new.due_at(tile).unwrap() - (at + hot) <= hot, "still hot after the restart");
     }
 
     /// A restart under a new config applies it to every answered tile at once, measured from
