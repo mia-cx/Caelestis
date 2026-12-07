@@ -1,9 +1,9 @@
 //! **wplace-archive** — activity-aware incremental archiver.
 //!
 //! Loads a TOML config, builds the lane pool, HTTP fetcher, blob store and adaptive scheduler,
-//! then runs the archive loop until Ctrl-C, printing throughput every 10 seconds. A
-//! `source.base_url` on a loopback IP (a local mock) sends from loopback and ignores `[egress]`;
-//! any other source uses the IPv6 egress lanes.
+//! then runs the archive loop until Ctrl-C, printing throughput every 10 seconds. With
+//! `[egress]`, requests go out over its paced IPv6 lanes; without it, they leave from a loopback
+//! `source.base_url`'s own address, which only reaches a local mock.
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
@@ -16,7 +16,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::Context;
 use url::{Host, Url};
 use wpa_archive::{EMPTY, ERRORS, FixedLanePool, PAINTED, THROTTLED, TemporalPrior, UNCHANGED, run};
-use wpa_config::{Config, Spread};
+use wpa_config::{Config, Egress, Spread};
 use wpa_contracts::{LanePool, TileId};
 use wpa_fetch::HttpFetcher;
 use wpa_lanes::{AddressPool, RoundRobinLanePool};
@@ -61,7 +61,7 @@ fn lane_spread(spread: Spread) -> wpa_lanes::Spread {
 }
 
 /// The source's own address when `base_url` names a loopback IP, so requests to a local mock
-/// leave from loopback too.
+/// can leave from loopback too.
 fn loopback_source(base_url: &str) -> anyhow::Result<Option<IpAddr>> {
     let url = Url::parse(base_url).with_context(|| format!("invalid base url {base_url:?}"))?;
     Ok(match url.host() {
@@ -72,16 +72,12 @@ fn loopback_source(base_url: &str) -> anyhow::Result<Option<IpAddr>> {
 }
 
 /// Build the IPv6 lane pool from the egress config; its lanes pace themselves per address.
-fn build_lanes(config: &Config) -> anyhow::Result<RoundRobinLanePool> {
-    let pool = AddressPool::derive(
-        config.egress.prefix,
-        config.egress.addresses,
-        lane_spread(config.egress.spread),
-    )?;
+fn ipv6_lanes(egress: &Egress, global_max_rate: u64) -> anyhow::Result<RoundRobinLanePool> {
+    let pool = AddressPool::derive(egress.prefix, egress.addresses, lane_spread(egress.spread))?;
     Ok(RoundRobinLanePool::new(
         pool,
-        config.egress.per_lane_rate as f64,
-        config.politeness.global_max_rate as f64,
+        egress.per_lane_rate as f64,
+        global_max_rate as f64,
         LANE_BURST,
     ))
 }
@@ -90,9 +86,17 @@ fn build_lanes(config: &Config) -> anyhow::Result<RoundRobinLanePool> {
 async fn main() -> anyhow::Result<()> {
     let path = std::env::args().nth(1).unwrap_or_else(|| "config.toml".to_owned());
     let config = wpa_config::load(path.as_ref()).with_context(|| format!("loading {path}"))?;
-    match loopback_source(&config.source.base_url)? {
-        Some(source) => archive(&config, FixedLanePool::new(vec![source])).await,
-        None => archive(&config, build_lanes(&config)?).await,
+    match &config.egress {
+        Some(egress) => {
+            let lanes = ipv6_lanes(egress, config.politeness.global_max_rate)?;
+            archive(&config, lanes).await
+        }
+        None => {
+            let source = loopback_source(&config.source.base_url)?.context(
+                "without [egress], source.base_url must be a loopback IP like http://127.0.0.1:8787",
+            )?;
+            archive(&config, FixedLanePool::new(vec![source])).await
+        }
     }
 }
 
