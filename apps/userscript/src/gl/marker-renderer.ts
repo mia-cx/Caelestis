@@ -1,4 +1,5 @@
 import { warn } from '../debug.js'
+import type { MarkerStyle } from '../templates/appearance.js'
 import { MARK_BLOCKS_PER_ROW, MARK_HASH_LIMIT, type MarkList } from '../templates/mark-list.js'
 import {
   forEachVisibleBlock,
@@ -6,6 +7,8 @@ import {
   type SourceRect,
   visibleSourceRect,
 } from './marker-density.js'
+import { type MarkerStamps, markerStamps } from './marker-stamps.js'
+import { HARD_LIGHT } from './shaders.js'
 
 const VERTEX = `#version 300 es
 precision highp int;
@@ -45,8 +48,13 @@ void main() {
 
 const FRAGMENT = `#version 300 es
 precision highp float;
-uniform float u_size;
-uniform float u_thickness;
+/** The marker's stamp: grey in rgb, coverage in alpha, premultiplied. */
+uniform sampler2D u_fill;
+/** Its silhouette grown by the outline, in alpha. */
+uniform sampler2D u_outline;
+uniform bool u_outlined;
+uniform bool u_sprite;
+uniform float u_opacity;
 uniform vec3 u_colour;
 uniform vec3 u_otherColour;
 uniform float u_otherOpacity;
@@ -54,15 +62,20 @@ uniform float u_selected;
 uniform float u_fade;
 flat in float v_wanted;
 out vec4 fragColor;
+${HARD_LIGHT}
 
 void main() {
-  vec2 offset = (gl_PointCoord - 0.5) * u_size;
-  float half_ = u_thickness * 0.5;
-  if (abs(offset.x) > half_ && abs(offset.y) > half_) discard;
+  vec4 fill = texture(u_fill, gl_PointCoord);
+  // The outline is a black ring outside the shape, below the fill, so opacity fades only the fill.
+  float ring = u_outlined ? max(0.0, texture(u_outline, gl_PointCoord).a - fill.a) : 0.0;
   bool other = u_selected >= 0.0 && round(v_wanted) != round(u_selected);
-  vec3 colour = other ? u_otherColour : u_colour;
-  float alpha = u_fade * (other ? u_otherOpacity : 1.0);
-  fragColor = vec4(colour * alpha, alpha);
+  vec3 tint = other ? u_otherColour : u_colour;
+  vec3 colour = u_sprite && fill.a > 0.0 ? hardLight(fill.rgb / fill.a, tint) : tint;
+  float shown = fill.a * u_opacity;
+  float alpha = shown + ring * (1.0 - shown);
+  if (alpha <= 0.0) discard;
+  float fade = u_fade * (other ? u_otherOpacity : 1.0);
+  fragColor = vec4(colour * shown, alpha) * fade;
 }
 `
 
@@ -80,9 +93,9 @@ const compile = (gl: WebGL2RenderingContext, type: number, source: string): WebG
 }
 
 export interface MarkerDrawStyle {
-  /** CSS pixels. The renderer converts this to the current device scale. */
-  readonly size: number
-  readonly thickness: number
+  /** The marker's shape, sizes, outline and opacity. */
+  readonly marker: MarkerStyle
+  /** The marker's colour, as 0..1 RGB. */
   readonly colour: readonly [number, number, number]
   readonly otherColour: readonly [number, number, number] | null
   readonly otherOpacity: number
@@ -230,7 +243,13 @@ export class MarkerRenderer {
   /** Reused by every list draw, so a frame allocates no run arrays. */
   private readonly runs = markerRunBuffers()
 
-  constructor(readonly gl: WebGL2RenderingContext) {
+  /**
+   * `stamps` draws each marker style's shape; a host passes nothing and gets the context's own.
+   */
+  constructor(
+    readonly gl: WebGL2RenderingContext,
+    private readonly stamps: Pick<MarkerStamps, 'point'> = markerStamps(gl),
+  ) {
     this.multiDraw = gl.getExtension('WEBGL_multi_draw')
     const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX)
     const fragment = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT)
@@ -274,16 +293,27 @@ export class MarkerRenderer {
     return this.uniforms.get(name) ?? null
   }
 
-  private applyStyle(style: MarkerDrawStyle, fade: number): void {
+  /** Set up `style` at `artPixel` device pixels per art pixel; false while it cannot draw yet. */
+  private applyStyle(style: MarkerDrawStyle, fade: number, artPixel: number): boolean {
     const gl = this.gl
-    const scale = deviceScale(gl)
-    gl.uniform1f(this.uniform('u_size'), style.size * scale)
-    gl.uniform1f(this.uniform('u_thickness'), Math.max(1, Math.round(style.thickness * scale)))
+    const stamp = this.stamps.point(style.marker, artPixel, deviceScale(gl))
+    if (stamp === null) return false
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, stamp.fill)
+    gl.uniform1i(this.uniform('u_fill'), 0)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, stamp.outline ?? stamp.fill)
+    gl.uniform1i(this.uniform('u_outline'), 1)
+    gl.uniform1i(this.uniform('u_outlined'), stamp.outline === null ? 0 : 1)
+    gl.uniform1i(this.uniform('u_sprite'), stamp.sprite ? 1 : 0)
+    gl.uniform1f(this.uniform('u_size'), stamp.size)
+    gl.uniform1f(this.uniform('u_opacity'), style.marker.opacity)
     gl.uniform3f(this.uniform('u_colour'), ...style.colour)
     gl.uniform3f(this.uniform('u_otherColour'), ...(style.otherColour ?? style.colour))
     gl.uniform1f(this.uniform('u_otherOpacity'), style.otherOpacity)
     gl.uniform1f(this.uniform('u_selected'), style.selected)
     gl.uniform1f(this.uniform('u_fade'), fade)
+    return true
   }
 
   beginFrame(): void {
@@ -374,7 +404,10 @@ export class MarkerRenderer {
     )
     gl.uniform2f(this.uniform('u_buffer'), gl.drawingBufferWidth, gl.drawingBufferHeight)
     gl.uniform1ui(this.uniform('u_threshold'), threshold)
-    this.applyStyle(style, fade)
+    if (!this.applyStyle(style, fade, projection.width / projection.pixelWidth)) {
+      gl.bindVertexArray(null)
+      return 0
+    }
     let submitted = 0
     for (const list of lists) {
       if (list.length === 0) continue

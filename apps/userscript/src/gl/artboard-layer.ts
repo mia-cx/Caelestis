@@ -697,6 +697,7 @@ class ArtboardRenderer {
       generation: this.renderGeneration,
       peekOpacity: peek.opacity,
       minifyTapCap: tapCap,
+      artPixel: viewport.frameWidth / this.geometry.width,
     }
     const outlineResult = this.outline.render(templates, ids, this.geometry, viewport, {
       ...frame,

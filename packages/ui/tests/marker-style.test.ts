@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { toMidGrey } from '../src/appearance/sprite.js'
 import {
   DEFAULT_APPEARANCE,
   type MarkerStyle,
@@ -58,5 +59,33 @@ describe('marker style', () => {
     const split = withMarkerValue(triangle, 'splitSize', true)
     expect(onScreen(split, 1)).toEqual(onScreen(triangle, 1))
     expect(withMarkerValue(split, 'splitSize', false).size).toBe(1)
+  })
+})
+
+describe('sprite processing', () => {
+  /** RGBA bytes of opaque pixels in the given greys, plus one transparent white one. */
+  const image = (...greys: number[]) =>
+    new Uint8ClampedArray([...greys.flatMap((grey) => [grey, grey, grey, 255]), 255, 255, 255, 0])
+  /** The opaque pixels' average grey, 0..1. */
+  const average = (data: Uint8ClampedArray, opaque: number) => {
+    let sum = 0
+    for (let i = 0; i < opaque; i++) sum += data[i * 4] as number
+    return sum / opaque / 255
+  }
+
+  // Proves: a sprite averages 50% grey, so its tint averages the marker colour; a gamma keeps
+  // black and white in place, and transparent pixels neither count nor lose their alpha.
+  it('bends a sprite to average 50% grey', () => {
+    const dark = image(0, 40, 60, 255)
+    toMidGrey(dark)
+    expect(average(dark, 4)).toBeCloseTo(0.5, 2)
+    expect([dark[0], dark[12], dark[19]]).toEqual([0, 255, 0])
+  })
+
+  // Proves: an image a gamma cannot move, like all white, still shifts to 50%.
+  it('shifts an all-white sprite to 50% grey', () => {
+    const white = image(255, 255)
+    toMidGrey(white)
+    expect(average(white, 2)).toBeCloseTo(0.5, 2)
   })
 })

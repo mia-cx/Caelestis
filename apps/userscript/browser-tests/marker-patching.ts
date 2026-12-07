@@ -1,3 +1,4 @@
+import { DEFAULT_APPEARANCE } from '@caelestis/ui/elements'
 import { deviceScale, MarkerRenderer, sampleThreshold } from '../src/gl/marker-renderer.js'
 import { MarkList, markHash, markSeed } from '../src/templates/mark-list.js'
 import { packMismatchMark } from '../src/templates/mismatch-marks.js'
@@ -27,9 +28,9 @@ export const runMarkerPatchingContracts = (): void => {
   if (gl === null) throw new Error('marker patching contract needs WebGL2')
   const renderer = new MarkerRenderer(gl)
   const cell = SCALE / deviceScale(gl)
+  // A square filling each cell, so a drawn cell reads back whole.
   const style = {
-    size: cell,
-    thickness: cell,
+    marker: { ...DEFAULT_APPEARANCE.mismatchMarker, shape: 'polygon' as const, size: cell },
     colour: [1, 0, 1] as const,
     otherColour: null,
     otherOpacity: 1,

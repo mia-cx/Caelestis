@@ -14,12 +14,15 @@ import {
   recordProfileWorkload,
   registerProfileMemorySource,
 } from '../profile.js'
+import { getSurfaceAppearance, setState } from '../settings.js'
+import { MARKER_KINDS, markerField, normaliseAppearance } from '../templates/appearance.js'
 import { displayTemplatesForSurface, type PlacedTemplate } from '../templates/catalog.js'
 import { uncovered } from '../templates/occlusion.js'
 import { type HorizontalSpan, horizontalSpans } from '../templates/placement.js'
 import { noteTemplatesInView } from '../templates/residency.js'
 import { currentQuads, isDrawingTiles, underlayQuads } from '../tile-frame.js'
 import { LAYER_IDS } from './layer-stack.js'
+import { markerStamps } from './marker-stamps.js'
 import { minifyTapCap, SETTLED_TAP_CAP } from './minify-quality.js'
 import { worldRenderScene } from './render-scene.js'
 import { writeQuad } from './renderer-core.js'
@@ -263,7 +266,32 @@ export const installOverlayDiagnostics = (): void => {
     redraw()
     return `[caelestis] overlay nudged by ${applied.x}, ${applied.y} canvas px — __caelestis.nudge() to clear`
   })
+  /**
+   * Read the world's default appearance, or change it: `patch` replaces top-level settings and
+   * merges into each marker style, so `{ mismatchMarker: { shape: 'star' } }` changes one control.
+   */
+  registerDebugEntry('appearance', (patch?: Record<string, unknown>) => {
+    const current = getSurfaceAppearance(WORLD_TEMPLATE_SURFACE)
+    if (patch === undefined) return current
+    const merged: Record<string, unknown> = { ...current, ...patch }
+    for (const kind of MARKER_KINDS) {
+      const field = markerField(kind)
+      if (typeof patch[field] === 'object')
+        merged[field] = { ...current[field], ...(patch[field] as object) }
+    }
+    const next = normaliseAppearance(merged)
+    if (next !== null) setState({ appearance: next })
+    return next
+  })
+  /** Texture memory the marker stamps hold on the map. */
+  registerProfileMemorySource('Marker stamps', () =>
+    owner === null ? 0 : markerStamps(owner).memoryBytes(),
+  )
 }
+
+/** Device pixels per art pixel on the map this frame: every tile is drawn at one scale. */
+const artPixelOf = (tiles: readonly TileQuad[]): number =>
+  (tiles[0]?.width ?? TILE_SIZE) / TILE_SIZE
 
 /**
  * Run one of our layers' draws without letting a throw escape into MapLibre's render loop. A throw
@@ -327,6 +355,7 @@ const drawOverlay = (gl: WebGL2RenderingContext, pass: TemplatePass, store: Temp
       generation: renderGeneration,
       peekOpacity: peek.opacity,
       minifyTapCap: tapCap,
+      artPixel: artPixelOf(tiles),
     })
   } finally {
     if (profiling) {
@@ -421,6 +450,7 @@ const drawOutline = (gl: WebGL2RenderingContext, pass: TemplatePass, store: Temp
     generation: renderGeneration,
     peekOpacity: peek.opacity,
     minifyTapCap: SETTLED_TAP_CAP,
+    artPixel: artPixelOf(tiles),
   })
   if (isProfileEnabled()) {
     recordProfileWorkload('Outline host tiles', tiles.length)

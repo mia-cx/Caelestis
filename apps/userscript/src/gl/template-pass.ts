@@ -3,6 +3,8 @@ import { recordProfileWorkload } from '../profile.js'
 import { isPlain } from '../templates/appearance.js'
 import type { PlacedTemplate } from '../templates/catalog.js'
 import { isDarkMapTheme } from './contrast-outline.js'
+import { deviceScale } from './marker-renderer.js'
+import { type MarkerStamps, markerStamps } from './marker-stamps.js'
 import type { SceneTemplate } from './render-scene.js'
 import { createQuadVertexArray, linkTemplateProgram, QUAD_FLOATS } from './renderer-core.js'
 import { FRAGMENT_SOURCE, OUTLINE_FRAGMENT_SOURCE } from './shaders.js'
@@ -49,6 +51,8 @@ export interface TemplatePassFrame {
   readonly peekOpacity: number
   /** The overlay's minification tap budget; see `minify-quality.ts`. */
   readonly minifyTapCap: number
+  /** Device pixels per art pixel: how large one cell is on the buffer. */
+  readonly artPixel: number
 }
 
 export interface TemplatePassResult {
@@ -93,6 +97,7 @@ const OUTLINE_MARGIN = 1
 export class TemplatePass {
   private readonly uniforms = new Map<string, WebGLUniformLocation | null>()
   private readonly vertices = new Float32Array(QUAD_FLOATS)
+  private readonly stamps: MarkerStamps
 
   /** How far past a chunk's open edges this pass draws: the outline's halo. */
   private readonly margin: number
@@ -105,6 +110,7 @@ export class TemplatePass {
     private readonly vao: WebGLVertexArrayObject,
   ) {
     this.margin = kind === 'outline' ? OUTLINE_MARGIN : 0
+    this.stamps = markerStamps(gl)
   }
 
   static create(gl: WebGL2RenderingContext, kind: TemplatePassKind): TemplatePass | null {
@@ -197,24 +203,31 @@ export class TemplatePass {
       if (entry === null || palette === null) continue
       store.uploadPalette(entry, palette)
 
+      const style = appearance.templateMarker
+      const plain = kind === 'overlay' && isPlain(style)
+      const stamp = plain ? null : this.stamps.cell(style, frame.artPixel, deviceScale(gl))
+      // A sprite still decoding draws nothing until it can; its load asks for a redraw.
+      if (!plain && stamp === null) continue
+      if (stamp !== null) {
+        gl.activeTexture(gl.TEXTURE2)
+        gl.bindTexture(gl.TEXTURE_2D, stamp.fill)
+        gl.uniform1i(this.uniform('u_stamp'), 2)
+        if (kind === 'outline') {
+          gl.activeTexture(gl.TEXTURE3)
+          gl.bindTexture(gl.TEXTURE_2D, stamp.outline)
+          gl.uniform1i(this.uniform('u_stampOutline'), 3)
+        }
+      }
       gl.activeTexture(gl.TEXTURE1)
       gl.bindTexture(gl.TEXTURE_2D, entry.palette)
       gl.uniform1i(this.uniform('u_palette'), 1)
-      const style = appearance.templateMarker
-      gl.uniform1f(this.uniform('u_stampSize'), style.size)
-      gl.uniform1f(
-        this.uniform('u_stampRadius'),
-        Math.min(1, style.outerRounding / (style.size / 2)),
-      )
-      gl.uniform2f(this.uniform('u_stampOffset'), style.offsetX, style.offsetY)
-      gl.uniform1f(this.uniform('u_stampRotation'), (style.rotation * Math.PI) / 180)
       if (kind === 'outline') {
         gl.uniform1f(this.uniform('u_fade'), fade * style.opacity * outlineFade * frame.peekOpacity)
-        gl.uniform1f(this.uniform('u_outlineWidth'), style.outlineThickness)
       } else {
+        gl.uniform1i(this.uniform('u_sprite'), stamp?.sprite === true ? 1 : 0)
         gl.uniform1f(this.uniform('u_fade'), fade * frame.peekOpacity)
         gl.uniform1f(this.uniform('u_opacity'), style.opacity)
-        gl.uniform1i(this.uniform('u_plain'), isPlain(style) ? 1 : 0)
+        gl.uniform1i(this.uniform('u_plain'), plain ? 1 : 0)
       }
 
       placement.forEachQuad(template, entry, margin, this.vertices, (source) => {

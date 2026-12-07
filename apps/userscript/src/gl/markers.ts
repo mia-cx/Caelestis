@@ -1,8 +1,9 @@
 import { TILE_SIZE, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
+import { onSpriteLoad } from '@caelestis/ui/elements'
 import type { TileQuad } from '../coordinates.js'
 import { count, warn } from '../debug.js'
 import { getMap } from '../map-handle.js'
-import { requestMapFrame } from '../map-view.js'
+import { redraw, requestMapFrame } from '../map-view.js'
 import { overlayPeekFade } from '../overlay-peek.js'
 import {
   isProfileEnabled,
@@ -46,6 +47,8 @@ export const installMarkerLayer = (): void => {
   onTileLoadsChange(() => {
     if (awaitingPixels) requestMapFrame()
   })
+  // A sprite decodes after the frame that first asked for it, which drew without it.
+  onSpriteLoad(redraw)
 }
 
 const initMarkers = (gl: WebGL2RenderingContext): void => {

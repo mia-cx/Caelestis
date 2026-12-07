@@ -1,6 +1,6 @@
 import type { TemplateSurface } from '@caelestis/shared'
 import { onlySelectedColourFor } from '../settings.js'
-import { type Appearance, type MarkerStyle, toRgbUnit } from '../templates/appearance.js'
+import { type Appearance, toRgbUnit } from '../templates/appearance.js'
 import { type BatchableMarkerWork, batchMarkerWork, type MarkerBatch } from './marker-batching.js'
 import { markerSampleRate } from './marker-density.js'
 import type { MarkerDrawStyle } from './marker-renderer.js'
@@ -10,13 +10,6 @@ import type { MarkerDrawStyle } from './marker-renderer.js'
  * markers look, and how many of them the viewport budget draws. Hosts supply only where each batch
  * lands.
  */
-
-/** The "+" the marker renderer draws for a style: its size, arm width and colour in CSS pixels. */
-const crossOf = (style: MarkerStyle): Pick<MarkerDrawStyle, 'size' | 'thickness' | 'colour'> => ({
-  size: style.length,
-  thickness: style.thickness,
-  colour: toRgbUnit(style.colour),
-})
 
 /**
  * A template's two marker looks: its mismatches, and the remaining pixels of the colour selected
@@ -28,7 +21,8 @@ export const markerStyles = (
   selected: number | null,
 ): { readonly mismatch: MarkerDrawStyle; readonly selected: MarkerDrawStyle } => ({
   mismatch: {
-    ...crossOf(appearance.mismatchMarker),
+    marker: appearance.mismatchMarker,
+    colour: toRgbUnit(appearance.mismatchMarker.colour),
     // One switch above both: off means every marker is drawn the same, and the fade and the second
     // colour keep their values for whenever it goes back on.
     otherColour:
@@ -39,7 +33,8 @@ export const markerStyles = (
     selected: onlySelectedColourFor(surface) && selected !== null ? selected : -1,
   },
   selected: {
-    ...crossOf(appearance.targetMarker),
+    marker: appearance.targetMarker,
+    colour: toRgbUnit(appearance.targetMarker.colour),
     otherColour: null,
     otherOpacity: 1,
     selected: -1,

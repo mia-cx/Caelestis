@@ -8,6 +8,15 @@ import { FULL_MINIFY_FOOTPRINT, MEDIUM_MINIFY_FOOTPRINT } from './minify-quality
 export const TEXTURE_HALO = 2
 
 /**
+ * A sprite's tint: its grey laid over the colour in hard light, so 50% grey is exactly the colour,
+ * darker greys darken it and lighter greys lighten it. The same as Canvas 2D's `hard-light`.
+ */
+export const HARD_LIGHT = `
+vec3 hardLight(vec3 grey, vec3 colour) {
+  return mix(2.0 * grey * colour, 1.0 - 2.0 * (1.0 - grey) * (1.0 - colour), step(0.5, grey));
+}`
+
+/**
  * The overlay's shaders.
  *
  * Two ideas carry the whole thing.
@@ -17,8 +26,8 @@ export const TEXTURE_HALO = 2
  * table. Hiding a colour is then a 256-byte table upload rather than rebuilding a million-pixel
  * image.
  *
- * **Shape is computed, not sampled.** The stamp is a rounded box evaluated as a signed distance in
- * cell space, so it is exact at any zoom and anti-aliases itself from the screen-space derivative.
+ * **Shape is a stamp.** The template marker, whatever its shape, is drawn once over one cell at
+ * about the screen's resolution (marker-stamps.ts) and every cell samples that one texture.
  */
 
 /**
@@ -57,12 +66,11 @@ uniform sampler2D u_palette;
 /** Current index-texture size, including a neighbour halo when the template was split. */
 uniform vec2 u_size;
 uniform float u_opacity;
-/** Stamp geometry, all in cell fractions except rotation, which is radians. */
-uniform float u_stampSize;
-uniform float u_stampRadius;
-uniform vec2 u_stampOffset;
-uniform float u_stampRotation;
-/** Set when the stamp is a plain full cell, so the whole distance field can be skipped. */
+/** The marker over exactly one cell: grey in rgb, coverage in alpha, premultiplied. */
+uniform sampler2D u_stamp;
+/** Whether the stamp is a sprite, whose grey tints the colour in hard light. */
+uniform bool u_sprite;
+/** Set when the stamp is a plain full cell, so the stamp can be skipped. */
 uniform bool u_plain;
 /** Full quality at rest; capped while the map moves, when throughput is the visible quality. */
 uniform int u_maxMinifyTaps;
@@ -74,11 +82,7 @@ out vec4 fragColor;
 /** Maximum samples per side; modest minification uses a smaller grid below. */
 const int MAX_MINIFY_TAPS = 4;
 
-/** Signed distance to a rounded box centred on the origin. Negative inside. */
-float roundedBox(vec2 point, vec2 half_, float radius) {
-  vec2 q = abs(point) - half_ + radius;
-  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
-}
+${HARD_LIGHT}
 
 /** One cell's colour, with w = 1 when it should be drawn at all and 0 when it is filtered or blank. */
 vec4 cellColour(vec2 texel) {
@@ -147,42 +151,20 @@ void main() {
   // Nothing at all to draw: the wildcard index, or a colour whose fade has finished leaving.
   if (entry.a <= 0.0) discard;
 
-  // Position within this cell, centred, so the stamp transform is about the cell's middle.
-  vec2 local = fract(texel) - 0.5;
   float coverage = 1.0;
+  vec3 colour = entry.rgb;
   if (!u_plain) {
-    // Undo the stamp's own transform rather than transforming the stamp: rotate the sample point
-    // backwards, then remove the offset, and the box stays axis-aligned at the origin.
-    float c = cos(-u_stampRotation);
-    float s = sin(-u_stampRotation);
-    vec2 rotated = mat2(c, s, -s, c) * local;
-    vec2 point = rotated - u_stampOffset;
-
-    // One screen pixel expressed in cell units, so the edge is exactly one pixel wide however far
-    // in or out the map is zoomed. This is where the resolution independence comes from.
-    float pixel = footprint.x;
-
-    // Push the edge out by the anti-aliasing band when the stamp is meant to fill its cell.
-    //
-    // At exactly 1.0 the box edge lands *on* the cell edge, where the smoothstep is halfway — so
-    // every cell drew its border at 50% and two neighbours never summed to a solid one. That is the
-    // pale grid between pixels, and it reads as a seam wherever a hidden colour leaves a hole beside
-    // a drawn one.
-    //
-    // Growing it is free: the fragment already belongs to exactly one cell, so a stamp reaching past
-    // its own boundary is simply not sampled there. The band moves outside the cell, the edge inside
-    // it is solid, and a stamp asked to be smaller than its cell is untouched.
-    float outset = u_stampSize >= 1.0 ? pixel : 0.0;
-    float half_ = u_stampSize * 0.5 + outset;
-    float radius = u_stampRadius * (u_stampSize * 0.5);
-    float distance = roundedBox(point, vec2(half_), radius);
-    coverage = 1.0 - smoothstep(-pixel * 0.5, pixel * 0.5, distance);
+    // The stamp spans exactly this cell, drawn past its edges, so a shape that fills the cell has
+    // a solid edge here rather than one anti-aliased against its neighbour.
+    vec4 stamp = textureLod(u_stamp, fract(texel), 0.0);
+    coverage = stamp.a;
     if (coverage <= 0.0) discard;
+    if (u_sprite) colour = hardLight(stamp.rgb / stamp.a, colour);
   }
 
   float alpha = coverage * u_opacity * u_fade * entry.a;
   // Premultiplied, to match the blend mode MapLibre leaves set.
-  fragColor = vec4(entry.rgb * alpha, alpha);
+  fragColor = vec4(colour * alpha, alpha);
 }
 `
 
@@ -203,26 +185,18 @@ uniform usampler2D u_indices;
 uniform sampler2D u_palette;
 uniform vec2 u_size;
 uniform bool u_darkTheme;
-uniform float u_outlineWidth;
-uniform float u_stampSize;
-uniform float u_stampRadius;
-uniform vec2 u_stampOffset;
-uniform float u_stampRotation;
+/** The marker over exactly one cell; coverage in alpha. */
+uniform sampler2D u_stamp;
+/** Its silhouette grown by the outline, over that cell and its neighbours; coverage in alpha. */
+uniform sampler2D u_stampOutline;
 uniform float u_fade;
 /** Diagonal textures at the up-left, up-right, down-left and down-right corners. */
 uniform bvec4 u_diagonals;
 
 out vec4 fragColor;
 
-float roundedBox(vec2 point, vec2 half_, float radius) {
-  vec2 q = abs(point) - half_ + radius;
-  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
-}
-
 void main() {
   vec2 texel = v_uv * u_size;
-  vec2 footprint = vec2(fwidth(texel.x), fwidth(texel.y));
-  float pixel = max(footprint.x, footprint.y);
 
   ivec2 cell = ivec2(floor(texel));
   // A halo column's end cells beside a diagonal texture belong to that texture's top or bottom
@@ -236,16 +210,9 @@ void main() {
     (right && ((top && u_diagonals.y) || (bottom && u_diagonals.w)))
   ) discard;
   vec2 local = fract(texel) - 0.5;
-  float c = cos(-u_stampRotation);
-  float s = sin(-u_stampRotation);
-  float half_ = u_stampSize * 0.5;
-  float radius = u_stampRadius * half_;
-  // The width is measured in canvas pixels, so the ring scales with its pixel under map zoom. Only
-  // the antialiasing ramp stays one device pixel wide.
-  float expansion = u_outlineWidth;
   float coverage = 0.0;
-  // Search this cell and its neighbours. The coloured overlay clips each stamp to its source cell;
-  // intersecting the stamp distance with that cell reproduces the same silhouette before dilation.
+  // Search this cell and its neighbours: each one's outline is its stamp, clipped to its cell and
+  // grown, less its own fill, so the ring sits outside the stamp the overlay draws over it.
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
       ivec2 neighbour = cell + ivec2(x, y);
@@ -255,16 +222,9 @@ void main() {
       if (paletteAlpha <= 0.0) continue;
 
       vec2 relative = local - vec2(float(x), float(y));
-      vec2 point = mat2(c, s, -s, c) * relative - u_stampOffset;
-      float stampDistance = roundedBox(point, vec2(half_), radius);
-      float cellDistance = roundedBox(relative, vec2(0.5), 0.0);
-      float distance = max(stampDistance, cellDistance);
-      float outer = 1.0 - smoothstep(
-        expansion - pixel * 0.5,
-        expansion + pixel * 0.5,
-        distance
-      );
-      float inner = 1.0 - smoothstep(-pixel * 0.5, pixel * 0.5, distance);
+      // Explicit level: the loop's early exits leave no derivatives to pick one from.
+      float outer = textureLod(u_stampOutline, (relative + 1.5) / 3.0, 0.0).a;
+      float inner = x == 0 && y == 0 ? textureLod(u_stamp, relative + 0.5, 0.0).a : 0.0;
       coverage = max(coverage, max(0.0, outer - inner) * paletteAlpha);
     }
   }
