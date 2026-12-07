@@ -37,4 +37,15 @@ cargo run --release -p wplace-archive            # Ctrl-C to stop
 cargo run --release -p wpa-bench -- --base-url http://127.0.0.1:8787
 ```
 
-A loopback `source.base_url` sends from loopback and ignores `[egress]`.
+Without `[egress]`, requests leave from the loopback address in `source.base_url`.
+
+To run the real IPv6 lanes against the mock, `scripts/lanes-sandbox.sh` gives a command a
+private network namespace with a /56 on loopback (no root, the host is untouched). Inside it,
+start the mock on `[::1]` with `--limit-rate` to answer 429s, and point a config with
+`[egress] prefix = "fd77:a4c::/56"` at `http://[::1]:8787`:
+
+```sh
+scripts/lanes-sandbox.sh -- bash -c '
+  target/release/wpa-mock --listen "[::1]:8787" --root tiles --limit-rate 24 &
+  target/release/wplace-archive lanes.toml'
+```
