@@ -93,8 +93,12 @@ pub trait Fetcher: Send + Sync {
 pub trait TileStore: Send + Sync {
     /// The validator last stored for `tile`, if any.
     async fn etag_of(&self, tile: TileId) -> anyhow::Result<Option<ETag>>;
-    /// Store `bytes` for `tile` under `etag`.
-    async fn put(&self, tile: TileId, bytes: &[u8], etag: ETag) -> anyhow::Result<()>;
+    /// Store `bytes` for `tile` under `etag`. Returns whether that is a new revision: `false`
+    /// when the bytes equal the tile's current revision, which only refreshes its validator.
+    async fn put(&self, tile: TileId, bytes: &[u8], etag: ETag) -> anyhow::Result<bool>;
+    /// Record that `tile` is gone (404) and forget its validator. Returns whether that is a
+    /// new revision: `false` when the store held nothing for it.
+    async fn clear(&self, tile: TileId) -> anyhow::Result<bool>;
 }
 
 /// Decides which tiles are due and learns from each outcome.
