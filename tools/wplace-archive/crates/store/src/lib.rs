@@ -12,7 +12,8 @@
 //! not a new revision. `open` streams the journal to find each tile's current revision (the
 //! last line per tile wins) and trims a torn final line left by a crash; a failed append is
 //! trimmed the same way, so the journal only ever holds whole lines. Appends are synced at
-//! least every [`SYNC_EVERY`] while writing, and when the store is dropped.
+//! least every [`SYNC_EVERY`] while writing and on [`BlobStore::sync`]; a failed sync stops
+//! further appends until the store is reopened.
 //!
 //! One process at a time: `open` takes an exclusive lock on `root/lock` for the store's life.
 
@@ -100,6 +101,14 @@ impl BlobStore {
             .append(true)
             .open(&journal_path)
             .with_context(|| format!("opening {}", journal_path.display()))?;
+        // Every shard exists before any object is written, and the shards' and the journal's
+        // own directory entries are durable, so a put only ever has to sync its shard.
+        for shard in 0..=u8::MAX {
+            fs::create_dir_all(objects_dir.join(format!("{shard:02x}")))
+                .with_context(|| format!("creating shards in {}", objects_dir.display()))?;
+        }
+        sync_dir(&objects_dir)?;
+        sync_dir(root)?;
         let mut current = HashMap::new();
         let whole = for_each_revision(BufReader::new(&file), |revision| {
             apply(&mut current, revision)
@@ -150,6 +159,12 @@ impl BlobStore {
             .join(hex.as_str())
     }
 
+    /// Sync the journal now. Call it before relying on every revision so far surviving a
+    /// power loss, such as before saving a checkpoint or on shutdown.
+    pub fn sync(&self) -> io::Result<()> {
+        self.journal.lock().expect("journal poisoned").sync()
+    }
+
     /// Append `revision` on the blocking pool, after `before` (an object write) succeeds,
     /// then update the tile's current revision.
     async fn append(
@@ -162,8 +177,13 @@ impl BlobStore {
         let (journal, current) = (self.journal.clone(), self.current.clone());
         tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
             before()?;
-            journal.lock().expect("journal poisoned").append(&line)?;
-            apply(&mut current.write().expect("store state poisoned"), revision)
+            let mut journal = journal.lock().expect("journal poisoned");
+            journal.append(&line)?;
+            // The line is in the history now, so it is the tile's current revision even if
+            // the sync below fails; a failed sync breaks the journal, so nothing can follow
+            // it with a duplicate.
+            apply(&mut current.write().expect("store state poisoned"), revision)?;
+            Ok(journal.sync_if_due()?)
         })
         .await?
     }
@@ -221,13 +241,13 @@ impl TileStore for BlobStore {
 }
 
 impl Journal {
-    /// Append one whole line, syncing if the last sync is [`SYNC_EVERY`] old. A write that
-    /// fails partway is trimmed back off; if even that fails, the journal refuses further
-    /// appends rather than let one complete the fragment into a malformed line.
+    /// Append one whole line. A write that fails partway is trimmed back off; if even that
+    /// fails, the journal refuses further appends rather than let one complete the fragment
+    /// into a malformed line.
     fn append(&mut self, line: &[u8]) -> io::Result<()> {
         if self.broken {
             return Err(io::Error::other(
-                "the revision journal ends in a partial line that couldn't be trimmed; reopen the store",
+                "the revision journal failed to write or sync; reopen the store",
             ));
         }
         if let Err(error) = self.file.write_all(line) {
@@ -235,18 +255,42 @@ impl Journal {
             return Err(error);
         }
         self.len += line.len() as u64;
-        if self.synced.elapsed() >= SYNC_EVERY {
-            self.file.sync_data()?;
-            self.synced = Instant::now();
+        Ok(())
+    }
+
+    /// Sync if the last sync is [`SYNC_EVERY`] old.
+    fn sync_if_due(&mut self) -> io::Result<()> {
+        match self.synced.elapsed() >= SYNC_EVERY {
+            true => self.sync(),
+            false => Ok(()),
         }
+    }
+
+    /// Sync now. A failure breaks the journal: what reached the disk is unknown, so later
+    /// appends are refused until the store is reopened.
+    fn sync(&mut self) -> io::Result<()> {
+        if let Err(error) = self.file.sync_data() {
+            self.broken = true;
+            return Err(error);
+        }
+        self.synced = Instant::now();
         Ok(())
     }
 }
 
 impl Drop for Journal {
+    /// A last-chance sync for a store dropped without [`BlobStore::sync`]; its error has
+    /// nowhere to go, which is why shutdown calls `sync` first.
     fn drop(&mut self) {
         let _ = self.file.sync_data();
     }
+}
+
+/// Make a directory's entries durable.
+fn sync_dir(dir: &Path) -> anyhow::Result<()> {
+    File::open(dir)
+        .and_then(|dir| dir.sync_all())
+        .with_context(|| format!("syncing {}", dir.display()))
 }
 
 /// Make `revision` the tile's current one: an object and validator, or nothing for a 404.
@@ -270,20 +314,26 @@ fn now_ms() -> u64 {
     u64::try_from(since_epoch.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// Write `bytes` as `object` unless it already exists, staging and syncing it at `temp`.
-/// Returns whether this call created the object.
+/// Write `bytes` as `object` unless it already exists, staging and syncing it at `temp`, and
+/// make sure its directory entry is durable either way. Returns whether this call created it.
 fn write_object(object: &Path, temp: &Path, bytes: &[u8]) -> io::Result<bool> {
-    if object.exists() {
-        return Ok(false);
-    }
+    let created = !object.exists() && publish(object, temp, bytes)?;
+    // Whoever published the object, its name must survive a crash before a journal line
+    // names it: another writer may have linked it and not synced the shard yet.
     let shard = object.parent().expect("object paths sit inside a shard directory");
-    fs::create_dir_all(shard)?;
+    File::open(shard)?.sync_all()?;
+    Ok(created)
+}
+
+/// Stage `bytes` at `temp`, sync them, and link them in as `object`. Returns whether this
+/// call published it, rather than a concurrent writer of the same bytes.
+fn publish(object: &Path, temp: &Path, bytes: &[u8]) -> io::Result<bool> {
     let mut file = File::create(temp)?;
     file.write_all(bytes)?;
     // Synced before publishing: a crash must not leave a short object that `exists()` skips.
     file.sync_data()?;
     // Unlike a rename, a hard link refuses to replace an object another writer just published.
-    let created = match fs::hard_link(temp, object) {
+    let published = match fs::hard_link(temp, object) {
         Ok(()) => true,
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => false,
         Err(err) => {
@@ -292,11 +342,7 @@ fn write_object(object: &Path, temp: &Path, bytes: &[u8]) -> io::Result<bool> {
         }
     };
     fs::remove_file(temp)?;
-    if created {
-        // The new name must survive a crash before a journal line points at it.
-        File::open(shard)?.sync_all()?;
-    }
-    Ok(created)
+    Ok(published)
 }
 
 /// Stream the journal's whole lines into `each`, returning their total length in bytes. A
@@ -306,7 +352,7 @@ fn for_each_revision(
     mut reader: impl BufRead,
     mut each: impl FnMut(Revision) -> anyhow::Result<()>,
 ) -> anyhow::Result<u64> {
-    let (mut line, mut whole, mut number) = (Vec::new(), 0, 0);
+    let (mut line, mut whole, mut number) = (Vec::new(), 0, 0_u64);
     loop {
         line.clear();
         let read = reader.read_until(b'\n', &mut line)?;
@@ -395,9 +441,8 @@ mod tests {
         }
 
         assert_eq!(store.object_count(), 1);
-        let shards: Vec<_> = fs::read_dir(dir.path().join(OBJECTS_DIR)).unwrap().collect();
-        assert_eq!(shards.len(), 1);
-        let files = fs::read_dir(shards[0].as_ref().unwrap().path()).unwrap().count();
+        let shard = dir.path().join(OBJECTS_DIR).join(&blake3::hash(b"same").to_hex()[..2]);
+        let files = fs::read_dir(shard).unwrap().count();
         assert_eq!(files, 1, "only the object itself, no temp files");
     }
 

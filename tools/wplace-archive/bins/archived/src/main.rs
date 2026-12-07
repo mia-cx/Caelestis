@@ -208,9 +208,14 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         checkpoint_every: CHECKPOINT_EVERY,
     };
     // Snapshot on the loop, write off it; skip a checkpoint while the last one is still writing.
+    // The revisions go to disk first, so a checkpoint never saves a cadence ahead of them.
     let mut writing: Option<tokio::task::JoinHandle<()>> = None;
     let checkpoint = |scheduler: &AdaptiveScheduler<TemporalPrior>| {
         if writing.as_ref().is_some_and(|write| !write.is_finished()) {
+            return;
+        }
+        if let Err(error) = store.sync() {
+            eprintln!("checkpoint skipped: syncing the revision journal failed: {error}");
             return;
         }
         let learned = snapshot(scheduler);
@@ -228,6 +233,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     if let Some(write) = writing {
         write.await?;
     }
+    store.sync().context("syncing the revision journal")?;
     snapshot(&scheduler).save(&learned_path)?;
     println!("saved learned state to {}", learned_path.display());
     Ok(())

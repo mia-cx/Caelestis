@@ -26,4 +26,4 @@ user_agent        = "wplace-archive/0.1"
 refetch_404_every = "6h"         # re-probe empty tiles to catch new paint (frontier)
 
 [storage]
-path = "./archive"               # tiles, pointer journal and learned state
+path = "./archive"               # tiles, revision journal and learned state
