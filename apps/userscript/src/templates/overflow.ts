@@ -23,7 +23,7 @@ export const isOverflowDraft = (asks: readonly number[] | null, served: number |
 
 /**
  * The colours `templates` ask for at a world pixel: one per template covering it, skipping
- * wildcards, which ask for nothing. Null while a covering template's pixels are not in memory.
+ * transparent pixels, which aren't part of their template. Null while a covering template's pixels are not in memory.
  */
 export const asksAt = (
   templates: readonly PlacedTemplate[],

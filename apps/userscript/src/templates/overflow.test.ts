@@ -47,8 +47,8 @@ describe('isOverflowDraft', () => {
 })
 
 describe('overflowDrafts', () => {
-  // Proves: drafts are read against the templates and the canvas where they land, a wildcard asks
-  // for nothing, and each overflow names the template whose appearance draws it.
+  // Proves: drafts are read against the templates and the canvas where they land, a transparent
+  // pixel is outside its template, and each overflow names the template whose appearance draws it.
   it('finds the drafts no template needs, and who owns each', () => {
     const owner = template('a', 2, [5, 6, TRANSPARENT_INDEX])
     const served = new Uint8Array(TILE_SIZE).fill(UNPAINTED)

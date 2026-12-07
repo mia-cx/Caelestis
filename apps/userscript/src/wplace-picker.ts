@@ -35,7 +35,7 @@ import { answerPickNow, installPickTileRoute } from './wplace-pick-tile.js'
  * "Actually drawing" is the whole subtlety. A pixel whose colour is switched off is a pixel where
  * their canvas is what you can see, so picking there must return *their* placed colour — the filter
  * is a statement about what is shown, and picking should agree with it rather than with the file
- * behind it. Same for the wildcard index and anywhere outside a template.
+ * behind it. Same for a template's transparent pixels and anywhere outside a template.
  *
  * Stamp geometry is different. Size, rounding, offset and rotation change how a source cell is
  * drawn, but the transparent space they leave inside that cell still belongs to the same template

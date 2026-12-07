@@ -13,6 +13,8 @@ The throwaway prototype that settled this standard is on the [`prototype/marker-
 | Target marker | A pixel that still needs the colour selected in Wplace | One colour, picked per kind | While switched on and a colour is selected |
 | Overflow marker | A draft outside every template, or on a pixel that is already correct | One colour, picked per kind | While switched on and painting |
 
+A template's transparent pixels aren't part of the template, so a draft on one is outside it.
+
 ## Units
 
 Every length in a marker style is in pixels, of one of two kinds:
@@ -62,7 +64,7 @@ Rotation is signed and runs from minus to plus half the shape's symmetry, in who
 
 ### Fill and outline
 
-The contrast outline is black and drawn below the fill, the given thickness outside the shape's edge, so opacity fades the fill and leaves the outline whole.
+The contrast outline is drawn below the fill, the given thickness outside the shape's edge, so opacity fades the fill and leaves the outline whole. A template marker's outline is the inverse of the map beneath it, so it contrasts whatever it sits on: black on a white map, dark orange on light blue, light grey on dark grey. Every other kind's outline is black.
 
 ### Sprites
 
@@ -74,6 +76,8 @@ A sprite is any PNG or SVG a painter chooses, drawn as a marker:
 4. **Tint**: the grey image is laid over the marker colour (or the pixel's template colour) in hard light. 50% grey becomes exactly the colour, darker greys darken it and lighter greys lighten it. The result keeps the image's alpha.
 
 The processed image is what Caelestis stores, so it never keeps the original file. It scales without smoothing when drawn larger than it is stored, so pixel art stays crisp, and with smoothing when drawn smaller. Its contrast outline traces its alpha. A sprite has no corners. Every kind starts with a built-in four-point sparkle until a painter chooses an image.
+
+Sprites stay on the device that chose them, because browser sync storage holds 8 KB per item and 100 KB in all. Once appearances sync, everything else in an appearance travels, and a device without the sprite draws the sparkle until a painter chooses the image there. Once appearances export to a file, the file carries their sprites.
 
 ## Appearance
 

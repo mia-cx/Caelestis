@@ -76,7 +76,7 @@ export interface Appearance {
    * Mark every pixel the canvas disagrees with.
    *
    * Only pixels this overlay is actually drawing can disagree: a filtered colour is one the user has
-   * said to stop showing, and the wildcard index asserts no colour at all, so neither can be wrong.
+   * said to stop showing, and a transparent pixel isn't part of the template, so neither can be wrong.
    */
   readonly markMismatch: boolean
   /**

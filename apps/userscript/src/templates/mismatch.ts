@@ -773,7 +773,7 @@ const buildJob = (
         ? comparisonDraftPixels(tile)
         : comparisonDraftPixels(tile, pixelObservationOf(mask.packed)),
     ),
-    // A pixel we are not claiming cannot be wrong: the wildcard asserts no colour, a filtered colour
+    // A pixel we are not claiming cannot be wrong: a transparent pixel isn't part of the template, a filtered colour
     // is one the user has said to stop caring about, and the sentinel is a state rather than a hue.
     ignored: [TRANSPARENT_INDEX, UNPAINTED, ...assertedHidden(template)],
     transparent: TRANSPARENT_INDEX,
