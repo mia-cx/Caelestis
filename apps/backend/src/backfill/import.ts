@@ -461,7 +461,8 @@ export class TemplateBackfill implements BackfillImporter {
         const prefix = `sample:${candidate.versionId}:`
         for (const sample of (await this.storage.list<ArchiveProgressSample>({ prefix })).values())
           if (beforeLive(sample.at)) {
-            samples.set(sample.snapshotId, sample)
+            // Merged samples can span artwork versions, so each names the one it was scored against.
+            samples.set(sample.snapshotId, { ...sample, revision: candidate.versionId })
             contributed = true
           }
       } else {
