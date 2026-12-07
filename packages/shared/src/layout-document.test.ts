@@ -1,43 +1,118 @@
 import { describe, expect, it } from 'vitest'
-import { emptyDocks, type StageLayout } from './layout.js'
+import { emptyDocks, type Layout, moveItem, type Stage, type StageLayout } from './layout.js'
 import {
-  applyLayoutChanges,
+  applyLayoutDocument,
   LAYOUT_DOCUMENT_VERSION,
   type LayoutDocument,
   layoutChanges,
   parseLayoutDocument,
 } from './layout-document.js'
 
-const defaults: StageLayout = {
+const map: StageLayout = {
   docks: { ...emptyDocks(), tr: [['profile', 'store', 'search']], b: [['paint'], ['countdown']] },
   floating: {},
   hidden: [],
   sizes: { profile: 'l', store: 'm', search: 'm', paint: 'l', countdown: 'm' },
 }
 
+const panel: StageLayout = {
+  docks: { ...emptyDocks(), rail: [['colour', 'markers', 'painters']] },
+  floating: {},
+  hidden: [],
+  sizes: { colour: 'm', markers: 'm', painters: 'm' },
+}
+
+const defaults: Layout<'map' | 'panel'> = { map, panel }
+
+const stage: Stage = {
+  width: 1000,
+  height: 600,
+  edge: 8,
+  gap: 8,
+  measure: () => ({ w: 40, h: 40 }),
+}
+
 /** Through JSON, as storage and an exported file carry it. */
 const roundTrip = (document: LayoutDocument): unknown => JSON.parse(JSON.stringify(document))
 
+/** Every stage's changes, saved as a document and read back. */
+const saveAndLoad = (layout: Layout<'map' | 'panel'>, known = (_id: string) => true) => {
+  const saved = parseLayoutDocument(
+    roundTrip({
+      version: LAYOUT_DOCUMENT_VERSION,
+      name: 'Mine',
+      stages: { map: layoutChanges(layout.map, map), panel: layoutChanges(layout.panel, panel) },
+    }),
+  )
+  return applyLayoutDocument(defaults, saved?.stages ?? {}, known)
+}
+
+/** Every stage an item shows on, docked, floating or hidden. */
+const homes = (layout: Layout<'map' | 'panel'>, id: string) =>
+  (['map', 'panel'] as const).filter((name) => {
+    const { docks, floating, hidden } = layout[name]
+    return Object.values(docks).flat(2).includes(id) || id in floating || hidden.includes(id)
+  })
+
 describe('saved layouts', () => {
   it('store only what differs from the default layout and read back to the same layout', () => {
-    const edited: StageLayout = {
-      docks: { ...emptyDocks(), tr: [['profile', 'search']], b: [['paint'], ['countdown']] },
-      floating: { store: { corner: 'bl', dx: 16, dy: 24 } },
-      hidden: [],
-      sizes: { ...defaults.sizes, paint: 'm' },
+    const edited: Layout<'map' | 'panel'> = {
+      map: {
+        docks: { ...emptyDocks(), tr: [['profile', 'search']], b: [['paint'], ['countdown']] },
+        floating: { store: { corner: 'bl', dx: 16, dy: 24 } },
+        hidden: [],
+        sizes: { ...map.sizes, paint: 'm' },
+      },
+      panel,
     }
-    const changes = layoutChanges(edited, defaults)
-    expect(changes).toEqual({
+    expect(layoutChanges(edited.map, map)).toEqual({
       docks: { tr: [['profile', 'search']] },
       floating: { store: { corner: 'bl', dx: 16, dy: 24 } },
       sizes: { paint: 'm' },
     })
-    const document = parseLayoutDocument(
-      roundTrip({ version: LAYOUT_DOCUMENT_VERSION, name: 'Mine', stages: { map: changes } }),
+    expect(layoutChanges(edited.panel, panel)).toEqual({})
+    expect(saveAndLoad(edited)).toEqual(edited)
+  })
+
+  it('round-trip items moved between stages, each in its one new home', () => {
+    let edited = moveItem(
+      defaults,
+      'colour',
+      'map',
+      { kind: 'dock', dock: 'tr', row: 0, index: 1 },
+      stage,
     )
-    expect(document?.name).toBe('Mine')
-    const map = document?.stages.map ?? {}
-    expect(applyLayoutChanges(defaults, map, () => true)).toEqual(edited)
+    edited = moveItem(
+      edited,
+      'search',
+      'panel',
+      { kind: 'dock', dock: 'rail', row: 0, index: 0 },
+      stage,
+    )
+    edited = moveItem(edited, 'markers', 'panel', { kind: 'hidden' }, stage)
+    expect(edited.map.docks.tr).toEqual([['profile', 'colour', 'store']])
+    expect(edited.panel.docks.rail).toEqual([['search', 'painters']])
+    expect(edited.panel.hidden).toEqual(['markers'])
+    // Sizes travel with the item: the search button keeps its size in the panel's rail.
+    expect(edited.panel.sizes.search).toBe('m')
+    const loaded = saveAndLoad(edited)
+    expect(loaded).toEqual(edited)
+    for (const id of ['colour', 'search', 'markers']) expect(homes(loaded, id)).toHaveLength(1)
+  })
+
+  it('load a layout saved before the panel was a stage', () => {
+    // Slice 1 saved the map stage alone.
+    const saved = parseLayoutDocument(
+      roundTrip({
+        version: LAYOUT_DOCUMENT_VERSION,
+        name: 'Mine',
+        stages: { map: { docks: { tr: [['search', 'profile', 'store']] }, hidden: ['countdown'] } },
+      }),
+    )
+    const loaded = applyLayoutDocument(defaults, saved?.stages ?? {}, () => true)
+    expect(loaded.map.docks.tr).toEqual([['search', 'profile', 'store']])
+    expect(loaded.map.hidden).toEqual(['countdown'])
+    expect(loaded.panel).toEqual(panel)
   })
 
   it('skip items that no longer exist and put new ones where their defaults say', () => {
@@ -51,19 +126,31 @@ describe('saved layouts', () => {
             floating: { retired: { corner: 'tl', dx: 8, dy: 8 } },
             hidden: ['store', 'retired'],
           },
+          panel: { docks: { rail: [['painters', 'gone']] } },
         },
       }),
     )
     // A release added "alliance" to the top-right row and dropped "gone" and "retired".
-    const release: StageLayout = {
-      ...defaults,
-      docks: { ...defaults.docks, tr: [['profile', 'store', 'search', 'alliance']] },
+    const release: Layout<'map' | 'panel'> = {
+      map: { ...map, docks: { ...map.docks, tr: [['profile', 'store', 'search', 'alliance']] } },
+      panel,
     }
     const known = new Set(['profile', 'store', 'search', 'alliance', 'paint', 'countdown'])
-    const loaded = applyLayoutChanges(release, saved?.stages.map ?? {}, (id) => known.has(id))
-    expect(loaded.docks.tr).toEqual([['search', 'profile', 'alliance']])
-    expect(loaded.floating).toEqual({})
-    expect(loaded.hidden).toEqual(['store'])
+    for (const id of ['colour', 'markers', 'painters']) known.add(id)
+    const loaded = applyLayoutDocument(release, saved?.stages ?? {}, (id) => known.has(id))
+    expect(loaded.map.docks.tr).toEqual([['search', 'profile', 'alliance']])
+    expect(loaded.map.floating).toEqual({})
+    expect(loaded.map.hidden).toEqual(['store'])
+    expect(loaded.panel.docks.rail).toEqual([['painters', 'colour', 'markers']])
+  })
+
+  it('keep an item saved on two stages in its first saved place only', () => {
+    const loaded = applyLayoutDocument(
+      defaults,
+      { map: { docks: { tr: [['profile', 'colour']] } }, panel: { docks: { rail: [['colour']] } } },
+      () => true,
+    )
+    expect(homes(loaded, 'colour')).toEqual(['map'])
   })
 
   it('refuse what isn’t a layout this version reads', () => {

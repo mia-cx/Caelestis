@@ -10,9 +10,17 @@ export const ITEM_SIZES: readonly ItemSize[] = ['s', 'm', 'l']
 /** Wplace's own button sizes: its zoom buttons, its rail buttons and its profile button. */
 export const ITEM_SIZE_PX: Readonly<Record<ItemSize, number>> = { s: 32, m: 40, l: 56 }
 
+/** A screen stage's docks: its four corners and four edge centres. */
 export type DockId = 'tl' | 't' | 'tr' | 'r' | 'br' | 'b' | 'bl' | 'l'
 export type Corner = 'tl' | 'tr' | 'bl' | 'br'
 export const DOCKS: readonly DockId[] = ['tl', 't', 'tr', 'r', 'br', 'b', 'bl', 'l']
+
+/**
+ * Any stage's docks: a screen stage's eight, or the panel stage's one, its button rail. The page
+ * draws the rail as a column, so the rail has no geometry here.
+ */
+export type StageDockId = DockId | 'rail'
+export const STAGE_DOCKS: readonly StageDockId[] = [...DOCKS, 'rail']
 
 /** A floating item's distance from its nearest stage corner, so it keeps that corner on resize. */
 export interface FloatingSpot {
@@ -24,7 +32,7 @@ export interface FloatingSpot {
 /** One stage's arrangement. Every id is an item the stage knows; each sits in exactly one place. */
 export interface StageLayout {
   /** Each dock's rows, outermost first, each row's items in flow order from the dock's anchor. */
-  readonly docks: Readonly<Record<DockId, readonly (readonly string[])[]>>
+  readonly docks: Readonly<Record<StageDockId, readonly (readonly string[])[]>>
   readonly floating: Readonly<Record<string, FloatingSpot>>
   readonly hidden: readonly string[]
   readonly sizes: Readonly<Record<string, ItemSize>>
@@ -64,7 +72,12 @@ export interface Stage {
 }
 
 export type DropTarget =
-  | { readonly kind: 'dock'; readonly dock: DockId; readonly row: number; readonly index: number }
+  | {
+      readonly kind: 'dock'
+      readonly dock: StageDockId
+      readonly row: number
+      readonly index: number
+    }
   | { readonly kind: 'float'; readonly x: number; readonly y: number }
   | { readonly kind: 'hidden' }
 
@@ -100,7 +113,7 @@ export const awayFromDock = (dock: DockId): 'down' | 'up' | 'left' | 'right' =>
     }) as const
   )[dock]
 
-export const emptyDocks = (): Record<DockId, string[][]> => ({
+export const emptyDocks = (): Record<StageDockId, string[][]> => ({
   tl: [],
   t: [],
   tr: [],
@@ -109,39 +122,39 @@ export const emptyDocks = (): Record<DockId, string[][]> => ({
   b: [],
   bl: [],
   l: [],
+  rail: [],
 })
 
 /** The dock an item sits in, or null when it floats or is hidden. */
-export const dockOfItem = (layout: StageLayout, id: string): DockId | null =>
-  DOCKS.find((dock) => layout.docks[dock].some((row) => row.includes(id))) ?? null
+export const dockOfItem = (layout: StageLayout, id: string): StageDockId | null =>
+  STAGE_DOCKS.find((dock) => layout.docks[dock].some((row) => row.includes(id))) ?? null
+
+/** Whether `id` is anywhere in the layout: docked, floating or hidden. */
+export const holdsItem = (layout: StageLayout, id: string): boolean =>
+  dockOfItem(layout, id) !== null || id in layout.floating || layout.hidden.includes(id)
 
 interface DraftLayout {
-  docks: Record<DockId, string[][]>
+  docks: Record<StageDockId, string[][]>
   floating: Record<string, FloatingSpot>
   hidden: string[]
   sizes: Record<string, ItemSize>
 }
 
-const draft = (layout: StageLayout): DraftLayout => ({
-  docks: {
-    tl: layout.docks.tl.map((row) => [...row]),
-    t: layout.docks.t.map((row) => [...row]),
-    tr: layout.docks.tr.map((row) => [...row]),
-    r: layout.docks.r.map((row) => [...row]),
-    br: layout.docks.br.map((row) => [...row]),
-    b: layout.docks.b.map((row) => [...row]),
-    bl: layout.docks.bl.map((row) => [...row]),
-    l: layout.docks.l.map((row) => [...row]),
-  },
-  floating: { ...layout.floating },
-  hidden: [...layout.hidden],
-  sizes: { ...layout.sizes },
-})
+const draft = (layout: StageLayout): DraftLayout => {
+  const docks = emptyDocks()
+  for (const dock of STAGE_DOCKS) docks[dock] = layout.docks[dock].map((row) => [...row])
+  return {
+    docks,
+    floating: { ...layout.floating },
+    hidden: [...layout.hidden],
+    sizes: { ...layout.sizes },
+  }
+}
 
 /** The layout without `id` anywhere in it; rows it leaves empty close up. */
 export const withoutItem = (layout: StageLayout, id: string): StageLayout => {
   const next = draft(layout)
-  for (const dock of DOCKS)
+  for (const dock of STAGE_DOCKS)
     next.docks[dock] = next.docks[dock]
       .map((row) => row.filter((each) => each !== id))
       .filter((row) => row.length > 0)
@@ -182,6 +195,35 @@ export const resizeItem = (layout: StageLayout, id: string, size: ItemSize): Sta
   ...layout,
   sizes: { ...layout.sizes, [id]: size },
 })
+
+/** Every stage's layout, by stage. Each item sits on exactly one of them. */
+export type Layout<S extends string> = Readonly<Record<S, StageLayout>>
+
+/** The stage that holds `id`, or null when none does. */
+export const stageOfItem = <S extends string>(layout: Layout<S>, id: string): S | null => {
+  for (const stage in layout) if (holdsItem(layout[stage], id)) return stage
+  return null
+}
+
+/**
+ * The layout with `id` moved to `target` on stage `to` and off every other stage, so it never
+ * shows in two places. Its size goes with it.
+ */
+export const moveItem = <S extends string>(
+  layout: Layout<S>,
+  id: string,
+  to: S,
+  target: DropTarget,
+  stage: Stage,
+): Layout<S> => {
+  const from = stageOfItem(layout, id)
+  const size = from === null ? undefined : layout[from].sizes[id]
+  const next: Record<S, StageLayout> = { ...layout }
+  for (const each in next) if (each !== to) next[each] = withoutItem(next[each], id)
+  const placed = placeItem(next[to], id, target, stage)
+  next[to] = size === undefined ? placed : resizeItem(placed, id, size)
+  return next
+}
 
 /**
  * The items still where the default layout puts them, which keep their owner's own placement and

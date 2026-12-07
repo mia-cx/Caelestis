@@ -1,12 +1,13 @@
 import { isRecord } from './guards.js'
 import {
   type Corner,
-  DOCKS,
-  type DockId,
   emptyDocks,
   type FloatingSpot,
   ITEM_SIZES,
   type ItemSize,
+  type Layout,
+  STAGE_DOCKS,
+  type StageDockId,
   type StageLayout,
   withoutItem,
 } from './layout.js'
@@ -19,7 +20,10 @@ import {
 export interface LayoutDocument {
   readonly version: typeof LAYOUT_DOCUMENT_VERSION
   readonly name: string
-  /** What differs from each stage's default layout, by stage: `map` for Wplace's map. */
+  /**
+   * What differs from each stage's default layout, by stage: `map` for Wplace's map, `panel` for
+   * the Caelestis panel. A stage with nothing saved matches its default.
+   */
   readonly stages: Readonly<Record<string, StageLayoutChanges>>
 }
 
@@ -28,7 +32,7 @@ export const LAYOUT_DOCUMENT_VERSION = 1
 /** What one stage changes from its default layout. Absent fields match the default. */
 export interface StageLayoutChanges {
   /** Every row of each dock that differs from the default's. */
-  readonly docks?: Readonly<Partial<Record<DockId, readonly (readonly string[])[]>>>
+  readonly docks?: Readonly<Partial<Record<StageDockId, readonly (readonly string[])[]>>>
   readonly floating?: Readonly<Record<string, FloatingSpot>>
   readonly hidden?: readonly string[]
   /** Each item whose size differs from its default. */
@@ -41,10 +45,9 @@ const sameRows = (a: readonly (readonly string[])[], b: readonly (readonly strin
 /** What `layout` changes from `defaults`. */
 export const layoutChanges = (layout: StageLayout, defaults: StageLayout): StageLayoutChanges => {
   const docks = Object.fromEntries(
-    DOCKS.filter((dock) => !sameRows(layout.docks[dock], defaults.docks[dock])).map((dock) => [
-      dock,
-      layout.docks[dock].map((row) => [...row]),
-    ]),
+    STAGE_DOCKS.filter((dock) => !sameRows(layout.docks[dock], defaults.docks[dock])).map(
+      (dock) => [dock, layout.docks[dock].map((row) => [...row])],
+    ),
   )
   const floating =
     JSON.stringify(layout.floating) === JSON.stringify(defaults.floating)
@@ -65,33 +68,51 @@ export const layoutChanges = (layout: StageLayout, defaults: StageLayout): Stage
   }
 }
 
+/** The items `changes` places: docked, floating or hidden. */
+const placedBy = (changes: StageLayoutChanges): string[] => [
+  ...Object.values(changes.docks ?? {}).flat(2),
+  ...Object.keys(changes.floating ?? {}),
+  ...(changes.hidden ?? []),
+]
+
 /**
- * `defaults` with `changes` applied. Ids `known` rejects are skipped. Items the changes never
- * mention keep their default spot, at the end of its row in a dock the changes rearranged.
+ * Every stage of `defaults` with its saved changes applied. Ids `known` rejects are skipped. An
+ * item the changes place anywhere leaves its default spot on every stage, and keeps only its first
+ * saved place, so it has one home. Items the changes never mention keep their default spot, at the
+ * end of its row in a dock the changes rearranged.
  */
-export const applyLayoutChanges = (
-  defaults: StageLayout,
+export const applyLayoutDocument = <S extends string>(
+  defaults: Layout<S>,
+  stages: LayoutDocument['stages'],
+  known: (id: string) => boolean,
+): Layout<S> => {
+  const moved = new Set(Object.values(stages).flatMap(placedBy))
+  const placed = new Set<string>()
+  const next: Record<S, StageLayout> = { ...defaults }
+  for (const stage in next) {
+    let base = next[stage]
+    for (const id of moved) base = withoutItem(base, id)
+    next[stage] = applyChanges(base, stages[stage] ?? {}, known, placed)
+  }
+  return next
+}
+
+/** `base` with `changes` applied, skipping ids `known` rejects and ids already `placed`. */
+const applyChanges = (
+  base: StageLayout,
   changes: StageLayoutChanges,
   known: (id: string) => boolean,
+  placed: Set<string>,
 ): StageLayout => {
-  const saved = (ids: readonly string[]) => ids.filter(known)
-  const mentioned = new Set([
-    ...Object.values(changes.docks ?? {}).flat(2),
-    ...Object.keys(changes.floating ?? {}),
-    ...(changes.hidden ?? []),
-  ])
-  let base = defaults
-  for (const id of mentioned) base = withoutItem(base, id)
-  const placed = new Set<string>()
   /** Each id once, in its first saved place. */
   const once = (ids: readonly string[]) =>
-    saved(ids).filter((id) => {
-      if (placed.has(id)) return false
+    ids.filter((id) => {
+      if (!known(id) || placed.has(id)) return false
       placed.add(id)
       return true
     })
   const docks = emptyDocks()
-  for (const dock of DOCKS) {
+  for (const dock of STAGE_DOCKS) {
     const rows = changes.docks?.[dock]
     const leftovers = base.docks[dock]
     if (rows === undefined) {
@@ -113,7 +134,7 @@ export const applyLayoutChanges = (
     floating,
     hidden: [...base.hidden, ...once(changes.hidden ?? [])],
     sizes: {
-      ...defaults.sizes,
+      ...base.sizes,
       ...Object.fromEntries(Object.entries(changes.sizes ?? {}).filter(([id]) => known(id))),
     },
   }
@@ -124,7 +145,7 @@ const CORNERS: readonly string[] = ['tl', 'tr', 'bl', 'br'] satisfies readonly C
 const isIds = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((id) => typeof id === 'string')
 
-const isDockId = (value: string): value is DockId => DOCKS.some((dock) => dock === value)
+const isDockId = (value: string): value is StageDockId => STAGE_DOCKS.some((dock) => dock === value)
 const isItemSize = (value: unknown): value is ItemSize => ITEM_SIZES.some((size) => size === value)
 const isCorner = (value: unknown): value is Corner =>
   typeof value === 'string' && CORNERS.includes(value)
@@ -144,7 +165,7 @@ const isSizes = (value: unknown): value is Record<string, ItemSize> =>
 const parseChanges = (value: unknown): StageLayoutChanges | null => {
   if (!isRecord(value)) return null
   const { docks, floating, hidden, sizes } = value
-  const parsedDocks: Partial<Record<DockId, string[][]>> = {}
+  const parsedDocks: Partial<Record<StageDockId, string[][]>> = {}
   if (docks !== undefined) {
     if (!isRecord(docks)) return null
     for (const [dock, rows] of Object.entries(docks)) {
