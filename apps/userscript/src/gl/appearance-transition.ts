@@ -41,7 +41,12 @@ interface Transition {
   readonly target: TweenedStyle
   readonly since: number
   readonly moving: boolean
+  /** What the tweened numbers measure; across a change of it, a tween would mean nothing. */
+  readonly form: string
 }
+
+const formOf = ({ templateMarker: style }: Appearance): string =>
+  `${style.shape}:${style.sides}:${style.unit}:${style.splitSize}`
 
 export interface AppearanceTransitions {
   readonly advance: (
@@ -73,9 +78,10 @@ export const appearanceTransitionSet = (): AppearanceTransitions => {
   return {
     advance: (id, target, now, interactive = false) => {
       const next = styleOf(target)
+      const form = formOf(target)
       const existing = transitions.get(id)
-      if (existing === undefined) {
-        transitions.set(id, { from: next, target: next, since: now, moving: false })
+      if (existing === undefined || existing.form !== form) {
+        transitions.set(id, { from: next, target: next, since: now, moving: false, form })
         return { appearance: target, done: true }
       }
 
@@ -84,13 +90,19 @@ export const appearanceTransitionSet = (): AppearanceTransitions => {
         const moving =
           !prefersReducedMotion() &&
           (interactive || pixelStylePresetOf(target.templateMarker) !== null)
-        transitions.set(id, { from: moving ? current : next, target: next, since: now, moving })
+        transitions.set(id, {
+          from: moving ? current : next,
+          target: next,
+          since: now,
+          moving,
+          form,
+        })
         return { appearance: moving ? withStyle(target, current) : target, done: !moving }
       }
 
       if (!existing.moving) return { appearance: target, done: true }
       if (now - existing.since >= FADE_MS) {
-        transitions.set(id, { from: next, target: next, since: now, moving: false })
+        transitions.set(id, { from: next, target: next, since: now, moving: false, form })
         return { appearance: target, done: true }
       }
       return { appearance: withStyle(target, valueAt(existing, now)), done: false }

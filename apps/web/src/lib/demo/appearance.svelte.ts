@@ -7,10 +7,13 @@ import {
   DEFAULT_APPEARANCE,
   hiddenForPreset,
   type MarkerStyle,
+  markerField,
+  markerReset,
   markerSetting,
   PIXEL_STYLE_PRESETS,
   type PixelStyle,
   type PixelStylePresetId,
+  withMarkerUnit,
   withPixelStylePreset,
   withSetting,
 } from '@caelestis/ui/appearance'
@@ -138,6 +141,7 @@ export class OverlayAppearance {
       appearance: {
         variant: 'overlay',
         values,
+        defaults: DEFAULT_APPEARANCE,
         sliders: appearanceSliders(values, DEFAULT_APPEARANCE, DEMO_SCREEN_PER_ART),
         ...appearancePresets(values, null),
         palette: PALETTE.map(({ index, name, hex, kind }) => ({
@@ -179,6 +183,18 @@ export class OverlayAppearance {
       case 'commit-colour': {
         const { key, value } = intent
         return this.#set((appearance) => withSetting(appearance, key, value))
+      }
+      case 'set-marker-unit': {
+        const field = markerField(intent.kind)
+        const { key, value } = intent
+        return this.#set((appearance) => ({
+          ...appearance,
+          [field]: withMarkerUnit(appearance[field], key, value, DEMO_SCREEN_PER_ART),
+        }))
+      }
+      case 'reset-marker': {
+        const patch = markerReset(intent.kind, intent.style, intent.on)
+        return this.#set((appearance) => ({ ...appearance, ...patch }))
       }
       case 'pixel-preset': {
         const preset = PIXEL_STYLE_PRESETS.find(({ id }) => id === intent.id)

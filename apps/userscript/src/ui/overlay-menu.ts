@@ -93,7 +93,8 @@ const BUTTON_Z = '28'
 const MENU_Z = '29'
 /** As tall as the menu is ever allowed to want to be, before the room beside its gear is counted. */
 const NATURAL_MAX_HEIGHT = '70vh'
-const NATURAL_WIDTH = 'min(19.5rem, calc(100vw - 1rem))'
+/** Wide enough for a marker style's slider, value field and reset beside its label column. */
+const NATURAL_WIDTH = 'min(24rem, calc(100vw - 1rem))'
 /** How far a gear or rail sits right of the overlay's top-right corner. */
 const ANCHOR_OFFSET = 6
 /** The left inset of map controls, inside the map or the artboard stage. */

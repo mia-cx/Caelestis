@@ -1,14 +1,17 @@
 <script lang="ts">
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { prefersReducedMotion } from '../foundations/motion.js'
+  import ResetButton from '../foundations/ResetButton.svelte'
   import SettingRow from '../foundations/SettingRow.svelte'
   import SectionHeader from '../foundations/SectionHeader.svelte'
   import SliderRow from '../foundations/SliderRow.svelte'
+  import Subsection from '../foundations/Subsection.svelte'
   import Toggle from '../foundations/Toggle.svelte'
   import Icon from '../foundations/Icon.svelte'
-  import type { IconName } from '../foundations/icons.svelte.js'
   import type { Snippet } from 'svelte'
   import ColourInput from './ColourInput.svelte'
+  import MarkerPreview from './MarkerPreview.svelte'
+  import MarkerStyleRows from './MarkerStyleRows.svelte'
   import PixelPreset from './PixelPreset.svelte'
   import type {
     AppearanceEditorIntent,
@@ -16,69 +19,99 @@
     AppearanceGroupKey,
     AppearanceNumberKey,
     AppearanceSliderModel,
-    MarkerNumberKey,
   } from './model.js'
-  import { type MarkerKind, markerField } from './values.js'
+  import { isMarkerAtDefault, MARKER_SWITCHES, type MarkerKind, markerField } from './values.js'
 
+  /**
+   * Appearance: one long list of collapsible groups, a marker group per kind and then Colours
+   * (docs/marker-styles.md). Every marker group shows the same marker style in the same order.
+   */
   let { model, onIntent }: { model: AppearanceEditorModel; onIntent?: (intent: AppearanceEditorIntent) => void } = $props()
   const emit = (intent: AppearanceEditorIntent): void => onIntent?.(intent)
-  const format = (slider: AppearanceSliderModel): ((value: number) => string) => {
-    switch (slider.format) {
-      case 'percent': return (value) => `${Math.round(value * 100)}%`
-      case 'degrees': return (value) => `${Math.round(value)}°`
-      case 'pixels': return (value) => `${Math.round(value)}px`
-      case 'decimal-pixels': return (value) => `${Number(value.toFixed(2))}px`
-      case 'count': return (value) => `${Math.round(value)}`
-    }
-  }
-  const pickerChange = (open: boolean): void => emit({ type: 'picker', open })
-  /** A slider's preview and commit, as the intents its kind takes. */
-  const sliderIntent = (slider: AppearanceSliderModel, commit: boolean, value: number): AppearanceEditorIntent =>
-    slider.kind === undefined
-      ? { type: commit ? 'commit-number' : 'preview-number', key: slider.key, value }
-      : commit
-        ? { type: 'commit-marker', kind: slider.kind, key: slider.key, value }
-        : { type: 'preview-marker', kind: slider.kind, key: slider.key, value }
-  const markerSlider = (kind: MarkerKind, key: MarkerNumberKey): AppearanceSliderModel | undefined =>
-    model.sliders.find((slider) => slider.kind === kind && slider.key === key)
-  const kindSlider = (key: AppearanceNumberKey): AppearanceSliderModel | undefined =>
-    model.sliders.find((slider) => slider.kind === undefined && slider.key === key)
   const compact = $derived(model.variant === 'overlay')
 
+  /** The marker groups on the page, in order, with their titles and, for a switched kind, its switch. */
+  const KINDS: readonly { readonly kind: MarkerKind; readonly title: string; readonly switchLabel?: string; readonly note?: string }[] = [
+    { kind: 'template', title: 'Template markers' },
+    { kind: 'mismatch', title: 'Mismatch markers', switchLabel: 'Mark mismatched pixels', note: 'Pixels that differ from the template.' },
+    { kind: 'target', title: 'Target markers', switchLabel: 'Mark target pixels', note: 'Pixels that still need the colour selected in Wplace.' },
+  ]
+
   /** Each group on the page, and the appearance group a template owns it through. */
-  type Section = 'template' | 'mismatch' | 'target' | 'colours'
-  const OWNER: Record<Section, AppearanceGroupKey> = { template: 'pixels', mismatch: 'markers', target: 'markers', colours: 'colours' }
+  type Section = MarkerKind | 'colours'
+  const OWNER: Record<Section, AppearanceGroupKey> = { template: 'pixels', mismatch: 'markers', target: 'markers', overflow: 'markers', colours: 'colours' }
   const group = (section: Section) => model.groups?.[OWNER[section]]
   const groupDisabled = (section: Section): boolean =>
     model.disabled === true || group(section)?.owned === false
-  // svelte-ignore state_referenced_locally -- group ownership chooses only the initial disclosure;
-  // after that the user's expand/collapse action owns the local state.
+  const isOn = (kind: MarkerKind): boolean => {
+    const key = MARKER_SWITCHES[kind]
+    return key === null || model.values[key]
+  }
+
+  // svelte-ignore state_referenced_locally -- ownership and the switches choose only the initial
+  // disclosure; after that the user's expand/collapse action owns the local state.
   let expanded = $state<Record<Section, boolean>>({
     template: model.groups?.pixels.owned ?? true,
-    mismatch: model.groups?.markers.owned ?? true,
-    target: model.groups?.markers.owned ?? true,
+    mismatch: (model.groups?.markers.owned ?? true) && model.values.markMismatch,
+    target: (model.groups?.markers.owned ?? true) && model.values.markSelectedColour,
+    overflow: (model.groups?.markers.owned ?? true) && model.values.markOverflow,
     colours: model.groups?.colours.owned ?? true,
   })
-  const toggleGroup = (section: Section): void => {
-    expanded[section] = !expanded[section]
+  const settle = (): void => {
     // Without motion no transitionend follows, so the toggle itself is the settle.
     emit({ type: 'layout', settled: prefersReducedMotion() })
+  }
+  const toggleGroup = (section: Section): void => {
+    expanded[section] = !expanded[section]
+    settle()
   }
   /** The accordion settled — the host re-measures the menu's final natural height. */
   const groupSettled = (event: TransitionEvent): void => {
     if (event.propertyName === 'grid-template-rows') emit({ type: 'layout', settled: true })
   }
+  /**
+   * A kind turned off from its header folds away; turned on, directly or by its reset, it opens to
+   * show what it marks. In a template's menu the switch sits inside the group, which stays open.
+   */
+  const switchKind = (kind: MarkerKind, on: boolean): void => {
+    const key = MARKER_SWITCHES[kind]
+    if (key === null) return
+    emit({ type: 'set-boolean', key, value: on })
+    if (compact) return
+    expanded[kind] = on
+    settle()
+  }
+  /** A group's reset: every setting of the kind back to its default, the switch included. */
+  const resetKind = (kind: MarkerKind): void => {
+    const key = MARKER_SWITCHES[kind]
+    const on = key === null || model.defaults[key]
+    emit({ type: 'reset-marker', kind, style: model.defaults[markerField(kind)], on })
+    if (key !== null && expanded[kind] !== on) {
+      expanded[kind] = on
+      settle()
+    }
+  }
+
+  const format = (slider: AppearanceSliderModel): ((value: number) => string) =>
+    slider.format === 'percent' ? (value) => `${Math.round(value * 100)}%` : (value) => String(value)
+  const kindSlider = (key: AppearanceNumberKey): AppearanceSliderModel | undefined =>
+    model.sliders.find((slider) => slider.kind === undefined && slider.key === key)
+  const markerSliders = (kind: MarkerKind): readonly AppearanceSliderModel[] =>
+    model.sliders.filter((slider) => slider.kind === kind)
+  const pickerChange = (open: boolean): void => emit({ type: 'picker', open })
+  let marking = $state(false)
 </script>
 
 <MenuStyles />
 
-{#snippet section(key: Section, title: string, icon: IconName, body: Snippet)}
+{#snippet section(key: Section, title: string, body: Snippet, controls?: Snippet)}
   <section>
-    <SectionHeader {title} {icon} expanded={expanded[key]} onToggle={() => toggleGroup(key)}>
+    <SectionHeader {title} expanded={expanded[key]} onToggle={() => toggleGroup(key)}>
       {#snippet actions()}
         {#if group(key) !== undefined}
-        <label class="defaults"><Toggle label={`Use default ${title.toLowerCase()}`} compact checked={!group(key)?.owned} disabled={model.disabled || group(key)?.locked === true} onChange={(checked) => emit({ type: 'set-group-owned', group: OWNER[key], owned: !checked })} /> Use defaults</label>
+          <label class="defaults"><Toggle label={`Use default ${title.toLowerCase()}`} compact checked={!group(key)?.owned} disabled={model.disabled || group(key)?.locked === true} onChange={(checked) => emit({ type: 'set-group-owned', group: OWNER[key], owned: !checked })} /> Use defaults</label>
         {/if}
+        {#if controls !== undefined}{@render controls()}{/if}
       {/snippet}
     </SectionHeader>
     <div class="acc" data-open={String(expanded[key])}>
@@ -89,93 +122,37 @@
   </section>
 {/snippet}
 
-{#snippet slider(found: AppearanceSliderModel | undefined, depth: number)}
+{#snippet kindSettings(key: AppearanceNumberKey, off: boolean)}
+  {@const found = kindSlider(key)}
   {#if found !== undefined}
-    <SliderRow {...found} {compact} {depth} resettable={!compact} format={format(found)} onInput={(value) => emit(sliderIntent(found, false, value))} onCommit={(value) => emit(sliderIntent(found, true, value))} onReset={(value) => emit(sliderIntent(found, true, value))} />
+    <SliderRow {...found} disabled={off || found.disabled === true} {compact} depth={0} entry={{ unit: '%', scale: 100 }} format={format(found)} onInput={(value) => emit({ type: 'preview-number', key, value })} onCommit={(value) => emit({ type: 'commit-number', key, value })} onReset={(value) => emit({ type: 'commit-number', key, value })} />
   {/if}
 {/snippet}
 
-{#snippet markerColour(kind: MarkerKind, label: string, disabled: boolean)}
-  <SettingRow label="Colour" {compact} depth={1}>
-    {#snippet children()}
-      <ColourInput {label} value={model.values[markerField(kind)].colour} {disabled} onPreview={(value) => emit({ type: 'preview-marker', kind, key: 'colour', value })} onCommit={(value) => emit({ type: 'commit-marker', kind, key: 'colour', value })} onOpenChange={pickerChange} />
-    {/snippet}
-  </SettingRow>
-{/snippet}
-
-{#snippet templateMarkers()}
-  <div class="settings">
-    <SettingRow label="Pixel style" {compact} depth={0}>
+{#snippet mismatchMarking()}
+  {@const off = !model.values.markMismatch}
+  {@const values = model.values}
+  {@const defaults = model.defaults}
+  <Subsection title="Marking" summary={`${values.markUnpainted ? 'Unpainted' : 'Wrong colours'}${values.dimOthers ? ' · others dimmed' : ''}`} open={marking} disabled={off} {compact} onToggle={() => { marking = !marking }}>
+    <SettingRow label="Include unpainted pixels" {compact} depth={0} disabled={off} reset={{ atDefault: values.markUnpainted === defaults.markUnpainted, onReset: () => emit({ type: 'set-boolean', key: 'markUnpainted', value: defaults.markUnpainted }) }}>
       {#snippet children()}
-        <div class="presets" role="group" aria-label="Pixel style">
-          {#each model.pixelPresets as preset (preset.id)}
-            <PixelPreset {preset} onclick={() => emit({ type: 'pixel-preset', id: preset.id })} />
-          {/each}
-        </div>
+        <Toggle label="Include unpainted pixels" checked={values.markUnpainted} {compact} disabled={off} onChange={(value) => emit({ type: 'set-boolean', key: 'markUnpainted', value })} />
       {/snippet}
     </SettingRow>
-    {#each ['size', 'outerRounding', 'rotation', 'offsetX', 'offsetY', 'opacity'] as const as key (key)}
-      {@render slider(markerSlider('template', key), 0)}
-    {/each}
-    <SettingRow label="Contrast outline" hint={compact ? undefined : 'Visible behind the overlay until Wplace art covers it'} {compact} depth={0}>
+    {@render kindSettings('unpaintedLimit', off || !values.markUnpainted)}
+    <SettingRow label="Dim other colours" hint="While following the selected colour" {compact} depth={0} disabled={off} reset={{ atDefault: values.dimOthers === defaults.dimOthers, onReset: () => emit({ type: 'set-boolean', key: 'dimOthers', value: defaults.dimOthers }) }}>
       {#snippet children()}
-        <Toggle label="Contrast outline" checked={model.values.templateMarker.outline} {compact} onChange={(value) => emit({ type: 'set-marker', kind: 'template', key: 'outline', value })} />
+        <Toggle label="Dim other colours" checked={values.dimOthers} {compact} disabled={off} onChange={(value) => emit({ type: 'set-boolean', key: 'dimOthers', value })} />
       {/snippet}
     </SettingRow>
-    {@render slider(markerSlider('template', 'outlineThickness'), 1)}
-  </div>
-{/snippet}
-
-{#snippet mismatchMarkers()}
-  {@const on = model.values.markMismatch}
-  <div class="settings">
-    <SettingRow label="Mark mismatched pixels" {compact} depth={0}>
+    {@render kindSettings('otherOpacity', off || !values.dimOthers)}
+    <SettingRow label="Marked in" {compact} depth={0} disabled={off || !values.dimOthers} reset={{ atDefault: values.otherColour === defaults.otherColour, onReset: () => emit({ type: 'set-colour', key: 'otherColour', value: defaults.otherColour }) }}>
       {#snippet children()}
-        <Toggle label="Mark mismatched pixels" checked={on} {compact} onChange={(value) => emit({ type: 'set-boolean', key: 'markMismatch', value })} />
+        <ColourInput label="Colour for other colours" value={values.otherColour ?? values.mismatchMarker.colour} disabled={off || !values.dimOthers} onPreview={(value) => emit({ type: 'preview-colour', key: 'otherColour', value })} onCommit={(value) => emit({ type: 'commit-colour', key: 'otherColour', value })} onOpenChange={pickerChange} />
+        <button class="choice caelestis-bevel" type="button" class:active={values.otherColour === null} aria-pressed={values.otherColour === null} disabled={off || !values.dimOthers} onclick={() => emit({ type: 'set-colour', key: 'otherColour', value: null })}>Same</button>
       {/snippet}
     </SettingRow>
-    <div class:disabled={!on} class="nested">
-      {@render slider(markerSlider('mismatch', 'length'), 1)}
-      {@render slider(markerSlider('mismatch', 'thickness'), 1)}
-      {@render markerColour('mismatch', 'Mismatch marker colour', !on)}
-      <SettingRow label="Include unpainted pixels" {compact} depth={1}>
-        {#snippet children()}
-          <Toggle label="Include unpainted pixels" checked={model.values.markUnpainted} {compact} disabled={!on} onChange={(value) => emit({ type: 'set-boolean', key: 'markUnpainted', value })} />
-        {/snippet}
-      </SettingRow>
-      {@render slider(kindSlider('unpaintedLimit'), 2)}
-      <SettingRow label="Dim other colours" hint="While following the selected colour" {compact} depth={1}>
-        {#snippet children()}
-          <Toggle label="Dim other colours" checked={model.values.dimOthers} {compact} disabled={!on} onChange={(value) => emit({ type: 'set-boolean', key: 'dimOthers', value })} />
-        {/snippet}
-      </SettingRow>
-      {@render slider(kindSlider('otherOpacity'), 2)}
-      <SettingRow label="Marked in" {compact} depth={2}>
-        {#snippet children()}
-          <div class="same-colour">
-            <ColourInput label="Colour for other colours" value={model.values.otherColour ?? model.values.mismatchMarker.colour} disabled={!on || !model.values.dimOthers} onPreview={(value) => emit({ type: 'preview-colour', key: 'otherColour', value })} onCommit={(value) => emit({ type: 'commit-colour', key: 'otherColour', value })} onOpenChange={pickerChange} />
-            <button class="choice caelestis-bevel" type="button" class:active={model.values.otherColour === null} aria-pressed={model.values.otherColour === null} disabled={!on || !model.values.dimOthers} onclick={() => emit({ type: 'set-colour', key: 'otherColour', value: null })}>Same</button>
-          </div>
-        {/snippet}
-      </SettingRow>
-    </div>
-  </div>
-{/snippet}
-
-{#snippet targetMarkers()}
-  {@const on = model.values.markSelectedColour}
-  <div class="settings">
-    <SettingRow label="Mark selected colour pixels" hint="Follows the colour selected in Wplace" {compact} depth={0}>
-      {#snippet children()}
-        <Toggle label="Mark selected colour pixels" checked={on} {compact} onChange={(value) => emit({ type: 'set-boolean', key: 'markSelectedColour', value })} />
-      {/snippet}
-    </SettingRow>
-    <div class:disabled={!on} class="nested">
-      {@render slider(markerSlider('target', 'length'), 1)}
-      {@render slider(markerSlider('target', 'thickness'), 1)}
-      {@render markerColour('target', 'Target marker colour', !on)}
-    </div>
-  </div>
+  </Subsection>
 {/snippet}
 
 {#snippet colours()}
@@ -203,20 +180,61 @@
 {/snippet}
 
 <div class:compact class="editor">
-  {@render section('template', 'Template markers', 'tune', templateMarkers)}
-  {#if model.showMarkers !== false}
-    {@render section('mismatch', 'Mismatch markers', 'search', mismatchMarkers)}
-    {@render section('target', 'Target markers', 'flag', targetMarkers)}
-  {/if}
-  {@render section('colours', 'Colours', 'palette', colours)}
+  {#each KINDS as { kind, title, switchLabel, note } (kind)}
+    {#if kind === 'template' || model.showMarkers !== false}
+      {@const style = model.values[markerField(kind)]}
+      {@const off = !isOn(kind)}
+      {#snippet body()}
+        {@const key = MARKER_SWITCHES[kind]}
+        <div class="settings">
+          {#if compact && key !== null && switchLabel !== undefined}
+            <!-- A template's menu keeps only Use defaults in its headings, so the switch leads the body. -->
+            <SettingRow label={switchLabel} hint={note} {compact} depth={0} reset={{ atDefault: model.values[key] === model.defaults[key], onReset: () => switchKind(kind, model.defaults[key]) }}>
+              {#snippet children()}
+                <Toggle label={switchLabel} checked={model.values[key]} {compact} onChange={(value) => switchKind(kind, value)} />
+              {/snippet}
+            </SettingRow>
+          {:else if note !== undefined}
+            <p class="note">{note}</p>
+          {/if}
+          <MarkerPreview {kind} {title} template={model.values.templateMarker} {style} on={!off} />
+          {#if kind === 'template'}
+            <SettingRow label="Presets" {compact} depth={0} reset="empty">
+              {#snippet children()}
+                <div class="presets" role="group" aria-label="Presets">
+                  {#each model.pixelPresets as preset (preset.id)}
+                    <PixelPreset {preset} onclick={() => emit({ type: 'pixel-preset', id: preset.id })} />
+                  {/each}
+                </div>
+              {/snippet}
+            </SettingRow>
+          {/if}
+          <MarkerStyleRows {kind} {style} fallback={model.defaults[markerField(kind)]} sliders={markerSliders(kind)} {off} {compact} onIntent={emit} />
+          {#if kind === 'mismatch'}{@render mismatchMarking()}{/if}
+        </div>
+      {/snippet}
+      {#snippet header()}
+        {@const key = MARKER_SWITCHES[kind]}
+        {#if key !== null && switchLabel !== undefined}
+          <span class="switch" title={switchLabel}><Toggle label={switchLabel} checked={model.values[key]} compact disabled={groupDisabled(kind)} onChange={(value) => switchKind(kind, value)} /></span>
+        {/if}
+        <ResetButton label={`all ${title.toLowerCase()} settings`} atDefault={isMarkerAtDefault(model.values, model.defaults, kind)} disabled={groupDisabled(kind)} onReset={() => resetKind(kind)} />
+      {/snippet}
+      {@render section(kind, title, body, compact ? undefined : header)}
+    {/if}
+  {/each}
+  {@render section('colours', 'Colours', colours)}
 </div>
 
 <style>
   .editor { flex: 1; min-block-size: 0; overflow-y: auto; padding-block-end: 0.75rem; color: var(--caelestis-text); font: 400 0.875rem/1.3 var(--caelestis-font); }
   .editor.compact { padding: 0; font-size: 0.75rem; }
-  /* Group headers line up with their rows' labels. */
+  /* Group headers line up with their rows: the title over the labels, the reset over the resets. */
   .editor:not(.compact) > section > :global(.section) { padding-inline: var(--caelestis-content-inset, 1rem); }
+  .editor > section > :global(.section .actions) { gap: 0.75rem; }
+  .compact > section > :global(.section .actions) { gap: 0.5rem; }
   .defaults { display: flex; align-items: center; gap: 0.5rem; color: var(--caelestis-muted-text); font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
+  .switch { display: inline-flex; }
   fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   fieldset:disabled { opacity: 0.7; pointer-events: none; }
   /* Groups accord in and out of their header (transitions.dev 21): grid rows carry the height,
@@ -229,16 +247,16 @@
     .acc-panel, .acc-inner { transition: none !important; }
   }
   /* Every group shares one label column, so every slider track starts and ends at the same x.
-     Switch and colour rows span the width, their controls at the end. */
+     Other rows span the width, their controls at the end, every row's reset in one column. */
   .editor { --slider-label-column: 8.5rem; }
   .editor.compact { --slider-label-column: 6.5rem; }
   .settings { display: grid; grid-template-columns: var(--slider-label-column) minmax(0, 1fr); column-gap: 0.75rem; padding-inline: var(--caelestis-content-inset, 1rem); }
   .compact .settings { column-gap: 0.5rem; padding-inline: 0.25rem; }
-  .settings .nested { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .settings > :global(*) { grid-column: 1 / -1; }
   .settings :global(.row) { grid-column: 1 / -1; }
   .settings :global(label.hierarchy) { grid-column: 1 / -1; grid-template-columns: subgrid; }
-  .disabled { opacity: 0.45; }
-  .presets, .same-colour, .colour-toolbar { display: flex; align-items: center; gap: 0.25rem; }
+  .note { margin: 0; padding-block-end: 0.25rem; color: var(--caelestis-muted-text); font-size: 0.75rem; }
+  .presets, .colour-toolbar { display: flex; align-items: center; gap: 0.25rem; }
   .choice { --button-base-colour: var(--caelestis-raised-surface); --button-colour: var(--button-base-colour); display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; border: var(--caelestis-border-width) solid color-mix(in oklab, var(--button-colour), #000 calc(var(--caelestis-depth) * 5%)); outline-color: var(--button-colour); background: var(--button-colour); color: var(--caelestis-text); box-shadow: 0 0.5px 0 0.5px oklch(100% 0 0 / calc(var(--caelestis-depth) * 6%)) inset, 0 3px 2px -2px color-mix(in oklab, var(--button-colour) calc(var(--caelestis-depth) * 30%), transparent); font: 600 0.75rem/1 var(--caelestis-font); cursor: pointer; }
   .choice { block-size: 1.5rem; padding-inline: 0.5rem; border-radius: var(--caelestis-radius); font-size: 0.6875rem; }
   .only-selected { inline-size: 1.5rem; padding-inline: 0; }

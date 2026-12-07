@@ -21,10 +21,13 @@ import {
   DEFAULT_APPEARANCE,
   kindSliderLabel,
   MARKER_LABELS,
+  markerField,
+  markerReset,
   markerSetting,
   markerSettingOf,
   PIXEL_STYLE_PRESETS,
   pixelStylePresetOf,
+  withMarkerUnit,
   withPixelStylePreset,
   withSetting,
 } from '../templates/appearance.js'
@@ -75,12 +78,13 @@ export const appearanceEditorModel = ({
   ownedUnknown = false,
 }: AppearanceSource): Pick<
   AppearanceEditorModel,
-  'values' | 'sliders' | 'pixelPresets' | 'colourPresets' | 'palette' | 'paintOpen'
+  'values' | 'defaults' | 'sliders' | 'pixelPresets' | 'colourPresets' | 'palette' | 'paintOpen'
 > => {
   const activePixelPreset = pixelStylePresetOf(values.templateMarker)
   const activePreset = activeColourPreset(values.hiddenColours)
   return {
     values,
+    defaults,
     sliders: appearanceSliders(values, defaults, cssPixelsPerCanvasPixel().x, disabled),
     pixelPresets: PIXEL_STYLE_PRESETS.map((preset) => ({
       id: preset.id,
@@ -187,6 +191,30 @@ export const handleAppearanceIntent = (
         properties: [setting],
         label: appearanceLabel(setting),
         patch: (base) => withSetting(base, setting, value),
+      })
+      break
+    }
+    case 'set-marker-unit': {
+      const setting = markerSetting(intent.kind, intent.key)
+      const field = markerField(intent.kind)
+      // At the zoom the map shows now, so the marker looks the same on screen as it switches.
+      const screenPerArt = cssPixelsPerCanvasPixel().x
+      store.commit({
+        properties: [field],
+        label: appearanceLabel(setting),
+        patch: (base) => ({
+          [field]: withMarkerUnit(base[field], intent.key, intent.value, screenPerArt),
+        }),
+      })
+      break
+    }
+    case 'reset-marker': {
+      const { kind, style, on } = intent
+      const patch = markerReset(kind, style, on)
+      store.commit({
+        properties: Object.keys(patch),
+        label: `${kind} marker settings`,
+        patch: () => patch,
       })
       break
     }

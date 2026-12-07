@@ -615,6 +615,33 @@ export const markerOn = (kind: MarkerKind, values: Appearance): boolean => {
   return key === null || values[key]
 }
 
+/** A kind's style and switch put back to `style` and `on`: what its group's reset changes. */
+export const markerReset = (
+  kind: MarkerKind,
+  style: MarkerStyle,
+  on: boolean,
+): Partial<Appearance> => {
+  const key = MARKER_SWITCHES[kind]
+  return { [markerField(kind)]: style, ...(key === null ? {} : { [key]: on }) }
+}
+
+/** Whether every setting of a kind, its switch included, is at its default. */
+export const isMarkerAtDefault = (
+  values: Pick<Appearance, MarkerField | 'markMismatch' | 'markSelectedColour' | 'markOverflow'>,
+  defaults: typeof values,
+  kind: MarkerKind,
+): boolean => {
+  const style = values[markerField(kind)]
+  const fallback = defaults[markerField(kind)]
+  const key = MARKER_SWITCHES[kind]
+  return (
+    (key === null || values[key] === defaults[key]) &&
+    (Object.keys(fallback) as (keyof MarkerStyle)[]).every(
+      (field) => style[field] === fallback[field],
+    )
+  )
+}
+
 /**
  * The appearance editor's sliders for `values`, resetting to `defaults`. A length whose unit
  * differs from its default's resets to that default converted at `screenPerArt`.

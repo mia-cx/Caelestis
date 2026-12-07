@@ -1,4 +1,4 @@
-import type { Appearance, MarkerKind, MarkerStyle } from './values.js'
+import type { Appearance, MarkerKind, MarkerStyle, MarkerUnit } from './values.js'
 
 /** A number that stays with one kind: the mismatch marker's unpainted limit and fade. */
 export type AppearanceNumberKey = 'unpaintedLimit' | 'otherOpacity'
@@ -71,6 +71,8 @@ export interface AppearanceEditorModel {
   /** The global defaults page, or one template's compact overlay menu with collapsible groups. */
   readonly variant: 'defaults' | 'overlay'
   readonly values: AppearanceValuesModel
+  /** What each setting resets to, and what a group's reset puts every setting back to. */
+  readonly defaults: AppearanceValuesModel
   readonly sliders: readonly AppearanceSliderModel[]
   readonly pixelPresets: readonly AppearancePresetModel[]
   readonly colourPresets: readonly AppearancePresetModel[]
@@ -95,6 +97,23 @@ export type AppearanceEditorIntent =
   | ({ readonly type: 'commit-marker' } & MarkerValue)
   /** A switch or choice, saved at once. */
   | ({ readonly type: 'set-marker' } & MarkerValue)
+  /**
+   * A unit chosen, saved at once. The host converts every length it covers at the map's current
+   * zoom, so the marker looks the same on screen.
+   */
+  | {
+      readonly type: 'set-marker-unit'
+      readonly kind: MarkerKind
+      readonly key: 'unit' | 'outlineUnit'
+      readonly value: MarkerUnit
+    }
+  /** A group's reset: one kind's whole style and its switch, back to these values. */
+  | {
+      readonly type: 'reset-marker'
+      readonly kind: MarkerKind
+      readonly style: MarkerStyle
+      readonly on: boolean
+    }
   | {
       readonly type: 'preview-number'
       readonly key: AppearanceNumberKey

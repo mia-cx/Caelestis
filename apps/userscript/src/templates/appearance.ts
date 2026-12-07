@@ -35,6 +35,7 @@ export {
   type MarkerStyle,
   type MarkerUnit,
   markerField,
+  markerReset,
   markerSetting,
   markerSettingOf,
   PIXEL_STYLE_PRESETS,
