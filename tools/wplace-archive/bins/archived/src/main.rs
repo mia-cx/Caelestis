@@ -10,14 +10,14 @@
 
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use url::{Host, Url};
 use wpa_archive::{
-    EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, THROTTLED, TemporalPrior, UNCHANGED, run,
+    EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, TemporalPrior,
+    UNCHANGED, run,
 };
 use wpa_config::{Config, Egress, Spread};
 use wpa_contracts::{LanePool, TileId};
@@ -42,6 +42,8 @@ const REPORT_EVERY: Duration = Duration::from_secs(10);
 const CHECKPOINT_EVERY: Duration = Duration::from_secs(5 * 60);
 /// Learned state's file name inside `storage.path`.
 const LEARNED_FILE: &str = "learned.bin";
+/// Exit status after a second Ctrl-C: 128 + SIGINT.
+const INTERRUPTED: i32 = 130;
 
 fn now_unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).expect("clock before 1970").as_secs()
@@ -67,11 +69,15 @@ fn lane_spread(spread: Spread) -> wpa_lanes::Spread {
     }
 }
 
+fn host(base_url: &str) -> anyhow::Result<Option<Host>> {
+    let url = Url::parse(base_url).with_context(|| format!("invalid base url {base_url:?}"))?;
+    Ok(url.host().map(|host| host.to_owned()))
+}
+
 /// The source's own address when `base_url` names a loopback IP, so requests to a local mock
 /// can leave from loopback too.
 fn loopback_source(base_url: &str) -> anyhow::Result<Option<IpAddr>> {
-    let url = Url::parse(base_url).with_context(|| format!("invalid base url {base_url:?}"))?;
-    Ok(match url.host() {
+    Ok(match host(base_url)? {
         Some(Host::Ipv4(ip)) if ip.is_loopback() => Some(ip.into()),
         Some(Host::Ipv6(ip)) if ip.is_loopback() => Some(ip.into()),
         _ => None,
@@ -93,16 +99,22 @@ fn ipv6_lanes(egress: &Egress, global_max_rate: u64) -> anyhow::Result<RoundRobi
 async fn main() -> anyhow::Result<()> {
     let path = std::env::args().nth(1).unwrap_or_else(|| "config.toml".to_owned());
     let config = wpa_config::load(path.as_ref()).with_context(|| format!("loading {path}"))?;
+    let global_max_rate = config.politeness.global_max_rate;
     match &config.egress {
         Some(egress) => {
-            let lanes = ipv6_lanes(egress, config.politeness.global_max_rate)?;
-            archive(&config, lanes).await
+            if let Some(Host::Ipv4(ip)) = host(&config.source.base_url)? {
+                bail!(
+                    "[egress] sends from IPv6 addresses, which can't reach {ip}: use an IPv6 \
+                     source.base_url such as http://[::1]:8787, or remove [egress] for loopback mode"
+                );
+            }
+            archive(&config, ipv6_lanes(egress, global_max_rate)?).await
         }
         None => {
             let source = loopback_source(&config.source.base_url)?.context(
                 "without [egress], source.base_url must be a loopback IP like http://127.0.0.1:8787",
             )?;
-            archive(&config, FixedLanePool::new(vec![source])).await
+            archive(&config, FixedLanePool::new(vec![source], global_max_rate as f64)).await
         }
     }
 }
@@ -121,7 +133,8 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
 
     let scheduler_config = SchedulerConfig {
         min_interval: config.politeness.min_poll_interval,
-        max_interval: MAX_POLL_INTERVAL,
+        // A floor above a day raises the ceiling with it, rather than inverting the bounds.
+        max_interval: MAX_POLL_INTERVAL.max(config.politeness.min_poll_interval),
         refetch_404: config.baseline.refetch_404_every,
         explore_fraction: EXPLORE_FRACTION,
         epoch_unix: now_unix(),
@@ -146,11 +159,17 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         temporal: temporal.lock().expect("temporal model poisoned").clone(),
     };
 
-    let stop = Arc::new(AtomicBool::new(false));
+    // The first Ctrl-C stops cleanly and saves; a second quits at once without saving.
+    let stop = Stop::new();
     let signal_stop = stop.clone();
     tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_err() {
+            return;
+        }
+        signal_stop.stop();
+        eprintln!("stopping: finishing requests in flight; Ctrl-C again to quit without saving");
         if tokio::signal::ctrl_c().await.is_ok() {
-            signal_stop.store(true, Ordering::Relaxed);
+            std::process::exit(INTERRUPTED);
         }
     });
 

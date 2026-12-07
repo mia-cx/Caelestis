@@ -21,6 +21,7 @@ wpa-contracts.workspace = true
 wpa-fetch = { path = "../../crates/fetch" }
 wpa-lanes = { path = "../../crates/lanes" }
 wpa-metrics.workspace = true
+wpa-ratelimit.workspace = true
 serde.workspace = true
 bincode = "1.3.3"
 wpa-schedule = { path = "../../crates/schedule" }
