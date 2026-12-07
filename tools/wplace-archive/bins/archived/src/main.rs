@@ -32,6 +32,10 @@ use wpa_temporal::TemporalModel;
 const MAX_POLL_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// Share of each budget spent sampling the least-recently-polled tiles.
 const EXPLORE_FRACTION: f64 = 0.2;
+/// Share of picks guaranteed to the frontier (unseen and empty tiles) while active tiles are
+/// due too: enough to re-probe ~4M empty tiles every 6 hours at ~194 req/s, while known paint
+/// keeps three quarters during a wave of re-probes.
+const FRONTIER_SHARE: f64 = 0.25;
 /// Token-bucket burst per lane.
 const LANE_BURST: u32 = 1;
 /// How long the loop waits before asking again when no tile is due.
@@ -137,6 +141,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         max_interval: MAX_POLL_INTERVAL.max(config.politeness.min_poll_interval),
         refetch_404: config.baseline.refetch_404_every,
         explore_fraction: EXPLORE_FRACTION,
+        frontier_share: FRONTIER_SHARE,
         epoch_unix: now_unix(),
     };
     // Seed the whole canvas; the scheduler's 404 frontier cadence keeps empty ocean cheap.

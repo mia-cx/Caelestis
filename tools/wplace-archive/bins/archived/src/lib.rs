@@ -381,6 +381,7 @@ mod tests {
             max_interval: Duration::from_millis(50),
             refetch_404: Duration::from_millis(50),
             explore_fraction: 0.0,
+            frontier_share: 0.25,
             epoch_unix: EPOCH,
         };
         let seeds = [TileId::new(1, 1), TileId::new(5, 5)];
@@ -429,6 +430,7 @@ mod tests {
             max_interval: Duration::from_secs(86_400),
             refetch_404: Duration::from_secs(600),
             explore_fraction: 0.0,
+            frontier_share: 0.25,
             epoch_unix: EPOCH,
         };
         let mut scheduler =
@@ -458,6 +460,7 @@ mod tests {
             max_interval: Duration::from_secs(86_400),
             refetch_404: Duration::from_secs(600),
             explore_fraction: 0.0,
+            frontier_share: 0.25,
             epoch_unix: EPOCH,
         };
         let seeds = [TileId::new(1, 1), TileId::new(5, 5)];
