@@ -3,6 +3,7 @@ name = "wplace-archive"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+rust-version.workspace = true
 
 [lib]
 name = "wpa_archive"
