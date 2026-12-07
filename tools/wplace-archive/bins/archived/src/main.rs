@@ -1,8 +1,9 @@
 //! **wplace-archive** — activity-aware incremental archiver.
 //!
 //! Loads a TOML config, builds the lane pool, HTTP fetcher, blob store and adaptive scheduler,
-//! then runs the archive loop until Ctrl-C. A `source.base_url` on a loopback IP (a local mock)
-//! sends from loopback and ignores `[egress]`; any other source uses the IPv6 egress lanes.
+//! then runs the archive loop until Ctrl-C, printing throughput every 10 seconds. A
+//! `source.base_url` on a loopback IP (a local mock) sends from loopback and ignores `[egress]`;
+//! any other source uses the IPv6 egress lanes.
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
@@ -14,11 +15,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
 use url::{Host, Url};
-use wpa_archive::{FixedLanePool, TemporalPrior, run};
+use wpa_archive::{EMPTY, ERRORS, FixedLanePool, PAINTED, TemporalPrior, UNCHANGED, run};
 use wpa_config::{Config, Spread};
 use wpa_contracts::{LanePool, TileId};
 use wpa_fetch::HttpFetcher;
 use wpa_lanes::{AddressPool, RoundRobinLanePool};
+use wpa_metrics::{Metrics, Snapshot};
 use wpa_schedule::{AdaptiveScheduler, SchedulerConfig};
 use wpa_store::BlobStore;
 use wpa_temporal::TemporalModel;
@@ -31,9 +33,23 @@ const EXPLORE_FRACTION: f64 = 0.2;
 const LANE_BURST: u32 = 1;
 /// How long the loop waits before asking again when no tile is due.
 const IDLE: Duration = Duration::from_millis(200);
+/// How often the live throughput line prints; matches the metrics window.
+const REPORT_EVERY: Duration = Duration::from_secs(10);
 
 fn now_unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).expect("clock before 1970").as_secs()
+}
+
+/// Outcome totals since start, e.g. `painted 4096, unchanged 0, empty 33792, errors 0`.
+fn totals(snapshot: &Snapshot) -> String {
+    let count = |name| snapshot.counters.get(name).copied().unwrap_or(0);
+    format!(
+        "painted {}, unchanged {}, empty {}, errors {}",
+        count(PAINTED),
+        count(UNCHANGED),
+        count(EMPTY),
+        count(ERRORS),
+    )
 }
 
 fn lane_spread(spread: Spread) -> wpa_lanes::Spread {
@@ -114,12 +130,28 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         "wplace-archive: polling {} from {} and other lanes — Ctrl-C to stop",
         config.source.base_url, sample.source,
     );
+    let metrics = Metrics::new();
+    let reporter = metrics.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(REPORT_EVERY);
+        every.tick().await;
+        loop {
+            every.tick().await;
+            let now = reporter.snapshot();
+            println!(
+                "{:.0} req/s, {:.1} MB/s painted, p50 {:.1} ms, p99 {:.1} ms | {}",
+                now.rps,
+                now.bytes_per_s / 1e6,
+                now.p50_ms,
+                now.p99_ms,
+                totals(&now),
+            );
+        }
+    });
+
     let concurrency = config.runtime.fetch_concurrency;
-    let stats =
-        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, concurrency, IDLE, now_unix(), &stop).await;
-    println!(
-        "stopped. painted {}, unchanged {}, empty {}, errors {}",
-        stats.painted, stats.unchanged, stats.empty, stats.errors,
-    );
+    run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &metrics, concurrency, IDLE, now_unix(), &stop)
+        .await;
+    println!("stopped. {}", totals(&metrics.snapshot()));
     Ok(())
 }

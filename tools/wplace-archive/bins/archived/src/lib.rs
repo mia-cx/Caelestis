@@ -1,9 +1,9 @@
 //! **wplace-archive** orchestration — wire the crates into a running archiver.
 //!
-//! The canvas is polled like a variable-framerate video: [`baseline_sweep`] takes the first
-//! keyframe of a tile set, then [`run`] keeps a fixed number of requests in flight, asking the
-//! [`Scheduler`] which tiles are due, fetching each over a [`LanePool`] lane, storing changed
-//! tiles in a [`TileStore`] and feeding every outcome back to the scheduler and the activity model.
+//! The canvas is polled like a variable-framerate video. [`run`] keeps a fixed number of requests
+//! in flight, asking the [`Scheduler`] which tiles are due, fetching each over a [`LanePool`] lane,
+//! storing changed tiles in a [`TileStore`] and feeding every outcome back to the scheduler and the
+//! activity model. Every seeded tile starts due, so the first pass is the baseline keyframe.
 //!
 //! The functions are generic over the `wpa-contracts` traits, so the binary runs them against the
 //! real HTTP fetcher and IPv6 lanes while tests run them against a local mock over loopback.
@@ -13,10 +13,20 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use futures::stream::{self, FuturesUnordered, StreamExt};
+use futures::stream::{FuturesUnordered, StreamExt};
 use wpa_contracts::{Fetcher, Lane, LanePool, Outcome, Scheduler, TileId, TileStore};
+use wpa_metrics::Metrics;
 use wpa_schedule::ActivityModel;
 use wpa_temporal::TemporalModel;
+
+/// [`Metrics`] counter for tiles that came back with new bytes.
+pub const PAINTED: &str = "painted";
+/// [`Metrics`] counter for tiles that revalidated to 304.
+pub const UNCHANGED: &str = "unchanged";
+/// [`Metrics`] counter for tiles that do not exist (404).
+pub const EMPTY: &str = "empty";
+/// [`Metrics`] counter for failed fetches and stores.
+pub const ERRORS: &str = "errors";
 
 /// Adapts a shared [`TemporalModel`] to the scheduler's [`ActivityModel`] seam.
 ///
@@ -52,26 +62,6 @@ impl LanePool for FixedLanePool {
     }
 }
 
-/// Tallies of the outcomes seen over a sweep or a run.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Stats {
-    pub painted: u64,
-    pub unchanged: u64,
-    pub empty: u64,
-    pub errors: u64,
-}
-
-impl Stats {
-    fn record(&mut self, outcome: &Outcome) {
-        match outcome {
-            Outcome::Painted { .. } => self.painted += 1,
-            Outcome::Unchanged => self.unchanged += 1,
-            Outcome::Empty => self.empty += 1,
-            Outcome::Err(_) => self.errors += 1,
-        }
-    }
-}
-
 /// Fetch one tile over a freshly acquired lane, storing it and noting its change when painted.
 /// The store's current validator is sent as the conditional-GET `If-None-Match`.
 async fn visit<L, F, St>(
@@ -99,37 +89,25 @@ where
     outcome
 }
 
-/// Take one keyframe of every tile in `tiles`, bounded to `concurrency` in-flight requests.
-/// Used for the initial snapshot; it does not touch the scheduler.
-pub async fn baseline_sweep<L, F, St>(
-    lanes: &L,
-    fetcher: &F,
-    store: &St,
-    temporal: &Mutex<TemporalModel>,
-    tiles: impl IntoIterator<Item = TileId>,
-    now_unix: u64,
-    concurrency: usize,
-) -> Stats
-where
-    L: LanePool,
-    F: Fetcher,
-    St: TileStore,
-{
-    stream::iter(tiles)
-        .map(|tile| visit(lanes, fetcher, store, temporal, tile, now_unix))
-        .buffer_unordered(concurrency.max(1))
-        .fold(Stats::default(), |mut stats, outcome| async move {
-            stats.record(&outcome);
-            stats
-        })
-        .await
+/// Count `outcome` under its counter, with its latency and any painted bytes.
+fn tally(metrics: &Metrics, outcome: &Outcome, latency: Duration) {
+    metrics.observe_latency(latency);
+    metrics.incr(match outcome {
+        Outcome::Painted { bytes, .. } => {
+            metrics.add_bytes(bytes.len() as u64);
+            PAINTED
+        }
+        Outcome::Unchanged => UNCHANGED,
+        Outcome::Empty => EMPTY,
+        Outcome::Err(_) => ERRORS,
+    });
 }
 
 /// Keep up to `concurrency` tiles in flight until `stop` is set. Whenever a slot frees up, the
 /// [`Scheduler`] is asked for that many due tiles, and each outcome is fed back as it lands so
-/// cadence adapts. With nothing due, the loop checks again after `idle`. Once stopped, requests
-/// already in flight finish and are recorded. Wall-clock time for the activity model advances
-/// from `epoch_unix` by the real time elapsed since the loop began.
+/// cadence adapts, and counted in `metrics`. With nothing due, the loop checks again after `idle`.
+/// Once stopped, requests already in flight finish and are recorded. Wall-clock time for the
+/// activity model advances from `epoch_unix` by the real time elapsed since the loop began.
 #[allow(clippy::too_many_arguments)]
 pub async fn run<L, F, St, C>(
     lanes: &L,
@@ -137,12 +115,12 @@ pub async fn run<L, F, St, C>(
     store: &St,
     scheduler: &mut C,
     temporal: &Mutex<TemporalModel>,
+    metrics: &Metrics,
     concurrency: usize,
     idle: Duration,
     epoch_unix: u64,
     stop: &AtomicBool,
-) -> Stats
-where
+) where
     L: LanePool,
     F: Fetcher,
     St: TileStore,
@@ -151,7 +129,6 @@ where
     let started = Instant::now();
     let concurrency = concurrency.max(1);
     let mut in_flight = FuturesUnordered::new();
-    let mut stats = Stats::default();
     loop {
         let stopping = stop.load(Ordering::Relaxed);
         if !stopping && in_flight.len() < concurrency {
@@ -159,7 +136,8 @@ where
             let now_unix = epoch_unix + now.saturating_duration_since(started).as_secs();
             for tile in scheduler.next_due(now, concurrency - in_flight.len()) {
                 in_flight.push(async move {
-                    (tile, visit(lanes, fetcher, store, temporal, tile, now_unix).await)
+                    let outcome = visit(lanes, fetcher, store, temporal, tile, now_unix).await;
+                    (tile, outcome, now.elapsed())
                 });
             }
         }
@@ -173,14 +151,13 @@ where
         // Wake for the next finished request, or after `idle` when a free slot may find new work.
         let room = !stopping && in_flight.len() < concurrency;
         tokio::select! {
-            Some((tile, outcome)) = in_flight.next() => {
-                stats.record(&outcome);
+            Some((tile, outcome, latency)) = in_flight.next() => {
+                tally(metrics, &outcome, latency);
                 scheduler.record(tile, &outcome, Instant::now());
             }
             () = tokio::time::sleep(idle), if room => {}
         }
     }
-    stats
 }
 
 #[cfg(test)]
@@ -194,6 +171,7 @@ mod tests {
     use axum::http::{HeaderMap, StatusCode, header};
     use axum::response::IntoResponse;
     use axum::routing::get;
+    use wpa_contracts::ETag;
     use wpa_fetch::HttpFetcher;
     use wpa_schedule::{AdaptiveScheduler, SchedulerConfig};
     use wpa_store::BlobStore;
@@ -220,49 +198,27 @@ mod tests {
         base
     }
 
-    fn parts(base: String) -> (FixedLanePool, HttpFetcher, Arc<Mutex<TemporalModel>>) {
+    /// End-to-end scheduler-driven loop: next_due -> lane -> fetch -> classify -> store, then the
+    /// tiles come due again and the painted one revalidates to 304 with the ETag the store kept.
+    #[tokio::test]
+    async fn run_stores_painted_tiles_then_revalidates_them() {
         let lanes = FixedLanePool::new(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
         let fetcher =
-            HttpFetcher::new(base, "/files/s0/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap();
-        (lanes, fetcher, Arc::new(Mutex::new(TemporalModel::new())))
-    }
-
-    /// Baseline sweep stores only the painted tile with its ETag; a second sweep of it
-    /// revalidates to Unchanged because the store replays that ETag as If-None-Match.
-    #[tokio::test]
-    async fn baseline_sweep_stores_painted_then_revalidates() {
-        let (lanes, fetcher, temporal) = parts(mock().await);
+            HttpFetcher::new(mock().await, "/files/s0/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap();
+        let temporal = Arc::new(Mutex::new(TemporalModel::new()));
         let dir = tempfile::tempdir().unwrap();
         let store = BlobStore::open(dir.path()).unwrap();
-        let tiles = [TileId::new(1, 1), TileId::new(2, 2), TileId::new(3, 3)];
-
-        let first = baseline_sweep(&lanes, &fetcher, &store, &temporal, tiles, 1_700_000_000, 4).await;
-        assert_eq!(first, Stats { painted: 1, empty: 2, ..Stats::default() });
-        assert_eq!(store.etag_of(TileId::new(1, 1)).await.unwrap(), Some(wpa_contracts::ETag(TAG.into())));
-        assert_eq!(store.etag_of(TileId::new(2, 2)).await.unwrap(), None);
-        assert_eq!(store.object_count(), 1);
-
-        let again = baseline_sweep(&lanes, &fetcher, &store, &temporal, [TileId::new(1, 1)], 1_700_000_700, 4).await;
-        assert_eq!(again, Stats { unchanged: 1, ..Stats::default() }, "stored ETag should revalidate to 304");
-        assert_eq!(store.object_count(), 1);
-    }
-
-    /// End-to-end scheduler-driven loop: next_due -> lane -> fetch -> classify -> store, and the
-    /// outcomes feed back so neither tile comes due again before the loop is stopped.
-    #[tokio::test]
-    async fn run_polls_each_due_tile_until_stopped() {
-        let (lanes, fetcher, temporal) = parts(mock().await);
-        let dir = tempfile::tempdir().unwrap();
-        let store = BlobStore::open(dir.path()).unwrap();
+        // Cadence of tens of milliseconds, so each tile is polled several times in the run.
         let config = SchedulerConfig {
-            min_interval: Duration::from_secs(5),
-            max_interval: Duration::from_secs(86_400),
-            refetch_404: Duration::from_secs(600),
+            min_interval: Duration::from_millis(10),
+            max_interval: Duration::from_millis(50),
+            refetch_404: Duration::from_millis(50),
             explore_fraction: 0.0,
             epoch_unix: 1_700_000_000,
         };
         let seeds = [TileId::new(1, 1), TileId::new(5, 5)];
         let mut scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, seeds);
+        let metrics = Metrics::new();
 
         let stop = Arc::new(AtomicBool::new(false));
         let stopper = stop.clone();
@@ -270,12 +226,17 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(300)).await;
             stopper.store(true, Ordering::Relaxed);
         });
-        let idle = Duration::from_millis(10);
-        let stats =
-            run(&lanes, &fetcher, &store, &mut scheduler, &temporal, 4, idle, 1_700_000_000, &stop).await;
+        let idle = Duration::from_millis(5);
+        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &metrics, 4, idle, 1_700_000_000, &stop)
+            .await;
 
-        assert_eq!(stats, Stats { painted: 1, empty: 1, ..Stats::default() });
-        assert_eq!(store.etag_of(TileId::new(1, 1)).await.unwrap(), Some(wpa_contracts::ETag(TAG.into())));
+        let counters = metrics.snapshot().counters;
+        let count = |name: &str| counters.get(name).copied().unwrap_or(0);
+        assert_eq!(count(PAINTED), 1, "later polls of the painted tile send its ETag");
+        assert!(count(UNCHANGED) >= 1, "the painted tile revalidated: {counters:?}");
+        assert!(count(EMPTY) >= 2, "the empty tile was probed again: {counters:?}");
+        assert_eq!(count(ERRORS), 0);
+        assert_eq!(store.etag_of(TileId::new(1, 1)).await.unwrap(), Some(ETag(TAG.into())));
         assert_eq!(store.object_count(), 1);
     }
 }

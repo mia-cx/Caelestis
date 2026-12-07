@@ -1904,6 +1904,7 @@ dependencies = [
  "wpa-contracts",
  "wpa-fetch",
  "wpa-lanes",
+ "wpa-metrics",
  "wpa-schedule",
  "wpa-store",
  "wpa-temporal",

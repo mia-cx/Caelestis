@@ -20,6 +20,7 @@ wpa-config = { path = "../../crates/config" }
 wpa-contracts.workspace = true
 wpa-fetch = { path = "../../crates/fetch" }
 wpa-lanes = { path = "../../crates/lanes" }
+wpa-metrics.workspace = true
 wpa-schedule = { path = "../../crates/schedule" }
 wpa-store = { path = "../../crates/store" }
 wpa-temporal = { path = "../../crates/temporal" }
