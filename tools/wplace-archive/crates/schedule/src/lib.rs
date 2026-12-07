@@ -4,10 +4,15 @@
 //! [`ActivityModel`] prior, and hands out the tiles most worth polling now.
 //! Tiles are kept ordered by due time, so a call costs about its budget, not the
 //! size of the working set. Implements [`Scheduler`].
+//!
+//! [`AdaptiveScheduler::export`] snapshots what the scheduler has learned as a serde
+//! [`SchedulerState`], with times in wall-clock Unix milliseconds, and
+//! [`AdaptiveScheduler::restore`] rebuilds a scheduler from it after a restart.
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use wpa_contracts::{Outcome, Scheduler, TileId};
 
 /// The seam a learned activity model plugs into, as a prior for tiles with little history.
@@ -39,9 +44,10 @@ const MAX_CHANGE_PROBABILITY: f64 = 0.99;
 const MODEL_PRIOR_POLLS: f64 = 2.0;
 /// How many earliest-due tiles per unit of budget compete in one ranking.
 const RANKING_WINDOW: usize = 4;
+const MILLIS_PER_SEC: u64 = 1_000;
 
 /// What a tile looked like the last time it answered.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 enum Seen {
     Empty,
     Unchanged,
@@ -59,6 +65,28 @@ struct TileState {
     /// Changes per second implied by `ewma_change` over the last poll gap.
     own_rate: f64,
     /// Polls that contributed to `ewma_change`.
+    samples: u32,
+    last_outcome: Option<Seen>,
+    /// Handed out by `next_due` and not yet reported to `record`.
+    leased: bool,
+}
+
+/// Everything an [`AdaptiveScheduler`] has learned, from [`AdaptiveScheduler::export`].
+/// Serialize it with serde to keep it across restarts.
+#[derive(Serialize, Deserialize)]
+pub struct SchedulerState {
+    tiles: Vec<SavedTile>,
+}
+
+/// A [`TileState`] with its times as wall-clock Unix milliseconds.
+#[derive(Serialize, Deserialize)]
+struct SavedTile {
+    index: u32,
+    last_polled_ms: Option<u64>,
+    next_due_ms: u64,
+    interval_ms: u64,
+    ewma_change: f64,
+    own_rate: f64,
     samples: u32,
     last_outcome: Option<Seen>,
 }
@@ -107,6 +135,69 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         self.tiles.get(&tile).map(|state| state.next_due)
     }
 
+    /// Snapshots every tile's learned cadence and due time. A tile leased by
+    /// [`next_due`](Scheduler::next_due) but not yet recorded is saved as due at `now`, since
+    /// its lease ends with the process.
+    pub fn export(&self, now: Instant) -> SchedulerState {
+        let tiles = self
+            .tiles
+            .iter()
+            .map(|(tile, state)| SavedTile {
+                index: tile.index(),
+                last_polled_ms: state.last_polled.map(|at| self.unix_ms(at)),
+                next_due_ms: self.unix_ms(if state.leased { now } else { state.next_due }),
+                interval_ms: millis(state.interval),
+                ewma_change: state.ewma_change,
+                own_rate: state.own_rate,
+                samples: state.samples,
+                last_outcome: state.last_outcome,
+            })
+            .collect();
+        SchedulerState { tiles }
+    }
+
+    /// Rebuilds a scheduler from an [`export`](Self::export), keeping each tile's wall-clock
+    /// due time under the new `config.epoch_unix`; a time already past is due now. Tiles in
+    /// `seeds` but not in `state` join due now, as in [`new`](Self::new).
+    pub fn restore(
+        model: A,
+        config: SchedulerConfig,
+        state: SchedulerState,
+        seeds: impl IntoIterator<Item = TileId>,
+    ) -> Self {
+        let mut scheduler = Self::new(model, config, []);
+        let created = scheduler.created;
+        let min_interval = scheduler.config.min_interval;
+        let mut tiles: HashMap<_, _> = state
+            .tiles
+            .into_iter()
+            .map(|saved| {
+                let state = TileState {
+                    last_polled: saved.last_polled_ms.map(|ms| scheduler.instant(ms)),
+                    next_due: scheduler.instant(saved.next_due_ms),
+                    interval: Duration::from_millis(saved.interval_ms),
+                    ewma_change: saved.ewma_change,
+                    own_rate: saved.own_rate,
+                    samples: saved.samples,
+                    last_outcome: saved.last_outcome,
+                    leased: false,
+                };
+                (TileId::from_index(saved.index), state)
+            })
+            .collect();
+        for seed in seeds {
+            tiles
+                .entry(seed)
+                .or_insert_with(|| TileState::seed(created, min_interval));
+        }
+        scheduler.queue = tiles
+            .iter()
+            .map(|(tile, state)| (state.next_due, tile.index()))
+            .collect();
+        scheduler.tiles = tiles;
+        scheduler
+    }
+
     /// Removes `tile` from the working set, for a change to its state that `put` writes back.
     fn take(&mut self, tile: TileId) -> Option<TileState> {
         let state = self.tiles.remove(&tile)?;
@@ -121,6 +212,28 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
 
     fn unix(&self, at: Instant) -> u64 {
         self.config.epoch_unix + at.saturating_duration_since(self.created).as_secs()
+    }
+
+    /// Wall-clock Unix milliseconds of `at`, which may precede `created` after a restore.
+    fn unix_ms(&self, at: Instant) -> u64 {
+        let epoch_ms = self.config.epoch_unix * MILLIS_PER_SEC;
+        match at.checked_duration_since(self.created) {
+            Some(since) => epoch_ms + millis(since),
+            None => epoch_ms.saturating_sub(millis(self.created - at)),
+        }
+    }
+
+    /// The inverse of `unix_ms`. A time the platform's `Instant` cannot reach before
+    /// `created` clamps to `created`.
+    fn instant(&self, unix_ms: u64) -> Instant {
+        let epoch_ms = self.config.epoch_unix * MILLIS_PER_SEC;
+        match unix_ms.checked_sub(epoch_ms) {
+            Some(since) => self.created + Duration::from_millis(since),
+            None => self
+                .created
+                .checked_sub(Duration::from_millis(epoch_ms - unix_ms))
+                .unwrap_or(self.created),
+        }
     }
 
     /// Expected changes per second: the model prior, giving way to the tile's own history.
@@ -154,6 +267,7 @@ impl TileState {
             own_rate: 0.0,
             samples: 0,
             last_outcome: None,
+            leased: false,
         }
     }
 
@@ -179,6 +293,10 @@ impl TileState {
         self.last_polled = Some(at);
         self.last_outcome = Some(seen);
     }
+}
+
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Moves the `k` smallest items under `cmp` to the front of `items`, sorted.
@@ -237,6 +355,7 @@ impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
             .map(|Candidate { tile, .. }| {
                 if let Some(mut state) = self.take(tile) {
                     state.next_due = lease;
+                    state.leased = true;
                     self.put(tile, state);
                 }
                 tile
@@ -248,6 +367,7 @@ impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
         let mut state = self
             .take(tile)
             .unwrap_or_else(|| TileState::seed(at, self.config.min_interval));
+        state.leased = false;
         let config = &self.config;
 
         let seen = match outcome {
@@ -439,5 +559,55 @@ mod tests {
         scheduler.record(tile, &throttled, at);
         scheduler.record(tile, &Outcome::Err("timeout".into()), at);
         assert_eq!(scheduler.due_at(tile), Some(at + MIN * 2), "backs off from the seed cadence");
+    }
+
+    fn through_bincode(state: SchedulerState) -> SchedulerState {
+        bincode::deserialize(&bincode::serialize(&state).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn learned_cadence_and_time_left_survive_a_restart() {
+        let tile = TileId::new(1, 1);
+        let mut old = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [tile]);
+        let t0 = old.created;
+        old.record(tile, &Outcome::Unchanged, t0);
+        old.record(tile, &painted(), t0 + Duration::from_secs(1800));
+        let export_at = t0 + Duration::from_secs(2000);
+        let left = old.due_at(tile).unwrap() - export_at;
+        assert!(left > Duration::from_secs(5 * 60), "{left:?}");
+
+        // Restarted four minutes of wall clock after the export.
+        let downtime = Duration::from_secs(4 * 60);
+        let mut restarted = config(0.0);
+        restarted.epoch_unix += (export_at - t0 + downtime).as_secs();
+        let new = AdaptiveScheduler::restore(
+            Constant(HOURLY),
+            restarted,
+            through_bincode(old.export(export_at)),
+            [tile],
+        );
+
+        let new_left = new.due_at(tile).unwrap() - new.created;
+        assert!(new_left.abs_diff(left - downtime) <= Duration::from_millis(1));
+        let (before, after) = (&old.tiles[&tile], &new.tiles[&tile]);
+        assert_eq!(new.rate(tile, after, 0), old.rate(tile, before, 0));
+        assert!(after.interval.abs_diff(before.interval) <= Duration::from_millis(1));
+    }
+
+    #[test]
+    fn leased_tiles_are_due_at_once_after_restore() {
+        let [leased, idle, fresh] = [TileId::new(0, 0), TileId::new(1, 0), TileId::new(2, 0)];
+        let mut old = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [leased, idle]);
+        let now = old.created;
+        assert_eq!(old.next_due(now, 1), [leased]);
+
+        let mut new = AdaptiveScheduler::restore(
+            Constant(HOURLY),
+            config(0.0),
+            through_bincode(old.export(now)),
+            [fresh],
+        );
+        let created = new.created;
+        assert_eq!(new.next_due(created, 10), [leased, idle, fresh]);
     }
 }

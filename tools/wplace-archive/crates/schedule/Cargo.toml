@@ -6,3 +6,7 @@ license.workspace = true
 
 [dependencies]
 wpa-contracts.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+bincode = "1.3.3"
