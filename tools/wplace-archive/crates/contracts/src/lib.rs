@@ -5,7 +5,7 @@
 #![allow(async_fn_in_trait)]
 
 use std::net::IpAddr;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Canvas width/height in tiles: a 2048 x 2048 grid at zoom 11.
 pub const CANVAS_TILES: u16 = 2048;
@@ -63,6 +63,9 @@ pub enum Outcome {
     Unchanged,
     /// 200 — new or changed; carries the body and its new `ETag`.
     Painted { bytes: Vec<u8>, etag: ETag },
+    /// 429 — the server asked this lane to wait `retry_after` before its next request.
+    /// Says nothing about the tile, which is still due.
+    Throttled { retry_after: Duration },
     /// Transport or HTTP error worth retrying or logging; the string carries context.
     Err(String),
 }
@@ -77,6 +80,8 @@ pub struct Lane {
 pub trait LanePool: Send + Sync {
     /// Acquire a lane with spare budget, awaiting if every lane is saturated.
     async fn acquire(&self) -> Lane;
+    /// Hold `lane`, and any lane the server limits together with it, for `wait`.
+    fn penalize(&self, lane: &Lane, wait: Duration);
 }
 
 /// Performs one conditional tile request over a given lane.

@@ -67,7 +67,8 @@ struct TileState {
 ///
 /// Every tile [`next_due`](Scheduler::next_due) returns is leased: it is not offered again
 /// until [`record`](Scheduler::record) reports it (`Outcome::Err` included), or
-/// `max_interval` passes without a report.
+/// `max_interval` passes without a report. A tile reported `Outcome::Throttled` is due again
+/// at once, since the limit was on the lane.
 ///
 /// `tiles` holds each tile's state; `queue` orders the same tiles by `(next_due, index)`.
 /// [`next_due`](Scheduler::next_due) ranks only the `RANKING_WINDOW × budget` earliest-due
@@ -261,6 +262,13 @@ impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
                 self.put(tile, state);
                 return;
             }
+            Outcome::Throttled { .. } => {
+                // The lane was limited, not the tile: learn nothing and keep it due, so it
+                // goes out again on another lane.
+                state.next_due = at;
+                self.put(tile, state);
+                return;
+            }
         };
         state.observe(seen, at, config.min_interval);
         state.interval = self.interval(tile, &state, self.unix(at));
@@ -412,5 +420,24 @@ mod tests {
         scheduler.record(tile, &Outcome::Empty, at);
         scheduler.record(tile, &Outcome::Err("timeout".into()), at);
         assert_eq!(scheduler.due_at(tile), Some(at + REFETCH_404 * 2));
+    }
+
+    /// A 429 limits the lane, not the tile: the tile stays due and its cadence is untouched.
+    #[test]
+    fn a_throttled_tile_stays_due_without_backing_off() {
+        let tile = TileId::new(1, 1);
+        let mut scheduler = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [tile]);
+        let at = Instant::now();
+        let throttled = Outcome::Throttled {
+            retry_after: Duration::from_secs(1),
+        };
+        assert_eq!(scheduler.next_due(at, 1), [tile]);
+
+        scheduler.record(tile, &throttled, at);
+        assert_eq!(scheduler.next_due(at, 1), [tile], "offered again right away");
+
+        scheduler.record(tile, &throttled, at);
+        scheduler.record(tile, &Outcome::Err("timeout".into()), at);
+        assert_eq!(scheduler.due_at(tile), Some(at + MIN * 2), "backs off from the seed cadence");
     }
 }

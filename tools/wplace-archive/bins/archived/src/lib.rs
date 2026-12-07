@@ -25,6 +25,8 @@ pub const PAINTED: &str = "painted";
 pub const UNCHANGED: &str = "unchanged";
 /// [`Metrics`] counter for tiles that do not exist (404).
 pub const EMPTY: &str = "empty";
+/// [`Metrics`] counter for requests the server rate limited (429).
+pub const THROTTLED: &str = "throttled";
 /// [`Metrics`] counter for failed fetches and stores.
 pub const ERRORS: &str = "errors";
 
@@ -60,10 +62,14 @@ impl LanePool for FixedLanePool {
         let i = self.next.fetch_add(1, Ordering::Relaxed) % self.addresses.len();
         Lane { source: self.addresses[i] }
     }
+
+    /// These lanes are unpaced, so there is no budget to hold back.
+    fn penalize(&self, _lane: &Lane, _wait: Duration) {}
 }
 
 /// Fetch one tile over a freshly acquired lane, storing it and noting its change when painted.
-/// The store's current validator is sent as the conditional-GET `If-None-Match`.
+/// The store's current validator is sent as the conditional-GET `If-None-Match`. A 429 holds
+/// the lane for its `Retry-After`.
 async fn visit<L, F, St>(
     lanes: &L,
     fetcher: &F,
@@ -80,6 +86,9 @@ where
     let lane = lanes.acquire().await;
     let known = store.etag_of(tile).await.unwrap_or(None);
     let outcome = fetcher.fetch(tile, known, &lane).await;
+    if let Outcome::Throttled { retry_after } = outcome {
+        lanes.penalize(&lane, retry_after);
+    }
     if let Outcome::Painted { bytes, etag } = &outcome {
         if let Err(error) = store.put(tile, bytes, etag.clone()).await {
             return Outcome::Err(format!("store {tile:?}: {error}"));
@@ -99,6 +108,7 @@ fn tally(metrics: &Metrics, outcome: &Outcome, latency: Duration) {
         }
         Outcome::Unchanged => UNCHANGED,
         Outcome::Empty => EMPTY,
+        Outcome::Throttled { .. } => THROTTLED,
         Outcome::Err(_) => ERRORS,
     });
 }

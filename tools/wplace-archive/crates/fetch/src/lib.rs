@@ -91,16 +91,7 @@ impl Fetcher for HttpFetcher {
             Ok(body) => body.to_vec(),
             Err(err) => return Outcome::Err(format!("GET {url}: reading body: {err}")),
         };
-
-        match (
-            wpa_classify::classify(status, etag.as_deref(), body),
-            retry_after,
-        ) {
-            (Outcome::Err(message), Some(wait)) => {
-                Outcome::Err(format!("{message} (retry-after {wait})"))
-            }
-            (outcome, _) => outcome,
-        }
+        wpa_classify::classify(status, etag.as_deref(), retry_after.as_deref(), body)
     }
 }
 
@@ -168,8 +159,10 @@ mod tests {
     async fn rate_limit_reports_retry_after() {
         let fetcher = serve().await;
         match fetcher.fetch(TileId::new(9, 9), None, &LANE).await {
-            Outcome::Err(message) => assert!(message.contains("retry-after 7"), "{message}"),
-            other => panic!("expected Err, got {other:?}"),
+            Outcome::Throttled { retry_after } => {
+                assert_eq!(retry_after, std::time::Duration::from_secs(7))
+            }
+            other => panic!("expected Throttled, got {other:?}"),
         }
     }
 }

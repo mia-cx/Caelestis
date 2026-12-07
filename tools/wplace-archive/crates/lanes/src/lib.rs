@@ -9,6 +9,7 @@
 use std::{
     net::{IpAddr, Ipv6Addr},
     sync::atomic::{AtomicUsize, Ordering},
+    time::Duration,
 };
 
 use anyhow::ensure;
@@ -130,12 +131,20 @@ impl LanePool for RoundRobinLanePool {
             source: IpAddr::V6(source),
         }
     }
+
+    /// Hold just this address. If the server limits a wider prefix, each sibling address earns
+    /// its own penalty from its own 429.
+    fn penalize(&self, lane: &Lane, wait: Duration) {
+        if let IpAddr::V6(source) = lane.source {
+            self.limiter.penalize(source, wait);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{collections::HashSet, time::Duration};
+    use std::collections::HashSet;
     use tokio::time::{Instant, pause};
 
     fn net(s: &str) -> Ipv6Net {
@@ -214,5 +223,20 @@ mod tests {
         assert_eq!(sources, expected.repeat(3));
         // One burst permit per lane, then one per lane per second: two refill rounds.
         assert!((Duration::from_secs(2)..=Duration::from_millis(2_010)).contains(&start.elapsed()));
+    }
+
+    /// A 429's wait holds the lane's address past its normal pacing.
+    #[tokio::test]
+    async fn a_penalized_lane_waits_out_its_retry_after() {
+        pause();
+        let pool = AddressPool::derive(net("2001:db8::/64"), 1, Spread::Flat).unwrap();
+        let lanes = RoundRobinLanePool::new(pool, 100.0, 1_000.0, 1);
+        let lane = lanes.acquire().await;
+        let start = Instant::now();
+
+        lanes.penalize(&lane, Duration::from_secs(5));
+        lanes.acquire().await;
+
+        assert!((Duration::from_secs(5)..=Duration::from_millis(5_020)).contains(&start.elapsed()));
     }
 }

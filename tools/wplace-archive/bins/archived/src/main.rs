@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
 use url::{Host, Url};
-use wpa_archive::{EMPTY, ERRORS, FixedLanePool, PAINTED, TemporalPrior, UNCHANGED, run};
+use wpa_archive::{EMPTY, ERRORS, FixedLanePool, PAINTED, THROTTLED, TemporalPrior, UNCHANGED, run};
 use wpa_config::{Config, Spread};
 use wpa_contracts::{LanePool, TileId};
 use wpa_fetch::HttpFetcher;
@@ -44,10 +44,11 @@ fn now_unix() -> u64 {
 fn totals(snapshot: &Snapshot) -> String {
     let count = |name| snapshot.counters.get(name).copied().unwrap_or(0);
     format!(
-        "painted {}, unchanged {}, empty {}, errors {}",
+        "painted {}, unchanged {}, empty {}, throttled {}, errors {}",
         count(PAINTED),
         count(UNCHANGED),
         count(EMPTY),
+        count(THROTTLED),
         count(ERRORS),
     )
 }
