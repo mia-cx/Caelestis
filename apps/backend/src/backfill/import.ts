@@ -435,27 +435,34 @@ export class TemplateBackfill implements BackfillImporter {
   }
 
   /**
-   * The newest import with history, scored against this version or an earlier one. A new version
-   * leaves the archive scored against the artwork it replaced, as native history keeps its earlier
-   * counts. A basis is stored before its import writes anything, so one still empty (just started,
-   * or cancelled first) never hides an earlier import. Version IDs are UUIDv7 and storage lists keys
-   * in byte order, so bases arrive oldest first.
+   * The import to read through this version: the newest one, scored against this version or an
+   * earlier one, that holds what is being read under `prefixOf` its basis. A new version leaves the
+   * archive scored against the artwork it replaced, as native history keeps its earlier counts.
+   *
+   * A basis is stored before its import writes anything, and a tile's frame lands before its
+   * snapshot's progress sample, so an import holding none of the data yet never hides an earlier
+   * one. With none holding any, the newest import still answers, empty. Version IDs are UUIDv7 and
+   * storage lists keys in byte order, so bases arrive oldest first.
    */
-  private async basisFor(versionId: string): Promise<BackfillBasis | null> {
+  private async basisFor(
+    versionId: string,
+    prefixOf: (basis: BackfillBasis) => string,
+  ): Promise<BackfillBasis | null> {
     const through = `basis:${versionId}`
-    const bases = [...(await this.storage.list<BackfillBasis>({ prefix: 'basis:' }))]
+    const bases = [...(await this.storage.list<BackfillBasis>({ prefix: 'basis:' })).entries()]
       .filter(([key]) => key <= through)
+      .map(([, basis]) => basis)
       .reverse()
-    for (const [, basis] of bases) {
-      const first = await this.storage.list({ prefix: `sample:${basis.versionId}:`, limit: 1 })
-      if (first.size > 0) return basis
-    }
-    return null
+    for (const basis of bases)
+      if ((await this.storage.list({ prefix: prefixOf(basis), limit: 1 })).size > 0) return basis
+    return bases[0] ?? null
   }
 
   /** Imported history read through `versionId`, which may be newer than the artwork it scored. */
   async history(requestedVersionId: string, tile?: TileCoord): Promise<ArchiveHistory> {
-    const basis = await this.basisFor(requestedVersionId)
+    const basis = await this.basisFor(requestedVersionId, (candidate) =>
+      tile === undefined ? `sample:${candidate.versionId}:` : tilePrefix(candidate.versionId, tile),
+    )
     if (basis === null) return { source: 'eralyon', basis: null, samples: [], frames: [] }
     const { versionId } = basis
     const firstLive = await this.sql.readFirstTemplateObservation(versionId)

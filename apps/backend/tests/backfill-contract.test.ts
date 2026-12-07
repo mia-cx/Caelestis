@@ -302,6 +302,25 @@ describe('template backfill contract', () => {
     expect(await importer.history(nextVersionId)).toMatchObject(earlier)
   })
 
+  it('serves a tile frame saved before an interrupted first import wrote any progress', async () => {
+    const { importer, storage } = await createImporter({
+      snapshots: async () => [snapshot],
+      tile: async () => new Uint8Array(1_000_000).fill(1),
+    })
+    const job = await importer.start(template, [versionId], snapshot.id)
+    // A snapshot's progress sample lands after its last tile, so one tile in, only a frame exists.
+    expect(job.total).toBeGreaterThan(1)
+    await importer.step()
+    await importer.cancel()
+
+    const plan = await storage.get<{ readonly tiles: readonly TileCoord[] }>('plan')
+    const frames = await Promise.all(
+      (plan?.tiles ?? []).map(async (tile) => (await importer.history(versionId, tile)).frames),
+    )
+    expect((await importer.history(versionId)).samples).toEqual([])
+    expect(frames.flat()).toMatchObject([{ snapshotId: snapshot.id }])
+  })
+
   it('records an unavailable archive tile as incomplete instead of inventing progress', async () => {
     const { importer } = await createImporter({
       snapshots: async () => [snapshot],
