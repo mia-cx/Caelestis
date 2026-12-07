@@ -237,9 +237,7 @@ describe('observed progress and archive precedence', () => {
       correct: 1.5,
       hours: 4,
     })
-    expect(
-      combineArchiveSamples([{ basis: null, samples: [] }]),
-    ).toEqual([])
+    expect(combineArchiveSamples([{ basis: null, samples: [] }])).toEqual([])
   })
 
   it('keeps imported observations after creation until an actual native observation begins', () => {

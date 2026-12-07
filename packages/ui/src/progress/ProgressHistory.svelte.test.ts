@@ -20,7 +20,7 @@ afterEach(() => {
 it('reads a scope once while the tree keeps passing it as new arrays', async () => {
   const props = $state({
     sources: sources(),
-    progress: { correct: 0, mismatched: 0, known: 0, total: 10 },
+    progress: { completed: 0, mismatched: 0, unpainted: 0, known: 0, total: 10 },
     paceWindow: '7d' as const,
     onPaceWindow: () => {},
   })
