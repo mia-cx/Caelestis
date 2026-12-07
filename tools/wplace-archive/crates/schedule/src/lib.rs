@@ -297,28 +297,37 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         own_weight * state.own_rate + (1.0 - own_weight) * self.model.expected_rate(tile, now_unix)
     }
 
-    /// Expected time until the next change, clamped to the cadence bounds.
+    /// Expected time until the next change, clamped to the cadence bounds. An empty tile is
+    /// probed every `refetch_404`, or sooner if its own history says it changes faster: a busy
+    /// tile that was just erased may be repainted at any moment.
     fn interval(&self, tile: TileId, state: &TileState, now_unix: u64) -> Duration {
         if state.last_outcome == Some(Seen::Empty) {
-            return self.config.refetch_404;
+            let own = (state.own_rate > 0.0).then(|| self.clamped(1.0 / state.own_rate));
+            return own.map_or(self.config.refetch_404, |own| own.min(self.config.refetch_404));
         }
         let rate = self.rate(tile, state, now_unix);
         if rate <= 0.0 || rate.is_nan() {
             return self.config.max_interval;
         }
-        let (min, max) = (self.config.min_interval, self.config.max_interval);
-        Duration::from_secs_f64((1.0 / rate).clamp(min.as_secs_f64(), max.as_secs_f64()))
+        self.clamped(1.0 / rate)
     }
 
-    /// `state.interval` under the current config: `refetch_404` for an empty tile, otherwise
-    /// clamped to the cadence bounds.
+    /// `secs` as a cadence within the configured bounds.
+    fn clamped(&self, secs: f64) -> Duration {
+        let (min, max) = (self.config.min_interval, self.config.max_interval);
+        Duration::from_secs_f64(secs.clamp(min.as_secs_f64(), max.as_secs_f64()))
+    }
+
+    /// `state.interval` under the current config: clamped to the cadence bounds, and for an
+    /// empty tile no longer than `refetch_404`.
     fn bounded(&self, state: &TileState) -> Duration {
-        if state.last_outcome == Some(Seen::Empty) {
-            return self.config.refetch_404;
-        }
-        state
+        let clamped = state
             .interval
-            .clamp(self.config.min_interval, self.config.max_interval)
+            .clamp(self.config.min_interval, self.config.max_interval);
+        match state.last_outcome {
+            Some(Seen::Empty) => clamped.min(self.config.refetch_404),
+            _ => clamped,
+        }
     }
 
     /// How many tiles of `class` are due at `now`, counting no further than `limit`.
@@ -597,6 +606,22 @@ mod tests {
             scheduler.record(tile, outcome, t0 + gap * n as u32);
         }
         assert_eq!(scheduler.due_at(tile).unwrap() - (t0 + gap * 4), MIN);
+    }
+
+    /// A busy tile that goes to 404 is checked again at its own fast cadence, not after the
+    /// 404 probe's; an empty tile with no history of change keeps the probe cadence.
+    #[test]
+    fn a_busy_tile_that_goes_empty_is_checked_again_soon() {
+        let [busy, quiet] = [TileId::new(1, 1), TileId::new(2, 2)];
+        let mut scheduler = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [busy, quiet]);
+        assert_eq!(poll_when_due(&mut scheduler, busy, &painted(), 20), MIN);
+        let at = scheduler.due_at(busy).unwrap();
+
+        scheduler.record(busy, &Outcome::Empty, at);
+        scheduler.record(quiet, &Outcome::Empty, at);
+
+        assert_eq!(scheduler.due_at(busy).unwrap() - at, MIN);
+        assert_eq!(scheduler.due_at(quiet).unwrap() - at, REFETCH_404);
     }
 
     #[test]
