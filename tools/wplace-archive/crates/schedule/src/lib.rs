@@ -397,7 +397,13 @@ impl TileState {
     fn observe(&mut self, seen: Seen, at_ms: u64, min_gap: Duration) {
         let resumed = std::mem::replace(&mut self.resumed, false);
         if let Some(last) = self.last_polled.filter(|_| !resumed) {
-            let changed = if seen == Seen::Painted { 1.0 } else { 0.0 };
+            // New paint is a change, and so is known paint going back to 404.
+            let was_painted = matches!(self.last_outcome, Some(Seen::Painted | Seen::Unchanged));
+            let changed = match seen {
+                Seen::Painted => 1.0,
+                Seen::Empty if was_painted => 1.0,
+                Seen::Empty | Seen::Unchanged => 0.0,
+            };
             self.ewma_change = if self.samples == 0 {
                 changed
             } else {
@@ -576,6 +582,21 @@ mod tests {
             at = due;
         }
         interval
+    }
+
+    /// Paint that disappears is a change too: a tile flipping between painted and 404 on every
+    /// poll learns the fastest cadence, as a tile repainted every poll does.
+    #[test]
+    fn a_tile_flipping_between_painted_and_empty_is_hot() {
+        let tile = TileId::new(1, 1);
+        let mut scheduler = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [tile]);
+        let t0 = Instant::now();
+        let gap = Duration::from_secs(10);
+        let flips = [painted(), Outcome::Empty, painted(), Outcome::Empty, painted()];
+        for (n, outcome) in flips.iter().enumerate() {
+            scheduler.record(tile, outcome, t0 + gap * n as u32);
+        }
+        assert_eq!(scheduler.due_at(tile).unwrap() - (t0 + gap * 4), MIN);
     }
 
     #[test]
