@@ -268,6 +268,34 @@ describe('template backfill contract', () => {
     expect((await resumed.history(versionId)).samples).toHaveLength(2)
   })
 
+  it('keeps imported history readable through a later version of the template', async () => {
+    const archive: ArchiveSource = {
+      snapshots: async () => [snapshot],
+      tile: async () => new Uint8Array(1_000_000).fill(1),
+    }
+    const { importer, sql } = await createImporter(archive)
+    const job = await importer.start(template, [versionId], snapshot.id)
+    for (let step = 0; step < job.total; step++) await importer.step()
+    // Updating the template from the canvas adds a version that no backfill has scored.
+    const nextVersionId = '01890f3e-7b2c-7abc-8def-012345678903'
+    await sql.addTemplateVersion({
+      templateId,
+      versionId: nextVersionId,
+      surface: WORLD_TEMPLATE_SURFACE,
+      createdWithToken: 'b'.repeat(64),
+      createdByUserId: null,
+      createdAt: millis(2),
+      bbox: { minX: 0, minY: 0, maxX: 2, maxY: 1 },
+      totalPixels: 2,
+      chunks: [{ tileX: 0, tileY: 0, hash: chunkHash }],
+    })
+
+    expect(await importer.history(nextVersionId)).toMatchObject({
+      basis: { versionId, total: 1 },
+      samples: [{ snapshotId: snapshot.id, correct: 1, mismatched: 0, total: 1 }],
+    })
+  })
+
   it('records an unavailable archive tile as incomplete instead of inventing progress', async () => {
     const { importer } = await createImporter({
       snapshots: async () => [snapshot],

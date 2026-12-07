@@ -434,9 +434,24 @@ export class TemplateBackfill implements BackfillImporter {
     return summary
   }
 
-  async history(versionId: string, tile?: TileCoord): Promise<ArchiveHistory> {
-    const basis = (await this.storage.get<BackfillBasis>(`basis:${versionId}`)) ?? null
+  /**
+   * The newest import scored against this version or an earlier one. A new version leaves the
+   * archive scored against the artwork it replaced, as native history keeps its earlier counts.
+   * Version IDs are UUIDv7 and storage lists keys in byte order, so bases arrive oldest first.
+   */
+  private async basisFor(versionId: string): Promise<BackfillBasis | null> {
+    const through = `basis:${versionId}`
+    let newest: BackfillBasis | null = null
+    for (const [key, basis] of await this.storage.list<BackfillBasis>({ prefix: 'basis:' }))
+      if (key <= through) newest = basis
+    return newest
+  }
+
+  /** Imported history read through `versionId`, which may be newer than the artwork it scored. */
+  async history(requestedVersionId: string, tile?: TileCoord): Promise<ArchiveHistory> {
+    const basis = await this.basisFor(requestedVersionId)
     if (basis === null) return { source: 'eralyon', basis: null, samples: [], frames: [] }
+    const { versionId } = basis
     const firstLive = await this.sql.readFirstTemplateObservation(versionId)
     const samples =
       tile === undefined

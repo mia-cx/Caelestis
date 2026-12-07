@@ -115,5 +115,15 @@ describe('Cloudflare folder backfill', { timeout: 120_000 }, () => {
         { correct: 1, mismatched: 0 },
       ],
     ])
+
+    // A new version, as updating from the canvas makes, still reads the history imported before it.
+    const update = new FormData()
+    update.set('png', new File([await encodeIndexedPng(2, 1, new Uint8Array([1, 1]))], 'b.png'))
+    update.set('originX', '0')
+    update.set('originY', '0')
+    await call(`/admin/templates/${templates[0]}/versions`, { method: 'POST', body: update })
+    expect(
+      (await call<{ samples: unknown[] }>(`/archive/templates/${templates[0]}`)).samples,
+    ).toEqual(histories[0]?.samples)
   })
 })
