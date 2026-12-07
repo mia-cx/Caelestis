@@ -11,7 +11,14 @@
     onChoose,
   }: {
     label: string
-    options: readonly { readonly id: Id; readonly label: string; readonly path?: string }[]
+    /** `title` names a word option in full, for a short label such as "S". */
+    options: readonly {
+      readonly id: Id
+      readonly label: string
+      readonly title?: string
+      readonly path?: string
+      readonly disabled?: boolean
+    }[]
     active: Id
     disabled?: boolean
     onChoose: (id: Id) => void
@@ -25,10 +32,11 @@
       class="choice caelestis-bevel"
       class:icon={option.path !== undefined}
       class:active={option.id === active}
+      class:unavailable={option.disabled === true}
       aria-pressed={option.id === active}
-      aria-label={option.path === undefined ? undefined : option.label}
-      title={option.path === undefined ? undefined : option.label}
-      {disabled}
+      aria-label={option.path === undefined ? option.title : option.label}
+      title={option.path === undefined ? option.title : option.label}
+      disabled={disabled || option.disabled === true}
       onclick={() => { if (option.id !== active) onChoose(option.id) }}
     >
       {#if option.path === undefined}{option.label}{:else}<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d={option.path} /></svg>{/if}
@@ -46,4 +54,5 @@
   @media (hover: hover) { .choice:hover { --button-colour: color-mix(in oklab, var(--button-base-colour), #000 7%); } }
   .choice:focus-visible { outline: 2px solid var(--caelestis-focus); outline-offset: 2px; }
   .choice:disabled { pointer-events: none; cursor: not-allowed; }
+  .choice.unavailable { opacity: 0.4; }
 </style>

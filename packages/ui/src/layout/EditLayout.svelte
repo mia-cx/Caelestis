@@ -1,0 +1,203 @@
+<script lang="ts">
+  import type { ItemSize, LayoutRect } from '@caelestis/shared'
+  import Button from '../foundations/Button.svelte'
+  import Choices from '../foundations/Choices.svelte'
+  import MenuStyles from '../foundations/MenuStyles.svelte'
+  import RailControl from '../rail/RailControl.svelte'
+  import type { EditLayoutIntent, EditLayoutModel, EditLayoutSide } from './model.js'
+
+  let { model, onIntent }: { model: EditLayoutModel; onIntent: (intent: EditLayoutIntent) => void } =
+    $props()
+
+  /** Overflow carets point away from their dock. */
+  const CARET = { down: 'expandMore', up: 'expandLess', left: 'chevronLeft', right: 'chevronRight' } as const
+  const SIZE_NAMES: Readonly<Record<ItemSize, string>> = { s: 'Small', m: 'Medium', l: 'Large' }
+  /** Movement past this turns a press into a drag. */
+  const DRAG_THRESHOLD = 4
+  /** Space between a popover and what it opens from, and from the viewport's edge. */
+  const POPOVER_GAP = 8
+
+  let tray = $state<HTMLElement>()
+  let toolbar = $state<HTMLElement>()
+  let overflowMenu = $state<HTMLElement>()
+
+  const box = (rect: LayoutRect): string =>
+    `left: ${rect.x}px; top: ${rect.y}px; width: ${rect.w}px; height: ${rect.h}px;`
+
+  const overTray = (x: number, y: number): boolean => {
+    const bounds = tray?.getBoundingClientRect()
+    return bounds !== undefined && x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom
+  }
+
+  /**
+   * A press on a handle or chip: past the threshold it drags, and a handle let go without moving
+   * is a tap. Followed on the window, since a chip can leave the tray under the pointer.
+   */
+  const press = (event: PointerEvent, id: string, from: 'item' | 'chip'): void => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    const start = { x: event.clientX, y: event.clientY }
+    let moved = false
+    const move = (next: PointerEvent): void => {
+      if (!moved && Math.hypot(next.clientX - start.x, next.clientY - start.y) < DRAG_THRESHOLD) return
+      moved = true
+      onIntent({ type: 'drag', id, from, grab: start, x: next.clientX, y: next.clientY, overTray: overTray(next.clientX, next.clientY) })
+    }
+    const end = (last: PointerEvent): void => {
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerup', end, true)
+      window.removeEventListener('pointercancel', end, true)
+      if (last.type === 'pointercancel') onIntent({ type: 'dismiss' })
+      else if (moved) onIntent({ type: 'drop' })
+      else if (from === 'item') onIntent({ type: 'tap', id })
+    }
+    window.addEventListener('pointermove', move, true)
+    window.addEventListener('pointerup', end, true)
+    window.addEventListener('pointercancel', end, true)
+  }
+
+  /** Sets a popover past its anchor on `side`, inside the viewport. */
+  const placeBeside = (node: HTMLElement, anchor: LayoutRect, side: EditLayoutSide): void => {
+    const width = node.offsetWidth
+    const height = node.offsetHeight
+    const x =
+      side === 'left' ? anchor.x - width - POPOVER_GAP
+      : side === 'right' ? anchor.x + anchor.w + POPOVER_GAP
+      : anchor.x + anchor.w / 2 - width / 2
+    const y =
+      side === 'up' ? anchor.y - height - POPOVER_GAP
+      : side === 'down' ? anchor.y + anchor.h + POPOVER_GAP
+      : anchor.y + anchor.h / 2 - height / 2
+    const maxX = window.innerWidth - POPOVER_GAP - width
+    const maxY = window.innerHeight - POPOVER_GAP - height
+    node.style.left = `${Math.max(POPOVER_GAP, Math.min(x, maxX))}px`
+    node.style.top = `${Math.max(POPOVER_GAP, Math.min(y, maxY))}px`
+  }
+
+  $effect(() => {
+    if (toolbar !== undefined && model.toolbar !== undefined)
+      placeBeside(toolbar, model.toolbar.anchor, model.toolbar.side)
+  })
+  $effect(() => {
+    if (overflowMenu !== undefined && model.overflowMenu !== undefined)
+      placeBeside(overflowMenu, model.overflowMenu.anchor, model.overflowMenu.side)
+  })
+</script>
+
+<MenuStyles />
+
+<div
+  class="stage"
+  class:editing={model.editing}
+  role="presentation"
+  onpointerdown={(event) => { if (model.editing && event.target === event.currentTarget) onIntent({ type: 'dismiss' }) }}
+>
+  {#if model.editing}
+    {#each model.zones as zone (zone.dock)}
+      <div class="zone" class:target={zone.target} style={box(zone.rect)}></div>
+    {/each}
+    {#if model.guide !== undefined}<div class="guide" style={box(model.guide)}></div>{/if}
+    {#each model.items as item (item.id)}
+      <button
+        type="button"
+        class="handle {item.owner}"
+        class:selected={model.selected === item.id}
+        class:dragging={model.dragging === item.id}
+        style={box(item.rect)}
+        aria-label={item.label}
+        title={item.label}
+        onpointerdown={(event) => press(event, item.id, 'item')}
+        onclick={(event) => { if (event.detail === 0) onIntent({ type: 'tap', id: item.id }) }}
+      ></button>
+    {/each}
+  {/if}
+
+  {#each model.overflow as dock (dock.dock)}
+    <div class="overflow" style={box(dock.rect)} role="presentation" onclick={() => onIntent({ type: 'overflow', dock: dock.dock })}>
+      <RailControl model={{ icon: CARET[dock.side], label: 'More', popup: 'menu', expanded: dock.open, pressed: dock.open }} />
+    </div>
+  {/each}
+
+  {#if model.editing}
+    <section class="bar caelestis-menu" aria-label="Edit layout">
+      <h2>Hidden</h2>
+      <div class="tray" class:target={model.trayTarget} bind:this={tray}>
+        {#each model.hidden as chip (chip.id)}
+          <button type="button" class="chip caelestis-bevel" onpointerdown={(event) => press(event, chip.id, 'chip')}>{chip.label}</button>
+        {:else}
+          <span class="empty">Drag here to hide</span>
+        {/each}
+      </div>
+      <div class="actions">
+        <Button label="Reset" kind="ghost" size="small" onclick={() => onIntent({ type: 'reset' })} />
+        <Button label="Cancel" size="small" onclick={() => onIntent({ type: 'cancel' })} />
+        <Button label="Done" kind="primary" size="small" onclick={() => onIntent({ type: 'done' })} />
+      </div>
+    </section>
+
+    {#if model.toolbar !== undefined}
+      {@const item = model.toolbar}
+      <div class="pop caelestis-menu" role="dialog" aria-label={item.label} bind:this={toolbar}>
+        <strong>{item.label}</strong>
+        <Choices
+          label="Size"
+          options={(['s', 'm', 'l'] as const).map((size) => ({ id: size, label: size.toUpperCase(), title: SIZE_NAMES[size], disabled: !item.sizes.includes(size) }))}
+          active={item.size}
+          onChoose={(size) => onIntent({ type: 'size', id: item.id, size })}
+        />
+        {#if item.hideable}
+          <Button label="Hide" kind="ghost" size="small" onclick={() => onIntent({ type: 'hide', id: item.id })} />
+        {/if}
+      </div>
+    {/if}
+
+    {#if model.overflowMenu !== undefined}
+      <div class="pop caelestis-menu" role="dialog" aria-label="More" bind:this={overflowMenu}>
+        {#each model.overflowMenu.items as chip (chip.id)}
+          <button type="button" class="chip caelestis-bevel" onpointerdown={(event) => press(event, chip.id, 'chip')}>{chip.label}</button>
+        {/each}
+      </div>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .stage { position: fixed; inset: 0; pointer-events: none; font: 400 0.875rem/1.35 var(--caelestis-font); color: var(--caelestis-text); }
+  .stage.editing { pointer-events: auto; touch-action: none; user-select: none; }
+  .overflow, .handle, .zone, .guide, .pop { position: absolute; }
+  .overflow { pointer-events: auto; }
+
+  .zone { border: 2px dashed rgb(255 255 255 / 0.45); border-radius: var(--caelestis-radius); pointer-events: none; }
+  .zone.target { border-style: solid; border-color: white; background: rgb(255 255 255 / 0.12); }
+  .guide { border: 2px dotted var(--caelestis-primary); pointer-events: none; }
+
+  .handle { padding: 0; border: 0; border-radius: var(--caelestis-radius); background: transparent; cursor: grab; touch-action: none; }
+  /* A corner marker tells Wplace's controls from Caelestis's. */
+  .handle::before { content: ''; position: absolute; inset-block-start: -4px; inset-inline-start: -4px; inline-size: 8px; block-size: 8px; border: 2px solid var(--caelestis-pixel-ink); background: white; }
+  .handle.caelestis::before { background: var(--caelestis-primary); }
+  @media (hover: hover) { .handle:hover { outline: 2px solid rgb(255 255 255 / 0.7); outline-offset: 2px; } }
+  .handle.selected, .handle:focus-visible { outline: 3px solid var(--caelestis-primary); outline-offset: 3px; }
+  .handle.dragging { cursor: grabbing; }
+
+  .bar { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; translate: -50% -50%; display: flex; flex-direction: column; gap: 0.5rem; inline-size: min(20rem, calc(100% - 2rem)); padding: 0.75rem; box-shadow: var(--caelestis-popover-shadow); }
+  h2 { margin: 0; font: 600 0.75rem/1 var(--caelestis-font); color: var(--caelestis-muted-text); }
+  .tray { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: center; min-block-size: 3rem; padding: 0.375rem; border: 2px dashed var(--caelestis-border); border-radius: var(--caelestis-radius); }
+  .tray.target { border-color: var(--caelestis-primary); background: color-mix(in oklab, var(--caelestis-primary) 10%, transparent); }
+  .empty { padding-inline: 0.25rem; color: var(--caelestis-muted-text); font-size: 0.75rem; }
+  .actions { display: flex; gap: 0.5rem; justify-content: flex-end; }
+
+  .chip { display: inline-flex; align-items: center; block-size: 2rem; padding-inline: 0.625rem; border: var(--caelestis-border-width) solid var(--caelestis-border); border-radius: var(--caelestis-radius); background: var(--caelestis-raised-surface); color: var(--caelestis-text); font: 600 0.75rem/1 var(--caelestis-font); cursor: grab; touch-action: none; }
+
+  .pop { z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; max-inline-size: 18rem; padding: 0.5rem; box-shadow: var(--caelestis-popover-shadow); }
+  .pop strong { flex-basis: 100%; font: 600 0.8125rem/1.2 var(--caelestis-font); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .handle, .zone {
+      transition-property: left, top, width, height;
+      transition-duration: var(--caelestis-duration-fast);
+      transition-timing-function: var(--caelestis-ease-smooth-out);
+    }
+    .handle.dragging { transition: none; }
+  }
+</style>

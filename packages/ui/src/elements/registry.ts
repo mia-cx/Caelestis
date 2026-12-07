@@ -2,6 +2,7 @@ import type { AppearanceEditorIntent, AppearancePresetModel } from '../appearanc
 import type { BackfillIntent, BackfillModel } from '../backfill/model.js'
 import type { CaptureRunIntent, CaptureRunModel } from '../capture/model.js'
 import type { ClaimModeIntent, ClaimModeModel } from '../claim/model.js'
+import type { EditLayoutIntent, EditLayoutModel } from '../layout/model.js'
 import type { NotificationsIntent, NotificationsModel } from '../notifications/model.js'
 import type { OverlayControlsIntent, OverlayControlsModel } from '../overlay/model.js'
 import type { PainterMenuIntent, PainterMenuModel } from '../painter-menu/model.js'
@@ -24,6 +25,7 @@ export interface CaelestisElementTable {
   'caelestis-backfill': { props: { model: BackfillModel }; intent: BackfillIntent }
   'caelestis-capture-run': { props: { model: CaptureRunModel }; intent: CaptureRunIntent }
   'caelestis-claim-mode': { props: { model: ClaimModeModel }; intent: ClaimModeIntent }
+  'caelestis-edit-layout': { props: { model: EditLayoutModel }; intent: EditLayoutIntent }
   'caelestis-extension-settings': {
     props: { model: ExtensionSettingsModel }
     intent: GlobalSettingsIntent

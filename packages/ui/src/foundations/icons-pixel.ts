@@ -42,6 +42,7 @@ import infoBox from '@iconify-icons/pixelarticons/info-box'
 import keyboard from '@iconify-icons/pixelarticons/keyboard'
 import label from '@iconify-icons/pixelarticons/label'
 import lasso from '@iconify-icons/pixelarticons/lasso'
+import layout from '@iconify-icons/pixelarticons/layout'
 import layoutSidebarRight from '@iconify-icons/pixelarticons/layout-sidebar-right'
 import minus from '@iconify-icons/pixelarticons/minus'
 import moon from '@iconify-icons/pixelarticons/moon'
@@ -115,6 +116,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   info: infoBox,
   kebab: moreVertical,
   keyboard,
+  layout,
   lightMode: sun,
   move,
   shapes,

@@ -66,6 +66,7 @@ import shapesGlyph from '@iconify-icons/material-symbols/shapes'
 import share from '@iconify-icons/material-symbols/share'
 import shield from '@iconify-icons/material-symbols/shield'
 import sortByAlphaRounded from '@iconify-icons/material-symbols/sort-by-alpha-rounded'
+import spaceDashboardOutline from '@iconify-icons/material-symbols/space-dashboard-outline'
 import speed from '@iconify-icons/material-symbols/speed'
 import starGlyph from '@iconify-icons/material-symbols/star'
 import taskAlt from '@iconify-icons/material-symbols/task-alt'
@@ -127,6 +128,7 @@ export const ICONS = define({
   info,
   kebab: moreVert,
   keyboard,
+  layout: spaceDashboardOutline,
   lightMode,
   move: openWith,
   shapes: shapesGlyph,
