@@ -2,7 +2,6 @@ import type { PixelRect } from '../geometry.js'
 import { recordProfileWorkload } from '../profile.js'
 import { isPlain } from '../templates/appearance.js'
 import type { PlacedTemplate } from '../templates/catalog.js'
-import { isDarkMapTheme } from './contrast-outline.js'
 import { deviceScale } from './marker-renderer.js'
 import { type MarkerStamps, markerStamps } from './marker-stamps.js'
 import type { SceneTemplate } from './render-scene.js'
@@ -165,11 +164,12 @@ export class TemplatePass {
     gl.bindVertexArray(this.vao)
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
     gl.enable(gl.BLEND)
-    // Premultiplied source, which is what the fragment shaders write.
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    // Premultiplied source, which is what the fragment shaders write. The outline's source is its
+    // coverage, blended as the inverse of the map pixel beneath, so it contrasts whatever it sits on.
+    if (kind === 'outline') gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ONE_MINUS_SRC_ALPHA)
+    else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.disable(gl.DEPTH_TEST)
-    if (kind === 'outline') gl.uniform1i(this.uniform('u_darkTheme'), isDarkMapTheme() ? 1 : 0)
-    else gl.uniform1i(this.uniform('u_maxMinifyTaps'), frame.minifyTapCap)
+    if (kind !== 'outline') gl.uniform1i(this.uniform('u_maxMinifyTaps'), frame.minifyTapCap)
 
     const { margin } = this
     let uploadsLeft =

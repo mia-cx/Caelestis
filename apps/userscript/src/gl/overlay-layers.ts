@@ -2,7 +2,6 @@ import { redraw, requestMapFrame } from '../map-view.js'
 import { onStateChange } from '../settings.js'
 import { onLocalChange, onLocalPreviewChange } from '../templates/catalog.js'
 import { pixelAccounting } from '../templates/mismatch.js'
-import { onMapThemeChange } from './contrast-outline.js'
 import { installOverlayDiagnostics, outlineLayer, overlayLayer } from './layer.js'
 import { installLayerStack } from './layer-stack.js'
 import { installMarkerLayer, markerLayer } from './markers.js'
@@ -24,5 +23,4 @@ export const installOverlayLayers = (): void => {
   onLocalChange(redraw)
   onLocalPreviewChange(redraw)
   onStateChange(redraw)
-  onMapThemeChange(redraw)
 }
