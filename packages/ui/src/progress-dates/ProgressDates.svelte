@@ -1,6 +1,6 @@
 <script lang="ts">
   import { type DateValue, parseDate, today } from '@internationalized/date'
-  import { RangeCalendar } from 'bits-ui'
+  import { type DateRange, RangeCalendar } from 'bits-ui'
   import { untrack } from 'svelte'
   import Button from '../foundations/Button.svelte'
   import CalendarStyles from '../foundations/CalendarStyles.svelte'
@@ -11,12 +11,18 @@
   let { model, onIntent }: { model: ProgressDatesModel; onIntent?: (intent: ProgressDatesIntent) => void } = $props()
   const emit = (intent: ProgressDatesIntent): void => onIntent?.(intent)
   const parse = (date: string): DateValue | undefined => (date === '' ? undefined : parseDate(date))
-  // The dates start from the saved ones and then belong to the person editing them. Either end may
-  // stay open: one click sets the start, a second sets the end.
-  let start = $state(untrack(() => parse(model.dates.start)))
-  let end = $state(untrack(() => parse(model.dates.end)))
-  // The calendar keeps its own half-picked range, so clearing a date starts it afresh.
+  // The dates start from the saved ones and then belong to the person editing them. The calendar
+  // owns `range` and fills it once both ends are picked; one click sets only its start, which
+  // `picking` notes so that a lone start saves with an open end. Nothing writes back into the
+  // calendar while it updates, or the two would chase each other.
+  let range = $state<DateRange>(untrack(() => ({ start: parse(model.dates.start), end: parse(model.dates.end) })))
+  let picking = $state<DateValue | undefined>(undefined)
+  const start = $derived(range.start ?? picking)
+  const end = $derived(range.end)
+  // A cleared date restarts the calendar from what remains.
   let cleared = $state(0)
+  const clearStart = (): void => { range = { start: undefined, end: range.end }; picking = undefined; cleared++ }
+  const clearEnd = (): void => { range = { start, end: undefined }; picking = undefined; cleared++ }
   const locale = typeof navigator === 'undefined' ? 'en' : navigator.language
   const format = (date: DateValue | undefined): string | null =>
     date === undefined ? null : date.toDate('UTC').toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -35,7 +41,7 @@
     <div class="body">
       <strong class="name">{model.name}</strong>
       <dl class="range">
-        {#each [{ label: 'Start', date: start, clear: () => { start = undefined; cleared++ } }, { label: 'End', date: end, clear: () => { end = undefined; cleared++ } }] as bound (bound.label)}
+        {#each [{ label: 'Start', date: start, clear: clearStart }, { label: 'End', date: end, clear: clearEnd }] as bound (bound.label)}
           <div class="bound">
             <dt>{bound.label}</dt>
             <dd>
@@ -48,9 +54,7 @@
       {#key cleared}
       <!-- Opens on the month of a date that is set; later picks keep the month in view. -->
       <RangeCalendar.Root class="caelestis-calendar" {locale} placeholder={untrack(() => start ?? end ?? today('UTC'))} weekdayFormat="short" fixedWeeks disabled={model.busy}
-        bind:value={() => ({ start, end }), (range) => { start = range.start; end = range.end }}
-        onStartValueChange={(date) => { if (date !== undefined) { start = date; end = undefined } }}
-        onEndValueChange={(date) => { if (date !== undefined) end = date }}>
+        bind:value={range} onStartValueChange={(date) => (picking = date)}>
         {#snippet children({ months, weekdays })}
           <RangeCalendar.Header class="calendar-header">
             <RangeCalendar.PrevButton class="calendar-nav" aria-label="Previous month"><Icon name="chevronLeft" /></RangeCalendar.PrevButton>
