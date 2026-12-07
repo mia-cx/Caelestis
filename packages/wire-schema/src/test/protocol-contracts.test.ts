@@ -155,22 +155,11 @@ describe('live protocol decoder contracts', () => {
   })
 
   it('keeps null and omitted legacy values distinct where the protocol allows both', () => {
-    expect(decode(LiveSyncClientEvent, stateVector)).toEqual(stateVector)
-    expect(
-      decode(RegionClaimRequest, {
-        document,
-        label: '',
-        actor: painter,
-      }),
-    ).toBeDefined()
-    expect(
-      decode(RegionClaimRequest, {
-        templateId: null,
-        document,
-        label: '',
-        actor: painter,
-      }),
-    ).toBeDefined()
+    const claim = { document, label: '', actor: painter }
+    expect(decode(RegionClaimRequest, claim)).not.toHaveProperty('templateId')
+    expect(decode(RegionClaimRequest, { ...claim, templateId: null })).toMatchObject({
+      templateId: null,
+    })
   })
 
   it('enforces ordered deltas and public coordination collection bounds', () => {
@@ -201,6 +190,17 @@ describe('live protocol decoder contracts', () => {
     }
     expect(decode(PresenceServerEvent, largeRenewal)).toEqual(largeRenewal)
     rejected(PresenceServerEvent, { ...claimsRenewed, ids: [''] })
+
+    const teamPeer = {
+      sessionId: '0123456789abcdef',
+      painter: { wplaceUserId: 1, displayName: 'Ada' },
+      viewport: null,
+      draft: null,
+      team: 1,
+    }
+    const peers = { type: 'presence-delta' as const, online: 1, upsert: [teamPeer], remove: [] }
+    expect(decode(PresenceServerEvent, peers)).toEqual(peers)
+    rejected(PresenceServerEvent, { ...peers, upsert: [{ ...teamPeer, team: 4 }] })
 
     const work = {
       id,

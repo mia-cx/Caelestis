@@ -284,7 +284,7 @@ export class PostgresConnection implements TransactionalSqlConnection, Statement
   }
 
   async setPreviousChanges(client: PoolClient, changes: number): Promise<void> {
-    await client.query(SET_PREVIOUS_CHANGES.postgres, [String(changes)])
+    await client.query(SET_PREVIOUS_CHANGES, [String(changes)])
   }
 
   prepare(query: string): SqlStatement {

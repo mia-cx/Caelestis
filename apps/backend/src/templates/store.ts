@@ -3,13 +3,13 @@ import {
   type Millis,
   PALETTE_SIZE,
   type PixelBounds,
+  type ProgressWindow,
   parseTemplateRecipe,
   sameTemplateSurface,
   type TemplateRecipe,
   type TemplateSurface,
   TILE_SIZE,
   TRANSPARENT_INDEX,
-  templateSizeChange,
   templateSurface,
   templateSurfaceBounds,
   WORLD_PIXELS,
@@ -58,6 +58,7 @@ export interface NewTemplateRecord extends TemplateVersionRecord {
 
 /** A template's own row: what it is called and where it sits, with no pixels attached. */
 export interface TemplateRecord {
+  readonly progressWindow?: ProgressWindow
   readonly id: string
   readonly surface: TemplateSurface
   readonly season: number
@@ -81,6 +82,7 @@ export interface TemplateDeletePrecondition {
 }
 
 export interface ManifestTemplateRecord {
+  readonly progressWindow?: ProgressWindow
   readonly id: string
   readonly nodeId: string | null
   readonly name: string
@@ -115,6 +117,7 @@ export interface ManifestTileRecord {
  * places the template at the server root; absence leaves the parent alone.
  */
 export interface TemplatePatch {
+  readonly progressWindow?: ProgressWindow
   readonly name?: string
   /** Moving to another node, or to the server root with null. */
   readonly nodeId?: string | null
@@ -131,37 +134,27 @@ export class TemplateNotFoundError extends PortError {
   readonly kind = 'not-found'
 }
 
-/**
- * A new version of an existing template that is not a version of the same thing: another surface,
- * or other dimensions (see `templateSizeChange`).
- *
- * The bounds compared are the *painted extent*, which `sliceTemplate` derives from non-transparent
- * pixels rather than from the image rectangle, so editing artwork at its outer edge is refused as a
- * different template.
- */
+/** A new version of an existing template drawn for another surface. */
 export class TemplateIdentityError extends PortError {
   override readonly name = 'TemplateIdentityError'
   readonly kind = 'conflict'
 }
 
 /**
- * Refuse `next` as a new version of template `templateId` unless it keeps the template's surface
- * and dimensions. `existing.bbox` is the current version's, or null before the template has one.
+ * Refuse `next` as a new version of template `templateId` unless it stays on the template's
+ * surface. A version may change size and position: it can add or remove pixels anywhere.
  * The uploader checks before storing blobs, so a refusal leaves none behind; the store checks again
- * inside the write against what a concurrent upload may have changed.
+ * inside the write.
  */
 export const assertSameTemplate = (
   templateId: string,
-  existing: { readonly surface: TemplateSurface; readonly bbox: PixelBounds | null },
-  next: { readonly surface: TemplateSurface; readonly bbox: PixelBounds },
+  existing: TemplateSurface,
+  next: TemplateSurface,
 ): void => {
-  if (!sameTemplateSurface(existing.surface, next.surface))
+  if (!sameTemplateSurface(existing, next))
     throw new TemplateIdentityError(
-      `template ${templateId} belongs to ${existing.surface.kind}, not ${next.surface.kind}`,
+      `template ${templateId} belongs to ${existing.kind}, not ${next.kind}`,
     )
-  if (existing.bbox === null) return
-  const resized = templateSizeChange(next.surface, existing.bbox, next.bbox)
-  if (resized !== null) throw new TemplateIdentityError(`template ${templateId} ${resized}`)
 }
 
 /**
@@ -271,8 +264,7 @@ export interface TemplateStore {
   /**
    * Make `version` the current version of its existing template, atomically. The template keeps
    * its name, folder, season and publication. Throws `TemplateNotFoundError` when the template is
-   * gone and `TemplateIdentityError` when the version is on another surface or of other dimensions
-   * than the one it replaces.
+   * gone and `TemplateIdentityError` when the version is on another surface.
    */
   addTemplateVersion(version: TemplateVersionRecord): Promise<void>
 

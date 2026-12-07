@@ -23,10 +23,18 @@ const copyOf = (url: string) => ({
   tileKeys: ['0/0'],
 })
 
-/** 4096 × 4096: four of these fill the 64M-pixel memory budget, so a fifth must evict. */
-const EDGE = 4096
+/** Two chunks a side, so a template holds four chunks of the budget. */
+const EDGE = 2 * PIXEL_CHUNK_SIZE
 
-/** Filling the real budget stores 80M pixels; CI runners take several times longer than a laptop. */
+// The resident budget is the largest template's; here it holds four EDGE × EDGE templates, so a
+// fifth must evict, without storing the real 64M pixels to show it.
+const budget = vi.hoisted(() => ({ pixels: 4 * (2 * 1000) ** 2 }))
+vi.mock('@caelestis/shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@caelestis/shared')>()),
+  MAX_TEMPLATE_PIXELS: budget.pixels,
+}))
+
+/** Filling the budget stores 20M pixels; CI runners take several times longer than a laptop. */
 const FILL_BUDGET_TIMEOUT_MS = 30_000
 
 /**
@@ -73,7 +81,7 @@ describe('resident templates', () => {
         const oldest = catalog.templateById(ids[0] as string)
         if (oldest === undefined) throw new Error('the oldest template left the catalog')
         expect(oldest.artwork.pixels).toBeNull()
-        expect(residency.templateIndexMemoryBytes()).toBeLessThanOrEqual(64 * 1024 * 1024)
+        expect(residency.templateIndexMemoryBytes()).toBeLessThanOrEqual(budget.pixels)
 
         expect((await residency.templatePixels(oldest))[0]).toBe(1)
         expect(catalog.templateById(ids[1] as string)?.artwork.pixels).toBeNull()
@@ -125,7 +133,7 @@ describe('resident templates', () => {
       const edits = await import('../src/templates/template-edits.js')
       // Five boxes this size fill more than the budget, but each paints a single pixel.
       const ids = [1, 2, 3, 4, 5].map((paint) => `sparse-${paint}-${crypto.randomUUID()}`)
-      const painted = 2048 * EDGE + 2048
+      const painted = (EDGE / 2) * EDGE + EDGE / 2
       try {
         for (const [at, id] of ids.entries()) {
           const template = large(id, at + 1)

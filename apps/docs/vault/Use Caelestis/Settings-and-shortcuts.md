@@ -14,7 +14,7 @@ Each server has an address and can have its own access token. Expand its entry t
 
 [Connect to a server](Connect-to-a-server) walks through adding an address and token. **Disconnect** removes this browser's connection.
 
-An administrator connection also shows [access-token management](Authentication-and-tokens#create-a-token). For details on what each connection sends, read the [privacy policy](Privacy).
+An administrator connection also shows [access-token management](Authentication-and-tokens#create-a-token). For details on what each connection sends, read the [privacy policy](https://caelest.is/legal/privacy/).
 
 ## Painting
 
@@ -42,6 +42,7 @@ These switches control toast messages inside Wplace.
 | Share where I am | Shares your viewport and paint drafts while this tab is open. |
 | Show other painters | Shows or hides painters and claims on your map. |
 | Show painters' viewports | Shows where painters are looking and what they have drafted. |
+| Fill painters' viewports | Tints inside their viewports. Off shows only the edges. Off by default on touch screens. |
 | Show region claims | Shows saved claim regions. Your own claim fill steps aside under the pointer. |
 | Claims only while painting | Shows claims only while Wplace's paint drawer is open. |
 
@@ -61,13 +62,15 @@ Assigning a key already in use removes its previous assignment. **Reset** restor
 
 ![Shortcut rows with their key controls, with the previous and next unfinished colour bindings greyed out.](images/settings/rebinding.png)
 
+On the Territory Weekend arena, `B` opens **Paint** and `Shift+B` opens **Swap shade**. See how to [join a capture lobby](Territory-event-capture-lobbies) or [run an event server](Event-servers). With **Paint key commits drafts** on, the same key submits its open panel.
+
 ## Wplace appearance and performance
 
 In Wplace's accessibility settings, **FalseType font** changes the font and **Caelestis cursors** changes the pointer artwork. Both switches also appear in the extension popup.
 
-Under **Wplace performance**, **Stop idle redraws** and **Settle event outlines** reduce map redraws. **Download changed tiles only** checks visible tiles for changes between full refreshes. **Reload drafted tiles only** refreshes tiles affected by draft edits. **Skip identical tile reads** avoids reading the same pixels twice. **Pause hidden marker animations** pauses the event marker animation while it is hidden.
+Under **Wplace performance**, **Stop idle redraws** and **Settle event outlines** reduce map redraws. **Download changed tiles only** checks visible tiles for changes between full refreshes. **Reload drafted tiles only** refreshes tiles affected by draft edits. **Pick from loaded tiles** lets Wplace's colour picker read the tile already on screen instead of downloading it again. **Skip identical tile reads** avoids reading the same pixels twice. **Pause hidden marker animations** pauses the event marker animation while it is hidden.
 
-![The six Wplace performance switches, all on.](images/settings/wplace-performance.png)
+![The seven Wplace performance switches, all on.](images/settings/wplace-performance.png)
 
 ## Diagnostics
 
@@ -81,20 +84,18 @@ Before sharing logs or profiles, remove tokens and private information. See [Tro
 
 ## Dangerous settings
 
-On the world map, each switch enables an action that sends simulated input to Wplace. All seven switches start off. Wplace records the listed Pawtect flags with paint submissions.
+On the world map, each switch enables an action that sends simulated input to Wplace. All switches start off. Wplace records the listed Pawtect flags with paint submissions.
 
 | Switch | What it does | Wplace flags |
 | --- | --- | --- |
-| **Picker reads templates** | The picker clicks the palette swatch for the template colour, falling back to the placed colour. | `UntrustedPalette` |
-| **Middle-click picks template colours** | Middle-click on the map picks the template colour. | `UntrustedPalette` |
-| **Keep picking while dragging** | Holding the middle button picks each template colour it passes, so Space paints the template as you drag. Needs the middle-click switch. | `UntrustedPalette`, `UntrustedPointer` |
+| **Keep picking while dragging** | Holding the middle button picks each template colour it passes, so Space paints the template as you drag. | `UntrustedPalette`, `UntrustedPointer` |
 | **Update cursor after flying** | When a flight, jump or pan ends under a still mouse, Wplace's hover square and Space target move to where the mouse points. | `UntrustedPointer` |
 | **Paint past skipped pixels** | Shift+Space keeps painting beyond pixels it skips. | `UntrustedPaintHold`, `UntrustedPointer` |
 | **Cycle unfinished colours** | The previous- and next-colour keys select a colour. | `UntrustedPalette` |
-| **Paint key commits drafts** | The paint key commits an open draft. | `UntrustedPaintSubmit` |
+| **Paint key commits drafts** | The paint key (B) commits an open draft. | `UntrustedPaintSubmit` |
 
-Each description shows your assigned keys. With the switches off, Wplace's own picker can still read a world template colour. The colour cycling bindings appear grey under **Keyboard shortcuts**. The paint key opens the drawer. Use Wplace's paint button to submit the draft.
+Each description shows your assigned keys. Wplace's picker and middle-click pick read the template colour without any switch. The colour cycling bindings appear grey under **Keyboard shortcuts**. The paint key opens the drawer. Use Wplace's paint button to submit the draft.
 
-![The seven Dangerous settings switches, all off, each with its Pawtect flags.](images/settings/dangerous-settings.png)
+![The five Dangerous settings switches, all off, each with its Pawtect flags.](images/settings/dangerous-settings.png)
 
 On an alliance HQ, avatar or banner, these controls work inside the editor regardless of the world-map switches. If Wplace's world paint drawer is open underneath, **Paint past skipped pixels** still needs its world-map switch.

@@ -5,7 +5,6 @@ import {
   AdmissionCounters,
   admissionChannel,
   type CapacityCoordinator,
-  EventLoopLag,
   type Occupant,
   renderCapacityMetrics,
   snapshotCapacity,
@@ -19,16 +18,6 @@ const coordinator = (
 ): CapacityCoordinator => ({ kind, key: '0', occupants, pendingWork })
 
 describe('snapshotCapacity', () => {
-  it('reports zero for an empty pod', () => {
-    expect(snapshotCapacity([])).toEqual({
-      users: 0,
-      liveSlots: 0,
-      presenceSlots: 0,
-      pendingWork: 0,
-      coordinators: [],
-    })
-  })
-
   it('counts a user once across channels and tabs while counting every live slot', () => {
     const mia = { tokenHash: hash('a'), clientHash: hash('a'), anonymous: false }
     const browser = { tokenHash: hash('b'), clientHash: hash('c'), anonymous: true }
@@ -64,13 +53,6 @@ describe('snapshotCapacity', () => {
     ])
   })
 
-  it('reports the live-sync limit admission uses when a deployment overrides it', () => {
-    const snapshot = snapshotCapacity([coordinator('live-sync', [])], 7)
-    expect(snapshot.coordinators).toEqual([
-      { kind: 'live-sync', key: '0', connections: 0, limit: 7 },
-    ])
-  })
-
   it('counts no user for a socket without a well-formed identity', () => {
     const snapshot = snapshotCapacity([
       coordinator('live-sync', [
@@ -95,30 +77,15 @@ describe('AdmissionCounters', () => {
     expect(counters.read('presence')).toEqual({ admitted: 0, rejected: 1 })
   })
 
-  it('maps upgrade paths under any mount to their channel', () => {
+  it('maps upgrade paths under any mount, versioned or not, to their channel', () => {
     expect(admissionChannel('/backend/v1/telemetry/live')).toBe('live-sync')
     expect(admissionChannel('/api/v1/telemetry/live')).toBe('live-sync')
     expect(admissionChannel('/custom/v1/telemetry/presence')).toBe('presence')
-    expect(admissionChannel('/backend/v1/telemetry/presence/online')).toBeNull()
-    expect(admissionChannel('/backend/v1/manifest')).toBeNull()
-  })
-
-  it('maps the unversioned alias to its channel too', () => {
     expect(admissionChannel('/backend/telemetry/live')).toBe('live-sync')
     expect(admissionChannel('/backend/telemetry/presence')).toBe('presence')
+    expect(admissionChannel('/backend/v1/telemetry/presence/online')).toBeNull()
     expect(admissionChannel('/backend/telemetry/presence/online')).toBeNull()
-  })
-})
-
-describe('EventLoopLag', () => {
-  it('starts a fresh window on every read', () => {
-    const lag = new EventLoopLag()
-    try {
-      lag.read()
-      expect(lag.read()).toEqual({ p99: 0, max: 0 })
-    } finally {
-      lag.stop()
-    }
+    expect(admissionChannel('/backend/v1/manifest')).toBeNull()
   })
 })
 

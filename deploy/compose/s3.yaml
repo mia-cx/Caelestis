@@ -94,10 +94,7 @@ services:
       retries: 30
       start_period: 10s
   s3-init:
-    image: ${CAELESTIS_BACKEND_IMAGE:-miacx/caelestis-backend:local}
-    build:
-      context: .
-      target: backend
+    image: ${CAELESTIS_BACKEND_IMAGE:-miacx/caelestis-backend:latest}
     restart: 'no'
     working_dir: /app/apps/backend
     environment: *s3

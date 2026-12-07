@@ -154,7 +154,10 @@ export class TreeMotion {
     const rowGap = getComputedStyle(tree).rowGap
     return [...tree.querySelectorAll<HTMLElement>('.row.leaving, .row.entering')].map((row) => {
       // `.entering` collapses the row so it paints at zero — drop it before measuring; the
-      // animation's fill still covers the first frame.
+      // animation covers the first frame. An entering row fills backwards only: a forward fill
+      // would pin its measured height and `overflow: hidden` after the grow, clipping anything
+      // the row gains later, such as its progress detail. A leaving row keeps its end frame
+      // until it unmounts.
       const entering = row.classList.contains('entering')
       if (entering) row.classList.remove('entering')
       const style = getComputedStyle(row)
@@ -178,7 +181,7 @@ export class TreeMotion {
       return row.animate(entering ? [hidden, shown] : [shown, hidden], {
         duration,
         easing,
-        fill: 'both',
+        fill: entering ? 'backwards' : 'both',
       })
     })
   }
@@ -225,7 +228,10 @@ export class TreeMotion {
       } else if (this.entering.has(key)) {
         const delay = Math.min(enteringIndex * stagger, duration)
         enteringIndex += 1
-        animations.push(row.animate([hidden, shown], { duration, delay, easing, fill: 'both' }))
+        // Backwards only, like tree rows: a lasting `filter` would keep a containing block.
+        animations.push(
+          row.animate([hidden, shown], { duration, delay, easing, fill: 'backwards' }),
+        )
       } else if (before !== undefined) {
         const dx = before.left - box.left
         const dy = before.top - box.top

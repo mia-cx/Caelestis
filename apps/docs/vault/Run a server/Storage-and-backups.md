@@ -36,7 +36,7 @@ See the [server archive reference](https://github.com/mia-cx/Caelestis/blob/main
 | Application objects | Artwork, retained tile blobs, and social images. |
 | Deployment configuration | Version references, environment settings, and securely stored credentials. |
 
-For default Docker, the database is in `data` and objects are in `objects`. PostgreSQL and MariaDB stacks use their own database volume. The local RustFS service stores bucket data in the `rustfs` volume.
+For default Docker, the database is in `data` and objects are in `objects`. PostgreSQL stacks use their own database volume. The local RustFS service stores bucket data in the `rustfs` volume.
 
 Docker prefixes volume names with the Compose project name. Check the actual names before backing up or restoring them.
 
@@ -56,7 +56,6 @@ Back up the database with the tool for that adapter. Copy the matching object di
 | --- | --- |
 | SQLite | Copy the full data directory while stopped, including any WAL files. |
 | PostgreSQL | Use a consistent database backup including all Caelestis tables. |
-| MariaDB | Use a consistent database backup including all Caelestis tables. |
 | Filesystem objects | Copy the complete object directory. |
 | S3 or RustFS | Capture the complete application bucket, including object metadata. |
 
@@ -83,9 +82,20 @@ docker compose run --rm --no-deps -T --entrypoint tar backend \
 docker compose run --rm --no-deps -T --entrypoint tar backend \
   -C /objects -cf - . > "$backup_dir/objects.tar" &&
 git rev-parse HEAD > "$backup_dir/source-commit.txt" &&
-docker compose images > "$backup_dir/images.txt" &&
+backend_image=$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' \
+  "$(docker compose images -q backend)") &&
+frontend_image=$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' \
+  "$(docker compose images -q frontend)") &&
+printf 'CAELESTIS_BACKEND_IMAGE=%s\nCAELESTIS_FRONTEND_IMAGE=%s\n' \
+  "$backend_image" "$frontend_image" > "$backup_dir/images.env" &&
+case "$backend_image $frontend_image" in
+  sha256:*|*" sha256:"*)
+    docker image save -o "$backup_dir/images.tar" "$backend_image" "$frontend_image" ;;
+esac &&
 echo "Backup complete: $backup_dir"
 ~~~
+
+`images.env` names the exact images the stack ran, ready to paste into `.env`. A registry image is a `name@sha256:` digest. A bare `sha256:` ID means that image was built on this host and no registry has it, so the recipe also saves both images to `images.tar` for another host to run.
 
 Continue only if **Backup complete** printed. Otherwise an archive failed and may be partial. Inspect both tar archives before restarting the applications.
 
@@ -97,7 +107,7 @@ docker compose start backend frontend
 
 Copy the backup off the Docker host. Keep the matching private `.env` securely with your deployment records, not in Git.
 
-## PostgreSQL and MariaDB
+## PostgreSQL
 
 Leave the database container running while the application containers are stopped. With the usual Compose files selected, create a dated backup directory.
 
@@ -107,22 +117,15 @@ backup_dir="backups/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$backup_dir"
 ~~~
 
-For PostgreSQL, write a custom-format dump.
+Write a custom-format dump.
 
 ~~~sh
 docker compose exec -T postgres pg_dump -U caelestis -d caelestis -Fc > "$backup_dir/postgres.dump"
 ~~~
 
-For MariaDB, write a consistent SQL dump.
-
-~~~sh
-docker compose exec -T mariadb sh -c \
-  'MYSQL_PWD="$MARIADB_PASSWORD" mariadb-dump --user=caelestis --single-transaction caelestis' > "$backup_dir/mariadb.sql"
-~~~
-
 These files contain private server data. `umask 077` makes the directory and dump readable only by you. Back up the matching object store before restarting the applications.
 
-Use [PostgreSQL's restore procedure](https://www.postgresql.org/docs/current/app-pgrestore.html) or [MariaDB's dump and restore procedure](https://mariadb.com/kb/en/mariadb-dump/) for the database. For CNPG, use your operator's backup and recovery process.
+Use [PostgreSQL's restore procedure](https://www.postgresql.org/docs/current/app-pgrestore.html) for the database. For CNPG, use your operator's backup and recovery process.
 
 ## Restore
 
@@ -130,17 +133,20 @@ Stop the application. Restore the database and objects from the same backup wind
 
 First test the restore in an isolated environment. Do not point a test backend at the live database or bucket.
 
-For SQLite/filesystem, use an isolated checkout with the same application version and **empty destination volumes**. Extract both archives before starting the applications.
+For SQLite/filesystem, use an isolated checkout with the same application version and **empty destination volumes**, and the backed-up configuration. Before anything runs, load any saved images and set the two `CAELESTIS_*_IMAGE` lines in `.env` to those in the backup's `images.env`, replacing any existing ones; otherwise Compose runs a newer `latest` against the restored data. Then extract both archives before starting the applications.
 
 ~~~sh
+# Only if the backup has images.tar:
+docker image load -i /path/to/backup/images.tar
+# Set CAELESTIS_BACKEND_IMAGE and CAELESTIS_FRONTEND_IMAGE in .env from images.env, then:
 docker compose run --rm --no-deps -T --entrypoint tar backend \
   -C /data -xf - < /path/to/backup/data.tar
 docker compose run --rm --no-deps -T --entrypoint tar backend \
   -C /objects -xf - < /path/to/backup/objects.tar
-docker compose up -d --no-build --wait
+docker compose up -d --wait
 ~~~
 
-Use the backed-up configuration and image references. Do not extract over a running server or nonempty volumes. Leftover files may not belong to the backup.
+Do not extract over a running server or nonempty volumes. Leftover files may not belong to the backup.
 
 Open a known template and confirm that its artwork, progress, and history load before reopening writes.
 

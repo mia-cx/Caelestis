@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { millis, seconds } from '@caelestis/shared'
+import { millis, seconds, tileKey } from '@caelestis/shared'
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { STORAGE_KEYS } from '#lib/deployment.js'
@@ -227,20 +227,23 @@ it('bounds finished history and imported frames at the finish instant', async ()
     ],
   })
   fixture.api.getTileHistory.mockResolvedValue({ frames: [] })
+  fixture.api.getTemplateProgressHistory.mockResolvedValue({ samples: [] })
   fixture.api.getArchiveHistory.mockResolvedValue({
     source: 'eralyon',
-    basis: null,
-    samples: [],
+    basis: { versionId: template.version, total: 1 },
+    samples: [{ at: start, snapshotId: 1, correct: 0, mismatched: 0, total: 1 }],
     frames: [
+      { at: start - 60, hash: null, snapshotId: 0 },
       { at: start, hash: 'old', snapshotId: 1 },
       { at: start + 3_601, hash: 'after-finish', snapshotId: 2 },
     ],
   })
   await show()
+  expect(document.querySelector('[aria-label="time window"]')).toBeNull()
   expect(fixture.api.getTileHistory).toHaveBeenCalledWith(0, 0, 0, start, start + 3_601)
   expect(position()).toBe(3_600)
   click('play timelapse')
-  await advance(7_000)
+  await advance(7_200)
   expect(position()).toBe(3_600)
   expect(document.body.textContent).toContain('current')
 })
@@ -325,6 +328,55 @@ it('draws the chart playhead at the transport time while playing, and hides it w
   expect(playheadX()).toBeNull()
 })
 
+it('stops showing the live canvas once the progress window ends, without a reload', async () => {
+  fixture.app = appState({
+    manifest: manifest({
+      season: 0,
+      templates: [{ ...template, progressWindow: { start: null, end: seconds(start + 7_800) } }],
+    }),
+    canvas: [
+      { tile: tileKey({ x: 0, y: 0 }), hash: 'live', observedAt: millis((start + 7_200) * 1_000) },
+    ],
+  })
+  await show()
+  expect(shownHash()).toBe('live')
+
+  // A capture recorded after the page opened, just before the cutoff.
+  fixture.api.getTileHistory.mockResolvedValue({
+    frames: [0, 3_600, 7_500].map((offset) => ({
+      bucketStart: seconds(start + offset),
+      hash: String(offset),
+      reporters: 1,
+    })),
+  })
+  await advance(600_000)
+  await vi.advanceTimersByTimeAsync(0)
+  flushSync()
+  expect(fixture.api.getTileHistory).toHaveBeenLastCalledWith(0, 0, 0, start, start + 7_800)
+  expect(shownHash()).toBe('7500')
+  expect(position()).toBe(7_799)
+})
+
+it('keeps a paused viewer on their capture when the progress window ends', async () => {
+  fixture.app = appState({
+    manifest: manifest({
+      season: 0,
+      templates: [{ ...template, progressWindow: { start: null, end: seconds(start + 7_800) } }],
+    }),
+  })
+  await show()
+  clickChart(start + 200)
+  expect(position()).toBe(200)
+
+  await advance(600_000)
+  await vi.advanceTimersByTimeAsync(0)
+  flushSync()
+  expect(fixture.api.getTileHistory).toHaveBeenLastCalledWith(0, 0, 0, start, start + 7_800)
+  expect(position()).toBe(200)
+  expect(shownHash()).toBe('180')
+  expect(paused()).toBe(true)
+})
+
 it('seeks the timelapse from a chart click, pausing playback on the latest snapshot before it', async () => {
   await show()
   click('play timelapse')
@@ -347,65 +399,57 @@ it('seeks the timelapse from a chart click, pausing playback on the latest snaps
   expect(position()).toBeLessThan(260)
 })
 
-it('clamps chart seeks to the retained history and keeps the right end live', async () => {
+it('seeks to the first and last recorded captures at the chart edges', async () => {
   await show()
   const from = Number(document.querySelector('[data-handle="head"]')?.getAttribute('aria-valuemin'))
-  expect(from).toBeLessThan(start)
+  expect(from).toBe(start)
 
   clickChart(from)
   expect(position()).toBe(0)
   expect(shownHash()).toBe('0')
 
   const to = Number(document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuemax'))
+  expect(to).toBe(start + 3_600)
   clickChart(to)
-  expect(position()).toBe(7_200)
-  expect(shownHash()).toBeUndefined()
-  expect(document.body.textContent).toContain('live')
-  expect(playheadX()).toBeNull()
-})
-
-it('scrubs from the playhead and leaves a drag elsewhere to zoom', async () => {
-  await show()
-  clickChart(start + 200)
-  const plot = chart()
-
-  plot?.dispatchEvent(pointer('pointerdown', { clientX: px(start + 200) + 4 }))
-  window.dispatchEvent(pointer('pointermove', { clientX: px(start + 3_700) }))
-  flushSync()
-  expect(position()).toBe(3_700)
+  expect(position()).toBe(3_600)
   expect(shownHash()).toBe('3600')
-  window.dispatchEvent(pointer('pointerup', { clientX: px(start + 3_700) }))
-  flushSync()
-  expect(document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuenow')).toBe(
-    document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuemax'),
-  )
-
-  plot?.dispatchEvent(pointer('pointerdown', { clientX: px(start + 1_000) }))
-  window.dispatchEvent(pointer('pointermove', { clientX: px(start + 6_000) }))
-  window.dispatchEvent(pointer('pointerup', { clientX: px(start + 6_000) }))
-  flushSync()
-  expect(position()).toBe(3_700)
-  expect(document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuenow')).not.toBe(
-    document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuemax'),
-  )
+  expect(playheadX()).toBeCloseTo(px(to), 5)
 })
 
-it('seeks from the keyboard walk on the chart', async () => {
+it('does not draw a time axis when there are no tile captures', async () => {
+  fixture.api.getTileHistory.mockResolvedValue({ frames: [] })
+  mounted = mount(Page, { target: document.body })
+  flushSync()
+  await vi.advanceTimersByTimeAsync(0)
+  flushSync()
+  expect(document.body.textContent).toContain('No tile snapshots yet.')
+  expect(chart()).toBeNull()
+})
+
+it('includes the final folded capture and its counts at the same chart edge', async () => {
+  const last = start + 5_399
+  fixture.api.getTileHistory.mockResolvedValue({
+    frames: [
+      { bucketStart: start, hash: 'first', reporters: 1 },
+      { bucketStart: start + 1_800, at: last, hash: 'folded', reporters: 1 },
+    ],
+  })
+  fixture.api.getTemplateProgressHistory.mockResolvedValue({
+    samples: [
+      { at: start, correct: 0, mismatched: 0, total: 1 },
+      { at: last, correct: 1, mismatched: 0, total: 1 },
+    ],
+  })
   await show()
-  click('play timelapse')
-  const plot = chart()
-  const key = (init: KeyboardEventInit) => {
-    plot?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }))
-    flushSync()
-  }
-
-  key({ key: 'ArrowLeft' })
-  key({ key: 'ArrowLeft' })
-  key({ key: 'Enter' })
-
-  expect(position()).toBe(60)
-  expect(paused()).toBe(true)
-  expect(shownHash()).toBe('60')
+  expect(
+    Number(document.querySelector('[data-handle="tail"]')?.getAttribute('aria-valuemax')),
+  ).toBe(last)
+  clickChart(last)
+  expect(position()).toBe(last - start)
+  expect(shownHash()).toBe('folded')
+  chart()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+  flushSync()
+  expect(document.querySelector('[aria-live="polite"]')?.textContent).toContain('1 correct')
 })
 
 it.each([false, true])(
@@ -417,9 +461,9 @@ it.each([false, true])(
     const plot = chart()
     const touch = { pointerType: 'touch', pointerId: 7 }
     plot?.dispatchEvent(pointer('pointerdown', { ...touch, clientX: px(start + 200) }))
-    window.dispatchEvent(pointer('pointermove', { ...touch, clientX: px(start + 3_700) }))
+    window.dispatchEvent(pointer('pointermove', { ...touch, clientX: px(start + 3_600) }))
     flushSync()
-    expect(position()).toBe(3_700)
+    expect(position()).toBe(3_600)
     expect(paused()).toBe(true)
     window.dispatchEvent(pointer('pointercancel', touch))
     flushSync()

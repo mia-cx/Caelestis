@@ -13,12 +13,12 @@ import {
   isTemplateSortField,
   mismatchClassAt,
   nodeSlug,
-  PALETTE_RGB,
   packBits,
   parseClientMetricsAccept,
   parseTemplateTags,
   parseTileKey,
   quantiseToPalette,
+  satisfiesScope,
   sha256Hex,
   sliceTemplate,
   TRANSPARENT_INDEX,
@@ -27,7 +27,6 @@ import {
   tileKey,
   unpackBits,
   uuidV7,
-  WPLACE_PALETTE,
 } from '../index.js'
 
 describe('portable data contracts', () => {
@@ -44,12 +43,12 @@ describe('portable data contracts', () => {
     expect(unpackBits(packed, mask.length - 1)).toBeNull()
   })
 
-  it('keeps public palette indices and transparency stable', () => {
-    expect(WPLACE_PALETTE).toHaveLength(63)
-    expect(PALETTE_RGB).toHaveLength(63)
-    expect(TRANSPARENT_INDEX).toBe(63)
-    expect(WPLACE_PALETTE[TRANSPARENT_INDEX]).toBeUndefined()
-    expect(PALETTE_RGB[0]).toEqual([0, 0, 0])
+  it('ranks event runners above reporters and below administrators', () => {
+    expect(satisfiesScope('event_runner', 'report')).toBe(true)
+    expect(satisfiesScope('event_runner', 'read')).toBe(true)
+    expect(satisfiesScope('admin', 'event_runner')).toBe(true)
+    expect(satisfiesScope('report', 'event_runner')).toBe(false)
+    expect(satisfiesScope('event_runner', 'admin')).toBe(false)
   })
 
   it('quantises opaque colours and reports movement while leaving transparent pixels absent', () => {

@@ -38,12 +38,12 @@ Every direction uses the same archive. The API URL is the server's API root, suc
 
 | From | To | Tested in |
 | --- | --- | --- |
-| Cloudflare (D1, R2, Durable Objects) | Node or Bun with SQLite and a filesystem | `tests/worker/archive.test.ts` |
+| Cloudflare (D1, R2, Durable Objects) | Node with SQLite and a filesystem | `tests/worker/archive.test.ts` |
 | Node with SQLite and a filesystem | a new Cloudflare deployment | `tests/worker/archive.test.ts` |
 | Node with SQLite and a filesystem | Node with SQLite and a filesystem | `tests/archive.test.ts` |
-| SQLite and a filesystem | PostgreSQL or MariaDB with S3, and back | `tests/integration/archive.test.ts` |
+| SQLite and a filesystem | PostgreSQL with S3, and back | `tests/integration/archive.test.ts` |
 
-Cloudflare to Cloudflare and PostgreSQL to MariaDB work the same way: the archive holds no
+Cloudflare to Cloudflare and PostgreSQL to SQLite work the same way: the archive holds no
 provider identifiers, so any exporter pairs with any importer.
 
 ## What an archive holds
@@ -222,8 +222,7 @@ Archives depend only on the portable storage contracts, so a new adapter such as
 UploadThing works without a format change once it meets these:
 
 - **Database:** a `SqlConnection` with atomic batches, foreign keys, row-value comparisons for
-  keyset paging, and upserts. MariaDB gets `ON CONFLICT` through its translation layer. Tested on
-  D1, SQLite, PostgreSQL 17, and MariaDB 11.8.
+  keyset paging, and upserts. Tested on D1, SQLite, and PostgreSQL 17.
 - **Object store:** an `ObjectStorage` that keeps content type and custom metadata and lists keys
   in byte order with its own cursors. A restore probes this first. Tested on R2, S3 (RustFS and
   VersityGW), and the filesystem. S3 reports `application/octet-stream` for objects stored without

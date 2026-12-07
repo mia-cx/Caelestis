@@ -1,7 +1,7 @@
 import {
   decodePresenceDraftMask,
-  PRESENCE_VIEWPORT_MIN_MS,
   type PresenceRect,
+  presenceMotionProgress,
   type RegionShapePixels,
   rectsIntersect,
   sameRect,
@@ -14,6 +14,7 @@ import { presenceRgb } from '../presence-colour.js'
 import {
   hoveredSceneItems,
   presenceScene,
+  type SceneItem,
   type SceneItemId,
   type SceneKind,
   setSceneMotion,
@@ -26,6 +27,7 @@ import {
   recordProfileWorkload,
   registerProfileMemorySource,
 } from '../profile.js'
+import { getState } from '../settings.js'
 import { currentQuads, isDrawingTiles } from '../tile-frame.js'
 import { ramps } from './fade.js'
 import { LAYER_IDS } from './layer-stack.js'
@@ -46,14 +48,18 @@ import {
  * - A viewport of someone browsing: dashed edge, 15% fill, dotted grid.
  * - A viewport of someone painting: solid edge, 30% fill, diagonal stripes.
  * - Their drafted pixels: the same colour, mostly solid, so the exact pixels show inside the
- *   viewport. The shape is outlined in that colour with a dark line just inside it, so a draft
- *   stays visible over artwork of the painter's own hue, such as an event's team territory.
+ *   viewport. The shape is outlined by a dark line and, inside it, a line in that colour, and its
+ *   fill carries dark stripes, so a draft stays visible over artwork of the painter's own hue,
+ *   such as an event's team territory.
  * - A region claim: solid edge, 30% fill, diagonal stripes. The claim is the union of its shapes,
  *   rasterised to whole pixels and sampled with nearest filtering, so the tint stops on a pixel
  *   edge. The outline is a stroke of fixed device-pixel width along that boundary, found in the
  *   shader by sampling the mask a stroke-width away in screen space, so it never claims a pixel
  *   of its own and stays the same thickness at every zoom.
  * - The claim being edited: the same as a claim, from the editor's working document.
+ * - A capture run: your line solid, others' lines filled once drafted and outlined before, the area
+ *   the wall encloses hatched, each guard's anchor in a dashed box, and a short chain showing how to
+ *   crawl a draft out to your line. Your line steps aside under the pointer, like your claims.
  *
  * Everything arrives and leaves on the shared fade ramp so a painter closing their tab does not
  * blink out.
@@ -98,6 +104,8 @@ bool nearOutside(float width) {
 void main() {
   vec2 px = v_uv * u_size;
   float alpha = 0.0;
+  // How far a dark stripe pulls the colour toward black: a change of shade, not of alpha.
+  float shade = 0.0;
   bool inside = false;
   bool edge = false;
   bool contrast = false;
@@ -105,13 +113,12 @@ void main() {
     inside = !outsideAt(v_uv);
     if (inside) {
       alpha = u_maskAlpha;
-      // A stroke of u_borderWidth device pixels (a CSS width scaled by the display's ratio)
-      // along the boundary, drawn on the inside, then the dark contrast line inside that.
-      if (u_borderWidth > 0.0) {
-        edge = nearOutside(u_borderWidth);
-        contrast = !edge && u_contrast > 0.0 &&
-          nearOutside(u_borderWidth + CONTRAST_WIDTH * u_scale);
-      }
+      // Strokes along the boundary, drawn on the inside, in device pixels (CSS widths scaled by
+      // the display's ratio): the dark contrast line outermost, so even a shape a few screen
+      // pixels across keeps it, then u_borderWidth of the painter's colour.
+      float dark = u_contrast > 0.0 ? CONTRAST_WIDTH * u_scale : 0.0;
+      contrast = dark > 0.0 && nearOutside(dark);
+      edge = !contrast && u_borderWidth > 0.0 && nearOutside(dark + u_borderWidth);
     }
   } else {
     inside = true;
@@ -133,13 +140,17 @@ void main() {
     // A dotted grid: a 4px dot every 14px, coarse enough to tell from the stripes at a glance.
     vec2 cell = mod(px / u_scale, 14.0);
     if (cell.x < 4.0 && cell.y < 4.0) alpha = max(alpha, u_patternAlpha);
+  } else if (inside && u_pattern == 3) {
+    // Dark diagonal stripes on the same 24px rhythm: a fill the colour of the ground beneath it,
+    // such as a draft in a team's own hue on its territory, still shows a texture.
+    if (mod((px.x + px.y) / u_scale, 24.0) < 6.0) shade = u_patternAlpha;
   }
   if (edge) alpha = max(alpha, u_border);
   if (contrast) {
     fragColor = vec4(0.0, 0.0, 0.0, u_contrast);
     return;
   }
-  fragColor = vec4(u_colour * alpha, alpha);
+  fragColor = vec4(mix(u_colour, vec3(0.0), shade) * alpha, alpha);
 }
 `
 
@@ -154,10 +165,10 @@ interface Style {
    * every display and at every zoom.
    */
   readonly maskAlpha: number
-  /** 0 none, 1 diagonal stripes, 2 dotted grid. */
-  readonly pattern: 0 | 1 | 2
+  /** 0 none, 1 diagonal stripes, 2 dotted grid, 3 dark diagonal stripes (`patternAlpha` darkens). */
+  readonly pattern: 0 | 1 | 2 | 3
   readonly patternAlpha: number
-  /** Alpha of a dark line just inside a mask's border, for shapes that must show on any colour. */
+  /** Alpha of a dark line along a mask's boundary, outside its border, for shapes that must show on any colour. */
   readonly contrast: number
 }
 
@@ -188,8 +199,8 @@ const STYLES: Record<SceneKind, Style> = {
     borderWidth: 1.5,
     dash: 0,
     maskAlpha: 0.7,
-    pattern: 0,
-    patternAlpha: 0,
+    pattern: 3,
+    patternAlpha: 0.35,
     contrast: 0.7,
   },
   region: {
@@ -212,6 +223,85 @@ const STYLES: Record<SceneKind, Style> = {
     pattern: 1,
     patternAlpha: 0.3,
     contrast: 0,
+  },
+  // A capture run. This painter's line looks like their draft, solid, so they trace it exactly.
+  'capture-mine': {
+    fill: 0,
+    border: 1,
+    borderWidth: 1.5,
+    dash: 0,
+    maskAlpha: 0.75,
+    pattern: 0,
+    patternAlpha: 0,
+    contrast: 0.7,
+  },
+  // The rest of this painter's line, still to draft: a hatch of the team's colour inside a dark
+  // outline and no colour outline, so it can never pass for pixels the team already holds, and
+  // at low zoom, where the outline is all there is, it reads dark beside the solid drafted part.
+  'capture-todo': {
+    fill: 0,
+    border: 0,
+    borderWidth: 1.5,
+    dash: 0,
+    maskAlpha: 0.15,
+    pattern: 1,
+    patternAlpha: 0.95,
+    contrast: 0.9,
+  },
+  // Another painter's line once they have drafted all of it: filled, lighter than your own.
+  'capture-ready': {
+    fill: 0,
+    border: 0.9,
+    borderWidth: 1.5,
+    dash: 0,
+    maskAlpha: 0.4,
+    pattern: 0,
+    patternAlpha: 0,
+    contrast: 0.6,
+  },
+  // A line still being drafted, or a proposed wall: outline only, so the gaps read as gaps.
+  'capture-pending': {
+    fill: 0,
+    border: 1,
+    borderWidth: 1.5,
+    dash: 0,
+    maskAlpha: 0,
+    pattern: 0,
+    patternAlpha: 0,
+    contrast: 0.6,
+  },
+  // What the wall encloses: a faint hatch, so the planned shape reads as a shape.
+  'capture-area': {
+    fill: 0,
+    border: 0,
+    borderWidth: 0,
+    dash: 0,
+    maskAlpha: 0.08,
+    pattern: 1,
+    patternAlpha: 0.22,
+    contrast: 0,
+  },
+  // A guard's anchor: a dashed box in the guard's colour around the end of the wall they hold.
+  'capture-anchor': {
+    fill: 0,
+    border: 1,
+    borderWidth: 2,
+    dash: 6,
+    maskAlpha: 0,
+    pattern: 0,
+    patternAlpha: 0,
+    contrast: 0,
+  },
+  // The caterpillar demo: a translucent chain, a guide rather than pixels anyone drafted.
+  'capture-demo': {
+    fill: 0,
+    border: 0,
+    borderWidth: 0,
+    dash: 0,
+    maskAlpha: 0.55,
+    pattern: 0,
+    patternAlpha: 0,
+    contrast: 0.4,
   },
   tool: {
     fill: 0,
@@ -253,15 +343,6 @@ interface Motion {
   readonly since: number
 }
 
-/** A glide lasts exactly one publish interval, so a steadily panning peer never quite stops. */
-export const PRESENCE_MOTION_MS = PRESENCE_VIEWPORT_MIN_MS
-
-const motionProgress = (elapsed: number): number => {
-  const t = Math.min(1, Math.max(0, elapsed / PRESENCE_MOTION_MS))
-  // Cubic ease-out: quick to leave, gentle to arrive, so successive updates chain smoothly.
-  return 1 - (1 - t) * (1 - t) * (1 - t)
-}
-
 const lerpRect = (from: PresenceRect, to: PresenceRect, t: number): PresenceRect => ({
   x: from.x + (to.x - from.x) * t,
   y: from.y + (to.y - from.y) * t,
@@ -281,19 +362,31 @@ const shapeTexels = ({
 
 const WHITE = [1, 1, 1] as const
 
-/** The scene as drawable items. A draft too large to carry its mask is only its viewport here. */
-const currentItems = (): Item[] =>
-  presenceScene()
+let drawable: { readonly scene: readonly SceneItem[]; readonly items: readonly Item[] } | null =
+  null
+
+/**
+ * The scene as drawable items, rebuilt only when the scene is. A draft too large to carry its mask
+ * is only its viewport here.
+ */
+const currentItems = (): readonly Item[] => {
+  const scene = presenceScene()
+  if (drawable?.scene === scene) return drawable.items
+  const items = scene
     .filter((item) => item.kind !== 'draft' || item.mask !== null)
     .map((item) => ({
       key: item.id,
       kind: item.kind,
       rect: item.rect,
-      colour: item.painter === null ? WHITE : presenceRgb(item.painter.wplaceUserId),
+      colour:
+        item.colour ?? (item.painter === null ? WHITE : presenceRgb(item.painter.wplaceUserId)),
       mask: item.mask,
       mine: item.mine,
       follows: item.follows,
     }))
+  drawable = { scene, items }
+  return items
+}
 
 const tileRect = (tile: TileQuad): PresenceRect => ({
   x: tile.tile.x * TILE_SIZE,
@@ -314,8 +407,11 @@ class PresenceLayer {
   private readonly masks = new Map<string, MaskTexture>()
   private readonly retained = new Map<SceneItemId, Item>()
   private readonly fades = ramps()
-  /** How far each of your own claims has stepped aside under the pointer, 0 to 1. */
-  private readonly hovers = ramps()
+  /**
+   * How far each fill has stepped aside, 0 to 1. A new item starts where it should be, since the
+   * item's own fade carries its arrival: a viewport without a fill arrives without one.
+   */
+  private readonly hovers = ramps({ startAt: 'target' })
   private readonly motions = new Map<SceneItemId, Motion>()
   private readonly corners = new Float32Array(QUAD_FLOATS)
 
@@ -343,11 +439,11 @@ class PresenceLayer {
       return { rect: item.rect, moving: false }
     }
     if (!sameRect(motion.to, item.rect)) {
-      const from = lerpRect(motion.from, motion.to, motionProgress(now - motion.since))
+      const from = lerpRect(motion.from, motion.to, presenceMotionProgress(now - motion.since))
       this.motions.set(item.key, { from, to: item.rect, since: now })
       return { rect: from, moving: true }
     }
-    const t = motionProgress(now - motion.since)
+    const t = presenceMotionProgress(now - motion.since)
     return { rect: t >= 1 ? motion.to : lerpRect(motion.from, motion.to, t), moving: t < 1 }
   }
 
@@ -577,14 +673,17 @@ class PresenceLayer {
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
         gl.disable(gl.DEPTH_TEST)
         gl.uniform1f(this.uniform(gl, 'u_scale'), deviceScale)
+        const viewportFill = getState().fillPresenceViewports
         for (const { item, fade } of drawn) {
           const style = STYLES[item.kind]
           // Your own claim, or any painter's viewport, under the pointer: the fill and pattern
           // fade out over the shared ramp and the outline stays, so the pixels underneath show
-          // in their true colours. Other painters' claims keep their fill.
+          // in their true colours. Other painters' claims keep their fill. Viewports without a
+          // fill stay stepped aside.
           let aside = 0
-          if (item.mine === true || item.kind === 'viewport' || item.kind === 'painting') {
-            const target = hovered.has(item.key) ? 1 : 0
+          const viewport = item.kind === 'viewport' || item.kind === 'painting'
+          if (item.mine === true || viewport) {
+            const target = hovered.has(item.key) || (viewport && !viewportFill) ? 1 : 0
             const ramp = this.hovers.advance(item.key, target, now)
             aside = ramp.value
             if (!ramp.done) animating = true

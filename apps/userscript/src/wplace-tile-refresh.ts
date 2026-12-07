@@ -184,6 +184,21 @@ const inViewTiles = (manager: unknown): Tile[] => {
   return [...new Map(tiles.map((tile) => [tileKey(tile), tile])).values()]
 }
 
+/** In-view tiles in MapLibre load `state`, such as `loaded` or `errored`. */
+const inViewTilesIn = (manager: unknown, state: string): Tile[] => {
+  const entries = (
+    manager as { _inViewTiles?: { getAllTiles?: () => unknown } }
+  )?._inViewTiles?.getAllTiles?.()
+  if (!Array.isArray(entries)) return []
+  const tiles: Tile[] = []
+  for (const entry of entries) {
+    const tile = entry as { state?: unknown; tileID?: { canonical?: Tile } }
+    if (tile.state === state && tile.tileID?.canonical !== undefined)
+      tiles.push(tile.tileID.canonical)
+  }
+  return tiles
+}
+
 /**
  * In-view tiles whose last load failed.
  *
@@ -191,19 +206,8 @@ const inViewTiles = (manager: unknown): Tile[] => {
  * then fails (a 429, a dropped connection) would match its signature on every later check and stay
  * broken until the safety refresh; MapLibre marks it `errored`, so those always go back in.
  */
-const erroredTiles = (manager: unknown): Set<string> => {
-  const entries = (
-    manager as { _inViewTiles?: { getAllTiles?: () => unknown } }
-  )?._inViewTiles?.getAllTiles?.()
-  const errored = new Set<string>()
-  if (!Array.isArray(entries)) return errored
-  for (const entry of entries) {
-    const tile = entry as { state?: unknown; tileID?: { canonical?: Tile } }
-    if (tile.state === 'errored' && tile.tileID?.canonical !== undefined)
-      errored.add(tileKey(tile.tileID.canonical))
-  }
-  return errored
-}
+const erroredTiles = (manager: unknown): Set<string> =>
+  new Set(inViewTilesIn(manager, 'errored').map(tileKey))
 
 const resetCache = (manager: unknown): void => {
   const cache = (manager as { _outOfViewCache?: { reset?: () => void } })?._outOfViewCache
@@ -248,6 +252,22 @@ const signature = async (url: string): Promise<string | null> => {
     return null
   } finally {
     if (timer !== undefined) pageWindow().clearTimeout(timer)
+  }
+}
+
+/** The latest patched map's loaded in-view Wplace tiles, or null when that map has left the page. */
+let viewedTiles: (() => Tile[] | null) | null = null
+
+/**
+ * Whether Wplace's map shows tile `x`, `y` now, loaded. Wplace refreshes the tiles it shows, so a
+ * download of one of them stays current; a copy of any other tile, or of one still loading after
+ * coming back into view, may be old.
+ */
+export const mapShowsTile = (x: number, y: number): boolean => {
+  try {
+    return viewedTiles?.()?.some((tile) => tile.x === x && tile.y === y) ?? false
+  } catch {
+    return false
   }
 }
 
@@ -377,6 +397,8 @@ export const patchTileRefresh = (map: PatchableMap): void => {
     }
     return original.call(receiver, SOURCE)
   }
+  viewedTiles = () =>
+    map.getCanvas?.().isConnected === false ? null : inViewTilesIn(managerFor(map), 'loaded')
   reloadVisible = (wanted) => {
     if (map.getCanvas?.().isConnected === false) return null
     let visible: Tile[] | null = null

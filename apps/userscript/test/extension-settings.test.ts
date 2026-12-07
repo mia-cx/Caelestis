@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { importStateModules } from './state-modules.js'
 
 const STATE_KEY = 'caelestis.state.v2'
@@ -93,6 +93,25 @@ describe('global settings in the extension', () => {
     })
   })
 
+  it('keep picking starts on only where the old drag pick worked, and then stays as set', async () => {
+    const loaded = async (store: Map<string, string>) =>
+      (await extensionContext(store)).state.loadState().simulatedInput
+    const parentOff = sharedStore({
+      simulatedInput: { 'drag-pick': true, 'middle-click-pick': true },
+    })
+    parentOff.set('caelestis.setting.simulatedInput.middle-click-pick', 'false')
+    const bothOn = sharedStore({ simulatedInput: { 'drag-pick': true } })
+    bothOn.set('caelestis.setting.simulatedInput.middle-click-pick', 'true')
+
+    expect(await loaded(parentOff)).toEqual({})
+    expect(await loaded(bothOn)).toEqual({ 'keep-picking': true })
+
+    ;(await extensionContext(parentOff)).state.storeSimulatedInput('keep-picking', true)
+    ;(await extensionContext(bothOn)).state.storeSimulatedInput('keep-picking', false)
+    expect(await loaded(parentOff)).toEqual({ 'keep-picking': true })
+    expect(await loaded(bothOn)).toEqual({})
+  })
+
   it('a tab save keeps a popup switch it has not heard about yet', async () => {
     const store = sharedStore({ shareTiles: true })
     const tab = await extensionContext(store)
@@ -105,5 +124,31 @@ describe('global settings in the extension', () => {
     const reloaded = (await extensionContext(store)).state.loadState()
     expect(reloaded.panelWidth).toBe(500)
     expect(reloaded.shareTiles).toBe(false)
+  })
+})
+
+describe("filling painters' viewports", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const onScreen = (hover: boolean) =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(hover: none)' && !hover,
+    }))
+
+  it('starts on where a pointer hovers and off on a touch screen', async () => {
+    onScreen(true)
+    expect((await extensionContext(new Map())).state.loadState().fillPresenceViewports).toBe(true)
+    onScreen(false)
+    expect((await extensionContext(new Map())).state.loadState().fillPresenceViewports).toBe(false)
+  })
+
+  it('keeps a touch screen painter turning the fill back on', async () => {
+    onScreen(false)
+    const store = new Map<string, string>()
+    ;(await extensionContext(store)).state.storeGlobalSetting('fillPresenceViewports', true)
+
+    expect((await extensionContext(store)).state.loadState().fillPresenceViewports).toBe(true)
   })
 })

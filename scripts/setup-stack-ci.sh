@@ -216,18 +216,21 @@ step "Continue to summary, create the token, and copy it."
 ask_secret CLOUDFLARE_TEST_API_TOKEN "Test API token:"
 [[ -n "$CLOUDFLARE_TEST_API_TOKEN" ]] || { say "A token is required."; exit 1; }
 write_env CLOUDFLARE_TEST_API_TOKEN "$CLOUDFLARE_TEST_API_TOKEN"
-# This secret belongs to the main-only test environment, not the repository-wide secret store.
-gh api --method PUT "repos/$GH_REPO/environments/stack-tests" --input - >/dev/null <<'JSON'
+# This secret belongs to the test environment, not the repository-wide secret store. Only main and
+# same-repository pull requests may enter it; fork and Dependabot runs never receive it. The bot's
+# release PR already waits for the maintainer to approve its workflow run.
+gh api --method PUT "repos/$GH_REPO/environments/stack-tests" --input - >/dev/null <<JSON
 {"wait_timer":0,"reviewers":[],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
 JSON
-if ! gh api "repos/$GH_REPO/environments/stack-tests/deployment-branch-policies" --jq '.branch_policies[].name' | grep -qx main; then
-  gh api --method POST "repos/$GH_REPO/environments/stack-tests/deployment-branch-policies" --input - >/dev/null <<'JSON'
-{"name":"main","type":"branch"}
-JSON
-fi
+policies="$(gh api "repos/$GH_REPO/environments/stack-tests/deployment-branch-policies" --jq '.branch_policies[].name')"
+for branch in main 'refs/pull/*/merge'; do
+  grep -qxF "$branch" <<<"$policies" && continue
+  gh api --method POST "repos/$GH_REPO/environments/stack-tests/deployment-branch-policies" \
+    -f name="$branch" -f type=branch >/dev/null
+done
 printf '%s' "$CLOUDFLARE_TEST_API_TOKEN" | gh secret set CLOUDFLARE_TEST_API_TOKEN --env stack-tests
 WRITTEN_SECRET+=("stack-tests/CLOUDFLARE_TEST_API_TOKEN")
-note "The test environment has no review or wait-time gate. Production credentials are separate."
+note "Each test-environment job waits for your approval. Production credentials are separate."
 
 stage "Docker Hub publishing"
 open_url "https://hub.docker.com/repositories/miacx"

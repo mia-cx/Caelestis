@@ -19,6 +19,7 @@ const settings = (): SettingsModel => ({
   sharePresence: true,
   showPresence: true,
   showPresenceViewports: true,
+  fillPresenceViewports: true,
   showPresenceClaims: true,
   showPresenceClaimsOnlyWhilePainting: false,
   debugLogging: false,
@@ -91,28 +92,25 @@ describe('settings panel intent boundary', () => {
       [...(toggle(label).closest('.row')?.querySelectorAll('.flags code') ?? [])].map(
         (code) => code.textContent ?? '',
       )
-    expect(flags('Picker reads templates')).toEqual(['UntrustedPalette'])
+    expect(flags('Keep picking while dragging')).toEqual(['UntrustedPalette', 'UntrustedPointer'])
     expect(flags('Paint past skipped pixels')).toEqual(['UntrustedPaintHold', 'UntrustedPointer'])
     expect(flags('Paint key commits drafts')).toEqual(['UntrustedPaintSubmit'])
-    // Dragging extends a middle-click pick, so it waits for that switch.
-    expect(toggle('Keep picking while dragging').disabled).toBe(true)
     // Hints name the keys as bound.
     const cycle = toggle('Cycle unfinished colours').closest('.row')
     expect([...(cycle?.querySelectorAll('kbd') ?? [])].map((kbd) => kbd.textContent)).toEqual([
       'A',
       'D',
     ])
-    expect(cycle?.textContent).toContain('A and D select the previous and next unfinished colour')
     // Shortcut rows stay plain key bindings, and the ones that do nothing without a switch are off.
     expect(target.querySelector('.shortcut-row input[role="switch"]')).toBeNull()
     const keyFor = (id: string): HTMLButtonElement =>
       target.querySelector(`[data-caelestis-shortcut="${id}"]`) as HTMLButtonElement
     expect(keyFor('cycle-colour-next').disabled).toBe(true)
     expect(keyFor('paint-action').disabled).toBe(false)
-    toggle('Middle-click picks template colours').click()
+    toggle('Keep picking while dragging').click()
     toggle('Cycle unfinished colours').click()
     expect(intents).toEqual([
-      { type: 'set-simulated-input', id: 'middle-click-pick', value: true },
+      { type: 'set-simulated-input', id: 'keep-picking', value: true },
       { type: 'set-simulated-input', id: 'cycle-colour', value: true },
     ])
   })
@@ -222,34 +220,60 @@ describe('settings panel intent boundary', () => {
         },
       }),
     )
-    expect(target.textContent).toContain('Userscript 0.15.0')
-    expect(target.textContent).toContain('0.9.0 · a1b2c3d4e5f6')
-    expect(target.textContent).toContain('Older than this userscript expects (0.9.0)')
+    expect(target.querySelector('.version-line')?.textContent).toContain('0.15.0')
+    const rows = [...target.querySelectorAll('.server')].map((row) => ({
+      version: row.querySelector('.server-version')?.textContent,
+      warning: row.querySelector('.warn')?.textContent ?? null,
+    }))
+    expect(rows).toEqual([
+      { version: '0.9.0 · a1b2c3d4e5f6', warning: null },
+      { version: '0.8.0', warning: expect.stringContaining('0.9.0') },
+    ])
+  })
 
-    const current = document.body.appendChild(document.createElement('div'))
+  it('mints read, report and admin tokens, and still lists a kept event-runner token', () => {
+    const target = document.body.appendChild(document.createElement('div'))
     mounted.push(
       mount(SettingsPanel, {
-        target: current,
+        target,
         props: {
           model: {
             ...settings(),
             servers: [
               {
-                url: 'https://fresh.example.org',
-                name: 'Fresh',
+                url: 'https://event.example.org',
+                name: 'Event',
                 status: 'connected',
-                expanded: false,
+                expanded: true,
                 tokenSaved: true,
-                isAdmin: false,
-                version: '0.9.0',
+                isAdmin: true,
+                accessTokens: {
+                  status: 'ready',
+                  tokens: [
+                    {
+                      tokenHash: 'a'.repeat(64),
+                      label: 'Organiser',
+                      scope: 'event_runner',
+                      createdAt: 0,
+                      bootstrap: false,
+                    },
+                  ],
+                  hasMore: false,
+                  created: 0,
+                },
               },
             ],
           },
         },
       }),
     )
-    expect(current.textContent).not.toContain('Older than this userscript expects')
-    expect(current.textContent).toContain('0.9.0')
+    const picker = target.querySelector<HTMLSelectElement>('select[aria-label="New token scope"]')
+    expect([...(picker?.options ?? [])].map(({ value }) => value)).toEqual([
+      'read',
+      'report',
+      'admin',
+    ])
+    expect(target.querySelector('.access-token')?.textContent).toContain('event runner')
   })
 
   it('offers import and send only while the other build is installed', () => {

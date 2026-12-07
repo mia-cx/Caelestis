@@ -127,7 +127,7 @@ export const backfillState = (
   )
 
 const canvas = await readFile(
-  new URL('../../../../scripts/stack-tests/canvas.png', import.meta.url),
+  join(import.meta.dirname, '../../../../scripts/stack-tests/canvas.png'),
 )
 
 /**

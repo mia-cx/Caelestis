@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import { API_VERSION_PATH } from '@caelestis/shared'
@@ -17,6 +18,48 @@ import {
 const deploymentVersion = /^[0-9a-f]{40}$/i.test(process.env.CAELESTIS_BUILD_ID ?? '')
   ? (process.env.CAELESTIS_BUILD_ID ?? '').slice(0, 12)
   : 'development'
+
+/**
+ * The path the dashboard serves under. The official dashboard builds with `/frontend`
+ * (`DASHBOARD_URL`), below the product site on caelest.is. Self-hosted builds leave it unset and
+ * serve at `/`.
+ */
+const basePath = process.env.CAELESTIS_BASE_PATH ?? ''
+const isBasePath = (value: string): value is '' | `/${string}` =>
+  value === '' || (value.startsWith('/') && !value.endsWith('/'))
+if (!isBasePath(basePath)) {
+  throw new Error('CAELESTIS_BASE_PATH must start with / and not end with one, like /frontend')
+}
+
+function cloudflareAdapter() {
+  const cloudflare = adapter()
+  return {
+    ...cloudflare,
+    async adapt(builder: Parameters<typeof cloudflare.adapt>[0]) {
+      await cloudflare.adapt(builder)
+      const entry = join(builder.getBuildDirectory('cloudflare'), '_worker.js')
+      // SvelteKit answers 404 outside its base path before any hook runs, so the former host's
+      // handoff goes in front of it.
+      renameSync(entry, join(builder.getBuildDirectory('cloudflare-tmp'), 'adapter-worker.js'))
+      writeFileSync(
+        entry,
+        `import worker from '../cloudflare-tmp/adapter-worker.js'
+import { FORMER_DASHBOARD_ORIGIN } from '../../src/lib/deployment.ts'
+import { leaveFormerHost } from '../../src/lib/server/dashboard-move.ts'
+
+export default {
+  ...worker,
+  fetch(request, ...args) {
+    const url = new URL(request.url)
+    if (url.origin === FORMER_DASHBOARD_ORIGIN) return leaveFormerHost(request, url)
+    return worker.fetch(request, ...args)
+  },
+}
+`,
+      )
+    },
+  }
+}
 
 export default defineConfig(({ command }) => {
   const node = process.env.CAELESTIS_TARGET === 'node'
@@ -45,6 +88,7 @@ export default defineConfig(({ command }) => {
     },
     define: {
       __CAELESTIS_FRONTEND_VERSION__: JSON.stringify(deploymentVersion),
+      __CAELESTIS_BASE_PATH__: JSON.stringify(basePath),
     },
     resolve: {
       // Node builds and tests run outside workerd, so they get a stub with no bindings.
@@ -68,7 +112,9 @@ export default defineConfig(({ command }) => {
             filename.split(/[/\\]/).includes('node_modules') ? undefined : true,
         },
 
-        adapter: node ? nodeAdapter({ out: 'build' }) : adapter(),
+        adapter: node ? nodeAdapter({ out: 'build' }) : cloudflareAdapter(),
+        // Absolute paths, so server code can build share URLs from `resolve()`.
+        paths: { base: basePath, relative: false },
         // The former dashboard host posts saved browser state to /moved (see dashboard-move.ts).
         csrf: { trustedOrigins: [FORMER_DASHBOARD_ORIGIN] },
       }),

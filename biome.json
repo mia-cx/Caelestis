@@ -22,6 +22,8 @@
       "!**/.svelte-check",
       "!**/*.svelte",
       "!apps/frontend/src/app.css",
+      "!apps/web/src/app.css",
+      "!apps/web/static",
       "!deploy/helm/*/templates"
     ]
   },
@@ -56,6 +58,10 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["apps/docs/vault/images/install/banner-firefox-add-ons.svg"],
+      "linter": { "rules": { "a11y": { "noSvgWithoutTitle": "off" } } }
+    },
     {
       "includes": [
         "scripts/stack-tests/**",

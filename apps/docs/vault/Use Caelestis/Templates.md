@@ -2,12 +2,12 @@
 title: Templates
 ---
 
-Import artwork, organise it into folders, or export a copy from the template panel.
+Import artwork, organise it into folders, or export a copy from the template panel. New to templates, or coming from Wplace's own overlays? Start with [Wplace templates, built in and with Caelestis](https://caelest.is/templates/).
 
 ## Import artwork
 
 1. Open the menu for **Local** or a folder and choose **Import template**. You can also use **Import a template** below the list.
-2. Choose a file. A Blue Marble JSON export or a native `.wplace` file carries its world-map position. An image opens in the [template studio](Template-studio), where you set its position and colours.
+2. Choose a file. A Blue Marble JSON export, from any Blue Marble version, or a native `.wplace` file carries its world-map position. An image opens in the [template studio](Template-studio), where you set its position and colours. A PNG saved by Blue Marble's **Download all templates** keeps its file name, such as `1231-47-183-593_My-Template.png`, and opens at that position, named after the rest of the file name.
 3. For a server destination, connect as an administrator and show the destination folder before importing.
 
 ![The import control beside Local.](images/getting-started/import-template.png)

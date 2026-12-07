@@ -11,10 +11,9 @@ Run your own Caelestis server to share templates and progress with a group. The 
 | --- | --- | --- |
 | Docker, default | SQLite and files in Docker volumes | [Run with Docker](Run-with-Docker) |
 | Docker with PostgreSQL | PostgreSQL container and filesystem objects | [PostgreSQL](Docker-Compose-with-PostgreSQL) |
-| Docker with MariaDB | MariaDB 11.8 container and filesystem objects | [MariaDB](Docker-Compose-with-MariaDB) |
 | Docker with an existing CNPG database | External PostgreSQL primary and filesystem or S3 objects | [CNPG](Docker-Compose-with-CNPG) |
 | Docker with S3 | Any supported database, with RustFS or an external bucket | [S3 storage](S3-object-storage) |
-| Kubernetes | Helm chart with your database and storage | [Kubernetes with Helm](Kubernetes-with-Helm) |
+| Kubernetes | Helm chart with PostgreSQL, such as CNPG, and S3 | [Kubernetes with Helm](Kubernetes-with-Helm) |
 | Cloudflare | Workers, D1, R2, and Durable Objects | [Deploy on Cloudflare](Deploy-on-Cloudflare) |
 
 For a first local installation, start with Docker's default stack. You can choose another database or object store before creating data.
@@ -23,7 +22,7 @@ Changing a storage setting does not move existing data to another provider.
 
 ## What you need
 
-For Docker, you need Docker Compose and disk space for the database, template images, and retained tile history. The supplied stack builds the backend and frontend from the checkout.
+For Docker, you need Docker Compose and disk space for the database, template images, and retained tile history. The supplied stack runs the published backend and frontend images.
 
 For remote access, you also need an HTTPS address. Put a reverse proxy in front of the frontend, enable WebSocket forwarding, and set `ORIGIN` to its public URL.
 

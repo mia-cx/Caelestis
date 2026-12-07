@@ -9,11 +9,11 @@ const [backend, frontend, database, storage] = process.argv.slice(2)
 if (
   !backend ||
   !frontend ||
-  !['sqlite', 'postgres', 'mariadb'].includes(database) ||
+  !['sqlite', 'postgres'].includes(database) ||
   !['filesystem', 's3'].includes(storage)
 )
   throw new Error(
-    'Usage: node scripts/test-portable-compose.mjs BACKEND_IMAGE FRONTEND_IMAGE sqlite|postgres|mariadb filesystem|s3',
+    'Usage: node scripts/test-portable-compose.mjs BACKEND_IMAGE FRONTEND_IMAGE sqlite|postgres filesystem|s3',
   )
 const project = `caelestis-stack-${process.pid}-${database}-${storage}`
 const files = ['-f', 'compose.yaml']
@@ -24,7 +24,6 @@ const env = {
   ADMIN_TOKEN: 'compose-admin-test',
   CAELESTIS_READ_TOKEN: 'compose-read-test',
   POSTGRES_PASSWORD: 'compose-postgres-test',
-  MARIADB_PASSWORD: 'compose-maria-test',
   MINIO_ROOT_PASSWORD: 'compose-minio-test-password',
   CAELESTIS_ENV_FILE: '.env.example',
   CAELESTIS_BACKEND_IMAGE: backend,
@@ -198,11 +197,7 @@ try {
       { encoding: 'utf8' },
     ),
   )
-  assert.ok(
-    !variables.some((value) =>
-      /^(ADMIN_TOKEN|PGPASSWORD|MARIADB_PASSWORD|DATABASE_URL)=/.test(value),
-    ),
-  )
+  assert.ok(!variables.some((value) => /^(ADMIN_TOKEN|PGPASSWORD|DATABASE_URL)=/.test(value)))
   const rivalName = `${project}-rival`
   try {
     const rival = spawnSync(

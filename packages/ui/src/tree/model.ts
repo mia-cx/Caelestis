@@ -1,4 +1,5 @@
 import type { AlarmKind, ColourProgress, Progress } from '@caelestis/shared'
+import type { ContextMenuItem, ContextMenuModel } from '../foundations/context-menu.js'
 import type { IconName } from '../foundations/icons.svelte.js'
 
 export type TreeIcon = Extract<
@@ -144,27 +145,14 @@ export interface TemplateTreeModel {
   readonly operation?: TreeOperationModel
 }
 
-export interface TreeContextMenuItemModel {
-  readonly id: string
-  readonly label: string
+export interface TreeContextMenuItemModel extends ContextMenuItem {
   readonly icon: TreeIcon
-  /** Consecutive items sharing a group sit together; a hairline separates one group from the next. */
-  readonly group?: string
-  readonly danger?: boolean
   readonly returnToCanvas?: boolean
-  /** Present on a `menuitemcheckbox` row, carrying the state the action toggles. */
-  readonly checked?: boolean
-  /** A submenu the row opens on hover, tap, Enter, or ArrowRight instead of running an action. */
-  readonly children?: readonly TreeContextMenuItemModel[]
 }
 
-export interface TreeContextMenuModel {
-  readonly id: string
+export interface TreeContextMenuModel extends ContextMenuModel<TreeContextMenuItemModel> {
   /** The row whose actions this menu presents. */
   readonly rowKey: string
-  readonly x: number
-  readonly y: number
-  readonly items: readonly TreeContextMenuItemModel[]
 }
 
 export interface TreeOperationOptionModel {
@@ -173,6 +161,7 @@ export interface TreeOperationOptionModel {
 }
 
 export interface TreeOperationModel {
+  readonly progressDates?: { readonly start: string; readonly end: string }
   readonly id: string
   readonly label: string
   readonly options?: readonly TreeOperationOptionModel[]
@@ -218,6 +207,7 @@ export type TemplateTreeIntent =
       readonly type: 'tree-operation-confirm'
       readonly operationId: string
       readonly value: string
+      readonly progressDates?: { readonly start: string; readonly end: string }
     }
   | { readonly type: 'tree-operation-cancel'; readonly operationId: string }
   | {

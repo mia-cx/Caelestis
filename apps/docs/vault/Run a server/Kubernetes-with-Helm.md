@@ -2,7 +2,7 @@
 title: Kubernetes with Helm
 ---
 
-Deploy the backend and frontend in one Pod. The chart creates a Service and can also create an Ingress and a persistent volume claim. Use the default volume for SQLite and artwork, or supply your database and bucket.
+Deploy the backend and frontend in one Pod. The chart creates a Service and can also create an Ingress. Supply a PostgreSQL database, such as a CNPG cluster, and an S3-compatible bucket.
 
 ## Get the chart
 
@@ -16,23 +16,15 @@ kubectl create namespace caelestis
 
 Skip namespace creation if it already exists. Keep Secrets and the Helm release in the same namespace.
 
-## Choose storage
+## Start from the example
 
-| Setup | Starting configuration |
-| --- | --- |
-| SQLite and filesystem | [Default values](https://github.com/mia-cx/Caelestis/blob/main/deploy/helm/caelestis/values.yaml), with persistence enabled |
-| CNPG and S3 | [CNPG example](https://github.com/mia-cx/Caelestis/blob/main/deploy/helm/cnpg-s3.example.yaml) |
-| MariaDB and S3 | [MariaDB example](https://github.com/mia-cx/Caelestis/blob/main/deploy/helm/mariadb-s3.example.yaml) |
-
-Copy the appropriate file to `my-values.yaml`. Replace its example hostnames, bucket, Secret names, and public origin.
-
-For SQLite and filesystem storage, copy the default values.
+Copy the [CNPG and S3 example](https://github.com/mia-cx/Caelestis/blob/main/deploy/helm/cnpg-s3.example.yaml) to `my-values.yaml`. Replace its example hostnames, bucket, Secret names, and public origin.
 
 ~~~sh
-cp deploy/helm/caelestis/values.yaml my-values.yaml
+cp deploy/helm/cnpg-s3.example.yaml my-values.yaml
 ~~~
 
-For CNPG, use the writable-primary service. For SQLite, use local or block-backed storage with POSIX locks.
+For CNPG, use the writable-primary service. Any other PostgreSQL works the same way: point `database.host` at its writable primary.
 
 ## Create the Secrets
 
@@ -41,15 +33,15 @@ Create the Secrets in the Caelestis namespace with your usual secret manager.
 | Secret referenced by | Keys |
 | --- | --- |
 | `server.existingSecret` | `ADMIN_TOKEN`, `CAELESTIS_READ_TOKEN`, with different private values |
-| `database.existingSecret` | `username`, `password`, `dbname`, unless you changed `database.secretKeys` |
+| `database.existingSecret` | `username`, `password`, `dbname`, unless you changed `database.secretKeys`; CNPG's `-app` Secret has these keys |
 | `database.tls.existingSecret` | `ca.crt`, unless you changed `database.tls.caKey` |
 | `storage.s3.existingSecret` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optionally `AWS_SESSION_TOKEN` |
 
-Database and S3 Secrets apply only to those storage choices. The database user needs permission to create and migrate application tables.
+The database user needs permission to create and migrate application tables.
 
 Keep secret values out of the values file.
 
-For the default stack, create the server Secret from a private file.
+Create the server Secret from a private file.
 
 ~~~sh
 umask 077
@@ -67,14 +59,11 @@ Store that file securely and exclude it from Git. It contains the administrator 
 | `server.name` | Your server's display name |
 | `server.season` | The Wplace canvas season |
 | `server.origin` | Public dashboard origin, such as `https://caelestis.example.com` |
-| `database.adapter` | `sqlite`, `postgres`, or `mariadb` |
-| `database.host` | The writable database primary, for PostgreSQL or MariaDB |
+| `database.host` | The writable PostgreSQL primary |
 | `database.tls.mode` | `verify-full` for a remote database |
-| `storage.adapter` | `filesystem` or `s3` |
-| `persistence.enabled` | `true` for SQLite or filesystem objects |
+| `storage.s3` | Your bucket, endpoint, region, and credentials Secret |
 | `ingress` | Your ingress class, hostname, and existing TLS Secret |
-
-For PostgreSQL or MariaDB with S3, you can disable the application PVC.
+| `server.clientIpHeader` | `x-forwarded-for` behind Traefik or nginx, so [linked accounts](Event-servers#find-linked-accounts) can compare networks |
 
 ## Install from a checkout
 

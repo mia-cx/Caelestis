@@ -1,7 +1,27 @@
 import type { ServerAsset } from './server-branding.js'
 import type { TemplateTag } from './tags.js'
 import type { TemplateSurface } from './template-surface.js'
-import type { Millis } from './time.js'
+import { type Millis, type Seconds, seconds } from './time.js'
+
+export interface ProgressWindow {
+  readonly start: Seconds | null
+  /** Exclusive end; the userscript stores midnight after the selected end date. */
+  readonly end: Seconds | null
+}
+
+export const parseProgressWindow = (value: unknown): ProgressWindow | null => {
+  if (value === null || typeof value !== 'object' || !('start' in value) || !('end' in value))
+    return null
+  const bound = (input: unknown): input is number | null =>
+    input === null ||
+    (typeof input === 'number' &&
+      Number.isSafeInteger(input) &&
+      input >= 0 &&
+      input < 4_102_444_800)
+  const { start, end } = value
+  if (!bound(start) || !bound(end) || (start !== null && end !== null && start >= end)) return null
+  return { start: start === null ? null : seconds(start), end: end === null ? null : seconds(end) }
+}
 
 /** Canonical chunk-grid coordinate. World keys are non-negative; centred surfaces may be signed. */
 export type SurfaceChunkKey = `${number}/${number}`
@@ -44,6 +64,20 @@ export interface ServerInfo {
   readonly liveTileOffers?: 1
   /** Present when `/telemetry/presence` accepts the live painter presence protocol. */
   readonly presence?: 1
+  /**
+   * Present on an event server (`EVENT_SERVER=true`), whose presence rooms run capture runs for
+   * Wplace's territory event; see `isEventServer`.
+   */
+  readonly capture?: 1
+  /**
+   * On an event server, the most painters a capture lobby plans for. Missing on a server before
+   * backend 1.9, which plans for 16.
+   */
+  readonly capturePainters?: number
+  /** On an event server, present when a host can open a private lobby (`CaptureRun.code`). */
+  readonly capturePrivate?: 1
+  /** Present when an administrator can ban a painter from the whole server, not only the room. */
+  readonly presenceServerBans?: 1
   /** Accepts bounded paint-part transfers on live protocol v2. */
   readonly livePaintParts?: 1
   /** Canonical `https://discord.gg/<code>` the public home page offers as a join action. */
@@ -67,6 +101,7 @@ export interface ServerInfo {
  * any depth is one prefix query. Templates may also sit directly under the server root.
  */
 export interface Node {
+  readonly progressWindow?: ProgressWindow
   readonly tags?: readonly TemplateTag[]
   readonly id: string
   readonly parentId: string | null
@@ -78,6 +113,7 @@ export interface Node {
 }
 
 export interface Template {
+  readonly progressWindow?: ProgressWindow
   /** Authoritative labels; absent on servers predating tags. */
   readonly tags?: readonly TemplateTag[]
   readonly id: string
@@ -152,3 +188,10 @@ export const templatesInFolderSubtree = <T extends { readonly nodeId: string | n
   }
   return templates.filter((template) => template.nodeId !== null && within.has(template.nodeId))
 }
+
+/**
+ * Whether a server is an event server: it runs capture runs, shares presence within each event
+ * team only, and takes no claims.
+ */
+export const isEventServer = (info: Pick<ServerInfo, 'capture'> | null | undefined): boolean =>
+  info?.capture === 1

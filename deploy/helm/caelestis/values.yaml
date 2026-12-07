@@ -20,10 +20,14 @@ server:
   description: ''
   season: 0
   openAccess: false
+  # Serve Wplace event tools, such as capture runs for Territory Weekend.
+  eventServer: false
+  # Header the ingress sets to the client's IP, such as x-forwarded-for, for linked accounts.
+  clientIpHeader: ''
   basePath: /backend
   existingSecret: caelestis-server
+# PostgreSQL holds the server's state; use the writable primary service, such as CNPG's `-rw`.
 database:
-  adapter: sqlite
   host: ''
   port: 5432
   existingSecret: ''
@@ -35,20 +39,14 @@ database:
     mode: verify-full
     existingSecret: ''
     caKey: ca.crt
+# S3-compatible object storage holds artwork and archives.
 storage:
-  adapter: filesystem
   s3:
     bucket: ''
     endpoint: ''
     region: us-east-1
     forcePathStyle: false
     existingSecret: ''
-persistence:
-  enabled: true
-  existingClaim: ''
-  storageClass: ''
-  size: 10Gi
-  accessModes: [ReadWriteOnce]
 migration:
   enabled: false
 service:

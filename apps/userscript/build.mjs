@@ -9,6 +9,7 @@ import {
   WPLACE_MATCH,
 } from './build-config.mjs'
 import { ditherettePlugin, ditheretteResources } from './ditherette-plugin.mjs'
+import { workerPlugin } from './worker-plugin.mjs'
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 const backendPkg = JSON.parse(
@@ -100,7 +101,10 @@ const options = {
   format: 'iife',
   target: 'es2022',
   loader: { '.woff2': 'dataurl', '.png': 'dataurl' },
-  plugins: [ditherettePlugin({ minify: !development, wasm: development ? 'inline' : 'resource' })],
+  plugins: [
+    ditherettePlugin({ minify: !development, wasm: development ? 'inline' : 'resource' }),
+    workerPlugin({ minify: !development }),
+  ],
   define: {
     __CAELESTIS_USERSCRIPT_VERSION__: JSON.stringify(pkg.version),
     __CAELESTIS_EXPECTED_BACKEND_VERSION__: JSON.stringify(backendPkg.version),
@@ -136,9 +140,12 @@ const manifest = {
   manifest_version: 3,
   name: 'Caelestis',
   version: pkg.version,
-  /** The store summary on Chrome, Edge, and AMO; keep it in step with store/listing.md. */
+  /**
+   * The store summary on Chrome, Edge, and AMO; keep it in step with store/listing.md. Safari's App
+   * Store upload rejects more than 112 characters.
+   */
   description:
-    'Template overlay for Wplace. Place your pixel art on the map, find the pixels left to paint, and paint with your alliance.',
+    "Template overlay for Wplace. Place your pixel art on the map, find what's left to paint, and paint together.",
   homepage_url: REPOSITORY_URL,
   minimum_chrome_version: '111',
   browser_specific_settings: {
@@ -155,6 +162,8 @@ const manifest = {
       },
     },
     gecko_android: { strict_min_version: '142.0' },
+    // Safari 18 is the first to run the page-world content script below.
+    safari: { strict_min_version: '18.0' },
   },
   icons,
   permissions: ['storage'],
@@ -174,7 +183,10 @@ const manifest = {
   ],
 }
 
-const extensionPlugins = [ditherettePlugin({ minify: !development, wasm: 'inline' })]
+const extensionPlugins = [
+  ditherettePlugin({ minify: !development, wasm: 'inline' }),
+  workerPlugin({ minify: !development }),
+]
 
 const extensionOptions = [
   {

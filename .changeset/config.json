@@ -1,5 +1,6 @@
 {
   "changelog": "@changesets/cli/changelog",
+  "format": false,
   "commit": false,
   "fixed": [],
   "linked": [],
@@ -12,6 +13,7 @@
     "@caelestis/social",
     "@caelestis/storage",
     "@caelestis/ui",
+    "@caelestis/web",
     "@caelestis/wire-schema"
   ],
   "privatePackages": {

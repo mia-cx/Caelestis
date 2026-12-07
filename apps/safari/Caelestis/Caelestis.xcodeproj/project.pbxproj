@@ -1,0 +1,929 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 110;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0D1D883030C0B80600B48623 /* CaelestisApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1D882030C0B80600B48623 /* CaelestisApp.swift */; };
+		0D1D883130C0B80600B48623 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1D882130C0B80600B48623 /* SetupView.swift */; };
+		0D1D883230C0B80600B48623 /* GuidePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1D882230C0B80600B48623 /* GuidePlayer.swift */; };
+		0D1D883330C0B80600B48623 /* Style.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1D882330C0B80600B48623 /* Style.swift */; };
+		0D1D883430C0B80600B48623 /* FalseType.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D882430C0B80600B48623 /* FalseType.ttf */; };
+		0D1D883530C0B80600B48623 /* FalseType-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D882530C0B80600B48623 /* FalseType-OFL.txt */; };
+		0D1D883630C0B80600B48623 /* enable-guide.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D882630C0B80600B48623 /* enable-guide.mp4 */; };
+		0D1D87CE30C0B80600B48623 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1D87CD30C0B80600B48623 /* AppDelegate.swift */; };
+		0D1D87D130C0B80600B48623 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D87CF30C0B80600B48623 /* Main.storyboard */; };
+		0D1D87D830C0B80600B48623 /* Caelestis Extension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0D1D87D730C0B80600B48623 /* Caelestis Extension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		0D1D87E230C0B80600B48623 /* Caelestis Extension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0D1D87E130C0B80600B48623 /* Caelestis Extension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		0D1D87E830C0B80600B48623 /* Main.html in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D87AC30C0B80500B48623 /* Main.html */; };
+		0D1D87EA30C0B80600B48623 /* Icon.png in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D87AE30C0B80500B48623 /* Icon.png */; };
+		0D1D87EC30C0B80600B48623 /* Style.css in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D87AF30C0B80500B48623 /* Style.css */; };
+		0D1D87EE30C0B80600B48623 /* Script.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D87B030C0B80500B48623 /* Script.js */; };
+		0D1D87F030C0B80600B48623 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1D87B130C0B80500B48623 /* ViewController.swift */; };
+		0D1D87F130C0B80600B48623 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D87B230C0B80600B48623 /* Assets.xcassets */; };
+		0D1D87F230C0B80600B48623 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D87B230C0B80600B48623 /* Assets.xcassets */; };
+		0D1D87F330C0B80600B48623 /* SafariWebExtensionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1D87B430C0B80600B48623 /* SafariWebExtensionHandler.swift */; };
+		0D1D87F430C0B80600B48623 /* SafariWebExtensionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1D87B430C0B80600B48623 /* SafariWebExtensionHandler.swift */; };
+		0D1D880C30C0B80600B48623 /* popup.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880630C0B80600B48623 /* popup.js */; };
+		0D1D880D30C0B80600B48623 /* bridge.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880730C0B80600B48623 /* bridge.js */; };
+		0D1D880E30C0B80600B48623 /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880830C0B80600B48623 /* popup.html */; };
+		0D1D880F30C0B80600B48623 /* icons in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880930C0B80600B48623 /* icons */; };
+		0D1D881030C0B80600B48623 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880A30C0B80600B48623 /* manifest.json */; };
+		0D1D881130C0B80600B48623 /* caelestis.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880B30C0B80600B48623 /* caelestis.js */; };
+		0D1D881230C0B80600B48623 /* popup.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880630C0B80600B48623 /* popup.js */; };
+		0D1D881330C0B80600B48623 /* bridge.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880730C0B80600B48623 /* bridge.js */; };
+		0D1D881430C0B80600B48623 /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880830C0B80600B48623 /* popup.html */; };
+		0D1D881530C0B80600B48623 /* icons in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880930C0B80600B48623 /* icons */; };
+		0D1D881630C0B80600B48623 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880A30C0B80600B48623 /* manifest.json */; };
+		0D1D881730C0B80600B48623 /* caelestis.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880B30C0B80600B48623 /* caelestis.js */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		0D1D87D930C0B80600B48623 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0D1D87A630C0B80500B48623 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0D1D87D630C0B80600B48623;
+			remoteInfo = "Caelestis Extension (iOS)";
+		};
+		0D1D87E330C0B80600B48623 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0D1D87A630C0B80500B48623 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0D1D87E030C0B80600B48623;
+			remoteInfo = "Caelestis Extension (macOS)";
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		0D1D87FA30C0B80600B48623 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstPath = "";
+			dstSubfolder = PlugIns;
+			files = (
+				0D1D87D830C0B80600B48623 /* Caelestis Extension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+		};
+		0D1D880130C0B80600B48623 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstPath = "";
+			dstSubfolder = PlugIns;
+			files = (
+				0D1D87E230C0B80600B48623 /* Caelestis Extension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0D1D87AD30C0B80500B48623 /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = Base; path = Base.lproj/Main.html; sourceTree = "<group>"; };
+		0D1D87AE30C0B80500B48623 /* Icon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = Icon.png; sourceTree = "<group>"; };
+		0D1D87AF30C0B80500B48623 /* Style.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = Style.css; sourceTree = "<group>"; };
+		0D1D87B030C0B80500B48623 /* Script.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = Script.js; sourceTree = "<group>"; };
+		0D1D87B130C0B80500B48623 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
+		0D1D87B230C0B80600B48623 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		0D1D87B430C0B80600B48623 /* SafariWebExtensionHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariWebExtensionHandler.swift; sourceTree = "<group>"; };
+		0D1D87B930C0B80600B48623 /* Caelestis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Caelestis.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0D1D882030C0B80600B48623 /* CaelestisApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaelestisApp.swift; sourceTree = "<group>"; };
+		0D1D882130C0B80600B48623 /* SetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
+		0D1D882230C0B80600B48623 /* GuidePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuidePlayer.swift; sourceTree = "<group>"; };
+		0D1D882330C0B80600B48623 /* Style.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Style.swift; sourceTree = "<group>"; };
+		0D1D882430C0B80600B48623 /* FalseType.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = FalseType.ttf; sourceTree = "<group>"; };
+		0D1D882530C0B80600B48623 /* FalseType-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "FalseType-OFL.txt"; sourceTree = "<group>"; };
+		0D1D882630C0B80600B48623 /* enable-guide.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "enable-guide.mp4"; sourceTree = "<group>"; };
+		0D1D87C630C0B80600B48623 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		0D1D87CB30C0B80600B48623 /* Caelestis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Caelestis.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0D1D87CD30C0B80600B48623 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		0D1D87D030C0B80600B48623 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
+		0D1D87D230C0B80600B48623 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		0D1D87D730C0B80600B48623 /* Caelestis Extension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "Caelestis Extension.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		0D1D87DC30C0B80600B48623 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		0D1D87E130C0B80600B48623 /* Caelestis Extension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "Caelestis Extension.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		0D1D87E630C0B80600B48623 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		0D1D880630C0B80600B48623 /* popup.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = popup.js; path = ../../../userscript/dist/extension/popup.js; sourceTree = "<group>"; };
+		0D1D880730C0B80600B48623 /* bridge.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = bridge.js; path = ../../../userscript/dist/extension/bridge.js; sourceTree = "<group>"; };
+		0D1D880830C0B80600B48623 /* popup.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = popup.html; path = ../../../userscript/dist/extension/popup.html; sourceTree = "<group>"; };
+		0D1D880930C0B80600B48623 /* icons */ = {isa = PBXFileReference; lastKnownFileType = folder; name = icons; path = ../../../userscript/dist/extension/icons; sourceTree = "<group>"; };
+		0D1D880A30C0B80600B48623 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = ../../../userscript/dist/extension/manifest.json; sourceTree = "<group>"; };
+		0D1D880B30C0B80600B48623 /* caelestis.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = caelestis.js; path = ../../../userscript/dist/extension/caelestis.js; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		0D1D87B630C0B80600B48623 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
+		0D1D87C830C0B80600B48623 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
+		0D1D87D430C0B80600B48623 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
+		0D1D87DE30C0B80600B48623 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0D1D87A530C0B80500B48623 = {
+			isa = PBXGroup;
+			children = (
+				0D1D87AA30C0B80500B48623 /* Shared (App) */,
+				0D1D87B330C0B80600B48623 /* Shared (Extension) */,
+				0D1D87BB30C0B80600B48623 /* iOS (App) */,
+				0D1D87CC30C0B80600B48623 /* macOS (App) */,
+				0D1D87DB30C0B80600B48623 /* iOS (Extension) */,
+				0D1D87E530C0B80600B48623 /* macOS (Extension) */,
+				0D1D87BA30C0B80600B48623 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		0D1D87AA30C0B80500B48623 /* Shared (App) */ = {
+			isa = PBXGroup;
+			children = (
+				0D1D87B130C0B80500B48623 /* ViewController.swift */,
+				0D1D87B230C0B80600B48623 /* Assets.xcassets */,
+				0D1D87AB30C0B80500B48623 /* Resources */,
+			);
+			path = "Shared (App)";
+			sourceTree = "<group>";
+		};
+		0D1D87AB30C0B80500B48623 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				0D1D87AC30C0B80500B48623 /* Main.html */,
+				0D1D87AE30C0B80500B48623 /* Icon.png */,
+				0D1D87AF30C0B80500B48623 /* Style.css */,
+				0D1D87B030C0B80500B48623 /* Script.js */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		0D1D87B330C0B80600B48623 /* Shared (Extension) */ = {
+			isa = PBXGroup;
+			children = (
+				0D1D880530C0B80600B48623 /* Resources */,
+				0D1D87B430C0B80600B48623 /* SafariWebExtensionHandler.swift */,
+			);
+			path = "Shared (Extension)";
+			sourceTree = "<group>";
+		};
+		0D1D87BA30C0B80600B48623 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				0D1D87B930C0B80600B48623 /* Caelestis.app */,
+				0D1D87CB30C0B80600B48623 /* Caelestis.app */,
+				0D1D87D730C0B80600B48623 /* Caelestis Extension.appex */,
+				0D1D87E130C0B80600B48623 /* Caelestis Extension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		0D1D87BB30C0B80600B48623 /* iOS (App) */ = {
+			isa = PBXGroup;
+			children = (
+				0D1D882030C0B80600B48623 /* CaelestisApp.swift */,
+				0D1D882130C0B80600B48623 /* SetupView.swift */,
+				0D1D882230C0B80600B48623 /* GuidePlayer.swift */,
+				0D1D882330C0B80600B48623 /* Style.swift */,
+				0D1D882630C0B80600B48623 /* enable-guide.mp4 */,
+				0D1D882430C0B80600B48623 /* FalseType.ttf */,
+				0D1D882530C0B80600B48623 /* FalseType-OFL.txt */,
+				0D1D87C630C0B80600B48623 /* Info.plist */,
+			);
+			path = "iOS (App)";
+			sourceTree = "<group>";
+		};
+		0D1D87CC30C0B80600B48623 /* macOS (App) */ = {
+			isa = PBXGroup;
+			children = (
+				0D1D87CD30C0B80600B48623 /* AppDelegate.swift */,
+				0D1D87CF30C0B80600B48623 /* Main.storyboard */,
+				0D1D87D230C0B80600B48623 /* Info.plist */,
+			);
+			path = "macOS (App)";
+			sourceTree = "<group>";
+		};
+		0D1D87DB30C0B80600B48623 /* iOS (Extension) */ = {
+			isa = PBXGroup;
+			children = (
+				0D1D87DC30C0B80600B48623 /* Info.plist */,
+			);
+			path = "iOS (Extension)";
+			sourceTree = "<group>";
+		};
+		0D1D87E530C0B80600B48623 /* macOS (Extension) */ = {
+			isa = PBXGroup;
+			children = (
+				0D1D87E630C0B80600B48623 /* Info.plist */,
+			);
+			path = "macOS (Extension)";
+			sourceTree = "<group>";
+		};
+		0D1D880530C0B80600B48623 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				0D1D880630C0B80600B48623 /* popup.js */,
+				0D1D880730C0B80600B48623 /* bridge.js */,
+				0D1D880830C0B80600B48623 /* popup.html */,
+				0D1D880930C0B80600B48623 /* icons */,
+				0D1D880A30C0B80600B48623 /* manifest.json */,
+				0D1D880B30C0B80600B48623 /* caelestis.js */,
+			);
+			name = Resources;
+			path = "Shared (Extension)";
+			sourceTree = SOURCE_ROOT;
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0D1D87B830C0B80600B48623 /* Caelestis (iOS) */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0D1D87FB30C0B80600B48623 /* Build configuration list for PBXNativeTarget "Caelestis (iOS)" */;
+			buildPhases = (
+				0D1D87B530C0B80600B48623 /* Sources */,
+				0D1D87B630C0B80600B48623 /* Frameworks */,
+				0D1D87B730C0B80600B48623 /* Resources */,
+				0D1D87FA30C0B80600B48623 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0D1D87DA30C0B80600B48623 /* PBXTargetDependency */,
+			);
+			name = "Caelestis (iOS)";
+			productName = "Caelestis (iOS)";
+			productReference = 0D1D87B930C0B80600B48623 /* Caelestis.app */;
+			productType = "com.apple.product-type.application";
+		};
+		0D1D87CA30C0B80600B48623 /* Caelestis (macOS) */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0D1D880230C0B80600B48623 /* Build configuration list for PBXNativeTarget "Caelestis (macOS)" */;
+			buildPhases = (
+				0D1D87C730C0B80600B48623 /* Sources */,
+				0D1D87C830C0B80600B48623 /* Frameworks */,
+				0D1D87C930C0B80600B48623 /* Resources */,
+				0D1D880130C0B80600B48623 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0D1D87E430C0B80600B48623 /* PBXTargetDependency */,
+			);
+			name = "Caelestis (macOS)";
+			productName = "Caelestis (macOS)";
+			productReference = 0D1D87CB30C0B80600B48623 /* Caelestis.app */;
+			productType = "com.apple.product-type.application";
+		};
+		0D1D87D630C0B80600B48623 /* Caelestis Extension (iOS) */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0D1D87F730C0B80600B48623 /* Build configuration list for PBXNativeTarget "Caelestis Extension (iOS)" */;
+			buildPhases = (
+				0D1D87D330C0B80600B48623 /* Sources */,
+				0D1D87D430C0B80600B48623 /* Frameworks */,
+				0D1D87D530C0B80600B48623 /* Resources */,
+			);
+			buildRules = (
+			);
+			name = "Caelestis Extension (iOS)";
+			productName = "Caelestis Extension (iOS)";
+			productReference = 0D1D87D730C0B80600B48623 /* Caelestis Extension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		0D1D87E030C0B80600B48623 /* Caelestis Extension (macOS) */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0D1D87FE30C0B80600B48623 /* Build configuration list for PBXNativeTarget "Caelestis Extension (macOS)" */;
+			buildPhases = (
+				0D1D87DD30C0B80600B48623 /* Sources */,
+				0D1D87DE30C0B80600B48623 /* Frameworks */,
+				0D1D87DF30C0B80600B48623 /* Resources */,
+			);
+			buildRules = (
+			);
+			name = "Caelestis Extension (macOS)";
+			productName = "Caelestis Extension (macOS)";
+			productReference = 0D1D87E130C0B80600B48623 /* Caelestis Extension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		0D1D87A630C0B80500B48623 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					0D1D87B830C0B80600B48623 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					0D1D87CA30C0B80600B48623 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					0D1D87D630C0B80600B48623 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					0D1D87E030C0B80600B48623 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+				};
+			};
+			buildConfigurationList = 0D1D87A930C0B80500B48623 /* Build configuration list for PBXProject "Caelestis" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 0D1D87A530C0B80500B48623;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 0D1D87BA30C0B80600B48623 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0D1D87B830C0B80600B48623 /* Caelestis (iOS) */,
+				0D1D87CA30C0B80600B48623 /* Caelestis (macOS) */,
+				0D1D87D630C0B80600B48623 /* Caelestis Extension (iOS) */,
+				0D1D87E030C0B80600B48623 /* Caelestis Extension (macOS) */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0D1D87B730C0B80600B48623 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+				0D1D87F130C0B80600B48623 /* Assets.xcassets in Resources */,
+				0D1D883630C0B80600B48623 /* enable-guide.mp4 in Resources */,
+				0D1D883430C0B80600B48623 /* FalseType.ttf in Resources */,
+				0D1D883530C0B80600B48623 /* FalseType-OFL.txt in Resources */,
+			);
+		};
+		0D1D87C930C0B80600B48623 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+				0D1D87EA30C0B80600B48623 /* Icon.png in Resources */,
+				0D1D87EC30C0B80600B48623 /* Style.css in Resources */,
+				0D1D87D130C0B80600B48623 /* Main.storyboard in Resources */,
+				0D1D87EE30C0B80600B48623 /* Script.js in Resources */,
+				0D1D87F230C0B80600B48623 /* Assets.xcassets in Resources */,
+				0D1D87E830C0B80600B48623 /* Main.html in Resources */,
+			);
+		};
+		0D1D87D530C0B80600B48623 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+				0D1D881230C0B80600B48623 /* popup.js in Resources */,
+				0D1D881530C0B80600B48623 /* icons in Resources */,
+				0D1D881630C0B80600B48623 /* manifest.json in Resources */,
+				0D1D881430C0B80600B48623 /* popup.html in Resources */,
+				0D1D881730C0B80600B48623 /* caelestis.js in Resources */,
+				0D1D881330C0B80600B48623 /* bridge.js in Resources */,
+			);
+		};
+		0D1D87DF30C0B80600B48623 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+				0D1D880C30C0B80600B48623 /* popup.js in Resources */,
+				0D1D880F30C0B80600B48623 /* icons in Resources */,
+				0D1D881030C0B80600B48623 /* manifest.json in Resources */,
+				0D1D880E30C0B80600B48623 /* popup.html in Resources */,
+				0D1D881130C0B80600B48623 /* caelestis.js in Resources */,
+				0D1D880D30C0B80600B48623 /* bridge.js in Resources */,
+			);
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0D1D87B530C0B80600B48623 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+				0D1D883030C0B80600B48623 /* CaelestisApp.swift in Sources */,
+				0D1D883130C0B80600B48623 /* SetupView.swift in Sources */,
+				0D1D883230C0B80600B48623 /* GuidePlayer.swift in Sources */,
+				0D1D883330C0B80600B48623 /* Style.swift in Sources */,
+			);
+		};
+		0D1D87C730C0B80600B48623 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+				0D1D87F030C0B80600B48623 /* ViewController.swift in Sources */,
+				0D1D87CE30C0B80600B48623 /* AppDelegate.swift in Sources */,
+			);
+		};
+		0D1D87D330C0B80600B48623 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+				0D1D87F330C0B80600B48623 /* SafariWebExtensionHandler.swift in Sources */,
+			);
+		};
+		0D1D87DD30C0B80600B48623 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+				0D1D87F430C0B80600B48623 /* SafariWebExtensionHandler.swift in Sources */,
+			);
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0D1D87DA30C0B80600B48623 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0D1D87D630C0B80600B48623 /* Caelestis Extension (iOS) */;
+			targetProxy = 0D1D87D930C0B80600B48623 /* PBXContainerItemProxy */;
+		};
+		0D1D87E430C0B80600B48623 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0D1D87E030C0B80600B48623 /* Caelestis Extension (macOS) */;
+			targetProxy = 0D1D87E330C0B80600B48623 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		0D1D87AC30C0B80500B48623 /* Main.html */ = {
+			isa = PBXVariantGroup;
+			children = (
+				0D1D87AD30C0B80500B48623 /* Base */,
+			);
+			name = Main.html;
+			sourceTree = "<group>";
+		};
+		0D1D87CF30C0B80600B48623 /* Main.storyboard */ = {
+			isa = PBXVariantGroup;
+			children = (
+				0D1D87D030C0B80600B48623 /* Base */,
+			);
+			name = Main.storyboard;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		0D1D87F530C0B80600B48623 /* Debug configuration for PBXProject "Caelestis" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		0D1D87F630C0B80600B48623 /* Release configuration for PBXProject "Caelestis" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		0D1D87F830C0B80600B48623 /* Debug configuration for PBXNativeTarget "Caelestis Extension (iOS)" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = VJKBGC9AMK;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iOS (Extension)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Caelestis Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = cx.mia.caelestis.Extension;
+				PRODUCT_NAME = "Caelestis Extension";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		0D1D87F930C0B80600B48623 /* Release configuration for PBXNativeTarget "Caelestis Extension (iOS)" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = VJKBGC9AMK;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iOS (Extension)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Caelestis Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = cx.mia.caelestis.Extension;
+				PRODUCT_NAME = "Caelestis Extension";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		0D1D87FC30C0B80600B48623 /* Debug configuration for PBXNativeTarget "Caelestis (iOS)" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = VJKBGC9AMK;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iOS (App)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Caelestis;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cx.mia.caelestis;
+				PRODUCT_NAME = Caelestis;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		0D1D87FD30C0B80600B48623 /* Release configuration for PBXNativeTarget "Caelestis (iOS)" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = VJKBGC9AMK;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iOS (App)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Caelestis;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cx.mia.caelestis;
+				PRODUCT_NAME = Caelestis;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		0D1D87FF30C0B80600B48623 /* Debug configuration for PBXNativeTarget "Caelestis Extension (macOS)" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = VJKBGC9AMK;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "macOS (Extension)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Caelestis Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = cx.mia.caelestis.Extension;
+				PRODUCT_NAME = "Caelestis Extension";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		0D1D880030C0B80600B48623 /* Release configuration for PBXNativeTarget "Caelestis Extension (macOS)" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = VJKBGC9AMK;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "macOS (Extension)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Caelestis Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = cx.mia.caelestis.Extension;
+				PRODUCT_NAME = "Caelestis Extension";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		0D1D880330C0B80600B48623 /* Debug configuration for PBXNativeTarget "Caelestis (macOS)" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = VJKBGC9AMK;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "macOS (App)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Caelestis;
+				INFOPLIST_KEY_NSMainStoryboardFile = Main;
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = cx.mia.caelestis;
+				PRODUCT_NAME = Caelestis;
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		0D1D880430C0B80600B48623 /* Release configuration for PBXNativeTarget "Caelestis (macOS)" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = VJKBGC9AMK;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "macOS (App)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Caelestis;
+				INFOPLIST_KEY_NSMainStoryboardFile = Main;
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = cx.mia.caelestis;
+				PRODUCT_NAME = Caelestis;
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0D1D87A930C0B80500B48623 /* Build configuration list for PBXProject "Caelestis" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0D1D87F530C0B80600B48623 /* Debug configuration for PBXProject "Caelestis" */,
+				0D1D87F630C0B80600B48623 /* Release configuration for PBXProject "Caelestis" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		0D1D87F730C0B80600B48623 /* Build configuration list for PBXNativeTarget "Caelestis Extension (iOS)" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0D1D87F830C0B80600B48623 /* Debug configuration for PBXNativeTarget "Caelestis Extension (iOS)" */,
+				0D1D87F930C0B80600B48623 /* Release configuration for PBXNativeTarget "Caelestis Extension (iOS)" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		0D1D87FB30C0B80600B48623 /* Build configuration list for PBXNativeTarget "Caelestis (iOS)" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0D1D87FC30C0B80600B48623 /* Debug configuration for PBXNativeTarget "Caelestis (iOS)" */,
+				0D1D87FD30C0B80600B48623 /* Release configuration for PBXNativeTarget "Caelestis (iOS)" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		0D1D87FE30C0B80600B48623 /* Build configuration list for PBXNativeTarget "Caelestis Extension (macOS)" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0D1D87FF30C0B80600B48623 /* Debug configuration for PBXNativeTarget "Caelestis Extension (macOS)" */,
+				0D1D880030C0B80600B48623 /* Release configuration for PBXNativeTarget "Caelestis Extension (macOS)" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		0D1D880230C0B80600B48623 /* Build configuration list for PBXNativeTarget "Caelestis (macOS)" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0D1D880330C0B80600B48623 /* Debug configuration for PBXNativeTarget "Caelestis (macOS)" */,
+				0D1D880430C0B80600B48623 /* Release configuration for PBXNativeTarget "Caelestis (macOS)" */,
+			);
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 0D1D87A630C0B80500B48623 /* Project object */;
+	validationLevel = 1;
+}

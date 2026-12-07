@@ -40,6 +40,7 @@
   <SettingRow label="Share where I am" hint="Other painters on the same server see the area you are looking at and the pixels you have drafted, while this tab is open. Nothing is stored.">{#snippet children()}<Toggle label="Share where I am" checked={model.sharePresence} onChange={(value) => set('sharePresence', value)} />{/snippet}</SettingRow>
   <SettingRow label="Show other painters" hint="The painters button on the rail and Q switch this too.">{#snippet children()}<Toggle label="Show other painters" checked={model.showPresence} onChange={(value) => set('showPresence', value)} />{/snippet}</SettingRow>
   <SettingRow label="Show painters' viewports" hint="Where they are looking and what they have drafted.">{#snippet children()}<Toggle label="Show painters' viewports" checked={model.showPresenceViewports} disabled={!model.showPresence} onChange={(value) => set('showPresenceViewports', value)} />{/snippet}</SettingRow>
+  <SettingRow label="Fill painters' viewports" hint="Off shows only their edges.">{#snippet children()}<Toggle label="Fill painters' viewports" checked={model.fillPresenceViewports} disabled={!model.showPresence || !model.showPresenceViewports} onChange={(value) => set('fillPresenceViewports', value)} />{/snippet}</SettingRow>
   <SettingRow label="Show region claims" hint="Yours and theirs. Your own claim's fill steps aside while the pointer is inside it.">{#snippet children()}<Toggle label="Show region claims" checked={model.showPresenceClaims} disabled={!model.showPresence} onChange={(value) => set('showPresenceClaims', value)} />{/snippet}</SettingRow>
   <SettingRow label="Claims only while painting" hint="Hide claims until Wplace's paint drawer is open.">{#snippet children()}<Toggle label="Claims only while painting" checked={model.showPresenceClaimsOnlyWhilePainting} disabled={!model.showPresence || !model.showPresenceClaims} onChange={(value) => set('showPresenceClaimsOnlyWhilePainting', value)} />{/snippet}</SettingRow>
 {:else if section === 'wplace-performance'}
@@ -67,12 +68,11 @@
     {@const feature = SIMULATED_INPUT[id]}
     <SettingRow label={feature.label}>
       {#snippet hint()}{#each feature.hint as part}{#if typeof part === 'string'}{part}{:else if 'fixed' in part}<kbd class="hint-key">{part.fixed}</kbd>{:else}<kbd class="hint-key">{shortcutLabel(model.shortcuts.bindings[part.key], model.shortcuts.platform) || 'not set'}</kbd>{/if}{/each}{/snippet}
-      {#snippet details()}<small class="flags">Trips: {#each feature.flags as flag}<code>{flag}</code>{/each}</small>{/snippet}
+      {#snippet details()}<small class="flags">{#if feature.flags.length > 0}Trips: {#each feature.flags as flag}<code>{flag}</code>{/each}{:else}Untrusted, but no flag records it yet{/if}</small>{/snippet}
       {#snippet children()}
         <Toggle
           label={feature.label}
           checked={simulatedInputOn(model.simulatedInput, id)}
-          disabled={feature.extends !== undefined && !simulatedInputOn(model.simulatedInput, feature.extends)}
           onChange={(value) => onIntent?.({ type: 'set-simulated-input', id, value })}
         />
       {/snippet}

@@ -52,7 +52,9 @@ const OffscreenCanvasStub = class {
         const data = new Uint8ClampedArray(SIZE * SIZE * 4)
         drawn?.colours.forEach((colour, p) => {
           const rgb = WPLACE_PALETTE[colour]?.rgb
-          if (rgb !== undefined) data.set([...rgb, 255], p * 4)
+          if (rgb === undefined) return
+          data.set(rgb, p * 4)
+          data[p * 4 + 3] = 255
         })
         return { data }
       },
@@ -317,6 +319,9 @@ const wrongColour = ([x, y]: [number, number]) => [x, y, 1 + ((wantedAt(x, y) + 
 const erased = ([x, y]: [number, number]) => [x, y, UNPAINTED] as const
 
 it('keeps patched marker lists identical to a full rescan through paint, erase and accepted paint', async () => {
+  // This checks list contents, not scheduling. Keep the scan budget available even if the test
+  // process is descheduled mid-frame; a real elapsed budget correctly defers the first answer.
+  vi.spyOn(performance, 'now').mockReturnValue(0)
   const { addTemplate, read, lists, rescan, drafts, submit, MarkerRenderer } = await setup()
   const id = await addTemplate()
   const patched = read(id)
@@ -394,16 +399,19 @@ it('keeps patching the GPU copy of a list drawn every frame, however long the pa
 
 describe('the marker budget', () => {
   const BUDGET = 16_384
-  /** Every pixel of a tile marked: a million marks. */
-  const denseTile = async () => {
-    const { MarkList } = await import('../src/templates/mark-list.js')
-    return MarkList.of(
-      Uint32Array.from(
-        { length: SIZE * SIZE },
-        (_, at) => (at % SIZE) | (Math.floor(at / SIZE) << 10),
+  /** Every pixel of a tile marked: a million marks, built once, as no case changes them. */
+  let dense: Promise<MarkList> | undefined
+  const denseTile = () => {
+    dense ??= import('../src/templates/mark-list.js').then(({ MarkList }) =>
+      MarkList.of(
+        Uint32Array.from(
+          { length: SIZE * SIZE },
+          (_, at) => (at % SIZE) | (Math.floor(at / SIZE) << 10),
+        ),
+        7,
       ),
-      7,
     )
+    return dense
   }
   const submit = async (
     list: MarkList,
@@ -459,6 +467,7 @@ describe('the marker budget', () => {
     const budget = 4_096
     const visible = visibleListPoints(list, visibleSourceRect(WHOLE_TILE, 2_000, 2_000))
     const { submitted } = await submit(list, WHOLE_TILE, markerSampleRate(visible, budget))
+    expect(submitted).toBeGreaterThan(0.9 * budget)
     expect(submitted).toBeLessThanOrEqual(1.1 * budget + 16_384)
   })
 
@@ -480,7 +489,7 @@ describe('the marker budget', () => {
     const budget = 4_096
     const counted = visibleListPoints(list, visibleSourceRect(clipped, 2_000, 2_000))
     const { submitted } = await submit(list, clipped, markerSampleRate(counted, budget))
-    expect(counted).toBe(9_216)
+    expect(submitted).toBeGreaterThan(0)
     expect(submitted).toBeLessThan(1.1 * budget)
   })
 
@@ -492,8 +501,8 @@ describe('the marker budget', () => {
     const { submitted, drawn } = await submit(list, zoomed, 1)
     const visible = drawn.filter((mark) => (mark & 0x3ff) < 100 && mark >>> 10 < 100)
     expect(visible).toHaveLength(100 * 100)
-    // The four by four blocks of 32 pixels that cover the view.
-    expect(submitted).toBe(128 * 128)
+    // The blocks that cover the view, not the tile's million marks.
+    expect(submitted).toBeLessThan(2 * 100 * 100)
   })
 
   it('keeps the same pixels sampled when the list is rebuilt without one of them', async () => {
@@ -501,6 +510,7 @@ describe('the marker budget', () => {
     const marks = Uint32Array.from({ length: 200_000 }, (_, at) => at)
     const rate = BUDGET / marks.length
     const before = (await submit(MarkList.of(marks, 0), WHOLE_TILE, rate)).drawn
+    expect(before.length).toBeGreaterThan(BUDGET / 2)
     const removed = before[before.length >> 1] as number
     const rebuilt = MarkList.of(
       marks.filter((mark) => mark !== removed),

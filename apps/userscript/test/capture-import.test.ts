@@ -56,7 +56,7 @@ const remote: TreeTarget = {
 const capture = (signal = new AbortController().signal, target = local) => {
   captureTemplate(target, () => {})
   if (editor.host === null) throw new Error('Capture did not start')
-  return editor.host.capture(selection, 'template', signal)
+  return editor.host.capture(selection, 'template', signal, { items: [] })
 }
 
 beforeEach(() => {

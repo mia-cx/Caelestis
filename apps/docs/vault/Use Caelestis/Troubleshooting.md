@@ -15,6 +15,12 @@ On Chromium browsers, check whether your manager requires **Allow user scripts**
 
 Check your Caelestis version in **Settings**. For server actions, expand the connection to see the backend version and check your token scope. Store approval can put the extension and the GitHub userscript on different versions. **Export .png** and the **Dangerous settings** switches require version 1.1.0 or later.
 
+## An invite link does nothing
+
+Every invite link shows a message when Caelestis reads it. With no message, the page that opened has no Caelestis: open the link in the browser where Caelestis is installed, not an app's built-in browser. Check for the moon among the map controls first. See [Connect to a server](Connect-to-a-server).
+
+**Didn't accept the invite's token** means the server no longer knows that token. Ask its owner for a new invite.
+
 ## A server will not connect
 
 Check the address in **Settings → Servers**. A normal site address gets `/backend` added automatically. If the owner supplied a complete endpoint, use that.
@@ -64,7 +70,7 @@ Read its logs before changing configuration.
 | Error area | Check |
 | --- | --- |
 | Database ownership | Only one active backend uses this database. |
-| PostgreSQL or MariaDB connection | The host is reachable and writable. Check the credentials and TLS settings. |
+| PostgreSQL connection | The host is reachable and writable. Check the credentials and TLS settings. |
 | PostgreSQL pooling | Use a direct connection or session pooling, not transaction pooling. |
 | SQLite lock or permissions | Storage supports POSIX locks and is writable by UID/GID 1000. |
 | Object storage | The bucket exists and credentials permit the required operations. |

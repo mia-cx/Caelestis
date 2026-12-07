@@ -1,3 +1,5 @@
+import { millis } from '@caelestis/shared'
+import { ACCOUNT_DEVICE_RETENTION_MS } from '../moderation/store.js'
 import { ALARM_SCAN_INTERVAL_SECONDS } from '../telemetry/alarms/policy.js'
 import { type FetcherStores, fetchCanvasTiles } from '../telemetry/fetcher.js'
 import { runTileBlobGc } from '../telemetry/tile-blobs.js'
@@ -13,7 +15,7 @@ const DAY = 24 * 60 * 60 * 1_000
 export const JOBS = {
   /** Refetch template tiles and their surroundings, so timelapses keep moving. */
   mirror: { cron: '0 */6 * * *', every: SCAN_INTERVAL_MS },
-  /** Expire region claims and reclaim unreferenced tile blobs. */
+  /** Expire region claims, drop month-old moderation sightings, and reclaim unreferenced tile blobs. */
   gc: { cron: '0 */6 * * *', every: SCAN_INTERVAL_MS },
   /** Render each published template's share GIF. */
   social: { cron: '37 7 * * *', every: DAY },
@@ -45,6 +47,7 @@ export const portableJobs = (
   gc: async (): Promise<void> => {
     await Promise.all([
       stores.sql.regions.expireRegions(Date.now()),
+      stores.sql.pruneAccountDevices(millis(Date.now() - ACCOUNT_DEVICE_RETENTION_MS)),
       runTileBlobGc(stores, { mode: config.tileGc }),
     ])
   },

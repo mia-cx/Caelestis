@@ -3,7 +3,7 @@ import { SqlCoordinatorStorage } from '../../src/adapters/node/coordinator-stora
 import { DurableScheduler } from '../../src/adapters/node/scheduler.js'
 import type { CoordinatorDatabase } from '../../src/coordination/database.js'
 
-/** Real database fencing contract shared by SQLite, PostgreSQL, and MariaDB. */
+/** Real database fencing contract shared by SQLite and PostgreSQL. */
 export const schedulerContract = async (database: CoordinatorDatabase) => {
   await SqlCoordinatorStorage.initialize(database)
   await SqlCoordinatorStorage.initialize(database)

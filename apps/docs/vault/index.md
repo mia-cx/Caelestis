@@ -1,5 +1,5 @@
 ---
-title: Caelestis
+title: Wplace templates with Caelestis
 ---
 
 Place an image template on [Wplace](https://wplace.live) with the Caelestis extension or userscript. Import your artwork, place it on the map, and adjust the overlay to see where each colour belongs.
@@ -27,12 +27,12 @@ You can use it on your own without a server. A server lets a group share templat
 
 The backend stores shared artwork and progress. The frontend serves the dashboard. You can run both with [Docker](Run-with-Docker) or on [Cloudflare](Deploy-on-Cloudflare).
 
-[Self-hosting](Self-hosting) compares the deployment options. The Docker guides cover SQLite, PostgreSQL, MariaDB, CNPG, and S3 storage separately.
+[Self-hosting](Self-hosting) compares the deployment options. The Docker guides cover SQLite, PostgreSQL, CNPG, and S3 storage separately.
 
 ## Project links
 
 - [GitHub releases](https://github.com/mia-cx/Caelestis/releases)
-- [Official dashboard](https://caelest.is)
-- [The Quilt Discord](https://discord.gg/thequilt)
+- [Official dashboard](https://caelest.is/frontend/)
+- [The Quilt Discord](https://discord.gg/b7gQFHhQkk)
 - [Report a bug](https://github.com/mia-cx/Caelestis/issues/new/choose)
 - [Contribute](Contributing)

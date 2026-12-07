@@ -104,7 +104,8 @@ export default {
         env.REQUEST_METRICS,
         mountedRequest,
         new URL(mountedRequest.url).pathname,
-        async () => backendFor(env).app.fetch(mountedRequest),
+        // The context lets routes finish work after their reply, such as moderation sightings.
+        async () => backendFor(env).app.fetch(mountedRequest, undefined, ctx),
       )
     } finally {
       // Derived mismatch artifacts queued by this request finish after the reply; the Worker

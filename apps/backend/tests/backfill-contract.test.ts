@@ -51,6 +51,22 @@ const createImporter = async (archive: ArchiveSource) => {
   }
 }
 
+const nextVersionId = '01890f3e-7b2c-7abc-8def-012345678903'
+
+/** The version an update from the canvas adds: the same tile, `width` pixels wide. */
+const addNextVersion = (sql: Awaited<ReturnType<typeof createImporter>>['sql'], width: number) =>
+  sql.addTemplateVersion({
+    templateId,
+    versionId: nextVersionId,
+    surface: WORLD_TEMPLATE_SURFACE,
+    createdWithToken: 'b'.repeat(64),
+    createdByUserId: null,
+    createdAt: millis(2),
+    bbox: { minX: 0, minY: 0, maxX: width, maxY: 1 },
+    totalPixels: width,
+    chunks: [{ tileX: 0, tileY: 0, hash: chunkHash }],
+  })
+
 describe('template backfill contract', () => {
   it('reads the archive catalogue in chronological order without duplicate snapshots', () => {
     expect(
@@ -137,15 +153,10 @@ describe('template backfill contract', () => {
       [175, diff(1, 0)],
     ])
     let downloads = 0
-    const archive = new EralyonArchive(
-      Object.assign(
-        async () => {
-          downloads++
-          return new Response(week)
-        },
-        { preconnect: fetch.preconnect },
-      ),
-    )
+    const archive = new EralyonArchive(async () => {
+      downloads++
+      return new Response(week)
+    })
     const tile = { x: 3, y: 4 }
     const read = async (id: number) => {
       const pixels = await archive.tile(id, tile)
@@ -163,7 +174,8 @@ describe('template backfill contract', () => {
 
   it('downloads each tile of a week once, even for jobs larger than the decoded-week budget', async () => {
     const { sql } = openMemoryDatabase()
-    // Over 50 tiles once the timelapse frame is added: more decoded weeks than the cache holds.
+    // A cache with room for two decoded weeks, and a job of eight tiles or more.
+    const cachedWeeks = 2
     await sql.createTemplate({
       templateId,
       versionId,
@@ -174,8 +186,8 @@ describe('template backfill contract', () => {
       createdWithToken: 'b'.repeat(64),
       createdByUserId: null,
       createdAt: millis(1),
-      bbox: { minX: 100_000, minY: 100_000, maxX: 109_000, maxY: 104_000 },
-      totalPixels: 36_000_000,
+      bbox: { minX: 100_000, minY: 100_000, maxX: 103_000, maxY: 101_000 },
+      totalPixels: 3_000_000,
       chunks: [],
     })
     const week = archiveWeek([
@@ -184,14 +196,13 @@ describe('template backfill contract', () => {
     ])
     const downloads = new Map<string, number>()
     const archive = new EralyonArchive(
-      Object.assign(
-        async (input: string | URL | Request) => {
-          const url = String(input)
-          downloads.set(url, (downloads.get(url) ?? 0) + 1)
-          return new Response(week)
-        },
-        { preconnect: fetch.preconnect },
-      ),
+      async (input: string | URL | Request) => {
+        const url = String(input)
+        downloads.set(url, (downloads.get(url) ?? 0) + 1)
+        return new Response(week)
+      },
+      // A decoded week costs its download and a tile of pixels; these downloads are tiny.
+      (cachedWeeks + 1) * TILE_SIZE * TILE_SIZE - 1,
     )
     const snapshots = [
       { id: 170, at: 1_000 },
@@ -205,7 +216,7 @@ describe('template backfill contract', () => {
       () => 200_000_000,
     )
     const job = await importer.start(template, [versionId], 170)
-    expect(job.total / snapshots.length).toBeGreaterThan(50)
+    expect(job.total / snapshots.length).toBeGreaterThan(cachedWeeks * 3)
     for (let step = 0; step < job.total; step++) await importer.step()
     expect(await importer.job()).toMatchObject({ status: 'completed', imported: job.total })
     expect(downloads.size).toBe(job.total / snapshots.length)
@@ -271,6 +282,91 @@ describe('template backfill contract', () => {
     for (let step = 0; step < job.total; step++) await resumed.step()
     expect(await resumed.job()).toMatchObject({ status: 'completed', imported: job.total })
     expect((await resumed.history(versionId)).samples).toHaveLength(2)
+  })
+
+  it('keeps imported history readable through a later version of the template', async () => {
+    const archive: ArchiveSource = {
+      snapshots: async () => [snapshot],
+      tile: async () => new Uint8Array(1_000_000).fill(1),
+    }
+    const { importer, sql } = await createImporter(archive)
+    const job = await importer.start(template, [versionId], snapshot.id)
+    for (let step = 0; step < job.total; step++) await importer.step()
+    // Updating the template from the canvas adds a version that no backfill has scored.
+    await addNextVersion(sql, 2)
+
+    const earlier = {
+      basis: { versionId, total: 1 },
+      samples: [{ snapshotId: snapshot.id, correct: 1, mismatched: 0, total: 1 }],
+    }
+    expect(await importer.history(nextVersionId)).toMatchObject(earlier)
+
+    // A backfill of the new version that stops before importing anything leaves the earlier one shown.
+    await importer.start(template, [nextVersionId], snapshot.id)
+    await importer.cancel()
+    expect(await importer.history(nextVersionId)).toMatchObject(earlier)
+  })
+
+  it('keeps the earlier import at every snapshot a newer one has not reached', async () => {
+    const { importer, storage, sql } = await createImporter({
+      snapshots: async () => [snapshot, { id: 2, at: 150 }],
+      tile: async () => new Uint8Array(1_000_000).fill(1),
+    })
+    const first = await importer.start(template, [versionId], snapshot.id)
+    for (let step = 0; step < first.total; step++) await importer.step()
+    await addNextVersion(sql, 1)
+    // A second import on the new version stops after one step.
+    await importer.start(template, [nextVersionId], snapshot.id)
+    await importer.step()
+    await importer.cancel()
+
+    const plan = await storage.get<{ readonly tiles: readonly TileCoord[] }>('plan')
+    for (const tile of plan?.tiles ?? []) {
+      const { frames } = await importer.history(nextVersionId, tile)
+      expect(frames.map(({ snapshotId }) => snapshotId)).toEqual([1, 2])
+    }
+    const { samples } = await importer.history(nextVersionId)
+    expect(samples.map(({ snapshotId }) => snapshotId)).toEqual([1, 2])
+  })
+
+  it('names the artwork version each merged sample was scored against', async () => {
+    const { importer, sql } = await createImporter({
+      snapshots: async () => [snapshot, { id: 2, at: 150 }],
+      tile: async () => new Uint8Array(1_000_000).fill(1),
+    })
+    const first = await importer.start(template, [versionId], snapshot.id)
+    for (let step = 0; step < first.total; step++) await importer.step()
+    // The artwork grows, and a reimport scores it from the second snapshot on.
+    await addNextVersion(sql, 2)
+    const second = await importer.start(template, [nextVersionId], 2)
+    for (let step = 0; step < second.total; step++) await importer.step()
+
+    const { samples } = await importer.history(nextVersionId)
+    expect(
+      samples.map(({ snapshotId, total, revision }) => ({ snapshotId, total, revision })),
+    ).toEqual([
+      { snapshotId: 1, total: 1, revision: versionId },
+      { snapshotId: 2, total: 2, revision: nextVersionId },
+    ])
+  })
+
+  it('serves a tile frame saved before an interrupted first import wrote any progress', async () => {
+    const { importer, storage } = await createImporter({
+      snapshots: async () => [snapshot],
+      tile: async () => new Uint8Array(1_000_000).fill(1),
+    })
+    const job = await importer.start(template, [versionId], snapshot.id)
+    // A snapshot's progress sample lands after its last tile, so one tile in, only a frame exists.
+    expect(job.total).toBeGreaterThan(1)
+    await importer.step()
+    await importer.cancel()
+
+    const plan = await storage.get<{ readonly tiles: readonly TileCoord[] }>('plan')
+    const frames = await Promise.all(
+      (plan?.tiles ?? []).map(async (tile) => (await importer.history(versionId, tile)).frames),
+    )
+    expect((await importer.history(versionId)).samples).toEqual([])
+    expect(frames.flat()).toMatchObject([{ snapshotId: snapshot.id }])
   })
 
   it('records an unavailable archive tile as incomplete instead of inventing progress', async () => {

@@ -5,18 +5,17 @@ GitHub provides the runners. Each Kubernetes test creates its own kind cluster a
 
 | Run | Coverage |
 | --- | --- |
-| Every PR and main push that touches the server | Local Cloudflare Workers, adapter contracts under Node and Bun, chart schemas |
-| Changesets release PR with server changes | The above, plus six amd64 Compose combinations per backend runtime, Node/Bun Helm with SQLite/filesystem, CNPG/S3, and MariaDB/S3, and image scans. The bot opens the PR, so approve its workflow run when you are ready to prove the release |
+| Every PR and main push that touches the server | Local Cloudflare Workers, adapter contracts, chart schemas |
+| Changesets release PR | Everything, once per release: the above, plus repository lint, checks and tests; four Compose stacks that pair every database (SQLite and PostgreSQL), storage, and architecture (amd64 and ARM64) at least once; Helm with CNPG and S3; image scans; previous-version upgrades; database connection-loss recovery; CNPG primary switchover; and live Cloudflare acceptance: a real, isolated D1/R2/Durable Object deployment, shared acceptance tests, backend redeployment, and cleanup. The bot opens the PR, so approve its workflow run when you are ready to prove the release |
 | PR or main push touching `.github/`, `.changeset/`, an app manifest or changelog, or the root manifests | The release tooling tests (`pnpm test:release`), regardless of the server gate |
 | PR or main push without server or tooling changes | Nothing. The `changes` job finds no backend, frontend, shared package, deploy, Dockerfile, root workspace, or stack-test file, so every job skips and `stack-tests` reports success |
-| Nightly and extended manual runs | The same checks, plus all six ARM64 Compose combinations per runtime, previous-version upgrades, database connection-loss recovery, and CNPG primary switchover |
+| Extended manual runs | The release PR's portable checks, on demand |
 | Approved Dependabot head | Userscript/shared/UI builds, checks and tests, repository lint and root test suites, the extended portable matrix, and remote Cloudflare acceptance |
-| Nightly Cloudflare run | A real, isolated D1/R2/Durable Object deployment, shared acceptance tests, backend redeployment, and cleanup |
-| Portable release | Extended checks build and test both architectures before publishing. Live Cloudflare acceptance runs independently |
+| Release publication | When the release PR passed on the same tree, the publication workflows rerun none of its checks or stacks: they build, scan, and publish both architectures' images and deploy. A release without that proof reruns the portable checks, which gate publication, and runs live Cloudflare acceptance independently. The ordinary main-push runs, such as `pnpm test:release`, still run as on any push |
 
 The shared suite in `scripts/stack-tests/acceptance.mjs` checks authenticated HTTP, frontend SSR, template creation and updates, exact chunk bytes, tile uploads, WebSocket paint reports, duplicate rejection, read-only WebSocket permissions, and live reconciliation. It repeats reads and duplicate reports after restart, pod replacement, or migration. Deleting a template retains shared chunks by design.
 
-Compose also runs the packaged social renderer, rejects a competing backend owner, and kills the backend without a graceful flush. Kubernetes tests use the shipped chart and example values, including real CNPG-generated credentials and verified TLS. MariaDB's Kubernetes fixture also requires verified TLS. Adapter tests retain their separate coverage of storage metadata, conditional writes, deletion, transactions, deadlines, and recovery.
+Compose also runs the packaged social renderer, rejects a competing backend owner, and kills the backend without a graceful flush. Kubernetes tests use the shipped chart and example values, including real CNPG-generated credentials and verified TLS. Adapter tests retain their separate coverage of storage metadata, conditional writes, deletion, transactions, deadlines, and recovery.
 
 Each matrix job runs independently with `fail-fast: false`. Logs and results stay in Actions artifacts for seven days. The `stack-tests` job fails if any required job fails, gets cancelled, or is unexpectedly skipped. A missing database service is a failure.
 
@@ -36,7 +35,7 @@ The workflow rejects a stale SHA, closed PR, fork, non-Dependabot author, or bas
 
 The **Dependabot full validation** commit status links to the run and its artifacts. It passes only when userscript, portable, and Cloudflare validation all succeed. If cancellation interrupts the reporter, the status can remain pending; it never becomes a pass. Later PR commits do not inherit the result.
 
-This run builds the userscript and deploys both Node and Bun backend images with the frontend to disposable Compose and kind environments. It also deploys Workers, D1, R2, and Durable Objects to the reserved Cloudflare test resources. Cleanup follows each suite. No release, image publication, or production deployment runs. The userscript build is an artifact, not a published installer.
+This run builds the userscript and deploys the backend and frontend images to disposable Compose and kind environments. It also deploys Workers, D1, R2, and Durable Objects to the reserved Cloudflare test resources. Cleanup follows each suite. No release, image publication, or production deployment runs. The userscript build is an artifact, not a published installer.
 
 Workflow definitions and action versions come from the dispatched `main` commit. Source, manifests, lockfiles, build scripts, and tests come from the approved PR head. For GitHub Actions dependency bumps, also inspect the ordinary PR checks that execute changed workflow definitions; this manual run does not test changed Action versions. GitHub documents [how reusable workflow references select their version](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#calling-a-reusable-workflow).
 
@@ -63,7 +62,7 @@ The wizard writes the following configuration:
 | `DOCKERHUB_TOKEN` | GitHub repository secret |
 | `DOCKERHUB_USERNAME` | GitHub repository variable |
 
-It also keeps a private, git-ignored `.env.stack-ci` file for reruns. The test environment permits only `main` and has no reviewer or wait-time gate. The existing production Cloudflare token is separate.
+It also keeps a private, git-ignored `.env.stack-ci` file for reruns. The test environment admits `main` and same-repository pull requests, and every job that enters it waits for the maintainer's approval. The existing production Cloudflare token is separate.
 
 Cloudflare documents [token creation](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) and [workers.dev configuration](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/). Docker documents [personal access tokens](https://docs.docker.com/security/access-tokens/personal-access-tokens/).
 
@@ -84,17 +83,17 @@ The gate script adds one ruleset without replacing other branch rules. It refuse
 
 The live suite reserves the D1 database and R2 bucket `caelestis-stack-ci`, plus Workers with that prefix. Use these names only for the suite. It replaces all production resource IDs and routes before deploying. Test data goes through workers.dev URLs and service bindings.
 
-All live runs share one concurrency group. Cleanup runs before provisioning and in `finally`; the next successful scheduled run also cleans up resources left by an interrupted runner. The cleaner empties only the reserved bucket before deleting it. Missing account setup fails the live job with the setup-document path. Automatic PR runs never receive the Cloudflare secret. A manually approved Dependabot head receives only the dedicated test token through the `stack-tests` environment, using the same reserved resources and cleanup.
+All live runs share one concurrency group. Cleanup runs before provisioning and in `finally`; the next run also cleans up resources left by an interrupted runner. The cleaner empties only the reserved bucket before deleting it. Missing account setup fails the live job with the setup-document path. Automatic PR runs never receive the Cloudflare secret without the maintainer's approval. Only the Changesets release PR requests it. A manually approved Dependabot head receives only the dedicated test token through the `stack-tests` environment, using the same reserved resources and cleanup.
 
 ## Upgrades and release artifacts
 
 Extended runs select the latest earlier portable release and verify its image-manifest checksums. Until one exists, they build commit `6884c40704b63c75e8ed0549860df348db325600`, the initial portable baseline. They seed the old application, stop it, run candidate migrations, then verify the candidate against the preserved data. Cross-adapter export/import tests belong to the future portability feature.
 
-Each architecture builds the Node backend, Bun backend, and Node frontend once. Jobs consume checksummed archives. Publication loads those same archives, verifies image IDs, architecture and source revision, then pushes them without rebuilding. The release includes per-architecture image configurations, SBOMs, image digests, runtime versions, and the chart pinned to the default Bun backend and Node frontend.
+Each architecture builds the backend and frontend once. Jobs consume checksummed archives. Publication loads those same archives, verifies image IDs, architecture and source revision, then pushes them without rebuilding. The release includes per-architecture image configurations, SBOMs, image digests, runtime versions, and the chart pinned to both images.
 
 ## Run locally
 
-Docker Desktop must be running. Build the images, then select one combination or run all six:
+Docker Desktop must be running. Build the images, then select one combination or run all four:
 
 ```sh
 docker build --target backend -t caelestis-backend:test .
@@ -103,13 +102,12 @@ node scripts/test-portable-compose.mjs caelestis-backend:test caelestis-frontend
 node scripts/test-portable-image.mjs caelestis-backend:test caelestis-frontend:test
 ```
 
-Build `--target backend-bun -t caelestis-backend-bun:test` and repeat with that backend image to test Bun.
-The frontend remains the matching Node image. The populated social renderer runs after candidate migration during upgrades.
+The populated social renderer runs after candidate migration during upgrades.
 
 For Kubernetes, install kind, kubectl and Helm, then run:
 
 ```sh
-node scripts/test-helm-stack.mjs caelestis-backend:test caelestis-frontend:test cnpg
+node scripts/test-helm-stack.mjs caelestis-backend:test caelestis-frontend:test
 ```
 
 For local Cloudflare, install workspace dependencies and build the frontend dependencies first:
@@ -140,18 +138,17 @@ The import streams every image through one `kubectl exec` and aborts after three
 
 ```sh
 node scripts/stack-tests/k3s-images.mjs import CONTEXT test-results/k3s-images BACKEND_IMAGE FRONTEND_IMAGE
-CAELESTIS_KUBE_CONTEXT=CONTEXT CAELESTIS_TEST_STORAGE=filesystem \
+CAELESTIS_KUBE_CONTEXT=CONTEXT \
   CAELESTIS_TEST_EXTENDED=true CAELESTIS_TEST_WPLACE=fixtures/stack-tests/box-art.wplace \
-  node scripts/test-helm-stack.mjs BACKEND_IMAGE FRONTEND_IMAGE sqlite
+  node scripts/test-helm-stack.mjs BACKEND_IMAGE FRONTEND_IMAGE
 ```
 
-Repeat with `sqlite`, `cnpg`, and `mariadb`, each with `filesystem` and `s3` storage.
+The driver runs the chart against a dedicated CNPG Cluster and a RustFS bucket in the test namespace.
 The fixture checks compare Box Art's geometry and chunk hashes after pod replacement, migration,
-and database recovery. Extended CNPG tests switch the primary of the dedicated test Cluster.
-Extended MariaDB tests disconnect the application's own database sessions and verify backend recovery.
+and database recovery. Extended runs switch the primary of the dedicated test Cluster.
 
 Each run saves results, redacted logs, and an ownership inventory under `test-results/caelestis-test-*`.
-Cleanup removes the namespace, including retained Helm PVCs, and verifies PV and Longhorn volume deletion.
+Cleanup removes the namespace, including the database and bucket volumes, and verifies PV and Longhorn volume deletion.
 SIGINT and SIGTERM invoke the same cleanup. After an abrupt termination, resume cleanup with:
 
 ```sh

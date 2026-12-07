@@ -257,9 +257,7 @@ it('wakes alarm subscribers from a tile scan only when it changes an alarm', asy
     const canvas = await encodeIndexedPng(1000, 1000, indices)
     now += 60
     // Stands in for Wplace's tile server, which the scan reads over `fetch`.
-    const fetchImpl = Object.assign(async () => new Response(canvas), {
-      preconnect: fetch.preconnect,
-    })
+    const fetchImpl = async () => new Response(canvas)
     await fetchCanvasTiles(
       { blobs, sql, statusReadModel },
       { season: 3, now: seconds(now), fetchImpl },
@@ -331,9 +329,7 @@ it('wakes alarm subscribers for changes committed before a later alarm evaluatio
     const bytes = await canvas(correct)
     now += 60
     // Stands in for Wplace's tile server, which the scan reads over `fetch`.
-    const fetchImpl = Object.assign(async () => new Response(bytes), {
-      preconnect: fetch.preconnect,
-    })
+    const fetchImpl = async () => new Response(bytes)
     await fetchCanvasTiles(
       { blobs, sql, statusReadModel },
       { season: 3, now: seconds(now), fetchImpl },
@@ -364,9 +360,7 @@ it('counts a tile whose refresh fails only as failed', async () => {
   ).toBe(201)
   const canvas = await encodeIndexedPng(1000, 1000, new Uint8Array(1000000).fill(TRANSPARENT_INDEX))
   // Stands in for Wplace's tile server, which the scan reads over `fetch`.
-  const fetchImpl = Object.assign(async () => new Response(canvas), {
-    preconnect: fetch.preconnect,
-  })
+  const fetchImpl = async () => new Response(canvas)
   let now = Math.floor(Date.now() / 1000)
   const scan = () => {
     now += 60

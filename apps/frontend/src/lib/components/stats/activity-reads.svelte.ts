@@ -12,6 +12,7 @@ import { maxPaceResolution } from './pace-model.js'
 import { MAX_PAINTER_OPTIONS, type PaceSelection } from './pace-selection.svelte.js'
 import { PACE_WINDOWS, type PainterHistorySource } from './progress-pace.js'
 import type { StatsScope } from './stats-scope.svelte.js'
+import type { TimeWindow } from './time-window.svelte.js'
 
 /**
  * Each tick reads only the buckets that can still change. An hourly full read lets the server choose
@@ -33,7 +34,12 @@ export class ActivityReads {
   /** The selected painters' retained tiers for each enabled rolling window. */
   painterHistories = $state<readonly PainterHistorySource[]>([])
 
-  constructor(scope: StatsScope, selection: PaceSelection) {
+  /** `chartRange` is the plotted range: the picker ranks painters inside it, once it is known. */
+  constructor(
+    scope: StatsScope,
+    selection: PaceSelection,
+    chartRange: () => TimeWindow | null | undefined,
+  ) {
     let held: HeldHistory<HistoryResponse> | null = null
     let loadedScope: string | undefined
     $effect(() => {
@@ -64,20 +70,26 @@ export class ActivityReads {
 
     let painterScope: string | undefined
     const paintersTick = $derived(Math.floor(scope.clock.now / PAINTERS_REFRESH_SECONDS))
+    // A live range's end follows the clock; the painters tick refreshes it, not every move.
+    const rangeFrom = $derived(chartRange()?.from)
     $effect(() => {
-      const ids = scope.templateIds
-      if (ids.length === 0) return
-      const { from, key } = scope
+      const { templates, key } = scope
+      if (templates.length === 0) return
       void paintersTick
-      let cancelled = false
       if (painterScope !== key) {
         painterScope = key
         this.painters = []
         this.painterHistories = []
         selection.resetPainters()
       }
-      getPainterTotals(ids, from, untrack(() => scope.clock.now) + 1, {
+      if (rangeFrom === undefined) return
+      const to = untrack(() => chartRange()?.to ?? rangeFrom) + 1
+      let cancelled = false
+      getPainterTotals(scope.templateIds, rangeFrom, to, {
         limit: MAX_PAINTER_OPTIONS,
+        windows: templates.flatMap(({ id, progressWindow }) =>
+          progressWindow === undefined ? [] : [{ id, ...progressWindow }],
+        ),
       })
         .then((response) => {
           if (!cancelled) this.painters = response.painters

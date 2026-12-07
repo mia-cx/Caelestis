@@ -29,14 +29,15 @@ Caelestis
 | Store | Field | Limit | Source |
 | --- | --- | --- | --- |
 | Chrome | Summary | 132 characters, plain text | Manifest `description` |
+| Safari | Manifest description | 112 characters, enforced on App Store upload | Manifest `description` |
 | Edge | Short description | Not stated | Manifest `description`, read-only in Partner Center |
 | AMO | Summary | 250 characters, no links | Manifest `description`, editable on AMO |
 
 Chrome shows the summary in search results and on category pages.
-The 122-character copy below is the manifest `description` in `apps/userscript/build.mjs`.
+The 108-character copy below is the manifest `description` in `apps/userscript/build.mjs`.
 
 ```text
-Template overlay for Wplace. Place your pixel art on the map, find the pixels left to paint, and paint with your alliance.
+Template overlay for Wplace. Place your pixel art on the map, find what's left to paint, and paint together.
 ```
 
 ### Description
@@ -72,14 +73,14 @@ Paint with your alliance
 
 Run your own server
 The server's source is public. Run it with Docker or on Cloudflare:
-https://docs.caelest.is/run-a-server/
+https://caelest.is/docs/run-a-server/
 
 Moving from the userscript
 Install the extension and reload Wplace. The userscript hands its settings and server connections to the extension, then steps aside.
 
 Caelestis is a community project. Wplace does not make or endorse it.
 
-Privacy policy: https://docs.caelest.is/privacy/
+Privacy policy: https://caelest.is/legal/privacy/
 Source code: https://github.com/mia-cx/Caelestis
 ```
 
@@ -128,12 +129,12 @@ English (United States) on every store.
 
 | Link | Chrome | Edge | AMO | Value |
 | --- | --- | --- | --- | --- |
-| Homepage | Homepage URL | Website | Homepage | https://docs.caelest.is/ |
+| Homepage | Homepage URL | Website | Homepage | https://caelest.is/ |
 | Support | Support URL | Support contact detail | Support site | https://github.com/mia-cx/Caelestis/issues |
-| Privacy policy | Privacy policy, on the Privacy tab | Privacy Policy URL | Privacy policy text | https://docs.caelest.is/privacy/ |
+| Privacy policy | Privacy policy, on the Privacy tab | Privacy Policy URL | Privacy policy text | https://caelest.is/legal/privacy/ |
 
 - AMO also has an optional Support email, of up to 100 characters. Leave it empty.
-- AMO asks for the privacy policy as text, not as a link. Paste the text of `apps/docs/vault/Privacy.md` without its front matter.
+- AMO asks for the privacy policy as text, not as a link. Paste the text of the newest file in `apps/web/src/legal/privacy/` without its front matter.
 - Chrome's Official URL shows a verified badge for a domain you have verified in Google Search Console. Choose `caelest.is` once it is verified, or leave it empty.
 
 ### Mature content

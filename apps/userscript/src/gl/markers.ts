@@ -19,6 +19,7 @@ import {
 } from '../templates/catalog.js'
 import type { MarkList } from '../templates/mark-list.js'
 import { pixelAccounting } from '../templates/mismatch.js'
+import { uncovered } from '../templates/occlusion.js'
 import { horizontalSpans } from '../templates/placement.js'
 import { currentQuads, isDrawingTiles } from '../tile-frame.js'
 import { holdTilePixels, onTileLoadsChange } from '../tile-pixels.js'
@@ -102,7 +103,7 @@ const drawVisible = (
   const now = performance.now()
   const selected = selectedColour() ?? -1
   const sceneTemplates = worldRenderScene.advanceTemplates(
-    displayTemplatesForSurface(WORLD_TEMPLATE_SURFACE),
+    uncovered(displayTemplatesForSurface(WORLD_TEMPLATE_SURFACE)),
     WORLD_TEMPLATE_SURFACE,
     now,
     tiles,

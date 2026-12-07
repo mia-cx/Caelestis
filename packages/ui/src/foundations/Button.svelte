@@ -6,10 +6,18 @@
     label: string
     /** The tooltip; an icon-only button shows its label when this is absent. */
     title?: string
-    kind?: 'default' | 'primary' | 'success' | 'warning' | 'danger' | 'danger-ghost' | 'ghost'
+    /** `outline` is ghost with a visible frame: a quiet control that is still easy to spot. */
+    kind?: 'default' | 'primary' | 'success' | 'warning' | 'danger' | 'danger-ghost' | 'ghost' | 'outline'
     size?: 'compact' | 'small' | 'normal'
     pressed?: boolean
     popup?: 'dialog' | 'menu' | undefined
+    /** Whether the popup it opens is open, for a button with `popup`. */
+    expanded?: boolean | undefined
+    /**
+     * The id of the popover it opens, so a click on it never light-dismisses that popover first; the
+     * caller still shows and hides it, after `event.preventDefault()`.
+     */
+    popoverTarget?: string | undefined
     disabled?: boolean
     ariaDisabled?: boolean
     iconOnly?: boolean
@@ -27,6 +35,8 @@
     size = 'normal',
     pressed,
     popup,
+    expanded,
+    popoverTarget,
     disabled = false,
     ariaDisabled = false,
     iconOnly = false,
@@ -49,12 +59,15 @@
   class:danger={kind === 'danger'}
   class:danger-ghost={kind === 'danger-ghost'}
   class:ghost={kind === 'ghost'}
+  class:outline={kind === 'outline'}
   title={title ?? (iconOnly ? label : undefined)}
   {disabled}
   aria-disabled={ariaDisabled}
   aria-label={iconOnly ? label : undefined}
   aria-pressed={pressed}
   aria-haspopup={popup}
+  aria-expanded={expanded}
+  popovertarget={popoverTarget}
   onclick={(event) => { if (!disabled && !ariaDisabled) onclick?.(event) }}
 >
   {#if children !== undefined}{@render children()}{:else}{label}{/if}
@@ -100,10 +113,12 @@
   button.danger { --button-colour: var(--caelestis-danger); --button-foreground: var(--caelestis-danger-content); }
   button.ghost, button.danger-ghost { border-color: transparent; background: transparent; box-shadow: none; }
   button.danger-ghost { color: var(--caelestis-danger); }
+  button.outline { border: max(1px, var(--caelestis-border-width)) solid color-mix(in oklab, currentColor 45%, transparent); background: transparent; box-shadow: none; }
+  button.outline[aria-pressed='true'] { border-color: var(--caelestis-primary); background: color-mix(in oklab, var(--caelestis-primary) 14%, transparent); }
   button[aria-pressed='true'] { --button-colour: color-mix(in oklab, var(--caelestis-raised-surface) 95%, #000); box-shadow: none; }
   @media (hover: hover) {
     button:hover:not(:disabled, [aria-disabled='true']) { background: color-mix(in oklab, var(--button-colour), #000 7%); }
-    button:is(.ghost, .danger-ghost):hover:not(:disabled, [aria-disabled='true']) { background: color-mix(in oklab, currentColor 10%, transparent); }
+    button:is(.ghost, .danger-ghost, .outline):hover:not(:disabled, [aria-disabled='true']) { background: color-mix(in oklab, currentColor 10%, transparent); }
   }
   button:active:not(:disabled, [aria-disabled='true']) { translate: 0 0.5px; box-shadow: none; }
   button:is(:disabled, [aria-disabled='true']) { pointer-events: none; cursor: not-allowed; opacity: 0.3; }
@@ -146,8 +161,15 @@
     --bevel-bottom: transparent;
     background: var(--bevel-stack);
   }
+  /* The ink frame without the raised faces: flat, but framed like every other pixel control. */
+  :host([data-caelestis-style='pixel']) button.outline {
+    --bevel-fill: transparent;
+    --bevel-top: transparent;
+    --bevel-bottom: transparent;
+    background: var(--bevel-stack);
+  }
   @media (hover: hover) {
-    :host([data-caelestis-style='pixel']) button:is(.ghost, .danger-ghost):hover:not(:disabled, [aria-disabled='true']) {
+    :host([data-caelestis-style='pixel']) button:is(.ghost, .danger-ghost, .outline):hover:not(:disabled, [aria-disabled='true']) {
       --bevel-fill: color-mix(in oklab, currentColor 10%, transparent);
       background: var(--bevel-stack);
     }

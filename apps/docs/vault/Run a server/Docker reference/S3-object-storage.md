@@ -4,7 +4,7 @@ title: S3 object storage
 
 Store template artwork, tile history and social images in a local or external S3-compatible bucket.
 
-You can combine S3 with SQLite, PostgreSQL, MariaDB, or CNPG. Choose the store before importing data. Changing the adapter does not copy existing objects.
+You can combine S3 with SQLite, PostgreSQL, or CNPG. Choose the store before importing data. Changing the adapter does not copy existing objects.
 
 ## Local RustFS
 
@@ -19,13 +19,13 @@ MINIO_ROOT_PASSWORD=replace-with-a-long-private-password
 Include the S3 overlay to start SQLite with RustFS.
 
 ~~~sh
-docker compose -f compose.yaml -f deploy/compose/s3.yaml up --build -d --wait
+docker compose -f compose.yaml -f deploy/compose/s3.yaml up -d --wait
 ~~~
 
 For PostgreSQL, include both overlays.
 
 ~~~sh
-docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml up --build -d --wait
+docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml up -d --wait
 ~~~
 
 | Parameter | Default or purpose |

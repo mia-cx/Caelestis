@@ -1,11 +1,14 @@
 export * from './access.js'
+export * from './account-links.js'
 export * from './backfill.js'
 export * from './bitmask.js'
+export * from './capture-run.js'
 export * from './claim-document.js'
 export * from './claim-geometry.js'
 export * from './client-contract.js'
 export * from './client-metrics.js'
 export * from './count.js'
+export * from './drawn-wall.js'
 export * from './guards.js'
 export { isSha256Hex, SHA256_HEX_PATTERN, sha256Hex } from './hash.js'
 export * from './history-retention.js'
@@ -13,6 +16,7 @@ export * from './live.js'
 export * from './live-paint.js'
 export * from './manifest.js'
 export * from './mismatch-mask.js'
+export * from './motion.js'
 export * from './numbers.js'
 export {
   PALETTE_RGB,
@@ -27,6 +31,7 @@ export {
   decodePng,
   decodeWplaceIndexedPng,
   encodeIndexedPng,
+  encodeIndexedPngNow,
   type IndexedImage,
   PngError,
   pngSize,
@@ -60,6 +65,7 @@ export * from './template-filters.js'
 export * from './template-recipe.js'
 export * from './template-sort.js'
 export * from './template-surface.js'
+export * from './territory.js'
 export * from './tiles.js'
 export * from './time.js'
 export { isUuidV7, UUID_V7_PATTERN, uuidV7 } from './uuid.js'

@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 
-/** Replay buffered test requests only when Cloudflare's router has not invoked the Worker. */
-export async function workersDevFetch(url, init) {
+/** Replay buffered test requests, `retryMs` apart, only when Cloudflare's router has not invoked the Worker. */
+export async function workersDevFetch(url, init, retryMs = 1000) {
   const attempts = 30
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(url, init)
@@ -23,6 +23,6 @@ export async function workersDevFetch(url, init) {
     }
     await response.body?.cancel()
     if (attempt === 0) console.info('Waiting for workers.dev route propagation')
-    await delay(1000, undefined, { signal: init?.signal })
+    await delay(retryMs, undefined, { signal: init?.signal })
   }
 }

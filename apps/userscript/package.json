@@ -1,6 +1,6 @@
 {
   "name": "@caelestis/userscript",
-  "version": "1.2.1",
+  "version": "1.16.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -28,7 +28,7 @@
     "fake-indexeddb": "^6.2.8",
     "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",
-    "undici": "8.12.4",
-    "vitest": "^5.1.0"
+    "undici": "8.14.0",
+    "vitest": "^5.1.2"
   }
 }

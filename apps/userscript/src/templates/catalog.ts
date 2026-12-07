@@ -399,26 +399,7 @@ const samePreviewOrigins = (
  * snapshots they drew.
  */
 export const displayTemplates = (): readonly PlacedTemplate[] => {
-  const state = getState()
-  const nodeRevision = serverNodesRevision()
-  if (
-    displayOrderCache === undefined ||
-    displayOrderCache.customOrder !== state.customOrder ||
-    displayOrderCache.localFolders !== state.localFolders ||
-    displayOrderCache.servers !== state.servers ||
-    displayOrderCache.nodeRevision !== nodeRevision ||
-    displayOrderCache.templateRevision !== templateRevision
-  ) {
-    displayOrderCache = {
-      customOrder: state.customOrder,
-      localFolders: state.localFolders,
-      servers: state.servers,
-      nodeRevision,
-      templateRevision,
-      templates: displayOrder(),
-    }
-  }
-  const ordered = displayOrderCache.templates
+  const ordered = stackedTemplates()
   if (previewOrigins.size === 0 && draft === null) {
     // Let a discarded draft's artwork go.
     displayPreviewCache = undefined
@@ -446,6 +427,33 @@ export const displayTemplates = (): readonly PlacedTemplate[] => {
     }
   }
   return displayPreviewCache.templates
+}
+
+/**
+ * The templates in drawing order, bottom first, where they are saved: no move previews and no
+ * editor draft. The same array until the order or a template changes.
+ */
+export const stackedTemplates = (): readonly PlacedTemplate[] => {
+  const state = getState()
+  const nodeRevision = serverNodesRevision()
+  if (
+    displayOrderCache === undefined ||
+    displayOrderCache.customOrder !== state.customOrder ||
+    displayOrderCache.localFolders !== state.localFolders ||
+    displayOrderCache.servers !== state.servers ||
+    displayOrderCache.nodeRevision !== nodeRevision ||
+    displayOrderCache.templateRevision !== templateRevision
+  ) {
+    displayOrderCache = {
+      customOrder: state.customOrder,
+      localFolders: state.localFolders,
+      servers: state.servers,
+      nodeRevision,
+      templateRevision,
+      templates: displayOrder(),
+    }
+  }
+  return displayOrderCache.templates
 }
 
 /**

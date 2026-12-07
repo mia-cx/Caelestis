@@ -13,6 +13,7 @@
   const otherClaims = $derived(claims.filter((claim) => !claim.mine))
   const favouritesId = $props.id()
   const paintersId = `${favouritesId}-painters`
+  const bannedId = `${favouritesId}-banned`
   const claimsId = `${favouritesId}-claims`
   let open = $state(false)
   let paintersOpen = $state(false)
@@ -90,6 +91,9 @@
                     <span class="player-name">
                       <strong>{player.name}</strong>
                       <small>#{player.userId}</small>
+                      {#if player.team}
+                        <small class="team"><span class="team-swatch" style:background={player.team.colour} aria-hidden="true"></span>{player.team.name}</small>
+                      {/if}
                     </span>
                     <span class="player-activity">{player.activity}</span>
                   </span>
@@ -99,6 +103,28 @@
                         <Icon name="flyTo" size="1rem" />
                       </Button>
                     {/if}
+                    {#each player.banScopes ?? [] as scope (scope)}
+                      <Button label={`Ban ${player.name} from ${scope}`} size="compact" kind="danger-ghost" onclick={() => onIntent({ type: 'presence-ban', key: player.key, scope })}>Ban<span class="hidden">{` ${player.name}`}</span> from {scope}</Button>
+                    {/each}
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          {#if presence.banned !== undefined && presence.banned.length > 0}
+            <p class="group-label" id={bannedId}>Banned <span class="count">{presence.banned.length}</span></p>
+            <ul class="players" aria-labelledby={bannedId}>
+              {#each presence.banned as banned (banned.key)}
+                <li class="player">
+                  <span class="player-text">
+                    <span class="player-name">
+                      <strong>{banned.name}</strong>
+                      <small>#{banned.userId}</small>
+                    </span>
+                    <span class="player-activity">from {banned.scope}{#if banned.server}{` · ${banned.server}`}{/if}</span>
+                  </span>
+                  <span class="player-actions">
+                    <Button label={`Unban ${banned.name} from ${banned.scope}`} size="compact" kind="ghost" onclick={() => onIntent({ type: 'presence-unban', key: banned.key })}>Unban<span class="hidden">{` ${banned.name} from ${banned.scope}`}</span></Button>
                   </span>
                 </li>
               {/each}
@@ -167,6 +193,8 @@
 {/if}
 
 <style>
+  /* Read by screen readers, so each Ban and Unban names its painter; never seen. */
+  .hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .drawer {
     --acc-expand: var(--caelestis-duration-fast);
     --acc-collapse: var(--caelestis-duration-fast);
@@ -271,6 +299,16 @@
     font-size: 0.6875rem;
     font-variant-numeric: tabular-nums;
     color: var(--caelestis-muted-text);
+  }
+  .team {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .team-swatch {
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    border-radius: 2px;
   }
   .player-activity {
     flex: 0 1 auto;

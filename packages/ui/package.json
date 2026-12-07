@@ -17,6 +17,14 @@
       "types": "./dist/studio/index.d.ts",
       "default": "./dist/studio/index.js"
     },
+    "./ditherette": {
+      "types": "./dist/studio/process.d.ts",
+      "default": "./dist/studio/process.js"
+    },
+    "./appearance": {
+      "types": "./dist/appearance/values.d.ts",
+      "default": "./dist/appearance/values.js"
+    },
     "./theme": {
       "types": "./dist/theme.d.ts",
       "default": "./dist/theme.js"
@@ -39,22 +47,22 @@
     "@caelestis/shared": "workspace:*",
     "@iconify-icons/material-symbols": "2.0.11",
     "@iconify-icons/pixelarticons": "2.0.0",
-    "@iconify-icons/simple-icons": "^2.0.9"
+    "@iconify-icons/simple-icons": "^2.0.12"
   },
   "peerDependencies": {
     "ditherette": "1.0.3",
-    "svelte": "^5.57.3"
+    "svelte": "^5.59.2"
   },
   "devDependencies": {
-    "@sveltejs/package": "^3.0.2",
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@sveltejs/package": "^3.0.3",
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@typescript/native": "npm:typescript@^7.0.2",
     "ditherette": "1.0.3",
     "happy-dom": "^21.0.4",
-    "svelte": "^5.57.3",
-    "svelte-check": "^4.7.8",
+    "svelte": "^5.59.2",
+    "svelte-check": "^4.7.9",
     "typescript": "~6.0.3",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.0"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

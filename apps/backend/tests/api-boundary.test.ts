@@ -1,11 +1,20 @@
-import { encodeIndexedPng, millis, seconds, sha256Hex, TRANSPARENT_INDEX } from '@caelestis/shared'
+import {
+  encodeIndexedPng,
+  millis,
+  seconds,
+  sha256Hex,
+  TRANSPARENT_INDEX,
+  WORLD_TEMPLATE_SURFACE,
+} from '@caelestis/shared'
+import { CredentialScope, InviteExchange } from '@caelestis/wire-schema'
+import { Schema } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { relationalSqlStore } from '../src/adapters/relational-sql-store.js'
 import { hashToken } from '../src/auth/tokens.js'
 import { seedTileObservation } from '../src/node/memory-stores.js'
 import { RelationalServerSettingsStore } from '../src/server/relational.js'
 import { DirectStatusReadModel } from '../src/status-read-model/port.js'
-import { adminToken, countCalls, createTestBackend } from './support/backend.js'
+import { adminToken, countCalls, createTestBackend, seedInvite } from './support/backend.js'
 
 const id = '01890f3e-7b2c-7abc-8def-012345678901'
 const hash = 'a'.repeat(64)
@@ -29,6 +38,14 @@ const mint = async (backend: Backend, scope: 'read' | 'report', token = adminTok
   expect(value.token).toEqual(expect.any(String))
   expect(value.tokenHash).toMatch(/^[0-9a-f]{64}$/)
   return value
+}
+
+/** An event runner's kept token: the one its backend 1.6.0 invite exchanges for. */
+const eventRunner = async (backend: Backend) => {
+  const invite = await seedInvite(backend.sql)
+  const response = await request(backend, '/v1/auth/exchange', 'POST', invite.token)
+  expect(response.status).toBe(201)
+  return ((await response.json()) as { token: string }).token
 }
 
 const reads = [
@@ -111,14 +128,19 @@ describe('backend API trust boundary', () => {
     const backend = await createTestBackend()
     const read = await mint(backend, 'read')
     const report = await mint(backend, 'report')
+    const runner = await eventRunner(backend)
     for (const prefix of ['', '/v1']) {
       const operations = [
         ...reads.flatMap((path) =>
-          [read.token, report.token, adminToken].map((token) => ({ method: 'GET', path, token })),
+          [read.token, report.token, runner, adminToken].map((token) => ({
+            method: 'GET',
+            path,
+            token,
+          })),
         ),
         ...adminOperations.map(([method, path]) => ({ method, path, token: adminToken })),
         ...reportOperations.flatMap(([method, path]) =>
-          [report.token, adminToken].map((token) => ({ method, path, token })),
+          [report.token, runner, adminToken].map((token) => ({ method, path, token })),
         ),
       ]
       for (const { method, path, token } of operations) {
@@ -141,12 +163,13 @@ describe('backend API trust boundary', () => {
     }
   })
 
-  it('keeps every administration operation inaccessible to read and report credentials', async () => {
+  it('keeps every administration operation inaccessible to read, report and event-runner credentials', async () => {
     const backend = await createTestBackend({ openAccess: true })
     const read = await mint(backend, 'read')
     const report = await mint(backend, 'report')
+    const runner = await eventRunner(backend)
     for (const [method, path] of adminOperations) {
-      for (const token of [undefined, read.token, report.token]) {
+      for (const token of [undefined, read.token, report.token, runner]) {
         const response = await request(backend, `/v1${path}`, method, token)
         expect(response.status, `${method} ${path}`).toBe(token === undefined ? 401 : 403)
         expect(await response.json()).toEqual({
@@ -428,6 +451,70 @@ describe('backend API trust boundary', () => {
     expect(reads - fresh).toBeLessThan(stale)
   })
 
+  it('ranks painters across template windows before limiting the result', async () => {
+    const backend = await createTestBackend()
+    const other = '01890f3e-7b2c-7abc-8def-012345678902'
+    for (const templateId of [id, other]) {
+      await backend.sql.createTemplate({
+        templateId,
+        versionId: templateId,
+        surface: WORLD_TEMPLATE_SURFACE,
+        season: 3,
+        nodeId: null,
+        name: templateId,
+        createdWithToken: hash,
+        createdByUserId: null,
+        createdAt: millis(0),
+        bbox: { minX: 0, minY: 0, maxX: 1, maxY: 1 },
+        totalPixels: 1,
+        chunks: [{ tileX: 0, tileY: 0, hash }],
+      })
+    }
+    const paint = (wplaceUserId: number, counts: readonly [string, number, number][]) =>
+      backend.sql.applyPaintEvent(
+        String(wplaceUserId),
+        wplaceUserId,
+        String(wplaceUserId),
+        millis(0),
+        {
+          counters: [],
+          contributions: [],
+          painterBuckets: counts.map(([templateId, at, count]) => ({
+            templateId,
+            wplaceUserId,
+            bucketStart: seconds(at),
+            resolution: 60,
+            placed: count,
+            correct: count,
+            repairs: 0,
+          })),
+        },
+      )
+    await paint(1, [[id, 0, 10]])
+    await paint(2, [[other, 120, 10]])
+    await paint(3, [
+      [id, 0, 9],
+      [other, 120, 9],
+    ])
+    await paint(4, [[id, 120, 100]])
+    const response = await request(
+      backend,
+      `/telemetry/painters?templateIds=${id},${other}&from=0&to=180&limit=1&windows=:60:0`,
+      'GET',
+      adminToken,
+    )
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ painters: [{ wplaceUserId: 3, correct: 18 }] })
+    // A run of positions shares one window across both templates.
+    const shared = await request(
+      backend,
+      `/telemetry/painters?templateIds=${id},${other}&from=0&to=180&limit=1&windows=:60:0-1`,
+      'GET',
+      adminToken,
+    )
+    expect(await shared.json()).toMatchObject({ painters: [{ wplaceUserId: 1, correct: 10 }] })
+  })
+
   it('rejects malformed read parameters instead of returning a successful empty result', async () => {
     const backend = await createTestBackend()
     const invalid = [
@@ -445,6 +532,9 @@ describe('backend API trust boundary', () => {
       `/telemetry/painter-history?templateIds=${id}&from=1&to=2&painters=bad`,
       `/telemetry/painters?templateIds=${id}&from=1&to=2&limit=0`,
       `/telemetry/painters?templateIds=${id}&from=1&to=2&limit=abc`,
+      `/telemetry/painters?templateIds=${id}&from=1&to=2&windows=3:2:0`,
+      `/telemetry/painters?templateIds=${id}&from=1&to=2&windows=:2:0-1`,
+      `/telemetry/painters?templateIds=${id},01890f3e-7b2c-7abc-8def-012345678902&from=1&to=2&windows=:2:1-0`,
       `/telemetry/contributions?templateIds=${id}&from=2&to=1`,
       '/telemetry/leaderboard?limit=0',
       '/telemetry/leaderboard?limit=1.5',
@@ -487,6 +577,70 @@ describe('backend API trust boundary', () => {
     expect(
       (await request(backend, '/admin/tokens/bootstrap', 'DELETE', 'bootstrap-secret')).status,
     ).toBe(400)
+  })
+
+  it('no longer mints event-runner tokens', async () => {
+    const backend = await createTestBackend()
+    const tokens = async () => (await request(backend, '/admin/tokens', 'GET', adminToken)).json()
+    const before = await tokens()
+    const response = await request(backend, '/admin/tokens', 'POST', adminToken, {
+      label: 'Runner',
+      scope: 'event_runner',
+    })
+    expect(response.status).toBe(400)
+    expect(await tokens()).toEqual(before)
+  })
+
+  it('trades a backend 1.6.0 event-runner invite, once, for a token only its holder keeps', async () => {
+    const backend = await createTestBackend()
+    const report = await mint(backend, 'report')
+    const invite = await seedInvite(backend.sql)
+
+    // The invite opens nothing but its own exchange.
+    const elsewhere = [
+      ...reads.map((path) => ['GET', path] as const),
+      ...reportOperations,
+      ...adminOperations,
+      ['GET', '/auth'] as const,
+    ]
+    for (const [method, path] of elsewhere) {
+      const response = await request(backend, `/v1${path}`, method, invite.token)
+      expect(response.status, `${method} ${path}`).toBe(403)
+    }
+
+    // Two holders racing the same invite: exactly one wins.
+    const exchanges = await Promise.all(
+      [0, 1].map(() => request(backend, '/v1/auth/exchange', 'POST', invite.token)),
+    )
+    expect(exchanges.map((response) => response.status).sort()).toEqual([201, 401])
+    const winner = exchanges.find((response) => response.status === 201) ?? Response.error()
+    const { token } = Schema.decodeUnknownSync(InviteExchange)(await winner.json())
+    expect(token).not.toBe(invite.token)
+    expect(
+      Schema.decodeUnknownSync(CredentialScope)(
+        await (await request(backend, '/v1/auth', 'GET', token)).json(),
+      ),
+    ).toEqual({ scope: 'event_runner' })
+    expect((await request(backend, '/v1/manifest', 'GET', token)).status).toBe(200)
+    expect((await request(backend, '/v1/auth/exchange', 'POST', invite.token)).status).toBe(401)
+
+    // The kept token carries the invite's label, and no invite remains.
+    const listed = (await (await request(backend, '/admin/tokens', 'GET', adminToken)).json()) as {
+      tokens: Record<string, unknown>[]
+    }
+    const runners = listed.tokens.filter((entry) => entry.scope === 'event_runner')
+    expect(runners).toEqual([
+      expect.objectContaining({ label: 'event_runner', tokenHash: await hashToken(token) }),
+    ])
+    expect(runners[0]).not.toHaveProperty('invite')
+
+    // Other credentials are not invites and keep working after an exchange attempt.
+    for (const credential of [report.token, token, adminToken])
+      expect((await request(backend, '/v1/auth/exchange', 'POST', credential)).status).toBe(403)
+    expect((await request(backend, '/v1/auth/exchange', 'POST')).status).toBe(401)
+    expect(await (await request(backend, '/v1/auth', 'GET', report.token)).json()).toEqual({
+      scope: 'report',
+    })
   })
 
   it('rejects malformed mutations and oversized work requests before changing stored state', async () => {

@@ -11,6 +11,9 @@ export const createTelemetryRoutes = (
   options: TelemetryRouteOptions,
 ) =>
   new Hono()
-    .route('/', createTelemetryLiveRoutes(runtime, auth, options.currentSeason))
+    .route(
+      '/',
+      createTelemetryLiveRoutes(runtime, auth, options.currentSeason, options.clientIpHeader),
+    )
     .route('/', createTelemetryReadRoutes(runtime, auth, options))
     .route('/', createTelemetryReportRoutes(runtime, auth, options.currentSeason))

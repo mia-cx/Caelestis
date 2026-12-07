@@ -1,5 +1,6 @@
 import {
   MAX_NODE_PATH_LENGTH,
+  type ProgressWindow,
   type TemplateSurface,
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
@@ -39,15 +40,10 @@ const descendantsOf = (node: NodeRecord, path: SQL | string): SQL =>
   and(scopeWhere(nodes, node.season, node.surface), pathStartsWith(path)) as SQL
 
 /**
- * The path index per schema: SQLite and PostgreSQL split world and alliance paths, MariaDB keys
- * both on one generated column. Only this index makes a path conflict; an id collision on the
- * primary key stays untyped, so the caller is not sent after the wrong recovery.
+ * The path indexes, split by world and alliance paths. Only these make a path conflict; an id
+ * collision on the primary key stays untyped, so the caller is not sent after the wrong recovery.
  */
-const NODE_PATH_UNIQUE = [
-  'nodes_world_path_idx',
-  'nodes_alliance_surface_path_idx',
-  'nodes_surface_path_idx',
-]
+const NODE_PATH_UNIQUE = ['nodes_world_path_idx', 'nodes_alliance_surface_path_idx']
 const NODE_PATH_CHECK = ['nodes_path_check']
 
 /**
@@ -76,6 +72,9 @@ const toNode = (row: typeof nodes.$inferSelect): NodeRecord => ({
   path: row.path,
   name: row.name,
   description: row.description,
+  ...(row.progressStart === null && row.progressEnd === null
+    ? {}
+    : { progressWindow: { start: row.progressStart, end: row.progressEnd } }),
   createdAt: row.createdAtMs,
 })
 
@@ -90,6 +89,17 @@ export const selectNode = async (
 }
 
 export class RelationalNodeStore extends RelationalStore implements NodeStore {
+  async updateNodeProgressWindow(
+    nodeId: string,
+    window: ProgressWindow,
+  ): Promise<NodeRecord | null> {
+    await this.database
+      .update(nodes)
+      .set({ progressStart: window.start, progressEnd: window.end })
+      .where(eq(nodes.id, nodeId))
+    return this.readNode(nodeId)
+  }
+
   async insertNode(node: NewNode): Promise<NodeRecord> {
     let parentPath = ''
     if (node.parentId !== null) {

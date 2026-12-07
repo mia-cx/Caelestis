@@ -25,7 +25,15 @@ export default withSvartzHost(
     plugins: [
       tailwindcss(),
       sveltekit({
-        adapter: adapter({ pages: 'build', assets: 'build', fallback: '404.html', strict: true }),
+        // The docs live under the product site at caelest.is/docs (see src/worker.ts). Writing them to
+        // build/docs keeps each file at its URL path, so the assets binding needs no rewriting.
+        adapter: adapter({
+          pages: 'build/docs',
+          assets: 'build/docs',
+          fallback: '404.html',
+          strict: true,
+        }),
+        paths: { base: '/docs' },
         prerender: {
           handleHttpError: ({ path, message }) => {
             if (!vaultAsset(decodeURI(path))) throw new Error(message)

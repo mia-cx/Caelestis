@@ -23,7 +23,7 @@ export type Upgrade =
   | { readonly accept: (socket: LiveTransportSocket) => void; readonly headers: Headers }
   | { readonly refusal: Response }
 
-/** Routing, health checks, metrics, upgrades, and shutdown shared by both portable transports. */
+/** Routing, health checks, metrics, upgrades, and shutdown for the portable HTTP listener. */
 export const createBackendHttp = (runtime: NodeRuntime, config: NodeConfig) => {
   let stopping = false
   const mounts = [...new Set([config.basePath, LEGACY_MOUNT])]

@@ -1,9 +1,7 @@
 import { join } from 'node:path'
 import { millis, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
-import { createConnection } from 'mariadb'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { coordinatorDatabase } from '../../src/adapters/node/coordinator-database.js'
-import { MariaConnection } from '../../src/adapters/node/mariadb-connection.js'
 import { PostgresConnection } from '../../src/adapters/node/postgres-connection.js'
 import { relationalSqlStore } from '../../src/adapters/relational-sql-store.js'
 import { schedulerContract } from '../support/scheduler-contract.js'
@@ -14,68 +12,37 @@ import {
   runLeaderboardContract,
   runNodeTemplateContract,
   runRegionRenewalContract,
+  runServerBanContract,
+  serverBanContractExpected,
 } from '../support/sql-contract.js'
 
-const migrationRoot = process.cwd()
 const postgresUrl = process.env.CAELESTIS_TEST_POSTGRES_URL
-const mariaUrl = process.env.CAELESTIS_TEST_MARIADB_URL
 
-if (process.env.CAELESTIS_INTEGRATION_DATABASE !== '1') {
+if (process.env.CAELESTIS_INTEGRATION_DATABASE !== '1' || postgresUrl === undefined) {
   throw new Error(
-    'Refusing integration database tests. Set CAELESTIS_INTEGRATION_DATABASE=1 and one of CAELESTIS_TEST_POSTGRES_URL or CAELESTIS_TEST_MARIADB_URL.',
+    'Refusing integration database tests. Set CAELESTIS_INTEGRATION_DATABASE=1 and CAELESTIS_TEST_POSTGRES_URL.',
   )
 }
-if ((postgresUrl === undefined) === (mariaUrl === undefined)) {
-  throw new Error('Select exactly one disposable integration database URL.')
-}
 
-const maria = mariaUrl === undefined ? undefined : new URL(mariaUrl)
-const migrations = join(
-  migrationRoot,
-  postgresUrl === undefined ? 'migrations-mariadb' : 'migrations-postgres',
-)
+const migrations = join(process.cwd(), 'migrations-postgres')
 
-const suffix = crypto.randomUUID().replaceAll('-', '')
-const databaseName = `caelestis_test_${suffix}`
-let connection: MariaConnection | PostgresConnection | undefined
+let connection: PostgresConnection | undefined
 let closeFixture: (() => Promise<void>) | undefined
 
-beforeAll(async () => {
-  if (postgresUrl !== undefined) {
-    const admin = new PostgresConnection({ connectionString: postgresUrl, ssl: false })
-    try {
-      await admin.pool.query(`CREATE SCHEMA ${databaseName}`)
-      connection = new PostgresConnection({
-        connectionString: postgresUrl,
-        options: `-c search_path=${databaseName}`,
-        ssl: false,
-      })
-      closeFixture = async () => {
-        await connection?.close()
-        await admin.pool.query(`DROP SCHEMA IF EXISTS ${databaseName} CASCADE`)
-        await admin.close()
-      }
-    } catch (error) {
-      await admin.close()
-      throw error
-    }
-    return
-  }
-  const config = {
-    host: maria?.hostname ?? '',
-    port: Number(maria?.port || 3306),
-    database: maria?.pathname.slice(1) ?? '',
-    user: maria?.username ?? '',
-    password: maria?.password ?? '',
-    ssl: false,
-  }
-  const admin = new MariaConnection(config)
+beforeEach(async () => {
+  const schema = `caelestis_test_${crypto.randomUUID().replaceAll('-', '')}`
+  const admin = new PostgresConnection({ connectionString: postgresUrl, ssl: false })
   try {
-    await admin.prepare(`CREATE DATABASE ${databaseName}`).run()
-    connection = new MariaConnection({ ...config, database: databaseName })
+    await admin.pool.query(`CREATE SCHEMA ${schema}`)
+    const fixture = new PostgresConnection({
+      connectionString: postgresUrl,
+      options: `-c search_path=${schema}`,
+      ssl: false,
+    })
+    connection = fixture
     closeFixture = async () => {
-      await connection?.close()
-      await admin.prepare(`DROP DATABASE IF EXISTS ${databaseName}`).run()
+      await fixture.close()
+      await admin.pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`)
       await admin.close()
     }
   } catch (error) {
@@ -84,93 +51,14 @@ beforeAll(async () => {
   }
 })
 
-afterAll(async () => {
-  await closeFixture?.()
+afterEach(async () => {
+  const cleanup = closeFixture
+  closeFixture = undefined
+  connection = undefined
+  await cleanup?.()
 })
 
 describe('external relational adapter contract', () => {
-  it.runIf(maria !== undefined)(
-    'runs a MariaDB callback transaction again after it loses a deadlock',
-    async () => {
-      if (!(connection instanceof MariaConnection))
-        throw new Error('Integration fixture did not open MariaDB')
-      await connection.prepare('CREATE TABLE deadlock_probe (id INT PRIMARY KEY, v INT)').run()
-      await connection.prepare('CREATE TABLE deadlock_weight (id INT PRIMARY KEY, v INT)').run()
-      await connection.batch([
-        connection.prepare('INSERT INTO deadlock_probe VALUES (1, 0), (2, 0)'),
-        connection.prepare(
-          `INSERT INTO deadlock_weight VALUES ${Array.from({ length: 50 }, (_, id) => `(${id}, 0)`).join(', ')}`,
-        ),
-      ])
-      // A second session holds row 1, and outweighs the transaction under test with many changed
-      // rows, so InnoDB picks the transaction under test as the deadlock victim.
-      const rival = await createConnection({ ...connection.config, database: databaseName })
-      await rival.beginTransaction()
-      await rival.query('UPDATE deadlock_probe SET v = v + 1 WHERE id = 1')
-      await rival.query('UPDATE deadlock_weight SET v = v + 1')
-      let rivalDone: Promise<void> | undefined
-      let attempts = 0
-      await connection.transaction(async (sql) => {
-        attempts += 1
-        await sql.prepare('UPDATE deadlock_probe SET v = v + 10 WHERE id = 2').run()
-        if (attempts === 1) {
-          // The rival waits on this transaction for row 2, and commits once it gets it.
-          rivalDone = rival
-            .query('UPDATE deadlock_probe SET v = v + 1 WHERE id = 2')
-            .then(() => rival.commit())
-          const rivalWaiting = sql.prepare(
-            "SELECT COUNT(*) AS waiting FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'",
-          )
-          for (;;) if ((await rivalWaiting.first<{ waiting: number }>())?.waiting === 1) break
-        }
-        // Closes the cycle on the first attempt: this waits on the rival for row 1.
-        await sql.prepare('UPDATE deadlock_probe SET v = v + 10 WHERE id = 1').run()
-      })
-      await rivalDone
-      await rival.end()
-      // A retry that starts before the rival commits also loses a snapshot conflict and runs again.
-      expect(attempts).toBeGreaterThanOrEqual(2)
-      expect(
-        await connection.prepare('SELECT id, v FROM deadlock_probe ORDER BY id').all(),
-      ).toMatchObject({
-        results: [
-          { id: 1, v: 11 },
-          { id: 2, v: 11 },
-        ],
-      })
-    },
-  )
-  it.runIf(maria !== undefined)(
-    'runs a MariaDB callback transaction again after another commits a row it then writes',
-    async () => {
-      if (!(connection instanceof MariaConnection))
-        throw new Error('Integration fixture did not open MariaDB')
-      // 11.8's default, pinned for this session so a server configured without it still conflicts.
-      await connection.prepare('SET SESSION innodb_snapshot_isolation = ON').run()
-      await connection.prepare('CREATE TABLE snapshot_probe (id INT PRIMARY KEY, v INT)').run()
-      await connection.prepare('INSERT INTO snapshot_probe VALUES (1, 0), (2, 0)').run()
-      const rival = await createConnection({ ...connection.config, database: databaseName })
-      let attempts = 0
-      await connection.transaction(async (sql) => {
-        attempts += 1
-        // This statement opens the transaction's snapshot.
-        await sql.prepare('UPDATE snapshot_probe SET v = v + 10 WHERE id = 2').run()
-        if (attempts === 1) await rival.query('UPDATE snapshot_probe SET v = v + 1 WHERE id = 1')
-        // On the first attempt row 1 changed after the snapshot, so MariaDB refuses this write.
-        await sql.prepare('UPDATE snapshot_probe SET v = v + 10 WHERE id = 1').run()
-      })
-      await rival.end()
-      expect(attempts).toBe(2)
-      expect(
-        await connection.prepare('SELECT id, v FROM snapshot_probe ORDER BY id').all(),
-      ).toMatchObject({
-        results: [
-          { id: 1, v: 11 },
-          { id: 2, v: 10 },
-        ],
-      })
-    },
-  )
   it('fences concurrent durable jobs on the selected database', async () => {
     if (connection === undefined) throw new Error('Integration fixture did not open a database')
     await schedulerContract(coordinatorDatabase(connection))
@@ -187,6 +75,13 @@ describe('external relational adapter contract', () => {
     await connection.migrate(migrations)
     expect(await runRegionRenewalContract(relationalSqlStore(connection))).toEqual(
       regionRenewalContractExpected,
+    )
+  })
+  it('keeps every browser of an account banned from several at once in the selected real database', async () => {
+    if (connection === undefined) throw new Error('Integration fixture did not open a database')
+    await connection.migrate(migrations)
+    expect(await runServerBanContract(relationalSqlStore(connection))).toEqual(
+      serverBanContractExpected,
     )
   })
   it('migrates and preserves shared persistence boundaries in the selected real database', async () => {

@@ -1,5 +1,18 @@
 import type { TemplateSurface } from '@caelestis/shared'
-import type { StudioRect } from '@caelestis/ui/studio'
+import {
+  type Box,
+  FRAME_CORNERS as CORNERS,
+  FRAME_CURSORS as CURSORS,
+  FRAME_EDGES as EDGES,
+  type FixedSide,
+  type FrameGrip as Grip,
+  type FrameHandle as Handle,
+  handlePoint,
+  type FramePoint as Point,
+  FRAME_PULL as PULL,
+  pulled,
+  type StudioRect,
+} from '@caelestis/ui/studio'
 import { activeAllianceDialog, activeAllianceEditorStage } from '../alliance-editor-dom.js'
 import { onViewChange } from '../map-view.js'
 import { placementScale, placementScreenPoint } from './move.js'
@@ -16,10 +29,7 @@ import { placementScale, placementScreenPoint } from './move.js'
  * pointer gestures into sizes and crops, and draws what it is told.
  */
 
-interface Point {
-  readonly x: number
-  readonly y: number
-}
+export type { Box, FixedSide }
 
 export interface StudioFrameView {
   readonly surface: TemplateSurface
@@ -31,12 +41,7 @@ export interface StudioFrameView {
   readonly source: { readonly width: number; readonly height: number; readonly url: string }
   /** The crop being drawn, in source pixels. Null outside crop mode. */
   readonly cropping: StudioRect | null
-  /** A replacement keeps its size: no size handles, and its crop keeps its proportions. */
-  readonly locked: boolean
 }
-
-/** Which side of a box stays put along one axis while it resizes. */
-export type FixedSide = 'start' | 'centre' | 'end'
 
 export interface StudioFrameHandlers {
   /** Resize the draft to `box`, in canvas pixels, keeping its `fixed` sides where they are. */
@@ -45,35 +50,6 @@ export interface StudioFrameHandlers {
   readonly crop: (next: StudioRect) => void
   /** The draft, or the crop being drawn, moved on screen: its box in CSS pixels. */
   readonly placed: (box: Box) => void
-}
-
-type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
-type Grip = Handle | 'move' | 'draw'
-
-/** Which way each handle pulls: -1 the start edge, 1 the end edge, 0 neither. */
-const PULL: Record<Handle, readonly [number, number]> = {
-  nw: [-1, -1],
-  n: [0, -1],
-  ne: [1, -1],
-  e: [1, 0],
-  se: [1, 1],
-  s: [0, 1],
-  sw: [-1, 1],
-  w: [-1, 0],
-}
-const CORNERS: readonly Handle[] = ['nw', 'ne', 'se', 'sw']
-const EDGES: readonly Handle[] = ['n', 'e', 's', 'w']
-const CURSORS: Record<Grip, string> = {
-  nw: 'nwse-resize',
-  se: 'nwse-resize',
-  ne: 'nesw-resize',
-  sw: 'nesw-resize',
-  n: 'ns-resize',
-  s: 'ns-resize',
-  e: 'ew-resize',
-  w: 'ew-resize',
-  move: 'move',
-  draw: 'crosshair',
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -216,13 +192,6 @@ const ensureOverlay = (surface: TemplateSurface): Overlay => {
 
 /* Geometry, in canvas pixels. */
 
-export interface Box {
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
-}
-
 /** Canvas pixels per source pixel along each axis. */
 const ratio = (frame: StudioFrameView): Point => ({
   x: frame.output.width / frame.crop.width,
@@ -252,12 +221,6 @@ const cropBox = (frame: StudioFrameView, crop: StudioRect): Box => {
   }
 }
 
-/** Every corner and edge, but a replacement keeps its size, and its crop its proportions. */
-const handlesFor = (frame: StudioFrameView): readonly Handle[] => {
-  if (!frame.locked) return [...CORNERS, ...EDGES]
-  return frame.cropping === null ? [] : CORNERS
-}
-
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value))
 
@@ -275,75 +238,6 @@ const cropBetween = (
   const right = clamp(Math.round(Math.max(x0, x1)), left + 1, width)
   const bottom = clamp(Math.round(Math.max(y0, y1)), top + 1, height)
   return { x: left, y: top, width: right - left, height: bottom - top }
-}
-
-type Fixed = { readonly x: FixedSide; readonly y: FixedSide }
-
-/** Where a side of `size` starts when the `side` of a box at `start`, `length` long, stays put. */
-const placed = (side: FixedSide, start: number, length: number, size: number): number =>
-  side === 'start' ? start : side === 'end' ? start + length - size : start + (length - size) / 2
-
-/**
- * `from` with the sides `handle` pulls moved to `point`, at least `min` across. `lock` keeps its
- * proportions: a corner by whichever side the pointer pulls farther, an edge about its middle.
- * Within `bounds`, it stops at their edges, still in proportion when locked.
- */
-const pulled = (
-  from: Box,
-  handle: Handle,
-  point: Point,
-  lock: boolean,
-  min: number,
-  bounds?: { readonly width: number; readonly height: number },
-): { box: Box; fixed: Fixed } => {
-  const [pullX, pullY] = PULL[handle]
-  const right = from.x + from.width
-  const bottom = from.y + from.height
-  let width =
-    pullX === 0 ? from.width : Math.max(min, pullX > 0 ? point.x - from.x : right - point.x)
-  let height =
-    pullY === 0 ? from.height : Math.max(min, pullY > 0 ? point.y - from.y : bottom - point.y)
-  if (lock) {
-    const scale =
-      pullX !== 0 && pullY !== 0
-        ? Math.max(width / from.width, height / from.height)
-        : pullX !== 0
-          ? width / from.width
-          : height / from.height
-    width = Math.max(min, from.width * scale)
-    height = Math.max(min, from.height * scale)
-  }
-  const fixed: Fixed = {
-    x: pullX > 0 ? 'start' : pullX < 0 ? 'end' : 'centre',
-    y: pullY > 0 ? 'start' : pullY < 0 ? 'end' : 'centre',
-  }
-  if (bounds !== undefined) {
-    const room = (side: FixedSide, start: number, length: number, limit: number): number =>
-      side === 'start'
-        ? limit - start
-        : side === 'end'
-          ? start + length
-          : 2 * Math.min(start + length / 2, limit - start - length / 2)
-    const roomX = room(fixed.x, from.x, from.width, bounds.width)
-    const roomY = room(fixed.y, from.y, from.height, bounds.height)
-    if (lock) {
-      const fit = Math.min(1, roomX / width, roomY / height)
-      width *= fit
-      height *= fit
-    } else {
-      width = Math.min(width, roomX)
-      height = Math.min(height, roomY)
-    }
-  }
-  return {
-    box: {
-      x: placed(fixed.x, from.x, from.width, width),
-      y: placed(fixed.y, from.y, from.height, height),
-      width,
-      height,
-    },
-    fixed,
-  }
 }
 
 /** A box in whole pixels, at least one across. */
@@ -388,8 +282,7 @@ const begin = (event: PointerEvent, grip: Grip): void => {
 const handleAt = (frame: StudioFrameView, handle: Handle): Point => {
   const box =
     frame.cropping === null ? { ...frame.origin, ...frame.output } : cropBox(frame, frame.cropping)
-  const [pullX, pullY] = PULL[handle]
-  return { x: box.x + (box.width * (pullX + 1)) / 2, y: box.y + (box.height * (pullY + 1)) / 2 }
+  return handlePoint(box, handle)
 }
 
 /** The canvas point under a client point, from the draft's own projection. */
@@ -414,6 +307,12 @@ let last: { readonly x: number; readonly y: number; readonly shift: boolean } | 
 
 const move = (event: PointerEvent): void => {
   if (drag === null || event.pointerId !== drag.pointerId) return
+  // A mouse moving with no button held was released where the page never heard it, such as
+  // outside the window, so the drag ends where it last was.
+  if (event.pointerType === 'mouse' && event.buttons === 0) {
+    stop()
+    return
+  }
   event.preventDefault()
   event.stopPropagation()
   last = { x: event.clientX, y: event.clientY, shift: event.shiftKey }
@@ -442,8 +341,7 @@ const apply = (): void => {
     const lock = CORNERS.includes(grip) !== last.shift
     const { box, fixed } = pulled({ ...frame.origin, ...frame.output }, grip, point, lock, 1)
     handlers.resize(box, fixed)
-  } else
-    handlers.crop(cropTo(frame, frame.cropping, grip, start, point, last.shift || frame.locked))
+  } else handlers.crop(cropTo(frame, frame.cropping, grip, start, point, last.shift))
   showLabel()
 }
 
@@ -594,13 +492,8 @@ const syncStudioFrame = (): void => {
   }
   parts.dim.style.pointerEvents = image === null ? 'none' : 'auto'
   parts.area.style.pointerEvents = image === null ? 'none' : 'auto'
-  const shown = new Set(handlesFor(frame))
   const hit = hitSize()
   for (const [handle, { hit: target, knob }] of parts.knobs) {
-    const visible = shown.has(handle)
-    target.style.display = visible ? '' : 'none'
-    knob.style.display = visible ? '' : 'none'
-    if (!visible) continue
     const [pullX, pullY] = PULL[handle]
     const cx = outline.x + (outline.width * (pullX + 1)) / 2
     const cy = outline.y + (outline.height * (pullY + 1)) / 2

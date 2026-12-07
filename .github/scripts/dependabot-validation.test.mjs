@@ -223,10 +223,7 @@ describe('Dependabot workflow boundaries', () => {
       assert.ok(userscript.includes(`pnpm --filter @caelestis/userscript test ${path}`))
     }
     assert.match(portable, /if \[ -n "\$RELEASE_SHA" \]/)
-    assert.match(
-      portable,
-      /EXTENDED: \$\{\{ github.event_name == 'schedule' \|\| inputs.extended \}\}/,
-    )
+    assert.match(portable, /EXTENDED: \$\{\{ .* \|\| inputs.extended \}\}/)
     assert.match(portable, /architectures=\["amd64","arm64"\]/)
     assert.match(portable, /--filter @caelestis\/wire-schema exec vitest run/)
   })

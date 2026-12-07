@@ -24,14 +24,9 @@
   import { MAP_CLEARANCE_STYLE, NARROW_QUERY, PHONE_QUERY } from './map-clearance.js'
   import { STUDIO_WINDOWS, type StudioFrame, type StudioLayout, type StudioNode, type StudioRect, type StudioWindowId, type TemplateStudioIntent, type TemplateStudioModel } from './model.js'
   import ImagePicker from './ImagePicker.svelte'
+  import PanelContents from './PanelContents.svelte'
   import StudioStyles from './StudioStyles.svelte'
   import StudioWindow from './StudioWindow.svelte'
-  import DimensionsWindow from './windows/DimensionsWindow.svelte'
-  import ColourWindow from './windows/ColourWindow.svelte'
-  import DitherWindow from './windows/DitherWindow.svelte'
-  import EffectsWindow from './windows/EffectsWindow.svelte'
-  import PaletteWindow from './windows/PaletteWindow.svelte'
-  import ScopesWindow from './windows/ScopesWindow.svelte'
 
   interface Props {
     model: TemplateStudioModel
@@ -147,6 +142,9 @@
 
   const moveDrag = (event: PointerEvent): void => {
     if (drag === null || event.pointerId !== drag.pointerId) return
+    // A mouse moving with no button held was released where the page never heard it, such as
+    // outside the window, so the drag drops where it last was.
+    if (event.pointerType === 'mouse' && event.buttons === 0) return endDrag(event)
     if (!drag.started && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < DRAG_THRESHOLD_PX) return
     const { drop, indicator } = dropAt(drag, event.clientX, event.clientY)
     drag = { ...drag, started: true, x: event.clientX, y: event.clientY, drop, indicator }
@@ -287,19 +285,7 @@
 />
 
 {#snippet contents(id: StudioWindowId)}
-  {#if id === 'dimensions'}
-    <DimensionsWindow {model} {onIntent} />
-  {:else if id === 'palette'}
-    <PaletteWindow {model} {onIntent} />
-  {:else if id === 'colour'}
-    <ColourWindow {model} {onIntent} />
-  {:else if id === 'dither'}
-    <DitherWindow {model} {onIntent} />
-  {:else if id === 'effects'}
-    <EffectsWindow {model} {onIntent} />
-  {:else if id === 'scopes'}
-    <ScopesWindow {model} {onIntent} />
-  {/if}
+  <PanelContents {id} {model} {onIntent} />
 {/snippet}
 
 {#snippet nodeView(node: StudioNode, frame: number)}
@@ -444,7 +430,6 @@
               inputmode="numeric"
               min={field === 'width' || field === 'height' ? 1 : 0}
               value={draft[field]}
-              disabled={field === 'height' && model.output.locked}
               {@attach commitOnEnter}
               onchange={(event) => {
                 setCropField(field, event.currentTarget.valueAsNumber)

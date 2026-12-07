@@ -1,5 +1,8 @@
 import {
+  decodePng,
+  encodeIndexedPngNow,
   type SimulatedInputSwitches,
+  TILE_SIZE,
   TRANSPARENT_INDEX,
   WORLD_TEMPLATE_SURFACE,
   WPLACE_PALETTE,
@@ -7,17 +10,21 @@ import {
 import { expect, it, vi } from 'vitest'
 import type { ActiveAllianceSurface } from './alliance-surface.js'
 import type { NativePixelSnapshot } from './native-pixels.js'
+import { installPageRequestObserver } from './page-requests.js'
 import { overlayIndexAt } from './paint-cell.js'
 import { setState } from './settings.js'
 import { installHeldKeyTracker, isForwardedEvent } from './simulated-input.js'
 import { addLocalTemplate, removeLocalTemplate } from './templates/template-edits.js'
+import { observeTileResponses } from './tile-attribution.js'
 import { isPaintOpen, watchPaintSelection } from './wplace-paint.js'
 import { installColourPicker } from './wplace-picker.js'
+import { setWplacePatchEnabled } from './wplace-switches.js'
 
 // Each test sets the alliance editor it shows and the native art Wplace has drawn in it.
 const page = vi.hoisted(() => ({
   alliance: null as ActiveAllianceSurface | null,
   artboard: { committed: [], draft: [] } as NativePixelSnapshot,
+  mapShows: true,
 }))
 
 // Wplace owns projection and native tile reads. Keep our template lookup and swatch selection real.
@@ -39,11 +46,7 @@ vi.mock('./world-native-pixels.js', () => ({
   worldNativePixels: () => ({ committed: [], draft: [] }),
 }))
 vi.mock('./templates/move.js', () => ({ isMoving: () => false }))
-// The cells shown solid for Wplace's own picker to read.
-const pickCells = vi.hoisted(() => [] as [number, number, number][])
-vi.mock('./gl/pick-cell-layer.js', () => ({
-  showPickCell: (x: number, y: number, index: number) => pickCells.push([x, y, index]),
-}))
+vi.mock('./wplace-tile-refresh.js', () => ({ mapShowsTile: () => page.mapShows }))
 
 const colour = (name: string) => {
   const entry = WPLACE_PALETTE.find((candidate) => candidate.name === name)
@@ -51,17 +54,48 @@ const colour = (name: string) => {
   return entry
 }
 
-const EVERY_PICK: SimulatedInputSwitches = {
-  'picker-reads-templates': true,
-  'middle-click-pick': true,
-  'drag-pick': true,
+const TILE_URL = 'https://backend.wplace.live/files/s0/tiles/0/0.png'
+
+const filledTile = (index: number) =>
+  encodeIndexedPngNow(TILE_SIZE, 201, new Uint8Array(TILE_SIZE * 201).fill(index))
+
+/**
+ * Serve Wplace's canvas tile 0,0 filled with `placedIndex` from `network`, through the page request
+ * observer the pick answer rides on; `place` changes what the server holds. `readPick` reads canvas
+ * pixel 100, 200 from the tile Wplace fetches now, as Wplace's world pick reads it, and `loadMap`
+ * downloads the tile as the map does.
+ */
+const serveTile = (placedIndex: number) => {
+  let placed = filledTile(placedIndex)
+  const network = vi.fn(async () => new Response(placed))
+  window.fetch = network as typeof fetch
+  const requests = installPageRequestObserver(window)
+  observeTileResponses()
+  const readPick = async (): Promise<number[]> => {
+    const response = await window.fetch(TILE_URL)
+    const { width, pixels } = await decodePng(new Uint8Array(await response.arrayBuffer()))
+    const at = (200 * width + 100) * 4
+    return [...pixels.subarray(at, at + 4)]
+  }
+  const loadMap = async (): Promise<void> => {
+    await (await window.fetch(TILE_URL)).arrayBuffer()
+  }
+  return {
+    readPick,
+    loadMap,
+    network,
+    place: (index: number) => {
+      placed = filledTile(index)
+    },
+    restore: () => requests?.restore(),
+  }
 }
 
 /**
  * Install the paint watcher and picker with the given simulated-input switches; the returned
  * teardown removes every listener they add.
  */
-const installPicker = (simulatedInput: SimulatedInputSwitches = EVERY_PICK): (() => void) => {
+const installPicker = (simulatedInput: SimulatedInputSwitches): (() => void) => {
   setState({ simulatedInput })
   const removeListeners: (() => void)[] = []
   const add = window.addEventListener.bind(window)
@@ -92,11 +126,13 @@ const installPicker = (simulatedInput: SimulatedInputSwitches = EVERY_PICK): (()
     document.body.replaceChildren()
     page.alliance = null
     page.artboard = { committed: [], draft: [] }
+    page.mapShows = true
   }
 }
 
-it('picks the local source colour with translated controls in both Wplace icon themes', async () => {
+it("reads the template colour into Wplace's world pick with translated controls in both icon themes", async () => {
   const white = colour('White')
+  const black = colour('Black')
   const template = await addLocalTemplate(
     {
       id: 'picker-local',
@@ -121,24 +157,15 @@ it('picks the local source colour with translated controls in both Wplace icon t
   const canvas = document.querySelector('canvas')
   const picker = document.querySelector('button')
   const path = picker?.querySelector('path')
-  const swatch = document.getElementById(`color-${white.index + 1}`)
-  if (canvas === null || picker === null || path == null || swatch === null)
+  if (canvas === null || picker === null || path == null)
     throw new Error('Missing picker fixture controls')
 
-  let picked: number | null = null
-  swatch.addEventListener('click', () => {
-    picked = white.index
-    picker.classList.remove('btn-primary')
-    picker.setAttribute('aria-pressed', 'false')
+  const tile = serveTile(black.index)
+  let pick: Promise<number[]> | null = null
+  canvas.addEventListener('click', () => {
+    pick = tile.readPick()
   })
-  // If our interception misses, Wplace quantises the composite (including mismatch markers).
-  for (const type of ['pointerdown', 'click'])
-    canvas.addEventListener(type, () => {
-      if (!picker.classList.contains('btn-primary')) return
-      picked = 0
-      picker.classList.remove('btn-primary')
-    })
-  const teardown = installPicker()
+  const teardown = installPicker({})
   try {
     expect(isPaintOpen()).toBe(true)
     expect(overlayIndexAt(WORLD_TEMPLATE_SURFACE, 100, 200)).toBe(white.index)
@@ -146,32 +173,15 @@ it('picks the local source colour with translated controls in both Wplace icon t
       picker.setAttribute('aria-label', label)
       for (const icon of ['M120-120v-190l358-358', 'M3 21h2v2H1v-4h2v2Z']) {
         path.setAttribute('d', icon)
-        picker.classList.add('btn-primary')
-        picker.setAttribute('aria-pressed', 'true')
-        picked = null
-        canvas.dispatchEvent(
-          new PointerEvent('pointerdown', {
-            button: 0,
-            pointerId: 1,
-            clientX: 10,
-            clientY: 10,
-            bubbles: true,
-            cancelable: true,
-          }),
-        )
-        canvas.dispatchEvent(
-          new MouseEvent('click', {
-            button: 0,
-            clientX: 10,
-            clientY: 10,
-            bubbles: true,
-            cancelable: true,
-          }),
-        )
-        expect(picked, `${label} with ${icon}`).toBe(white.index)
+        pick = null
+        const at = { button: 0, clientX: 10, clientY: 10, bubbles: true, cancelable: true }
+        canvas.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerId: 1 }))
+        canvas.dispatchEvent(new MouseEvent('click', at))
+        expect(await pick, `${label} with ${icon}`).toEqual([...white.rgb, 255])
       }
     }
   } finally {
+    tile.restore()
     teardown()
     await removeLocalTemplate(template.id)
   }
@@ -287,8 +297,9 @@ it('answers the HQ picker from source pixels with every switch off, since HQ che
   }
 })
 
-it('by default leaves clicks to Wplace, showing its picker the template cell, and presses no swatch', async () => {
+it('leaves world picks to Wplace, whose tile read finds the template colour, and presses no swatch', async () => {
   const white = colour('White')
+  const black = colour('Black')
   const template = await addLocalTemplate(
     {
       id: 'picker-default',
@@ -315,10 +326,18 @@ it('by default leaves clicks to Wplace, showing its picker the template cell, an
   if (canvas === null || swatch === null) throw new Error('Missing picker fixture controls')
   const swatchClicks: boolean[] = []
   swatch.addEventListener('click', (event) => swatchClicks.push(event.isTrusted))
+
+  // The canvas tile holds black under the template's white pixel.
+  const tile = serveTile(black.index)
+  // Wplace picks with its tool on the click, and with the middle button on the mousedown.
   const wplace: string[] = []
-  for (const type of ['pointerdown', 'click', 'auxclick'])
+  const picks: Promise<number[]>[] = []
+  for (const type of ['pointerdown', 'mousedown', 'click', 'auxclick'])
     canvas.addEventListener(type, (event) => {
-      if (!event.defaultPrevented) wplace.push(`${type}:${(event as MouseEvent).button}`)
+      const { button } = event as MouseEvent
+      if (!event.defaultPrevented) wplace.push(`${type}:${button}`)
+      if ((type === 'click' && button === 0) || (type === 'mousedown' && button === 1))
+        picks.push(tile.readPick())
     })
 
   const teardown = installPicker({})
@@ -326,18 +345,94 @@ it('by default leaves clicks to Wplace, showing its picker the template cell, an
     for (const button of [0, 1]) {
       const at = { button, clientX: 10, clientY: 10, bubbles: true, cancelable: true }
       canvas.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerId: 1 }))
+      canvas.dispatchEvent(new MouseEvent('mousedown', at))
       canvas.dispatchEvent(new MouseEvent(button === 0 ? 'click' : 'auxclick', at))
     }
-    expect(wplace).toEqual(['pointerdown:0', 'click:0', 'pointerdown:1', 'auxclick:1'])
-    expect(swatchClicks).toEqual([])
-    // Wplace's picker tool and its own middle-click pick both read the canvas, so both get the cell.
-    expect(pickCells).toEqual([
-      [100, 200, white.index],
-      [100, 200, white.index],
+    expect(wplace).toEqual([
+      'pointerdown:0',
+      'mousedown:0',
+      'click:0',
+      'pointerdown:1',
+      'mousedown:1',
+      'auxclick:1',
     ])
+    expect(swatchClicks).toEqual([])
+    expect(await Promise.all(picks)).toEqual([
+      [...white.rgb, 255],
+      [...white.rgb, 255],
+    ])
+    expect(tile.network).not.toHaveBeenCalled()
+    // Once the picking event is over, the map's own tile loads get the real tile.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(await tile.readPick()).toEqual([...black.rgb, 255])
   } finally {
+    tile.restore()
     teardown()
     await removeLocalTemplate(template.id)
+  }
+})
+
+it('answers picks off the template from the tile the map loaded, and downloads it with that patch off', async () => {
+  const white = colour('White')
+  const black = colour('Black')
+  document.body.innerHTML = `
+    <div class="maplibregl-canvas-container"><canvas></canvas></div>
+    <button class="btn-primary" aria-label="Color Picker" aria-pressed="true"></button>
+    <button id="color-${white.index + 1}" aria-label="White"></button>
+  `
+  const canvas = document.querySelector('canvas')
+  if (canvas === null) throw new Error('Missing picker fixture canvas')
+
+  const tile = serveTile(black.index)
+  // Wplace picks with its tool on the click, and with the middle button on the mousedown.
+  let pick: Promise<number[]> | null = null
+  canvas.addEventListener('click', () => {
+    pick = tile.readPick()
+  })
+  canvas.addEventListener('mousedown', (event) => {
+    if (event.button === 1) pick = tile.readPick()
+  })
+  const pickWith = (button: 0 | 1): Promise<number[]> | null => {
+    pick = null
+    const at = { button, clientX: 10, clientY: 10, bubbles: true, cancelable: true }
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerId: 1 }))
+    canvas.dispatchEvent(new MouseEvent(button === 0 ? 'click' : 'mousedown', at))
+    return pick
+  }
+
+  const teardown = installPicker({})
+  try {
+    // Start with no kept tiles, then the map loads the tile black, and someone paints it white.
+    setWplacePatchEnabled('pick-tile', false)
+    setWplacePatchEnabled('pick-tile', true)
+    await tile.loadMap()
+    tile.place(white.index)
+    tile.network.mockClear()
+
+    expect(await pickWith(0)).toEqual([...black.rgb, 255])
+    expect(tile.network).not.toHaveBeenCalled()
+
+    // Wplace refreshes only the tiles its map shows, so a copy of any other tile may be old.
+    page.mapShows = false
+    expect(await pickWith(0)).toEqual([...white.rgb, 255])
+    expect(tile.network).toHaveBeenCalledTimes(1)
+    page.mapShows = true
+    await tile.loadMap()
+    tile.place(black.index)
+    tile.network.mockClear()
+
+    // A middle-click off every template falls through to Wplace's pick even with drag picking on.
+    setState({ simulatedInput: { 'keep-picking': true } })
+    expect(await pickWith(1)).toEqual([...white.rgb, 255])
+    expect(tile.network).not.toHaveBeenCalled()
+
+    setWplacePatchEnabled('pick-tile', false)
+    expect(await pickWith(0)).toEqual([...black.rgb, 255])
+    expect(tile.network).toHaveBeenCalledTimes(1)
+  } finally {
+    setWplacePatchEnabled('pick-tile', true)
+    tile.restore()
+    teardown()
   }
 })
 
@@ -392,19 +487,19 @@ it('keeps picking while the middle button drags only with its own switch on', as
     )
   }
 
-  const teardown = installPicker({ 'middle-click-pick': true })
+  const teardown = installPicker({})
   window.addEventListener('mousemove', recordMove)
   try {
-    // One pick, and Wplace keeps following the real pointer.
+    // Wplace's own pick answers, and Wplace keeps following the real pointer.
     drag()
-    expect(pressed).toEqual(['White'])
+    expect(pressed).toEqual([])
     expect(moves).toEqual(['real:30'])
 
-    // Dragging picks again, and Wplace sees the picker's moves instead of the real one.
+    // Dragging picks each colour, and Wplace sees the picker's moves instead of the real one.
     moves.length = 0
-    setState({ simulatedInput: EVERY_PICK })
+    setState({ simulatedInput: { 'keep-picking': true } })
     drag()
-    expect(pressed).toEqual(['White', 'White', 'Black'])
+    expect(pressed).toEqual(['White', 'Black'])
     expect(moves.every((move) => move.startsWith('forwarded:'))).toBe(true)
   } finally {
     window.removeEventListener('mousemove', recordMove)

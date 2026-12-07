@@ -34,6 +34,7 @@ LABEL org.opencontainers.image.source="https://github.com/mia-cx/Caelestis" \
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIRECTORY=/data CAELESTIS_BUILD_ID=$CAELESTIS_BUILD_ID
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade libpcre2-8-0 perl-base apt libapt-pkg6.0 \
+       libpam0g libpam-modules libpam-modules-bin libpam-runtime zlib1g \
     && rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules/npm /opt/yarn-* \
     && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/yarn /usr/local/bin/yarnpkg
 RUN mkdir /data /objects && chown node:node /data /objects
@@ -44,17 +45,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD ["node", "-e", "f
 FROM runtime AS backend
 COPY --from=build /output/apps/backend ./apps/backend
 CMD ["node", "apps/backend/dist/node/main.js"]
-
-FROM oven/bun:1.4.2-debian@sha256:4f6e31d1a54d6a3dd312daef655fc998101b5043d52e12592ac293ef04b9bc73 AS bun
-
-FROM backend AS backend-bun
-USER root
-COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
-# Existing operator commands and health checks use the image's selected runtime.
-RUN ln -sf /usr/local/bin/bun /usr/local/bin/node
-LABEL cx.mia.caelestis.runtime="bun" cx.mia.caelestis.runtime.version="1.4.2"
-USER node
-CMD ["bun", "apps/backend/dist/node/main.js"]
 
 FROM runtime AS frontend
 COPY --from=build /output/apps/frontend ./apps/frontend

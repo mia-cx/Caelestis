@@ -1,11 +1,27 @@
 import type * as Shared from '@caelestis/shared'
 import {
+  CAPTURE_CODE_ALPHABET,
+  CAPTURE_CODE_LENGTH,
+  CAPTURE_LEAD_STEP_MS,
+  CAPTURE_STAGGER_STEP_MS,
+  isCompactCaptureLine,
   isPresenceDraft,
   isRegionDocument,
   isRegionItem,
   isRegionShape,
+  MAX_CAPTURE_ANCHOR_INSET,
+  MAX_CAPTURE_COVERAGE_LENGTH,
+  MAX_CAPTURE_LEAD_MS,
+  MAX_CAPTURE_LINE_PIXELS,
+  MAX_CAPTURE_MEMBERS,
+  MAX_CAPTURE_PAINTERS,
+  MAX_CAPTURE_STAGGER_MS,
+  MAX_CAPTURE_TIMING_MS,
+  MAX_CAPTURE_WALL_PIXELS,
   MAX_DESCRIPTION_LENGTH,
   MAX_HOME_COPY_LENGTH,
+  MAX_LATENCY_PAINTS,
+  MAX_LATENCY_RTT_SAMPLES,
   MAX_LIVE_MESSAGE_BYTES,
   MAX_LIVE_PAINT_BYTES,
   MAX_LIVE_PAINT_PARTS,
@@ -26,13 +42,19 @@ import {
   MAX_REGION_SHAPE_EXTENT,
   MAX_STROKE_WIDTH,
   MAX_TILE_OFFERS,
+  MIN_CAPTURE_ANCHOR_INSET,
+  MIN_CAPTURE_LEAD_MS,
+  MIN_CAPTURE_STAGGER_MS,
   MIN_REGION_SHAPE_CORNERS,
   PALETTE_SIZE,
   parseDiscordInviteUrl,
   parseHomeCopy,
+  parseProgressWindow,
   parseTemplateTags,
+  SCOPES,
   SERVER_ASSET_CONTENT_TYPES,
   SHA256_HEX_PATTERN,
+  TERRITORY_ARENA,
   TILE_SIZE,
   TRANSPARENT_INDEX,
   templateSurface,
@@ -200,13 +222,287 @@ const PresenceIdentity = Schema.Struct({
 })
 const PresenceSessionId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{16}$/))
 
+const captureLine = (pixels: number) =>
+  boundedArray(integerBetween(0, WORLD_PIXELS - 1), pixels * 2).check(
+    booleanFilter(
+      (line: readonly number[]) => line.length % 2 === 0 && isCompactCaptureLine(line),
+      'a capture line is pairs of coordinates within a bounded box',
+    ),
+  )
+const CaptureLine = captureLine(MAX_CAPTURE_LINE_PIXELS)
+const CaptureWall = captureLine(MAX_CAPTURE_WALL_PIXELS)
+const CaptureGuardZones = boundedArray(CaptureLine, MAX_CAPTURE_PAINTERS)
+const Epoch = integerBetween(0, Number.MAX_SAFE_INTEGER)
+
+const TerritoryTeam = Schema.Literals([0, 1, 2, 3])
+
+const CaptureStagger = integerBetween(MIN_CAPTURE_STAGGER_MS, MAX_CAPTURE_STAGGER_MS).check(
+  booleanFilter(
+    (ms: number) => ms % CAPTURE_STAGGER_STEP_MS === 0,
+    `a capture stagger is a multiple of ${CAPTURE_STAGGER_STEP_MS} ms`,
+  ),
+)
+
+/** A span a slot or latency report times; a minute covers every wait the client makes. */
+const CaptureTimingMs = integerBetween(0, MAX_CAPTURE_TIMING_MS)
+const HttpStatus = integerBetween(100, 599)
+const PaintRequestStatus = Schema.Union([HttpStatus, Schema.Literals(['no-response', 'failed'])])
+
+const CaptureSettings = {
+  painters: integerBetween(1, MAX_CAPTURE_PAINTERS),
+  guards: integerBetween(0, MAX_CAPTURE_PAINTERS),
+  staggerMs: CaptureStagger,
+  distribution: Schema.Literals(['even', 'reserve']),
+}
+
+const CaptureLead = integerBetween(MIN_CAPTURE_LEAD_MS, MAX_CAPTURE_LEAD_MS).check(
+  booleanFilter(
+    (ms: number) => ms % CAPTURE_LEAD_STEP_MS === 0,
+    `a capture lead is a multiple of ${CAPTURE_LEAD_STEP_MS} ms`,
+  ),
+)
+
+/** Cells each end of a lobby's wall reaches into the team's territory. */
+const CaptureAnchorInset = integerBetween(MIN_CAPTURE_ANCHOR_INSET, MAX_CAPTURE_ANCHOR_INSET)
+/** How many of a locked wall's cells each end's recess holds, A then B. */
+const CaptureRecess = Schema.Tuple([CaptureAnchorInset, CaptureAnchorInset])
+/** A private lobby's code, as the server makes them. */
+const CaptureCode = Schema.String.check(
+  Schema.isPattern(new RegExp(`^[${CAPTURE_CODE_ALPHABET}]{${CAPTURE_CODE_LENGTH}}$`)),
+)
+/** The territory a locked wall gains: at most the whole arena. */
+const CaptureGained = integerBetween(0, TERRITORY_ARENA.size ** 2)
+
+/** A member's drafted pixels of the wall, as packed bits; the lobby checks it fits the wall. */
+const CaptureCoverage = boundedString(MAX_CAPTURE_COVERAGE_LENGTH).check(
+  Schema.isPattern(/^[A-Za-z0-9+/]*={0,2}$/),
+)
+/** How many times a lobby member was seated; see `CaptureMember.seat` in shared. */
+const CaptureSeat = integerBetween(0, Number.MAX_SAFE_INTEGER)
+
+const CaptureMember = Schema.Struct({
+  sessionId: PresenceSessionId,
+  painter: PresenceIdentity,
+  drafted: integerBetween(0, MAX_CAPTURE_LINE_PIXELS),
+  // Missing from tabs that predate them; tabs that predate them pass both through unread.
+  covered: Schema.optionalKey(CaptureCoverage),
+  ready: Schema.optionalKey(Schema.Boolean),
+  joined: Schema.optionalKey(integerBetween(0, Number.MAX_SAFE_INTEGER)),
+  left: Schema.optionalKey(Schema.Literal(true)),
+  // Missing until first counted; tabs that predate it pass it through unread.
+  seat: Schema.optionalKey(CaptureSeat),
+  // Kept by the server, which strips it before sending.
+  client: Schema.optionalKey(Schema.String),
+  // Set when the lobby was last ordered by latency; tabs that predate it pass it through unread.
+  wplaceRttMs: Schema.optionalKey(CaptureTimingMs),
+})
+
+const CaptureWatcher = Schema.Struct({
+  sessionId: PresenceSessionId,
+  painter: PresenceIdentity,
+  client: Schema.optionalKey(Schema.String),
+})
+
+export const CaptureRun = Schema.Struct({
+  id: Identifier,
+  team: TerritoryTeam,
+  opener: Schema.optionalKey(integerBetween(0, Number.MAX_SAFE_INTEGER)),
+  coordinator: Schema.NullOr(integerBetween(0, Number.MAX_SAFE_INTEGER)),
+  // Missing on a lobby stored by backend 1.6.0, which its opener hosts.
+  host: Schema.optionalKey(PresenceSessionId),
+  ...CaptureSettings,
+  // Missing while off; tabs that predate it drop the key.
+  waitForReady: Schema.optionalKey(Schema.Literal(true)),
+  members: boundedArray(CaptureMember, MAX_CAPTURE_MEMBERS),
+  // Joined after the lock-in. Missing while nobody waits; clients before it drop the key, so
+  // `members` alone cuts their legs the same as the server's.
+  waiting: Schema.optionalKey(boundedArray(CaptureMember, MAX_CAPTURE_MEMBERS)),
+  // Watching rather than painting. Missing while nobody watches; clients before it drop the key
+  // and never see them, so nothing they count includes them.
+  watching: Schema.optionalKey(boundedArray(CaptureWatcher, MAX_CAPTURE_MEMBERS)),
+  wall: Schema.NullOr(CaptureWall),
+  // A wall from anchor A alone, in place of `wall`; tabs that predate it drop the key and see a
+  // lobby still choosing.
+  spur: Schema.optionalKey(CaptureWall),
+  guardZones: CaptureGuardZones,
+  startsAt: Schema.NullOr(Epoch),
+  // Each member's step in a countdown started with no wall; tabs that predate it drop the key, so
+  // the server keeps them out of such a countdown's places.
+  steps: Schema.optionalKey(
+    boundedArray(integerBetween(0, MAX_CAPTURE_MEMBERS - 1), MAX_CAPTURE_MEMBERS),
+  ),
+  // Missing on a lobby stored before runners could set it.
+  leadMs: Schema.optionalKey(CaptureLead),
+  // Missing on a lobby stored before hosts could set it, which reaches 3 px in.
+  anchorInset: Schema.optionalKey(CaptureAnchorInset),
+  // Missing on a wall locked by a tab before it, whose recesses both reach the inset.
+  recess: Schema.optionalKey(CaptureRecess),
+  // What the locked wall gains, and of that what it encloses past its own pixels; missing with no
+  // wall and from tabs that predate them.
+  gained: Schema.optionalKey(CaptureGained),
+  centre: Schema.optionalKey(CaptureGained),
+  // A private lobby's code; only those in it are sent the lobby at all.
+  code: Schema.optionalKey(CaptureCode),
+  cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
+}).pipe(
+  Schema.check(
+    booleanFilter(
+      (run: {
+        readonly members: readonly unknown[]
+        readonly waiting?: readonly unknown[]
+        readonly watching?: readonly unknown[]
+      }) =>
+        run.members.length + (run.waiting?.length ?? 0) + (run.watching?.length ?? 0) <=
+        MAX_CAPTURE_MEMBERS,
+      `a capture lobby holds at most ${MAX_CAPTURE_MEMBERS} members`,
+    ),
+  ),
+)
+
+/** What a `capture-lock` carries beside its wall or spur. */
+const CaptureLock = {
+  guardZones: CaptureGuardZones,
+  // Missing from tabs that predate them, whose walls are planned at 3 px.
+  anchorInset: Schema.optionalKey(CaptureAnchorInset),
+  recess: Schema.optionalKey(CaptureRecess),
+  // Missing from tabs that predate them; a server that predates them drops the keys.
+  gained: Schema.optionalKey(CaptureGained),
+  centre: Schema.optionalKey(CaptureGained),
+}
+
+/** The settings a lobby opens with, private or not. */
+const CaptureLobbyOpening = {
+  painters: CaptureSettings.painters,
+  staggerMs: CaptureSettings.staggerMs,
+  guards: Schema.optionalKey(CaptureSettings.guards),
+  leadMs: Schema.optionalKey(CaptureLead),
+  distribution: Schema.optionalKey(CaptureSettings.distribution),
+  waitForReady: Schema.optionalKey(Schema.Boolean),
+  anchorInset: Schema.optionalKey(CaptureAnchorInset),
+}
+
+/** Where a presence ban holds: one room (`event`) or the whole server. */
+const PresenceBanScope = Schema.Literals(['event', 'server'])
+
 export const PresenceClientEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal('presence-heartbeat') }),
+  // An administrator's; a server that predates them drops them.
+  Schema.Struct({
+    type: Schema.Literal('presence-ban'),
+    sessionId: PresenceSessionId,
+    scope: Schema.optionalKey(PresenceBanScope),
+  }),
+  Schema.Struct({
+    type: Schema.Literal('presence-unban'),
+    wplaceUserId: integerBetween(0, Number.MAX_SAFE_INTEGER),
+    scope: Schema.optionalKey(PresenceBanScope),
+  }),
+  Schema.Struct({ type: Schema.Literal('capture-new'), ...CaptureLobbyOpening }),
+  // A private lobby; a server that predates it rejects it outright rather than open it for all.
+  Schema.Struct({ type: Schema.Literal('capture-new-private'), ...CaptureLobbyOpening }),
+  Schema.Struct({ type: Schema.Literal('capture-join'), run: Identifier }),
+  Schema.Struct({ type: Schema.Literal('capture-join-code'), code: CaptureCode }),
+  Schema.Struct({ type: Schema.Literal('capture-code') }),
+  Schema.Struct({ type: Schema.Literal('capture-watch'), run: Identifier }),
+  Schema.Struct({ type: Schema.Literal('capture-leave') }),
+  Schema.Struct({ type: Schema.Literal('capture-kick'), member: PresenceSessionId }),
+  Schema.Struct({ type: Schema.Literal('capture-sideline'), member: PresenceSessionId }),
+  Schema.Struct({ type: Schema.Literal('capture-host'), member: PresenceSessionId }),
+  // A server that predates them drops both events, as it drops any it can't decode.
+  Schema.Struct({
+    type: Schema.Literal('capture-switch'),
+    member: PresenceSessionId,
+    waiting: PresenceSessionId,
+  }),
+  Schema.Struct({ type: Schema.Literal('capture-take-host') }),
+  Schema.Struct({
+    type: Schema.Literal('capture-settings'),
+    painters: Schema.optionalKey(CaptureSettings.painters),
+    guards: Schema.optionalKey(CaptureSettings.guards),
+    staggerMs: Schema.optionalKey(CaptureSettings.staggerMs),
+    leadMs: Schema.optionalKey(CaptureLead),
+    distribution: Schema.optionalKey(CaptureSettings.distribution),
+    waitForReady: Schema.optionalKey(Schema.Boolean),
+    anchorInset: Schema.optionalKey(CaptureAnchorInset),
+  }),
+  Schema.Struct({
+    type: Schema.Literal('capture-move'),
+    member: PresenceSessionId,
+    by: Schema.Literals([-1, 1]),
+  }),
+  // A server that predates it drops it, as it drops any event it can't decode.
+  Schema.Struct({ type: Schema.Literal('capture-order-latency') }),
+  Schema.Struct({ type: Schema.Literal('capture-closer'), member: PresenceSessionId }),
+  Schema.Struct({ type: Schema.Literal('capture-lock'), wall: CaptureWall, ...CaptureLock }),
+  // A server that predates it can't decode a lock without `wall`, and drops it.
+  Schema.Struct({ type: Schema.Literal('capture-lock'), spur: CaptureWall, ...CaptureLock }),
+  Schema.Struct({ type: Schema.Literal('capture-unlock') }),
+  Schema.Struct({
+    type: Schema.Literal('capture-drafted'),
+    run: Identifier,
+    drafted: integerBetween(0, MAX_CAPTURE_LINE_PIXELS),
+    // Missing from tabs that predate it; a server that predates it drops the key.
+    covered: Schema.optionalKey(CaptureCoverage),
+    cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
+    // Missing from tabs that predate it; a server that predates it drops the key.
+    seat: Schema.optionalKey(CaptureSeat),
+  }),
+  Schema.Struct({
+    type: Schema.Literal('capture-ready'),
+    run: Identifier,
+    cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
+    ready: Schema.Boolean,
+    seat: Schema.optionalKey(CaptureSeat),
+  }),
+  Schema.Struct({ type: Schema.Literal('capture-go') }),
+  // A start with no wall; a server that predates it drops it.
+  Schema.Struct({
+    type: Schema.Literal('capture-go-free'),
+    run: Identifier,
+    cut: integerBetween(0, Number.MAX_SAFE_INTEGER),
+    groups: Schema.optionalKey(
+      boundedArray(boundedArray(PresenceSessionId, MAX_CAPTURE_MEMBERS), MAX_CAPTURE_MEMBERS),
+    ),
+  }),
+  // A server that predates it drops it.
+  Schema.Struct({ type: Schema.Literal('capture-stop') }),
+  Schema.Struct({ type: Schema.Literal('capture-close') }),
+  Schema.Struct({ type: Schema.Literal('clock'), sent: Epoch }),
+  // A server that predates it drops it, as it drops any event it can't decode.
+  Schema.Struct({ type: Schema.Literal('capture-rtt'), wplaceRttMs: CaptureTimingMs }),
+  // Caelestis 1.8.13 and older, after clicking Paint at a slot; its timing fields are dropped.
+  Schema.Struct({ type: Schema.Literal('capture-timing') }),
+  Schema.Struct({
+    type: Schema.Literal('latency-report'),
+    wplaceRttMs: Schema.NullOr(CaptureTimingMs),
+    rttSamples: integerBetween(0, MAX_LATENCY_RTT_SAMPLES),
+    paints: boundedArray(
+      Schema.Struct({
+        clickToSendMs: CaptureTimingMs,
+        sendToResponseMs: Schema.NullOr(CaptureTimingMs),
+        status: PaintRequestStatus,
+      }),
+      MAX_LATENCY_PAINTS,
+    ),
+  }),
   Schema.Struct({
     type: Schema.Literal('presence-update'),
     viewport: Schema.optionalKey(Schema.NullOr(PresenceRect)),
     draft: Schema.optionalKey(Schema.NullOr(PresenceDraft)),
     quickClaims: Schema.optionalKey(QuickClaims),
+    team: Schema.optionalKey(TerritoryTeam),
+    // Sent with the team by a tab whose capture lobby card has a Ready button, so Wait for Ready
+    // waits for a place this session holds. A server that predates it drops the key.
+    captureReady: Schema.optionalKey(Schema.Literal(true)),
+    // Sent with the team by a tab that reads a spur, so the server gives this session a place in
+    // a lobby with one locked in. A server that predates it drops the key.
+    captureSpur: Schema.optionalKey(Schema.Literal(true)),
+    // Sent with the team by a tab that reads a countdown's steps, so the server keeps this
+    // session's place when one starts with no wall. A server that predates it drops the key.
+    captureSteps: Schema.optionalKey(Schema.Literal(true)),
+    // Sent with the team by a tab that reads lobbies past 16 painters, so the server sends it
+    // every lobby. A server that predates it drops the key.
+    captureWide: Schema.optionalKey(Schema.Literal(true)),
   }),
 ])
 
@@ -217,6 +513,7 @@ export const PresencePeer = Schema.Struct({
   viewport: Schema.NullOr(PresenceRect),
   draft: Schema.NullOr(PresenceDraft),
   quickClaims: Schema.optionalKey(QuickClaims),
+  team: Schema.optionalKey(TerritoryTeam),
 })
 
 const RegionLabel = Schema.String.check(Schema.isMaxLength(MAX_PRESENCE_REGION_LABEL))
@@ -341,6 +638,22 @@ export const PresenceServerEvent = Schema.Union([
     regions: Schema.Array(RegionClaim),
     ownedRegionIds: Schema.optionalKey(Schema.Array(Identifier)),
   }),
+  Schema.Struct({
+    type: Schema.Literal('capture-runs'),
+    runs: boundedArray(CaptureRun, MAX_PRESENCE_SUBSCRIBERS),
+  }),
+  Schema.Struct({ type: Schema.Literal('clock'), sent: Epoch, at: Epoch }),
+  Schema.Struct({
+    type: Schema.Literal('presence-bans'),
+    bans: Schema.Array(
+      Schema.Struct({
+        wplaceUserId: integerBetween(0, Number.MAX_SAFE_INTEGER),
+        displayName: Name,
+        at: Epoch,
+        scope: PresenceBanScope,
+      }),
+    ),
+  }),
 ])
 
 const BoundingBoxStruct = Schema.Struct({
@@ -405,6 +718,10 @@ export const ServerInfo = Schema.Struct({
   liveSyncMax: Schema.optionalKey(Schema.Literals([1, 2])),
   liveTileOffers: Schema.optionalKey(Schema.Literal(1)),
   presence: Schema.optionalKey(Schema.Literal(1)),
+  capture: Schema.optionalKey(Schema.Literal(1)),
+  capturePainters: Schema.optionalKey(integerBetween(1, MAX_CAPTURE_PAINTERS)),
+  capturePrivate: Schema.optionalKey(Schema.Literal(1)),
+  presenceServerBans: Schema.optionalKey(Schema.Literal(1)),
   livePaintParts: Schema.optionalKey(Schema.Literal(1)),
   discordInviteUrl: Schema.optionalKey(DiscordInviteUrl),
   version: Schema.optionalKey(boundedString(64)),
@@ -423,6 +740,15 @@ export const ServerInfo = Schema.Struct({
     ),
   ),
 )
+
+/** `GET /auth`: the scope of the credential the request presented. */
+export const CredentialScope = Schema.Struct({ scope: Schema.Literals(SCOPES) })
+
+/**
+ * `POST /auth/exchange`: the token a one-use invite was traded for. This response is the only
+ * place it ever appears, so a client stores it straight away.
+ */
+export const InviteExchange = Schema.Struct({ token: boundedString(MAX_IDENTIFIER_LENGTH) })
 
 /**
  * A materialized group path: a leading slash and at least one segment.
@@ -475,7 +801,13 @@ const TemplateTags = boundedArray(Schema.Struct({ id: Identifier, name: Name }),
   Schema.check(booleanFilter((tags) => parseTemplateTags(tags) !== null, 'valid unique tags')),
 )
 
+const ProgressWindow = Schema.declare<Shared.ProgressWindow>(
+  (value): value is Shared.ProgressWindow => parseProgressWindow(value) !== null,
+  { description: 'valid progress start and end dates' },
+)
+
 export const Node = Schema.Struct({
+  progressWindow: Schema.optionalKey(ProgressWindow),
   tags: Schema.optionalKey(TemplateTags),
   id: Identifier,
   parentId: Schema.NullOr(Identifier),
@@ -491,6 +823,7 @@ export const Chunk = Schema.Struct({
 })
 
 export const Template = Schema.Struct({
+  progressWindow: Schema.optionalKey(ProgressWindow),
   tags: Schema.optionalKey(TemplateTags),
   id: Identifier,
   nodeId: Schema.NullOr(Identifier),
@@ -527,6 +860,7 @@ const SurfaceChunk = Schema.Struct({
 })
 
 const SurfaceTemplate = Schema.Struct({
+  progressWindow: Schema.optionalKey(ProgressWindow),
   tags: Schema.optionalKey(TemplateTags),
   id: Identifier,
   nodeId: Schema.NullOr(Identifier),
@@ -1362,6 +1696,7 @@ export const CanvasTilesResponse = CanvasTilesResponseStruct.pipe(
 
 const TileHistoryFrameStruct = Schema.Struct({
   bucketStart: Seconds,
+  at: Schema.optionalKey(Seconds),
   hash: Hash,
   reporters: NonNegativeInteger,
 })

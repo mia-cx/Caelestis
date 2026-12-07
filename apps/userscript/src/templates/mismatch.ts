@@ -65,6 +65,7 @@ import {
   releaseInWorker,
   scanInWorker,
 } from './mismatch-worker.js'
+import { uncoveredTemplate } from './occlusion.js'
 import {
   classifyPixel,
   colourProgressFrom,
@@ -1533,26 +1534,8 @@ const draftPixelDeltasFor = (template: PlacedTemplate): TemplateDraftPixelDelta[
  * and aggregates from the one managed record.
  */
 export const pixelAccounting = Object.freeze({
-  read: (template: PlacedTemplate): TemplatePixelAccounting => ({
-    get progress() {
-      return progressFrom(countsFor(template), template.opaque)
-    },
-    get colours() {
-      return colourProgressFrom(template.artwork, countsFor(template))
-    },
-    get draftPixelDeltas() {
-      return draftPixelDeltasFor(template)
-    },
-    tile: (tile) => tileAccountingFor(template, tile),
-    unpainted: (tile, colour) => {
-      if (mismatchAnswer(template, tile, 'unpainted') === null) return null
-      const answer = entries.get(templateTileKey(template.id, tile))?.answer
-      return answer == null ? null : colourAnswerFrom(answer, colour)
-    },
-    ensure: (tile) => progressIn(template, tile),
-    nearest: (index, kind, reference, exclude) =>
-      nearestColourTarget(index, kind, reference, template.id, exclude),
-  }),
+  read: (shown: PlacedTemplate): TemplatePixelAccounting =>
+    readAccounting(uncoveredTemplate(shown)),
   frame: <Result>(read: () => Result): Result => {
     beginMismatchFrame()
     try {
@@ -1567,6 +1550,28 @@ export const pixelAccounting = Object.freeze({
   onDraftChange: onDraftsChanged,
   memoryBytes: mismatchMemoryBytes,
   revision: mismatchRevision,
+})
+
+/** One template's accounting, for its pixels that no template above it covers. */
+const readAccounting = (template: PlacedTemplate): TemplatePixelAccounting => ({
+  get progress() {
+    return progressFrom(countsFor(template), template.opaque)
+  },
+  get colours() {
+    return colourProgressFrom(template.artwork, countsFor(template))
+  },
+  get draftPixelDeltas() {
+    return draftPixelDeltasFor(template)
+  },
+  tile: (tile) => tileAccountingFor(template, tile),
+  unpainted: (tile, colour) => {
+    if (mismatchAnswer(template, tile, 'unpainted') === null) return null
+    const answer = entries.get(templateTileKey(template.id, tile))?.answer
+    return answer == null ? null : colourAnswerFrom(answer, colour)
+  },
+  ensure: (tile) => progressIn(template, tile),
+  nearest: (index, kind, reference, exclude) =>
+    nearestColourTarget(index, kind, reference, template.id, exclude),
 })
 
 let installed = false

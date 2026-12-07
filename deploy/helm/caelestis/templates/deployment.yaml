@@ -1,3 +1,8 @@
+{{- /* Values from charts that offered SQLite, MariaDB or filesystem storage would start a server that can't reach its data. Refuse them before the old pod stops. */}}
+{{- $moved := "Move the server with a server archive first: https://github.com/mia-cx/Caelestis/blob/main/docs/server-archives.md" }}
+{{- with .Values.database.adapter }}{{ if ne . "postgres" }}{{ fail (printf "database.adapter=%s is no longer supported; this chart runs PostgreSQL. %s" . $moved) }}{{ end }}{{ end }}
+{{- with .Values.storage.adapter }}{{ if ne . "s3" }}{{ fail (printf "storage.adapter=%s is no longer supported; this chart stores objects in S3. %s" . $moved) }}{{ end }}{{ end }}
+{{- if and .Values.persistence .Values.persistence.enabled }}{{ fail (printf "persistence.enabled is no longer supported; this chart keeps no volume. %s" $moved) }}{{ end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

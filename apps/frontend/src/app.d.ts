@@ -25,6 +25,8 @@ declare global {
       CAELESTIS_READ_TOKEN?: string
       CAELESTIS_SERVER?: string
       SOCIAL_IMAGES?: R2Binding
+      /** Every page's robots meta content, such as `noindex`, so staging stays out of search. */
+      ROBOTS?: string
     }
   }
 }

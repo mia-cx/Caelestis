@@ -74,21 +74,3 @@ export const bboxSize = (
       : bbox.maxX - bbox.minX,
   height: bbox.maxY - bbox.minY,
 })
-
-/**
- * Why `next` cannot be a new version of the template painted at `previous`, or null when it can.
- *
- * A version replaces a template's content in place, and every client keeps its own placement and
- * progress against it, so the dimensions must match. Position may move: that is a re-place.
- */
-export const templateSizeChange = (
-  surface: TemplateSurface,
-  previous: BoundingBox,
-  next: BoundingBox,
-): string | null => {
-  const was = bboxSize(surface, previous)
-  const now = bboxSize(surface, next)
-  return was.width === now.width && was.height === now.height
-    ? null
-    : `is ${was.width}x${was.height}, not ${now.width}x${now.height}`
-}

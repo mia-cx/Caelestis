@@ -3,12 +3,15 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 vi.mock('../settings.js', () => ({ getState: () => ({}) }))
 vi.mock('./theme.js', () => ({ applyWplaceTheme: () => {} }))
+const alliance = vi.hoisted(() => ({ dialog: null as HTMLDialogElement | null }))
+vi.mock('../alliance-editor-dom.js', () => ({ activeAllianceDialog: () => alliance.dialog }))
 
-import { requestConfirmation, showOneTimeSecret } from './notification-host.js'
+import { requestConfirmation, showAmbientToast, showOneTimeSecret } from './notification-host.js'
 
 registerCaelestisUi()
 
 afterEach(async () => {
+  alliance.dialog = null
   document.body.replaceChildren()
   await vi.advanceTimersByTimeAsync(0)
   vi.useRealTimers()
@@ -117,4 +120,18 @@ it('lets an invite be selected after clipboard denial without losing the token c
   button(root, 'Done').click()
   await result
   expect(owner.model.oneTimeSecret).toBeNull()
+})
+
+it('shows toasts inside Wplace’s open alliance editor, and back on the page once it closes', () => {
+  vi.useFakeTimers()
+  showAmbientToast('Before the editor opened.', 'error')
+  expect(host().parentElement).toBe(document.body)
+
+  alliance.dialog = document.body.appendChild(document.createElement('dialog'))
+  showAmbientToast('The server refused this move.', 'error')
+  expect(host().parentElement).toBe(alliance.dialog)
+
+  alliance.dialog = null
+  showAmbientToast('After it closed.', 'error')
+  expect(host().parentElement).toBe(document.body)
 })

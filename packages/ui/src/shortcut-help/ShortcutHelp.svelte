@@ -165,6 +165,14 @@
               : `${key} opens Wplace’s paint drawer, then commits its draft.`,
       },
       {
+        id: 'shade-swap', category: 'Painting', title: 'Swap shades in the territory event',
+        shortcuts: ['shade-swap'],
+        sentence: (key, id) =>
+          switchedOff(id)
+            ? `${key} opens Wplace’s Swap shade. Committing the swap with ${key} is off under ${DANGEROUS_SETTINGS}.`
+            : `${key} opens Wplace’s Swap shade, then commits the swap.`,
+      },
+      {
         id: 'fly', category: 'Painting', title: 'Jump to the selected colour',
         shortcuts: ['fly-to-colour'],
         sentence: (key) => `${key} flies to the nearest unfinished pixel of the currently selected colour.`,
@@ -235,7 +243,8 @@
       {
         id: 'opacity', category: 'Overlay', title: 'Set overlay opacity',
         shortcuts: OPACITY_SHORTCUTS,
-        sentence: (key, id) => `${key} sets the focused overlay to ${opacityPercent(id)} opacity.`,
+        sentence: (key, id) =>
+          `${key} sets ${opacityPercent(id)} opacity on the focused template if it keeps its own pixel settings, otherwise on the defaults.`,
       },
       {
         id: 'help', category: 'Overlay', title: 'Open keyboard shortcuts',
@@ -261,7 +270,7 @@
       const sentences = bound.map((id) => definition.sentence(labelOf(id), id))
       const digitRow = digitOpacityRow(definition, labelOf)
       const description = digitRow !== null
-        ? '1–5 set the focused overlay to 20%, 40%, 60%, 80% or 100% opacity.'
+        ? '1–5 set 20%, 40%, 60%, 80% or 100% opacity on the focused template if it keeps its own pixel settings, otherwise on the defaults.'
         : sentences.length === 0
           ? 'No key is assigned. Choose one under Settings › Keyboard shortcuts.'
           : sentences.join(' ')

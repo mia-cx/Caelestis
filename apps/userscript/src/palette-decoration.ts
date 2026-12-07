@@ -1,4 +1,9 @@
-import { formatCount, formatPixels, shortcutLabel } from '@caelestis/shared'
+import {
+  currentShortcutPlatform,
+  formatCount,
+  formatPixels,
+  shortcutLabel,
+} from '@caelestis/shared'
 import type { CaelestisElement } from '@caelestis/ui/elements'
 import { activeAllianceSurface } from './alliance-surface.js'
 import { onCanvasWrite } from './canvas-write.js'
@@ -18,7 +23,7 @@ import {
 } from './palette-navigation.js'
 import { onServerStatusChange } from './server-status.js'
 import { onStateChange } from './settings.js'
-import { activeShortcutBindings, currentShortcutPlatform } from './shortcuts.js'
+import { activeShortcutBindings } from './shortcuts.js'
 import { onLocalChange } from './templates/catalog.js'
 import { installDraftProjection } from './templates/draft-projection.js'
 import { pixelAccounting } from './templates/mismatch.js'

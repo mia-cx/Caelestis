@@ -253,6 +253,41 @@
       "when": 1793995255191,
       "tag": "0035_work_regions_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1795814001814,
+      "tag": "0036_event_runner_invites",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1795819974826,
+      "tag": "0037_event_team_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1796043019473,
+      "tag": "0038_presence_bans",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1796046698965,
+      "tag": "0039_account_devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1796303234477,
+      "tag": "0040_progress_windows",
+      "breakpoints": true
     }
   ]
 }

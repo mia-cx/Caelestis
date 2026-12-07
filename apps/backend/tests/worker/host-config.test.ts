@@ -26,8 +26,7 @@ describe('server configuration', () => {
     expect(() => parseServerConfig(vars(file))).not.toThrow()
   })
 
-  it('reads an empty variable as unset, as the self-hosted example writes its description', () => {
-    expect(vars('wrangler.self-hosted.example.toml').SERVER_DESCRIPTION).toBe('')
+  it('reads an empty variable as unset', () => {
     const config = parseServerConfig({ SERVER_DESCRIPTION: '', SERVER_NAME: '', SEASON: '' })
     expect(config.serverDescription).toBeUndefined()
     expect(config.serverName).toBe('Caelestis')

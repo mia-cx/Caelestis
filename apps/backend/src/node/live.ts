@@ -19,7 +19,7 @@ const liveCommandKind = (message: string | ArrayBuffer): IngestCommand | null =>
   const type = /"type"\s*:\s*"(tile-offer|paint-report)"/.exec(message)?.[1]
   return type === 'tile-offer' ? 'offer' : type === 'paint-report' ? 'paint' : null
 }
-/** Socket operations shared by ws and Bun's native WebSocket transport. */
+/** The ws socket operations a live session uses. */
 export interface LiveTransportSocket {
   readonly readyState: number
   readonly bufferedAmount: number
@@ -102,7 +102,7 @@ class NodeLiveSocket implements LiveSocket {
   }
 }
 
-/** In-process sockets as a live coordinator's host, for both ws and Bun's native WebSocket. */
+/** In-process ws sockets as a live coordinator's host. */
 export class NodeLiveHost implements LiveHost<NodeLiveSocket> {
   private readonly sockets = new Set<NodeLiveSocket>()
   private readonly pending = new Set<Promise<void>>()

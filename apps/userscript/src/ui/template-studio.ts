@@ -15,14 +15,19 @@ import {
 } from '@caelestis/shared'
 import type { CaelestisElement } from '@caelestis/ui/elements'
 import { cancelSurfaceClose, closeSurface, openSurface } from '@caelestis/ui/motion'
-import type {
-  EffectLayer,
-  Samples,
-  ScopeStage,
-  StudioPaletteScope,
-  StudioRect,
-  TemplateStudioIntent,
-  TemplateStudioModel,
+import {
+  cropRgba,
+  DEFAULT_STUDIO_SETTINGS,
+  EditHistory,
+  type EffectLayer,
+  type Samples,
+  type ScopeStage,
+  type StudioPaletteScope,
+  type StudioRect,
+  type StudioSettings,
+  studioRecipe,
+  type TemplateStudioIntent,
+  type TemplateStudioModel,
 } from '@caelestis/ui/studio'
 import type { Curve, Effect, PaletteFitEffect } from 'ditherette'
 import { activeAllianceDialog } from '../alliance-editor-dom.js'
@@ -36,7 +41,7 @@ import { getState, setState } from '../settings.js'
 import { setTemplateDraft } from '../templates/catalog.js'
 import { presetColours } from '../templates/colour-presets.js'
 import type { DitheretteEngine } from '../templates/ditherette.js'
-import { decodeToRgba, newTemplateId } from '../templates/import.js'
+import { decodeToRgba, marbleDownload, newTemplateId } from '../templates/import.js'
 import {
   beginDraftPlacement,
   endDraftPlacement,
@@ -44,21 +49,17 @@ import {
   syncDraftPlacement,
 } from '../templates/move.js'
 import { navigateTo } from '../templates/navigate.js'
-import { cropRgba, sampleArtwork, sampleRgba } from '../templates/scope-samples.js'
+import { sampleArtwork, sampleRgba } from '../templates/scope-samples.js'
 import {
   type StudioFrameHandlers,
   type StudioFrameView,
   showStudioFrame,
   studioFrameExtent,
 } from '../templates/studio-frame.js'
-import {
-  DEFAULT_STUDIO_SETTINGS,
-  type StudioSettings,
-  studioRecipe,
-} from '../templates/studio-recipe.js'
 import type { ImportedTemplate } from '../templates/template-record.js'
 import { MAX_IMAGE_BYTES, MAX_TEMPLATE_NAME_LENGTH } from '../templates/template-record.js'
 import { loadAccount, ownedColours } from '../wplace-account.js'
+import { EDITOR_LAYER } from './metrics.js'
 import { requestConfirmation } from './notification-host.js'
 import { applyWplaceTheme } from './theme.js'
 
@@ -90,7 +91,7 @@ type TemplateStudioTarget =
       readonly name: string
       readonly server: string
       readonly surface: TemplateSurface
-      /** A new version must keep the template's size. */
+      /** The template's current size, which a new image starts inside. */
       readonly width: number
       readonly height: number
       readonly origin: { readonly x: number; readonly y: number }
@@ -196,12 +197,6 @@ const EDITS = new Set<TemplateStudioIntent['type']>([
   'origin',
   'centre',
 ])
-/** Edits of one kind closer together than this, like a slider or placement drag, undo as one. */
-const EDIT_BURST_MS = 600
-const MAX_HISTORY = 100
-let undoStack: readonly Edit[] = []
-let redoStack: readonly Edit[] = []
-let lastEdit = { kind: '', at: 0 }
 
 function initialSettings(): StudioSettings {
   return {
@@ -289,7 +284,6 @@ export const templateStudioModel = (): TemplateStudioModel => ({
     stretched: stretched(),
     resize: settings.output.resize,
     anchor: settings.output.anchor,
-    locked: target?.kind === 'replace',
   },
   origin,
   palette: paletteModel(),
@@ -301,7 +295,7 @@ export const templateStudioModel = (): TemplateStudioModel => ({
   scopes: { stages: scopeStages, samples: scopeSamples, pending: scopesPending },
   engine,
   processing,
-  history: { undo: undoStack.length > 0, redo: redoStack.length > 0 },
+  history: { undo: history.canUndo, redo: history.canRedo },
   pending,
   ...(message === undefined ? {} : { message }),
   layout: getState().studioLayout,
@@ -324,13 +318,12 @@ const frameView = (): StudioFrameView | null => {
     crop,
     source: { width: source.image.width, height: source.image.height, url: source.url },
     cropping: cropDraft,
-    locked: target.kind === 'replace',
   }
 }
 
 const FRAME_HANDLERS: StudioFrameHandlers = {
   resize: (box, fixed) => {
-    if (target === null || target.kind === 'replace' || pending) return
+    if (target === null || pending) return
     const before = currentEdit()
     setScales(box.width / crop.width, box.height / crop.height)
     const { width, height } = settings.output
@@ -533,18 +526,6 @@ const asPng = async (blob: Blob): Promise<Blob> => {
   }
 }
 
-/** The largest centred crop with a replacement's proportions, so it is not stretched. */
-const cropToAspect = (width: number, height: number, aspect: number): StudioRect => {
-  const cropWidth = Math.min(width, Math.max(1, Math.round(height * aspect)))
-  const cropHeight = Math.min(height, Math.max(1, Math.round(cropWidth / aspect)))
-  return {
-    x: Math.floor((width - cropWidth) / 2),
-    y: Math.floor((height - cropHeight) / 2),
-    width: cropWidth,
-    height: cropHeight,
-  }
-}
-
 const setOutput = (patch: Partial<StudioSettings['output']>): void => {
   settings = { ...settings, output: { ...settings.output, ...patch } }
 }
@@ -557,7 +538,16 @@ const beginLoad = (): number => {
   return ++sourceTicket
 }
 
-const loadSource = async (blob: Blob, sourceName: string, started?: number): Promise<void> => {
+/**
+ * Open `blob` as the source. `saved` marks a replacement's own saved source, which reopens at the
+ * template's size on the painted part of its saved crop; any other image starts fitted inside it.
+ */
+const loadSource = async (
+  blob: Blob,
+  sourceName: string,
+  started?: number,
+  saved?: { readonly crop?: StudioRect },
+): Promise<void> => {
   if (target === null || pending) return
   const ticket = started ?? beginLoad()
   try {
@@ -579,26 +569,38 @@ const loadSource = async (blob: Blob, sourceName: string, started?: number): Pro
       content: contentBox(image),
     }
     cropDraft = null
-    if (target.kind === 'replace') {
-      crop = cropToAspect(decoded.width, decoded.height, target.width / target.height)
+    crop = { x: 0, y: 0, width: decoded.width, height: decoded.height }
+    if (target.kind === 'replace' && saved !== undefined) {
+      // The template's size is its painted pixels', so the source reopens on its opaque pixels.
+      const within = saved.crop === undefined ? crop : clampCrop(saved.crop, image)
+      crop = opaqueBounds(image, within) ?? within
       setOutput({ width: target.width, height: target.height })
+    } else if (target.kind === 'replace') {
+      // A new image starts where the template is, as large as fits inside its current size.
+      setScale(Math.min(target.width / decoded.width, target.height / decoded.height))
     } else {
-      // A new image starts at identity scale, or as large as an alliance canvas takes, centred in view.
-      crop = { x: 0, y: 0, width: decoded.width, height: decoded.height }
+      // A new image starts at identity scale, or as large as an alliance canvas takes, centred in
+      // view. A Blue Marble download starts where its file name says it was on the world map.
       setScale(1)
+      const download = target.surface.kind === 'world' ? marbleDownload(sourceName) : null
       const centre = surfaceCentre()
-      if (centre !== null)
+      if (download !== null) origin = { x: download.x, y: download.y }
+      else if (centre !== null)
         origin = {
           x: Math.round(centre.x - settings.output.width / 2),
           y: Math.round(centre.y - settings.output.height / 2),
         }
       if (name === '')
-        name = sourceName.replace(/\.[^.]+$/, '').slice(0, MAX_TEMPLATE_NAME_LENGTH) || 'Image'
+        name =
+          (download?.name ?? sourceName.replace(/\.[^.]+$/, '')).slice(
+            0,
+            MAX_TEMPLATE_NAME_LENGTH,
+          ) || 'Image'
     }
     processed = null
     loadingSource = false
     // Earlier edits belong to the earlier image.
-    forgetHistory()
+    history.forget()
     await process()
   } catch (error) {
     if (ticket !== sourceTicket) return
@@ -735,16 +737,12 @@ const scalesOf = (): { x: number; y: number } => ({
   y: settings.output.height / crop.height,
 })
 
-/**
- * Use `next` of the source. A replacement keeps its size; anything else keeps its scale, and moves
- * so what stays of the image stays where it was on the map.
- */
+/** Use `next` of the source, keeping its scale, so what stays of the image stays put on the map. */
 const setCrop = (next: StudioRect): void => {
   if (source === null) return
   const scale = scalesOf()
   const before = crop
   crop = clampCrop(next, source.image)
-  if (target?.kind === 'replace') return
   setScales(scale.x, scale.y)
   origin = {
     x: Math.round(origin.x + (crop.x - before.x) * scale.x),
@@ -753,53 +751,40 @@ const setCrop = (next: StudioRect): void => {
   clampOrigin()
 }
 
-/**
- * `next` in whole pixels inside the image. A replacement's crop keeps the template's proportions,
- * its height following its width, so the new version is not stretched.
- */
+/** `next` in whole pixels inside the image. */
 const clampCrop = (next: StudioRect, image: Source['image']): StudioRect => {
   const x = Math.min(Math.max(0, Math.round(next.x)), image.width - 1)
   const y = Math.min(Math.max(0, Math.round(next.y)), image.height - 1)
-  if (target?.kind !== 'replace')
-    return {
-      x,
-      y,
-      width: Math.min(Math.max(1, Math.round(next.width)), image.width - x),
-      height: Math.min(Math.max(1, Math.round(next.height)), image.height - y),
-    }
-  // In proportion, no larger than the image; then moved back inside it if it runs over an edge.
-  const aspect = target.width / target.height
-  const width = Math.max(
-    1,
-    Math.min(Math.round(next.width), image.width, Math.floor(image.height * aspect)),
-  )
-  const height = Math.min(image.height, Math.max(1, Math.round(width / aspect)))
   return {
-    x: Math.min(x, image.width - width),
-    y: Math.min(y, image.height - height),
-    width,
-    height,
+    x,
+    y,
+    width: Math.min(Math.max(1, Math.round(next.width)), image.width - x),
+    height: Math.min(Math.max(1, Math.round(next.height)), image.height - y),
   }
 }
 
 /** The box around an image's opaque pixels, or null when no transparent edge surrounds them. */
 const contentBox = (image: Source['image']): StudioRect | null => {
-  const { width, height, data } = image
-  let left = width
-  let top = height
+  const box = opaqueBounds(image, { x: 0, y: 0, width: image.width, height: image.height })
+  return box === null || (box.width === image.width && box.height === image.height) ? null : box
+}
+
+/** The box around the opaque pixels inside `region` of an image, or null when it has none. */
+const opaqueBounds = (image: Source['image'], region: StudioRect): StudioRect | null => {
+  const { width, data } = image
+  let left = Number.POSITIVE_INFINITY
+  let top = Number.POSITIVE_INFINITY
   let right = -1
   let bottom = -1
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
+  for (let y = region.y; y < region.y + region.height; y++)
+    for (let x = region.x; x < region.x + region.width; x++) {
       if (data[(y * width + x) * 4 + 3] === 0) continue
       if (x < left) left = x
       if (x > right) right = x
       if (y < top) top = y
       if (y > bottom) bottom = y
     }
-  if (right < 0) return null
-  const box = { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }
-  return box.width === width && box.height === height ? null : box
+  return right < 0 ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }
 }
 
 /* Palette. */
@@ -981,36 +966,16 @@ const sameEdit = (left: Edit, right: Edit): boolean =>
       : left[key] === right[key],
   )
 
-/** Remember the settings from `before` an edit of `kind`. A burst of one kind is one step. */
-const remember = (kind: string, before: Edit): void => {
-  if (sameEdit(before, currentEdit())) return
-  const now = performance.now()
-  const burst = kind === lastEdit.kind && now - lastEdit.at < EDIT_BURST_MS
-  lastEdit = { kind, at: now }
-  redoStack = []
-  if (!burst) undoStack = [...undoStack, before].slice(-MAX_HISTORY)
-}
+const history = new EditHistory<Edit>(sameEdit)
 
-const forgetHistory = (): void => {
-  undoStack = []
-  redoStack = []
-  lastEdit = { kind: '', at: 0 }
-}
+/** Remember the settings from `before` an edit of `kind`. A burst of one kind is one step. */
+const remember = (kind: string, before: Edit): void => history.remember(kind, before, currentEdit())
 
 /** Step back, or forward again, one edit. */
 const travel = (direction: 'undo' | 'redo'): void => {
-  const edit = (direction === 'undo' ? undoStack : redoStack).at(-1)
-  if (edit === undefined) return
   const here = currentEdit()
-  if (direction === 'undo') {
-    undoStack = undoStack.slice(0, -1)
-    redoStack = [...redoStack, here]
-  } else {
-    redoStack = redoStack.slice(0, -1)
-    undoStack = [...undoStack, here]
-  }
-  // The next edit starts its own step rather than joining the one just undone.
-  lastEdit = { kind: '', at: 0 }
+  const edit = history.travel(direction, here)
+  if (edit === undefined) return
   name = edit.name
   crop = edit.crop
   settings = edit.settings
@@ -1045,7 +1010,6 @@ export const handleTemplateStudioIntent = (intent: TemplateStudioIntent): void =
   }
   if (pending) return
   message = undefined
-  const locked = target.kind === 'replace'
   const before = EDITS.has(intent.type) ? currentEdit() : null
   switch (intent.type) {
     case 'undo':
@@ -1087,17 +1051,17 @@ export const handleTemplateStudioIntent = (intent: TemplateStudioIntent): void =
       reprocess()
       break
     case 'scale':
-      if (locked || !(intent.scale > 0)) break
+      if (!(intent.scale > 0)) break
       setScale(intent.scale)
       reprocess()
       break
     case 'reset-aspect':
-      if (locked || !stretched()) break
+      if (!stretched()) break
       setScale(scaleOf())
       reprocess()
       break
     case 'size': {
-      if (locked || !(intent.pixels > 0)) break
+      if (!(intent.pixels > 0)) break
       // Kept proportions are the output's own, which may already be stretched.
       const scale = scalesOf()
       const across = intent.side === 'width'
@@ -1254,7 +1218,7 @@ const reset = (): void => {
   scopesPending = false
   pending = false
   message = undefined
-  forgetHistory()
+  history.forget()
 }
 
 /** Discard the draft and every setting. Nothing was written, so nothing is undone. */
@@ -1300,8 +1264,8 @@ const mount = (): void => {
   Object.assign(created.style, {
     position: 'fixed',
     inset: '0',
-    // Above the docked panel (30), below its popovers and dialogs (40), as claim mode is.
-    zIndex: '31',
+    // Just above the open panel, as claim mode is; popovers and dialogs use the top layer.
+    zIndex: EDITOR_LAYER,
     pointerEvents: 'none',
   } satisfies Partial<CSSStyleDeclaration>)
   applyWplaceTheme(created)
@@ -1319,7 +1283,7 @@ const mount = (): void => {
  */
 export const openTemplateStudio = (
   next: TemplateStudioTarget,
-  initial?: { readonly image: Blob; readonly name: string },
+  initial?: { readonly image: Blob; readonly name: string; readonly saved?: { crop?: StudioRect } },
 ): boolean => {
   if (target !== null || isMoving()) return false
   reset()
@@ -1377,6 +1341,6 @@ export const openTemplateStudio = (
       message = 'Ditherette cannot run in this browser, so images cannot be processed here.'
       render()
     })
-  if (initial !== undefined) void loadSource(initial.image, initial.name)
+  if (initial !== undefined) void loadSource(initial.image, initial.name, undefined, initial.saved)
   return true
 }

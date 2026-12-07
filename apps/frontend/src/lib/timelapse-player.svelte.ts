@@ -1,6 +1,8 @@
 import {
   type CanvasTileSummary,
+  type ProgressWindow,
   parseTileKey,
+  type Seconds,
   type Template,
   type TileKey,
 } from '@caelestis/shared'
@@ -9,8 +11,12 @@ import { untrack } from 'svelte'
 import { getArchiveHistory, getTileHistory } from '#lib/api/client.js'
 import { STORAGE_KEYS } from '#lib/deployment.js'
 import { Persisted } from '#lib/persisted.svelte.js'
+import { inProgressWindow, tileProgressWindow } from '#lib/progress-window.js'
 import { type TimelapseLayout, timelapseLayout } from '#lib/render.js'
 import { frameAt, playbackSpeed, TimelapseClock, transportScale } from '#lib/timelapse.js'
+
+/** The longest delay `setTimeout` honours; a later boundary re-arms once this one fires. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1
 
 const timelineOf = (map: ReadonlyMap<TileKey, readonly PlaybackFrame[]>): number[] => {
   const starts = new Set<number>()
@@ -41,6 +47,12 @@ export class TimelapsePlayer {
   readonly #source: TimelapseSource
 
   frames = $state<ReadonlyMap<TileKey, readonly PlaybackFrame[]> | null>(null)
+  #windows = $state<ReadonlyMap<TileKey, ProgressWindow>>(new Map())
+  #currentAt = $state(0)
+  /** Counts window cutoffs passed while open; each one reloads the history. */
+  #windowsClosed = $state(0)
+  /** A viewer inspecting history when a window closes keeps their place across the reload. */
+  #resume: { at: number; playing: boolean } | null = null
   archiveError = $state<string | null>(null)
   historyEnd = $state(0)
   /** The scrub position: 0..timeline.length, where the last stop is "live". */
@@ -51,12 +63,31 @@ export class TimelapsePlayer {
   readonly layout: TimelapseLayout = $derived(timelapseLayout(this.templates))
 
   readonly timeline = $derived(this.frames === null ? [] : timelineOf(this.frames))
+  readonly captureRange = $derived.by(() => {
+    if (this.frames === null) return undefined
+    let from = Infinity
+    let to = -Infinity
+    for (const frames of this.frames.values()) {
+      for (const frame of frames) {
+        if (frame.missing) continue
+        from = Math.min(from, frame.bucketStart)
+        to = Math.max(to, frame.bucketStart)
+      }
+    }
+    return from <= to ? { from, to } : null
+  })
   readonly #playback = $derived(new TimelapseClock(this.timeline, this.historyEnd))
   readonly transport = $derived(
     transportScale(this.timeline[0] ?? this.historyEnd, this.historyEnd),
   )
   readonly live = $derived(this.scrub >= this.timeline.length)
-  readonly scrubTime = $derived(this.live ? null : this.timeline[this.scrub])
+  readonly showsCurrent = $derived(
+    this.live &&
+      this.templates.some((template) => inProgressWindow(this.#currentAt, template.progressWindow)),
+  )
+  readonly scrubTime = $derived(
+    this.live ? (this.showsCurrent ? null : this.historyEnd) : this.timeline[this.scrub],
+  )
 
   /**
    * Each tile shows its live state or its newest snapshot at the scrub time. Missing snapshots keep
@@ -66,10 +97,15 @@ export class TimelapsePlayer {
     const map = this.frames
     const t = this.scrubTime
     const canvas = this.#source.canvas()
+    const windows = this.#windows
     if (t == null || map === null) {
-      return (key: TileKey) => canvas.get(key)?.hash
+      const now = this.#currentAt
+      const showsCurrent = this.showsCurrent
+      return (key: TileKey) =>
+        inProgressWindow(now, windows.get(key)) && showsCurrent ? canvas.get(key)?.hash : undefined
     }
     return (key: TileKey): string | undefined => {
+      if (!inProgressWindow(t, windows.get(key))) return undefined
       const tileFrames = map.get(key)
       if (tileFrames === undefined) return undefined
       let hash: string | undefined
@@ -93,8 +129,33 @@ export class TimelapsePlayer {
     $effect(() => {
       const layout = this.layout
       const season = this.#source.season()
+      this.#windowsClosed
       if (season === undefined) return
       return untrack(() => this.#load(layout, season))
+    })
+
+    // The live end shows the canvas only inside a window, so the clock moves at each boundary.
+    // A closing window also reloads the history, so playback ends on the captures up to its cutoff.
+    $effect(() => {
+      const now = this.#currentAt
+      const windows = this.templates.flatMap(({ progressWindow }) => progressWindow ?? [])
+      const next = Math.min(
+        ...windows
+          .flatMap(({ start, end }) => [start, end])
+          .filter((at): at is Seconds => at != null && at > now),
+      )
+      if (next === Infinity) return
+      const closes = windows.some(({ end }) => end === next)
+      const timer = setTimeout(
+        () => {
+          if (closes) {
+            this.#resume = this.live ? null : { at: this.playhead, playing: this.playing }
+            this.#windowsClosed += 1
+          } else this.#currentAt = Math.floor(Date.now() / 1_000)
+        },
+        Math.min((next - now) * 1_000, MAX_TIMEOUT_MS),
+      )
+      return () => clearTimeout(timer)
     })
 
     $effect(() => {
@@ -156,8 +217,14 @@ export class TimelapsePlayer {
 
   #load(layout: TimelapseLayout, season: number): () => void {
     const generation = { cancelled: false }
+    const resume = this.#resume
+    this.#resume = null
     const now = Date.now()
-    const endOf = (template: Template): number => Math.floor((template.finishedAt ?? now) / 1_000)
+    this.#currentAt = Math.floor(now / 1_000)
+    const naturalEndOf = (template: Template): number =>
+      Math.floor((template.finishedAt ?? now) / 1_000)
+    const endOf = (template: Template): number =>
+      Math.min(naturalEndOf(template), (template.progressWindow?.end ?? Infinity) - 1)
     const fail = (message: string): void => {
       if (!generation.cancelled) this.archiveError = message
     }
@@ -170,20 +237,30 @@ export class TimelapsePlayer {
     for (const { key, templates } of layout.tiles) {
       capturing.set(key, new Set([...(capturing.get(key) ?? []), ...templates]))
     }
+    const windows = new Map([...capturing].map(([key, set]) => [key, tileProgressWindow([...set])]))
+    this.#windows = windows
     Promise.all(
       [...capturing].map(async ([key, set]) => {
         const templates = [...set]
         const tile = parseTileKey(key)
         if (tile === null) return [key, []] as const
-        const from = Math.min(
-          ...templates.map((template) => Math.floor(template.createdAt / 1_000)),
+        const window = windows.get(key)
+        const from = Math.max(
+          window?.start ?? 0,
+          Math.min(...templates.map((template) => Math.floor(template.createdAt / 1_000))),
         )
         const to = Math.max(...templates.map(endOf)) + 1
         const [archives, response] = await Promise.all([
           Promise.all(
             templates.map((template) =>
               getArchiveHistory(template.id, template.version, tile).then(
-                (archive) => archive.frames.filter((frame) => frame.at <= endOf(template)),
+                (archive) =>
+                  archive.frames.filter(
+                    (frame) =>
+                      frame.at < to &&
+                      frame.at <= naturalEndOf(template) &&
+                      inProgressWindow(frame.at, window),
+                  ),
                 () => {
                   fail('Imported timelapse history could not load.')
                   return []
@@ -191,16 +268,29 @@ export class TimelapsePlayer {
               ),
             ),
           ),
-          getTileHistory(tile.x, tile.y, season, from, to).catch(() => {
-            fail('Some timelapse history could not load.')
-            return { frames: [] }
-          }),
+          from >= to
+            ? { frames: [] }
+            : getTileHistory(tile.x, tile.y, season, from, to).catch(() => {
+                fail('Some timelapse history could not load.')
+                return { frames: [] }
+              }),
         ])
-        return [key, mergeArchiveFrames(response, archives.flat())] as const
+        const native = {
+          ...response,
+          frames: response.frames.filter(
+            (frame) => frame.bucketStart < to && inProgressWindow(frame.bucketStart, window),
+          ),
+        }
+        return [key, mergeArchiveFrames(native, archives.flat())] as const
       }),
     ).then((entries) => {
       if (generation.cancelled) return
       this.frames = new Map(entries)
+      if (resume !== null) {
+        this.seekTo(resume.at)
+        this.playing = resume.playing
+        return
+      }
       this.scrub = this.timeline.length
       this.playhead = this.historyEnd
     })

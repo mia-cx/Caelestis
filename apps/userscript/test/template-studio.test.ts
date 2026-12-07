@@ -1,4 +1,9 @@
-import { WORLD_PIXELS, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
+import {
+  encodeIndexedPng,
+  TRANSPARENT_INDEX,
+  WORLD_PIXELS,
+  WORLD_TEMPLATE_SURFACE,
+} from '@caelestis/shared'
 import { registerCaelestisUi } from '@caelestis/ui/elements'
 import { DEFAULT_STUDIO_LAYOUT, type EffectLayer } from '@caelestis/ui/studio'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -31,10 +36,13 @@ import {
   templateStudioModel,
 } from '../src/ui/template-studio.js'
 import { celesteRoom, firstDifference, warmUp } from './celeste.js'
+import { installBitmapDecoder } from './image-decoder.js'
 
-/** Open the studio on the Celeste room and wait for its first result. */
-const openOnRoom = async (target: Parameters<typeof openTemplateStudio>[0]) => {
-  const { room, png } = await celesteRoom()
+/** Open the studio on `png` and wait for its first result. */
+const openOn = async (
+  target: Parameters<typeof openTemplateStudio>[0],
+  png: Uint8Array<ArrayBuffer>,
+) => {
   expect(openTemplateStudio(target)).toBe(true)
   // Every Wplace colour and no dithering, so palette art keeps every pixel.
   handleTemplateStudioIntent({ type: 'scope', scope: 'all' })
@@ -44,7 +52,31 @@ const openOnRoom = async (target: Parameters<typeof openTemplateStudio>[0]) => {
     file: new File([png], 'room.png', { type: 'image/png' }),
   })
   await ready()
+}
+
+/** Open the studio on the Celeste room, for the case that checks every pixel of real artwork. */
+const openOnRoom = async (target: Parameters<typeof openTemplateStudio>[0]) => {
+  const { room, png } = await celesteRoom()
+  await openOn(target, png)
   return room
+}
+
+/**
+ * A small image wider than an alliance picture, one column in each opaque palette colour in turn,
+ * premium ones included, for cases about the studio's controls rather than its pixels.
+ */
+const small = { width: 96, height: 48 }
+const smallPng = encodeIndexedPng(
+  small.width,
+  small.height,
+  Uint8Array.from({ length: small.width * small.height }, (_, at) => (at % small.width) % 63),
+).then((png) => Uint8Array.from(png))
+
+/** Open the studio on the small image. */
+const openOnImage = async (target: Parameters<typeof openTemplateStudio>[0]) => {
+  installBitmapDecoder()
+  await openOn(target, await smallPng)
+  return small
 }
 
 const ready = () =>
@@ -113,7 +145,7 @@ describe('template studio', () => {
   })
 
   it('analyses a palette fit again when its look changes during the analysis', async () => {
-    await openOnRoom({
+    await openOnImage({
       kind: 'create',
       destination: 'Local',
       surface: WORLD_TEMPLATE_SURFACE,
@@ -148,7 +180,7 @@ describe('template studio', () => {
   })
 
   it('keeps the scopes marked stale until the new result is sampled', async () => {
-    await openOnRoom({
+    await openOnImage({
       kind: 'create',
       destination: 'Local',
       surface: WORLD_TEMPLATE_SURFACE,
@@ -173,9 +205,9 @@ describe('template studio', () => {
 
   it('fits and centres a new image on the alliance canvas it is for', async () => {
     const surface = { kind: 'alliance-picture', allianceId: 7 } as const
-    await openOnRoom({ kind: 'create', destination: 'Local', surface, save: async () => true })
+    await openOnImage({ kind: 'create', destination: 'Local', surface, save: async () => true })
     const { output, origin } = templateStudioModel()
-    // The room is far larger than a 64 × 64 alliance picture.
+    // The image is wider than a 64 × 64 alliance picture.
     expect(Math.max(output.width, output.height)).toBe(64)
     expect(templateDraft()).toMatchObject({
       originX: origin.x,
@@ -187,9 +219,30 @@ describe('template studio', () => {
     expect(origin.y).toBe(Math.round(32 - output.height / 2))
   })
 
+  // Proves a PNG from Blue Marble's "Download all templates" opens where it was on the map.
+  it('places a Blue Marble download at the position its file name records', async () => {
+    installBitmapDecoder()
+    openTemplateStudio({
+      kind: 'create',
+      destination: 'Local',
+      surface: WORLD_TEMPLATE_SURFACE,
+      save: async () => true,
+    })
+    handleTemplateStudioIntent({
+      type: 'file',
+      file: new File([await smallPng], '1231-47-183-593_My-Template.png', { type: 'image/png' }),
+    })
+    await ready()
+
+    expect(templateStudioModel()).toMatchObject({
+      name: 'My-Template',
+      origin: { x: 1_231_183, y: 47_593 },
+    })
+  })
+
   it('waits for an image still loading before it saves', async () => {
     const save = vi.fn(async () => true)
-    await openOnRoom({
+    await openOnImage({
       kind: 'create',
       destination: 'Local',
       surface: WORLD_TEMPLATE_SURFACE,
@@ -213,8 +266,7 @@ describe('template studio', () => {
           answer = resolve
         }),
     )
-    const { png } = await celesteRoom()
-    await openOnRoom({
+    await openOnImage({
       kind: 'create',
       destination: 'Local',
       surface: WORLD_TEMPLATE_SURFACE,
@@ -225,7 +277,7 @@ describe('template studio', () => {
 
     const paste = new Event('paste', { bubbles: true, cancelable: true })
     Object.defineProperty(paste, 'clipboardData', {
-      value: { files: [new File([png], 'next.png', { type: 'image/png' })] },
+      value: { files: [new File([await smallPng], 'next.png', { type: 'image/png' })] },
     })
     window.dispatchEvent(paste)
     answer(false)
@@ -235,7 +287,7 @@ describe('template studio', () => {
 
   it('saves nothing while the artwork is still processing', async () => {
     const save = vi.fn(async () => true)
-    await openOnRoom({
+    await openOnImage({
       kind: 'create',
       destination: 'Local',
       surface: WORLD_TEMPLATE_SURFACE,
@@ -278,16 +330,21 @@ describe('template studio', () => {
     const field = () =>
       root?.querySelector<HTMLInputElement>('[data-window="dimensions"] input[type="number"]')
     await vi.waitFor(() => expect(field()).toBeTruthy())
+    // Typed, not yet committed.
     const typed = field()
+    if (typed == null) throw new Error('the dimensions window has no field')
+    typed.value = '123'
+    const before = templateStudioModel().layout
 
     const pointer = { button: 0, pointerId: 1, bubbles: true, clientX: 40, clientY: 40 }
     root
       ?.querySelector('[data-window="dimensions"] header')
       ?.dispatchEvent(new PointerEvent('pointerdown', pointer))
     window.dispatchEvent(new PointerEvent('pointermove', { ...pointer, clientX: 400 }))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(field()).toBe(typed)
     window.dispatchEvent(new PointerEvent('pointerup', { ...pointer, clientX: 400 }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(templateStudioModel().layout).not.toEqual(before)
+    expect(field()?.value).toBe('123')
   })
 
   it('drags a tab out of its group without selecting it first', async () => {
@@ -418,35 +475,35 @@ describe('template studio', () => {
   })
 
   it('undoes an enlargement against the canvas edge without drawing the larger artwork', async () => {
-    const room = await openOnRoom({
+    const image = await openOnImage({
       kind: 'create',
       destination: 'Local',
       surface: WORLD_TEMPLATE_SURFACE,
       save: async () => true,
     })
-    const edge = WORLD_PIXELS - room.width
+    const edge = WORLD_PIXELS - image.width
     handleTemplateStudioIntent({ type: 'origin', x: edge, y: 100 })
     handleTemplateStudioIntent({ type: 'scale', scale: 2 })
     await ready()
-    expect(templateStudioModel().origin.x).toBe(WORLD_PIXELS - room.width * 2)
+    expect(templateStudioModel().origin.x).toBe(WORLD_PIXELS - image.width * 2)
 
     handleTemplateStudioIntent({ type: 'undo' })
     await ready()
     expect(templateStudioModel()).toMatchObject({
       origin: { x: edge, y: 100 },
-      output: { width: room.width, height: room.height },
+      output: { width: image.width, height: image.height },
     })
   })
 
   it('crops only on Apply, leaving what stays of the image where it was on the map', async () => {
-    const room = await openOnRoom({
+    const image = await openOnImage({
       kind: 'create',
       destination: 'Local',
       surface: WORLD_TEMPLATE_SURFACE,
       save: async () => true,
     })
     handleTemplateStudioIntent({ type: 'origin', x: 1_000, y: 2_000 })
-    const whole = { x: 0, y: 0, width: room.width, height: room.height }
+    const whole = { x: 0, y: 0, width: image.width, height: image.height }
     const part = { x: 10, y: 5, width: 40, height: 30 }
 
     handleTemplateStudioIntent({ type: 'crop-mode', on: true })
@@ -467,9 +524,8 @@ describe('template studio', () => {
     })
   })
 
-  it('keeps a replacement’s crop inside the image, in the template’s proportions', async () => {
-    const { room } = await celesteRoom()
-    await openOnRoom({
+  it('starts a replacement inside the template’s size, then lets it take any size', async () => {
+    const image = await openOnImage({
       kind: 'replace',
       name: 'Tall',
       server: 'Test server',
@@ -479,67 +535,106 @@ describe('template studio', () => {
       origin: { x: 500, y: 700 },
       save: async () => true,
     })
-    handleTemplateStudioIntent({ type: 'crop-mode', on: true })
-    handleTemplateStudioIntent({
-      type: 'crop-draft',
-      crop: { x: 0, y: room.height - 1, width: 5, height: 20 },
+    const fit = Math.min(10 / image.width, 40 / image.height)
+    expect(templateStudioModel()).toMatchObject({
+      origin: { x: 500, y: 700 },
+      output: {
+        width: Math.round(image.width * fit),
+        height: Math.round(image.height * fit),
+        stretched: false,
+      },
     })
-    const draft = templateStudioModel().cropping?.draft
-    if (draft === undefined) throw new Error('not cropping')
-    expect(draft.y + draft.height).toBeLessThanOrEqual(room.height)
-    expect(draft.height).toBe(draft.width * 4)
+
+    handleTemplateStudioIntent({ type: 'keep-proportions', on: false })
+    handleTemplateStudioIntent({ type: 'size', side: 'height', pixels: 90 })
+    expect(templateStudioModel().output.height).toBe(90)
+    await ready()
+  })
+
+  it('reopens a padded saved source on its painted pixels, at the template’s place', async () => {
+    installBitmapDecoder()
+    // A 40x20 source with a centred 20x20 square the server kept, and a pixel at each end the
+    // saved crop leaves out.
+    const indices = new Uint8Array(40 * 20).fill(TRANSPARENT_INDEX)
+    for (let y = 0; y < 20; y++) indices.fill(1, y * 40 + 10, y * 40 + 30)
+    indices[0] = 1
+    indices[40 * 20 - 1] = 1
+    const png = Uint8Array.from(await encodeIndexedPng(40, 20, indices))
+    openTemplateStudio(
+      {
+        kind: 'replace',
+        name: 'Square',
+        server: 'Test server',
+        surface: WORLD_TEMPLATE_SURFACE,
+        width: 20,
+        height: 20,
+        origin: { x: 500, y: 700 },
+        save: async () => true,
+      },
+      {
+        image: new Blob([png], { type: 'image/png' }),
+        name: 'Square',
+        saved: { crop: { x: 5, y: 0, width: 30, height: 20 } },
+      },
+    )
+    await ready()
+    expect(templateStudioModel()).toMatchObject({
+      crop: { x: 10, y: 0, width: 20, height: 20 },
+      output: { width: 20, height: 20 },
+      origin: { x: 500, y: 700 },
+    })
   })
 
   it('stretches one side while proportions are not kept, and both while they are', async () => {
-    const room = await openOnRoom({
+    const image = await openOnImage({
       kind: 'create',
       destination: 'Local',
       surface: WORLD_TEMPLATE_SURFACE,
       save: async () => true,
     })
     handleTemplateStudioIntent({ type: 'keep-proportions', on: false })
-    handleTemplateStudioIntent({ type: 'size', side: 'width', pixels: room.width * 2 })
+    handleTemplateStudioIntent({ type: 'size', side: 'width', pixels: image.width * 2 })
     expect(templateStudioModel().output).toMatchObject({
-      width: room.width * 2,
-      height: room.height,
+      width: image.width * 2,
+      height: image.height,
     })
 
     // Kept proportions are the stretched ones now.
     handleTemplateStudioIntent({ type: 'keep-proportions', on: true })
-    handleTemplateStudioIntent({ type: 'size', side: 'height', pixels: room.height * 2 })
+    handleTemplateStudioIntent({ type: 'size', side: 'height', pixels: image.height * 2 })
     expect(templateStudioModel().output).toMatchObject({
-      width: room.width * 4,
-      height: room.height * 2,
+      width: image.width * 4,
+      height: image.height * 2,
     })
     await ready()
   })
 
   it('resets a stretched size to the image’s own proportions, keeping its longer side', async () => {
-    const room = await openOnRoom({
+    const image = await openOnImage({
       kind: 'create',
       destination: 'Local',
       surface: WORLD_TEMPLATE_SURFACE,
       save: async () => true,
     })
-    const shorter = room.width >= room.height ? 'height' : 'width'
+    const shorter = image.width >= image.height ? 'height' : 'width'
     handleTemplateStudioIntent({ type: 'keep-proportions', on: false })
-    handleTemplateStudioIntent({ type: 'size', side: shorter, pixels: room[shorter] * 3 })
+    handleTemplateStudioIntent({ type: 'size', side: shorter, pixels: image[shorter] * 3 })
     expect(templateStudioModel().output.stretched).toBe(true)
 
     handleTemplateStudioIntent({ type: 'reset-aspect' })
     expect(templateStudioModel().output).toMatchObject({
-      width: room.width,
-      height: room.height,
+      width: image.width,
+      height: image.height,
       stretched: false,
     })
     // One step back to the stretched size.
     handleTemplateStudioIntent({ type: 'undo' })
-    expect(templateStudioModel().output[shorter]).toBe(room[shorter] * 3)
+    expect(templateStudioModel().output[shorter]).toBe(image[shorter] * 3)
     await ready()
   })
 
   it('undoes and redoes edits, reprocessing the artwork each way', async () => {
-    await openOnRoom({
+    await openOnImage({
       kind: 'create',
       destination: 'Local',
       surface: WORLD_TEMPLATE_SURFACE,
@@ -566,21 +661,20 @@ describe('template studio', () => {
     expect(templateStudioModel()).toMatchObject({ palette: { scope: 'free' }, processing: free })
   })
 
-  it('replaces only after the author confirms, keeping the template’s size, place, and name', async () => {
+  it('replaces only after the author confirms, keeping the template’s place and name', async () => {
     const save = vi.fn(async () => true)
-    const { room } = await celesteRoom()
-    await openOnRoom({
+    const image = small
+    await openOnImage({
       kind: 'replace',
       name: 'Prologue',
       server: 'Test server',
       surface: WORLD_TEMPLATE_SURFACE,
-      width: room.width,
-      height: room.height,
+      width: image.width,
+      height: image.height,
       origin: { x: 500, y: 700 },
       save,
     })
-    expect(templateStudioModel().output).toMatchObject({ locked: true })
-    // A replacement keeps its size whatever the author asks for.
+    // A new version may be larger than the one it replaces.
     handleTemplateStudioIntent({ type: 'scale', scale: 2 })
     await ready()
 
@@ -595,8 +689,8 @@ describe('template studio', () => {
       name: 'Prologue',
       originX: 500,
       originY: 700,
-      width: room.width,
-      height: room.height,
+      width: image.width * 2,
+      height: image.height * 2,
     })
   })
 })

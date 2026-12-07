@@ -14,6 +14,7 @@ export type ServerEnvironment = {
   readonly [Name in
     | 'SEASON'
     | 'OPEN_ACCESS'
+    | 'EVENT_SERVER'
     | 'SERVER_ID'
     | 'SERVER_NAME'
     | 'SERVER_DESCRIPTION'
@@ -22,6 +23,7 @@ export type ServerEnvironment = {
     | 'ARCHIVE_SETTLE_SECONDS'
     | 'BASE_PATH'
     | 'SHARD_STRATEGY'
+    | 'CLIENT_IP_HEADER'
     | 'CAELESTIS_LIVE_SUBSCRIBER_LIMIT']?: string | undefined
 }
 
@@ -29,6 +31,8 @@ export interface ServerConfig {
   readonly season: number
   /** Serve the read surface without a token, and advertise `auth: 'none'`. */
   readonly openAccess: boolean
+  /** Serve Wplace event tools, such as capture runs, and advertise them in `/server`. */
+  readonly eventServer: boolean
   /** Absent on a host that generates and stores its own id. */
   readonly serverId: string | undefined
   readonly serverName: string
@@ -42,6 +46,8 @@ export interface ServerConfig {
   readonly basePath: string | undefined
   /** Capacity measurements raise this on an isolated stack; production keeps the default. */
   readonly liveSubscriberLimit: number
+  /** The lowercase header a trusted proxy sets to the client's IP; unset records no IP. */
+  readonly clientIpHeader: string | undefined
   readonly version: string | undefined
   readonly build: string
 }
@@ -86,6 +92,10 @@ export const parseServerConfig = (env: ServerEnvironment, release: Release = {})
   if (openAccess !== undefined && openAccess !== 'true' && openAccess !== 'false')
     refuse('OPEN_ACCESS', 'true or false')
 
+  const eventServer = read('EVENT_SERVER')
+  if (eventServer !== undefined && eventServer !== 'true' && eventServer !== 'false')
+    refuse('EVENT_SERVER', 'true or false')
+
   const serverId = read('SERVER_ID')
   if (serverId !== undefined && !isUuidV7(serverId)) refuse('SERVER_ID', 'a UUIDv7')
 
@@ -109,12 +119,17 @@ export const parseServerConfig = (env: ServerEnvironment, release: Release = {})
   )
     refuse('BASE_PATH', 'an absolute path without a trailing slash')
 
+  const clientIpHeader = read('CLIENT_IP_HEADER')?.toLowerCase()
+  if (clientIpHeader !== undefined && !/^[a-z0-9-]+$/.test(clientIpHeader))
+    refuse('CLIENT_IP_HEADER', 'a header name')
+
   const liveSubscriberLimit = wholeNumber('CAELESTIS_LIVE_SUBSCRIBER_LIMIT', MAX_LIVE_SUBSCRIBERS)
   if (liveSubscriberLimit < 1) refuse('CAELESTIS_LIVE_SUBSCRIBER_LIMIT', 'at least 1')
 
   return {
     season: wholeNumber('SEASON', 0),
     openAccess: openAccess === 'true',
+    eventServer: eventServer === 'true',
     serverId,
     serverName,
     serverDescription,
@@ -126,6 +141,7 @@ export const parseServerConfig = (env: ServerEnvironment, release: Release = {})
         : wholeNumber('ARCHIVE_SETTLE_SECONDS', 0) * 1_000,
     basePath,
     liveSubscriberLimit,
+    clientIpHeader,
     version: release.version,
     build: buildId(release.build),
   }

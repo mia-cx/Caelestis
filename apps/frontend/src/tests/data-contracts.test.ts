@@ -1,12 +1,14 @@
-import { seconds } from '@caelestis/shared'
+import { type ArchiveHistory, seconds } from '@caelestis/shared'
 import { mergeArchiveFrames } from '@caelestis/social'
 import { describe, expect, it } from 'vitest'
 import {
   archiveContributionDays,
+  combineArchiveBeforeNative,
   combineArchiveSamples,
 } from '../lib/components/stats/archive-history'
 import { contributionPainters } from '../lib/components/stats/community.svelte'
 import { completionPace } from '../lib/components/stats/completion-pace'
+import { progressSegments } from '../lib/components/stats/pace-model'
 import {
   selectAllPainters,
   togglePainterSelection,
@@ -14,6 +16,7 @@ import {
 import { painterColour, rankPainters } from '../lib/components/stats/painter-identity'
 import {
   combineProgressSamples,
+  firstNativeAt,
   mergeObservedProgress,
 } from '../lib/components/stats/progress-history'
 import { clipSeries, rollingIntervalPace } from '../lib/components/stats/progress-pace'
@@ -52,6 +55,123 @@ describe('observed progress and archive precedence', () => {
     ])
   })
 
+  it('sums a scope only while its window holds, from its start to its end', () => {
+    const combined = combineProgressSamples(
+      [
+        [sample(10, 2), sample(30, 3), sample(50, 4)],
+        [sample(20, 4), sample(40, 5)],
+      ],
+      [undefined, { start: seconds(25), end: seconds(45) }],
+    )
+    expect(combined.map(({ at, correct, total }) => [at, correct, total])).toEqual([
+      [10, 2, 10],
+      [20, 2, 10],
+      [30, 7, 20],
+      [40, 8, 20],
+      [45, 3, 10],
+      [50, 4, 10],
+    ])
+  })
+
+  it('keeps a later template’s imports after an earlier template goes native', () => {
+    const basis = {
+      templateId: template().id,
+      versionId: template().version,
+      name: 'Artwork',
+      season: 1,
+      bbox: { minX: 0, minY: 0, maxX: 10, maxY: 1 },
+      total: 10,
+      chunks: [],
+    }
+    const imported = (samples: ArchiveHistory['samples']): ArchiveHistory => ({
+      source: 'eralyon',
+      basis,
+      samples,
+      frames: [],
+    })
+    const windows = [
+      { start: null, end: seconds(100) },
+      { start: seconds(200), end: null },
+    ]
+    const native = [[sample(10, 2)], []]
+    const merged = mergeObservedProgress(
+      combineArchiveBeforeNative(
+        [
+          imported([archive(0, 1), archive(50, 3)]),
+          imported([archive(300, 5), archive(400, null), archive(500, 8)]),
+        ],
+        windows,
+        native.map(firstNativeAt),
+      ),
+      combineProgressSamples(native, windows),
+    )
+    expect(
+      merged.map(({ at, correct, archive: fromArchive }) => [at, correct, fromArchive]),
+    ).toEqual([
+      [0, 1, true],
+      [10, 2, false],
+      [100, null, false],
+      [300, 5, true],
+      [400, null, true],
+      [500, 8, true],
+    ])
+    expect(progressSegments(merged).map((line) => line.map((point) => point.t))).toEqual([
+      [0, 10, 10],
+      [300],
+      [500],
+    ])
+  })
+
+  it('breaks the folder line when a retained state only covers one sibling', () => {
+    const basis = {
+      templateId: template().id,
+      versionId: template().version,
+      name: 'Artwork',
+      season: 1,
+      bbox: { minX: 0, minY: 0, maxX: 10, maxY: 1 },
+      total: 10,
+      chunks: [],
+    }
+    const imported = (samples: ArchiveHistory['samples']): ArchiveHistory => ({
+      source: 'eralyon',
+      basis,
+      samples,
+      frames: [],
+    })
+    const native = [
+      [{ ...sample(20, 4), boundary: true as const }],
+      [{ ...sample(20, null), boundary: true as const }, sample(30, 5)],
+    ]
+    const archives = combineArchiveBeforeNative(
+      [imported([archive(10, 1)]), imported([archive(10, 2), archive(20, null)])],
+      [],
+      native.map(firstNativeAt),
+    )
+    const merged = mergeObservedProgress(archives, combineProgressSamples(native))
+    expect(progressSegments(merged).map((line) => line.map((point) => point.t))).toEqual([
+      [10],
+      [30],
+    ])
+  })
+
+  it('drops a scope from the sum when its window ends, before any later sample arrives', () => {
+    const combined = combineProgressSamples(
+      [[sample(10, 2)], [sample(20, 3)], [sample(60, 4)]],
+      [
+        { start: null, end: seconds(30) },
+        { start: null, end: seconds(40) },
+        { start: seconds(50), end: null },
+      ],
+    )
+    expect(combined.map(({ at, correct }) => [at, correct])).toEqual([
+      [10, null],
+      [20, 5],
+      [30, 3],
+      [40, null],
+      [60, 4],
+    ])
+  })
+
   it('native gaps replace archive values and a current observation wins at the same timestamp', () => {
     const merged = mergeObservedProgress(
       [archive(10, 1), archive(20, 2), archive(30, 3)],
@@ -72,6 +192,18 @@ describe('observed progress and archive precedence', () => {
       { bucketStart: 10, hash: undefined, missing: true },
       { bucketStart: 20, hash: 'native', reporters: 1 },
     ])
+    // A capture folded to the end of its hourly bucket takes over from the archive only there.
+    expect(
+      mergeArchiveFrames(
+        {
+          frames: [
+            { bucketStart: seconds(0), at: seconds(3_599), hash: 'folded', reporters: 1 },
+            { bucketStart: seconds(7_200), hash: 'later', reporters: 1 },
+          ],
+        },
+        [{ at: 1_800, snapshotId: 1_800, hash: 'imported' }],
+      ).map(({ bucketStart }) => bucketStart),
+    ).toEqual([1_800, 3_599, 7_200])
   })
 
   it('archive totals require matching observations and an established basis for every scope', () => {
@@ -117,6 +249,54 @@ describe('observed progress and archive precedence', () => {
     expect(
       mergeObservedProgress(imported, [creation]).map(({ at, correct }) => ({ at, correct })),
     ).toEqual(imported.map(({ at, correct }) => ({ at, correct })))
+  })
+
+  it('breaks the imported progress line when no template is in its date window', () => {
+    const basis = {
+      templateId: template().id,
+      versionId: template().version,
+      name: 'Artwork',
+      season: 1,
+      bbox: { minX: 0, minY: 0, maxX: 10, maxY: 1 },
+      total: 10,
+      chunks: [],
+    }
+    const values = combineArchiveSamples(
+      [
+        { source: 'eralyon', basis, samples: [archive(10, 2)], frames: [] },
+        { source: 'eralyon', basis, samples: [archive(30, 3)], frames: [] },
+      ],
+      [
+        { start: null, end: seconds(15) },
+        { start: seconds(25), end: null },
+      ],
+    )
+    expect(
+      progressSegments(mergeObservedProgress(values, [])).map((line) => line.map((p) => p.t)),
+    ).toEqual([[10], [30]])
+  })
+
+  it('keeps each imported sample’s own artwork version and total, so a size change is not painting', () => {
+    const basis = {
+      templateId: template().id,
+      versionId: 'larger',
+      name: 'Artwork',
+      season: 1,
+      bbox: { minX: 0, minY: 0, maxX: 2, maxY: 1 },
+      total: 2,
+      chunks: [],
+    }
+    // Two identical daily captures, scored before and after the artwork grew by a pixel.
+    const samples = [
+      { ...archive(0, 1), mismatched: 0, total: 1, revision: 'smaller' },
+      { ...archive(86400, 2), mismatched: 0, total: 2, revision: 'larger' },
+    ]
+    const values = combineArchiveSamples([{ source: 'eralyon', basis, samples, frames: [] }])
+    expect(values.map(({ correct, total }) => ({ correct, total }))).toEqual([
+      { correct: 1, total: 1 },
+      { correct: 2, total: 2 },
+    ])
+    expect([...archiveContributionDays(values, 4 * 86400)]).toEqual([])
   })
 
   it('credits daily archive gains to their capture date and skips missing capture days', () => {

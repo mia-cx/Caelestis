@@ -1,3 +1,4 @@
+import type { Scope } from '@caelestis/shared'
 import type { ShortcutHelpPlatform } from '../shortcut-help/model.js'
 
 export type SettingsBooleanKey =
@@ -6,6 +7,7 @@ export type SettingsBooleanKey =
   | 'sharePresence'
   | 'showPresence'
   | 'showPresenceViewports'
+  | 'fillPresenceViewports'
   | 'showPresenceClaims'
   | 'showPresenceClaimsOnlyWhilePainting'
   | 'debugLogging'
@@ -15,7 +17,7 @@ export type SettingsBooleanKey =
   | 'notifyUpdates'
   | 'notifyActivity'
 
-export type AccessTokenScope = 'read' | 'report' | 'admin'
+export type AccessTokenScope = Scope
 
 export interface SettingsAccessTokenModel {
   readonly tokenHash: string
@@ -78,6 +80,7 @@ export interface GlobalSettingsModel {
   readonly sharePresence: boolean
   readonly showPresence: boolean
   readonly showPresenceViewports: boolean
+  readonly fillPresenceViewports: boolean
   readonly showPresenceClaims: boolean
   readonly showPresenceClaimsOnlyWhilePainting: boolean
   readonly debugLogging: boolean

@@ -2,12 +2,15 @@ import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { millis } from '@caelestis/shared'
 import { FilesystemObjectStorage } from '@caelestis/storage/filesystem'
 import { afterEach, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
+import { hashToken } from '../../src/auth/tokens.js'
 import { readNodeConfig } from '../../src/node/config.js'
 import { openNodeRuntime } from '../../src/node/runtime.js'
 import { listenNodeServer } from '../../src/node/server.js'
+import { StatusCoordinator } from '../../src/status-read-model/coordinator.js'
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -31,10 +34,7 @@ it('serves authenticated HTTP and upgrades, revokes, and closes real WebSockets'
       onOwnershipLost() {},
     },
   )
-  const listener = process.versions.bun
-    ? (await import('../../src/bun/server.js')).listenBunServer
-    : listenNodeServer
-  const server = await listener(runtime, config)
+  const server = await listenNodeServer(runtime, config)
   cleanups.push(() => server.close())
   const base = `http://127.0.0.1:${server.port}`
   expect((await fetch(`${base}/health/ready`)).status).toBe(200)
@@ -75,6 +75,54 @@ it('serves authenticated HTTP and upgrades, revokes, and closes real WebSockets'
   ).toBe(204)
   expect((await revoked)[0]).toBe(1008)
 
+  // An admin who listed the runner before it redeemed its backend 1.6.0 invite still revokes it
+  // by that row.
+  const invite = {
+    token: 'runtime-runner-invite',
+    tokenHash: await hashToken('runtime-runner-invite'),
+  }
+  await runtime.sql.insertAccessToken({
+    tokenHash: invite.tokenHash,
+    label: 'runtime runner',
+    scope: 'event_runner',
+    createdWithToken: await hashToken('runtime-admin'),
+    createdAt: millis(Date.now()),
+    invite: true,
+  })
+  const exchanged = await fetch(`${base}/backend/v1/auth/exchange`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${invite.token}` },
+  })
+  const { token: runnerToken } = (await exchanged.json()) as { token: string }
+  const runner = new WebSocket(
+    `${base.replace('http', 'ws')}/backend/v1/telemetry/presence?season=0&painterId=43&painterName=Runner&clientId=01890f3e-7b2c-7abc-8def-000000000006`,
+    [
+      'caelestis.presence.v1',
+      `caelestis.auth.b64.${Buffer.from(runnerToken).toString('base64url')}`,
+    ],
+  )
+  const runnerReady = once(runner, 'message')
+  await once(runner, 'open')
+  await runnerReady
+  const runnerRevoked = once(runner, 'close')
+  const revokeByInvite = () =>
+    fetch(`${base}/backend/v1/admin/tokens/${invite.tokenHash}`, {
+      method: 'DELETE',
+      headers: { authorization: 'Bearer runtime-admin' },
+    })
+  const runnerManifest = () =>
+    fetch(`${base}/backend/v1/manifest`, { headers: { authorization: `Bearer ${runnerToken}` } })
+  // Closing the sessions fails once: the token is already refused, and a retry by the same hash
+  // still finds the sessions to close.
+  vi.spyOn(StatusCoordinator.prototype, 'closeCredential').mockRejectedValueOnce(
+    new Error('room unavailable'),
+  )
+  expect((await revokeByInvite()).status).toBe(500)
+  expect((await runnerManifest()).status).toBe(401)
+  expect((await revokeByInvite()).status).toBe(204)
+  expect((await runnerRevoked)[0]).toBe(1008)
+  expect((await runnerManifest()).status).toBe(401)
+
   const live = new WebSocket(
     `${base.replace('http', 'ws')}/api/v1/telemetry/live?season=0&scope=public&stateVector=1`,
     ['caelestis.live.v2'],
@@ -103,10 +151,7 @@ it('reports the configured live limit and counts upgrades on the unversioned ali
     new FilesystemObjectStorage(join(directory, 'objects')),
     { onOwnershipLost() {} },
   )
-  const listener = process.versions.bun
-    ? (await import('../../src/bun/server.js')).listenBunServer
-    : listenNodeServer
-  const server = await listener(runtime, config)
+  const server = await listenNodeServer(runtime, config)
   cleanups.push(() => server.close())
   const live = new WebSocket(
     `ws://127.0.0.1:${server.port}/backend/telemetry/live?season=0&scope=public&stateVector=1`,

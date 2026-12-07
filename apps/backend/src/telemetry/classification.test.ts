@@ -73,11 +73,20 @@ const randomChunk = (random: () => number, pixels: number, transparentShare: num
     random() < transparentShare ? TRANSPARENT_INDEX : Math.floor(random() * 63),
   )
 
-const randomCanvas = (random: () => number, chunk: Uint8Array, rect: ChunkRect) => {
-  const canvas = new Uint8Array(TILE_SIZE * TILE_SIZE)
-  for (let index = 0; index < canvas.length; index += 1) {
-    canvas[index] = random() < 0.2 ? TRANSPARENT_INDEX : Math.floor(random() * 63)
-  }
+/** A canvas tile of random colours, a fifth of it blank. */
+const randomTile = (random: () => number) =>
+  Uint8Array.from({ length: TILE_SIZE * TILE_SIZE }, () =>
+    random() < 0.2 ? TRANSPARENT_INDEX : Math.floor(random() * 63),
+  )
+
+/** A copy of `tile` with most of `chunk`'s pixels painted at `rect`. */
+const randomCanvas = (
+  random: () => number,
+  chunk: Uint8Array,
+  rect: ChunkRect,
+  tile = randomTile(random),
+) => {
+  const canvas = tile.slice()
   // Make most template pixels match so every class is well represented.
   for (let y = 0; y < rect.height; y += 1) {
     for (let x = 0; x < rect.width; x += 1) {
@@ -93,6 +102,8 @@ const randomCanvas = (random: () => number, chunk: Uint8Array, rect: ChunkRect) 
 describe('classifyChunk', () => {
   it('matches the reference loop exactly on random partial chunks', () => {
     const random = seeded(397)
+    // Each round paints its chunk over a copy of the same random tile.
+    const tile = randomTile(random)
     for (let round = 0; round < 25; round += 1) {
       const width = 1 + Math.floor(random() * 300)
       const height = 1 + Math.floor(random() * 300)
@@ -103,7 +114,7 @@ describe('classifyChunk', () => {
         height,
       }
       const chunk = randomChunk(random, width * height, random())
-      const canvas = randomCanvas(random, chunk, rect)
+      const canvas = randomCanvas(random, chunk, rect, tile)
       const expected = referenceClassify(chunk, canvas, rect)
       const actual = classifyChunk(chunk, canvas, rect)
 
@@ -145,7 +156,7 @@ describe('classifyChunk', () => {
         return performance.now() - startedAt
       }
       // Warm the encoder as well as both classifiers. A cold encode used to count only against
-      // the optimized path, making the comparison depend on Bun's JIT compilation timing.
+      // the optimized path, making the comparison depend on JIT compilation timing.
       for (let round = 0; round < 5; round++) {
         measure(classifyChunk)
         measure(referenceClassify)

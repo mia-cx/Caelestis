@@ -14,6 +14,7 @@ import {
 } from '@caelestis/wire-schema'
 import { LIVE_CAPABILITIES } from '../live/session.js'
 import type { NodeStore } from '../nodes/store.js'
+import { EVENT_CAPABILITIES } from '../server/info.js'
 import type { TagStore } from '../tags/store.js'
 import type { TemplateStore } from '../templates/store.js'
 import type { WorkStore } from '../work/store.js'
@@ -70,11 +71,15 @@ export const assembleManifest = async (
   for (const tags of tagsByNode.values()) tags.sort((a, b) => a.id.localeCompare(b.id))
 
   const allNodes = nodeRecords
-    .map(({ id, parentId, path, name, description, createdAt }) =>
-      description === null
-        ? { id, parentId, path, name, createdAt }
-        : { id, parentId, path, name, description, createdAt },
-    )
+    .map(({ id, parentId, path, name, description, createdAt, progressWindow }) => ({
+      id,
+      parentId,
+      path,
+      name,
+      createdAt,
+      ...(description === null ? {} : { description }),
+      ...(progressWindow === undefined ? {} : { progressWindow }),
+    }))
     .map((node) => ({
       ...node,
       ...(tagsByNode.has(node.id) ? { tags: tagsByNode.get(node.id) ?? [] } : {}),
@@ -120,6 +125,7 @@ export const assembleManifest = async (
       finished: template.finished,
       finishedAt: template.finishedAt,
       timelapseFrozen: template.timelapseFrozen,
+      ...(template.progressWindow === undefined ? {} : { progressWindow: template.progressWindow }),
       createdAt: template.createdAt,
       updatedAt: template.updatedAt,
     }))
@@ -166,9 +172,9 @@ export const assembleManifest = async (
     name: server.name,
     ...(server.description === undefined ? {} : { description: server.description }),
     auth: server.auth,
-    // Every capability `/server` can advertise, in the order `LIVE_CAPABILITIES` lists them.
+    // Every capability `/server` can advertise, in the order the capability lists give them.
     ...Object.fromEntries(
-      Object.keys(LIVE_CAPABILITIES).flatMap((name) => {
+      [...Object.keys(LIVE_CAPABILITIES), ...Object.keys(EVENT_CAPABILITIES)].flatMap((name) => {
         const version: unknown = Reflect.get(server, name)
         return version === undefined ? [] : [[name, version]]
       }),

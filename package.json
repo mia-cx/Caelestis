@@ -10,11 +10,11 @@
     "build": "turbo build",
     "dev": "turbo run dev",
     "check": "turbo check",
-    "test": "pnpm test:tooling && turbo test --concurrency=1",
+    "test": "pnpm test:tooling && turbo test --concurrency=50%",
     "test:tooling": "turbo build --filter=@caelestis/shared && node --test .github/scripts/*.test.mjs scripts/*.test.mjs scripts/stack-tests/*.test.mjs scripts/runtime-benchmark/*.test.mjs",
     "test:progress": "turbo build --filter=@caelestis/shared && node --test scripts/progress-contract.test.mjs",
     "test:social": "turbo build --filter=@caelestis/social && pnpm --filter @caelestis/social test",
-    "test:shuffle": "pnpm test:tooling && turbo test --concurrency=1 --force -- --sequence.shuffle --sequence.seed=76",
+    "test:shuffle": "pnpm test:tooling && turbo test --concurrency=50% --force -- --sequence.shuffle --sequence.seed=76",
     "test:coverage": "node scripts/test-coverage.mjs",
     "test:worker": "pnpm --filter @caelestis/backend test:worker && pnpm --filter @caelestis/backend test:d1",
     "test:services": "node scripts/test-services.mjs",
@@ -35,12 +35,12 @@
     "test:release": "node .github/scripts/check-userscript-release-notes.mjs && node --test .github/scripts/*.test.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.8",
-    "@changesets/cli": "3.0.3",
-    "@vitest/coverage-v8": "5.1.0",
-    "sharp": "^0.35.5",
-    "turbo": "^2.11.11",
+    "@biomejs/biome": "^2.6.9",
+    "@changesets/cli": "3.1.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "sharp": "^0.35.6",
+    "turbo": "^2.11.13",
     "typescript": "^7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

@@ -5,6 +5,7 @@ import {
   decodePng,
   decodeWplaceIndexedPng,
   encodeIndexedPng,
+  encodeIndexedPngNow,
   PngError,
   pngSize,
   TRANSPARENT_INDEX,
@@ -126,6 +127,16 @@ describe('PNG ingest contract', () => {
     await expect(encodeIndexedPng(1, 1, new Uint8Array([0]), controller.signal)).rejects.toThrow(
       'import cancelled',
     )
+  })
+
+  it('encodes in the same task to the same image, across several stored blocks', async () => {
+    // 300 rows of 301 scanline bytes overflow one 65,535-byte stored block.
+    const indices = Uint8Array.from({ length: 300 * 300 }, (_, index) => index % 64)
+    expect(await decodeWplaceIndexedPng(encodeIndexedPngNow(300, 300, indices))).toEqual({
+      width: 300,
+      height: 300,
+      indices,
+    })
   })
 
   it('honours greyscale and RGB transparent samples', async () => {

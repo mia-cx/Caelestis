@@ -4,16 +4,22 @@ import { millis, type TemplateSurface, uuidV7 } from '@caelestis/shared'
 import type { ObjectStorage } from '@caelestis/storage'
 import { coordinatorDatabase } from '../adapters/node/coordinator-database.js'
 import { SqlCoordinatorStorage } from '../adapters/node/coordinator-storage.js'
-import { MariaConnection } from '../adapters/node/mariadb-connection.js'
 import { PostgresConnection } from '../adapters/node/postgres-connection.js'
 import { DurableScheduler } from '../adapters/node/scheduler.js'
+import { SqliteConnection } from '../adapters/node/sqlite-connection.js'
 import { claimSqliteOwnership } from '../adapters/node/sqlite-ownership.js'
 import { closeProcessWrites } from '../archive/fence.js'
 import { readArchiveOperation } from '../archive/operation-row.js'
 import { TelemetryCoordinator } from '../coordination/telemetry.js'
 import { IngestTimings } from '../metrics/ingest-timing.js'
 import { PresenceCoordinator } from '../presence/coordinator.js'
-import { type PresenceRoomId, parsePresenceRoomName, presenceRoomName } from '../presence/port.js'
+import {
+  type PresenceRoom,
+  type PresenceRoomId,
+  parsePresenceRoomName,
+  presenceRoomName,
+  shardServerBanRoutes,
+} from '../presence/port.js'
 import { serialQueue } from '../runtime/serial-queue.js'
 import { type BackfillHandle, openBackfill } from '../server/backfill.js'
 import { composeBackend } from '../server/compose.js'
@@ -21,12 +27,11 @@ import { serverInfo } from '../server/info.js'
 import { JOB_NAMES, JOBS, type JobName } from '../server/jobs.js'
 import { portableStores } from '../server/stores.js'
 import { StatusCoordinator } from '../status-read-model/coordinator.js'
-import { statusShardName } from '../status-read-model/shard.js'
+import { type StatusShard, statusShardName } from '../status-read-model/shard.js'
 import { runAlarmWatcherCycle, scheduleAlarmWakeup } from '../telemetry/alarm-watcher-cycle.js'
 import { derivedArtifactWriter } from '../telemetry/derived-artifact-writer.js'
 import { AdmissionCounters, EventLoopLag, snapshotCapacity } from './capacity.js'
 import type { NodeConfig } from './config.js'
-import { sqliteConnection } from './database.js'
 import { NodeLiveHost } from './live.js'
 import { provisionReadToken } from './read-token.js'
 
@@ -79,25 +84,13 @@ const parseWoken = (name: string): Woken | null => {
  * SQLite file is claimed before it opens.
  */
 const openConnection = (config: NodeConfig) => {
-  switch (config.adapter) {
-    case 'mariadb': {
-      const connection = new MariaConnection(config.maria)
-      return {
-        connection,
-        migrations: 'migrations-mariadb',
-        claim: (lost: (error: Error) => void) => connection.claimOwnership(lost),
-      }
-    }
-    case 'postgres': {
-      const connection = new PostgresConnection(config.pg)
-      return {
-        connection,
-        migrations: 'migrations-postgres',
-        claim: (lost: (error: Error) => void) => connection.claimOwnership(lost),
-      }
-    }
-    default:
-      return { connection: sqliteConnection(config.databaseFile), migrations: 'migrations' }
+  if (config.adapter === 'sqlite')
+    return { connection: new SqliteConnection(config.databaseFile), migrations: 'migrations' }
+  const connection = new PostgresConnection(config.pg)
+  return {
+    connection,
+    migrations: 'migrations-postgres',
+    claim: (lost: (error: Error) => void) => connection.claimOwnership(lost),
   }
 }
 
@@ -187,8 +180,8 @@ export const openNodeRuntime = async (
               () => counters,
               server,
               scheduleAlarms,
-              (tokenHash, surface): Promise<void> =>
-                rooms.get({ season, surface }).coordinator.closeCredential(tokenHash),
+              (surface): Pick<PresenceRoom, 'closeCredential' | 'applyServerBans'> =>
+                rooms.get({ season, surface }).coordinator,
               undefined,
               { liveSubscribers: config.liveSubscriberLimit },
             ),
@@ -211,6 +204,13 @@ export const openNodeRuntime = async (
                 shards
                   .get(room.season)
                   .coordinator.registerPresenceSurface(tokenHash, room.surface),
+              config.eventServer,
+              shardServerBanRoutes(
+                room,
+                (season): Pick<StatusShard, 'registerPresenceRoom' | 'applyPresenceBans'> =>
+                  shards.get(season).coordinator,
+                config.season,
+              ),
             ),
         ),
       }),

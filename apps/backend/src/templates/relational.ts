@@ -86,34 +86,18 @@ export class RelationalTemplateStore extends RelationalStore implements Template
 
   async addTemplateVersion(version: TemplateVersionRecord): Promise<void> {
     assertValidTemplateVersion(version)
-    // A version replaces content in place, so it has to keep the same surface and dimensions.
+    // A version replaces content in place, so it has to stay on the template's surface.
     const [existing] = await this.database
-      .select({
-        surfaceKind: templates.surfaceKind,
-        allianceId: templates.allianceId,
-        minX: templateVersions.minX,
-        minY: templateVersions.minY,
-        maxX: templateVersions.maxX,
-        maxY: templateVersions.maxY,
-      })
+      .select({ surfaceKind: templates.surfaceKind, allianceId: templates.allianceId })
       .from(templates)
-      .leftJoin(templateVersions, eq(templateVersions.id, templates.currentVersionId))
       .where(eq(templates.id, version.templateId))
       .limit(1)
-    if (existing !== undefined) {
-      const { minX, minY, maxX, maxY } = existing
+    if (existing !== undefined)
       assertSameTemplate(
         version.templateId,
-        {
-          surface: surfaceOf(existing, `template ${version.templateId}`),
-          bbox:
-            minX === null || minY === null || maxX === null || maxY === null
-              ? null
-              : { minX, minY, maxX, maxY },
-        },
-        version,
+        surfaceOf(existing, `template ${version.templateId}`),
+        version.surface,
       )
-    }
     try {
       await this.database.batch(this.#versionStatements(version))
     } catch (error) {
@@ -248,6 +232,8 @@ export class RelationalTemplateStore extends RelationalStore implements Template
         currentVersionId: templates.currentVersionId,
         publishedAt: templates.publishedAt,
         timelapseFrozenAt: templates.timelapseFrozenAt,
+        progressStart: templates.progressStart,
+        progressEnd: templates.progressEnd,
         finishedAt: templates.finishedAt,
         createdAt: templates.createdAtMs,
         updatedAt: templates.updatedAtMs,
@@ -267,6 +253,9 @@ export class RelationalTemplateStore extends RelationalStore implements Template
       published: row.publishedAt !== null,
       timelapseFrozen: row.timelapseFrozenAt !== null,
       timelapseFrozenAt: row.timelapseFrozenAt,
+      ...(row.progressStart === null && row.progressEnd === null
+        ? {}
+        : { progressWindow: { start: row.progressStart, end: row.progressEnd } }),
       finished: row.finishedAt !== null,
       finishedAt: row.finishedAt,
       createdAt: row.createdAt,
@@ -322,6 +311,9 @@ export class RelationalTemplateStore extends RelationalStore implements Template
             ? {}
             : { timelapseFrozenAt: patch.timelapseFrozenAt }),
           ...(patch.finishedAt === undefined ? {} : { finishedAt: patch.finishedAt }),
+          ...(patch.progressWindow === undefined
+            ? {}
+            : { progressStart: patch.progressWindow.start, progressEnd: patch.progressWindow.end }),
           updatedAtMs: updatedAt,
         })
         .where(predicate)
@@ -393,6 +385,8 @@ export class RelationalTemplateStore extends RelationalStore implements Template
         publishedAt: templates.publishedAt,
         finishedAt: templates.finishedAt,
         timelapseFrozenAt: templates.timelapseFrozenAt,
+        progressStart: templates.progressStart,
+        progressEnd: templates.progressEnd,
         createdAt: templates.createdAtMs,
         updatedAt: templates.updatedAtMs,
       })
@@ -411,6 +405,9 @@ export class RelationalTemplateStore extends RelationalStore implements Template
       finished: row.finishedAt !== null,
       finishedAt: row.finishedAt,
       timelapseFrozen: row.timelapseFrozenAt !== null,
+      ...(row.progressStart === null && row.progressEnd === null
+        ? {}
+        : { progressWindow: { start: row.progressStart, end: row.progressEnd } }),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     }))

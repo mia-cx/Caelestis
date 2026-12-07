@@ -1,4 +1,5 @@
 import {
+  currentShortcutPlatform,
   type KeyBinding,
   keyBindingReleasedBy,
   SHORTCUTS,
@@ -14,18 +15,17 @@ import { requestMapFrame } from './map-view.js'
 import { setOverlayPeekActive } from './overlay-peek.js'
 import { cycleFocusedColour, navigateFocusedSelectedColour } from './palette-navigation.js'
 import { getState, onlySelectedColourFor, setOnlySelectedColourFor, setState } from './settings.js'
-import { activeShortcutBindings, currentShortcutPlatform, shortcutFor } from './shortcuts.js'
-import { simulatedInputAllowed } from './simulated-input.js'
+import { activeShortcutBindings, shortcutFor } from './shortcuts.js'
+import { isForwardedEvent, simulatedInputAllowed } from './simulated-input.js'
 import { ownsGroup } from './templates/catalog.js'
 import { isMoving } from './templates/move.js'
 import { focusedTemplate } from './templates/nearest.js'
 import {
   setAppearance,
   setLocalVisible,
-  setOwnsGroup,
   toggleAppearanceBoolean,
 } from './templates/template-edits.js'
-import { toggleSurfaceAppearance } from './ui/appearance.js'
+import { patchSurfaceAppearance, toggleSurfaceAppearance } from './ui/appearance.js'
 import { refreshOverlayMenu, toggleOverlayMenu } from './ui/overlay-menu.js'
 import { togglePanel } from './ui/panel.js'
 import { toggleShortcutHelp } from './ui/shortcut-help.js'
@@ -33,6 +33,7 @@ import { handleTemplateStudioIntent, isTemplateStudioOpen } from './ui/template-
 import {
   cancelPaintDraft,
   performPaintAction,
+  performShadeSwapAction,
   redoPaintDraft,
   undoPaintDraft,
 } from './wplace-paint.js'
@@ -117,13 +118,17 @@ export const installKeyboardShortcuts = (
     repaintPeek(false)
   }
 
-  const setOpacity = ({ shortcut }: ShortcutContext): boolean => {
-    const focused = focusedTemplate()
+  /** The focused template's own opacity, or the canvas's default when it uses the defaults. */
+  const setOpacity = ({ shortcut, allianceSurface }: ShortcutContext): boolean => {
     const opacity = SHORTCUTS[shortcut].opacity
-    if (focused === null || opacity === undefined) return false
-    void setOwnsGroup(focused.id, 'pixels', true).then((owned) => {
-      if (owned) void setAppearance(focused.id, { opacity })
-    })
+    if (opacity === undefined) return false
+    const focused = focusedTemplate()
+    if (focused !== null && ownsGroup(focused, 'pixels')) {
+      void setAppearance(focused.id, { opacity })
+      return true
+    }
+    patchSurfaceAppearance(allianceSurface ?? WORLD_TEMPLATE_SURFACE, { opacity })
+    if (allianceSurface === null) requestMapFrame()
     return true
   }
   const cycle = (direction: -1 | 1) => (): boolean => {
@@ -142,6 +147,7 @@ export const installKeyboardShortcuts = (
     'cycle-colour-previous': { run: cycle(-1) },
     'cycle-colour-next': { run: cycle(1) },
     'paint-action': { run: performPaintAction, withoutSurface: true },
+    'shade-swap': { run: performShadeSwapAction },
     'cancel-paint': { run: cancelPaintDraft, withoutSurface: true },
     'fly-to-colour': {
       run: () => {
@@ -234,7 +240,8 @@ export const installKeyboardShortcuts = (
   }
 
   const onKeyup = (event: KeyboardEvent): void => {
-    if (!peeking) return
+    // A key Caelestis taps for Wplace, such as Erase's, never ends the painter's own hold.
+    if (!peeking || isForwardedEvent(event)) return
     if (!peekBindings.some((binding) => keyBindingReleasedBy(binding, event))) return
     claimShortcut(event)
     endPeek()
@@ -243,6 +250,8 @@ export const installKeyboardShortcuts = (
     if (document.hidden) endPeek()
   }
   const onKeydown = (event: KeyboardEvent): void => {
+    // Keys Caelestis presses are meant for Wplace, not for a shortcut bound to the same key.
+    if (isForwardedEvent(event)) return
     // Placement owns its confirm/cancel keys. This listener runs in capture so Wplace's alliance
     // modal cannot swallow shortcuts before they reach the shared key map.
     if (isMoving() && (event.key === 'Escape' || event.key === 'Enter')) return
