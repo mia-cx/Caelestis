@@ -622,6 +622,9 @@
     .row:hover .actions, .row:focus-within .actions { opacity: 1; filter: blur(0); pointer-events: auto; }
     .row:hover .row-tail > .progress, .row:focus-within .row-tail > .progress { opacity: 0; filter: blur(var(--icon-swap-blur)); pointer-events: none; }
   }
+  /* A row being renamed keeps its actions hidden, on any device: they overlay the name, so they would cover the text being typed. */
+  .row:has(.rename) .actions { opacity: 0; filter: blur(var(--icon-swap-blur)); pointer-events: none; }
+  .row:has(.rename) .row-tail > .progress { opacity: 1; filter: none; pointer-events: auto; }
   @media (prefers-reduced-motion: reduce) {
     .actions, .progress { transition: none; }
   }
