@@ -435,60 +435,51 @@ export class TemplateBackfill implements BackfillImporter {
   }
 
   /**
-   * The import to read through this version: the newest one, scored against this version or an
-   * earlier one, that holds what is being read under `prefixOf` its basis. A new version leaves the
-   * archive scored against the artwork it replaced, as native history keeps its earlier counts.
+   * Imported history read through `versionId`, which may be newer than the artwork it scored.
    *
-   * A basis is stored before its import writes anything, and a tile's frame lands before its
-   * snapshot's progress sample, so an import holding none of the data yet never hides an earlier
-   * one. With none holding any, the newest import still answers, empty. Version IDs are UUIDv7 and
-   * storage lists keys in byte order, so bases arrive oldest first.
+   * Every import scored against this version or an earlier one contributes, and at each snapshot
+   * the newest import holding it wins. A new version so keeps the archive scored against the
+   * artwork it replaced, as native history keeps its earlier counts, and an import that stopped
+   * partway (just started, cancelled, or a first one between a tile's frame and its snapshot's
+   * sample) only replaces the snapshots it reached. Each import drops what its own version's native
+   * history covers. The basis is the newest import that contributed, or the newest at all.
+   * Version IDs are UUIDv7 and storage lists keys in byte order, so imports arrive oldest first.
    */
-  private async basisFor(
-    versionId: string,
-    prefixOf: (basis: BackfillBasis) => string,
-  ): Promise<BackfillBasis | null> {
+  async history(versionId: string, tile?: TileCoord): Promise<ArchiveHistory> {
     const through = `basis:${versionId}`
     const bases = [...(await this.storage.list<BackfillBasis>({ prefix: 'basis:' })).entries()]
       .filter(([key]) => key <= through)
       .map(([, basis]) => basis)
-      .reverse()
-    for (const basis of bases)
-      if ((await this.storage.list({ prefix: prefixOf(basis), limit: 1 })).size > 0) return basis
-    return bases[0] ?? null
-  }
-
-  /** Imported history read through `versionId`, which may be newer than the artwork it scored. */
-  async history(requestedVersionId: string, tile?: TileCoord): Promise<ArchiveHistory> {
-    const basis = await this.basisFor(requestedVersionId, (candidate) =>
-      tile === undefined ? `sample:${candidate.versionId}:` : tilePrefix(candidate.versionId, tile),
-    )
-    if (basis === null) return { source: 'eralyon', basis: null, samples: [], frames: [] }
-    const { versionId } = basis
-    const firstLive = await this.sql.readFirstTemplateObservation(versionId)
-    const samples =
-      tile === undefined
-        ? [
-            ...(
-              await this.storage.list<ArchiveProgressSample>({ prefix: `sample:${versionId}:` })
-            ).values(),
-          ]
-        : []
-    const frames =
-      tile === undefined
-        ? []
-        : [
-            ...(
-              await this.storage.list<Observation>({ prefix: tilePrefix(versionId, tile) })
-            ).values(),
-          ].map(({ at, snapshotId, hash }) => ({ at, snapshotId, hash }))
-    const beforeLive = ({ at }: { at: number }) => firstLive === null || at < firstLive
-    return {
-      source: 'eralyon',
-      basis,
-      samples: samples.filter(beforeLive),
-      frames: frames.filter(beforeLive),
+    let basis = bases.at(-1) ?? null
+    const samples = new Map<number, ArchiveProgressSample>()
+    const frames = new Map<number, ArchiveTileFrame>()
+    for (const candidate of bases) {
+      const firstLive = await this.sql.readFirstTemplateObservation(candidate.versionId)
+      const beforeLive = (at: number) => firstLive === null || at < firstLive
+      let contributed = false
+      if (tile === undefined) {
+        const prefix = `sample:${candidate.versionId}:`
+        for (const sample of (await this.storage.list<ArchiveProgressSample>({ prefix })).values())
+          if (beforeLive(sample.at)) {
+            samples.set(sample.snapshotId, sample)
+            contributed = true
+          }
+      } else {
+        const prefix = tilePrefix(candidate.versionId, tile)
+        for (const { at, snapshotId, hash } of (
+          await this.storage.list<Observation>({ prefix })
+        ).values())
+          if (beforeLive(at)) {
+            frames.set(snapshotId, { at, snapshotId, hash })
+            contributed = true
+          }
+      }
+      if (contributed) basis = candidate
     }
+    const bySnapshot = <Entry extends { readonly snapshotId: number }>(
+      entries: Map<number, Entry>,
+    ): Entry[] => [...entries.values()].sort((left, right) => left.snapshotId - right.snapshotId)
+    return { source: 'eralyon', basis, samples: bySnapshot(samples), frames: bySnapshot(frames) }
   }
 
   /**

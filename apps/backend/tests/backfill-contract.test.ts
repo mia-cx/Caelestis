@@ -302,6 +302,39 @@ describe('template backfill contract', () => {
     expect(await importer.history(nextVersionId)).toMatchObject(earlier)
   })
 
+  it('keeps the earlier import at every snapshot a newer one has not reached', async () => {
+    const { importer, storage, sql } = await createImporter({
+      snapshots: async () => [snapshot, { id: 2, at: 150 }],
+      tile: async () => new Uint8Array(1_000_000).fill(1),
+    })
+    const first = await importer.start(template, [versionId], snapshot.id)
+    for (let step = 0; step < first.total; step++) await importer.step()
+    const nextVersionId = '01890f3e-7b2c-7abc-8def-012345678903'
+    await sql.addTemplateVersion({
+      templateId,
+      versionId: nextVersionId,
+      surface: WORLD_TEMPLATE_SURFACE,
+      createdWithToken: 'b'.repeat(64),
+      createdByUserId: null,
+      createdAt: millis(2),
+      bbox: { minX: 0, minY: 0, maxX: 1, maxY: 1 },
+      totalPixels: 1,
+      chunks: [{ tileX: 0, tileY: 0, hash: chunkHash }],
+    })
+    // A second import on the new version stops after one step.
+    await importer.start(template, [nextVersionId], snapshot.id)
+    await importer.step()
+    await importer.cancel()
+
+    const plan = await storage.get<{ readonly tiles: readonly TileCoord[] }>('plan')
+    for (const tile of plan?.tiles ?? []) {
+      const { frames } = await importer.history(nextVersionId, tile)
+      expect(frames.map(({ snapshotId }) => snapshotId)).toEqual([1, 2])
+    }
+    const { samples } = await importer.history(nextVersionId)
+    expect(samples.map(({ snapshotId }) => snapshotId)).toEqual([1, 2])
+  })
+
   it('serves a tile frame saved before an interrupted first import wrote any progress', async () => {
     const { importer, storage } = await createImporter({
       snapshots: async () => [snapshot],
