@@ -554,13 +554,15 @@
   .connector-elbow { position: absolute; top: 16px; inset-inline-end: 4px; border-block-start: 1px solid currentColor; }
   .row.tall-heading .connector-current:not(.continues) { block-size: 20px; }
   .row.tall-heading .connector-elbow { top: 20px; }
-  .row:hover, .row:focus-visible { background: var(--caelestis-raised-surface); }
-  .row.focused-template { background: color-mix(in oklab, var(--caelestis-primary) 12%, transparent); }
+  /* Row states set `--row-background` rather than `background`, so the overlaid tail actions can paint the same colour. */
+  .row { background: var(--row-background, transparent); }
+  .row:hover, .row:focus-visible { --row-background: var(--caelestis-raised-surface); }
+  .row.focused-template { --row-background: color-mix(in oklab, var(--caelestis-primary) 12%, transparent); }
   .row.focused-template::before { content: ''; position: absolute; inset-block: 0.25rem; inset-inline-start: 0; inline-size: 3px; border-radius: var(--caelestis-pill-radius); background: var(--caelestis-primary); }
   .row.regression-alarm { --row-alarm-color: oklch(from var(--caelestis-warning) l c 55); }
   .row.grief-alarm { --row-alarm-color: var(--caelestis-danger); }
-  .row.regression-alarm, .row.grief-alarm { background: color-mix(in oklab, var(--row-alarm-color) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--row-alarm-color) 65%, transparent); }
-  .row.regression-alarm:hover, .row.grief-alarm:hover { background: color-mix(in oklab, var(--row-alarm-color) 20%, transparent); }
+  .row.regression-alarm, .row.grief-alarm { --row-background: color-mix(in oklab, var(--row-alarm-color) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--row-alarm-color) 65%, transparent); }
+  .row.regression-alarm:hover, .row.grief-alarm:hover { --row-background: color-mix(in oklab, var(--row-alarm-color) 20%, transparent); }
   .row:focus-visible { outline: 2px solid var(--caelestis-focus); outline-offset: -2px; }
   .row.muted { opacity: 0.55; }
   .row.dragging { opacity: 0.25; }
@@ -574,9 +576,12 @@
   .rename { min-inline-size: 4rem; flex: 1; }
   .meta { color: var(--caelestis-muted-text); font-size: 0.75rem; }
   .actions { display: flex; align-items: center; margin-inline-start: auto; transition: opacity var(--icon-swap-dur) var(--icon-swap-ease), filter var(--icon-swap-dur) var(--icon-swap-ease); }
-  .row-tail { display: grid; flex: 0 1 6.5rem; inline-size: 6.5rem; min-inline-size: min-content; align-items: center; }
-  .row-tail > * { grid-area: 1 / 1; }
-  .row-tail > .actions { justify-self: end; }
+  /* The bar alone sizes the tail, so every row's bar is the same width. The hover actions overlay it
+     from the inline end, over the name when they need more room, on a backdrop matching the row.
+     The block size keeps room for those 2rem buttons. */
+  .row-tail { position: relative; display: flex; flex: 0 1 6.5rem; inline-size: 6.5rem; min-block-size: 2rem; align-items: center; }
+  .row-tail > .actions { position: absolute; inset-block-start: 50%; inset-inline-end: 0; translate: 0 -50%; isolation: isolate; }
+  .row-tail > .actions::before { content: ''; position: absolute; inset: 0; inset-inline-start: -0.75rem; z-index: -1; background: linear-gradient(var(--row-background, transparent), var(--row-background, transparent)), var(--caelestis-surface); mask-image: linear-gradient(to right, transparent, #000 0.75rem); }
   .icon-action { display: grid; place-items: center; inline-size: 2rem; block-size: 2rem; min-inline-size: 2rem; min-block-size: 2rem; padding: 0; border: 0; border-radius: var(--caelestis-pill-radius); background: transparent; color: inherit; cursor: pointer; }
   .icon-action:hover { background: color-mix(in oklch, currentColor 8%, transparent); }
   .visibility { position: relative; display: grid; flex: 0 0 1.5rem; place-items: center; inline-size: 1.5rem; block-size: 1.5rem; cursor: pointer; }
@@ -652,6 +657,8 @@
   .card-progress :global(.meter-wrap) { flex: 1; }
   .preview-grid .folder-heading .row-tail { display: flex; flex: 0 0 auto; inline-size: auto; }
   .preview-grid .folder-heading .row-tail > .progress { display: none; }
+  .preview-grid .folder-heading .row-tail > .actions { position: static; translate: none; }
+  .preview-grid .folder-heading .row-tail > .actions::before { display: none; }
   @container (max-width: 24rem) {
     .preview-grid .folder-heading .row-heading { flex-wrap: wrap; }
     .preview-grid .folder-heading .name { flex: 1 0 calc(100% - 4rem); min-inline-size: 0; }
