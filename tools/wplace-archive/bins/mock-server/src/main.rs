@@ -23,7 +23,7 @@ struct Args {
     #[arg(long, value_parser = humantime::parse_duration)]
     inject_latency: Option<Duration>,
     /// Limit each client to this many requests per second, answering 429 beyond it.
-    #[arg(long)]
+    #[arg(long, value_parser = positive_rate)]
     limit_rate: Option<f64>,
     /// Requests a client may burst after being idle (defaults to one second's worth).
     #[arg(long, requires = "limit_rate")]
@@ -31,6 +31,13 @@ struct Args {
     /// IPv6 prefix length whose addresses share one limit; 128 limits each address.
     #[arg(long, default_value_t = 128, value_parser = clap::value_parser!(u8).range(0..=128))]
     limit_prefix: u8,
+}
+
+fn positive_rate(value: &str) -> Result<f64, String> {
+    match value.parse::<f64>() {
+        Ok(rate) if rate.is_finite() && rate > 0.0 => Ok(rate),
+        _ => Err(format!("{value:?} is not a positive number of requests per second")),
+    }
 }
 
 #[tokio::main]

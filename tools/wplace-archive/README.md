@@ -47,5 +47,6 @@ start the mock on `[::1]` with `--limit-rate` to answer 429s, and point a config
 ```sh
 scripts/lanes-sandbox.sh -- bash -c '
   target/release/wpa-mock --listen "[::1]:8787" --root tiles --limit-rate 24 &
+  trap "kill $!" EXIT   # the mock goes when the archiver does, however it exits
   target/release/wplace-archive lanes.toml'
 ```

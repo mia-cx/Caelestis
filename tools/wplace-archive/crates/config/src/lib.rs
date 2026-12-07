@@ -104,6 +104,14 @@ pub fn load(path: &Path) -> Result<Config> {
         "runtime.fetch_concurrency must be > 0"
     );
     ensure!(
+        !config.politeness.min_poll_interval.is_zero(),
+        "politeness.min_poll_interval must be > 0"
+    );
+    ensure!(
+        config.baseline.refetch_404_every >= config.politeness.min_poll_interval,
+        "baseline.refetch_404_every must be at least politeness.min_poll_interval"
+    );
+    ensure!(
         config.source.path_tmpl.contains("{x}") && config.source.path_tmpl.contains("{y}"),
         "source.path_tmpl must contain both {{x}} and {{y}}"
     );

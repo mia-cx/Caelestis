@@ -1901,6 +1901,7 @@ dependencies = [
  "wpa-fetch",
  "wpa-lanes",
  "wpa-metrics",
+ "wpa-ratelimit",
  "wpa-schedule",
  "wpa-store",
  "wpa-temporal",

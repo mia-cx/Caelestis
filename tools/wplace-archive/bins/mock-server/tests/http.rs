@@ -127,7 +127,7 @@ async fn limits_each_client_and_says_how_long_to_wait() {
             .build()
             .unwrap()
     };
-    let (busy, idle) = (from([127, 0, 0, 1]), from([127, 0, 0, 2]));
+    let busy = from([127, 0, 0, 1]);
 
     for _ in 0..2 {
         assert_eq!(busy.get(&url).send().await.unwrap().status(), StatusCode::NOT_FOUND);
@@ -136,5 +136,9 @@ async fn limits_each_client_and_says_how_long_to_wait() {
     assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(limited.headers()[header::RETRY_AFTER], "1");
 
-    assert_eq!(idle.get(&url).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+    // Only Linux routes all of 127.0.0.0/8 to loopback; macOS assigns just 127.0.0.1.
+    if cfg!(target_os = "linux") {
+        let idle = from([127, 0, 0, 2]);
+        assert_eq!(idle.get(&url).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+    }
 }

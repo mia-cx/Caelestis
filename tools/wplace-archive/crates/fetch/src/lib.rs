@@ -32,12 +32,12 @@ pub struct HttpFetcher {
 }
 
 impl HttpFetcher {
-    /// `base_url` (e.g. `https://backend.example`) is joined with `path_tmpl`
-    /// rendered per tile (e.g. `/files/s0/tiles/{x}/{y}.png`).
+    /// `base_url` (e.g. `https://backend.example`, with or without a trailing `/`) is joined
+    /// with `path_tmpl` rendered per tile (e.g. `/files/s0/tiles/{x}/{y}.png`).
     pub fn new(base_url: String, path_tmpl: String, user_agent: String) -> anyhow::Result<Self> {
         Url::parse(&base_url).with_context(|| format!("invalid base url {base_url:?}"))?;
         Ok(Self {
-            base_url,
+            base_url: base_url.trim_end_matches('/').to_owned(),
             path_tmpl,
             user_agent,
             clients: Mutex::default(),
@@ -125,7 +125,8 @@ mod tests {
 
     async fn serve() -> HttpFetcher {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        // A trailing slash on the base URL must not double the path's leading one.
+        let base_url = format!("http://{}/", listener.local_addr().unwrap());
         let app = Router::new().route("/tiles/{x}/{y}", get(tile));
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         HttpFetcher::new(base_url, "/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap()

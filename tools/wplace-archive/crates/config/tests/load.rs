@@ -94,6 +94,8 @@ fn rejects_invalid_settings_with_field_names() {
         ("2001:db8::/56", "192.0.2.0/24", "prefix"),
         ("2001:db8::/56", "2001:db8::/129", "prefix"),
         ("\"5s\"", "\"soon\"", "min_poll_interval"),
+        ("\"5s\"", "\"0s\"", "politeness.min_poll_interval"),
+        ("\"6h\"", "\"1s\"", "baseline.refetch_404_every"),
     ] {
         let error = load_toml(&TOML.replace(valid, invalid)).unwrap_err();
         assert!(
