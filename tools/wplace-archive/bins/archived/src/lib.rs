@@ -15,14 +15,14 @@ use std::io::{self, BufReader, BufWriter};
 use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use futures::stream::{FuturesUnordered, StreamExt};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
-use wpa_contracts::{Fetcher, Lane, LanePool, Outcome, Scheduler, TileId, TileStore};
+use wpa_contracts::{CANVAS_TILES, Fetcher, Lane, LanePool, Outcome, Scheduler, TileId, TileStore};
 use wpa_metrics::Metrics;
 use wpa_ratelimit::RateLimiter;
 use wpa_schedule::{ActivityModel, SchedulerState};
@@ -184,19 +184,56 @@ impl Clock {
     }
 }
 
-/// Fetch one tile over a freshly acquired lane and store it when painted. The store's current
-/// validator is sent as the conditional-GET `If-None-Match`, and a 429 holds the lane for its
-/// `Retry-After`. Every answer counts as watched time for the activity model; only a painted
-/// tile that replaces a stored revision counts as a change, since a first sighting says nothing
-/// about when the paint appeared.
+/// Tiles that have answered at least once in this run: one bit per canvas tile.
+struct Answered(Vec<AtomicU64>);
+
+impl Answered {
+    fn new() -> Self {
+        let tiles = usize::from(CANVAS_TILES) * usize::from(CANVAS_TILES);
+        Self((0..tiles.div_ceil(64)).map(|_| AtomicU64::new(0)).collect())
+    }
+
+    /// Mark `tile` as answered, returning whether it already was.
+    fn mark(&self, tile: TileId) -> bool {
+        let index = tile.index() as usize;
+        let bit = 1 << (index % 64);
+        self.0[index / 64].fetch_or(bit, Ordering::Relaxed) & bit != 0
+    }
+}
+
+/// Count an answer as watched time for the activity model, and as a change at `at_unix` only
+/// when `changed` and the tile already answered earlier in this run. A first sighting, or the
+/// first answer after a restart, can't say when its change happened.
+fn note_answer(
+    temporal: &Mutex<TemporalModel>,
+    answered: &Answered,
+    tile: TileId,
+    at_unix: u64,
+    changed: bool,
+) {
+    let watched_before = answered.mark(tile);
+    let mut temporal = temporal.lock().expect("temporal model poisoned");
+    match changed && watched_before {
+        true => temporal.record(tile, at_unix),
+        false => temporal.observe(at_unix),
+    }
+}
+
+/// Fetch one tile over a freshly acquired lane and store what it shows now. The store's
+/// current validator is sent as the conditional-GET `If-None-Match`, and a 429 holds the lane
+/// for its `Retry-After`. A painted tile is stored as a revision unless its bytes are the ones
+/// already stored, which reports as `Unchanged`; a 404 for a tile the store holds is recorded
+/// as the tile going away.
 ///
-/// Returns the outcome and the request's latency, or `None` when `stop` fired while still
-/// waiting for a lane, before anything was sent.
+/// Returns the outcome and the request's latency, or `None` when `stop` fired before a lane
+/// was ready, so nothing was sent.
+#[allow(clippy::too_many_arguments)]
 async fn visit<L, F, St>(
     lanes: &L,
     fetcher: &F,
     store: &St,
     temporal: &Mutex<TemporalModel>,
+    answered: &Answered,
     tile: TileId,
     clock: Clock,
     stop: &Stop,
@@ -207,12 +244,13 @@ where
     St: TileStore,
 {
     let lane = tokio::select! {
-        lane = lanes.acquire() => lane,
+        // Stop wins a tie with a ready lane: nothing new goes out after it.
+        biased;
         () = stop.stopped() => return None,
+        lane = lanes.acquire() => lane,
     };
     let sent = Instant::now();
     let known = store.etag_of(tile).await.unwrap_or(None);
-    let replacing = known.is_some();
     let outcome = fetcher.fetch(tile, known, &lane).await;
     let latency = sent.elapsed();
     let at_unix = clock.now_unix();
@@ -221,22 +259,28 @@ where
             lanes.penalize(&lane, retry_after);
             outcome
         }
-        Outcome::Painted { bytes, etag } => match store.put(tile, &bytes, etag.clone()).await {
-            Err(error) => Outcome::Err(format!("store {tile:?}: {error}")),
-            Ok(()) => {
-                let mut temporal = temporal.lock().expect("temporal model poisoned");
-                match replacing {
-                    true => temporal.record(tile, at_unix),
-                    false => temporal.observe(at_unix),
-                }
-                Outcome::Painted { bytes, etag }
-            }
-        },
-        Outcome::Unchanged | Outcome::Empty => {
-            temporal.lock().expect("temporal model poisoned").observe(at_unix);
+        Outcome::Err(_) => outcome,
+        Outcome::Unchanged => {
+            note_answer(temporal, answered, tile, at_unix, false);
             outcome
         }
-        Outcome::Err(_) => outcome,
+        Outcome::Painted { bytes, etag } => match store.put(tile, &bytes, etag.clone()).await {
+            Err(error) => Outcome::Err(format!("store {tile:?}: {error}")),
+            Ok(changed) => {
+                note_answer(temporal, answered, tile, at_unix, changed);
+                match changed {
+                    true => Outcome::Painted { bytes, etag },
+                    false => Outcome::Unchanged,
+                }
+            }
+        },
+        Outcome::Empty => match store.clear(tile).await {
+            Err(error) => Outcome::Err(format!("store {tile:?}: {error}")),
+            Ok(cleared) => {
+                note_answer(temporal, answered, tile, at_unix, cleared);
+                outcome
+            }
+        },
     };
     Some((outcome, latency))
 }
@@ -286,6 +330,7 @@ pub async fn run<L, F, St, C>(
     let clock = Clock { started: Instant::now(), epoch_unix };
     let Pacing { idle, checkpoint_every, .. } = pacing;
     let concurrency = pacing.concurrency.max(1);
+    let answered = &Answered::new();
     let mut in_flight = FuturesUnordered::new();
     let mut last_checkpoint = clock.started;
     loop {
@@ -297,7 +342,9 @@ pub async fn run<L, F, St, C>(
         if !stopping && in_flight.len() < concurrency {
             for tile in scheduler.next_due(Instant::now(), concurrency - in_flight.len()) {
                 in_flight.push(async move {
-                    (tile, visit(lanes, fetcher, store, temporal, tile, clock, stop).await)
+                    let visited =
+                        visit(lanes, fetcher, store, temporal, answered, tile, clock, stop).await;
+                    (tile, visited)
                 });
             }
         }
@@ -402,6 +449,53 @@ mod tests {
         assert_eq!(store.object_count(), 1);
         let activity = temporal.lock().unwrap().snapshot();
         assert!(activity.is_empty(), "a first sighting isn't a change: {activity:?}");
+    }
+
+    /// A change counts as activity only between two answers in the same run: not on a tile's
+    /// first sighting, and not on its first answer after a restart, when the change could
+    /// have happened at any time while the archiver was down.
+    #[tokio::test]
+    async fn only_changes_seen_within_a_run_count_as_activity() {
+        let revision = Arc::new(AtomicUsize::new(0));
+        let changing = move || {
+            let n = revision.fetch_add(1, Ordering::Relaxed);
+            async move { ([(header::ETAG, format!("\"rev-{n}\""))], format!("tile {n}")).into_response() }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new().route("/files/s0/tiles/{x}/{y}", get(changing));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let lanes = FixedLanePool::new(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)], RATE);
+        let fetcher =
+            HttpFetcher::new(base, "/files/s0/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        let temporal = Arc::new(Mutex::new(TemporalModel::new()));
+        let config = SchedulerConfig {
+            min_interval: Duration::from_millis(10),
+            max_interval: Duration::from_millis(30),
+            refetch_404: Duration::from_millis(30),
+            explore_fraction: 0.0,
+            frontier_share: 0.25,
+            epoch_unix: EPOCH,
+        };
+        let mut scheduler =
+            AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, [TileId::new(1, 1)]);
+        let events = || temporal.lock().unwrap().snapshot().iter().map(|a| a.events).sum::<u64>();
+        let painted = |metrics: &Metrics| metrics.snapshot().counters.get(PAINTED).copied().unwrap_or(0);
+
+        let first = Metrics::new();
+        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &first, PACING, EPOCH, &stop_after(Duration::from_millis(200)), |_| {})
+            .await;
+        assert!(painted(&first) >= 2, "polled several times: {}", painted(&first));
+        assert_eq!(events(), painted(&first) - 1, "every change but the first sighting");
+
+        let second = Metrics::new();
+        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &second, PACING, EPOCH, &stop_after(Duration::from_millis(200)), |_| {})
+            .await;
+        let expected = painted(&first) - 1 + painted(&second) - 1;
+        assert_eq!(events(), expected, "nor the first answer after the restart");
     }
 
     /// Stopping during a 429 penalty drops the tiles still waiting for the lane: the run ends
