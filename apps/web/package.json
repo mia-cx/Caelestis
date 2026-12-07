@@ -28,7 +28,7 @@
     "@types/hast": "^3.0.5",
     "@typescript/native": "npm:typescript@^7.0.2",
     "ditherette": "1.0.3",
-    "marked": "^16.4.2",
+    "marked": "^18.4.0",
     "nanostores": "^1.5.5",
     "svartz": "^2.6.0",
     "svelte": "5.59.2",
