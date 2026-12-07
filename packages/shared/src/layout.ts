@@ -392,13 +392,15 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
           const len = mainLen(id, axis)
           const cross = crossLen(id, axis)
           const main = mainAt(i === 0 ? 0 : lengthOf(dock, row, pins, i) + gap, len)
-          const across = crossAt(centre - cross / 2, cross)
+          // Never past the screen edge, as an item wider than its owner's column would be.
+          const inset = Math.max(0, centre - cross / 2)
+          const across = crossAt(inset, cross)
           rect =
             axis === 'y'
               ? { x: across, y: main, w: cross, h: len }
               : { x: main, y: across, w: len, h: cross }
-          cross0 = Math.min(cross0, centre - cross / 2)
-          cross1 = Math.max(cross1, centre + cross / 2)
+          cross0 = Math.min(cross0, inset)
+          cross1 = Math.max(cross1, inset + cross)
         } else {
           rect = pin
           kept.add(id)
