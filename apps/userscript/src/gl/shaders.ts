@@ -92,7 +92,7 @@ vec4 cellColour(vec2 texel) {
   }
   uint index = texelFetch(u_indices, cell, 0).r & 63u;
   vec4 entry = texelFetch(u_palette, ivec2(int(index), 0), 0);
-  // Alpha covers both transparent — always 0 — and how far through the filter's fade the
+  // Alpha covers both the wildcard index — always 0 — and how far through the filter's fade the
   // colour is, which is why it is carried through rather than rounded to a yes or a no.
   return vec4(entry.rgb, entry.a);
 }
@@ -148,7 +148,7 @@ void main() {
   uint stored = texelFetch(u_indices, cell, 0).r;
   uint index = stored & 63u;
   vec4 entry = texelFetch(u_palette, ivec2(int(index), 0), 0);
-  // Nothing at all to draw: transparent, or a colour whose fade has finished leaving.
+  // Nothing at all to draw: the wildcard index, or a colour whose fade has finished leaving.
   if (entry.a <= 0.0) discard;
 
   float coverage = 1.0;
@@ -184,6 +184,7 @@ in vec2 v_uv;
 uniform usampler2D u_indices;
 uniform sampler2D u_palette;
 uniform vec2 u_size;
+uniform bool u_darkTheme;
 /** The marker over exactly one cell; coverage in alpha. */
 uniform sampler2D u_stamp;
 /** Its silhouette grown by the outline, over that cell and its neighbours; coverage in alpha. */
@@ -229,9 +230,8 @@ void main() {
   }
   if (coverage <= 0.0) discard;
 
-  // Coverage only: the outline pass blends it as the inverse of the map beneath, so a white map
-  // gets a black outline, light blue a dark orange, and dark grey a light grey.
+  vec3 colour = u_darkTheme ? vec3(1.0) : vec3(0.0);
   float alpha = coverage * u_fade * 0.82;
-  fragColor = vec4(vec3(alpha), alpha);
+  fragColor = vec4(colour * alpha, alpha);
 }
 `
