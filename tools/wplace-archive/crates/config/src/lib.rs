@@ -9,6 +9,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use ipnet::Ipv6Net;
 use serde::Deserialize;
+use wpa_contracts::{CANVAS_TILES, TileId};
 
 /// Settings for the archiver.
 #[derive(Clone, Debug, Deserialize)]
@@ -16,20 +17,38 @@ use serde::Deserialize;
 pub struct Config {
     pub source: Source,
     pub runtime: Runtime,
-    /// IPv6 lanes to send from. Without it, requests leave from the source's own loopback
-    /// address, which only reaches a local server.
+    /// IPv6 lanes to send from. Without it, requests leave from this machine's own address
+    /// as one lane, paced by `politeness.global_max_rate`.
     pub egress: Option<Egress>,
     pub politeness: Politeness,
     pub baseline: Baseline,
     pub storage: Storage,
 }
 
-/// Tile server URL and the path template for its tile coordinates.
+/// Tile server URL, the path template for its tile coordinates, and which tiles to archive.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
     pub base_url: String,
     pub path_tmpl: String,
+    /// Archive only this rectangle of tiles; the whole canvas when absent.
+    pub region: Option<Region>,
+}
+
+/// An inclusive rectangle of tile coordinates, `x = [first, last]` and `y = [first, last]`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Region {
+    pub x: [u16; 2],
+    pub y: [u16; 2],
+}
+
+impl Region {
+    /// Every tile in the rectangle.
+    pub fn tiles(self) -> impl Iterator<Item = TileId> {
+        let ([x0, x1], [y0, y1]) = (self.x, self.y);
+        (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| TileId::new(x, y)))
+    }
 }
 
 /// The maximum number of in-flight fetches.
@@ -115,6 +134,14 @@ pub fn load(path: &Path) -> Result<Config> {
         config.source.path_tmpl.contains("{x}") && config.source.path_tmpl.contains("{y}"),
         "source.path_tmpl must contain both {{x}} and {{y}}"
     );
+    if let Some(Region { x, y }) = config.source.region {
+        for [first, last] in [x, y] {
+            ensure!(
+                first <= last && last < CANVAS_TILES,
+                "source.region bounds must be [first, last] with first <= last < {CANVAS_TILES}"
+            );
+        }
+    }
 
     Ok(config)
 }

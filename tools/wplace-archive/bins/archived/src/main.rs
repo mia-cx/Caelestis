@@ -3,12 +3,14 @@
 //! Loads a TOML config, builds the lane pool, HTTP fetcher, blob store and adaptive scheduler,
 //! resumes learned state from `storage.path` if saved before, then runs the archive loop until
 //! Ctrl-C, printing throughput every 10 seconds and saving learned state every 5 minutes and on
-//! exit. With `[egress]`, requests go out over its paced IPv6 lanes; without it, they leave from
-//! a loopback `source.base_url`'s own address, which only reaches a local mock.
+//! exit. With `[egress]`, requests go out over its paced IPv6 lanes. Without it they go out as
+//! one lane paced by `global_max_rate`: from a loopback `source.base_url`'s own address, or for
+//! any other server, from whichever address the system routes from. `source.region` limits the
+//! archive to a rectangle of tiles.
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -78,13 +80,14 @@ fn host(base_url: &str) -> anyhow::Result<Option<Host>> {
     Ok(url.host().map(|host| host.to_owned()))
 }
 
-/// The source's own address when `base_url` names a loopback IP, so requests to a local mock
-/// can leave from loopback too.
-fn loopback_source(base_url: &str) -> anyhow::Result<Option<IpAddr>> {
+/// The address one lane sends from without `[egress]`: a loopback `base_url`'s own address, so
+/// requests to a local mock leave from loopback too, or otherwise the unspecified address,
+/// which leaves the choice of source to the system's routing.
+fn direct_source(base_url: &str) -> anyhow::Result<IpAddr> {
     Ok(match host(base_url)? {
-        Some(Host::Ipv4(ip)) if ip.is_loopback() => Some(ip.into()),
-        Some(Host::Ipv6(ip)) if ip.is_loopback() => Some(ip.into()),
-        _ => None,
+        Some(Host::Ipv4(ip)) if ip.is_loopback() => ip.into(),
+        Some(Host::Ipv6(ip)) if ip.is_loopback() => ip.into(),
+        _ => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
     })
 }
 
@@ -115,9 +118,7 @@ async fn main() -> anyhow::Result<()> {
             archive(&config, ipv6_lanes(egress, global_max_rate)?).await
         }
         None => {
-            let source = loopback_source(&config.source.base_url)?.context(
-                "without [egress], source.base_url must be a loopback IP like http://127.0.0.1:8787",
-            )?;
+            let source = direct_source(&config.source.base_url)?;
             archive(&config, FixedLanePool::new(vec![source], global_max_rate as f64)).await
         }
     }
@@ -145,19 +146,24 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         frontier_share: FRONTIER_SHARE,
         epoch_unix: now_unix(),
     };
-    // Seed the whole canvas; the scheduler's 404 frontier cadence keeps empty ocean cheap.
+    // Seed the configured region, or the whole canvas; the scheduler's 404 frontier cadence
+    // keeps empty ocean cheap.
+    let seeds: Vec<TileId> = match config.source.region {
+        Some(region) => region.tiles().collect(),
+        None => TileId::all().collect(),
+    };
     let (temporal, mut scheduler) = match learned {
         Some(Learned { scheduler: state, temporal }) => {
             let temporal = Arc::new(Mutex::new(temporal));
             let prior = TemporalPrior(temporal.clone());
-            let scheduler = AdaptiveScheduler::restore(prior, scheduler_config, state, TileId::all());
+            let scheduler = AdaptiveScheduler::restore(prior, scheduler_config, state, seeds);
             println!("resumed from {}", learned_path.display());
             (temporal, scheduler)
         }
         None => {
             let temporal = Arc::new(Mutex::new(TemporalModel::new()));
             let prior = TemporalPrior(temporal.clone());
-            (temporal, AdaptiveScheduler::new(prior, scheduler_config, TileId::all()))
+            (temporal, AdaptiveScheduler::new(prior, scheduler_config, seeds))
         }
     };
     let snapshot = |scheduler: &AdaptiveScheduler<TemporalPrior>| Learned {

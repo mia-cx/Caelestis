@@ -5,12 +5,15 @@
 # Production: "https://backend.wplace.live"
 base_url  = "http://127.0.0.1:8787"
 path_tmpl = "/files/s0/tiles/{x}/{y}.png"
+# Archive only this rectangle of tiles (inclusive); the whole canvas when absent.
+# region = { x = [1032, 1041], y = [700, 709] }
 
 [runtime]
 fetch_concurrency = 512   # max in-flight requests
 
-# Local IPv6 egress lanes. Without this section, requests leave from the loopback
-# address in base_url, which only reaches a local mock.
+# Local IPv6 egress lanes. Without this section, requests go out as one lane paced by
+# global_max_rate: from a loopback base_url's own address, or from whichever address the
+# system routes from.
 # [egress]
 # prefix        = "2001:db8::/56"  # your routed home prefix
 # addresses     = 4000             # source addresses to derive
@@ -18,7 +21,7 @@ fetch_concurrency = 512   # max in-flight requests
 # per_lane_rate = 24               # req/s per address
 
 [politeness]
-global_max_rate   = 60000        # ceiling across all egress lanes, req/s
+global_max_rate   = 60000        # ceiling across all lanes, req/s
 min_poll_interval = "5s"         # physical floor = CDN s-maxage; never below
 user_agent        = "wplace-archive/0.1"
 

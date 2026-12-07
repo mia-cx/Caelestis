@@ -59,6 +59,28 @@ fn loads_all_sections() {
     assert_eq!(config.storage.path, Path::new("/var/lib/tile-archive"));
 }
 
+/// A region limits the archive to an inclusive rectangle of tiles.
+#[test]
+fn a_region_selects_an_inclusive_rectangle() {
+    let toml = TOML.replace(
+        "path_tmpl = \"/files/s0/tiles/{x}/{y}.png\"",
+        "path_tmpl = \"/files/s0/tiles/{x}/{y}.png\"\nregion = { x = [10, 12], y = [20, 21] }",
+    );
+    let region = load_toml(&toml).unwrap().source.region.unwrap();
+    let tiles: Vec<_> = region.tiles().map(|tile| (tile.x, tile.y)).collect();
+    assert_eq!(tiles.len(), 6);
+    assert_eq!((tiles[0], tiles[5]), ((10, 20), (12, 21)));
+
+    for bad in ["x = [12, 10], y = [20, 21]", "x = [10, 2048], y = [20, 21]"] {
+        let toml = TOML.replace(
+            "path_tmpl = \"/files/s0/tiles/{x}/{y}.png\"",
+            &format!("path_tmpl = \"/files/s0/tiles/{{x}}/{{y}}.png\"\nregion = {{ {bad} }}"),
+        );
+        let error = load_toml(&toml).unwrap_err();
+        assert!(format!("{error:#}").contains("source.region"), "{bad}: {error:#}");
+    }
+}
+
 #[test]
 fn loads_without_egress_and_accepts_a_flat_spread() {
     let (head, rest) = TOML.split_once("[egress]").unwrap();
