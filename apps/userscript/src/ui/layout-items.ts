@@ -6,6 +6,7 @@ import {
   type StageLayout,
 } from '@caelestis/shared'
 import { panelToggle, panelToggleId } from './rail.js'
+import type { RailControl } from './rail-button.js'
 
 /** The stages edit layout arranges: Wplace's map, and the Caelestis panel with its rail. */
 export type StageName = 'map' | 'panel'
@@ -41,7 +42,7 @@ export interface LayoutItem {
    * A control the layout itself puts on its stage, created once: in the panel's rail, or in our
    * rail container on the map. Other items stay where their owner mounts them.
    */
-  readonly element?: () => HTMLElement
+  readonly element?: () => RailControl
 }
 
 /** Wplace's map stage. Its docks are this element's children; the paint drawer is one too. */

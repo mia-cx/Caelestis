@@ -49,6 +49,7 @@ import {
 import { EDGE, EDITOR_LAYER, PANEL_CONTROL_LAYER } from './metrics.js'
 import { showAmbientToast } from './notification-host.js'
 import { positionRail, railContainer } from './rail.js'
+import { wearWplaceButton } from './rail-button.js'
 import { applyWplaceTheme, wplaceUiGap } from './theme.js'
 
 /**
@@ -357,6 +358,8 @@ const arrange = (layout: StagedLayout): void => {
       continue
     }
     const home = homeOf(layout, item.id)
+    // On the map it's one of Wplace's buttons; on the panel's rail, one of the panel's.
+    wearWplaceButton(own, home === 'map')
     if (home === 'map' && !layout.map.hidden.includes(item.id)) {
       if (own.parentElement === railContainer()) continue
       own.removeAttribute('slot')

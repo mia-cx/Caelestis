@@ -27,7 +27,7 @@ import { positionChargeForecast } from './charge-forecast.js'
 import { EDGE, GAP, RAIL_BUTTON } from './metrics.js'
 import { refreshOverlayMenu } from './overlay-menu.js'
 import { allianceRailInlineEnd, allianceRailTop, type PanelScope } from './panel-scope.js'
-import { mountRailButton, type RailControl } from './rail-button.js'
+import { mountRailButton, type RailControl, setRailModel, wearWplaceButton } from './rail-button.js'
 import {
   findWplaceRail,
   onWplaceLayoutChange,
@@ -89,14 +89,10 @@ const toggles = new Map<string, RailControl>()
 
 const syncModel = (id: string, model: RailControlModel): void => {
   const button = toggles.get(id) ?? railControl(id)
-  if (button !== null) button.model = model
+  if (button !== null) setRailModel(button, model)
 }
 
-/**
- * wplace marks an open rail button by adding `btn-primary`, measured by opening theirs and diffing
- * the class list. Using the same class rather than a colour of our own means our button lights up
- * in whatever their theme calls primary, now and after any theme change.
- */
+/** Open while its panel is: on the map, the button shows it as Wplace shows a pressed button. */
 const panelButtonModel = (scope: PanelScope): RailControlModel => {
   const open = panel?.isOpen(scope) ?? false
   const badge = scope === 'world' ? unacknowledgedAlarmCount() : 0
@@ -192,14 +188,21 @@ const syncAllianceModes = (active = activeAllianceSurface()): void => {
   syncModel(ALLIANCE_MISMATCH_MODE_ID, allianceMismatchModel(active.surface))
 }
 
-/** The button that opens the world panel. It never hides, and the panel opens on its side. */
-export const worldPanelButton = (): RailControl =>
-  railControl(BUTTON_ID) ??
-  mountRailButton({
+/**
+ * The button that opens the world panel, dressed as a Wplace map button. It never hides, and the
+ * panel opens on its side.
+ */
+export const worldPanelButton = (): RailControl => {
+  const existing = railControl(BUTTON_ID)
+  if (existing !== null) return existing
+  const button = mountRailButton({
     id: BUTTON_ID,
     model: panelButtonModel('world'),
     activate: () => panel?.toggleWorld(),
   })
+  wearWplaceButton(button, true)
+  return button
+}
 
 const TOGGLES = {
   colour: {

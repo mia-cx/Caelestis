@@ -46,7 +46,14 @@ export interface CaelestisElementTable {
     props: { model: AppearancePresetModel }
     intent: Extract<AppearanceEditorIntent, { type: 'pixel-preset' }>
   }
-  'caelestis-rail-control': { props: { model: RailControlModel }; intent: never }
+  'caelestis-rail-control': {
+    props: {
+      model: RailControlModel
+      /** The page styles the host as one of its own buttons; the control draws only its icon. */
+      plain: boolean
+    }
+    intent: never
+  }
   'caelestis-server-details': { props: { model: ServerDetailsModel }; intent: ServerDetailsIntent }
   'caelestis-shortcut-help': { props: { model: ShortcutHelpModel }; intent: ShortcutHelpIntent }
   'caelestis-studio-panels': {
