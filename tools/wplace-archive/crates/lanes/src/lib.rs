@@ -7,13 +7,18 @@
 #![allow(async_fn_in_trait)]
 
 use std::{
+    collections::HashMap,
     net::{IpAddr, Ipv6Addr},
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
 use anyhow::ensure;
 use ipnet::Ipv6Net;
+use tokio::time::Instant;
 use wpa_contracts::{Lane, LanePool};
 use wpa_ratelimit::RateLimiter;
 
@@ -99,11 +104,14 @@ fn per_64(network: u128, prefix_len: u8, count: usize) -> Vec<u128> {
 }
 
 /// Hands out an [`AddressPool`]'s addresses round-robin, each acquire waiting
-/// for both that address's budget and the pool-wide budget.
+/// for both that address's budget and the pool-wide budget. Addresses held by a
+/// 429 are skipped while any other address is free.
 pub struct RoundRobinLanePool {
     pool: AddressPool,
     next: AtomicUsize,
     limiter: RateLimiter<Ipv6Addr>,
+    /// Addresses a 429 holds, and until when.
+    held: Mutex<HashMap<Ipv6Addr, Instant>>,
 }
 
 impl RoundRobinLanePool {
@@ -118,14 +126,35 @@ impl RoundRobinLanePool {
             pool,
             next: AtomicUsize::new(0),
             limiter: RateLimiter::new(per_lane_rate, global_rate, burst),
+            held: Mutex::default(),
         }
+    }
+
+    /// The next address in turn that no 429 holds, or, when every address is held, the one
+    /// released soonest.
+    fn pick(&self) -> Ipv6Addr {
+        let addresses = self.pool.addresses();
+        let turn = || addresses[self.next.fetch_add(1, Ordering::Relaxed) % addresses.len()];
+        let mut held = self.held.lock().expect("held lanes poisoned");
+        if held.is_empty() {
+            return turn();
+        }
+        let now = Instant::now();
+        held.retain(|_, until| *until > now);
+        for _ in 0..addresses.len() {
+            let address = turn();
+            if !held.contains_key(&address) {
+                return address;
+            }
+        }
+        let soonest = held.iter().min_by_key(|(_, until)| **until);
+        *soonest.expect("every address is held").0
     }
 }
 
 impl LanePool for RoundRobinLanePool {
     async fn acquire(&self) -> Lane {
-        let addresses = self.pool.addresses();
-        let source = addresses[self.next.fetch_add(1, Ordering::Relaxed) % addresses.len()];
+        let source = self.pick();
         self.limiter.acquire(source).await;
         Lane {
             source: IpAddr::V6(source),
@@ -137,6 +166,10 @@ impl LanePool for RoundRobinLanePool {
     fn penalize(&self, lane: &Lane, wait: Duration) {
         if let IpAddr::V6(source) = lane.source {
             self.limiter.penalize(source, wait);
+            let until = Instant::now() + wait;
+            let mut held = self.held.lock().expect("held lanes poisoned");
+            let entry = held.entry(source).or_insert(until);
+            *entry = (*entry).max(until);
         }
     }
 }
@@ -238,5 +271,21 @@ mod tests {
         lanes.acquire().await;
 
         assert!((Duration::from_secs(5)..=Duration::from_millis(5_020)).contains(&start.elapsed()));
+    }
+
+    /// While one address is held by a 429, acquires go to the others instead of waiting.
+    #[tokio::test]
+    async fn a_penalized_lane_is_skipped_while_another_is_free() {
+        pause();
+        let pool = AddressPool::derive(net("2001:db8::/64"), 2, Spread::Flat).unwrap();
+        let lanes = RoundRobinLanePool::new(pool, 100.0, 1_000.0, 1);
+        let held = lanes.acquire().await;
+        lanes.penalize(&held, Duration::from_secs(60));
+        let start = Instant::now();
+
+        let sources = [lanes.acquire().await.source, lanes.acquire().await.source];
+
+        assert!(sources.iter().all(|&source| source != held.source), "{sources:?}");
+        assert!(start.elapsed() < Duration::from_secs(1));
     }
 }

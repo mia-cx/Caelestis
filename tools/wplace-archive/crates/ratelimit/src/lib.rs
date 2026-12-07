@@ -15,6 +15,7 @@ pub struct RateLimiter<K: Eq + Hash + Clone + Send + 'static> {
     per_key_rate: f64,
     global_rate: f64,
     capacity: f64,
+    global_capacity: f64,
 }
 
 struct State<K> {
@@ -24,10 +25,15 @@ struct State<K> {
 
 // Recheck long waits before they exceed the timer or instant's range.
 const MAX_SLEEP: Duration = Duration::from_secs(24 * 60 * 60);
+/// The global bucket holds at least this long's worth of permits. Waiters wake at the timer's
+/// 1 ms granularity, so a bucket smaller than a few ticks' refill caps the rate well below
+/// `global_rate`.
+const GLOBAL_BURST_WINDOW: Duration = Duration::from_millis(10);
 
 impl<K: Eq + Hash + Clone + Send + 'static> RateLimiter<K> {
-    /// `per_key_rate` and `global_rate` are permits per second. Each bucket starts
-    /// full and holds up to `burst` permits.
+    /// `per_key_rate` and `global_rate` are permits per second. Each bucket starts full. A
+    /// key's bucket holds up to `burst` permits; the global bucket holds `burst` or 10 ms of
+    /// `global_rate`, whichever is larger, so timer granularity can't throttle it.
     ///
     /// # Panics
     ///
@@ -44,14 +50,16 @@ impl<K: Eq + Hash + Clone + Send + 'static> RateLimiter<K> {
         assert!(burst > 0, "burst must be positive");
 
         let capacity = f64::from(burst);
+        let global_capacity = capacity.max((global_rate * GLOBAL_BURST_WINDOW.as_secs_f64()).ceil());
         Self {
             state: Arc::new(Mutex::new(State {
-                global: Bucket::full(capacity, Instant::now()),
+                global: Bucket::full(global_capacity, Instant::now()),
                 keys: HashMap::new(),
             })),
             per_key_rate,
             global_rate,
             capacity,
+            global_capacity,
         }
     }
 
@@ -66,7 +74,7 @@ impl<K: Eq + Hash + Clone + Send + 'static> RateLimiter<K> {
                     .entry(key.clone())
                     .or_insert_with(|| Bucket::full(self.capacity, now));
                 bucket.refill(now, self.per_key_rate, self.capacity);
-                global.refill(now, self.global_rate, self.capacity);
+                global.refill(now, self.global_rate, self.global_capacity);
 
                 let wait = bucket
                     .wait_for_permit(self.per_key_rate)
@@ -198,5 +206,34 @@ mod tests {
         acquire.await;
 
         assert!((Duration::from_secs(3)..=Duration::from_millis(3_001)).contains(&start.elapsed()));
+    }
+
+    /// On the real clock, many waiters across many keys get close to the global rate even
+    /// with a per-key burst of 1, despite the timer's 1 ms wake granularity.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_global_rate_is_reached_with_a_burst_of_one() {
+        const GLOBAL: f64 = 5_000.0;
+        const RUN: Duration = Duration::from_millis(400);
+        let limiter = RateLimiter::new(1_000.0, GLOBAL, 1);
+        let acquired = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let deadline = Instant::now() + RUN;
+        let mut tasks = JoinSet::new();
+        for task in 0..64_usize {
+            let (limiter, acquired) = (limiter.clone(), acquired.clone());
+            tasks.spawn(async move {
+                let mut key = task;
+                while Instant::now() < deadline {
+                    limiter.acquire(key % 1_000).await;
+                    acquired.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    key += 64;
+                }
+            });
+        }
+        while let Some(result) = tasks.join_next().await {
+            result.unwrap();
+        }
+
+        let rate = acquired.load(std::sync::atomic::Ordering::Relaxed) as f64 / RUN.as_secs_f64();
+        assert!(rate >= GLOBAL * 0.8, "{rate:.0}/s of {GLOBAL}/s");
     }
 }
