@@ -430,6 +430,8 @@
                 <span class="progress" aria-label={`${percent(entry.progress)}% complete`}>
                   <ProgressMeter progress={entry.progress} size="sm" />
                 </span>
+                <!-- These actions overlay the name, so a row being renamed leaves them out: hidden ones would cover the field or take its Tab. -->
+                {#if model.renamingKey !== entry.key}
                 <span class="actions">
                   {#each actions as item (item.id)}
                     <button class="icon-action" type="button" title={item.label} aria-label={item.label} onclick={(event) => action(entry, item, event)}>
@@ -440,6 +442,7 @@
                     <Icon name="expandMore" />
                   </button>
                 </span>
+                {/if}
               </span>
             {:else if actions.length > 0 || (entry.progress !== undefined && disclosure !== undefined) || card}
               <span class="actions">
@@ -622,8 +625,7 @@
     .row:hover .actions, .row:focus-within .actions { opacity: 1; filter: blur(0); pointer-events: auto; }
     .row:hover .row-tail > .progress, .row:focus-within .row-tail > .progress { opacity: 0; filter: blur(var(--icon-swap-blur)); pointer-events: none; }
   }
-  /* A row being renamed keeps its actions hidden, on any device: they overlay the name, so they would cover the text being typed. */
-  .row:has(.rename) .actions { opacity: 0; filter: blur(var(--icon-swap-blur)); pointer-events: none; }
+  /* A row being renamed has no tail actions to swap in, so its focused field leaves the bar showing. */
   .row:has(.rename) .row-tail > .progress { opacity: 1; filter: none; pointer-events: auto; }
   @media (prefers-reduced-motion: reduce) {
     .actions, .progress { transition: none; }
