@@ -9,8 +9,20 @@ A shape Caelestis draws on a canvas pixel to show something about it. Every mark
 _Avoid_: Indicator, dot, stamp
 
 **Marker style**:
-How one kind of marker looks: its shape, size, rounding, rotation, offset, opacity, outline, whether it scales with zoom, and its colour. Every kind takes the same style.
+How one kind of marker looks: its shape and that shape's lengths, its corners, rotation, offset, opacity, outline, the units it is measured in, and its colour. Every kind takes the same style.
 _Avoid_: Pixel style (for the general case), marker settings
+
+**Art pixel**:
+A length of one canvas pixel. A marker measured in art pixels grows as the map zooms in.
+_Avoid_: Canvas unit, scale with zoom
+
+**Screen pixel**:
+A length of one CSS pixel on screen. A marker measured in screen pixels is the same size at any zoom.
+_Avoid_: Fixed size
+
+**Sprite**:
+A marker shape made from an image a painter chooses, kept in greyscale and tinted with the marker's colour.
+_Avoid_: Custom shape, icon
 
 **Template marker**:
 The marker for each pixel a template asks for, drawn in that pixel's template colour. It is what shows a template on the map.
