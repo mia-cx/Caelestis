@@ -1,15 +1,22 @@
 import {
   type ArchiveHistory,
   type ArchiveProgressSample,
+  type BackfillBasis,
   DAY_SECONDS,
   inProgressWindow,
   type ProgressWindow,
 } from '@caelestis/shared'
 import { observedProgressIntervals } from './progress-history.js'
 
+/** What combining reads from one template's imported history. */
+export interface ArchiveProgress {
+  readonly basis: Pick<BackfillBasis, 'versionId' | 'total'> | null
+  readonly samples: ArchiveHistory['samples']
+}
+
 /** Sum only complete observations for the entire selected scope, preserving explicit gaps. */
 export const combineArchiveSamples = (
-  histories: readonly ArchiveHistory[],
+  histories: readonly ArchiveProgress[],
   windows: readonly (ProgressWindow | undefined)[] = [],
 ): readonly ArchiveProgressSample[] => {
   if (
@@ -79,7 +86,7 @@ export const combineArchiveSamples = (
  * until its own native history begins.
  */
 export const combineArchiveBeforeNative = (
-  histories: readonly ArchiveHistory[],
+  histories: readonly ArchiveProgress[],
   windows: readonly (ProgressWindow | undefined)[],
   nativeStarts: readonly number[],
 ): readonly ArchiveProgressSample[] =>

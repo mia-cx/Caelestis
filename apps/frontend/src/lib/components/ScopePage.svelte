@@ -1,11 +1,10 @@
 <script lang="ts">
-  import type { ColourProgress as Colours, Node, Progress, Template } from '@caelestis/shared'
+  import { type ColourProgress as Colours, type Node, type Progress, resolveProgressWindows, type Template } from '@caelestis/shared'
   import { ProgressMeter } from '@caelestis/ui'
   import { type Snippet, untrack } from 'svelte'
   import ColourProgress from '#lib/components/ColourProgress.svelte'
   import StatsPanel from '#lib/components/stats/StatsPanel.svelte'
   import TimelapsePanel from '#lib/components/TimelapsePanel.svelte'
-  import { resolveProgressWindows } from '#lib/progress-window.js'
   import { pageTitle } from '#lib/server-info.js'
   import { useApp } from '#lib/state/app.svelte.js'
   import { resolve } from '$app/paths'

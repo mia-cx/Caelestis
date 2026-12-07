@@ -12,6 +12,8 @@
   import TemplateAlarm from '../template-state/TemplateAlarm.svelte'
   import TemplateLifecycle from '../template-state/TemplateLifecycle.svelte'
   import ColourProgress from '../progress/ColourProgress.svelte'
+  import { DEFAULT_PACE_WINDOW } from '../progress/history/progress-pace.js'
+  import ProgressHistory from '../progress/ProgressHistory.svelte'
   import ProgressMeter, { wholePercent } from '../progress/ProgressMeter.svelte'
   import { onDestroy, tick } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
@@ -491,6 +493,13 @@
                   </button>
                 {/if}
               </div>
+              {#if entry.history !== undefined && entry.history.length > 0}
+                <!-- The graph's own pointer and select stay off the row, which would toggle or select it. -->
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                <div class="progress-history" onclick={(event) => event.stopPropagation()} onpointerdown={(event) => event.stopPropagation()}>
+                  <ProgressHistory sources={entry.history} progress={entry.progress} paceWindow={model.paceWindow ?? DEFAULT_PACE_WINDOW} onPaceWindow={(window) => emit({ type: 'pace-window', window })} />
+                </div>
+              {/if}
               {#if disclosure === 'colours' && entry.colourProgress !== undefined}
                 <ColourProgress colours={entry.colourProgress} />
               {/if}
@@ -515,7 +524,7 @@
 </div>
 {#if grid && shownProgress?.progress !== undefined}
   <div class="progress-pane" class:overlaid={narrowDetails} bind:this={progressPane}>
-    <ProgressDetails name={shownProgress.name} progress={shownProgress.progress} colours={shownProgress.colourProgress} onClose={closeProgress} />
+    <ProgressDetails name={shownProgress.name} progress={shownProgress.progress} colours={shownProgress.colourProgress} history={shownProgress.history} paceWindow={model.paceWindow ?? DEFAULT_PACE_WINDOW} onPaceWindow={(window) => emit({ type: 'pace-window', window })} onClose={closeProgress} />
   </div>
 {/if}
 </div>

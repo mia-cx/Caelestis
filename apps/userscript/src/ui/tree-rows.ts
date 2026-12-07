@@ -194,6 +194,7 @@ export const renderLevel = (
       ...(item.progress === undefined ? {} : { progress: item.progress }),
       ...(item.progressReader === undefined ? {} : { progressReader: item.progressReader }),
       ...(item.colourProgress === undefined ? {} : { colourProgress: item.colourProgress }),
+      ...(item.history === undefined ? {} : { history: item.history }),
       ...(item.leadingActions === undefined ? {} : { leadingActions: item.leadingActions }),
       ...(item.muted === undefined ? {} : { muted: item.muted }),
       ...(item.actions === undefined ? {} : { actions: item.actions }),
@@ -244,12 +245,13 @@ interface CategoryRootOptions {
   readonly descendantAlarmKind?: AlarmKind | undefined
   readonly readProgress: () => TemplateProgress | undefined
   readonly colourProgress?: (() => readonly TemplateColourProgress[] | undefined) | undefined
+  readonly history?: TreeRowOptions['history']
 }
 
 /** Local's or a server's root row: its switch, rollup progress, and what can be done there. */
 export const categoryRoot = (
   ctx: TreeContext,
-  { server, descendantAlarmKind, readProgress, colourProgress }: CategoryRootOptions,
+  { server, descendantAlarmKind, readProgress, colourProgress, history }: CategoryRootOptions,
 ): CategoryRoot => {
   const isLocal = server === undefined
   const key = isLocal ? LOCAL_ROOT_KEY : serverScopeKey(server.url)
@@ -283,6 +285,7 @@ export const categoryRoot = (
       ? {}
       : { progress, progressReader: () => readProgress() ?? progress }),
     ...(colourProgress === undefined ? {} : { colourProgress }),
+    ...(history === undefined ? {} : { history }),
     rerender: ctx.rerender,
     onError: reportTreeError,
     /**

@@ -238,7 +238,7 @@ describe('observed progress and archive precedence', () => {
       hours: 4,
     })
     expect(
-      combineArchiveSamples([{ source: 'eralyon', basis: null, samples: [], frames: [] }]),
+      combineArchiveSamples([{ basis: null, samples: [] }]),
     ).toEqual([])
   })
 
@@ -262,8 +262,8 @@ describe('observed progress and archive precedence', () => {
     }
     const values = combineArchiveSamples(
       [
-        { source: 'eralyon', basis, samples: [archive(10, 2)], frames: [] },
-        { source: 'eralyon', basis, samples: [archive(30, 3)], frames: [] },
+        { basis, samples: [archive(10, 2)] },
+        { basis, samples: [archive(30, 3)] },
       ],
       [
         { start: null, end: seconds(15) },
@@ -290,7 +290,7 @@ describe('observed progress and archive precedence', () => {
       { ...archive(0, 1), mismatched: 0, total: 1, revision: 'smaller' },
       { ...archive(86400, 2), mismatched: 0, total: 2, revision: 'larger' },
     ]
-    const values = combineArchiveSamples([{ source: 'eralyon', basis, samples, frames: [] }])
+    const values = combineArchiveSamples([{ basis, samples }])
     expect(values.map(({ correct, total }) => ({ correct, total }))).toEqual([
       { correct: 1, total: 1 },
       { correct: 2, total: 2 },

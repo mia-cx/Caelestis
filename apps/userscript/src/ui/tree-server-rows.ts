@@ -1,4 +1,10 @@
-import { type AlarmKind, WORLD_PIXELS } from '@caelestis/shared'
+import {
+  type AlarmKind,
+  resolveProgressWindows,
+  type TemplateSurface,
+  WORLD_PIXELS,
+} from '@caelestis/shared'
+import type { HistorySource } from '@caelestis/ui/progress-history'
 import {
   hasRefreshedServer,
   isServerRefreshing,
@@ -7,6 +13,7 @@ import {
   serverSnapshotError,
 } from '../application/tree-server-state.js'
 import { serverAlarmFor, serverAlarmKindFor } from '../server-alarms.js'
+import { serverHistoryReads } from '../server-history.js'
 import type { ServerTemplate } from '../server-manifest.js'
 import { manifestRows } from '../server-manifests.js'
 import { serverProgressFor } from '../server-status.js'
@@ -43,6 +50,28 @@ import {
 import { groupedTreeSource, type TreeItem, type TreeSource } from './tree-source.js'
 
 type ServerRows = NonNullable<ReturnType<typeof manifestRows>>
+
+/** A template's progress history: its effective window, read from this server. */
+type HistoryOf = (template: ServerTemplate) => HistorySource
+
+/** The server keeps progress history for world templates only. */
+const historyReader = (
+  server: ServerConnection,
+  surface: TemplateSurface,
+): HistoryOf | undefined => {
+  if (surface.kind !== 'world') return undefined
+  const windows = resolveProgressWindows(
+    manifestRows(server, surface) ?? { nodes: [], templates: [] },
+  )
+  const reads = serverHistoryReads(server)
+  return ({ id, version }) => {
+    const progressWindow = windows.get(id)
+    return {
+      reads,
+      template: { id, version, ...(progressWindow === undefined ? {} : { progressWindow }) },
+    }
+  }
+}
 
 /** The server's rows on this surface; the claimed list keeps only its templates, flat. */
 const scopedRows = (ctx: TreeContext, server: ServerConnection): ServerRows | undefined => {
@@ -108,6 +137,7 @@ const serverSource = (
   rows: ServerRows,
   root: CategoryRoot,
   alarms: ReadonlyMap<string | null, AlarmKind>,
+  historyOf: HistoryOf | undefined,
 ): TreeSource => {
   const { surface, rerender, callbacks, facts } = ctx
   const canRearrange = server.isAdmin
@@ -215,6 +245,7 @@ const serverSource = (
         ...(template.published ? {} : { excludeFromRollup: true as const }),
         progress,
         progressReader: () => serverTemplateProgress(facts, surface, server, template),
+        ...(historyOf === undefined ? {} : { history: [historyOf(template)] }),
         lifecycle: {
           finished: template.finished,
           frozen: template.timelapseFrozen === true,
@@ -287,10 +318,12 @@ export const renderServerCategory = (ctx: TreeContext, server: ServerConnection)
   const coloursOf = (template: ServerTemplate) =>
     serverTemplateColourProgress(facts, surface, server, template)
   const readProgress = () => sumProgress(published.map(progressOf))
+  const historyOf = historyReader(server, surface)
   const root = categoryRoot(ctx, {
     server,
     descendantAlarmKind: alarms.get(null),
     readProgress,
+    ...(historyOf === undefined ? {} : { history: published.map(historyOf) }),
     colourProgress:
       published.length === 0 || !published.every((template) => coloursOf(template) !== undefined)
         ? undefined
@@ -330,7 +363,11 @@ export const renderServerCategory = (ctx: TreeContext, server: ServerConnection)
     return false
   }
 
-  const matched = renderCategoryRows(ctx, root, serverSource(ctx, server, rows, root, alarms))
+  const matched = renderCategoryRows(
+    ctx,
+    root,
+    serverSource(ctx, server, rows, root, alarms, historyOf),
+  )
   if (matched === null) return false
   if (ctx.needle !== '' && !matched) output.notice('No matches.', 1)
   else if (rows.nodes.length === 0 && rows.templates.length === 0)

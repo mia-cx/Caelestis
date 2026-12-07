@@ -27,6 +27,73 @@ export const parseProgressWindow = (value: unknown): ProgressWindow | null => {
 export const inProgressWindow = (at: number, window: ProgressWindow | undefined): boolean =>
   at >= (window?.start ?? -Infinity) && at < (window?.end ?? Infinity)
 
+const unboundedWindow: ProgressWindow = { start: null, end: null }
+
+const inheritedWindow = (
+  own: ProgressWindow | undefined,
+  fallback: ProgressWindow,
+): ProgressWindow => {
+  const start = own?.start ?? fallback.start
+  const end = own?.end ?? fallback.end
+  return start !== null && end !== null && start >= end ? (own ?? unboundedWindow) : { start, end }
+}
+
+/**
+ * Each template's effective progress window by id. A template inherits unset bounds from its
+ * folders; a folder without its own bounds spans its published templates' windows.
+ */
+export const resolveProgressWindows = (manifest: {
+  readonly nodes: readonly Pick<Node, 'id' | 'parentId' | 'progressWindow'>[]
+  readonly templates: readonly Pick<Template, 'id' | 'nodeId' | 'published' | 'progressWindow'>[]
+}): ReadonlyMap<string, ProgressWindow> => {
+  const nodes = new Map(manifest.nodes.map((node) => [node.id, node]))
+  const configured = new Map<string, ProgressWindow>()
+  const configuredFor = (id: string | null): ProgressWindow => {
+    if (id === null) return unboundedWindow
+    const cached = configured.get(id)
+    if (cached !== undefined) return cached
+    const node = nodes.get(id)
+    if (node === undefined) return unboundedWindow
+    const window = inheritedWindow(node.progressWindow, configuredFor(node.parentId))
+    configured.set(id, window)
+    return window
+  }
+
+  const templates = new Map<string, ProgressWindow>()
+  const folders = new Map<string, ProgressWindow>()
+  for (const template of manifest.templates) {
+    const window = inheritedWindow(template.progressWindow, configuredFor(template.nodeId))
+    templates.set(template.id, window)
+    if (!template.published) continue
+    for (let id = template.nodeId; id !== null; id = nodes.get(id)?.parentId ?? null) {
+      const folder = folders.get(id) ?? unboundedWindow
+      folders.set(id, {
+        start:
+          folder.start === null || (window.start !== null && window.start < folder.start)
+            ? window.start
+            : folder.start,
+        end:
+          folder.end === null || (window.end !== null && window.end > folder.end)
+            ? window.end
+            : folder.end,
+      })
+    }
+  }
+
+  for (const template of manifest.templates) {
+    let window = templates.get(template.id) ?? unboundedWindow
+    for (
+      let id = template.nodeId;
+      id !== null && (window.start === null || window.end === null);
+      id = nodes.get(id)?.parentId ?? null
+    ) {
+      window = inheritedWindow(window, folders.get(id) ?? unboundedWindow)
+    }
+    templates.set(template.id, window)
+  }
+  return templates
+}
+
 /** Canonical chunk-grid coordinate. World keys are non-negative; centred surfaces may be signed. */
 export type SurfaceChunkKey = `${number}/${number}`
 
