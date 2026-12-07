@@ -290,10 +290,16 @@ describe('template backfill contract', () => {
       chunks: [{ tileX: 0, tileY: 0, hash: chunkHash }],
     })
 
-    expect(await importer.history(nextVersionId)).toMatchObject({
+    const earlier = {
       basis: { versionId, total: 1 },
       samples: [{ snapshotId: snapshot.id, correct: 1, mismatched: 0, total: 1 }],
-    })
+    }
+    expect(await importer.history(nextVersionId)).toMatchObject(earlier)
+
+    // A backfill of the new version that stops before importing anything leaves the earlier one shown.
+    await importer.start(template, [nextVersionId], snapshot.id)
+    await importer.cancel()
+    expect(await importer.history(nextVersionId)).toMatchObject(earlier)
   })
 
   it('records an unavailable archive tile as incomplete instead of inventing progress', async () => {
