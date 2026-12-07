@@ -35,6 +35,7 @@
     { kind: 'template', title: 'Template markers' },
     { kind: 'mismatch', title: 'Mismatch markers', switchLabel: 'Mark mismatched pixels', note: 'Pixels that differ from the template.' },
     { kind: 'target', title: 'Target markers', switchLabel: 'Mark target pixels', note: 'Pixels that still need the colour selected in Wplace.' },
+    { kind: 'overflow', title: 'Overflow markers', switchLabel: 'Mark overflow', note: 'Drafts outside every template, or on a correct pixel. Shows while painting.' },
   ]
 
   /** Each group on the page, and the appearance group a template owns it through. */
@@ -181,7 +182,7 @@
 
 <div class:compact class="editor">
   {#each KINDS as { kind, title, switchLabel, note } (kind)}
-    {#if kind === 'template' || model.showMarkers !== false}
+    {#if kind === 'template' || (model.showMarkers !== false && (kind !== 'overflow' || model.showOverflow !== false))}
       {@const style = model.values[markerField(kind)]}
       {@const off = !isOn(kind)}
       {#snippet body()}

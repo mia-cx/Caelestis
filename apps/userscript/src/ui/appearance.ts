@@ -266,6 +266,8 @@ export const surfaceAppearanceModel = (surface: TemplateSurface): AppearanceEdit
     onlySelectedColour: onlySelectedColourFor(surface),
     showOnlySelectedColour: true,
     showMarkers: true,
+    // Drafts are read from the world map's paint layer only.
+    showOverflow: surface.kind === 'world',
     ...(selectedColourName === undefined ? {} : { selectedColourName }),
   }
 }

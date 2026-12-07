@@ -29,6 +29,7 @@ import { LAYER_IDS } from './layer-stack.js'
 import { markerDensityMemoryBytes, visibleListPoints, visibleSourceRect } from './marker-density.js'
 import { budgetMarkers, markerStyles } from './marker-frame.js'
 import { type MarkerDrawStyle, MarkerRenderer } from './marker-renderer.js'
+import { holdsOverflow, installOverflowDiagnostics, overflowWork } from './overflow-markers.js'
 import { worldRenderScene } from './render-scene.js'
 
 let worldMarkerRenderer: MarkerRenderer | null = null
@@ -49,6 +50,7 @@ export const installMarkerLayer = (): void => {
   })
   // A sprite decodes after the frame that first asked for it, which drew without it.
   onSpriteLoad(redraw)
+  installOverflowDiagnostics()
 }
 
 const initMarkers = (gl: WebGL2RenderingContext): void => {
@@ -159,11 +161,13 @@ const drawVisible = (
       return false
     return true
   }
-  // Before asking for any, so capturing one this frame cannot evict another it needs.
+  // Before asking for any, so capturing one this frame cannot evict another it needs. Overflow
+  // compares every drafted tile with the canvas, template or not.
   holdTilePixels(
     tiles.flatMap((tile) =>
       progressOnly.some((template) => covers(template, tile)) ||
-      wanted.some(({ template }) => covers(template, tile))
+      wanted.some(({ template }) => covers(template, tile)) ||
+      holdsOverflow(tile)
         ? [tile.tile]
         : [],
     ),
@@ -264,7 +268,12 @@ const drawVisible = (
   count('marker:selected-colour tiles with marks', selectedWork.length)
   count('marker:mismatch tiles with marks', mismatchWork.length)
 
-  if (selectedWork.length === 0 && mismatchWork.length === 0) {
+  // Drafts are few and drawn whole: a budget would only hide which ones are wasted.
+  const { work: overflow, deferred: overflowDeferred } = overflowWork(tiles, peek.opacity)
+  if (overflowDeferred) deferred = true
+  count('marker:overflow tiles with marks', overflow.length)
+
+  if (selectedWork.length === 0 && mismatchWork.length === 0 && overflow.length === 0) {
     reportWorkload(0, 0, 0)
     awaitingPixels = deferred
     return
@@ -282,7 +291,10 @@ const drawVisible = (
   let submittedPoints = 0
   for (const one of batches)
     submittedPoints += drawMarkers(gl, one.tile, one.marks, one.style, one.fade, one.sampleRate)
-  reportWorkload(batches.length, drawnPoints, submittedPoints)
+  // Over everything else: a wasted draft is about to cost a charge.
+  for (const one of overflow)
+    submittedPoints += drawMarkers(gl, one.tile, [one.marks], one.style, one.fade)
+  reportWorkload(batches.length + overflow.length, drawnPoints, submittedPoints)
 
   awaitingPixels = deferred
 }

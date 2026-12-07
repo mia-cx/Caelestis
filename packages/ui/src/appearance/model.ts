@@ -81,6 +81,8 @@ export interface AppearanceEditorModel {
   readonly showOnlySelectedColour?: boolean
   /** Marker accounting is unavailable on drawing surfaces that do not expose paint snapshots. */
   readonly showMarkers?: boolean
+  /** Overflow markers need Wplace's paint mode; a host without drafts leaves them out. */
+  readonly showOverflow?: boolean
   readonly paintOpen: boolean
   readonly selectedColourName?: string
   readonly groups?: Readonly<Record<AppearanceGroupKey, AppearanceGroupModel>>

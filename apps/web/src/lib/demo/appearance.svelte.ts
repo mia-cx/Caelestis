@@ -153,6 +153,7 @@ export class OverlayAppearance {
         })),
         onlySelectedColour: false,
         showOnlySelectedColour: false,
+        showOverflow: false,
         paintOpen: false,
       },
     }
