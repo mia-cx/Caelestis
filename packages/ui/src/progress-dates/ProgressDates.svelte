@@ -3,6 +3,7 @@
   import { RangeCalendar } from 'bits-ui'
   import { untrack } from 'svelte'
   import Button from '../foundations/Button.svelte'
+  import CalendarStyles from '../foundations/CalendarStyles.svelte'
   import Icon from '../foundations/Icon.svelte'
   import Modal from '../foundations/Modal.svelte'
   import type { ProgressDatesIntent, ProgressDatesModel } from './model.js'
@@ -46,7 +47,7 @@
       </dl>
       {#key cleared}
       <!-- Opens on the month of a date that is set; later picks keep the month in view. -->
-      <RangeCalendar.Root class="calendar" {locale} placeholder={untrack(() => start ?? end ?? today('UTC'))} weekdayFormat="short" fixedWeeks disabled={model.busy}
+      <RangeCalendar.Root class="caelestis-calendar" {locale} placeholder={untrack(() => start ?? end ?? today('UTC'))} weekdayFormat="short" fixedWeeks disabled={model.busy}
         bind:value={() => ({ start, end }), (range) => { start = range.start; end = range.end }}
         onStartValueChange={(date) => { if (date !== undefined) { start = date; end = undefined } }}
         onEndValueChange={(date) => { if (date !== undefined) end = date }}>
@@ -89,6 +90,7 @@
     </footer>
   </form>
 </Modal>
+<CalendarStyles />
 
 <style>
   header, .body, footer { line-height: 1.45; }
@@ -107,21 +109,4 @@
   dt { font-weight: 600; }
   dd { display: flex; align-items: center; gap: 0.25rem; min-block-size: 2rem; margin: 0; font-variant-numeric: tabular-nums; }
   .open { color: var(--caelestis-muted-text); }
-
-  .body :global(.calendar) { justify-self: center; inline-size: min(100%, 18rem); }
-  .body :global(.calendar-header) { display: flex; align-items: center; justify-content: space-between; margin-block-end: 0.5rem; }
-  .body :global(.calendar-heading) { font-weight: 600; }
-  .body :global(.calendar-nav) { display: grid; place-items: center; inline-size: 2rem; block-size: 2rem; padding: 0; border: 1px solid var(--caelestis-border); border-radius: var(--caelestis-radius); background: var(--caelestis-raised-surface); color: inherit; cursor: pointer; }
-  .body :global(.calendar-nav:disabled) { opacity: 0.5; cursor: not-allowed; }
-  .body :global(.calendar-grid) { inline-size: 100%; border-collapse: collapse; table-layout: fixed; }
-  .body :global(.calendar-weekday) { padding-block-end: 0.25rem; color: var(--caelestis-muted-text); font-size: 0.75rem; font-weight: normal; }
-  .body :global(.calendar-cell) { padding: 1px 0; text-align: center; }
-  .body :global(.calendar-day) { display: grid; place-items: center; inline-size: 100%; block-size: 2.25rem; border-radius: var(--caelestis-radius); color: inherit; font-variant-numeric: tabular-nums; cursor: pointer; user-select: none; }
-  .body :global(.calendar-day:hover) { background: var(--caelestis-raised-surface); }
-  .body :global(.calendar-day[data-outside-month]) { color: var(--caelestis-muted-text); opacity: 0.5; }
-  .body :global(.calendar-day[data-today]) { box-shadow: inset 0 0 0 1px var(--caelestis-border); }
-  .body :global(.calendar-day[data-range-middle]), .body :global(.calendar-day[data-highlighted]) { border-radius: 0; background: color-mix(in oklab, var(--caelestis-primary) 18%, transparent); }
-  .body :global(.calendar-day:is([data-selection-start], [data-selection-end])) { background: var(--caelestis-primary); color: var(--caelestis-primary-content); }
-  .body :global(.calendar-day:focus-visible) { outline: 2px solid var(--caelestis-focus); outline-offset: 1px; }
-  .body :global(.calendar-day[data-disabled]) { opacity: 0.4; cursor: not-allowed; }
 </style>
