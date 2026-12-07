@@ -44,7 +44,8 @@ const BUCKET_PSEUDO_SECS: f64 = HOUR_SECS;
 /// Learned change counts per region, bucketed by local time. See the crate docs.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TemporalModel {
-    regions: [Region; REGIONS],
+    /// Boxed: the counts are about 56 KB, too large to copy around the stack.
+    regions: Box<[Region; REGIONS]>,
     /// Earliest and latest recorded change, bounding the time the model has observed.
     observed: Option<(u64, u64)>,
 }
@@ -117,7 +118,7 @@ impl Default for TemporalModel {
 impl TemporalModel {
     pub fn new() -> Self {
         Self {
-            regions: [Region::EMPTY; REGIONS],
+            regions: Box::new([Region::EMPTY; REGIONS]),
             observed: None,
         }
     }

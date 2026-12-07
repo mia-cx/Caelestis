@@ -4,19 +4,26 @@
 //! in flight, asking the [`Scheduler`] which tiles are due, fetching each over a [`LanePool`] lane,
 //! storing changed tiles in a [`TileStore`] and feeding every outcome back to the scheduler and the
 //! activity model. Every seeded tile starts due, so the first pass is the baseline keyframe.
+//! What the scheduler and activity model learn is checkpointed as [`Learned`], so a restart
+//! resumes each tile's cadence instead of polling the whole canvas again.
 //!
 //! The functions are generic over the `wpa-contracts` traits, so the binary runs them against the
 //! real HTTP fetcher and IPv6 lanes while tests run them against a local mock over loopback.
 
+use std::fs::{self, File};
+use std::io::{self, BufReader, BufWriter, Write};
 use std::net::IpAddr;
+use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use anyhow::Context;
 use futures::stream::{FuturesUnordered, StreamExt};
+use serde::{Deserialize, Serialize};
 use wpa_contracts::{Fetcher, Lane, LanePool, Outcome, Scheduler, TileId, TileStore};
 use wpa_metrics::Metrics;
-use wpa_schedule::ActivityModel;
+use wpa_schedule::{ActivityModel, SchedulerState};
 use wpa_temporal::TemporalModel;
 
 /// [`Metrics`] counter for tiles that came back with new bytes.
@@ -67,6 +74,50 @@ impl LanePool for FixedLanePool {
     fn penalize(&self, _lane: &Lane, _wait: Duration) {}
 }
 
+/// Everything a restart needs to resume: each tile's learned cadence and due time, and the
+/// per-region activity model.
+#[derive(Serialize, Deserialize)]
+pub struct Learned {
+    pub scheduler: SchedulerState,
+    pub temporal: TemporalModel,
+}
+
+impl Learned {
+    /// The state saved at `path`, or `None` before the first save.
+    pub fn load(path: &Path) -> anyhow::Result<Option<Self>> {
+        let file = match File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error).with_context(|| format!("opening {}", path.display())),
+        };
+        bincode::deserialize_from(BufReader::new(file))
+            .map(Some)
+            .with_context(|| format!("reading learned state {}", path.display()))
+    }
+
+    /// Write to `path` through a temp file and rename, so a crash mid-write keeps the last save.
+    pub fn save(&self, path: &Path) -> anyhow::Result<()> {
+        let temp = path.with_extension("tmp");
+        let mut writer = BufWriter::new(
+            File::create(&temp).with_context(|| format!("creating {}", temp.display()))?,
+        );
+        bincode::serialize_into(&mut writer, self)?;
+        writer.flush()?;
+        fs::rename(&temp, path).with_context(|| format!("replacing {}", path.display()))
+    }
+}
+
+/// How the archive loop paces itself.
+#[derive(Clone, Copy, Debug)]
+pub struct Pacing {
+    /// Requests kept in flight.
+    pub concurrency: usize,
+    /// How long to wait before asking again when no tile is due.
+    pub idle: Duration,
+    /// How often [`run`] hands the scheduler to its checkpoint callback.
+    pub checkpoint_every: Duration,
+}
+
 /// Fetch one tile over a freshly acquired lane, storing it and noting its change when painted.
 /// The store's current validator is sent as the conditional-GET `If-None-Match`. A 429 holds
 /// the lane for its `Retry-After`.
@@ -113,11 +164,13 @@ fn tally(metrics: &Metrics, outcome: &Outcome, latency: Duration) {
     });
 }
 
-/// Keep up to `concurrency` tiles in flight until `stop` is set. Whenever a slot frees up, the
-/// [`Scheduler`] is asked for that many due tiles, and each outcome is fed back as it lands so
-/// cadence adapts, and counted in `metrics`. With nothing due, the loop checks again after `idle`.
-/// Once stopped, requests already in flight finish and are recorded. Wall-clock time for the
-/// activity model advances from `epoch_unix` by the real time elapsed since the loop began.
+/// Keep up to `pacing.concurrency` tiles in flight until `stop` is set. Whenever a slot frees
+/// up, the [`Scheduler`] is asked for that many due tiles, and each outcome is fed back as it
+/// lands so cadence adapts, and counted in `metrics`. With nothing due, the loop checks again
+/// after `pacing.idle`. Every `pacing.checkpoint_every` it passes the scheduler to `checkpoint`.
+/// Once stopped, requests already in flight finish and are recorded; the final checkpoint is
+/// the caller's. Wall-clock time for the activity model advances from `epoch_unix` by the real
+/// time elapsed since the loop began.
 #[allow(clippy::too_many_arguments)]
 pub async fn run<L, F, St, C>(
     lanes: &L,
@@ -126,10 +179,10 @@ pub async fn run<L, F, St, C>(
     scheduler: &mut C,
     temporal: &Mutex<TemporalModel>,
     metrics: &Metrics,
-    concurrency: usize,
-    idle: Duration,
+    pacing: Pacing,
     epoch_unix: u64,
     stop: &AtomicBool,
+    mut checkpoint: impl FnMut(&C),
 ) where
     L: LanePool,
     F: Fetcher,
@@ -137,9 +190,15 @@ pub async fn run<L, F, St, C>(
     C: Scheduler,
 {
     let started = Instant::now();
-    let concurrency = concurrency.max(1);
+    let Pacing { idle, checkpoint_every, .. } = pacing;
+    let concurrency = pacing.concurrency.max(1);
     let mut in_flight = FuturesUnordered::new();
+    let mut last_checkpoint = started;
     loop {
+        if last_checkpoint.elapsed() >= checkpoint_every {
+            checkpoint(scheduler);
+            last_checkpoint = Instant::now();
+        }
         let stopping = stop.load(Ordering::Relaxed);
         if !stopping && in_flight.len() < concurrency {
             let now = Instant::now();
@@ -224,20 +283,14 @@ mod tests {
             max_interval: Duration::from_millis(50),
             refetch_404: Duration::from_millis(50),
             explore_fraction: 0.0,
-            epoch_unix: 1_700_000_000,
+            epoch_unix: EPOCH,
         };
         let seeds = [TileId::new(1, 1), TileId::new(5, 5)];
         let mut scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, seeds);
         let metrics = Metrics::new();
 
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopper = stop.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            stopper.store(true, Ordering::Relaxed);
-        });
-        let idle = Duration::from_millis(5);
-        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &metrics, 4, idle, 1_700_000_000, &stop)
+        let stop = stop_after(Duration::from_millis(300));
+        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &metrics, PACING, EPOCH, &stop, |_| {})
             .await;
 
         let counters = metrics.snapshot().counters;
@@ -248,5 +301,69 @@ mod tests {
         assert_eq!(count(ERRORS), 0);
         assert_eq!(store.etag_of(TileId::new(1, 1)).await.unwrap(), Some(ETag(TAG.into())));
         assert_eq!(store.object_count(), 1);
+    }
+
+    /// A restart from the last checkpoint resumes each tile's cadence: tiles polled before the
+    /// save are not due again after it, where a fresh scheduler would poll them all at once.
+    #[tokio::test]
+    async fn restart_resumes_from_the_last_checkpoint() {
+        let lanes = FixedLanePool::new(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
+        let fetcher =
+            HttpFetcher::new(mock().await, "/files/s0/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        let config = SchedulerConfig {
+            min_interval: Duration::from_secs(5),
+            max_interval: Duration::from_secs(86_400),
+            refetch_404: Duration::from_secs(600),
+            explore_fraction: 0.0,
+            epoch_unix: EPOCH,
+        };
+        let seeds = [TileId::new(1, 1), TileId::new(5, 5)];
+        let temporal = Arc::new(Mutex::new(TemporalModel::new()));
+        let mut scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config.clone(), seeds);
+        let first = Metrics::new();
+        let mut last_export = None;
+        // Checkpoint on every turn, so the last one runs after every request has landed.
+        let pacing = Pacing { checkpoint_every: Duration::ZERO, ..PACING };
+        let stop = stop_after(Duration::from_millis(200));
+        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &first, pacing, EPOCH, &stop, |s| {
+            last_export = Some(s.export(Instant::now()));
+        })
+        .await;
+
+        let path = dir.path().join("learned.bin");
+        let model = temporal.lock().unwrap().clone();
+        Learned { scheduler: last_export.unwrap(), temporal: model }.save(&path).unwrap();
+        let Learned { scheduler: state, temporal: model } = Learned::load(&path).unwrap().unwrap();
+        let temporal = Arc::new(Mutex::new(model));
+        let mut restored =
+            AdaptiveScheduler::restore(TemporalPrior(temporal.clone()), config, state, seeds);
+        let second = Metrics::new();
+        let stop = stop_after(Duration::from_millis(200));
+        run(&lanes, &fetcher, &store, &mut restored, &temporal, &second, PACING, EPOCH, &stop, |_| {})
+            .await;
+
+        let counters = first.snapshot().counters;
+        assert_eq!((counters.get(PAINTED), counters.get(EMPTY)), (Some(&1), Some(&1)));
+        assert_eq!(second.snapshot().counters, Default::default(), "nothing was due again");
+    }
+
+    const EPOCH: u64 = 1_700_000_000;
+    const PACING: Pacing = Pacing {
+        concurrency: 4,
+        idle: Duration::from_millis(5),
+        checkpoint_every: Duration::from_secs(3600),
+    };
+
+    /// A stop flag that sets itself after `delay`.
+    fn stop_after(delay: Duration) -> Arc<AtomicBool> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopper = stop.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            stopper.store(true, Ordering::Relaxed);
+        });
+        stop
     }
 }

@@ -1,9 +1,10 @@
 //! **wplace-archive** — activity-aware incremental archiver.
 //!
 //! Loads a TOML config, builds the lane pool, HTTP fetcher, blob store and adaptive scheduler,
-//! then runs the archive loop until Ctrl-C, printing throughput every 10 seconds. With
-//! `[egress]`, requests go out over its paced IPv6 lanes; without it, they leave from a loopback
-//! `source.base_url`'s own address, which only reaches a local mock.
+//! resumes learned state from `storage.path` if saved before, then runs the archive loop until
+//! Ctrl-C, printing throughput every 10 seconds and saving learned state every 5 minutes and on
+//! exit. With `[egress]`, requests go out over its paced IPv6 lanes; without it, they leave from
+//! a loopback `source.base_url`'s own address, which only reaches a local mock.
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
@@ -11,11 +12,13 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
 use url::{Host, Url};
-use wpa_archive::{EMPTY, ERRORS, FixedLanePool, PAINTED, THROTTLED, TemporalPrior, UNCHANGED, run};
+use wpa_archive::{
+    EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, THROTTLED, TemporalPrior, UNCHANGED, run,
+};
 use wpa_config::{Config, Egress, Spread};
 use wpa_contracts::{LanePool, TileId};
 use wpa_fetch::HttpFetcher;
@@ -35,6 +38,10 @@ const LANE_BURST: u32 = 1;
 const IDLE: Duration = Duration::from_millis(200);
 /// How often the live throughput line prints; matches the metrics window.
 const REPORT_EVERY: Duration = Duration::from_secs(10);
+/// How often learned state is saved while running; it is also saved on Ctrl-C.
+const CHECKPOINT_EVERY: Duration = Duration::from_secs(5 * 60);
+/// Learned state's file name inside `storage.path`.
+const LEARNED_FILE: &str = "learned.bin";
 
 fn now_unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).expect("clock before 1970").as_secs()
@@ -109,7 +116,8 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     )?;
     let store = BlobStore::open(&config.storage.path)
         .with_context(|| format!("opening store at {}", config.storage.path.display()))?;
-    let temporal = Arc::new(Mutex::new(TemporalModel::new()));
+    let learned_path = config.storage.path.join(LEARNED_FILE);
+    let learned = Learned::load(&learned_path)?;
 
     let scheduler_config = SchedulerConfig {
         min_interval: config.politeness.min_poll_interval,
@@ -119,8 +127,24 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         epoch_unix: now_unix(),
     };
     // Seed the whole canvas; the scheduler's 404 frontier cadence keeps empty ocean cheap.
-    let mut scheduler =
-        AdaptiveScheduler::new(TemporalPrior(temporal.clone()), scheduler_config, TileId::all());
+    let (temporal, mut scheduler) = match learned {
+        Some(Learned { scheduler: state, temporal }) => {
+            let temporal = Arc::new(Mutex::new(temporal));
+            let prior = TemporalPrior(temporal.clone());
+            let scheduler = AdaptiveScheduler::restore(prior, scheduler_config, state, TileId::all());
+            println!("resumed from {}", learned_path.display());
+            (temporal, scheduler)
+        }
+        None => {
+            let temporal = Arc::new(Mutex::new(TemporalModel::new()));
+            let prior = TemporalPrior(temporal.clone());
+            (temporal, AdaptiveScheduler::new(prior, scheduler_config, TileId::all()))
+        }
+    };
+    let snapshot = |scheduler: &AdaptiveScheduler<TemporalPrior>| Learned {
+        scheduler: scheduler.export(Instant::now()),
+        temporal: temporal.lock().expect("temporal model poisoned").clone(),
+    };
 
     let stop = Arc::new(AtomicBool::new(false));
     let signal_stop = stop.clone();
@@ -154,9 +178,33 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         }
     });
 
-    let concurrency = config.runtime.fetch_concurrency;
-    run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &metrics, concurrency, IDLE, now_unix(), &stop)
+    let pacing = Pacing {
+        concurrency: config.runtime.fetch_concurrency,
+        idle: IDLE,
+        checkpoint_every: CHECKPOINT_EVERY,
+    };
+    // Snapshot on the loop, write off it; skip a checkpoint while the last one is still writing.
+    let mut writing: Option<tokio::task::JoinHandle<()>> = None;
+    let checkpoint = |scheduler: &AdaptiveScheduler<TemporalPrior>| {
+        if writing.as_ref().is_some_and(|write| !write.is_finished()) {
+            return;
+        }
+        let learned = snapshot(scheduler);
+        let path = learned_path.clone();
+        writing = Some(tokio::task::spawn_blocking(move || {
+            if let Err(error) = learned.save(&path) {
+                eprintln!("checkpoint failed: {error:#}");
+            }
+        }));
+    };
+    run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &metrics, pacing, now_unix(), &stop, checkpoint)
         .await;
     println!("stopped. {}", totals(&metrics.snapshot()));
+
+    if let Some(write) = writing {
+        write.await?;
+    }
+    snapshot(&scheduler).save(&learned_path)?;
+    println!("saved learned state to {}", learned_path.display());
     Ok(())
 }

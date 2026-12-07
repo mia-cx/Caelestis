@@ -6,8 +6,9 @@ prototypes against a local mock so no test traffic reaches production.
 
 > Status: **runs against the local mock.** The `archived` orchestrator keeps a
 > fixed number of requests in flight over paced IPv6 lanes, backs a lane off on
-> 429, and reports live throughput. A restart still re-learns every tile's
-> cadence. Not yet deployed.
+> 429, and reports live throughput. What it learns about each tile's cadence is
+> saved to `storage.path/learned.bin` every 5 minutes and on Ctrl-C, and a
+> restart resumes from it. Not yet deployed.
 
 ## Layout
 
