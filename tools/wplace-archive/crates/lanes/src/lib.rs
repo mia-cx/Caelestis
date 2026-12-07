@@ -18,6 +18,7 @@ use std::{
 
 use anyhow::ensure;
 use ipnet::Ipv6Net;
+use tokio::sync::Notify;
 use tokio::time::Instant;
 use wpa_contracts::{Lane, LanePool};
 use wpa_ratelimit::RateLimiter;
@@ -105,13 +106,16 @@ fn per_64(network: u128, prefix_len: u8, count: usize) -> Vec<u128> {
 
 /// Hands out an [`AddressPool`]'s addresses round-robin, each acquire waiting
 /// for both that address's budget and the pool-wide budget. Addresses held by a
-/// 429 are skipped while any other address is free.
+/// 429 are skipped while any other address is free, and a new hold sends every
+/// waiting acquire back to choose again.
 pub struct RoundRobinLanePool {
     pool: AddressPool,
     next: AtomicUsize,
     limiter: RateLimiter<Ipv6Addr>,
     /// Addresses a 429 holds, and until when.
     held: Mutex<HashMap<Ipv6Addr, Instant>>,
+    /// Wakes waiting acquires when an address is newly held.
+    newly_held: Notify,
 }
 
 impl RoundRobinLanePool {
@@ -127,6 +131,7 @@ impl RoundRobinLanePool {
             next: AtomicUsize::new(0),
             limiter: RateLimiter::new(per_lane_rate, global_rate, burst),
             held: Mutex::default(),
+            newly_held: Notify::new(),
         }
     }
 
@@ -153,17 +158,24 @@ impl RoundRobinLanePool {
 
 impl LanePool for RoundRobinLanePool {
     async fn acquire(&self) -> Lane {
-        let source = loop {
-            match self.pick() {
-                Ok(address) => break address,
+        loop {
+            // Registered before choosing, so a hold placed from here on can't be missed.
+            let newly_held = self.newly_held.notified();
+            let source = match self.pick() {
+                Ok(address) => address,
                 // Every address is held: wait for the first release, then choose again, since
                 // another 429 may have extended that hold in the meantime.
-                Err(released) => tokio::time::sleep_until(released).await,
+                Err(released) => {
+                    tokio::time::sleep_until(released).await;
+                    continue;
+                }
+            };
+            // Waiting on the chosen address's budget is safe to abandon: a new hold, perhaps
+            // on this very address, sends us back to choose again.
+            tokio::select! {
+                () = self.limiter.acquire(source) => return Lane { source: IpAddr::V6(source) },
+                () = newly_held => {}
             }
-        };
-        self.limiter.acquire(source).await;
-        Lane {
-            source: IpAddr::V6(source),
         }
     }
 
@@ -173,9 +185,12 @@ impl LanePool for RoundRobinLanePool {
         if let IpAddr::V6(source) = lane.source {
             self.limiter.penalize(source, wait);
             let until = Instant::now() + wait;
-            let mut held = self.held.lock().expect("held lanes poisoned");
-            let entry = held.entry(source).or_insert(until);
-            *entry = (*entry).max(until);
+            {
+                let mut held = self.held.lock().expect("held lanes poisoned");
+                let entry = held.entry(source).or_insert(until);
+                *entry = (*entry).max(until);
+            }
+            self.newly_held.notify_waiters();
         }
     }
 }
@@ -315,5 +330,29 @@ mod tests {
 
         assert_eq!(lane.source, second.source);
         assert!((Duration::from_secs(5)..=Duration::from_millis(5_020)).contains(&start.elapsed()));
+    }
+
+    /// Several waiters pile onto the first lane released; when it is held again, the ones
+    /// still queued on it move to the next lane released instead of waiting out the new hold.
+    #[tokio::test]
+    async fn waiters_queued_on_a_lane_held_again_move_on() {
+        pause();
+        let pool = AddressPool::derive(net("2001:db8::/64"), 2, Spread::Flat).unwrap();
+        let lanes = RoundRobinLanePool::new(pool, 1.0, 1_000.0, 1);
+        let (first, second) = (lanes.acquire().await, lanes.acquire().await);
+        lanes.penalize(&first, Duration::from_secs(2));
+        lanes.penalize(&second, Duration::from_secs(5));
+        let start = Instant::now();
+
+        let hold_again = async {
+            tokio::time::sleep(Duration::from_millis(2_500)).await;
+            lanes.penalize(&first, Duration::from_secs(10));
+        };
+        let (a, b, c, ()) = tokio::join!(lanes.acquire(), lanes.acquire(), lanes.acquire(), hold_again);
+
+        let mut sources = [a.source, b.source, c.source];
+        sources.sort();
+        assert_eq!(sources, [first.source, second.source, second.source]);
+        assert!(start.elapsed() <= Duration::from_millis(6_020), "took {:?}", start.elapsed());
     }
 }
