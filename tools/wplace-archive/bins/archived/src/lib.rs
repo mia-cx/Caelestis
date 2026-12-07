@@ -1,9 +1,9 @@
 //! **wplace-archive** orchestration — wire the crates into a running archiver.
 //!
 //! The canvas is polled like a variable-framerate video: [`baseline_sweep`] takes the first
-//! keyframe of a tile set, then [`run`] loops [`run_tick`], asking the [`Scheduler`] which tiles
-//! are due, fetching each over a [`LanePool`] lane, storing changed tiles in a [`TileStore`] and
-//! feeding every outcome back to the scheduler and the activity model.
+//! keyframe of a tile set, then [`run`] keeps a fixed number of requests in flight, asking the
+//! [`Scheduler`] which tiles are due, fetching each over a [`LanePool`] lane, storing changed
+//! tiles in a [`TileStore`] and feeding every outcome back to the scheduler and the activity model.
 //!
 //! The functions are generic over the `wpa-contracts` traits, so the binary runs them against the
 //! real HTTP fetcher and IPv6 lanes while tests run them against a local mock over loopback.
@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use futures::stream::{self, StreamExt};
+use futures::stream::{self, FuturesUnordered, StreamExt};
 use wpa_contracts::{Fetcher, Lane, LanePool, Outcome, Scheduler, TileId, TileStore};
 use wpa_schedule::ActivityModel;
 use wpa_temporal::TemporalModel;
@@ -52,16 +52,7 @@ impl LanePool for FixedLanePool {
     }
 }
 
-/// How much work each tick does.
-#[derive(Clone, Copy, Debug)]
-pub struct Settings {
-    /// Tiles pulled from the scheduler per tick.
-    pub budget: usize,
-    /// Requests allowed in flight at once.
-    pub concurrency: usize,
-}
-
-/// Tallies of the outcomes seen over a sweep or a tick.
+/// Tallies of the outcomes seen over a sweep or a run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
     pub painted: u64,
@@ -134,44 +125,11 @@ where
         .await
 }
 
-/// Poll the tiles the scheduler says are due, fetch them concurrently, and feed every outcome
-/// back to the scheduler so cadence adapts. Returns what the tick saw.
-#[allow(clippy::too_many_arguments)]
-pub async fn run_tick<L, F, St, C>(
-    lanes: &L,
-    fetcher: &F,
-    store: &St,
-    scheduler: &mut C,
-    temporal: &Mutex<TemporalModel>,
-    now: Instant,
-    now_unix: u64,
-    settings: Settings,
-) -> Stats
-where
-    L: LanePool,
-    F: Fetcher,
-    St: TileStore,
-    C: Scheduler,
-{
-    let due = scheduler.next_due(now, settings.budget);
-    let outcomes: Vec<(TileId, Outcome)> = stream::iter(due)
-        .map(|tile| async move {
-            (tile, visit(lanes, fetcher, store, temporal, tile, now_unix).await)
-        })
-        .buffer_unordered(settings.concurrency.max(1))
-        .collect()
-        .await;
-
-    let mut stats = Stats::default();
-    for (tile, outcome) in &outcomes {
-        stats.record(outcome);
-        scheduler.record(*tile, outcome, Instant::now());
-    }
-    stats
-}
-
-/// Loop [`run_tick`] every `tick` until `stop` is set, accumulating stats. Wall-clock time for the
-/// activity model advances from `epoch_unix` by the elapsed real time since the loop began.
+/// Keep up to `concurrency` tiles in flight until `stop` is set. Whenever a slot frees up, the
+/// [`Scheduler`] is asked for that many due tiles, and each outcome is fed back as it lands so
+/// cadence adapts. With nothing due, the loop checks again after `idle`. Once stopped, requests
+/// already in flight finish and are recorded. Wall-clock time for the activity model advances
+/// from `epoch_unix` by the real time elapsed since the loop began.
 #[allow(clippy::too_many_arguments)]
 pub async fn run<L, F, St, C>(
     lanes: &L,
@@ -179,8 +137,8 @@ pub async fn run<L, F, St, C>(
     store: &St,
     scheduler: &mut C,
     temporal: &Mutex<TemporalModel>,
-    settings: Settings,
-    tick: Duration,
+    concurrency: usize,
+    idle: Duration,
     epoch_unix: u64,
     stop: &AtomicBool,
 ) -> Stats
@@ -191,18 +149,38 @@ where
     C: Scheduler,
 {
     let started = Instant::now();
-    let mut total = Stats::default();
-    while !stop.load(Ordering::Relaxed) {
-        let now = Instant::now();
-        let now_unix = epoch_unix + now.saturating_duration_since(started).as_secs();
-        let stats = run_tick(lanes, fetcher, store, scheduler, temporal, now, now_unix, settings).await;
-        total.painted += stats.painted;
-        total.unchanged += stats.unchanged;
-        total.empty += stats.empty;
-        total.errors += stats.errors;
-        tokio::time::sleep(tick).await;
+    let concurrency = concurrency.max(1);
+    let mut in_flight = FuturesUnordered::new();
+    let mut stats = Stats::default();
+    loop {
+        let stopping = stop.load(Ordering::Relaxed);
+        if !stopping && in_flight.len() < concurrency {
+            let now = Instant::now();
+            let now_unix = epoch_unix + now.saturating_duration_since(started).as_secs();
+            for tile in scheduler.next_due(now, concurrency - in_flight.len()) {
+                in_flight.push(async move {
+                    (tile, visit(lanes, fetcher, store, temporal, tile, now_unix).await)
+                });
+            }
+        }
+        if in_flight.is_empty() {
+            if stopping {
+                break;
+            }
+            tokio::time::sleep(idle).await;
+            continue;
+        }
+        // Wake for the next finished request, or after `idle` when a free slot may find new work.
+        let room = !stopping && in_flight.len() < concurrency;
+        tokio::select! {
+            Some((tile, outcome)) = in_flight.next() => {
+                stats.record(&outcome);
+                scheduler.record(tile, &outcome, Instant::now());
+            }
+            () = tokio::time::sleep(idle), if room => {}
+        }
     }
-    total
+    stats
 }
 
 #[cfg(test)]
@@ -269,14 +247,13 @@ mod tests {
         assert_eq!(store.object_count(), 1);
     }
 
-    /// End-to-end scheduler-driven tick: next_due -> lane -> fetch -> classify -> store, and the
-    /// outcomes feed back so the tile is no longer immediately due.
+    /// End-to-end scheduler-driven loop: next_due -> lane -> fetch -> classify -> store, and the
+    /// outcomes feed back so neither tile comes due again before the loop is stopped.
     #[tokio::test]
-    async fn tick_runs_the_full_slice() {
+    async fn run_polls_each_due_tile_until_stopped() {
         let (lanes, fetcher, temporal) = parts(mock().await);
         let dir = tempfile::tempdir().unwrap();
         let store = BlobStore::open(dir.path()).unwrap();
-        let seeds = [TileId::new(1, 1), TileId::new(5, 5)];
         let config = SchedulerConfig {
             min_interval: Duration::from_secs(5),
             max_interval: Duration::from_secs(86_400),
@@ -284,17 +261,21 @@ mod tests {
             explore_fraction: 0.0,
             epoch_unix: 1_700_000_000,
         };
+        let seeds = [TileId::new(1, 1), TileId::new(5, 5)];
         let mut scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, seeds);
-        let settings = Settings { budget: 10, concurrency: 4 };
 
-        let now = Instant::now();
-        let first = run_tick(&lanes, &fetcher, &store, &mut scheduler, &temporal, now, 1_700_000_000, settings).await;
-        assert_eq!(first, Stats { painted: 1, empty: 1, ..Stats::default() });
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopper = stop.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            stopper.store(true, Ordering::Relaxed);
+        });
+        let idle = Duration::from_millis(10);
+        let stats =
+            run(&lanes, &fetcher, &store, &mut scheduler, &temporal, 4, idle, 1_700_000_000, &stop).await;
+
+        assert_eq!(stats, Stats { painted: 1, empty: 1, ..Stats::default() });
         assert_eq!(store.etag_of(TileId::new(1, 1)).await.unwrap(), Some(wpa_contracts::ETag(TAG.into())));
         assert_eq!(store.object_count(), 1);
-
-        // Both tiles were just polled, so the next immediate tick has nothing due.
-        let idle = run_tick(&lanes, &fetcher, &store, &mut scheduler, &temporal, now, 1_700_000_000, settings).await;
-        assert_eq!(idle, Stats::default(), "leased tiles are not re-offered right away");
     }
 }

@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
 use url::{Host, Url};
-use wpa_archive::{FixedLanePool, Settings, TemporalPrior, run};
+use wpa_archive::{FixedLanePool, TemporalPrior, run};
 use wpa_config::{Config, Spread};
 use wpa_contracts::{LanePool, TileId};
 use wpa_fetch::HttpFetcher;
@@ -29,8 +29,8 @@ const MAX_POLL_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 const EXPLORE_FRACTION: f64 = 0.2;
 /// Token-bucket burst per lane.
 const LANE_BURST: u32 = 1;
-/// Gap between ticks of the incremental loop.
-const TICK: Duration = Duration::from_millis(200);
+/// How long the loop waits before asking again when no tile is due.
+const IDLE: Duration = Duration::from_millis(200);
 
 fn now_unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).expect("clock before 1970").as_secs()
@@ -101,9 +101,6 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     let mut scheduler =
         AdaptiveScheduler::new(TemporalPrior(temporal.clone()), scheduler_config, TileId::all());
 
-    let settings =
-        Settings { budget: config.runtime.fetch_concurrency, concurrency: config.runtime.fetch_concurrency };
-
     let stop = Arc::new(AtomicBool::new(false));
     let signal_stop = stop.clone();
     tokio::spawn(async move {
@@ -117,7 +114,9 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         "wplace-archive: polling {} from {} and other lanes — Ctrl-C to stop",
         config.source.base_url, sample.source,
     );
-    let stats = run(&lanes, &fetcher, &store, &mut scheduler, &temporal, settings, TICK, now_unix(), &stop).await;
+    let concurrency = config.runtime.fetch_concurrency;
+    let stats =
+        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, concurrency, IDLE, now_unix(), &stop).await;
     println!(
         "stopped. painted {}, unchanged {}, empty {}, errors {}",
         stats.painted, stats.unchanged, stats.empty, stats.errors,
