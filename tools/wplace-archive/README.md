@@ -5,9 +5,9 @@ by design: conditional GETs, respects `Retry-After`, caps its own rate, and
 prototypes against a local mock so no test traffic reaches production.
 
 > Status: **runs against the local mock.** The `archived` orchestrator keeps a
-> fixed number of requests in flight, asks the scheduler which tiles are due,
-> and reports live throughput. `state-index` is built but not yet wired in, so a
-> restart re-learns every tile's cadence. Not yet deployed.
+> fixed number of requests in flight over paced IPv6 lanes, backs a lane off on
+> 429, and reports live throughput. A restart still re-learns every tile's
+> cadence. Not yet deployed.
 
 ## Layout
 
@@ -17,7 +17,6 @@ prototypes against a local mock so no test traffic reaches production.
 | `crates/config` | load/validate TOML, incl. `base_url` | gpt-6.2-sol |
 | `crates/classify` | `(status,headers,body) -> Outcome` | gpt-6.2-sol |
 | `crates/ratelimit` | per-lane token bucket, 429 backoff | gpt-6.2-sol |
-| `crates/state-index` | tile state, checkpoint/resume | gpt-6.2-sol |
 | `crates/metrics` | counters / rates / percentiles | gpt-6.2-sol |
 | `crates/lanes` | derive + bind IPv6 source addresses | opus-5.5 |
 | `crates/fetch` | conditional-GET hot path | opus-5.5 |

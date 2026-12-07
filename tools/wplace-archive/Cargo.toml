@@ -23,7 +23,6 @@ wpa-contracts   = { path = "crates/contracts" }
 wpa-config      = { path = "crates/config" }
 wpa-classify    = { path = "crates/classify" }
 wpa-ratelimit   = { path = "crates/ratelimit" }
-wpa-state-index = { path = "crates/state-index" }
 wpa-metrics     = { path = "crates/metrics" }
 wpa-lanes       = { path = "crates/lanes" }
 wpa-fetch       = { path = "crates/fetch" }
