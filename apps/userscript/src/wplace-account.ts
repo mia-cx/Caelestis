@@ -120,6 +120,7 @@ const applyMe = (body: unknown): void => {
     return
   }
   if (!observeCharges(body.charges)) forgetCharges()
+  // Stamped now, after its response arrived, as the paint reconciliation needs.
   observePixelsPainted(body.pixelsPainted)
   const { id, name } = body
   replaceIdentity(

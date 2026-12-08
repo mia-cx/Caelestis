@@ -24,7 +24,10 @@ export interface AcceptedPaint {
   readonly season: number
   readonly tiles: readonly PaintedTile[]
   readonly painted: number
+  /** When the reply was read, in Unix seconds. */
   readonly observedAt: number
+  /** When Wplace sent the paint, in `Date.now()` milliseconds, stamped no later than it left. */
+  readonly sentAt: number
 }
 
 type AcceptedPaintListener = (paint: AcceptedPaint) => void
@@ -48,6 +51,7 @@ const observedPaintFrom = (
   body: unknown,
   response: unknown,
   submission: PaintSubmission,
+  sentAt: number,
 ): AcceptedPaint | null => {
   if (!isRecord(body) || !isRecord(response)) return null
   if (!Number.isSafeInteger(body.season) || !Array.isArray(body.tiles)) return null
@@ -83,6 +87,7 @@ const observedPaintFrom = (
     tiles,
     painted: Number(response.painted),
     observedAt: Math.floor(Date.now() / 1_000),
+    sentAt,
   }
 }
 
@@ -93,6 +98,8 @@ const paintRoute: RequestRoute = (request) => {
     ? (input as Request).clone()
     : new realm.Request(input as RequestInfo, init)
   if (submitted.method.toUpperCase() !== 'POST') return undefined
+  // Routes run before the request is sent.
+  const sentAt = Date.now()
   const submission: PaintSubmission = { identity: {} }
   beginSubmission(submission.identity)
   flushDraftWrites()
@@ -113,7 +120,7 @@ const paintRoute: RequestRoute = (request) => {
           .catch(() => null)
         void Promise.all([body, answer]).then(([sent, reply]) => {
           try {
-            const paint = observedPaintFrom(sent, reply, submission)
+            const paint = observedPaintFrom(sent, reply, submission, sentAt)
             if (paint === null) return
             retainAcceptedPaint(submission.identity, paint.tiles, paint.painted, accepted)
             notifyListeners(acceptedPaintListeners, 'accepted paint listener failed', paint)
