@@ -15,9 +15,19 @@ describe('charge forecast', () => {
   it('projects regeneration from one reading', () => {
     expect(observeCharges({ count: 10.5, max: 60, cooldownMs: 30_000 }, 0)).toBe(true)
 
-    expect(chargeForecast(0)).toEqual({ count: 10.5, max: 60, full: false, fullInMs: 1_485_000 })
+    expect(chargeForecast(0)).toMatchObject({
+      count: 10.5,
+      max: 60,
+      full: false,
+      fullInMs: 1_485_000,
+    })
     expect(chargeForecast(60_000)?.count).toBe(12.5)
-    expect(chargeForecast(10_000_000)).toEqual({ count: 60, max: 60, full: true, fullInMs: 0 })
+    expect(chargeForecast(10_000_000)).toMatchObject({
+      count: 60,
+      max: 60,
+      full: true,
+      fullInMs: 0,
+    })
   })
 
   it('spends accepted paints against the projected count', () => {

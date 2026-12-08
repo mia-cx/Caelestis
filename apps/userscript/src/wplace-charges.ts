@@ -25,6 +25,8 @@ export interface ChargeForecast {
   readonly full: boolean
   /** Zero once full. */
   readonly fullInMs: number
+  /** How long one charge takes to regenerate. */
+  readonly cooldownMs: number
 }
 
 type ChargeListener = () => void
@@ -96,7 +98,13 @@ export const chargeForecast = (now = Date.now()): ChargeForecast | null => {
   if (snapshot === null) return null
   const count = projectedCount(snapshot, now)
   const fullInMs = Math.max(0, (snapshot.max - count) * snapshot.cooldownMs)
-  return { count, max: snapshot.max, full: fullInMs === 0, fullInMs }
+  return {
+    count,
+    max: snapshot.max,
+    full: fullInMs === 0,
+    fullInMs,
+    cooldownMs: snapshot.cooldownMs,
+  }
 }
 
 export const onChargesChange = (listener: ChargeListener): (() => void) => {
