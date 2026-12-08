@@ -14,7 +14,7 @@ Handles are 10px squares with a 24px hit target (44px on coarse pointers) in Cae
 
 ## Bar
 
-The bar names the template, reads out its size and colour count in a fixed-width slot once there is an image, and holds Replace image (the same three ways to load one, in a popover), Crop (pressed while cropping), Opacity (the preview's, in a popover), undo/redo, the Panels menu, Cancel and Save, each group set off by a hairline. Save waits while a crop is being drawn. At phone width it wraps: name and Save; Replace image, Crop and Opacity; undo/redo and Cancel; the readout.
+The bar names the template, reads out its size and colour count in a fixed-width slot once there is an image, and holds Replace image (the same three ways to load one, in a popover), Crop (pressed while cropping), Opacity (an eye; the preview's opacity, in a popover), undo/redo, the Panels menu, Cancel and Save, each group set off by a hairline. Save waits while a crop is being drawn. At phone width it wraps: name and Save; Replace image, Crop and Opacity; undo/redo and Cancel; the readout.
 
 ## Windows
 

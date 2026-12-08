@@ -368,7 +368,9 @@
       />
       <!-- The draft always draws in full pixels; its opacity is the one thing about it to choose. -->
       <div class="popup-anchor">
-        <Button label="Opacity" kind="ghost" size="small" popup="dialog" pressed={popup === 'opacity'} disabled={model.source === null} onclick={() => togglePopup('opacity')} />
+        <Button label="Opacity" title="Opacity" kind="ghost" size="compact" iconOnly popup="dialog" pressed={popup === 'opacity'} disabled={model.source === null} onclick={() => togglePopup('opacity')}>
+          <Icon name="eye" />
+        </Button>
         {#if popup === 'opacity'}
           <div class="popover caelestis-surface" role="dialog" aria-label="Opacity">
             <RangeField
