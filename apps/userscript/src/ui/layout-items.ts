@@ -9,8 +9,11 @@ import { LEVEL_CALCULATOR_ID } from './level-calculator.js'
 import { panelToggle, panelToggleId } from './rail.js'
 import type { RailControl } from './rail-button.js'
 
-/** The stages edit layout arranges: Wplace's map, and the Caelestis panel with its rail. */
-export type StageName = 'map' | 'panel'
+/**
+ * The stages edit layout arranges: Wplace's map, the Caelestis panel with its rail, and Wplace's
+ * profile menu with its dock at the menu's end.
+ */
+export type StageName = 'map' | 'panel' | 'profile'
 
 /**
  * The controls and widgets edit layout arranges: Wplace's own on the map, matched by their English
@@ -31,7 +34,8 @@ export interface LayoutItem {
   readonly scales?: string
   /**
    * Paint and the Caelestis button are always on screen. Items that can hide can also go on the
-   * panel's rail, which hides them while the panel is closed.
+   * panel's rail, which hides them while the panel is closed, and Caelestis's into the profile
+   * menu, which hides them while the menu is closed.
    */
   readonly hideable: boolean
   /**
@@ -208,8 +212,8 @@ const MAP_HIDDEN = ['c-level']
 
 /**
  * Wplace as Wplace draws it, with the Caelestis button under its rail and the countdown above
- * Paint, where Caelestis already puts them, and the panel's toggles on its rail. Items at these
- * spots keep their owner's placement.
+ * Paint, where Caelestis already puts them, the panel's toggles on its rail, and nothing added to
+ * the profile menu. Items at these spots keep their owner's placement.
  */
 export const DEFAULT_LAYOUT: Layout<StageName> = {
   map: {
@@ -224,4 +228,5 @@ export const DEFAULT_LAYOUT: Layout<StageName> = {
     hidden: [],
     sizes: sizesOf(RAIL.flat()),
   },
+  profile: { docks: emptyDocks(), floating: {}, hidden: [], sizes: {} },
 }

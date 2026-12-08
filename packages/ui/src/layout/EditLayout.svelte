@@ -32,6 +32,12 @@
     return bounds !== undefined && x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom
   }
 
+  /**
+   * Pressing a chip, a size or Hide leaves focus where it is, so an open menu stays open while an
+   * item is carried into it or changed in it.
+   */
+  const keepFocus = (event: MouseEvent): void => event.preventDefault()
+
   /** Set after a drag or long press, so the click that ends it doesn't press the item. */
   let dragged = false
 
@@ -81,8 +87,17 @@
   /** The item under the pointer, outlined as its handle would be on hover. */
   let hovered = $state<string>()
 
+  const within = (rect: LayoutRect, x: number, y: number): boolean =>
+    x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
+
   const itemAt = (x: number, y: number) =>
-    model.items.find(({ id, rect }) => id !== model.dragging && x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h)
+    model.items.find(({ id, rect }) => id !== model.dragging && within(rect, x, y))
+
+  /** Whether a menu's dock shows, and (x, y) is outside it. */
+  const outsideMenu = (x: number, y: number): boolean => {
+    const menu = model.zones.find((zone) => zone.dock === 'menu')
+    return menu !== undefined && !within(menu.rect, x, y)
+  }
 
   /** Input that starts or acts on something. Moves and releases only follow a press. */
   const GUARDED = ['pointerdown', 'mousedown', 'touchstart', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel', 'dragstart'] as const
@@ -91,6 +106,9 @@
    * While editing, the items under the handles stay live: a click on one does what it always does,
    * a drag moves it, and a right click opens its size and Hide. Everything else outside this
    * overlay takes no input, and pressing there dismisses the open popover.
+   *
+   * A menu's dock shows while its menu holds focus, and a press moves focus. Pressing an item
+   * outside the menu leaves focus where it is, so the menu stays open for it to be dropped into.
    */
   $effect(() => {
     if (!model.editing) return
@@ -117,6 +135,8 @@
         dragged = false
         if (model.toolbar !== undefined || model.overflowMenu !== undefined) onIntent({ type: 'dismiss' })
         press(event as PointerEvent, item.id, 'item')
+      } else if (event.type === 'mousedown' && point !== undefined && outsideMenu(point.clientX, point.clientY)) {
+        event.preventDefault()
       }
     }
     const hover = (event: PointerEvent): void => {
@@ -164,7 +184,7 @@
 <div class="stage" class:editing={model.editing} bind:this={stage}>
   {#if model.editing}
     {#each model.zones as zone (zone.dock)}
-      <div class="zone" class:rail={zone.dock === 'rail'} class:target={zone.target} style={box(zone.rect)}></div>
+      <div class="zone" class:surface={zone.dock === 'rail' || zone.dock === 'menu'} class:target={zone.target} style={box(zone.rect)}></div>
     {/each}
     {#if model.guide !== undefined}<div class="guide" style={box(model.guide)}></div>{/if}
     <!-- The pointer passes through handles to the items under them; keys open their size and Hide. -->
@@ -219,7 +239,7 @@
       <h2>Hidden</h2>
       <div class="tray" class:target={model.trayTarget} bind:this={tray}>
         {#each model.hidden as chip (chip.id)}
-          <button type="button" class="chip caelestis-bevel" onpointerdown={(event) => press(event, chip.id, 'chip')}>{chip.label}</button>
+          <button type="button" class="chip caelestis-bevel" onpointerdown={(event) => press(event, chip.id, 'chip')} onmousedown={keepFocus}>{chip.label}</button>
         {:else}
           <span class="empty">Drag here to hide</span>
         {/each}
@@ -233,7 +253,7 @@
 
     {#if model.toolbar !== undefined}
       {@const item = model.toolbar}
-      <div class="pop caelestis-menu" role="dialog" aria-label={item.label} bind:this={toolbar}>
+      <div class="pop caelestis-menu" role="dialog" tabindex="-1" aria-label={item.label} bind:this={toolbar} onmousedown={keepFocus}>
         <strong>{item.label}</strong>
         <Choices
           label="Size"
@@ -250,7 +270,7 @@
     {#if model.overflowMenu !== undefined}
       <div class="pop caelestis-menu" role="dialog" aria-label="More" bind:this={overflowMenu}>
         {#each model.overflowMenu.items as chip (chip.id)}
-          <button type="button" class="chip caelestis-bevel" onpointerdown={(event) => press(event, chip.id, 'chip')}>{chip.label}</button>
+          <button type="button" class="chip caelestis-bevel" onpointerdown={(event) => press(event, chip.id, 'chip')} onmousedown={keepFocus}>{chip.label}</button>
         {/each}
       </div>
     {/if}
@@ -265,9 +285,9 @@
 
   .zone { border: 2px dashed rgb(255 255 255 / 0.45); border-radius: var(--caelestis-radius); pointer-events: none; }
   .zone.target { border-style: solid; border-color: white; background: rgb(255 255 255 / 0.12); }
-  /* The panel's rail sits on the panel's own surface, not the dimmed map. */
-  .zone.rail { border-color: color-mix(in oklab, var(--caelestis-text) 40%, transparent); }
-  .zone.rail.target { border-color: var(--caelestis-primary); background: color-mix(in oklab, var(--caelestis-primary) 12%, transparent); }
+  /* The panel's rail and a menu's dock sit on their own surface, not the dimmed map. */
+  .zone.surface { border-color: color-mix(in oklab, var(--caelestis-text) 40%, transparent); }
+  .zone.surface.target { border-color: var(--caelestis-primary); background: color-mix(in oklab, var(--caelestis-primary) 12%, transparent); }
   .guide { border: 2px dotted var(--caelestis-primary); pointer-events: none; }
 
   .handle { padding: 0; border: 0; border-radius: var(--caelestis-radius); background: transparent; pointer-events: none; }
