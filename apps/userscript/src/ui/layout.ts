@@ -446,16 +446,23 @@ const arrangeMenu = (layout: StagedLayout, carried: HTMLElement | null): void =>
     if (item === undefined || own === null) continue
     listed.push(own === carried ? slotFor(id, extentAt(item, sizeIn(layout.profile, item))) : own)
   }
-  const kept = () => [...dock.children].filter((child) => child !== carried)
-  for (const child of kept()) {
-    if (listed.some((each) => each === child)) continue
-    if (child.id.startsWith(RAIL_SLOT_PREFIX)) child.remove()
+  const isSlot = (el: Element): boolean => el.id.startsWith(RAIL_SLOT_PREFIX)
+  for (const child of [...dock.children]) {
+    if (child === carried || listed.some((each) => each === child)) continue
+    if (isSlot(child)) child.remove()
     else document.body.append(child)
   }
-  // Moves only what is out of place, so a widget that stays keeps its focus and the menu stays open.
-  for (const [i, each] of listed.entries()) {
-    const at = kept()[i]
+  // Widgets move only when their own order changes, and the slot moves around them, so a widget
+  // that stays keeps its focus and the menu stays open.
+  const widgets = listed.filter((each) => !isSlot(each))
+  for (const [i, each] of widgets.entries()) {
+    const at = [...dock.children].filter((child) => child !== carried && !isSlot(child))[i]
     if (at !== each) dock.insertBefore(each, at ?? null)
+  }
+  for (const [i, slot] of listed.entries()) {
+    const next = listed[i + 1] ?? null
+    if (isSlot(slot) && (slot.parentElement !== dock || slot.nextElementSibling !== next))
+      dock.insertBefore(slot, next)
   }
 }
 
