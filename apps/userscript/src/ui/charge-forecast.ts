@@ -28,6 +28,8 @@ const EVENT_LENGTH_MS = 15 * MINUTE_MS
 interface Chip {
   readonly button: HTMLButtonElement
   readonly label: HTMLSpanElement
+  /** ", add to calendar" for screen readers, so the per-second countdown never rewrites an attribute. */
+  readonly action: HTMLSpanElement
   readonly icon: SVGSVGElement
 }
 
@@ -103,17 +105,28 @@ const chip = (): Chip => {
     marginInlineStart: '0.25rem',
     verticalAlign: '-0.125rem',
   })
-  button.append(label, icon)
+  // Visually hidden: the visible countdown is the rest of the button's accessible name.
+  const action = document.createElement('span')
+  action.textContent = ', add to calendar'
+  Object.assign(action.style, {
+    position: 'absolute',
+    width: '1px',
+    height: '1px',
+    overflow: 'hidden',
+    clipPath: 'inset(50%)',
+    whiteSpace: 'nowrap',
+  })
+  button.append(label, action, icon)
   button.addEventListener('click', addToCalendar)
   button.hidden = true
   document.body.appendChild(button)
-  current = { button, label, icon }
+  current = { button, label, action, icon }
   return current
 }
 
 /** Refresh the text from the projected charges; hidden until Wplace has reported any. */
 export const renderChargeForecast = (): void => {
-  const { button, label, icon } = chip()
+  const { button, label, action, icon } = chip()
   const forecast = chargeForecast()
   button.hidden = forecast === null
   if (forecast === null) return
@@ -129,7 +142,7 @@ export const renderChargeForecast = (): void => {
     icon.style.display = forecast.full ? 'none' : 'inline-block'
     // Redrawn with the text, so it follows a change of icon set.
     if (!forecast.full) drawIcon(icon, 'calendarAdd')
-    button.setAttribute('aria-label', forecast.full ? text : `${text}, add to calendar`)
+    action.hidden = forecast.full
     // A new width moves its centre.
     positionChargeForecast()
   }
