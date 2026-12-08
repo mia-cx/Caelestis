@@ -58,12 +58,15 @@ interface RailPanel {
 const BUTTON_ID = 'caelestis-rail-button'
 const COLOUR_MODE_ID = 'caelestis-colour-mode'
 const MISMATCH_MODE_ID = 'caelestis-mismatch-mode'
+const TARGET_MODE_ID = 'caelestis-target-mode'
+const OVERFLOW_MODE_ID = 'caelestis-overflow-mode'
 const PRESENCE_MODE_ID = 'caelestis-presence-mode'
 const CLAIM_TOOL_ID = 'caelestis-claim-tool-mode'
 const RAIL_ID = 'caelestis-rail'
 const ALLIANCE_BUTTON_ID = 'caelestis-alliance-rail-button'
 const ALLIANCE_COLOUR_MODE_ID = 'caelestis-alliance-colour-mode'
 const ALLIANCE_MISMATCH_MODE_ID = 'caelestis-alliance-mismatch-mode'
+const ALLIANCE_TARGET_MODE_ID = 'caelestis-alliance-target-mode'
 
 /**
  * Named for the alliance it was built for. From Latin `caelum` — sky, heavens — so it carries
@@ -138,6 +141,28 @@ const allianceMismatchModel = (surface: TemplateSurface): RailControlModel => {
   }
 }
 
+/** Pixels that still need the colour selected in Wplace. */
+const targetModel = (surface: TemplateSurface = WORLD_TEMPLATE_SURFACE): RailControlModel => {
+  const on = getSurfaceAppearance(surface).markSelectedColour
+  const where =
+    surface === WORLD_TEMPLATE_SURFACE ? 'global target markers' : 'target markers on this canvas'
+  return {
+    icon: 'targetMarkers',
+    label: `${on ? 'Hide' : 'Show'} ${where}${shortcutHint('toggle-selected-colour-markers')}`,
+    pressed: on,
+  }
+}
+
+/** Drafts outside every template, or on a pixel that's already correct. */
+const overflowModel = (): RailControlModel => {
+  const on = getState().appearance.markOverflow
+  return {
+    icon: 'overflowMarkers',
+    label: `${on ? 'Hide' : 'Show'} global overflow markers`,
+    pressed: on,
+  }
+}
+
 const presenceModel = (): RailControlModel => {
   const on = getState().showPresence
   return {
@@ -173,6 +198,8 @@ const claimModel = (): RailControlModel => {
 
 const syncColourMode = (): void => syncModel(COLOUR_MODE_ID, colourModel())
 const syncMismatchMode = (): void => syncModel(MISMATCH_MODE_ID, mismatchModel())
+const syncTargetMode = (): void => syncModel(TARGET_MODE_ID, targetModel())
+const syncOverflowMode = (): void => syncModel(OVERFLOW_MODE_ID, overflowModel())
 const syncPresenceMode = (): void => syncModel(PRESENCE_MODE_ID, presenceModel())
 const syncClaimTool = (): void => syncModel(CLAIM_TOOL_ID, claimModel())
 
@@ -186,6 +213,7 @@ const syncAllianceModes = (active = activeAllianceSurface()): void => {
   if (active === null) return
   syncModel(ALLIANCE_COLOUR_MODE_ID, colourModel(active.surface))
   syncModel(ALLIANCE_MISMATCH_MODE_ID, allianceMismatchModel(active.surface))
+  syncModel(ALLIANCE_TARGET_MODE_ID, targetModel(active.surface))
 }
 
 /**
@@ -224,6 +252,22 @@ const TOGGLES = {
       syncMismatchMode()
     },
   },
+  target: {
+    id: TARGET_MODE_ID,
+    model: () => targetModel(),
+    activate: () => {
+      toggleSurfaceAppearance(WORLD_TEMPLATE_SURFACE, 'markSelectedColour')
+      syncTargetMode()
+    },
+  },
+  overflow: {
+    id: OVERFLOW_MODE_ID,
+    model: overflowModel,
+    activate: () => {
+      toggleSurfaceAppearance(WORLD_TEMPLATE_SURFACE, 'markOverflow')
+      syncOverflowMode()
+    },
+  },
   painters: {
     id: PRESENCE_MODE_ID,
     model: presenceModel,
@@ -244,8 +288,8 @@ const TOGGLES = {
 } as const
 
 /**
- * One of the toggles that start on the panel's rail: colour mode, mismatch markers, other painters
- * and claims. Always the same element, wherever the layout puts it, so it keeps its state.
+ * One of the toggles that start on the panel's rail: colour mode, mismatch, target and overflow
+ * markers, other painters and claims. Always the same element, wherever the layout puts it, so it keeps its state.
  */
 export const panelToggleId = (name: keyof typeof TOGGLES): string => TOGGLES[name].id
 
@@ -343,7 +387,10 @@ export const unmountAllianceRail = (): void => {
   document.getElementById(ALLIANCE_RAIL_ID)?.remove()
 }
 
-/** The alliance editor's rail: its drawer button and that canvas's colour and marker switches. */
+/**
+ * The alliance editor's rail: its drawer button and that canvas's colour, mismatch and target
+ * switches. Overflow markers mark drafts on Wplace's map, which the editor's canvas never has.
+ */
 export const mountAllianceRail = (active: ActiveAllianceSurface): void => {
   unmountAllianceRail()
   const doc = active.stage.ownerDocument
@@ -378,6 +425,12 @@ export const mountAllianceRail = (active: ActiveAllianceSurface): void => {
         model: allianceMismatchModel(active.surface),
         activate: () => toggleSurfaceAppearance(active.surface, 'markMismatch'),
       }),
+    railControl(ALLIANCE_TARGET_MODE_ID) ??
+      mountRailButton({
+        id: ALLIANCE_TARGET_MODE_ID,
+        model: targetModel(active.surface),
+        activate: () => toggleSurfaceAppearance(active.surface, 'markSelectedColour'),
+      }),
   )
   ;(active.stage.parentElement ?? active.stage).appendChild(wrapper)
   positionAllianceRail(active)
@@ -404,11 +457,15 @@ export const installRail = (owner: RailPanel): void => {
   onAlarmBadgeChange(syncPanelButtons)
   syncColourMode()
   syncMismatchMode()
+  syncTargetMode()
+  syncOverflowMode()
   syncPresenceMode()
   syncClaimTool()
   onClaimEditorChange(syncClaimTool)
   onPresenceChange(syncClaimTool)
   onStateChange(syncMismatchMode)
+  onStateChange(syncTargetMode)
+  onStateChange(syncOverflowMode)
   onStateChange(syncPresenceMode)
   onStateChange(syncClaimTool)
   onStateChange(syncColourMode)

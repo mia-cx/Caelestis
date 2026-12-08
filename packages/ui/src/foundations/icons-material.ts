@@ -23,6 +23,7 @@ import close from '@iconify-icons/material-symbols/close'
 import createNewFolder from '@iconify-icons/material-symbols/create-new-folder'
 import darkMode from '@iconify-icons/material-symbols/dark-mode'
 import deleteOutline from '@iconify-icons/material-symbols/delete-outline'
+import disabledByDefault from '@iconify-icons/material-symbols/disabled-by-default'
 import dns from '@iconify-icons/material-symbols/dns'
 import download from '@iconify-icons/material-symbols/download'
 import editGlyph from '@iconify-icons/material-symbols/edit'
@@ -69,6 +70,7 @@ import sortByAlphaRounded from '@iconify-icons/material-symbols/sort-by-alpha-ro
 import spaceDashboardOutline from '@iconify-icons/material-symbols/space-dashboard-outline'
 import speed from '@iconify-icons/material-symbols/speed'
 import starGlyph from '@iconify-icons/material-symbols/star'
+import target from '@iconify-icons/material-symbols/target'
 import taskAlt from '@iconify-icons/material-symbols/task-alt'
 import tune from '@iconify-icons/material-symbols/tune'
 import undo from '@iconify-icons/material-symbols/undo'
@@ -131,6 +133,7 @@ export const ICONS = define({
   layout: spaceDashboardOutline,
   lightMode,
   move: openWith,
+  overflowMarkers: disabledByDefault,
   shapes: shapesGlyph,
   toolSelect: arrowSelectorTool,
   toolDirect: nearMe,
@@ -164,6 +167,7 @@ export const ICONS = define({
   sort: sortByAlphaRounded,
   speed,
   tag: labelOutline,
+  targetMarkers: target,
   taskAlt,
   trash: deleteOutline,
   treeView: accountTree,

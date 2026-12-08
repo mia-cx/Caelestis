@@ -6,6 +6,7 @@ import arrowRight from '@iconify-icons/pixelarticons/arrow-right'
 import blocks from '@iconify-icons/pixelarticons/blocks'
 import brush from '@iconify-icons/pixelarticons/brush'
 import bug from '@iconify-icons/pixelarticons/bug'
+import bullseye from '@iconify-icons/pixelarticons/bullseye'
 import cancel from '@iconify-icons/pixelarticons/cancel'
 import check from '@iconify-icons/pixelarticons/check'
 import checkboxOn from '@iconify-icons/pixelarticons/checkbox-on'
@@ -31,6 +32,7 @@ import filter from '@iconify-icons/pixelarticons/filter'
 import flag from '@iconify-icons/pixelarticons/flag'
 import folder from '@iconify-icons/pixelarticons/folder'
 import folderPlus from '@iconify-icons/pixelarticons/folder-plus'
+import frameDelete from '@iconify-icons/pixelarticons/frame-delete'
 import gear from '@iconify-icons/pixelarticons/gear'
 import gitBranch from '@iconify-icons/pixelarticons/git-branch'
 import github from '@iconify-icons/pixelarticons/github'
@@ -119,6 +121,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   layout,
   lightMode: sun,
   move,
+  overflowMarkers: frameDelete,
   shapes,
   toolSelect: pointer,
   toolDirect: squareCursor,
@@ -152,6 +155,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   sort: sortAlphabetic,
   speed: speedFast,
   tag: label,
+  targetMarkers: bullseye,
   taskAlt: checkboxOn,
   trash,
   treeView: gitBranch,
