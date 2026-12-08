@@ -62,7 +62,7 @@ Wplace's own interface left exactly as Wplace draws it, with Caelestis's control
 _Avoid_: Stock layout
 
 **Edit layout**:
-The mode where the normal interface stops responding and the docks show, so a painter can move, resize, hide, and reorder controls and widgets.
+The mode where the docks show, so a painter can move, resize, hide, and reorder controls and widgets. Controls and widgets still respond to a click, so menus open; the rest of the interface doesn't respond.
 _Avoid_: Edit mode, customise mode
 
 **Dock**:

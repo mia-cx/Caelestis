@@ -15,6 +15,8 @@
   const SIZE_NAMES: Readonly<Record<ItemSize, string>> = { s: 'Small', m: 'Medium', l: 'Large' }
   /** Movement past this turns a press into a drag. */
   const DRAG_THRESHOLD = 4
+  /** Holding an item this long without moving opens its size and Hide. */
+  const LONG_PRESS_MS = 500
   /** Space between a popover and what it opens from, and from the viewport's edge. */
   const POPOVER_GAP = 8
 
@@ -30,33 +32,104 @@
     return bounds !== undefined && x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom
   }
 
+  /** Set after a drag or long press, so the click that ends it doesn't press the item. */
+  let dragged = false
+
   /**
-   * A press on a handle or chip: past the threshold it drags, and a handle let go without moving
-   * is a tap. Followed on the window, since a chip can leave the tray under the pointer.
+   * A press on an item or chip: past the threshold it drags. An item held still opens its size and
+   * Hide, as a right click does, the same with a mouse or a finger in every browser. An item let go
+   * without either was clicked, and the click reaches it untouched. Followed on the window, since a
+   * chip can leave the tray under the pointer.
    */
   const press = (event: PointerEvent, id: string, from: 'item' | 'chip'): void => {
     if (event.button !== 0) return
-    event.preventDefault()
-    event.stopPropagation()
+    if (from === 'chip') {
+      event.preventDefault()
+      event.stopPropagation()
+    }
     const start = { x: event.clientX, y: event.clientY }
     let moved = false
+    let held = false
+    const hold =
+      from === 'item'
+        ? setTimeout(() => {
+            held = true
+            onIntent({ type: 'select', id })
+          }, LONG_PRESS_MS)
+        : undefined
     const move = (next: PointerEvent): void => {
       if (!moved && Math.hypot(next.clientX - start.x, next.clientY - start.y) < DRAG_THRESHOLD) return
       moved = true
+      clearTimeout(hold)
       onIntent({ type: 'drag', id, from, grab: start, x: next.clientX, y: next.clientY, overTray: overTray(next.clientX, next.clientY) })
     }
     const end = (last: PointerEvent): void => {
       window.removeEventListener('pointermove', move, true)
       window.removeEventListener('pointerup', end, true)
       window.removeEventListener('pointercancel', end, true)
+      clearTimeout(hold)
+      dragged = moved || held
       if (last.type === 'pointercancel') onIntent({ type: 'dismiss' })
       else if (moved) onIntent({ type: 'drop' })
-      else if (from === 'item') onIntent({ type: 'tap', id })
     }
     window.addEventListener('pointermove', move, true)
     window.addEventListener('pointerup', end, true)
     window.addEventListener('pointercancel', end, true)
   }
+
+  let stage = $state<HTMLElement>()
+  /** The item under the pointer, outlined as its handle would be on hover. */
+  let hovered = $state<string>()
+
+  const itemAt = (x: number, y: number) =>
+    model.items.find(({ id, rect }) => id !== model.dragging && x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h)
+
+  /** Input that starts or acts on something. Moves and releases only follow a press. */
+  const GUARDED = ['pointerdown', 'mousedown', 'touchstart', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel', 'dragstart'] as const
+
+  /**
+   * While editing, the items under the handles stay live: a click on one does what it always does,
+   * a drag moves it, and a right click opens its size and Hide. Everything else outside this
+   * overlay takes no input, and pressing there dismisses the open popover.
+   */
+  $effect(() => {
+    if (!model.editing) return
+    const guard = (event: Event): void => {
+      if (stage !== undefined && event.composedPath().includes(stage)) return
+      const point = 'changedTouches' in event ? (event as TouchEvent).changedTouches[0] : (event as MouseEvent)
+      const item = point === undefined ? undefined : itemAt(point.clientX, point.clientY)
+      const block = (): void => {
+        event.stopImmediatePropagation()
+        if (event.cancelable) event.preventDefault()
+      }
+      if (event.type === 'dragstart') return block()
+      if (item === undefined) {
+        if (event.type === 'pointerdown') onIntent({ type: 'dismiss' })
+        return block()
+      }
+      if (event.type === 'contextmenu') {
+        block()
+        onIntent({ type: 'select', id: item.id })
+      } else if (event.type === 'click' && dragged) {
+        dragged = false
+        block()
+      } else if (event.type === 'pointerdown') {
+        dragged = false
+        if (model.toolbar !== undefined || model.overflowMenu !== undefined) onIntent({ type: 'dismiss' })
+        press(event as PointerEvent, item.id, 'item')
+      }
+    }
+    const hover = (event: PointerEvent): void => {
+      hovered = itemAt(event.clientX, event.clientY)?.id
+    }
+    for (const type of GUARDED) window.addEventListener(type, guard, { capture: true, passive: false })
+    window.addEventListener('pointermove', hover, true)
+    return () => {
+      for (const type of GUARDED) window.removeEventListener(type, guard, true)
+      window.removeEventListener('pointermove', hover, true)
+      hovered = undefined
+    }
+  })
 
   /** Sets a popover past its anchor on `side`, inside the viewport. */
   const placeBeside = (node: HTMLElement, anchor: LayoutRect, side: EditLayoutSide): void => {
@@ -88,28 +161,23 @@
 
 <MenuStyles />
 
-<div
-  class="stage"
-  class:editing={model.editing}
-  role="presentation"
-  onpointerdown={(event) => { if (model.editing && event.target === event.currentTarget) onIntent({ type: 'dismiss' }) }}
->
+<div class="stage" class:editing={model.editing} bind:this={stage}>
   {#if model.editing}
     {#each model.zones as zone (zone.dock)}
       <div class="zone" class:rail={zone.dock === 'rail'} class:target={zone.target} style={box(zone.rect)}></div>
     {/each}
     {#if model.guide !== undefined}<div class="guide" style={box(model.guide)}></div>{/if}
+    <!-- The pointer passes through handles to the items under them; keys open their size and Hide. -->
     {#each model.items as item (item.id)}
       <button
         type="button"
         class="handle {item.owner}"
+        class:hovered={hovered === item.id}
         class:selected={model.selected === item.id}
         class:dragging={model.dragging === item.id}
         style={box(item.rect)}
         aria-label={item.label}
-        title={item.label}
-        onpointerdown={(event) => press(event, item.id, 'item')}
-        onclick={(event) => { if (event.detail === 0) onIntent({ type: 'tap', id: item.id }) }}
+        onclick={() => onIntent({ type: 'select', id: item.id })}
       ></button>
     {/each}
   {/if}
@@ -191,9 +259,9 @@
 
 <style>
   .stage { position: fixed; inset: 0; pointer-events: none; font: 400 0.875rem/1.35 var(--caelestis-font); color: var(--caelestis-text); }
-  .stage.editing { pointer-events: auto; touch-action: none; user-select: none; }
+  .stage.editing { touch-action: none; user-select: none; }
   .overflow, .handle, .zone, .guide, .pop { position: absolute; }
-  .overflow { pointer-events: auto; }
+  .overflow, .bar, .pop { pointer-events: auto; }
 
   .zone { border: 2px dashed rgb(255 255 255 / 0.45); border-radius: var(--caelestis-radius); pointer-events: none; }
   .zone.target { border-style: solid; border-color: white; background: rgb(255 255 255 / 0.12); }
@@ -202,13 +270,12 @@
   .zone.rail.target { border-color: var(--caelestis-primary); background: color-mix(in oklab, var(--caelestis-primary) 12%, transparent); }
   .guide { border: 2px dotted var(--caelestis-primary); pointer-events: none; }
 
-  .handle { padding: 0; border: 0; border-radius: var(--caelestis-radius); background: transparent; cursor: grab; touch-action: none; }
+  .handle { padding: 0; border: 0; border-radius: var(--caelestis-radius); background: transparent; pointer-events: none; }
   /* A corner marker tells Wplace's controls from Caelestis's. */
   .handle::before { content: ''; position: absolute; inset-block-start: -4px; inset-inline-start: -4px; inline-size: 8px; block-size: 8px; border: 2px solid var(--caelestis-pixel-ink); background: white; }
   .handle.caelestis::before { background: var(--caelestis-primary); }
-  @media (hover: hover) { .handle:hover { outline: 2px solid rgb(255 255 255 / 0.7); outline-offset: 2px; } }
+  @media (hover: hover) { .handle.hovered { outline: 2px solid rgb(255 255 255 / 0.7); outline-offset: 2px; } }
   .handle.selected, .handle:focus-visible { outline: 3px solid var(--caelestis-primary); outline-offset: 3px; }
-  .handle.dragging { cursor: grabbing; }
 
   .bar { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; translate: -50% -50%; display: flex; flex-direction: column; gap: 0.5rem; inline-size: min(22rem, calc(100% - 2rem)); padding: 0.75rem; box-shadow: var(--caelestis-popover-shadow); }
   h2 { margin: 0; font: 600 0.75rem/1 var(--caelestis-font); color: var(--caelestis-muted-text); }

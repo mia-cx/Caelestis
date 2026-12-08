@@ -205,7 +205,11 @@ let openDock: DockId | null = null
 let geometry: StageGeometry | null = null
 let host: EditLayoutHost | null = null
 let rulesStyle: HTMLStyleElement | null = null
-/** Body children made inert while editing, so Wplace and Caelestis take no pointer or focus. */
+/**
+ * What edit layout makes inert, so it takes no pointer or focus: the map, and every body child
+ * that holds no item. Items stay live, so a click does what it always does; the overlay keeps the
+ * rest of their containers from responding.
+ */
 let inerted: Element[] = []
 
 const current = (): StagedLayout => draft ?? saved
@@ -469,7 +473,8 @@ const railTarget = (
 
 // ---- Rules ------------------------------------------------------------------------------------
 
-const BASE_RULES = `html[${EDITING}] #map { filter: brightness(0.4) saturate(0.7) !important; }`
+const BASE_RULES = `html[${EDITING}] #map { filter: brightness(0.4) saturate(0.7) !important; }
+html[${EDITING}] body { user-select: none !important; -webkit-user-select: none !important; touch-action: none !important; -webkit-touch-callout: none !important; }`
 const MOVE = 'var(--caelestis-duration-fast, 250ms) cubic-bezier(0.22, 1, 0.36, 1)'
 
 /** What was last written, so items can drop their rule before the next geometry reads them. */
@@ -603,7 +608,7 @@ const inflate = (rect: LayoutRect, by: number): LayoutRect => ({
   h: rect.h + 2 * by,
 })
 
-/** The tapped item's toolbar opens toward the screen's centre, past its whole dock. */
+/** The selected item's toolbar opens toward the screen's centre, past its whole dock. */
 const toolbarFor = (
   layout: StagedLayout,
   placed: StageGeometry,
@@ -791,7 +796,11 @@ export const openEditLayout = (): void => {
   draft = saved
   selected = null
   openDock = null
-  inerted = [...document.body.children].filter((el) => el !== host && !el.hasAttribute('inert'))
+  const items = LAYOUT_ITEMS.flatMap((item) => element(item) ?? [])
+  const map = document.getElementById('map')
+  inerted = [...document.body.children, ...(map === null ? [] : [map])].filter(
+    (el) => el !== host && !el.hasAttribute('inert') && !items.some((item) => el.contains(item)),
+  )
   for (const el of inerted) el.setAttribute('inert', '')
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   document.documentElement.setAttribute(EDITING, '')
@@ -899,8 +908,9 @@ const handleIntent = (intent: EditLayoutIntent): void => {
       if (drag?.target != null) draft = moveItem(layout, drag.id, drag.to, drag.target, stage())
       drag = null
       break
-    case 'tap':
-      selected = selected === intent.id ? null : intent.id
+    case 'select':
+      // A long press can arrive twice, as itself and as the browser's context menu.
+      selected = intent.id
       openDock = null
       break
     case 'size': {

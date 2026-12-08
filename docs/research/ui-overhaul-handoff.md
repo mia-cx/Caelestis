@@ -18,7 +18,7 @@ The problem Mia named: "it's just unclear in terms of hierarchy. everything live
 Words are defined in [`CONTEXT.md`](../../CONTEXT.md): layout, active layout, stage, default layout, edit layout, dock, row, floating, overflow menu, control, widget, size, locked, hidden.
 
 **Edit layout**
-- Edit layout opens from a button in the Caelestis panel, not from a dedicated control on the map stage, at least by default. It covers every control and widget on screen, Wplace's own included. While it's open, the normal interface stops responding, the map dims, and the docks show.
+- Edit layout opens from a button in the Caelestis panel, not from a dedicated control on the map stage, at least by default. It covers every control and widget on screen, Wplace's own included. While it's open, the map dims and the docks show. Controls and widgets still respond to a click, so a painter can open Wplace's menus; the rest of the interface doesn't respond.
 - The default layout leaves Wplace exactly as Wplace draws it and only adds Caelestis items.
 - Each stage has eight docks (four corners and four edge centres) plus floating. Every dock can hold more than one row.
 - **Dock rules, from Mia's review of the prototype:**
@@ -29,7 +29,7 @@ Words are defined in [`CONTEXT.md`](../../CONTEXT.md): layout, active layout, st
   - An edge-centre dock slides aside to stay clear of the corners.
 - Each dock has one overflow menu. Its button is a pixelarticons caret pointing away from the dock: down at the top, up at the bottom, left on the right edge, right on the left edge.
 - Sizes are small, medium and large: Wplace's 32, 40 and 56px buttons. Widgets get only the sizes that fit their content.
-- In edit layout, a plain drag moves an item and the others make way, and a tap opens a toolbar beside the dock with S/M/L and Hide. Floating items keep their distance from the nearest corner and snap to the gap of Wplace's current UI: 8px in the pixel UI, 12px in the classic one.
+- In edit layout, a plain drag moves an item and the others make way, a click does what the item always does, and a right click or long press opens a toolbar beside the dock with S/M/L and Hide. Floating items keep their distance from the nearest corner and snap to the gap of Wplace's current UI: 8px in the pixel UI, 12px in the classic one.
 - Every Wplace control can move, resize and hide, except that Paint moves but never hides. The palette and the paint drawer aren't layout items; they open above Paint wherever it is.
 - The Caelestis button never hides. Every other on-map control is optional.
 - Each Caelestis control or widget declares its own default: a spot in a dock (added at the end of that row) or hidden. Saved layouts adopt new items by that default. A Wplace control that Caelestis doesn't know yet appears where Wplace puts it.

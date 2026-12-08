@@ -48,7 +48,7 @@ export interface EditLayoutModel {
   readonly dragging?: string
   /** Where a drop now would float the dragged item. */
   readonly guide?: LayoutRect
-  /** The tapped item's sizes and Hide, beside its dock. */
+  /** The selected item's sizes and Hide, beside its dock. */
   readonly toolbar?: {
     readonly id: string
     readonly label: string
@@ -82,8 +82,8 @@ export type EditLayoutIntent =
       readonly overTray: boolean
     }
   | { readonly type: 'drop' }
-  /** An item was pressed and let go without moving: open its toolbar. */
-  | { readonly type: 'tap'; readonly id: string }
+  /** An item was right-clicked, or its handle pressed from the keyboard: open its toolbar. */
+  | { readonly type: 'select'; readonly id: string }
   | { readonly type: 'size'; readonly id: string; readonly size: ItemSize }
   | { readonly type: 'hide'; readonly id: string }
   | { readonly type: 'overflow'; readonly dock: DockId }
