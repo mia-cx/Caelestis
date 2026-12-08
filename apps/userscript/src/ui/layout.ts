@@ -446,14 +446,17 @@ const arrangeMenu = (layout: StagedLayout, carried: HTMLElement | null): void =>
     if (item === undefined || own === null) continue
     listed.push(own === carried ? slotFor(id, extentAt(item, sizeIn(layout.profile, item))) : own)
   }
-  const kept = [...dock.children].filter((child) => child !== carried)
-  if (kept.length === listed.length && kept.every((child, i) => child === listed[i])) return
-  for (const child of kept) {
+  const kept = () => [...dock.children].filter((child) => child !== carried)
+  for (const child of kept()) {
     if (listed.some((each) => each === child)) continue
     if (child.id.startsWith(RAIL_SLOT_PREFIX)) child.remove()
     else document.body.append(child)
   }
-  dock.append(...listed)
+  // Moves only what is out of place, so a widget that stays keeps its focus and the menu stays open.
+  for (const [i, each] of listed.entries()) {
+    const at = kept()[i]
+    if (at !== each) dock.insertBefore(each, at ?? null)
+  }
 }
 
 /**
@@ -959,7 +962,12 @@ export const openEditLayout = (): void => {
   const items = LAYOUT_ITEMS.flatMap((item) => element(item) ?? [])
   const map = document.getElementById('map')
   inerted = [...document.body.children, ...(map === null ? [] : [map])].filter(
-    (el) => el !== host && !el.hasAttribute('inert') && !items.some((item) => el.contains(item)),
+    // The profile menu's dock may wait in the body now and move into the menu while editing.
+    (el) =>
+      el !== host &&
+      el !== menuDockElement &&
+      !el.hasAttribute('inert') &&
+      !items.some((item) => el.contains(item)),
   )
   for (const el of inerted) el.setAttribute('inert', '')
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
@@ -1025,13 +1033,23 @@ const carry = (intent: Extract<EditLayoutIntent, { type: 'drag' }>, layout: Stag
   const menu = intent.overTray ? null : menuTarget(layout, intent.id, at)
   const rail = intent.overTray || menu !== null ? null : railTarget(layout, intent.id, at)
   const corner = { x: at.x - offset.x, y: at.y - offset.y }
+  // Over the open menu, away from its dock, nothing is in reach: what it covers can't take a drop.
+  const cover = openMenu()
+  const covered =
+    cover !== null &&
+    at.x >= cover.x &&
+    at.x <= cover.x + cover.w &&
+    at.y >= cover.y &&
+    at.y <= cover.y + cover.h
   const [to, target]: [StageName, DropTarget | null] = intent.overTray
     ? [home, hideable ? { kind: 'hidden' } : null]
     : menu !== null
       ? ['profile', menu]
-      : rail !== null
-        ? ['panel', rail]
-        : ['map', dropTarget(layout.map, intent.id, stage(), at, corner)]
+      : covered
+        ? [home, null]
+        : rail !== null
+          ? ['panel', rail]
+          : ['map', dropTarget(layout.map, intent.id, stage(), at, corner)]
   drag = { id: intent.id, offset, at, to, target }
 }
 
