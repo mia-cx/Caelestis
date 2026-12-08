@@ -1,6 +1,7 @@
-import { WORLD_TILES } from '@caelestis/shared'
+import { canvasPixelToLatLng, latLngToCanvasPixel, TILE_SIZE, WORLD_TILES } from '@caelestis/shared'
 import type { TileQuad } from '../coordinates.js'
 import { log, warn } from '../debug.js'
+import { getMap, type MapLike } from '../map-handle.js'
 import { getState } from '../settings.js'
 import { currentQuads, isDrawingTiles } from '../tile-frame.js'
 import { LAYER_IDS } from './layer-stack.js'
@@ -14,9 +15,13 @@ import {
 /**
  * Tile borders: where each 1,000 × 1,000 Wplace tile ends, drawn over the art.
  *
- * Every tile is drawn at one scale, so one of Wplace's tile quads places the whole grid: its corner
+ * Every tile is drawn at one scale, so one tile's on-screen square places the whole grid: its corner
  * and its size. One quad over the screen then draws every edge in the fragment shader, including
  * the edges of tiles Wplace has nothing to draw for, and stops at the world's top and bottom.
+ *
+ * That square is one of Wplace's own tile draws while there are any, so the lines sit exactly on
+ * its art. Zoomed out past where Wplace stops drawing tiles, it comes from the map's camera
+ * instead, so the grid stays until its lines crowd together.
  *
  * Each edge is two tones side by side, a light one before it and a dark one after it, so it reads
  * over any colour. Each tone is whole device pixels wide, and MapLibre puts a settled tile on whole
@@ -25,11 +30,15 @@ import {
 
 /** Each tone's width in CSS pixels, rounded to whole device pixels and never thinner than one. */
 const TONE_WIDTH = 0.5
-/**
- * The opacity of each tone. Wplace stops drawing tiles while one is still about 500 CSS pixels
- * wide, so the grid never gets dense enough to need fading.
- */
+/** The opacity of each tone. */
 const TONE_ALPHA = 0.4
+/**
+ * CSS pixels between lines at which the grid is gone. It fades in over the next zoom level out
+ * from there, reaching full opacity at twice this spacing.
+ */
+const CROWDED_SPACING = 32
+/** How far a projected tile may lean before the grid, which is axis-aligned, refuses it. */
+const ROTATION_TOLERANCE = 1e-6
 
 const FRAGMENT_SOURCE = `#version 300 es
 precision highp float;
@@ -66,10 +75,42 @@ export interface TileGrid {
   readonly bottom: number
 }
 
-/** The grid that `tiles`, as Wplace drew them this frame, lie on; null when none is on screen. */
-export const tileGrid = (tiles: readonly TileQuad[], bufferHeight: number): TileGrid | null => {
-  const tile = tiles[0]
-  if (tile === undefined) return null
+/**
+ * The tile under the map's centre, placed on the drawing buffer by the map's own projection. Null
+ * while the map is rotated or pitched, which an axis-aligned grid cannot follow.
+ */
+export const cameraQuad = (
+  map: Pick<MapLike, 'getCenter' | 'project'> & {
+    getCanvas(): Pick<HTMLCanvasElement, 'width' | 'clientWidth'>
+  },
+): TileQuad | null => {
+  const canvas = map.getCanvas()
+  if (canvas.clientWidth <= 0) return null
+  // `project` answers in CSS pixels; the drawing buffer is in device pixels.
+  const scale = canvas.width / canvas.clientWidth
+  const centre = latLngToCanvasPixel(map.getCenter())
+  const tile = {
+    x: Math.floor(centre.x / TILE_SIZE),
+    y: Math.min(WORLD_TILES - 1, Math.max(0, Math.floor(centre.y / TILE_SIZE))),
+  }
+  const corner = (x: number, y: number): readonly [number, number] => {
+    const { lat, lng } = canvasPixelToLatLng({ x: x * TILE_SIZE, y: y * TILE_SIZE })
+    const point = map.project([lng, lat])
+    return [point.x * scale, point.y * scale]
+  }
+  const [x, y] = corner(tile.x, tile.y)
+  const [right, rightY] = corner(tile.x + 1, tile.y)
+  const [belowX, bottom] = corner(tile.x, tile.y + 1)
+  const width = right - x
+  const height = bottom - y
+  if (!(width > 0) || !(height > 0)) return null
+  const lean = Math.max(Math.abs(rightY - y), Math.abs(belowX - x)) / width
+  if (lean > ROTATION_TOLERANCE) return null
+  return { tile, x, y, width, height }
+}
+
+/** The grid that `tile`, one tile's square on the drawing buffer, lies on; null when it's off it. */
+export const tileGrid = (tile: TileQuad, bufferHeight: number): TileGrid | null => {
   const size = tile.width
   const wrap = (at: number): number => ((at % size) + size) % size
   const top = Math.max(0, tile.y - tile.tile.y * size)
@@ -97,9 +138,14 @@ const uniform = (gl: WebGL2RenderingContext, name: string): WebGLUniformLocation
 const draw = (gl: WebGL2RenderingContext): void => {
   if (program === null || quad === null) return
   const width = gl.drawingBufferWidth
-  const grid = isDrawingTiles() ? tileGrid(currentQuads(), gl.drawingBufferHeight) : null
+  const drawn = isDrawingTiles() ? currentQuads()[0] : undefined
+  const map = getMap()
+  const tile = drawn ?? (map === null ? null : cameraQuad(map))
+  const grid = tile === null ? null : tileGrid(tile, gl.drawingBufferHeight)
   if (grid === null) return
   const deviceScale = Math.max(1, window.devicePixelRatio || 1)
+  const fade = Math.min(1, Math.log2(grid.size / deviceScale / CROWDED_SPACING))
+  if (!(fade > 0)) return
   gl.useProgram(program)
   gl.bindVertexArray(quad.vao)
   gl.bindBuffer(gl.ARRAY_BUFFER, quad.buffer)
@@ -109,7 +155,7 @@ const draw = (gl: WebGL2RenderingContext): void => {
   gl.uniform2f(uniform(gl, 'u_origin'), grid.originX, grid.originY)
   gl.uniform1f(uniform(gl, 'u_size'), grid.size)
   gl.uniform1f(uniform(gl, 'u_tone'), Math.max(1, Math.round(TONE_WIDTH * deviceScale)))
-  gl.uniform1f(uniform(gl, 'u_alpha'), TONE_ALPHA)
+  gl.uniform1f(uniform(gl, 'u_alpha'), TONE_ALPHA * fade)
   // The texture coordinates are the device pixels themselves, so the shader works in those.
   writeQuad(
     { left: 0, top: grid.top, right: width, bottom: grid.bottom },
