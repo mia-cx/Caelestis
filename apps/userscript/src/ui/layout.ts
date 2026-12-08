@@ -61,6 +61,7 @@ import {
   layoutItem,
   type StageName,
 } from './layout-items.js'
+import { LEVEL_CALCULATOR_ID } from './level-calculator.js'
 import { EDGE, EDITOR_LAYER, PANEL_CONTROL_LAYER } from './metrics.js'
 import { showAmbientToast } from './notification-host.js'
 import { positionRail, railContainer } from './rail.js'
@@ -973,12 +974,14 @@ const BLOCKED_EVENTS = [
 
 /**
  * Our own elements whose changes move items: the rail following Wplace's, the countdown following
- * Paint, and the panel the rail's items sit on.
+ * Paint, the level calculator showing once Wplace reports the account, and the panel the rail's
+ * items sit on.
  */
 const OUR_ITEMS = new Set([
   'caelestis-rail',
   'caelestis-rail-button',
   'caelestis-charge-forecast',
+  LEVEL_CALCULATOR_ID,
   PANEL_ID,
 ])
 

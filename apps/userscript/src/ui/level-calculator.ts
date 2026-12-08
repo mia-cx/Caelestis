@@ -1,0 +1,164 @@
+import { storedValue, storeValue } from '../stored-values.js'
+import { onChargesChange } from '../wplace-charges.js'
+import { levelEstimate, onLevelChange } from '../wplace-level.js'
+import { applyWplaceTheme } from './theme.js'
+
+/**
+ * The level calculator widget: the painter's level, a goal level they pick, and the pixels and
+ * time until it at their charge rate. Edit layout places it; it has no spot of its own, so the
+ * layout hides it until a painter shows it.
+ *
+ * Its width is fixed, so a changing estimate never moves the items laid out around it.
+ */
+export const LEVEL_CALCULATOR_ID = 'caelestis-level-calculator'
+/** The goal level, carried between builds like other settings. */
+const TARGET_KEY = 'caelestis.level-target'
+const TICK_MS = 1_000
+const MINUTE_MS = 60_000
+const HOUR_MINUTES = 60
+const DAY_MINUTES = 24 * HOUR_MINUTES
+const MAX_LEVEL = 99_999
+
+const STYLE = `
+#${LEVEL_CALCULATOR_ID} {
+  position: fixed; z-index: 30; box-sizing: border-box; width: 13rem; min-height: 3.375rem;
+  display: grid; align-content: center; gap: 0.125rem; padding: 0.375rem 0.625rem;
+  border-radius: var(--caelestis-radius); background: var(--caelestis-surface);
+  color: var(--caelestis-text); box-shadow: var(--caelestis-popover-shadow);
+  font: 600 0.75rem/1.25rem var(--caelestis-font); font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#${LEVEL_CALCULATOR_ID} [data-row] { display: flex; align-items: center; gap: 0.5rem; }
+#${LEVEL_CALCULATOR_ID} label { margin-inline-start: auto; display: flex; align-items: center; gap: 0.375rem; color: var(--caelestis-muted-text); }
+#${LEVEL_CALCULATOR_ID} input {
+  box-sizing: border-box; width: 4.25rem; height: 1.25rem; padding: 0 0.25rem; margin: 0;
+  border: var(--caelestis-border-width) solid var(--caelestis-border); border-radius: 0.25rem;
+  background: var(--caelestis-raised-surface); color: var(--caelestis-text); font: inherit;
+  text-align: end; appearance: textfield; -moz-appearance: textfield;
+}
+#${LEVEL_CALCULATOR_ID} input::-webkit-inner-spin-button,
+#${LEVEL_CALCULATOR_ID} input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+#${LEVEL_CALCULATOR_ID} input:focus-visible { outline: 2px solid var(--caelestis-focus); outline-offset: 1px; }
+#${LEVEL_CALCULATOR_ID} [data-estimate] { color: var(--caelestis-muted-text); font-weight: 500; }
+#${LEVEL_CALCULATOR_ID}[hidden], #${LEVEL_CALCULATOR_ID} [hidden] { display: none !important; }
+`
+
+/** `ms` rounded up to the minute: "12 min", "3 h 12 min", "2 d 4 h". Zero is "ready now". */
+export const formatDuration = (ms: number): string => {
+  if (ms <= 0) return 'ready now'
+  const minutes = Math.ceil(ms / MINUTE_MS)
+  if (minutes < HOUR_MINUTES) return `${minutes} min`
+  const hours = Math.floor(minutes / HOUR_MINUTES)
+  if (minutes < DAY_MINUTES) return `${hours} h ${minutes % HOUR_MINUTES} min`
+  return `${Math.floor(minutes / DAY_MINUTES)} d ${hours % 24} h`
+}
+
+const pixelCount = (count: number): string =>
+  `${count.toLocaleString()} ${count === 1 ? 'pixel' : 'pixels'}`
+
+const readTarget = (): number | null => {
+  try {
+    const value = Number(storedValue(TARGET_KEY))
+    return Number.isSafeInteger(value) && value > 0 ? value : null
+  } catch {
+    return null
+  }
+}
+
+let target: number | null = null
+
+interface Parts {
+  readonly root: HTMLElement
+  readonly level: HTMLElement
+  readonly goal: HTMLLabelElement
+  readonly input: HTMLInputElement
+  readonly estimate: HTMLElement
+}
+
+let parts: Parts | null = null
+
+const setText = (el: HTMLElement, text: string): void => {
+  if (el.textContent !== text) el.textContent = text
+}
+
+/** Refresh from the latest reading; hidden until Wplace has answered whether anyone is signed in. */
+export const renderLevelCalculator = (): void => {
+  if (parts === null) return
+  const { root, level, goal, input, estimate } = parts
+  const result = levelEstimate(target)
+  root.hidden = result === null
+  if (result === null) return
+  goal.hidden = result === 'signed-out'
+  estimate.hidden = result === 'signed-out'
+  if (result === 'signed-out') {
+    setText(level, 'Sign in to see your level')
+    return
+  }
+  setText(level, `Level ${Math.floor(result.level)}`)
+  input.min = String(Math.floor(result.level) + 1)
+  // Never rewrite what the painter is typing.
+  if (document.activeElement !== input) input.value = String(result.target)
+  const time = result.inMs === null ? '' : ` · ${formatDuration(result.inMs)}`
+  setText(estimate, `${pixelCount(result.pixelsLeft)}${time}`)
+}
+
+const mountParts = (): Parts => {
+  const style = document.createElement('style')
+  style.textContent = STYLE
+  document.head.append(style)
+
+  const root = document.createElement('div')
+  root.id = LEVEL_CALCULATOR_ID
+  root.setAttribute('role', 'group')
+  root.setAttribute('aria-label', 'Level calculator')
+  applyWplaceTheme(root)
+  const top = document.createElement('div')
+  top.dataset.row = ''
+  const level = document.createElement('span')
+  const goal = document.createElement('label')
+  goal.append('Goal')
+  const input = document.createElement('input')
+  input.type = 'number'
+  input.inputMode = 'numeric'
+  input.step = '1'
+  input.max = String(MAX_LEVEL)
+  goal.append(input)
+  top.append(level, goal)
+  const estimate = document.createElement('div')
+  estimate.dataset.estimate = ''
+  root.append(top, estimate)
+  root.hidden = true
+
+  input.addEventListener('input', () => {
+    const value = input.valueAsNumber
+    if (!Number.isSafeInteger(value) || value < 1 || value > MAX_LEVEL) return
+    target = value
+    try {
+      storeValue(TARGET_KEY, String(value))
+    } catch {
+      // Kept for this session; the next load starts from the next level.
+    }
+    renderLevelCalculator()
+  })
+  // A goal already reached reads back as the next level once the field lets go.
+  input.addEventListener('blur', renderLevelCalculator)
+  document.body.append(root)
+  return { root, level, goal, input, estimate }
+}
+
+/** Subscribe now; build the widget once there is a body, as the charge countdown does. */
+export const installLevelCalculator = (): void => {
+  const mount = (): void => {
+    target = readTarget()
+    parts = mountParts()
+    onLevelChange(renderLevelCalculator)
+    onChargesChange(renderLevelCalculator)
+    setInterval(renderLevelCalculator, TICK_MS)
+    renderLevelCalculator()
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mount, { once: true })
+  } else {
+    mount()
+  }
+}

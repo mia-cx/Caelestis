@@ -34,6 +34,7 @@ import { installTerritoryRefusals } from './territory-refusals.js'
 import { installTilePixelCapture } from './tile-capture-scope.js'
 import { installChargeForecast } from './ui/charge-forecast.js'
 import { installLayout } from './ui/layout.js'
+import { installLevelCalculator } from './ui/level-calculator.js'
 import { installOverlayControls, showAllianceOverlayControls } from './ui/overlay-menu.js'
 import { installPanel } from './ui/panel.js'
 import { openInviteFromLocation } from './ui/settings-controller.js'
@@ -43,6 +44,7 @@ import { loadAccount, observeAccountReads } from './wplace-account.js'
 import { installChargeSpending } from './wplace-charges.js'
 import { installWplaceCursors } from './wplace-cursors.js'
 import { installWplaceFont } from './wplace-font.js'
+import { installLevelTracking } from './wplace-level.js'
 import { installWplaceMessages } from './wplace-modules.js'
 import { watchPaintSelection } from './wplace-paint.js'
 import { installWplacePatches } from './wplace-patches.js'
@@ -123,6 +125,8 @@ export const installFeatures = (): void => {
   step('wplace account', () => void loadAccount())
   step('charge spending', installChargeSpending)
   step('charge forecast', installChargeForecast)
+  step('level tracking', installLevelTracking)
+  step('level calculator', installLevelCalculator)
   step('paint watcher', watchPaintSelection)
   step('draft pixels', installDraftPixels)
   step('paint palette progress', installPaintPaletteProgress)

@@ -14,7 +14,8 @@ describe('a layout saved before the target and overflow marker toggles', () => {
     expect(loaded.panel.docks.rail).toEqual([
       ['c-colour', 'c-markers', 'c-target', 'c-overflow', 'c-painters', 'c-claims'],
     ])
-    expect(loaded.map.hidden).toEqual(['w-welcome'])
+    // Widgets added since start hidden beside what the painter hid.
+    expect(loaded.map.hidden).toEqual(['c-level', 'w-welcome'])
   })
 
   it('adds them at the end of a rail the painter rearranged, and keeps the rest where it was', () => {
