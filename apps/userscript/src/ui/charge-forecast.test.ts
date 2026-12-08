@@ -96,6 +96,34 @@ describe('charge forecast chip', () => {
     observer.disconnect()
   })
 
+  it('saves the moment charges are full as a calendar event, and offers nothing once full', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(Date.UTC(2026, 11, 8, 12, 0, 0))
+    const saved: Array<{ href: string; download: string }> = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push({ href: this.href, download: this.download })
+    })
+    // 61:40 to full, which rounds up to 13:02 so the alert never comes early.
+    observeCharges({ count: 57.5, max: 60, cooldownMs: 1_480_000 }, Date.now())
+    renderChargeForecast()
+
+    chip().click()
+    expect(saved).toHaveLength(1)
+    expect(saved[0]?.download).toBe('wplace-charges-full.ics')
+    const [type, body] = saved[0]?.href.split(',') ?? []
+    expect(type).toBe('data:text/calendar;charset=utf-8')
+    const ics = decodeURIComponent(body ?? '')
+    expect(ics).toContain('\r\nDTSTART:20261208T130200Z\r\n')
+    expect(ics).toContain('\r\nSUMMARY:Wplace charges full\r\n')
+
+    vi.setSystemTime(Date.UTC(2026, 11, 8, 13, 5, 0))
+    renderChargeForecast()
+    expect(chip().textContent).toBe('Charges full')
+    expect(chip().hasAttribute('disabled')).toBe(true)
+  })
+
   it('sits centred above the Paint button and hides when there is none', () => {
     window.innerHeight = 800
     mountPaintDock({ left: 300, top: 740, width: 120, height: 48 })
