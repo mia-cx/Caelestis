@@ -212,7 +212,8 @@ export const stageOfItem = <S extends string>(layout: Layout<S>, id: string): S 
 export const moveItem = <S extends string>(
   layout: Layout<S>,
   id: string,
-  to: S,
+  // The layout names the stages; `to` only picks one, so it never narrows them.
+  to: NoInfer<S>,
   target: DropTarget,
   stage: Stage,
 ): Layout<S> => {
