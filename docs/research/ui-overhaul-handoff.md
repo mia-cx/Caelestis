@@ -34,7 +34,7 @@ Words are defined in [`CONTEXT.md`](../../CONTEXT.md): layout, active layout, st
 - The Caelestis button never hides. Every other on-map control is optional.
 - Each Caelestis control or widget declares its own default: a spot in a dock (added at the end of that row) or hidden. Saved layouts adopt new items by that default. A Wplace control that Caelestis doesn't know yet appears where Wplace puts it.
 - Layouts:
-  - Unlimited layouts, one active, switched from the Caelestis menu. The active layout is per device and never syncs.
+  - Unlimited layouts, one active. Edit layout's centre dialog, beside the hidden tray, picks the layout being edited, which also makes it active, and creates, renames, duplicates and deletes layouts (never the last one). The Edit layout button only opens edit layout. Cancel undoes the whole session, layouts included. The active layout is per device and never syncs.
   - The format is versioned and stores only what differs from the default layout. Items that no longer exist are skipped on load.
   - The extension syncs through `storage.sync`: one key per layout plus an index, up to 50 synced layouts. Any beyond that stay local, marked "Not synced". Layouts are saved when edit layout closes, not on every drag.
   - Both builds export a `.caelestis-layout.json` file. Import always adds a new layout and never overwrites one.

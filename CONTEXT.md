@@ -51,7 +51,7 @@ One saved arrangement of every control and widget on screen: where each sits, it
 _Avoid_: Workspace, preset, theme
 
 **Active layout**:
-The one layout on screen, picked from the Caelestis menu.
+The one layout on screen, picked in edit layout.
 
 **Stage**:
 A screen or panel that has its own docks: the map, Wplace's profile panel, or an alliance editor. A layout covers every stage.
