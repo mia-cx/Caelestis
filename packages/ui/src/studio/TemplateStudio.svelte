@@ -722,6 +722,10 @@
   .narrow .main .group { order: 5; }
   .narrow .main .actions > :global(button:first-child) { order: 6; margin-inline-start: auto; }
   .narrow .main .status { order: 7; flex-basis: 100%; }
+  /* Wherever their button wraps to, the tools' popovers open under the whole bar, from the
+     viewport's inset rather than the button, so they stay on screen. */
+  .narrow .tools .popup-anchor { position: static; }
+  .narrow .tools .popover { inset-inline-start: calc(var(--studio-inset) - var(--map-barStart)); }
   /* Below the bar, which wraps across the whole width here, and still clear of the bottom. */
   .narrow .float { --float-top: clamp(var(--studio-top), var(--float-y), calc(100dvh - var(--studio-bottom) - var(--title-bar))); }
   .break { display: none; }
