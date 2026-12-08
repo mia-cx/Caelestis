@@ -1,15 +1,57 @@
+// @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { wplaceTraffic } from '../test/wplace-traffic.js'
+import type { RequestRoute } from './page-requests.js'
+import { observePaintRequests } from './paint-requests.js'
+import { observeAccountReads } from './wplace-account.js'
 import {
   chargeForecast,
   forgetCharges,
   formatCountdown,
+  installChargeSpending,
   observeCharges,
   onChargesChange,
   resetCharges,
   spendCharges,
 } from './wplace-charges.js'
 
-afterEach(resetCharges)
+const routes = vi.hoisted((): RequestRoute[] => [])
+vi.mock('./page-requests.js', () => ({
+  observePageRequests: (route: RequestRoute) => {
+    routes.push(route)
+    return () => {}
+  },
+}))
+
+// Installed once: listeners outlive each test's reset.
+observeAccountReads()
+observePaintRequests()
+installChargeSpending()
+
+afterEach(() => {
+  resetCharges()
+  vi.useRealTimers()
+})
+
+describe('charges and /me reads in any order', () => {
+  const charges = (count: number) => ({ count, max: 60, cooldownMs: 30_000 })
+
+  it('spends a paint once when it was sent in the same millisecond /me arrived with it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(0)
+    const page = wplaceTraffic(routes)
+    await page.readMe({ charges: charges(10) })
+    // The clock doesn't move: the paint goes out, then /me arrives with its charges already spent.
+    const reply = page.paint(4)
+    await page.readMe({ charges: charges(6) })
+    await reply()
+    expect(chargeForecast()?.count).toBe(6)
+
+    // A paint sent after that read spends from it.
+    await page.paint(4)()
+    expect(chargeForecast()?.count).toBe(2)
+  })
+})
 
 describe('charge forecast', () => {
   it('projects regeneration from one reading', () => {
@@ -33,20 +75,20 @@ describe('charge forecast', () => {
   it('spends accepted paints against the projected count', () => {
     const changed = vi.fn()
     onChargesChange(changed)
-    observeCharges({ count: 10, max: 60, cooldownMs: 30_000 }, 0)
-    spendCharges(4, 30_000)
+    observeCharges({ count: 10, max: 60, cooldownMs: 30_000 }, 0, 1)
+    spendCharges(4, 2, 30_000)
 
     expect(chargeForecast(30_000)?.count).toBe(7)
     expect(changed).toHaveBeenCalledTimes(2)
   })
 
-  it('does not spend a paint that a newer reading already includes', () => {
-    observeCharges({ count: 10, max: 60, cooldownMs: 30_000 }, 5_000)
-    // Stamped in whole seconds just before the reading: still the painter's, so it counts.
-    spendCharges(1, 4_000)
+  it('does not spend a paint sent before the reading arrived', () => {
+    observeCharges({ count: 10, max: 60, cooldownMs: 30_000 }, 5_000, 10)
+    // Sent after the reading arrived: the reading can't include it.
+    spendCharges(1, 11, 5_000)
     expect(chargeForecast(5_000)?.count).toBe(9)
-    // Well before the reading: the reading was taken after the paint and already reflects it.
-    spendCharges(1, 3_000)
+    // Sent before: the reading may already reflect it.
+    spendCharges(1, 9, 5_000)
     expect(chargeForecast(5_000)?.count).toBe(9)
   })
 
@@ -66,7 +108,7 @@ describe('charge forecast', () => {
     expect(observeCharges({ count: 'ten', max: 60, cooldownMs: 30_000 })).toBe(false)
     expect(observeCharges({ count: 1, max: 0, cooldownMs: 30_000 })).toBe(false)
     expect(chargeForecast()).toBeNull()
-    spendCharges(1)
+    spendCharges(1, 1)
     expect(chargeForecast()).toBeNull()
   })
 

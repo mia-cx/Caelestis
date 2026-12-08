@@ -1,6 +1,7 @@
 import { isRecord } from '@caelestis/shared'
 import { notifyListeners } from './listeners.js'
 import { onAcceptedPaint } from './paint-requests.js'
+import { nextPixelObservation } from './pixel-observation.js'
 
 /**
  * The signed-in painter's pixel charges, and when they will be full.
@@ -17,6 +18,8 @@ export interface ChargeSnapshot {
   readonly cooldownMs: number
   /** When `count` was true, in `Date.now()` milliseconds. */
   readonly at: number
+  /** Where the reading's arrival falls in the page's event order (`nextPixelObservation`). */
+  readonly arrived: number
 }
 
 export interface ChargeForecast {
@@ -39,8 +42,15 @@ const notify = (): void => notifyListeners(listeners, 'charge listener failed')
 const projectedCount = (state: ChargeSnapshot, now: number): number =>
   Math.min(state.max, state.count + Math.max(0, now - state.at) / state.cooldownMs)
 
-/** Record the `charges` object from a `/me` body. Returns whether it was usable. */
-export const observeCharges = (value: unknown, at = Date.now()): boolean => {
+/**
+ * Record the `charges` object from a `/me` body whose response arrived at event `arrived`.
+ * Returns whether it was usable.
+ */
+export const observeCharges = (
+  value: unknown,
+  at = Date.now(),
+  arrived = nextPixelObservation(),
+): boolean => {
   if (!isRecord(value)) return false
   const { count, max, cooldownMs } = value
   if (
@@ -55,7 +65,7 @@ export const observeCharges = (value: unknown, at = Date.now()): boolean => {
     cooldownMs <= 0
   )
     return false
-  snapshot = { count: Math.min(count, max), max, cooldownMs, at }
+  snapshot = { count: Math.min(count, max), max, cooldownMs, at, arrived }
   notify()
   return true
 }
@@ -67,17 +77,14 @@ export const forgetCharges = (): void => {
   notify()
 }
 
-/** Accepted paints are stamped in whole seconds, so a paint can look up to this much older than it is. */
-const PAINT_STAMP_GRANULARITY_MS = 1_000
-
 /**
- * Spend charges on an accepted paint, projecting first so regeneration since the reading counts.
- * A reading newer than the paint already includes it, so such a paint is not subtracted twice; the
- * clock never rewinds either way.
+ * Spend charges on an accepted paint Wplace sent at event `sent`, projecting first so regeneration
+ * since the reading counts. A reading that arrived after the paint went out may already include
+ * it, so it isn't spent twice; the next reading settles it either way. The clock never rewinds.
  */
-export const spendCharges = (painted: number, at = Date.now()): void => {
+export const spendCharges = (painted: number, sent: number, at = Date.now()): void => {
   if (snapshot === null || !(painted > 0)) return
-  if (at + PAINT_STAMP_GRANULARITY_MS < snapshot.at) return
+  if (sent < snapshot.arrived) return
   const spentAt = Math.max(at, snapshot.at)
   snapshot = {
     ...snapshot,
@@ -89,8 +96,7 @@ export const spendCharges = (painted: number, at = Date.now()): void => {
 
 /** Spend charges on every paint Wplace accepts. */
 export const installChargeSpending = (): void => {
-  // Accepted paints stamp Unix seconds; the charge clock runs on `Date.now()` milliseconds.
-  onAcceptedPaint((paint) => spendCharges(paint.painted, paint.observedAt * 1_000))
+  onAcceptedPaint((paint) => spendCharges(paint.painted, paint.sent))
 }
 
 /** Null until Wplace has reported charges. */

@@ -121,7 +121,7 @@ const applyMe = (body: unknown, arrived: number): void => {
     observeSignedOut()
     return
   }
-  if (!observeCharges(body.charges)) forgetCharges()
+  if (!observeCharges(body.charges, Date.now(), arrived)) forgetCharges()
   const { id, name } = body
   const userId = Number.isSafeInteger(id) && Number(id) >= 0 ? Number(id) : null
   observePixelsPainted(body.pixelsPainted, arrived, userId)

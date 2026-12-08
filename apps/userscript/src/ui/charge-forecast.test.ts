@@ -61,17 +61,18 @@ describe('charge forecast chip', () => {
     expect(chip().textContent).toBe('Charges full')
   })
 
-  it('spends accepted paints on the millisecond charge clock', () => {
+  it('spends accepted paints from the count regenerated since the reading', () => {
     vi.useFakeTimers()
     vi.setSystemTime(0)
     installChargeSpending()
     installChargeForecast()
-    observeCharges({ count: 10, max: 60, cooldownMs: 30_000 }, 0)
+    // The reading arrives first in the page's event order, then the paint goes out.
+    observeCharges({ count: 10, max: 60, cooldownMs: 30_000 }, 0, 1)
 
     vi.setSystemTime(30_000)
     const listener = acceptedPaintListeners.at(-1)
     expect(listener).toBeDefined()
-    listener?.({ painted: 4, observedAt: 30 } as AcceptedPaint)
+    listener?.({ painted: 4, observedAt: 30, sent: 2 } as AcceptedPaint)
 
     expect(chargeForecast(30_000)?.count).toBe(7)
     expect(chip().textContent).toBe('Full in 26:30')
