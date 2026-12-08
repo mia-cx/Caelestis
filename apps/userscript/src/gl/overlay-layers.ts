@@ -7,6 +7,7 @@ import { installOverlayDiagnostics, outlineLayer, overlayLayer } from './layer.j
 import { installLayerStack } from './layer-stack.js'
 import { installMarkerLayer, markerLayer } from './markers.js'
 import { presenceLayer } from './presence-layer.js'
+import { tileBordersLayer } from './tile-borders.js'
 
 /** Keep our GL layers on whichever map Wplace shows, and repaint whenever what they draw changes. */
 export const installOverlayLayers = (): void => {
@@ -16,6 +17,7 @@ export const installOverlayLayers = (): void => {
     outline: outlineLayer,
     overlay: overlayLayer,
     markers: markerLayer,
+    tileBorders: tileBordersLayer,
     presence: presenceLayer,
   })
   // A completed scan changes marker buffers and progress only. Progress has its own DOM listeners;

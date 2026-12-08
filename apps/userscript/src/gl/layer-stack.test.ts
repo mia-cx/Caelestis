@@ -48,6 +48,7 @@ describe('the layer stack', () => {
       ...TERRITORY,
       LAYER_IDS.overlay,
       LAYER_IDS.markers,
+      LAYER_IDS.tileBorders,
       LAYER_IDS.presence,
       'pixel-hover',
     ])
@@ -71,6 +72,7 @@ describe('the layer stack', () => {
       LAYER_IDS.overlay,
       draft,
       LAYER_IDS.markers,
+      LAYER_IDS.tileBorders,
       LAYER_IDS.presence,
       'pixel-hover',
     ])

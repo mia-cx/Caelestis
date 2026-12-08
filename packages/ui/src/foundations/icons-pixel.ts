@@ -39,6 +39,7 @@ import gitBranch from '@iconify-icons/pixelarticons/git-branch'
 import github from '@iconify-icons/pixelarticons/github'
 import gps from '@iconify-icons/pixelarticons/gps'
 import grid from '@iconify-icons/pixelarticons/grid'
+import grid3x3 from '@iconify-icons/pixelarticons/grid-3x3'
 import hand from '@iconify-icons/pixelarticons/hand'
 import image from '@iconify-icons/pixelarticons/image'
 import infoBox from '@iconify-icons/pixelarticons/info-box'
@@ -159,6 +160,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   tag: label,
   targetMarkers: bullseye,
   taskAlt: checkboxOn,
+  tileBorders: grid3x3,
   trash,
   treeView: gitBranch,
   tune: sliders,

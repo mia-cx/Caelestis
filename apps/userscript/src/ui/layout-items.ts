@@ -153,6 +153,7 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   toggle('c-overflow', 'Overflow markers', 'overflow'),
   toggle('c-painters', 'Other painters', 'painters'),
   toggle('c-claims', 'Claims', 'claims'),
+  toggle('c-tile-borders', 'Tile borders', 'tileBorders'),
 ]
 
 export const layoutItem = new Map(LAYOUT_ITEMS.map((item) => [item.id, item]))
@@ -185,7 +186,9 @@ const MAP_DOCKS = {
   b: [['w-paint', 'w-welcome'], ['c-countdown']],
 }
 
-const RAIL = [['c-colour', 'c-markers', 'c-target', 'c-overflow', 'c-painters', 'c-claims']]
+const RAIL = [
+  ['c-colour', 'c-markers', 'c-target', 'c-overflow', 'c-painters', 'c-claims', 'c-tile-borders'],
+]
 
 /**
  * Wplace as Wplace draws it, with the Caelestis button under its rail and the countdown above

@@ -62,6 +62,7 @@ const TARGET_MODE_ID = 'caelestis-target-mode'
 const OVERFLOW_MODE_ID = 'caelestis-overflow-mode'
 const PRESENCE_MODE_ID = 'caelestis-presence-mode'
 const CLAIM_TOOL_ID = 'caelestis-claim-tool-mode'
+const TILE_BORDERS_ID = 'caelestis-tile-borders-mode'
 const RAIL_ID = 'caelestis-rail'
 const ALLIANCE_BUTTON_ID = 'caelestis-alliance-rail-button'
 const ALLIANCE_COLOUR_MODE_ID = 'caelestis-alliance-colour-mode'
@@ -172,6 +173,11 @@ const presenceModel = (): RailControlModel => {
   }
 }
 
+const tileBordersModel = (): RailControlModel => {
+  const on = getState().showTileBorders
+  return { icon: 'tileBorders', label: `${on ? 'Hide' : 'Show'} tile borders`, pressed: on }
+}
+
 const claimModel = (): RailControlModel => {
   const active = isClaimModeActive()
   const capturing = isCaptureModeActive()
@@ -202,6 +208,7 @@ const syncTargetMode = (): void => syncModel(TARGET_MODE_ID, targetModel())
 const syncOverflowMode = (): void => syncModel(OVERFLOW_MODE_ID, overflowModel())
 const syncPresenceMode = (): void => syncModel(PRESENCE_MODE_ID, presenceModel())
 const syncClaimTool = (): void => syncModel(CLAIM_TOOL_ID, claimModel())
+const syncTileBorders = (): void => syncModel(TILE_BORDERS_ID, tileBordersModel())
 
 /** Show the panel buttons' open state and the panel shortcut's current key. */
 export const syncPanelButtons = (): void => {
@@ -285,11 +292,20 @@ const TOGGLES = {
       syncClaimTool()
     },
   },
+  tileBorders: {
+    id: TILE_BORDERS_ID,
+    model: tileBordersModel,
+    activate: () => {
+      setState({ showTileBorders: !getState().showTileBorders })
+      syncTileBorders()
+    },
+  },
 } as const
 
 /**
  * One of the toggles that start on the panel's rail: colour mode, mismatch, target and overflow
- * markers, other painters and claims. Always the same element, wherever the layout puts it, so it keeps its state.
+ * markers, other painters, claims and tile borders. Always the same element, wherever the layout
+ * puts it, so it keeps its state.
  */
 export const panelToggleId = (name: keyof typeof TOGGLES): string => TOGGLES[name].id
 
@@ -461,6 +477,7 @@ export const installRail = (owner: RailPanel): void => {
   syncOverflowMode()
   syncPresenceMode()
   syncClaimTool()
+  syncTileBorders()
   onClaimEditorChange(syncClaimTool)
   onPresenceChange(syncClaimTool)
   onStateChange(syncMismatchMode)
@@ -468,6 +485,7 @@ export const installRail = (owner: RailPanel): void => {
   onStateChange(syncOverflowMode)
   onStateChange(syncPresenceMode)
   onStateChange(syncClaimTool)
+  onStateChange(syncTileBorders)
   onStateChange(syncColourMode)
   onStateChange(() => syncAllianceModes())
   // Opening wplace's paint drawer changes what the colour switches say without changing any state.
