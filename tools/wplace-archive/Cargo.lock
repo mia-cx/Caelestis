@@ -1782,6 +1782,7 @@ dependencies = [
 name = "wpa-classify"
 version = "0.0.0"
 dependencies = [
+ "httpdate",
  "wpa-contracts",
 ]
 

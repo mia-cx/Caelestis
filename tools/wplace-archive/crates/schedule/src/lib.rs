@@ -1,7 +1,15 @@
 //! **wpa-schedule** — adaptive per-tile polling cadence.
 //!
-//! Learns each tile's change rate from its poll outcomes, blends it with an
-//! [`ActivityModel`] prior, and hands out the tiles most worth polling now.
+//! Learns each tile's change rate from its poll outcomes, falls back to an
+//! [`ActivityModel`] prior for tiles it knows nothing about, and hands out the tiles most
+//! worth polling now.
+//!
+//! A tile's rate comes from the gaps between its changes. The server's `Last-Modified` dates
+//! a change exactly; without it, the poll that saw the change stands in. A first sighting
+//! already says how long the tile has gone unchanged, so a tile that changed ten minutes ago
+//! is checked again in about ten minutes; without `Last-Modified` it starts at the fastest
+//! cadence instead. Each unchanged answer caps the rate at one change per quiet stretch so
+//! far, so a tile that has gone quiet is polled half as often with every quiet poll.
 //! Tiles are kept ordered by due time in two queues, known-active tiles and the
 //! frontier, so a call costs about its budget, not the size of the working set, and a
 //! wave of due frontier probes cannot bury a due active tile. Implements [`Scheduler`].
@@ -43,12 +51,8 @@ pub struct SchedulerConfig {
     pub epoch_unix: u64,
 }
 
-/// Smoothing factor for the per-poll change EWMA.
+/// Smoothing factor for a tile's change rate as new change gaps arrive.
 const EWMA_ALPHA: f64 = 0.3;
-/// Caps the change probability so the Poisson inversion stays finite.
-const MAX_CHANGE_PROBABILITY: f64 = 0.99;
-/// How many polls of its own history a tile needs before it outweighs the model.
-const MODEL_PRIOR_POLLS: f64 = 2.0;
 /// How many earliest-due tiles per pick compete in one ranking.
 const RANKING_WINDOW: usize = 4;
 /// Absorbs float rounding in carried shares, so ten picks at `0.1` make a whole one.
@@ -79,12 +83,11 @@ struct TileState {
     next_due: Instant,
     /// The cadence last set for this tile; errors back off from it.
     interval: Duration,
-    /// EWMA of "this poll saw a change", i.e. the per-poll change probability.
-    ewma_change: f64,
-    /// Changes per second implied by `ewma_change` over the last poll gap.
+    /// Wall-clock Unix milliseconds of the tile's last known change: the server's
+    /// `Last-Modified`, or when a poll first saw the change or first saw the tile.
+    last_change: Option<u64>,
+    /// Changes per second learned from this tile's own history; `0` until it has any.
     own_rate: f64,
-    /// Polls that contributed to `ewma_change`.
-    samples: u32,
     last_outcome: Option<Seen>,
     /// Handed out by `next_due` and not yet reported to `record`.
     leased: bool,
@@ -107,9 +110,8 @@ struct SavedTile {
     last_polled_ms: Option<u64>,
     next_due_ms: u64,
     interval_ms: u64,
-    ewma_change: f64,
+    last_change_ms: Option<u64>,
     own_rate: f64,
-    samples: u32,
     last_outcome: Option<Seen>,
     /// In flight at export; due as soon as the scheduler is restored.
     leased: bool,
@@ -182,9 +184,8 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
                 last_polled_ms: state.last_polled,
                 next_due_ms: self.unix_ms(if state.leased { now } else { state.next_due }),
                 interval_ms: millis(state.interval),
-                ewma_change: state.ewma_change,
+                last_change_ms: state.last_change,
                 own_rate: state.own_rate,
-                samples: state.samples,
                 last_outcome: state.last_outcome,
                 leased: state.leased,
             })
@@ -216,9 +217,8 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
                     last_polled: saved.last_polled_ms,
                     next_due: created,
                     interval: Duration::from_millis(saved.interval_ms),
-                    ewma_change: saved.ewma_change,
+                    last_change: saved.last_change_ms,
                     own_rate: saved.own_rate,
-                    samples: saved.samples,
                     last_outcome: saved.last_outcome,
                     leased: false,
                     resumed: saved.last_polled_ms.is_some(),
@@ -290,11 +290,12 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         }
     }
 
-    /// Expected changes per second: the model prior, giving way to the tile's own history.
+    /// Expected changes per second: the tile's own rate once it has one, else the model prior.
     fn rate(&self, tile: TileId, state: &TileState, now_unix: u64) -> f64 {
-        let samples = f64::from(state.samples);
-        let own_weight = samples / (samples + MODEL_PRIOR_POLLS);
-        own_weight * state.own_rate + (1.0 - own_weight) * self.model.expected_rate(tile, now_unix)
+        match state.own_rate > 0.0 {
+            true => state.own_rate,
+            false => self.model.expected_rate(tile, now_unix),
+        }
     }
 
     /// Expected time until the next change, clamped to the cadence bounds. An empty tile is
@@ -384,9 +385,8 @@ impl TileState {
             last_polled: None,
             next_due: now,
             interval,
-            ewma_change: 0.0,
+            last_change: None,
             own_rate: 0.0,
-            samples: 0,
             last_outcome: None,
             leased: false,
             resumed: false,
@@ -400,31 +400,48 @@ impl TileState {
         }
     }
 
-    /// Folds one observation at wall-clock `at_ms` into the change estimate. The first
-    /// observation, and the first after a restore, has no earlier poll in a watched span to
-    /// attribute a change to, so it only sets the baseline.
-    fn observe(&mut self, seen: Seen, at_ms: u64, min_gap: Duration) {
+    /// Folds one answer at wall-clock `at_ms` into the tile's change rate. `modified_ms` is
+    /// the server's `Last-Modified` for new paint, when it sent one.
+    ///
+    /// New paint, and known paint going back to 404, is a change. Its gap from the last known
+    /// change is a rate sample. On a first sighting, or the first answer after a restore (whose
+    /// gap would span the downtime), the sample is instead how long the tile had gone unchanged,
+    /// which only `Last-Modified` can say; without it the tile starts at the fastest cadence.
+    /// An unchanged answer caps the rate at one change per quiet stretch so far.
+    fn observe(&mut self, seen: Seen, at_ms: u64, modified_ms: Option<u64>, min_gap: Duration) {
         let resumed = std::mem::replace(&mut self.resumed, false);
-        if let Some(last) = self.last_polled.filter(|_| !resumed) {
-            // New paint is a change, and so is known paint going back to 404.
-            let was_painted = matches!(self.last_outcome, Some(Seen::Painted | Seen::Unchanged));
-            let changed = match seen {
-                Seen::Painted => 1.0,
-                Seen::Empty if was_painted => 1.0,
-                Seen::Empty | Seen::Unchanged => 0.0,
-            };
-            self.ewma_change = if self.samples == 0 {
-                changed
-            } else {
-                self.ewma_change + EWMA_ALPHA * (changed - self.ewma_change)
-            };
-            self.samples = self.samples.saturating_add(1);
-            // Invert P(change in gap) = 1 - e^(-rate * gap) for a Poisson change process.
-            let gap = Duration::from_millis(at_ms.saturating_sub(last))
-                .max(min_gap)
-                .as_secs_f64();
-            let probability = self.ewma_change.min(MAX_CHANGE_PROBABILITY);
-            self.own_rate = -(1.0 - probability).ln() / gap;
+        let was_painted = matches!(self.last_outcome, Some(Seen::Painted | Seen::Unchanged));
+        let min_gap_ms = millis(min_gap).max(1);
+        let changed = seen == Seen::Painted || (seen == Seen::Empty && was_painted);
+        match seen {
+            _ if changed => {
+                let changed_at = modified_ms.unwrap_or(at_ms).min(at_ms);
+                let gap = match self.last_change.filter(|_| !resumed) {
+                    Some(previous) => changed_at.saturating_sub(previous),
+                    None => modified_ms.map_or(0, |_| at_ms - changed_at),
+                };
+                let sample = 1_000.0 / gap.max(min_gap_ms) as f64;
+                self.own_rate = match self.own_rate > 0.0 {
+                    true => self.own_rate + EWMA_ALPHA * (sample - self.own_rate),
+                    false => sample,
+                };
+                self.last_change = Some(changed_at);
+            }
+            Seen::Unchanged => match self.last_change {
+                Some(changed) => {
+                    let quiet = at_ms.saturating_sub(changed);
+                    if quiet > 0 {
+                        let ceiling = 1_000.0 / quiet as f64;
+                        if self.own_rate <= 0.0 || self.own_rate > ceiling {
+                            self.own_rate = ceiling;
+                        }
+                    }
+                }
+                // Already stored when first seen: unchanged since at least now.
+                None => self.last_change = Some(at_ms),
+            },
+            // An empty tile with no paint to lose teaches nothing about change.
+            Seen::Empty | Seen::Painted => {}
         }
         self.last_polled = Some(at_ms);
         self.last_outcome = Some(seen);
@@ -497,10 +514,10 @@ impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
         state.leased = false;
         let config = &self.config;
 
-        let seen = match outcome {
-            Outcome::Empty => Seen::Empty,
-            Outcome::Unchanged => Seen::Unchanged,
-            Outcome::Painted { .. } => Seen::Painted,
+        let (seen, modified_ms) = match outcome {
+            Outcome::Empty => (Seen::Empty, None),
+            Outcome::Unchanged => (Seen::Unchanged, None),
+            Outcome::Painted { modified_ms, .. } => (Seen::Painted, *modified_ms),
             Outcome::Err(_) => {
                 // Learn nothing; back off so a failing tile is not hammered.
                 state.interval =
@@ -517,7 +534,7 @@ impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
                 return;
             }
         };
-        state.observe(seen, self.unix_ms(at), config.min_interval);
+        state.observe(seen, self.unix_ms(at), modified_ms, config.min_interval);
         state.interval = self.interval(tile, &state, self.unix(at));
         state.next_due = at + state.interval;
         self.put(tile, state);
@@ -560,6 +577,16 @@ mod tests {
         Outcome::Painted {
             bytes: vec![1],
             etag: ETag("v".into()),
+            modified_ms: None,
+        }
+    }
+
+    /// New paint whose `Last-Modified` is `modified_ms`.
+    fn painted_at(modified_ms: u64) -> Outcome {
+        Outcome::Painted {
+            bytes: vec![1],
+            etag: ETag("v".into()),
+            modified_ms: Some(modified_ms),
         }
     }
 
@@ -593,8 +620,8 @@ mod tests {
         interval
     }
 
-    /// Paint that disappears is a change too: a tile flipping between painted and 404 on every
-    /// poll learns the fastest cadence, as a tile repainted every poll does.
+    /// Paint that disappears is a change too: a tile flipping between painted and 404 every
+    /// 10 s is polled at least that often.
     #[test]
     fn a_tile_flipping_between_painted_and_empty_is_hot() {
         let tile = TileId::new(1, 1);
@@ -605,7 +632,66 @@ mod tests {
         for (n, outcome) in flips.iter().enumerate() {
             scheduler.record(tile, outcome, t0 + gap * n as u32);
         }
-        assert_eq!(scheduler.due_at(tile).unwrap() - (t0 + gap * 4), MIN);
+        assert!(scheduler.due_at(tile).unwrap() - (t0 + gap * 4) <= gap);
+    }
+
+    /// A first sighting with `Last-Modified` is due again about as long after as the tile had
+    /// gone unchanged, and each quiet poll after that doubles the wait.
+    #[test]
+    fn a_new_tile_is_paced_by_how_long_it_had_been_unchanged() {
+        let tile = TileId::new(1, 1);
+        let mut scheduler = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [tile]);
+        let at = scheduler.created;
+        let ten_minutes = Duration::from_secs(10 * 60);
+        let changed = scheduler.unix_ms(at) - millis(ten_minutes);
+
+        scheduler.record(tile, &painted_at(changed), at);
+        assert_close(scheduler.due_at(tile).unwrap() - at, ten_minutes);
+
+        let mut due = scheduler.due_at(tile).unwrap();
+        for quiet in [2, 4, 8] {
+            scheduler.record(tile, &Outcome::Unchanged, due);
+            let next = scheduler.due_at(tile).unwrap();
+            assert_close(next - due, ten_minutes * quiet);
+            due = next;
+        }
+    }
+
+    /// Without `Last-Modified`, a new tile starts at the fastest cadence and backs off as it
+    /// stays quiet, rather than waiting out the prior.
+    #[test]
+    fn without_last_modified_a_new_tile_starts_fast_and_backs_off() {
+        let tile = TileId::new(1, 1);
+        let mut scheduler = AdaptiveScheduler::new(Constant(1.0 / (7.0 * 86_400.0)), config(0.0), [tile]);
+        let at = scheduler.created;
+
+        scheduler.record(tile, &painted(), at);
+        assert_eq!(scheduler.due_at(tile).unwrap() - at, MIN);
+        scheduler.record(tile, &Outcome::Unchanged, at + MIN);
+        assert_eq!(scheduler.due_at(tile).unwrap() - (at + MIN), MIN);
+        scheduler.record(tile, &Outcome::Unchanged, at + MIN * 2);
+        assert_eq!(scheduler.due_at(tile).unwrap() - (at + MIN * 2), MIN * 2);
+    }
+
+    /// The server's change times, not when the polls happened, set the rate: changes two
+    /// minutes apart seen by polls a minute apart settle near two minutes.
+    #[test]
+    fn last_modified_gaps_set_the_cadence() {
+        let tile = TileId::new(1, 1);
+        let mut scheduler = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [tile]);
+        let at = scheduler.created;
+        let start_ms = scheduler.unix_ms(at);
+        let minute = Duration::from_secs(60);
+        for n in 0..20_u32 {
+            let poll = at + minute * n;
+            match n % 2 {
+                0 => scheduler.record(tile, &painted_at(start_ms + millis(minute * n)), poll),
+                _ => scheduler.record(tile, &Outcome::Unchanged, poll),
+            }
+        }
+        let after_change = at + minute * 18;
+        let interval = scheduler.due_at(tile).unwrap() - (after_change + minute);
+        assert!((Duration::from_secs(60)..=Duration::from_secs(180)).contains(&interval), "{interval:?}");
     }
 
     /// A busy tile that goes to 404 is checked again at its own fast cadence, not after the
