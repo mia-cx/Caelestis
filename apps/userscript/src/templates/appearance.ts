@@ -562,7 +562,7 @@ export const withTemplateOpacity = (appearance: Appearance, opacity: number): Ap
 
 /**
  * The template studio's draft as its preview draws it: every pixel a full square at `opacity`,
- * every colour shown, whatever the overlay appearance says.
+ * every colour shown and no markers, whatever the overlay appearance says.
  */
 export const studioPreviewAppearance = (opacity: number): Appearance => ({
   ...DEFAULT_APPEARANCE,
@@ -584,6 +584,10 @@ export const studioPreviewAppearance = (opacity: number): Appearance => ({
     opacity,
   },
   hiddenColours: [],
+  markMismatch: false,
+  markUnpainted: false,
+  markSelectedColour: false,
+  markOverflow: false,
 })
 
 /** A stored colour, or null. Anything that is not `#rrggbb` is not a colour we wrote. */

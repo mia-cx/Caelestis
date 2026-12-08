@@ -1,5 +1,5 @@
 import { WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, onTestFinished } from 'vitest'
 import { getState, setState } from '../settings.js'
 import { isPlain, studioPreviewAppearance } from '../templates/appearance.js'
 import { clearAppearancePreview, setAppearancePreview } from '../templates/appearance-preview.js'
@@ -61,11 +61,13 @@ it('reuses a settled scene until something outside the template changes', () => 
   expect(frame(6000).templates[0]?.appearance.templateMarker.opacity).toBe(0.25)
 })
 
-// Proves: the studio's draft draws in full pixels at its own opacity with every colour, while
-// every other template keeps the overlay appearance, and nothing writes to that appearance.
+// Proves: the studio's draft draws in full pixels at its own opacity with every colour and no
+// markers, while every other template keeps the overlay appearance, and nothing writes to it.
 it('draws the studio draft its own way and leaves every other template as it was', () => {
-  const global = getState().appearance
-  setState({ hiddenColours: [5] })
+  const before = getState().appearance
+  const global = { ...before, markMismatch: true }
+  setState({ appearance: global, hiddenColours: [5] })
+  onTestFinished(() => void setState({ appearance: before }))
   const { id, name, source, originX, originY, width, height, moved, opaque } = shown
   setTemplateDraft(
     {
@@ -97,6 +99,10 @@ it('draws the studio draft its own way and leaves every other template as it was
   }
   frame(0)
   const { other, preview } = frame(1000)
+  scene.advanceMarkers([other, preview], null, 0)
+  const [otherMarks, previewMarks] = scene.advanceMarkers([other, preview], null, 1000).templates
+  expect(otherMarks?.mismatchFade).toBe(1)
+  expect(previewMarks?.mismatchFade).toBe(0)
   expect(isPlain(preview.appearance.templateMarker)).toBe(true)
   expect(preview.appearance.templateMarker).toMatchObject({ opacity: 0.4, outline: false })
   expect(preview.palette?.[5 * 4 + 3]).toBe(255)

@@ -23,6 +23,7 @@ import {
   serverTemplateTreeKey,
 } from '../tree-keys.js'
 import {
+  APPEARANCE_GROUPS,
   type Appearance,
   type AppearanceGroup,
   GROUP_FIELDS,
@@ -472,18 +473,15 @@ export const templateDraft = (): PlacedTemplate | null => draft
 /** Whether this is the editor's draft rather than a catalog entry. */
 export const isTemplateDraft = (template: PlacedTemplate): boolean => template.id === draft?.id
 
-/** The groups a draft drawn its own way answers for; its markers never draw either way. */
-const DRAFT_OWNS: readonly AppearanceGroup[] = ['pixels', 'colours']
-
 /** The draft fields that draw it with `appearance`, or with the overlay appearance for null. */
 const draftLook = (appearance: Appearance | null) => ({
   appearance,
-  owns: appearance === null ? [] : DRAFT_OWNS,
+  owns: appearance === null ? [] : APPEARANCE_GROUPS,
 })
 
 /**
- * Show new draft artwork, drawn with `appearance`'s pixels and colours, or with the overlay
- * appearance for null. Its painted tiles are not tracked: nothing scans or navigates a draft.
+ * Show new draft artwork, drawn with `appearance`, or with the overlay appearance for null. Its
+ * painted tiles are not tracked: nothing scans or navigates a draft.
  */
 export const setTemplateDraft = (
   next: ImportedTemplate | null,
