@@ -1,5 +1,5 @@
 import { WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
-import { afterEach, expect, it, onTestFinished } from 'vitest'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { getState, setState } from '../settings.js'
 import { isPlain, studioPreviewAppearance } from '../templates/appearance.js'
 import { clearAppearancePreview, setAppearancePreview } from '../templates/appearance-preview.js'
@@ -11,6 +11,13 @@ import {
 } from '../templates/catalog.js'
 import { cutPixels } from '../templates/sparse-pixels.js'
 import { RenderScene } from './render-scene.js'
+
+/** The colour picked in Wplace's paint drawer, which lives in Wplace's page. */
+const paint = vi.hoisted(() => ({ selected: null as number | null }))
+vi.mock('../wplace-paint.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../wplace-paint.js')>()),
+  selectedColour: () => paint.selected,
+}))
 
 const shown: PlacedTemplate = {
   origin: 'local',
@@ -35,6 +42,7 @@ const shown: PlacedTemplate = {
 }
 
 afterEach(() => {
+  paint.selected = null
   setState({ hiddenColours: [] })
   clearAppearancePreview(shown.id)
   setTemplateDraft(null)
@@ -113,4 +121,15 @@ it('draws the studio draft its own way and leaves every other template as it was
   frame(2000)
   expect(frame(3000).preview.appearance.templateMarker.opacity).toBe(0.8)
   expect(getState().appearance).toBe(global)
+
+  // Following the paint selection filters saved templates, never the draft being judged.
+  setState({ onlySelectedColour: true })
+  onTestFinished(() => void setState({ onlySelectedColour: false }))
+  paint.selected = 5
+  frame(4000)
+  const following = frame(5000)
+  expect(following.other.palette?.[5 * 4 + 3]).toBe(255)
+  expect(following.other.palette?.[6 * 4 + 3]).toBe(0)
+  expect(following.preview.palette?.[5 * 4 + 3]).toBe(255)
+  expect(following.preview.palette?.[6 * 4 + 3]).toBe(255)
 })
