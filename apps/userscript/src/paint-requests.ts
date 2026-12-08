@@ -43,7 +43,13 @@ export type PaintCharge =
       readonly order: number
       readonly at: number
     }
-  | { readonly kind: 'answered'; readonly identity: object; readonly order: number }
+  | {
+      readonly kind: 'answered'
+      readonly identity: object
+      readonly order: number
+      /** How many pixels the reply says the server accepted; null when it doesn't say. */
+      readonly painted: number | null
+    }
   | { readonly kind: 'refused'; readonly identity: object }
 
 type AcceptedPaintListener = (paint: AcceptedPaint) => void
@@ -83,6 +89,12 @@ export const onPaintSubmission = (listener: PaintSubmissionListener): (() => voi
   paintSubmissionListeners.add(listener)
   return () => paintSubmissionListeners.delete(listener)
 }
+
+/** How many pixels a `/paint` reply says the server accepted; null when it doesn't say. */
+const acceptedCount = (reply: unknown): number | null =>
+  isRecord(reply) && Number.isSafeInteger(reply.painted) && Number(reply.painted) >= 0
+    ? Number(reply.painted)
+    : null
 
 const observedPaintFrom = (
   body: unknown,
@@ -160,7 +172,8 @@ const paintRoute: RequestRoute = (request) => {
         return response
       }
       const accepted = nextPixelObservation()
-      void body.then(() => notifyCharge({ kind: 'answered', identity, order: accepted }))
+      const answered = (painted: number | null): void =>
+        notifyCharge({ kind: 'answered', identity, order: accepted, painted })
       try {
         const answer = response
           .clone()
@@ -168,6 +181,7 @@ const paintRoute: RequestRoute = (request) => {
           .catch(() => null)
         void Promise.all([body, answer]).then(([sent, reply]) => {
           try {
+            answered(acceptedCount(reply))
             const paint = observedPaintFrom(sent, reply, submission, sendOrder)
             if (paint === null) return
             retainAcceptedPaint(submission.identity, paint.tiles, paint.painted, accepted)
@@ -177,6 +191,7 @@ const paintRoute: RequestRoute = (request) => {
           }
         })
       } catch {
+        void body.then(() => answered(null))
         finish()
         count('telemetry:paint-response-unreadable')
       }

@@ -77,6 +77,15 @@ describe('charges and /me reads in any order', () => {
     expect(chargeForecast()?.count).toBe(6)
   })
 
+  it('keeps spent only the pixels the server accepted', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(0)
+    const page = wplaceTraffic(routes)
+    await page.readMe({ charges: charges(10) })
+    await page.paint(4)(1)
+    expect(chargeForecast()?.count).toBe(9)
+  })
+
   it('never spends twice a paint answered before /me was requested', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(0)
@@ -274,7 +283,12 @@ describe('every interleaving of paints, /me reads and an account switch', () => 
             ...world,
             order,
             paints: replace(world.paints, i, { ...paint, stage: 3, answered: order }),
-            ledger: reconcileCharges(world.ledger, { kind: 'answered', identity, order }),
+            ledger: reconcileCharges(world.ledger, {
+              kind: 'answered',
+              identity,
+              order,
+              painted: null,
+            }),
           },
         ]
       }

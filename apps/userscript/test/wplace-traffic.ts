@@ -41,8 +41,8 @@ export const wplaceTraffic = (routes: readonly RequestRoute[]) => {
     /** Wplace requests `/me` and it answers with `body` at once. */
     readMe: (body: Record<string, unknown>) => requestMe()(body),
     /**
-     * Wplace sends a paint of `count` pixels. The returned call delivers the server's reply and
-     * resolves once every accepted-paint listener has run.
+     * Wplace sends a paint of `count` pixels. The returned call delivers the server's reply, which
+     * accepts `painted` of them, and resolves once every accepted-paint listener has run.
      */
     paint: (count: number) => {
       const body = {
@@ -60,13 +60,13 @@ export const wplaceTraffic = (routes: readonly RequestRoute[]) => {
         ],
       }
       const seen = observe('/paint', { method: 'POST', body: JSON.stringify(body) })
-      return () =>
+      return (painted = count) =>
         new Promise<void>((accepted) => {
           const stop = onAcceptedPaint(() => {
             stop()
             accepted()
           })
-          for (const each of seen) each.response?.(Response.json({ painted: count }))
+          for (const each of seen) each.response?.(Response.json({ painted }))
         })
     },
   }

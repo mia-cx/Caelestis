@@ -18,7 +18,7 @@ import { nextPixelObservation } from './pixel-observation.js'
  * - The reading shown is the one whose read was requested last. A slow reply to an older read
  *   can't include anything the newer read missed, so it never replaces it.
  * - A paint is spent the moment Wplace sends it, before the server can, and given back if Wplace
- *   refuses it.
+ *   refuses it. Once its reply says how many pixels the server accepted, only those stay spent.
  * - A paint is left out of a reading only when its reply arrived before that read was requested:
  *   then the server had surely spent it. Any other paint may not be in the reading, so it's spent
  *   against it. If the reading had it after all, the count reads that paint low until a read
@@ -138,7 +138,14 @@ export const reconcileCharges = (ledger: ChargeLedger, event: ChargeEvent): Char
         ...ledger,
         paints: spendable(
           ledger.paints.map((paint) =>
-            paint.identity === event.identity ? { ...paint, answered: event.order } : paint,
+            paint.identity === event.identity
+              ? {
+                  ...paint,
+                  answered: event.order,
+                  // The server spent only what it accepted.
+                  painted: Math.min(paint.painted, event.painted ?? paint.painted),
+                }
+              : paint,
           ),
           ledger.latest,
           ledger.cutoff,
