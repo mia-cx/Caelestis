@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::Context;
-use reqwest::header::{ETAG, IF_NONE_MATCH, RETRY_AFTER};
+use reqwest::header::{ETAG, IF_NONE_MATCH, LAST_MODIFIED, RETRY_AFTER};
 use reqwest::{Client, Url};
 use wpa_contracts::{ETag, Fetcher, Lane, Outcome, TileId};
 
@@ -86,13 +86,18 @@ impl Fetcher for HttpFetcher {
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_owned)
         };
-        let etag = header(ETAG);
-        let retry_after = header(RETRY_AFTER);
+        let (etag, retry_after, last_modified) =
+            (header(ETAG), header(RETRY_AFTER), header(LAST_MODIFIED));
         let body = match response.bytes().await {
             Ok(body) => body.to_vec(),
             Err(err) => return Outcome::Err(format!("GET {url}: reading body: {err}")),
         };
-        wpa_classify::classify(status, etag.as_deref(), retry_after.as_deref(), body)
+        let headers = wpa_classify::Headers {
+            etag: etag.as_deref(),
+            retry_after: retry_after.as_deref(),
+            last_modified: last_modified.as_deref(),
+        };
+        wpa_classify::classify(status, headers, body)
     }
 }
 
@@ -161,7 +166,7 @@ mod tests {
         let fetcher = serve().await;
 
         let etag = match fetcher.fetch(TileId::new(1, 2), None, &LANE).await {
-            Outcome::Painted { bytes, etag } => {
+            Outcome::Painted { bytes, etag, .. } => {
                 assert_eq!(bytes, PNG);
                 assert_eq!(etag, ETag(TAG.into()));
                 etag

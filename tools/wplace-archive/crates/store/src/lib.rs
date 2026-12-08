@@ -37,11 +37,14 @@ const TEMP_EXTENSION: &str = "tmp";
 pub const SYNC_EVERY: Duration = Duration::from_secs(1);
 
 /// One stored revision: at `seen_ms` (Unix milliseconds), `tile` (its row-major index) held
-/// object `hash` under `etag`, or was gone (404) when both are `None`.
+/// object `hash` under `etag`, or was gone (404) when both are `None`. `modified_ms` is when
+/// the server says the tile changed to it (its `Last-Modified`), if it said.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Revision {
     pub tile: u32,
     pub seen_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified_ms: Option<u64>,
     pub hash: Option<String>,
     pub etag: Option<String>,
 }
@@ -215,7 +218,13 @@ impl TileStore for BlobStore {
         Ok(current.get(&tile).map(|current| current.etag.clone()))
     }
 
-    async fn put(&self, tile: TileId, bytes: &[u8], etag: ETag) -> anyhow::Result<bool> {
+    async fn put(
+        &self,
+        tile: TileId,
+        bytes: &[u8],
+        etag: ETag,
+        modified_ms: Option<u64>,
+    ) -> anyhow::Result<bool> {
         let hash = blake3::hash(bytes);
         {
             let mut current = self.current.write().expect("store state poisoned");
@@ -232,6 +241,7 @@ impl TileStore for BlobStore {
         let revision = Revision {
             tile: tile.index(),
             seen_ms: now_ms(),
+            modified_ms,
             hash: Some(hash.to_hex().to_string()),
             etag: Some(etag.0),
         };
@@ -252,6 +262,7 @@ impl TileStore for BlobStore {
         let revision = Revision {
             tile: tile.index(),
             seen_ms: now_ms(),
+            modified_ms: None,
             hash: None,
             etag: None,
         };
@@ -451,8 +462,8 @@ mod tests {
         let tile = TileId::new(1100, 671);
 
         assert_eq!(store.etag_of(tile).await.unwrap(), None);
-        store.put(tile, b"first", etag("\"a\"")).await.unwrap();
-        store.put(tile, b"second", etag("\"b\"")).await.unwrap();
+        store.put(tile, b"first", etag("\"a\""), None).await.unwrap();
+        store.put(tile, b"second", etag("\"b\""), None).await.unwrap();
 
         assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("\"b\"")));
     }
@@ -463,17 +474,17 @@ mod tests {
         let store = BlobStore::open(dir.path()).unwrap();
 
         store
-            .put(TileId::new(0, 0), b"same", etag("1"))
+            .put(TileId::new(0, 0), b"same", etag("1"), None)
             .await
             .unwrap();
         store
-            .put(TileId::new(5, 9), b"same", etag("2"))
+            .put(TileId::new(5, 9), b"same", etag("2"), None)
             .await
             .unwrap();
         assert_eq!(store.object_count(), 1);
 
         store
-            .put(TileId::new(0, 0), b"other", etag("3"))
+            .put(TileId::new(0, 0), b"other", etag("3"), None)
             .await
             .unwrap();
         assert_eq!(store.object_count(), 2);
@@ -489,7 +500,7 @@ mod tests {
         let puts: Vec<_> = (0..64)
             .map(|x| {
                 let store = store.clone();
-                tokio::spawn(async move { store.put(TileId::new(x, 0), b"same", etag("1")).await })
+                tokio::spawn(async move { store.put(TileId::new(x, 0), b"same", etag("1"), None).await })
             })
             .collect();
         for put in puts {
@@ -508,7 +519,7 @@ mod tests {
         let store = BlobStore::open(dir.path()).unwrap();
 
         store
-            .put(TileId::new(3, 4), b"pixels", etag("x"))
+            .put(TileId::new(3, 4), b"pixels", etag("x"), None)
             .await
             .unwrap();
 
@@ -527,10 +538,10 @@ mod tests {
         let tile = TileId::new(7, 8);
         {
             let store = BlobStore::open(dir.path()).unwrap();
-            store.put(tile, b"old", etag("old")).await.unwrap();
-            store.put(tile, b"new", etag("new")).await.unwrap();
+            store.put(tile, b"old", etag("old"), None).await.unwrap();
+            store.put(tile, b"new", etag("new"), None).await.unwrap();
             store
-                .put(TileId::new(9, 9), b"new", etag("twin"))
+                .put(TileId::new(9, 9), b"new", etag("twin"), None)
                 .await
                 .unwrap();
         }
@@ -545,20 +556,22 @@ mod tests {
     }
 
     /// The journal is the archive's history: a tile that goes A → B → A keeps all three
-    /// revisions, in order and timestamped, across a reopen, while sharing two objects.
+    /// revisions, in order and timestamped, across a reopen, while sharing two objects. The
+    /// server's change time is kept when it gave one.
     #[tokio::test]
     async fn history_keeps_every_revision_across_a_reopen() {
+        const CHANGED: u64 = 1_796_675_480_000;
         let dir = tempfile::tempdir().unwrap();
         let tile = TileId::new(7, 8);
         {
             let store = BlobStore::open(dir.path()).unwrap();
-            store.put(tile, b"A", etag("1")).await.unwrap();
-            store.put(tile, b"B", etag("2")).await.unwrap();
-            store.put(TileId::new(9, 9), b"B", etag("other")).await.unwrap();
+            store.put(tile, b"A", etag("1"), Some(CHANGED)).await.unwrap();
+            store.put(tile, b"B", etag("2"), None).await.unwrap();
+            store.put(TileId::new(9, 9), b"B", etag("other"), None).await.unwrap();
         }
 
         let store = BlobStore::open(dir.path()).unwrap();
-        store.put(tile, b"A", etag("3")).await.unwrap();
+        store.put(tile, b"A", etag("3"), None).await.unwrap();
 
         let history = store.history(tile).unwrap();
         let etags: Vec<_> = history.iter().map(|revision| revision.etag.as_deref()).collect();
@@ -566,6 +579,7 @@ mod tests {
         assert_eq!(history[0].hash, history[2].hash, "A's revisions share an object");
         assert!(history.windows(2).all(|pair| pair[0].seen_ms <= pair[1].seen_ms));
         assert!(history[0].seen_ms > 1_700_000_000_000, "stamped with wall-clock time");
+        assert_eq!((history[0].modified_ms, history[1].modified_ms), (Some(CHANGED), None));
         assert_eq!(store.object_count(), 2);
     }
 
@@ -577,9 +591,9 @@ mod tests {
         let store = BlobStore::open(dir.path()).unwrap();
         let tile = TileId::new(4, 4);
 
-        assert!(store.put(tile, b"A", etag("1")).await.unwrap());
-        assert!(!store.put(tile, b"A", etag("1")).await.unwrap());
-        assert!(!store.put(tile, b"A", etag("2")).await.unwrap());
+        assert!(store.put(tile, b"A", etag("1"), None).await.unwrap());
+        assert!(!store.put(tile, b"A", etag("1"), None).await.unwrap());
+        assert!(!store.put(tile, b"A", etag("2"), None).await.unwrap());
 
         assert_eq!(store.history(tile).unwrap().len(), 1);
         assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("2")));
@@ -594,14 +608,14 @@ mod tests {
         {
             let store = BlobStore::open(dir.path()).unwrap();
             assert!(!store.clear(tile).await.unwrap(), "nothing to clear yet");
-            store.put(tile, b"A", etag("1")).await.unwrap();
+            store.put(tile, b"A", etag("1"), None).await.unwrap();
             assert!(store.clear(tile).await.unwrap());
             assert_eq!(store.etag_of(tile).await.unwrap(), None);
         }
 
         let store = BlobStore::open(dir.path()).unwrap();
         assert_eq!(store.etag_of(tile).await.unwrap(), None, "the gap survives a reopen");
-        assert!(store.put(tile, b"A", etag("1")).await.unwrap());
+        assert!(store.put(tile, b"A", etag("1"), None).await.unwrap());
         let hashes: Vec<_> = store.history(tile).unwrap().into_iter().map(|r| r.hash).collect();
         assert_eq!(hashes.len(), 3);
         assert_eq!((hashes[0].is_some(), hashes[1].is_none()), (true, true));
@@ -619,12 +633,12 @@ mod tests {
         store.check().unwrap();
 
         store.fail_next_sync();
-        assert!(store.put(tile, b"A", etag("1")).await.unwrap(), "stored despite the sync");
+        assert!(store.put(tile, b"A", etag("1"), None).await.unwrap(), "stored despite the sync");
         assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("1")));
 
         assert!(store.check().is_err());
         assert!(store.sync().is_err(), "a later sync still fails");
-        assert!(store.put(tile, b"B", etag("2")).await.is_err());
+        assert!(store.put(tile, b"B", etag("2"), None).await.is_err());
         assert_eq!(store.history(tile).unwrap().len(), 1, "no duplicate, nothing after");
     }
 
@@ -647,7 +661,7 @@ mod tests {
         let tile = TileId::new(1, 2);
         {
             let store = BlobStore::open(dir.path()).unwrap();
-            store.put(tile, b"kept", etag("kept")).await.unwrap();
+            store.put(tile, b"kept", etag("kept"), None).await.unwrap();
         }
         let journal = dir.path().join(JOURNAL_FILE);
         let mut text = fs::read(&journal).unwrap();
@@ -656,7 +670,7 @@ mod tests {
 
         let store = BlobStore::open(dir.path()).unwrap();
         assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("kept")));
-        store.put(tile, b"after", etag("after")).await.unwrap();
+        store.put(tile, b"after", etag("after"), None).await.unwrap();
         drop(store);
 
         let store = BlobStore::open(dir.path()).unwrap();

@@ -201,22 +201,23 @@ impl Answered {
     }
 }
 
-/// Count an answer as watched time for the activity model, and as a change at `at_unix` only
-/// when `changed` and the tile already answered earlier in this run. A first sighting, or the
-/// first answer after a restart, can't say when its change happened.
+/// Count an answer at `at_unix` as watched time for the activity model, and as a change at
+/// `changed_at` when there is one and the tile already answered earlier in this run. A first
+/// sighting, or the first answer after a restart, may show a change from before the archiver
+/// was watching.
 fn note_answer(
     temporal: &Mutex<TemporalModel>,
     answered: &Answered,
     tile: TileId,
     at_unix: u64,
-    changed: bool,
+    changed_at: Option<u64>,
 ) {
     let watched_before = answered.mark(tile);
     let mut temporal = temporal.lock().expect("temporal model poisoned");
-    match changed && watched_before {
-        true => temporal.record(tile, at_unix),
-        false => temporal.observe(at_unix),
+    if let Some(changed_at) = changed_at.filter(|_| watched_before) {
+        temporal.record(tile, changed_at);
     }
+    temporal.observe(at_unix);
 }
 
 /// Fetch one tile over a freshly acquired lane and store what it shows now. The store's
@@ -266,23 +267,28 @@ where
         }
         Outcome::Err(_) => outcome,
         Outcome::Unchanged => {
-            note_answer(temporal, answered, tile, at_unix, false);
+            note_answer(temporal, answered, tile, at_unix, None);
             outcome
         }
-        Outcome::Painted { bytes, etag } => match store.put(tile, &bytes, etag.clone()).await {
-            Err(error) => Outcome::Err(format!("store {tile:?}: {error}")),
-            Ok(changed) => {
-                note_answer(temporal, answered, tile, at_unix, changed);
-                match changed {
-                    true => Outcome::Painted { bytes, etag },
-                    false => Outcome::Unchanged,
+        Outcome::Painted { bytes, etag, modified_ms } => {
+            match store.put(tile, &bytes, etag.clone(), modified_ms).await {
+                Err(error) => Outcome::Err(format!("store {tile:?}: {error}")),
+                Ok(false) => {
+                    note_answer(temporal, answered, tile, at_unix, None);
+                    Outcome::Unchanged
+                }
+                Ok(true) => {
+                    // The server's change time when it gave one, else when we saw it.
+                    let changed_at = modified_ms.map_or(at_unix, |ms| ms / 1_000);
+                    note_answer(temporal, answered, tile, at_unix, Some(changed_at));
+                    Outcome::Painted { bytes, etag, modified_ms }
                 }
             }
-        },
+        }
         Outcome::Empty => match store.clear(tile).await {
             Err(error) => Outcome::Err(format!("store {tile:?}: {error}")),
             Ok(cleared) => {
-                note_answer(temporal, answered, tile, at_unix, cleared);
+                note_answer(temporal, answered, tile, at_unix, cleared.then_some(at_unix));
                 outcome
             }
         },
@@ -524,7 +530,7 @@ mod tests {
         async fn etag_of(&self, _: TileId) -> anyhow::Result<Option<ETag>> {
             Ok(None)
         }
-        async fn put(&self, _: TileId, _: &[u8], _: ETag) -> anyhow::Result<bool> {
+        async fn put(&self, _: TileId, _: &[u8], _: ETag, _: Option<u64>) -> anyhow::Result<bool> {
             Ok(true)
         }
         async fn clear(&self, _: TileId) -> anyhow::Result<bool> {

@@ -61,8 +61,9 @@ pub enum Outcome {
     Empty,
     /// 304 — unchanged since the `ETag` we sent.
     Unchanged,
-    /// 200 — new or changed; carries the body and its new `ETag`.
-    Painted { bytes: Vec<u8>, etag: ETag },
+    /// 200 — new or changed; carries the body, its new `ETag`, and when the server says the
+    /// tile last changed (its `Last-Modified`, Unix milliseconds) if it sent a usable one.
+    Painted { bytes: Vec<u8>, etag: ETag, modified_ms: Option<u64> },
     /// 429 — the server asked this lane to wait `retry_after` before its next request.
     /// Says nothing about the tile, which is still due.
     Throttled { retry_after: Duration },
@@ -93,9 +94,16 @@ pub trait Fetcher: Send + Sync {
 pub trait TileStore: Send + Sync {
     /// The validator last stored for `tile`, if any.
     async fn etag_of(&self, tile: TileId) -> anyhow::Result<Option<ETag>>;
-    /// Store `bytes` for `tile` under `etag`. Returns whether that is a new revision: `false`
-    /// when the bytes equal the tile's current revision, which only refreshes its validator.
-    async fn put(&self, tile: TileId, bytes: &[u8], etag: ETag) -> anyhow::Result<bool>;
+    /// Store `bytes` for `tile` under `etag`, changed at `modified_ms` (Unix milliseconds) if
+    /// the server said when. Returns whether that is a new revision: `false` when the bytes
+    /// equal the tile's current revision, which only refreshes its validator.
+    async fn put(
+        &self,
+        tile: TileId,
+        bytes: &[u8],
+        etag: ETag,
+        modified_ms: Option<u64>,
+    ) -> anyhow::Result<bool>;
     /// Record that `tile` is gone (404) and forget its validator. Returns whether that is a
     /// new revision: `false` when the store held nothing for it.
     async fn clear(&self, tile: TileId) -> anyhow::Result<bool>;
