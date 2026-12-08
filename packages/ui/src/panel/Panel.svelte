@@ -81,6 +81,16 @@
     })
   }
 
+  /**
+   * Escape docks the popout in every browser, unless something inside used it first, such as a menu
+   * closing. Some of those listen on the window, after the popout hears the key, so the check waits
+   * until the key has reached every listener.
+   */
+  const dockOnEscape = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return
+    setTimeout(() => { if (!event.defaultPrevented) dock() })
+  }
+
   /** Map navigation, file pickers, placement, claiming and flying act on the canvas. */
   const returnsToCanvas = (intent: PanelIntent): boolean => {
     switch (intent.type) {
@@ -303,10 +313,10 @@
 <ModalStyles />
 
 {#if poppedOut}
-  <!-- Escape docks through the dialog's close request; the backdrop is for the pointer. -->
+  <!-- Escape docks; the backdrop is for the pointer. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="backdrop" class:closing={closingPopout} onclick={() => void dock()}></div>
-  <dialog bind:this={dialog} class="caelestis-modal" aria-label="Caelestis menu" closedby="closerequest" oncancel={(event) => { event.preventDefault(); void dock() }}>
+  <dialog bind:this={dialog} class="caelestis-modal" aria-label="Caelestis menu" onkeydown={dockOnEscape}>
     {@render contents()}
   </dialog>
 {:else}
