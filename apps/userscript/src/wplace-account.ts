@@ -6,8 +6,10 @@ import {
 } from '@caelestis/shared'
 import { count, log, warn } from './debug.js'
 import { observePageRequests, type RequestRoute } from './page-requests.js'
+import { nextPixelObservation } from './pixel-observation.js'
 import { discardResponseBody } from './response.js'
 import { forgetCharges, observeCharges } from './wplace-charges.js'
+import { observePixelsPainted, observeSignedOut } from './wplace-level.js'
 import { BACKEND_ORIGIN } from './wplace-raster.js'
 
 /**
@@ -108,24 +110,24 @@ const ownedFrom = (mask: unknown): ReadonlySet<number> | null => {
 
 /**
  * Take in one `/me` reading, ours or Wplace's own: the body, or null when Wplace refused the
- * account (signed out) or the body was unreadable.
+ * account (signed out) or the body was unreadable. `requested` and `arrived` are where the read's
+ * request and its response's arrival fall in the page's event order, each taken as it happened.
  */
-const applyMe = (body: unknown): void => {
+const applyMe = (body: unknown, requested: number, arrived: number): void => {
   if (!isRecord(body)) {
     owned = null
     replaceIdentity(null)
     forgetCharges()
+    observeSignedOut()
     return
   }
-  if (!observeCharges(body.charges)) forgetCharges()
   const { id, name } = body
+  const userId = Number.isSafeInteger(id) && Number(id) >= 0 ? Number(id) : null
+  if (!observeCharges(body.charges, Date.now(), requested, userId)) forgetCharges()
+  observePixelsPainted(body.pixelsPainted, arrived, userId)
   replaceIdentity(
-    Number.isSafeInteger(id) &&
-      Number(id) >= 0 &&
-      typeof name === 'string' &&
-      name.length > 0 &&
-      name.length <= 256
-      ? { wplaceUserId: Number(id), displayName: name }
+    userId !== null && typeof name === 'string' && name.length > 0 && name.length <= 256
+      ? { wplaceUserId: userId, displayName: name }
       : null,
   )
   owned = ownedFrom(body.extraColorsBitmap)
@@ -142,16 +144,18 @@ const fetchAccount = async (): Promise<void> => {
     ACCOUNT_TIMEOUT_MS,
   )
   try {
+    const requested = nextPixelObservation()
     const response = await fetch(`${BACKEND_ORIGIN}/me`, {
       credentials: 'include',
       signal: controller.signal,
     })
+    const arrived = nextPixelObservation()
     if (!response.ok) {
-      if (isSignedOut(response)) applyMe(null)
+      if (isSignedOut(response)) applyMe(null, requested, arrived)
       log(`/me said ${response.status}; owned colours unavailable`)
       return
     }
-    applyMe(await readBoundedJson(response))
+    applyMe(await readBoundedJson(response), requested, arrived)
   } catch (error) {
     // Signed out, offline, or blocked. The preset simply stays unavailable.
     warn('could not read /me', String(error))
@@ -173,16 +177,19 @@ export const loadAccount = async (maxAgeMs = 60_000): Promise<void> => {
 const accountRoute: RequestRoute = (request) => {
   if (request.url.origin !== BACKEND_ORIGIN || request.url.pathname !== '/me') return undefined
   if (!request.isGet()) return undefined
+  // Routes run before the request is sent.
+  const requested = nextPixelObservation()
   return {
     response: (response) => {
+      const arrived = nextPixelObservation()
       if (response.ok) {
         void response
           .clone()
           .json()
-          .then(applyMe)
+          .then((body) => applyMe(body, requested, arrived))
           .catch(() => count('telemetry:account-response-unreadable'))
       } else if (isSignedOut(response)) {
-        applyMe(null)
+        applyMe(null, requested, arrived)
       }
       return response
     },

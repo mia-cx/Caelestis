@@ -5,6 +5,7 @@ import {
   type Layout,
   type StageLayout,
 } from '@caelestis/shared'
+import { LEVEL_CALCULATOR_ID } from './level-calculator.js'
 import { panelToggle, panelToggleId } from './rail.js'
 import type { RailControl } from './rail-button.js'
 
@@ -147,6 +148,18 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
     hideable: true,
     lift: '#caelestis-charge-forecast',
   },
+  {
+    id: 'c-level',
+    label: 'Level calculator',
+    owner: 'caelestis',
+    kind: 'widget',
+    // At small size its text and goal field are too small to read and type in.
+    sizes: ['m', 'l'],
+    size: 'm',
+    box: `#${LEVEL_CALCULATOR_ID}`,
+    hideable: true,
+    lift: `#${LEVEL_CALCULATOR_ID}`,
+  },
   toggle('c-colour', 'Selected colour', 'colour'),
   toggle('c-markers', 'Mismatch markers', 'markers'),
   toggle('c-target', 'Target markers', 'target'),
@@ -190,6 +203,9 @@ const RAIL = [
   ['c-colour', 'c-markers', 'c-target', 'c-overflow', 'c-painters', 'c-claims', 'c-tile-borders'],
 ]
 
+/** Caelestis widgets that start hidden, until a painter shows them. */
+const MAP_HIDDEN = ['c-level']
+
 /**
  * Wplace as Wplace draws it, with the Caelestis button under its rail and the countdown above
  * Paint, where Caelestis already puts them, and the panel's toggles on its rail. Items at these
@@ -199,7 +215,7 @@ export const DEFAULT_LAYOUT: Layout<StageName> = {
   map: {
     docks: { ...emptyDocks(), ...MAP_DOCKS },
     floating: {},
-    hidden: [],
+    hidden: MAP_HIDDEN,
     sizes: sizesOf(Object.values(MAP_DOCKS).flat(2)),
   },
   panel: {

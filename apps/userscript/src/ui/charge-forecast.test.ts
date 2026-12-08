@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AcceptedPaint } from '../paint-requests.js'
+import type { PaintCharge } from '../paint-requests.js'
 import {
   chargeForecast,
   installChargeSpending,
@@ -13,10 +13,10 @@ import {
   renderChargeForecast,
 } from './charge-forecast.js'
 
-const acceptedPaintListeners: Array<(paint: AcceptedPaint) => void> = []
+const paintChargeListeners: Array<(event: PaintCharge) => void> = []
 vi.mock('../paint-requests.js', () => ({
-  onAcceptedPaint: (listener: (paint: AcceptedPaint) => void) => {
-    acceptedPaintListeners.push(listener)
+  onPaintCharge: (listener: (event: PaintCharge) => void) => {
+    paintChargeListeners.push(listener)
     return () => {}
   },
 }))
@@ -68,17 +68,18 @@ describe('charge forecast chip', () => {
     expect(accessibleName()).toBe('Charges full')
   })
 
-  it('spends accepted paints on the millisecond charge clock', () => {
+  it('counts down from charges spent on a paint as Wplace sends it', () => {
     vi.useFakeTimers()
     vi.setSystemTime(0)
     installChargeSpending()
     installChargeForecast()
-    observeCharges({ count: 10, max: 60, cooldownMs: 30_000 }, 0)
+    // The read is requested first in the page's event order, then the paint goes out.
+    observeCharges({ count: 10, max: 60, cooldownMs: 30_000 }, 0, 1)
 
     vi.setSystemTime(30_000)
-    const listener = acceptedPaintListeners.at(-1)
+    const listener = paintChargeListeners.at(-1)
     expect(listener).toBeDefined()
-    listener?.({ painted: 4, observedAt: 30 } as AcceptedPaint)
+    listener?.({ kind: 'sent', identity: {}, painted: 4, order: 2, at: 30_000 })
 
     expect(chargeForecast(30_000)?.count).toBe(7)
     expect(accessibleName()).toBe('Full in 26:30, add to calendar')
