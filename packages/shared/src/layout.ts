@@ -410,7 +410,8 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
       const mainAt = (cursor: number, len: number) =>
         from === 'start' ? lo + cursor : from === 'end' ? hi - cursor - len : start + cursor
 
-      // Rows centre their items across the dock, on the line their owner drew them along if any.
+      // Rows hold their items against the dock's screen edge. A row that keeps its owner's
+      // placement centres the rest on the line its owner drew it along, as Wplace centres its own.
       const pinCross = pins.map((rect) => {
         const [a, b] = axis === 'y' ? [rect.x, rect.x + rect.w] : [rect.y, rect.y + rect.h]
         return inward === 1
@@ -425,6 +426,9 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
       const far =
         pinCross.length > 0 ? Math.max(...pinCross.map((pin) => pin.far)) : near + thickness
       const centre = (near + far) / 2
+      /** How far in from the edge something `cross` thick sits, never past the screen edge. */
+      const insetOf = (cross: number) =>
+        pinCross.length > 0 ? Math.max(0, centre - cross / 2) : near
       const items: { id: string; main: number }[] = []
       let cross0 = near
       let cross1 = far
@@ -435,8 +439,7 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
           const len = mainLen(id, axis)
           const cross = crossLen(id, axis)
           const main = mainAt(i === 0 ? 0 : lengthOf(dock, row, pins, i) + gap, len)
-          // Never past the screen edge, as an item wider than its owner's column would be.
-          const inset = Math.max(0, centre - cross / 2)
+          const inset = insetOf(cross)
           const across = crossAt(inset, cross)
           rect =
             axis === 'y'
@@ -453,7 +456,7 @@ export const layoutGeometry = (layout: StageLayout, stage: Stage): StageGeometry
       }
       if (needsButton) {
         const main = mainAt(count === 0 ? 0 : used + gap, OVERFLOW_BUTTON)
-        const across = crossAt(centre - OVERFLOW_BUTTON / 2, OVERFLOW_BUTTON)
+        const across = crossAt(insetOf(OVERFLOW_BUTTON), OVERFLOW_BUTTON)
         overflowAt =
           axis === 'y'
             ? { x: across, y: main, w: OVERFLOW_BUTTON, h: OVERFLOW_BUTTON }

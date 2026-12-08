@@ -67,6 +67,18 @@ describe('dock geometry', () => {
     expect(geometry.docks.r.overflowAt).toEqual({ x: 952, y: 296, w: 40, h: 40 })
   })
 
+  it('holds a row of mixed sizes against its screen edge', () => {
+    const sized = { b1: { w: 32, h: 32 }, b2: { w: 56, h: 56 } }
+    const geometry = layoutGeometry(
+      layout({ br: [['b1', 'b2']], bl: [['c1', 'c2']] }),
+      stage({ measure: (id) => sized[id as keyof typeof sized] ?? { w: 32, h: 32 } }),
+    )
+    // The bottom-right dock fills upward from the corner.
+    expect(geometry.rects.get('b1')).toEqual({ x: 960, y: 560, w: 32, h: 32 })
+    expect(geometry.rects.get('b2')).toEqual({ x: 936, y: 496, w: 56, h: 56 })
+    expect(geometry.rects.get('c1')?.x).toBe(8)
+  })
+
   it('leaves items where their owner draws them until their spot or size changes', () => {
     // The owner draws the top-right column 10px apart, which the layout would space 8px.
     const drawn = new Map<string, LayoutRect>(
