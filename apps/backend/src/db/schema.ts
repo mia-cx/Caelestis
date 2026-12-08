@@ -442,9 +442,6 @@ export const accessTokens = sqliteTable(
      * live sessions are closed, so a retry by either hash still finds the credential to close.
      */
     revoked: integer('revoked', { mode: 'boolean' }).notNull().default(false),
-    // The database still has a nullable `team` column and its check, which no query names.
-    // Migrations apply before the new Worker goes live, so #955 drops them once no deployed
-    // Worker reads them.
   },
   (table) => [
     check(
