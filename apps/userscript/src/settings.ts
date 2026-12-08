@@ -21,7 +21,13 @@ import {
   templateSurfaceKey,
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
-import { DEFAULT_STUDIO_LAYOUT, parseStudioLayout, type StudioLayout } from '@caelestis/ui/studio'
+import {
+  DEFAULT_STUDIO_LAYOUT,
+  PREVIEW_OPACITY,
+  parsePreviewOpacity,
+  parseStudioLayout,
+  type StudioLayout,
+} from '@caelestis/ui/studio'
 import { log, warn } from './debug.js'
 import { notifyListeners } from './listeners.js'
 import { DEFAULT_MARKER_BUDGET, normaliseMarkerBudget } from './marker-budget.js'
@@ -167,6 +173,8 @@ export interface State {
   readonly shortcutOverrides: ShortcutOverrides
   /** Where the template studio's windows sit. */
   readonly studioLayout: StudioLayout
+  /** How opaque the template studio draws its draft, which it always draws in full pixels. */
+  readonly studioPreviewOpacity: number
 }
 
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -513,6 +521,7 @@ const FIELDS = {
   notifyActivity: globalFlag(false),
   shortcutOverrides: { default: {}, decode: normaliseShortcutOverrides },
   studioLayout: { default: DEFAULT_STUDIO_LAYOUT, decode: parseStudioLayout },
+  studioPreviewOpacity: { default: PREVIEW_OPACITY.initial, decode: parsePreviewOpacity },
 } satisfies { readonly [K in keyof State]: Field<State[K]> }
 
 const fieldNames = Object.keys(FIELDS) as (keyof State)[]

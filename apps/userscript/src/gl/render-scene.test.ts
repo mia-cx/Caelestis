@@ -1,8 +1,14 @@
 import { WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { afterEach, expect, it } from 'vitest'
-import { setState } from '../settings.js'
+import { getState, setState } from '../settings.js'
+import { isPlain, studioPreviewAppearance } from '../templates/appearance.js'
 import { clearAppearancePreview, setAppearancePreview } from '../templates/appearance-preview.js'
-import type { PlacedTemplate } from '../templates/catalog.js'
+import {
+  type PlacedTemplate,
+  restyleTemplateDraft,
+  setTemplateDraft,
+  templateDraft,
+} from '../templates/catalog.js'
 import { cutPixels } from '../templates/sparse-pixels.js'
 import { RenderScene } from './render-scene.js'
 
@@ -31,6 +37,7 @@ const shown: PlacedTemplate = {
 afterEach(() => {
   setState({ hiddenColours: [] })
   clearAppearancePreview(shown.id)
+  setTemplateDraft(null)
 })
 
 it('reuses a settled scene until something outside the template changes', () => {
@@ -52,4 +59,52 @@ it('reuses a settled scene until something outside the template changes', () => 
   setAppearancePreview(shown.id, 'template.opacity', 0.25)
   frame(5000)
   expect(frame(6000).templates[0]?.appearance.templateMarker.opacity).toBe(0.25)
+})
+
+// Proves: the studio's draft draws in full pixels at its own opacity with every colour, while
+// every other template keeps the overlay appearance, and nothing writes to that appearance.
+it('draws the studio draft its own way and leaves every other template as it was', () => {
+  const global = getState().appearance
+  setState({ hiddenColours: [5] })
+  const { id, name, source, originX, originY, width, height, moved, opaque } = shown
+  setTemplateDraft(
+    {
+      id: 'draft',
+      name,
+      source,
+      originX,
+      originY,
+      width,
+      height,
+      moved,
+      opaque,
+      indices: new Uint8Array([5, 6]),
+    },
+    WORLD_TEMPLATE_SURFACE,
+    studioPreviewAppearance(0.4),
+  )
+  const scene = new RenderScene()
+  /** The other template and the draft, as this frame draws them. */
+  const frame = (now: number) => {
+    const placed = templateDraft()
+    const [other, preview] = scene.advanceTemplates(
+      placed === null ? [shown] : [shown, placed],
+      WORLD_TEMPLATE_SURFACE,
+      now,
+    ).templates
+    if (other?.template.id !== id || preview === undefined) throw new Error('both should draw')
+    return { other, preview }
+  }
+  frame(0)
+  const { other, preview } = frame(1000)
+  expect(isPlain(preview.appearance.templateMarker)).toBe(true)
+  expect(preview.appearance.templateMarker).toMatchObject({ opacity: 0.4, outline: false })
+  expect(preview.palette?.[5 * 4 + 3]).toBe(255)
+  expect(other.appearance.templateMarker).toEqual(global.templateMarker)
+  expect(other.palette?.[5 * 4 + 3]).toBe(0)
+
+  restyleTemplateDraft(studioPreviewAppearance(0.8))
+  frame(2000)
+  expect(frame(3000).preview.appearance.templateMarker.opacity).toBe(0.8)
+  expect(getState().appearance).toBe(global)
 })

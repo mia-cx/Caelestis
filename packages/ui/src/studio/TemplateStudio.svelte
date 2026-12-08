@@ -25,6 +25,8 @@
   import { STUDIO_WINDOWS, type StudioFrame, type StudioLayout, type StudioNode, type StudioRect, type StudioWindowId, type TemplateStudioIntent, type TemplateStudioModel } from './model.js'
   import ImagePicker from './ImagePicker.svelte'
   import PanelContents from './PanelContents.svelte'
+  import { PREVIEW_OPACITY } from './preview.js'
+  import RangeField from './RangeField.svelte'
   import StudioStyles from './StudioStyles.svelte'
   import StudioWindow from './StudioWindow.svelte'
 
@@ -186,8 +188,9 @@
   let barHeight = $state(0)
 
   /* The bar's popups, and crop mode's keys: Enter applies the crop, Escape discards it. */
-  let popup = $state<'panels' | 'image' | null>(null)
-  const togglePopup = (which: 'panels' | 'image'): void => { popup = popup === which ? null : which }
+  type Popup = 'panels' | 'image' | 'opacity'
+  let popup = $state<Popup | null>(null)
+  const togglePopup = (which: Popup): void => { popup = popup === which ? null : which }
   const pickImage = (intent: TemplateStudioIntent): void => {
     popup = null
     onIntent(intent)
@@ -363,6 +366,23 @@
         disabled={model.source === null || model.pending}
         onclick={() => onIntent({ type: 'crop-mode', on: model.cropping === null })}
       />
+      <!-- The draft always draws in full pixels; its opacity is the one thing about it to choose. -->
+      <div class="popup-anchor">
+        <Button label="Opacity" kind="ghost" size="small" popup="dialog" pressed={popup === 'opacity'} disabled={model.source === null} onclick={() => togglePopup('opacity')} />
+        {#if popup === 'opacity'}
+          <div class="popover caelestis-surface" role="dialog" aria-label="Opacity">
+            <RangeField
+              label="Opacity"
+              value={Math.round(model.previewOpacity * 100)}
+              min={PREVIEW_OPACITY.min * 100}
+              max={PREVIEW_OPACITY.max * 100}
+              step={1}
+              unit="%"
+              onChange={(percent) => onIntent({ type: 'preview-opacity', opacity: percent / 100 })}
+            />
+          </div>
+        {/if}
+      </div>
     </div>
     <div class="group">
       <Button label="Undo" title="Undo" kind="ghost" size="compact" iconOnly disabled={model.pending || !model.history.undo} onclick={() => onIntent({ type: 'undo' })}>

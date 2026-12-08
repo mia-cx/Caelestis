@@ -472,10 +472,23 @@ export const templateDraft = (): PlacedTemplate | null => draft
 /** Whether this is the editor's draft rather than a catalog entry. */
 export const isTemplateDraft = (template: PlacedTemplate): boolean => template.id === draft?.id
 
-/** Show new draft artwork. Its painted tiles are not tracked: nothing scans or navigates a draft. */
+/** The groups a draft drawn its own way answers for; its markers never draw either way. */
+const DRAFT_OWNS: readonly AppearanceGroup[] = ['pixels', 'colours']
+
+/** The draft fields that draw it with `appearance`, or with the overlay appearance for null. */
+const draftLook = (appearance: Appearance | null) => ({
+  appearance,
+  owns: appearance === null ? [] : DRAFT_OWNS,
+})
+
+/**
+ * Show new draft artwork, drawn with `appearance`'s pixels and colours, or with the overlay
+ * appearance for null. Its painted tiles are not tracked: nothing scans or navigates a draft.
+ */
 export const setTemplateDraft = (
   next: ImportedTemplate | null,
   surface: TemplateSurface = WORLD_TEMPLATE_SURFACE,
+  appearance: Appearance | null = null,
 ): void => {
   if (next === null) {
     draft = null
@@ -493,11 +506,17 @@ export const setTemplateDraft = (
     tiles: new Set(),
     visible: true,
     everPlaced: true,
-    appearance: null,
-    owns: [],
+    ...draftLook(appearance),
     revision: 0,
     folderId: null,
   }
+  notifyPreview()
+}
+
+/** Draw the draft with `appearance`, as `setTemplateDraft` takes it, keeping its artwork. */
+export const restyleTemplateDraft = (appearance: Appearance | null): void => {
+  if (draft === null) return
+  draft = { ...draft, ...draftLook(appearance) }
   notifyPreview()
 }
 
