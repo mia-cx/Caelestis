@@ -8,7 +8,7 @@ import { applyWplaceTheme } from './theme.js'
  * time until it at their charge rate. Edit layout places it; it has no spot of its own, so the
  * layout hides it until a painter shows it.
  *
- * Its width is fixed, so a changing estimate never moves the items laid out around it.
+ * Its size is fixed, so a changing estimate never moves the items laid out around it.
  */
 export const LEVEL_CALCULATOR_ID = 'caelestis-level-calculator'
 /** The goal level, carried between builds like other settings. */
@@ -21,7 +21,7 @@ const MAX_LEVEL = 99_999
 
 const STYLE = `
 #${LEVEL_CALCULATOR_ID} {
-  position: fixed; z-index: 30; box-sizing: border-box; width: 13rem; min-height: 3.375rem;
+  position: fixed; z-index: 30; box-sizing: border-box; width: 13rem; height: 4.75rem;
   display: grid; align-content: center; gap: 0.125rem; padding: 0.375rem 0.625rem;
   border-radius: var(--caelestis-radius); background: var(--caelestis-surface);
   color: var(--caelestis-text); box-shadow: var(--caelestis-popover-shadow);
@@ -43,14 +43,21 @@ const STYLE = `
 #${LEVEL_CALCULATOR_ID}[hidden], #${LEVEL_CALCULATOR_ID} [hidden] { display: none !important; }
 `
 
-/** `ms` rounded up to the minute: "12 min", "3 h 12 min", "2 d 4 h". Zero is "ready now". */
-export const formatDuration = (ms: number): string => {
-  if (ms <= 0) return 'ready now'
+/**
+ * How long until the goal, rounded up to the minute: "3 h 12 min at your charge rate". The rate
+ * only matters once the charges on hand run out; until then it's "Ready now".
+ */
+export const timeToGoal = (ms: number): string => {
+  if (ms <= 0) return 'Ready now'
   const minutes = Math.ceil(ms / MINUTE_MS)
-  if (minutes < HOUR_MINUTES) return `${minutes} min`
   const hours = Math.floor(minutes / HOUR_MINUTES)
-  if (minutes < DAY_MINUTES) return `${hours} h ${minutes % HOUR_MINUTES} min`
-  return `${Math.floor(minutes / DAY_MINUTES)} d ${hours % 24} h`
+  const duration =
+    minutes < HOUR_MINUTES
+      ? `${minutes} min`
+      : minutes < DAY_MINUTES
+        ? `${hours} h ${minutes % HOUR_MINUTES} min`
+        : `${Math.floor(minutes / DAY_MINUTES)} d ${hours % 24} h`
+  return `${duration} at your charge rate`
 }
 
 const pixelCount = (count: number): string =>
@@ -72,7 +79,8 @@ interface Parts {
   readonly level: HTMLElement
   readonly goal: HTMLLabelElement
   readonly input: HTMLInputElement
-  readonly estimate: HTMLElement
+  readonly pixels: HTMLElement
+  readonly time: HTMLElement
 }
 
 let parts: Parts | null = null
@@ -84,12 +92,11 @@ const setText = (el: HTMLElement, text: string): void => {
 /** Refresh from the latest reading; hidden until Wplace has answered whether anyone is signed in. */
 export const renderLevelCalculator = (): void => {
   if (parts === null) return
-  const { root, level, goal, input, estimate } = parts
+  const { root, level, goal, input, pixels, time } = parts
   const result = levelEstimate(target)
   root.hidden = result === null
   if (result === null) return
-  goal.hidden = result === 'signed-out'
-  estimate.hidden = result === 'signed-out'
+  for (const el of [goal, pixels, time]) el.hidden = result === 'signed-out'
   if (result === 'signed-out') {
     setText(level, 'Sign in to see your level')
     return
@@ -98,8 +105,8 @@ export const renderLevelCalculator = (): void => {
   input.min = String(Math.floor(result.level) + 1)
   // Never rewrite what the painter is typing.
   if (document.activeElement !== input) input.value = String(result.target)
-  const time = result.inMs === null ? '' : ` · ${formatDuration(result.inMs)}`
-  setText(estimate, `${pixelCount(result.pixelsLeft)}${time}`)
+  setText(pixels, pixelCount(result.pixelsLeft))
+  setText(time, result.inMs === null ? '' : timeToGoal(result.inMs))
 }
 
 const mountParts = (): Parts => {
@@ -124,9 +131,10 @@ const mountParts = (): Parts => {
   input.max = String(MAX_LEVEL)
   goal.append(input)
   top.append(level, goal)
-  const estimate = document.createElement('div')
-  estimate.dataset.estimate = ''
-  root.append(top, estimate)
+  const pixels = document.createElement('div')
+  const time = document.createElement('div')
+  time.dataset.estimate = ''
+  root.append(top, pixels, time)
   root.hidden = true
 
   input.addEventListener('input', () => {
@@ -143,7 +151,7 @@ const mountParts = (): Parts => {
   // A goal already reached reads back as the next level once the field lets go.
   input.addEventListener('blur', renderLevelCalculator)
   document.body.append(root)
-  return { root, level, goal, input, estimate }
+  return { root, level, goal, input, pixels, time }
 }
 
 /** Subscribe now; build the widget once there is a body, as the charge countdown does. */
