@@ -11,7 +11,12 @@ import {
   appearanceWithPreview,
   hasAppearancePreview,
 } from '../templates/appearance-preview.js'
-import { appearanceOf, isTemplateVisible, type PlacedTemplate } from '../templates/catalog.js'
+import {
+  appearanceOf,
+  isTemplateDraft,
+  isTemplateVisible,
+  type PlacedTemplate,
+} from '../templates/catalog.js'
 import { hiddenColoursFor } from '../templates/colour-filter.js'
 import { serverNodesRevision } from '../templates/server-nodes.js'
 import { selectedColour } from '../wplace-paint.js'
@@ -204,7 +209,11 @@ export class RenderScene {
       const visible = isTemplateVisible(template)
       const target = appearanceWithPreview(template.id, appearanceOf(template))
       const interactive = hasAppearancePreview(template.id)
-      const hidden = hiddenColoursFor(target, surface)
+      // The studio's draft shows its own colours: following the paint selection is a way of
+      // looking at saved templates, and would hide most of the artwork being judged.
+      const hidden = isTemplateDraft(template)
+        ? target.hiddenColours
+        : hiddenColoursFor(target, surface)
       const held = this.retained.get(template.id)
       if (
         held?.done &&

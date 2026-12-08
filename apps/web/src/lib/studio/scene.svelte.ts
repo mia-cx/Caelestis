@@ -20,6 +20,7 @@ import {
   type FrameHandle,
   type FramePoint,
   handlePoint,
+  PREVIEW_OPACITY,
   placeSide,
   pulled,
   type StudioPaletteScope,
@@ -823,6 +824,7 @@ export class StudioScene {
       history: { undo: this.#history.canUndo, redo: this.#history.canRedo },
       pending: false,
       layout: DEFAULT_STUDIO_LAYOUT,
+      previewOpacity: PREVIEW_OPACITY.initial,
     }
   }
 }

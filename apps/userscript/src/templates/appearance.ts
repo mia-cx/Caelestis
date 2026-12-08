@@ -560,6 +560,36 @@ export const legacyAppearanceGroups = (raw: unknown): readonly AppearanceGroup[]
 export const withTemplateOpacity = (appearance: Appearance, opacity: number): Appearance =>
   withSetting(appearance, 'template.opacity', opacity)
 
+/**
+ * The template studio's draft as its preview draws it: every pixel a full square at `opacity`,
+ * every colour shown and no markers, whatever the overlay appearance says.
+ */
+export const studioPreviewAppearance = (opacity: number): Appearance => ({
+  ...DEFAULT_APPEARANCE,
+  templateMarker: {
+    ...DEFAULT_APPEARANCE.templateMarker,
+    shape: 'polygon',
+    sides: 4,
+    unit: 'art',
+    splitSize: false,
+    size: 1,
+    width: 1,
+    height: 1,
+    outerRounding: 0,
+    innerRounding: 0,
+    rotation: 0,
+    offsetX: 0,
+    offsetY: 0,
+    outline: false,
+    opacity,
+  },
+  hiddenColours: [],
+  markMismatch: false,
+  markUnpainted: false,
+  markSelectedColour: false,
+  markOverflow: false,
+})
+
 /** A stored colour, or null. Anything that is not `#rrggbb` is not a colour we wrote. */
 const colour = (raw: unknown): string | null =>
   typeof raw === 'string' && /^#[0-9a-f]{6}$/i.test(raw) ? raw.toLowerCase() : null

@@ -6,7 +6,7 @@ The map is the canvas. The draft draws where the template will go, and everythin
 
 The draft carries a handle on every corner and edge (`apps/userscript/src/templates/studio-frame.ts`, its geometry in `frame-geometry.ts`). Corners keep its proportions and edges stretch one side; Shift swaps the two, live mid-drag. Dragging inside the draft moves it, as any template moves.
 
-The image itself shows only on the map; no window previews it. Before there is one, a card in the middle of the map offers a file, the clipboard or a web address, and an image dropped or pasted anywhere loads too. A new draft lands in the middle of the view at any zoom.
+The image itself shows only on the map; no window previews it. The draft draws every pixel as a full square with every colour, whatever the overlay appearance says, so the artwork reads clearly over anything; every other template keeps its own look. Its opacity is the one thing about the preview to choose, starting at 100% and remembered across sessions. Before there is one, a card in the middle of the map offers a file, the clipboard or a web address, and an image dropped or pasted anywhere loads too. A new draft lands in the middle of the view at any zoom.
 
 Crop mode, from the bar's Crop button, lays the whole source image over the map at the draft's scale, aligned so the applied crop covers the draft, dims everything outside the crop being drawn, and gives it the same handles, free unless Shift holds its proportions. Inside the crop drags it; elsewhere on the image draws a new one. Under the crop, as in Ditherette, a small card holds its X, Y, W and H and Apply, Content (crop to the opaque pixels), Reset (the whole image) and Cancel, centred on the crop and kept on screen. Nothing reprocesses until Apply (or Enter); Cancel (or Escape) drops the draft crop. Applying keeps what stays of the image where it was on the map. When the whole image is not on screen, entering crop mode frames it with room below for the card. A replacement keeps its template's size, so it has no size handles and its crop keeps the template's proportions.
 
@@ -14,7 +14,7 @@ Handles are 10px squares with a 24px hit target (44px on coarse pointers) in Cae
 
 ## Bar
 
-The bar names the template, reads out its size and colour count in a fixed-width slot once there is an image, and holds Replace image (the same three ways to load one, in a popover), Crop (pressed while cropping), undo/redo, the Panels menu, Cancel and Save, each group set off by a hairline. Save waits while a crop is being drawn. At phone width it wraps: name and Save; Replace image and Crop; undo/redo and Cancel; the readout.
+The bar names the template, reads out its size and colour count in a fixed-width slot once there is an image, and holds Replace image (the same three ways to load one, in a popover), Crop (pressed while cropping), Opacity (an eye; the preview's opacity, in a popover), undo/redo, the Panels menu, Cancel and Save, each group set off by a hairline. Save waits while a crop is being drawn. At phone width it wraps: name and Save; Replace image, Crop and Opacity; undo/redo and Cancel; the readout.
 
 ## Windows
 
