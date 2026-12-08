@@ -11,10 +11,12 @@ import { chargeForecast } from './wplace-charges.js'
  *
  * Accepted paints add to the count at once, so the estimate keeps up between Wplace's reads. A
  * paint counts on top of a reading only when Wplace sent it after that reading arrived, since only
- * then can the server not have included it. A paint sent while a read was under way may or may not
- * be in it, so that reading leaves it out, and the reading before it, which can't include it,
- * still counts it. The count is the highest any recent reading gives: each counts every paint at
- * most once, and the newest reading still wins when painting elsewhere raised the count.
+ * then can the server not have included it. "After" is the page's event order
+ * (`nextPixelObservation`), which holds when the clock reads the same for both. A paint sent while a
+ * read was under way may or may not be in it, so that reading leaves it out, and the reading before
+ * it, which can't include it, still counts it. The count is the highest any recent reading of the
+ * same account gives: each counts every paint at most once, and the newest reading still wins when
+ * painting elsewhere raised the count.
  */
 
 const LEVEL_SCALE_PIXELS = 30
@@ -54,18 +56,20 @@ export interface LevelEstimate {
   readonly inMs: number | null
 }
 
-/** One `/me` count, and when its response arrived, in `Date.now()` milliseconds. */
+/** One `/me` count, and where its response's arrival falls in the page's event order. */
 interface Reading {
   readonly pixels: number
-  readonly at: number
+  readonly arrived: number
 }
 
-/** One accepted paint, and when Wplace sent it, in `Date.now()` milliseconds. */
+/** One accepted paint, and where Wplace sending it falls in the page's event order. */
 interface Paint {
   readonly pixels: number
-  readonly sentAt: number
+  readonly sent: number
 }
 
+/** The readings' account: Wplace's user id, or null when `/me` gave none. */
+let account: number | null = null
 let readings: Reading[] = []
 let paints: Paint[] = []
 let signedOut = false
@@ -78,26 +82,35 @@ const pixelsPainted = (): number | null => {
   let best: number | null = null
   for (const reading of readings) {
     let pixels = reading.pixels
-    for (const paint of paints) if (paint.sentAt >= reading.at) pixels += paint.pixels
+    for (const paint of paints) if (paint.sent > reading.arrived) pixels += paint.pixels
     best = best === null ? pixels : Math.max(best, pixels)
   }
   return best
 }
 
 /**
- * Record `pixelsPainted` from a `/me` body whose response arrived `at`, stamped no earlier than
- * it arrived. Anything but a count forgets every reading.
+ * Record `pixelsPainted` from a `/me` body for user `id`, whose response arrived at event
+ * `arrived`. Anything but a count, or another account's reading, forgets every earlier reading.
  */
-export const observePixelsPainted = (value: unknown, at = Date.now()): void => {
+export const observePixelsPainted = (
+  value: unknown,
+  arrived: number,
+  id: number | null = null,
+): void => {
   signedOut = false
+  if (id !== account) {
+    account = id
+    readings = []
+    paints = []
+  }
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     readings = []
     paints = []
   } else {
-    readings = [...readings, { pixels: value, at }].slice(-KEPT_READINGS)
+    readings = [...readings, { pixels: value, arrived }].slice(-KEPT_READINGS)
     // A paint sent before every kept reading arrived adds to none of them.
-    const oldest = Math.min(...readings.map((reading) => reading.at))
-    paints = paints.filter((paint) => paint.sentAt >= oldest)
+    const oldest = Math.min(...readings.map((reading) => reading.arrived))
+    paints = paints.filter((paint) => paint.sent > oldest)
   }
   notify()
 }
@@ -106,21 +119,22 @@ export const observePixelsPainted = (value: unknown, at = Date.now()): void => {
 export const observeSignedOut = (): void => {
   if (signedOut) return
   signedOut = true
+  account = null
   readings = []
   paints = []
   notify()
 }
 
-/** Count an accepted paint of `pixels`, which Wplace sent at `sentAt`, stamped no later than sent. */
-export const addPixelsPainted = (pixels: number, sentAt: number): void => {
+/** Count an accepted paint of `pixels`, which Wplace sent at event `sent`. */
+const addPixelsPainted = (pixels: number, sent: number): void => {
   if (readings.length === 0 || !(pixels > 0)) return
-  paints = [...paints, { pixels, sentAt }]
+  paints = [...paints, { pixels, sent }]
   notify()
 }
 
 /** Count every paint Wplace accepts. */
 export const installLevelTracking = (): void => {
-  onAcceptedPaint((paint) => addPixelsPainted(paint.painted, paint.sentAt))
+  onAcceptedPaint((paint) => addPixelsPainted(paint.painted, paint.sent))
 }
 
 /**
@@ -149,6 +163,7 @@ export const onLevelChange = (listener: () => void): (() => void) => {
 }
 
 export const resetLevel = (): void => {
+  account = null
   readings = []
   paints = []
   signedOut = false

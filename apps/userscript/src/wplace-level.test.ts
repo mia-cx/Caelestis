@@ -1,22 +1,20 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { wplaceTraffic } from '../test/wplace-traffic.js'
 import type { RequestRoute } from './page-requests.js'
-import { observePaintRequests, onAcceptedPaint } from './paint-requests.js'
+import { observePaintRequests } from './paint-requests.js'
 import { timeToGoal } from './ui/level-calculator.js'
 import { observeAccountReads } from './wplace-account.js'
 import { observeCharges, resetCharges } from './wplace-charges.js'
 import {
-  addPixelsPainted,
   installLevelTracking,
   levelAt,
   levelEstimate,
   observePixelsPainted,
   observeSignedOut,
-  onLevelChange,
   pixelsForLevel,
   resetLevel,
 } from './wplace-level.js'
-import { BACKEND_ORIGIN } from './wplace-raster.js'
 
 const routes = vi.hoisted((): RequestRoute[] => [])
 vi.mock('./page-requests.js', () => ({
@@ -25,6 +23,11 @@ vi.mock('./page-requests.js', () => ({
     return () => {}
   },
 }))
+
+// Installed once: listeners outlive each test's reset.
+observeAccountReads()
+observePaintRequests()
+installLevelTracking()
 
 afterEach(() => {
   resetLevel()
@@ -61,7 +64,7 @@ describe('level estimate', () => {
   })
 
   it('aims at the next level, and at a goal only while the goal is still ahead', () => {
-    observePixelsPainted(100, 0)
+    observePixelsPainted(100, 1)
     // 100 pixels is level 3.18; level 4 takes 163.
     expect(levelEstimate(null, 0)).toMatchObject({ target: 4, pixelsLeft: 63 })
     expect(levelEstimate(2, 0)).toMatchObject({ target: 4, pixelsLeft: 63 })
@@ -69,7 +72,7 @@ describe('level estimate', () => {
   })
 
   it('spends the charges on hand first, then waits one cooldown per pixel', () => {
-    observePixelsPainted(100, 0)
+    observePixelsPainted(100, 1)
     observeCharges({ count: 14, max: 60, cooldownMs: 30_000 }, 0)
     // 63 pixels left, 14 painted now, 49 more at 30 s each.
     expect(levelEstimate(null, 0)).toMatchObject({ inMs: 49 * 30_000 })
@@ -80,81 +83,14 @@ describe('level estimate', () => {
   })
 
   it('has no time until Wplace reports charges', () => {
-    observePixelsPainted(100, 0)
+    observePixelsPainted(100, 1)
     expect(levelEstimate(null, 0)).toMatchObject({ pixelsLeft: 63, inMs: null })
-  })
-
-  it('counts accepted paints, but not ones a newer reading already includes', () => {
-    observePixelsPainted(100, 10_000)
-    addPixelsPainted(4, 12_000)
-    expect(levelEstimate(null, 12_000)).toMatchObject({ pixelsLeft: 59 })
-    addPixelsPainted(4, 5_000)
-    expect(levelEstimate(null, 12_000)).toMatchObject({ pixelsLeft: 59 })
   })
 })
 
-// Installed once: listeners outlive each test's reset.
-observeAccountReads()
-observePaintRequests()
-installLevelTracking()
-
-/** Wplace's own `/me` reads and paints, through the real response handlers. */
-const wplace = () => {
-  const observe = (path: string, init?: RequestInit) => {
-    const url = new URL(`${BACKEND_ORIGIN}${path}`)
-    const request = {
-      raw: url.href,
-      url,
-      input: url.href,
-      init,
-      realm: window,
-      isGet: () => init?.method === undefined,
-      fetch,
-    }
-    return routes.flatMap((route) => route(request) ?? [])
-  }
-  const pixelsLeft = () => {
-    const estimate = levelEstimate(null)
-    return estimate === null || estimate === 'signed-out' ? null : estimate.pixelsLeft
-  }
-  return {
-    pixelsLeft,
-    /** Wplace's `/me` answers with `pixels` painted; resolves once it's read. */
-    readMe: (pixels: number) =>
-      new Promise<void>((read) => {
-        const stop = onLevelChange(() => {
-          stop()
-          read()
-        })
-        for (const seen of observe('/me')) seen.response?.(Response.json({ pixelsPainted: pixels }))
-      }),
-    /** Wplace sends a paint of `count` pixels; the returned call delivers the server's reply. */
-    paint: (count: number) => {
-      const body = {
-        season: 0,
-        tiles: [
-          {
-            x: 0,
-            y: 0,
-            pixels: {
-              x: Array.from({ length: count }, (_, i) => i),
-              y: Array.from({ length: count }, () => 0),
-              colors: Array.from({ length: count }, () => 1),
-            },
-          },
-        ],
-      }
-      const seen = observe('/paint', { method: 'POST', body: JSON.stringify(body) })
-      return () =>
-        new Promise<void>((accepted) => {
-          const stop = onAcceptedPaint(() => {
-            stop()
-            accepted()
-          })
-          for (const each of seen) each.response?.(Response.json({ painted: count }))
-        })
-    },
-  }
+const pixelsLeft = () => {
+  const estimate = levelEstimate(null)
+  return estimate === null || estimate === 'signed-out' ? null : estimate.pixelsLeft
 }
 
 describe('paints and /me reads in any order', () => {
@@ -162,35 +98,55 @@ describe('paints and /me reads in any order', () => {
   it('counts a paint once when /me already counts it before its reply arrives', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(0)
-    const page = wplace()
-    await page.readMe(100)
+    const page = wplaceTraffic(routes)
+    await page.readMe({ pixelsPainted: 100 })
     vi.setSystemTime(1_000)
     const reply = page.paint(4)
     // Wplace reads /me while the paint's reply is still on its way, and /me counts it.
     vi.setSystemTime(1_200)
-    await page.readMe(104)
-    expect(page.pixelsLeft()).toBe(59)
+    await page.readMe({ pixelsPainted: 104 })
+    expect(pixelsLeft()).toBe(59)
     vi.setSystemTime(1_400)
     await reply()
-    expect(page.pixelsLeft()).toBe(59)
+    expect(pixelsLeft()).toBe(59)
 
     // A paint sent after that read counts on top of it.
     vi.setSystemTime(2_000)
     await page.paint(4)()
-    expect(page.pixelsLeft()).toBe(55)
+    expect(pixelsLeft()).toBe(55)
   })
 
   it('counts a paint once when its reply arrives before a /me read that counts it', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(0)
-    const page = wplace()
-    await page.readMe(100)
+    const page = wplaceTraffic(routes)
+    await page.readMe({ pixelsPainted: 100 })
     vi.setSystemTime(1_000)
     await page.paint(4)()
-    expect(page.pixelsLeft()).toBe(59)
+    expect(pixelsLeft()).toBe(59)
     vi.setSystemTime(1_200)
-    await page.readMe(104)
-    expect(page.pixelsLeft()).toBe(59)
+    await page.readMe({ pixelsPainted: 104 })
+    expect(pixelsLeft()).toBe(59)
+  })
+
+  it('counts a paint once when it was sent in the same millisecond /me arrived with it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(0)
+    const page = wplaceTraffic(routes)
+    await page.readMe({ pixelsPainted: 100 })
+    // The clock doesn't move: the paint goes out, then /me arrives already counting it.
+    const reply = page.paint(4)
+    await page.readMe({ pixelsPainted: 104 })
+    await reply()
+    expect(pixelsLeft()).toBe(59)
+  })
+
+  it('takes the first reading for another account as it is', async () => {
+    const page = wplaceTraffic(routes)
+    await page.readMe({ id: 1, pixelsPainted: 1_080_239 })
+    // Another account signs in without this tab seeing it sign out.
+    await page.readMe({ id: 2, pixelsPainted: 100 })
+    expect(levelEstimate(null)).toMatchObject({ target: 4, pixelsLeft: 63 })
   })
 })
 
