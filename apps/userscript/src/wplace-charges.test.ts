@@ -378,7 +378,9 @@ describe('every interleaving of paints, /me reads and an account switch', () => 
   })
 
   // Up to 13 events: 2,174,640 orderings in all, each checked after every event. The counts pin
-  // the search, so a narrower one fails rather than passing on less.
+  // the search, so a narrower one fails rather than passing on less. The largest search takes
+  // about a second here and several on a shared CI runner.
+  const EXHAUSTIVE_TIMEOUT_MS = 60_000
   it.each([
     [1, 1, false, 20],
     [1, 2, false, 840],
@@ -395,6 +397,7 @@ describe('every interleaving of paints, /me reads and an account switch', () => 
     (paints, reads, switching, count) => {
       expect(explore(start(paints, reads, switching), [])).toBe(count)
     },
+    EXHAUSTIVE_TIMEOUT_MS,
   )
 })
 
