@@ -79,6 +79,33 @@ describe('charges and /me reads in any order', () => {
     expect(chargeForecast()?.count).toBe(2)
   })
 
+  it('ignores a /me answered after a read that was requested later', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(0)
+    const page = wplaceTraffic(routes)
+    await page.readMe({ charges: charges(10) })
+    const before = page.requestMe()
+    await page.paint(4)()
+    // Requested after the reply, this read surely includes the paint.
+    await page.readMe({ charges: charges(6) })
+    expect(chargeForecast()?.count).toBe(6)
+    // The read requested before the paint answers last, with the balance from before it.
+    await before({ charges: charges(10) })
+    expect(chargeForecast()?.count).toBe(6)
+  })
+
+  it("doesn't spend one account's paint from another's charges", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(0)
+    const page = wplaceTraffic(routes)
+    await page.readMe({ id: 1, charges: charges(10) })
+    const reply = page.paint(4)
+    // Another account signs in and reads /me before the first account's paint is answered.
+    await page.readMe({ id: 2, charges: charges(10) })
+    await reply()
+    expect(chargeForecast()?.count).toBe(10)
+  })
+
   it('keeps an overlapping paint spent when a later overlapping /me replaces the reading', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(0)
@@ -119,20 +146,10 @@ describe('charge forecast', () => {
     const changed = vi.fn()
     onChargesChange(changed)
     observeCharges({ count: 10, max: 60, cooldownMs: 30_000 }, 0, 1)
-    spendCharges(4, 2, 30_000)
+    spendCharges({ painted: 4, sent: 2, answered: 3 }, 30_000)
 
     expect(chargeForecast(30_000)?.count).toBe(7)
     expect(changed).toHaveBeenCalledTimes(2)
-  })
-
-  it('does not spend a paint answered before the read was requested', () => {
-    observeCharges({ count: 10, max: 60, cooldownMs: 30_000 }, 5_000, 10)
-    // Answered after the read was requested: the reading may not include it.
-    spendCharges(1, 11, 5_000)
-    expect(chargeForecast(5_000)?.count).toBe(9)
-    // Answered before: the server had spent it when it answered the read.
-    spendCharges(1, 9, 5_000)
-    expect(chargeForecast(5_000)?.count).toBe(9)
   })
 
   it('forgets the reading and tells listeners once', () => {
@@ -151,7 +168,7 @@ describe('charge forecast', () => {
     expect(observeCharges({ count: 'ten', max: 60, cooldownMs: 30_000 })).toBe(false)
     expect(observeCharges({ count: 1, max: 0, cooldownMs: 30_000 })).toBe(false)
     expect(chargeForecast()).toBeNull()
-    spendCharges(1, 1)
+    spendCharges({ painted: 1, sent: 1, answered: 2 })
     expect(chargeForecast()).toBeNull()
   })
 
