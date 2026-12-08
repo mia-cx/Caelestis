@@ -143,7 +143,13 @@ const draw = (gl: WebGL2RenderingContext): void => {
   const tile = drawn ?? (map === null ? null : cameraQuad(map))
   const grid = tile === null ? null : tileGrid(tile, gl.drawingBufferHeight)
   if (grid === null) return
-  const deviceScale = Math.max(1, window.devicePixelRatio || 1)
+  // Drawing-buffer pixels per CSS pixel, as MapLibre sized this canvas: below 1 when it renders at
+  // a reduced pixel ratio, so the fade stays at CROWDED_SPACING CSS pixels either way.
+  const canvas = gl.canvas
+  const deviceScale =
+    canvas instanceof HTMLCanvasElement && canvas.clientWidth > 0
+      ? width / canvas.clientWidth
+      : window.devicePixelRatio || 1
   const fade = Math.min(1, Math.log2(grid.size / deviceScale / CROWDED_SPACING))
   if (!(fade > 0)) return
   gl.useProgram(program)
