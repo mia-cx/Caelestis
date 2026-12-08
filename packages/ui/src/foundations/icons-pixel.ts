@@ -19,6 +19,7 @@ import circle from '@iconify-icons/pixelarticons/circle'
 import close from '@iconify-icons/pixelarticons/close'
 import closeBox from '@iconify-icons/pixelarticons/close-box'
 import colorsSwatch from '@iconify-icons/pixelarticons/colors-swatch'
+import copy from '@iconify-icons/pixelarticons/copy'
 import discord from '@iconify-icons/pixelarticons/discord'
 import download from '@iconify-icons/pixelarticons/download'
 import edit from '@iconify-icons/pixelarticons/edit'
@@ -97,6 +98,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   close,
   createFolder: folderPlus,
   darkMode: moon,
+  duplicate: copy,
   discord,
   dock: layoutSidebarRight,
   download,

@@ -1,4 +1,6 @@
 import {
+  activeLayout,
+  addLayout,
   applyLayoutDocument,
   awayFromDock,
   DOCKS,
@@ -6,23 +8,31 @@ import {
   type DropTarget,
   dockOfItem,
   dropTarget,
+  duplicateLayout,
   type Extent,
   ITEM_SIZE_PX,
   type ItemSize,
-  LAYOUT_DOCUMENT_VERSION,
   type Layout,
   type LayoutDocument,
+  type LayoutLibrary,
   type LayoutRect,
   layoutChanges,
   layoutGeometry,
+  layoutIndex,
   moveItem,
   OVERFLOW_BUTTON,
   parseLayoutDocument,
+  parseLayoutIndex,
+  readLayoutLibrary,
+  removeLayout,
+  renameLayout,
   resizeItem,
   type Stage,
   type StageGeometry,
   type StageLayout,
+  setLayoutStages,
   stageOfItem,
+  switchLayout,
   untouchedItems,
   uuidV7,
 } from '@caelestis/shared'
@@ -35,7 +45,12 @@ import type {
 import { PANEL_ID } from '../chrome-ids.js'
 import { log } from '../debug.js'
 import { errorText } from '../error-text.js'
-import { onStoredValueChange, storedValue, storeValue } from '../stored-values.js'
+import {
+  deleteStoredValue,
+  onStoredValueChange,
+  storedValue,
+  storeValue,
+} from '../stored-values.js'
 import { isWplaceMutation } from '../wplace-dom.js'
 import { isPaintOpen } from '../wplace-paint.js'
 import { positionChargeForecast } from './charge-forecast.js'
@@ -54,7 +69,9 @@ import { applyWplaceTheme, wplaceUiGap } from './theme.js'
 
 /**
  * The active layout on Wplace's map stage and the Caelestis panel's stage, and edit layout, which
- * changes it.
+ * changes it and manages the saved layouts: which one is active, and making, naming, copying and
+ * deleting them. Each layout is stored under its own key beside an index of their order; which
+ * one is active is stored per device.
  *
  * Map items are moved, sized and hidden with stylesheet rules only, matched by selector because
  * Wplace re-creates its controls at will. Nothing here reparents, clicks or dispatches events to a
@@ -80,9 +97,10 @@ const RULES_ID = 'caelestis-layout-rules'
 const EDITING = 'data-caelestis-edit-layout'
 /** The active layout's id, per device: it never moves between builds. */
 const ACTIVE_KEY = 'caelestis.local.active-layout'
-/** One key per layout, so later layouts can sync one by one. */
+/** One key per layout, so each can sync on its own. */
 const LAYOUT_KEY_PREFIX = 'caelestis.layout.'
-const LAYOUT_NAME = 'My layout'
+/** The saved layouts' order. */
+const INDEX_KEY = 'caelestis.layouts'
 /** How far a dock's zone shows past its items in edit layout. */
 const ZONE_MARGIN = 4
 /** How near the panel's rail the pointer has to be for a drop to join it. */
@@ -91,47 +109,83 @@ const RAIL_SLOT_PREFIX = 'caelestis-rail-slot-'
 /** How long renders keep following a panel after its rail comes back from the popout. */
 const DOCK_SETTLE_MS = 300
 
-// ---- The saved layout -------------------------------------------------------------------------
+// ---- The saved layouts ------------------------------------------------------------------------
 
-let activeId: string | null = null
+const layoutKey = (id: string): string => `${LAYOUT_KEY_PREFIX}${id}`
 
-/** The saved layout, or the default when there is none or it can't be read. */
-const loadLayout = (): StagedLayout => {
-  try {
-    activeId = storedValue(ACTIVE_KEY)
-    const text = activeId === null ? null : storedValue(`${LAYOUT_KEY_PREFIX}${activeId}`)
-    const saved = text === null ? null : parseLayoutDocument(JSON.parse(text))
-    if (saved !== null)
-      return applyLayoutDocument(DEFAULT_LAYOUT, saved.stages, (id) => layoutItem.has(id))
-  } catch (error) {
-    log(`saved layout unreadable, using the default: ${errorText(error)}`)
-  }
-  return DEFAULT_LAYOUT
+const readJson = (key: string): unknown => {
+  const text = storedValue(key)
+  return text === null ? null : JSON.parse(text)
 }
 
-const saveLayout = (layout: StagedLayout): void => {
-  activeId ??= uuidV7()
-  const saved: LayoutDocument = {
-    version: LAYOUT_DOCUMENT_VERSION,
-    name: LAYOUT_NAME,
-    stages: {
-      map: layoutChanges(layout.map, DEFAULT_LAYOUT.map),
-      panel: layoutChanges(layout.panel, DEFAULT_LAYOUT.panel),
-    },
-  }
+/** Layout `id` as stored, or null when it's missing or can't be read. */
+const readDocument = (id: string): LayoutDocument | null => {
   try {
-    storeValue(`${LAYOUT_KEY_PREFIX}${activeId}`, JSON.stringify(saved))
-    storeValue(ACTIVE_KEY, activeId)
+    return parseLayoutDocument(readJson(layoutKey(id)))
   } catch (error) {
-    log(`layout not saved: ${errorText(error)}`)
-    showAmbientToast('Could not save the layout.', 'error')
+    log(`layout ${id} unreadable: ${errorText(error)}`)
+    return null
   }
 }
+
+/**
+ * The saved layouts. A layout saved before layouts had names, with no index, is the first; with
+ * nothing readable, one layout matches the default until edit layout saves it.
+ */
+const loadLibrary = (): LayoutLibrary => {
+  let index = null
+  let active = null
+  try {
+    index = parseLayoutIndex(readJson(INDEX_KEY))
+    active = storedValue(ACTIVE_KEY)
+  } catch (error) {
+    log(`layout index unreadable: ${errorText(error)}`)
+  }
+  return readLayoutLibrary({ index, active, read: readDocument, newId: uuidV7 })
+}
+
+/**
+ * Store `next` over `before`: each changed layout under its own key, the removed ones deleted,
+ * then the order, then this device's active layout.
+ */
+const saveLibrary = (next: LayoutLibrary, before: LayoutLibrary): void => {
+  try {
+    for (const { id, document } of next.layouts) {
+      const text = JSON.stringify(document)
+      if (storedValue(layoutKey(id)) !== text) storeValue(layoutKey(id), text)
+    }
+    const kept = new Set(next.layouts.map(({ id }) => id))
+    for (const { id } of before.layouts) if (!kept.has(id)) deleteStoredValue(layoutKey(id))
+    storeValue(INDEX_KEY, JSON.stringify(layoutIndex(next)))
+    storeValue(ACTIVE_KEY, next.active)
+  } catch (error) {
+    log(`layouts not saved: ${errorText(error)}`)
+    showAmbientToast('Could not save the layouts.', 'error')
+  }
+}
+
+/** The arrangement of the layout `library` shows. */
+const arrangementOf = (library: LayoutLibrary): StagedLayout =>
+  applyLayoutDocument(DEFAULT_LAYOUT, activeLayout(library).document.stages, (id) =>
+    layoutItem.has(id),
+  )
+
+/** What each stage of `layout` changes from the default, as a saved layout holds it. */
+const stagesOf = (layout: StagedLayout): LayoutDocument['stages'] => ({
+  map: layoutChanges(layout.map, DEFAULT_LAYOUT.map),
+  panel: layoutChanges(layout.panel, DEFAULT_LAYOUT.panel),
+})
 
 // ---- State ------------------------------------------------------------------------------------
 
+/** The saved layouts, read when the layout installs. */
+let library: LayoutLibrary | null = null
 let saved: StagedLayout = DEFAULT_LAYOUT
-/** The working copy while edit layout is open; null outside it. */
+/**
+ * While edit layout is open: the layouts as edited so far, and the working copy of the one it
+ * shows. Done saves both; Cancel drops both. Null outside it.
+ */
+let session: LayoutLibrary | null = null
 let draft: StagedLayout | null = null
 /**
  * The item the pointer carries, where its corner sits from the pointer, and where it would land:
@@ -596,7 +650,7 @@ const modelFor = (
     return rect === null ? [] : [{ dock, rect, side: awayFromDock(dock), open: openDock === dock }]
   })
   const empty = { editing: false, overflow, items: [], zones: [], hidden: [], trayTarget: false }
-  if (draft === null) return empty
+  if (draft === null || session === null) return empty
   const chip = (id: string) => {
     const item = layoutItem.get(id)
     return item === undefined ? [] : [{ id, label: item.label }]
@@ -629,6 +683,10 @@ const modelFor = (
             },
           ]),
     ],
+    layouts: {
+      items: session.layouts.map(({ id, document }) => ({ id, name: document.name })),
+      active: session.active,
+    },
     hidden: [...base.map.hidden, ...base.panel.hidden].flatMap(chip),
     trayTarget: target?.kind === 'hidden',
     ...(selected === null ? {} : { selected }),
@@ -727,7 +785,8 @@ export const followPanel = (ms: number): void => {
  * caller keeps it away from Wplace's paint drawer, which must stay closed.
  */
 export const openEditLayout = (): void => {
-  if (host === null || draft !== null) return
+  if (host === null || draft !== null || library === null) return
+  session = library
   draft = saved
   selected = null
   openDock = null
@@ -740,12 +799,24 @@ export const openEditLayout = (): void => {
   render()
 }
 
+/**
+ * The session with the shown layout's arrangement written into it. A layout left as it was keeps
+ * its stored changes as they are, so it isn't rewritten, or synced, for nothing.
+ */
+const committed = (edited: LayoutLibrary, layout: StagedLayout): LayoutLibrary =>
+  JSON.stringify(layout) === JSON.stringify(arrangementOf(edited))
+    ? edited
+    : setLayoutStages(edited, edited.active, stagesOf(layout))
+
 const leaveEditLayout = (save: boolean): void => {
-  if (draft === null) return
-  if (save) {
+  if (draft === null || session === null) return
+  if (save && library !== null) {
+    const next = committed(session, draft)
+    saveLibrary(next, library)
+    library = next
     saved = draft
-    saveLayout(saved)
   }
+  session = null
   draft = null
   drag = null
   selected = null
@@ -795,8 +866,31 @@ const handleIntent = (intent: EditLayoutIntent): void => {
     return
   }
   const layout = draft
-  if (layout === null) return
+  const edited = session
+  if (layout === null || edited === null) return
+  /** Edit the layout `next` shows, starting from its saved arrangement. */
+  const edit = (next: LayoutLibrary): void => {
+    session = next
+    draft = arrangementOf(next)
+    selected = null
+    openDock = null
+  }
   switch (intent.type) {
+    case 'layout-switch':
+      edit(switchLayout(committed(edited, layout), intent.id))
+      break
+    case 'layout-new':
+      edit(addLayout(committed(edited, layout), uuidV7()))
+      break
+    case 'layout-duplicate':
+      edit(duplicateLayout(committed(edited, layout), edited.active, uuidV7()))
+      break
+    case 'layout-rename':
+      session = renameLayout(edited, edited.active, intent.name)
+      break
+    case 'layout-delete':
+      edit(removeLayout(edited, edited.active))
+      break
     case 'drag':
       carry(intent, layout)
       break
@@ -914,7 +1008,8 @@ const mountHost = (): EditLayoutHost => {
 
 /** Apply the saved layout to every stage and keep it applied as Wplace redraws. */
 export const installLayout = (): void => {
-  saved = loadLayout()
+  library = loadLibrary()
+  saved = arrangementOf(library)
   rulesStyle = document.createElement('style')
   rulesStyle.id = RULES_ID
   // First in the head, so its cascade layer comes before every one of Wplace's.
@@ -951,10 +1046,12 @@ export const installLayout = (): void => {
     attributeFilter: ['class', 'style', 'hidden', 'aria-label', 'data-tooltip'],
   })
   window.addEventListener('resize', schedule)
-  // The same layout saved in another tab on this device.
+  // Layouts saved, or another one made active, in another tab on this device.
   onStoredValueChange((key) => {
-    if (draft !== null || (key !== ACTIVE_KEY && !key.startsWith(LAYOUT_KEY_PREFIX))) return
-    saved = loadLayout()
+    const ours = key === ACTIVE_KEY || key === INDEX_KEY || key.startsWith(LAYOUT_KEY_PREFIX)
+    if (draft !== null || !ours) return
+    library = loadLibrary()
+    saved = arrangementOf(library)
     schedule()
   })
   render()

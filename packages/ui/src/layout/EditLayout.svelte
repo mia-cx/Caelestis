@@ -2,6 +2,7 @@
   import type { ItemSize, LayoutRect } from '@caelestis/shared'
   import Button from '../foundations/Button.svelte'
   import Choices from '../foundations/Choices.svelte'
+  import Icon from '../foundations/Icon.svelte'
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import RailControl from '../rail/RailControl.svelte'
   import type { EditLayoutIntent, EditLayoutModel, EditLayoutSide } from './model.js'
@@ -121,6 +122,32 @@
 
   {#if model.editing}
     <section class="bar caelestis-menu" aria-label="Edit layout">
+      {#if model.layouts !== undefined}
+        {@const layouts = model.layouts}
+        <h2>Layout</h2>
+        <div class="layouts">
+          <select
+            class="caelestis-select"
+            aria-label="Layout"
+            value={layouts.active}
+            onchange={(event) => onIntent({ type: 'layout-switch', id: event.currentTarget.value })}
+          >
+            {#each layouts.items as layout (layout.id)}<option value={layout.id}>{layout.name}</option>{/each}
+          </select>
+          <Button label="New layout" kind="ghost" size="small" iconOnly onclick={() => onIntent({ type: 'layout-new' })}><Icon name="add" /></Button>
+          <Button label="Duplicate layout" kind="ghost" size="small" iconOnly onclick={() => onIntent({ type: 'layout-duplicate' })}><Icon name="duplicate" /></Button>
+          <Button label="Delete layout" kind="danger-ghost" size="small" iconOnly disabled={layouts.items.length === 1} onclick={() => onIntent({ type: 'layout-delete' })}><Icon name="trash" /></Button>
+        </div>
+        <label class="name">
+          <span>Name</span>
+          <!-- Keys never get past edit layout, so the name commits as it's typed. -->
+          <input
+            class="caelestis-field caelestis-field-look"
+            value={layouts.items.find((layout) => layout.id === layouts.active)?.name ?? ''}
+            oninput={(event) => onIntent({ type: 'layout-rename', name: event.currentTarget.value })}
+          />
+        </label>
+      {/if}
       <h2>Hidden</h2>
       <div class="tray" class:target={model.trayTarget} bind:this={tray}>
         {#each model.hidden as chip (chip.id)}
@@ -183,8 +210,12 @@
   .handle.selected, .handle:focus-visible { outline: 3px solid var(--caelestis-primary); outline-offset: 3px; }
   .handle.dragging { cursor: grabbing; }
 
-  .bar { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; translate: -50% -50%; display: flex; flex-direction: column; gap: 0.5rem; inline-size: min(20rem, calc(100% - 2rem)); padding: 0.75rem; box-shadow: var(--caelestis-popover-shadow); }
+  .bar { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; translate: -50% -50%; display: flex; flex-direction: column; gap: 0.5rem; inline-size: min(22rem, calc(100% - 2rem)); padding: 0.75rem; box-shadow: var(--caelestis-popover-shadow); }
   h2 { margin: 0; font: 600 0.75rem/1 var(--caelestis-font); color: var(--caelestis-muted-text); }
+  .layouts { display: flex; gap: 0.25rem; align-items: center; }
+  .layouts select { flex: 1; min-inline-size: 0; }
+  .name { display: flex; gap: 0.5rem; align-items: center; margin-block-end: 0.25rem; font-size: 0.8125rem; }
+  .name input { flex: 1; min-inline-size: 0; block-size: 2rem; padding-inline: 0.5rem; color: var(--caelestis-text); font: inherit; }
   .tray { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: center; min-block-size: 3rem; padding: 0.375rem; border: 2px dashed var(--caelestis-border); border-radius: var(--caelestis-radius); }
   .tray.target { border-color: var(--caelestis-primary); background: color-mix(in oklab, var(--caelestis-primary) 10%, transparent); }
   .empty { padding-inline: 0.25rem; color: var(--caelestis-muted-text); font-size: 0.75rem; }

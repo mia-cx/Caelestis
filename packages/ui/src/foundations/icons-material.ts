@@ -20,6 +20,7 @@ import chevronLeft from '@iconify-icons/material-symbols/chevron-left'
 import chevronRight from '@iconify-icons/material-symbols/chevron-right'
 import circleGlyph from '@iconify-icons/material-symbols/circle'
 import close from '@iconify-icons/material-symbols/close'
+import contentCopy from '@iconify-icons/material-symbols/content-copy'
 import createNewFolder from '@iconify-icons/material-symbols/create-new-folder'
 import darkMode from '@iconify-icons/material-symbols/dark-mode'
 import deleteOutline from '@iconify-icons/material-symbols/delete-outline'
@@ -109,6 +110,7 @@ export const ICONS = define({
   close,
   createFolder: createNewFolder,
   darkMode,
+  duplicate: contentCopy,
   discord,
   dock: viewSidebarOutline,
   download,

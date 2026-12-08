@@ -36,6 +36,11 @@ export interface EditLayoutModel {
     readonly rect: LayoutRect
     readonly target: boolean
   }[]
+  /** Every saved layout, by name, and the one being edited, which is the one shown. */
+  readonly layouts?: {
+    readonly items: readonly { readonly id: string; readonly name: string }[]
+    readonly active: string
+  }
   readonly hidden: readonly EditLayoutChip[]
   /** Whether a drop now would hide the dragged item. */
   readonly trayTarget: boolean
@@ -85,5 +90,15 @@ export type EditLayoutIntent =
   /** A press on the stage itself, outside every item and popover. */
   | { readonly type: 'dismiss' }
   | { readonly type: 'done' }
+  /** Leave edit layout, undoing everything since it opened: arrangements and layouts alike. */
   | { readonly type: 'cancel' }
   | { readonly type: 'reset' }
+  /** Edit, and show, another saved layout. */
+  | { readonly type: 'layout-switch'; readonly id: string }
+  /** A new layout matching the default, edited next. */
+  | { readonly type: 'layout-new' }
+  /** A copy of the layout being edited, edited next. */
+  | { readonly type: 'layout-duplicate' }
+  | { readonly type: 'layout-rename'; readonly name: string }
+  /** Delete the layout being edited and edit another; the last layout stays. */
+  | { readonly type: 'layout-delete' }
