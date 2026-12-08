@@ -16,11 +16,12 @@ export type Corner = 'tl' | 'tr' | 'bl' | 'br'
 export const DOCKS: readonly DockId[] = ['tl', 't', 'tr', 'r', 'br', 'b', 'bl', 'l']
 
 /**
- * Any stage's docks: a screen stage's eight, or the panel stage's one, its button rail. The page
- * draws the rail as a column, so the rail has no geometry here.
+ * Any stage's docks: a screen stage's eight, the panel stage's one, its button rail, or a menu
+ * stage's one, at the end of the menu. The page draws the rail and the menu dock itself, so they
+ * have no geometry here.
  */
-export type StageDockId = DockId | 'rail'
-export const STAGE_DOCKS: readonly StageDockId[] = [...DOCKS, 'rail']
+export type StageDockId = DockId | 'rail' | 'menu'
+export const STAGE_DOCKS: readonly StageDockId[] = [...DOCKS, 'rail', 'menu']
 
 /** A floating item's distance from its nearest stage corner, so it keeps that corner on resize. */
 export interface FloatingSpot {
@@ -123,6 +124,7 @@ export const emptyDocks = (): Record<StageDockId, string[][]> => ({
   bl: [],
   l: [],
   rail: [],
+  menu: [],
 })
 
 /** The dock an item sits in, or null when it floats or is hidden. */

@@ -115,6 +115,57 @@ describe('saved layouts', () => {
     expect(loaded.panel).toEqual(panel)
   })
 
+  describe('with a menu stage, whose one dock starts empty', () => {
+    const profile: StageLayout = { docks: emptyDocks(), floating: {}, hidden: [], sizes: {} }
+    const menuDefaults: Layout<'map' | 'panel' | 'profile'> = {
+      map: { ...map, hidden: ['level'], sizes: { ...map.sizes, level: 'm' } },
+      panel,
+      profile,
+    }
+    const load = (stages: LayoutDocument['stages']) =>
+      applyLayoutDocument(
+        menuDefaults,
+        parseLayoutDocument(roundTrip({ version: LAYOUT_DOCUMENT_VERSION, name: 'Mine', stages }))
+          ?.stages ?? {},
+        () => true,
+      )
+
+    it('round-trips a widget shown in the menu and moved back out to the map', () => {
+      const inMenu = moveItem(
+        menuDefaults,
+        'level',
+        'profile',
+        { kind: 'dock', dock: 'menu', row: 0, index: 0 },
+        stage,
+      )
+      const stages = {
+        map: layoutChanges(inMenu.map, menuDefaults.map),
+        panel: layoutChanges(inMenu.panel, panel),
+        profile: layoutChanges(inMenu.profile, profile),
+      }
+      expect(stages.profile).toEqual({ docks: { menu: [['level']] }, sizes: { level: 'm' } })
+      const loaded = load(stages)
+      expect(loaded).toEqual(inMenu)
+      expect(loaded.map.hidden).toEqual([])
+
+      const back = moveItem(
+        loaded,
+        'level',
+        'map',
+        { kind: 'dock', dock: 'bl', row: 0, index: 0 },
+        stage,
+      )
+      expect(back.profile.docks.menu).toEqual([])
+      expect(back.map.docks.bl).toEqual([['level']])
+    })
+
+    it('loads a layout saved before the menu stage with the menu empty', () => {
+      const loaded = load({ map: { hidden: ['level', 'store'] } })
+      expect(loaded.profile).toEqual(profile)
+      expect(loaded.map.hidden).toEqual(['level', 'store'])
+    })
+  })
+
   it('skip items that no longer exist and put new ones where their defaults say', () => {
     const saved = parseLayoutDocument(
       roundTrip({

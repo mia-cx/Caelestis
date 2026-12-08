@@ -28,6 +28,7 @@ import {
   renameLayout,
   resizeItem,
   type Stage,
+  type StageDockId,
   type StageGeometry,
   type StageLayout,
   setLayoutStages,
@@ -87,6 +88,11 @@ import { applyWplaceTheme, wplaceUiGap } from './theme.js'
  * toggles sit in it as themselves. Anything else on the rail gets an empty slot its size there,
  * and a rule places it over the slot, lifting its dock above the panel. The popped-out panel isn't
  * modal, so this holds there too; the lifted dock's other controls hide while it's popped out.
+ *
+ * Wplace's profile menu is a stage too, with one dock at the end of the menu: a container of ours
+ * that the menu shows while it's open. Only Caelestis's items go there, moved into it as
+ * themselves, so they share the menu's focus and typing in one keeps the menu open. Wplace's own
+ * controls stay out: one placed over a slot there would take the focus the menu needs to stay open.
  */
 
 type EditLayoutHost = CaelestisElement<'caelestis-edit-layout'>
@@ -104,11 +110,17 @@ const LAYOUT_KEY_PREFIX = 'caelestis.layout.'
 const INDEX_KEY = 'caelestis.layouts'
 /** How far a dock's zone shows past its items in edit layout. */
 const ZONE_MARGIN = 4
-/** How near the panel's rail the pointer has to be for a drop to join it. */
-const RAIL_REACH = 24
+/** How near the panel's rail or the profile menu's dock the pointer has to be for a drop to join it. */
+const DOCK_REACH = 24
 const RAIL_SLOT_PREFIX = 'caelestis-rail-slot-'
-/** How long renders keep following a panel after its rail comes back from the popout. */
+/**
+ * How long renders keep following a panel after its rail comes back from the popout, or the
+ * profile menu while it opens or closes.
+ */
 const DOCK_SETTLE_MS = 300
+/** Wplace's profile button and its menu, which shows while focus is inside it. */
+const PROFILE_DROPDOWN = '.dropdown:has(> [data-tooltip="Show profile"])'
+const MENU_DOCK_ID = 'caelestis-profile-dock'
 
 // ---- The saved layouts ------------------------------------------------------------------------
 
@@ -175,6 +187,7 @@ const arrangementOf = (library: LayoutLibrary): StagedLayout =>
 const stagesOf = (layout: StagedLayout): LayoutDocument['stages'] => ({
   map: layoutChanges(layout.map, DEFAULT_LAYOUT.map),
   panel: layoutChanges(layout.panel, DEFAULT_LAYOUT.panel),
+  profile: layoutChanges(layout.profile, DEFAULT_LAYOUT.profile),
 })
 
 // ---- State ------------------------------------------------------------------------------------
@@ -230,10 +243,17 @@ const homeOf = (layout: StagedLayout, id: string): StageName => stageOfItem(layo
 const onRail = (layout: StagedLayout, id: string): boolean =>
   layout.panel.docks.rail.some((row) => row.includes(id))
 
+const inMenu = (layout: StagedLayout, id: string): boolean =>
+  layout.profile.docks.menu.some((row) => row.includes(id))
+
 // ---- Reading the page -------------------------------------------------------------------------
 
 const element = (item: LayoutItem): HTMLElement | null =>
   item.element?.() ?? document.querySelector<HTMLElement>(item.box)
+
+/** Our own element for an item of ours, which we may move; null for Wplace's, which we never do. */
+const ownElement = (item: LayoutItem): HTMLElement | null =>
+  item.owner === 'caelestis' ? element(item) : null
 
 /** On the page as its owner shows it right now. The layout's own `display: none` doesn't count. */
 const shownByOwner = (el: HTMLElement | null): boolean =>
@@ -379,15 +399,83 @@ const slotFor = (id: string, size: Extent): HTMLElement => {
   return slot
 }
 
+// ---- The profile menu's dock ------------------------------------------------------------------
+
+let menuDockElement: HTMLElement | null = null
+
+/** Our container for the profile menu's items, created once. */
+const menuDock = (): HTMLElement => {
+  if (menuDockElement !== null) return menuDockElement
+  menuDockElement = document.createElement('div')
+  menuDockElement.id = MENU_DOCK_ID
+  return menuDockElement
+}
+
 /**
- * Puts each item where `layout` says it lives: the panel's rail in order, our toggles in our rail
- * container on the map, and hidden toggles off the page. The carried item stays where it is, and
- * a slot marks where it would land on the rail.
+ * Puts our dock at the end of Wplace's profile menu while it's open. Wplace removes the menu when
+ * it closes, so the dock then waits, hidden, in the body: its items stay on the page, where their
+ * owners expect them.
+ */
+const placeMenuDock = (): HTMLElement => {
+  const dock = menuDock()
+  const menu = document.querySelector(`${PROFILE_DROPDOWN} > .dropdown-content`)
+  if (menu === null ? dock.parentElement !== document.body : menu.lastElementChild !== dock)
+    (menu ?? document.body).append(dock)
+  return dock
+}
+
+/** The profile menu's dock while the menu is open. */
+const shownMenuDock = (): HTMLElement | null => {
+  const dock = menuDock()
+  return dock.isConnected && dock.checkVisibility() ? dock : null
+}
+
+/** Only Caelestis's items that can hide go in the menu, which leaves the screen when it closes. */
+const fitsMenu = (item: LayoutItem): boolean => item.owner === 'caelestis' && item.hideable
+
+/**
+ * Puts each of our items in the profile menu's dock, in order, with a slot where the carried item
+ * would land. Our items that left the menu go back to the page, where their owner placed them.
+ */
+const arrangeMenu = (layout: StagedLayout, carried: HTMLElement | null): void => {
+  const dock = placeMenuDock()
+  const listed: HTMLElement[] = []
+  for (const id of layout.profile.docks.menu.flat()) {
+    const item = layoutItem.get(id)
+    const own = item === undefined ? null : ownElement(item)
+    if (item === undefined || own === null) continue
+    listed.push(own === carried ? slotFor(id, extentAt(item, sizeIn(layout.profile, item))) : own)
+  }
+  const isSlot = (el: Element): boolean => el.id.startsWith(RAIL_SLOT_PREFIX)
+  for (const child of [...dock.children]) {
+    if (child === carried || listed.some((each) => each === child)) continue
+    if (isSlot(child)) child.remove()
+    else document.body.append(child)
+  }
+  // Widgets move only when their own order changes, and the slot moves around them, so a widget
+  // that stays keeps its focus and the menu stays open.
+  const widgets = listed.filter((each) => !isSlot(each))
+  for (const [i, each] of widgets.entries()) {
+    const at = [...dock.children].filter((child) => child !== carried && !isSlot(child))[i]
+    if (at !== each) dock.insertBefore(each, at ?? null)
+  }
+  for (const [i, slot] of listed.entries()) {
+    const next = listed[i + 1] ?? null
+    if (isSlot(slot) && (slot.parentElement !== dock || slot.nextElementSibling !== next))
+      dock.insertBefore(slot, next)
+  }
+}
+
+/**
+ * Puts each item where `layout` says it lives: the panel's rail in order, our items in the profile
+ * menu, our toggles in our rail container on the map, and hidden toggles off the page. The carried
+ * item stays where it is, and a slot marks where it would land on the rail or in the menu.
  */
 const arrange = (layout: StagedLayout): void => {
   const panel = document.getElementById(PANEL_ID)
   const railShown = railDock() !== null
-  const carried = drag === null ? undefined : layoutItem.get(drag.id)?.element?.()
+  const carriedItem = drag === null ? undefined : layoutItem.get(drag.id)
+  const carried = carriedItem?.element?.()
   const rail: HTMLElement[] = []
   for (const id of layout.panel.docks.rail.flat()) {
     const item = layoutItem.get(id)
@@ -408,6 +496,7 @@ const arrange = (layout: StagedLayout): void => {
       }
     }
   }
+  arrangeMenu(layout, carriedItem === undefined ? null : ownElement(carriedItem))
   for (const item of LAYOUT_ITEMS) {
     const own = item.element?.()
     if (own === undefined) continue
@@ -417,8 +506,10 @@ const arrange = (layout: StagedLayout): void => {
       continue
     }
     const home = homeOf(layout, item.id)
-    // On the map it's one of Wplace's buttons; on the panel's rail, one of the panel's.
-    wearWplaceButton(own, home === 'map')
+    // On the map and in Wplace's menu it's one of Wplace's buttons; on the panel's rail, one of
+    // the panel's.
+    wearWplaceButton(own, home !== 'panel')
+    if (inMenu(layout, item.id)) continue
     if (home === 'map' && !layout.map.hidden.includes(item.id)) {
       if (own.parentElement === railContainer()) continue
       own.removeAttribute('slot')
@@ -427,41 +518,80 @@ const arrange = (layout: StagedLayout): void => {
   }
 }
 
-/** Where each item on the rail sits now, read after `arrange`. */
-const railRects = (layout: StagedLayout): Map<string, LayoutRect> => {
+const rectOf = (el: Element): LayoutRect => {
+  const rect = el.getBoundingClientRect()
+  return { x: rect.x, y: rect.y, w: rect.width, h: rect.height }
+}
+
+/**
+ * Where each item of a dock the page draws sits now, read after `arrange`: the item itself when
+ * `own` gives its element in the dock, otherwise its slot.
+ */
+const listRects = (
+  ids: readonly string[],
+  own: (item: LayoutItem) => HTMLElement | null | undefined,
+): Map<string, LayoutRect> => {
   const rects = new Map<string, LayoutRect>()
-  if (railDock() === null) return rects
-  for (const id of layout.panel.docks.rail.flat()) {
+  for (const id of ids) {
     const item = layoutItem.get(id)
-    const own = drag?.id === id ? undefined : item?.element?.()
-    const el = own ?? slots.get(id)
-    if (el === undefined || !el.isConnected) continue
-    const rect = el.getBoundingClientRect()
-    rects.set(id, { x: rect.x, y: rect.y, w: rect.width, h: rect.height })
+    const el = (drag?.id === id || item === undefined ? undefined : own(item)) ?? slots.get(id)
+    if (el?.isConnected) rects.set(id, rectOf(el))
   }
   return rects
 }
 
 const railZone = (): LayoutRect | null => {
-  const rect = railDock()?.getBoundingClientRect()
-  return rect === undefined ? null : { x: rect.x, y: rect.y, w: rect.width, h: rect.height }
+  const dock = railDock()
+  return dock === null ? null : rectOf(dock)
 }
 
-/** Where the rail last drew its items, for drop targeting. */
+const menuZone = (): LayoutRect | null => {
+  const dock = shownMenuDock()
+  return dock === null ? null : rectOf(dock)
+}
+
+/** The whole profile menu while it's open, which covers what's under it. */
+const openMenu = (): LayoutRect | null => {
+  const menu = shownMenuDock()?.parentElement
+  return menu == null ? null : rectOf(menu)
+}
+
+const overlaps = (a: LayoutRect, b: LayoutRect): boolean =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+
+/** Where the rail and the profile menu's dock last drew their items, for drop targeting. */
 let lastRailRects = new Map<string, LayoutRect>()
+let lastMenuRects = new Map<string, LayoutRect>()
+
+type Point = { readonly x: number; readonly y: number }
+
+const near = (zone: LayoutRect, pointer: Point): boolean =>
+  Math.hypot(
+    Math.max(zone.x - pointer.x, 0, pointer.x - (zone.x + zone.w)),
+    Math.max(zone.y - pointer.y, 0, pointer.y - (zone.y + zone.h)),
+  ) <= DOCK_REACH
+
+/** A spot in the profile menu's dock for a drop with the pointer at (x, y), or null when not near. */
+const menuTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarget | null => {
+  const zone = menuZone()
+  const item = layoutItem.get(id)
+  if (zone === null || item === undefined || !fitsMenu(item) || !near(zone, pointer)) return null
+  // The dock wraps like text: the items before the pointer are on earlier lines, or left of it.
+  const index = (layout.profile.docks.menu[0] ?? []).filter((each) => {
+    const rect = each === id ? undefined : lastMenuRects.get(each)
+    return (
+      rect !== undefined &&
+      (rect.y + rect.h < pointer.y || (rect.y <= pointer.y && rect.x + rect.w / 2 < pointer.x))
+    )
+  }).length
+  return { kind: 'dock', dock: 'menu', row: 0, index }
+}
 
 /** A spot on the rail for a drop with the pointer at (x, y), or null when it's not near it. */
-const railTarget = (
-  layout: StagedLayout,
-  id: string,
-  pointer: { readonly x: number; readonly y: number },
-): DropTarget | null => {
+const railTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarget | null => {
   const zone = railZone()
   // Only items that can hide can sit on the rail: it leaves the screen with the panel.
-  if (zone === null || layoutItem.get(id)?.hideable !== true) return null
-  const dx = Math.max(zone.x - pointer.x, 0, pointer.x - (zone.x + zone.w))
-  const dy = Math.max(zone.y - pointer.y, 0, pointer.y - (zone.y + zone.h))
-  if (Math.hypot(dx, dy) > RAIL_REACH) return null
+  if (zone === null || layoutItem.get(id)?.hideable !== true || !near(zone, pointer)) return null
   const others = (layout.panel.docks.rail[0] ?? []).filter((each) => each !== id)
   let index = 0
   for (const [i, each] of others.entries()) {
@@ -473,8 +603,18 @@ const railTarget = (
 
 // ---- Rules ------------------------------------------------------------------------------------
 
+/** The Wplace dock holding the profile button, while its menu is open. */
+const OPEN_PROFILE_DOCK =
+  '.disable-pinch-zoom > :has(.dropdown:focus-within > [data-tooltip="Show profile"])'
+
+// An open profile menu draws above the panel, so the items in it can be seen and dropped into.
 const BASE_RULES = `html[${EDITING}] #map { filter: brightness(0.4) saturate(0.7) !important; }
-html[${EDITING}] body { user-select: none !important; -webkit-user-select: none !important; touch-action: none !important; -webkit-touch-callout: none !important; }`
+${OPEN_PROFILE_DOCK} { z-index: ${PANEL_CONTROL_LAYER} !important; }
+html[${EDITING}] body { user-select: none !important; -webkit-user-select: none !important; touch-action: none !important; -webkit-touch-callout: none !important; }
+#${MENU_DOCK_ID} { display: flex !important; flex-wrap: wrap !important; align-items: center !important; justify-content: center !important; gap: 0.5rem !important; margin-block-start: 0.75rem !important; }
+#${MENU_DOCK_ID} > * { position: static !important; flex: none !important; }
+html[${EDITING}] #${MENU_DOCK_ID} { min-block-size: ${OVERFLOW_BUTTON}px !important; }
+html:not([${EDITING}]) #${MENU_DOCK_ID}:empty, body > #${MENU_DOCK_ID} { display: none !important; }`
 const MOVE = 'var(--caelestis-duration-fast, 250ms) cubic-bezier(0.22, 1, 0.36, 1)'
 
 /** What was last written, so items can drop their rule before the next geometry reads them. */
@@ -625,9 +765,11 @@ const toolbarFor = (
   const dock = dockOfItem(layout.map, item.id)
   const zone = onRail(layout, item.id)
     ? railZone()
-    : dock === null || dock === 'rail'
-      ? null
-      : placed.docks[dock].zone
+    : inMenu(layout, item.id)
+      ? menuZone()
+      : dock === null || dock === 'rail' || dock === 'menu'
+        ? null
+        : placed.docks[dock].zone
   const anchor =
     zone === null
       ? rect
@@ -665,35 +807,38 @@ const modelFor = (
   const dragged = drag === null ? null : dims(drag.id, shown[drag.to])
   const menuAt = openDock === null ? null : placed.docks[openDock].overflowAt
   const toolbar = drag === null ? toolbarFor(shown, placed, rects) : undefined
-  const rail = railZone()
+  // The open profile menu covers the items and docks under it, so they can't be pressed there.
+  const menu = openMenu()
+  const covered = (rect: LayoutRect): boolean => menu !== null && overlaps(rect, menu)
+  const zone = (dock: StageDockId, rect: LayoutRect | null) =>
+    rect === null || (dock !== 'menu' && covered(rect))
+      ? []
+      : [
+          {
+            dock,
+            rect: inflate(rect, ZONE_MARGIN),
+            target: target?.kind === 'dock' && target.dock === dock,
+          },
+        ]
   return {
     ...empty,
     editing: true,
     items: LAYOUT_ITEMS.flatMap((item) => {
       const rect = rects.get(item.id)
-      return rect === undefined ? [] : [{ id: item.id, label: item.label, owner: item.owner, rect }]
+      const hidden =
+        rect === undefined || (covered(rect) && drag?.id !== item.id && !lastMenuRects.has(item.id))
+      return hidden ? [] : [{ id: item.id, label: item.label, owner: item.owner, rect }]
     }),
     zones: [
-      ...DOCKS.map((dock) => ({
-        dock,
-        rect: inflate(placed.docks[dock].zone, ZONE_MARGIN),
-        target: target?.kind === 'dock' && target.dock === dock,
-      })),
-      ...(rail === null
-        ? []
-        : [
-            {
-              dock: 'rail' as const,
-              rect: inflate(rail, ZONE_MARGIN),
-              target: target?.kind === 'dock' && target.dock === 'rail',
-            },
-          ]),
+      ...DOCKS.flatMap((dock) => zone(dock, placed.docks[dock].zone)),
+      ...zone('rail', railZone()),
+      ...zone('menu', menuZone()),
     ],
     layouts: {
       items: session.layouts.map(({ id, document }) => ({ id, name: document.name })),
       active: session.active,
     },
-    hidden: [...base.map.hidden, ...base.panel.hidden].flatMap(chip),
+    hidden: Object.values<StageLayout>(base).flatMap((stage) => stage.hidden.flatMap(chip)),
     trayTarget: target?.kind === 'hidden',
     ...(selected === null ? {} : { selected }),
     ...(drag === null ? {} : { dragging: drag.id }),
@@ -743,11 +888,21 @@ const render = (): void => {
   if (draft === null && openDock !== null)
     lineUpOverflow(openDock, shown.map, placed, rects, stage())
   const untouched = new Set(placed.untouched)
-  lastRailRects = railRects(shown)
+  lastRailRects =
+    railDock() === null
+      ? new Map()
+      : listRects(shown.panel.docks.rail.flat(), (item) => item.element?.())
   for (const [id, rect] of lastRailRects) {
     rects.set(id, rect)
     // Our own toggles sit in the rail's column; the rest are placed over their slots.
     if (layoutItem.get(id)?.element !== undefined) untouched.add(id)
+  }
+  // Every item in the profile menu sits in its dock as itself.
+  lastMenuRects =
+    shownMenuDock() === null ? new Map() : listRects(shown.profile.docks.menu.flat(), ownElement)
+  for (const [id, rect] of lastMenuRects) {
+    rects.set(id, rect)
+    untouched.add(id)
   }
   if (drag !== null) {
     const size = dims(drag.id, shown[drag.to])
@@ -784,6 +939,21 @@ export const followPanel = (ms: number): void => {
   schedule()
 }
 
+/**
+ * Focus entered or left the profile menu, which opens or closes it without touching the page:
+ * the menu's items follow it while it animates.
+ */
+const onFocusChange = (event: FocusEvent): void => {
+  if (event.target instanceof Element && event.target.closest(PROFILE_DROPDOWN) !== null)
+    followPanel(DOCK_SETTLE_MS)
+}
+
+/** Closes the profile menu, if it's open, by taking focus out of it. */
+const closeProfileMenu = (): void => {
+  const focused = document.activeElement
+  if (focused instanceof HTMLElement && focused.closest(PROFILE_DROPDOWN) !== null) focused.blur()
+}
+
 // ---- Edit layout ------------------------------------------------------------------------------
 
 /**
@@ -799,7 +969,12 @@ export const openEditLayout = (): void => {
   const items = LAYOUT_ITEMS.flatMap((item) => element(item) ?? [])
   const map = document.getElementById('map')
   inerted = [...document.body.children, ...(map === null ? [] : [map])].filter(
-    (el) => el !== host && !el.hasAttribute('inert') && !items.some((item) => el.contains(item)),
+    // The profile menu's dock may wait in the body now and move into the menu while editing.
+    (el) =>
+      el !== host &&
+      el !== menuDockElement &&
+      !el.hasAttribute('inert') &&
+      !items.some((item) => el.contains(item)),
   )
   for (const el of inerted) el.setAttribute('inert', '')
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
@@ -848,7 +1023,9 @@ const carry = (intent: Extract<EditLayoutIntent, { type: 'drag' }>, layout: Stag
     const size = dims(intent.id, layout[home]) ?? { w: OVERFLOW_BUTTON, h: OVERFLOW_BUTTON }
     const rect =
       intent.from === 'item'
-        ? (lastRailRects.get(intent.id) ?? geometry?.rects.get(intent.id))
+        ? (lastRailRects.get(intent.id) ??
+          lastMenuRects.get(intent.id) ??
+          geometry?.rects.get(intent.id))
         : undefined
     // A chip has no spot on screen yet, so the item grows out of the pointer.
     offset =
@@ -859,13 +1036,27 @@ const carry = (intent: Extract<EditLayoutIntent, { type: 'drag' }>, layout: Stag
     openDock = null
   }
   const hideable = layoutItem.get(intent.id)?.hideable === true
-  const rail = intent.overTray ? null : railTarget(layout, intent.id, at)
+  // The open profile menu draws over the panel, so its dock comes first.
+  const menu = intent.overTray ? null : menuTarget(layout, intent.id, at)
+  const rail = intent.overTray || menu !== null ? null : railTarget(layout, intent.id, at)
   const corner = { x: at.x - offset.x, y: at.y - offset.y }
+  // Over the open menu, away from its dock, nothing is in reach: what it covers can't take a drop.
+  const cover = openMenu()
+  const covered =
+    cover !== null &&
+    at.x >= cover.x &&
+    at.x <= cover.x + cover.w &&
+    at.y >= cover.y &&
+    at.y <= cover.y + cover.h
   const [to, target]: [StageName, DropTarget | null] = intent.overTray
     ? [home, hideable ? { kind: 'hidden' } : null]
-    : rail !== null
-      ? ['panel', rail]
-      : ['map', dropTarget(layout.map, intent.id, stage(), at, corner)]
+    : menu !== null
+      ? ['profile', menu]
+      : covered
+        ? [home, null]
+        : rail !== null
+          ? ['panel', rail]
+          : ['map', dropTarget(layout.map, intent.id, stage(), at, corner)]
   drag = { id: intent.id, offset, at, to, target }
 }
 
@@ -925,6 +1116,9 @@ const handleIntent = (intent: EditLayoutIntent): void => {
       selected = null
       break
     case 'dismiss':
+      // A press on the stage with nothing else to dismiss closes the profile menu, as it would
+      // outside edit layout.
+      if (selected === null && openDock === null && drag === null) closeProfileMenu()
       selected = null
       openDock = null
       drag = null
@@ -1044,6 +1238,8 @@ export const installLayout = (): void => {
   // Wplace re-creates its controls and moves its docks; every change outside the map re-reads the
   // page, as do our own items moving.
   new MutationObserver((records) => {
+    // Before any owner's timer can find its item off the page with the closed menu.
+    if (!menuDock().isConnected) placeMenuDock()
     const relevant = records.some((record) => {
       const target = record.target
       if (target instanceof Element && target.closest('#map') !== null) return false
@@ -1059,6 +1255,8 @@ export const installLayout = (): void => {
     attributeFilter: ['class', 'style', 'hidden', 'aria-label', 'data-tooltip'],
   })
   window.addEventListener('resize', schedule)
+  document.addEventListener('focusin', onFocusChange)
+  document.addEventListener('focusout', onFocusChange)
   // Layouts saved, or another one made active, in another tab on this device.
   onStoredValueChange((key) => {
     const ours = key === ACTIVE_KEY || key === INDEX_KEY || key.startsWith(LAYOUT_KEY_PREFIX)
