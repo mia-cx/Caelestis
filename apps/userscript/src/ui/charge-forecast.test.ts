@@ -23,6 +23,13 @@ vi.mock('../paint-requests.js', () => ({
 
 const chip = (): HTMLElement => document.getElementById('caelestis-charge-forecast') as HTMLElement
 
+/** What a screen reader announces: the chip's text, less any part that's hidden. */
+const accessibleName = (): string =>
+  [...chip().childNodes]
+    .filter((node) => !(node instanceof HTMLElement && node.hidden))
+    .map((node) => node.textContent ?? '')
+    .join('')
+
 const mountPaintDock = (rect: Partial<DOMRect>): HTMLButtonElement => {
   const dock = document.createElement('div')
   // Wplace's dock as rendered for a French reader; the label is translated after load.
@@ -53,12 +60,12 @@ describe('charge forecast chip', () => {
     observeCharges({ count: 58, max: 60, cooldownMs: 30_000 }, 0)
     renderChargeForecast()
     expect(chip().hidden).toBe(false)
-    expect(chip().textContent).toBe('Full in 1:00')
+    expect(accessibleName()).toBe('Full in 1:00, add to calendar')
     expect(chip().title).toBe('58 of 60 charges')
 
     vi.setSystemTime(60_000)
     renderChargeForecast()
-    expect(chip().textContent).toBe('Charges full')
+    expect(accessibleName()).toBe('Charges full')
   })
 
   it('spends accepted paints on the millisecond charge clock', () => {
@@ -74,7 +81,7 @@ describe('charge forecast chip', () => {
     listener?.({ painted: 4, observedAt: 30 } as AcceptedPaint)
 
     expect(chargeForecast(30_000)?.count).toBe(7)
-    expect(chip().textContent).toBe('Full in 26:30')
+    expect(accessibleName()).toBe('Full in 26:30, add to calendar')
   })
 
   it('leaves the DOM alone while the countdown reads the same', () => {
@@ -91,9 +98,37 @@ describe('charge forecast chip', () => {
 
     vi.setSystemTime(30_000)
     renderChargeForecast()
-    expect(chip().textContent).toBe('Full in 0:30')
+    expect(accessibleName()).toBe('Full in 0:30, add to calendar')
     expect(observer.takeRecords()).not.toHaveLength(0)
     observer.disconnect()
+  })
+
+  it('saves the moment charges are full as a calendar event, and offers nothing once full', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(Date.UTC(2026, 11, 8, 12, 0, 0))
+    const saved: Array<{ href: string; download: string }> = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push({ href: this.href, download: this.download })
+    })
+    // 61:40 to full, which rounds up to 13:02 so the alert never comes early.
+    observeCharges({ count: 57.5, max: 60, cooldownMs: 1_480_000 }, Date.now())
+    renderChargeForecast()
+
+    chip().click()
+    expect(saved).toHaveLength(1)
+    expect(saved[0]?.download).toBe('wplace-charges-full.ics')
+    const [type, body] = saved[0]?.href.split(',') ?? []
+    expect(type).toBe('data:text/calendar;charset=utf-8')
+    const ics = decodeURIComponent(body ?? '')
+    expect(ics).toContain('\r\nDTSTART:20261208T130200Z\r\n')
+    expect(ics).toContain('\r\nSUMMARY:Wplace charges full\r\n')
+
+    vi.setSystemTime(Date.UTC(2026, 11, 8, 13, 5, 0))
+    renderChargeForecast()
+    expect(accessibleName()).toBe('Charges full')
+    expect(chip().hasAttribute('disabled')).toBe(true)
   })
 
   it('sits centred above the Paint button and hides when there is none', () => {

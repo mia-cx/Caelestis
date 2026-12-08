@@ -84,7 +84,7 @@ An item on screen that does something when interacted with, like a rail button. 
 _Avoid_: Button (for the general case)
 
 **Widget**:
-An item on screen that shows information and does nothing when interacted with, like the charge countdown.
+An item on screen that shows information, like the charge countdown. Pressing one acts on what it shows, if anything: the charge countdown adds the moment charges are full to a calendar.
 
 **Size**:
 Small, medium, or large. Small matches Wplace's zoom buttons, medium its rail buttons, and large its profile button.

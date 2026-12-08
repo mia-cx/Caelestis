@@ -7,6 +7,7 @@ import blocks from '@iconify-icons/pixelarticons/blocks'
 import brush from '@iconify-icons/pixelarticons/brush'
 import bug from '@iconify-icons/pixelarticons/bug'
 import bullseye from '@iconify-icons/pixelarticons/bullseye'
+import calendarPlus from '@iconify-icons/pixelarticons/calendar-plus'
 import cancel from '@iconify-icons/pixelarticons/cancel'
 import check from '@iconify-icons/pixelarticons/check'
 import checkboxOn from '@iconify-icons/pixelarticons/checkbox-on'
@@ -90,6 +91,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   arrowBack: arrowLeft,
   ban: cancel,
   bug,
+  calendarAdd: calendarPlus,
   bell: notification,
   caret: arrowRight,
   check,

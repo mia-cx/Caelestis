@@ -15,6 +15,7 @@ import arrowSelectorTool from '@iconify-icons/material-symbols/arrow-selector-to
 import block from '@iconify-icons/material-symbols/block'
 import brushGlyph from '@iconify-icons/material-symbols/brush'
 import bugReport from '@iconify-icons/material-symbols/bug-report'
+import calendarAddOn from '@iconify-icons/material-symbols/calendar-add-on'
 import check from '@iconify-icons/material-symbols/check'
 import chevronLeft from '@iconify-icons/material-symbols/chevron-left'
 import chevronRight from '@iconify-icons/material-symbols/chevron-right'
@@ -102,6 +103,7 @@ export const ICONS = define({
   arrowBack,
   ban: block,
   bug: bugReport,
+  calendarAdd: calendarAddOn,
   bell: notifications,
   caret: arrowRight,
   check,
