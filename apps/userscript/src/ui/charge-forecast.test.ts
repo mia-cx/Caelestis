@@ -66,13 +66,13 @@ describe('charge forecast chip', () => {
     vi.setSystemTime(0)
     installChargeSpending()
     installChargeForecast()
-    // The reading arrives first in the page's event order, then the paint goes out.
+    // The read is requested first in the page's event order, then the paint goes out and returns.
     observeCharges({ count: 10, max: 60, cooldownMs: 30_000 }, 0, 1)
 
     vi.setSystemTime(30_000)
     const listener = acceptedPaintListeners.at(-1)
     expect(listener).toBeDefined()
-    listener?.({ painted: 4, observedAt: 30, sent: 2 } as AcceptedPaint)
+    listener?.({ painted: 4, observedAt: 30, sent: 2, answered: 3 } as AcceptedPaint)
 
     expect(chargeForecast(30_000)?.count).toBe(7)
     expect(chip().textContent).toBe('Full in 26:30')

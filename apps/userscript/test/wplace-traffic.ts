@@ -21,16 +21,25 @@ export const wplaceTraffic = (routes: readonly RequestRoute[]) => {
     }
     return routes.flatMap((route) => route(request) ?? [])
   }
-  return {
-    /** Wplace's `/me` answers with `body`; resolves once the account has taken it in. */
-    readMe: (body: Record<string, unknown>) =>
+  /**
+   * Wplace requests `/me`. The returned call delivers the server's `body` and resolves once the
+   * account has taken it in.
+   */
+  const requestMe = () => {
+    const seen = observe('/me')
+    return (body: Record<string, unknown>) =>
       new Promise<void>((read) => {
         const stop = onLevelChange(() => {
           stop()
           read()
         })
-        for (const seen of observe('/me')) seen.response?.(Response.json(body))
-      }),
+        for (const each of seen) each.response?.(Response.json(body))
+      })
+  }
+  return {
+    requestMe,
+    /** Wplace requests `/me` and it answers with `body` at once. */
+    readMe: (body: Record<string, unknown>) => requestMe()(body),
     /**
      * Wplace sends a paint of `count` pixels. The returned call delivers the server's reply and
      * resolves once every accepted-paint listener has run.

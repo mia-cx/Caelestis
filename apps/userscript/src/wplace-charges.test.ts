@@ -36,20 +36,63 @@ afterEach(() => {
 describe('charges and /me reads in any order', () => {
   const charges = (count: number) => ({ count, max: 60, cooldownMs: 30_000 })
 
-  it('spends a paint once when it was sent in the same millisecond /me arrived with it', async () => {
+  // The clock is frozen throughout: only the order of events tells them apart.
+  it('spends a paint whose overlapping /me still reports the balance from before it', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(0)
     const page = wplaceTraffic(routes)
     await page.readMe({ charges: charges(10) })
-    // The clock doesn't move: the paint goes out, then /me arrives with its charges already spent.
     const reply = page.paint(4)
+    // Wplace reads /me while the paint is on its way, and the server hasn't spent it yet.
+    await page.readMe({ charges: charges(10) })
+    await reply()
+    expect(chargeForecast()?.count).toBe(6)
+  })
+
+  it('reads one paint low when an overlapping /me already spent it, until the next read', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(0)
+    const page = wplaceTraffic(routes)
+    await page.readMe({ charges: charges(10) })
+    const reply = page.paint(4)
+    // This time the server spent it before answering /me: the client can't tell the difference.
     await page.readMe({ charges: charges(6) })
     await reply()
+    expect(chargeForecast()?.count).toBe(2)
+    // Requested after the reply arrived, the next read surely includes the paint.
+    await page.readMe({ charges: charges(6) })
+    expect(chargeForecast()?.count).toBe(6)
+  })
+
+  it('never spends twice a paint answered before /me was requested', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(0)
+    const page = wplaceTraffic(routes)
+    await page.readMe({ charges: charges(10) })
+    await page.paint(4)()
+    expect(chargeForecast()?.count).toBe(6)
+    await page.readMe({ charges: charges(6) })
     expect(chargeForecast()?.count).toBe(6)
 
     // A paint sent after that read spends from it.
     await page.paint(4)()
     expect(chargeForecast()?.count).toBe(2)
+  })
+
+  it('keeps an overlapping paint spent when a later overlapping /me replaces the reading', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(0)
+    const page = wplaceTraffic(routes)
+    await page.readMe({ charges: charges(10) })
+    const reply = page.paint(4)
+    const first = page.requestMe()
+    const second = page.requestMe()
+    await first({ charges: charges(10) })
+    await reply()
+    expect(chargeForecast()?.count).toBe(6)
+    // Requested before the reply arrived, the second read may not include the paint either.
+    await second({ charges: charges(10) })
+    expect(chargeForecast()?.count).toBe(6)
   })
 })
 
@@ -82,12 +125,12 @@ describe('charge forecast', () => {
     expect(changed).toHaveBeenCalledTimes(2)
   })
 
-  it('does not spend a paint sent before the reading arrived', () => {
+  it('does not spend a paint answered before the read was requested', () => {
     observeCharges({ count: 10, max: 60, cooldownMs: 30_000 }, 5_000, 10)
-    // Sent after the reading arrived: the reading can't include it.
+    // Answered after the read was requested: the reading may not include it.
     spendCharges(1, 11, 5_000)
     expect(chargeForecast(5_000)?.count).toBe(9)
-    // Sent before: the reading may already reflect it.
+    // Answered before: the server had spent it when it answered the read.
     spendCharges(1, 9, 5_000)
     expect(chargeForecast(5_000)?.count).toBe(9)
   })

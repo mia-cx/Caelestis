@@ -10,6 +10,11 @@ import { nextPixelObservation } from './pixel-observation.js'
  * one charge every `cooldownMs`, so one reading is enough to project the count forward until the
  * next reading replaces it. Accepted paints spend charges at once, so the forecast does not lag
  * behind the painter until Wplace re-reads the account.
+ *
+ * Whether a reading already spent a paint is certain only when the paint's reply arrived before
+ * the read was requested; then the server had spent it. Every other paint is spent against the
+ * reading, whichever order the server handled them in, so the count may read one paint low until
+ * the next read but never reads high, and the forecast never says charges are there early.
  */
 
 export interface ChargeSnapshot {
@@ -18,8 +23,14 @@ export interface ChargeSnapshot {
   readonly cooldownMs: number
   /** When `count` was true, in `Date.now()` milliseconds. */
   readonly at: number
-  /** Where the reading's arrival falls in the page's event order (`nextPixelObservation`). */
-  readonly arrived: number
+  /** Where the read's request falls in the page's event order (`nextPixelObservation`). */
+  readonly requested: number
+}
+
+/** An accepted paint, and where its reply's arrival falls in the page's event order. */
+interface Spend {
+  readonly painted: number
+  readonly answered: number
 }
 
 export interface ChargeForecast {
@@ -35,6 +46,8 @@ export interface ChargeForecast {
 type ChargeListener = () => void
 
 let snapshot: ChargeSnapshot | null = null
+/** Paints answered after the reading was requested, which it may not include. */
+let unsure: Spend[] = []
 const listeners = new Set<ChargeListener>()
 
 const notify = (): void => notifyListeners(listeners, 'charge listener failed')
@@ -43,13 +56,13 @@ const projectedCount = (state: ChargeSnapshot, now: number): number =>
   Math.min(state.max, state.count + Math.max(0, now - state.at) / state.cooldownMs)
 
 /**
- * Record the `charges` object from a `/me` body whose response arrived at event `arrived`.
- * Returns whether it was usable.
+ * Record the `charges` object from a `/me` body whose read was requested at event `requested`,
+ * spending against it every paint answered since. Returns whether it was usable.
  */
 export const observeCharges = (
   value: unknown,
   at = Date.now(),
-  arrived = nextPixelObservation(),
+  requested = nextPixelObservation(),
 ): boolean => {
   if (!isRecord(value)) return false
   const { count, max, cooldownMs } = value
@@ -65,26 +78,36 @@ export const observeCharges = (
     cooldownMs <= 0
   )
     return false
-  snapshot = { count: Math.min(count, max), max, cooldownMs, at, arrived }
+  unsure = unsure.filter((paint) => paint.answered > requested)
+  const pending = unsure.reduce((sum, paint) => sum + paint.painted, 0)
+  snapshot = {
+    count: Math.max(0, Math.min(count, max) - pending),
+    max,
+    cooldownMs,
+    at,
+    requested,
+  }
   notify()
   return true
 }
 
 /** Drop the reading when Wplace no longer vouches for it: signed out, or an unreadable account. */
 export const forgetCharges = (): void => {
+  unsure = []
   if (snapshot === null) return
   snapshot = null
   notify()
 }
 
 /**
- * Spend charges on an accepted paint Wplace sent at event `sent`, projecting first so regeneration
- * since the reading counts. A reading that arrived after the paint went out may already include
- * it, so it isn't spent twice; the next reading settles it either way. The clock never rewinds.
+ * Spend charges on an accepted paint whose reply arrived at event `answered`, projecting first so
+ * regeneration since the reading counts. A paint answered before the read was requested is already
+ * in it, so it isn't spent twice. The clock never rewinds.
  */
-export const spendCharges = (painted: number, sent: number, at = Date.now()): void => {
+export const spendCharges = (painted: number, answered: number, at = Date.now()): void => {
   if (snapshot === null || !(painted > 0)) return
-  if (sent < snapshot.arrived) return
+  if (answered < snapshot.requested) return
+  unsure = [...unsure, { painted, answered }]
   const spentAt = Math.max(at, snapshot.at)
   snapshot = {
     ...snapshot,
@@ -96,7 +119,7 @@ export const spendCharges = (painted: number, sent: number, at = Date.now()): vo
 
 /** Spend charges on every paint Wplace accepts. */
 export const installChargeSpending = (): void => {
-  onAcceptedPaint((paint) => spendCharges(paint.painted, paint.sent))
+  onAcceptedPaint((paint) => spendCharges(paint.painted, paint.answered))
 }
 
 /** Null until Wplace has reported charges. */
@@ -130,5 +153,6 @@ export const formatCountdown = (ms: number): string => {
 
 export const resetCharges = (): void => {
   snapshot = null
+  unsure = []
   listeners.clear()
 }

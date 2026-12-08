@@ -28,6 +28,8 @@ export interface AcceptedPaint {
   readonly observedAt: number
   /** Where Wplace sending the paint falls in the page's event order (`nextPixelObservation`). */
   readonly sent: number
+  /** Where the server's reply arriving falls in the page's event order. */
+  readonly answered: number
 }
 
 type AcceptedPaintListener = (paint: AcceptedPaint) => void
@@ -52,6 +54,7 @@ const observedPaintFrom = (
   response: unknown,
   submission: PaintSubmission,
   sendOrder: number,
+  answerOrder: number,
 ): AcceptedPaint | null => {
   if (!isRecord(body) || !isRecord(response)) return null
   if (!Number.isSafeInteger(body.season) || !Array.isArray(body.tiles)) return null
@@ -88,6 +91,7 @@ const observedPaintFrom = (
     painted: Number(response.painted),
     observedAt: Math.floor(Date.now() / 1_000),
     sent: sendOrder,
+    answered: answerOrder,
   }
 }
 
@@ -120,7 +124,7 @@ const paintRoute: RequestRoute = (request) => {
           .catch(() => null)
         void Promise.all([body, answer]).then(([sent, reply]) => {
           try {
-            const paint = observedPaintFrom(sent, reply, submission, sendOrder)
+            const paint = observedPaintFrom(sent, reply, submission, sendOrder, accepted)
             if (paint === null) return
             retainAcceptedPaint(submission.identity, paint.tiles, paint.painted, accepted)
             notifyListeners(acceptedPaintListeners, 'accepted paint listener failed', paint)
