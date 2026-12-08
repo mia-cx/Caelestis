@@ -32,7 +32,7 @@ export {
   clampClaimOption,
 } from '../claim/model.js'
 // The userscript bundles this entry as a separate module instance, so it needs its own export.
-export { type IconSet, useIconSet } from '../foundations/icons.svelte.js'
+export { drawIcon, type IconSet, useIconSet } from '../foundations/icons.svelte.js'
 export type * from '../layout/model.js'
 export type * from '../notifications/model.js'
 export type * from '../overlay/model.js'
