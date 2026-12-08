@@ -159,6 +159,8 @@ export interface State {
   readonly showPresenceClaims: boolean
   /** With `showPresenceClaims`: draw claims only while Wplace's paint drawer is open. */
   readonly showPresenceClaimsOnlyWhilePainting: boolean
+  /** Draw where each 1,000 × 1,000 Wplace tile ends on the map. */
+  readonly showTileBorders: boolean
   readonly notifyRegressions: boolean
   readonly notifyGriefing: boolean
   readonly notifyUpdates: boolean
@@ -507,6 +509,7 @@ const FIELDS = {
   fillPresenceViewports: globalFlag(!hoverless),
   showPresenceClaims: globalFlag(true),
   showPresenceClaimsOnlyWhilePainting: globalFlag(false),
+  showTileBorders: globalFlag(false),
   notifyRegressions: globalFlag(false),
   notifyGriefing: globalFlag(false),
   notifyUpdates: globalFlag(true),

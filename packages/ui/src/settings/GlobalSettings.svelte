@@ -15,7 +15,7 @@
     onIntent,
     heading = true,
   }: {
-    section: 'notifications' | 'contribution' | 'painters' | 'other-painters' | 'privacy' | 'wplace-performance' | 'diagnostics' | 'accessibility' | 'dangerous'
+    section: 'notifications' | 'contribution' | 'painters' | 'other-painters' | 'map' | 'privacy' | 'wplace-performance' | 'diagnostics' | 'accessibility' | 'dangerous'
     model: GlobalSettingsModel
     onIntent?: ((intent: GlobalSettingsIntent) => void) | undefined
     /** False on a settings page of its own, whose title already names the section. */
@@ -52,6 +52,9 @@
   <SettingRow label="Fill painters' viewports" hint="Off shows only their edges.">{#snippet children()}<Toggle label="Fill painters' viewports" checked={model.fillPresenceViewports} disabled={!model.showPresence || !model.showPresenceViewports} onChange={(value) => set('fillPresenceViewports', value)} />{/snippet}</SettingRow>
   <SettingRow label="Show region claims" hint="Yours and theirs. Your own claim's fill steps aside while the pointer is inside it.">{#snippet children()}<Toggle label="Show region claims" checked={model.showPresenceClaims} disabled={!model.showPresence} onChange={(value) => set('showPresenceClaims', value)} />{/snippet}</SettingRow>
   <SettingRow label="Claims only while painting" hint="Hide claims until Wplace's paint drawer is open.">{#snippet children()}<Toggle label="Claims only while painting" checked={model.showPresenceClaimsOnlyWhilePainting} disabled={!model.showPresence || !model.showPresenceClaims} onChange={(value) => set('showPresenceClaimsOnlyWhilePainting', value)} />{/snippet}</SettingRow>
+{:else if section === 'map'}
+  {#if heading}<SectionHeader title="Map" icon="tileBorders" />{/if}
+  <SettingRow label="Tile borders" hint="Where each 1,000 × 1,000 pixel tile ends. The tile borders button switches this too.">{#snippet children()}<Toggle label="Tile borders" checked={model.showTileBorders} onChange={(value) => set('showTileBorders', value)} />{/snippet}</SettingRow>
 {:else if section === 'privacy'}
   <SettingRow label="Share where I am" hint="Other painters on the same server see the area you are looking at and the pixels you have drafted, while this tab is open. Nothing is stored.">{#snippet children()}<Toggle label="Share where I am" checked={model.sharePresence} onChange={(value) => set('sharePresence', value)} />{/snippet}</SettingRow>
   <SettingRow label="Report my activity" hint="Shares paint activity only in areas covered by server templates, and only with the servers providing those templates.">{#snippet children()}<Toggle label="Report my activity" checked={model.reportPaints} onChange={(value) => set('reportPaints', value)} />{/snippet}</SettingRow>

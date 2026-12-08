@@ -10,6 +10,7 @@ export type SettingsBooleanKey =
   | 'fillPresenceViewports'
   | 'showPresenceClaims'
   | 'showPresenceClaimsOnlyWhilePainting'
+  | 'showTileBorders'
   | 'debugLogging'
   | 'performanceProfiling'
   | 'notifyRegressions'
@@ -83,6 +84,7 @@ export interface GlobalSettingsModel {
   readonly fillPresenceViewports: boolean
   readonly showPresenceClaims: boolean
   readonly showPresenceClaimsOnlyWhilePainting: boolean
+  readonly showTileBorders: boolean
   readonly debugLogging: boolean
   readonly performanceProfiling: boolean
   readonly notifyRegressions: boolean

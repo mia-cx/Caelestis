@@ -36,6 +36,7 @@ import filterAltOutline from '@iconify-icons/material-symbols/filter-alt-outline
 import fitScreen from '@iconify-icons/material-symbols/fit-screen'
 import flag from '@iconify-icons/material-symbols/flag'
 import folder from '@iconify-icons/material-symbols/folder'
+import grid3x3 from '@iconify-icons/material-symbols/grid-3x3'
 import gridView from '@iconify-icons/material-symbols/grid-view'
 import groups from '@iconify-icons/material-symbols/groups'
 import image from '@iconify-icons/material-symbols/image'
@@ -173,6 +174,7 @@ export const ICONS = define({
   tag: labelOutline,
   targetMarkers: target,
   taskAlt,
+  tileBorders: grid3x3,
   trash: deleteOutline,
   treeView: accountTree,
   tune,

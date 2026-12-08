@@ -31,8 +31,8 @@ the shortcut reference notes a shortcut whose switch is off.
 # Global settings
 
 `GlobalSettings.svelte` holds the sections that apply to every Wplace tab: Notifications,
-Contribution, Painters, Wplace performance, Diagnostics, and Accessibility. The Settings view places
-each between its own sections; the extension's toolbar popup (`caelestis-extension-settings`) shows
+Contribution, Painters, Map, Wplace performance, Diagnostics, and Accessibility. The Settings view places
+each between its own sections, with Map at the top of its Painting page; the extension's toolbar popup (`caelestis-extension-settings`) shows
 them in that order under a version line, with the same rows and copy. Accessibility appears only in
 the popup, because on the page those switches live in Wplace's own Accessibility settings. The
 Userscript updates row is absent wherever the model leaves `notifyUpdates` out, as the extension does.
