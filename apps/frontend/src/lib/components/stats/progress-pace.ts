@@ -235,7 +235,10 @@ export const lerpRate = (a: PaceRatePoint, b: PaceRatePoint, fraction: number): 
   v: a.v + (b.v - a.v) * fraction,
 })
 
-/** A series' value at `t`, interpolated between its neighbours; null outside the series. */
+/**
+ * A series' value at `t`, interpolated between its neighbours; null outside the series. A step
+ * draws two points at one time, and `t` reads the later one: the value from that moment on.
+ */
 export const interpolateValue = <T extends { readonly t: number }>(
   series: readonly T[],
   t: number,
@@ -243,15 +246,15 @@ export const interpolateValue = <T extends { readonly t: number }>(
 ): number | null => {
   let previous: T | undefined
   for (const point of series) {
-    if (point.t === t) return value(point)
     if (point.t > t) {
       if (previous === undefined) return null
+      if (previous.t === t) return value(previous)
       const fraction = (t - previous.t) / (point.t - previous.t)
       return value(previous) + (value(point) - value(previous)) * fraction
     }
     previous = point
   }
-  return null
+  return previous?.t === t ? value(previous) : null
 }
 
 /** A rate series' value at `t`, or null outside it. */

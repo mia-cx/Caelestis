@@ -19,7 +19,7 @@ import {
   firstNativeAt,
   mergeObservedProgress,
 } from '../lib/components/stats/progress-history'
-import { clipSeries, rollingIntervalPace } from '../lib/components/stats/progress-pace'
+import { clipSeries, paceAt, rollingIntervalPace } from '../lib/components/stats/progress-pace'
 import { clampWindow } from '../lib/components/stats/time-window.svelte'
 import { template } from './fixtures'
 
@@ -343,13 +343,13 @@ describe('pace and chart windows', () => {
   })
 
   it('books an observation longer than the window at the sample that saw it', () => {
-    expect(rollingIntervalPace([{ from: 0, to: 7200, pixels: 20 }], 3600)).toEqual([
-      [
-        { t: 3600, v: 0 },
-        { t: 7200, v: 0 },
-        { t: 7200, v: 20 },
-      ],
+    const [series = []] = rollingIntervalPace([{ from: 0, to: 7200, pixels: 20 }], 3600)
+    expect(series).toEqual([
+      { t: 3600, v: 0 },
+      { t: 7200, v: 0 },
+      { t: 7200, v: 20 },
     ])
+    expect(paceAt(series, 7200)).toBe(20)
   })
 
   it('constrains keyboard/drag windows and interpolates visible series edges', () => {
