@@ -5236,6 +5236,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "wpa-merge"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "blake3",
+ "futures",
+ "hyper-util",
+ "object_store",
+ "png",
+ "s3s",
+ "s3s-fs",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "wpa-codec",
+ "wpa-config",
+ "wpa-contracts",
+ "wpa-encode",
+ "wpa-publish",
+ "wpa-pyramid",
+]
+
+[[package]]
 name = "wpa-metrics"
 version = "0.0.0"
 

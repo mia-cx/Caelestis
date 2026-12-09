@@ -92,7 +92,10 @@ sends from the *k*th of N equal parts of `egress.prefix`, counting up from its f
 `WPA_EGRESS_PREFIX` replaces `egress.prefix`, so a real prefix stays out of committed configs.
 
 A shard publishes its pages up to level 6 at their usual keys, and its manifest and trends
-under `shards/<k>/`. `wpa-merge` builds the levels above and the root manifest and trends.
+under `shards/<k>/`. `wpa-merge <config.toml>` builds the levels above and the root manifest
+and trends, then exits; run it every `publish.every`. It reads only the config's `[publish]`
+section, keeps its own state in `publish.dir` (give it a directory no archiver uses), and
+downloads only what the shards changed since its last run.
 
 `scripts/build-image.sh [--push]` builds the container image,
 `ghcr.io/mia-cx/wplace-archive:<short git sha>`, with every binary but the player in
