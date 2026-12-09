@@ -1,7 +1,7 @@
 import { claimPage } from '../page-claim.js'
 import { BRIDGE_HANDOFF, type Build } from '../page-markers.js'
 import { useStoredValues } from '../stored-values.js'
-import type { BridgeMessage, PageMessage } from './protocol.js'
+import type { BridgeMessage, NotificationKind, PageMessage } from './protocol.js'
 
 let askForResource: ((name: string) => Promise<string>) | null = null
 
@@ -11,6 +11,16 @@ let askForResource: ((name: string) => Promise<string>) | null = null
  */
 export const bridgedResource = (name: string): Promise<string> =>
   askForResource?.(name) ?? Promise.reject(new Error('no storage bridge to read resources over'))
+
+let askToNotify: ((kind: NotificationKind, at: number) => Promise<boolean>) | null = null
+
+/**
+ * Have the Safari extension's app notify the painter of `kind` at `at` (epoch milliseconds),
+ * replacing the time sent before. Resolves whether the painter has that kind on in the app: always
+ * `false` for the userscript and other browsers, which have no app to ask.
+ */
+export const bridgedNotification = (kind: NotificationKind, at: number): Promise<boolean> =>
+  askToNotify?.(kind, at) ?? Promise.resolve(false)
 
 /**
  * Claim the page for `build`, unless `standby`, and take its stored values over the storage bridge.
@@ -44,6 +54,17 @@ export const connectStorageBridge = (
       )
       send({ type: 'resource', id, name })
     })
+  const notifications = new Map<number, (on: boolean) => void>()
+  let lastNotification = 0
+  // Only the copy running Caelestis schedules; a standby copy's bridge belongs to the other build.
+  if (claimed) {
+    askToNotify = (kind, at) =>
+      new Promise((resolve) => {
+        const id = ++lastNotification
+        notifications.set(id, resolve)
+        send({ type: 'notify', id, kind, at })
+      })
+  }
   const watched = new Set<string>()
   /** Keys this page has written, whose `watched` answers are older than what it holds. */
   const written = new Set<string>()
@@ -86,6 +107,10 @@ export const connectStorageBridge = (
       case 'resource':
         resources.get(message.id)?.(message.url)
         resources.delete(message.id)
+        break
+      case 'notify':
+        notifications.get(message.id)?.(message.on)
+        notifications.delete(message.id)
         break
     }
   }

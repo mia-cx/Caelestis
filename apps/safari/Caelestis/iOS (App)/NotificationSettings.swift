@@ -1,0 +1,71 @@
+import SwiftUI
+import UserNotifications
+
+/// The kinds of notification the painter wants, one switch each, kept in the App Group where the
+/// extension reads them. Turning one on asks for permission the first time; once the system has
+/// refused, a button opens the app's notification settings.
+struct NotificationSettings: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    /// The system's answer, or nil until it gives one.
+    @State private var status: UNAuthorizationStatus?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Notifications")
+                .font(.pixel(24, relativeTo: .title2))
+            ForEach(NotificationKind.allCases) { kind in
+                KindToggle(kind: kind, onTurnOn: requestPermission)
+            }
+            if status == .denied {
+                Button("Allow notifications in Settings") {
+                    openURL(URL(string: UIApplication.openNotificationSettingsURLString)!)
+                }
+                .font(.pixel(18, relativeTo: .body))
+                .foregroundStyle(Color.accent)
+                .frame(minHeight: 48)
+            }
+        }
+        // Coming back from Settings, where the painter may have changed what the app can do.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        }
+    }
+
+    /// Asks the first time; the system answers later asks itself, without a prompt.
+    private func requestPermission() {
+        Task {
+            let center = UNUserNotificationCenter.current()
+            do {
+                _ = try await center.requestAuthorization(options: [.alert, .sound])
+            } catch {
+                print("Caelestis: couldn't ask to notify: \(error)")
+            }
+            status = await center.notificationSettings().authorizationStatus
+        }
+    }
+}
+
+/// One kind's switch.
+private struct KindToggle: View {
+    let kind: NotificationKind
+    let onTurnOn: () -> Void
+    @AppStorage private var isOn: Bool
+
+    init(kind: NotificationKind, onTurnOn: @escaping () -> Void) {
+        self.kind = kind
+        self.onTurnOn = onTurnOn
+        _isOn = AppStorage(wrappedValue: false, kind.choiceKey, store: UserDefaults(suiteName: appGroup))
+    }
+
+    var body: some View {
+        Toggle(kind.label, isOn: $isOn)
+            .font(.pixel(18, relativeTo: .body))
+            .tint(Color.accent)
+            .frame(minHeight: 48)
+            .onChange(of: isOn) { _, on in
+                if on { onTurnOn() }
+            }
+    }
+}

@@ -17,6 +17,15 @@ Settings while `enable-guide.mp4`, a looping demo of the switches to flip, float
 in picture. From iOS 26.2 it also asks Safari whether Caelestis is on, opens Settings at the extension
 itself, and once Caelestis is on, offers Wplace in Safari.
 
+Once Caelestis is on, the iOS app also holds a switch for each kind of notification, and asks for
+permission when the painter turns one on. Their choices live in the `group.cx.mia.caelestis` App Group.
+The extension's background script passes each forecast to `SafariWebExtensionHandler`. If the painter
+has turned that kind on, the handler replaces the kind's pending notification with one at the new
+time, and iOS delivers it with Safari closed. Only Safari's manifest, `dist/extension/safari/manifest.json`,
+asks for `nativeMessaging` and lists the background script, so other browsers keep the calendar event.
+To add a kind, add a case to `NotificationKind` in `Shared (Extension)/Notifications.swift` and its
+raw value to `NotificationKind` in `apps/userscript/src/storage-bridge/protocol.ts`.
+
 Each userscript release uploads both apps to App Store Connect and sends them to Beta App Review for
 the [public TestFlight](https://testflight.apple.com/join/7fCg824A). App Store review stays manual.
 

@@ -1,4 +1,5 @@
 import { serveStorageBridge } from '../storage-bridge/serve.js'
+import { notifyThroughApp } from './app-notifications.js'
 import { loadStoredStrings, onStoredStringsChange, writeStoredString } from './storage.js'
 
 /**
@@ -12,4 +13,5 @@ serveStorageBridge('extension', {
   load: loadStoredStrings,
   write: writeStoredString,
   onChange: onStoredStringsChange,
+  notify: notifyThroughApp,
 })

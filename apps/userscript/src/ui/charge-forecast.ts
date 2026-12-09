@@ -1,5 +1,6 @@
 import { drawIcon } from '@caelestis/ui/elements'
 import { type CalendarEvent, calendarFile } from '../calendar-event.js'
+import { bridgedNotification } from '../storage-bridge/connect.js'
 import { chargeForecast, formatCountdown, onChargesChange } from '../wplace-charges.js'
 import { paintDockButton } from '../wplace-dom.js'
 import { GAP } from './metrics.js'
@@ -14,7 +15,9 @@ import { applyWplaceTheme } from './theme.js'
  * rail is positioned beside theirs, so their re-renders cannot take it away.
  *
  * While it counts down, pressing it saves that moment as a calendar event, so the reminder reaches
- * the painter with Wplace closed.
+ * the painter with Wplace closed. Where the painter has "Charges full" on in the Safari app, the
+ * app notifies them instead: the chip keeps the notification on the forecast's time and shows a
+ * bell in place of the calendar action.
  */
 const CHIP_ID = 'caelestis-charge-forecast'
 const TICK_MS = 1_000
@@ -28,18 +31,35 @@ const EVENT_LENGTH_MS = 15 * MINUTE_MS
 interface Chip {
   readonly button: HTMLButtonElement
   readonly label: HTMLSpanElement
-  /** ", add to calendar" for screen readers, so the per-second countdown never rewrites an attribute. */
+  /** The action for screen readers, so the per-second countdown never rewrites an attribute. */
   readonly action: HTMLSpanElement
   readonly icon: SVGSVGElement
 }
 
+/** What the chip offers while it counts down: a calendar event, or the app's notification. */
+type Offer = 'calendar' | 'notification'
+
+/** The rest of the chip's accessible name, after the countdown. */
+const OFFER_ACTION: Record<Offer, string> = {
+  calendar: ', add to calendar',
+  notification: ", you'll be notified",
+}
+
 /**
- * The calendar event for charges full at `fullAt`. Its start rounds up to the minute, the precision
- * calendars show, so it never alerts early; the same minute keeps the same UID, so adding it twice
- * updates one event.
+ * When charges are full, rounded up to the minute, the precision calendars show, so neither the
+ * event nor the notification comes early. `null` while unknown or once they are full.
  */
-const chargesFullEvent = (fullAt: number): CalendarEvent => {
-  const start = Math.ceil(fullAt / MINUTE_MS) * MINUTE_MS
+const fullMinute = (now: number): number | null => {
+  const forecast = chargeForecast(now)
+  if (forecast === null || forecast.full) return null
+  return Math.ceil((now + forecast.fullInMs) / MINUTE_MS) * MINUTE_MS
+}
+
+/**
+ * The calendar event for charges full at `start`. The same minute keeps the same UID, so adding it
+ * twice updates one event.
+ */
+const chargesFullEvent = (start: number): CalendarEvent => {
   return {
     uid: `charges-full-${start}@caelestis`,
     start: new Date(start),
@@ -65,13 +85,35 @@ const saveCalendarFile = (ics: string): void => {
 }
 
 const addToCalendar = (): void => {
+  if (offer !== 'calendar') return
   const now = Date.now()
-  const forecast = chargeForecast(now)
-  if (forecast === null || forecast.full) return
-  saveCalendarFile(calendarFile(chargesFullEvent(now + forecast.fullInMs), new Date(now)))
+  const start = fullMinute(now)
+  if (start === null) return
+  saveCalendarFile(calendarFile(chargesFullEvent(start), new Date(now)))
 }
 
 let current: Chip | null = null
+/** Whether the app has the painter's "Charges full" notification on, as it last answered. */
+let offer: Offer = 'calendar'
+/** The time last sent to the app, or `null` to send the next one whatever it is. */
+let sentMinute: number | null = null
+
+/**
+ * Keep the app's notification on the forecast by sending each new time; the app replaces the one
+ * it holds. Once charges are full there is nothing to move: a notification still to come says
+ * what is already true. Each answer says whether the painter has it on, which picks the chip's
+ * action.
+ */
+const syncNotification = (): void => {
+  const minute = fullMinute(Date.now())
+  if (minute === null || minute === sentMinute) return
+  sentMinute = minute
+  void bridgedNotification('chargesFull', minute).then((on) => {
+    offer = on ? 'notification' : 'calendar'
+    // Before the chip mounts there may be no body yet; mounting renders the answer.
+    if (current !== null) renderChargeForecast()
+  })
+}
 
 const chip = (): Chip => {
   if (current?.button.isConnected) return current
@@ -107,7 +149,6 @@ const chip = (): Chip => {
   })
   // Visually hidden: the visible countdown is the rest of the button's accessible name.
   const action = document.createElement('span')
-  action.textContent = ', add to calendar'
   Object.assign(action.style, {
     position: 'absolute',
     width: '1px',
@@ -133,16 +174,21 @@ export const renderChargeForecast = (): void => {
   // Written only on change: the tick runs every second, and a rewrite is DOM churn even when the
   // countdown reads the same.
   const text = forecast.full ? 'Charges full' : `Full in ${formatCountdown(forecast.fullInMs)}`
-  if (label.textContent !== text) {
+  const shown = forecast.full ? null : offer
+  // The offer drawn is kept on the button, so a chip rebuilt after Wplace's re-render draws it anew.
+  if (label.textContent !== text || button.dataset.offer !== (shown ?? '')) {
     label.textContent = text
-    // Full charges leave no moment to add, and the chip lets the map have its clicks again.
-    button.disabled = forecast.full
-    button.style.pointerEvents = forecast.full ? 'none' : ''
+    button.dataset.offer = shown ?? ''
+    // Only the calendar is an action: full charges leave no moment to add, and the app's
+    // notification follows the forecast by itself. Otherwise the chip lets the map have its clicks.
+    button.disabled = shown !== 'calendar'
+    button.style.pointerEvents = shown === 'calendar' ? '' : 'none'
     // Inline-block: Wplace's stylesheet makes every svg a block, which would wrap it under the text.
-    icon.style.display = forecast.full ? 'none' : 'inline-block'
+    icon.style.display = shown === null ? 'none' : 'inline-block'
     // Redrawn with the text, so it follows a change of icon set.
-    if (!forecast.full) drawIcon(icon, 'calendarAdd')
-    action.hidden = forecast.full
+    if (shown !== null) drawIcon(icon, shown === 'calendar' ? 'calendarAdd' : 'bell')
+    action.hidden = shown === null
+    if (shown !== null) action.textContent = OFFER_ACTION[shown]
     // A new width moves its centre.
     positionChargeForecast()
   }
@@ -172,6 +218,13 @@ export const positionChargeForecast = (): void => {
  * where `document.body` is still null, and a throw here would leave the chip uninstalled for good.
  */
 export const installChargeForecast = (): void => {
+  onChargesChange(syncNotification)
+  // Coming back from the app, where the painter may have turned the notification on or off.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return
+    sentMinute = null
+    syncNotification()
+  })
   const mount = (): void => {
     onChargesChange(renderChargeForecast)
     setInterval(renderChargeForecast, TICK_MS)

@@ -19,6 +19,12 @@
  * Port messages are JSON strings, so Firefox's cross-world wrappers have no objects to wrap.
  */
 
+/**
+ * A notification the painter can turn on in the Safari extension's app. Keep in step with
+ * `NotificationKind` in `apps/safari/Caelestis/Shared (Extension)/Notifications.swift`.
+ */
+export type NotificationKind = 'chargesFull'
+
 /** Storage world to page world. `null` stands for a deleted value. */
 export type BridgeMessage =
   /** Once, first: every stored value. */
@@ -42,6 +48,8 @@ export type BridgeMessage =
   | { readonly type: 'watched'; readonly key: string; readonly value: string }
   /** The answer to a `resource`: its `data:` URL, or `null` when it could not be read. */
   | { readonly type: 'resource'; readonly id: number; readonly url: string | null }
+  /** The answer to a `notify`: whether the painter has that kind on, so it will arrive. */
+  | { readonly type: 'notify'; readonly id: number; readonly on: boolean }
 
 /** Page world to storage world, handled in order. */
 export type PageMessage =
@@ -55,3 +63,13 @@ export type PageMessage =
   | { readonly type: 'watch'; readonly key: string }
   /** A `@resource` of the userscript, which only the manager's world can read. Answered out of order. */
   | { readonly type: 'resource'; readonly id: number; readonly name: string }
+  /**
+   * Notify the painter of `kind` at `at` (epoch milliseconds), replacing the time sent before. Only
+   * Safari's extension has an app to deliver it. Answered out of order.
+   */
+  | {
+      readonly type: 'notify'
+      readonly id: number
+      readonly kind: NotificationKind
+      readonly at: number
+    }

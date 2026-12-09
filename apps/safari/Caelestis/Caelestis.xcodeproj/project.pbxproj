@@ -39,6 +39,12 @@
 		0D1D881530C0B80600B48623 /* icons in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880930C0B80600B48623 /* icons */; };
 		0D1D881630C0B80600B48623 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880A30C0B80600B48623 /* manifest.json */; };
 		0D1D881730C0B80600B48623 /* caelestis.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D880B30C0B80600B48623 /* caelestis.js */; };
+		0D1D884130C0B80600B48623 /* background.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D884030C0B80600B48623 /* background.js */; };
+		0D1D884230C0B80600B48623 /* background.js in Resources */ = {isa = PBXBuildFile; fileRef = 0D1D884030C0B80600B48623 /* background.js */; };
+		0D1D884430C0B80600B48623 /* Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1D884330C0B80600B48623 /* Notifications.swift */; };
+		0D1D884530C0B80600B48623 /* Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1D884330C0B80600B48623 /* Notifications.swift */; };
+		0D1D884630C0B80600B48623 /* Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1D884330C0B80600B48623 /* Notifications.swift */; };
+		0D1D884830C0B80600B48623 /* NotificationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1D884730C0B80600B48623 /* NotificationSettings.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -108,7 +114,12 @@
 		0D1D880730C0B80600B48623 /* bridge.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = bridge.js; path = ../../../userscript/dist/extension/bridge.js; sourceTree = "<group>"; };
 		0D1D880830C0B80600B48623 /* popup.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = popup.html; path = ../../../userscript/dist/extension/popup.html; sourceTree = "<group>"; };
 		0D1D880930C0B80600B48623 /* icons */ = {isa = PBXFileReference; lastKnownFileType = folder; name = icons; path = ../../../userscript/dist/extension/icons; sourceTree = "<group>"; };
-		0D1D880A30C0B80600B48623 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = ../../../userscript/dist/extension/manifest.json; sourceTree = "<group>"; };
+		0D1D880A30C0B80600B48623 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = ../../../userscript/dist/extension/safari/manifest.json; sourceTree = "<group>"; };
+		0D1D884030C0B80600B48623 /* background.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = background.js; path = ../../../userscript/dist/extension/background.js; sourceTree = "<group>"; };
+		0D1D884330C0B80600B48623 /* Notifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifications.swift; sourceTree = "<group>"; };
+		0D1D884730C0B80600B48623 /* NotificationSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSettings.swift; sourceTree = "<group>"; };
+		0D1D884930C0B80600B48623 /* Caelestis.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Caelestis.entitlements; sourceTree = "<group>"; };
+		0D1D884A30C0B80600B48623 /* Caelestis Extension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Caelestis Extension.entitlements"; sourceTree = "<group>"; };
 		0D1D880B30C0B80600B48623 /* caelestis.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = caelestis.js; path = ../../../userscript/dist/extension/caelestis.js; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -175,6 +186,7 @@
 			children = (
 				0D1D880530C0B80600B48623 /* Resources */,
 				0D1D87B430C0B80600B48623 /* SafariWebExtensionHandler.swift */,
+				0D1D884330C0B80600B48623 /* Notifications.swift */,
 			);
 			path = "Shared (Extension)";
 			sourceTree = "<group>";
@@ -195,12 +207,14 @@
 			children = (
 				0D1D882030C0B80600B48623 /* CaelestisApp.swift */,
 				0D1D882130C0B80600B48623 /* SetupView.swift */,
+				0D1D884730C0B80600B48623 /* NotificationSettings.swift */,
 				0D1D882230C0B80600B48623 /* GuidePlayer.swift */,
 				0D1D882330C0B80600B48623 /* Style.swift */,
 				0D1D882630C0B80600B48623 /* enable-guide.mp4 */,
 				0D1D882430C0B80600B48623 /* FalseType.ttf */,
 				0D1D882530C0B80600B48623 /* FalseType-OFL.txt */,
 				0D1D87C630C0B80600B48623 /* Info.plist */,
+				0D1D884930C0B80600B48623 /* Caelestis.entitlements */,
 			);
 			path = "iOS (App)";
 			sourceTree = "<group>";
@@ -219,6 +233,7 @@
 			isa = PBXGroup;
 			children = (
 				0D1D87DC30C0B80600B48623 /* Info.plist */,
+				0D1D884A30C0B80600B48623 /* Caelestis Extension.entitlements */,
 			);
 			path = "iOS (Extension)";
 			sourceTree = "<group>";
@@ -240,6 +255,7 @@
 				0D1D880930C0B80600B48623 /* icons */,
 				0D1D880A30C0B80600B48623 /* manifest.json */,
 				0D1D880B30C0B80600B48623 /* caelestis.js */,
+				0D1D884030C0B80600B48623 /* background.js */,
 			);
 			name = Resources;
 			path = "Shared (Extension)";
@@ -392,6 +408,7 @@
 				0D1D881430C0B80600B48623 /* popup.html in Resources */,
 				0D1D881730C0B80600B48623 /* caelestis.js in Resources */,
 				0D1D881330C0B80600B48623 /* bridge.js in Resources */,
+				0D1D884130C0B80600B48623 /* background.js in Resources */,
 			);
 		};
 		0D1D87DF30C0B80600B48623 /* Resources */ = {
@@ -403,6 +420,7 @@
 				0D1D880E30C0B80600B48623 /* popup.html in Resources */,
 				0D1D881130C0B80600B48623 /* caelestis.js in Resources */,
 				0D1D880D30C0B80600B48623 /* bridge.js in Resources */,
+				0D1D884230C0B80600B48623 /* background.js in Resources */,
 			);
 		};
 /* End PBXResourcesBuildPhase section */
@@ -415,6 +433,8 @@
 				0D1D883130C0B80600B48623 /* SetupView.swift in Sources */,
 				0D1D883230C0B80600B48623 /* GuidePlayer.swift in Sources */,
 				0D1D883330C0B80600B48623 /* Style.swift in Sources */,
+				0D1D884430C0B80600B48623 /* Notifications.swift in Sources */,
+				0D1D884830C0B80600B48623 /* NotificationSettings.swift in Sources */,
 			);
 		};
 		0D1D87C730C0B80600B48623 /* Sources */ = {
@@ -428,12 +448,14 @@
 			isa = PBXSourcesBuildPhase;
 			files = (
 				0D1D87F330C0B80600B48623 /* SafariWebExtensionHandler.swift in Sources */,
+				0D1D884530C0B80600B48623 /* Notifications.swift in Sources */,
 			);
 		};
 		0D1D87DD30C0B80600B48623 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
 				0D1D87F430C0B80600B48623 /* SafariWebExtensionHandler.swift in Sources */,
+				0D1D884630C0B80600B48623 /* Notifications.swift in Sources */,
 			);
 		};
 /* End PBXSourcesBuildPhase section */
@@ -588,6 +610,7 @@
 		0D1D87F830C0B80600B48623 /* Debug configuration for PBXNativeTarget "Caelestis Extension (iOS)" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "iOS (Extension)/Caelestis Extension.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = VJKBGC9AMK;
 				CURRENT_PROJECT_VERSION = 1;
@@ -622,6 +645,7 @@
 		0D1D87F930C0B80600B48623 /* Release configuration for PBXNativeTarget "Caelestis Extension (iOS)" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "iOS (Extension)/Caelestis Extension.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = VJKBGC9AMK;
 				CURRENT_PROJECT_VERSION = 1;
@@ -659,6 +683,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "iOS (App)/Caelestis.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = VJKBGC9AMK;
 				CURRENT_PROJECT_VERSION = 1;
@@ -693,6 +718,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "iOS (App)/Caelestis.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = VJKBGC9AMK;
 				CURRENT_PROJECT_VERSION = 1;
