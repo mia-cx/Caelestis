@@ -278,12 +278,39 @@ fn the_hourly_reload_follows_a_daily_rhythm() {
     assert_eq!(prior.expected_rate(unseen, mid_hour(9 * DAY + 7)), 1.0);
 }
 
+/// The expected rate follows a line between hour midpoints, so it is continuous across the
+/// hourly reload and starts rising the half hour before a busy hour.
 #[test]
-fn the_runtime_holds_one_rate_per_tile() {
+fn the_rate_blends_between_hours_instead_of_stepping() {
+    let (store, busy) = evening_store();
+    let mut activity = Activity::open(store.path(), BandTiles::canvas(), 1.0).unwrap();
+    let first_evening = (8 * DAY..9 * DAY).find(|&hour| evening(hour)).unwrap();
+    activity.hourly(mid_hour(first_evening - 2)).unwrap(); // fits the forecast before the evening
+    let unix = |hour: u32, minutes: u64| ms(hour) / 1_000 + minutes * 60;
+    let rate = |rates: &HourlyRates, hour, minutes| rates.rate(busy, unix(hour, minutes)).unwrap();
+
+    let (before, _) = activity.hourly(unix(first_evening - 1, 0)).unwrap();
+    let (evening, _) = activity.hourly(unix(first_evening, 0)).unwrap();
+    let quiet = rate(&before, first_evening - 1, 30);
+    let busy_rate = rate(&evening, first_evening, 30);
+    assert!(busy_rate > 10.0 * quiet, "{busy_rate} vs {quiet}");
+
+    // Rising through the half hour before the busy hour, halfway there at the boundary.
+    let rising = [35, 45, 59].map(|minutes| rate(&before, first_evening - 1, minutes));
+    assert!(quiet < rising[0] && rising[0] < rising[1] && rising[1] < rising[2], "{quiet} {rising:?}");
+    let at_boundary = rate(&evening, first_evening, 0);
+    let tolerance = 1e-3 * busy_rate;
+    assert!((at_boundary - (quiet + busy_rate) / 2.0).abs() < tolerance, "{at_boundary}");
+    assert!((rate(&before, first_evening - 1, 60) - at_boundary).abs() < tolerance);
+}
+
+#[test]
+fn the_runtime_holds_three_hours_of_rates_per_tile() {
     let (store, _) = evening_store();
-    let activity = Activity::open(store.path(), BandTiles::canvas(), 1.0);
-    let (rates, _) = activity.unwrap().hourly(mid_hour(8 * DAY)).unwrap();
+    let mut activity = Activity::open(store.path(), BandTiles::canvas(), 1.0).unwrap();
+    activity.hourly(mid_hour(8 * DAY)).unwrap();
+    let (rates, _) = activity.hourly(mid_hour(8 * DAY + 1)).unwrap();
 
     let canvas = usize::from(CANVAS_TILES).pow(2);
-    assert_eq!(rates.heap_bytes(), canvas * size_of::<f32>());
+    assert_eq!(rates.heap_bytes(), 3 * canvas * size_of::<f32>());
 }

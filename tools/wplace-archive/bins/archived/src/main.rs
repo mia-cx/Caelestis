@@ -11,8 +11,9 @@
 //! archive to a rectangle of tiles. With `[shard]`, it archives only the tiles its shard owns
 //! (`wpa_pyramid::shard_of`, the index from `WPA_SHARD_INDEX`), within the region if one is
 //! set, sends from its shard's part of the egress prefix, and publishes as that shard. At
-//! every wall-clock hour the scheduler's prior reloads each tile's expected rate for that hour
-//! from `storage.path/activity/` (`wpa-activity`), which refits from the journal daily; tiles
+//! every wall-clock hour the scheduler's prior reloads each tile's expected rates around that
+//! hour from `storage.path/activity/` (`wpa-activity`), blended by the minute so they don't
+//! step on the hour, and refitted from the journal daily; tiles
 //! it doesn't know keep the longitude-band prior, spread over the tiles this run watches in
 //! each band. With `[publish]`, it also encodes the timelapse
 //! and uploads what changed every `publish.every`, on a thread of its own.

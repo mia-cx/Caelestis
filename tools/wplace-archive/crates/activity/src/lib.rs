@@ -34,8 +34,9 @@
 //! scores the capture delay of the real changes, overall and per tile.
 //!
 //! At run time, [`Activity::hourly`] syncs the counts, refits a week-long `forecast.bin`
-//! once a day (each tile through the predictor the backtest chose for it), and loads the
-//! current hour's row as [`HourlyRates`]: one `f32` per tile. [`ActivityPrior`] serves those
+//! once a day (each tile through the predictor the backtest chose for it), and loads the rows
+//! for the current hour and its neighbours as [`HourlyRates`], read as a line between hour
+//! midpoints so a rate doesn't step on the hour. [`ActivityPrior`] serves those
 //! rates through the scheduler's [`ActivityModel`](wpa_schedule::ActivityModel) seam, and a
 //! fallback such as [`BandPrior`] for tiles the archive has never seen.
 //!
