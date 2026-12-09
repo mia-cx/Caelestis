@@ -75,7 +75,7 @@ impl Fetcher for HttpFetcher {
         }
         let response = match request.send().await {
             Ok(response) => response,
-            Err(err) => return Outcome::Err(format!("GET {url}: {err}")),
+            Err(err) => return Outcome::Err(format!("GET {url}: {:#}", anyhow::Error::from(err))),
         };
 
         let status = response.status().as_u16();
@@ -90,7 +90,12 @@ impl Fetcher for HttpFetcher {
             (header(ETAG), header(RETRY_AFTER), header(LAST_MODIFIED));
         let body = match response.bytes().await {
             Ok(body) => body.to_vec(),
-            Err(err) => return Outcome::Err(format!("GET {url}: reading body: {err}")),
+            Err(err) => {
+                return Outcome::Err(format!(
+                    "GET {url}: reading body: {:#}",
+                    anyhow::Error::from(err)
+                ));
+            }
         };
         let headers = wpa_classify::Headers {
             etag: etag.as_deref(),
@@ -153,7 +158,10 @@ mod tests {
         ] {
             let fetcher = serve_with(base_suffix, path_tmpl).await;
             let outcome = fetcher.fetch(TileId::new(1, 2), None, &LANE).await;
-            assert!(matches!(outcome, Outcome::Painted { .. }), "{base_suffix:?} {path_tmpl:?}: {outcome:?}");
+            assert!(
+                matches!(outcome, Outcome::Painted { .. }),
+                "{base_suffix:?} {path_tmpl:?}: {outcome:?}"
+            );
         }
     }
 
