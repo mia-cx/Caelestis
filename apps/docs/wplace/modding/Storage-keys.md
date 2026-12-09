@@ -16,6 +16,7 @@ Read on the live client on 26 November 2026, signed out, with a fresh profile. K
 | `theme` | `custom-winter` or `dark` ([Theme](Theme)) | Live |
 | `PARAGLIDE_LOCALE` | The chosen locale ([Message catalog](Message-catalog)) | Code |
 | `muted`, `haptics` | `0` or `1` | Live |
+| `wplace:settings:v1` | Player settings: alerts, art opacity, the colour-blind mode and strength, Legacy UI, sounds and more, with `userId` and `dirty`. Saved to the account, whose copy wins on load ([DOM landmarks](DOM-landmarks#the-colour-blind-filter)). | Live |
 | `wplace:controls:v1` | Key bindings: `{ userId, dirty, bindings }` ([Keyboard input](Keyboard-input)) | Live |
 | `template-overlays` | Wplace's own overlay list, as JSON | Code |
 | `overlay-tag-catalog` | Tags for those overlays | Live |

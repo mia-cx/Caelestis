@@ -23,7 +23,7 @@ Most of Wplace's buttons have an `aria-label` or `title`, and those are translat
 | `.maplibregl-marker` | DOM markers, such as alliance headquarters pins | MapLibre's class |
 | `h1#map-unsupported-title` | Shown instead of a map when WebGL is unavailable | Wplace id |
 | `span.hidden` with text `Version: {build}` | The client build number | Wplace markup |
-| `svg filter#wplace-colorblind` | The colour-blindness filter | Wplace id |
+| `svg filter#wplace-colorblind` | The colour-blindness filter ([below](#the-colour-blind-filter)) | Wplace id |
 | `section[aria-label^="Notifications"]` | The toast region. Its label includes the shortcut, `alt+T`. | Toast library |
 | `nav[aria-label="Wplace guides"]` | Skip links to the guide pages | Label is English only (unverified in other locales) |
 | `div#svelte-announcer` | Svelte's route announcer | Svelte |
@@ -38,7 +38,23 @@ Wplace's modals are native `<dialog>` elements. Use `dialog[open]` to find one: 
 
 ## Page-wide attributes
 
-`<html>` carries `data-theme`, `lang`, `data-game-ui` on game routes, `data-standard-ui` with Legacy UI on, and `data-native-cursor` with native cursors on ([Theme](Theme)).
+`<html>` carries `data-theme`, `lang`, `data-game-ui` on game routes, `data-standard-ui` with Legacy UI on, `data-native-cursor` with native cursors on ([Theme](Theme)), and `data-colorblind-filter` while a colour-blind mode is on.
+
+## The colour-blind filter
+
+Settings › Accessibility › Colorblind filter (`select#settings-colorblind-mode`) offers `none`, `protanopia`, `deuteranopia` and `tritanopia`, with a strength from 0 to 100. Both are player settings, `colorblindMode` and `colorblindStrength`, kept in `localStorage['wplace:settings:v1']` and saved to the account. Signed in, the account's copy wins on load, so editing the stored value does not switch the mode. Seen on 10 December 2026.
+
+The filter corrects colours (daltonization): it is not a simulation. Wplace renders one hidden `<svg>` holding `filter#wplace-colorblind` with a single `feColorMatrix`, in `linearRGB`. Its `values` are the identity matrix while the mode is `none` or the strength is 0. Otherwise they are the identity plus `strength / 100` times the colours the simulated deficiency loses, with 70% of the missing channel's error spread onto the other two.
+
+While a mode is on, `<html>` has `data-colorblind-filter`, and Wplace's stylesheet applies the filter to the whole page:
+
+```css
+:root[data-colorblind-filter],
+:root[data-colorblind-filter] :is(dialog:modal, [popover]:popover-open) { filter: url(#wplace-colorblind) }
+/* Firefox: on <body> in place of <html> */
+```
+
+So the map, anything a mod draws into the map's WebGL context, and any element in the page shift with it. Top-layer elements (modal dialogs and open popovers) escape a filter on their ancestors, which is why Wplace names them separately. Its selector does not reach into shadow roots, and `url(#wplace-colorblind)` from a shadow root only finds a filter inside that root. A mod with top-layer elements in a shadow root copies the filter into the root and applies it there. Caelestis does this in [`ui/theme.ts`](https://github.com/mia-cx/Caelestis/blob/main/apps/userscript/src/ui/theme.ts). Wplace has no high-contrast mode.
 
 ## The paint controls
 
