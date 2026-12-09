@@ -4094,6 +4094,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "wpa-encode"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "png",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "wpa-codec",
+ "wpa-contracts",
+ "wpa-pyramid",
+ "wpa-store",
+]
+
+[[package]]
 name = "wpa-fetch"
 version = "0.0.0"
 dependencies = [

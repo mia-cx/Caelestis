@@ -10,8 +10,8 @@
 //! The functions are generic over the `wpa-contracts` traits, so the binary runs them against the
 //! real HTTP fetcher and IPv6 lanes while tests run them against a local mock over loopback.
 
-use std::fs::{self, File};
-use std::io::{self, BufReader, BufWriter};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Mutex;
@@ -158,6 +158,31 @@ impl Learned {
         writer.into_inner().map_err(io::IntoInnerError::into_error)?.sync_all()?;
         fs::rename(&temp, path).with_context(|| format!("replacing {}", path.display()))
     }
+}
+
+/// Record how far one archiver run watched the canvas. The store lock serializes writers.
+pub fn append_watched_span(store: &Path, from_ms: u64, to_ms: u64) -> anyhow::Result<()> {
+    let path = store.join("watched.jsonl");
+    let append = || -> io::Result<()> {
+        let mut file = OpenOptions::new().create(true).read(true).append(true).open(&path)?;
+        if file.metadata()?.len() > 0 {
+            file.seek(SeekFrom::End(-1))?;
+            let mut last = [0];
+            file.read_exact(&mut last)?;
+            // A killed run can leave a partial line. Keep all earlier checkpoints.
+            if last[0] != b'\n' {
+                file.rewind()?;
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes)?;
+                let whole = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+                file.set_len(whole as u64)?;
+            }
+        }
+        let line = format!("{{\"from_ms\":{from_ms},\"to_ms\":{to_ms}}}\n");
+        file.write_all(line.as_bytes())?;
+        file.sync_data()
+    };
+    append().with_context(|| format!("appending to {}", path.display()))
 }
 
 /// How the archive loop paces itself.
@@ -407,6 +432,30 @@ mod tests {
     use wpa_fetch::HttpFetcher;
     use wpa_schedule::{AdaptiveScheduler, SchedulerConfig};
     use wpa_store::BlobStore;
+
+    #[test]
+    fn checkpoints_keep_watched_spans_across_runs() {
+        let store = tempfile::tempdir().unwrap();
+        let path = store.path().join("watched.jsonl");
+        append_watched_span(store.path(), 100, 200).unwrap();
+        append_watched_span(store.path(), 100, 300).unwrap();
+        OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"{\"from_ms\":100")
+            .unwrap();
+        append_watched_span(store.path(), 400, 500).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            concat!(
+                "{\"from_ms\":100,\"to_ms\":200}\n",
+                "{\"from_ms\":100,\"to_ms\":300}\n",
+                "{\"from_ms\":400,\"to_ms\":500}\n",
+            ),
+        );
+    }
 
     const TAG: &str = r#""rev-1""#;
     const PNG: &[u8] = b"\x89PNG painted tile";
