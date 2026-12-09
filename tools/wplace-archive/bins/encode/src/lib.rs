@@ -105,7 +105,8 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
         out.display()
     );
 
-    let palette: HashMap<[u8; 4], u8> = (1..).zip(PALETTE[1..].iter().copied())
+    let palette: HashMap<[u8; 4], u8> = (1..)
+        .zip(PALETTE[1..].iter().copied())
         .map(|(index, color)| (color, index))
         .collect();
     let mut blobs = HashMap::new();

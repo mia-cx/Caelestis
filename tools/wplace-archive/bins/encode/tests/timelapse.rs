@@ -172,11 +172,16 @@ fn decoded_pages_follow_palette_tiles_and_tombstones() {
 /// the shared package's list with transparent moved from last to first.
 #[test]
 fn the_palette_is_wplaces_in_wplaces_order() {
-    let shared = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/shared/src/palette.ts");
+    let shared =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/shared/src/palette.ts");
     let source = fs::read_to_string(shared).unwrap();
+    // Entries read `['Black', '#000000', 'free'],`.
     let wplace: Vec<[u8; 4]> = source
         .lines()
-        .filter_map(|line| line.trim().strip_prefix("['")?.split_once("'#")?.1.get(..6).map(str::to_owned))
+        .filter_map(|line| {
+            let (_, hex) = line.trim().strip_prefix("['")?.split_once("'#")?;
+            hex.get(..6).map(str::to_owned)
+        })
         .map(|hex| {
             let [_, r, g, b] = u32::from_str_radix(&hex, 16).unwrap().to_be_bytes();
             [r, g, b, 255]
@@ -202,7 +207,9 @@ fn every_wplace_colour_encodes_as_its_wplace_index() {
 
     assert_eq!(encode(store.path(), out.path()).palette, PALETTE);
     let samples = samples_at(out.path(), PageId::of_tile(tile), 100);
-    let expected: Vec<u8> = (0..TILE * TILE).map(|i| index(i % TILE, i / TILE) as u8).collect();
+    let expected: Vec<u8> = (0..TILE * TILE)
+        .map(|i| index(i % TILE, i / TILE) as u8)
+        .collect();
     assert!(samples == expected);
 }
 
@@ -210,12 +217,20 @@ fn every_wplace_colour_encodes_as_its_wplace_index() {
 fn a_colour_off_wplaces_palette_fails_naming_its_tile() {
     let store = tempdir().unwrap();
     let out = tempdir().unwrap();
-    let off = painted(store.path(), |x, _| if x == 7 { [237, 28, 37, 255] } else { [0; 4] });
-    append(store.path(), &revision(TileId::new(2, 3), 100, None, Some(&off)));
+    // One off Wplace's Red in the blue channel.
+    let off = painted(store.path(), |x, _| {
+        if x == 7 { [237, 28, 37, 255] } else { [0; 4] }
+    });
+    let tile = TileId::new(2, 3);
+    append(store.path(), &revision(tile, 100, None, Some(&off)));
 
-    let error = format!("{:#}", wpa_encode::encode(store.path(), out.path()).unwrap_err());
+    let error = wpa_encode::encode(store.path(), out.path()).unwrap_err();
+    let error = format!("{error:#}");
     assert!(error.contains("tile 2,3"), "{error}");
-    assert!(error.contains("rgba(237, 28, 37, 255) isn't a colour on Wplace's palette"), "{error}");
+    assert!(
+        error.contains("rgba(237, 28, 37, 255) isn't a colour on Wplace's palette"),
+        "{error}"
+    );
     assert!(!out.path().join(MANIFEST).exists());
 }
 
