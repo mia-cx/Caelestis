@@ -115,7 +115,9 @@ fn decoded_pages_follow_palette_tiles_and_tombstones() {
     append(store.path(), &revision(tile, 350, None, None));
 
     let manifest = encode(store.path(), out.path());
-    assert_eq!((manifest.start_ms, manifest.end_ms), (100, 350));
+    // The tile was first seen at 200, though it says it changed at 100: the timelapse starts
+    // when the archive first looked.
+    assert_eq!((manifest.start_ms, manifest.end_ms), (200, 350));
     assert_eq!(
         manifest.palette,
         [[0, 0, 0, 0], [224, 52, 48, 255], [49, 89, 219, 128]]
@@ -127,14 +129,16 @@ fn decoded_pages_follow_palette_tiles_and_tombstones() {
             y: [705, 705]
         }
     );
-    assert_eq!(manifest.activity.counts, [2_500_000]);
+    // Red to blue and blue to gone; the first capture is the tile appearing, not activity.
+    assert_eq!(manifest.activity.counts, [2_000_000]);
     assert!(manifest.unwatched.is_empty());
 
     for level in [0, 4] {
         let page = PageId::new(level, tile.x >> level, tile.y >> level);
         for (at, pair) in [
-            (99, [0, 0]),
-            (100, [1, 0]),
+            (100, [0, 0]),
+            (199, [0, 0]),
+            (200, [1, 0]),
             (249, [1, 0]),
             (250, [2, 1]),
             (350, [0, 0]),
@@ -191,9 +195,7 @@ fn appending_matches_a_full_encode_and_preserves_closed_segments() {
     assert_eq!(appended, rebuilt);
     assert_eq!(
         appended.activity.counts,
-        [
-            2_000_000, 1_000_000, 1_000_000, 1_000_000, 1_000_000, 1_000_000
-        ]
+        [0, 1_000_000, 1_000_000, 1_000_000, 1_000_000, 1_000_000]
     );
     assert_eq!(
         index(incremental.path(), level_zero).segments,
@@ -298,7 +300,9 @@ fn retry_finishes_publishing_a_batch_without_counting_its_revisions_twice() {
     let out = tempdir().unwrap();
     let tile = TileId::new(2, 3);
     let red = object(store.path(), png::BitDepth::Four, &[RED], &[255], [0, 0]);
+    let blue = object(store.path(), png::BitDepth::Four, &[BLUE], &[255], [0, 0]);
     append(store.path(), &revision(tile, 100, None, Some(&red)));
+    append(store.path(), &revision(tile, 120, None, Some(&blue)));
     let obstruction = out.path().join(index_path(PageId::of_tile(tile)));
     fs::create_dir_all(&obstruction).unwrap();
 

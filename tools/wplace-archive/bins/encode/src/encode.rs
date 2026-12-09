@@ -32,11 +32,18 @@ struct Event {
     tile: TileId,
     at_ms: u64,
     hash: Option<blake3::Hash>,
+    /// The tile's first revision: it appears rather than changes, so it isn't activity.
+    first: bool,
 }
 
 /// Encode the whole journal on the first run, then resume from its last complete line.
 /// A v1 region has around 150 pages, so all touched page writers stay in memory.
 /// Appends keep the activity origin fixed and clamp late playback events to each page's last event.
+///
+/// The timelapse starts when the archive first looked: the earliest `seen_ms` of the first
+/// encode. A tile's first capture names when it last changed (`Last-Modified`), often days
+/// earlier, but nothing else about the canvas is known before the archive started watching,
+/// so every event is placed at the start or later.
 pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
     let mut batch = Batch::open(out)?;
     let mut manifest = read_json::<Manifest>(&out.join(MANIFEST))?.unwrap_or_else(empty_manifest);
@@ -50,7 +57,7 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
 
     let mut palette = Palette::new(&mut manifest.palette)?;
     let mut blobs = HashMap::new();
-    let mut events = Vec::new();
+    let mut revisions = Vec::new();
     let journal = store.join(JOURNAL);
     let mut file =
         File::open(&journal).with_context(|| format!("opening {}", journal.display()))?;
@@ -65,20 +72,12 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
     let whole = for_each_line(
         BufReader::new(file.take(len - previous_offset)),
         |revision: Revision| {
-            let Revision {
-                tile,
-                seen_ms,
-                modified_ms,
-                hash,
-                ..
-            } = revision;
             ensure!(
-                tile < u32::from(CANVAS_TILES).pow(2),
-                "tile index {tile} is outside the canvas"
+                revision.tile < u32::from(CANVAS_TILES).pow(2),
+                "tile index {} is outside the canvas",
+                revision.tile
             );
-            let at_ms = tile_times.entry(tile).or_default();
-            *at_ms = (*at_ms).max(modified_ms.unwrap_or(seen_ms));
-            let hash = hash.as_deref().map(blake3::Hash::from_hex).transpose()?;
+            let hash = revision.hash.as_deref().map(blake3::Hash::from_hex).transpose()?;
             if let Some(hash) = hash
                 && let Entry::Vacant(slot) = blobs.entry(hash)
             {
@@ -89,16 +88,25 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
                     .with_context(|| format!("decoding {}", path.display()))?;
                 slot.insert(pixels);
             }
-            events.push(Event {
-                tile: TileId::from_index(tile),
-                at_ms: *at_ms,
-                hash,
-            });
+            revisions.push((revision, hash));
             Ok(())
         },
     )
     .with_context(|| format!("reading {} from byte {previous_offset}", journal.display()))?;
     manifest.journal_offset += whole;
+
+    if previous_offset == 0 {
+        manifest.start_ms = revisions.iter().map(|(r, _)| r.seen_ms).min().unwrap_or(0);
+    }
+    let mut events: Vec<Event> = revisions
+        .into_iter()
+        .map(|(revision, hash)| {
+            let first = !tile_times.contains_key(&revision.tile);
+            let at_ms = tile_times.entry(revision.tile).or_insert(manifest.start_ms);
+            *at_ms = (*at_ms).max(revision.modified_ms.unwrap_or(revision.seen_ms));
+            Event { tile: TileId::from_index(revision.tile), at_ms: *at_ms, hash, first }
+        })
+        .collect();
 
     // Preserve journal order at equal times so a tile's clamped events still replay in order.
     events.sort_by_key(|event| event.at_ms);
@@ -107,9 +115,8 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
     let empty_tile = vec![0; TILE_PIXELS];
     let mut state = vec![0; PAGE_SAMPLES];
     for (i, event) in events.iter().enumerate() {
-        let Event { tile, at_ms, hash } = *event;
+        let Event { tile, at_ms, hash, first } = *event;
         if i == 0 && previous_offset == 0 {
-            manifest.start_ms = at_ms;
             manifest.tiles = TileBounds {
                 x: [tile.x; 2],
                 y: [tile.y; 2],
@@ -140,7 +147,7 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
                 .open
                 .as_ref()
                 .map_or(empty_tile.as_slice(), SegmentWriter::state);
-            if id.level == 0 {
+            if id.level == 0 && !first {
                 counts[bucket] += old.iter().zip(pixels).filter(|(a, b)| a != b).count() as u64;
             }
             state.copy_from_slice(old);
