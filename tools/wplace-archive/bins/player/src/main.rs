@@ -52,7 +52,17 @@ fn main() -> anyhow::Result<()> {
 fn main() {
     use wasm_bindgen::JsCast;
 
+    std::panic::set_hook(Box::new(|info| show_error(&format!("The player crashed: {info}"))));
     let window = web_sys::window().expect("a browser window");
+    let has_webgpu = js_sys::Reflect::has(&window.navigator(), &"gpu".into()).unwrap_or(false);
+    if !has_webgpu {
+        let origin = window.location().origin().unwrap_or_default();
+        return show_error(&format!(
+            "This player needs WebGPU, and this browser doesn't offer it here.\n\n\
+             Browsers only allow WebGPU on https or localhost pages. To use {origin}, add it to \
+             chrome://flags/#unsafely-treat-insecure-origin-as-secure and relaunch."
+        ));
+    }
     let source = window
         .location()
         .search()
@@ -66,13 +76,30 @@ fn main() {
         .and_then(|element| element.dyn_into::<web_sys::HtmlCanvasElement>().ok())
         .expect("a <canvas id=\"player\">");
     wasm_bindgen_futures::spawn_local(async move {
-        eframe::WebRunner::new()
+        let started = eframe::WebRunner::new()
             .start(
                 canvas,
                 eframe::WebOptions::default(),
                 Box::new(move |cc| Ok(Box::new(wpa_player::app::PlayerApp::new(cc, &source)))),
             )
-            .await
-            .expect("starting the player");
+            .await;
+        if let Err(error) = started {
+            show_error(&format!("The player couldn't start: {error:?}"));
+        }
     });
+}
+
+/// Replace the page with `message`, so a failure is never just a blank page.
+#[cfg(target_arch = "wasm32")]
+fn show_error(message: &str) {
+    web_sys::console::error_1(&message.into());
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else { return };
+    let (Some(body), Ok(text)) = (document.body(), document.create_element("pre")) else { return };
+    text.set_text_content(Some(message));
+    let _ = text.set_attribute(
+        "style",
+        "margin: 0; padding: 24px; color: #d8d8d8; font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap",
+    );
+    body.set_inner_html("");
+    let _ = body.append_child(&text);
 }
