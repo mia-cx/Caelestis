@@ -1,0 +1,12 @@
+[package]
+name = "wpa-codec"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+ruzstd = "0.9.1"
+wpa-pyramid = { path = "../pyramid" }
+serde.workspace = true

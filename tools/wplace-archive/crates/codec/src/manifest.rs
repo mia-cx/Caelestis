@@ -1,0 +1,97 @@
+//! The timelapse directory's index files, shared by the encoder that writes them and the
+//! player that reads them.
+//!
+//! A timelapse directory holds:
+//!
+//! - `manifest.json`: a [`Manifest`].
+//! - `pages/<level>/<y>/<x>/index.json`: a [`PageIndex`] for each page with history.
+//! - `pages/<level>/<y>/<x>/<n>.seg`: that page's `n`th segment, counting from 0.
+//!
+//! A page with no `index.json` has no history: it is transparent throughout. Every file is
+//! replaced by rename, and the manifest last, so a reader never finds a manifest or index
+//! naming a file that isn't there yet.
+
+use serde::{Deserialize, Serialize};
+use wpa_pyramid::PageId;
+
+/// The manifest's file name in a timelapse directory.
+pub const MANIFEST: &str = "manifest.json";
+
+/// What a timelapse covers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Manifest {
+    /// Palette index → RGBA. Index 0 is transparent (never painted).
+    pub palette: Vec<[u8; 4]>,
+    /// The first and last event, Unix milliseconds.
+    pub start_ms: u64,
+    pub end_ms: u64,
+    /// The tiles with history, inclusive: the area worth looking at.
+    pub tiles: TileBounds,
+    pub activity: Activity,
+    /// Spans the archiver wasn't running, Unix milliseconds `[from, to)`. Changes in them
+    /// show up all at once at their end, so the player marks them.
+    pub unwatched: Vec<[u64; 2]>,
+    /// How far into the archive store's revision journal this timelapse has encoded, in
+    /// bytes; the encoder carries on from here.
+    pub journal_offset: u64,
+}
+
+/// Inclusive tile ranges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TileBounds {
+    pub x: [u16; 2],
+    pub y: [u16; 2],
+}
+
+/// How many canvas pixels changed in each `bucket_ms` slice of time, from `start_ms`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Activity {
+    pub bucket_ms: u64,
+    pub counts: Vec<u64>,
+}
+
+/// One page's segments, oldest first. Segment `n` is `<n>.seg` beside it, and holds the
+/// page from its `start_ms` up to the next segment's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageIndex {
+    /// Each segment's keyframe time and last event time, Unix milliseconds.
+    pub segments: Vec<[u64; 2]>,
+}
+
+impl PageIndex {
+    /// The segment that holds the page at `at_ms`: the last one starting at or before it.
+    /// `None` before the first, when the page is still transparent.
+    pub fn segment_at(&self, at_ms: u64) -> Option<usize> {
+        self.segments.partition_point(|[start, _]| *start <= at_ms).checked_sub(1)
+    }
+}
+
+/// A page's directory, relative to the timelapse directory.
+pub fn page_dir(page: PageId) -> String {
+    format!("pages/{}", page.path())
+}
+
+/// A page's index file, relative to the timelapse directory.
+pub fn index_path(page: PageId) -> String {
+    format!("{}/index.json", page_dir(page))
+}
+
+/// A page's `n`th segment, relative to the timelapse directory.
+pub fn segment_path(page: PageId, n: usize) -> String {
+    format!("{}/{n}.seg", page_dir(page))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_segment_at_a_time_is_the_last_to_start_by_then() {
+        let index = PageIndex { segments: vec![[100, 180], [200, 260], [300, 300]] };
+        assert_eq!(index.segment_at(99), None);
+        assert_eq!(index.segment_at(100), Some(0));
+        assert_eq!(index.segment_at(250), Some(1));
+        assert_eq!(index.segment_at(299), Some(1));
+        assert_eq!(index.segment_at(u64::MAX), Some(2));
+    }
+}
