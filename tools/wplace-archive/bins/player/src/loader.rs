@@ -93,7 +93,14 @@ impl Loader {
             let fetched = match job {
                 Job::Manifest => Fetched::Manifest(bytes.and_then(|b| {
                     let b = b.context("the timelapse has no manifest.json")?;
-                    serde_json::from_slice(&b).context("reading manifest.json")
+                    let manifest: Manifest = serde_json::from_slice(&b).context("reading manifest.json")?;
+                    anyhow::ensure!(
+                        manifest.format == manifest::FORMAT,
+                        "This timelapse is format {}, and the player reads format {}. Encode it again with wpa-encode.",
+                        manifest.format,
+                        manifest::FORMAT
+                    );
+                    Ok(manifest)
                 })),
                 Job::Index(page) => Fetched::Index(
                     page,

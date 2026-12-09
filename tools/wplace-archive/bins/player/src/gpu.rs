@@ -6,7 +6,7 @@
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
-use wpa_pyramid::{PAGE, PageId};
+use wpa_pyramid::{PAGE, PageId, sample_bytes};
 
 use crate::view::Frame;
 
@@ -21,11 +21,6 @@ pub const MAX_ENTRIES: usize = 2048;
 pub const PRESENT: u32 = 1 << 31;
 /// Changed rows this close together are uploaded as one write.
 const JOIN_ROWS: u32 = 4;
-
-/// Bytes per sample at `level`: a palette index at level 0, RGBA above.
-pub fn sample_bytes(level: u8) -> u32 {
-    if level == 0 { 1 } else { 4 }
-}
 
 /// A page table entry: `page`'s samples are in `slot`, `up` levels above it (0: itself).
 pub fn entry(slot: u32, up: u8) -> u32 {
@@ -214,7 +209,7 @@ impl MapGpu {
             bytes,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(PAGE * sample_bytes(page.level)),
+                bytes_per_row: Some(PAGE * sample_bytes(page.level) as u32),
                 rows_per_image: None,
             },
             wgpu::Extent3d { width: PAGE, height: rows.len() as u32, depth_or_array_layers: 1 },
@@ -268,7 +263,7 @@ pub fn uploads<'a>(
     level: u8,
     state: &'a [u8],
 ) -> impl Iterator<Item = (Range<u32>, &'a [u8])> + 'a {
-    let row = PAGE * sample_bytes(level);
+    let row = PAGE * sample_bytes(level) as u32;
     let mut joined: Vec<Range<u32>> = Vec::new();
     for range in ranges {
         let rows = range.start / row..range.end.div_ceil(row);
