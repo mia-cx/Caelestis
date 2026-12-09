@@ -89,7 +89,14 @@ with its own store and its index in `WPA_SHARD_INDEX`. The canvas splits into it
 pyramid pages (64×64 tiles each) in Morton order, and shard *k* owns the *k*th of N equal runs
 of them (`wpa_pyramid::shard_of`), within `source.region` when that is set too. Each shard
 sends from the *k*th of N equal parts of `egress.prefix`, counting up from its first address.
-`WPA_EGRESS_PREFIX` replaces `egress.prefix`, so a real prefix stays out of committed configs.
+`WPA_EGRESS_PREFIX`, when set, is the shard's own prefix and replaces its part, so a real
+prefix stays out of committed configs.
+
+In Kubernetes, each shard pod sends from its own routed /64. `scripts/pod-egress.sh` runs as
+its sidecar: it reads the LAN /64 from the router's adverts, keeps the pod's /64 (the
+delegated /56 with the pod's subnet ID) routed to the pod's loopback, and writes it to a file
+the archiver starts from. When the delegated prefix changes, the sidecar follows it and the
+archiver restarts on the new /64.
 
 A shard publishes its pages up to level 6 at their usual keys, and its manifest and trends
 under `shards/<k>/`. `wpa-merge <config.toml>` builds the levels above and the root manifest

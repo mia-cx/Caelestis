@@ -108,13 +108,15 @@ fn each_shard_sends_from_its_own_part_of_the_egress_prefix() {
     assert!(format!("{error:#}").contains("egress.prefix"), "{error:#}");
 }
 
-/// The real prefix reaches a pod through its environment, never the committed config.
+/// The real prefix reaches a pod through its environment, never the committed config: it is
+/// the /64 routed to that pod, so a shard sends from all of it.
 #[test]
-fn the_environment_replaces_the_egress_prefix_before_it_is_split() {
+fn the_environment_gives_this_process_its_own_egress_prefix() {
     let toml = format!("{TOML}{TWO_SHARDS}").replace("addresses = 4000", "addresses = 2");
-    let env = [(EGRESS_PREFIX, "2001:db8:0:6700::b:0/112"), (SHARD_INDEX, "1")];
+    let env = [(EGRESS_PREFIX, "2001:db8:0:6711::/64"), (SHARD_INDEX, "1")];
     let egress = load_toml_with_env(&toml, &env).unwrap().egress.unwrap();
-    assert_eq!(egress.prefix, "2001:db8:0:6700::b:8000/113".parse::<ipnet::Ipv6Net>().unwrap());
+    assert_eq!(egress.prefix, "2001:db8:0:6711::/64".parse::<ipnet::Ipv6Net>().unwrap());
+    assert_eq!(egress.spread, Spread::Flat);
 
     let error = load_toml_with_env(TOML, &[(EGRESS_PREFIX, "10.0.0.0/8")]).unwrap_err();
     assert!(format!("{error:#}").contains(EGRESS_PREFIX), "{error:#}");

@@ -43,8 +43,9 @@ pub struct Shard {
 
 /// The environment variable holding this process's shard index.
 pub const SHARD_INDEX: &str = "WPA_SHARD_INDEX";
-/// The environment variable that replaces `egress.prefix`, so a real prefix needn't be in
-/// a committed config.
+/// The environment variable holding this process's own egress prefix, such as the /64 routed
+/// to its pod. It replaces `egress.prefix` after any shard split, so a real prefix needn't be
+/// in a committed config.
 pub const EGRESS_PREFIX: &str = "WPA_EGRESS_PREFIX";
 
 /// Tile server URL, the path template for its tile coordinates, and which tiles to archive.
@@ -106,9 +107,9 @@ impl TryFrom<String> for StopAfter {
     }
 }
 
-/// IPv6 address pool and per-lane request limit. [`EGRESS_PREFIX`] replaces `prefix` when set.
-/// With `[shard]`, [`load`] splits `prefix` into `shard.count` equal parts and narrows it to
-/// this shard's, with a `Flat` spread inside it.
+/// IPv6 address pool and per-lane request limit. With `[shard]`, [`load`] splits `prefix` into
+/// `shard.count` equal parts and narrows it to this shard's, with a `Flat` spread inside it.
+/// [`EGRESS_PREFIX`], when set, is this process's own prefix and replaces the result.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Egress {
@@ -185,13 +186,14 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
     let mut config: Config = toml::from_str(&contents)
         .with_context(|| format!("could not parse config {}", path.display()))?;
 
-    if let Some(prefix) = env(EGRESS_PREFIX) {
-        let egress =
-            config.egress.as_mut().with_context(|| format!("{EGRESS_PREFIX} needs [egress]"))?;
-        egress.prefix = prefix
-            .parse()
-            .with_context(|| format!("{EGRESS_PREFIX} must be an IPv6 prefix, not {prefix:?}"))?;
-    }
+    let own_prefix: Option<Ipv6Net> = env(EGRESS_PREFIX)
+        .map(|prefix| {
+            ensure!(config.egress.is_some(), "{EGRESS_PREFIX} needs [egress]");
+            prefix
+                .parse()
+                .with_context(|| format!("{EGRESS_PREFIX} must be an IPv6 prefix, not {prefix:?}"))
+        })
+        .transpose()?;
     if let Some(shard) = &mut config.shard {
         let count = shard.count;
         ensure!(
@@ -203,15 +205,20 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
         shard.index = index.parse().ok().filter(|index| *index < count).with_context(|| {
             format!("{SHARD_INDEX} must be from 0 to {}, not {index:?}", count - 1)
         })?;
-        if let Some(egress) = &mut config.egress {
+        if let Some(egress) = config.egress.as_mut().filter(|_| own_prefix.is_none()) {
             let prefix = egress.prefix;
             let len = prefix.prefix_len() + count.trailing_zeros() as u8;
             let mut parts = prefix.subnets(len).ok().with_context(|| {
                 format!("egress.prefix {prefix} is too narrow for {count} shards")
             })?;
             egress.prefix = parts.nth(shard.index as usize).expect("the prefix has count parts");
+        }
+        if let Some(egress) = &mut config.egress {
             egress.spread = Spread::Flat;
         }
+    }
+    if let (Some(prefix), Some(egress)) = (own_prefix, &mut config.egress) {
+        egress.prefix = prefix;
     }
 
     if let Some(egress) = &config.egress {
