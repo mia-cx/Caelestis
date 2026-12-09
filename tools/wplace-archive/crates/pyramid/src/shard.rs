@@ -17,7 +17,18 @@ pub const UNITS: u32 = 1 << (2 * (TOP - SHARD_LEVEL));
 
 /// The shard of `count` that owns `tile`.
 pub fn shard_of(tile: TileId, count: u32) -> u32 {
-    morton(tile.x >> SHARD_LEVEL, tile.y >> SHARD_LEVEL) / units_per_shard(count)
+    unit_index(unit_of(tile)) / units_per_shard(count)
+}
+
+/// The unit holding `tile`.
+pub fn unit_of(tile: TileId) -> PageId {
+    PageId::new(SHARD_LEVEL, tile.x >> SHARD_LEVEL, tile.y >> SHARD_LEVEL)
+}
+
+/// `unit`'s position in Morton order. Besides splitting shards, it orders changes that share
+/// a time in different units, so an unsharded encode and `wpa-merge` agree on that order.
+pub fn unit_index(unit: PageId) -> u32 {
+    morton(unit.x, unit.y)
 }
 
 /// The units shard `index` of `count` owns, in Morton order.

@@ -15,7 +15,7 @@ mod shard;
 
 use std::ops::Range;
 
-pub use shard::{SHARD_LEVEL, UNITS, shard_of, shard_units};
+pub use shard::{SHARD_LEVEL, UNITS, shard_of, shard_units, unit_index, unit_of};
 use wpa_contracts::{CANVAS_TILES, TileId};
 
 /// Samples along each side of a page.

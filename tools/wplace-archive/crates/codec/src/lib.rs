@@ -205,7 +205,19 @@ impl Decoder {
     /// ranges of [`Decoder::state`] that may have changed: sorted, disjoint, and whole
     /// samples.
     pub fn seek(&mut self, at_ms: u64) -> Vec<Range<u32>> {
-        let target = self.events.partition_point(|e| e.at_ms <= at_ms);
+        self.seek_events(self.events.partition_point(|e| e.at_ms <= at_ms))
+    }
+
+    /// Each event's time, oldest first.
+    pub fn event_times(&self) -> impl ExactSizeIterator<Item = u64> + '_ {
+        self.events.iter().map(|e| e.at_ms)
+    }
+
+    /// Move the page to how it was after its first `count` events (0 is the keyframe), which
+    /// tells apart events that share a time. Returns the changed ranges as [`Decoder::seek`]
+    /// does.
+    pub fn seek_events(&mut self, count: usize) -> Vec<Range<u32>> {
+        let target = count.min(self.events.len());
         let mut dirty = Vec::new();
         while self.applied < target {
             for run in &self.events[self.applied].runs {

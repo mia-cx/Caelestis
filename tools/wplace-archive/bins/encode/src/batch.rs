@@ -7,8 +7,10 @@ use serde::de::DeserializeOwned;
 
 const PENDING: &str = ".encode-pending.json";
 
-/// A batch is staged beside its destinations before any page becomes visible. The pending
-/// list lets a later invocation finish an interrupted publish before using the journal offset.
+/// The files of one run of a timelapse directory's writer, staged beside their destinations
+/// and installed together in staging order, so the manifest goes last. Opening a directory
+/// locks it and finishes installing a batch an earlier run left part-way, before anything
+/// reads its state.
 pub struct Batch<'a> {
     root: &'a Path,
     paths: Vec<String>,
@@ -37,6 +39,12 @@ impl<'a> Batch<'a> {
         })
     }
 
+    /// The directory this batch writes into.
+    pub fn root(&self) -> &'a Path {
+        self.root
+    }
+
+    /// Stage `bytes` for the file at `relative`, a path inside the directory.
     pub fn stage(&mut self, relative: String, bytes: &[u8]) -> anyhow::Result<()> {
         let path = self.root.join(&relative);
         self.paths.push(relative);

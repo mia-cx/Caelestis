@@ -2,24 +2,22 @@
 //! incrementally: each [`encode`] carries on from where the last one stopped.
 
 mod batch;
+mod pyramid;
 
-use std::collections::{BTreeMap, HashMap, btree_map::Entry as PageEntry, hash_map::Entry};
-use std::fs::{self, File};
+use std::collections::{BTreeMap, HashMap, hash_map::Entry};
+use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
-use std::ops::Range;
 use std::path::Path;
 
 use anyhow::{Context, bail, ensure};
 use serde::{Deserialize, de::DeserializeOwned};
-use wpa_codec::SegmentWriter;
-use wpa_codec::manifest::{
-    Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
-};
+use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, TileBounds};
 use wpa_contracts::{CANVAS_TILES, TileId};
-use wpa_pyramid::{PAGE, PAGE_SAMPLES, PageId, Reducer, TILE, TOP, sample_bytes};
+use wpa_pyramid::{PAGE, PageId, TILE, TOP, unit_index, unit_of};
 use wpa_store::Revision;
 
-use crate::batch::{Batch, read_json};
+pub use crate::batch::{Batch, read_json};
+pub use crate::pyramid::{Pyramid, Rect, Written};
 
 const JOURNAL: &str = "revisions.jsonl";
 const WATCHED: &str = "watched.jsonl";
@@ -89,7 +87,7 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
 /// [`encode`], building the pyramid only up to level `top`. A shard stops at
 /// `wpa_pyramid::SHARD_LEVEL`, since the pages above it straddle shards.
 pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary> {
-    let mut batch = Batch::open(out)?;
+    let batch = Batch::open(out)?;
     let mut manifest = read_json::<Manifest>(&out.join(MANIFEST))?.unwrap_or_else(empty_manifest);
     ensure!(
         manifest.format == FORMAT,
@@ -168,18 +166,12 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
         })
         .collect();
 
-    // Preserve journal order at equal times so a tile's clamped events still replay in order.
-    events.sort_by_key(|event| event.at_ms);
-    let reducer = Reducer::new(&manifest.palette);
-    let mut pages = Pages {
-        out,
-        append: previous_offset != 0,
-        loaded: BTreeMap::new(),
-    };
-    let mut segments = 0;
+    // Events at one time replay unit by unit in Morton order, as `wpa-merge` replays the
+    // shards' units, so the pages above units come out the same sharded or not. Within a unit,
+    // journal order stays, so a tile's clamped events still replay in order.
+    events.sort_by_key(|event| (event.at_ms, unit_index(unit_of(event.tile))));
+    let mut pyramid = Pyramid::new(batch, 0..=top, previous_offset != 0);
     let empty_tile = vec![0; TILE_PIXELS];
-    let empty_page = vec![0; PAGE_SAMPLES * sample_bytes(1)];
-    let mut state = empty_page.clone();
     for (i, event) in events.iter().enumerate() {
         let Event { tile, at_ms, hash, first } = *event;
         if i == 0 && previous_offset == 0 {
@@ -203,31 +195,16 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
             counts.resize(bucket + 1, 0);
         }
 
-        let mut child = PageId::of_tile(tile);
-        let page = pages.get(child)?;
-        let old = page.state().unwrap_or(&empty_tile);
+        let page = PageId::of_tile(tile);
+        let old = pyramid.state(page)?.unwrap_or(&empty_tile);
         if !first {
             counts[bucket] += old.iter().zip(pixels).filter(|(a, b)| a != b).count() as u64;
         }
-        let mut dirty = changed_rect(old, pixels);
-        segments += page.push(at_ms, pixels, &mut batch)?;
-
-        let parent = |child: PageId| child.parent().filter(|parent| parent.level <= top);
-        while let (Some(parent), Some((columns, rows))) = (parent(child), dirty.take()) {
-            state.copy_from_slice(pages.get(parent)?.state().unwrap_or(&empty_page));
-            let samples = pages.get(child)?.state();
-            dirty = Some(reducer.reduce(child, samples, columns, rows, &mut state));
-            segments += pages.get(parent)?.push(at_ms, &state, &mut batch)?;
-            child = parent;
-        }
+        let changed = changed_rect(old, pixels);
+        pyramid.update(page, at_ms, pixels, changed)?;
     }
 
-    let mut changed = 0;
-    for page in pages.loaded.values_mut().filter(|page| page.dirty) {
-        segments += page.close(&mut batch)?;
-        batch.stage(index_path(page.id), &serde_json::to_vec(&page.index)?)?;
-        changed += 1;
-    }
+    let (mut batch, written) = pyramid.close()?;
     manifest.unwatched = unwatched(&store.join(WATCHED), manifest.start_ms, manifest.end_ms)?;
     if whole != 0 {
         batch.stage(TILE_TIMES.into(), &serde_json::to_vec(&tile_times)?)?;
@@ -237,8 +214,8 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
 
     Ok(Summary {
         revisions: events.len(),
-        pages: changed,
-        segments,
+        pages: written.pages,
+        segments: written.segments,
     })
 }
 
@@ -268,9 +245,9 @@ fn extend(bounds: &mut [u16; 2], value: u16) {
 
 /// The smallest rectangle of a level-0 page, as column and row ranges, holding every sample
 /// where `old` and `new` differ. `None` when they are equal.
-fn changed_rect(old: &[u8], new: &[u8]) -> Option<(Range<u32>, Range<u32>)> {
+fn changed_rect(old: &[u8], new: &[u8]) -> Option<Rect> {
     let width = PAGE as usize;
-    let mut rect: Option<(Range<u32>, Range<u32>)> = None;
+    let mut rect: Option<Rect> = None;
     for (j, (a, b)) in old.chunks(width).zip(new.chunks(width)).enumerate() {
         let differs = |(x, y): (&u8, &u8)| x != y;
         let Some(first) = a.iter().zip(b).position(differs) else {
@@ -287,89 +264,6 @@ fn changed_rect(old: &[u8], new: &[u8]) -> Option<(Range<u32>, Range<u32>)> {
         });
     }
     rect
-}
-
-/// Every page this run reads or writes, loaded on first use.
-struct Pages<'a> {
-    out: &'a Path,
-    append: bool,
-    loaded: BTreeMap<PageId, Page>,
-}
-
-impl Pages<'_> {
-    fn get(&mut self, id: PageId) -> anyhow::Result<&mut Page> {
-        Ok(match self.loaded.entry(id) {
-            PageEntry::Occupied(slot) => slot.into_mut(),
-            PageEntry::Vacant(slot) => slot.insert(Page::load(self.out, id, self.append)?),
-        })
-    }
-}
-
-struct Page {
-    id: PageId,
-    index: PageIndex,
-    open: Option<SegmentWriter>,
-    dirty: bool,
-}
-
-impl Page {
-    fn load(out: &Path, id: PageId, append: bool) -> anyhow::Result<Self> {
-        let mut page = Self {
-            id,
-            index: PageIndex::default(),
-            open: None,
-            dirty: false,
-        };
-        if append && let Some(mut index) = read_json::<PageIndex>(&out.join(index_path(id)))? {
-            if index.segments.pop().is_some() {
-                let path = out.join(segment_path(id, index.segments.len()));
-                let load = || SegmentWriter::resume(&fs::read(&path)?);
-                page.open = Some(load().with_context(|| format!("resuming {}", path.display()))?);
-            }
-            page.index = index;
-        }
-        Ok(page)
-    }
-
-    /// The page's current samples; `None` while it has no history.
-    fn state(&self) -> Option<&[u8]> {
-        self.open.as_ref().map(SegmentWriter::state)
-    }
-
-    fn push(&mut self, at_ms: u64, state: &[u8], batch: &mut Batch<'_>) -> anyhow::Result<usize> {
-        let mut written = 0;
-        let mut at_ms = at_ms;
-        if let Some(writer) = &mut self.open {
-            if !writer.is_full() {
-                self.dirty |= writer.push(at_ms, state);
-                return Ok(0);
-            }
-            if writer.state() == state {
-                return Ok(0);
-            }
-            // Match SegmentWriter::push when a late event arrives after an earlier append.
-            at_ms = at_ms.max(writer.end_ms());
-            written = self.close(batch)?;
-        }
-        self.open = Some(SegmentWriter::new(at_ms, state));
-        self.dirty = true;
-        Ok(written)
-    }
-
-    fn close(&mut self, batch: &mut Batch<'_>) -> anyhow::Result<usize> {
-        let writer = self.open.take().expect("only an open segment can close");
-        let written = usize::from(self.dirty);
-        if self.dirty {
-            batch.stage(
-                segment_path(self.id, self.index.segments.len()),
-                &writer.encode(),
-            )?;
-        }
-        self.index
-            .segments
-            .push([writer.start_ms(), writer.end_ms()]);
-        Ok(written)
-    }
 }
 
 /// A tile's pixels as [`PALETTE`] indices: any fully transparent pixel is 0, and an opaque
