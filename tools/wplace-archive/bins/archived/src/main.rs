@@ -11,6 +11,7 @@
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
 use std::net::{IpAddr, Ipv6Addr};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -19,7 +20,7 @@ use anyhow::{Context, bail};
 use url::{Host, Url};
 use wpa_archive::{
     EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, TemporalPrior,
-    UNCHANGED, run,
+    UNCHANGED, append_watched_span, run,
 };
 use wpa_config::{Config, Egress, Spread};
 use wpa_contracts::{LanePool, TileId};
@@ -52,7 +53,25 @@ const LEARNED_FILE: &str = "learned.bin";
 const INTERRUPTED: i32 = 130;
 
 fn now_unix() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).expect("clock before 1970").as_secs()
+    now_ms() / 1000
+}
+
+fn now_ms() -> u64 {
+    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock before 1970");
+    u64::try_from(since_epoch.as_millis()).expect("Unix milliseconds fit in u64")
+}
+
+/// Save the checkpoint after its revisions are durable, then record its watched span.
+fn save_checkpoint(
+    store: &BlobStore,
+    path: &Path,
+    learned: &Learned,
+    from_ms: u64,
+    to_ms: u64,
+) -> anyhow::Result<()> {
+    store.sync().context("syncing the revision journal")?;
+    learned.save(path)?;
+    append_watched_span(path.parent().expect("learned state is inside the store"), from_ms, to_ms)
 }
 
 /// Outcome totals since start, e.g. `painted 4096, unchanged 0, empty 33792, errors 0`.
@@ -126,6 +145,7 @@ async fn main() -> anyhow::Result<()> {
 
 /// Run the archive loop over `lanes` until Ctrl-C, then print what it saw.
 async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
+    let from_ms = now_ms();
     let fetcher = HttpFetcher::new(
         config.source.base_url.clone(),
         config.source.path_tmpl.clone(),
@@ -223,14 +243,11 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         if writing.as_ref().is_some_and(|write| !write.is_finished()) {
             return;
         }
+        let to_ms = now_ms();
         let learned = snapshot(scheduler);
         let (store, path) = (store.clone(), learned_path.clone());
         writing = Some(tokio::task::spawn_blocking(move || {
-            if let Err(error) = store.sync() {
-                eprintln!("checkpoint skipped: syncing the revision journal failed: {error}");
-                return;
-            }
-            if let Err(error) = learned.save(&path) {
+            if let Err(error) = save_checkpoint(&store, &path, &learned, from_ms, to_ms) {
                 eprintln!("checkpoint failed: {error:#}");
             }
         }));
@@ -244,8 +261,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     if let Some(write) = writing {
         write.await?;
     }
-    store.sync().context("syncing the revision journal")?;
-    snapshot(&scheduler).save(&learned_path)?;
+    save_checkpoint(&store, &learned_path, &snapshot(&scheduler), from_ms, now_ms())?;
     println!("saved learned state to {}", learned_path.display());
     Ok(())
 }

@@ -1,0 +1,20 @@
+[package]
+name = "wpa-encode"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+blake3 = "1"
+png = "0.18"
+serde.workspace = true
+serde_json = "1"
+wpa-codec = { path = "../../crates/codec" }
+wpa-contracts.workspace = true
+wpa-pyramid = { path = "../../crates/pyramid" }
+wpa-store.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
