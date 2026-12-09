@@ -6,13 +6,14 @@ import {
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
 import { allianceSurfaceCentre, currentSurface } from '../alliance-surface.js'
+import { type ArchiveDestination, admitArchive } from '../application/import-archive.js'
 import { importTemplatesToServer, type ServerUpload } from '../application/import-to-server.js'
 import { startCaptureMode } from '../claim-editor.js'
 import { errorText } from '../error-text.js'
 import { viewportCentre } from '../map-view.js'
 import type { ServerConnection } from '../settings.js'
 import { captureSelectedArtwork } from '../templates/current-artwork.js'
-import { importFile, newTemplateId } from '../templates/import.js'
+import { importArchive, importFile, newTemplateId } from '../templates/import.js'
 import { type MoveReservation, reserveMove } from '../templates/move.js'
 import { centreOf, navigateTo } from '../templates/navigate.js'
 import {
@@ -99,6 +100,56 @@ export const createFromImage = (
 const isTemplateFile = (file: File): boolean =>
   /\.(wplace|json)$/i.test(file.name) || file.type === 'application/json'
 
+const isArchive = (file: File): boolean =>
+  /\.zip$/i.test(file.name) || file.type === 'application/zip'
+
+/**
+ * Import every template in a ZIP archive into a tree row, in folders that follow the archive's
+ * directories, and report what placed and what did not as one result.
+ */
+const importArchiveFile = async (
+  file: File,
+  target: TreeTarget,
+  rerender: () => void,
+  surface: TemplateSurface,
+  centre: { readonly x: number; readonly y: number },
+): Promise<boolean> => {
+  try {
+    showToast(`Reading ${file.name}…`)
+    const { templates, skipped } = await importArchive(file, centre)
+    const destination: ArchiveDestination =
+      target.server === null
+        ? { kind: 'local', folderId: localFolderIdOf(target.key) }
+        : { kind: 'server', server: target.server, nodeId: target.nodeId ?? null }
+    const { placed, failures } =
+      templates.length === 0
+        ? { placed: 0, failures: [] }
+        : await admitArchive(templates, destination, surface, rerender)
+    rerender()
+    if (placed > 0)
+      showToast(
+        placed === 1
+          ? `Imported 1 template from ${file.name}.`
+          : `Imported ${placed.toLocaleString()} templates from ${file.name}.`,
+      )
+    const missed = [...skipped.map(({ path, reason }) => `${path}: ${reason}`), ...failures]
+    if (missed.length > 0)
+      showToast(
+        `Not imported: ${missed.map((line) => line.replace(/\.$/, '')).join('. ')}.`,
+        placed > 0 ? 'warning' : 'error',
+      )
+    else if (placed === 0) showToast('Nothing importable in that file.', 'error')
+    const located = templates.find(({ template }) => template.source !== 'image')?.template
+    if (placed > 0 && located !== undefined && surface.kind === 'world')
+      navigateTo(centreOf(located))
+    return placed > 0
+  } catch (error) {
+    const reason = errorText(error).replace(/\.$/, '')
+    showToast(`Could not import “${file.name}”: ${reason}.`, 'error')
+    return false
+  }
+}
+
 /** Import one file into a tree row. Files that carry a placement go where they belong. */
 const importTemplateFile = async (
   file: File,
@@ -107,6 +158,7 @@ const importTemplateFile = async (
   surface: TemplateSurface,
   centre: { readonly x: number; readonly y: number },
 ): Promise<boolean> => {
+  if (isArchive(file)) return await importArchiveFile(file, target, rerender, surface, centre)
   if (!isTemplateFile(file)) {
     createFromImage(target, rerender, { image: file, name: file.name })
     return true
