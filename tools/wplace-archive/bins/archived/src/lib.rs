@@ -356,6 +356,39 @@ fn tally(metrics: &Metrics, outcome: &Outcome, latency: Duration) {
     });
 }
 
+/// Failed requests printed per [`ERROR_LOG_WINDOW`] at most, so an outage can't flood the log.
+const LOGGED_ERRORS_PER_WINDOW: u32 = 10;
+const ERROR_LOG_WINDOW: Duration = Duration::from_secs(10);
+
+/// Prints each failed request with its cause, up to [`LOGGED_ERRORS_PER_WINDOW`] a window,
+/// and how many it left out.
+struct ErrorLog {
+    window_start: Instant,
+    logged: u32,
+    skipped: u32,
+}
+
+impl ErrorLog {
+    fn new() -> Self {
+        Self { window_start: Instant::now(), logged: 0, skipped: 0 }
+    }
+
+    fn log(&mut self, tile: TileId, message: &str) {
+        if self.window_start.elapsed() >= ERROR_LOG_WINDOW {
+            if self.skipped > 0 {
+                eprintln!("error: {} more not shown", self.skipped);
+            }
+            *self = Self::new();
+        }
+        if self.logged < LOGGED_ERRORS_PER_WINDOW {
+            self.logged += 1;
+            eprintln!("error: tile {}/{}: {message}", tile.x, tile.y);
+        } else {
+            self.skipped += 1;
+        }
+    }
+}
+
 /// Keep up to `pacing.concurrency` tiles in flight until `stop` fires. Whenever a slot frees
 /// up, the [`Scheduler`] is asked for that many due tiles, and each outcome is fed back as it
 /// lands so cadence adapts, and counted in `metrics`. With nothing due, the loop checks again
@@ -392,6 +425,7 @@ where
     let Pacing { idle, checkpoint_every, .. } = pacing;
     let concurrency = pacing.concurrency.max(1);
     let answered = &Answered::new();
+    let mut errors = ErrorLog::new();
     let mut in_flight = FuturesUnordered::new();
     let mut last_checkpoint = clock.started;
     loop {
@@ -428,6 +462,9 @@ where
             Some((tile, visited)) = in_flight.next() => {
                 if let Some((outcome, latency)) = visited {
                     tally(metrics, &outcome, latency);
+                    if let Outcome::Err(message) = &outcome {
+                        errors.log(tile, message);
+                    }
                     scheduler.record(tile, &outcome, Instant::now());
                 }
                 if pacing.capture.is_some_and(|tiles| answered.count() >= tiles) {
