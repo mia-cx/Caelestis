@@ -18,7 +18,7 @@ fetch_concurrency = 512   # max in-flight requests
 # global_max_rate: from a loopback base_url's own address, or from whichever address the
 # system routes from.
 # [egress]
-# prefix        = "2001:db8::/56"  # your routed home prefix
+# prefix        = "2001:db8::/56"  # your routed home prefix; WPA_EGRESS_PREFIX replaces it
 # addresses     = 4000             # source addresses to derive
 # spread        = "per_64"         # distribute across the /56's /64s
 # per_lane_rate = 24               # req/s per address
@@ -41,3 +41,8 @@ path = "./archive"               # tiles, revision journal and learned state
 # dir      = "./timelapse"         # local timelapse it encodes into and uploads from
 # bucket   = "wplace-timelapse"
 # endpoint = "https://<account id>.r2.cloudflarestorage.com"
+
+# Archive one shard of the canvas: the tiles wpa_pyramid::shard_of assigns to the index in
+# WPA_SHARD_INDEX, sending from that shard's part of egress.prefix. Off when absent.
+# [shard]
+# count = 2                        # a power of two from 1 to 1024

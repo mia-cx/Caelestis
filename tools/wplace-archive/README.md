@@ -81,3 +81,19 @@ dataset under `trends/` in the same directory: changes and watched time per UTC 
 month and year, for every tile and every area of the pyramid up to the whole canvas.
 `wpa_codec::trends` documents the format. Only the periods that gained changes are rewritten.
 `wpa-activity-trends <timelapse or store dir> [day|week|month|year] [level]` prints it.
+
+## Run as shards
+
+`[shard] count = N` (a power of two, 1 to 1024) makes the archiver one of N shards, each run
+with its own store and its index in `WPA_SHARD_INDEX`. The canvas splits into its 1024 level-6
+pyramid pages (64×64 tiles each) in Morton order, and shard *k* owns the *k*th of N equal runs
+of them (`wpa_pyramid::shard_of`), within `source.region` when that is set too. Each shard
+sends from the *k*th of N equal parts of `egress.prefix`, counting up from its first address.
+`WPA_EGRESS_PREFIX` replaces `egress.prefix`, so a real prefix stays out of committed configs.
+
+A shard publishes its pages up to level 6 at their usual keys, and its manifest and trends
+under `shards/<k>/`. `wpa-merge` builds the levels above and the root manifest and trends.
+
+`scripts/build-image.sh [--push]` builds the container image,
+`ghcr.io/mia-cx/wplace-archive:<short git sha>`, with every binary but the player in
+`/usr/local/bin`. It reads its config from `/config/archive.toml` and keeps its store in `/data`.
