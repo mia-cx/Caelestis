@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -84,15 +84,7 @@ fn append(store: &Path, text: &str) {
 }
 
 fn encode(store: &Path, out: &Path) -> Manifest {
-    let result = Command::new(env!("CARGO_BIN_EXE_wpa-encode"))
-        .args([store, out])
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
+    wpa_encode::encode(store, out).unwrap();
     serde_json::from_slice(&fs::read(out.join(MANIFEST)).unwrap()).unwrap()
 }
 
@@ -264,6 +256,83 @@ fn encoding_event_by_event_matches_reducing_the_canvas_from_scratch() {
             );
         }
     }
+}
+
+/// Every output file over two runs, hashed. Captured from the `wpa-encode` CLI before the
+/// encoder became a library, so a refactor that changes any byte of the format fails here.
+#[test]
+fn output_is_byte_identical_to_the_encoder_before_the_library() {
+    const GOLDEN: &str = "8bb1d0ef487667d896a7dfb4957dee440581788eeea41dabef9ae245b365705a";
+    // Wplace's first five colours, first seen in their own order, so the old encoder (which
+    // numbered colours as it met them) gave them the indices the fixed palette now does.
+    const GRAYS: [[u8; 4]; 6] = [
+        [0, 0, 0, 0],
+        [0, 0, 0, 255],
+        [60, 60, 60, 255],
+        [120, 120, 120, 255],
+        [210, 210, 210, 255],
+        [255, 255, 255, 255],
+    ];
+    let noise = |seed: u32| {
+        move |x: u32, y: u32| {
+            if y == 0 && x < 6 {
+                return GRAYS[x as usize];
+            }
+            let hash = (x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ seed)
+                .wrapping_mul(2_654_435_761);
+            GRAYS[(hash >> 16) as usize % GRAYS.len()]
+        }
+    };
+    let store = tempdir().unwrap();
+    let out = tempdir().unwrap();
+    let [a, b, c] = [TileId::new(2, 3), TileId::new(3, 3), TileId::new(9, 3)];
+    let (a1, a2) = (painted(store.path(), noise(1)), painted(store.path(), noise(3)));
+    let runs = [
+        vec![(a, Some(a1.clone())), (b, Some(painted(store.path(), noise(2)))), (a, Some(a2))],
+        vec![(c, Some(painted(store.path(), noise(4)))), (b, None), (a, Some(a1))],
+    ];
+    let mut hasher = blake3::Hasher::new();
+    let mut at = 0;
+    for events in runs {
+        for (tile, hash) in events {
+            at += 61_000;
+            append(store.path(), &revision(tile, at, None, hash.as_deref()));
+        }
+        encode(store.path(), out.path());
+        let mut files = Vec::new();
+        let mut dirs = vec![out.path().to_path_buf()];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if !path.ends_with(".encode-lock") {
+                    files.push(path);
+                }
+            }
+        }
+        files.sort();
+        for path in files {
+            let mut bytes = fs::read(&path).unwrap();
+            if path.ends_with(MANIFEST) {
+                // The old encoder's palette held only the colours it had met.
+                let mut manifest: Manifest = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(manifest.palette[..GRAYS.len()], GRAYS);
+                manifest.palette.truncate(GRAYS.len());
+                bytes = serde_json::to_vec(&manifest).unwrap();
+            }
+            if path.ends_with(".encode-tile-times.json") {
+                // A hash map: its order changes from run to run.
+                let times: BTreeMap<u32, u64> = serde_json::from_slice(&bytes).unwrap();
+                bytes = serde_json::to_vec(&times).unwrap();
+            }
+            let name = path.strip_prefix(out.path()).unwrap().to_str().unwrap();
+            hasher.update(name.as_bytes());
+            hasher.update(&(bytes.len() as u64).to_le_bytes());
+            hasher.update(&bytes);
+        }
+    }
+    assert_eq!(hasher.finalize().to_hex().as_str(), GOLDEN);
 }
 
 #[test]

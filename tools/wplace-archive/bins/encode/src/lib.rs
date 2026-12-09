@@ -1,3 +1,8 @@
+//! Turn a wplace-archive store into a timelapse directory (see [`wpa_codec::manifest`]),
+//! incrementally: each [`encode`] carries on from where the last one stopped.
+
+mod batch;
+
 use std::collections::{BTreeMap, HashMap, btree_map::Entry as PageEntry, hash_map::Entry};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
@@ -14,7 +19,7 @@ use wpa_contracts::{CANVAS_TILES, TileId};
 use wpa_pyramid::{PAGE, PAGE_SAMPLES, PageId, Reducer, TILE, sample_bytes};
 use wpa_store::Revision;
 
-use crate::publish::{Batch, read_json};
+use crate::batch::{Batch, read_json};
 
 const JOURNAL: &str = "revisions.jsonl";
 const WATCHED: &str = "watched.jsonl";
@@ -23,9 +28,14 @@ const TILE_PIXELS: usize = (TILE * TILE) as usize;
 const BUCKET_MS: u64 = 60_000;
 const TRANSPARENT: [u8; 4] = [0; 4];
 
+/// What one [`encode`] did.
+#[derive(Clone, Copy, Debug)]
 pub struct Summary {
+    /// Journal revisions read: the captured changes this run encoded.
     pub revisions: usize,
+    /// Pages whose index changed.
     pub pages: usize,
+    /// Segment files written.
     pub segments: usize,
 }
 

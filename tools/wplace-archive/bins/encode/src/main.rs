@@ -1,8 +1,5 @@
 //! Turn a wplace-archive store into a timelapse directory.
 
-mod encode;
-mod publish;
-
 use std::path::Path;
 use std::time::Instant;
 
@@ -14,7 +11,7 @@ fn main() -> anyhow::Result<()> {
         bail!("usage: wpa-encode <store dir> <out dir>");
     };
     let started = Instant::now();
-    let summary = encode::encode(Path::new(store), Path::new(out))?;
+    let summary = wpa_encode::encode(Path::new(store), Path::new(out))?;
     println!(
         "{} revisions read, {} pages touched, {} segments written in {:.2}s",
         summary.revisions,
