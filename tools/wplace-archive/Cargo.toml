@@ -30,6 +30,7 @@ wpa-store       = { path = "crates/store" }
 wpa-schedule    = { path = "crates/schedule" }
 wpa-temporal    = { path = "crates/temporal" }
 wpa-activity    = { path = "crates/activity" }
+wpa-governor    = { path = "crates/governor" }
 
 # Tests compress and decompress whole 4 MB pages; unoptimised zstd doubles their run time.
 [profile.dev.package.ruzstd]

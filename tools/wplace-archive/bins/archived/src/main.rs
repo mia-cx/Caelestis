@@ -3,7 +3,9 @@
 //! Loads a TOML config, builds the lane pool, HTTP fetcher, blob store and adaptive scheduler,
 //! resumes learned state from `storage.path` if saved before, then runs the archive loop until
 //! Ctrl-C, or until `runtime.stop_after` (one full capture, or a duration), printing throughput
-//! every 10 seconds and saving learned state every 5 minutes and on exit. With `[egress]`, requests go out over its paced IPv6 lanes. Without it they go out as
+//! every 10 seconds and saving learned state every 5 minutes and on exit. Except in a capture,
+//! a [`Governor`] sets the fetch rate to spend, and the status line shows it and the limit
+//! that binds it. With `[egress]`, requests go out over its paced IPv6 lanes. Without it they go out as
 //! one lane paced by `global_max_rate`: from a loopback `source.base_url`'s own address, or for
 //! any other server, from whichever address the system routes from. `source.region` limits the
 //! archive to a rectangle of tiles. At every wall-clock hour the scheduler's prior reloads each
@@ -24,12 +26,13 @@ use anyhow::{Context, bail};
 use url::{Host, Url};
 use wpa_activity::{Activity, ActivityPrior, BandPrior, BandTiles, HOUR_SECS, HourlyRates};
 use wpa_archive::{
-    EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, UNCHANGED,
+    EMPTY, ERRORS, FixedLanePool, Governed, Learned, PAINTED, Pacing, Stop, THROTTLED, UNCHANGED,
     append_watched_span, run,
 };
 use wpa_config::{Config, Egress, Spread, StopAfter};
 use wpa_contracts::{LanePool, TileId};
 use wpa_fetch::HttpFetcher;
+use wpa_governor::Governor;
 use wpa_lanes::{AddressPool, RoundRobinLanePool};
 use wpa_metrics::{Metrics, Snapshot};
 use wpa_publish::{Bucket, Publisher};
@@ -136,13 +139,23 @@ fn totals(snapshot: &Snapshot) -> String {
 }
 
 /// Publish every `every` on a thread of its own, so encoding and uploading never hold up the
-/// capture loop. A failed publish is finished by the next one.
-fn spawn_publisher(publisher: Publisher, every: Duration) -> std::io::Result<()> {
+/// capture loop. A failed publish is finished by the next one. Each report tells `governor`
+/// how many changes a second publishing can keep up with, so capture never outruns it.
+fn spawn_publisher(
+    publisher: Publisher,
+    every: Duration,
+    governor: Option<Arc<Governor>>,
+) -> std::io::Result<()> {
     std::thread::Builder::new().name("publish".to_owned()).spawn(move || {
         loop {
             std::thread::sleep(every);
             match publisher.publish() {
-                Ok(report) => println!("{report}"),
+                Ok(report) => {
+                    println!("{report}");
+                    if let Some(governor) = &governor {
+                        governor.set_pipeline_limit(report.sustainable_rate());
+                    }
+                }
                 Err(error) => eprintln!("publish failed: {error:#}"),
             }
         }
@@ -184,6 +197,16 @@ fn ipv6_lanes(egress: &Egress, global_max_rate: u64) -> anyhow::Result<RoundRobi
     ))
 }
 
+/// The configured request ceiling: `global_max_rate`, and with `[egress]` no more than every
+/// lane at its own limit.
+fn ceiling(config: &Config) -> f64 {
+    let global = config.politeness.global_max_rate as f64;
+    match &config.egress {
+        Some(egress) => global.min(egress.per_lane_rate as f64 * egress.addresses as f64),
+        None => global,
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let path = std::env::args().nth(1).unwrap_or_else(|| "config.toml".to_owned());
@@ -217,11 +240,14 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     let store = BlobStore::open(&config.storage.path)
         .with_context(|| format!("opening store at {}", config.storage.path.display()))?;
     let store = Arc::new(store);
-    if let Some(publish) = &config.publish {
-        let bucket = Bucket::from_env(publish)?;
-        let publisher = Publisher::new(config.storage.path.clone(), publish.dir.clone(), bucket)?;
-        spawn_publisher(publisher, publish.every)?;
-    }
+    let publisher = match &config.publish {
+        Some(publish) => {
+            let bucket = Bucket::from_env(publish)?;
+            let publisher = Publisher::new(config.storage.path.clone(), publish.dir.clone(), bucket)?;
+            Some((publisher, publish.every))
+        }
+        None => None,
+    };
     let learned_path = config.storage.path.join(LEARNED_FILE);
     let learned = Learned::load(&learned_path)?;
 
@@ -267,6 +293,11 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         scheduler.all_due(Instant::now());
         scheduler.working_set()
     });
+    // A capture asks each tile once, so it spends nothing on asking known paint again.
+    let governor = capture.is_none().then(|| Arc::new(Governor::new(ceiling(config), Instant::now())));
+    if let Some((publisher, every)) = publisher {
+        spawn_publisher(publisher, every, governor.clone())?;
+    }
     let snapshot = |scheduler: &AdaptiveScheduler<Prior>| Learned {
         scheduler: scheduler.export(Instant::now()),
         temporal: temporal.lock().expect("temporal model poisoned").clone(),
@@ -307,14 +338,18 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     );
     let metrics = Metrics::new();
     let reporter = metrics.clone();
+    let reported_governor = governor.clone();
     tokio::spawn(async move {
         let mut every = tokio::time::interval(REPORT_EVERY);
         every.tick().await;
         loop {
             every.tick().await;
             let now = reporter.snapshot();
+            let budget = reported_governor.as_ref().map_or(String::new(), |governor| {
+                format!(" of {:.1} ({})", governor.rate(), governor.binding())
+            });
             println!(
-                "{:.0} req/s, {:.1} MB/s painted, p50 {:.1} ms, p99 {:.1} ms | {}",
+                "{:.0}{budget} req/s, {:.1} MB/s painted, p50 {:.1} ms, p99 {:.1} ms | {}",
                 now.rps,
                 now.bytes_per_s / 1e6,
                 now.p50_ms,
@@ -335,7 +370,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     // ahead of them; if they can't, the checkpoint is skipped and the run stops on the
     // store's failure.
     let mut writing: Option<tokio::task::JoinHandle<()>> = None;
-    let checkpoint = |scheduler: &AdaptiveScheduler<Prior>| {
+    let mut checkpoint = |scheduler: &AdaptiveScheduler<Prior>| {
         if writing.as_ref().is_some_and(|write| !write.is_finished()) {
             return;
         }
@@ -348,9 +383,21 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
             }
         }));
     };
-    let ran =
-        run(&lanes, &fetcher, &*store, &mut scheduler, &temporal, &metrics, pacing, now_unix(), &stop, checkpoint)
-            .await;
+    let ran = match governor {
+        None => {
+            run(&lanes, &fetcher, &*store, &mut scheduler, &temporal, &metrics, pacing, now_unix(), &stop, &mut checkpoint)
+                .await
+        }
+        Some(governor) => {
+            let mut governed = Governed { scheduler, governor };
+            let checkpoint = |governed: &Governed<Prior>| checkpoint(&governed.scheduler);
+            let ran =
+                run(&lanes, &fetcher, &*store, &mut governed, &temporal, &metrics, pacing, now_unix(), &stop, checkpoint)
+                    .await;
+            scheduler = governed.scheduler;
+            ran
+        }
+    };
     println!("stopped. {}", totals(&metrics.snapshot()));
     ran?;
 

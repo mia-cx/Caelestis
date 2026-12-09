@@ -14,6 +14,12 @@
 //! frontier, so a call costs about its budget, not the size of the working set, and a
 //! wave of due frontier probes cannot bury a due active tile. Implements [`Scheduler`].
 //!
+//! Given a fetch budget ([`AdaptiveScheduler::set_budget`]), the scheduler spends it: known
+//! paint shares what the frontier leaves, split by [`allocate`] so changes wait as little as
+//! possible to be captured, and re-split at every wall-clock hour and whenever the budget or
+//! the known paint moves by more than a tenth. A budget only adds fetches: no tile is polled
+//! less often than its own rate alone would poll it.
+//!
 //! [`AdaptiveScheduler::export`] snapshots what the scheduler has learned as a serde
 //! [`SchedulerState`], with times in wall-clock Unix milliseconds, and
 //! [`AdaptiveScheduler::restore`] rebuilds a scheduler from it after a restart.
@@ -23,6 +29,9 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use wpa_contracts::{Outcome, Scheduler, TileId};
+
+mod allocate;
+pub use allocate::{Bounds, allocate};
 
 /// The seam a learned activity model plugs into, as a prior for tiles with little history.
 pub trait ActivityModel: Send + Sync {
@@ -58,6 +67,9 @@ const RANKING_WINDOW: usize = 4;
 /// Absorbs float rounding in carried shares, so ten picks at `0.1` make a whole one.
 const CARRY_EPSILON: f64 = 1e-9;
 const MILLIS_PER_SEC: u64 = 1_000;
+const SECS_PER_HOUR: u64 = 3_600;
+/// A budget that moves by more than this share of the last one split re-splits it.
+const RESPLIT_CHANGE: f64 = 0.1;
 
 /// What a tile looked like the last time it answered.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -88,6 +100,8 @@ struct TileState {
     last_change: Option<u64>,
     /// Changes per second learned from this tile's own history; `0` until it has any.
     own_rate: f64,
+    /// Fetches per second this tile got at the last budget split; `0` without one.
+    allotted: f64,
     last_outcome: Option<Seen>,
     /// Handed out by `next_due` and not yet reported to `record`.
     leased: bool,
@@ -143,6 +157,19 @@ pub struct AdaptiveScheduler<A: ActivityModel> {
     frontier_credit: f64,
     /// The fraction of an explore pick owed to the next call, per [`Class`].
     explore_credit: [f64; 2],
+    /// Fetches per second to spend, from [`set_budget`](Self::set_budget).
+    budget: Option<f64>,
+    /// What the last budget split was made for.
+    split: Option<Split>,
+}
+
+#[derive(Clone, Copy)]
+struct Split {
+    budget: f64,
+    /// Wall-clock hours since the epoch.
+    hour: u64,
+    /// Tiles with known paint.
+    active: usize,
 }
 
 impl<A: ActivityModel> AdaptiveScheduler<A> {
@@ -162,9 +189,80 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
             queues: Default::default(),
             frontier_credit: 0.0,
             explore_credit: [0.0; 2],
+            budget: None,
+            split: None,
         };
         scheduler.replace_tiles(seeds);
         scheduler
+    }
+
+    /// Spend `budget` fetches per second, or with `None`, poll each tile only as often as its
+    /// own rate says. The frontier keeps its re-probe cadence, up to `frontier_share` of the
+    /// budget; known paint shares the rest by [`allocate`], within the cadence bounds and
+    /// never below its own rate. A new split takes effect at once, timed from each tile's
+    /// last poll. It is redone at every wall-clock hour, as the expected rates move, and
+    /// when the budget or the number of tiles with known paint moves by more than a tenth;
+    /// so call this as often as the budget may change, which costs nothing while it holds.
+    pub fn set_budget(&mut self, budget: Option<f64>, now: Instant) {
+        self.budget = budget;
+        if budget.is_none() && self.split.take().is_some() {
+            for state in self.tiles.values_mut() {
+                state.allotted = 0.0;
+            }
+        }
+        self.split_if_stale(now);
+    }
+
+    /// Re-splits the budget if the last split no longer fits `now`.
+    fn split_if_stale(&mut self, now: Instant) {
+        let Some(budget) = self.budget else {
+            return;
+        };
+        let moved = |last: f64, now: f64| (now - last).abs() > RESPLIT_CHANGE * last;
+        let active = self.queues[Class::Active as usize].len();
+        let stale = self.split.is_none_or(|split| {
+            split.hour != self.unix(now) / SECS_PER_HOUR
+                || moved(split.budget, budget)
+                || moved(split.active as f64, active as f64)
+        });
+        if stale {
+            self.split_budget(budget, now);
+        }
+    }
+
+    /// Splits `budget` across known paint and reschedules each tile from its last poll.
+    fn split_budget(&mut self, budget: f64, now: Instant) {
+        let now_unix = self.unix(now);
+        let frontier = self.queues[Class::Frontier as usize].len() as f64;
+        let frontier_demand = frontier / self.config.refetch_404.as_secs_f64();
+        let active_budget = budget - frontier_demand.min(budget * self.config.frontier_share);
+        let active: Vec<TileId> = self.queues[Class::Active as usize]
+            .iter()
+            .map(|&(_, index)| TileId::from_index(index))
+            .collect();
+        let rates: Vec<f64> = active
+            .iter()
+            .map(|tile| self.rate(*tile, &self.tiles[tile], now_unix))
+            .collect();
+        let bounds = Bounds {
+            min: 1.0 / self.config.max_interval.as_secs_f64(),
+            max: 1.0 / self.config.min_interval.as_secs_f64(),
+        };
+        let allotted = allocate(&rates, active_budget.max(0.0), bounds);
+
+        let mut queue = Vec::with_capacity(active.len());
+        for (tile, allotted) in active.into_iter().zip(allotted) {
+            let mut state = self.tiles.remove(&tile).expect("queued tiles are in the working set");
+            state.allotted = allotted;
+            if let (false, Some(last_polled)) = (state.leased, state.last_polled) {
+                state.interval = self.interval(tile, &state, now_unix);
+                state.next_due = self.instant(last_polled + millis(state.interval));
+            }
+            queue.push((state.next_due, tile.index()));
+            self.tiles.insert(tile, state);
+        }
+        self.split = Some(Split { budget, hour: now_unix / SECS_PER_HOUR, active: queue.len() });
+        self.queues[Class::Active as usize] = BTreeSet::from_iter(queue);
     }
 
     /// When `tile` is next due, if it is in the working set.
@@ -234,6 +332,7 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
                     interval: Duration::from_millis(saved.interval_ms),
                     last_change: saved.last_change_ms,
                     own_rate: saved.own_rate,
+                    allotted: 0.0,
                     last_outcome: saved.last_outcome,
                     leased: false,
                     resumed: saved.last_polled_ms.is_some(),
@@ -313,19 +412,24 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         }
     }
 
-    /// Expected time until the next change, clamped to the cadence bounds. An empty tile is
-    /// probed every `refetch_404`, or sooner if its own history says it changes faster: a busy
-    /// tile that was just erased may be repainted at any moment.
+    /// Expected time until the next change, clamped to the cadence bounds, or the tile's
+    /// share of the budget when that comes sooner. An empty tile is probed every
+    /// `refetch_404`, or sooner if its own history says it changes faster: a busy tile that
+    /// was just erased may be repainted at any moment.
     fn interval(&self, tile: TileId, state: &TileState, now_unix: u64) -> Duration {
         if state.last_outcome == Some(Seen::Empty) {
             let own = (state.own_rate > 0.0).then(|| self.clamped(1.0 / state.own_rate));
             return own.map_or(self.config.refetch_404, |own| own.min(self.config.refetch_404));
         }
         let rate = self.rate(tile, state, now_unix);
-        if rate <= 0.0 || rate.is_nan() {
-            return self.config.max_interval;
+        let own = match rate > 0.0 {
+            true => self.clamped(1.0 / rate),
+            false => self.config.max_interval,
+        };
+        match state.allotted > 0.0 {
+            true => own.min(self.clamped(1.0 / state.allotted)),
+            false => own,
         }
-        self.clamped(1.0 / rate)
     }
 
     /// `secs` as a cadence within the configured bounds.
@@ -402,6 +506,7 @@ impl TileState {
             interval,
             last_change: None,
             own_rate: 0.0,
+            allotted: 0.0,
             last_outcome: None,
             leased: false,
             resumed: false,
@@ -496,6 +601,7 @@ struct Candidate {
 
 impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
     fn next_due(&mut self, now: Instant, budget: usize) -> Vec<TileId> {
+        self.split_if_stale(now);
         // The frontier is owed its share; whatever either class has no due tiles for goes to
         // the other.
         let frontier_due = self.due_count(Class::Frontier, now, budget);
@@ -1001,6 +1107,90 @@ mod tests {
         assert_eq!(new.working_set(), 3);
         let (before, after) = (&old.tiles[&tiles[1]], &new.tiles[&tiles[1]]);
         assert_eq!(new.rate(tiles[1], after, 0), old.rate(tiles[1], before, 0));
+    }
+
+    /// Tile `x` changes `(x + 1)²` times per `scale` seconds, so its fair share of a budget
+    /// grows with `x + 1`.
+    struct Skewed(f64);
+
+    impl ActivityModel for Skewed {
+        fn expected_rate(&self, tile: TileId, _: u64) -> f64 {
+            f64::from(tile.x + 1).powi(2) / self.0
+        }
+    }
+
+    /// With spare budget, busy tiles are polled more often than their own rate asks, each
+    /// in proportion to √rate, timed from its last poll; a budget too small to help changes
+    /// nothing.
+    #[test]
+    fn spare_budget_polls_busy_tiles_more_often_than_their_own_rate() {
+        let [quiet, busy] = [TileId::new(0, 0), TileId::new(1, 0)];
+        let mut scheduler = AdaptiveScheduler::new(Skewed(3600.0), config(0.0), [quiet, busy]);
+        let t0 = scheduler.created;
+        scheduler.record(quiet, &Outcome::Unchanged, t0);
+        scheduler.record(busy, &Outcome::Unchanged, t0);
+        let own = [quiet, busy].map(|tile| scheduler.due_at(tile).unwrap() - t0);
+        assert_close(own[0], HOUR);
+        assert_close(own[1], HOUR / 4);
+
+        scheduler.set_budget(Some(0.0), t0);
+        assert_eq!([quiet, busy].map(|tile| scheduler.due_at(tile).unwrap() - t0), own);
+
+        // 0.003 fetches per second split 1 : 2.
+        scheduler.set_budget(Some(0.003), t0 + MIN);
+        let budgeted = [quiet, busy].map(|tile| scheduler.due_at(tile).unwrap() - t0);
+        assert_close(budgeted[0], Duration::from_secs(1000));
+        assert_close(budgeted[1], Duration::from_secs(500));
+    }
+
+    /// Fetches handed out by `next_due` per second over the second simulated hour, polling
+    /// 100 skewed tiles whenever due and seeing no change, with or without a budget set
+    /// before any tile has answered.
+    fn polled_per_second(budget: Option<f64>) -> f64 {
+        let seeds = tiles(100);
+        let mut scheduler = AdaptiveScheduler::new(Skewed(1e6), config(0.0), seeds.clone());
+        let t0 = scheduler.created;
+        scheduler.set_budget(budget, t0);
+        for &tile in &seeds {
+            scheduler.record(tile, &Outcome::Unchanged, t0);
+        }
+        let second = Duration::from_secs(1);
+        let mut polled = 0;
+        for step in 1..=7200 {
+            let now = t0 + second * step;
+            let due = scheduler.next_due(now, seeds.len());
+            if step > 3600 {
+                polled += due.len();
+            }
+            for tile in due {
+                scheduler.record(tile, &Outcome::Unchanged, now);
+            }
+        }
+        polled as f64 / 3600.0
+    }
+
+    /// The due rate tracks the budget through an hour of quiet tiles and an hourly re-split,
+    /// where the tiles' own rates alone would poll them far less.
+    #[test]
+    fn the_due_rate_tracks_the_budget() {
+        let budget = 0.5;
+        let spent = polled_per_second(Some(budget));
+        assert!((spent - budget).abs() < budget * 0.1, "{spent} of {budget} per second");
+        assert!(polled_per_second(None) < budget / 4.0);
+    }
+
+    /// At startup every tile is on the frontier; the budget reaches each as it first shows
+    /// paint, without waiting for the hour to turn.
+    #[test]
+    fn a_budget_set_at_startup_reaches_tiles_as_they_answer() {
+        let tile = TileId::new(0, 0);
+        let mut scheduler = AdaptiveScheduler::new(Skewed(3600.0), config(0.0), [tile]);
+        let t0 = scheduler.created;
+        scheduler.set_budget(Some(0.01), t0);
+        scheduler.record(tile, &Outcome::Unchanged, t0);
+
+        assert!(scheduler.next_due(t0 + MIN, 1).is_empty());
+        assert_close(scheduler.due_at(tile).unwrap() - t0, Duration::from_secs(100));
     }
 
     #[test]

@@ -5214,6 +5214,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wpa-governor"
+version = "0.0.0"
+dependencies = [
+ "wpa-contracts",
+]
+
+[[package]]
 name = "wpa-lanes"
 version = "0.0.0"
 dependencies = [
@@ -5347,6 +5354,7 @@ dependencies = [
  "wpa-config",
  "wpa-contracts",
  "wpa-fetch",
+ "wpa-governor",
  "wpa-lanes",
  "wpa-metrics",
  "wpa-publish",
