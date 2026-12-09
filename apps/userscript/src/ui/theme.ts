@@ -69,9 +69,52 @@ const painted = new Set<WeakRef<HTMLElement>>()
 const observed = new WeakSet<Document>()
 let iconStyle: CaelestisStyle | undefined
 
+/** Wplace's colour-blind filter, and the root attribute it sets while a mode is on. */
+const COLOUR_FILTER_ID = 'wplace-colorblind'
+const COLOUR_FILTER_ON = 'data-colorblind-filter'
+/**
+ * On a Caelestis root while it carries the filter, and on the nodes that carry it. Named apart
+ * from Wplace's attribute so the document observer never sees Caelestis's own change.
+ */
+const COLOUR_FILTER_COPY = 'data-caelestis-colour-filter'
+const SVG_NS = 'http://www.w3.org/2000/svg'
+/**
+ * Wplace's own rule, scoped to one shadow root. Top-layer nodes escape the filter on `:root`, and
+ * `url(#…)` in a shadow root only finds a filter inside that root, so each root needs its own copy.
+ */
+const COLOUR_FILTER_CSS = `:host([${COLOUR_FILTER_COPY}]) :is(dialog:modal, [popover]:popover-open) { filter: url(#${COLOUR_FILTER_ID}); }`
+
+/**
+ * Follow Wplace's colour-blind filter inside one Caelestis shadow root.
+ *
+ * Wplace filters the whole page, so the map, Caelestis's markers and anything inline in its
+ * panels already shift with it. What escapes are the modals and popovers, which render in the top
+ * layer: those get a copy of Wplace's filter, matrix included, while Wplace's root has it on.
+ */
+const followColourFilter = (target: HTMLElement): void => {
+  const shadow = target.shadowRoot
+  if (shadow === null) return
+  const doc = target.ownerDocument
+  const filter = doc.documentElement.hasAttribute(COLOUR_FILTER_ON)
+    ? doc.getElementById(COLOUR_FILTER_ID)
+    : null
+  for (const node of shadow.querySelectorAll(`[${COLOUR_FILTER_COPY}]`)) node.remove()
+  target.toggleAttribute(COLOUR_FILTER_COPY, filter !== null)
+  if (filter === null) return
+  const style = doc.createElement('style')
+  style.textContent = COLOUR_FILTER_CSS
+  const svg = doc.createElementNS(SVG_NS, 'svg')
+  svg.setAttribute('aria-hidden', 'true')
+  svg.style.cssText = 'position: fixed; width: 0; height: 0; pointer-events: none'
+  svg.append(filter.cloneNode(true))
+  for (const node of [style, svg]) node.setAttribute(COLOUR_FILTER_COPY, '')
+  shadow.append(style, svg)
+}
+
 const paint = (target: HTMLElement, style: CaelestisStyle): void => {
   applyThemeTokens(target, { ...SHARED, ...BY_STYLE[style] })
   target.dataset.caelestisStyle = style
+  followColourFilter(target)
 }
 
 /** The icon set is global, so only the main document's style picks it. */
@@ -94,9 +137,11 @@ const repaint = (doc: Document): void => {
 const observe = (doc: Document): void => {
   if (observed.has(doc)) return
   observed.add(doc)
+  // `values` is the filter's matrix, which changes with the mode and its strength.
   new MutationObserver(() => repaint(doc)).observe(doc.documentElement, {
     attributes: true,
-    attributeFilter: ['data-game-ui', 'data-standard-ui'],
+    subtree: true,
+    attributeFilter: ['data-game-ui', 'data-standard-ui', COLOUR_FILTER_ON, 'values'],
   })
 }
 
@@ -105,8 +150,9 @@ const observe = (doc: Document): void => {
  *
  * Wplace draws its pixel UI while its root has `data-game-ui` and lacks `data-standard-ui`. The
  * target gets `data-caelestis-style="pixel"` or `"classic"` to match, and that attribute is the
- * only mode the components' styles read. When Wplace changes either attribute, every painted
- * target is repainted and the icon set follows, without a reload.
+ * only mode the components' styles read. A shadow root also follows Wplace's colour-blind filter.
+ * When Wplace changes either, every painted target is repainted and the icon set follows, without
+ * a reload.
  */
 export const applyWplaceTheme = (target: HTMLElement): void => {
   const doc = target.ownerDocument
