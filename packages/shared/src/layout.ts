@@ -16,12 +16,32 @@ export type Corner = 'tl' | 'tr' | 'bl' | 'br'
 export const DOCKS: readonly DockId[] = ['tl', 't', 'tr', 'r', 'br', 'b', 'bl', 'l']
 
 /**
- * Any stage's docks: a screen stage's eight, the panel stage's one, its button rail, or a menu
- * stage's one, at the end of the menu. The page draws the rail and the menu dock itself, so they
- * have no geometry here.
+ * A menu stage's docks, top to bottom: one before each part of the menu, named for that part, and
+ * `menu` at its end. `menu-button-N` sits before the menu's Nth button.
  */
-export type StageDockId = DockId | 'rail' | 'menu'
-export const STAGE_DOCKS: readonly StageDockId[] = [...DOCKS, 'rail', 'menu']
+export const MENU_DOCKS = [
+  'menu-top',
+  'menu-badges',
+  'menu-heading',
+  'menu-button-1',
+  'menu-button-2',
+  'menu-button-3',
+  'menu-button-4',
+  'menu-button-5',
+  'menu-button-6',
+  'menu',
+] as const
+export type MenuDockId = (typeof MENU_DOCKS)[number]
+
+/**
+ * Any stage's docks: a screen stage's eight, the panel stage's one, its button rail, or a menu
+ * stage's. The page draws the rail and the menu's docks itself, so they have no geometry here.
+ */
+export type StageDockId = DockId | 'rail' | MenuDockId
+export const STAGE_DOCKS: readonly StageDockId[] = [...DOCKS, 'rail', ...MENU_DOCKS]
+
+export const isMenuDock = (dock: StageDockId): dock is MenuDockId =>
+  MENU_DOCKS.some((each) => each === dock)
 
 /** A floating item's distance from its nearest stage corner, so it keeps that corner on resize. */
 export interface FloatingSpot {
@@ -114,18 +134,11 @@ export const awayFromDock = (dock: DockId): 'down' | 'up' | 'left' | 'right' =>
     }) as const
   )[dock]
 
-export const emptyDocks = (): Record<StageDockId, string[][]> => ({
-  tl: [],
-  t: [],
-  tr: [],
-  r: [],
-  br: [],
-  b: [],
-  bl: [],
-  l: [],
-  rail: [],
-  menu: [],
-})
+export const emptyDocks = (): Record<StageDockId, string[][]> => {
+  const docks: Partial<Record<StageDockId, string[][]>> = {}
+  for (const dock of STAGE_DOCKS) docks[dock] = []
+  return docks as Record<StageDockId, string[][]>
+}
 
 /** The dock an item sits in, or null when it floats or is hidden. */
 export const dockOfItem = (layout: StageLayout, id: string): StageDockId | null =>
