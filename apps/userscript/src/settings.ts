@@ -167,6 +167,8 @@ export interface State {
   readonly showPresenceClaimsOnlyWhilePainting: boolean
   /** Draw where each 1,000 × 1,000 Wplace tile ends on the map. */
   readonly showTileBorders: boolean
+  /** Draw Wplace's painted tiles. Off leaves the base map, templates, drafts and markers. */
+  readonly showPaintedArt: boolean
   readonly notifyRegressions: boolean
   readonly notifyGriefing: boolean
   readonly notifyUpdates: boolean
@@ -518,6 +520,7 @@ const FIELDS = {
   showPresenceClaims: globalFlag(true),
   showPresenceClaimsOnlyWhilePainting: globalFlag(false),
   showTileBorders: globalFlag(false),
+  showPaintedArt: globalFlag(true),
   notifyRegressions: globalFlag(false),
   notifyGriefing: globalFlag(false),
   notifyUpdates: globalFlag(true),
