@@ -28,6 +28,9 @@ use wpa_ratelimit::RateLimiter;
 use wpa_schedule::{ActivityModel, SchedulerState};
 use wpa_temporal::TemporalModel;
 
+mod governed;
+pub use governed::Governed;
+
 /// [`Metrics`] counter for tiles that came back with new bytes.
 pub const PAINTED: &str = "painted";
 /// [`Metrics`] counter for tiles that revalidated to 304.

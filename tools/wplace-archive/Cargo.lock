@@ -4240,6 +4240,7 @@ dependencies = [
  "wpa-config",
  "wpa-contracts",
  "wpa-fetch",
+ "wpa-governor",
  "wpa-lanes",
  "wpa-metrics",
  "wpa-ratelimit",
