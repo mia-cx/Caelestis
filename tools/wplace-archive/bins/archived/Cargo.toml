@@ -29,6 +29,7 @@ bincode = "1.3.3"
 wpa-schedule = { path = "../../crates/schedule" }
 wpa-store = { path = "../../crates/store" }
 wpa-temporal = { path = "../../crates/temporal" }
+wpa-activity.workspace = true
 url = "2"
 
 [dev-dependencies]

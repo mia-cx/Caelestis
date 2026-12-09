@@ -6,22 +6,26 @@
 //! every 10 seconds and saving learned state every 5 minutes and on exit. With `[egress]`, requests go out over its paced IPv6 lanes. Without it they go out as
 //! one lane paced by `global_max_rate`: from a loopback `source.base_url`'s own address, or for
 //! any other server, from whichever address the system routes from. `source.region` limits the
-//! archive to a rectangle of tiles. With `[publish]`, it also encodes the timelapse and uploads
-//! what changed every `publish.every`, on a thread of its own.
+//! archive to a rectangle of tiles. At every wall-clock hour the scheduler's prior reloads each
+//! tile's expected rate for that hour from `storage.path/activity/` (`wpa-activity`), which
+//! refits from the journal daily; tiles it doesn't know keep the longitude-band prior, spread
+//! over the tiles this run watches in each band. With `[publish]`, it also encodes the timelapse
+//! and uploads what changed every `publish.every`, on a thread of its own.
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
 use std::net::{IpAddr, Ipv6Addr};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail};
 use url::{Host, Url};
+use wpa_activity::{Activity, ActivityPrior, BandPrior, BandTiles, HOUR_SECS, HourlyRates};
 use wpa_archive::{
-    EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, TemporalPrior,
-    UNCHANGED, append_watched_span, run,
+    EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, UNCHANGED,
+    append_watched_span, run,
 };
 use wpa_config::{Config, Egress, Spread, StopAfter};
 use wpa_contracts::{LanePool, TileId};
@@ -53,6 +57,48 @@ const CHECKPOINT_EVERY: Duration = Duration::from_secs(5 * 60);
 const LEARNED_FILE: &str = "learned.bin";
 /// Exit status after a second Ctrl-C: 128 + SIGINT.
 const INTERRUPTED: i32 = 130;
+
+/// Per-tile hourly rates from the store's activity forecast, falling back to the band prior.
+type Prior = ActivityPrior<BandPrior>;
+
+/// Load each hour's per-tile activity rates into `rates` at every wall-clock hour boundary,
+/// refitting the store's activity forecast when it is a day old. A failed reload keeps the
+/// last rates and tries again next hour; if the activity files can't be opened, every tile
+/// keeps the band prior.
+async fn reload_activity(
+    store: PathBuf,
+    bands: BandTiles,
+    fetches_per_sec: f64,
+    rates: Arc<RwLock<HourlyRates>>,
+) {
+    let opened =
+        tokio::task::spawn_blocking(move || Activity::open(&store, bands, fetches_per_sec)).await;
+    let mut activity = match opened.expect("opening activity panicked") {
+        Ok(activity) => activity,
+        Err(error) => return eprintln!("activity model off: {error:#}"),
+    };
+    loop {
+        let reload = tokio::task::spawn_blocking(move || {
+            let loaded = activity.hourly(now_unix());
+            (activity, loaded)
+        });
+        let loaded;
+        (activity, loaded) = reload.await.expect("activity reload panicked");
+        match loaded {
+            Ok((hourly, refit)) => {
+                if let Some(refit) = refit {
+                    println!(
+                        "activity: refit {} tiles from {} held-out changes: {} ({} tiles choose their own)",
+                        refit.tiles, refit.held_out_changes, refit.winner, refit.own_choice,
+                    );
+                }
+                *rates.write().expect("activity rates poisoned") = hourly;
+            }
+            Err(error) => eprintln!("activity reload failed: {error:#}"),
+        }
+        tokio::time::sleep(Duration::from_secs(HOUR_SECS - now_unix() % HOUR_SECS)).await;
+    }
+}
 
 fn now_unix() -> u64 {
     now_ms() / 1000
@@ -194,17 +240,25 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         Some(region) => region.tiles().collect(),
         None => TileId::all().collect(),
     };
+    let bands = BandTiles::of(seeds.iter().copied());
+    let rates = Arc::new(RwLock::new(HourlyRates::empty()));
+    let budget = config.politeness.global_max_rate as f64;
+    tokio::spawn(reload_activity(config.storage.path.clone(), bands.clone(), budget, rates.clone()));
+    let prior = |temporal: &Arc<Mutex<TemporalModel>>| Prior {
+        rates: rates.clone(),
+        fallback: BandPrior { model: temporal.clone(), bands: bands.clone() },
+    };
     let (temporal, mut scheduler) = match learned {
         Some(Learned { scheduler: state, temporal }) => {
             let temporal = Arc::new(Mutex::new(temporal));
-            let prior = TemporalPrior(temporal.clone());
+            let prior = prior(&temporal);
             let scheduler = AdaptiveScheduler::restore(prior, scheduler_config, state, seeds);
             println!("resumed from {}", learned_path.display());
             (temporal, scheduler)
         }
         None => {
             let temporal = Arc::new(Mutex::new(TemporalModel::new()));
-            let prior = TemporalPrior(temporal.clone());
+            let prior = prior(&temporal);
             (temporal, AdaptiveScheduler::new(prior, scheduler_config, seeds))
         }
     };
@@ -213,7 +267,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         scheduler.all_due(Instant::now());
         scheduler.working_set()
     });
-    let snapshot = |scheduler: &AdaptiveScheduler<TemporalPrior>| Learned {
+    let snapshot = |scheduler: &AdaptiveScheduler<Prior>| Learned {
         scheduler: scheduler.export(Instant::now()),
         temporal: temporal.lock().expect("temporal model poisoned").clone(),
     };
@@ -281,7 +335,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     // ahead of them; if they can't, the checkpoint is skipped and the run stops on the
     // store's failure.
     let mut writing: Option<tokio::task::JoinHandle<()>> = None;
-    let checkpoint = |scheduler: &AdaptiveScheduler<TemporalPrior>| {
+    let checkpoint = |scheduler: &AdaptiveScheduler<Prior>| {
         if writing.as_ref().is_some_and(|write| !write.is_finished()) {
             return;
         }
