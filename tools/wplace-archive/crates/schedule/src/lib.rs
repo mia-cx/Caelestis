@@ -17,8 +17,8 @@
 //! Given a fetch budget ([`AdaptiveScheduler::set_budget`]), the scheduler spends it: known
 //! paint shares what the frontier leaves, split by [`allocate`] so changes wait as little as
 //! possible to be captured, and re-split at every wall-clock hour and whenever the budget or
-//! the known paint moves by more than a tenth. A budget only adds fetches: no tile is polled less often than its own
-//! rate alone would poll it.
+//! the known paint moves by more than a tenth. A budget only adds fetches: no tile is polled
+//! less often than its own rate alone would poll it.
 //!
 //! [`AdaptiveScheduler::export`] snapshots what the scheduler has learned as a serde
 //! [`SchedulerState`], with times in wall-clock Unix milliseconds, and
