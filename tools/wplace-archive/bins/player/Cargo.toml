@@ -31,5 +31,5 @@ pollster = "0.4"
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["console", "Document", "Element", "HtmlCanvasElement", "HtmlElement", "Location", "Navigator", "Node", "UrlSearchParams", "Window"] }
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 wgpu = { version = "30.0.2", default-features = false, features = ["fragile-send-sync-non-atomic-wasm"] }

@@ -1,0 +1,15 @@
+name = "wplace-timelapse"
+account_id = "492214885e7a580ccc1d141dfdb4dc5f"
+compatibility_date = "2026-08-25"
+main = ".svelte-kit/cloudflare/_worker.js"
+
+[assets]
+directory = ".svelte-kit/cloudflare"
+binding = "ASSETS"
+
+# The timelapse `wpa-encode` writes, uploaded by `pnpm upload`. Served at /data/<key>.
+# `vite dev` uses a local copy; `remote` lets `pnpm upload --remote` reach the real bucket.
+[[r2_buckets]]
+binding = "TIMELAPSE"
+bucket_name = "wplace-timelapse"
+remote = true
