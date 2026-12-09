@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ItemSize, LayoutRect } from '@caelestis/shared'
+  import { isMenuDock, type ItemSize, type LayoutRect } from '@caelestis/shared'
   import Button from '../foundations/Button.svelte'
   import Choices from '../foundations/Choices.svelte'
   import Icon from '../foundations/Icon.svelte'
@@ -93,10 +93,10 @@
   const itemAt = (x: number, y: number) =>
     model.items.find(({ id, rect }) => id !== model.dragging && within(rect, x, y))
 
-  /** Whether a menu's dock shows, and (x, y) is outside it. */
+  /** Whether a menu's docks show, and (x, y) is outside all of them. */
   const outsideMenu = (x: number, y: number): boolean => {
-    const menu = model.zones.find((zone) => zone.dock === 'menu')
-    return menu !== undefined && !within(menu.rect, x, y)
+    const docks = model.zones.filter((zone) => isMenuDock(zone.dock))
+    return docks.length > 0 && !docks.some((zone) => within(zone.rect, x, y))
   }
 
   /** Input that starts or acts on something. Moves and releases only follow a press. */
@@ -184,7 +184,7 @@
 <div class="stage" class:editing={model.editing} bind:this={stage}>
   {#if model.editing}
     {#each model.zones as zone (zone.dock)}
-      <div class="zone" class:surface={zone.dock === 'rail' || zone.dock === 'menu'} class:target={zone.target} style={box(zone.rect)}></div>
+      <div class="zone" class:surface={zone.dock === 'rail' || isMenuDock(zone.dock)} class:target={zone.target} style={box(zone.rect)}></div>
     {/each}
     {#if model.guide !== undefined}<div class="guide" style={box(model.guide)}></div>{/if}
     <!-- The pointer passes through handles to the items under them; keys open their size and Hide. -->

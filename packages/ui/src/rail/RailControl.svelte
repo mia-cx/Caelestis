@@ -3,13 +3,15 @@
   import Icon from '../foundations/Icon.svelte'
   import type { RailControlModel } from './model.js'
 
-  let { model, plain = false }: {
+  let { model, plain = false, caption = '' }: {
     model: RailControlModel
     /**
      * The page draws the button on the host, as one of its own: this one draws only its icon and
      * badge, and the focus ring the host can't show.
      */
     plain?: boolean
+    /** A name shown beside its icon, as on a menu's full-width buttons; empty for none. */
+    caption?: string
   } = $props()
 </script>
 
@@ -17,6 +19,7 @@
   type="button"
   class:caelestis-bevel={!plain}
   class:plain
+  class:captioned={caption !== ''}
   class:pressed={model.pressed && !plain}
   class:danger={model.danger}
   title={model.title ?? model.label}
@@ -29,6 +32,7 @@
   aria-disabled={model.disabled}
 >
   {#if model.icon === 'logo'}<Logo />{:else}<Icon name={model.icon} size="1.25rem" />{/if}
+  {#if caption !== ''}<span aria-hidden="true">{caption}</span>{/if}
   {#if model.badge !== undefined && model.badge > 0}
     <span class="badge" aria-label={`${model.badge} new alarms`}>{model.badge}</span>
   {/if}
@@ -54,6 +58,7 @@
     touch-action: manipulation;
     user-select: none;
   }
+  button.captioned { display: flex; justify-content: center; align-items: center; gap: 0.5rem; font: inherit; white-space: nowrap; }
   button.pressed { --button-base-colour: var(--caelestis-primary); color: var(--caelestis-primary-content); }
   button.danger { color: var(--caelestis-danger); }
   button[aria-disabled='true'] { cursor: not-allowed; opacity: 0.5; }
