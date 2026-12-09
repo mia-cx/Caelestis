@@ -1,4 +1,5 @@
 import {
+  type BoundingBox,
   boundsRect,
   type CanvasRect,
   parseTileKey,
@@ -197,12 +198,20 @@ const unionRect = (rects: readonly CanvasRect[]): CanvasRect => {
  *
  * Longitude wraps, so the layout starts after the widest empty span between captures. Templates on
  * both sides of the world seam then sit next to each other instead of a world apart.
+ *
+ * `imported` maps a template ID to the artwork bounds its imported history was scored against. Each
+ * adds its capture's tiles, so a version that moved the artwork keeps the frames of its old area.
  */
-export const timelapseLayout = (templates: readonly Template[]): TimelapseLayout => {
-  const captures = templates.map((template) => {
-    const rect = timelapseCaptureRect(template.bbox)
-    return { template, rect: { ...rect, x: wrapInto(rect.x, 0) } }
-  })
+export const timelapseLayout = (
+  templates: readonly Template[],
+  imported: ReadonlyMap<string, readonly BoundingBox[]> = new Map(),
+): TimelapseLayout => {
+  const captures = templates.flatMap((template) =>
+    [template.bbox, ...(imported.get(template.id) ?? [])].map((bbox, index) => {
+      const rect = timelapseCaptureRect(bbox)
+      return { template, current: index === 0, rect: { ...rect, x: wrapInto(rect.x, 0) } }
+    }),
+  )
   // Seeding the reach with the rightmost edge one world back makes the first gap the seam gap.
   let reach =
     captures.reduce((edge, { rect }) => Math.max(edge, rect.x + rect.width), 0) - WORLD_PIXELS
@@ -215,10 +224,11 @@ export const timelapseLayout = (templates: readonly Template[]): TimelapseLayout
     }
     reach = Math.max(reach, rect.x + rect.width)
   }
-  const placed = captures.map(({ template, rect }) => ({
-    template,
+  const placed = captures.map(({ rect, ...capture }) => ({
+    ...capture,
     rect: rect.x < start ? { ...rect, x: rect.x + WORLD_PIXELS } : rect,
   }))
+  const current = placed.filter((capture) => capture.current)
 
   // Keyed by draw position: a tile cut by the layout's start also belongs at its far end.
   const tiles = new Map<string, { key: TileKey; x: number; y: number; templates: Template[] }>()
@@ -227,21 +237,22 @@ export const timelapseLayout = (templates: readonly Template[]): TimelapseLayout
       const x = rect.x + placement.drawX
       const y = rect.y + placement.drawY
       const tile = tiles.get(`${x}/${y}`)
-      if (tile !== undefined) tile.templates.push(template)
-      else tiles.set(`${x}/${y}`, { key: placement.key, x, y, templates: [template] })
+      if (tile === undefined)
+        tiles.set(`${x}/${y}`, { key: placement.key, x, y, templates: [template] })
+      else if (!tile.templates.includes(template)) tile.templates.push(template)
     }
   }
 
   return {
     bounds: unionRect(placed.map(({ rect }) => rect)),
     art: unionRect(
-      placed.map(({ template, rect }) => {
+      current.map(({ template, rect }) => {
         const art = boundsRect(template.bbox)
         return { ...art, x: wrapInto(art.x, rect.x) }
       }),
     ),
     tiles: [...tiles.values()],
-    chunks: placed.flatMap(({ template, rect }) =>
+    chunks: current.flatMap(({ template, rect }) =>
       template.chunks.flatMap((chunk) => {
         const coord = parseTileKey(chunk.tile)
         if (coord === null) return []
