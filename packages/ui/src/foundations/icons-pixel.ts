@@ -62,6 +62,7 @@ import plus from '@iconify-icons/pixelarticons/plus'
 import pointer from '@iconify-icons/pixelarticons/pointer'
 import redo from '@iconify-icons/pixelarticons/redo'
 import reload from '@iconify-icons/pixelarticons/reload'
+import scale from '@iconify-icons/pixelarticons/scale'
 import search from '@iconify-icons/pixelarticons/search'
 import server from '@iconify-icons/pixelarticons/server'
 import shapes from '@iconify-icons/pixelarticons/shapes'
@@ -127,6 +128,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   keyboard,
   layout,
   lightMode: sun,
+  measure: scale,
   move,
   overflowMarkers: frameDelete,
   shapes,
