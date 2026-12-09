@@ -14,7 +14,7 @@ describe('a layout saved before the target and overflow marker toggles', () => {
       panel: { docks: { rail: [['c-colour', 'c-markers', 'c-painters', 'c-claims']] } },
     })
     expect(loaded.panel.docks.rail).toEqual([
-      ['c-colour', 'c-markers', 'c-painters', 'c-claims', 'c-tile-borders'],
+      ['c-colour', 'c-markers', 'c-painters', 'c-claims', 'c-tile-borders', 'c-painted-art'],
     ])
     expect(loaded.map.docks.l).toEqual([['c-target', 'c-overflow']])
   })
@@ -34,8 +34,29 @@ describe('a layout saved before the tile borders toggle', () => {
       },
     })
     expect(loaded.panel.docks.rail).toEqual([
-      ['c-colour', 'c-markers', 'c-target', 'c-overflow', 'c-claims', 'c-tile-borders'],
+      [
+        'c-colour',
+        'c-markers',
+        'c-target',
+        'c-overflow',
+        'c-claims',
+        'c-tile-borders',
+        'c-painted-art',
+      ],
     ])
     expect(loaded.map.docks.bl).toEqual([['w-settings', 'c-painters']])
+  })
+})
+
+describe('a layout saved before the painted art toggle', () => {
+  it('adds it to the end of the rail, and leaves the toggles the painter arranged', () => {
+    const loaded = load({
+      map: { docks: { l: [['c-colour', 'c-markers']] } },
+      panel: { docks: { rail: [['c-target', 'c-overflow', 'c-tile-borders']] } },
+    })
+    expect(loaded.panel.docks.rail).toEqual([
+      ['c-target', 'c-overflow', 'c-tile-borders', 'c-painted-art'],
+    ])
+    expect(loaded.map.docks.l).toEqual([['c-colour', 'c-markers']])
   })
 })

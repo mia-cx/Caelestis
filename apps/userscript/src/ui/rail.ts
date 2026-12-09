@@ -63,6 +63,7 @@ const OVERFLOW_MODE_ID = 'caelestis-overflow-mode'
 const PRESENCE_MODE_ID = 'caelestis-presence-mode'
 const CLAIM_TOOL_ID = 'caelestis-claim-tool-mode'
 const TILE_BORDERS_ID = 'caelestis-tile-borders-mode'
+const PAINTED_ART_ID = 'caelestis-painted-art-mode'
 const RAIL_ID = 'caelestis-rail'
 const ALLIANCE_BUTTON_ID = 'caelestis-alliance-rail-button'
 const ALLIANCE_COLOUR_MODE_ID = 'caelestis-alliance-colour-mode'
@@ -178,6 +179,11 @@ const tileBordersModel = (): RailControlModel => {
   return { icon: 'tileBorders', label: `${on ? 'Hide' : 'Show'} tile borders`, pressed: on }
 }
 
+const paintedArtModel = (): RailControlModel => {
+  const on = getState().showPaintedArt
+  return { icon: 'paintedArt', label: `${on ? 'Hide' : 'Show'} painted art`, pressed: on }
+}
+
 const claimModel = (): RailControlModel => {
   const active = isClaimModeActive()
   const capturing = isCaptureModeActive()
@@ -209,6 +215,7 @@ const syncOverflowMode = (): void => syncModel(OVERFLOW_MODE_ID, overflowModel()
 const syncPresenceMode = (): void => syncModel(PRESENCE_MODE_ID, presenceModel())
 const syncClaimTool = (): void => syncModel(CLAIM_TOOL_ID, claimModel())
 const syncTileBorders = (): void => syncModel(TILE_BORDERS_ID, tileBordersModel())
+const syncPaintedArt = (): void => syncModel(PAINTED_ART_ID, paintedArtModel())
 
 /** Show the panel buttons' open state and the panel shortcut's current key. */
 export const syncPanelButtons = (): void => {
@@ -300,12 +307,20 @@ const TOGGLES = {
       syncTileBorders()
     },
   },
+  paintedArt: {
+    id: PAINTED_ART_ID,
+    model: paintedArtModel,
+    activate: () => {
+      setState({ showPaintedArt: !getState().showPaintedArt })
+      syncPaintedArt()
+    },
+  },
 } as const
 
 /**
  * One of the toggles that start on the panel's rail: colour mode, mismatch, target and overflow
- * markers, other painters, claims and tile borders. Always the same element, wherever the layout
- * puts it, so it keeps its state.
+ * markers, other painters, claims, tile borders and painted art. Always the same element, wherever
+ * the layout puts it, so it keeps its state.
  */
 export const panelToggleId = (name: keyof typeof TOGGLES): string => TOGGLES[name].id
 
@@ -478,6 +493,7 @@ export const installRail = (owner: RailPanel): void => {
   syncPresenceMode()
   syncClaimTool()
   syncTileBorders()
+  syncPaintedArt()
   onClaimEditorChange(syncClaimTool)
   onPresenceChange(syncClaimTool)
   onStateChange(syncMismatchMode)
@@ -486,6 +502,7 @@ export const installRail = (owner: RailPanel): void => {
   onStateChange(syncPresenceMode)
   onStateChange(syncClaimTool)
   onStateChange(syncTileBorders)
+  onStateChange(syncPaintedArt)
   onStateChange(syncColourMode)
   onStateChange(() => syncAllianceModes())
   // Opening wplace's paint drawer changes what the colour switches say without changing any state.

@@ -36,6 +36,7 @@ import filterAltOutline from '@iconify-icons/material-symbols/filter-alt-outline
 import fitScreen from '@iconify-icons/material-symbols/fit-screen'
 import flag from '@iconify-icons/material-symbols/flag'
 import folder from '@iconify-icons/material-symbols/folder'
+import formatColorFill from '@iconify-icons/material-symbols/format-color-fill'
 import grid3x3 from '@iconify-icons/material-symbols/grid-3x3'
 import gridView from '@iconify-icons/material-symbols/grid-view'
 import groups from '@iconify-icons/material-symbols/groups'
@@ -123,6 +124,7 @@ export const ICONS = define({
   extension,
   eye: visibility,
   painters: groups,
+  paintedArt: formatColorFill,
   eyeOff: visibilityOff,
   filter: filterAltOutline,
   flyTo: nearMe,

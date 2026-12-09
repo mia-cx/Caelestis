@@ -54,6 +54,7 @@ import moon from '@iconify-icons/pixelarticons/moon'
 import moreVertical from '@iconify-icons/pixelarticons/more-vertical'
 import move from '@iconify-icons/pixelarticons/move'
 import notification from '@iconify-icons/pixelarticons/notification'
+import paintBucket from '@iconify-icons/pixelarticons/paint-bucket'
 import pause from '@iconify-icons/pixelarticons/pause'
 import pencil from '@iconify-icons/pixelarticons/pencil'
 import play from '@iconify-icons/pixelarticons/play'
@@ -111,6 +112,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   extension: blocks,
   eye,
   painters: users,
+  paintedArt: paintBucket,
   eyeOff: eyeClosed,
   filter,
   flyTo: gps,
