@@ -24,6 +24,7 @@ prototypes against a local mock so no test traffic reaches production.
 | `crates/store` | content-addressed, deduplicated blobs + timestamped revision journal | opus-5.5 |
 | `crates/schedule` | per-tile change-rate EWMA, tiles ordered by due time | opus-5.5 |
 | `crates/temporal` | per-region activity model (bonus dataset) | opus-5.5 |
+| `crates/activity` | per-tile hourly change counts on disk, ranked predictors, hourly rates (`wpa-activity-backtest <store>` ranks them on a journal) | opus-5.5 |
 | `bins/archived` | orchestrator (`wplace-archive`) | opus-5.5 |
 | `bins/mock-server` | local tile server (`wpa-mock`), serves from memory | gpt-6.2-sol |
 | `bins/bench` | load-ramp driver (`wpa-bench`) | gpt-6.2-sol |

@@ -1,0 +1,273 @@
+//! Behaviour of the activity model through its public interface, fed synthetic journals with
+//! known rhythms.
+
+use std::collections::BTreeMap;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::Path;
+use std::sync::{Arc, RwLock};
+
+use tempfile::TempDir;
+use wpa_activity::{
+    ACTIVITY_DIR, Activity, ActivityPrior, BacktestConfig, CountStore, Counts, FLAT, HOUR_OF_DAY,
+    HOUR_OF_WEEK, History, HourlyRates, Predictor, backtest,
+};
+use wpa_contracts::{CANVAS_TILES, TileId};
+use wpa_schedule::ActivityModel;
+
+/// 2024-01-01T00:00Z, a Monday, in hours since the epoch.
+const START_HOUR: u32 = 473_352;
+const HOUR_MS: u64 = 3_600_000;
+const DAY: u32 = 24;
+const WEEK: u32 = 7 * DAY;
+const SATURDAY: u32 = 5;
+const EVENING: std::ops::Range<u32> = 18..22;
+const MORNING: std::ops::Range<u32> = 6..10;
+const BUSY: u32 = 6;
+
+struct Line {
+    seen_ms: u64,
+    json: String,
+}
+
+/// Unix milliseconds at the start of `hour`, counted from `START_HOUR`.
+fn ms(hour: u32) -> u64 {
+    u64::from(START_HOUR + hour) * HOUR_MS
+}
+
+/// Unix seconds in the middle of `hour`, counted from `START_HOUR`.
+fn mid_hour(hour: u32) -> u64 {
+    ms(hour) / 1_000 + 1_800
+}
+
+fn sighting(tile: TileId, seen_ms: u64) -> Line {
+    let json = format!(r#"{{"tile":{},"seen_ms":{seen_ms},"hash":"00","etag":"e"}}"#, tile.index());
+    Line { seen_ms, json }
+}
+
+fn change(tile: TileId, modified_ms: u64, seen_ms: u64) -> Line {
+    let json = format!(
+        r#"{{"tile":{},"seen_ms":{seen_ms},"modified_ms":{modified_ms},"hash":"00","etag":"e"}}"#,
+        tile.index()
+    );
+    Line { seen_ms, json }
+}
+
+/// Every tile is seen at the start, then changes `pattern(tile index, hour)` times in each of
+/// `hours` hours, spread through the hour and seen a second later. Ends with a sighting in
+/// the next hour, so the last hour of changes is finished.
+fn journal(tiles: &[TileId], hours: u32, pattern: impl Fn(usize, u32) -> u32) -> Vec<Line> {
+    let mut lines: Vec<_> =
+        tiles.iter().enumerate().map(|(i, &tile)| sighting(tile, ms(0) + i as u64)).collect();
+    for hour in 0..hours {
+        for (i, &tile) in tiles.iter().enumerate() {
+            let n = u64::from(pattern(i, hour));
+            for k in 1..=n {
+                let at = ms(hour) + k * HOUR_MS / (n + 1);
+                lines.push(change(tile, at, at + 1_000));
+            }
+        }
+    }
+    lines.push(sighting(TileId::new(0, 0), ms(hours)));
+    lines.sort_by_key(|line| line.seen_ms);
+    lines
+}
+
+fn append(store: &Path, lines: &[Line]) {
+    let mut file = OpenOptions::new().create(true).append(true).open(store.join("revisions.jsonl")).unwrap();
+    for line in lines {
+        writeln!(file, "{}", line.json).unwrap();
+    }
+}
+
+/// Record a run's checkpoint: watched from `from` to `to`, in hours from the start.
+fn watch(store: &Path, from: u32, to: u32) {
+    let mut file = OpenOptions::new().create(true).append(true).open(store.join("watched.jsonl")).unwrap();
+    writeln!(file, r#"{{"from_ms":{},"to_ms":{}}}"#, ms(from), ms(to)).unwrap();
+}
+
+/// A store watched throughout `hours` hours of `journal(tiles, hours, pattern)`.
+fn store(tiles: &[TileId], hours: u32, pattern: impl Fn(usize, u32) -> u32) -> TempDir {
+    let store = TempDir::new().unwrap();
+    append(store.path(), &journal(tiles, hours, pattern));
+    watch(store.path(), 0, hours);
+    store
+}
+
+fn activity_files(store: &Path) -> [Vec<u8>; 2] {
+    ["hours.bin", "watched.bin"].map(|name| fs::read(store.join(ACTIVITY_DIR).join(name)).unwrap())
+}
+
+/// Changes per `(hour, tile index)`, summing repeated records.
+fn changes(counts: &Counts) -> BTreeMap<(u32, u32), u32> {
+    let mut changes = BTreeMap::new();
+    for count in counts.records.iter().filter(|count| count.changes > 0) {
+        *changes.entry((count.hour, count.tile.index())).or_default() += count.changes;
+    }
+    changes
+}
+
+fn tiles(n: u16) -> Vec<TileId> {
+    (0..n).map(|i| TileId::new(1_000 + i, 700)).collect()
+}
+
+fn evening(hour: u32) -> bool {
+    EVENING.contains(&(hour % DAY))
+}
+
+fn ranking(counts: &Counts, predictors: &[&dyn Predictor], tiles: usize) -> Vec<String> {
+    let config = BacktestConfig::for_history(&counts.watched, tiles as f64 / 3_600.0);
+    let result = backtest(counts, predictors, &config);
+    result.ranking().into_iter().map(|p| predictors[p].name().to_owned()).collect()
+}
+
+struct Constant(f64);
+
+impl ActivityModel for Constant {
+    fn expected_rate(&self, _: TileId, _: u64) -> f64 {
+        self.0
+    }
+}
+
+#[test]
+fn counts_append_across_a_restart_and_rebuild_byte_identically() {
+    let tiles = [TileId::new(10, 10), TileId::new(11, 10), TileId::new(500, 900)];
+    let pattern = |i: usize, hour: u32| (hour + i as u32) % 3;
+    let mut lines = journal(&tiles, 20, pattern);
+    // Seen in hour 12, changed in hour 3: it counts in hour 3.
+    lines.push(change(tiles[0], ms(3) + 60_000, ms(12) + 1_800_000));
+    lines.sort_by_key(|line| line.seen_ms);
+    // Restart mid-hour, so one hour's lines arrive in two syncs.
+    let restart = ms(10) + HOUR_MS / 2;
+    let (early, late) = lines.split_at(lines.partition_point(|line| line.seen_ms < restart));
+
+    let store = TempDir::new().unwrap();
+    append(store.path(), early);
+    watch(store.path(), 0, 10);
+    CountStore::open(store.path()).unwrap().sync().unwrap();
+    append(store.path(), late);
+    watch(store.path(), 0, 21);
+    let mut restarted = CountStore::open(store.path()).unwrap();
+    restarted.sync().unwrap();
+
+    let mut expected = BTreeMap::new();
+    for hour in 0..20 {
+        for (i, tile) in tiles.iter().enumerate() {
+            if pattern(i, hour) > 0 {
+                expected.insert((START_HOUR + hour, tile.index()), pattern(i, hour));
+            }
+        }
+    }
+    *expected.entry((START_HOUR + 3, tiles[0].index())).or_default() += 1;
+    let counts = restarted.load().unwrap();
+    assert_eq!(changes(&counts), expected);
+    assert_eq!(counts.watched.secs(START_HOUR + 20), 3_600);
+    assert_eq!(counts.watched.secs(START_HOUR + 21), 0);
+
+    let appended = activity_files(store.path());
+    fs::remove_dir_all(store.path().join(ACTIVITY_DIR)).unwrap();
+    CountStore::open(store.path()).unwrap().sync().unwrap();
+    assert_eq!(activity_files(store.path()), appended);
+}
+
+#[test]
+fn a_torn_append_is_trimmed_and_counted_again() {
+    let store = store(&tiles(3), 6, |i, hour| (hour + i as u32) % 2);
+    CountStore::open(store.path()).unwrap().sync().unwrap();
+    let synced = activity_files(store.path());
+
+    // A crash mid-append leaves the last block without its whole trailer.
+    let hours = OpenOptions::new().write(true).open(store.path().join(ACTIVITY_DIR).join("hours.bin")).unwrap();
+    hours.set_len(synced[0].len() as u64 - 5).unwrap();
+    CountStore::open(store.path()).unwrap().sync().unwrap();
+
+    assert_eq!(activity_files(store.path()), synced);
+}
+
+#[test]
+fn hour_of_day_learns_a_daily_rhythm_and_hour_of_week_waits_for_a_week() {
+    let [busy, steady] = [TileId::new(1_000, 700), TileId::new(1_001, 700)];
+    let store = store(&[busy, steady], 3 * DAY, |i, hour| match i {
+        0 if evening(hour) => BUSY,
+        0 => 0,
+        _ => 1,
+    });
+    let counts = Counts::read_journal(store.path()).unwrap();
+    let history = History::fit(&counts, START_HOUR + 3 * DAY);
+
+    let at_evening = history.estimates(busy, START_HOUR + 3 * DAY + 19);
+    let at_morning = history.estimates(busy, START_HOUR + 3 * DAY + 7);
+    assert!(at_evening.hour_of_day > 10.0 * at_morning.hour_of_day);
+    assert_eq!(at_evening.hour_of_week, at_evening.hour_of_day);
+}
+
+#[test]
+fn the_backtest_ranks_hour_of_day_first_for_a_daily_rhythm() {
+    let tiles = tiles(5);
+    let store = store(&tiles, 4 * DAY, |i, hour| match i {
+        0 | 1 if evening(hour) => BUSY,
+        2 | 3 if MORNING.contains(&(hour % DAY)) => BUSY,
+        4 => 1,
+        _ => 0,
+    });
+    let counts = Counts::read_journal(store.path()).unwrap();
+
+    let ranking = ranking(&counts, &[&FLAT, &HOUR_OF_DAY], tiles.len());
+    assert_eq!(ranking, ["hour-of-day", "flat"]);
+}
+
+#[test]
+fn hour_of_week_overtakes_hour_of_day_once_a_week_is_watched() {
+    let tiles = tiles(4);
+    let store = store(&tiles, 3 * WEEK, |i, hour| match i {
+        0 | 1 if hour / DAY % 7 >= SATURDAY && evening(hour) => BUSY,
+        2 | 3 => 1,
+        _ => 0,
+    });
+    let counts = Counts::read_journal(store.path()).unwrap();
+
+    let ranking = ranking(&counts, &[&FLAT, &HOUR_OF_DAY, &HOUR_OF_WEEK], tiles.len());
+    assert_eq!(ranking, ["hour-of-week", "hour-of-day", "flat"]);
+}
+
+/// A busy evening tile and a steady one, watched for 8 days.
+fn evening_store() -> (TempDir, TileId) {
+    let tiles = tiles(2);
+    let store = store(&tiles, 8 * DAY, |i, hour| match i {
+        0 if evening(hour) => BUSY,
+        0 => 0,
+        _ => 1,
+    });
+    (store, tiles[0])
+}
+
+#[test]
+fn the_hourly_reload_follows_a_daily_rhythm() {
+    let (store, busy) = evening_store();
+    let mut activity = Activity::open(store.path(), 1.0).unwrap();
+    let rates = Arc::new(RwLock::new(HourlyRates::empty()));
+    let prior = ActivityPrior { rates: rates.clone(), fallback: Constant(1.0) };
+
+    let (loaded, refit) = activity.hourly(mid_hour(8 * DAY + 19)).unwrap();
+    assert!(refit.is_some(), "the first call fits a forecast");
+    *rates.write().unwrap() = loaded;
+    let at_evening = prior.expected_rate(busy, mid_hour(8 * DAY + 19));
+
+    let (loaded, refit) = activity.hourly(mid_hour(9 * DAY + 7)).unwrap();
+    assert!(refit.is_none(), "within the day the reload reads the same forecast");
+    *rates.write().unwrap() = loaded;
+    let at_morning = prior.expected_rate(busy, mid_hour(9 * DAY + 7));
+
+    assert!(at_evening > 10.0 * at_morning, "{at_evening} vs {at_morning}");
+    let unseen = TileId::new(2_000, 2_000);
+    assert_eq!(prior.expected_rate(unseen, mid_hour(9 * DAY + 7)), 1.0);
+}
+
+#[test]
+fn the_runtime_holds_one_rate_per_tile() {
+    let (store, _) = evening_store();
+    let (rates, _) = Activity::open(store.path(), 1.0).unwrap().hourly(mid_hour(8 * DAY)).unwrap();
+
+    let canvas = usize::from(CANVAS_TILES).pow(2);
+    assert_eq!(rates.heap_bytes(), canvas * size_of::<f32>());
+}
