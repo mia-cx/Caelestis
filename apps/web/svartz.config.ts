@@ -21,7 +21,7 @@ export default defineConfig({
         url: 'https://caelest.is',
       },
       // The site's sitemap-pages.xml route lists notes beside its own pages. Notes need no feed, and
-      // share the site's card (src/lib/social.png) rather than generated ones.
+      // share the site's card (/social.png) rather than generated ones.
       discovery: {
         feed: { enabled: false },
         sitemap: { enabled: false },

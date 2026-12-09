@@ -1,7 +1,8 @@
 <script lang="ts">
   import { SITE_NAME, SITE_URL } from '#lib/site.js'
-  // Imported, so the card's URL changes with it and link previews never keep an old one.
-  import card from './social.png'
+  // Imported, so the shared URL changes with the card and link previews never keep an old one.
+  // static/ still serves it at /social.png for previews that kept that URL.
+  import card from '../../static/social.png'
 
   /** One page's search and share metadata. `path` is the page's own canonical path. */
   let { title, description, path }: { title: string; description: string; path: string } = $props()

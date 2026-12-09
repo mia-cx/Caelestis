@@ -18,7 +18,7 @@ The first paragraph answers the page's question.
 - `title` is the page's heading and its `<title>`, followed by " · Caelestis". Don't repeat it as a `#` heading in the body.
 - `description` is the meta description and share text. The build fails without one.
 - `draft: true` keeps a page out of the build.
-- Start sections at `##`. Every page shares the site's share card, `src/lib/social.png`.
+- Start sections at `##`. Every page shares the site's share card, `/social.png`.
 
 Run `pnpm turbo dev --filter=@caelestis/web` from the repository root and open the page to check it.
 
