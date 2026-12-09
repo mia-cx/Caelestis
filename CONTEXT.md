@@ -58,7 +58,7 @@ A screen or panel that has its own docks: the map, Wplace's profile panel, or an
 _Avoid_: Surface (a template's world map or alliance canvas), space (v2 Spaces), canvas
 
 **Default layout**:
-Wplace's own interface left exactly as Wplace draws it, with Caelestis's controls and widgets added.
+The layout every painter starts with, and the one Reset returns to.
 _Avoid_: Stock layout
 
 **Edit layout**:

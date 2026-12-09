@@ -9,32 +9,19 @@ const load = (stages: unknown) => {
 }
 
 describe('a layout saved before the target and overflow marker toggles', () => {
-  it('shows them on the rail after mismatch markers when the rail kept its order', () => {
-    const loaded = load({ map: { hidden: ['w-welcome'] } })
-    expect(loaded.panel.docks.rail).toEqual([
-      [
-        'c-colour',
-        'c-markers',
-        'c-target',
-        'c-overflow',
-        'c-painters',
-        'c-claims',
-        'c-tile-borders',
-      ],
-    ])
-    // Widgets added since start hidden beside what the painter hid.
-    expect(loaded.map.hidden).toEqual(['c-level', 'w-welcome'])
-  })
-
-  it('adds them at the end of a rail the painter rearranged, and keeps the rest where it was', () => {
+  it('shows them where the default layout puts them, and keeps the rail the painter arranged', () => {
     const loaded = load({
-      map: { docks: { tr: [['w-profile', 'c-colour', 'w-store']] } },
-      panel: { docks: { rail: [['c-claims', 'c-painters', 'c-markers']] } },
+      panel: { docks: { rail: [['c-colour', 'c-markers', 'c-painters', 'c-claims']] } },
     })
     expect(loaded.panel.docks.rail).toEqual([
-      ['c-claims', 'c-painters', 'c-markers', 'c-target', 'c-overflow', 'c-tile-borders'],
+      ['c-colour', 'c-markers', 'c-painters', 'c-claims', 'c-tile-borders'],
     ])
-    expect(loaded.map.docks.tr?.[0]?.slice(0, 3)).toEqual(['w-profile', 'c-colour', 'w-store'])
+    expect(loaded.map.docks.l).toEqual([['c-target', 'c-overflow']])
+  })
+
+  it('keeps what the painter hid beside what the default layout hides', () => {
+    const loaded = load({ map: { hidden: ['w-welcome'] } })
+    expect(loaded.map.hidden).toEqual(['w-overlays', 'c-level', 'w-welcome'])
   })
 })
 

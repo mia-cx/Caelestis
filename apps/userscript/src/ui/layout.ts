@@ -60,6 +60,7 @@ import {
   LAYOUT_ITEMS,
   type LayoutItem,
   layoutItem,
+  OWNER_PLACEMENT,
   type StageName,
 } from './layout-items.js'
 import { LEVEL_CALCULATOR_ID } from './level-calculator.js'
@@ -329,7 +330,7 @@ const stage = (): Stage => ({
   edge: EDGE,
   gap: wplaceUiGap(),
   measure: dims,
-  owners: { defaults: DEFAULT_LAYOUT.map, drawn },
+  owners: { defaults: OWNER_PLACEMENT, drawn },
 })
 
 const containingBlockOrigin = (el: HTMLElement): { x: number; y: number } => {
@@ -875,10 +876,10 @@ const render = (): void => {
     LAYOUT_ITEMS.filter((item) => shownByOwner(element(item))).map((item) => item.id),
   )
   measure()
-  // Items back at their default spot drop their rule first, so their owner's placement can be
+  // Items back at their owner's spot drop their rule first, so their owner's placement can be
   // read. Not mid-drag: the dragged item leaving its row moves the owner's placement under it.
   if (drag === null) {
-    const back = untouchedItems(shown.map, DEFAULT_LAYOUT.map, (id) => onPage.has(id))
+    const back = untouchedItems(shown.map, OWNER_PLACEMENT, (id) => onPage.has(id))
     if ([...back].some((id) => ruled.has(id)))
       writeRules(written.layout, written.rects, new Set([...written.untouched, ...back]))
   }

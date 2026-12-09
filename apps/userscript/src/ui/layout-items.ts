@@ -184,7 +184,7 @@ const sizesOf = (ids: readonly string[]): StageLayout['sizes'] =>
     }),
   )
 
-const MAP_DOCKS = {
+const OWNER_DOCKS = {
   tl: [['w-info', 'w-zoom-in', 'w-zoom-out']],
   tr: [
     [
@@ -203,24 +203,51 @@ const MAP_DOCKS = {
   b: [['w-paint', 'w-welcome'], ['c-countdown']],
 }
 
-const RAIL = [
-  ['c-colour', 'c-markers', 'c-target', 'c-overflow', 'c-painters', 'c-claims', 'c-tile-borders'],
-]
+/**
+ * The map as Wplace draws it, with the Caelestis button under its rail and the countdown above
+ * Paint, where Caelestis draws them. An item at its spot here keeps its owner's placement and
+ * needs no rule of ours.
+ */
+export const OWNER_PLACEMENT: StageLayout = {
+  docks: { ...emptyDocks(), ...OWNER_DOCKS },
+  floating: {},
+  hidden: [],
+  sizes: sizesOf(Object.values(OWNER_DOCKS).flat(2)),
+}
 
-/** Caelestis widgets that start hidden, until a painter shows them. */
-const MAP_HIDDEN = ['c-level']
+const MAP_DOCKS = {
+  tl: [['w-info', 'w-zoom-in', 'w-zoom-out']],
+  tr: [['w-profile', 'w-login', 'w-store', 'w-leaderboard', 'w-search', 'w-alliance']],
+  r: [['c-claims', 'c-painters']],
+  l: [['c-colour', 'c-markers', 'c-target', 'c-overflow']],
+  bl: [['w-settings']],
+  br: [['c-menu', 'w-favourites']],
+  b: [['w-paint', 'w-welcome'], ['c-countdown']],
+}
+
+const RAIL = [['c-tile-borders']]
 
 /**
- * Wplace as Wplace draws it, with the Caelestis button under its rail and the countdown above
- * Paint, where Caelestis already puts them, the panel's toggles on its rail, and nothing added to
- * the profile menu. Items at these spots keep their owner's placement.
+ * The layout every painter starts with: Wplace's controls along the right edge, the Caelestis
+ * button by Favourites, the marker toggles down the left edge and the painter and claim toggles
+ * down the right, Tile borders on the panel's rail, and Overlays and the level calculator hidden.
  */
 export const DEFAULT_LAYOUT: Layout<StageName> = {
   map: {
     docks: { ...emptyDocks(), ...MAP_DOCKS },
     floating: {},
-    hidden: MAP_HIDDEN,
-    sizes: sizesOf(Object.values(MAP_DOCKS).flat(2)),
+    hidden: ['w-overlays', 'c-level'],
+    sizes: {
+      ...sizesOf(Object.values(MAP_DOCKS).flat(2)),
+      'c-menu': 'l',
+      'w-favourites': 'm',
+      'c-colour': 'm',
+      'c-markers': 'm',
+      'c-target': 'm',
+      'c-overflow': 'm',
+      'c-painters': 'm',
+      'c-claims': 'm',
+    },
   },
   panel: {
     docks: { ...emptyDocks(), rail: RAIL },

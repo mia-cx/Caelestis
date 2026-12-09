@@ -62,8 +62,8 @@ export interface Stage {
   /** An item's size on screen at its size in `layout`; null when it isn't on the page right now. */
   readonly measure: (id: string, layout: StageLayout) => Extent | null
   /**
-   * The default layout and where each item's owner draws it. Items still where the default puts
-   * them keep that placement (see `untouchedItems`); without these, every item is placed here.
+   * Where each item's owner puts it, as a layout and as drawn now. Items still at their owner's
+   * spot keep that placement (see `untouchedItems`); without these, every item is placed here.
    */
   readonly owners?: {
     readonly defaults: StageLayout
