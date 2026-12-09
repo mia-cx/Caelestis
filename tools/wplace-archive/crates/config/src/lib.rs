@@ -51,11 +51,37 @@ impl Region {
     }
 }
 
-/// The maximum number of in-flight fetches.
+/// The maximum number of in-flight fetches, and when to stop.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Runtime {
     pub fetch_concurrency: usize,
+    /// Stop on its own: `"capture"` once every tile has answered, or after a duration such
+    /// as `"24h"`. Without it the archiver runs until Ctrl-C.
+    pub stop_after: Option<StopAfter>,
+}
+
+/// When the archiver stops on its own.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(try_from = "String")]
+pub enum StopAfter {
+    /// One full capture: every tile in the region (or on the canvas) answered once.
+    Capture,
+    /// This long after starting.
+    Elapsed(Duration),
+}
+
+impl TryFrom<String> for StopAfter {
+    type Error = String;
+
+    fn try_from(value: String) -> Result<Self, String> {
+        if value == "capture" {
+            return Ok(Self::Capture);
+        }
+        humantime_serde::re::humantime::parse_duration(&value)
+            .map(Self::Elapsed)
+            .map_err(|error| format!("stop_after is \"capture\" or a duration such as \"24h\" ({error})"))
+    }
 }
 
 /// IPv6 address pool and per-lane request limit.
@@ -121,6 +147,10 @@ pub fn load(path: &Path) -> Result<Config> {
     ensure!(
         config.runtime.fetch_concurrency > 0,
         "runtime.fetch_concurrency must be > 0"
+    );
+    ensure!(
+        config.runtime.stop_after != Some(StopAfter::Elapsed(Duration::ZERO)),
+        "runtime.stop_after must be longer than 0"
     );
     ensure!(
         !config.politeness.min_poll_interval.is_zero(),

@@ -194,6 +194,9 @@ pub struct Pacing {
     pub idle: Duration,
     /// How often [`run`] hands the scheduler to its checkpoint callback.
     pub checkpoint_every: Duration,
+    /// Stop once this many different tiles have answered: one full capture of the working
+    /// set. `None` runs until stopped.
+    pub capture: Option<usize>,
 }
 
 /// Wall-clock seconds for the activity model: `epoch_unix` at `started`, advanced by real time.
@@ -209,20 +212,34 @@ impl Clock {
     }
 }
 
-/// Tiles that have answered at least once in this run: one bit per canvas tile.
-struct Answered(Vec<AtomicU64>);
+/// Tiles that have answered at least once in this run: one bit per canvas tile, and how many.
+struct Answered {
+    bits: Vec<AtomicU64>,
+    count: AtomicUsize,
+}
 
 impl Answered {
     fn new() -> Self {
         let tiles = usize::from(CANVAS_TILES) * usize::from(CANVAS_TILES);
-        Self((0..tiles.div_ceil(64)).map(|_| AtomicU64::new(0)).collect())
+        Self {
+            bits: (0..tiles.div_ceil(64)).map(|_| AtomicU64::new(0)).collect(),
+            count: AtomicUsize::new(0),
+        }
     }
 
     /// Mark `tile` as answered, returning whether it already was.
     fn mark(&self, tile: TileId) -> bool {
         let index = tile.index() as usize;
         let bit = 1 << (index % 64);
-        self.0[index / 64].fetch_or(bit, Ordering::Relaxed) & bit != 0
+        let already = self.bits[index / 64].fetch_or(bit, Ordering::Relaxed) & bit != 0;
+        if !already {
+            self.count.fetch_add(1, Ordering::Relaxed);
+        }
+        already
+    }
+
+    fn count(&self) -> usize {
+        self.count.load(Ordering::Relaxed)
     }
 }
 
@@ -340,7 +357,8 @@ fn tally(metrics: &Metrics, outcome: &Outcome, latency: Duration) {
 /// up, the [`Scheduler`] is asked for that many due tiles, and each outcome is fed back as it
 /// lands so cadence adapts, and counted in `metrics`. With nothing due, the loop checks again
 /// after `pacing.idle`. Every `pacing.checkpoint_every` it passes the scheduler to
-/// `checkpoint`, even while every request is waiting.
+/// `checkpoint`, even while every request is waiting. With `pacing.capture`, it fires `stop`
+/// itself once that many different tiles have answered.
 ///
 /// Once stopped, tiles still waiting for a lane are dropped unsent and stay leased, so a
 /// checkpoint saves them as due; requests already sent finish and are recorded. The final
@@ -408,6 +426,9 @@ where
                 if let Some((outcome, latency)) = visited {
                     tally(metrics, &outcome, latency);
                     scheduler.record(tile, &outcome, Instant::now());
+                }
+                if pacing.capture.is_some_and(|tiles| answered.count() >= tiles) {
+                    stop.stop();
                 }
             }
             () = tokio::time::sleep(idle), if room => {}
@@ -517,6 +538,39 @@ mod tests {
         assert_eq!(store.object_count(), 1);
         let activity = temporal.lock().unwrap().snapshot();
         assert!(activity.is_empty(), "a first sighting isn't a change: {activity:?}");
+    }
+
+    /// A capture run stops by itself once every tile has answered, painted or empty, and
+    /// asks no tile twice when its cadence is longer than the capture.
+    #[tokio::test]
+    async fn a_capture_stops_once_every_tile_has_answered() {
+        let lanes = FixedLanePool::new(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)], RATE);
+        let fetcher =
+            HttpFetcher::new(mock().await, "/files/s0/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap();
+        let temporal = Arc::new(Mutex::new(TemporalModel::new()));
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        let config = SchedulerConfig {
+            min_interval: Duration::from_secs(60),
+            max_interval: Duration::from_secs(3600),
+            refetch_404: Duration::from_secs(3600),
+            explore_fraction: 0.0,
+            frontier_share: 0.25,
+            epoch_unix: EPOCH,
+        };
+        let seeds: Vec<TileId> = (0..3).flat_map(|y| (0..3).map(move |x| TileId::new(x, y))).collect();
+        let mut scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, seeds);
+        let metrics = Metrics::new();
+        let pacing = Pacing { capture: Some(9), ..PACING };
+
+        let stop = Stop::new();
+        let ran = run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &metrics, pacing, EPOCH, &stop, |_| {});
+        tokio::time::timeout(Duration::from_secs(10), ran).await.expect("the capture ends").unwrap();
+
+        assert!(stop.is_stopped());
+        let counters = metrics.snapshot().counters;
+        let count = |name: &str| counters.get(name).copied().unwrap_or(0);
+        assert_eq!((count(PAINTED), count(EMPTY)), (1, 8), "{counters:?}");
     }
 
     /// A change counts as activity only between two answers in the same run: not on a tile's
@@ -758,6 +812,7 @@ mod tests {
         concurrency: 4,
         idle: Duration::from_millis(5),
         checkpoint_every: Duration::from_secs(3600),
+        capture: None,
     };
 
     /// A stop signal that fires after `delay`.

@@ -172,6 +172,21 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         self.tiles.get(&tile).map(|state| state.next_due)
     }
 
+    /// How many tiles are in the working set.
+    pub fn working_set(&self) -> usize {
+        self.tiles.len()
+    }
+
+    /// Makes every tile due now, keeping what was learned about each: the start of a full
+    /// capture after a restore, which would otherwise wait out every saved cadence.
+    pub fn all_due(&mut self, now: Instant) {
+        let mut tiles = std::mem::take(&mut self.tiles);
+        for state in tiles.values_mut() {
+            state.next_due = now;
+        }
+        self.replace_tiles(tiles);
+    }
+
     /// Snapshots every tile's learned cadence and due time. A tile leased by
     /// [`next_due`](Scheduler::next_due) but not yet recorded is saved as leased and due at
     /// `now`, since its lease ends with the process.
@@ -962,6 +977,30 @@ mod tests {
         assert_eq!(new.next_due(created, 10), [leased]);
         let (before, after) = (&old.tiles[&active], &new.tiles[&active]);
         assert_eq!(new.rate(active, after, 0), old.rate(active, before, 0));
+    }
+
+    /// A full capture after a restore asks for every tile at once, not as each saved cadence
+    /// comes round, and keeps what was learned about each.
+    #[test]
+    fn all_due_makes_a_restored_working_set_due_now() {
+        let tiles = [TileId::new(0, 0), TileId::new(1, 0), TileId::new(2, 0)];
+        let mut old = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), tiles);
+        let t0 = old.created;
+        old.record(tiles[0], &Outcome::Unchanged, t0);
+        old.record(tiles[1], &painted(), t0);
+        old.record(tiles[2], &Outcome::Empty, t0);
+        let mut new =
+            AdaptiveScheduler::restore(Constant(HOURLY), config(0.0), through_bincode(old.export(t0)), []);
+        let now = new.created;
+        assert!(new.next_due(now, 10).is_empty(), "every tile waits out its cadence");
+
+        new.all_due(now);
+        let mut due = new.next_due(now, 10);
+        due.sort_by_key(|tile| tile.index());
+        assert_eq!(due, tiles);
+        assert_eq!(new.working_set(), 3);
+        let (before, after) = (&old.tiles[&tiles[1]], &new.tiles[&tiles[1]]);
+        assert_eq!(new.rate(tiles[1], after, 0), old.rate(tiles[1], before, 0));
     }
 
     #[test]

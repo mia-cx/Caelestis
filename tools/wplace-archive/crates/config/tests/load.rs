@@ -1,7 +1,7 @@
 use std::{io::Write, path::Path, time::Duration};
 
 use tempfile::NamedTempFile;
-use wpa_config::{Config, Spread, load};
+use wpa_config::{Config, Spread, StopAfter, load};
 
 const TOML: &str = r#"
 [source]
@@ -78,6 +78,28 @@ fn a_region_selects_an_inclusive_rectangle() {
         );
         let error = load_toml(&toml).unwrap_err();
         assert!(format!("{error:#}").contains("source.region"), "{bad}: {error:#}");
+    }
+}
+
+/// The archiver runs until Ctrl-C unless told to stop after one capture or a duration.
+#[test]
+fn stop_after_is_a_capture_or_a_duration() {
+    let stop_after = |value: &str| {
+        let toml = TOML.replace(
+            "fetch_concurrency = 512",
+            &format!("fetch_concurrency = 512\nstop_after = {value}"),
+        );
+        load_toml(&toml).map(|config| config.runtime.stop_after)
+    };
+    assert_eq!(load_toml(TOML).unwrap().runtime.stop_after, None);
+    assert_eq!(stop_after("\"capture\"").unwrap(), Some(StopAfter::Capture));
+    assert_eq!(
+        stop_after("\"1day 2h\"").unwrap(),
+        Some(StopAfter::Elapsed(Duration::from_secs(26 * 3600)))
+    );
+    for bad in ["\"captures\"", "\"0s\"", "24"] {
+        let error = stop_after(bad).unwrap_err();
+        assert!(format!("{error:#}").contains("stop_after"), "{bad}: {error:#}");
     }
 }
 

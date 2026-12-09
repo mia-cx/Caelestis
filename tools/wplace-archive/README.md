@@ -40,7 +40,10 @@ cargo run --release -p wpa-bench -- --base-url http://127.0.0.1:8787
 Without `[egress]`, requests go out as one lane paced by `global_max_rate`: from the loopback
 address in `source.base_url`, or for a real server from whichever address the system routes
 from. `source.region = { x = [first, last], y = [first, last] }` limits the archive to a
-rectangle of tiles, for example a small busy area for a first live run.
+rectangle of tiles, for example a small busy area for a first live run. The archiver runs
+until Ctrl-C unless `runtime.stop_after` says otherwise: `"capture"` asks every tile once
+(even right after a restart) and stops when all have answered; a duration such as `"24h"`
+stops after that long. Either way it saves what it learned before exiting.
 
 To run the real IPv6 lanes against the mock, `scripts/lanes-sandbox.sh` gives a command a
 private network namespace with a /56 on loopback (no root, the host is untouched). Inside it,

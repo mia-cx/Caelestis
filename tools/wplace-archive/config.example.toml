@@ -10,6 +10,9 @@ path_tmpl = "/files/s0/tiles/{x}/{y}.png"
 
 [runtime]
 fetch_concurrency = 512   # max in-flight requests
+# Stop on its own: "capture" once every tile has answered, or a duration such as "24h".
+# Runs until Ctrl-C when absent.
+# stop_after = "capture"
 
 # Local IPv6 egress lanes. Without this section, requests go out as one lane paced by
 # global_max_rate: from a loopback base_url's own address, or from whichever address the

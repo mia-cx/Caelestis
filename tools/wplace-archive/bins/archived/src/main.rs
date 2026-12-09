@@ -2,8 +2,8 @@
 //!
 //! Loads a TOML config, builds the lane pool, HTTP fetcher, blob store and adaptive scheduler,
 //! resumes learned state from `storage.path` if saved before, then runs the archive loop until
-//! Ctrl-C, printing throughput every 10 seconds and saving learned state every 5 minutes and on
-//! exit. With `[egress]`, requests go out over its paced IPv6 lanes. Without it they go out as
+//! Ctrl-C, or until `runtime.stop_after` (one full capture, or a duration), printing throughput
+//! every 10 seconds and saving learned state every 5 minutes and on exit. With `[egress]`, requests go out over its paced IPv6 lanes. Without it they go out as
 //! one lane paced by `global_max_rate`: from a loopback `source.base_url`'s own address, or for
 //! any other server, from whichever address the system routes from. `source.region` limits the
 //! archive to a rectangle of tiles.
@@ -22,7 +22,7 @@ use wpa_archive::{
     EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, TemporalPrior,
     UNCHANGED, append_watched_span, run,
 };
-use wpa_config::{Config, Egress, Spread};
+use wpa_config::{Config, Egress, Spread, StopAfter};
 use wpa_contracts::{LanePool, TileId};
 use wpa_fetch::HttpFetcher;
 use wpa_lanes::{AddressPool, RoundRobinLanePool};
@@ -186,6 +186,11 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
             (temporal, AdaptiveScheduler::new(prior, scheduler_config, seeds))
         }
     };
+    // A capture asks every tile now, even after a restore, and ends once each has answered.
+    let capture = (config.runtime.stop_after == Some(StopAfter::Capture)).then(|| {
+        scheduler.all_due(Instant::now());
+        scheduler.working_set()
+    });
     let snapshot = |scheduler: &AdaptiveScheduler<TemporalPrior>| Learned {
         scheduler: scheduler.export(Instant::now()),
         temporal: temporal.lock().expect("temporal model poisoned").clone(),
@@ -205,9 +210,23 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         }
     });
 
+    if let Some(StopAfter::Elapsed(after)) = config.runtime.stop_after {
+        let timer_stop = stop.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(after).await;
+            eprintln!("stopping: stop_after has passed; finishing requests in flight");
+            timer_stop.stop();
+        });
+    }
+
     let sample = lanes.acquire().await;
+    let until = match (config.runtime.stop_after, capture) {
+        (_, Some(tiles)) => format!("until all {tiles} tiles have answered"),
+        (Some(StopAfter::Elapsed(after)), _) => format!("for {after:?}"),
+        _ => "until Ctrl-C".to_owned(),
+    };
     println!(
-        "wplace-archive: polling {} from {} and other lanes — Ctrl-C to stop",
+        "wplace-archive: polling {} from {} and other lanes {until}",
         config.source.base_url, sample.source,
     );
     let metrics = Metrics::new();
@@ -233,6 +252,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         concurrency: config.runtime.fetch_concurrency,
         idle: IDLE,
         checkpoint_every: CHECKPOINT_EVERY,
+        capture,
     };
     // Snapshot on the loop; sync and write off it, skipping a checkpoint while the last one is
     // still writing. The revisions go to disk first, so a checkpoint never saves a cadence
