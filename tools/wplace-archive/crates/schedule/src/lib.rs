@@ -93,8 +93,10 @@ struct TileState {
     /// tile first answers. Unlike an `Instant`, it stays meaningful across a reboot.
     last_polled: Option<u64>,
     next_due: Instant,
-    /// The cadence last set for this tile; errors back off from it.
+    /// The cadence last set for this tile.
     interval: Duration,
+    /// Wait before retrying after the last of consecutive errors; zero once the tile answers.
+    retry: Duration,
     /// Wall-clock Unix milliseconds of the tile's last known change: the server's
     /// `Last-Modified`, or when a poll first saw the change or first saw the tile.
     last_change: Option<u64>,
@@ -330,6 +332,7 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
                     last_polled: saved.last_polled_ms,
                     next_due: created,
                     interval: Duration::from_millis(saved.interval_ms),
+                    retry: Duration::ZERO,
                     last_change: saved.last_change_ms,
                     own_rate: saved.own_rate,
                     allotted: 0.0,
@@ -504,6 +507,7 @@ impl TileState {
             last_polled: None,
             next_due: now,
             interval,
+            retry: Duration::ZERO,
             last_change: None,
             own_rate: 0.0,
             allotted: 0.0,
@@ -640,10 +644,12 @@ impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
             Outcome::Unchanged => (Seen::Unchanged, None),
             Outcome::Painted { modified_ms, .. } => (Seen::Painted, *modified_ms),
             Outcome::Err(_) => {
-                // Learn nothing; back off so a failing tile is not hammered.
-                state.interval =
-                    (state.interval * 2).clamp(config.min_interval, config.max_interval);
-                state.next_due = at + state.interval;
+                // Learn nothing, and retry soon: from min_interval, doubling while it keeps
+                // failing, but never later than its own cadence would ask it again.
+                state.retry = (state.retry * 2)
+                    .max(config.min_interval)
+                    .min(state.interval.max(config.min_interval));
+                state.next_due = at + state.retry;
                 self.put(tile, state);
                 return;
             }
@@ -656,6 +662,7 @@ impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
             }
         };
         state.observe(seen, self.unix_ms(at), modified_ms, config.min_interval);
+        state.retry = Duration::ZERO;
         state.interval = self.interval(tile, &state, self.unix(at));
         state.next_due = at + state.interval;
         self.put(tile, state);
@@ -958,17 +965,31 @@ mod tests {
         assert_eq!(picks.len(), 200);
     }
 
+    /// A failed request is retried after `min_interval`, doubling while the tile keeps failing,
+    /// never later than its own cadence. A tile with a long learned cadence still answers soon,
+    /// so a capture can finish.
     #[test]
-    fn errors_back_off_from_the_current_cadence() {
+    fn errors_retry_soon_and_back_off_up_to_the_cadence() {
         let tile = TileId::new(1, 1);
         let mut scheduler = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), [tile]);
         let at = Instant::now();
-        scheduler.record(tile, &Outcome::Err("timeout".into()), at);
-        assert_eq!(scheduler.due_at(tile), Some(at + MIN * 2));
+        let error = Outcome::Err("timeout".into());
+        scheduler.record(tile, &Outcome::Empty, at);
+        assert_eq!(scheduler.due_at(tile), Some(at + REFETCH_404));
+
+        for retry in [MIN, MIN * 2, MIN * 4] {
+            scheduler.record(tile, &error, at);
+            assert_eq!(scheduler.due_at(tile), Some(at + retry));
+        }
+        for _ in 0..10 {
+            scheduler.record(tile, &error, at);
+        }
+        assert_eq!(scheduler.due_at(tile), Some(at + REFETCH_404), "capped at the cadence");
 
         scheduler.record(tile, &Outcome::Empty, at);
-        scheduler.record(tile, &Outcome::Err("timeout".into()), at);
-        assert_eq!(scheduler.due_at(tile), Some(at + REFETCH_404 * 2));
+        assert_eq!(scheduler.due_at(tile), Some(at + REFETCH_404), "an answer keeps the cadence");
+        scheduler.record(tile, &error, at);
+        assert_eq!(scheduler.due_at(tile), Some(at + MIN), "and starts the next retry over");
     }
 
     /// A 429 limits the lane, not the tile: the tile stays due and its cadence is untouched.
@@ -987,7 +1008,7 @@ mod tests {
 
         scheduler.record(tile, &throttled, at);
         scheduler.record(tile, &Outcome::Err("timeout".into()), at);
-        assert_eq!(scheduler.due_at(tile), Some(at + MIN * 2), "backs off from the seed cadence");
+        assert_eq!(scheduler.due_at(tile), Some(at + MIN), "an error still waits to retry");
     }
 
     fn through_bincode(state: SchedulerState) -> SchedulerState {
