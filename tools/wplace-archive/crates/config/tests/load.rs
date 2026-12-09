@@ -103,6 +103,40 @@ fn stop_after_is_a_capture_or_a_duration() {
     }
 }
 
+/// Publishing is off without `[publish]`; with it, `every` runs from an hour to a day.
+#[test]
+fn publish_runs_every_hour_to_day_to_an_http_bucket() {
+    const PUBLISH: &str = r#"
+[publish]
+every = "6h"
+dir = "/var/lib/timelapse"
+bucket = "timelapse"
+endpoint = "https://account.r2.cloudflarestorage.com"
+"#;
+    assert!(load_toml(TOML).unwrap().publish.is_none());
+    let publish = load_toml(&format!("{TOML}{PUBLISH}")).unwrap().publish.unwrap();
+    assert_eq!(publish.every, Duration::from_secs(6 * 3600));
+    assert_eq!(publish.dir, Path::new("/var/lib/timelapse"));
+    assert_eq!(publish.bucket, "timelapse");
+    assert_eq!(publish.endpoint, "https://account.r2.cloudflarestorage.com");
+    for every in ["1h", "24h"] {
+        let toml = format!("{TOML}{}", PUBLISH.replace("6h", every));
+        assert!(load_toml(&toml).is_ok(), "{every}");
+    }
+
+    for (valid, invalid, expected) in [
+        ("\"6h\"", "\"59m\"", "publish.every"),
+        ("\"6h\"", "\"1day 1s\"", "publish.every"),
+        ("\"6h\"", "\"soon\"", "every"),
+        ("bucket = \"timelapse\"", "bucket = \"\"", "publish.bucket"),
+        ("https://account", "ftp://account", "publish.endpoint"),
+        ("bucket = \"timelapse\"", "bucket = \"timelapse\"\naccess_key = \"x\"", "access_key"),
+    ] {
+        let error = load_toml(&format!("{TOML}{}", PUBLISH.replace(valid, invalid))).unwrap_err();
+        assert!(format!("{error:#}").contains(expected), "{invalid}: {error:#}");
+    }
+}
+
 #[test]
 fn loads_without_egress_and_accepts_a_flat_spread() {
     let (head, rest) = TOML.split_once("[egress]").unwrap();

@@ -33,3 +33,11 @@ refetch_404_every = "6h"         # re-probe empty tiles to catch new paint (fron
 
 [storage]
 path = "./archive"               # tiles, revision journal and learned state
+
+# Encode the timelapse and upload what changed, on a schedule. Off when absent. The bucket's
+# credentials come from R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY in the environment.
+# [publish]
+# every    = "6h"                  # from "1h" to "24h"
+# dir      = "./timelapse"         # local timelapse it encodes into and uploads from
+# bucket   = "wplace-timelapse"
+# endpoint = "https://<account id>.r2.cloudflarestorage.com"

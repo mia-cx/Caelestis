@@ -23,6 +23,8 @@ pub struct Config {
     pub politeness: Politeness,
     pub baseline: Baseline,
     pub storage: Storage,
+    /// Encode and upload the timelapse on a schedule. Without it, nothing is published.
+    pub publish: Option<Publish>,
 }
 
 /// Tile server URL, the path template for its tile coordinates, and which tiles to archive.
@@ -129,6 +131,25 @@ pub struct Storage {
     pub path: PathBuf,
 }
 
+/// Where and how often the timelapse is published: encoded into `dir`, then uploaded to an
+/// S3-compatible bucket such as R2. The bucket's credentials come from the environment.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Publish {
+    /// Time between publishes, from 1 hour to 24 hours.
+    #[serde(with = "humantime_serde")]
+    pub every: Duration,
+    /// The local timelapse directory each publish encodes into and uploads from.
+    pub dir: PathBuf,
+    pub bucket: String,
+    /// The S3 API endpoint, e.g. `https://<account id>.r2.cloudflarestorage.com`.
+    pub endpoint: String,
+}
+
+/// The range `publish.every` must fall in.
+const PUBLISH_EVERY: std::ops::RangeInclusive<Duration> =
+    Duration::from_secs(60 * 60)..=Duration::from_secs(24 * 60 * 60);
+
 /// Read a TOML file and reject invalid limits or incomplete tile templates.
 pub fn load(path: &Path) -> Result<Config> {
     let contents = fs::read_to_string(path)
@@ -171,6 +192,17 @@ pub fn load(path: &Path) -> Result<Config> {
                 "source.region bounds must be [first, last] with first <= last < {CANVAS_TILES}"
             );
         }
+    }
+    if let Some(publish) = &config.publish {
+        ensure!(
+            PUBLISH_EVERY.contains(&publish.every),
+            "publish.every must be from 1h to 24h"
+        );
+        ensure!(!publish.bucket.is_empty(), "publish.bucket must not be empty");
+        ensure!(
+            publish.endpoint.starts_with("https://") || publish.endpoint.starts_with("http://"),
+            "publish.endpoint must be an http(s) URL"
+        );
     }
 
     Ok(config)
