@@ -19,6 +19,8 @@ use s3s::dto::{
 };
 use s3s::{S3, S3Request, S3Response, S3Result, s3_error};
 use tempfile::{TempDir, tempdir};
+use wpa_activity::{CountStore, read_trend_index};
+use wpa_codec::trends::{Grain, INDEX};
 use wpa_contracts::TileId;
 use wpa_publish::{Bucket, Publisher};
 
@@ -203,17 +205,24 @@ impl Harness {
         })
     }
 
-    /// The timelapse files a viewer reads: the manifest and everything under `pages/`.
+    /// Sync the store's activity counts, as the archiver does every hour.
+    fn sync_counts(&self) {
+        CountStore::open(self.store.path()).unwrap().sync().unwrap();
+    }
+
+    /// The timelapse files a viewer reads: the manifest, everything under `pages/`, and the
+    /// trend dataset under `trends/` but its bookkeeping.
     fn local_contents(&self) -> BTreeMap<String, Vec<u8>> {
         let root = self.timelapse.path();
         let mut contents = BTreeMap::new();
-        let mut dirs = vec![root.join("pages")];
+        let mut dirs = vec![root.join("pages"), root.join("trends")];
         while let Some(dir) = dirs.pop() {
-            for entry in fs::read_dir(dir).unwrap() {
+            let Ok(entries) = fs::read_dir(dir) else { continue };
+            for entry in entries {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
                     dirs.push(path);
-                } else {
+                } else if !path.file_name().unwrap().to_str().unwrap().starts_with('.') {
                     contents.insert(key(root, &path), fs::read(&path).unwrap());
                 }
             }
@@ -233,12 +242,13 @@ fn key(root: &Path, path: &Path) -> String {
     parts.join("/")
 }
 
-/// Segments go up before the indexes naming them, and the manifest after both.
+/// Segments and trend blocks go up before the indexes naming them, and the manifest after
+/// all of them.
 fn assert_ordered(stored: &[String]) {
     let rank = |key: &String| match key.as_str() {
         MANIFEST => 2,
-        key if key.ends_with(".seg") => 0,
-        _ => 1,
+        key if key.ends_with(".json") => 1,
+        _ => 0,
     };
     assert!(stored.is_sorted_by_key(rank), "{stored:#?}");
     assert_eq!(
@@ -329,4 +339,51 @@ fn an_interrupted_publish_finishes_at_the_next_without_sending_a_file_twice() {
     // A fresh publisher (a restart) has nothing left to send.
     harness.publisher().publish().unwrap();
     assert_eq!(harness.take_stored(), Vec::<String>::new());
+}
+
+/// 2026-06-01T00:00Z, a Monday in 2026-W23, and 2026-06-10, a Wednesday in 2026-W24.
+const JUNE_1: u64 = 1_780_272_000_000;
+const JUNE_10: u64 = 1_781_049_600_000;
+const HOUR_MS: u64 = 3_600_000;
+
+#[test]
+fn the_trends_go_up_with_the_timelapse_and_only_changed_periods_are_sent_again() {
+    let harness = Harness::new();
+    let publisher = harness.publisher();
+    let [a, b, c, d] = [(2, 3), (900, 1400), (5, 5), (6, 6)].map(|(x, y)| TileId::new(x, y));
+    harness.capture(a, JUNE_1 + 10 * HOUR_MS, RED);
+    harness.capture(b, JUNE_1 + 10 * HOUR_MS, BLUE);
+    harness.capture(a, JUNE_1 + 11 * HOUR_MS, BLUE);
+    // A first sighting, not a change, finishes the hour before it.
+    harness.capture(c, JUNE_1 + 12 * HOUR_MS, RED);
+    harness.sync_counts();
+    publisher.publish().unwrap();
+    let stored = harness.take_stored();
+    assert_ordered(&stored);
+    assert!(stored.iter().any(|key| key == INDEX), "{stored:#?}");
+    assert_eq!(harness.bucket_contents(), harness.local_contents());
+
+    harness.capture(a, JUNE_10 + 9 * HOUR_MS, RED);
+    harness.capture(d, JUNE_10 + 10 * HOUR_MS, BLUE);
+    harness.sync_counts();
+    publisher.publish().unwrap();
+    let stored = harness.take_stored();
+    assert_ordered(&stored);
+    // Each block's `<grain>/<period>`.
+    let mut trends: Vec<_> = stored
+        .iter()
+        .filter(|key| key.ends_with(".bin"))
+        .map(|key| key.split('/').skip(1).take(2).collect::<Vec<_>>().join("/"))
+        .collect();
+    trends.sort();
+    trends.dedup();
+    // June 1's day and week are done; June 10's day and week, the month and the year gained
+    // a change.
+    assert_eq!(trends, ["day/2026-06-10", "month/2026-06", "week/2026-W24", "year/2026"]);
+    assert!(stored.iter().any(|key| key == INDEX));
+    assert_eq!(harness.bucket_contents(), harness.local_contents());
+    let index = read_trend_index(harness.timelapse.path()).unwrap().unwrap();
+    let days: Vec<_> =
+        index.periods(Grain::Day).iter().map(|day| (day.key.as_str(), day.changes)).collect();
+    assert_eq!(days, [("2026-06-01", 1), ("2026-06-10", 1)]);
 }

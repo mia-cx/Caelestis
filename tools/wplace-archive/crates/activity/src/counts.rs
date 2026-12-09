@@ -240,15 +240,54 @@ impl CountStore {
             }
         })
         .with_context(|| format!("reading {}", path.display()))?;
-        let watched_path = self.dir.join(WATCHED_FILE);
-        let watched = match fs::read(&watched_path) {
-            Ok(bytes) => Watched::decode(&bytes)?,
-            Err(error) if error.kind() == ErrorKind::NotFound => Watched::default(),
-            Err(error) => {
-                return Err(error).with_context(|| format!("reading {}", watched_path.display()));
-            }
+        Ok(Counts { records, watched: Watched::load(&self.store)? })
+    }
+
+    /// Stream `store`'s synced counts from byte `from` of `hours.bin`, one whole block at a
+    /// time: its count records, then the byte offset after it. Opens nothing for writing, so
+    /// it is safe beside the [`CountStore`] that appends. Returns whether the store keeps
+    /// counts at all. A file shorter than `from` is being rebuilt, which reproduces the same
+    /// bytes, so it reads as nothing new yet.
+    pub fn read_blocks(
+        store: &Path,
+        from: u64,
+        mut each: impl FnMut(&[Count], u64) -> anyhow::Result<()>,
+    ) -> anyhow::Result<bool> {
+        let path = store.join(ACTIVITY_DIR).join(HOURS_FILE);
+        let Some(mut file) = open_if_exists(&path)? else {
+            return Ok(false);
         };
-        Ok(Counts { records, watched })
+        let len = file.metadata()?.len();
+        if len <= from {
+            return Ok(true);
+        }
+        file.seek(SeekFrom::Start(from))?;
+        let (mut block, mut at, mut failure) = (Vec::new(), from, None);
+        read_records(BufReader::new(file.take(len - from)), |record| {
+            at += RECORD_BYTES as u64;
+            match record {
+                Record::Count(count) => block.push(count),
+                Record::Trailer(_) if failure.is_none() => {
+                    failure = each(&block, at).err();
+                    block.clear();
+                }
+                Record::Trailer(_) => {}
+            }
+        })
+        .with_context(|| format!("reading {}", path.display()))?;
+        failure.map_or(Ok(true), Err)
+    }
+}
+
+impl Watched {
+    /// `store`'s synced watched time; nothing before the first sync.
+    pub fn load(store: &Path) -> anyhow::Result<Self> {
+        let path = store.join(ACTIVITY_DIR).join(WATCHED_FILE);
+        match fs::read(&path) {
+            Ok(bytes) => Self::decode(&bytes),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
+        }
     }
 }
 

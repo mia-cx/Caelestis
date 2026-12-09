@@ -13,6 +13,7 @@ object_store = { version = "0.14", default-features = false, features = ["aws"] 
 serde.workspace = true
 serde_json = "1"
 tokio = { version = "1.43.0", features = ["rt"] }
+wpa-activity.workspace = true
 wpa-config = { path = "../config" }
 wpa-encode = { path = "../../bins/encode" }
 
@@ -24,4 +25,5 @@ s3s = "0.17"
 s3s-fs = "0.17"
 tempfile = "3"
 tokio.workspace = true
+wpa-codec = { path = "../codec" }
 wpa-contracts.workspace = true

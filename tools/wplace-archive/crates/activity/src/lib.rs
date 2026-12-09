@@ -38,12 +38,17 @@
 //! current hour's row as [`HourlyRates`]: one `f32` per tile. [`ActivityPrior`] serves those
 //! rates through the scheduler's [`ActivityModel`](wpa_schedule::ActivityModel) seam, and a
 //! fallback such as [`BandPrior`] for tiles the archive has never seen.
+//!
+//! At each publish, [`roll_up_trends`] adds the counts synced since the last one to the trend
+//! dataset in the timelapse directory ([`wpa_codec::trends`]): changes and watched time per
+//! day, ISO week, month and year, per tile and per area.
 
 mod backtest;
 mod band;
 mod counts;
 mod predict;
 mod runtime;
+mod trends;
 
 pub use backtest::{Backtest, BacktestConfig, MIN_TILE_CHANGES, TileScore, backtest};
 pub use band::{BandPrior, BandTiles};
@@ -53,6 +58,7 @@ pub use predict::{
     HOUR_OF_WEEK, HOUR_OF_WEEK_TREND, History, Predictor, WEEK_OF_YEAR,
 };
 pub use runtime::{Activity, ActivityPrior, FORECAST_HOURS, HourlyRates, Refit};
+pub use trends::{read_trend_index, read_trend_level, roll_up_trends};
 
 use wpa_contracts::CANVAS_TILES;
 

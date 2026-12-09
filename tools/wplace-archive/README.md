@@ -24,8 +24,8 @@ prototypes against a local mock so no test traffic reaches production.
 | `crates/store` | content-addressed, deduplicated blobs + timestamped revision journal | opus-5.5 |
 | `crates/schedule` | per-tile change-rate EWMA, tiles ordered by due time | opus-5.5 |
 | `crates/temporal` | per-region activity model (bonus dataset) | opus-5.5 |
-| `crates/activity` | per-tile hourly change counts on disk, ranked predictors, hourly rates (`wpa-activity-backtest <store>` ranks them on a journal) | opus-5.5 |
-| `crates/publish` | encode the timelapse, upload what changed to R2 | opus-5.5 |
+| `crates/activity` | per-tile hourly change counts on disk, ranked predictors, hourly rates, trend rollups (`wpa-activity-backtest <store>` ranks the predictors on a journal; `wpa-activity-trends <dir>` prints the trends) | opus-5.5 |
+| `crates/publish` | encode the timelapse, roll up the trends, upload what changed to R2 | opus-5.5 |
 | `bins/archived` | orchestrator (`wplace-archive`) | opus-5.5 |
 | `bins/mock-server` | local tile server (`wpa-mock`), serves from memory | gpt-6.2-sol |
 | `bins/bench` | load-ramp driver (`wpa-bench`) | gpt-6.2-sol |
@@ -75,3 +75,9 @@ The last figure is the capture rate this publish's cost per change can keep up w
 publish takes at most half its interval. Every timelapse uses Wplace's 64-colour palette in
 Wplace's order; one encoded before that is refused, and has to be encoded again into an empty
 directory. `wpa-encode <store> <timelapse dir>` still encodes by hand.
+
+Each publish also rolls the activity counts the archiver syncs every hour up into a trend
+dataset under `trends/` in the same directory: changes and watched time per UTC day, ISO week,
+month and year, for every tile and every area of the pyramid up to the whole canvas.
+`wpa_codec::trends` documents the format. Only the periods that gained changes are rewritten.
+`wpa-activity-trends <timelapse or store dir> [day|week|month|year] [level]` prints it.

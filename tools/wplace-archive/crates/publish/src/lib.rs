@@ -1,8 +1,10 @@
 //! Publish the timelapse: encode the archive's journal since the last publish into a local
-//! timelapse directory, then upload what changed to an S3-compatible bucket such as R2.
+//! timelapse directory, roll the archive's activity counts up into its trend dataset
+//! ([`wpa_activity::roll_up_trends`]), then upload what changed to an S3-compatible bucket
+//! such as R2.
 //!
-//! Uploads go segments first, then page indexes, then the manifest, so a viewer never reads
-//! a file that names one the bucket lacks. Each upload is recorded in the directory's
+//! Uploads go segments and trend blocks first, then page and trend indexes, then the
+//! manifest, so a viewer never reads a file that names one the bucket lacks. Each upload is recorded in the directory's
 //! `.publish-uploaded.jsonl` as it completes, with the file's checksum, so a publish that
 //! fails part-way resumes at the next one and a file whose checksum matches isn't sent again.
 //!
@@ -11,6 +13,7 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
@@ -33,6 +36,7 @@ pub const SAFETY_SHARE: f64 = 0.5;
 
 const MANIFEST: &str = "manifest.json";
 const PAGES: &str = "pages";
+const TRENDS: &str = "trends";
 const UPLOADED: &str = ".publish-uploaded.jsonl";
 /// Files uploaded at once.
 const PARALLEL: usize = 16;
@@ -67,6 +71,7 @@ impl Bucket {
 pub struct Report {
     /// Captured changes (journal revisions) encoded.
     pub changes: usize,
+    /// Encoding the timelapse and rolling up the trends.
     pub encode: Duration,
     pub upload: Duration,
     pub files: usize,
@@ -135,14 +140,17 @@ impl Publisher {
         Ok(Arc::new(s3))
     }
 
-    /// Encode what the journal gained since the last publish, then upload every file that
-    /// changed since the last successful upload, manifest last. Blocks until both are done,
-    /// so call it off the capture loop, and outside any async runtime: the upload runs on
-    /// its own. After a failure, the next call finishes the job.
+    /// Encode what the journal gained since the last publish and roll up the activity
+    /// counts the archiver has synced since, then upload every file that changed since the
+    /// last successful upload, manifest last. Blocks until all are done, so call it off the
+    /// capture loop, and outside any async runtime: the upload runs on its own. After a
+    /// failure, the next call finishes the job.
     pub fn publish(&self) -> anyhow::Result<Report> {
         let started = Instant::now();
         let summary =
             wpa_encode::encode(&self.store, &self.dir).context("encoding the timelapse")?;
+        wpa_activity::roll_up_trends(&self.store, &self.dir)
+            .context("rolling up the activity trends")?;
         let encode = started.elapsed();
         let started = Instant::now();
         // A client and runtime per publish: hourly at most, and a connection pool never
@@ -165,11 +173,11 @@ impl Publisher {
 
     async fn upload(&self, client: &dyn ObjectStore) -> anyhow::Result<(usize, u64)> {
         let mut uploaded = Uploaded::open(&self.dir)?;
-        let (segments, indexes) = page_files(&self.dir)?
+        let (indexes, blocks) = published_files(&self.dir)?
             .into_iter()
-            .partition(|key| key.ends_with(".seg"));
+            .partition(|key| key.ends_with(".json"));
         let (mut files, mut bytes) = (0, 0);
-        for phase in [segments, indexes, vec![MANIFEST.to_owned()]] {
+        for phase in [blocks, indexes, vec![MANIFEST.to_owned()]] {
             let jobs: Vec<_> = phase
                 .into_iter()
                 .map(|key| {
@@ -256,10 +264,11 @@ impl Publisher {
     }
 }
 
-/// Every file under `pages/`, as bucket keys, leaving out the encoder's staged files.
-fn page_files(dir: &Path) -> io::Result<Vec<String>> {
+/// Every file under `pages/` and `trends/` but the manifest, as bucket keys, leaving out
+/// staged and bookkeeping files.
+fn published_files(dir: &Path) -> io::Result<Vec<String>> {
     let mut keys = Vec::new();
-    let mut dirs = vec![dir.join(PAGES)];
+    let mut dirs = vec![dir.join(PAGES), dir.join(TRENDS)];
     while let Some(next) = dirs.pop() {
         let entries = match fs::read_dir(&next) {
             Ok(entries) => entries,
@@ -273,7 +282,7 @@ fn page_files(dir: &Path) -> io::Result<Vec<String>> {
                 dirs.push(path);
             } else if path
                 .extension()
-                .is_some_and(|extension| extension == "seg" || extension == "json")
+                .is_some_and(|extension| ["seg", "bin", "json"].map(OsStr::new).contains(&extension))
             {
                 let relative = path.strip_prefix(dir).expect("walked from dir");
                 let parts: Vec<_> = relative.iter().map(|part| part.to_string_lossy()).collect();
