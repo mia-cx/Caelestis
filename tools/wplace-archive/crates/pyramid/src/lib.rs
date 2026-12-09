@@ -1,11 +1,15 @@
-//! **wpa-pyramid**: addressing for the timelapse's level-of-detail pages.
+//! **wpa-pyramid**: the timelapse's level-of-detail pages: where they are and what they hold.
 //!
-//! A page is always [`PAGE`]×[`PAGE`] samples. At level `n` a page covers 2ⁿ×2ⁿ tiles and
-//! samples every 2ⁿth canvas pixel, starting from its top-left corner: sample `(i, j)` of
-//! page `(x, y)` is canvas pixel `(x·PAGE·2ⁿ + i·2ⁿ, y·PAGE·2ⁿ + j·2ⁿ)`. Level 0 pages are
-//! the tiles themselves, and level [`TOP`] holds the whole canvas in one page. Coarse levels
-//! point-sample rather than average, so every level stays palette-indexed and each is an
-//! exact subset of level 0.
+//! A page is always [`PAGE`]×[`PAGE`] samples. At level `n` a page covers 2ⁿ×2ⁿ tiles, and
+//! sample `(i, j)` of page `(x, y)` stands for the canvas area
+//! `[(x·PAGE + i)·2ⁿ, +2ⁿ) × [(y·PAGE + j)·2ⁿ, +2ⁿ)`. Level 0 pages are the tiles themselves,
+//! and level [`TOP`] holds the whole canvas in one page.
+//!
+//! Level 0 samples are palette indices, 1 byte each (0 is transparent). Every coarser level
+//! averages the four samples under each of its own ([`Reducer`]), so it zooms out without
+//! aliasing. Its samples are 4 bytes, RGBA8: premultiplied colour in linear light, each
+//! colour channel sRGB-encoded (what a GPU reads as `rgba8unorm-srgb`), alpha linear.
+//! [`sample_bytes`] gives the size per level.
 
 use std::ops::Range;
 
@@ -21,6 +25,10 @@ pub const TILE: u32 = 1000;
 pub const CANVAS: u32 = CANVAS_TILES as u32 * TILE;
 /// The coarsest level: one page covers the whole canvas.
 pub const TOP: u8 = CANVAS_TILES.trailing_zeros() as u8;
+/// Samples along each side of the quarter of a page that one child page fills.
+const HALF: u32 = PAGE / 2;
+/// Bytes per RGBA sample.
+const RGBA: usize = 4;
 
 /// One page of the pyramid.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
@@ -41,12 +49,12 @@ impl PageId {
         Self::new(0, tile.x, tile.y)
     }
 
-    /// Canvas pixels between neighbouring samples.
+    /// Canvas pixels along each side of a sample's area.
     pub fn stride(self) -> u32 {
         1 << self.level
     }
 
-    /// The canvas pixel of sample `(0, 0)`.
+    /// The canvas pixel at the page's top-left corner.
     pub fn origin(self) -> (u32, u32) {
         let span = PAGE << self.level;
         (u32::from(self.x) * span, u32::from(self.y) * span)
@@ -63,36 +71,19 @@ impl PageId {
         (self.level < TOP).then(|| Self::new(self.level + 1, self.x / 2, self.y / 2))
     }
 
+    /// The four pages one level down that this one averages, row by row: top-left,
+    /// top-right, bottom-left, bottom-right. `None` at level 0.
+    pub fn children(self) -> Option<[Self; 4]> {
+        let level = self.level.checked_sub(1)?;
+        let (x, y) = (self.x * 2, self.y * 2);
+        Some([(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)].map(|(x, y)| Self::new(level, x, y)))
+    }
+
     /// The tiles under this page, as column and row ranges.
     pub fn tiles(self) -> (Range<u16>, Range<u16>) {
         let n = 1u16 << self.level;
         let (x, y) = (self.x * n, self.y * n);
         (x..x + n, y..y + n)
-    }
-
-    /// Where `tile`'s pixels land on this page: the samples they fill and the tile pixels
-    /// they come from. `None` when the tile is outside the page.
-    pub fn window(self, tile: TileId) -> Option<Window> {
-        let (columns, rows) = self.tiles();
-        if !columns.contains(&tile.x) || !rows.contains(&tile.y) {
-            return None;
-        }
-        let (origin_x, origin_y) = self.origin();
-        let axis = |origin: u32, tile: u16| {
-            let start = u32::from(tile) * TILE - origin;
-            let first = start.div_ceil(self.stride());
-            let end = (start + TILE).div_ceil(self.stride());
-            (first..end, first * self.stride() - start)
-        };
-        let (samples_x, pixel_x) = axis(origin_x, tile.x);
-        let (samples_y, pixel_y) = axis(origin_y, tile.y);
-        Some(Window {
-            samples_x,
-            samples_y,
-            pixel_x,
-            pixel_y,
-            stride: self.stride(),
-        })
     }
 
     /// The page's path in a timelapse directory: `<level>/<y>/<x>`.
@@ -101,33 +92,9 @@ impl PageId {
     }
 }
 
-/// The part of a page one tile fills. Sample `(samples_x.start + i, samples_y.start + j)`
-/// comes from tile pixel `(pixel_x + i·stride, pixel_y + j·stride)`.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Window {
-    pub samples_x: Range<u32>,
-    pub samples_y: Range<u32>,
-    pub pixel_x: u32,
-    pub pixel_y: u32,
-    pub stride: u32,
-}
-
-impl Window {
-    /// Copy the tile's pixels (`tile`, row-major, [`TILE`]² long) onto `page` (row-major,
-    /// [`PAGE_SAMPLES`] long).
-    pub fn copy(&self, tile: &[u8], page: &mut [u8]) {
-        let (page_w, tile_w) = (PAGE as usize, TILE as usize);
-        let stride = self.stride as usize;
-        for (j, row) in self.samples_y.clone().enumerate() {
-            let source = (self.pixel_y as usize + j * stride) * tile_w + self.pixel_x as usize;
-            let target = row as usize * page_w;
-            let samples = self.samples_x.clone();
-            let out = &mut page[target + samples.start as usize..target + samples.end as usize];
-            for (i, sample) in out.iter_mut().enumerate() {
-                *sample = tile[source + i * stride];
-            }
-        }
-    }
+/// Bytes per sample at `level`: a palette index at level 0, RGBA above.
+pub fn sample_bytes(level: u8) -> usize {
+    if level == 0 { 1 } else { RGBA }
 }
 
 /// Pages along each side of the canvas at `level`.
@@ -150,13 +117,105 @@ pub fn covering(level: u8, x: Range<f64>, y: Range<f64>) -> impl Iterator<Item =
 }
 
 /// The level to draw when one screen pixel spans `canvas_per_pixel` canvas pixels: the
-/// coarsest whose samples are no farther apart than a screen pixel, so nothing is skipped
-/// that would show.
+/// coarsest whose samples are no larger than a screen pixel, so no visible detail is lost.
 pub fn level_for(canvas_per_pixel: f64) -> u8 {
     if canvas_per_pixel <= 1.0 {
         return 0;
     }
     (canvas_per_pixel.log2().floor() as u8).min(TOP)
+}
+
+/// Premultiplied RGBA in linear light, each channel in `[0, 1]`.
+type Linear = [f32; 4];
+
+const TRANSPARENT: Linear = [0.0; 4];
+
+/// The reduction filter: one sample from the 2×2 block one level down that shares its area,
+/// row by row. An area average (box filter).
+fn filter(block: [Linear; 4]) -> Linear {
+    std::array::from_fn(|c| block.iter().map(|s| s[c]).sum::<f32>() / 4.0)
+}
+
+/// Builds coarse pages from the level below. Holds the conversions into linear light.
+pub struct Reducer {
+    /// Palette index → linear premultiplied colour.
+    palette: [Linear; 256],
+    /// sRGB-encoded byte → linear value.
+    srgb: [f32; 256],
+}
+
+impl Reducer {
+    /// `palette` is the manifest's: palette index → sRGB colour with straight alpha.
+    pub fn new(palette: &[[u8; 4]]) -> Self {
+        let srgb = std::array::from_fn(|v| srgb_eotf(v as f32 / 255.0));
+        let palette = std::array::from_fn(|i| {
+            let Some(&[r, g, b, a]) = palette.get(i) else { return TRANSPARENT };
+            let alpha = f32::from(a) / 255.0;
+            [srgb[r as usize] * alpha, srgb[g as usize] * alpha, srgb[b as usize] * alpha, alpha]
+        });
+        Self { palette, srgb }
+    }
+
+    /// Recompute, in `parent` (the samples of `child`'s parent page), every sample that reads
+    /// samples `columns × rows` of `child`, whose samples are `samples`: `None` when it has no
+    /// data, which reads as transparent. Returns the recomputed columns and rows of `parent`.
+    /// Each parent sample reads only the 2×2 block under it, so no other child is needed.
+    pub fn reduce(
+        &self,
+        child: PageId,
+        samples: Option<&[u8]>,
+        columns: Range<u32>,
+        rows: Range<u32>,
+        parent: &mut [u8],
+    ) -> (Range<u32>, Range<u32>) {
+        let axis = |at: u16, r: Range<u32>| {
+            let offset = u32::from(at % 2) * HALF;
+            offset + r.start / 2..offset + r.end.div_ceil(2)
+        };
+        let (columns, rows) = (axis(child.x, columns), axis(child.y, rows));
+        for j in rows.clone() {
+            let [start, end] = [columns.start, columns.end].map(|i| (j * PAGE + i) as usize * RGBA);
+            let out = &mut parent[start..end];
+            let Some(samples) = samples else {
+                out.fill(0);
+                continue;
+            };
+            let y = 2 * (j % HALF);
+            for (i, sample) in columns.clone().zip(out.chunks_exact_mut(RGBA)) {
+                let x = 2 * (i % HALF);
+                let at = |dx, dy| self.read(child.level, samples, (y + dy) * PAGE + x + dx);
+                let block = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+                sample.copy_from_slice(&encode(filter(block)));
+            }
+        }
+        (columns, rows)
+    }
+
+    /// Sample `at` of a page at `level`, in linear light.
+    fn read(&self, level: u8, page: &[u8], at: u32) -> Linear {
+        if level == 0 {
+            return self.palette[usize::from(page[at as usize])];
+        }
+        let at = at as usize * RGBA;
+        let [r, g, b, a] = [0, 1, 2, 3].map(|c| usize::from(page[at + c]));
+        [self.srgb[r], self.srgb[g], self.srgb[b], a as f32 / 255.0]
+    }
+}
+
+/// A linear premultiplied colour as an RGBA8 sample.
+fn encode([r, g, b, a]: Linear) -> [u8; 4] {
+    let byte = |v: f32| (v * 255.0).round() as u8;
+    [byte(srgb_oetf(r)), byte(srgb_oetf(g)), byte(srgb_oetf(b)), byte(a)]
+}
+
+/// sRGB-encoded value → linear light.
+fn srgb_eotf(v: f32) -> f32 {
+    if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+}
+
+/// Linear light → sRGB-encoded value.
+fn srgb_oetf(c: f32) -> f32 {
+    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
 }
 
 #[cfg(test)]
@@ -174,16 +233,6 @@ mod tests {
     }
 
     #[test]
-    fn level_zero_pages_are_tiles() {
-        let tile = TileId::new(1036, 703);
-        let page = PageId::of_tile(tile);
-        let window = page.window(tile).unwrap();
-        assert_eq!((window.samples_x, window.samples_y), (0..PAGE, 0..PAGE));
-        assert_eq!((window.pixel_x, window.pixel_y, window.stride), (0, 0, 1));
-        assert_eq!(page.window(TileId::new(1037, 703)), None);
-    }
-
-    #[test]
     fn a_page_contains_its_own_samples_and_its_parent_contains_it() {
         for level in 0..TOP {
             let page = PageId::containing(level, 1_036_517, 703_999);
@@ -196,52 +245,79 @@ mod tests {
             }
             let parent = page.parent().unwrap();
             assert_eq!(PageId::containing(level + 1, x, y), parent);
+            assert!(parent.children().unwrap().contains(&page));
         }
+        assert_eq!(PageId::new(0, 5, 5).children(), None);
     }
 
-    /// Every sample of a page comes from exactly one tile under it, at the canvas pixel the
-    /// sampling rule names, including at levels whose stride doesn't divide a tile.
+    /// A page of 1-byte samples where 2×2 blocks share an index, so each level-1 sample
+    /// reads one palette colour.
+    fn blocks(index: impl Fn(u32, u32) -> u8) -> Vec<u8> {
+        (0..PAGE * PAGE).map(|s| index(s % PAGE / 2, s / PAGE / 2)).collect()
+    }
+
+    /// A page at `level` reduced in full from its children's samples. It starts out
+    /// garbage, so every sample must be written.
+    fn whole(reducer: &Reducer, level: u8, children: [Option<&[u8]>; 4]) -> Vec<u8> {
+        let mut page = vec![u8::MAX; PAGE_SAMPLES * RGBA];
+        let ids = PageId::new(level, 0, 0).children().unwrap();
+        for (child, samples) in ids.into_iter().zip(children) {
+            let rect = reducer.reduce(child, samples, 0..PAGE, 0..PAGE, &mut page);
+            assert_eq!(rect, child_quarter(child));
+        }
+        page
+    }
+
+    fn child_quarter(child: PageId) -> (Range<u32>, Range<u32>) {
+        let half = |at: u16| u32::from(at % 2) * HALF..u32::from(at % 2) * HALF + HALF;
+        (half(child.x), half(child.y))
+    }
+
+    fn sample(page: &[u8], i: u32, j: u32) -> [u8; 4] {
+        let at = (j * PAGE + i) as usize * RGBA;
+        page[at..at + RGBA].try_into().unwrap()
+    }
+
+    /// Every opaque byte value survives reduction exactly, through two levels, and
+    /// transparent stays zero.
     #[test]
-    fn tile_windows_tile_the_page_and_sample_top_left() {
-        for level in [1, 3, 4, 5, 7] {
-            let page = PageId::containing(level, 1_036_000, 703_000);
-            let mut owner = vec![None; PAGE_SAMPLES];
-            let (columns, rows) = page.tiles();
-            for ty in rows {
-                for tx in columns.clone() {
-                    let tile = TileId::new(tx, ty);
-                    let Some(w) = page.window(tile) else { panic!("{tile:?} is under {page:?}") };
-                    for (j, sy) in w.samples_y.clone().enumerate() {
-                        for (i, sx) in w.samples_x.clone().enumerate() {
-                            let slot = &mut owner[(sy * PAGE + sx) as usize];
-                            assert_eq!(*slot, None, "sample ({sx},{sy}) at level {level}");
-                            *slot = Some(tile);
-                            let (ox, oy) = page.origin();
-                            let canvas = (ox + sx * page.stride(), oy + sy * page.stride());
-                            let pixel = (
-                                u32::from(tx) * TILE + w.pixel_x + i as u32 * w.stride,
-                                u32::from(ty) * TILE + w.pixel_y + j as u32 * w.stride,
-                            );
-                            assert_eq!(pixel, canvas, "sample ({sx},{sy}) at level {level}");
-                        }
-                    }
+    fn a_uniform_colour_reduces_to_itself() {
+        let palette: Vec<[u8; 4]> = (0..=255u8)
+            .map(|v| if v == 0 { [0; 4] } else { [v, 255 - v, v / 3, 255] })
+            .collect();
+        let reducer = Reducer::new(&palette);
+        // Index i covers 4×4 level-0 samples, so 2×2 level-1 samples and 1 level-2 sample.
+        let tile = blocks(|x, y| ((x / 2 + y / 2 * 7) % 256) as u8);
+        let level1 = whole(&reducer, 1, [Some(&tile[..]); 4]);
+        let level2 = whole(&reducer, 2, [Some(&level1[..]); 4]);
+        for (level, page, scale) in [(1, &level1, 2), (2, &level2, 1)] {
+            for j in 0..HALF / 2 {
+                for i in 0..HALF / 2 {
+                    let expected = palette[((i + j * 7) % 256) as usize];
+                    let got = sample(page, i * scale, j * scale);
+                    assert_eq!(got, expected, "level {level} sample ({i}, {j})");
                 }
             }
-            assert!(owner.iter().all(Option::is_some), "level {level} has unfilled samples");
         }
+        assert!(whole(&reducer, 1, [None; 4]).iter().all(|&b| b == 0));
     }
 
+    /// Point sampling would show a 1-pixel checkerboard as solid black or white; an area
+    /// average in linear light is mid-grey, which sRGB encodes as 188.
     #[test]
-    fn copy_point_samples_the_tile() {
-        let tile = TileId::new(1040, 704);
-        let pixels: Vec<u8> = (0..TILE * TILE).map(|i| (i % 251) as u8).collect();
-        let page = PageId::containing(2, 1_040_000, 704_000);
-        let window = page.window(tile).unwrap();
-        let mut samples = vec![0; PAGE_SAMPLES];
-        window.copy(&pixels, &mut samples);
-        let (sx, sy) = (window.samples_x.start + 3, window.samples_y.start + 5);
-        let (px, py) = (window.pixel_x + 3 * 4, window.pixel_y + 5 * 4);
-        assert_eq!(samples[(sy * PAGE + sx) as usize], pixels[(py * TILE + px) as usize]);
+    fn a_checkerboard_reduces_to_linear_mid_grey() {
+        let reducer = Reducer::new(&[[0; 4], [0, 0, 0, 255], [255; 4]]);
+        let checks = |dark: u8| -> Vec<u8> {
+            let white = |s: u32| (s % PAGE + s / PAGE) % 2 == 1;
+            (0..PAGE * PAGE).map(|s| if white(s) { 2 } else { dark }).collect()
+        };
+        let black_white = checks(1);
+        let page = whole(&reducer, 1, [Some(&black_white[..]); 4]);
+        assert!(page.chunks(RGBA).all(|s| s == [188, 188, 188, 255]));
+        // Against transparent, white is premultiplied: half its light at half alpha.
+        let clear_white = checks(0);
+        let page = whole(&reducer, 1, [Some(&clear_white[..]); 4]);
+        assert!(page.chunks(RGBA).all(|s| s == [188, 188, 188, 128]));
     }
 
     #[test]

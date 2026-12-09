@@ -1,16 +1,17 @@
 use std::collections::{BTreeMap, HashMap, btree_map::Entry as PageEntry, hash_map::Entry};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::path::Path;
 
 use anyhow::{Context, bail, ensure};
 use serde::{Deserialize, de::DeserializeOwned};
 use wpa_codec::SegmentWriter;
 use wpa_codec::manifest::{
-    Activity, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
+    Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
 };
 use wpa_contracts::{CANVAS_TILES, TileId};
-use wpa_pyramid::{PAGE_SAMPLES, PageId, TILE};
+use wpa_pyramid::{PAGE, PAGE_SAMPLES, PageId, Reducer, TILE, sample_bytes};
 use wpa_store::Revision;
 
 use crate::publish::{Batch, read_json};
@@ -37,8 +38,11 @@ struct Event {
 }
 
 /// Encode the whole journal on the first run, then resume from its last complete line.
-/// A v1 region has around 150 pages, so all touched page writers stay in memory.
+/// A v1 region has around 150 pages, so every page this run reads or writes stays in memory.
 /// Appends keep the activity origin fixed and clamp late playback events to each page's last event.
+///
+/// A tile event writes its level-0 page, then recomputes, in each ancestor, the samples over
+/// what changed one level down, so coarse levels stay exact reductions of level 0.
 ///
 /// The timelapse starts when the archive first looked: the earliest `seen_ms` of the first
 /// encode. A tile's first capture names when it last changed (`Last-Modified`), often days
@@ -47,6 +51,12 @@ struct Event {
 pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
     let mut batch = Batch::open(out)?;
     let mut manifest = read_json::<Manifest>(&out.join(MANIFEST))?.unwrap_or_else(empty_manifest);
+    ensure!(
+        manifest.format == FORMAT,
+        "{} holds a format {} timelapse; delete it and encode again",
+        out.display(),
+        manifest.format
+    );
     let previous_offset = manifest.journal_offset;
     let mut tile_times = if previous_offset == 0 {
         HashMap::<u32, u64>::new()
@@ -110,10 +120,16 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
 
     // Preserve journal order at equal times so a tile's clamped events still replay in order.
     events.sort_by_key(|event| event.at_ms);
-    let mut pages = BTreeMap::new();
+    let reducer = Reducer::new(&manifest.palette);
+    let mut pages = Pages {
+        out,
+        append: previous_offset != 0,
+        loaded: BTreeMap::new(),
+    };
     let mut segments = 0;
     let empty_tile = vec![0; TILE_PIXELS];
-    let mut state = vec![0; PAGE_SAMPLES];
+    let empty_page = vec![0; PAGE_SAMPLES * sample_bytes(1)];
+    let mut state = empty_page.clone();
     for (i, event) in events.iter().enumerate() {
         let Event { tile, at_ms, hash, first } = *event;
         if i == 0 && previous_offset == 0 {
@@ -137,31 +153,29 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
             counts.resize(bucket + 1, 0);
         }
 
-        let mut next = Some(PageId::of_tile(tile));
-        while let Some(id) = next {
-            let page = match pages.entry(id) {
-                PageEntry::Occupied(slot) => slot.into_mut(),
-                PageEntry::Vacant(slot) => slot.insert(Page::load(out, id, previous_offset != 0)?),
-            };
-            let old = page
-                .open
-                .as_ref()
-                .map_or(empty_tile.as_slice(), SegmentWriter::state);
-            if id.level == 0 && !first {
-                counts[bucket] += old.iter().zip(pixels).filter(|(a, b)| a != b).count() as u64;
-            }
-            state.copy_from_slice(old);
-            id.window(tile)
-                .expect("the page contains its tile")
-                .copy(pixels, &mut state);
-            segments += page.push(at_ms, &state, &mut batch)?;
-            next = id.parent();
+        let mut child = PageId::of_tile(tile);
+        let page = pages.get(child)?;
+        let old = page.state().unwrap_or(&empty_tile);
+        if !first {
+            counts[bucket] += old.iter().zip(pixels).filter(|(a, b)| a != b).count() as u64;
+        }
+        let mut dirty = changed_rect(old, pixels);
+        segments += page.push(at_ms, pixels, &mut batch)?;
+
+        while let (Some(parent), Some((columns, rows))) = (child.parent(), dirty.take()) {
+            state.copy_from_slice(pages.get(parent)?.state().unwrap_or(&empty_page));
+            let samples = pages.get(child)?.state();
+            dirty = Some(reducer.reduce(child, samples, columns, rows, &mut state));
+            segments += pages.get(parent)?.push(at_ms, &state, &mut batch)?;
+            child = parent;
         }
     }
 
-    for page in pages.values_mut().filter(|page| page.dirty) {
+    let mut changed = 0;
+    for page in pages.loaded.values_mut().filter(|page| page.dirty) {
         segments += page.close(&mut batch)?;
         batch.stage(index_path(page.id), &serde_json::to_vec(&page.index)?)?;
+        changed += 1;
     }
     manifest.unwatched = unwatched(&store.join(WATCHED), manifest.start_ms, manifest.end_ms)?;
     if whole != 0 {
@@ -172,13 +186,14 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
 
     Ok(Summary {
         revisions: events.len(),
-        pages: pages.len(),
+        pages: changed,
         segments,
     })
 }
 
 fn empty_manifest() -> Manifest {
     Manifest {
+        format: FORMAT,
         palette: vec![TRANSPARENT],
         start_ms: 0,
         end_ms: 0,
@@ -198,6 +213,45 @@ fn empty_manifest() -> Manifest {
 fn extend(bounds: &mut [u16; 2], value: u16) {
     bounds[0] = bounds[0].min(value);
     bounds[1] = bounds[1].max(value);
+}
+
+/// The smallest rectangle of a level-0 page, as column and row ranges, holding every sample
+/// where `old` and `new` differ. `None` when they are equal.
+fn changed_rect(old: &[u8], new: &[u8]) -> Option<(Range<u32>, Range<u32>)> {
+    let width = PAGE as usize;
+    let mut rect: Option<(Range<u32>, Range<u32>)> = None;
+    for (j, (a, b)) in old.chunks(width).zip(new.chunks(width)).enumerate() {
+        let differs = |(x, y): (&u8, &u8)| x != y;
+        let Some(first) = a.iter().zip(b).position(differs) else {
+            continue;
+        };
+        let last = a.iter().zip(b).rposition(differs).expect("the row differs");
+        let (first, end, j) = (first as u32, last as u32 + 1, j as u32);
+        rect = Some(match rect {
+            None => (first..end, j..j + 1),
+            Some((columns, rows)) => (
+                columns.start.min(first)..columns.end.max(end),
+                rows.start..j + 1,
+            ),
+        });
+    }
+    rect
+}
+
+/// Every page this run reads or writes, loaded on first use.
+struct Pages<'a> {
+    out: &'a Path,
+    append: bool,
+    loaded: BTreeMap<PageId, Page>,
+}
+
+impl Pages<'_> {
+    fn get(&mut self, id: PageId) -> anyhow::Result<&mut Page> {
+        Ok(match self.loaded.entry(id) {
+            PageEntry::Occupied(slot) => slot.into_mut(),
+            PageEntry::Vacant(slot) => slot.insert(Page::load(self.out, id, self.append)?),
+        })
+    }
 }
 
 struct Page {
@@ -224,6 +278,11 @@ impl Page {
             page.index = index;
         }
         Ok(page)
+    }
+
+    /// The page's current samples; `None` while it has no history.
+    fn state(&self) -> Option<&[u8]> {
+        self.open.as_ref().map(SegmentWriter::state)
     }
 
     fn push(&mut self, at_ms: u64, state: &[u8], batch: &mut Batch<'_>) -> anyhow::Result<usize> {

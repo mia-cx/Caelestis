@@ -17,9 +17,17 @@ use wpa_pyramid::PageId;
 /// The manifest's file name in a timelapse directory.
 pub const MANIFEST: &str = "manifest.json";
 
+/// The timelapse format this crate reads and writes: palette indices at level 0, RGBA above
+/// (see [`wpa_pyramid`]), in version 2 segments.
+pub const FORMAT: u8 = 2;
+
 /// What a timelapse covers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
+    /// The timelapse format; only [`FORMAT`] is readable. Manifests from before the field
+    /// existed are format 1, which point-sampled palette indices at every level.
+    #[serde(default = "first_format")]
+    pub format: u8,
     /// Palette index → RGBA. Index 0 is transparent (never painted).
     pub palette: Vec<[u8; 4]>,
     /// The first and last event, Unix milliseconds.
@@ -34,6 +42,10 @@ pub struct Manifest {
     /// How far into the archive store's revision journal this timelapse has encoded, in
     /// bytes; the encoder carries on from here.
     pub journal_offset: u64,
+}
+
+fn first_format() -> u8 {
+    1
 }
 
 /// Inclusive tile ranges.
@@ -93,5 +105,18 @@ mod tests {
         assert_eq!(index.segment_at(250), Some(1));
         assert_eq!(index.segment_at(299), Some(1));
         assert_eq!(index.segment_at(u64::MAX), Some(2));
+    }
+
+    /// The player refuses format 1, so it must be able to tell it apart.
+    #[test]
+    fn a_manifest_from_before_the_format_field_is_format_1() {
+        let old = r#"{"palette":[[0,0,0,0]],"start_ms":0,"end_ms":0,
+            "tiles":{"x":[0,0],"y":[0,0]},"activity":{"bucket_ms":60000,"counts":[]},
+            "unwatched":[],"journal_offset":0}"#;
+        let manifest: Manifest = serde_json::from_str(old).unwrap();
+        assert_eq!(manifest.format, 1);
+        let current = Manifest { format: FORMAT, ..manifest };
+        let json = serde_json::to_string(&current).unwrap();
+        assert_eq!(serde_json::from_str::<Manifest>(&json).unwrap().format, FORMAT);
     }
 }
