@@ -10,11 +10,16 @@ use wpa_codec::manifest::{
     FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
 };
 use wpa_contracts::TileId;
+use wpa_encode::PALETTE;
 use wpa_pyramid::{PAGE, PAGE_SAMPLES, PageId, Reducer, TILE, TOP, sample_bytes};
 
 const JOURNAL: &str = "revisions.jsonl";
-const RED: [u8; 3] = [224, 52, 48];
-const BLUE: [u8; 3] = [49, 89, 219];
+/// Wplace's Red and Blue, and their indices on its palette.
+const RED: [u8; 3] = [237, 28, 36];
+const BLUE: [u8; 3] = [64, 147, 228];
+const RED_INDEX: u8 = 7;
+const BLUE_INDEX: u8 = 19;
+/// Any colour at all, since it's only ever fully transparent.
 const HIDDEN: [u8; 3] = [99, 123, 17];
 const PIXELS: usize = (TILE * TILE) as usize;
 
@@ -121,7 +126,7 @@ fn decoded_pages_follow_palette_tiles_and_tombstones() {
         store.path(),
         png::BitDepth::Eight,
         &[BLUE, RED],
-        &[128, 255],
+        &[255, 255],
         [0, 1],
     );
     // The encoder must read while the archiver holds the store's exclusive lock.
@@ -135,10 +140,7 @@ fn decoded_pages_follow_palette_tiles_and_tombstones() {
     // The tile was first seen at 200, though it says it changed at 100: the timelapse starts
     // when the archive first looked.
     assert_eq!((manifest.start_ms, manifest.end_ms), (200, 350));
-    assert_eq!(
-        manifest.palette,
-        [[0, 0, 0, 0], [224, 52, 48, 255], [49, 89, 219, 128]]
-    );
+    assert_eq!(manifest.palette, PALETTE);
     assert_eq!(
         manifest.tiles,
         TileBounds {
@@ -154,9 +156,9 @@ fn decoded_pages_follow_palette_tiles_and_tombstones() {
     for (at, pair) in [
         (100, [0, 0]),
         (199, [0, 0]),
-        (200, [1, 0]),
-        (249, [1, 0]),
-        (250, [2, 1]),
+        (200, [RED_INDEX, 0]),
+        (249, [RED_INDEX, 0]),
+        (250, [BLUE_INDEX, RED_INDEX]),
         (350, [0, 0]),
     ] {
         assert!(
@@ -164,6 +166,75 @@ fn decoded_pages_follow_palette_tiles_and_tombstones() {
             "at {at}"
         );
     }
+}
+
+/// The palette is the contract between shards, so it must be Wplace's, in Wplace's order:
+/// the shared package's list with transparent moved from last to first.
+#[test]
+fn the_palette_is_wplaces_in_wplaces_order() {
+    let shared = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/shared/src/palette.ts");
+    let source = fs::read_to_string(shared).unwrap();
+    let wplace: Vec<[u8; 4]> = source
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("['")?.split_once("'#")?.1.get(..6).map(str::to_owned))
+        .map(|hex| {
+            let [_, r, g, b] = u32::from_str_radix(&hex, 16).unwrap().to_be_bytes();
+            [r, g, b, 255]
+        })
+        .collect();
+    assert_eq!(wplace.len(), 63);
+    assert_eq!(PALETTE[0], [0; 4]);
+    assert_eq!(PALETTE[1..], wplace);
+}
+
+#[test]
+fn every_wplace_colour_encodes_as_its_wplace_index() {
+    let store = tempdir().unwrap();
+    let out = tempdir().unwrap();
+    let tile = TileId::new(2, 3);
+    // Transparent pixels carry any RGB; Wplace's own are black.
+    let index = |x: u32, y: u32| (x + y) as usize % PALETTE.len();
+    let colours = painted(store.path(), |x, y| match index(x, y) {
+        0 => [1, 2, 3, 0],
+        i => PALETTE[i],
+    });
+    append(store.path(), &revision(tile, 100, None, Some(&colours)));
+
+    assert_eq!(encode(store.path(), out.path()).palette, PALETTE);
+    let samples = samples_at(out.path(), PageId::of_tile(tile), 100);
+    let expected: Vec<u8> = (0..TILE * TILE).map(|i| index(i % TILE, i / TILE) as u8).collect();
+    assert!(samples == expected);
+}
+
+#[test]
+fn a_colour_off_wplaces_palette_fails_naming_its_tile() {
+    let store = tempdir().unwrap();
+    let out = tempdir().unwrap();
+    let off = painted(store.path(), |x, _| if x == 7 { [237, 28, 37, 255] } else { [0; 4] });
+    append(store.path(), &revision(TileId::new(2, 3), 100, None, Some(&off)));
+
+    let error = format!("{:#}", wpa_encode::encode(store.path(), out.path()).unwrap_err());
+    assert!(error.contains("tile 2,3"), "{error}");
+    assert!(error.contains("rgba(237, 28, 37, 255) isn't a colour on Wplace's palette"), "{error}");
+    assert!(!out.path().join(MANIFEST).exists());
+}
+
+/// An encode from before the fixed palette numbered colours as it met them, so its pages
+/// can't take more events: it has to be encoded again.
+#[test]
+fn appending_to_an_encode_with_another_palette_is_refused() {
+    let store = tempdir().unwrap();
+    let out = tempdir().unwrap();
+    let red = object(store.path(), png::BitDepth::Four, &[RED], &[255], [0, 0]);
+    let line = revision(TileId::new(2, 3), 100, None, Some(&red));
+    append(store.path(), &line);
+    let mut manifest = encode(store.path(), out.path());
+    manifest.palette = vec![[0; 4], [RED[0], RED[1], RED[2], 255]];
+    fs::write(out.path().join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    append(store.path(), &revision(TileId::new(2, 3), 200, None, None));
+
+    let error = format!("{:#}", wpa_encode::encode(store.path(), out.path()).unwrap_err());
+    assert!(error.contains("another palette"), "{error}");
 }
 
 /// Every level ≥ 1 page over `tiles` at `at`, reduced from scratch from their level-0 pages.
@@ -199,11 +270,11 @@ fn reduced(out: &Path, palette: &[[u8; 4]], tiles: &[TileId], at: u64) -> Vec<(P
 fn encoding_event_by_event_matches_reducing_the_canvas_from_scratch() {
     const PAINT: [[u8; 4]; 6] = [
         [0, 0, 0, 0],
-        [224, 52, 48, 255],
-        [49, 89, 219, 255],
+        [237, 28, 36, 255],
+        [64, 147, 228, 255],
         [255, 255, 255, 255],
         [0, 0, 0, 255],
-        [19, 230, 123, 128],
+        [19, 230, 123, 255],
     ];
     let noise = |seed: u32| {
         move |x: u32, y: u32| {
@@ -440,7 +511,7 @@ fn a_torn_line_is_read_only_after_its_newline_arrives() {
     assert!(
         samples_at(out.path(), PageId::of_tile(tile), 200)
             .iter()
-            .all(|&pixel| pixel == 1)
+            .all(|&pixel| pixel == RED_INDEX)
     );
 
     append(store.path(), rest);
@@ -516,6 +587,6 @@ fn retry_finishes_publishing_a_batch_without_counting_its_revisions_twice() {
     assert!(
         samples_at(out.path(), PageId::of_tile(tile), 100)
             .iter()
-            .all(|&pixel| pixel == 1)
+            .all(|&pixel| pixel == RED_INDEX)
     );
 }

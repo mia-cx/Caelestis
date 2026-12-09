@@ -26,7 +26,31 @@ const WATCHED: &str = "watched.jsonl";
 const TILE_TIMES: &str = ".encode-tile-times.json";
 const TILE_PIXELS: usize = (TILE * TILE) as usize;
 const BUCKET_MS: u64 = 60_000;
-const TRANSPARENT: [u8; 4] = [0; 4];
+
+/// Wplace's palette in Wplace's own array order, which every timelapse uses, so shards
+/// encoded apart write the same index for the same colour. Index 0 is transparent; the rest
+/// are opaque. `packages/shared/src/palette.ts` documents where the order comes from (that
+/// file puts transparent last, so its index `i` is index `i + 1` here).
+pub const PALETTE: [[u8; 4]; 64] = {
+    const RGB: [u32; 63] = [
+        0x000000, 0x3C3C3C, 0x787878, 0xD2D2D2, 0xFFFFFF, 0x600018, 0xED1C24, 0xFF7F27,
+        0xF6AA09, 0xF9DD3B, 0xFFFABC, 0x0EB968, 0x13E67B, 0x87FF5E, 0x0C816E, 0x10AEA6,
+        0x13E1BE, 0x28509E, 0x4093E4, 0x60F7F2, 0x6B50F6, 0x99B1FB, 0x780C99, 0xAA38B9,
+        0xE09FF9, 0xCB007A, 0xEC1F80, 0xF38DA9, 0x684634, 0x95682A, 0xF8B277, 0xAAAAAA,
+        0xA50E1E, 0xFA8072, 0xE45C1A, 0xD6B594, 0x9C8431, 0xC5AD31, 0xE8D45F, 0x4A6B3A,
+        0x5A944A, 0x84C573, 0x0F799F, 0xBBFAF2, 0x7DC7FF, 0x4D31B8, 0x4A4284, 0x7A71C4,
+        0xB5AEF1, 0xDBA463, 0xD18051, 0xFFC5A5, 0x9B5249, 0xD18078, 0xFAB6A4, 0x7B6352,
+        0x9C846B, 0x333941, 0x6D758D, 0xB3B9D1, 0x6D643F, 0x948C6B, 0xCDC59E,
+    ];
+    let mut palette = [[0; 4]; 64];
+    let mut i = 0;
+    while i < RGB.len() {
+        let [_, r, g, b] = RGB[i].to_be_bytes();
+        palette[i + 1] = [r, g, b, 255];
+        i += 1;
+    }
+    palette
+};
 
 /// What one [`encode`] did.
 #[derive(Clone, Copy, Debug)]
@@ -75,7 +99,15 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
         read_json(&out.join(TILE_TIMES))?.context("missing encoder tile times")?
     };
 
-    let mut palette = Palette::new(&mut manifest.palette)?;
+    ensure!(
+        manifest.palette == PALETTE,
+        "{} was encoded with another palette than Wplace's; delete it and encode again",
+        out.display()
+    );
+
+    let palette: HashMap<[u8; 4], u8> = (1..).zip(PALETTE[1..].iter().copied())
+        .map(|(index, color)| (color, index))
+        .collect();
     let mut blobs = HashMap::new();
     let mut revisions = Vec::new();
     let journal = store.join(JOURNAL);
@@ -101,11 +133,12 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
             if let Some(hash) = hash
                 && let Entry::Vacant(slot) = blobs.entry(hash)
             {
-                // Assign colors in journal order so an append boundary can't affect palette indices.
                 let hex = hash.to_hex();
                 let path = store.join("objects").join(&hex[..2]).join(hex.as_str());
-                let pixels = decode_tile(&path, &mut palette)
-                    .with_context(|| format!("decoding {}", path.display()))?;
+                let pixels = decode_tile(&path, &palette).with_context(|| {
+                    let tile = TileId::from_index(revision.tile);
+                    format!("decoding tile {},{} from {}", tile.x, tile.y, path.display())
+                })?;
                 slot.insert(pixels);
             }
             revisions.push((revision, hash));
@@ -204,7 +237,7 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
 fn empty_manifest() -> Manifest {
     Manifest {
         format: FORMAT,
-        palette: vec![TRANSPARENT],
+        palette: PALETTE.to_vec(),
         start_ms: 0,
         end_ms: 0,
         tiles: TileBounds {
@@ -331,42 +364,9 @@ impl Page {
     }
 }
 
-struct Palette<'a> {
-    colors: &'a mut Vec<[u8; 4]>,
-    indices: HashMap<[u8; 4], u8>,
-}
-
-impl<'a> Palette<'a> {
-    fn new(colors: &'a mut Vec<[u8; 4]>) -> anyhow::Result<Self> {
-        ensure!(
-            colors.first() == Some(&TRANSPARENT) && colors.len() <= 256,
-            "invalid manifest palette"
-        );
-        let indices = colors
-            .iter()
-            .enumerate()
-            .map(|(i, &color)| (color, i as u8))
-            .collect();
-        Ok(Self { colors, indices })
-    }
-
-    fn index(&mut self, color: [u8; 4]) -> anyhow::Result<u8> {
-        if color[3] == 0 {
-            return Ok(0);
-        }
-        Ok(match self.indices.entry(color) {
-            Entry::Occupied(slot) => *slot.get(),
-            Entry::Vacant(slot) => {
-                let index = u8::try_from(self.colors.len())
-                    .context("more than 256 global palette colors")?;
-                self.colors.push(color);
-                *slot.insert(index)
-            }
-        })
-    }
-}
-
-fn decode_tile(path: &Path, palette: &mut Palette<'_>) -> anyhow::Result<Box<[u8]>> {
+/// A tile's pixels as [`PALETTE`] indices: any fully transparent pixel is 0, and an opaque
+/// one must be a palette colour exactly.
+fn decode_tile(path: &Path, palette: &HashMap<[u8; 4], u8>) -> anyhow::Result<Box<[u8]>> {
     let mut decoder = png::Decoder::new(BufReader::new(File::open(path)?));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info()?;
@@ -394,11 +394,17 @@ fn decode_tile(path: &Path, palette: &mut Palette<'_>) -> anyhow::Result<Box<[u8
         png::ColorType::Indexed => bail!("PNG palette didn't expand"),
     };
     let mut indices = Vec::with_capacity(TILE_PIXELS);
-    let (mut last, mut index) = (TRANSPARENT, 0);
+    let (mut last, mut index) = (PALETTE[0], 0);
     for pixel in pixels[..frame.buffer_size()].chunks_exact(frame.color_type.samples()) {
         let color = rgba(pixel);
         if color != last {
-            index = palette.index(color)?;
+            index = match (color, palette.get(&color)) {
+                ([.., 0], _) => 0,
+                (_, Some(&index)) => index,
+                ([r, g, b, a], None) => {
+                    bail!("rgba({r}, {g}, {b}, {a}) isn't a colour on Wplace's palette")
+                }
+            };
             last = color;
         }
         indices.push(index);
