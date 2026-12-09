@@ -1,11 +1,13 @@
 <script lang="ts">
   import { SITE_NAME, SITE_URL } from '#lib/site.js'
+  // Imported, so the card's URL changes with it and link previews never keep an old one.
+  import card from './social.png'
 
   /** One page's search and share metadata. `path` is the page's own canonical path. */
   let { title, description, path }: { title: string; description: string; path: string } = $props()
 
   const url = $derived(`${SITE_URL}${path}`)
-  const image = `${SITE_URL}/social.png`
+  const image = `${SITE_URL}${card}`
 </script>
 
 <svelte:head>

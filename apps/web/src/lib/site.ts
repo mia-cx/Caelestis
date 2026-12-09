@@ -1,6 +1,9 @@
 /** Where the site and its neighbours live, and the store listings it sends people to. */
 
-export const SITE_URL = 'https://caelest.is'
+declare const __CAELESTIS_SITE_URL__: string
+
+/** This build's origin: caelest.is, or staging.caelest.is for staging's build (`CAELESTIS_SITE_URL`). */
+export const SITE_URL = __CAELESTIS_SITE_URL__
 export const SITE_NAME = 'Caelestis'
 
 export const DOCS_PATH = '/docs/'
