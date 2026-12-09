@@ -1,3 +1,4 @@
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -5,9 +6,11 @@ use std::process::Command;
 
 use tempfile::tempdir;
 use wpa_codec::Decoder;
-use wpa_codec::manifest::{MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path};
+use wpa_codec::manifest::{
+    FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
+};
 use wpa_contracts::TileId;
-use wpa_pyramid::{PAGE_SAMPLES, PageId, TILE, TOP};
+use wpa_pyramid::{PAGE, PAGE_SAMPLES, PageId, Reducer, TILE, TOP, sample_bytes};
 
 const JOURNAL: &str = "revisions.jsonl";
 const RED: [u8; 3] = [224, 52, 48];
@@ -36,6 +39,25 @@ fn object(
     };
     writer.write_image_data(&data).unwrap();
     writer.finish().unwrap();
+    store_object(store, bytes)
+}
+
+/// A tile whose pixel `(x, y)` is `color(x, y)`, stored as an RGBA PNG.
+fn painted(store: &Path, color: impl Fn(u32, u32) -> [u8; 4]) -> String {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, TILE, TILE);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    let data: Vec<u8> = (0..TILE * TILE)
+        .flat_map(|i| color(i % TILE, i / TILE))
+        .collect();
+    writer.write_image_data(&data).unwrap();
+    writer.finish().unwrap();
+    store_object(store, bytes)
+}
+
+fn store_object(store: &Path, bytes: Vec<u8>) -> String {
     let hash = blake3::hash(&bytes).to_hex().to_string();
     let shard = store.join("objects").join(&hash[..2]);
     fs::create_dir_all(&shard).unwrap();
@@ -78,9 +100,12 @@ fn index(out: &Path, page: PageId) -> PageIndex {
     serde_json::from_slice(&fs::read(out.join(index_path(page))).unwrap()).unwrap()
 }
 
+/// A page's samples at `at`; transparent when it has no history then.
 fn samples_at(out: &Path, page: PageId, at: u64) -> Vec<u8> {
-    let Some(segment) = index(out, page).segment_at(at) else {
-        return vec![0; PAGE_SAMPLES];
+    let has_history = out.join(index_path(page)).exists();
+    let segment = has_history.then(|| index(out, page).segment_at(at));
+    let Some(segment) = segment.flatten() else {
+        return vec![0; PAGE_SAMPLES * sample_bytes(page.level)];
     };
     let bytes = fs::read(out.join(segment_path(page, segment))).unwrap();
     let mut decoder = Decoder::new(&bytes).unwrap();
@@ -133,26 +158,129 @@ fn decoded_pages_follow_palette_tiles_and_tombstones() {
     assert_eq!(manifest.activity.counts, [2_000_000]);
     assert!(manifest.unwatched.is_empty());
 
-    for level in [0, 4] {
-        let page = PageId::new(level, tile.x >> level, tile.y >> level);
-        for (at, pair) in [
-            (100, [0, 0]),
-            (199, [0, 0]),
-            (200, [1, 0]),
-            (249, [1, 0]),
-            (250, [2, 1]),
-            (350, [0, 0]),
-        ] {
-            let mut expected = vec![0; PAGE_SAMPLES];
-            page.window(tile)
-                .unwrap()
-                .copy(&pair.repeat(PIXELS / 2), &mut expected);
+    let page = PageId::of_tile(tile);
+    for (at, pair) in [
+        (100, [0, 0]),
+        (199, [0, 0]),
+        (200, [1, 0]),
+        (249, [1, 0]),
+        (250, [2, 1]),
+        (350, [0, 0]),
+    ] {
+        assert!(
+            samples_at(out.path(), page, at) == pair.repeat(PIXELS / 2),
+            "at {at}"
+        );
+    }
+}
+
+/// Every level ≥ 1 page over `tiles` at `at`, reduced from scratch from their level-0 pages.
+fn reduced(out: &Path, palette: &[[u8; 4]], tiles: &[TileId], at: u64) -> Vec<(PageId, Vec<u8>)> {
+    let reducer = Reducer::new(palette);
+    let mut pages: HashMap<PageId, Vec<u8>> = tiles
+        .iter()
+        .map(|&tile| PageId::of_tile(tile))
+        .map(|page| (page, samples_at(out, page, at)))
+        .collect();
+    let mut coarse = Vec::new();
+    for level in 1..=TOP {
+        let parents: BTreeSet<_> = tiles
+            .iter()
+            .map(|tile| PageId::new(level, tile.x >> level, tile.y >> level))
+            .collect();
+        for parent in parents {
+            let mut page = vec![0; PAGE_SAMPLES * sample_bytes(level)];
+            for child in parent.children().unwrap() {
+                let samples = pages.get(&child).map(Vec::as_slice);
+                reducer.reduce(child, samples, 0..PAGE, 0..PAGE, &mut page);
+            }
+            pages.insert(parent, page.clone());
+            coarse.push((parent, page));
+        }
+    }
+    coarse
+}
+
+/// The encoder updates coarse pages a rectangle at a time, event by event, and resumes
+/// across runs. Each run's result must be byte-identical to reducing the canvas from scratch.
+#[test]
+fn encoding_event_by_event_matches_reducing_the_canvas_from_scratch() {
+    const PAINT: [[u8; 4]; 6] = [
+        [0, 0, 0, 0],
+        [224, 52, 48, 255],
+        [49, 89, 219, 255],
+        [255, 255, 255, 255],
+        [0, 0, 0, 255],
+        [19, 230, 123, 128],
+    ];
+    let noise = |seed: u32| {
+        move |x: u32, y: u32| {
+            let hash = (x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ seed)
+                .wrapping_mul(2_654_435_761);
+            PAINT[(hash >> 16) as usize % PAINT.len()]
+        }
+    };
+    let store = tempdir().unwrap();
+    let out = tempdir().unwrap();
+    // A, B and C share a level-1 page; D joins them from level 4 up.
+    let tiles = [
+        TileId::new(2, 3),
+        TileId::new(3, 3),
+        TileId::new(2, 2),
+        TileId::new(9, 3),
+    ];
+    let [a, b, c, d] = tiles;
+    let a1 = painted(store.path(), noise(1));
+    // A strip with odd edges, so the rectangles above it don't fall on even samples.
+    let a2 = painted(store.path(), |x, y| {
+        let strip = (301..306).contains(&x) && (17..641).contains(&y);
+        noise(if strip { 3 } else { 1 })(x, y)
+    });
+    let runs = [
+        vec![
+            (a, Some(a1)),
+            (b, Some(painted(store.path(), noise(2)))),
+            (a, Some(a2.clone())),
+        ],
+        vec![
+            (c, Some(painted(store.path(), noise(4)))),
+            (b, None),
+            (d, Some(painted(store.path(), noise(5)))),
+            (a, Some(a2)), // unchanged
+        ],
+    ];
+    let mut at = 0;
+    for (run, events) in runs.into_iter().enumerate() {
+        for (tile, hash) in events {
+            at += 1_000;
+            append(store.path(), &revision(tile, at, None, hash.as_deref()));
+        }
+        let manifest = encode(store.path(), out.path());
+        assert_eq!(manifest.format, FORMAT);
+        for (page, expected) in reduced(out.path(), &manifest.palette, &tiles, at) {
             assert!(
                 samples_at(out.path(), page, at) == expected,
-                "level {level} at {at}"
+                "page {page:?} after run {run}"
             );
         }
     }
+}
+
+#[test]
+fn a_timelapse_in_an_older_format_is_refused() {
+    let store = tempdir().unwrap();
+    let out = tempdir().unwrap();
+    append(store.path(), &revision(TileId::new(2, 3), 100, None, None));
+    let old = r#"{"palette":[[0,0,0,0]],"start_ms":100,"end_ms":100,
+        "tiles":{"x":[2,2],"y":[3,3]},"activity":{"bucket_ms":60000,"counts":[0]},
+        "unwatched":[],"journal_offset":0}"#;
+    fs::write(out.path().join(MANIFEST), old).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_wpa-encode"))
+        .args([store.path(), out.path()])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("format 1"));
 }
 
 #[test]
