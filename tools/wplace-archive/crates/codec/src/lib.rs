@@ -18,6 +18,7 @@
 //! written one to append to it. [`Decoder`] plays one back in either direction.
 
 pub mod manifest;
+pub mod trends;
 
 use std::io::Read;
 use std::ops::Range;

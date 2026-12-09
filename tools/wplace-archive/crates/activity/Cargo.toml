@@ -9,12 +9,18 @@ rust-version.workspace = true
 name = "wpa-activity-backtest"
 path = "src/main.rs"
 
+[[bin]]
+name = "wpa-activity-trends"
+path = "src/bin/trends.rs"
+
 [dependencies]
 anyhow.workspace = true
 chrono = { version = "0.4", default-features = false }
 serde.workspace = true
 serde_json = "1"
+wpa-codec = { path = "../codec" }
 wpa-contracts.workspace = true
+wpa-pyramid = { path = "../pyramid" }
 wpa-schedule.workspace = true
 wpa-store.workspace = true
 wpa-temporal.workspace = true

@@ -6,6 +6,8 @@
 //! - `manifest.json`: a [`Manifest`].
 //! - `pages/<level>/<y>/<x>/index.json`: a [`PageIndex`] for each page with history.
 //! - `pages/<level>/<y>/<x>/<n>.seg`: that page's `n`th segment, counting from 0.
+//! - `trends/`: the trend dataset, when the archive keeps activity counts; see
+//!   [`trends`](crate::trends).
 //!
 //! A page with no `index.json` has no history: it is transparent throughout. Every file is
 //! replaced by rename, and the manifest last, so a reader never finds a manifest or index
