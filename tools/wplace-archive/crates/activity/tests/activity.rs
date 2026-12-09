@@ -9,7 +9,8 @@ use std::sync::{Arc, RwLock};
 
 use tempfile::TempDir;
 use wpa_activity::{
-    ACTIVITY_DIR, Activity, ActivityPrior, BacktestConfig, CountStore, Counts, FLAT, HOUR_OF_DAY,
+    ACTIVITY_DIR, Activity, ActivityPrior, BacktestConfig, BandTiles, CountStore, Counts, FLAT,
+    HOUR_OF_DAY,
     HOUR_OF_WEEK, History, HourlyRates, Predictor, backtest,
 };
 use wpa_contracts::{CANVAS_TILES, TileId};
@@ -117,7 +118,7 @@ fn evening(hour: u32) -> bool {
 
 fn ranking(counts: &Counts, predictors: &[&dyn Predictor], tiles: usize) -> Vec<String> {
     let config = BacktestConfig::for_history(&counts.watched, tiles as f64 / 3_600.0);
-    let result = backtest(counts, predictors, &config);
+    let result = backtest(counts, &BandTiles::canvas(), predictors, &config);
     result.ranking().into_iter().map(|p| predictors[p].name().to_owned()).collect()
 }
 
@@ -193,12 +194,26 @@ fn hour_of_day_learns_a_daily_rhythm_and_hour_of_week_waits_for_a_week() {
         _ => 1,
     });
     let counts = Counts::read_journal(store.path()).unwrap();
-    let history = History::fit(&counts, START_HOUR + 3 * DAY);
+    let history = History::fit(&counts, START_HOUR + 3 * DAY, &BandTiles::canvas());
 
     let at_evening = history.estimates(busy, START_HOUR + 3 * DAY + 19);
     let at_morning = history.estimates(busy, START_HOUR + 3 * DAY + 7);
     assert!(at_evening.hour_of_day > 10.0 * at_morning.hour_of_day);
     assert_eq!(at_evening.hour_of_week, at_evening.hour_of_day);
+}
+
+#[test]
+fn a_region_spreads_its_bands_changes_over_the_tiles_it_watches() {
+    // 64 tiles of the band east of Greenwich (x 1024..1088), 8 of them changing hourly.
+    let region: Vec<_> = (1_024..1_032).flat_map(|x| (700..708).map(move |y| TileId::new(x, y))).collect();
+    let store = store(&region[..8], WEEK, |_, _| 1);
+    let counts = Counts::read_journal(store.path()).unwrap();
+    let history = History::fit(&counts, START_HOUR + WEEK, &BandTiles::of(region.iter().copied()));
+
+    // A watched tile never seen painted is expected to change like the region's average tile.
+    let per_watched_tile = 8.0 / region.len() as f64 / 3_600.0;
+    let unseen = history.estimates(region[63], START_HOUR + WEEK + 12).prior;
+    assert!((0.8..1.25).contains(&(unseen / per_watched_tile)), "{unseen} vs {per_watched_tile}");
 }
 
 #[test]
@@ -244,7 +259,7 @@ fn evening_store() -> (TempDir, TileId) {
 #[test]
 fn the_hourly_reload_follows_a_daily_rhythm() {
     let (store, busy) = evening_store();
-    let mut activity = Activity::open(store.path(), 1.0).unwrap();
+    let mut activity = Activity::open(store.path(), BandTiles::canvas(), 1.0).unwrap();
     let rates = Arc::new(RwLock::new(HourlyRates::empty()));
     let prior = ActivityPrior { rates: rates.clone(), fallback: Constant(1.0) };
 
@@ -266,7 +281,8 @@ fn the_hourly_reload_follows_a_daily_rhythm() {
 #[test]
 fn the_runtime_holds_one_rate_per_tile() {
     let (store, _) = evening_store();
-    let (rates, _) = Activity::open(store.path(), 1.0).unwrap().hourly(mid_hour(8 * DAY)).unwrap();
+    let activity = Activity::open(store.path(), BandTiles::canvas(), 1.0);
+    let (rates, _) = activity.unwrap().hourly(mid_hour(8 * DAY)).unwrap();
 
     let canvas = usize::from(CANVAS_TILES).pow(2);
     assert_eq!(rates.heap_bytes(), canvas * size_of::<f32>());

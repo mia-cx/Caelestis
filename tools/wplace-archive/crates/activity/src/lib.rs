@@ -26,7 +26,9 @@
 //! model.
 //!
 //! [`History::fit`] aggregates the counts before a cutoff hour into per-tile buckets and
-//! derives [`Estimates`] for any tile and hour, each a shrunk rate. Every [`Predictor`] turns
+//! derives [`Estimates`] for any tile and hour, each a shrunk rate, the coarsest leaning on the
+//! longitude band's rate spread over the tiles the archive watches there ([`BandTiles`]), not
+//! the whole band, so a region-limited run or a shard isn't predicted too low. Every [`Predictor`] turns
 //! the estimates into one expected rate; [`CANDIDATES`] lists the built-in ones. [`backtest`]
 //! replays held-out windows through each predictor, splits a fixed fetch budget by √λ, and
 //! scores the capture delay of the real changes, overall and per tile.
@@ -34,15 +36,17 @@
 //! At run time, [`Activity::hourly`] syncs the counts, refits a week-long `forecast.bin`
 //! once a day (each tile through the predictor the backtest chose for it), and loads the
 //! current hour's row as [`HourlyRates`]: one `f32` per tile. [`ActivityPrior`] serves those
-//! rates through the scheduler's [`ActivityModel`](wpa_schedule::ActivityModel) seam, and the
-//! longitude-band prior for tiles the archive has never seen.
+//! rates through the scheduler's [`ActivityModel`](wpa_schedule::ActivityModel) seam, and a
+//! fallback such as [`BandPrior`] for tiles the archive has never seen.
 
 mod backtest;
+mod band;
 mod counts;
 mod predict;
 mod runtime;
 
 pub use backtest::{Backtest, BacktestConfig, MIN_TILE_CHANGES, TileScore, backtest};
+pub use band::{BandPrior, BandTiles};
 pub use counts::{ACTIVITY_DIR, Count, CountStore, Counts, Watched};
 pub use predict::{
     CANDIDATES, Estimates, FLAT, Formula, HOUR_OF_4_WEEKS, HOUR_OF_DAY, HOUR_OF_DAY_TREND,

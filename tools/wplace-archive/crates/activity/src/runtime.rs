@@ -17,7 +17,7 @@ use wpa_schedule::ActivityModel;
 
 use crate::counts::write_atomically;
 use crate::{
-    ACTIVITY_DIR, BacktestConfig, CANDIDATES, CountStore, Counts, DAY_HOURS, HOUR_OF_DAY,
+    ACTIVITY_DIR, BacktestConfig, BandTiles, CANDIDATES, CountStore, Counts, DAY_HOURS, HOUR_OF_DAY,
     HOUR_SECS, History, Hour, TILE_COUNT, WEEK_HOURS, backtest,
 };
 
@@ -109,16 +109,18 @@ pub struct Refit {
 pub struct Activity {
     counts: CountStore,
     forecast: PathBuf,
+    bands: BandTiles,
     fetches_per_sec: f64,
 }
 
 impl Activity {
-    /// Open `store`'s activity files (see [`CountStore::open`]). `fetches_per_sec` is the
-    /// budget the backtest splits when choosing predictors.
-    pub fn open(store: &Path, fetches_per_sec: f64) -> anyhow::Result<Self> {
+    /// Open `store`'s activity files (see [`CountStore::open`]) for an archive watching
+    /// `bands`. `fetches_per_sec` is the budget the backtest splits when choosing predictors.
+    pub fn open(store: &Path, bands: BandTiles, fetches_per_sec: f64) -> anyhow::Result<Self> {
         Ok(Self {
             counts: CountStore::open(store)?,
             forecast: store.join(ACTIVITY_DIR).join(FORECAST_FILE),
+            bands,
             fetches_per_sec,
         })
     }
@@ -134,7 +136,8 @@ impl Activity {
         let refit = match fresh {
             true => None,
             false => {
-                let (bytes, refit) = forecast(&self.counts.load()?, hour, self.fetches_per_sec);
+                let counts = self.counts.load()?;
+                let (bytes, refit) = forecast(&counts, &self.bands, hour, self.fetches_per_sec);
                 write_atomically(&self.forecast, &bytes)?;
                 Some(refit)
             }
@@ -146,9 +149,9 @@ impl Activity {
 
 /// Choose each tile's predictor by backtest, fit on everything before `start`, and lay out
 /// `FORECAST_HOURS` rows from `start`. Without held-out changes, every tile uses hour of day.
-fn forecast(counts: &Counts, start: Hour, fetches_per_sec: f64) -> (Vec<u8>, Refit) {
+fn forecast(counts: &Counts, bands: &BandTiles, start: Hour, fetches_per_sec: f64) -> (Vec<u8>, Refit) {
     let config = BacktestConfig::for_history(&counts.watched, fetches_per_sec);
-    let scored = backtest(counts, &CANDIDATES, &config);
+    let scored = backtest(counts, bands, &CANDIDATES, &config);
     let hour_of_day = CANDIDATES.iter().position(|p| p.name() == HOUR_OF_DAY.name);
     let winner = scored.winner().or(hour_of_day).expect("hour of day is a candidate");
     let own: HashMap<TileId, usize> = scored
@@ -157,7 +160,7 @@ fn forecast(counts: &Counts, start: Hour, fetches_per_sec: f64) -> (Vec<u8>, Ref
         .filter_map(|tile| scored.choice(tile).filter(|&choice| choice != winner).map(|c| (tile.tile, c)))
         .collect();
 
-    let history = History::fit(counts, start);
+    let history = History::fit(counts, start, bands);
     let tiles = history.tiles();
     let mut bytes = Vec::with_capacity(
         HEADER_BYTES as usize + (1 + FORECAST_HOURS as usize) * tiles.len() * WORD,

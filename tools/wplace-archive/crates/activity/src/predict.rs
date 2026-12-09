@@ -3,7 +3,8 @@
 //!
 //! Every estimate is a Gamma–Poisson posterior mean, `(changes + k · parent) / (watched + k)`:
 //! a bucket with little watched time leans on a coarser parent, and the coarsest, the tile's
-//! mean, leans on the longitude band's prior from `wpa-temporal`, fitted to the same counts.
+//! mean, leans on the longitude band's prior from `wpa-temporal`, fitted to the same counts
+//! and spread over the tiles the archive watches in that band.
 //! The parents are estimated from the data, which makes this empirical Bayes. Buckets are in
 //! UTC: each tile has its own, so a fixed time zone shift only relabels them.
 
@@ -14,7 +15,7 @@ use chrono::{DateTime, Datelike};
 use wpa_contracts::TileId;
 use wpa_temporal::{MAX_OBSERVATION_GAP_SECS, TemporalModel};
 
-use crate::{Counts, DAY_HOURS, HOUR_SECS, Hour, WEEK_HOURS, mid_hour_unix};
+use crate::{BandTiles, Counts, DAY_HOURS, HOUR_SECS, Hour, WEEK_HOURS, mid_hour_unix};
 
 const DAY_SECS: f64 = 86_400.0;
 const WEEK_SECS: f64 = 7.0 * DAY_SECS;
@@ -178,12 +179,14 @@ pub struct History {
     exposure_from: Vec<(f64, f64)>,
     tiles: HashMap<TileId, TileHistory>,
     prior: TemporalModel,
+    bands: BandTiles,
 }
 
 impl History {
-    /// Aggregate `counts` before `cutoff`. Changes in hours nobody watched are dropped: they
-    /// are what the first poll after downtime found, which says when, not how often.
-    pub fn fit(counts: &Counts, cutoff: Hour) -> Self {
+    /// Aggregate `counts` before `cutoff`, for an archive watching `bands`. Changes in hours
+    /// nobody watched are dropped: they are what the first poll after downtime found, which
+    /// says when, not how often.
+    pub fn fit(counts: &Counts, cutoff: Hour, bands: &BandTiles) -> Self {
         let watched = &counts.watched;
         let first = watched.hours().start;
         let hours = first..watched.hours().end.min(cutoff).max(first);
@@ -222,7 +225,7 @@ impl History {
                 prior.record(count.tile, mid_hour_unix(count.hour));
             }
         }
-        Self { cutoff, first, exposure, exposure_from, tiles, prior }
+        Self { cutoff, first, exposure, exposure_from, tiles, prior, bands: bands.clone() }
     }
 
     /// The hour this history ends before.
@@ -240,7 +243,7 @@ impl History {
     /// What the history says about `tile` during `hour` (at or after the cutoff). A tile never
     /// seen gets the band prior throughout.
     pub fn estimates(&self, tile: TileId, hour: Hour) -> Estimates {
-        let prior = self.prior.expected_rate(tile, mid_hour_unix(hour));
+        let prior = self.bands.prior(&self.prior, tile, mid_hour_unix(hour));
         let Some(history) = self.tiles.get(&tile) else {
             return Estimates {
                 prior,

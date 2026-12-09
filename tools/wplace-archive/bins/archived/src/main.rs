@@ -8,7 +8,8 @@
 //! any other server, from whichever address the system routes from. `source.region` limits the
 //! archive to a rectangle of tiles. At every wall-clock hour the scheduler's prior reloads each
 //! tile's expected rate for that hour from `storage.path/activity/` (`wpa-activity`), which
-//! refits from the journal daily; tiles it doesn't know keep the longitude-band prior.
+//! refits from the journal daily; tiles it doesn't know keep the longitude-band prior, spread
+//! over the tiles this run watches in each band.
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
@@ -20,10 +21,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail};
 use url::{Host, Url};
-use wpa_activity::{Activity, ActivityPrior, HOUR_SECS, HourlyRates};
+use wpa_activity::{Activity, ActivityPrior, BandPrior, BandTiles, HOUR_SECS, HourlyRates};
 use wpa_archive::{
-    EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, TemporalPrior,
-    UNCHANGED, append_watched_span, run,
+    EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, UNCHANGED,
+    append_watched_span, run,
 };
 use wpa_config::{Config, Egress, Spread, StopAfter};
 use wpa_contracts::{LanePool, TileId};
@@ -56,14 +57,20 @@ const LEARNED_FILE: &str = "learned.bin";
 const INTERRUPTED: i32 = 130;
 
 /// Per-tile hourly rates from the store's activity forecast, falling back to the band prior.
-type Prior = ActivityPrior<TemporalPrior>;
+type Prior = ActivityPrior<BandPrior>;
 
 /// Load each hour's per-tile activity rates into `rates` at every wall-clock hour boundary,
 /// refitting the store's activity forecast when it is a day old. A failed reload keeps the
 /// last rates and tries again next hour; if the activity files can't be opened, every tile
 /// keeps the band prior.
-async fn reload_activity(store: PathBuf, fetches_per_sec: f64, rates: Arc<RwLock<HourlyRates>>) {
-    let opened = tokio::task::spawn_blocking(move || Activity::open(&store, fetches_per_sec)).await;
+async fn reload_activity(
+    store: PathBuf,
+    bands: BandTiles,
+    fetches_per_sec: f64,
+    rates: Arc<RwLock<HourlyRates>>,
+) {
+    let opened =
+        tokio::task::spawn_blocking(move || Activity::open(&store, bands, fetches_per_sec)).await;
     let mut activity = match opened.expect("opening activity panicked") {
         Ok(activity) => activity,
         Err(error) => return eprintln!("activity model off: {error:#}"),
@@ -211,12 +218,13 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         Some(region) => region.tiles().collect(),
         None => TileId::all().collect(),
     };
+    let bands = BandTiles::of(seeds.iter().copied());
     let rates = Arc::new(RwLock::new(HourlyRates::empty()));
     let budget = config.politeness.global_max_rate as f64;
-    tokio::spawn(reload_activity(config.storage.path.clone(), budget, rates.clone()));
+    tokio::spawn(reload_activity(config.storage.path.clone(), bands.clone(), budget, rates.clone()));
     let prior = |temporal: &Arc<Mutex<TemporalModel>>| Prior {
         rates: rates.clone(),
-        fallback: TemporalPrior(temporal.clone()),
+        fallback: BandPrior { model: temporal.clone(), bands: bands.clone() },
     };
     let (temporal, mut scheduler) = match learned {
         Some(Learned { scheduler: state, temporal }) => {

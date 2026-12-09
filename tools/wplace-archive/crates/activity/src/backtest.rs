@@ -18,7 +18,7 @@ use std::ops::Range;
 
 use wpa_contracts::TileId;
 
-use crate::{Counts, DAY_HOURS, History, Hour, Predictor, WEEK_HOURS, Watched};
+use crate::{BandTiles, Counts, DAY_HOURS, History, Hour, Predictor, WEEK_HOURS, Watched};
 
 /// Held-out changes a tile needs before its own best predictor replaces the overall winner.
 ///
@@ -113,8 +113,14 @@ impl Backtest {
 }
 
 /// Fit on everything before each held-out window, predict every hour in it, and score each
-/// predictor's √λ split against the window's real changes. Only watched hours count.
-pub fn backtest(counts: &Counts, predictors: &[&dyn Predictor], config: &BacktestConfig) -> Backtest {
+/// predictor's √λ split against the window's real changes. Only watched hours count; `bands`
+/// are the tiles watched, as in [`History::fit`].
+pub fn backtest(
+    counts: &Counts,
+    bands: &BandTiles,
+    predictors: &[&dyn Predictor],
+    config: &BacktestConfig,
+) -> Backtest {
     let end = counts.watched.hours().end;
     let folds: Vec<_> = (0..config.folds)
         .map(|k| end - (k + 1) * config.holdout_hours..end - k * config.holdout_hours)
@@ -123,7 +129,8 @@ pub fn backtest(counts: &Counts, predictors: &[&dyn Predictor], config: &Backtes
     let mut changes = 0;
     let mut tiles = BTreeMap::<u32, TileScore>::new();
     for fold in &folds {
-        let replay = Replay::new(counts, fold.clone(), predictors, config.fetches_per_sec);
+        let history = History::fit(counts, fold.start, bands);
+        let replay = Replay::new(counts, history, fold.clone(), predictors, config.fetches_per_sec);
         let fold_delay = replay.delays();
         changes += replay.changes();
         let reference = argmin(&fold_delay);
@@ -163,8 +170,14 @@ struct HeldHour {
 }
 
 impl<'a> Replay<'a> {
-    fn new(counts: &Counts, fold: Range<Hour>, predictors: &'a [&'a dyn Predictor], budget: f64) -> Self {
-        let history = History::fit(counts, fold.start);
+    /// `history` is fitted before `fold`.
+    fn new(
+        counts: &Counts,
+        history: History,
+        fold: Range<Hour>,
+        predictors: &'a [&'a dyn Predictor],
+        budget: f64,
+    ) -> Self {
         let tiles = history.tiles();
         let index: HashMap<_, _> = tiles.iter().enumerate().map(|(i, &tile)| (tile, i)).collect();
         let mut held = BTreeMap::<Hour, Vec<(usize, u32)>>::new();

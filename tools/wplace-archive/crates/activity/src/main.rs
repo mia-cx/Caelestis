@@ -1,24 +1,37 @@
 //! Rank the activity predictors on a store's journal by the capture delay they would have
 //! given its real changes. Reads the store and writes nothing.
 //!
-//!   wpa-activity-backtest <store dir> [fetches per day]   (default: 24 per tile seen)
+//!   wpa-activity-backtest <store dir> [fetches per day] [x0,x1,y0,y1]
+//!
+//! The budget defaults to 24 fetches a day per tile seen. The rectangle (inclusive, as in the
+//! archiver's `source.region`) is what the archive watched; it defaults to the whole canvas.
 
 use std::collections::HashSet;
 use std::path::Path;
 
-use anyhow::bail;
-use wpa_activity::{BacktestConfig, CANDIDATES, Counts, MIN_TILE_CHANGES, backtest};
+use anyhow::{Context, bail};
+use wpa_activity::{BacktestConfig, BandTiles, CANDIDATES, Counts, MIN_TILE_CHANGES, backtest};
+use wpa_contracts::TileId;
 
 const SECS_PER_DAY: f64 = 86_400.0;
 const DEFAULT_FETCHES_PER_TILE_DAY: f64 = 24.0;
 const TOP_TILES: usize = 10;
+const USAGE: &str = "usage: wpa-activity-backtest <store dir> [fetches per day] [x0,x1,y0,y1]";
+
+/// The tiles of an inclusive `x0,x1,y0,y1` rectangle.
+fn region(arg: &str) -> anyhow::Result<BandTiles> {
+    let bounds: Vec<u16> = arg.split(',').map(str::parse).collect::<Result<_, _>>().context(USAGE)?;
+    let [x0, x1, y0, y1] = bounds[..] else { bail!(USAGE) };
+    Ok(BandTiles::of((x0..=x1).flat_map(|x| (y0..=y1).map(move |y| TileId::new(x, y)))))
+}
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (store, per_day) = match args.as_slice() {
-        [store] => (store, None),
-        [store, per_day] => (store, Some(per_day.parse::<f64>()?)),
-        _ => bail!("usage: wpa-activity-backtest <store dir> [fetches per day]"),
+    let (store, per_day, bands) = match args.as_slice() {
+        [store] => (store, None, BandTiles::canvas()),
+        [store, per_day] => (store, Some(per_day.parse::<f64>()?), BandTiles::canvas()),
+        [store, per_day, rect] => (store, Some(per_day.parse::<f64>()?), region(rect)?),
+        _ => bail!(USAGE),
     };
     let counts = Counts::read_journal(Path::new(store))?;
     let tiles = counts.records.iter().map(|count| count.tile).collect::<HashSet<_>>().len();
@@ -33,7 +46,7 @@ fn main() -> anyhow::Result<()> {
     );
 
     let config = BacktestConfig::for_history(&counts.watched, per_day / SECS_PER_DAY);
-    let result = backtest(&counts, &CANDIDATES, &config);
+    let result = backtest(&counts, &bands, &CANDIDATES, &config);
     println!(
         "held out {} window(s) of {} h, {} changes scored; budget {per_day:.0} fetches/day",
         result.folds.len(),

@@ -158,18 +158,27 @@ impl TemporalModel {
         self.observe(at_unix);
     }
 
-    /// Expected change events per second for `tile` around `now_unix`.
+    /// Expected change events per second for `tile` around `now_unix`, for a process that
+    /// watches every tile of `tile`'s region. See [`expected_rate_watching`](Self::expected_rate_watching).
+    pub fn expected_rate(&self, tile: TileId, now_unix: u64) -> f64 {
+        self.expected_rate_watching(tile, now_unix, TILES_PER_REGION as u32)
+    }
+
+    /// Expected change events per second for `tile` around `now_unix`, for a process that
+    /// watches `watched` tiles of `tile`'s region (at least 1), so the region's changes all
+    /// happened on those.
     ///
     /// Estimated from the region's count for `now_unix`'s local hour of the week, scaled by its
-    /// week of the year once a full year has been watched, and spread evenly over the region's
+    /// week of the year once a full year has been watched, and spread evenly over the watched
     /// tiles. Watched time is assumed to cover the hours of the week evenly. Always positive.
-    pub fn expected_rate(&self, tile: TileId, now_unix: u64) -> f64 {
+    pub fn expected_rate_watching(&self, tile: TileId, now_unix: u64, watched: u32) -> f64 {
         let region = region_of(tile);
         let counts = &self.regions[region];
         let local = local_time(region, now_unix);
         let span = self.watched_secs as f64;
+        let tiles = f64::from(watched.max(1));
 
-        let prior = PRIOR_RATE_PER_TILE * TILES_PER_REGION;
+        let prior = PRIOR_RATE_PER_TILE * tiles;
         let region_rate =
             (counts.total as f64 + prior * REGION_PSEUDO_SECS) / (span + REGION_PSEUDO_SECS);
         let bucket_exposure = span / HOURS_PER_WEEK as f64;
@@ -186,7 +195,7 @@ impl TemporalModel {
             1.0
         };
 
-        hourly * seasonal / TILES_PER_REGION
+        hourly * seasonal / tiles
     }
 
     /// Export the learned buckets for inspection (the bonus dataset): every non-empty
@@ -212,7 +221,8 @@ impl TemporalModel {
     }
 }
 
-fn region_of(tile: TileId) -> usize {
+/// The longitude band `tile` falls in, `0..REGIONS`, west to east.
+pub fn region_of(tile: TileId) -> usize {
     usize::from(tile.x) / COLUMNS_PER_REGION
 }
 
