@@ -89,8 +89,7 @@ export const rollingIntervalPace = (
     .filter((t) => t - windowSeconds >= first.t && t <= last.t)
     .sort((a, b) => a - b)
   const rate = (t: number, before: boolean): number =>
-    ((cumulativeAt(run, t, before) - cumulativeAt(run, t - windowSeconds, before)) *
-      HOUR_SECONDS) /
+    ((cumulativeAt(run, t, before) - cumulativeAt(run, t - windowSeconds, before)) * HOUR_SECONDS) /
     windowSeconds
   const series = times.flatMap((t, index) => {
     const at = { t, v: rate(t, false) }
