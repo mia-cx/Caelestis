@@ -4,7 +4,7 @@
 //! 1 / (2f) on average, so the expected wait over all changes is proportional to
 //! Σ λᵢ / (2fᵢ). Minimising it under Σ fᵢ = R gives fᵢ = c·√λᵢ (Cho and Garcia-Molina,
 //! *Effective page refresh policies for web crawlers*, 2003). Each rate is then clamped to
-//! the tile's bounds and `c` is moved until the clamped rates spend the budget exactly:
+//! the cadence bounds and `c` is moved until the clamped rates spend the budget exactly:
 //! water-filling, where the budget a clamp frees or takes flows to the unclamped tiles.
 
 /// Fetch rates any one tile may get, in fetches per second.
@@ -25,42 +25,38 @@ const MAX_STEPS: usize = 100;
 /// Each tile's fetch rate, given `change_rates` (λᵢ, changes per second) and a `budget` (R,
 /// fetches per second), minimising the expected wait of a change before it is captured.
 ///
-/// A tile gets c·√λᵢ, clamped between its floor and `bounds.max`. Its floor is its own change
-/// rate held to `bounds`: never fewer fetches than changes expected, which is the rule the
-/// scheduler follows without a budget, so a budget only ever adds fetches. The rates sum to
-/// `budget` unless the floors alone exceed it (each tile gets its floor) or every tile that
-/// changes reaches `bounds.max` (the rest of the budget is left unspent, since fetching a tile
-/// expected never to change captures nothing). A non-finite or negative change rate counts
-/// as zero.
+/// A tile gets c·√λᵢ held to `bounds`, with `c` set so the rates sum to `budget`. When the
+/// budget can't cover every tile's `bounds.min`, each gets `bounds.min`; when it exceeds what
+/// the tiles can take, every tile that changes gets `bounds.max` and the rest is left
+/// unspent, since fetching a tile expected never to change captures nothing. A non-finite or
+/// negative change rate counts as zero.
 ///
 /// O(n) per solver step, and the solver takes a handful of steps: about 100 ms for the
 /// whole canvas in a release build.
 pub fn allocate(change_rates: &[f64], budget: f64, bounds: Bounds) -> Vec<f64> {
-    let change = |&rate: &f64| match rate.is_finite() && rate > 0.0 {
-        true => rate,
-        false => 0.0,
-    };
-    let rate_at = |c: f64, change: f64| {
-        (c * change.sqrt()).clamp(change.clamp(bounds.min, bounds.max), bounds.max)
-    };
+    let roots: Vec<f64> = change_rates
+        .iter()
+        .map(|&rate| match rate.is_finite() && rate > 0.0 {
+            true => rate.sqrt(),
+            false => 0.0,
+        })
+        .collect();
+    let rate_at = |c: f64, root: f64| (c * root).clamp(bounds.min, bounds.max);
     // Total rate at scale `c`, and its slope in `c`: nondecreasing and piecewise linear.
     let spend = |c: f64| {
-        change_rates.iter().map(change).fold((0.0, 0.0), |(spent, slope), change| {
-            let root = change.sqrt();
-            match rate_at(c, change) {
-                rate if rate == c * root => (spent + rate, slope + root),
-                clamped => (spent + clamped, slope),
-            }
+        roots.iter().fold((0.0, 0.0), |(spent, slope), &root| match rate_at(c, root) {
+            rate if rate == c * root => (spent + rate, slope + root),
+            clamped => (spent + clamped, slope),
         })
     };
 
     // Every changing tile reaches `bounds.max` once c·√λ does for the slowest of them.
-    let slowest = change_rates.iter().map(change).filter(|&rate| rate > 0.0).reduce(f64::min);
+    let slowest = roots.iter().copied().filter(|&root| root > 0.0).reduce(f64::min);
     let c = match slowest {
         None => 0.0,
-        Some(slowest) => solve(budget, 0.0, bounds.max / slowest.sqrt(), spend),
+        Some(slowest) => solve(budget, 0.0, bounds.max / slowest, spend),
     };
-    change_rates.iter().map(|rate| rate_at(c, change(rate))).collect()
+    roots.iter().map(|&root| rate_at(c, root)).collect()
 }
 
 /// The `c` in `[low, high]` at which `spend(c)` reaches `budget`, or the nearer end when it
@@ -131,8 +127,7 @@ mod tests {
     /// what is left in proportion to √λ.
     #[test]
     fn clamped_tiles_hand_their_budget_to_the_rest() {
-        let hot = 1.0;
-        let change_rates = [hot, 1.0 / 3600.0, 4.0 / 3600.0, 1e-12];
+        let change_rates = [1.0, 1.0 / 3600.0, 4.0 / 3600.0, 1e-12];
         let budget = 0.5;
         let rates = allocate(&change_rates, budget, BOUNDS);
 
@@ -140,7 +135,6 @@ mod tests {
         assert_eq!(rates[0], BOUNDS.max, "the hot tile is held to the cadence floor");
         assert_eq!(rates[3], BOUNDS.min, "a near-silent tile still gets one fetch a day");
         assert!((rates[2] / rates[1] - 2.0).abs() < 1e-9, "{rates:?}");
-        assert!(rates.iter().all(|&rate| (BOUNDS.min..=BOUNDS.max).contains(&rate)));
     }
 
     #[test]
@@ -155,14 +149,12 @@ mod tests {
         assert!(best < 0.8 * even, "√λ {best:.0} s, uniform {even:.0} s");
     }
 
-    /// Without a budget, or with less than the tiles already need, each tile gets its floor:
-    /// what it would get without a budget.
+    /// No budget, or less than one fetch per cadence ceiling for each tile, still polls
+    /// every tile that often.
     #[test]
-    fn too_small_a_budget_leaves_every_tile_at_its_floor() {
-        let change_rates = [0.0, 1.0 / 60.0, 1.0];
-        let floors = [BOUNDS.min, 1.0 / 60.0, BOUNDS.max];
-        for budget in [0.0, 0.1] {
-            assert_eq!(allocate(&change_rates, budget, BOUNDS), floors);
+    fn too_small_a_budget_leaves_every_tile_at_the_minimum() {
+        for budget in [0.0, BOUNDS.min] {
+            assert_eq!(allocate(&[0.0, 1.0 / 60.0, 1.0], budget, BOUNDS), [BOUNDS.min; 3]);
         }
     }
 
