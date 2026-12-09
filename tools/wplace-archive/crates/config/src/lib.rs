@@ -251,16 +251,37 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
         }
     }
     if let Some(publish) = &config.publish {
-        ensure!(
-            PUBLISH_EVERY.contains(&publish.every),
-            "publish.every must be from 1h to 24h"
-        );
-        ensure!(!publish.bucket.is_empty(), "publish.bucket must not be empty");
-        ensure!(
-            publish.endpoint.starts_with("https://") || publish.endpoint.starts_with("http://"),
-            "publish.endpoint must be an http(s) URL"
-        );
+        check_publish(publish)?;
     }
 
     Ok(config)
+}
+
+/// Read only a config file's `[publish]` section, which it must have: `wpa-merge` shares
+/// the archiver's config, and nothing else in it, so it needs no shard index.
+pub fn load_publish(path: &Path) -> Result<Publish> {
+    #[derive(Deserialize)]
+    struct PublishOnly {
+        publish: Option<Publish>,
+    }
+    let contents = fs::read_to_string(path)
+        .with_context(|| format!("could not read config {}", path.display()))?;
+    let PublishOnly { publish } = toml::from_str(&contents)
+        .with_context(|| format!("could not parse config {}", path.display()))?;
+    let publish = publish.with_context(|| format!("{} has no [publish]", path.display()))?;
+    check_publish(&publish)?;
+    Ok(publish)
+}
+
+fn check_publish(publish: &Publish) -> Result<()> {
+    ensure!(
+        PUBLISH_EVERY.contains(&publish.every),
+        "publish.every must be from 1h to 24h"
+    );
+    ensure!(!publish.bucket.is_empty(), "publish.bucket must not be empty");
+    ensure!(
+        publish.endpoint.starts_with("https://") || publish.endpoint.starts_with("http://"),
+        "publish.endpoint must be an http(s) URL"
+    );
+    Ok(())
 }

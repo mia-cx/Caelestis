@@ -1,7 +1,9 @@
 use std::{io::Write, path::Path, time::Duration};
 
 use tempfile::NamedTempFile;
-use wpa_config::{Config, EGRESS_PREFIX, SHARD_INDEX, Shard, Spread, StopAfter, load_with_env};
+use wpa_config::{
+    Config, EGRESS_PREFIX, SHARD_INDEX, Shard, Spread, StopAfter, load_publish, load_with_env,
+};
 
 const TOML: &str = r#"
 [source]
@@ -223,6 +225,18 @@ endpoint = "https://account.r2.cloudflarestorage.com"
         let error = load_toml(&format!("{TOML}{}", PUBLISH.replace(valid, invalid))).unwrap_err();
         assert!(format!("{error:#}").contains(expected), "{invalid}: {error:#}");
     }
+
+    // `wpa-merge` reads the shards' shared config, with no shard index of its own.
+    let load = |contents: &str| {
+        let mut file = NamedTempFile::new().unwrap();
+        file.write_all(contents.as_bytes()).unwrap();
+        load_publish(file.path())
+    };
+    let merged = load(&format!("{TOML}{TWO_SHARDS}{PUBLISH}")).unwrap();
+    assert_eq!(merged.dir, Path::new("/var/lib/timelapse"));
+    let error = load(&format!("{TOML}{}", PUBLISH.replace("6h", "59m"))).unwrap_err();
+    assert!(format!("{error:#}").contains("publish.every"), "{error:#}");
+    assert!(format!("{:#}", load(TOML).unwrap_err()).contains("[publish]"));
 }
 
 #[test]

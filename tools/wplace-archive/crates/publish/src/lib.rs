@@ -2,6 +2,7 @@
 //! timelapse directory, roll the archive's activity counts up into its trend dataset
 //! ([`wpa_activity::roll_up_trends`]), then upload what changed to an S3-compatible bucket
 //! such as R2. One shard of a sharded archive publishes its own part ([`Publisher::for_shard`]).
+//! [`Uploader`] is the upload step alone, for a directory written some other way.
 //!
 //! Uploads go segments and trend blocks first, then page and trend indexes, then the
 //! manifest, so a viewer never reads a file that names one the bucket lacks. Each upload is recorded in the directory's
@@ -67,6 +68,22 @@ impl Bucket {
             secret_access_key: var(SECRET_ACCESS_KEY)?,
         })
     }
+
+    /// A client for the bucket. It holds a connection pool, so keep it within the async
+    /// runtime that first uses it.
+    pub fn client(&self) -> anyhow::Result<Arc<dyn ObjectStore>> {
+        let s3 = AmazonS3Builder::new()
+            .with_endpoint(&self.endpoint)
+            .with_bucket_name(&self.name)
+            .with_access_key_id(&self.access_key_id)
+            .with_secret_access_key(&self.secret_access_key)
+            // R2 takes any region; "auto" is its own.
+            .with_region("auto")
+            .with_allow_http(self.endpoint.starts_with("http://"))
+            .build()
+            .context("configuring the publish bucket")?;
+        Ok(Arc::new(s3))
+    }
 }
 
 /// What one publish did and cost.
@@ -115,19 +132,14 @@ impl fmt::Display for Report {
 /// Encodes an archive store into a timelapse directory and uploads it to a bucket.
 pub struct Publisher {
     store: PathBuf,
-    dir: PathBuf,
-    bucket: Bucket,
-    /// The shard this archive is, if it is one of several.
-    shard: Option<u32>,
+    uploader: Uploader,
 }
 
 impl Publisher {
     /// Publish `store`'s journal through the timelapse directory `dir` to `bucket`. Checks
     /// the bucket's settings now, rather than at the first publish.
     pub fn new(store: PathBuf, dir: PathBuf, bucket: Bucket) -> anyhow::Result<Self> {
-        let publisher = Self { store, dir, bucket, shard: None };
-        publisher.client()?;
-        Ok(publisher)
+        Ok(Self { store, uploader: Uploader::new(dir, bucket)? })
     }
 
     /// Publish as shard `index` of a sharded archive: pages at levels 0 to
@@ -135,7 +147,74 @@ impl Publisher {
     /// manifest and trends go under `shards/<index>/`, for `wpa-merge` to combine. Pages
     /// above [`SHARD_LEVEL`] straddle shards, so a shard never encodes them.
     pub fn for_shard(self, index: u32) -> Self {
-        Self { shard: Some(index), ..self }
+        let uploader = Uploader { shard: Some(index), ..self.uploader };
+        Self { uploader, ..self }
+    }
+
+    /// Encode what the journal gained since the last publish and roll up the activity
+    /// counts the archiver has synced since, then upload every file that changed since the
+    /// last successful upload, manifest last. Blocks until all are done, so call it off the
+    /// capture loop, and outside any async runtime: the upload runs on its own. After a
+    /// failure, the next call finishes the job.
+    pub fn publish(&self) -> anyhow::Result<Report> {
+        let started = Instant::now();
+        let dir = &self.uploader.dir;
+        let top = if self.uploader.shard.is_some() { SHARD_LEVEL } else { TOP };
+        let summary =
+            wpa_encode::encode_up_to(&self.store, dir, top).context("encoding the timelapse")?;
+        wpa_activity::roll_up_trends(&self.store, dir)
+            .context("rolling up the activity trends")?;
+        let encode = started.elapsed();
+        let started = Instant::now();
+        let Sent { files, bytes } = self.uploader.upload()?;
+        Ok(Report {
+            changes: summary.revisions,
+            encode,
+            upload: started.elapsed(),
+            files,
+            bytes,
+        })
+    }
+}
+
+/// What one [`Uploader::upload`] sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sent {
+    pub files: usize,
+    pub bytes: u64,
+}
+
+/// Uploads what changed in a timelapse directory to a bucket, manifest last: the publisher's
+/// last step, and `wpa-merge`'s.
+pub struct Uploader {
+    dir: PathBuf,
+    bucket: Bucket,
+    /// The shard this directory is, if it is one of several.
+    shard: Option<u32>,
+}
+
+impl Uploader {
+    /// Upload the timelapse directory `dir` to `bucket`. Checks the bucket's settings now,
+    /// rather than at the first upload.
+    pub fn new(dir: PathBuf, bucket: Bucket) -> anyhow::Result<Self> {
+        bucket.client()?;
+        Ok(Self { dir, bucket, shard: None })
+    }
+
+    /// Upload every file that changed since the last successful upload, manifest last.
+    /// Blocks until all are done, so call it outside any async runtime: it runs its own.
+    /// After a failure, the next call finishes the job.
+    pub fn upload(&self) -> anyhow::Result<Sent> {
+        // A client and runtime per upload: hourly at most, and a connection pool never
+        // outlives the runtime that drives it.
+        let client = self.bucket.client()?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let (files, bytes) = runtime
+            .block_on(self.upload_with(&*client))
+            .context("uploading the timelapse")?;
+        Ok(Sent { files, bytes })
     }
 
     /// The bucket key of the timelapse directory's file `key`.
@@ -146,54 +225,7 @@ impl Publisher {
         }
     }
 
-    fn client(&self) -> anyhow::Result<Arc<dyn ObjectStore>> {
-        let bucket = &self.bucket;
-        let s3 = AmazonS3Builder::new()
-            .with_endpoint(&bucket.endpoint)
-            .with_bucket_name(&bucket.name)
-            .with_access_key_id(&bucket.access_key_id)
-            .with_secret_access_key(&bucket.secret_access_key)
-            // R2 takes any region; "auto" is its own.
-            .with_region("auto")
-            .with_allow_http(bucket.endpoint.starts_with("http://"))
-            .build()
-            .context("configuring the publish bucket")?;
-        Ok(Arc::new(s3))
-    }
-
-    /// Encode what the journal gained since the last publish and roll up the activity
-    /// counts the archiver has synced since, then upload every file that changed since the
-    /// last successful upload, manifest last. Blocks until all are done, so call it off the
-    /// capture loop, and outside any async runtime: the upload runs on its own. After a
-    /// failure, the next call finishes the job.
-    pub fn publish(&self) -> anyhow::Result<Report> {
-        let started = Instant::now();
-        let top = if self.shard.is_some() { SHARD_LEVEL } else { TOP };
-        let summary = wpa_encode::encode_up_to(&self.store, &self.dir, top)
-            .context("encoding the timelapse")?;
-        wpa_activity::roll_up_trends(&self.store, &self.dir)
-            .context("rolling up the activity trends")?;
-        let encode = started.elapsed();
-        let started = Instant::now();
-        // A client and runtime per publish: hourly at most, and a connection pool never
-        // outlives the runtime that drives it.
-        let client = self.client()?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        let (files, bytes) = runtime
-            .block_on(self.upload(&*client))
-            .context("uploading the timelapse")?;
-        Ok(Report {
-            changes: summary.revisions,
-            encode,
-            upload: started.elapsed(),
-            files,
-            bytes,
-        })
-    }
-
-    async fn upload(&self, client: &dyn ObjectStore) -> anyhow::Result<(usize, u64)> {
+    async fn upload_with(&self, client: &dyn ObjectStore) -> anyhow::Result<(usize, u64)> {
         let mut uploaded = Uploaded::open(&self.dir)?;
         let (indexes, blocks) = published_files(&self.dir)?
             .into_iter()
