@@ -11,8 +11,11 @@
 //! colour channel sRGB-encoded (what a GPU reads as `rgba8unorm-srgb`), alpha linear.
 //! [`sample_bytes`] gives the size per level.
 
+mod shard;
+
 use std::ops::Range;
 
+pub use shard::{SHARD_LEVEL, UNITS, shard_of, shard_units};
 use wpa_contracts::{CANVAS_TILES, TileId};
 
 /// Samples along each side of a page.
