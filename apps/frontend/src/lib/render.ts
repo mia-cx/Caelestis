@@ -160,7 +160,10 @@ interface TimelapseTile {
   readonly key: TileKey
   readonly x: number
   readonly y: number
+  /** Templates whose current capture covers the tile. */
   readonly templates: readonly Template[]
+  /** Templates whose imported history covers the tile, but whose current capture does not. */
+  readonly archived: readonly Template[]
 }
 
 /** Several templates' timelapse captures arranged on one world canvas. */
@@ -231,15 +234,21 @@ export const timelapseLayout = (
   const current = placed.filter((capture) => capture.current)
 
   // Keyed by draw position: a tile cut by the layout's start also belongs at its far end.
-  const tiles = new Map<string, { key: TileKey; x: number; y: number; templates: Template[] }>()
-  for (const { template, rect } of placed) {
+  const tiles = new Map<
+    string,
+    { key: TileKey; x: number; y: number; templates: Set<Template>; archived: Set<Template> }
+  >()
+  for (const { template, current, rect } of placed) {
     for (const placement of tilesInRect(rect)) {
       const x = rect.x + placement.drawX
       const y = rect.y + placement.drawY
-      const tile = tiles.get(`${x}/${y}`)
-      if (tile === undefined)
-        tiles.set(`${x}/${y}`, { key: placement.key, x, y, templates: [template] })
-      else if (!tile.templates.includes(template)) tile.templates.push(template)
+      let tile = tiles.get(`${x}/${y}`)
+      if (tile === undefined) {
+        tile = { key: placement.key, x, y, templates: new Set(), archived: new Set() }
+        tiles.set(`${x}/${y}`, tile)
+      }
+      if (current) tile.templates.add(template)
+      else tile.archived.add(template)
     }
   }
 
@@ -251,7 +260,11 @@ export const timelapseLayout = (
         return { ...art, x: wrapInto(art.x, rect.x) }
       }),
     ),
-    tiles: [...tiles.values()],
+    tiles: [...tiles.values()].map(({ templates, archived, ...tile }) => ({
+      ...tile,
+      templates: [...templates],
+      archived: [...archived].filter((template) => !templates.has(template)),
+    })),
     chunks: current.flatMap(({ template, rect }) =>
       template.chunks.flatMap((chunk) => {
         const coord = parseTileKey(chunk.tile)
