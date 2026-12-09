@@ -35,9 +35,13 @@ const skyTileCache = (): Plugin => ({
   },
 })
 
+/** The origin pages link and share from. Staging builds set `https://staging.caelest.is`. */
+const siteUrl = process.env.CAELESTIS_SITE_URL ?? 'https://caelest.is'
+
 // Notes in content/ take every URL the site's own routes leave free (svartz.config.ts).
 export default withSvartzHost(
   defineConfig({
+    define: { __CAELESTIS_SITE_URL__: JSON.stringify(siteUrl) },
     server: {
       // FalseType loads from @caelestis/ui, outside this app's folder.
       fs: {
