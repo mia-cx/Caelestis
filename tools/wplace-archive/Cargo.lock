@@ -5333,6 +5333,7 @@ dependencies = [
  "wpa-fetch",
  "wpa-lanes",
  "wpa-metrics",
+ "wpa-publish",
  "wpa-ratelimit",
  "wpa-schedule",
  "wpa-store",

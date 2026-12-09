@@ -6,7 +6,8 @@
 //! every 10 seconds and saving learned state every 5 minutes and on exit. With `[egress]`, requests go out over its paced IPv6 lanes. Without it they go out as
 //! one lane paced by `global_max_rate`: from a loopback `source.base_url`'s own address, or for
 //! any other server, from whichever address the system routes from. `source.region` limits the
-//! archive to a rectangle of tiles.
+//! archive to a rectangle of tiles. With `[publish]`, it also encodes the timelapse and uploads
+//! what changed every `publish.every`, on a thread of its own.
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
@@ -27,6 +28,7 @@ use wpa_contracts::{LanePool, TileId};
 use wpa_fetch::HttpFetcher;
 use wpa_lanes::{AddressPool, RoundRobinLanePool};
 use wpa_metrics::{Metrics, Snapshot};
+use wpa_publish::{Bucket, Publisher};
 use wpa_schedule::{AdaptiveScheduler, SchedulerConfig};
 use wpa_store::BlobStore;
 use wpa_temporal::TemporalModel;
@@ -85,6 +87,21 @@ fn totals(snapshot: &Snapshot) -> String {
         count(THROTTLED),
         count(ERRORS),
     )
+}
+
+/// Publish every `every` on a thread of its own, so encoding and uploading never hold up the
+/// capture loop. A failed publish is finished by the next one.
+fn spawn_publisher(publisher: Publisher, every: Duration) -> std::io::Result<()> {
+    std::thread::Builder::new().name("publish".to_owned()).spawn(move || {
+        loop {
+            std::thread::sleep(every);
+            match publisher.publish() {
+                Ok(report) => println!("{report}"),
+                Err(error) => eprintln!("publish failed: {error:#}"),
+            }
+        }
+    })?;
+    Ok(())
 }
 
 fn lane_spread(spread: Spread) -> wpa_lanes::Spread {
@@ -154,6 +171,11 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     let store = BlobStore::open(&config.storage.path)
         .with_context(|| format!("opening store at {}", config.storage.path.display()))?;
     let store = Arc::new(store);
+    if let Some(publish) = &config.publish {
+        let bucket = Bucket::from_env(publish)?;
+        let publisher = Publisher::new(config.storage.path.clone(), publish.dir.clone(), bucket)?;
+        spawn_publisher(publisher, publish.every)?;
+    }
     let learned_path = config.storage.path.join(LEARNED_FILE);
     let learned = Learned::load(&learned_path)?;
 

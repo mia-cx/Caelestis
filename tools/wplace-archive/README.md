@@ -24,6 +24,7 @@ prototypes against a local mock so no test traffic reaches production.
 | `crates/store` | content-addressed, deduplicated blobs + timestamped revision journal | opus-5.5 |
 | `crates/schedule` | per-tile change-rate EWMA, tiles ordered by due time | opus-5.5 |
 | `crates/temporal` | per-region activity model (bonus dataset) | opus-5.5 |
+| `crates/publish` | encode the timelapse, upload what changed to R2 | opus-5.5 |
 | `bins/archived` | orchestrator (`wplace-archive`) | opus-5.5 |
 | `bins/mock-server` | local tile server (`wpa-mock`), serves from memory | gpt-6.2-sol |
 | `bins/bench` | load-ramp driver (`wpa-bench`) | gpt-6.2-sol |
@@ -56,3 +57,20 @@ scripts/lanes-sandbox.sh -- bash -c '
   trap "kill $!" EXIT   # the mock goes when the archiver does, however it exits
   target/release/wplace-archive lanes.toml'
 ```
+
+## Publish the timelapse
+
+With a `[publish]` section, the archiver publishes on its own every `publish.every` (1h to
+24h): it encodes the journal since the last publish into `publish.dir`, then uploads the files
+that changed to the bucket at `publish.endpoint`, manifest last. The bucket's keys come from
+`R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, never the config file. A publish that fails
+part-way is finished by the next one. Each prints a line like:
+
+```text
+published 1200 changes: encoded in 2.1s, uploaded 40 files (3.2 MB) in 4.0s; sustains 98 changes/s
+```
+
+The last figure is the capture rate this publish's cost per change can keep up with, while a
+publish takes at most half its interval. Every timelapse uses Wplace's 64-colour palette in
+Wplace's order; one encoded before that is refused, and has to be encoded again into an empty
+directory. `wpa-encode <store> <timelapse dir>` still encodes by hand.
