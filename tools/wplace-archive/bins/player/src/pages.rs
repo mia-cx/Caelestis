@@ -181,8 +181,9 @@ impl Pages {
                 None => return Ready::Empty,
             },
         };
-        // The segment playing, and the next one so playback crosses into it without a gap.
-        for k in n..(n + 2).min(count) {
+        // The segment playing, and its neighbours so playback crosses into either without a
+        // gap, forward or backward.
+        for k in n.saturating_sub(1)..(n + 2).min(count) {
             entry.segments.entry(k).or_insert_with(|| {
                 loader.segment(page, k);
                 Segment::Loading

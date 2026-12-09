@@ -12,3 +12,4 @@ pub mod gpu;
 pub mod headless;
 pub mod loader;
 pub mod pages;
+pub mod playback;

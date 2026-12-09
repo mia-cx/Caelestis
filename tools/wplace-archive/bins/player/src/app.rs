@@ -1,7 +1,10 @@
-//! The player window: the map filling the window, and a control bar with play/pause, a
-//! timeline of activity to scrub, the current time and the playback speed.
+//! The player window: the map filling the window, and a control bar with play backward,
+//! play forward, a timeline of activity to scrub, the current time and the playback speed.
+//!
+//! Keys: Space pauses or plays on; J plays backward and L forward (again: faster); K
+//! pauses; ← and → skip a second of viewing; [ and ] change the speed.
 
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, Key, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu;
 use wpa_codec::manifest::Manifest;
 use wpa_pyramid::{PageId, TILE, level_for};
@@ -10,16 +13,8 @@ use crate::camera::Camera;
 use crate::gpu::MapGpu;
 use crate::loader::{Fetched, Loader};
 use crate::pages::{Pages, wanted};
+use crate::playback::{Direction, Playback, SPEEDS};
 
-/// Playback speeds, in archive time per second.
-const SPEEDS: [(f64, &str); 5] = [
-    (1_000.0, "Real time"),
-    (60_000.0, "1 min/s"),
-    (600_000.0, "10 min/s"),
-    (3_600_000.0, "1 h/s"),
-    (21_600_000.0, "6 h/s"),
-];
-const DEFAULT_SPEED: usize = 3;
 /// How far one notch of scroll zooms.
 const SCROLL_ZOOM: f32 = 0.0025;
 
@@ -37,10 +32,8 @@ pub struct PlayerApp {
     manifest: Option<Manifest>,
     error: Option<String>,
     camera: Option<Camera>,
-    /// Playback time, Unix milliseconds.
-    t: f64,
-    playing: bool,
-    speed: usize,
+    /// The clock, once the manifest says how long the timelapse is.
+    playback: Option<Playback>,
 }
 
 impl PlayerApp {
@@ -61,9 +54,7 @@ impl PlayerApp {
             manifest: None,
             error: None,
             camera: None,
-            t: 0.0,
-            playing: false,
-            speed: DEFAULT_SPEED,
+            playback: None,
         }
     }
 
@@ -72,8 +63,7 @@ impl PlayerApp {
             match fetched {
                 Fetched::Manifest(Ok(manifest)) => {
                     self.gpu.set_palette(&self.queue, &manifest.palette);
-                    self.t = manifest.start_ms as f64;
-                    self.playing = true;
+                    self.playback = Some(Playback::new(manifest.start_ms, manifest.end_ms));
                     self.manifest = Some(manifest);
                 }
                 Fetched::Manifest(Err(error)) => self.error = Some(format!("{error:#}")),
@@ -86,50 +76,73 @@ impl PlayerApp {
         }
     }
 
-    fn advance(&mut self, dt: f32) {
-        let Some(manifest) = &self.manifest else { return };
-        if self.playing {
-            self.t += f64::from(dt) * SPEEDS[self.speed].0;
-            if self.t >= manifest.end_ms as f64 {
-                self.t = manifest.end_ms as f64;
-                self.playing = false;
+    /// Keyboard control of playback.
+    fn keys(&mut self, ui: &egui::Ui) {
+        let Some(p) = &mut self.playback else { return };
+        if ui.ctx().egui_wants_keyboard_input() {
+            return;
+        }
+        ui.input(|i| {
+            if i.key_pressed(Key::Space) {
+                p.toggle();
             }
-        }
-    }
-
-    fn toggle(&mut self) {
-        let Some(manifest) = &self.manifest else { return };
-        if !self.playing && self.t >= manifest.end_ms as f64 {
-            self.t = manifest.start_ms as f64;
-        }
-        self.playing = !self.playing;
+            if i.key_pressed(Key::J) {
+                p.play(Direction::Backward);
+            }
+            if i.key_pressed(Key::K) {
+                p.playing = false;
+            }
+            if i.key_pressed(Key::L) {
+                p.play(Direction::Forward);
+            }
+            if i.key_pressed(Key::ArrowLeft) {
+                p.skip(-1.0);
+            }
+            if i.key_pressed(Key::ArrowRight) {
+                p.skip(1.0);
+            }
+            if i.key_pressed(Key::OpenBracket) {
+                p.slower();
+            }
+            if i.key_pressed(Key::CloseBracket) {
+                p.faster();
+            }
+        });
     }
 
     fn controls(&mut self, ui: &mut egui::Ui) {
-        let Some(manifest) = &self.manifest else { return };
-        let (t, speed) = (&mut self.t, &mut self.speed);
-        let (mut toggled, mut scrubbed) = (false, false);
+        let (Some(manifest), Some(p)) = (&self.manifest, &mut self.playback) else { return };
         ui.horizontal_centered(|ui| {
-            let label = if self.playing { "⏸" } else { "▶" };
-            toggled = ui.add(egui::Button::new(egui::RichText::new(label).size(16.0)).frame(false)).clicked();
+            let button = |ui: &mut egui::Ui, playing_this_way: bool, icon: &str, hint: &str| {
+                let icon = if playing_this_way { "⏸" } else { icon };
+                ui.add(egui::Button::new(egui::RichText::new(icon).size(16.0)).frame(false))
+                    .on_hover_text(hint)
+                    .clicked()
+            };
+            let backward = p.playing && p.direction == Direction::Backward;
+            if button(ui, backward, "◀", "Play backward (J)") {
+                if backward { p.playing = false } else { p.play(Direction::Backward) }
+            }
+            let forward = p.playing && p.direction == Direction::Forward;
+            if button(ui, forward, "▶", "Play forward (L)") {
+                if forward { p.playing = false } else { p.play(Direction::Forward) }
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 egui::ComboBox::from_id_salt("speed")
-                    .selected_text(SPEEDS[*speed].1)
+                    .selected_text(SPEEDS[p.speed].1)
                     .show_ui(ui, |ui| {
-                        for (i, (_, name)) in SPEEDS.iter().enumerate() {
-                            ui.selectable_value(speed, i, *name);
+                        for (i, (_, name)) in SPEEDS.iter().enumerate().rev() {
+                            ui.selectable_value(&mut p.speed, i, *name);
                         }
-                    });
-                ui.label(egui::RichText::new(format_time(*t as u64)).monospace());
-                scrubbed = timeline(ui, manifest, t).dragged();
+                    })
+                    .response
+                    .on_hover_text("Playback speed ([ and ])");
+                ui.label(egui::RichText::new(format_time(p.t as u64)).monospace());
+                if let Some(t) = timeline(ui, manifest, p.t) {
+                    p.seek(t);
+                }
             });
         });
-        if toggled {
-            self.toggle();
-        }
-        if scrubbed {
-            self.playing = false;
-        }
     }
 
     fn map(&mut self, ui: &mut egui::Ui) {
@@ -161,10 +174,11 @@ impl PlayerApp {
         let camera = *camera;
         let level = level_for(1.0 / camera.zoom);
         let pages = wanted(level, tiles, camera.visible(size));
+        let t = self.playback.as_ref().map_or(manifest.start_ms, |p| p.t as u64);
         let (gpu, queue) = (&self.gpu, &self.queue);
         let instances = self.pages.instances(
             &pages,
-            self.t as u64,
+            t,
             &mut self.loader,
             &mut |slot, offset, bytes| gpu.write(queue, slot, offset, bytes),
             |page| page_rect(&camera, page, size),
@@ -181,11 +195,11 @@ impl PlayerApp {
 impl eframe::App for PlayerApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.take_fetched();
-        if ui.input(|i| i.key_pressed(egui::Key::Space)) {
-            self.toggle();
+        self.keys(ui);
+        let dt = f64::from(ui.input(|i| i.stable_dt));
+        if let Some(playback) = &mut self.playback {
+            playback.advance(dt);
         }
-        let dt = ui.input(|i| i.stable_dt);
-        self.advance(dt);
         self.pages.begin_frame();
 
         egui::Panel::bottom("controls")
@@ -196,7 +210,7 @@ impl eframe::App for PlayerApp {
             .frame(egui::Frame::NONE.fill(BACKGROUND))
             .show(ui, |ui| self.map(ui));
 
-        if self.playing || self.loader.busy() {
+        if self.playback.as_ref().is_some_and(|p| p.playing) || self.loader.busy() {
             ui.ctx().request_repaint();
         }
     }
@@ -237,8 +251,8 @@ pub fn page_rect(camera: &Camera, page: PageId, size: [f64; 2]) -> [f32; 4] {
 }
 
 /// The timeline: activity over the whole timelapse, unwatched spans shaded, and the
-/// playhead. Clicking or dragging sets the time.
-fn timeline(ui: &mut egui::Ui, manifest: &Manifest, t: &mut f64) -> egui::Response {
+/// playhead at `t`. Returns the time clicked or dragged to; playback carries on from there.
+fn timeline(ui: &mut egui::Ui, manifest: &Manifest, t: f64) -> Option<f64> {
     let size = Vec2::new(ui.available_width().max(80.0), 28.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let painter = ui.painter_at(rect);
@@ -268,18 +282,17 @@ fn timeline(ui: &mut egui::Ui, manifest: &Manifest, t: &mut f64) -> egui::Respon
         painter.line_segment([Pos2::new(x, rect.bottom() - 3.0), Pos2::new(x, rect.bottom() - 3.0 - bar)], Stroke::new(1.0, ACTIVITY));
     }
 
-    let x = x_of(*t);
+    let x = x_of(t);
     painter.line_segment([Pos2::new(x, rect.top() + 2.0), Pos2::new(x, rect.bottom() - 2.0)], Stroke::new(2.0, PLAYHEAD));
 
-    if let Some(pointer) = response.interact_pointer_pos() {
-        *t = start + f64::from((pointer.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * span;
-    }
+    let time_at = |pointer: Pos2| start + f64::from((pointer.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * span;
+    let seek = response.interact_pointer_pos().map(time_at);
     response.on_hover_ui_at_pointer(|ui| {
         if let Some(pointer) = ui.ctx().pointer_hover_pos() {
-            let at = start + f64::from((pointer.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * span;
-            ui.label(format_time(at as u64));
+            ui.label(format_time(time_at(pointer) as u64));
         }
-    })
+    });
+    seek
 }
 
 /// A Unix millisecond time as `YYYY-MM-DD HH:MM:SS UTC`.
