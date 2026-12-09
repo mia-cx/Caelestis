@@ -247,7 +247,10 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     let publisher = match &config.publish {
         Some(publish) => {
             let bucket = Bucket::from_env(publish)?;
-            let publisher = Publisher::new(config.storage.path.clone(), publish.dir.clone(), bucket)?;
+            let mut publisher = Publisher::new(config.storage.path.clone(), publish.dir.clone(), bucket)?;
+            if let Some(shard) = config.shard {
+                publisher = publisher.for_shard(shard.index);
+            }
             Some((publisher, publish.every))
         }
         None => None,

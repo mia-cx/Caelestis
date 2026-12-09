@@ -16,6 +16,7 @@ tokio = { version = "1.43.0", features = ["rt"] }
 wpa-activity.workspace = true
 wpa-config = { path = "../config" }
 wpa-encode = { path = "../../bins/encode" }
+wpa-pyramid = { path = "../pyramid" }
 
 [dev-dependencies]
 async-trait = "0.1"

@@ -1,7 +1,7 @@
 //! Publish the timelapse: encode the archive's journal since the last publish into a local
 //! timelapse directory, roll the archive's activity counts up into its trend dataset
 //! ([`wpa_activity::roll_up_trends`]), then upload what changed to an S3-compatible bucket
-//! such as R2.
+//! such as R2. One shard of a sharded archive publishes its own part ([`Publisher::for_shard`]).
 //!
 //! Uploads go segments and trend blocks first, then page and trend indexes, then the
 //! manifest, so a viewer never reads a file that names one the bucket lacks. Each upload is recorded in the directory's
@@ -27,6 +27,7 @@ use object_store::aws::AmazonS3Builder;
 use object_store::path::Path as Key;
 use object_store::{Attribute, Attributes, ObjectStore, PutOptions, PutPayload};
 use serde::{Deserialize, Serialize};
+use wpa_pyramid::{SHARD_LEVEL, TOP};
 
 /// The environment variables holding the bucket's access key, never the config file.
 pub const ACCESS_KEY_ID: &str = "R2_ACCESS_KEY_ID";
@@ -37,6 +38,8 @@ pub const SAFETY_SHARE: f64 = 0.5;
 const MANIFEST: &str = "manifest.json";
 const PAGES: &str = "pages";
 const TRENDS: &str = "trends";
+/// Where each shard's manifest and trends go in the bucket: `shards/<index>/`.
+const SHARDS: &str = "shards";
 const UPLOADED: &str = ".publish-uploaded.jsonl";
 /// Files uploaded at once.
 const PARALLEL: usize = 16;
@@ -114,15 +117,33 @@ pub struct Publisher {
     store: PathBuf,
     dir: PathBuf,
     bucket: Bucket,
+    /// The shard this archive is, if it is one of several.
+    shard: Option<u32>,
 }
 
 impl Publisher {
     /// Publish `store`'s journal through the timelapse directory `dir` to `bucket`. Checks
     /// the bucket's settings now, rather than at the first publish.
     pub fn new(store: PathBuf, dir: PathBuf, bucket: Bucket) -> anyhow::Result<Self> {
-        let publisher = Self { store, dir, bucket };
+        let publisher = Self { store, dir, bucket, shard: None };
         publisher.client()?;
         Ok(publisher)
+    }
+
+    /// Publish as shard `index` of a sharded archive: pages at levels 0 to
+    /// [`SHARD_LEVEL`] go to their usual keys, which no other shard writes, while the
+    /// manifest and trends go under `shards/<index>/`, for `wpa-merge` to combine. Pages
+    /// above [`SHARD_LEVEL`] straddle shards, so a shard never encodes them.
+    pub fn for_shard(self, index: u32) -> Self {
+        Self { shard: Some(index), ..self }
+    }
+
+    /// The bucket key of the timelapse directory's file `key`.
+    fn bucket_key(&self, key: &str) -> String {
+        match self.shard {
+            Some(index) if !key.starts_with(PAGES) => format!("{SHARDS}/{index}/{key}"),
+            _ => key.to_owned(),
+        }
     }
 
     fn client(&self) -> anyhow::Result<Arc<dyn ObjectStore>> {
@@ -147,8 +168,9 @@ impl Publisher {
     /// failure, the next call finishes the job.
     pub fn publish(&self) -> anyhow::Result<Report> {
         let started = Instant::now();
-        let summary =
-            wpa_encode::encode(&self.store, &self.dir).context("encoding the timelapse")?;
+        let top = if self.shard.is_some() { SHARD_LEVEL } else { TOP };
+        let summary = wpa_encode::encode_up_to(&self.store, &self.dir, top)
+            .context("encoding the timelapse")?;
         wpa_activity::roll_up_trends(&self.store, &self.dir)
             .context("rolling up the activity trends")?;
         let encode = started.elapsed();
@@ -255,7 +277,7 @@ impl Publisher {
             attributes: Attributes::from_iter([(Attribute::ContentType, content_type)]),
             ..PutOptions::default()
         };
-        let location = Key::parse(&record.key)?;
+        let location = Key::parse(self.bucket_key(&record.key))?;
         client
             .put_opts(&location, PutPayload::from(bytes), options)
             .await

@@ -16,7 +16,7 @@ use wpa_codec::manifest::{
     Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
 };
 use wpa_contracts::{CANVAS_TILES, TileId};
-use wpa_pyramid::{PAGE, PAGE_SAMPLES, PageId, Reducer, TILE, sample_bytes};
+use wpa_pyramid::{PAGE, PAGE_SAMPLES, PageId, Reducer, TILE, TOP, sample_bytes};
 use wpa_store::Revision;
 
 use crate::batch::{Batch, read_json};
@@ -83,6 +83,12 @@ struct Event {
 /// earlier, but nothing else about the canvas is known before the archive started watching,
 /// so every event is placed at the start or later.
 pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
+    encode_up_to(store, out, TOP)
+}
+
+/// [`encode`], building the pyramid only up to level `top`. A shard stops at
+/// `wpa_pyramid::SHARD_LEVEL`, since the pages above it straddle shards.
+pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary> {
     let mut batch = Batch::open(out)?;
     let mut manifest = read_json::<Manifest>(&out.join(MANIFEST))?.unwrap_or_else(empty_manifest);
     ensure!(
@@ -206,7 +212,8 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
         let mut dirty = changed_rect(old, pixels);
         segments += page.push(at_ms, pixels, &mut batch)?;
 
-        while let (Some(parent), Some((columns, rows))) = (child.parent(), dirty.take()) {
+        let parent = |child: PageId| child.parent().filter(|parent| parent.level <= top);
+        while let (Some(parent), Some((columns, rows))) = (parent(child), dirty.take()) {
             state.copy_from_slice(pages.get(parent)?.state().unwrap_or(&empty_page));
             let samples = pages.get(child)?.state();
             dirty = Some(reducer.reduce(child, samples, columns, rows, &mut state));

@@ -5296,6 +5296,7 @@ dependencies = [
  "wpa-config",
  "wpa-contracts",
  "wpa-encode",
+ "wpa-pyramid",
 ]
 
 [[package]]

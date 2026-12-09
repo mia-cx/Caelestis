@@ -2,7 +2,7 @@
 //! signatures as R2 does and stores objects on disk. A thin wrapper records each stored key
 //! and can start refusing uploads, to interrupt a publish part-way.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -339,6 +339,46 @@ fn an_interrupted_publish_finishes_at_the_next_without_sending_a_file_twice() {
     // A fresh publisher (a restart) has nothing left to send.
     harness.publisher().publish().unwrap();
     assert_eq!(harness.take_stored(), Vec::<String>::new());
+}
+
+/// The level of a `pages/<level>/…` key.
+fn page_level(key: &str) -> Option<u8> {
+    key.strip_prefix("pages/")?.split('/').next()?.parse().ok()
+}
+
+/// A shard writes its pages up to level 6 at the usual keys, which no other shard owns, and
+/// its manifest and trends under `shards/<k>/`, never the root manifest or trends that
+/// `wpa-merge` writes, nor the pages above level 6 that straddle shards.
+#[test]
+fn a_shard_publishes_its_pages_to_level_6_and_the_rest_under_its_own_prefix() {
+    let harness = Harness::new();
+    let publisher = harness.publisher().for_shard(1);
+    let tile = TileId::new(900, 1400);
+    harness.capture(tile, JUNE_1 + 10 * HOUR_MS, RED);
+    harness.capture(tile, JUNE_1 + 11 * HOUR_MS, BLUE);
+    harness.sync_counts();
+    publisher.publish().unwrap();
+
+    let stored = harness.take_stored();
+    assert_eq!(stored.last().map(String::as_str), Some("shards/1/manifest.json"));
+    let bucket = harness.bucket_contents();
+    let levels: BTreeSet<_> = bucket.keys().filter_map(|key| page_level(key)).collect();
+    assert_eq!(levels, (0..=6).collect(), "{:#?}", bucket.keys());
+    let elsewhere: Vec<_> = bucket
+        .keys()
+        .filter(|key| page_level(key).is_none() && !key.starts_with("shards/1/"))
+        .collect();
+    assert_eq!(elsewhere, Vec::<&String>::new());
+    assert!(bucket.contains_key(&format!("shards/1/{INDEX}")), "{:#?}", bucket.keys());
+    let local: BTreeMap<_, _> = harness
+        .local_contents()
+        .into_iter()
+        .map(|(key, bytes)| match page_level(&key) {
+            Some(_) => (key, bytes),
+            None => (format!("shards/1/{key}"), bytes),
+        })
+        .collect();
+    assert_eq!(bucket, local);
 }
 
 /// 2026-06-01T00:00Z, a Monday in 2026-W23, and 2026-06-10, a Wednesday in 2026-W24.
