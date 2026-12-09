@@ -4245,6 +4245,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "wpa-activity",
  "wpa-config",
  "wpa-contracts",
  "wpa-fetch",
