@@ -8,10 +8,13 @@
 //! that binds it. With `[egress]`, requests go out over its paced IPv6 lanes. Without it they go out as
 //! one lane paced by `global_max_rate`: from a loopback `source.base_url`'s own address, or for
 //! any other server, from whichever address the system routes from. `source.region` limits the
-//! archive to a rectangle of tiles. At every wall-clock hour the scheduler's prior reloads each
-//! tile's expected rate for that hour from `storage.path/activity/` (`wpa-activity`), which
-//! refits from the journal daily; tiles it doesn't know keep the longitude-band prior, spread
-//! over the tiles this run watches in each band. With `[publish]`, it also encodes the timelapse
+//! archive to a rectangle of tiles. With `[shard]`, it archives only the tiles its shard owns
+//! (`wpa_pyramid::shard_of`, the index from `WPA_SHARD_INDEX`), within the region if one is
+//! set, sends from its shard's part of the egress prefix, and publishes as that shard. At
+//! every wall-clock hour the scheduler's prior reloads each tile's expected rate for that hour
+//! from `storage.path/activity/` (`wpa-activity`), which refits from the journal daily; tiles
+//! it doesn't know keep the longitude-band prior, spread over the tiles this run watches in
+//! each band. With `[publish]`, it also encodes the timelapse
 //! and uploads what changed every `publish.every`, on a thread of its own.
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
@@ -29,13 +32,14 @@ use wpa_archive::{
     EMPTY, ERRORS, FixedLanePool, Governed, Learned, PAINTED, Pacing, Stop, THROTTLED, UNCHANGED,
     append_watched_span, run,
 };
-use wpa_config::{Config, Egress, Spread, StopAfter};
+use wpa_config::{Config, Egress, Shard, Spread, StopAfter};
 use wpa_contracts::{LanePool, TileId};
 use wpa_fetch::HttpFetcher;
 use wpa_governor::Governor;
 use wpa_lanes::{AddressPool, RoundRobinLanePool};
 use wpa_metrics::{Metrics, Snapshot};
 use wpa_publish::{Bucket, Publisher};
+use wpa_pyramid::shard_of;
 use wpa_schedule::{AdaptiveScheduler, SchedulerConfig};
 use wpa_store::BlobStore;
 use wpa_temporal::TemporalModel;
@@ -260,12 +264,15 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         frontier_share: FRONTIER_SHARE,
         epoch_unix: now_unix(),
     };
-    // Seed the configured region, or the whole canvas; the scheduler's 404 frontier cadence
-    // keeps empty ocean cheap.
-    let seeds: Vec<TileId> = match config.source.region {
+    // Seed the configured region, or the whole canvas, keeping only this shard's tiles; the
+    // scheduler's 404 frontier cadence keeps empty ocean cheap.
+    let mut seeds: Vec<TileId> = match config.source.region {
         Some(region) => region.tiles().collect(),
         None => TileId::all().collect(),
     };
+    if let Some(Shard { count, index }) = config.shard {
+        seeds.retain(|&tile| shard_of(tile, count) == index);
+    }
     let bands = BandTiles::of(seeds.iter().copied());
     let rates = Arc::new(RwLock::new(HourlyRates::empty()));
     let budget = config.politeness.global_max_rate as f64;
@@ -333,8 +340,12 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         _ => "until Ctrl-C".to_owned(),
     };
     println!(
-        "wplace-archive: polling {} from {} and other lanes {until}",
-        config.source.base_url, sample.source,
+        "wplace-archive: polling {} from {} and other lanes {until}{}",
+        config.source.base_url,
+        sample.source,
+        config.shard.map_or(String::new(), |Shard { count, index }| {
+            format!(", as shard {index} of {count}")
+        }),
     );
     let metrics = Metrics::new();
     let reporter = metrics.clone();

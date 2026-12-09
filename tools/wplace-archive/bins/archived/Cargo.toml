@@ -24,6 +24,7 @@ wpa-governor.workspace = true
 wpa-lanes = { path = "../../crates/lanes" }
 wpa-metrics.workspace = true
 wpa-publish = { path = "../../crates/publish" }
+wpa-pyramid = { path = "../../crates/pyramid" }
 wpa-ratelimit.workspace = true
 serde.workspace = true
 bincode = "1.3.3"

@@ -25,7 +25,27 @@ pub struct Config {
     pub storage: Storage,
     /// Encode and upload the timelapse on a schedule. Without it, nothing is published.
     pub publish: Option<Publish>,
+    /// Archive one shard of the canvas. Without it, this process archives all of it.
+    pub shard: Option<Shard>,
 }
+
+/// This process's shard of a sharded archive: the tiles `wpa_pyramid::shard_of` assigns it.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Shard {
+    /// Shards the canvas splits into: a power of two from 1 to 1024.
+    pub count: u32,
+    /// This process's shard, from `0..count`. Read from [`SHARD_INDEX`], never the file, so
+    /// every shard shares one config.
+    #[serde(skip)]
+    pub index: u32,
+}
+
+/// The environment variable holding this process's shard index.
+pub const SHARD_INDEX: &str = "WPA_SHARD_INDEX";
+/// The environment variable that replaces `egress.prefix`, so a real prefix needn't be in
+/// a committed config.
+pub const EGRESS_PREFIX: &str = "WPA_EGRESS_PREFIX";
 
 /// Tile server URL, the path template for its tile coordinates, and which tiles to archive.
 #[derive(Clone, Debug, Deserialize)]
@@ -86,7 +106,9 @@ impl TryFrom<String> for StopAfter {
     }
 }
 
-/// IPv6 address pool and per-lane request limit.
+/// IPv6 address pool and per-lane request limit. [`EGRESS_PREFIX`] replaces `prefix` when set.
+/// With `[shard]`, [`load`] splits `prefix` into `shard.count` equal parts and narrows it to
+/// this shard's, with a `Flat` spread inside it.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Egress {
@@ -150,12 +172,47 @@ pub struct Publish {
 const PUBLISH_EVERY: std::ops::RangeInclusive<Duration> =
     Duration::from_secs(60 * 60)..=Duration::from_secs(24 * 60 * 60);
 
-/// Read a TOML file and reject invalid limits or incomplete tile templates.
+/// Read a TOML file and the environment's overrides ([`SHARD_INDEX`], [`EGRESS_PREFIX`]), and
+/// reject invalid limits or incomplete tile templates.
 pub fn load(path: &Path) -> Result<Config> {
+    load_with_env(path, |name| std::env::var(name).ok())
+}
+
+/// [`load`], reading environment variables through `env`.
+pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Result<Config> {
     let contents = fs::read_to_string(path)
         .with_context(|| format!("could not read config {}", path.display()))?;
-    let config: Config = toml::from_str(&contents)
+    let mut config: Config = toml::from_str(&contents)
         .with_context(|| format!("could not parse config {}", path.display()))?;
+
+    if let Some(prefix) = env(EGRESS_PREFIX) {
+        let egress =
+            config.egress.as_mut().with_context(|| format!("{EGRESS_PREFIX} needs [egress]"))?;
+        egress.prefix = prefix
+            .parse()
+            .with_context(|| format!("{EGRESS_PREFIX} must be an IPv6 prefix, not {prefix:?}"))?;
+    }
+    if let Some(shard) = &mut config.shard {
+        let count = shard.count;
+        ensure!(
+            count.is_power_of_two() && count <= wpa_pyramid::UNITS,
+            "shard.count must be a power of two from 1 to {}",
+            wpa_pyramid::UNITS
+        );
+        let index = env(SHARD_INDEX).with_context(|| format!("[shard] needs {SHARD_INDEX}"))?;
+        shard.index = index.parse().ok().filter(|index| *index < count).with_context(|| {
+            format!("{SHARD_INDEX} must be from 0 to {}, not {index:?}", count - 1)
+        })?;
+        if let Some(egress) = &mut config.egress {
+            let prefix = egress.prefix;
+            let len = prefix.prefix_len() + count.trailing_zeros() as u8;
+            let mut parts = prefix.subnets(len).ok().with_context(|| {
+                format!("egress.prefix {prefix} is too narrow for {count} shards")
+            })?;
+            egress.prefix = parts.nth(shard.index as usize).expect("the prefix has count parts");
+            egress.spread = Spread::Flat;
+        }
+    }
 
     if let Some(egress) = &config.egress {
         ensure!(egress.addresses > 0, "egress.addresses must be > 0");

@@ -1,7 +1,7 @@
 use std::{io::Write, path::Path, time::Duration};
 
 use tempfile::NamedTempFile;
-use wpa_config::{Config, Spread, StopAfter, load};
+use wpa_config::{Config, EGRESS_PREFIX, SHARD_INDEX, Shard, Spread, StopAfter, load_with_env};
 
 const TOML: &str = r#"
 [source]
@@ -30,9 +30,97 @@ path = "/var/lib/tile-archive"
 "#;
 
 fn load_toml(contents: &str) -> anyhow::Result<Config> {
+    load_toml_with_env(contents, &[])
+}
+
+/// Load `contents` with only the environment variables in `env` set.
+fn load_toml_with_env(contents: &str, env: &[(&str, &str)]) -> anyhow::Result<Config> {
     let mut file = NamedTempFile::new()?;
     file.write_all(contents.as_bytes())?;
-    load(file.path())
+    load_with_env(file.path(), |name| {
+        env.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string())
+    })
+}
+
+const TWO_SHARDS: &str = "\n[shard]\ncount = 2\n";
+
+/// Each shard takes its index from the environment, so every shard shares one config.
+#[test]
+fn a_shard_takes_its_index_from_the_environment() {
+    assert_eq!(load_toml(TOML).unwrap().shard, None);
+    let toml = format!("{TOML}{TWO_SHARDS}");
+    let config = load_toml_with_env(&toml, &[(SHARD_INDEX, "1")]).unwrap();
+    assert_eq!(config.shard, Some(Shard { count: 2, index: 1 }));
+    let whole = load_toml_with_env(&format!("{TOML}\n[shard]\ncount = 1\n"), &[(SHARD_INDEX, "0")]);
+    assert_eq!(whole.unwrap().shard, Some(Shard { count: 1, index: 0 }));
+
+    for (count, index, expected) in [
+        ("2", None, SHARD_INDEX),
+        ("2", Some("2"), SHARD_INDEX),
+        ("2", Some("-1"), SHARD_INDEX),
+        ("2", Some("one"), SHARD_INDEX),
+        ("0", Some("0"), "shard.count"),
+        ("3", Some("0"), "shard.count"),
+        ("2048", Some("0"), "shard.count"),
+    ] {
+        let toml = format!("{TOML}\n[shard]\ncount = {count}\n");
+        let env: Vec<_> = index.map(|index| (SHARD_INDEX, index)).into_iter().collect();
+        let error = load_toml_with_env(&toml, &env).unwrap_err();
+        assert!(format!("{error:#}").contains(expected), "{count}, {index:?}: {error:#}");
+    }
+    let error = load_toml(&format!("{TOML}\n[shard]\ncount = 2\nindex = 0\n")).unwrap_err();
+    assert!(format!("{error:#}").contains("index"), "{error:#}");
+}
+
+/// The addresses each shard sends from, as `wpa-lanes` derives them from its config.
+fn shard_addresses(toml: &str, index: &str) -> Vec<std::net::Ipv6Addr> {
+    let config = load_toml_with_env(toml, &[(SHARD_INDEX, index)]).unwrap();
+    let egress = config.egress.unwrap();
+    let spread = match egress.spread {
+        Spread::Flat => wpa_lanes::Spread::Flat,
+        Spread::Per64 => wpa_lanes::Spread::Per64,
+    };
+    let pool = wpa_lanes::AddressPool::derive(egress.prefix, egress.addresses, spread).unwrap();
+    pool.addresses().to_vec()
+}
+
+/// Shard k sends from the kth of `count` equal parts of the prefix, counting up from its
+/// first address whatever the configured spread.
+#[test]
+fn each_shard_sends_from_its_own_part_of_the_egress_prefix() {
+    let toml = format!("{TOML}{TWO_SHARDS}")
+        .replace("2001:db8::/56", "2001:db8::b:0/112")
+        .replace("addresses = 4000", "addresses = 64");
+    let range = |first: &str, last: &str| [first, last].map(|a| a.parse().unwrap());
+    for (index, [first, last]) in [
+        ("0", range("2001:db8::b:1", "2001:db8::b:40")),
+        ("1", range("2001:db8::b:8001", "2001:db8::b:8040")),
+    ] {
+        let addresses = shard_addresses(&toml, index);
+        assert_eq!(addresses.len(), 64);
+        assert_eq!((addresses[0], addresses[63]), (first, last), "shard {index}");
+    }
+
+    let narrow = format!("{TOML}{TWO_SHARDS}").replace("2001:db8::/56", "2001:db8::/128");
+    let error = load_toml_with_env(&narrow, &[(SHARD_INDEX, "0")]).unwrap_err();
+    assert!(format!("{error:#}").contains("egress.prefix"), "{error:#}");
+}
+
+/// The real prefix reaches a pod through its environment, never the committed config.
+#[test]
+fn the_environment_replaces_the_egress_prefix_before_it_is_split() {
+    let toml = format!("{TOML}{TWO_SHARDS}").replace("addresses = 4000", "addresses = 2");
+    let env = [(EGRESS_PREFIX, "2001:db8:0:6700::b:0/112"), (SHARD_INDEX, "1")];
+    let egress = load_toml_with_env(&toml, &env).unwrap().egress.unwrap();
+    assert_eq!(egress.prefix, "2001:db8:0:6700::b:8000/113".parse::<ipnet::Ipv6Net>().unwrap());
+
+    let error = load_toml_with_env(TOML, &[(EGRESS_PREFIX, "10.0.0.0/8")]).unwrap_err();
+    assert!(format!("{error:#}").contains(EGRESS_PREFIX), "{error:#}");
+    let (head, rest) = TOML.split_once("[egress]").unwrap();
+    let (_, tail) = rest.split_once("[politeness]").unwrap();
+    let no_egress = format!("{head}[politeness]{tail}");
+    let error = load_toml_with_env(&no_egress, &[(EGRESS_PREFIX, "2001:db8::/64")]).unwrap_err();
+    assert!(format!("{error:#}").contains("[egress]"), "{error:#}");
 }
 
 #[test]

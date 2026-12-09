@@ -5178,6 +5178,8 @@ dependencies = [
  "tempfile",
  "toml",
  "wpa-contracts",
+ "wpa-lanes",
+ "wpa-pyramid",
 ]
 
 [[package]]
@@ -5362,6 +5364,7 @@ dependencies = [
  "wpa-lanes",
  "wpa-metrics",
  "wpa-publish",
+ "wpa-pyramid",
  "wpa-ratelimit",
  "wpa-schedule",
  "wpa-store",
