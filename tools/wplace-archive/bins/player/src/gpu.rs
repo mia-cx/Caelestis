@@ -1,83 +1,103 @@
-//! The GPU side: a pool of page slots in one storage buffer, and one instanced draw of the
-//! visible pages. Pan and zoom only change the instances, so they never wait on decoding.
+//! The GPU side: page slots in two texture arrays (level 0's palette indices, and the RGBA
+//! of every coarser level), a page table naming the slot behind each page in view, and one
+//! full-screen draw that filters them (see `map.wgsl`). Pan and zoom only change the view
+//! and the table, so they never wait on decoding.
 
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
-use wgpu::util::DeviceExt;
-use wpa_codec::PAGE_SAMPLES;
+use wpa_pyramid::{PAGE, PageId};
 
-/// Page slots on the GPU: about 120 MB, enough for every page on a 4K screen plus the
-/// ancestors standing in while they load.
-pub const SLOTS: u32 = 120;
-/// Bytes per slot: one palette index per sample.
-pub const SLOT_BYTES: u64 = PAGE_SAMPLES as u64;
-/// The most pages drawn in one frame.
-pub const MAX_INSTANCES: usize = 4096;
-/// Every sample of a page, for writing one whole.
-pub const WHOLE_PAGE: Range<u32> = 0..PAGE_SAMPLES as u32;
-/// Changed ranges closer than this are uploaded as one write: a write costs more than
-/// re-sending a few unchanged bytes.
-const JOIN_GAP: usize = 256;
+use crate::view::Frame;
 
-/// One page on screen.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
-pub struct Instance {
-    /// x0, y0, x1, y1 in physical pixels from the drawing area's top left.
-    pub rect: [f32; 4],
-    /// u0, v0, u1, v1 in page samples.
-    pub uv: [f32; 4],
-    pub slot: u32,
-    pub _pad: [u32; 3],
+/// Level-0 page slots: 1 MB each.
+pub const INDEXED_SLOTS: u32 = 64;
+/// Slots for pages of level 1 and up: 4 MB each. Enough for the two levels a 4K screen
+/// blends; past that the finer level falls back to the coarser one.
+pub const COLOR_SLOTS: u32 = 80;
+/// Page table entries per frame, over both levels.
+pub const MAX_ENTRIES: usize = 2048;
+/// An entry for a page that has a slot.
+pub const PRESENT: u32 = 1 << 31;
+/// Changed rows this close together are uploaded as one write.
+const JOIN_ROWS: u32 = 4;
+
+/// Bytes per sample at `level`: a palette index at level 0, RGBA above.
+pub fn sample_bytes(level: u8) -> u32 {
+    if level == 0 { 1 } else { 4 }
+}
+
+/// A page table entry: `page`'s samples are in `slot`, `up` levels above it (0: itself).
+pub fn entry(slot: u32, up: u8) -> u32 {
+    PRESENT | u32::from(up) << 16 | slot
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
+#[derive(Clone, Copy, Default, Pod, Zeroable)]
+pub struct Grid {
+    pub page0: [u32; 2],
+    pub size: [u32; 2],
+    pub offset: [f32; 2],
+    pub level: u32,
+    pub base: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Pod, Zeroable)]
 struct View {
+    background: [f32; 4],
+    origin: [f32; 2],
     size: [f32; 2],
-    _pad: [f32; 2],
+    scale: f32,
+    lod: f32,
+    srgb_target: u32,
+    _pad: u32,
+    grids: [Grid; 2],
 }
 
-/// The map's GPU resources. Every handle is shared, so a clone draws into the same pool.
+/// The map's GPU resources. Every handle is shared, so a clone draws into the same slots.
 #[derive(Clone)]
 pub struct MapGpu {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
-    pool: wgpu::Buffer,
+    indexed: wgpu::Texture,
+    color: wgpu::Texture,
     palette: wgpu::Buffer,
     view: wgpu::Buffer,
-    instances: wgpu::Buffer,
-    /// Whether the target stores linear colour, so sRGB palette colours need converting.
-    linear_target: bool,
+    table: wgpu::Buffer,
+    srgb_target: bool,
+    background: [f32; 4],
 }
 
 impl MapGpu {
-    pub fn new(device: &wgpu::Device, target: wgpu::TextureFormat) -> Self {
+    /// The map's resources, drawing into `target` over `background` (sRGB).
+    pub fn new(device: &wgpu::Device, target: wgpu::TextureFormat, background: [u8; 3]) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("map.wgsl"));
-        let pool = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("page pool"),
-            size: SLOTS as u64 * SLOT_BYTES,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let palette = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("palette"),
-            size: 256 * 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let view = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("view"),
-            contents: bytemuck::bytes_of(&View { size: [1.0, 1.0], _pad: [0.0; 2] }),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-        let instances = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("page instances"),
-            size: (MAX_INSTANCES * size_of::<Instance>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let slots = |label, format, layers| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: PAGE, height: PAGE, depth_or_array_layers: layers },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            })
+        };
+        let indexed = slots("level 0 slots", wgpu::TextureFormat::R8Uint, INDEXED_SLOTS);
+        let color = slots("colour slots", wgpu::TextureFormat::Rgba8UnormSrgb, COLOR_SLOTS);
+        let buffer = |label, size, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: usage | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let palette = buffer("palette", 256 * 16, wgpu::BufferUsages::UNIFORM);
+        let view = buffer("view", size_of::<View>() as u64, wgpu::BufferUsages::UNIFORM);
+        let table = buffer("page table", (MAX_ENTRIES * 4) as u64, wgpu::BufferUsages::STORAGE);
 
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -85,33 +105,42 @@ impl MapGpu {
             ty,
             count: None,
         };
-        let uniform = wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
+        let buffer_binding = |ty| wgpu::BindingType::Buffer {
+            ty,
             has_dynamic_offset: false,
             min_binding_size: None,
+        };
+        let texture_binding = |sample_type| wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension: wgpu::TextureViewDimension::D2Array,
+            multisampled: false,
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("map"),
             entries: &[
-                entry(0, uniform),
-                entry(1, uniform),
-                entry(
-                    2,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
+                entry(0, buffer_binding(wgpu::BufferBindingType::Uniform)),
+                entry(1, buffer_binding(wgpu::BufferBindingType::Uniform)),
+                entry(2, buffer_binding(wgpu::BufferBindingType::Storage { read_only: true })),
+                entry(3, texture_binding(wgpu::TextureSampleType::Uint)),
+                entry(4, texture_binding(wgpu::TextureSampleType::Float { filterable: false })),
             ],
         });
+        let array_view = |texture: &wgpu::Texture| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            })
+        };
+        let (indexed_view, color_view) = (array_view(&indexed), array_view(&color));
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("map"),
             layout: &layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: view.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: palette.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: pool.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: table.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&indexed_view) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&color_view) },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -126,16 +155,9 @@ impl MapGpu {
                 module: &shader,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: size_of::<Instance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Uint32],
-                })],
+                buffers: &[],
             },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
+            primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
@@ -151,75 +173,113 @@ impl MapGpu {
             multiview_mask: None,
             cache: None,
         });
+        let [r, g, b] = background.map(|c| srgb_to_linear(f32::from(c) / 255.0));
         Self {
             pipeline,
             bind_group,
-            pool,
+            indexed,
+            color,
             palette,
             view,
-            instances,
-            linear_target: target.is_srgb(),
+            table,
+            srgb_target: target.is_srgb(),
+            background: [r, g, b, 1.0],
         }
     }
 
-    /// Set the palette: index → sRGB RGBA, as in the manifest.
+    /// Set the palette: index → sRGB RGBA with straight alpha, as in the manifest.
     pub fn set_palette(&self, queue: &wgpu::Queue, palette: &[[u8; 4]]) {
         let colours: Vec<[f32; 4]> = palette
             .iter()
             .take(256)
             .map(|&[r, g, b, a]| {
-                let channel = |c: u8| {
-                    let c = f32::from(c) / 255.0;
-                    if self.linear_target { srgb_to_linear(c) } else { c }
-                };
-                [channel(r), channel(g), channel(b), f32::from(a) / 255.0]
+                let a = f32::from(a) / 255.0;
+                let [r, g, b] = [r, g, b].map(|c| srgb_to_linear(f32::from(c) / 255.0) * a);
+                [r, g, b, a]
             })
             .collect();
         queue.write_buffer(&self.palette, 0, bytemuck::cast_slice(&colours));
     }
 
-    /// Write `bytes` into `slot` at byte `offset`. Both are multiples of four.
-    pub fn write(&self, queue: &wgpu::Queue, slot: u32, offset: u64, bytes: &[u8]) {
-        queue.write_buffer(&self.pool, u64::from(slot) * SLOT_BYTES + offset, bytes);
+    /// Write `rows` of `page`'s samples (`bytes`, whole rows) into `slot`.
+    pub fn write(&self, queue: &wgpu::Queue, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]) {
+        let texture = if page.level == 0 { &self.indexed } else { &self.color };
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: 0, y: rows.start, z: slot },
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(PAGE * sample_bytes(page.level)),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d { width: PAGE, height: rows.len() as u32, depth_or_array_layers: 1 },
+        );
     }
 
-    /// Set this frame's drawing area size (physical pixels) and pages.
-    pub fn set_frame(&self, queue: &wgpu::Queue, size: [f32; 2], instances: &[Instance]) {
-        queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&View { size, _pad: [0.0; 2] }));
-        let instances = &instances[..instances.len().min(MAX_INSTANCES)];
-        if !instances.is_empty() {
-            queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
+    /// Set this frame's view and page table (each grid's entries in turn, as `frame.grids`).
+    pub fn set_frame(&self, queue: &wgpu::Queue, frame: &Frame, table: &[u32]) {
+        let mut view = View {
+            background: self.background,
+            origin: frame.origin.map(|v| v as f32),
+            size: frame.size.map(|v| v as f32),
+            scale: frame.scale as f32,
+            lod: frame.lod as f32,
+            srgb_target: u32::from(self.srgb_target),
+            ..Default::default()
+        };
+        let mut base = 0;
+        for (grid, out) in frame.grids.iter().zip(&mut view.grids) {
+            let stride = f64::from(1u32 << grid.level);
+            let first = [grid.columns.start, grid.rows.start];
+            let size = [grid.columns.len() as u32, grid.rows.len() as u32];
+            *out = Grid {
+                page0: first.map(u32::from),
+                size,
+                offset: [0, 1].map(|i| (frame.reference[i] / stride - f64::from(first[i]) * f64::from(PAGE)) as f32),
+                level: u32::from(grid.level),
+                base,
+            };
+            base += size[0] * size[1];
+        }
+        queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
+        let table = &table[..table.len().min(MAX_ENTRIES)];
+        if !table.is_empty() {
+            queue.write_buffer(&self.table, 0, bytemuck::cast_slice(table));
         }
     }
 
-    /// Draw the first `count` instances set by [`MapGpu::set_frame`].
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, count: u32) {
-        if count == 0 {
-            return;
-        }
+    /// Draw the frame set by [`MapGpu::set_frame`].
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.set_vertex_buffer(0, self.instances.slice(..));
-        pass.draw(0..4, 0..count.min(MAX_INSTANCES as u32));
+        pass.draw(0..3, 0..1);
     }
 }
 
-/// The writes that carry `ranges` of `state` (a page's indices) to its slot: each widened
-/// to whole words, as buffer writes need, and joined when close together.
+/// The writes that carry `ranges` (bytes) of `state` (a page at `level`) to its slot: the
+/// rows they touch, joined when close together, with those rows' bytes.
 pub fn uploads<'a>(
     ranges: &[Range<u32>],
+    level: u8,
     state: &'a [u8],
-) -> impl Iterator<Item = (u64, &'a [u8])> + 'a {
-    let mut joined: Vec<Range<usize>> = Vec::new();
+) -> impl Iterator<Item = (Range<u32>, &'a [u8])> + 'a {
+    let row = PAGE * sample_bytes(level);
+    let mut joined: Vec<Range<u32>> = Vec::new();
     for range in ranges {
-        let start = range.start as usize & !3;
-        let end = (range.end as usize).next_multiple_of(4).min(state.len());
+        let rows = range.start / row..range.end.div_ceil(row);
         match joined.last_mut() {
-            Some(last) if start <= last.end + JOIN_GAP => last.end = last.end.max(end),
-            _ => joined.push(start..end),
+            Some(last) if rows.start <= last.end + JOIN_ROWS => last.end = last.end.max(rows.end),
+            _ => joined.push(rows),
         }
     }
-    joined.into_iter().map(move |r| (r.start as u64, &state[r]))
+    joined
+        .into_iter()
+        .map(move |rows| (rows.clone(), &state[(rows.start * row) as usize..(rows.end * row) as usize]))
 }
 
 fn srgb_to_linear(c: f32) -> f32 {

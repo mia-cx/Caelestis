@@ -1,21 +1,19 @@
 //! Rendering without a window: one frame of a timelapse to a PNG (`wpa-player --frame`),
-//! and the render test.
+//! and the render tests.
 
 use std::path::Path;
 use std::time::Duration;
 
 use anyhow::Context;
-use wpa_pyramid::level_for;
 
-use crate::app::{fit_tiles, page_rect};
+use crate::app::{BACKGROUND_RGB, fit_tiles};
 use crate::gpu::MapGpu;
 use crate::loader::{Fetched, Loader};
-use crate::pages::{Pages, wanted};
+use crate::pages::Pages;
+use crate::view::Frame;
 
-/// The offscreen target's format: plain 8-bit RGBA, so palette colours come back exactly.
+/// The offscreen target's format: plain 8-bit RGBA, so colours come back as sRGB bytes.
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// What unpainted canvas looks like in a saved frame: the player's background.
-const BACKGROUND: [u8; 4] = [0x14, 0x15, 0x18, 0xff];
 /// How long to wait between checks on loading files.
 const POLL: Duration = Duration::from_millis(2);
 
@@ -48,9 +46,8 @@ impl Headless {
         })
     }
 
-    /// Draw `count` instances set on `gpu` into a `size` image over `clear`, and read it
-    /// back as rows of RGBA.
-    pub fn render(&self, gpu: &MapGpu, size: [u32; 2], count: u32, clear: [u8; 4]) -> Vec<u8> {
+    /// Draw the frame set on `gpu` into a `size` image, and read it back as rows of RGBA.
+    pub fn render(&self, gpu: &MapGpu, size: [u32; 2]) -> Vec<u8> {
         let extent = wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 };
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("frame"),
@@ -72,7 +69,6 @@ impl Headless {
         let view = texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
-            let [r, g, b, a] = clear.map(|c| f64::from(c) / 255.0);
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("frame"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -80,13 +76,13 @@ impl Headless {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
             });
-            gpu.draw(&mut pass, count);
+            gpu.draw(&mut pass);
         }
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),
@@ -111,7 +107,7 @@ impl Headless {
 /// Render the timelapse at `source` at moment `at`, fitted to its tiles, to a `size` PNG.
 pub fn frame(source: &str, at: At, size: [u32; 2], out: &Path) -> anyhow::Result<()> {
     let headless = Headless::new()?;
-    let gpu = MapGpu::new(&headless.device, FORMAT);
+    let gpu = MapGpu::new(&headless.device, FORMAT, BACKGROUND_RGB);
     let mut loader = Loader::new(source, || {});
     loader.manifest();
     let manifest = loop {
@@ -127,32 +123,26 @@ pub fn frame(source: &str, at: At, size: [u32; 2], out: &Path) -> anyhow::Result
         At::Ms(ms) => ms,
     };
     let area = [f64::from(size[0]), f64::from(size[1])];
-    let camera = fit_tiles(&manifest, area);
-    let pages = wanted(level_for(1.0 / camera.zoom), manifest.tiles, camera.visible(area));
+    let view = Frame::new(&fit_tiles(&manifest, area), area);
 
     let mut resident = Pages::default();
     let queue = &headless.queue;
-    let count = loop {
-        resident.begin_frame();
+    loop {
         for fetched in loader.drain() {
             if let Some(error) = resident.receive(fetched) {
                 eprintln!("wpa-player: {error}");
             }
         }
-        let instances = resident.instances(
-            &pages,
-            t,
-            &mut loader,
-            &mut |slot, offset, bytes| gpu.write(queue, slot, offset, bytes),
-            |page| page_rect(&camera, page, area),
-        );
+        let table = resident.table(&view, manifest.tiles, t, &mut loader, &mut |page, slot, rows, bytes| {
+            gpu.write(queue, page, slot, rows, bytes)
+        });
         if resident.settled() && !loader.busy() {
-            gpu.set_frame(queue, [area[0] as f32, area[1] as f32], &instances);
-            break instances.len() as u32;
+            gpu.set_frame(queue, &view, &table);
+            break;
         }
         std::thread::sleep(POLL);
-    };
-    let pixels = headless.render(&gpu, size, count, BACKGROUND);
+    }
+    let pixels = headless.render(&gpu, size);
     let file = std::io::BufWriter::new(std::fs::File::create(out).with_context(|| format!("creating {}", out.display()))?);
     let mut png = png::Encoder::new(file, size[0], size[1]);
     png.set_color(png::ColorType::Rgba);
@@ -163,31 +153,56 @@ pub fn frame(source: &str, at: At, size: [u32; 2], out: &Path) -> anyhow::Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gpu::{Instance, WHOLE_PAGE, uploads};
+    use crate::camera::Camera;
+    use crate::gpu::{entry, uploads};
     use wpa_codec::{Decoder, PAGE_SAMPLES, SegmentWriter};
+    use wpa_pyramid::{PAGE, PageId};
 
-    const CLEAR: [u8; 4] = [1, 2, 3, 255];
     const PALETTE: [[u8; 4]; 6] =
         [[0, 0, 0, 0], [255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [250, 250, 250, 255], [9, 99, 199, 255]];
+    const SIZE: [u32; 2] = [PAGE, PAGE];
+    const SLOT: u32 = 3;
+    const BACKGROUND: [u8; 4] = [BACKGROUND_RGB[0], BACKGROUND_RGB[1], BACKGROUND_RGB[2], 255];
 
-    fn expect_frame(pixels: &[u8], state: &[u8]) {
-        for (i, (pixel, &index)) in pixels.chunks(4).zip(state).enumerate() {
-            let want = if index == 0 { CLEAR } else { PALETTE[index as usize] };
-            assert_eq!(pixel, want, "sample {i} (index {index})");
+    fn gpu() -> Option<(Headless, MapGpu)> {
+        let Ok(headless) = Headless::new() else {
+            eprintln!("skipped: no GPU adapter");
+            return None;
+        };
+        let gpu = MapGpu::new(&headless.device, FORMAT, BACKGROUND_RGB);
+        gpu.set_palette(&headless.queue, &PALETTE);
+        Some((headless, gpu))
+    }
+
+    /// A frame of `SIZE` pixels at `zoom` whose top left is `corner`'s canvas pixel, with
+    /// `page` (one of the frame's finest pages) drawn from `entry` and nothing else.
+    fn frame_of(gpu: &MapGpu, queue: &wgpu::Queue, corner: (u32, u32), zoom: f64, page: PageId, entry: u32) {
+        let span = [0, 1].map(|i| f64::from(SIZE[i]) / zoom);
+        let center = [f64::from(corner.0) + span[0] / 2.0, f64::from(corner.1) + span[1] / 2.0];
+        let size = SIZE.map(f64::from);
+        let view = Frame::new(&Camera { center, zoom }, size);
+        let fine = &view.grids[0];
+        assert_eq!(fine.level, page.level);
+        let mut table = vec![0; view.grids.iter().map(|g| g.columns.len() * g.rows.len()).sum()];
+        let i = (page.y - fine.rows.start) as usize * fine.columns.len() + (page.x - fine.columns.start) as usize;
+        table[i] = entry;
+        gpu.set_frame(queue, &view, &table);
+    }
+
+    fn assert_pixels(pixels: &[u8], expected: impl Fn(u32, u32) -> [u8; 4]) {
+        for (i, pixel) in pixels.chunks(4).enumerate() {
+            let (x, y) = (i as u32 % SIZE[0], i as u32 / SIZE[0]);
+            assert_eq!(pixel, expected(x, y), "pixel ({x}, {y})");
         }
     }
 
-    /// A frame at time t shows exactly the decoded page at t: after a whole-page upload,
-    /// and after the partial writes a later seek reports.
+    /// At one screen pixel per canvas pixel, a frame at time t shows exactly the decoded
+    /// level-0 page at t: after a whole-page upload, and after the rows a later seek
+    /// reports. Unpainted canvas shows the background.
     #[test]
     fn a_rendered_frame_shows_the_decoded_page() {
-        let Ok(headless) = Headless::new() else {
-            eprintln!("skipped: no GPU adapter");
-            return;
-        };
-        let gpu = MapGpu::new(&headless.device, FORMAT);
-        gpu.set_palette(&headless.queue, &PALETTE);
-
+        let Some((headless, gpu)) = gpu() else { return };
+        let queue = &headless.queue;
         let first: Vec<u8> = (0..PAGE_SAMPLES).map(|i| ((i / 7 + i / 1000) % 6) as u8).collect();
         let mut later = first.clone();
         for i in (0..PAGE_SAMPLES).step_by(997) {
@@ -198,19 +213,74 @@ mod tests {
         writer.push(2_000, &later);
         let mut decoder = Decoder::new(&writer.encode()).unwrap();
 
-        const SLOT: u32 = 3;
-        let instance = Instance { rect: [0.0, 0.0, 1000.0, 1000.0], uv: [0.0, 0.0, 1000.0, 1000.0], slot: SLOT, _pad: [0; 3] };
-        gpu.set_frame(&headless.queue, [1000.0, 1000.0], &[instance]);
+        let page = PageId::new(0, 1036, 703);
+        frame_of(&gpu, queue, page.origin(), 1.0, page, entry(SLOT, 0));
+        let colour = |state: &[u8], x: u32, y: u32| match state[(y * PAGE + x) as usize] {
+            0 => BACKGROUND,
+            index => PALETTE[index as usize],
+        };
 
         decoder.seek(1_000);
-        for (offset, bytes) in uploads(std::slice::from_ref(&WHOLE_PAGE), decoder.state()) {
-            gpu.write(&headless.queue, SLOT, offset, bytes);
+        let whole = 0..decoder.state().len() as u32;
+        for (rows, bytes) in uploads(std::slice::from_ref(&whole), 0, decoder.state()) {
+            gpu.write(queue, page, SLOT, rows, bytes);
         }
-        expect_frame(&headless.render(&gpu, [1000, 1000], 1, CLEAR), &first);
+        assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&first, x, y));
 
-        for (offset, bytes) in uploads(&decoder.seek(2_000), decoder.state()) {
-            gpu.write(&headless.queue, SLOT, offset, bytes);
+        for (rows, bytes) in uploads(&decoder.seek(2_000), 0, decoder.state()) {
+            gpu.write(queue, page, SLOT, rows, bytes);
         }
-        expect_frame(&headless.render(&gpu, [1000, 1000], 1, CLEAR), &later);
+        assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&later, x, y));
+    }
+
+    /// Opaque RGBA samples of a level-1 page, sRGB-encoded.
+    fn colour_page() -> Vec<u8> {
+        (0..PAGE_SAMPLES)
+            .flat_map(|i| {
+                let (x, y) = (i as u32 % PAGE, i as u32 / PAGE);
+                if (x / 50 + y / 30) % 5 == 0 {
+                    [0; 4]
+                } else {
+                    [(x % 256) as u8, (y % 256) as u8, ((x ^ y) % 256) as u8, 255]
+                }
+            })
+            .collect()
+    }
+
+    fn sample(page: &[u8], x: u32, y: u32) -> [u8; 4] {
+        let at = ((y * PAGE + x) * 4) as usize;
+        match page[at..at + 4] {
+            [_, _, _, 0] => BACKGROUND,
+            [r, g, b, a] => [r, g, b, a],
+            _ => unreachable!(),
+        }
+    }
+
+    /// Zoomed out to exactly one level-1 sample per screen pixel, the frame shows that
+    /// level's colours exactly, read through the sRGB colour slots.
+    #[test]
+    fn a_coarse_level_renders_its_colours() {
+        let Some((headless, gpu)) = gpu() else { return };
+        let queue = &headless.queue;
+        let page = PageId::new(1, 518, 351);
+        let samples = colour_page();
+        gpu.write(queue, page, SLOT, 0..PAGE, &samples);
+        frame_of(&gpu, queue, page.origin(), 0.5, page, entry(SLOT, 0));
+        assert_pixels(&headless.render(&gpu, SIZE), |x, y| sample(&samples, x, y));
+    }
+
+    /// A level-0 page still loading is drawn from its parent: each parent sample fills the
+    /// 2×2 canvas pixels it covers, from the parent's quarter that holds the child.
+    #[test]
+    fn a_missing_page_is_drawn_from_its_parent() {
+        let Some((headless, gpu)) = gpu() else { return };
+        let queue = &headless.queue;
+        let child = PageId::new(0, 1037, 703);
+        let parent = child.parent().unwrap();
+        let samples = colour_page();
+        gpu.write(queue, parent, SLOT, 0..PAGE, &samples);
+        frame_of(&gpu, queue, child.origin(), 1.0, child, entry(SLOT, 1));
+        let quarter = [(child.x % 2) as u32 * PAGE / 2, (child.y % 2) as u32 * PAGE / 2];
+        assert_pixels(&headless.render(&gpu, SIZE), |x, y| sample(&samples, quarter[0] + x / 2, quarter[1] + y / 2));
     }
 }

@@ -7,18 +7,21 @@
 use eframe::egui::{self, Color32, CornerRadius, Key, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu;
 use wpa_codec::manifest::Manifest;
-use wpa_pyramid::{PageId, TILE, level_for};
+use wpa_pyramid::TILE;
 
 use crate::camera::Camera;
 use crate::gpu::MapGpu;
 use crate::loader::{Fetched, Loader};
-use crate::pages::{Pages, wanted};
+use crate::pages::Pages;
 use crate::playback::{Direction, Playback, SPEEDS};
+use crate::view::Frame;
 
 /// How far one notch of scroll zooms.
 const SCROLL_ZOOM: f32 = 0.0025;
 
-const BACKGROUND: Color32 = Color32::from_rgb(0x14, 0x15, 0x18);
+/// Behind the map and the controls, and showing through unpainted canvas.
+pub const BACKGROUND_RGB: [u8; 3] = [0x14, 0x15, 0x18];
+const BACKGROUND: Color32 = Color32::from_rgb(BACKGROUND_RGB[0], BACKGROUND_RGB[1], BACKGROUND_RGB[2]);
 const TRACK: Color32 = Color32::from_rgb(0x24, 0x26, 0x2b);
 const ACTIVITY: Color32 = Color32::from_rgb(0x5f, 0xb3, 0xa8);
 const UNWATCHED: Color32 = Color32::from_rgba_premultiplied(0x60, 0x48, 0x20, 0x60);
@@ -40,7 +43,7 @@ impl PlayerApp {
     /// A player for the timelapse at `source`: a directory, or a URL.
     pub fn new(cc: &eframe::CreationContext<'_>, source: &str) -> Self {
         let render = cc.wgpu_render_state.as_ref().expect("the player draws with wgpu");
-        let gpu = MapGpu::new(&render.device, render.target_format);
+        let gpu = MapGpu::new(&render.device, render.target_format, BACKGROUND_RGB);
         render.renderer.write().callback_resources.insert(gpu.clone());
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
         let ctx = cc.egui_ctx.clone();
@@ -171,20 +174,18 @@ impl PlayerApp {
             }
         }
 
-        let camera = *camera;
-        let level = level_for(1.0 / camera.zoom);
-        let pages = wanted(level, tiles, camera.visible(size));
+        let frame = Frame::new(camera, size);
         let t = self.playback.as_ref().map_or(manifest.start_ms, |p| p.t as u64);
         let (gpu, queue) = (&self.gpu, &self.queue);
-        let instances = self.pages.instances(
-            &pages,
+        let table = self.pages.table(
+            &frame,
+            tiles,
             t,
             &mut self.loader,
-            &mut |slot, offset, bytes| gpu.write(queue, slot, offset, bytes),
-            |page| page_rect(&camera, page, size),
+            &mut |page, slot, rows, bytes| gpu.write(queue, page, slot, rows, bytes),
         );
-        gpu.set_frame(queue, [size[0] as f32, size[1] as f32], &instances);
-        ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, MapPaint { count: instances.len() as u32 }));
+        gpu.set_frame(queue, &frame, &table);
+        ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, MapPaint));
         if self.loader.busy() {
             let corner = rect.right_top() + Vec2::new(-12.0, 12.0);
             ui.painter().text(corner, egui::Align2::RIGHT_TOP, "Loading…", egui::FontId::proportional(12.0), Color32::GRAY);
@@ -200,8 +201,6 @@ impl eframe::App for PlayerApp {
         if let Some(playback) = &mut self.playback {
             playback.advance(dt);
         }
-        self.pages.begin_frame();
-
         egui::Panel::bottom("controls")
             .exact_size(44.0)
             .frame(egui::Frame::NONE.fill(BACKGROUND).inner_margin(egui::Margin::symmetric(12, 6)))
@@ -216,10 +215,8 @@ impl eframe::App for PlayerApp {
     }
 }
 
-/// Draws the frame's pages into egui's render pass.
-struct MapPaint {
-    count: u32,
-}
+/// Draws the map into egui's render pass.
+struct MapPaint;
 
 impl egui_wgpu::CallbackTrait for MapPaint {
     fn paint(
@@ -229,7 +226,7 @@ impl egui_wgpu::CallbackTrait for MapPaint {
         resources: &egui_wgpu::CallbackResources,
     ) {
         if let Some(gpu) = resources.get::<MapGpu>() {
-            gpu.draw(pass, self.count);
+            gpu.draw(pass);
         }
     }
 }
@@ -239,15 +236,6 @@ pub fn fit_tiles(manifest: &Manifest, size: [f64; 2]) -> Camera {
     let edge = |tile: u16| f64::from(u32::from(tile) * TILE);
     let tiles = manifest.tiles;
     Camera::fit([edge(tiles.x[0]), edge(tiles.y[0])], [edge(tiles.x[1] + 1), edge(tiles.y[1] + 1)], size)
-}
-
-/// A page's rectangle on screen, in physical pixels from the drawing area's top left.
-pub fn page_rect(camera: &Camera, page: PageId, size: [f64; 2]) -> [f32; 4] {
-    let (x, y) = page.origin();
-    let span = f64::from(wpa_pyramid::PAGE * page.stride());
-    let [x0, y0] = camera.screen([f64::from(x), f64::from(y)], size);
-    let [x1, y1] = camera.screen([f64::from(x) + span, f64::from(y) + span], size);
-    [x0 as f32, y0 as f32, x1 as f32, y1 as f32]
 }
 
 /// The timeline: activity over the whole timelapse, unwatched spans shaded, and the

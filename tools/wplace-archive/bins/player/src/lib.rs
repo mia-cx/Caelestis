@@ -13,5 +13,6 @@ pub mod headless;
 pub mod loader;
 pub mod pages;
 pub mod playback;
+pub mod view;
 #[cfg(target_arch = "wasm32")]
 pub mod web;

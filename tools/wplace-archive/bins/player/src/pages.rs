@@ -1,45 +1,63 @@
 //! Which pages are on the GPU, and at what time.
 //!
-//! Every frame the player asks for the pages in view at a time `t`. A page that is ready
-//! has its decoder seeked to `t` and only the samples that changed written to its GPU slot,
-//! so a slot always mirrors its decoder. A page still loading is drawn from its nearest
-//! ready ancestor, cropped and scaled, so nothing goes blank while zooming. A page with no
-//! history at `t` draws nothing, and neither do its ancestors' crops of it.
+//! Every frame the player asks for the pages in view at a time `t` and gets back the page
+//! table. A page that is ready has its decoder seeked to `t` and only the rows that changed
+//! written to its GPU slot, so a slot always mirrors its decoder. A page still loading, or
+//! with no free slot, is read from its nearest ready ancestor, so nothing goes blank while
+//! zooming. A page with no history at `t` draws nothing.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
-use wpa_codec::manifest::{PageIndex, TileBounds};
 use wpa_codec::Decoder;
-use wpa_pyramid::{PAGE, PageId, covering};
+use wpa_codec::manifest::{PageIndex, TileBounds};
+use wpa_pyramid::PageId;
 
-use crate::gpu::{Instance, SLOTS, WHOLE_PAGE, uploads};
+use crate::gpu::{COLOR_SLOTS, INDEXED_SLOTS, entry, uploads};
 use crate::loader::{Fetched, Loader};
+use crate::view::{Frame, Grid};
 
 /// Frames a page may go unused before its decoders are dropped (its index is kept).
 const IDLE_FRAMES: u64 = 600;
 
 /// Where a page stands this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ready {
+enum Ready {
     /// Nothing to draw: no history at this time.
     Empty,
     /// Drawn from this GPU slot.
     Slot(u32),
     /// Still loading.
     Pending,
+    /// Ready, but every slot is drawing something nearer the centre of the view.
+    Crowded,
 }
 
-/// Writes `bytes` into a GPU slot at a byte offset.
-pub type Write<'a> = dyn FnMut(u32, u64, &[u8]) + 'a;
+/// Writes whole rows of a page into its GPU slot.
+pub type Write<'a> = dyn FnMut(PageId, u32, Range<u32>, &[u8]) + 'a;
 
 pub struct Pages {
     entries: HashMap<PageId, Entry>,
+    /// Level 0's slots, then the colour slots.
+    pools: [Pool; 2],
+    frame: u64,
+    resolved: HashMap<PageId, Ready>,
+}
+
+struct Pool {
     owners: Vec<Option<PageId>>,
     /// The frame each slot was last drawn in.
     used: Vec<u64>,
-    frame: u64,
-    resolved: HashMap<PageId, Ready>,
+}
+
+impl Pool {
+    fn new(slots: u32) -> Self {
+        Self { owners: vec![None; slots as usize], used: vec![0; slots as usize] }
+    }
+}
+
+fn pool(page: PageId) -> usize {
+    usize::from(page.level > 0)
 }
 
 #[derive(Default)]
@@ -70,8 +88,7 @@ impl Default for Pages {
     fn default() -> Self {
         Self {
             entries: HashMap::new(),
-            owners: vec![None; SLOTS as usize],
-            used: vec![0; SLOTS as usize],
+            pools: [Pool::new(INDEXED_SLOTS), Pool::new(COLOR_SLOTS)],
             frame: 0,
             resolved: HashMap::new(),
         }
@@ -106,9 +123,53 @@ impl Pages {
         }
     }
 
-    /// Start a frame: forget last frame's answers, and drop decoders nobody has looked at
-    /// for a while.
-    pub fn begin_frame(&mut self) {
+    /// The page table for `frame` at time `t`: each grid's entries in turn, row by row.
+    /// Pages outside `tiles` are empty. Requests what is missing from `loader` and writes
+    /// changed rows through `write`.
+    pub fn table(
+        &mut self,
+        frame: &Frame,
+        tiles: TileBounds,
+        t: u64,
+        loader: &mut Loader,
+        write: &mut Write<'_>,
+    ) -> Vec<u32> {
+        self.begin_frame();
+        let grids: Vec<Vec<Option<PageId>>> = frame.grids.iter().map(|grid| in_grid(grid, tiles)).collect();
+        // Keep the slots of every page in view, so filling one never evicts another.
+        for page in grids.iter().flatten().flatten() {
+            if let Some(Entry { slot: Some((slot, _)), .. }) = self.entries.get(page) {
+                self.pools[pool(*page)].used[*slot as usize] = self.frame;
+            }
+        }
+        // The coarse level first, then each level from the centre out: when slots run
+        // short, the edges of the finer level fall back to the coarser one.
+        let mut tables: Vec<Vec<u32>> = grids.iter().map(|pages| vec![0; pages.len()]).collect();
+        for (g, pages) in grids.iter().enumerate().rev() {
+            let columns = frame.grids[g].columns.len();
+            let rows = frame.grids[g].rows.len();
+            let from_centre = |&i: &usize| {
+                let dx = 2 * (i % columns) as i64 - columns as i64;
+                let dy = 2 * (i / columns) as i64 - rows as i64;
+                dx * dx + dy * dy
+            };
+            let mut order: Vec<usize> = (0..pages.len()).filter(|&i| pages[i].is_some()).collect();
+            order.sort_by_key(from_centre);
+            for i in order {
+                let page = pages[i].expect("only pages are ordered");
+                tables[g][i] = self.entry_for(page, t, loader, write);
+            }
+        }
+        tables.concat()
+    }
+
+    /// Whether every page asked for last frame was drawn, empty, or crowded out.
+    pub fn settled(&self) -> bool {
+        !self.resolved.values().any(|r| *r == Ready::Pending)
+    }
+
+    /// Forget last frame's answers, and drop decoders nobody has looked at for a while.
+    fn begin_frame(&mut self) {
         self.frame += 1;
         self.resolved.clear();
         if self.frame.is_multiple_of(IDLE_FRAMES) {
@@ -121,38 +182,20 @@ impl Pages {
         }
     }
 
-    /// The instances drawing `wanted` at time `t`, with each page's screen rectangle from
-    /// `rect`. Requests what is missing from `loader` and writes changed samples through
-    /// `write`.
-    pub fn instances(
-        &mut self,
-        wanted: &[PageId],
-        t: u64,
-        loader: &mut Loader,
-        write: &mut Write<'_>,
-        rect: impl Fn(PageId) -> [f32; 4],
-    ) -> Vec<Instance> {
-        let mut instances = Vec::with_capacity(wanted.len());
-        for &page in wanted {
-            let mut source = Some(page);
-            while let Some(candidate) = source {
-                match self.resolve(candidate, t, loader, write) {
-                    Ready::Slot(slot) => {
-                        let uv = crop(candidate, page);
-                        instances.push(Instance { rect: rect(page), uv, slot, _pad: [0; 3] });
-                        break;
-                    }
-                    Ready::Empty => break,
-                    Ready::Pending => source = candidate.parent(),
-                }
+    /// The table entry for `page`: its own slot, the nearest ancestor's standing in, or 0.
+    fn entry_for(&mut self, page: PageId, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> u32 {
+        let mut source = page;
+        let mut up = 0;
+        loop {
+            match self.resolve(source, t, loader, write) {
+                Ready::Slot(slot) => return entry(slot, up),
+                Ready::Empty => return 0,
+                Ready::Pending | Ready::Crowded => match source.parent() {
+                    Some(parent) => (source, up) = (parent, up + 1),
+                    None => return 0,
+                },
             }
         }
-        instances
-    }
-
-    /// Whether every page asked for this frame was ready or empty.
-    pub fn settled(&self) -> bool {
-        !self.resolved.values().any(|r| *r == Ready::Pending)
     }
 
     fn resolve(&mut self, page: PageId, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
@@ -196,21 +239,22 @@ impl Pages {
             // The slot mirrors this decoder: send what changed.
             (true, Some((slot, segment))) if segment == n => {
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
-                for (offset, bytes) in uploads(&decoder.seek(t), decoder.state()) {
-                    write(slot, offset, bytes);
+                for (rows, bytes) in uploads(&decoder.seek(t), page.level, decoder.state()) {
+                    write(page, slot, rows, bytes);
                 }
                 slot
             }
             // A new segment, or no slot yet: fill a slot with the whole page.
             (true, current) => {
                 let Some(slot) = current.map(|(slot, _)| slot).or_else(|| self.allocate(page)) else {
-                    return Ready::Pending;
+                    return Ready::Crowded;
                 };
                 let entry = self.entries.get_mut(&page).expect("entry exists");
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
                 decoder.seek(t);
-                for (offset, bytes) in uploads(std::slice::from_ref(&WHOLE_PAGE), decoder.state()) {
-                    write(slot, offset, bytes);
+                let whole = 0..decoder.state().len() as u32;
+                for (rows, bytes) in uploads(std::slice::from_ref(&whole), page.level, decoder.state()) {
+                    write(page, slot, rows, bytes);
                 }
                 entry.slot = Some((slot, n));
                 slot
@@ -221,18 +265,18 @@ impl Pages {
             (false, None) if matches!(entry.segments.get(&n), Some(Segment::Failed)) => return Ready::Empty,
             (false, None) => return Ready::Pending,
         };
-        self.used[slot as usize] = frame;
+        self.pools[pool(page)].used[slot as usize] = frame;
         Ready::Slot(slot)
     }
 
     /// A slot for `page`: a free one, or the least recently drawn one not drawn this frame.
     fn allocate(&mut self, page: PageId) -> Option<u32> {
-        let slot = self.owners.iter().position(Option::is_none).or_else(|| {
-            (0..self.owners.len())
-                .filter(|&s| self.used[s] < self.frame)
-                .min_by_key(|&s| self.used[s])
+        let frame = self.frame;
+        let pool = &mut self.pools[pool(page)];
+        let slot = pool.owners.iter().position(Option::is_none).or_else(|| {
+            (0..pool.owners.len()).filter(|&s| pool.used[s] < frame).min_by_key(|&s| pool.used[s])
         })?;
-        if let Some(previous) = self.owners[slot].replace(page)
+        if let Some(previous) = pool.owners[slot].replace(page)
             && let Some(entry) = self.entries.get_mut(&previous)
         {
             entry.slot = None;
@@ -241,39 +285,15 @@ impl Pages {
     }
 }
 
-/// The samples of `source` that cover `page`, which is `source` or one of its descendants.
-fn crop(source: PageId, page: PageId) -> [f32; 4] {
-    let (sx, sy) = source.origin();
-    let (px, py) = page.origin();
-    let stride = f64::from(source.stride());
-    let u0 = f64::from(px - sx) / stride;
-    let v0 = f64::from(py - sy) / stride;
-    let size = f64::from(PAGE) / f64::from(1u32 << (source.level - page.level));
-    [u0 as f32, v0 as f32, (u0 + size) as f32, (v0 + size) as f32]
-}
-
-/// The pages at `level` in view that lie within the timelapse's tiles.
-pub fn wanted(level: u8, tiles: TileBounds, view: (Range<f64>, Range<f64>)) -> Vec<PageId> {
-    let x = (tiles.x[0] >> level)..=(tiles.x[1] >> level);
-    let y = (tiles.y[0] >> level)..=(tiles.y[1] >> level);
-    covering(level, view.0, view.1)
-        .filter(|page| x.contains(&page.x) && y.contains(&page.y))
+/// A grid's pages row by row, `None` where a page lies outside the timelapse's tiles.
+fn in_grid(grid: &Grid, tiles: TileBounds) -> Vec<Option<PageId>> {
+    let x = (tiles.x[0] >> grid.level)..=(tiles.x[1] >> grid.level);
+    let y = (tiles.y[0] >> grid.level)..=(tiles.y[1] >> grid.level);
+    grid.rows
+        .clone()
+        .flat_map(|row| grid.columns.clone().map(move |column| (column, row)))
+        .map(|(column, row)| {
+            (x.contains(&column) && y.contains(&row)).then(|| PageId::new(grid.level, column, row))
+        })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_ancestor_crop_covers_exactly_the_child() {
-        let child = PageId::containing(0, 1_036_500, 703_200);
-        let parent = child.parent().unwrap();
-        let [u0, v0, u1, v1] = crop(parent, child);
-        assert_eq!([u1 - u0, v1 - v0], [500.0, 500.0]);
-        let (cx, cy) = child.origin();
-        let (px, py) = parent.origin();
-        assert_eq!([u0, v0], [((cx - px) / 2) as f32, ((cy - py) / 2) as f32]);
-        assert_eq!(crop(child, child), [0.0, 0.0, 1000.0, 1000.0]);
-    }
 }
