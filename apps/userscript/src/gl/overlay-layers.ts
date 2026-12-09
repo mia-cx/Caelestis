@@ -6,6 +6,7 @@ import { onMapThemeChange } from './contrast-outline.js'
 import { installOverlayDiagnostics, outlineLayer, overlayLayer } from './layer.js'
 import { installLayerStack } from './layer-stack.js'
 import { installMarkerLayer, markerLayer } from './markers.js'
+import { measureLayer } from './measure-layer.js'
 import { presenceLayer } from './presence-layer.js'
 import { tileBordersLayer } from './tile-borders.js'
 
@@ -19,6 +20,7 @@ export const installOverlayLayers = (): void => {
     markers: markerLayer,
     tileBorders: tileBordersLayer,
     presence: presenceLayer,
+    measure: measureLayer,
   })
   // A completed scan changes marker buffers and progress only. Progress has its own DOM listeners;
   // rerunning every screen-space overlay control here duplicates the MapLibre frame requested next.

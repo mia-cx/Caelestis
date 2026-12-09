@@ -50,6 +50,7 @@ describe('the layer stack', () => {
       LAYER_IDS.markers,
       LAYER_IDS.tileBorders,
       LAYER_IDS.presence,
+      LAYER_IDS.measure,
       'pixel-hover',
     ])
   })
@@ -74,6 +75,7 @@ describe('the layer stack', () => {
       LAYER_IDS.markers,
       LAYER_IDS.tileBorders,
       LAYER_IDS.presence,
+      LAYER_IDS.measure,
       'pixel-hover',
     ])
   })

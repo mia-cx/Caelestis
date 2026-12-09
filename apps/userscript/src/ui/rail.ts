@@ -11,6 +11,7 @@ import {
 } from '../claim-editor.js'
 import { claimAvailability, openClaimTool } from '../claims.js'
 import { log } from '../debug.js'
+import { isMeasuring, onMeasureChange, stopMeasuring, toggleMeasuring } from '../measure.js'
 import { onPresenceChange } from '../presence-client.js'
 import {
   getState,
@@ -64,6 +65,7 @@ const PRESENCE_MODE_ID = 'caelestis-presence-mode'
 const CLAIM_TOOL_ID = 'caelestis-claim-tool-mode'
 const TILE_BORDERS_ID = 'caelestis-tile-borders-mode'
 const PAINTED_ART_ID = 'caelestis-painted-art-mode'
+const MEASURE_ID = 'caelestis-measure-mode'
 const RAIL_ID = 'caelestis-rail'
 const ALLIANCE_BUTTON_ID = 'caelestis-alliance-rail-button'
 const ALLIANCE_COLOUR_MODE_ID = 'caelestis-alliance-colour-mode'
@@ -184,6 +186,11 @@ const paintedArtModel = (): RailControlModel => {
   return { icon: 'paintedArt', label: `${on ? 'Hide' : 'Show'} painted art`, pressed: on }
 }
 
+const measureModel = (): RailControlModel => {
+  const on = isMeasuring()
+  return { icon: 'measure', label: on ? 'Stop measuring (Esc)' : 'Measure a distance', pressed: on }
+}
+
 const claimModel = (): RailControlModel => {
   const active = isClaimModeActive()
   const capturing = isCaptureModeActive()
@@ -216,6 +223,7 @@ const syncPresenceMode = (): void => syncModel(PRESENCE_MODE_ID, presenceModel()
 const syncClaimTool = (): void => syncModel(CLAIM_TOOL_ID, claimModel())
 const syncTileBorders = (): void => syncModel(TILE_BORDERS_ID, tileBordersModel())
 const syncPaintedArt = (): void => syncModel(PAINTED_ART_ID, paintedArtModel())
+const syncMeasure = (): void => syncModel(MEASURE_ID, measureModel())
 
 /** Show the panel buttons' open state and the panel shortcut's current key. */
 export const syncPanelButtons = (): void => {
@@ -315,12 +323,21 @@ const TOGGLES = {
       syncPaintedArt()
     },
   },
+  measure: {
+    id: MEASURE_ID,
+    model: measureModel,
+    activate: () => {
+      // Both draw on the map with the same drag, so only one is on at a time.
+      if (isClaimModeActive()) stopClaimMode()
+      toggleMeasuring()
+    },
+  },
 } as const
 
 /**
  * One of the toggles that start on the panel's rail: colour mode, mismatch, target and overflow
- * markers, other painters, claims, tile borders and painted art. Always the same element, wherever
- * the layout puts it, so it keeps its state.
+ * markers, other painters, claims, tile borders, painted art and the measure tool. Always the same
+ * element, wherever the layout puts it, so it keeps its state.
  */
 export const panelToggleId = (name: keyof typeof TOGGLES): string => TOGGLES[name].id
 
@@ -494,7 +511,12 @@ export const installRail = (owner: RailPanel): void => {
   syncClaimTool()
   syncTileBorders()
   syncPaintedArt()
+  syncMeasure()
+  onMeasureChange(syncMeasure)
   onClaimEditorChange(syncClaimTool)
+  onClaimEditorChange(() => {
+    if (isClaimModeActive()) stopMeasuring()
+  })
   onPresenceChange(syncClaimTool)
   onStateChange(syncMismatchMode)
   onStateChange(syncTargetMode)

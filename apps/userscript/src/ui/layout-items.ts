@@ -172,6 +172,7 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   toggle('c-claims', 'Claims', 'claims'),
   toggle('c-tile-borders', 'Tile borders', 'tileBorders'),
   toggle('c-painted-art', 'Painted art', 'paintedArt'),
+  toggle('c-measure', 'Measure', 'measure'),
 ]
 
 export const layoutItem = new Map(LAYOUT_ITEMS.map((item) => [item.id, item]))
@@ -226,13 +227,13 @@ const MAP_DOCKS = {
   b: [['w-paint', 'w-welcome'], ['c-countdown']],
 }
 
-const RAIL = [['c-tile-borders', 'c-painted-art']]
+const RAIL = [['c-tile-borders', 'c-painted-art', 'c-measure']]
 
 /**
  * The layout every painter starts with: Wplace's controls along the right edge, the Caelestis
  * button by Favourites, the marker toggles down the left edge and the painter and claim toggles
- * down the right, Tile borders and Painted art on the panel's rail, and Overlays and the level
- * calculator hidden.
+ * down the right, Tile borders, Painted art and Measure on the panel's rail, and Overlays and the
+ * level calculator hidden.
  */
 export const DEFAULT_LAYOUT: Layout<StageName> = {
   map: {

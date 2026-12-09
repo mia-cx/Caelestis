@@ -15,6 +15,7 @@ export const LAYER_IDS = {
   markers: 'caelestis-markers',
   tileBorders: 'caelestis-tile-borders',
   presence: 'caelestis-presence',
+  measure: 'caelestis-measure',
 } as const
 
 type Role = keyof typeof LAYER_IDS
@@ -33,7 +34,7 @@ interface Placement {
  * The declared order, bottom to top:
  *
  *     outline < pixel-art < territory < overlay < Wplace's drafts < markers < tile borders
- *       < presence < crosshair < pick cell
+ *       < presence < measure < crosshair < pick cell
  *
  * The outline sits under Wplace's art, so painted pixels cover it. The territory event tints the
  * art with each team's colour; templates, markers and other painters' viewports go over that tint,
@@ -41,8 +42,8 @@ interface Placement {
  * ours, so ours move above them, and one it adds over a draft moves under the draft (`lowerTint`).
  * The overlay sits under a pixel waiting to be placed, which is what makes placing one look like it
  * covers the template; a marker annotates a pixel, so it cannot sit beneath it. Tile borders cross
- * everything on the art, and other painters' shapes cross them. Presence stays under Wplace's
- * crosshair. The pick cell clears one cell to a template colour for Wplace's picker
+ * everything on the art, and other painters' shapes cross them. The measure tool's line crosses
+ * all of that, and stays under Wplace's crosshair with presence. The pick cell clears one cell to a template colour for Wplace's picker
  * to read, so it draws last of these.
  */
 const placements = (order: readonly string[]): Record<Role, Placement> => {
@@ -85,6 +86,11 @@ const placements = (order: readonly string[]): Record<Role, Placement> => {
     },
     presence: {
       after: [PIXEL_ART_LAYER, LAYER_IDS.markers, ...tint(crosshair)],
+      before: [LAYER_IDS.measure, CROSSHAIR_LAYER],
+      anchor: present(LAYER_IDS.measure) ?? crosshair ?? null,
+    },
+    measure: {
+      after: [LAYER_IDS.presence, LAYER_IDS.tileBorders, ...tint(crosshair)],
       before: [CROSSHAIR_LAYER],
       anchor: crosshair ?? null,
     },
