@@ -164,14 +164,19 @@ mod tests {
     const SLOT: u32 = 3;
     const BACKGROUND: [u8; 4] = [BACKGROUND_RGB[0], BACKGROUND_RGB[1], BACKGROUND_RGB[2], 255];
 
-    fn gpu() -> Option<(Headless, MapGpu)> {
+    /// One GPU test at a time: devices opened and polled from parallel tests sometimes hang
+    /// in the driver (seen with NVIDIA's on Athena).
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn gpu() -> Option<(std::sync::MutexGuard<'static, ()>, Headless, MapGpu)> {
+        let turn = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let Ok(headless) = Headless::new() else {
             eprintln!("skipped: no GPU adapter");
             return None;
         };
         let gpu = MapGpu::new(&headless.device, FORMAT, BACKGROUND_RGB);
         gpu.set_palette(&headless.queue, &PALETTE);
-        Some((headless, gpu))
+        Some((turn, headless, gpu))
     }
 
     /// A frame of `SIZE` pixels at `zoom` whose top left is `corner`'s canvas pixel, with
@@ -201,7 +206,7 @@ mod tests {
     /// reports. Unpainted canvas shows the background.
     #[test]
     fn a_rendered_frame_shows_the_decoded_page() {
-        let Some((headless, gpu)) = gpu() else { return };
+        let Some((_turn, headless, gpu)) = gpu() else { return };
         let queue = &headless.queue;
         let first: Vec<u8> = (0..PAGE_SAMPLES).map(|i| ((i / 7 + i / 1000) % 6) as u8).collect();
         let mut later = first.clone();
@@ -260,7 +265,7 @@ mod tests {
     /// level's colours exactly, read through the sRGB colour slots.
     #[test]
     fn a_coarse_level_renders_its_colours() {
-        let Some((headless, gpu)) = gpu() else { return };
+        let Some((_turn, headless, gpu)) = gpu() else { return };
         let queue = &headless.queue;
         let page = PageId::new(1, 518, 351);
         let samples = colour_page();
@@ -273,7 +278,7 @@ mod tests {
     /// 2×2 canvas pixels it covers, from the parent's quarter that holds the child.
     #[test]
     fn a_missing_page_is_drawn_from_its_parent() {
-        let Some((headless, gpu)) = gpu() else { return };
+        let Some((_turn, headless, gpu)) = gpu() else { return };
         let queue = &headless.queue;
         let child = PageId::new(0, 1037, 703);
         let parent = child.parent().unwrap();
