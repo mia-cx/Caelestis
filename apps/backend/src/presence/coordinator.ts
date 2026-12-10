@@ -89,6 +89,8 @@ interface Attachment extends Omit<PresenceConnection, 'browserHash'> {
   readonly renewedAt?: number
   /** On an event server, the event team the session last reported. */
   readonly team?: TerritoryTeam
+  /** The session's tab has its capture lobby switched off (`PresenceUpdate.captureLobby`). */
+  readonly captureOff?: true | undefined
   /** The session's tab has a capture lobby Ready button, as it said with its team. */
   readonly captureReady?: true
   /** The session's tab reads a spur, as it said with its team. */
@@ -521,11 +523,12 @@ export class PresenceCoordinator<Client> {
   ): void {
     const previous = this.captureRuns(team)
     const next = previous.then(async (runs) => {
-      // Only sessions still on this team count: one that switched team is gone from its lobbies.
+      // Only sessions still on this team count: one that switched team is gone from its lobbies,
+      // and so is one whose tab has its capture lobby off.
       const readAt = Date.now()
       const connected = new Map(
         this.sessionsOpen()
-          .filter(({ held }) => held.team === team)
+          .filter(({ held }) => held.team === team && held.captureOff !== true)
           .map(({ held }) => {
             const { wplaceRttMs, wplaceRttAt = Number.NEGATIVE_INFINITY } = held
             // A stale round trip orders nothing, as though never measured.
@@ -1336,8 +1339,12 @@ export class PresenceCoordinator<Client> {
         ? {}
         : { quickClaims: quickClaims.map(({ x, y, w, h }) => [x, y, w, h] as const) }),
       ...(team === undefined ? {} : { team }),
-      // Set before the reseat below, so a place this session takes over knows it has the button
-      // and whether it reads a spur and a countdown's steps.
+      // Set before the reseat below, so a tab with its lobby off takes no place over, and one that
+      // takes a place over knows it has the button and whether it reads a spur and a countdown's
+      // steps.
+      ...(this.eventServer && event.captureLobby !== undefined
+        ? { captureOff: event.captureLobby ? undefined : (true as const) }
+        : {}),
       ...(this.eventServer && event.captureReady === true ? { captureReady: true as const } : {}),
       ...(this.eventServer && event.captureSpur === true ? { captureSpur: true as const } : {}),
       ...(this.eventServer && event.captureSteps === true ? { captureSteps: true as const } : {}),
@@ -1359,7 +1366,9 @@ export class PresenceCoordinator<Client> {
         const runsFor = sentCaptures(runs, held.captureWide === true, held.sessionId)
         this.send({ socket, held }, { type: 'capture-runs', runs: runsFor })
       })
-    }
+    } else if (updated.team !== undefined && updated.captureOff !== attachment.captureOff)
+      // Switched off, its places count as gone; switched back on, it takes them again.
+      this.updateCapture(updated.team, (runs) => runs)
     this.dirty.add(attachment.sessionId)
     this.armTick()
   }
