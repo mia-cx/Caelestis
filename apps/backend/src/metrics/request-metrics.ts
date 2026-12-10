@@ -69,10 +69,12 @@ const d1UsageStorage = new AsyncLocalStorage<D1Usage>()
 /** The semver.org grammar for a version, so a client reports its version without the backend knowing it. */
 const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/
+/** The longest version a metric keeps, matching the HTTP `Accept` encoding's limit. */
+const MAX_VERSION_LENGTH = 32
 
 /**
  * Collapse caller-controlled client labels before they become metric dimensions: a known client
- * keeps its name, and any version that follows semver keeps its value.
+ * keeps its name, and any version up to 32 characters that follows semver keeps its value.
  */
 export const normalizeMetricClientIdentity = (
   client: string,
@@ -82,7 +84,8 @@ export const normalizeMetricClientIdentity = (
     client === 'userscript' || client === 'frontend' || client === 'third-party'
       ? client
       : 'unknown',
-  clientVersion: SEMVER.test(version) ? version : 'unknown',
+  clientVersion:
+    version.length <= MAX_VERSION_LENGTH && SEMVER.test(version) ? version : 'unknown',
 })
 
 const route = (method: string, pattern: string): string => `${method} ${pattern}`

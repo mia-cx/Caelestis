@@ -12,7 +12,16 @@ it('keeps any semver version a client reports, whichever release the backend cam
 })
 
 it('labels versions outside semver and unknown clients as unknown', () => {
-  for (const version of ['development', 'abc123def456', '1.2', '01.2.3', 'v1.2.3', '1.2.3 ', '']) {
+  for (const version of [
+    'development',
+    'abc123def456',
+    '1.2',
+    '01.2.3',
+    'v1.2.3',
+    '1.2.3 ',
+    '',
+    `1.2.3-${'a'.repeat(27)}`,
+  ]) {
     expect(normalizeMetricClientIdentity('userscript', version).clientVersion).toBe('unknown')
   }
   expect(normalizeMetricClientIdentity('bot', '1.0.0').client).toBe('unknown')
