@@ -48,6 +48,8 @@ jobs:
       has_userscript_changesets: ${{ steps.pending.outputs.userscript }}
       has_frontend_changesets: ${{ steps.pending.outputs.frontend }}
       has_backend_changesets: ${{ steps.pending.outputs.backend }}
+      docs_changed: ${{ steps.sites.outputs.docs }}
+      web_changed: ${{ steps.sites.outputs.web }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -146,6 +148,30 @@ jobs:
           done
           test "$changed" = true
 
+      # The docs and product site carry no version, so they deploy when they or a workspace package
+      # they use changed since the previous release. Only versioning writes the app changelogs.
+      - name: Find sites changed since the previous release
+        id: sites
+        if: steps.release.outputs.release == 'true' || inputs.retry_release_commit != ''
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ steps.target.outputs.release_sha }}
+        run: |
+          previous="$(git log -1 --first-parent --format=%H "$RELEASE_SHA^" -- apps/userscript/CHANGELOG.md apps/frontend/CHANGELOG.md apps/backend/CHANGELOG.md)"
+          if [ -z "$previous" ]; then
+            echo "docs=true" >> "$GITHUB_OUTPUT"
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          affected="$(pnpm exec turbo query affected --packages @caelestis/docs @caelestis/web --base "$previous" --head "$RELEASE_SHA")"
+          for app in docs web; do
+            if jq -e --arg name "@caelestis/$app" '.data.affectedPackages.items | any(.name == $name)' <<< "$affected" >/dev/null; then
+              echo "$app=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$app=false" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
       # Versioning deletes the pending Changesets, so read the issues they ship first.
       - name: Find the issues pending Changesets ship
         id: issues
@@ -174,18 +200,6 @@ jobs:
           RELEASE_PR: ${{ steps.changesets.outputs.pr-number }}
           ISSUES: ${{ steps.issues.outputs.pending }}
         run: node .github/scripts/release-issues.mjs close "$RELEASE_PR" "$GITHUB_REPOSITORY" "$ISSUES"
-
-  deploy:
-    name: Deploy approved release
-    needs: version
-    if: needs.version.outputs.release == 'true' || inputs.retry_release_commit != ''
-    uses: ./.github/workflows/deploy.yml
-    with:
-      release_sha: ${{ needs.version.outputs.target_release_sha }}
-      checks_validated: ${{ needs.version.outputs.validated == 'true' }}
-    secrets: inherit
-    permissions:
-      contents: read
 
   portable:
     name: Release approved portable server
@@ -431,16 +445,87 @@ jobs:
           "$RUNNER_TEMP/caelestis-extension.zip"
           "$RUNNER_TEMP/caelestis-extension-source.zip"
 
-  # The Safari apps follow in safari-release.yml once this workflow has finished.
+  # A release ships its apps in order: the userscript and extension stores, the backend, the
+  # frontend, then (in finish-release.yml) the Safari apps, the docs and the product site. Each
+  # step waits for the one before and skips when its app did not change. A failure stops no later
+  # step, except that the frontend skips when the backend failed to deploy: the backend goes first
+  # so a new dashboard never meets an old backend.
+  backend:
+    name: Deploy backend
+    needs: [version, userscript, extension-stores]
+    if: >-
+      !cancelled() && needs.version.result == 'success' &&
+      needs.version.outputs.target_backend_released == 'true'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      app: backend
+      release_sha: ${{ needs.version.outputs.target_release_sha }}
+      checks_validated: ${{ needs.version.outputs.validated == 'true' }}
+    secrets: inherit
+    permissions:
+      contents: read
+
+  frontend:
+    name: Deploy frontend
+    needs: [version, userscript, extension-stores, backend]
+    if: >-
+      !cancelled() && needs.version.result == 'success' &&
+      needs.version.outputs.target_frontend_released == 'true' &&
+      needs.backend.result != 'failure'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      app: frontend
+      release_sha: ${{ needs.version.outputs.target_release_sha }}
+      checks_validated: ${{ needs.version.outputs.validated == 'true' }}
+    secrets: inherit
+    permissions:
+      contents: read
+
+  # Finish release reads this to learn what is left: the Safari apps follow every store
+  # submission, and the docs and product site follow a release that changed them.
+  handoff:
+    name: Hand off to Finish release
+    needs: [version, extension-stores]
+    if: >-
+      !cancelled() && needs.version.result == 'success' &&
+      (needs.version.outputs.release == 'true' || inputs.retry_release_commit != '' ||
+      contains(fromJSON('["success", "failure"]'), needs.extension-stores.result))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Record what Finish release ships
+        env:
+          RELEASE_SHA: ${{ needs.version.outputs.target_release_sha }}
+          CHECKS_VALIDATED: ${{ needs.version.outputs.validated == 'true' }}
+          EXTENSION_SUBMITTED: ${{ contains(fromJSON('["success", "failure"]'), needs.extension-stores.result) }}
+          DOCS: ${{ needs.version.outputs.docs_changed == 'true' }}
+          WEB: ${{ needs.version.outputs.web_changed == 'true' }}
+        run: >-
+          jq -n
+          --arg release_sha "$RELEASE_SHA"
+          --argjson checks_validated "$CHECKS_VALIDATED"
+          --argjson extension_submitted "$EXTENSION_SUBMITTED"
+          --argjson docs "$DOCS"
+          --argjson web "$WEB"
+          '$ARGS.named' > "$RUNNER_TEMP/release.json"
+
+      - name: Upload the handoff
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release.json
+          if-no-files-found: error
 
   deployed-apps:
     name: Tag deployed frontend and backend
-    needs: [version, deploy]
+    needs: [version, backend, frontend]
     if: >-
       !cancelled() &&
-      ((needs.deploy.result == 'success' &&
-      (needs.version.outputs.has_frontend_changesets == 'false' ||
-      needs.version.outputs.has_backend_changesets == 'false')) ||
+      ((needs.backend.result == 'success' &&
+      needs.version.outputs.has_backend_changesets == 'false') ||
+      (needs.frontend.result == 'success' &&
+      needs.version.outputs.has_frontend_changesets == 'false') ||
       inputs.retry_frontend_announcement)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -469,7 +554,8 @@ jobs:
       - name: Prepare frontend version
         id: frontend
         if: >-
-          needs.version.outputs.has_frontend_changesets == 'false' ||
+          (needs.frontend.result == 'success' &&
+          needs.version.outputs.has_frontend_changesets == 'false') ||
           inputs.retry_frontend_announcement
         run: >-
           node .github/scripts/prepare-app-release.mjs
@@ -479,7 +565,9 @@ jobs:
 
       - name: Prepare backend version
         id: backend
-        if: needs.version.outputs.has_backend_changesets == 'false'
+        if: >-
+          needs.backend.result == 'success' &&
+          needs.version.outputs.has_backend_changesets == 'false'
         run: >-
           node .github/scripts/prepare-app-release.mjs
           --app backend
@@ -488,9 +576,7 @@ jobs:
 
       - name: Check whether this frontend tag already exists
         id: frontend-tag
-        if: >-
-          needs.version.outputs.has_frontend_changesets == 'false' ||
-          inputs.retry_frontend_announcement
+        if: steps.frontend.outcome == 'success'
         env:
           TAG: ${{ steps.frontend.outputs.tag }}
         run: |
@@ -514,7 +600,7 @@ jobs:
 
       - name: Check whether this backend tag already exists
         id: backend-tag
-        if: needs.version.outputs.has_backend_changesets == 'false'
+        if: steps.backend.outcome == 'success'
         env:
           TAG: ${{ steps.backend.outputs.tag }}
         run: |
@@ -526,9 +612,8 @@ jobs:
 
       - name: Create frontend version tag
         if: >-
-          needs.deploy.result == 'success' &&
-          (needs.version.outputs.has_frontend_changesets == 'false' ||
-          inputs.retry_frontend_announcement) &&
+          needs.frontend.result == 'success' &&
+          steps.frontend.outcome == 'success' &&
           steps.frontend-tag.outputs.exists == 'false'
         env:
           TAG: ${{ steps.frontend.outputs.tag }}
@@ -538,8 +623,7 @@ jobs:
 
       - name: Create backend version tag
         if: >-
-          needs.deploy.result == 'success' &&
-          needs.version.outputs.has_backend_changesets == 'false' &&
+          steps.backend.outcome == 'success' &&
           steps.backend-tag.outputs.exists == 'false'
         env:
           TAG: ${{ steps.backend.outputs.tag }}
@@ -549,8 +633,7 @@ jobs:
 
       - name: Announce frontend release in Discord
         if: >-
-          (needs.version.outputs.has_frontend_changesets == 'false' ||
-          inputs.retry_frontend_announcement) &&
+          steps.frontend.outcome == 'success' &&
           (steps.frontend-tag.outputs.exists == 'false' ||
           (steps.frontend-tag.outputs.matches_sha == 'true' &&
           github.run_attempt > 1) ||

@@ -62,12 +62,23 @@ test('validated releases skip only pure checks and retain deployment and portabl
     step(version, 'Check whether the release PR already passed checks'),
     /if: github.event_name == 'push' && github.ref == 'refs\/heads\/main' && steps.release.outputs.release == 'true'/,
   )
-  for (const name of ['deploy', 'portable']) {
+  for (const name of ['backend', 'frontend', 'portable']) {
     assert.match(
       job(app, name),
       /checks_validated: \$\{\{ needs.version.outputs.validated == 'true' \}\}/,
     )
     assert.doesNotMatch(job(app, name).split('uses:')[0], /validated/)
+  }
+  // Finish release receives the same proof through App release's handoff.
+  assert.match(
+    step(job(app, 'handoff'), 'Record what Finish release ships'),
+    /CHECKS_VALIDATED: \$\{\{ needs.version.outputs.validated == 'true' \}\}/,
+  )
+  for (const name of ['docs', 'web']) {
+    assert.match(
+      job(workflow('finish-release'), name),
+      /checks_validated: \$\{\{ needs.release.outputs.checks_validated == 'true' \}\}/,
+    )
   }
   const userscript = job(app, 'userscript')
   for (const name of ['Typecheck', 'Test']) {
@@ -90,20 +101,27 @@ test('validated releases skip only pure checks and retain deployment and portabl
   }
   const deploy = workflow('deploy')
   assert.match(step(deploy, 'Check code'), /if: '!inputs.checks_validated'/)
-  assert.match(step(deploy, 'Build deployment artifacts'), /run: pnpm build/)
-  for (const name of [
-    'Build deployment artifacts',
+  // Each deploy builds and checks only its own app and the workspace packages it uses.
+  const scope = /--filter="@caelestis\/\$APP\.\.\."/
+  assert.match(step(deploy, 'Build the app and its dependencies'), scope)
+  assert.match(step(deploy, 'Check code'), scope)
+  assert.match(deploy, /APP: \$\{\{ inputs.app \}\}/)
+  const backendOnly = [
     'Check D1 access',
     'Apply backend database migrations',
-    'Deploy docs',
-    'Deploy frontend',
-    'Deploy product site',
     'Ensure share image queue',
     'Deploy backend',
-  ]) {
+  ]
+  for (const name of [...backendOnly, 'Build the app and its dependencies', 'Deploy the app']) {
     assert.match(step(deploy, name), /run:/)
-    assert.doesNotMatch(step(deploy, name), /if:/)
+    assert.doesNotMatch(step(deploy, name), /validated/)
   }
+  assert.doesNotMatch(step(deploy, 'Build the app and its dependencies'), /if:/)
+  for (const name of backendOnly) {
+    assert.match(step(deploy, name), /if: inputs.app == 'backend'\n/)
+  }
+  assert.match(step(deploy, 'Deploy the app'), /if: inputs.app != 'backend'\n/)
+  assert.match(step(deploy, 'Deploy the app'), /run: pnpm --dir "apps\/\$APP" exec wrangler deploy/)
   const portable = workflow('portable-ci')
   const release = workflow('portable-release')
   assert.match(job(release, 'validate'), /checks_validated: \$\{\{ inputs.checks_validated \}\}/)
@@ -127,9 +145,10 @@ test('validated releases skip only pure checks and retain deployment and portabl
   assert.match(releaseCheckJob, releasePr)
   const releaseChecks = step(releaseCheckJob, 'Check release code')
   for (const command of ['lint', 'check', 'test']) {
-    assert.ok(step(deploy, 'Check code').includes(`pnpm ${command}`))
     assert.ok(releaseChecks.includes(`pnpm ${command}`))
   }
+  assert.ok(step(deploy, 'Check code').includes('pnpm lint'))
+  assert.ok(step(deploy, 'Check code').includes('turbo run check test'))
   const userscriptCi = job(workflow('userscript-ci'), 'build')
   assert.match(step(userscriptCi, 'Upload the tested release tree'), releasePr)
   for (const source of [releaseCheckJob, userscriptCi]) {
@@ -138,6 +157,130 @@ test('validated releases skip only pure checks and retain deployment and portabl
     assert.match(evidence, /name: release-check-tree/)
     assert.match(evidence, /path: \$\{\{ runner.temp \}\}\/release-check-tree.txt/)
     assert.match(evidence, /if-no-files-found: error/)
+  }
+})
+
+test('a release ships its apps in order, skips unchanged apps, and only a failed backend holds back another', () => {
+  const workflow = (name) =>
+    readFileSync(new URL(`../workflows/${name}.yml`, import.meta.url), 'utf8')
+  const job = (source, name) =>
+    source.match(new RegExp(`\n  ${name}:\n([\\s\\S]*?)(?=\n  [\\w-]+:|$)`))?.[1] ?? ''
+  const step = (source, name) =>
+    source.match(new RegExp(`- name: ${name}\n([\\s\\S]*?)(?=\n      - |$)`))?.[1] ?? ''
+  const needs = (source) => source.match(/\n {4}needs: (.*)/)?.[1]
+  const condition = (source) => source.match(/\n {4}if: >-\n([\s\S]*?)\n {4}\w/)?.[1] ?? ''
+  const app = workflow('app-release')
+  const finish = workflow('finish-release')
+
+  // 1. Userscript and extension stores, unchanged: the userscript skips unless this merge released it.
+  assert.match(condition(job(app, 'userscript')), /has_userscript_changesets == 'false'/)
+  assert.equal(needs(job(app, 'extension-stores')), '[version, userscript]')
+
+  // 2. Backend, after the stores, whether or not they ran or failed.
+  const backend = job(app, 'backend')
+  assert.equal(needs(backend), '[version, userscript, extension-stores]')
+  assert.match(condition(backend), /^\s*!cancelled\(\) && needs.version.result == 'success' &&/)
+  assert.match(condition(backend), /needs.version.outputs.target_backend_released == 'true'$/)
+  assert.match(backend, /app: backend\n/)
+
+  // 3. Frontend, after the backend, unless the backend deploy ran and failed.
+  const frontend = job(app, 'frontend')
+  assert.equal(needs(frontend), '[version, userscript, extension-stores, backend]')
+  assert.match(condition(frontend), /^\s*!cancelled\(\) && needs.version.result == 'success' &&/)
+  assert.match(condition(frontend), /target_frontend_released == 'true' &&/)
+  assert.match(condition(frontend), /needs.backend.result != 'failure'$/)
+  assert.match(frontend, /app: frontend\n/)
+  for (const source of [backend, frontend]) {
+    assert.match(source, /uses: \.\/\.github\/workflows\/deploy\.yml/)
+    assert.match(source, /release_sha: \$\{\{ needs.version.outputs.target_release_sha \}\}/)
+    assert.match(source, /secrets: inherit/)
+  }
+  // The frontend's build serves under /frontend; no other app sets a base path.
+  assert.match(
+    workflow('deploy'),
+    /CAELESTIS_BASE_PATH: \$\{\{ inputs.app == 'frontend' && '\/frontend' \|\| '' \}\}/,
+  )
+
+  // Tags and announcements follow the app that actually deployed.
+  const tags = job(app, 'deployed-apps')
+  assert.equal(needs(tags), '[version, backend, frontend]')
+  assert.doesNotMatch(app, /needs\.deploy\b/)
+  assert.match(step(tags, 'Prepare frontend version'), /needs.frontend.result == 'success'/)
+  assert.match(step(tags, 'Prepare backend version'), /needs.backend.result == 'success'/)
+  assert.match(step(tags, 'Create frontend version tag'), /needs.frontend.result == 'success'/)
+  for (const name of [
+    'Create backend version tag',
+    'Check whether this backend tag already exists',
+  ]) {
+    assert.match(step(tags, name), /steps.backend.outcome == 'success'/)
+  }
+  for (const name of [
+    'Create frontend version tag',
+    'Check whether this frontend tag already exists',
+    'Announce frontend release in Discord',
+  ]) {
+    assert.match(step(tags, name), /steps.frontend.outcome == 'success'/)
+  }
+
+  // Docs and product site carry no version: they ship when they or a workspace dependency changed
+  // since the previous release merge, the last commit before this one to write an app changelog.
+  const sites = step(job(app, 'version'), 'Find sites changed since the previous release')
+  assert.match(
+    sites,
+    /if: steps.release.outputs.release == 'true' \|\| inputs.retry_release_commit != ''/,
+  )
+  assert.match(
+    sites,
+    /git log -1 --first-parent --format=%H "\$RELEASE_SHA\^" -- apps\/userscript\/CHANGELOG.md apps\/frontend\/CHANGELOG.md apps\/backend\/CHANGELOG.md/,
+  )
+  assert.match(
+    sites,
+    /turbo query affected --packages @caelestis\/docs @caelestis\/web --base "\$previous" --head "\$RELEASE_SHA"/,
+  )
+
+  // App release hands Finish release the release commit, the proof, and what is left to ship.
+  const handoff = job(app, 'handoff')
+  assert.equal(needs(handoff), '[version, extension-stores]')
+  assert.match(condition(handoff), /^\s*!cancelled\(\) && needs.version.result == 'success' &&/)
+  const submitted =
+    /contains\(fromJSON\('\["success", "failure"\]'\), needs.extension-stores.result\)/
+  assert.match(condition(handoff), submitted)
+  const record = step(handoff, 'Record what Finish release ships')
+  assert.match(record, /RELEASE_SHA: \$\{\{ needs.version.outputs.target_release_sha \}\}/)
+  assert.match(record, new RegExp(`EXTENSION_SUBMITTED: \\$\\{\\{ ${submitted.source} \\}\\}`))
+  assert.match(record, /DOCS: \$\{\{ needs.version.outputs.docs_changed == 'true' \}\}/)
+  assert.match(record, /WEB: \$\{\{ needs.version.outputs.web_changed == 'true' \}\}/)
+  assert.match(step(handoff, 'Upload the handoff'), /name: release\n/)
+
+  // 4. Safari, in its own workflow so its failure never fails App release. Only a same-repo push or
+  // manual App release run counts, and only uploads share the Safari queue.
+  assert.match(finish, /workflow_run:\n {4}workflows: \[App release\]\n {4}types: \[completed\]/)
+  const read = job(finish, 'release')
+  assert.match(read, /github.event.workflow_run.head_repository.full_name == github.repository/)
+  assert.match(
+    read,
+    /contains\(fromJSON\('\["push", "workflow_dispatch"\]'\), github.event.workflow_run.event\)/,
+  )
+  assert.match(read, /actions: read/)
+  assert.match(step(read, 'Download the handoff'), /gh run download "\$RUN_ID" .*--name release/)
+  assert.match(step(read, 'Download the handoff'), /test\("\^\[0-9a-f\]\{40\}\$"\)/)
+  assert.doesNotMatch(finish, /^concurrency:/m)
+  const safari = job(finish, 'safari')
+  assert.equal(needs(safari), 'release')
+  assert.match(safari, /if: needs.release.outputs.extension_submitted == 'true'\n/)
+  assert.match(safari, /concurrency:\n {6}group: safari-release\n {6}cancel-in-progress: false/)
+
+  // 5. Docs and product site last, even when Safari fails or is skipped.
+  for (const name of ['docs', 'web']) {
+    const site = job(finish, name)
+    assert.equal(needs(site), '[release, safari]')
+    assert.match(
+      condition(site),
+      new RegExp(`^\\s*!cancelled\\(\\) && needs.release.outputs.${name} == 'true'$`),
+    )
+    assert.match(site, new RegExp(`app: ${name}\n`))
+    assert.match(site, /release_sha: \$\{\{ needs.release.outputs.release_sha \}\}/)
+    assert.match(site, /secrets: inherit/)
   }
 })
 

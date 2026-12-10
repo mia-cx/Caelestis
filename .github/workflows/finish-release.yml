@@ -1,9 +1,9 @@
-name: Safari release
+name: Finish release
 
-# Wraps the released extension in the iOS and macOS Safari apps and uploads them to App Store
-# Connect once App release has finished, so the slow archive runs last and its failure never fails
-# the release. Each build goes to TestFlight's public group once Beta App Review passes it.
-# Submitting a build for App Review stays a manual step there. To retry, re-run this workflow's run.
+# Ships the last apps of a release once App release has finished: the iOS and macOS Safari apps,
+# then the docs and the product site. It runs as its own workflow, so the slow Safari archive never
+# holds up or fails the release. The docs and product site go last, once the apps they describe are
+# live, and deploy even when the Safari upload fails. To retry, re-run this workflow's run.
 on:
   workflow_run:
     workflows: [App release]
@@ -11,9 +11,9 @@ on:
     branches: [main]
 
 jobs:
-  check:
-    name: Check for a released extension
-    # App release only runs for pushes to main and manual runs, so the checked-out commit below is
+  release:
+    name: Read what App release handed off
+    # App release only runs for pushes to main and manual runs, so the checked-out commits below are
     # always this repository's own main, never a pull request's code.
     if: >-
       github.event.workflow_run.conclusion != 'cancelled' &&
@@ -24,26 +24,34 @@ jobs:
     permissions:
       actions: read
     outputs:
-      submitted: ${{ steps.stores.outputs.submitted }}
+      release_sha: ${{ steps.handoff.outputs.release_sha }}
+      checks_validated: ${{ steps.handoff.outputs.checks_validated }}
+      extension_submitted: ${{ steps.handoff.outputs.extension_submitted }}
+      docs: ${{ steps.handoff.outputs.docs }}
+      web: ${{ steps.handoff.outputs.web }}
     steps:
-      # App release submits to the other stores exactly when it has a verified extension for them,
-      # or when a store retry asked for one, and Safari follows the same rule.
-      - name: Check whether App release submitted the extension to stores
-        id: stores
+      # App release hands off only a release, a release retry or a store submission.
+      - name: Download the handoff
+        id: handoff
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          conclusion="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" --paginate \
-            --jq '.jobs[] | select(.name == "Submit extension to stores") | .conclusion')"
-          if [ -n "$conclusion" ] && [ "$conclusion" != skipped ]; then
-            echo "submitted=true" >> "$GITHUB_OUTPUT"
-          fi
+          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=release" --jq .total_count)"
+          [ "$count" -gt 0 ] || exit 0
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name release --dir "$RUNNER_TEMP/handoff"
+          handoff="$RUNNER_TEMP/handoff/release.json"
+          jq -e '(.release_sha | test("^[0-9a-f]{40}$")) and
+            ([.checks_validated, .extension_submitted, .docs, .web] | all(type == "boolean"))' "$handoff"
+          jq -r 'to_entries[] | "\(.key)=\(.value)"' "$handoff" >> "$GITHUB_OUTPUT"
 
+  # Safari follows every store submission, as the Chrome, Edge and Firefox stores do in App release.
+  # Each build goes to TestFlight's public group once Beta App Review passes it. Submitting a build
+  # for App Review stays a manual step there.
   safari:
     name: Upload Safari apps to App Store Connect
-    needs: check
-    if: needs.check.outputs.submitted == 'true'
+    needs: release
+    if: needs.release.outputs.extension_submitted == 'true'
     # Only uploads queue here, so an ordinary push to main never takes a waiting upload's place.
     concurrency:
       group: safari-release
@@ -94,3 +102,33 @@ jobs:
 
       - name: Send the builds to public TestFlight
         run: node .github/scripts/extension-stores.mjs testflight "$RUNNER_TEMP/caelestis-extension.zip" "$BUILD"
+
+  docs:
+    name: Deploy docs
+    needs: [release, safari]
+    if: >-
+      !cancelled() && needs.release.outputs.docs == 'true'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      app: docs
+      release_sha: ${{ needs.release.outputs.release_sha }}
+      checks_validated: ${{ needs.release.outputs.checks_validated == 'true' }}
+    secrets: inherit
+    permissions:
+      contents: read
+
+  # After the frontend, which App release deploys and which gives up the caelest.is custom domains
+  # to the product site.
+  web:
+    name: Deploy product site
+    needs: [release, safari]
+    if: >-
+      !cancelled() && needs.release.outputs.web == 'true'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      app: web
+      release_sha: ${{ needs.release.outputs.release_sha }}
+      checks_validated: ${{ needs.release.outputs.checks_validated == 'true' }}
+    secrets: inherit
+    permissions:
+      contents: read

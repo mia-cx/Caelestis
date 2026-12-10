@@ -139,7 +139,6 @@ jobs:
       - name: Apply backend database migrations
         run: pnpm --dir apps/backend exec wrangler d1 migrations apply DB --remote --env staging
 
-      # Same order as production (deploy.yml): the frontend works against the old backend.
       - name: Deploy frontend
         run: pnpm --dir apps/frontend exec wrangler deploy
 
