@@ -9,6 +9,8 @@ export interface EditLayoutItem {
   readonly rect: LayoutRect
   /** False when a click would end edit layout: it still drags and opens its size, but a click does nothing. */
   readonly pressable?: false
+  /** On a rail that scrolls: a finger swiping up or down over it scrolls the rail rather than carrying it. */
+  readonly swipes?: true
 }
 
 /** An item as a chip, in the hidden tray or a dock's overflow menu, to drag back out. */

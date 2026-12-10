@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises'
 import { CDP_PORT } from '../chromium.mjs'
 
 const port = process.env.CDP_PORT ?? String(CDP_PORT)
+/** The screen every contract starts on. */
+const SCREEN = { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }
 const bundle = process.env.BROWSER_BUNDLE
 if (bundle === undefined) throw new Error('BROWSER_BUNDLE is required')
 const browser = await fetch(`http://127.0.0.1:${port}/json/version`, {
@@ -51,7 +53,36 @@ socket.addEventListener('message', ({ data }) => {
   ) {
     const { id, input } = JSON.parse(response.params.payload)
     void (async () => {
-      if (input.key) {
+      if (input.screen) {
+        // A screen `height` tall, with touch input, until the contract asks for the default back.
+        const { height, touch } = input.screen
+        await call('Emulation.setDeviceMetricsOverride', {
+          ...SCREEN,
+          ...(height === undefined ? {} : { height }),
+        })
+        await call('Emulation.setTouchEmulationEnabled', { enabled: touch === true })
+      } else if (input.wheel) {
+        const { x, y, deltaY } = input.wheel
+        await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY })
+      } else if (input.touch) {
+        // One finger: down at the first point, through the rest, up at the last.
+        const [first, ...rest] = input.touch
+        await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [first] })
+        for (const point of rest)
+          await call('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] })
+        await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      } else if (input.mouse) {
+        // One step of a mouse drag: `mousePressed`, `mouseMoved` with the button held, or `mouseReleased`.
+        const { type, x, y } = input.mouse
+        await call('Input.dispatchMouseEvent', {
+          type,
+          x,
+          y,
+          button: 'left',
+          buttons: type === 'mouseReleased' ? 0 : 1,
+          clickCount: type === 'mouseMoved' ? 0 : 1,
+        })
+      } else if (input.key) {
         const code = { Enter: 13, Escape: 27, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39 }[
           input.key
         ]
@@ -196,12 +227,7 @@ try {
   ;({ targetId } = await call('Target.createTarget', { url: 'about:blank', background: !owned }))
   ;({ sessionId } = await call('Target.attachToTarget', { targetId, flatten: true }))
   await call('Emulation.setFocusEmulationEnabled', { enabled: true })
-  await call('Emulation.setDeviceMetricsOverride', {
-    width: 1280,
-    height: 900,
-    deviceScaleFactor: 1,
-    mobile: false,
-  })
+  await call('Emulation.setDeviceMetricsOverride', SCREEN)
   await call('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
   })
@@ -222,6 +248,13 @@ try {
   )
   if (typeof overlay?.menuHeight !== 'number')
     throw new Error('overlay menu contract returned an incomplete result')
+
+  const rail = await runContract(
+    'runRailScrollContracts()',
+    'data:text/html,<!doctype html><title>rail scroll</title>',
+  )
+  if (!(rail?.swiped > 0) || !(rail?.carried > 0))
+    throw new Error('rail scroll contract returned an incomplete result')
 
   const production = await runContract('runProductionBrowserBoundaries()')
   if (

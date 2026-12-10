@@ -26,6 +26,7 @@ import {
   OVERFLOW_BUTTON,
   parseLayoutDocument,
   parseLayoutIndex,
+  pressMotion,
   readLayoutLibrary,
   removeLayout,
   renameLayout,
@@ -659,26 +660,40 @@ const railView = (): LayoutRect | null => {
 /** How many pixels a wheel line moves, for wheels that count in lines rather than pixels. */
 const WHEEL_LINE_PX = 16
 
-/**
- * A Wplace control placed on the rail stays in Wplace's dock, outside the rail's scrolling box, so
- * a wheel over it would scroll nothing. It scrolls the rail instead, as a wheel over its gaps does.
- */
-const scrollRailUnder = (event: WheelEvent): void => {
+/** The rail's scrolling box, while the rail is longer than it. */
+const scrollingRail = (): HTMLElement | null => {
   const nav = railDock()?.closest('nav')
-  if (nav == null || nav.scrollHeight <= nav.clientHeight) return
-  const { target } = event
-  if (!(target instanceof Node) || nav.contains(target)) return
-  if (distance(rectOf(nav), { x: event.clientX, y: event.clientY }) > 0) return
-  // Only over a control placed on the rail. A dialog drawn over the rail, or a menu a control opens,
-  // such as Profile's, keeps its own scrolling.
+  return nav == null || nav.scrollHeight <= nav.clientHeight ? null : nav
+}
+
+/**
+ * The scrolling rail, when input at `point` that lands outside it still scrolls it: on a Wplace
+ * control placed on the rail, which stays in Wplace's dock, or on anything over the rail while an
+ * item is carried, most often the carried item itself. A dialog drawn over the rail, or a menu a
+ * control opens, such as Profile's, keeps its own scrolling.
+ */
+const railUnder = (event: UIEvent, point: Point): HTMLElement | null => {
+  const nav = scrollingRail()
+  if (nav === null || distance(rectOf(nav), point) > 0) return null
+  const path = event.composedPath()
+  if (path.includes(nav) || path.some((node) => node instanceof HTMLDialogElement)) return null
+  if (drag !== null) {
+    const menu = openMenu()
+    return menu !== null && distance(menu, point) === 0 ? null : nav
+  }
+  if (path.some((node) => node instanceof Element && node.matches('.dropdown-content'))) return null
   const overControl = (draft ?? saved).panel.docks.rail.flat().some((id) => {
     const item = layoutItem.get(id)
-    return item !== undefined && element(item)?.contains(target) === true
+    const el = item === undefined ? null : element(item)
+    return el != null && path.includes(el)
   })
-  const inOpenedMenu =
-    (target instanceof Element ? target : target.parentElement)?.closest('.dropdown-content') !=
-    null
-  if (!overControl || inOpenedMenu) return
+  return overControl ? nav : null
+}
+
+/** A wheel that `railUnder` gives the rail scrolls it, as a wheel over the rail's gaps does. */
+const scrollRailUnder = (event: WheelEvent): void => {
+  const nav = railUnder(event, { x: event.clientX, y: event.clientY })
+  if (nav === null) return
   const unit =
     event.deltaMode === WheelEvent.DOM_DELTA_LINE
       ? WHEEL_LINE_PX
@@ -687,6 +702,55 @@ const scrollRailUnder = (event: WheelEvent): void => {
         : 1
   nav.scrollBy({ top: event.deltaY * unit })
   event.preventDefault()
+}
+
+/** A finger down where `railUnder` gives the rail: from where, and how far the rail had scrolled. */
+let railTouch: {
+  readonly nav: HTMLElement
+  readonly id: number
+  readonly start: Point
+  readonly top: number
+  swiping: boolean
+} | null = null
+
+/**
+ * A finger swiping up or down from a Wplace control placed on the rail scrolls the rail, as one on
+ * the rail's gaps does. The control takes no touch gesture of its own there, so the swipe is ours in
+ * every browser. Within the drag threshold it's still a tap, which clicks the control; any other way
+ * it's left alone, for edit layout to carry the control.
+ */
+const swipeRailUnder = (event: TouchEvent): void => {
+  if (event.type === 'touchstart') {
+    railTouch = null
+    // A second finger is a pinch, not a swipe.
+    const touch = event.touches.length === 1 ? event.changedTouches[0] : undefined
+    if (touch === undefined) return
+    const start = { x: touch.clientX, y: touch.clientY }
+    const nav = railUnder(event, start)
+    if (nav !== null)
+      railTouch = { nav, id: touch.identifier, start, top: nav.scrollTop, swiping: false }
+    return
+  }
+  const touch = [...event.changedTouches].find(({ identifier }) => identifier === railTouch?.id)
+  if (railTouch === null || touch === undefined) return
+  if (event.type === 'touchmove') {
+    const at = { x: touch.clientX, y: touch.clientY }
+    if (!railTouch.swiping) {
+      const motion = pressMotion(railTouch.start, at)
+      if (motion === 'press') return
+      if (motion === 'drag') {
+        railTouch = null
+        return
+      }
+      railTouch.swiping = true
+    }
+    railTouch.nav.scrollTop = railTouch.top + railTouch.start.y - at.y
+    if (event.cancelable) event.preventDefault()
+    return
+  }
+  // A swipe isn't a tap: the control isn't clicked when it ends.
+  if (railTouch.swiping && event.cancelable) event.preventDefault()
+  railTouch = null
 }
 
 /** The part of the rail's dock scrolled into view. */
@@ -838,6 +902,9 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
     const besideRail = !onRail(layout, item.id) && !inMenu(layout, item.id)
     if (besideRail && lifted.some((dock) => el !== null && dock.contains(el)))
       out.push(`${item.box} { visibility: hidden !important; }`)
+    // A finger on a Wplace control placed on the rail scrolls the rail; see `swipeRailUnder`.
+    if (item.owner === 'wplace' && onRail(layout, item.id))
+      out.push(`${item.box} { touch-action: none !important; }`)
     const zoom = zoomFor(item, sizeOf(layout, item))
     zooms.set(item.id, zoom)
     if (untouched.has(item.id)) {
@@ -1006,6 +1073,7 @@ const modelFor = (
   // The open profile menu covers the items and docks under it, so they can't be pressed there.
   const menu = openMenu()
   const covered = (rect: LayoutRect): boolean => menu !== null && overlaps(rect, menu)
+  const railScrolls = scrollingRail() !== null
   const zone = (dock: StageDockId, rect: LayoutRect | null) =>
     rect === null || (!isMenuDock(dock) && covered(rect))
       ? []
@@ -1024,10 +1092,19 @@ const modelFor = (
       if (rect === undefined) return []
       // An item the menu partly covers is pressed by the part still showing.
       const over = drag?.id === item.id || lastMenuRects.has(item.id)
-      const shown = menu === null || over ? rect : uncovered(rect, menu)
-      if (shown === null) return []
+      const visible = menu === null || over ? rect : uncovered(rect, menu)
+      if (visible === null) return []
       const { id, label, owner, pressable } = item
-      return [{ id, label, owner, rect: shown, ...(pressable === false ? { pressable } : {}) }]
+      return [
+        {
+          id,
+          label,
+          owner,
+          rect: visible,
+          ...(pressable === false ? { pressable } : {}),
+          ...(railScrolls && onRail(shown, id) ? { swipes: true as const } : {}),
+        },
+      ]
     }),
     zones: [
       ...DOCKS.flatMap((dock) => zone(dock, placed.docks[dock].zone)),
@@ -1516,6 +1593,8 @@ export const installLayout = (): void => {
   }
   document.addEventListener('scroll', onScroll, { capture: true, passive: true })
   window.addEventListener('wheel', scrollRailUnder, { capture: true, passive: false })
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const)
+    window.addEventListener(type, swipeRailUnder, { capture: true, passive: false })
   // A feature switched on or off brings its items back, or takes them away.
   onFeatureChange(schedule)
   document.addEventListener('focusin', onFocusChange)

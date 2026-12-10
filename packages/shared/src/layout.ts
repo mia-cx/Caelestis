@@ -5,6 +5,8 @@
  * stage, dock, row, floating, overflow menu, size, hidden.
  */
 
+import type { Point } from './region-shape.js'
+
 export type ItemSize = 's' | 'm' | 'l'
 export const ITEM_SIZES: readonly ItemSize[] = ['s', 'm', 'l']
 /** Wplace's own button sizes: its zoom buttons, its rail buttons and its profile button. */
@@ -42,6 +44,21 @@ export const STAGE_DOCKS: readonly StageDockId[] = [...DOCKS, 'rail', ...MENU_DO
 
 export const isMenuDock = (dock: StageDockId): dock is MenuDockId =>
   MENU_DOCKS.some((each) => each === dock)
+
+/** Movement past this, in pixels, turns a press into a drag or a swipe. */
+const DRAG_THRESHOLD = 4
+
+/**
+ * What a press that moved from `from` to `to` has become: still a press within the drag threshold,
+ * then a swipe when it went mostly up or down, or a drag any other way. A swipe scrolls a scrolling
+ * rail under a finger, where a drag would carry the item under it.
+ */
+export const pressMotion = (from: Point, to: Point): 'press' | 'swipe' | 'drag' => {
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return 'press'
+  return Math.abs(dy) > Math.abs(dx) ? 'swipe' : 'drag'
+}
 
 /** A floating item's distance from its nearest stage corner, so it keeps that corner on resize. */
 export interface FloatingSpot {
