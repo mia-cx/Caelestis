@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { millis, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
+import { millis, seconds, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { coordinatorDatabase } from '../../src/adapters/node/coordinator-database.js'
 import { PostgresConnection } from '../../src/adapters/node/postgres-connection.js'
@@ -83,6 +83,28 @@ describe('external relational adapter contract', () => {
     expect(await runServerBanContract(relationalSqlStore(connection))).toEqual(
       serverBanContractExpected,
     )
+  })
+  it('commits a tile write while a scope-sized progress read is still running', async () => {
+    if (connection === undefined) throw new Error('Integration fixture did not open a database')
+    await connection.migrate(migrations)
+    const sql = relationalSqlStore(connection)
+    // A 181-template scope's reads across three tiers, each with its starting frames, on empty
+    // history: 1,086 statements, enough to take this database a second or more.
+    const queries = Array.from({ length: 181 * 3 }, (_, index) => ({
+      versionId: `version-${index}`,
+      from: seconds(0),
+      to: seconds(1_000_000),
+      resolution: 0,
+      initialAt: seconds(500_000),
+    }))
+    const settled: string[] = []
+    const read = sql.readTemplateProgress(queries).then(() => settled.push('read'))
+    // A write on the tile tables, which take turns with every other batch on them.
+    const write = connection
+      .batch([connection.prepare('DELETE FROM tile_history WHERE tile_x < 0')])
+      .then(() => settled.push('write'))
+    await Promise.all([read, write])
+    expect(settled).toEqual(['write', 'read'])
   })
   it('migrates and preserves shared persistence boundaries in the selected real database', async () => {
     if (connection === undefined) throw new Error('Integration fixture did not open a database')
