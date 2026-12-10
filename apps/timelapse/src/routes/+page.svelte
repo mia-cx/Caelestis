@@ -2,15 +2,19 @@
   import { onMount } from 'svelte'
 
   const PLAYER = '/player/wpa_player.js'
-  /** Where the data route serves the timelapse. */
-  const SOURCE = '/data'
+  /**
+   * The timelapses the data route serves, oldest first, played as one timeline: the canvas
+   * before the archive started, built from Wplace Daily Archives by `wpa-backfill`, then the
+   * archive's own. One that isn't published yet is left out.
+   */
+  const SOURCES = ['/data/eralyon', '/data']
 
   /** The wasm-bindgen module `pnpm player` writes to static/player. */
   type Player = {
     default: () => Promise<unknown>
     start: (
       canvas: HTMLCanvasElement,
-      source: string,
+      sources: string[],
       onError: (message: string) => void,
     ) => Promise<void>
   }
@@ -32,7 +36,7 @@
     // Served from static/ as wasm-bindgen wrote it, so type checks don't need the Rust build.
     const player: Player = await import(/* @vite-ignore */ PLAYER)
     await player.default()
-    await player.start(canvas, SOURCE, (message) => (error = message))
+    await player.start(canvas, SOURCES, (message) => (error = message))
   }
 </script>
 
