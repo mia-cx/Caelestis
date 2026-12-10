@@ -48,7 +48,12 @@ vi.mock('../src/claim-editor.js', async (importOriginal) => ({
     return true
   },
   isCaptureModeActive: () => editor.open,
-  onClaimEditorChange: (listener: () => void) => editor.changed.push(listener),
+  onClaimEditorChange: (listener: () => void) => {
+    editor.changed.push(listener)
+    return () => {
+      editor.changed = editor.changed.filter((each) => each !== listener)
+    }
+  },
 }))
 
 /** Use wall: the editor hands the drawing over and closes. */
@@ -250,11 +255,14 @@ const hosting = async (painters = 2, capturePainters?: number) => {
   )
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
   const { startCaptureRuns } = await import('../src/capture-runs.js')
-  startCaptureRuns()
+  switchOff = startCaptureRuns()
   socket.receive({ type: 'capture-runs', runs: [lobby(null, painters)] })
   await vi.advanceTimersByTimeAsync(0)
   return socket
 }
+
+/** How to switch Capture lobby off, as the Features page does, once `hosting` started it. */
+let switchOff = () => {}
 
 /** Draw a wall in the editor and use it; it opens on `shapes` when there is one to redraw. */
 const draw = async (pixels: readonly number[], shapes: RegionDocument = { items: [] }) => {
@@ -411,6 +419,16 @@ it('removes the drawn wall from the editor and its proposal row, and never unloc
   // Past the socket's send pacing: the one unlock is Cancel proposed shape's.
   await vi.advanceTimersByTimeAsync(5_000)
   expect(sent(socket, 'capture-unlock')).toEqual([{ type: 'capture-unlock' }])
+})
+
+it('shows the card again when switched off while drawing a wall, then back on', async () => {
+  await hosting()
+  intent({ type: 'draw-wall' })
+  expect(document.getElementById('caelestis-capture-run')).toBeNull()
+  switchOff()
+  const { startCaptureRuns } = await import('../src/capture-runs.js')
+  switchOff = startCaptureRuns()
+  expect(card().model).toBeDefined()
 })
 
 it("won't lock in the last drawing's wall until the redrawn one is planned", {

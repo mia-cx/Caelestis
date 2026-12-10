@@ -97,6 +97,12 @@ export interface PresenceUpdate {
    */
   readonly lookupOnly?: boolean
   /**
+   * On an event server, whether the session's capture lobby is switched on; it is until the
+   * session says otherwise. With it off, the session still reports its team, and holds no place in
+   * its team's lobbies.
+   */
+  readonly captureLobby?: boolean
+  /**
    * On an event server, the painter's event team: capture runs are shared within a team only, so a
    * session that has not said sees none of them. Viewports and drafts reach every team.
    */

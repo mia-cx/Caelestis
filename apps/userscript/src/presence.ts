@@ -3,7 +3,7 @@ import { onFeatureChange } from './feature-switches.js'
 import { type Stop, stopAll } from './listeners.js'
 import { onMapFrame, requestMapFrame, screenProjection } from './map-view.js'
 import { presenceMaskMemoryBytes } from './presence-claims.js'
-import { installPresence, onPresenceChange } from './presence-client.js'
+import { followEventTeam, installPresence, onPresenceChange } from './presence-client.js'
 import {
   presenceLabelMemoryBytes,
   renderPresenceLabels,
@@ -33,9 +33,13 @@ export const installPresenceFeatures = (): void => {
   onMapFrame(observePresenceFrame, 'Presence viewport')
 }
 
-/** The other painters: their name tags on the map and the right-click menu over them. */
+/**
+ * The other painters: their name tags on the map and the right-click menu over them, and this
+ * painter's event team on event servers, so the others see it beside their name.
+ */
 export const startOtherPainters = (): Stop =>
   stopAll(
+    followEventTeam(),
     startPainterMenu(),
     onMapFrame((frame) => {
       if (currentSurface().kind === 'world') renderPresenceLabels(frame, screenProjection())

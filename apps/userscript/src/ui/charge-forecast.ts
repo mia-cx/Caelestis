@@ -5,6 +5,7 @@ import { bridgedNotification } from '../storage-bridge/connect.js'
 import type { NotificationRequest } from '../storage-bridge/protocol.js'
 import {
   chargeForecast,
+  chargeReading,
   formatCountdown,
   onChargesChange,
   onChargesSignedOut,
@@ -104,13 +105,16 @@ let current: Chip | null = null
 let offer: Offer = 'calendar'
 /** The request last sent to the app, or `null` before the first. */
 let sent: NotificationRequest | null = null
-/** When the charges last scheduled were due full, unrounded. Filling before then is a correction. */
-let dueFull = 0
+/** How many requests this page has sent, so only the answer to the last one shows. */
+let sends = 0
 
 /** Each answer says whether a notification is pending, which picks the chip's action. */
 const send = (request: NotificationRequest): void => {
   sent = request
+  const order = ++sends
   void bridgedNotification(request).then((pending) => {
+    // An answer overtaken by a later request is about what that request replaced.
+    if (order !== sends) return
     offer = pending ? 'notification' : 'calendar'
     // Before the chip mounts there may be no body yet; mounting renders the answer.
     if (current !== null) renderChargeForecast()
@@ -118,24 +122,44 @@ const send = (request: NotificationRequest): void => {
 }
 
 /**
- * Keep the app's notification on the forecast as the charges change: each new time replaces the
- * one the app holds, stamped with when this page observed it. Charges that fill when they were due
- * leave the notification to come, since it says what is now true. Charges full before they were due
- * (a refused paint) withdraw it, and so does signing out (`withdrawNotification`).
+ * Keep the app's notification on the forecast as the charges change. Each reading is sent, stamped
+ * with when this page observed it, so the app holds the newest any tab has seen, whatever another
+ * tab or an earlier page sent before. Full charges are sent as such: the app withdraws a
+ * notification they beat (a refused paint) and keeps one they reached when due. A page that loses
+ * the reading it scheduled from withdraws it, and signing out withdraws it from any page
+ * (`withdrawNotification`).
  */
 const syncNotification = (): void => {
   const now = Date.now()
   const forecast = chargeForecast(now)
-  if (forecast === null) return
-  if (forecast.full) {
-    if (sent?.action === 'schedule' && now < dueFull) withdrawNotification()
+  if (forecast === null) {
+    if (sent?.action === 'schedule') withdrawNotification()
     return
   }
-  dueFull = now + forecast.fullInMs
-  const at = ceilMinute(dueFull)
-  if (sent?.action === 'schedule' && sent.at === at) return
-  send({ action: 'schedule', kind: 'chargesFull', at, observed: now })
+  const due = now + forecast.fullInMs
+  const reading = chargeReading()
+  // A change that leaves the forecast as it was, like a paint acknowledged at the count already
+  // spent, sends nothing: stamped now, it could replace another tab's newer reading. A fresh
+  // reading always sends, so it can bring back a reminder another tab withdrew.
+  const unchanged = forecast.full
+    ? sent?.action === 'full'
+    : sent?.action === 'schedule' &&
+      sent.at === ceilMinute(due) &&
+      Math.abs(sent.due - due) < SAME_DUE_MS
+  if (unchanged && reading === sentReading) return
+  sentReading = reading
+  send(
+    forecast.full
+      ? { action: 'full', kind: 'chargesFull', observed: now }
+      : { action: 'schedule', kind: 'chargesFull', at: ceilMinute(due), due, observed: now },
+  )
 }
+
+/** How far apart two forecasts of the same moment can land, from the clock moving between them. */
+const SAME_DUE_MS = 1000
+
+/** The reading behind the last request sent, so a repeat of it is told from a fresh one. */
+let sentReading: object | null = null
 
 /**
  * Withdraw the app's notification. On sign-out this runs even on a page that never scheduled one,

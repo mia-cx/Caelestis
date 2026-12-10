@@ -32,15 +32,25 @@ export type NotificationKind = 'chargesFull'
  * move the notification back to what it knew earlier.
  */
 export type NotificationRequest =
-  /** Notify at `at` (epoch milliseconds), replacing the time sent before. */
+  /**
+   * Notify at `at` (epoch milliseconds), replacing the time sent before. `due` is when the forecast
+   * comes true, unrounded, which `at` rounds up; an app that predates it ignores it.
+   */
   | {
       readonly action: 'schedule'
       readonly kind: NotificationKind
       readonly at: number
+      readonly due: number
       readonly observed: number
     }
-  /** Withdraw it: the forecast it was for no longer holds, as after signing out or a refused paint. */
+  /** Withdraw it: the forecast it was for no longer holds, as after signing out. */
   | { readonly action: 'cancel'; readonly kind: NotificationKind; readonly observed: number }
+  /**
+   * Charges were full when observed. Before the notification's `due`, they beat its forecast, as
+   * after a refused paint, and it is withdrawn; from then on it is the forecast coming true, and it
+   * stays. An app that predates it ignores it.
+   */
+  | { readonly action: 'full'; readonly kind: NotificationKind; readonly observed: number }
 
 /** Storage world to page world. `null` stands for a deleted value. */
 export type BridgeMessage =

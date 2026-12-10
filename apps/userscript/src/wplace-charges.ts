@@ -254,6 +254,12 @@ export const installChargeSpending = (): void => {
 /** Null until Wplace has reported charges. */
 export const chargeForecast = (now = Date.now()): ChargeForecast | null => chargesOf(ledger, now)
 
+/**
+ * The reading the forecast stands on, null without one. Each `/me` read is its own object, so a
+ * caller can tell a fresh reading from a paint that changed nothing.
+ */
+export const chargeReading = (): object | null => ledger.reading
+
 export const onChargesChange = (listener: ChargeListener): (() => void) => {
   listeners.add(listener)
   return () => listeners.delete(listener)
