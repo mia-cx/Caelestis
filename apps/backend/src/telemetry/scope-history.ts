@@ -8,6 +8,7 @@ import {
   type ScopeHistory,
   type ScopeHistoryRange,
   type ScopeHistoryRequest,
+  type ScopeProgressRead,
   scopeProgressReads,
   seconds,
 } from '@caelestis/shared'
@@ -20,7 +21,8 @@ import {
 } from '../runtime/backend-runtime.js'
 import { BoundedCache, memoize } from '../runtime/bounded-cache.js'
 import { StorageError, storage } from '../runtime/errors.js'
-import { readTemplatesProgressHistory } from './progress-history.js'
+import { readTemplatesProgressHistory, type TemplateProgressRead } from './progress-history.js'
+import { selectTileHistoryResolution } from './queries.js'
 
 type ScopeServices = SqlStoreService | BlobStoreService | BackfillService
 
@@ -73,49 +75,92 @@ const readArchive = ({ id, version }: HistoryTemplate) =>
     ),
   )
 
+/** A tier's reads as `readTemplatesProgressHistory` takes them. */
+const templateProgressRead = ({
+  template,
+  from,
+  to,
+  notBefore,
+}: ScopeProgressRead<HistoryTemplate>): TemplateProgressRead => ({
+  templateId: template.id,
+  range: { fromSeconds: seconds(from), toSeconds: seconds(to) },
+  notBefore: notBefore === undefined ? undefined : seconds(notBefore),
+})
+
 /**
- * Every template's history, read with the scope's database work batched: the saved progress of
- * every template and tier shares one set of reads, so a large scope costs no more round trips than
- * one template. Imported history comes from each template's own archive object.
+ * The scope's saved-progress reads by tier: the lifetime reads, then the finer reads by the
+ * resolution they read at. Each tier shares one set of database reads, so a large scope costs no
+ * more round trips than one template.
+ */
+const progressTiers = (reads: readonly ScopeProgressRead<HistoryTemplate>[]) => {
+  const tiers = new Map<number | 'lifetime', ScopeProgressRead<HistoryTemplate>[]>()
+  for (const read of reads) {
+    const key = read.lifetime
+      ? 'lifetime'
+      : selectTileHistoryResolution(templateProgressRead(read).range)
+    const tier = tiers.get(key)
+    if (tier === undefined) tiers.set(key, [read])
+    else tier.push(read)
+  }
+  return [...tiers.values()]
+}
+
+/**
+ * Every template's history, read with the scope's database work batched by tier. A tier fails on
+ * its own, as each template's reads did, so `readScopeHistory` keeps the coarser tiers when a finer
+ * one fails. Imported history comes from each template's own archive object.
  */
 const loadScopeHistory = (templates: readonly HistoryTemplate[], range: ScopeHistoryRange) =>
   Effect.gen(function* () {
-    const progressReads = scopeProgressReads(templates, range)
+    const tiers = progressTiers(scopeProgressReads(templates, range))
     const [progress, archives] = yield* Effect.all(
       [
-        readTemplatesProgressHistory(
-          progressReads.map(({ template, from, to, notBefore }) => ({
-            templateId: template.id,
-            range: { fromSeconds: seconds(from), toSeconds: seconds(to) },
-            notBefore: notBefore === undefined ? undefined : seconds(notBefore),
-          })),
+        Effect.forEach(
+          tiers,
+          (reads) =>
+            readTemplatesProgressHistory(reads.map(templateProgressRead)).pipe(
+              Effect.map((histories) =>
+                histories.map(
+                  (history): readonly ProgressSample[] | StorageError => history.samples,
+                ),
+              ),
+              Effect.catch((error) => Effect.succeed(reads.map(() => error))),
+            ),
+          { concurrency: 'unbounded' },
         ),
         Effect.forEach(templates, readArchive, { concurrency: ARCHIVE_CONCURRENCY }),
       ],
       { concurrency: 'unbounded' },
     )
-    const samples = new Map<string, readonly ProgressSample[]>()
-    for (const [index, { template, from, to }] of progressReads.entries())
-      samples.set(progressReadKey(template.id, from, to), progress[index]?.samples ?? [])
+    const samples = new Map<string, readonly ProgressSample[] | StorageError>()
+    for (const [tier, reads] of tiers.entries())
+      for (const [index, { template, from, to }] of reads.entries())
+        samples.set(progressReadKey(template.id, from, to), progress[tier]?.[index] ?? [])
     const archiveOf = new Map(templates.map(({ id }, index) => [id, archives[index] ?? NO_ARCHIVE]))
-    return yield* Effect.promise(() =>
-      readScopeHistory(
-        templates,
-        {
-          archive: async ({ id }) => archiveOf.get(id) ?? NO_ARCHIVE,
-          progress:
-            ({ id }) =>
-            async (from, to) => {
-              const read = samples.get(progressReadKey(id, from, to))
-              if (read === undefined)
-                throw new Error(`unplanned progress read ${id} ${from}..${to}`)
-              return read
-            },
-        },
-        range,
-        { concurrency: templates.length },
-      ),
-    )
+    return yield* Effect.tryPromise({
+      try: () =>
+        readScopeHistory(
+          templates,
+          {
+            archive: async ({ id }) => archiveOf.get(id) ?? NO_ARCHIVE,
+            progress:
+              ({ id }) =>
+              async (from, to) => {
+                const read = samples.get(progressReadKey(id, from, to))
+                if (read === undefined)
+                  throw new Error(`unplanned progress read ${id} ${from}..${to}`)
+                if (read instanceof StorageError) throw read
+                return read
+              },
+          },
+          range,
+          { concurrency: templates.length },
+        ),
+      catch: (cause) =>
+        cause instanceof StorageError
+          ? cause
+          : new StorageError({ operation: 'readScopeHistory', cause }),
+    })
   })
 
 /**

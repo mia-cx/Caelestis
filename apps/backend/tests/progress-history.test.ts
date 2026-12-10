@@ -439,6 +439,29 @@ describe('scope progress', () => {
     expect(readFrames).toHaveBeenCalledTimes(replays)
   })
 
+  it('keeps the coarser tiers when only the finest tier fails', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const scope = [{ id: templateId }, { id: secondId }]
+    const readWithFinestTier = async (finest: 'empty' | 'failing') => {
+      const backend = await scopeFixture()
+      const read = backend.sql.readTemplateProgress.bind(backend.sql)
+      let failures = 0
+      vi.spyOn(backend.sql, 'readTemplateProgress').mockImplementation(async (queries) => {
+        if (!queries.some(({ resolution }) => resolution === 0)) return read(queries)
+        if (finest === 'empty') return queries.map(() => ({ frames: [], initial: [] }))
+        failures++
+        throw new Error('raw history unavailable')
+      })
+      return { history: await readScope(backend, scope), failures }
+    }
+
+    const empty = await readWithFinestTier('empty')
+    const failing = await readWithFinestTier('failing')
+
+    expect(failing.failures).toBeGreaterThan(0)
+    expect(failing.history).toEqual(empty.history)
+  })
+
   it('answers a membership or window change on the next read', async () => {
     const backend = await scopeFixture()
     const both = await readScope(backend, [{ id: templateId }, { id: secondId }])

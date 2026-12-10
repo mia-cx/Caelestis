@@ -95,6 +95,8 @@ export interface ScopeProgressRead<Template extends ScopeTemplate = ScopeTemplat
   readonly notBefore: number | undefined
   readonly from: number
   readonly to: number
+  /** The read the finer tiers refine: only its failure fails the template, see `readProgressTiers`. */
+  readonly lifetime: boolean
 }
 
 /** Every saved-progress read `readScopeHistory` makes over the range, so a server can load them together. */
@@ -105,11 +107,12 @@ export const scopeProgressReads = <Template extends ScopeTemplate>(
   templates.flatMap((template) => {
     const { notBefore, from, until } = progressSpan(template, range)
     if (from >= until) return []
-    return progressTierStarts(from, until).map((start) => ({
+    return progressTierStarts(from, until).map((start, tier) => ({
       template,
       notBefore,
       from: start,
       to: until,
+      lifetime: tier === 0,
     }))
   })
 
