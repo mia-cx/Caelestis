@@ -3,9 +3,9 @@
 //! Each shard publishes its pages up to [`SHARD_LEVEL`] at their usual keys, and its
 //! manifest and trends under `shards/<k>/`. [`merge`] builds the rest from the bucket:
 //!
-//! - **Pages above [`SHARD_LEVEL`].** It replays every level-6 page's new events, across
-//!   shards in time order, through the encoder's own [`Pyramid`], so levels 7 to
-//!   [`TOP`](wpa_pyramid::TOP) come out byte for byte as an unsharded encode of the same
+//! - **Pages above [`SHARD_LEVEL`].** It feeds every level-6 page's new events into the
+//!   encoder's own [`Pyramid`], which builds levels 7 to [`TOP`](wpa_pyramid::TOP) bottom-up,
+//!   one subtree at a time, so they come out byte for byte as an unsharded encode of the same
 //!   journal writes them. Events that share a time replay unit by unit in Morton order, as the
 //!   encoder orders them. A change that reaches the merge after a later one from another
 //!   shard (its shard published later) is placed at that later time, as the encoder places
@@ -125,7 +125,7 @@ pub fn merge(dir: &Path, bucket: &Bucket) -> anyhow::Result<Report> {
     let inputs = fetched.pages.len();
     let mut pyramid = Pyramid::new(batch, SHARD_LEVEL + 1..=TOP, append);
     let changes = replay::replay(&mut pyramid, fetched.pages, &mut state.pages)?;
-    let (mut batch, written) = pyramid.close()?;
+    let (mut batch, written) = pyramid.close();
 
     let shards: Vec<PathBuf> = fetched
         .shards

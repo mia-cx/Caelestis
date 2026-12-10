@@ -132,6 +132,11 @@ impl SegmentWriter {
         self.end_ms
     }
 
+    /// Events recorded after the keyframe.
+    pub fn events(&self) -> usize {
+        self.count as usize
+    }
+
     /// The page as of the last event.
     pub fn state(&self) -> &[u8] {
         &self.state

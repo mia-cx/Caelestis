@@ -1,11 +1,11 @@
-use std::collections::{BTreeMap, btree_map::Entry};
+use std::collections::VecDeque;
 use std::fs;
 use std::ops::{Range, RangeInclusive};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Context;
-use wpa_codec::SegmentWriter;
 use wpa_codec::manifest::{PageIndex, index_path, segment_path};
+use wpa_codec::{Decoder, SegmentWriter};
 use wpa_pyramid::{PAGE_SAMPLES, PageId, Reducer, sample_bytes};
 
 use crate::PALETTE;
@@ -14,8 +14,42 @@ use crate::batch::{Batch, read_json};
 /// A rectangle of a page's samples, as column and row ranges.
 pub type Rect = (Range<u32>, Range<u32>);
 
+/// A page's history as its parent reads it.
+pub type Child<'s> = Box<dyn History + 's>;
+
+/// Where a change falls in the one order every page replays its changes in: by time, then
+/// by unit ([`wpa_pyramid::unit_index`]), then by `seq`, the change's place in its unit's
+/// input (journal order in the encoder, segment order in `wpa-merge`). Sharded or not, a
+/// page above the units replays the same changes in the same order, so it comes out the same.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Key {
+    pub at_ms: u64,
+    pub unit: u32,
+    pub seq: u32,
+}
+
+/// A page's changes in one run, in [`Key`] order, as its parent reads them.
+pub trait History {
+    /// The next change: where it falls and the samples it may have changed. The page's
+    /// state moves on to after it.
+    fn next(&mut self) -> anyhow::Result<Option<(Key, Rect)>>;
+    /// The page's samples as of the change [`History::next`] last returned; `None` while it
+    /// has no history.
+    fn state(&self) -> Option<&[u8]>;
+}
+
+impl<H: History + ?Sized> History for &mut H {
+    fn next(&mut self) -> anyhow::Result<Option<(Key, Rect)>> {
+        (**self).next()
+    }
+
+    fn state(&self) -> Option<&[u8]> {
+        (**self).state()
+    }
+}
+
 /// What [`Pyramid::close`] wrote.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Written {
     /// Pages whose index changed.
     pub pages: usize,
@@ -23,21 +57,25 @@ pub struct Written {
     pub segments: usize,
 }
 
-/// The pages of a timelapse directory being brought up to date. Each change to a page is
-/// reduced into its ancestors over the area that changed, so coarse levels stay exact
-/// reductions of the levels below. Only pages at its `levels` are written: [`crate::encode`]
-/// writes from level 0 up, and `wpa-merge` feeds in the shards' level-6 pages and writes
-/// the levels above. Pages load on first use and stay in memory until [`Pyramid::close`].
+/// The pages of a timelapse directory being brought up to date, built bottom-up one subtree
+/// at a time ([`Pyramid::build`]): a page's history depends only on its four children's, so
+/// it is built right after them, from their changes merged in [`Key`] order, each reduced
+/// into it over the area it changed. Coarse levels stay exact reductions of the levels below.
+/// Only pages at its `levels` are written: [`crate::encode`] writes from level 0 up, and
+/// `wpa-merge` feeds in the shards' level-6 histories and writes the levels above.
+///
+/// A built page goes straight to the batch and hands its parent only its list of changes;
+/// its parent reads its states back from its segments. So about one page per level is in
+/// memory at a time, with up to four children's segment decoders, whatever the canvas size.
 pub struct Pyramid<'a> {
     batch: Batch<'a>,
-    pages: BTreeMap<PageId, Page>,
     levels: RangeInclusive<u8>,
     /// Resume each page's last segment from the directory, rather than start afresh.
     append: bool,
     reducer: Reducer,
-    /// The parent page being recomputed.
+    /// The parent page being built.
     scratch: Box<[u8]>,
-    segments: usize,
+    written: Written,
 }
 
 impl<'a> Pyramid<'a> {
@@ -46,105 +84,233 @@ impl<'a> Pyramid<'a> {
     pub fn new(batch: Batch<'a>, levels: RangeInclusive<u8>, append: bool) -> Self {
         Self {
             batch,
-            pages: BTreeMap::new(),
             levels,
             append,
             reducer: Reducer::new(&PALETTE),
             scratch: vec![0; PAGE_SAMPLES * sample_bytes(1)].into(),
-            segments: 0,
+            written: Written::default(),
         }
     }
 
-    /// The current samples of `page`, one of the pages this pyramid writes; `None` while it
-    /// has no history.
-    pub fn state(&mut self, page: PageId) -> anyhow::Result<Option<&[u8]>> {
-        Ok(load(&mut self.pages, self.batch.root(), page, self.append)?.state())
-    }
-
-    /// Record that `page` became `state` at `at_ms`, where `changed` bounds the samples that
-    /// differ from its previous state (`None` when none do), then recompute its ancestors up
-    /// to the top level over that area. A page below the pyramid's levels only feeds its
-    /// parent, so its samples come from `state` alone.
-    pub fn update(
+    /// Build every page at the pyramid's levels above `items`, which sit on pages one level
+    /// (`page_of`) and are sorted in Morton order of those, items on one page in their own
+    /// order. `leaf` turns the items on one such page into its history. Each subtree is built
+    /// whole, children first, before the next starts.
+    pub fn build<'s, T>(
         &mut self,
-        page: PageId,
-        at_ms: u64,
-        state: &[u8],
-        changed: Option<Rect>,
+        items: &'s mut [T],
+        page_of: impl Fn(&T) -> PageId,
+        mut leaf: impl FnMut(&mut Self, PageId, &'s mut [T]) -> anyhow::Result<Child<'s>>,
     ) -> anyhow::Result<()> {
-        let (out, append) = (self.batch.root(), self.append);
-        if self.levels.contains(&page.level) {
-            let written =
-                load(&mut self.pages, out, page, append)?.push(at_ms, state, &mut self.batch)?;
-            self.segments += written;
-        }
+        debug_assert!(items.is_sorted_by_key(|item| page_of(item).morton()));
         let top = *self.levels.end();
-        let (mut child, mut dirty) = (page, changed);
-        while let (Some(parent), Some((columns, rows))) = (
-            child.parent().filter(|parent| parent.level <= top),
-            dirty.take(),
-        ) {
-            match load(&mut self.pages, out, parent, append)?.state() {
-                Some(samples) => self.scratch.copy_from_slice(samples),
-                None => self.scratch.fill(0),
-            }
-            let samples = match child == page {
-                true => Some(state),
-                false => load(&mut self.pages, out, child, append)?.state(),
-            };
-            dirty = Some(
-                self.reducer
-                    .reduce(child, samples, columns, rows, &mut self.scratch),
-            );
-            let written = load(&mut self.pages, out, parent, append)?.push(
-                at_ms,
-                &self.scratch,
-                &mut self.batch,
-            )?;
-            self.segments += written;
-            child = parent;
+        for group in items.chunk_by_mut(|a, b| page_of(a).ancestor(top) == page_of(b).ancestor(top))
+        {
+            let root = page_of(&group[0]).ancestor(top);
+            self.subtree(root, group, &page_of, &mut leaf)?;
         }
         Ok(())
     }
 
-    /// Stage every page that changed, its open segment and its index, and hand back the
-    /// batch for the files that must follow them, such as the manifest.
-    pub fn close(mut self) -> anyhow::Result<(Batch<'a>, Written)> {
-        let mut pages = 0;
-        for page in self.pages.values_mut().filter(|page| page.dirty) {
-            self.segments += page.close(&mut self.batch)?;
+    /// The history of `page`, built from `items`, all of which lie under it.
+    fn subtree<'s, T>(
+        &mut self,
+        page: PageId,
+        items: &'s mut [T],
+        page_of: &impl Fn(&T) -> PageId,
+        leaf: &mut impl FnMut(&mut Self, PageId, &'s mut [T]) -> anyhow::Result<Child<'s>>,
+    ) -> anyhow::Result<Option<Child<'s>>> {
+        if page_of(&items[0]).level == page.level {
+            return leaf(self, page, items).map(Some);
+        }
+        let ids = page
+            .children()
+            .expect("a page above the items has children");
+        let level = page.level - 1;
+        let mut children: [Option<Child<'s>>; 4] = Default::default();
+        for group in
+            items.chunk_by_mut(|a, b| page_of(a).ancestor(level) == page_of(b).ancestor(level))
+        {
+            let child = page_of(&group[0]).ancestor(level);
+            let at = ids
+                .iter()
+                .position(|&id| id == child)
+                .expect("a child of the page");
+            children[at] = self.subtree(child, group, page_of, leaf)?;
+        }
+        self.reduce(page, children)
+    }
+
+    /// Build `parent` from its children's histories, merged in [`Key`] order. `None` when
+    /// they have no changes, which leaves it as it was.
+    fn reduce<'s>(
+        &mut self,
+        parent: PageId,
+        mut children: [Option<Child<'s>>; 4],
+    ) -> anyhow::Result<Option<Child<'s>>> {
+        let ids = parent.children().expect("a parent has children");
+        let mut heads: [Option<(Key, Rect)>; 4] = Default::default();
+        for (head, child) in heads.iter_mut().zip(&mut children) {
+            if let Some(child) = child {
+                *head = child.next()?;
+            }
+        }
+        if heads.iter().all(Option::is_none) {
+            return Ok(None);
+        }
+        let mut page = Page::load(self.batch.root(), parent, self.append)?;
+        // The page's state after every push, which is where each change is reduced into.
+        match page.state() {
+            Some(samples) => self.scratch.copy_from_slice(samples),
+            None => self.scratch.fill(0),
+        }
+        // The top page has no parent to read its changes.
+        let keep = parent.level < *self.levels.end();
+        let mut changes = Vec::new();
+        while let Some(i) = (0..4)
+            .filter(|&i| heads[i].is_some())
+            .min_by_key(|&i| heads[i].as_ref().map(|(key, _)| *key))
+        {
+            let (key, (columns, rows)) = heads[i].take().expect("a head");
+            let child = children[i].as_mut().expect("a child with a change");
+            let rect = self
+                .reducer
+                .reduce(ids[i], child.state(), columns, rows, &mut self.scratch);
+            let changed = page.push(key.at_ms, &self.scratch, &mut self.batch)?;
+            if keep {
+                changes.push(Change::new(key, rect, changed));
+            }
+            heads[i] = child.next()?;
+        }
+        Ok(Some(Box::new(self.finish(page, changes)?)))
+    }
+
+    /// The page `id` as the directory holds it, to push its changes into.
+    pub(crate) fn load(&self, id: PageId) -> anyhow::Result<Page> {
+        Page::load(self.batch.root(), id, self.append)
+    }
+
+    /// Record that `page` became `state` at `at_ms`; returns whether its state changed.
+    pub(crate) fn push(
+        &mut self,
+        page: &mut Page,
+        at_ms: u64,
+        state: &[u8],
+    ) -> anyhow::Result<bool> {
+        page.push(at_ms, state, &mut self.batch)
+    }
+
+    /// Stage `page`'s open segment and index if it changed, and hand back its history this
+    /// run, `changes` being what [`Pyramid::push`] did that changed samples, in order.
+    pub(crate) fn finish(&mut self, mut page: Page, changes: Vec<Change>) -> anyhow::Result<Built> {
+        if page.dirty {
+            page.close(&mut self.batch)?;
             self.batch
                 .stage(index_path(page.id), &serde_json::to_vec(&page.index)?)?;
-            pages += 1;
+            self.written.pages += 1;
+        } else if let Some(events) = page.resumed {
+            // Its state stayed as the run found it.
+            let path = segment_path(page.id, page.index.segments.len());
+            page.segments
+                .push_back((self.batch.root().join(path), Some(events)));
         }
-        Ok((
-            self.batch,
-            Written {
-                pages,
-                segments: self.segments,
-            },
-        ))
+        self.written.segments += page.staged;
+        Ok(Built {
+            changes: changes.into_iter(),
+            segments: page.segments,
+            open: None,
+            applied: 0,
+        })
+    }
+
+    /// Hand back the batch, with every page staged, for the files that must follow them,
+    /// such as the manifest.
+    pub fn close(self) -> (Batch<'a>, Written) {
+        (self.batch, self.written)
     }
 }
 
-/// `id` from `pages`, loading it from `out` on first use.
-fn load<'p>(
-    pages: &'p mut BTreeMap<PageId, Page>,
-    out: &Path,
-    id: PageId,
-    append: bool,
-) -> anyhow::Result<&'p mut Page> {
-    Ok(match pages.entry(id) {
-        Entry::Occupied(slot) => slot.into_mut(),
-        Entry::Vacant(slot) => slot.insert(Page::load(out, id, append)?),
-    })
+/// A push into a page that may have changed samples, as its parent replays it.
+pub(crate) struct Change {
+    key: Key,
+    /// The rectangle, as columns then rows; a page side fits in 16 bits.
+    rect: [u16; 4],
+    /// Whether the page's state changed, so its next state is in its segments.
+    changed: bool,
 }
 
-struct Page {
+impl Change {
+    pub(crate) fn new(key: Key, (columns, rows): Rect, changed: bool) -> Self {
+        let rect = [columns.start, columns.end, rows.start, rows.end].map(|v| v as u16);
+        Self { key, rect, changed }
+    }
+}
+
+/// A page built this run, read back for its parent: its changes, and its states from the
+/// segments it wrote.
+pub(crate) struct Built {
+    changes: std::vec::IntoIter<Change>,
+    /// Segments not yet opened, oldest first. The first carries, when the page resumed it,
+    /// the events it held before this run, whose end is the page's state then.
+    segments: VecDeque<(PathBuf, Option<usize>)>,
+    open: Option<Decoder>,
+    /// Events of the open segment applied.
+    applied: usize,
+}
+
+impl Built {
+    fn open_next(&mut self) -> anyhow::Result<()> {
+        let (path, events) = self
+            .segments
+            .pop_front()
+            .context("a change has a segment")?;
+        let read = || Decoder::new(&fs::read(&path)?);
+        let mut decoder = read().with_context(|| format!("reading back {}", path.display()))?;
+        self.applied = events.unwrap_or(0);
+        decoder.seek_events(self.applied);
+        self.open = Some(decoder);
+        Ok(())
+    }
+}
+
+impl History for Built {
+    fn next(&mut self) -> anyhow::Result<Option<(Key, Rect)>> {
+        let Some(change) = self.changes.next() else {
+            self.open = None;
+            return Ok(None);
+        };
+        if matches!(self.segments.front(), Some((_, Some(_)))) {
+            self.open_next()?;
+        }
+        if change.changed {
+            match &mut self.open {
+                Some(decoder) if self.applied < decoder.event_times().len() => {
+                    self.applied += 1;
+                    decoder.seek_events(self.applied);
+                }
+                _ => self.open_next()?,
+            }
+        }
+        let [c0, c1, r0, r1] = change.rect.map(u32::from);
+        Ok(Some((change.key, (c0..c1, r0..r1))))
+    }
+
+    fn state(&self) -> Option<&[u8]> {
+        self.open.as_ref().map(Decoder::state)
+    }
+}
+
+pub(crate) struct Page {
     id: PageId,
     index: PageIndex,
     open: Option<SegmentWriter>,
     dirty: bool,
+    /// The events the last segment held when this run resumed it.
+    resumed: Option<usize>,
+    /// The segments closed this run, as [`Built`] reads them back.
+    segments: VecDeque<(PathBuf, Option<usize>)>,
+    /// Segment files staged.
+    staged: usize,
 }
 
 impl Page {
@@ -154,12 +320,17 @@ impl Page {
             index: PageIndex::default(),
             open: None,
             dirty: false,
+            resumed: None,
+            segments: VecDeque::new(),
+            staged: 0,
         };
         if append && let Some(mut index) = read_json::<PageIndex>(&out.join(index_path(id)))? {
             if index.segments.pop().is_some() {
                 let path = out.join(segment_path(id, index.segments.len()));
                 let load = || SegmentWriter::resume(&fs::read(&path)?);
-                page.open = Some(load().with_context(|| format!("resuming {}", path.display()))?);
+                let writer = load().with_context(|| format!("resuming {}", path.display()))?;
+                page.resumed = Some(writer.events());
+                page.open = Some(writer);
             }
             page.index = index;
         }
@@ -167,42 +338,45 @@ impl Page {
     }
 
     /// The page's current samples; `None` while it has no history.
-    fn state(&self) -> Option<&[u8]> {
+    pub(crate) fn state(&self) -> Option<&[u8]> {
         self.open.as_ref().map(SegmentWriter::state)
     }
 
-    fn push(&mut self, at_ms: u64, state: &[u8], batch: &mut Batch<'_>) -> anyhow::Result<usize> {
-        let mut written = 0;
+    /// Returns whether the state changed.
+    fn push(&mut self, at_ms: u64, state: &[u8], batch: &mut Batch<'_>) -> anyhow::Result<bool> {
         let mut at_ms = at_ms;
         if let Some(writer) = &mut self.open {
             if !writer.is_full() {
-                self.dirty |= writer.push(at_ms, state);
-                return Ok(0);
+                let changed = writer.push(at_ms, state);
+                self.dirty |= changed;
+                return Ok(changed);
             }
             if writer.state() == state {
-                return Ok(0);
+                return Ok(false);
             }
             // Match SegmentWriter::push when a late event arrives after an earlier append.
             at_ms = at_ms.max(writer.end_ms());
-            written = self.close(batch)?;
+            self.close(batch)?;
         }
         self.open = Some(SegmentWriter::new(at_ms, state));
         self.dirty = true;
-        Ok(written)
+        Ok(true)
     }
 
-    fn close(&mut self, batch: &mut Batch<'_>) -> anyhow::Result<usize> {
+    fn close(&mut self, batch: &mut Batch<'_>) -> anyhow::Result<()> {
         let writer = self.open.take().expect("only an open segment can close");
-        let written = usize::from(self.dirty);
-        if self.dirty {
-            batch.stage(
-                segment_path(self.id, self.index.segments.len()),
-                &writer.encode(),
-            )?;
-        }
+        let path = segment_path(self.id, self.index.segments.len());
+        let read_from = if self.dirty {
+            batch.stage(path.clone(), &writer.encode())?;
+            self.staged += 1;
+            batch.staged_path(&path)
+        } else {
+            batch.root().join(&path)
+        };
+        self.segments.push_back((read_from, self.resumed.take()));
         self.index
             .segments
             .push([writer.start_ms(), writer.end_ms()]);
-        Ok(written)
+        Ok(())
     }
 }

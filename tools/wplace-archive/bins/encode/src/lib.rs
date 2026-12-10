@@ -4,7 +4,7 @@
 mod batch;
 mod pyramid;
 
-use std::collections::{BTreeMap, HashMap, hash_map::Entry};
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -17,7 +17,8 @@ use wpa_pyramid::{PAGE, PageId, TILE, TOP, unit_index, unit_of};
 use wpa_store::Revision;
 
 pub use crate::batch::{Batch, read_json};
-pub use crate::pyramid::{Pyramid, Rect, Written};
+pub use crate::pyramid::{History, Key, Pyramid, Rect, Written};
+use crate::pyramid::{Built, Change};
 
 const JOURNAL: &str = "revisions.jsonl";
 const WATCHED: &str = "watched.jsonl";
@@ -67,14 +68,17 @@ struct Event {
     hash: Option<blake3::Hash>,
     /// The tile's first revision: it appears rather than changes, so it isn't activity.
     first: bool,
+    /// The revision's place in this run's journal.
+    seq: u32,
 }
 
 /// Encode the whole journal on the first run, then resume from its last complete line.
-/// A v1 region has around 150 pages, so every page this run reads or writes stays in memory.
 /// Appends keep the activity origin fixed and clamp late playback events to each page's last event.
 ///
-/// A tile event writes its level-0 page, then recomputes, in each ancestor, the samples over
-/// what changed one level down, so coarse levels stay exact reductions of level 0.
+/// Pages are built bottom-up ([`Pyramid::build`]): each tile's revisions are decoded one at a
+/// time into its level-0 page, then each coarser page is reduced from its children's changes
+/// over the area each changed, so coarse levels stay exact reductions of level 0. Memory stays
+/// bounded by a few pages and the run's list of revisions, whatever the canvas size.
 ///
 /// The timelapse starts when the archive first looked: the earliest `seen_ms` of the first
 /// encode. A tile's first capture names when it last changed (`Last-Modified`), often days
@@ -113,7 +117,6 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
         .zip(PALETTE[1..].iter().copied())
         .map(|(index, color)| (color, index))
         .collect();
-    let mut blobs = HashMap::new();
     let mut revisions = Vec::new();
     let journal = store.join(JOURNAL);
     let mut file =
@@ -135,18 +138,8 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
                 revision.tile
             );
             let hash = revision.hash.as_deref().map(blake3::Hash::from_hex).transpose()?;
-            if let Some(hash) = hash
-                && let Entry::Vacant(slot) = blobs.entry(hash)
-            {
-                let hex = hash.to_hex();
-                let path = store.join("objects").join(&hex[..2]).join(hex.as_str());
-                let pixels = decode_tile(&path, &palette).with_context(|| {
-                    let tile = TileId::from_index(revision.tile);
-                    format!("decoding tile {},{} from {}", tile.x, tile.y, path.display())
-                })?;
-                slot.insert(pixels);
-            }
-            revisions.push((revision, hash));
+            let at_ms = revision.modified_ms.unwrap_or(revision.seen_ms);
+            revisions.push((revision.tile, revision.seen_ms, at_ms, hash));
             Ok(())
         },
     )
@@ -154,57 +147,52 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
     manifest.journal_offset += whole;
 
     if previous_offset == 0 {
-        manifest.start_ms = revisions.iter().map(|(r, _)| r.seen_ms).min().unwrap_or(0);
-    }
-    let mut events: Vec<Event> = revisions
-        .into_iter()
-        .map(|(revision, hash)| {
-            let first = !tile_times.contains_key(&revision.tile);
-            let at_ms = tile_times.entry(revision.tile).or_insert(manifest.start_ms);
-            *at_ms = (*at_ms).max(revision.modified_ms.unwrap_or(revision.seen_ms));
-            Event { tile: TileId::from_index(revision.tile), at_ms: *at_ms, hash, first }
-        })
-        .collect();
-
-    // Events at one time replay unit by unit in Morton order, as `wpa-merge` replays the
-    // shards' units, so the pages above units come out the same sharded or not. Within a unit,
-    // journal order stays, so a tile's clamped events still replay in order.
-    events.sort_by_key(|event| (event.at_ms, unit_index(unit_of(event.tile))));
-    let mut pyramid = Pyramid::new(batch, 0..=top, previous_offset != 0);
-    let empty_tile = vec![0; TILE_PIXELS];
-    for (i, event) in events.iter().enumerate() {
-        let Event { tile, at_ms, hash, first } = *event;
-        if i == 0 && previous_offset == 0 {
+        manifest.start_ms = revisions.iter().map(|&(_, seen_ms, ..)| seen_ms).min().unwrap_or(0);
+        if let Some(&(tile, ..)) = revisions.first() {
+            let tile = TileId::from_index(tile);
             manifest.tiles = TileBounds {
                 x: [tile.x; 2],
                 y: [tile.y; 2],
             };
         }
-        manifest.end_ms = manifest.end_ms.max(at_ms);
+    }
+    let mut events = Vec::with_capacity(revisions.len());
+    for (seq, (tile, _, revision_ms, hash)) in revisions.into_iter().enumerate() {
+        let first = !tile_times.contains_key(&tile);
+        let at_ms = tile_times.entry(tile).or_insert(manifest.start_ms);
+        *at_ms = (*at_ms).max(revision_ms);
+        let tile = TileId::from_index(tile);
+        manifest.end_ms = manifest.end_ms.max(*at_ms);
         extend(&mut manifest.tiles.x, tile.x);
         extend(&mut manifest.tiles.y, tile.y);
-
-        let pixels = hash
-            .as_ref()
-            .map_or(empty_tile.as_slice(), |hash| &blobs[hash]);
-        let activity_bucket = (at_ms.saturating_sub(manifest.start_ms)) / BUCKET_MS;
-        let bucket =
-            usize::try_from(activity_bucket).context("activity bucket exceeds address space")?;
+        let bucket = usize::try_from(at_ms.saturating_sub(manifest.start_ms) / BUCKET_MS)
+            .context("activity bucket exceeds address space")?;
         let counts = &mut manifest.activity.counts;
         if counts.len() <= bucket {
             counts.resize(bucket + 1, 0);
         }
-
-        let page = PageId::of_tile(tile);
-        let old = pyramid.state(page)?.unwrap_or(&empty_tile);
-        if !first {
-            counts[bucket] += old.iter().zip(pixels).filter(|(a, b)| a != b).count() as u64;
-        }
-        let changed = changed_rect(old, pixels);
-        pyramid.update(page, at_ms, pixels, changed)?;
+        let seq = u32::try_from(seq).context("too many revisions for one encode")?;
+        events.push(Event { tile, at_ms: *at_ms, hash, first, seq });
     }
 
-    let (mut batch, written) = pyramid.close()?;
+    // Each tile's events in journal order, tiles in Morton order, as `Pyramid::build` takes
+    // them. A tile's clamped times rise in journal order, so it replays them in order.
+    events.sort_by_key(|event| PageId::of_tile(event.tile).morton());
+    let mut pyramid = Pyramid::new(batch, 0..=top, previous_offset != 0);
+    let tiles = Tiles {
+        store,
+        palette,
+        start_ms: manifest.start_ms,
+        empty: vec![0; TILE_PIXELS].into(),
+    };
+    let counts = &mut manifest.activity.counts;
+    pyramid.build(
+        &mut events,
+        |event| PageId::of_tile(event.tile),
+        |pyramid, id, events| Ok(Box::new(tiles.encode(pyramid, id, events, counts)?)),
+    )?;
+
+    let (mut batch, written) = pyramid.close();
     manifest.unwatched = unwatched(&store.join(WATCHED), manifest.start_ms, manifest.end_ms)?;
     if whole != 0 {
         batch.stage(TILE_TIMES.into(), &serde_json::to_vec(&tile_times)?)?;
@@ -217,6 +205,63 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
         pages: written.pages,
         segments: written.segments,
     })
+}
+
+/// What encoding a tile's revisions reads.
+struct Tiles<'a> {
+    store: &'a Path,
+    palette: HashMap<[u8; 4], u8>,
+    /// The activity origin.
+    start_ms: u64,
+    /// A tile with no image.
+    empty: Box<[u8]>,
+}
+
+impl Tiles<'_> {
+    /// Push `events`, one tile's in journal order, into its level-0 page `id`, decoding one
+    /// image at a time, and count the pixels each changes into `counts`.
+    fn encode(
+        &self,
+        pyramid: &mut Pyramid<'_>,
+        id: PageId,
+        events: &[Event],
+        counts: &mut [u64],
+    ) -> anyhow::Result<Built> {
+        let mut page = pyramid.load(id)?;
+        let mut changes = Vec::new();
+        // The last image decoded: a tile often comes back to the same one.
+        let mut decoded: Option<(blake3::Hash, Box<[u8]>)> = None;
+        for &Event { tile, at_ms, hash, first, seq } in events {
+            if let Some(hash) = hash
+                && decoded.as_ref().is_none_or(|(last, _)| *last != hash)
+            {
+                let hex = hash.to_hex();
+                let path = self.store.join("objects").join(&hex[..2]).join(hex.as_str());
+                let pixels = decode_tile(&path, &self.palette).with_context(|| {
+                    format!("decoding tile {},{} from {}", tile.x, tile.y, path.display())
+                })?;
+                decoded = Some((hash, pixels));
+            }
+            let pixels = match (hash, &decoded) {
+                (Some(_), Some((_, pixels))) => pixels,
+                _ => &self.empty,
+            };
+
+            let old = page.state().unwrap_or(&self.empty);
+            if !first {
+                let bucket = (at_ms.saturating_sub(self.start_ms) / BUCKET_MS) as usize;
+                let differ = old.iter().zip(pixels.iter()).filter(|(a, b)| a != b).count();
+                counts[bucket] += differ as u64;
+            }
+            let rect = changed_rect(old, pixels);
+            let changed = pyramid.push(&mut page, at_ms, pixels)?;
+            if let Some(rect) = rect {
+                let unit = unit_index(unit_of(tile));
+                changes.push(Change::new(Key { at_ms, unit, seq }, rect, changed));
+            }
+        }
+        pyramid.finish(page, changes)
+    }
 }
 
 fn empty_manifest() -> Manifest {

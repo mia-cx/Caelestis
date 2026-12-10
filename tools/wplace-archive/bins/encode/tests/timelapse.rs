@@ -605,3 +605,87 @@ fn retry_finishes_publishing_a_batch_without_counting_its_revisions_twice() {
             .all(|&pixel| pixel == RED_INDEX)
     );
 }
+
+/// Every file under `out` but the lock, hashed with its path, so two encodes compare byte for
+/// byte. The tile times are a hash map, whose order changes from run to run.
+fn output_hash(out: &Path) -> String {
+    let mut files = Vec::new();
+    let mut dirs = vec![out.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if !path.ends_with(".encode-lock") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    let mut hasher = blake3::Hasher::new();
+    for path in files {
+        let mut bytes = fs::read(&path).unwrap();
+        if path.ends_with(".encode-tile-times.json") {
+            let times: BTreeMap<u32, u64> = serde_json::from_slice(&bytes).unwrap();
+            bytes = serde_json::to_vec(&times).unwrap();
+        }
+        let name = path.strip_prefix(out).unwrap().to_str().unwrap();
+        hasher.update(name.as_bytes());
+        hasher.update(&(bytes.len() as u64).to_le_bytes());
+        hasher.update(&bytes);
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
+/// Changes that share a time replay as one global sort orders them: unit by unit in Morton
+/// order, and within a unit in journal order, whatever page they meet in. A late change in a
+/// second run lands after a page's later events. Each run's hash was captured from the
+/// encoder that replayed the whole journal in one global order, before it built pages
+/// bottom-up.
+#[test]
+fn ties_and_late_changes_replay_as_one_global_order() {
+    const GOLDEN: [&str; 2] = [
+        "f899ee6c700517ca7f5bbc6f4ea78457e4a54007935c5c63f9a2d23e1a8eaad5",
+        "48ab9dae471546fcdcb2342f2708c49d4bc76230cae6ce4cedd94ee20594584a",
+    ];
+    let store = tempdir().unwrap();
+    let out = tempdir().unwrap();
+    // A and B share a level-1 page, B before A in Morton order; C shares their unit; D is the
+    // next unit over, E the one after, both under their level-7 page.
+    let [a, b, c, d, e] =
+        [(3, 2), (2, 2), (40, 41), (64, 0), (0, 64)].map(|(x, y)| TileId::new(x, y));
+    let paint = |seed: u32| {
+        painted(store.path(), move |x, y| {
+            let hash = (x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ seed)
+                .wrapping_mul(2_654_435_761);
+            PALETTE[1 + (hash >> 16) as usize % 4]
+        })
+    };
+    let runs = [
+        vec![
+            (e, 1_000, None, Some(paint(1))),
+            (a, 1_000, None, Some(paint(2))),
+            (d, 1_000, None, Some(paint(3))),
+            (b, 1_000, None, Some(paint(4))),
+            (c, 1_000, None, Some(paint(5))),
+            (a, 2_000, None, Some(paint(6))),
+            (b, 5_000, None, Some(paint(7))),
+            (e, 2_000, None, None),
+        ],
+        vec![
+            // Late: before B's last change, which already moved their level-1 page on.
+            (a, 9_000, Some(3_000), Some(paint(8))),
+            (d, 9_000, Some(3_000), Some(paint(9))),
+            (b, 6_000, None, Some(paint(10))),
+            (c, 6_000, None, Some(paint(11))),
+            (b, 6_000, None, Some(paint(12))),
+        ],
+    ];
+    for (run, events) in runs.into_iter().enumerate() {
+        for (tile, seen_ms, modified_ms, hash) in events {
+            append(store.path(), &revision(tile, seen_ms, modified_ms, hash.as_deref()));
+        }
+        encode(store.path(), out.path());
+        assert_eq!(output_hash(out.path()), GOLDEN[run], "run {run}");
+    }
+}

@@ -51,6 +51,11 @@ impl<'a> Batch<'a> {
         stage(&path, bytes).with_context(|| format!("staging {}", path.display()))
     }
 
+    /// Where [`Batch::stage`] put the file at `relative` until [`Batch::publish`] installs it.
+    pub fn staged_path(&self, relative: &str) -> PathBuf {
+        temp_path(&self.root.join(relative))
+    }
+
     /// Install files in staging order, with the manifest last.
     pub fn publish(mut self) -> anyhow::Result<()> {
         let pending = self.root.join(PENDING);

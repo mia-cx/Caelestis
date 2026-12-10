@@ -28,7 +28,21 @@ pub fn unit_of(tile: TileId) -> PageId {
 /// `unit`'s position in Morton order. Besides splitting shards, it orders changes that share
 /// a time in different units, so an unsharded encode and `wpa-merge` agree on that order.
 pub fn unit_index(unit: PageId) -> u32 {
-    morton(unit.x, unit.y)
+    unit.morton()
+}
+
+impl PageId {
+    /// The page's position among its level's pages in Morton order. The pages under any one
+    /// page are a contiguous run of it.
+    pub fn morton(self) -> u32 {
+        morton(self.x, self.y)
+    }
+
+    /// The page at `level`, at or above this one's, whose area contains it.
+    pub fn ancestor(self, level: u8) -> Self {
+        let up = level - self.level;
+        Self::new(level, self.x >> up, self.y >> up)
+    }
 }
 
 /// The units shard `index` of `count` owns, in Morton order.
