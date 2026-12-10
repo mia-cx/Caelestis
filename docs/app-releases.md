@@ -28,8 +28,9 @@ open until users get the change. After each push to `main`, `release-issues.mjs`
 issues that pending Changesets ship and lists them as `Closes #N` in the release pull request.
 Merging the release closes them.
 
-The docs site in `apps/docs` is unversioned too. Docs changes need no changeset; each release
-deploys the docs from its merge commit, so they describe the deployed apps.
+The docs site in `apps/docs` and the product site in `apps/web` are unversioned too. Their changes
+need no changeset: a release deploys each of them from its merge commit when it, or a package it
+uses, changed since the previous release. A docs-only change goes out with the next release.
 
 ## Staging
 
@@ -68,8 +69,18 @@ A new userscript release then submits the extension to each store with credentia
 Each store publishes the version once its review approves it. The first Chrome and Edge listings
 are made by hand, which is where `CHROME_ITEM_ID` and `EDGE_PRODUCT_ID` come from.
 
-The same merge runs the production checks and deploys its exact merge commit. Only after deployment
-succeeds does the workflow publish the server app tags:
+The same merge then ships the rest in a fixed order, each step starting once the one before has
+finished, and skipping any app the release left unchanged:
+
+1. The userscript release and the extension store submissions above.
+2. The backend: D1 migrations, then the backend Worker.
+3. The frontend, unless the backend deploy failed.
+4. The Safari apps, uploaded by the Finish release workflow once App release has finished.
+5. The docs and the product site, also in Finish release, even when the Safari upload fails.
+
+A failed step never stops the later ones, except that a failed backend holds back the frontend.
+Each deploy runs the production checks and deploys the exact merge commit. Only after an app's
+deployment succeeds does the workflow publish its tag:
 
 - `frontend-vX.Y.Z` tags the deployed commit and posts to `DISCORD_RELEASE_WEBHOOK_URL`.
 - `backend-vX.Y.Z` tags the deployed commit and does not post to Discord.

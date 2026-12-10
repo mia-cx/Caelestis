@@ -9,7 +9,7 @@ The v1 implementation is complete, including the Ditherette-powered template stu
 The frontend and backend run 1.0.0, and the userscript 1.0.0 release is published.
 The browser extension shares the userscript's source and version.
 The docs site deploys with the release and stays unversioned.
-caelest.is is the product site (`apps/web`): it tells newcomers what Caelestis does, links the store listings, and holds the legal policies. It deploys with each release, unversioned like the docs. The official dashboard lives at caelest.is/frontend and the docs at caelest.is/docs, so search ranking builds on one host; the old dashboard paths and docs.caelest.is redirect there.
+caelest.is is the product site (`apps/web`): it tells newcomers what Caelestis does, links the store listings, and holds the legal policies. It deploys last in a release that changes it, unversioned like the docs. The official dashboard lives at caelest.is/frontend and the docs at caelest.is/docs, so search ranking builds on one host; the old dashboard paths and docs.caelest.is redirect there.
 Staging follows `main` at staging.caelest.is, with the same layout as production on its own D1 database and R2 bucket.
 
 The v1 map closed when Mia merged release pull request #768.
@@ -58,6 +58,7 @@ A refused territory paint keeps its draft for a re-tap. The event's Paint panel 
 
 Self-hosted servers run on Node with SQLite or PostgreSQL. Docker Compose offers both; the Helm chart offers PostgreSQL only, through CNPG. Every supported platform multiplies the code to maintain and the release proof. Caelestis ships no Bun image, because Bun isn't faster for most of the server's CPU time, and no MariaDB adapter, because fewer database paradigms keep the codebase maintainable. MariaDB servers move by server archive.
 Each release is proved once, on its release pull request, by pairwise stacks: every pair of database, object storage, and architecture runs together at least once, rather than the full cross product.
+A release ships in a fixed order, skipping what it left unchanged: the userscript and extension stores, the backend, the frontend, the Safari apps, then the docs and product site. The userscript works against older backends, so it goes first. Request metrics accept any semver client version, so skipping an unchanged Worker never hides a client's version.
 Caelestis is not on Greasy Fork, because its readable userscript is about 3.9 MB, over Greasy Fork's 2 MB limit, and Greasy Fork bans minified code and loaders that fetch the bulk of a script. The userscript installs from GitHub releases.
 Ditherette remains a separate project consumed through its published npm/WASM interface.
 Canvas observations determine progress. Paint reports provide contribution evidence.

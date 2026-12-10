@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { parseClientMetricsAccept } from '@caelestis/shared'
-import { buildId, bundledRelease } from '../server/release.js'
 
 export type CacheOutcome = 'none' | 'hit' | 'miss' | 'stale'
 export type TileOfferBatchOutcome =
@@ -67,31 +66,26 @@ export interface MetricClientIdentity {
 
 const requestMetricStorage = new AsyncLocalStorage<RequestMetricState>()
 const d1UsageStorage = new AsyncLocalStorage<D1Usage>()
-const deploymentVersion = buildId(bundledRelease.build)
-// The deploy workflow defines the released userscript versions. Any other build knows none, so
-// every userscript version reads as `unknown`.
-const userscriptVersions = new Set<string>(
-  typeof __CAELESTIS_USERSCRIPT_VERSIONS__ === 'object' ? __CAELESTIS_USERSCRIPT_VERSIONS__ : [],
-)
+/** The semver.org grammar for a version, so a client reports its version without the backend knowing it. */
+const SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/
+/** The longest version a metric keeps, matching the HTTP `Accept` encoding's limit. */
+const MAX_VERSION_LENGTH = 32
 
-/** Collapse caller-controlled client labels before they become metric dimensions. */
+/**
+ * Collapse caller-controlled client labels before they become metric dimensions: a known client
+ * keeps its name, and any version up to 32 characters that follows semver keeps its value.
+ */
 export const normalizeMetricClientIdentity = (
   client: string,
   version: string,
-): MetricClientIdentity => {
-  const normalizedClient =
+): MetricClientIdentity => ({
+  client:
     client === 'userscript' || client === 'frontend' || client === 'third-party'
       ? client
-      : 'unknown'
-  return {
-    client: normalizedClient,
-    clientVersion:
-      (normalizedClient === 'userscript' && userscriptVersions.has(version)) ||
-      (normalizedClient === 'frontend' && version === deploymentVersion)
-        ? version
-        : 'unknown',
-  }
-}
+      : 'unknown',
+  clientVersion: version.length <= MAX_VERSION_LENGTH && SEMVER.test(version) ? version : 'unknown',
+})
 
 const route = (method: string, pattern: string): string => `${method} ${pattern}`
 const TILE_OFFERS_PATH = '/telemetry/tiles/offers'

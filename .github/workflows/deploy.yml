@@ -1,8 +1,14 @@
 name: Deploy
 
+# Deploys one app of a release to production. App release deploys the backend, then the frontend;
+# Finish release deploys the docs and the product site after the Safari apps.
 on:
   workflow_call:
     inputs:
+      app:
+        description: The app to deploy, by its apps/ directory (backend, frontend, docs or web)
+        required: true
+        type: string
       release_sha:
         description: Exact merged Changesets commit to deploy
         required: true
@@ -12,8 +18,9 @@ on:
         type: boolean
         default: false
 
+# One queue per app, so a late docs deploy never takes the next release's waiting backend's place.
 concurrency:
-  group: production-deploy
+  group: production-deploy-${{ inputs.app }}
   cancel-in-progress: false
 
 permissions:
@@ -28,6 +35,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: 492214885e7a580ccc1d141dfdb4dc5f
       CAELESTIS_BUILD_ID: ${{ inputs.release_sha }}
+      APP: ${{ inputs.app }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,47 +56,39 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Check D1 access
+        if: inputs.app == 'backend'
         run: pnpm --dir apps/backend exec wrangler d1 migrations list DB --remote
 
       - name: Check code
         if: '!inputs.checks_validated'
         run: |
           pnpm lint
-          pnpm check
-          pnpm test
+          pnpm exec turbo run check test --filter="@caelestis/$APP..."
 
       # The official dashboard lives under /frontend (apps/frontend/vite.config.ts).
-      - name: Build deployment artifacts
+      - name: Build the app and its dependencies
         env:
-          CAELESTIS_BASE_PATH: /frontend
-        run: pnpm build
+          CAELESTIS_BASE_PATH: ${{ inputs.app == 'frontend' && '/frontend' || '' }}
+        run: pnpm exec turbo run build --filter="@caelestis/$APP..."
 
       - name: Apply backend database migrations
+        if: inputs.app == 'backend'
         run: pnpm --dir apps/backend exec wrangler d1 migrations apply DB --remote
-
-      # Self-hosted dashboards forward /docs to caelest.is/docs, so the docs go live first.
-      - name: Deploy docs
-        run: pnpm --dir apps/docs exec wrangler deploy
-
-      # The new frontend works against the old open backend. Deploy it first so a later backend
-      # failure leaves reads open, and a frontend failure never closes reads for the old frontend.
-      - name: Deploy frontend
-        run: pnpm --dir apps/frontend exec wrangler deploy
-
-      # After the frontend, which gives up the caelest.is custom domains to the product site.
-      - name: Deploy product site
-        run: pnpm --dir apps/web exec wrangler deploy
 
       # The backend binds the share-GIF queue, and a deploy fails if it does not exist yet.
       - name: Ensure share image queue
+        if: inputs.app == 'backend'
         run: |
           pnpm --dir apps/backend exec wrangler queues info caelestis-social-refresh \
             || pnpm --dir apps/backend exec wrangler queues create caelestis-social-refresh
 
       - name: Deploy backend
+        if: inputs.app == 'backend'
         run: |
-          userscript_versions_json="$(node .github/scripts/userscript-metric-versions.mjs)"
           pnpm --dir apps/backend exec wrangler deploy \
             --define "__CAELESTIS_DEPLOYMENT_VERSION__:\"$CAELESTIS_BUILD_ID\"" \
-            --define "__CAELESTIS_BACKEND_VERSION__:\"$(node -p "require('./apps/backend/package.json').version")\"" \
-            --define "__CAELESTIS_USERSCRIPT_VERSIONS__:$userscript_versions_json"
+            --define "__CAELESTIS_BACKEND_VERSION__:\"$(node -p "require('./apps/backend/package.json').version")\""
+
+      - name: Deploy the app
+        if: inputs.app != 'backend'
+        run: pnpm --dir "apps/$APP" exec wrangler deploy
