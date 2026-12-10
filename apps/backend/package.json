@@ -31,15 +31,15 @@
     "@caelestis/wire-schema": "workspace:*",
     "@hono/node-server": "^2.1.11",
     "drizzle-orm": "0.45.4",
-    "effect": "4.1.7",
+    "effect": "4.2.0",
     "fzstd": "0.1.1",
     "hono": "^4.13.23",
     "pg": "^8.23.1",
     "ws": "^8.23.1"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "^3.1182.0",
-    "@cloudflare/workers-types": "^5.20261129.1",
+    "@aws-sdk/client-s3": "^3.1184.0",
+    "@cloudflare/workers-types": "^5.20261202.1",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
@@ -48,6 +48,6 @@
     "miniflare": "5.20260918.0-alpha",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.162.0"
+    "wrangler": "^4.171.0"
   }
 }
