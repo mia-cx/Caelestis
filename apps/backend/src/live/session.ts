@@ -54,6 +54,13 @@ export interface LiveHost<Client> {
 export interface LiveCredential {
   readonly season: number
   readonly credentialScope: Scope
+  /**
+   * The scope the token itself actually carries, when an identity-based grant (see
+   * presence/admin-store.ts) raised `credentialScope` above it. Absent means they are the same -
+   * the ordinary case. A revocation or scope change invalidates this one, not `credentialScope`,
+   * which a trusted identity would otherwise immediately re-grant on the very next check.
+   */
+  readonly tokenScope?: Scope
   readonly tokenHash: string
   readonly clientHash: string
   readonly anonymous: boolean

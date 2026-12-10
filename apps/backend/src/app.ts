@@ -10,6 +10,7 @@ import { createAuthRoutes } from './routes/auth.js'
 import { createBackfillAdminRoutes, createCanvasHistoryRoutes } from './routes/backfill.js'
 import { createManifestRoutes } from './routes/manifest.js'
 import { createNodeRoutes } from './routes/nodes.js'
+import { createPresenceAdminRoutes } from './routes/presence-admins.js'
 import {
   createServerAdminRoutes,
   createServerAssetRoutes,
@@ -87,6 +88,7 @@ export const createApp = (context: BackendContext, options: AppOptions) => {
     ['/server/assets', createServerAssetRoutes(runtime), 'open'],
     ['/admin/server', createServerAdminRoutes(runtime, currentSeason), 'admin'],
     ['/admin/tokens', createTokenRoutes(runtime, { currentSeason, bootstrapConfigured }), 'admin'],
+    ['/admin/presence-admins', createPresenceAdminRoutes(runtime), 'admin'],
     ['/admin/backfill', createBackfillAdminRoutes(runtime), 'admin'],
     ['/admin/nodes', createNodeRoutes(runtime), 'admin'],
     ['/admin/templates', createTemplateRoutes(runtime), 'admin'],

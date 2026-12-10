@@ -6,6 +6,7 @@ import type { AccountDeviceStore } from '../moderation/store.js'
 import { RelationalNodeStore } from '../nodes/relational.js'
 import type { NodeStore } from '../nodes/store.js'
 import type { SqlStore } from '../ports/sql-store.js'
+import { type PresenceAdminStore, RelationalPresenceAdminStore } from '../presence/admin-store.js'
 import { type PresenceBanStore, RelationalPresenceBanStore } from '../presence/ban-store.js'
 import { RelationalServerSettingsStore } from '../server/relational.js'
 import type { ServerSettingsStore } from '../server/store.js'
@@ -86,5 +87,6 @@ export const relationalSqlStore = (
     ...methodsOf<AlarmStore>(new (features.alarms ?? RelationalAlarmStore)(database)),
     ...methodsOf<HistoryStore>(new (features.history ?? RelationalHistoryStore)(database)),
     ...methodsOf<PresenceBanStore>(new RelationalPresenceBanStore(database)),
+    ...methodsOf<PresenceAdminStore>(new RelationalPresenceAdminStore(database)),
   }
 }

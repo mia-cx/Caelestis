@@ -994,6 +994,7 @@ export class PresenceCoordinator<Client> {
   async connect(connection: PresenceConnection): Promise<Response> {
     const { season, surface, painter, tokenHash, clientHash, credentialScope, anonymous } =
       connection
+    const tokenScope = connection.tokenScope ?? credentialScope
     let capacity = false
     let mismatch = false
     let banned = false
@@ -1017,7 +1018,7 @@ export class PresenceCoordinator<Client> {
           // Before the credential check, so a revocation that lands after it finds this room.
           await this.routeRevocation(tokenHash)
           const token = await this.sql.readAccessToken(tokenHash)
-          if (token === null || token.scope !== credentialScope) return false
+          if (token === null || token.scope !== tokenScope) return false
         }
         // An event server neither renews nor shows the claims stored before it became one.
         if (this.eventServer) {

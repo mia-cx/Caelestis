@@ -474,6 +474,19 @@ export const presenceBans = sqliteTable('presence_bans', {
   browsers: text('browsers').notNull(),
 })
 
+/**
+ * Wplace accounts an administrator trusted with `admin` scope by identity rather than by sharing
+ * a bearer token: a presence connection whose self-reported `wplaceUserId` is here is treated as
+ * `admin` (on top of whatever scope its own token already carries - a credential, even `report`,
+ * is still required to connect at all). Managed the same way as `presenceBans` (its mirror image).
+ */
+export const presenceAdmins = sqliteTable('presence_admins', {
+  wplaceUserId: integer('wplace_user_id').primaryKey(),
+  /** Their Wplace name when trusted, for the admin list to show without a second lookup. */
+  displayName: text('display_name').notNull(),
+  trustedAtMs: integer('trusted_at_ms').$type<Millis>().notNull(),
+})
+
 export const telemetryBuckets = sqliteTable(
   'telemetry_buckets',
   {

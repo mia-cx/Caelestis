@@ -8,6 +8,7 @@ import {
   PRESENCE_PROTOCOL_V1,
   parseLiveCredentialProtocol,
   parseWholeNumber,
+  satisfiesScope,
 } from '@caelestis/shared'
 import { Effect, Context as Services } from 'effect'
 import { type Context, Hono } from 'hono'
@@ -20,6 +21,7 @@ import {
 import { hashToken } from '../auth/tokens.js'
 import { normalizeMetricClientIdentity } from '../metrics/request-metrics.js'
 import { accountSightings } from '../moderation/sighting.js'
+import { isWplaceAdmin } from '../presence/admin-store.js'
 import {
   type BackendRuntime,
   LiveSyncService,
@@ -102,10 +104,8 @@ export const createTelemetryLiveRoutes = (
 ) => {
   const routes = new Hono()
   const presence = Services.get(runtime.context, PresenceService)
-  const recordSighting = accountSightings(
-    Services.get(runtime.context, SqlStoreService),
-    clientIpHeader,
-  )
+  const sql = Services.get(runtime.context, SqlStoreService)
+  const recordSighting = accountSightings(sql, clientIpHeader)
   const liveSync = Services.get(runtime.context, LiveSyncService)
   const isServed = (c: Context): boolean =>
     parseWholeNumber(c.req.query('season')) === currentSeason
@@ -162,12 +162,22 @@ export const createTelemetryLiveRoutes = (
         return c.json({ error: 'publisherId must be a UUID' }, 400)
       const metricClient = metricClientOf(c)
       const clientVersion = clientVersionOf(c)
+      // An account an administrator trusted by wplaceUserId (see admin-store.ts) connects as
+      // admin even on a lesser token - but it still needs a real one (at least `report`), so a
+      // stranger cannot claim someone else's wplaceUserId with no credential of their own.
+      const credentialScope =
+        !satisfiesScope(caller.scope, 'admin') &&
+        satisfiesScope(caller.scope, 'report') &&
+        isWplaceAdmin(await sql.listServerAdmins(), painter.wplaceUserId)
+          ? 'admin'
+          : caller.scope
       const response = await presence(currentSeason, surface).connect(
         {
           season: currentSeason,
           surface,
           painter,
-          credentialScope: caller.scope,
+          credentialScope,
+          ...(credentialScope === caller.scope ? {} : { tokenScope: caller.scope }),
           tokenHash: caller.tokenHash,
           clientHash,
           browserHash,

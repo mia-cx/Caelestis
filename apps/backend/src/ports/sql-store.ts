@@ -2,6 +2,7 @@ import type { ArchiveStatus } from '../archive/fence.js'
 import type { AccessTokenStore } from '../auth/store.js'
 import type { AccountDeviceStore } from '../moderation/store.js'
 import type { NodeStore } from '../nodes/store.js'
+import type { PresenceAdminStore } from '../presence/admin-store.js'
 import type { PresenceBanStore } from '../presence/ban-store.js'
 import type { ServerSettingsStore } from '../server/store.js'
 import type { TagStore } from '../tags/store.js'
@@ -31,6 +32,7 @@ export interface SqlStore
     AlarmStore,
     HistoryStore,
     PresenceBanStore,
+    PresenceAdminStore,
     ArchiveStatus {
   readonly regions: RegionStore
   readonly work: WorkStore
