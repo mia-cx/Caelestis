@@ -9,7 +9,7 @@ import {
 import { PANEL_ID } from './chrome-ids.js'
 import { notifyListeners } from './listeners.js'
 import { getMap, type MapLike, onMapAttached } from './map-handle.js'
-import { isMapPress, swallowNextClick } from './map-pointer.js'
+import { swallowNextClick } from './map-pointer.js'
 import { requestMapFrame } from './map-view.js'
 import { EDGE } from './ui/metrics.js'
 import { MAP_CANVAS } from './wplace-dom.js'
@@ -202,8 +202,17 @@ const consume = (event: Event): void => {
   event.stopImmediatePropagation()
 }
 
+/**
+ * A press on the map's canvas, read from the captured map rather than from a frame Wplace drew, so
+ * Measure works before Wplace draws a tile, as when zoomed out past them.
+ */
+const isCanvasPress = (target: EventTarget | null, map: MapLike): boolean =>
+  target instanceof Node && map.getCanvas().parentElement?.contains(target) === true
+
 const onPointerDown = (event: PointerEvent): void => {
-  if (!active || drawing !== null || event.button !== 0 || !isMapPress(event.target)) return
+  const map = getMap()
+  if (!active || drawing !== null || event.button !== 0 || map === null) return
+  if (!isCanvasPress(event.target, map)) return
   const from = pixelAt(event.clientX, event.clientY)
   if (from === null) return
   consume(event)
