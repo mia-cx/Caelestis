@@ -15,10 +15,21 @@ interface RailButtonOptions {
 }
 
 /**
- * The classes Wplace gives its map buttons. On the host, Wplace's own stylesheet draws them in
- * whichever UI style and theme it has on, now and after Wplace changes them.
+ * How a rail control looks where it sits: a Caelestis rail button on the panel's rail, one of
+ * Wplace's map buttons on the map, or a full-width row with its label in Wplace's profile menu.
  */
-const WPLACE_BUTTON = ['btn', 'btn-square', 'shadow-md'] as const
+export type ButtonLook = 'rail' | 'map' | 'menu'
+
+/**
+ * The classes Wplace gives its own buttons in each look. On the host, Wplace's own stylesheet
+ * draws them in whichever UI style and theme it has on, now and after Wplace changes them.
+ */
+const WPLACE_BUTTON: Readonly<Record<ButtonLook, readonly string[]>> = {
+  rail: [],
+  map: ['btn', 'btn-square', 'shadow-md'],
+  menu: ['btn', 'w-full'],
+}
+const WPLACE_CLASSES = new Set(Object.values(WPLACE_BUTTON).flat())
 /** Wplace draws a `.btn` pressed with this class, as it does one with `aria-pressed`. */
 const WPLACE_PRESSED = 'btn-active'
 
@@ -28,15 +39,16 @@ export const setRailModel = (button: RailControl, model: RailControlModel): void
   button.classList.toggle(WPLACE_PRESSED, button.plain && model.pressed === true)
 }
 
-/**
- * Dress a rail control as one of Wplace's map buttons, for a spot on the map, or as a Caelestis
- * rail button, for the panel's rail.
- */
-export const wearWplaceButton = (button: RailControl, on: boolean): void => {
-  if (button.plain === on) return
-  button.plain = on
-  button.classList.toggle(WPLACE_PRESSED, on && button.model.pressed === true)
-  for (const name of WPLACE_BUTTON) button.classList.toggle(name, on)
+/** Dress a rail control in `look`; in the menu, `name` shows beside its icon. */
+export const wearWplaceButton = (button: RailControl, look: ButtonLook, name = ''): void => {
+  const plain = look !== 'rail'
+  const caption = look === 'menu' ? name : ''
+  if (button.plain === plain && button.caption === caption) return
+  button.plain = plain
+  button.caption = caption
+  button.classList.toggle(WPLACE_PRESSED, plain && button.model.pressed === true)
+  for (const name of WPLACE_CLASSES)
+    button.classList.toggle(name, WPLACE_BUTTON[look].includes(name))
 }
 
 /** One Wplace-themed rail button: the model it shows and what pressing it does. */
@@ -50,6 +62,7 @@ export const mountRailButton = ({
   const button = owner.createElement('caelestis-rail-control')
   if (id !== undefined) button.id = id
   button.plain = false
+  button.caption = ''
   setRailModel(button, model)
   applyWplaceTheme(button)
   if (isolatePointerDown) button.addEventListener('pointerdown', (event) => event.stopPropagation())

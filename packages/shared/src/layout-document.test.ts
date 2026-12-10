@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { emptyDocks, type Layout, moveItem, type Stage, type StageLayout } from './layout.js'
+import {
+  emptyDocks,
+  type Layout,
+  moveItem,
+  type Stage,
+  type StageDockId,
+  type StageLayout,
+} from './layout.js'
 import {
   applyLayoutDocument,
   LAYOUT_DOCUMENT_VERSION,
@@ -115,7 +122,7 @@ describe('saved layouts', () => {
     expect(loaded.panel).toEqual(panel)
   })
 
-  describe('with a menu stage, whose one dock starts empty', () => {
+  describe('with a menu stage, whose docks start empty', () => {
     const profile: StageLayout = { docks: emptyDocks(), floating: {}, hidden: [], sizes: {} }
     const menuDefaults: Layout<'map' | 'panel' | 'profile'> = {
       map: { ...map, hidden: ['level'], sizes: { ...map.sizes, level: 'm' } },
@@ -130,33 +137,54 @@ describe('saved layouts', () => {
         () => true,
       )
 
-    it('round-trips a widget shown in the menu and moved back out to the map', () => {
-      const inMenu = moveItem(
-        menuDefaults,
-        'level',
-        'profile',
-        { kind: 'dock', dock: 'menu', row: 0, index: 0 },
-        stage,
-      )
-      const stages = {
-        map: layoutChanges(inMenu.map, menuDefaults.map),
-        panel: layoutChanges(inMenu.panel, panel),
-        profile: layoutChanges(inMenu.profile, profile),
-      }
-      expect(stages.profile).toEqual({ docks: { menu: [['level']] }, sizes: { level: 'm' } })
+    const toMenu = (layout: typeof menuDefaults, id: string, dock: StageDockId) =>
+      moveItem(layout, id, 'profile', { kind: 'dock', dock, row: 0, index: 0 }, stage)
+    const changesOf = (layout: typeof menuDefaults) => ({
+      map: layoutChanges(layout.map, menuDefaults.map),
+      panel: layoutChanges(layout.panel, panel),
+      profile: layoutChanges(layout.profile, profile),
+    })
+
+    it('round-trips items at spots inside the menu and moves them back out to the map', () => {
+      const inMenu = toMenu(toMenu(menuDefaults, 'level', 'menu-heading'), 'colour', 'menu-logout')
+      const stages = changesOf(inMenu)
+      expect(stages.profile).toEqual({
+        docks: { 'menu-heading': [['level']], 'menu-logout': [['colour']] },
+        sizes: { level: 'm', colour: 'm' },
+      })
       const loaded = load(stages)
       expect(loaded).toEqual(inMenu)
       expect(loaded.map.hidden).toEqual([])
+      expect(loaded.panel.docks.rail).toEqual([['markers', 'painters']])
+
+      const moved = toMenu(loaded, 'level', 'menu-top')
+      expect(load(changesOf(moved)).profile.docks).toMatchObject({
+        'menu-top': [['level']],
+        'menu-heading': [],
+      })
 
       const back = moveItem(
-        loaded,
+        moved,
         'level',
         'map',
         { kind: 'dock', dock: 'bl', row: 0, index: 0 },
         stage,
       )
-      expect(back.profile.docks.menu).toEqual([])
+      expect(back.profile.docks['menu-top']).toEqual([])
       expect(back.map.docks.bl).toEqual([['level']])
+    })
+
+    it('loads a layout saved with an item at the end of the menu there', () => {
+      const loaded = load({ map: { hidden: [] }, profile: { docks: { menu: [['level']] } } })
+      expect(loaded.profile.docks.menu).toEqual([['level']])
+      expect(loaded.map.hidden).toEqual([])
+    })
+
+    it('loads items of a menu dock it no longer knows at the end of the menu', () => {
+      const docks = { menu: [['level']], 'menu-button-3': [['colour']] }
+      const loaded = load({ map: { hidden: [] }, profile: { docks } })
+      expect(loaded.profile.docks.menu).toEqual([['level', 'colour']])
+      expect(loaded.map.hidden).toEqual([])
     })
 
     it('loads a layout saved before the menu stage with the menu empty', () => {

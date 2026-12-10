@@ -51,6 +51,8 @@ export interface CaelestisElementTable {
       model: RailControlModel
       /** The page styles the host as one of its own buttons; the control draws only its icon. */
       plain: boolean
+      /** A name shown beside its icon, as on a menu's full-width buttons; empty for none. */
+      caption: string
     }
     intent: never
   }

@@ -269,7 +269,7 @@ export const worldPanelButton = (): RailControl => {
     model: panelButtonModel('world'),
     activate: () => panel?.toggleWorld(),
   })
-  wearWplaceButton(button, true)
+  wearWplaceButton(button, 'map')
   return button
 }
 

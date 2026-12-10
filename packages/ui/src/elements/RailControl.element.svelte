@@ -1,11 +1,12 @@
-<svelte:options customElement={{ shadow: { mode: 'open', delegatesFocus: true }, props: { model: { type: 'Object' }, plain: { type: 'Boolean' } } }} />
+<svelte:options customElement={{ shadow: { mode: 'open', delegatesFocus: true }, props: { model: { type: 'Object' }, plain: { type: 'Boolean' }, caption: { type: 'String' } } }} />
 
 <script lang="ts">
   import RailControl from '../rail/RailControl.svelte'
   import PixelStyles from '../foundations/PixelStyles.svelte'
   import type { RailControlModel } from '../rail/model.js'
 
-  let { model, plain = false }: { model?: RailControlModel; plain?: boolean } = $props()
+  let { model, plain = false, caption = '' }: { model?: RailControlModel; plain?: boolean; caption?: string } =
+    $props()
 
   // Chromium matches :focus-visible on focus a delegatesFocus host hands on, even right after a
   // pointer click, so the element's focus() focuses its button directly.
@@ -13,7 +14,7 @@
   element.focus = (options?: FocusOptions) => element.shadowRoot?.querySelector('button')?.focus(options)
 </script>
 
-{#if model}<RailControl {model} {plain} />{/if}
+{#if model}<RailControl {model} {plain} {caption} />{/if}
 
 <PixelStyles />
 
