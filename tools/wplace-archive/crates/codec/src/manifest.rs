@@ -20,8 +20,9 @@ use wpa_pyramid::PageId;
 pub const MANIFEST: &str = "manifest.json";
 
 /// The timelapse format this crate reads and writes: palette indices at level 0, RGBA above
-/// (see [`wpa_pyramid`]), in version 2 segments.
-pub const FORMAT: u8 = 2;
+/// (see [`wpa_pyramid`]), in version 3 segments, whose keyframes are lossless WebP (see
+/// [`crate`]). Older formats must be encoded again.
+pub const FORMAT: u8 = 3;
 
 /// What a timelapse covers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,7 +31,8 @@ pub struct Manifest {
     /// existed are format 1, which point-sampled palette indices at every level.
     #[serde(default = "first_format")]
     pub format: u8,
-    /// Palette index → RGBA. Index 0 is transparent (never painted).
+    /// Palette index → RGBA. Index 0 is transparent (never painted). Level 0's keyframes
+    /// store these colours, so reading a segment takes the palette.
     pub palette: Vec<[u8; 4]>,
     /// The first and last event, Unix milliseconds.
     pub start_ms: u64,

@@ -8,14 +8,16 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 blake3 = "1"
+image-webp = "0.2.5"
 png = "0.18"
 rayon = "1.12"
 serde.workspace = true
 serde_json = "1"
-wpa-codec = { path = "../../crates/codec" }
+wpa-codec = { path = "../../crates/codec", features = ["write"] }
 wpa-contracts.workspace = true
 wpa-pyramid = { path = "../../crates/pyramid" }
 wpa-store.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+webp = { version = "0.3.1", default-features = false }

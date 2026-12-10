@@ -5,18 +5,28 @@
 //! list of runs of new samples. A sample is 1 byte (a palette index) or 4 (RGBA), as
 //! [`wpa_pyramid::sample_bytes`] says for the page's level; the segment records which. An
 //! event exists only where samples changed, so the frame rate follows the activity: still
-//! pages and coarse levels carry almost nothing. A segment counts as full once its events
-//! outweigh its keyframe, which bounds how much a seek replays.
+//! pages and coarse levels carry almost nothing.
 //!
-//! On disk a segment is `WPTS`, a version byte, the sample size in bytes, then a zstd frame
-//! (pure Rust, so the decoder runs in wasm) holding: start time, keyframe, event count,
-//! events. Times are Unix milliseconds; numbers are LEB128 varints. An event is its time
-//! since the previous one, its run count, then per run the samples skipped since the
-//! previous run, the run length in samples, and that many samples.
+//! On disk a segment (format 3) is:
 //!
-//! [`SegmentWriter`] builds a segment from a page's successive states, and can resume a
-//! written one to append to it. [`Decoder`] plays one back in either direction.
+//! 1. `WPTS`, the version byte `3`, and the sample size in bytes.
+//! 2. The keyframe's length as a little-endian `u32`, then the keyframe as a lossless WebP
+//!    image (see [`keyframe`]): level 0 as real palette colours, levels above as their RGBA
+//!    bytes.
+//! 3. A zstd frame holding the start time, the event count, then the events. Times are Unix
+//!    milliseconds; numbers are LEB128 varints. An event is its time since the previous one,
+//!    its run count, then per run the samples skipped since the previous run, the run length
+//!    in samples, and that many samples.
+//!
+//! A segment is full once its events, compressed, weigh as much as its keyframe as stored,
+//! which bounds a seek to about twice the keyframe's bytes and one keyframe decode.
+//!
+//! [`SegmentWriter`] (feature `write`: libwebp and C zstd) builds a segment from a page's
+//! successive states, and can resume a written one to append to it. [`Decoder`] (pure Rust:
+//! `image-webp` and `ruzstd`, so it runs in wasm) plays one back in either direction. Both
+//! take the manifest's palette, which level 0's keyframes are stored in.
 
+mod keyframe;
 pub mod manifest;
 pub mod trends;
 
@@ -24,81 +34,120 @@ use std::io::Read;
 use std::ops::Range;
 
 use anyhow::{Context, bail, ensure};
-use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 pub use wpa_pyramid::PAGE_SAMPLES;
 
 const MAGIC: &[u8; 4] = b"WPTS";
-const VERSION: u8 = 2;
-/// Bytes before the zstd frame: magic, version, sample size.
-const HEADER: usize = MAGIC.len() + 2;
+const VERSION: u8 = 3;
+/// Bytes before the keyframe: magic, version, sample size, keyframe length.
+const HEADER: usize = MAGIC.len() + 2 + 4;
 /// The sample sizes a page may have, in bytes.
 const SAMPLE_SIZES: [usize; 2] = [1, 4];
 /// Changes this many samples apart or closer share one run: a run header costs about as
 /// much as carrying a few unchanged samples.
+#[cfg(feature = "write")]
 const MERGE_GAP: usize = 4;
 /// Bytes compared at a time when looking for changes; a multiple of every sample size.
+#[cfg(feature = "write")]
 const BLOCK: usize = 64;
+/// A segment's events never decompress past this many pages' worth of bytes: the writer
+/// counts a segment full there whatever they compress to, so a reader's memory stays bounded
+/// and anything larger is corrupt.
+const MAX_EVENT_PAGES: usize = 16;
+/// The zstd level events are written at. On a busy area's 3,991 revisions, levels 1, 3, 6
+/// and 9 gave 1.288, 1.232, 1.209 and 1.204 GB in all, with zstd taking 12, 22, 56 and 84 s
+/// of CPU against libwebp's ~1,000 s: 6 is the last level that pays for itself.
+#[cfg(feature = "write")]
+const EVENT_LEVEL: i32 = 6;
 
 /// Builds one segment from a page's successive states.
+#[cfg(feature = "write")]
 pub struct SegmentWriter {
     start_ms: u64,
     end_ms: u64,
     sample: usize,
-    keyframe: Box<[u8]>,
+    /// The keyframe as stored: lossless WebP.
+    keyframe: Vec<u8>,
     state: Box<[u8]>,
     count: u64,
     events: Vec<u8>,
+    /// The raw size of the events at which their compressed size is measured next.
+    check_at: usize,
+    full: bool,
 }
 
+#[cfg(feature = "write")]
 impl SegmentWriter {
     /// A segment whose keyframe is `state` at `start_ms`. `state` is [`PAGE_SAMPLES`]
-    /// samples of 1 or 4 bytes, and every later state has the same size.
-    pub fn new(start_ms: u64, state: &[u8]) -> Self {
+    /// samples of 1 or 4 bytes, and every later state has the same size; 1-byte samples are
+    /// indices into `palette`.
+    pub fn new(start_ms: u64, state: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Self> {
         let sample = state.len() / PAGE_SAMPLES;
         assert!(
             state.len() == sample * PAGE_SAMPLES && SAMPLE_SIZES.contains(&sample),
             "a page state is PAGE_SAMPLES samples of 1 or 4 bytes"
         );
-        Self {
+        let keyframe = keyframe::encode(state, sample, palette)?;
+        Ok(Self {
             start_ms,
             end_ms: start_ms,
             sample,
-            keyframe: state.into(),
+            check_at: keyframe.len(),
+            keyframe,
             state: state.into(),
             count: 0,
             events: Vec::new(),
-        }
+            full: false,
+        })
     }
 
-    /// Continue a segment written earlier, to append more events to it.
-    pub fn resume(bytes: &[u8]) -> anyhow::Result<Self> {
-        let segment = Segment::parse(bytes)?;
+    /// Continue a segment written earlier, to append more events to it. It counts as full
+    /// exactly when the writer that wrote it last counted it full.
+    pub fn resume(bytes: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Self> {
+        let segment = Segment::parse(bytes, palette)?;
         let mut state = segment.keyframe.clone();
         for event in &segment.events {
             for run in &event.runs {
                 state[run.range()].copy_from_slice(&run.new);
             }
         }
-        Ok(Self {
+        let mut writer = Self {
             start_ms: segment.start_ms,
             end_ms: segment.events.last().map_or(segment.start_ms, |e| e.at_ms),
             sample: segment.sample,
-            keyframe: segment.keyframe,
+            check_at: segment.stored.keyframe.len(),
+            keyframe: segment.stored.keyframe.to_vec(),
             state,
-            count: segment.events.len() as u64,
-            events: segment.event_bytes,
-        })
+            count: 0,
+            events: Vec::new(),
+            full: false,
+        };
+        // Measure where the writer measured: at the last threshold the events crossed.
+        let Stored { events, ends, .. } = segment.stored;
+        let raw = events.len();
+        while writer.check_at * 2 <= raw {
+            writer.check_at *= 2;
+        }
+        if writer.check_at <= raw {
+            let end = ends.partition_point(|&end| end < writer.check_at);
+            writer.events = events[..ends[end]].to_vec();
+            writer.count = end as u64 + 1;
+            writer.measure()?;
+        }
+        writer.count = ends.len() as u64;
+        writer.events = events;
+        writer.full |= writer.events.len() >= MAX_EVENT_PAGES * writer.state.len();
+        Ok(writer)
     }
 
     /// Record that the page became `state` at `at_ms`. Returns whether anything changed; an
     /// unchanged state adds nothing. A time before the last event is taken as the last
     /// event's time, so events stay in order.
-    pub fn push(&mut self, at_ms: u64, state: &[u8]) -> bool {
+    pub fn push(&mut self, at_ms: u64, state: &[u8]) -> anyhow::Result<bool> {
         assert_eq!(state.len(), self.state.len(), "a page keeps its sample size");
         let runs = changed_runs(&self.state, state, self.sample);
         if runs.is_empty() {
-            return false;
+            return Ok(false);
         }
         let at_ms = at_ms.max(self.end_ms);
         write_varint(&mut self.events, at_ms - self.end_ms);
@@ -113,13 +162,29 @@ impl SegmentWriter {
         }
         self.end_ms = at_ms;
         self.count += 1;
-        true
+        if self.events.len() >= self.check_at {
+            self.measure()?;
+        }
+        self.full |= self.events.len() >= MAX_EVENT_PAGES * self.state.len();
+        Ok(true)
+    }
+
+    /// Compress the events to see whether they outweigh the keyframe, and set the next
+    /// raw size to measure at: the next doubling of the keyframe's size past them.
+    fn measure(&mut self) -> anyhow::Result<()> {
+        self.full = self.compress_events()?.len() >= self.keyframe.len();
+        while self.check_at <= self.events.len() {
+            self.check_at *= 2;
+        }
+        Ok(())
     }
 
     /// Whether this segment has enough events that the next change should start a new one:
-    /// once they take as many bytes as the keyframe.
+    /// once they weigh, compressed, as much as the keyframe as stored. The compressed size
+    /// is measured when the raw events first reach the keyframe's size and then at doubling
+    /// raw sizes, rather than on every push.
     pub fn is_full(&self) -> bool {
-        self.events.len() >= self.keyframe.len()
+        self.full
     }
 
     /// The keyframe's time.
@@ -143,16 +208,28 @@ impl SegmentWriter {
     }
 
     /// The segment's bytes on disk.
-    pub fn encode(&self) -> Vec<u8> {
-        let mut payload = Vec::with_capacity(self.keyframe.len() + self.events.len() + 32);
-        write_varint(&mut payload, self.start_ms);
-        payload.extend_from_slice(&self.keyframe);
-        write_varint(&mut payload, self.count);
-        payload.extend_from_slice(&self.events);
-        let mut bytes = MAGIC.to_vec();
+    pub fn encode(&self) -> anyhow::Result<Vec<u8>> {
+        let events = self.compress_events()?;
+        let mut bytes = Vec::with_capacity(HEADER + self.keyframe.len() + events.len());
+        bytes.extend(MAGIC);
         bytes.extend([VERSION, self.sample as u8]);
-        bytes.extend(compress_to_vec(payload.as_slice(), CompressionLevel::Fastest));
-        bytes
+        bytes.extend(u32::try_from(self.keyframe.len())?.to_le_bytes());
+        bytes.extend(&self.keyframe);
+        bytes.extend(events);
+        Ok(bytes)
+    }
+
+    /// The zstd frame of the start time, event count and events.
+    fn compress_events(&self) -> anyhow::Result<Vec<u8>> {
+        use std::io::Write;
+        let mut head = Vec::new();
+        write_varint(&mut head, self.start_ms);
+        write_varint(&mut head, self.count);
+        let mut encoder = zstd::Encoder::new(Vec::new(), EVENT_LEVEL)?;
+        encoder.set_pledged_src_size(Some((head.len() + self.events.len()) as u64))?;
+        encoder.write_all(&head)?;
+        encoder.write_all(&self.events)?;
+        Ok(encoder.finish()?)
     }
 }
 
@@ -168,9 +245,11 @@ pub struct Decoder {
 }
 
 impl Decoder {
-    /// Open a segment's bytes, positioned at its keyframe.
-    pub fn new(bytes: &[u8]) -> anyhow::Result<Self> {
-        let Segment { start_ms, sample, keyframe, mut events, .. } = Segment::parse(bytes)?;
+    /// Open a segment's bytes, positioned at its keyframe. `palette` is the manifest's,
+    /// which level 0's keyframes are stored in.
+    pub fn new(bytes: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Self> {
+        let Segment { start_ms, sample, keyframe, mut events, .. } =
+            Segment::parse(bytes, palette)?;
         // Record what each run overwrites, so seeking backward is a replay in reverse
         // rather than a decode from the keyframe.
         let mut scratch = keyframe.clone();
@@ -243,13 +322,22 @@ impl Decoder {
 }
 
 /// A decoded segment.
-struct Segment {
+struct Segment<'a> {
     start_ms: u64,
     sample: usize,
     keyframe: Box<[u8]>,
     events: Vec<Event>,
-    /// The events as encoded, for resuming a writer.
-    event_bytes: Vec<u8>,
+    #[cfg_attr(not(feature = "write"), allow(dead_code))]
+    stored: Stored<'a>,
+}
+
+/// A segment as written, for resuming a writer.
+#[cfg_attr(not(feature = "write"), allow(dead_code))]
+struct Stored<'a> {
+    keyframe: &'a [u8],
+    events: Vec<u8>,
+    /// Where each event ends in `events`.
+    ends: Vec<usize>,
 }
 
 struct Event {
@@ -272,8 +360,8 @@ impl Run {
     }
 }
 
-impl Segment {
-    fn parse(bytes: &[u8]) -> anyhow::Result<Self> {
+impl<'a> Segment<'a> {
+    fn parse(bytes: &'a [u8], palette: &[[u8; 4]]) -> anyhow::Result<Self> {
         ensure!(bytes.len() > HEADER && bytes.starts_with(MAGIC), "not a timelapse segment");
         let version = bytes[MAGIC.len()];
         ensure!(
@@ -282,24 +370,29 @@ impl Segment {
         );
         let sample = usize::from(bytes[MAGIC.len() + 1]);
         ensure!(SAMPLE_SIZES.contains(&sample), "segment samples are {sample} bytes, not 1 or 4");
+        let length = u32::from_le_bytes(bytes[HEADER - 4..HEADER].try_into()?) as usize;
+        let keyframe_bytes =
+            bytes.get(HEADER..HEADER + length).context("segment ends inside its keyframe")?;
+        let keyframe = keyframe::decode(keyframe_bytes, sample, palette)?;
+
         let page_bytes = PAGE_SAMPLES * sample;
-        // A keyframe, a full budget of events, and one last event that may rewrite the
-        // whole page with headers. Anything larger is corrupt.
-        let max_payload = 4 * page_bytes as u64;
+        // The writer's budget, one last event that may rewrite the whole page with headers,
+        // and the start time and count. Anything larger is corrupt.
+        let max_payload = ((MAX_EVENT_PAGES + 2) * page_bytes + 20) as u64;
         let mut payload = Vec::new();
-        ruzstd::decoding::StreamingDecoder::new(&bytes[HEADER..])
+        ruzstd::decoding::StreamingDecoder::new(&bytes[HEADER + length..])
             .context("opening the segment's zstd frame")?
             .take(max_payload + 1)
             .read_to_end(&mut payload)
-            .context("decompressing the segment")?;
+            .context("decompressing the segment's events")?;
         ensure!(payload.len() as u64 <= max_payload, "segment decompresses past its limit");
 
         let mut reader = Reader { bytes: &payload, at: 0 };
         let start_ms = reader.varint()?;
-        let keyframe: Box<[u8]> = reader.take(page_bytes)?.into();
         let count = reader.varint()?;
         let events_at = reader.at;
         let mut events = Vec::new();
+        let mut event_ends = Vec::new();
         let mut at_ms = start_ms;
         for _ in 0..count {
             at_ms = at_ms.checked_add(reader.varint()?).context("event time overflows")?;
@@ -316,17 +409,20 @@ impl Segment {
                 event.runs.push(Run { start, new, old: Box::default() });
             }
             events.push(event);
+            event_ends.push(reader.at - events_at);
         }
         if reader.at != payload.len() {
             bail!("{} trailing bytes after the last event", payload.len() - reader.at);
         }
-        let event_bytes = payload[events_at..].to_vec();
-        Ok(Self { start_ms, sample, keyframe, events, event_bytes })
+        payload.drain(..events_at);
+        let stored = Stored { keyframe: keyframe_bytes, events: payload, ends: event_ends };
+        Ok(Self { start_ms, sample, keyframe, events, stored })
     }
 }
 
 /// The byte ranges, in whole samples, where `new` differs from `old`, joining changes up to
 /// [`MERGE_GAP`] samples apart.
+#[cfg(feature = "write")]
 fn changed_runs(old: &[u8], new: &[u8], sample: usize) -> Vec<Range<usize>> {
     let gap = MERGE_GAP * sample;
     let mut runs: Vec<Range<usize>> = Vec::new();
@@ -359,6 +455,7 @@ fn merge(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
     merged
 }
 
+#[cfg(feature = "write")]
 fn write_varint(out: &mut Vec<u8>, mut value: u64) {
     while value >= 0x80 {
         out.push(value as u8 | 0x80);
@@ -399,8 +496,14 @@ impl<'a> Reader<'a> {
 mod tests {
     use super::*;
 
-    /// A deterministic sequence of page states with `sample`-byte samples: sparse strokes, a
-    /// few big fills, some repeats, and two states sharing a timestamp.
+    /// A palette of 64 colours, as level 0's samples index; index 0's entry is ignored.
+    fn palette() -> Vec<[u8; 4]> {
+        (0..64u8).map(|i| [i * 4, 255 - i * 4, i ^ 0x2a, 255]).collect()
+    }
+
+    /// A deterministic sequence of page states with `sample`-byte samples: a scribbled first
+    /// state, then sparse strokes, a few big fills, some repeats, and two states sharing a
+    /// timestamp.
     fn history(seed: u64, len: usize, sample: usize) -> Vec<(u64, Vec<u8>)> {
         let mut rng = seed;
         let mut next = move || {
@@ -410,6 +513,10 @@ mod tests {
             rng
         };
         let mut state = vec![0u8; PAGE_SAMPLES * sample];
+        for _ in 0..2_000 {
+            let at = (next() % PAGE_SAMPLES as u64) as usize * sample;
+            state[at..at + sample].fill((next() % 64) as u8);
+        }
         let mut at = 1_796_700_000_000u64;
         let mut out = vec![(at, state.clone())];
         for step in 0..len {
@@ -434,12 +541,20 @@ mod tests {
         out
     }
 
-    fn write(states: &[(u64, Vec<u8>)]) -> Vec<u8> {
-        let mut writer = SegmentWriter::new(states[0].0, &states[0].1);
+    fn writer(states: &[(u64, Vec<u8>)]) -> SegmentWriter {
+        let mut writer = SegmentWriter::new(states[0].0, &states[0].1, &palette()).unwrap();
         for (at, state) in &states[1..] {
-            writer.push(*at, state);
+            writer.push(*at, state).unwrap();
         }
-        writer.encode()
+        writer
+    }
+
+    fn write(states: &[(u64, Vec<u8>)]) -> Vec<u8> {
+        writer(states).encode().unwrap()
+    }
+
+    fn decode(bytes: &[u8]) -> anyhow::Result<Decoder> {
+        Decoder::new(bytes, &palette())
     }
 
     /// The state the page should have at `at`: the last one pushed at or before it.
@@ -452,7 +567,7 @@ mod tests {
     fn seeking_anywhere_in_either_direction_gives_the_state_at_that_time() {
         for sample in SAMPLE_SIZES {
             let states = history(7, 40, sample);
-            let mut decoder = Decoder::new(&write(&states)).unwrap();
+            let mut decoder = decode(&write(&states)).unwrap();
             assert_eq!(decoder.sample_bytes(), sample);
             // What a renderer holds: only ever updated at the ranges seek reports.
             let mut mirror = decoder.state().to_vec();
@@ -477,40 +592,97 @@ mod tests {
         }
     }
 
+    /// A resumed writer is the writer that wrote the segment: same bytes after the same
+    /// pushes, and full at the same push, wherever the segment was cut off.
     #[test]
     fn resuming_a_written_segment_then_appending_matches_writing_it_in_one_go() {
         for sample in SAMPLE_SIZES {
             let states = history(3, 30, sample);
-            let mut resumed = SegmentWriter::resume(&write(&states[..12])).unwrap();
-            assert_eq!(resumed.state(), &states[11].1[..]);
-            for (at, state) in &states[12..] {
-                resumed.push(*at, state);
+            let whole = write(&states);
+            let mut fills = 0;
+            for cut in 1..states.len() {
+                let mut resumed =
+                    SegmentWriter::resume(&write(&states[..cut]), &palette()).unwrap();
+                assert_eq!(resumed.state(), &states[cut - 1].1[..]);
+                assert_eq!(resumed.is_full(), writer(&states[..cut]).is_full(), "cut at {cut}");
+                fills += usize::from(resumed.is_full());
+                for (at, state) in &states[cut..] {
+                    resumed.push(*at, state).unwrap();
+                }
+                assert!(resumed.encode().unwrap() == whole, "{sample}-byte samples, cut at {cut}");
             }
-            assert_eq!(resumed.encode(), write(&states));
+            assert!(fills > 0, "the history should fill a segment");
         }
     }
 
     #[test]
     fn an_unchanged_state_adds_no_event() {
         let states = history(5, 4, 1);
-        let mut writer = SegmentWriter::new(states[0].0, &states[0].1);
-        assert!(!writer.push(states[0].0 + 1000, &states[0].1));
+        let mut writer = writer(&states[..1]);
+        assert!(!writer.push(states[0].0 + 1000, &states[0].1).unwrap());
         assert_eq!(writer.end_ms(), states[0].0);
-        assert_eq!(Decoder::new(&writer.encode()).unwrap().end_ms(), states[0].0);
+        assert_eq!(decode(&writer.encode().unwrap()).unwrap().end_ms(), states[0].0);
     }
 
+    /// Level 0's keyframe holds the palette's colours, with transparent as `[0, 0, 0, 0]`,
+    /// and decodes back to the same indices; a colour off the palette is an error.
     #[test]
-    fn a_segment_fills_once_its_changes_outweigh_its_keyframe() {
+    fn level_0_keyframes_store_palette_colours_and_read_back_as_indices() {
+        let states = history(13, 0, 1);
+        let bytes = write(&states);
+        let length = u32::from_le_bytes(bytes[HEADER - 4..HEADER].try_into().unwrap()) as usize;
+        let image = &bytes[HEADER..HEADER + length];
+        let mut webp = image_webp::WebPDecoder::new(std::io::Cursor::new(image)).unwrap();
+        assert!(!webp.is_lossy());
+        let mut rgba = vec![0; PAGE_SAMPLES * 4];
+        webp.read_image(&mut rgba).unwrap();
+        let palette = palette();
+        for (&index, colour) in states[0].1.iter().zip(rgba.chunks_exact(4)) {
+            let expected = if index == 0 { [0; 4] } else { palette[usize::from(index)] };
+            assert_eq!(colour, expected);
+        }
+        assert_eq!(decode(&bytes).unwrap().state(), &states[0].1[..]);
+
+        let error = Decoder::new(&bytes, &palette[..32]).err().unwrap();
+        assert!(error.to_string().contains("isn't on the palette"), "{error}");
+    }
+
+    /// Format 2 cut on raw bytes; format 3 cuts once the events, compressed, outweigh the
+    /// keyframe as stored.
+    #[test]
+    fn a_segment_fills_once_its_compressed_changes_outweigh_its_stored_keyframe() {
+        let palette = palette();
         for sample in SAMPLE_SIZES {
-            let page = PAGE_SAMPLES * sample;
-            let mut state = vec![0; page];
-            let mut writer = SegmentWriter::new(0, &state);
-            state[..page / 2].fill(1);
-            writer.push(1, &state);
-            assert!(!writer.is_full(), "half a page of {sample}-byte samples");
-            state[page / 2..].fill(1);
-            writer.push(2, &state);
-            assert!(writer.is_full(), "a whole page of {sample}-byte samples");
+            // A busy keyframe, then whole-page fills: many raw bytes that compress to little.
+            let mut state = history(17, 0, sample).remove(0).1;
+            let mut writer = SegmentWriter::new(0, &state, &palette).unwrap();
+            for at in 1..=8 {
+                state.fill(at as u8);
+                writer.push(at, &state).unwrap();
+            }
+            assert!(!writer.is_full(), "{sample}-byte samples: compressible fills");
+
+            // A blank keyframe, then scattered changes: incompressible, so the first push
+            // past the keyframe's size fills the segment.
+            let mut state = vec![0; PAGE_SAMPLES * sample];
+            let mut writer = SegmentWriter::new(0, &state, &palette).unwrap();
+            let mut rng = 1u64;
+            for at in 1.. {
+                for _ in 0..20 {
+                    rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    let i = (rng >> 33) as usize % PAGE_SAMPLES * sample;
+                    state[i..i + sample].fill((rng >> 20) as u8 % 63 + 1);
+                }
+                writer.push(at, &state).unwrap();
+                let compressed = writer.compress_events().unwrap().len();
+                if writer.events.len() < writer.keyframe.len() {
+                    assert!(!writer.is_full(), "measured before the events reached the keyframe");
+                } else {
+                    assert!(compressed >= writer.keyframe.len());
+                    assert!(writer.is_full(), "{sample}-byte samples: scattered changes");
+                    break;
+                }
+            }
         }
     }
 
@@ -525,27 +697,30 @@ mod tests {
     #[test]
     fn damaged_or_outdated_segments_are_errors_not_panics() {
         let bytes = write(&history(11, 6, 4));
-        assert!(Decoder::new(b"nope").is_err());
-        assert!(Decoder::new(&bytes[..bytes.len() / 2]).is_err());
+        assert!(decode(b"nope").is_err());
+        assert!(decode(&bytes[..bytes.len() / 2]).is_err());
+        assert!(decode(&bytes[..HEADER + 10]).is_err());
         let mut outdated = bytes.clone();
-        outdated[MAGIC.len()] = 1;
-        let error = Decoder::new(&outdated).err().unwrap();
+        outdated[MAGIC.len()] = 2;
+        let error = decode(&outdated).err().unwrap();
         assert!(error.to_string().contains("re-encode"), "{error}");
         let mut odd_samples = bytes.clone();
         odd_samples[MAGIC.len() + 1] = 3;
-        assert!(Decoder::new(&odd_samples).is_err());
+        assert!(decode(&odd_samples).is_err());
+        let mut long_keyframe = bytes.clone();
+        long_keyframe[HEADER - 4..HEADER].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(decode(&long_keyframe).is_err());
 
         // A well-formed frame whose run points past the end of the page.
+        let blank = write(&[(0, vec![0; PAGE_SAMPLES])]);
+        let length = u32::from_le_bytes(blank[HEADER - 4..HEADER].try_into().unwrap()) as usize;
         let mut payload = Vec::new();
-        write_varint(&mut payload, 0);
-        payload.extend(vec![0; PAGE_SAMPLES]);
-        for value in [1, 0, 1, PAGE_SAMPLES as u64, 1] {
+        for value in [0, 1, 1, 0, 1, PAGE_SAMPLES as u64, 1] {
             write_varint(&mut payload, value);
         }
         payload.push(9);
-        let mut bad = MAGIC.to_vec();
-        bad.extend([VERSION, 1]);
-        bad.extend(compress_to_vec(payload.as_slice(), CompressionLevel::Fastest));
-        assert!(Decoder::new(&bad).is_err());
+        let mut bad = blank[..HEADER + length].to_vec();
+        bad.extend(zstd::bulk::compress(&payload, EVENT_LEVEL).unwrap());
+        assert!(decode(&bad).is_err());
     }
 }

@@ -5,8 +5,8 @@ mod batch;
 mod pyramid;
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::fs::{self, File};
+use std::io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -315,10 +315,52 @@ fn changed_rect(old: &[u8], new: &[u8]) -> Option<Rect> {
     rect
 }
 
-/// A tile's pixels as [`PALETTE`] indices: any fully transparent pixel is 0, and an opaque
-/// one must be a palette colour exactly.
+/// A tile's pixels, decoded: the channel bytes, the bytes per pixel, and how to read one
+/// pixel's bytes as RGBA.
+type Pixels = (Vec<u8>, usize, fn(&[u8]) -> [u8; 4]);
+
+/// A stored tile's pixels as [`PALETTE`] indices: any fully transparent pixel is 0, and an
+/// opaque one must be a palette colour exactly. The object is a lossless WebP or, from before
+/// the archiver stored WebP, a PNG; its magic bytes say which.
 fn decode_tile(path: &Path, palette: &HashMap<[u8; 4], u8>) -> anyhow::Result<Box<[u8]>> {
-    let mut decoder = png::Decoder::new(BufReader::new(File::open(path)?));
+    let bytes = fs::read(path)?;
+    let is_webp = bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP";
+    let (pixels, channels, rgba) = if is_webp { decode_webp(&bytes)? } else { decode_png(&bytes)? };
+    let mut indices = Vec::with_capacity(TILE_PIXELS);
+    let (mut last, mut index) = (PALETTE[0], 0);
+    for pixel in pixels.chunks_exact(channels) {
+        let color = rgba(pixel);
+        if color != last {
+            index = match (color, palette.get(&color)) {
+                ([.., 0], _) => 0,
+                (_, Some(&index)) => index,
+                ([r, g, b, a], None) => {
+                    bail!("rgba({r}, {g}, {b}, {a}) isn't a colour on Wplace's palette")
+                }
+            };
+            last = color;
+        }
+        indices.push(index);
+    }
+    Ok(indices.into_boxed_slice())
+}
+
+fn decode_webp(bytes: &[u8]) -> anyhow::Result<Pixels> {
+    let mut decoder = image_webp::WebPDecoder::new(Cursor::new(bytes))?;
+    ensure!(
+        decoder.dimensions() == (TILE, TILE) && !decoder.is_animated(),
+        "expected a {TILE}×{TILE} tile"
+    );
+    let mut pixels = vec![0; decoder.output_buffer_size().context("WebP buffer is too large")?];
+    decoder.read_image(&mut pixels)?;
+    Ok(match decoder.has_alpha() {
+        true => (pixels, 4, |p| [p[0], p[1], p[2], p[3]]),
+        false => (pixels, 3, |p| [p[0], p[1], p[2], 255]),
+    })
+}
+
+fn decode_png(bytes: &[u8]) -> anyhow::Result<Pixels> {
+    let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info()?;
     ensure!(
@@ -336,7 +378,6 @@ fn decode_tile(path: &Path, palette: &HashMap<[u8; 4], u8>) -> anyhow::Result<Bo
         (frame.width, frame.height) == (TILE, TILE) && frame.bit_depth == png::BitDepth::Eight,
         "expected a {TILE}×{TILE} tile with 8-bit channels"
     );
-
     let rgba: fn(&[u8]) -> [u8; 4] = match frame.color_type {
         png::ColorType::Rgba => |p| [p[0], p[1], p[2], p[3]],
         png::ColorType::Rgb => |p| [p[0], p[1], p[2], 255],
@@ -344,23 +385,8 @@ fn decode_tile(path: &Path, palette: &HashMap<[u8; 4], u8>) -> anyhow::Result<Bo
         png::ColorType::Grayscale => |p| [p[0], p[0], p[0], 255],
         png::ColorType::Indexed => bail!("PNG palette didn't expand"),
     };
-    let mut indices = Vec::with_capacity(TILE_PIXELS);
-    let (mut last, mut index) = (PALETTE[0], 0);
-    for pixel in pixels[..frame.buffer_size()].chunks_exact(frame.color_type.samples()) {
-        let color = rgba(pixel);
-        if color != last {
-            index = match (color, palette.get(&color)) {
-                ([.., 0], _) => 0,
-                (_, Some(&index)) => index,
-                ([r, g, b, a], None) => {
-                    bail!("rgba({r}, {g}, {b}, {a}) isn't a colour on Wplace's palette")
-                }
-            };
-            last = color;
-        }
-        indices.push(index);
-    }
-    Ok(indices.into_boxed_slice())
+    pixels.truncate(frame.buffer_size());
+    Ok((pixels, frame.color_type.samples(), rgba))
 }
 
 #[derive(Deserialize)]

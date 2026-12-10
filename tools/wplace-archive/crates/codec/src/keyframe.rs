@@ -1,0 +1,110 @@
+//! A segment's keyframe as a lossless WebP image of the page's `PAGE × PAGE` samples.
+//!
+//! Level 0 stores real colours: palette index `i` is `palette[i]`, and index 0 (transparent)
+//! is `[0, 0, 0, 0]`, whatever the palette says. Reading maps each pixel back to its index,
+//! and a colour outside the palette is an error. RGBA samples are stored as they are and read
+//! back byte for byte.
+
+use std::collections::HashMap;
+use std::io::Cursor;
+
+use anyhow::{Context, bail, ensure};
+use wpa_pyramid::{PAGE, PAGE_SAMPLES};
+
+/// What index 0 is stored as.
+const TRANSPARENT: [u8; 4] = [0; 4];
+
+/// Encode `state`, samples of `sample` bytes, as a lossless WebP image: libwebp, method 2.
+#[cfg(feature = "write")]
+pub(crate) fn encode(state: &[u8], sample: usize, palette: &[[u8; 4]]) -> anyhow::Result<Vec<u8>> {
+    let colours;
+    let rgba = match sample {
+        4 => state,
+        _ => {
+            colours = to_colours(state, palette)?;
+            colours.as_slice()
+        }
+    };
+    let mut config = webp::WebPConfig::new().map_err(|()| anyhow::anyhow!("libwebp's config"))?;
+    config.lossless = 1;
+    config.method = 2;
+    // Keep the colour of transparent pixels, so samples read back byte for byte.
+    config.exact = 1;
+    let image = webp::Encoder::from_rgba(rgba, PAGE, PAGE)
+        .encode_advanced(&config)
+        .map_err(|error| anyhow::anyhow!("libwebp failed to encode a keyframe: {error:?}"))?;
+    Ok(image.to_vec())
+}
+
+/// Read a keyframe written by [`encode`] back into samples of `sample` bytes.
+pub(crate) fn decode(
+    bytes: &[u8],
+    sample: usize,
+    palette: &[[u8; 4]],
+) -> anyhow::Result<Box<[u8]>> {
+    let mut decoder =
+        image_webp::WebPDecoder::new(Cursor::new(bytes)).context("reading the keyframe")?;
+    ensure!(
+        decoder.dimensions() == (PAGE, PAGE) && !decoder.is_animated(),
+        "the keyframe isn't one {PAGE}×{PAGE} image"
+    );
+    let channels = if decoder.has_alpha() { 4 } else { 3 };
+    let mut pixels = vec![0; PAGE_SAMPLES * channels];
+    decoder
+        .read_image(&mut pixels)
+        .context("decoding the keyframe")?;
+    if channels == 3 {
+        // libwebp leaves out an alpha channel that is opaque throughout.
+        pixels = pixels
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect();
+    }
+    match sample {
+        4 => Ok(pixels.into()),
+        _ => to_indices(&pixels, palette),
+    }
+}
+
+/// Palette indices → RGBA.
+#[cfg(feature = "write")]
+fn to_colours(indices: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Vec<u8>> {
+    let mut rgba = Vec::with_capacity(indices.len() * 4);
+    for &index in indices {
+        let colour = match index {
+            0 => TRANSPARENT,
+            _ => *palette.get(usize::from(index)).with_context(|| {
+                format!(
+                    "sample {index} is outside the palette's {} colours",
+                    palette.len()
+                )
+            })?,
+        };
+        rgba.extend(colour);
+    }
+    Ok(rgba)
+}
+
+/// RGBA → palette indices; a colour not on the palette is an error.
+fn to_indices(rgba: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Box<[u8]>> {
+    let mut lookup: HashMap<[u8; 4], u8> = (1..=u8::MAX)
+        .zip(palette.iter().skip(1).copied())
+        .map(|(i, c)| (c, i))
+        .collect();
+    lookup.insert(TRANSPARENT, 0);
+    let mut indices = Vec::with_capacity(PAGE_SAMPLES);
+    // Neighbouring pixels are mostly the same colour.
+    let (mut last, mut index) = (TRANSPARENT, 0);
+    for pixel in rgba.chunks_exact(4) {
+        let colour = [pixel[0], pixel[1], pixel[2], pixel[3]];
+        if colour != last {
+            let Some(&found) = lookup.get(&colour) else {
+                let [r, g, b, a] = colour;
+                bail!("the keyframe has rgba({r}, {g}, {b}, {a}), which isn't on the palette");
+            };
+            (last, index) = (colour, found);
+        }
+        indices.push(index);
+    }
+    Ok(indices.into())
+}

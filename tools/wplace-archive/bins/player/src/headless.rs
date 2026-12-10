@@ -214,9 +214,9 @@ mod tests {
             later[i] = (later[i] + 1) % 6;
         }
         later[123_456..140_000].fill(4);
-        let mut writer = SegmentWriter::new(1_000, &first);
-        writer.push(2_000, &later);
-        let mut decoder = Decoder::new(&writer.encode()).unwrap();
+        let mut writer = SegmentWriter::new(1_000, &first, &PALETTE).unwrap();
+        writer.push(2_000, &later).unwrap();
+        let mut decoder = Decoder::new(&writer.encode().unwrap(), &PALETTE).unwrap();
 
         let page = PageId::new(0, 1036, 703);
         frame_of(&gpu, queue, page.origin(), 1.0, page, entry(SLOT, 0));

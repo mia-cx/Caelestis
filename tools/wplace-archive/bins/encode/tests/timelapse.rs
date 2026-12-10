@@ -105,7 +105,7 @@ fn samples_at(out: &Path, page: PageId, at: u64) -> Vec<u8> {
         return vec![0; PAGE_SAMPLES * sample_bytes(page.level)];
     };
     let bytes = fs::read(out.join(segment_path(page, segment))).unwrap();
-    let mut decoder = Decoder::new(&bytes).unwrap();
+    let mut decoder = Decoder::new(&bytes, &PALETTE).unwrap();
     decoder.seek(at);
     decoder.state().to_vec()
 }
@@ -192,25 +192,40 @@ fn the_palette_is_wplaces_in_wplaces_order() {
     assert_eq!(PALETTE[1..], wplace);
 }
 
+/// A tile whose pixel `(x, y)` is `color(x, y)`, stored as a lossless WebP, as the archiver
+/// stores captures.
+fn painted_webp(store: &Path, color: impl Fn(u32, u32) -> [u8; 4]) -> String {
+    let data: Vec<u8> = (0..TILE * TILE)
+        .flat_map(|i| color(i % TILE, i / TILE))
+        .collect();
+    let image = webp::Encoder::from_rgba(&data, TILE, TILE).encode_lossless();
+    store_object(store, image.to_vec())
+}
+
+/// Whether the store holds a capture as PNG or, as the archiver now stores them, WebP.
 #[test]
 fn every_wplace_colour_encodes_as_its_wplace_index() {
     let store = tempdir().unwrap();
     let out = tempdir().unwrap();
-    let tile = TileId::new(2, 3);
+    let (png_tile, webp_tile) = (TileId::new(2, 3), TileId::new(4, 3));
     // Transparent pixels carry any RGB; Wplace's own are black.
     let index = |x: u32, y: u32| (x + y) as usize % PALETTE.len();
-    let colours = painted(store.path(), |x, y| match index(x, y) {
+    let colour = |x, y| match index(x, y) {
         0 => [1, 2, 3, 0],
         i => PALETTE[i],
-    });
-    append(store.path(), &revision(tile, 100, None, Some(&colours)));
+    };
+    let png = painted(store.path(), colour);
+    let webp = painted_webp(store.path(), colour);
+    append(store.path(), &revision(png_tile, 100, None, Some(&png)));
+    append(store.path(), &revision(webp_tile, 100, None, Some(&webp)));
 
     assert_eq!(encode(store.path(), out.path()).palette, PALETTE);
-    let samples = samples_at(out.path(), PageId::of_tile(tile), 100);
     let expected: Vec<u8> = (0..TILE * TILE)
         .map(|i| index(i % TILE, i / TILE) as u8)
         .collect();
-    assert!(samples == expected);
+    for tile in [png_tile, webp_tile] {
+        assert!(samples_at(out.path(), PageId::of_tile(tile), 100) == expected, "{tile:?}");
+    }
 }
 
 #[test]
@@ -344,13 +359,16 @@ fn encoding_event_by_event_matches_reducing_the_canvas_from_scratch() {
     }
 }
 
-/// Every output file over two runs, hashed. Captured from the `wpa-encode` CLI before the
-/// encoder became a library, so a refactor that changes any byte of the format fails here.
+/// Every output file after each of two runs, hashed, so a change to any byte of the format
+/// fails here. Captured from the first format 3 encoder, whose pages decoded change for
+/// change as the format 2 encoder's did on the same journal.
 #[test]
-fn output_is_byte_identical_to_the_encoder_before_the_library() {
-    const GOLDEN: &str = "8bb1d0ef487667d896a7dfb4957dee440581788eeea41dabef9ae245b365705a";
-    // Wplace's first five colours, first seen in their own order, so the old encoder (which
-    // numbered colours as it met them) gave them the indices the fixed palette now does.
+fn output_is_byte_identical_to_the_first_format_3_encoder() {
+    const GOLDEN: [&str; 2] = [
+        "bdf7cb90faf222a149742f52c9216582e1662698f24c937086ee50cca2c3e8f8",
+        "962b2569edbe16c8e96445fc75fd963c93348997425972d3bbb1e95d66ed1c5a",
+    ];
+    // Wplace's first five colours, with transparent.
     const GRAYS: [[u8; 4]; 6] = [
         [0, 0, 0, 0],
         [0, 0, 0, 255],
@@ -359,6 +377,7 @@ fn output_is_byte_identical_to_the_encoder_before_the_library() {
         [210, 210, 210, 255],
         [255, 255, 255, 255],
     ];
+    // Each tile's first row starts with every colour in order, then noise.
     let noise = |seed: u32| {
         move |x: u32, y: u32| {
             if y == 0 && x < 6 {
@@ -377,65 +396,39 @@ fn output_is_byte_identical_to_the_encoder_before_the_library() {
         vec![(a, Some(a1.clone())), (b, Some(painted(store.path(), noise(2)))), (a, Some(a2))],
         vec![(c, Some(painted(store.path(), noise(4)))), (b, None), (a, Some(a1))],
     ];
-    let mut hasher = blake3::Hasher::new();
     let mut at = 0;
-    for events in runs {
+    for (run, events) in runs.into_iter().enumerate() {
         for (tile, hash) in events {
             at += 61_000;
             append(store.path(), &revision(tile, at, None, hash.as_deref()));
         }
         encode(store.path(), out.path());
-        let mut files = Vec::new();
-        let mut dirs = vec![out.path().to_path_buf()];
-        while let Some(dir) = dirs.pop() {
-            for entry in fs::read_dir(dir).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    dirs.push(path);
-                } else if !path.ends_with(".encode-lock") {
-                    files.push(path);
-                }
-            }
-        }
-        files.sort();
-        for path in files {
-            let mut bytes = fs::read(&path).unwrap();
-            if path.ends_with(MANIFEST) {
-                // The old encoder's palette held only the colours it had met.
-                let mut manifest: Manifest = serde_json::from_slice(&bytes).unwrap();
-                assert_eq!(manifest.palette[..GRAYS.len()], GRAYS);
-                manifest.palette.truncate(GRAYS.len());
-                bytes = serde_json::to_vec(&manifest).unwrap();
-            }
-            if path.ends_with(".encode-tile-times.json") {
-                // A hash map: its order changes from run to run.
-                let times: BTreeMap<u32, u64> = serde_json::from_slice(&bytes).unwrap();
-                bytes = serde_json::to_vec(&times).unwrap();
-            }
-            let name = path.strip_prefix(out.path()).unwrap().to_str().unwrap();
-            hasher.update(name.as_bytes());
-            hasher.update(&(bytes.len() as u64).to_le_bytes());
-            hasher.update(&bytes);
-        }
+        assert_eq!(output_hash(out.path()), GOLDEN[run], "run {run}");
     }
-    assert_eq!(hasher.finalize().to_hex().as_str(), GOLDEN);
 }
 
+/// Format 1 manifests have no `format` field; format 2 segments hold raw keyframes. Neither
+/// can take format 3 segments.
 #[test]
 fn a_timelapse_in_an_older_format_is_refused() {
-    let store = tempdir().unwrap();
-    let out = tempdir().unwrap();
-    append(store.path(), &revision(TileId::new(2, 3), 100, None, None));
-    let old = r#"{"palette":[[0,0,0,0]],"start_ms":100,"end_ms":100,
-        "tiles":{"x":[2,2],"y":[3,3]},"activity":{"bucket_ms":60000,"counts":[0]},
-        "unwatched":[],"journal_offset":0}"#;
-    fs::write(out.path().join(MANIFEST), old).unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_wpa-encode"))
-        .args([store.path(), out.path()])
-        .output()
-        .unwrap();
-    assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("format 1"));
+    for (format, field) in [(1, ""), (2, r#""format":2,"#)] {
+        let store = tempdir().unwrap();
+        let out = tempdir().unwrap();
+        append(store.path(), &revision(TileId::new(2, 3), 100, None, None));
+        let old = format!(
+            r#"{{{field}"palette":[[0,0,0,0]],"start_ms":100,"end_ms":100,
+            "tiles":{{"x":[2,2],"y":[3,3]}},"activity":{{"bucket_ms":60000,"counts":[0]}},
+            "unwatched":[],"journal_offset":0}}"#
+        );
+        fs::write(out.path().join(MANIFEST), old).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_wpa-encode"))
+            .args([store.path(), out.path()])
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(&format!("format {format} timelapse")), "{error}");
+    }
 }
 
 #[test]
@@ -461,7 +454,7 @@ fn appending_matches_a_full_encode_and_preserves_closed_segments() {
     let level_zero = PageId::of_tile(tile);
     assert_eq!(
         index(incremental.path(), level_zero).segments,
-        [[1_000, 61_000], [121_000, 181_000]]
+        [[1_000, 121_000], [181_000, 181_000]]
     );
     let closed = incremental.path().join(segment_path(level_zero, 0));
     // A hard link tracks whether the encoder replaces the closed segment, even with identical bytes.
@@ -482,7 +475,7 @@ fn appending_matches_a_full_encode_and_preserves_closed_segments() {
     );
     assert_eq!(
         index(incremental.path(), level_zero).segments,
-        [[1_000, 61_000], [121_000, 181_000], [241_000, 301_000]]
+        [[1_000, 121_000], [181_000, 301_000]]
     );
     #[cfg(unix)]
     {
@@ -639,14 +632,15 @@ fn output_hash(out: &Path) -> String {
 
 /// Changes that share a time replay as one global sort orders them: unit by unit in Morton
 /// order, and within a unit in journal order, whatever page they meet in. A late change in a
-/// second run lands after a page's later events. Each run's hash was captured from the
-/// encoder that replayed the whole journal in one global order, before it built pages
-/// bottom-up.
+/// second run lands after a page's later events. Each run's hash was captured from the first
+/// format 3 encoder, whose pages decoded change for change as the format 2 encoder's did, and
+/// that one's hashes were captured from the encoder that replayed the whole journal in one
+/// global order, before it built pages bottom-up.
 #[test]
 fn ties_and_late_changes_replay_as_one_global_order() {
     const GOLDEN: [&str; 2] = [
-        "f899ee6c700517ca7f5bbc6f4ea78457e4a54007935c5c63f9a2d23e1a8eaad5",
-        "48ab9dae471546fcdcb2342f2708c49d4bc76230cae6ce4cedd94ee20594584a",
+        "17e995cac47c9971ccda04b965202bfe9a973de3aabc398033d0f77c785416ed",
+        "f084762f67a5fe1437d185782df0d031414141e4a28b198c774aad3d9dbaa260",
     ];
     let store = tempdir().unwrap();
     let out = tempdir().unwrap();
