@@ -272,11 +272,11 @@ it('admits a batch into Local folders that follow its directories, reusing them 
       return pathOf(local?.origin === 'local' ? local.folderId : undefined)
     }),
   ).toEqual(['rooms/city/a', 'rooms/city/b', 'rooms'])
-  // The lone PNG has no saved position, so it waits for the painter to place it.
+  // The lone PNG has no saved position, so it's kept at the centre of the view and survives a reload.
   expect(first.templates.map(({ template }) => templateById(template.id)?.everPlaced)).toEqual([
     true,
     true,
-    false,
+    true,
   ])
 
   const again = await importArchive(archive, centre)

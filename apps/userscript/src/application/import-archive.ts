@@ -18,10 +18,14 @@ export type ArchiveDestination =
       readonly nodeId: string | null
     }
 
-/** How many templates an archive placed, and why the rest did not land. */
+/**
+ * How many templates an archive placed, how many of a server import's went to Local instead for
+ * want of a saved position, and why the rest did not land.
+ */
 export interface ArchiveAdmission {
   readonly placed: number
   readonly failures: readonly string[]
+  readonly keptLocal?: number
 }
 
 /**
@@ -91,8 +95,9 @@ const admitLocal = async (
     const admitted: string[] = []
     for (const template of group.templates) {
       try {
-        // A PNG without a saved position waits in its folder until the painter places it.
-        await addLocalTemplate(template, surface, template.source !== 'image')
+        // A PNG without a saved position is kept where it opened, at the centre of the view, so it
+        // survives a reload; the painter moves it from the tree.
+        await addLocalTemplate(template, surface, true)
         admitted.push(template.id)
       } catch (error) {
         failures.push(`${template.name}: ${errorText(error)}`)
@@ -132,15 +137,13 @@ const admitServer = async (
     return made.node.id
   })
 
+  // A server takes a template only at a position the painter chose, and a PNG without a saved one
+  // has none yet: it goes to Local instead, in its archive folders, for the painter to place.
+  const unplaced = templates.filter(({ template }) => template.source === 'image')
+  const kept = await admitLocal(unplaced, null, surface)
   let placed = 0
-  // A server takes a template only once it has a position, and a PNG without one has none yet.
-  const failures = templates
-    .filter(({ template }) => template.source === 'image')
-    .map(
-      ({ template }) => `${template.name}: no saved position, so import it on its own to place it`,
-    )
-  const located = templates.filter(({ template }) => template.source !== 'image')
-  for (const group of byFolder(located)) {
+  const failures = [...kept.failures]
+  for (const group of byFolder(templates.filter(({ template }) => template.source !== 'image'))) {
     let nodeId: string | null
     try {
       nodeId = await folderFor(group.folder)
@@ -163,7 +166,7 @@ const admitServer = async (
     placed += upload.uploaded
     failures.push(...upload.failures)
   }
-  return { placed, failures }
+  return { placed, failures, keptLocal: kept.placed }
 }
 
 /**
