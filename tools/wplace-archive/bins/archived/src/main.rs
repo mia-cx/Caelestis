@@ -6,10 +6,12 @@
 //! only the painted tiles, most recently changed first, so the first keyframe is as close to
 //! one moment as it can be. A restart redoes an unfinished pass 1 and finishes an unfinished
 //! capture. Then it runs the archive loop until Ctrl-C, or until `runtime.stop_after` (one
-//! full capture, resumed if one was cut short, or a duration), printing throughput
-//! every 10 seconds and saving learned state every 5 minutes and on exit. Except in a capture,
-//! a [`Governor`] sets the fetch rate to spend, and the status line shows it and the limit
-//! that binds it. With `[egress]`, requests go out over its paced IPv6 lanes. Without it they go out as
+//! full capture, resumed if one was cut short, or a duration), printing throughput and
+//! requests per captured change every 10 seconds and saving learned state every 5 minutes and
+//! on exit. After the capture, each tile is polled once the chance it has changed since its
+//! last poll reaches `politeness.change_chance`, so the request rate follows the canvas's
+//! activity and stays below what the lanes allow. With `[egress]`, requests go out over its
+//! paced IPv6 lanes. Without it they go out as
 //! one lane paced by `global_max_rate`: from a loopback `source.base_url`'s own address, or for
 //! any other server, from whichever address the system routes from. `source.region` limits the
 //! archive to a rectangle of tiles. With `[shard]`, it archives only the tiles its shard owns
@@ -35,13 +37,12 @@ use anyhow::{Context, bail};
 use url::{Host, Url};
 use wpa_activity::{Activity, ActivityPrior, BandPrior, BandTiles, HOUR_SECS, HourlyRates};
 use wpa_archive::{
-    EMPTY, ERRORS, FixedLanePool, Governed, Learned, PAINTED, Pacing, Stop, THROTTLED, UNCHANGED,
+    EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, UNCHANGED,
     append_watched_span, probe, run,
 };
 use wpa_config::{Config, Egress, Shard, Spread, StopAfter};
 use wpa_contracts::{LanePool, TileId};
 use wpa_fetch::HttpFetcher;
-use wpa_governor::Governor;
 use wpa_lanes::{AddressPool, RoundRobinLanePool};
 use wpa_metrics::{Metrics, Snapshot};
 use wpa_publish::{Bucket, Publisher, Report};
@@ -139,9 +140,14 @@ fn save_checkpoint(
     append_watched_span(path.parent().expect("learned state is inside the store"), from_ms, to_ms)
 }
 
+/// The `name` counter's total since start.
+fn count(snapshot: &Snapshot, name: &str) -> u64 {
+    snapshot.counters.get(name).copied().unwrap_or(0)
+}
+
 /// Outcome totals since start, e.g. `painted 4096, unchanged 0, empty 33792, errors 0`.
 fn totals(snapshot: &Snapshot) -> String {
-    let count = |name| snapshot.counters.get(name).copied().unwrap_or(0);
+    let count = |name| count(snapshot, name);
     format!(
         "painted {}, unchanged {}, empty {}, throttled {}, errors {}",
         count(PAINTED),
@@ -157,14 +163,8 @@ fn totals(snapshot: &Snapshot) -> String {
 /// brings a missing or stale timelapse (pages, mip levels, trends) up to the journal without
 /// waiting out `every`; with nothing new it encodes and uploads nothing. A failed encode or
 /// upload is finished by the next one. Each upload prints what the cycle since the last one
-/// did, and tells `governor` how many changes a second publishing can keep up with, so
-/// capture never outruns it.
-fn spawn_publisher(
-    publisher: Publisher,
-    encode_every: Duration,
-    every: Duration,
-    governor: Option<Arc<Governor>>,
-) -> std::io::Result<()> {
+/// did.
+fn spawn_publisher(publisher: Publisher, encode_every: Duration, every: Duration) -> std::io::Result<()> {
     std::thread::Builder::new().name("publish".to_owned()).spawn(move || {
         let (mut report, mut upload_at) = (Report::default(), Instant::now());
         loop {
@@ -176,9 +176,6 @@ fn spawn_publisher(
                 match publisher.upload(&mut report) {
                     Ok(()) => {
                         println!("{report}");
-                        if let Some(governor) = &governor {
-                            governor.set_pipeline_limit(report.sustainable_rate());
-                        }
                         report = Report::default();
                     }
                     Err(error) => eprintln!("upload failed: {error:#}"),
@@ -237,16 +234,6 @@ fn ipv6_lanes(egress: &Egress, global_max_rate: u64) -> anyhow::Result<RoundRobi
         global_max_rate as f64,
         LANE_BURST,
     ))
-}
-
-/// The configured request ceiling: `global_max_rate`, and with `[egress]` no more than every
-/// lane at its own limit.
-fn ceiling(config: &Config) -> f64 {
-    let global = config.politeness.global_max_rate as f64;
-    match &config.egress {
-        Some(egress) => global.min(egress.per_lane_rate as f64 * egress.addresses as f64),
-        None => global,
-    }
 }
 
 fn main() -> anyhow::Result<()> {
@@ -309,6 +296,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         // A floor above a day raises the ceiling with it, rather than inverting the bounds.
         max_interval: MAX_POLL_INTERVAL.max(config.politeness.min_poll_interval),
         refetch_404: config.baseline.refetch_404_every,
+        change_chance: config.politeness.change_chance,
         explore_fraction: EXPLORE_FRACTION,
         frontier_share: FRONTIER_SHARE,
         epoch_ms: now_ms(),
@@ -345,11 +333,8 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         }
     };
     let only_capture = config.runtime.stop_after == Some(StopAfter::Capture);
-    // The adaptive loop spends what the governor allows. A capture asks each tile once, so it
-    // spends nothing on asking known paint again, and needs none.
-    let governor = (!only_capture).then(|| Arc::new(Governor::new(ceiling(config), Instant::now())));
     if let Some((publisher, encode_every, every)) = publisher {
-        spawn_publisher(publisher, encode_every, every, governor.clone())?;
+        spawn_publisher(publisher, encode_every, every)?;
     }
     let snapshot = |scheduler: &AdaptiveScheduler<Prior>| Learned {
         scheduler: scheduler.export(Instant::now()),
@@ -395,18 +380,23 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     );
     let metrics = Metrics::new();
     let reporter = metrics.clone();
-    let reported_governor = governor.clone();
     tokio::spawn(async move {
         let mut every = tokio::time::interval(REPORT_EVERY);
         every.tick().await;
+        // Answered requests and changes at the last line.
+        let (mut answered_before, mut painted_before) = (0, 0);
         loop {
             every.tick().await;
             let now = reporter.snapshot();
-            let budget = reported_governor.as_ref().map_or(String::new(), |governor| {
-                format!(" of {:.1} ({})", governor.rate(), governor.binding())
-            });
+            let painted = count(&now, PAINTED);
+            let answered = painted + count(&now, UNCHANGED) + count(&now, EMPTY);
+            let per_change = match painted - painted_before {
+                0 => "–".to_owned(),
+                changes => format!("{:.1}", (answered - answered_before) as f64 / changes as f64),
+            };
+            (answered_before, painted_before) = (answered, painted);
             println!(
-                "{:.0}{budget} req/s, {:.1} MB/s painted, p50 {:.1} ms, p99 {:.1} ms | {}",
+                "{:.0} req/s, {per_change} req/change, {:.1} MB/s painted, p50 {:.1} ms, p99 {:.1} ms | {}",
                 now.rps,
                 now.bytes_per_s / 1e6,
                 now.p50_ms,
@@ -463,13 +453,11 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         }
     }
 
-    if let Some(governor) = governor.filter(|_| !stop.is_stopped()) {
-        let mut governed = Governed { scheduler, governor };
-        let ran = run(&lanes, &fetcher, &*store, &mut governed, &temporal, &metrics, pacing, now_unix(), &stop, |governed| {
-            checkpoints.in_background(snapshot(&governed.scheduler));
+    if !only_capture && !stop.is_stopped() {
+        let ran = run(&lanes, &fetcher, &*store, &mut scheduler, &temporal, &metrics, pacing, now_unix(), &stop, |scheduler| {
+            checkpoints.in_background(snapshot(scheduler));
         })
         .await;
-        scheduler = governed.scheduler;
         ran?;
         checkpoints.save(&snapshot(&scheduler)).await?;
     }

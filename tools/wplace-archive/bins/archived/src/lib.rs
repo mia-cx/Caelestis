@@ -29,9 +29,6 @@ use wpa_ratelimit::RateLimiter;
 use wpa_schedule::{ActivityModel, AdaptiveScheduler, SchedulerState};
 use wpa_temporal::TemporalModel;
 
-mod governed;
-pub use governed::Governed;
-
 /// [`Metrics`] counter for tiles that came back with new bytes.
 pub const PAINTED: &str = "painted";
 /// [`Metrics`] counter for tiles that revalidated to 304.
@@ -705,6 +702,7 @@ mod tests {
             min_interval: Duration::from_millis(10),
             max_interval: Duration::from_millis(50),
             refetch_404: Duration::from_millis(50),
+            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -744,6 +742,7 @@ mod tests {
             min_interval: Duration::from_secs(60),
             max_interval: Duration::from_secs(3600),
             refetch_404: Duration::from_secs(3600),
+            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -788,6 +787,7 @@ mod tests {
             min_interval: Duration::from_millis(10),
             max_interval: Duration::from_millis(30),
             refetch_404: Duration::from_millis(30),
+            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -845,6 +845,7 @@ mod tests {
             min_interval: Duration::from_millis(10),
             max_interval: Duration::from_millis(50),
             refetch_404: Duration::from_millis(50),
+            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -885,6 +886,7 @@ mod tests {
             min_interval: Duration::from_secs(5),
             max_interval: Duration::from_secs(86_400),
             refetch_404: Duration::from_secs(600),
+            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -929,6 +931,7 @@ mod tests {
             min_interval: Duration::from_secs(5),
             max_interval: Duration::from_secs(86_400),
             refetch_404: Duration::from_secs(600),
+            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -960,6 +963,7 @@ mod tests {
             min_interval: Duration::from_secs(5),
             max_interval: Duration::from_secs(86_400),
             refetch_404: Duration::from_secs(600),
+            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -996,7 +1000,70 @@ mod tests {
         assert_eq!(second.snapshot().counters, Default::default(), "nothing was due again");
     }
 
+    /// Every tile is painted once and revalidates to 304 from then on.
+    async fn unchanging(headers: HeaderMap) -> impl IntoResponse {
+        match headers.get(header::IF_NONE_MATCH).is_some_and(|v| v == TAG) {
+            true => StatusCode::NOT_MODIFIED.into_response(),
+            false => ([(header::ETAG, TAG)], png(1)).into_response(),
+        }
+    }
+
+    /// Unchanging tiles get only the polls their own cadence asks for, however much more the
+    /// lanes would allow: the archiver never fills spare capacity with extra polls.
+    #[tokio::test]
+    async fn the_archiver_polls_at_the_tiles_own_cadence_not_the_lane_rate() {
+        const RUN_FOR: Duration = Duration::from_secs(1);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new().route("/files/s0/tiles/{x}/{y}", get(unchanging));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let lanes = FixedLanePool::new(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)], RATE);
+        let fetcher = HttpFetcher::new(base, "/files/s0/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        let temporal = Arc::new(Mutex::new(TemporalModel::new()));
+        let config = SchedulerConfig {
+            min_interval: Duration::from_millis(10),
+            max_interval: Duration::from_secs(60),
+            refetch_404: Duration::from_secs(60),
+            change_chance: CHANGE_CHANCE,
+            explore_fraction: 0.0,
+            frontier_share: 0.25,
+            epoch_ms: EPOCH * 1000,
+        };
+        let seeds: Vec<TileId> = (0..4).map(|x| TileId::new(x, 0)).collect();
+
+        // What the cadence asks for: each tile painted once, then polled exactly when due.
+        let mut alone = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config.clone(), []);
+        let t0 = Instant::now();
+        let painted = Outcome::Painted { bytes: png(1), etag: ETag(TAG.into()), modified_ms: None };
+        let mut asked = 0;
+        for &tile in &seeds {
+            alone.record(tile, &painted, t0);
+            asked += 1;
+            while let Some(due) = alone.due_at(tile).filter(|&due| due - t0 < RUN_FOR) {
+                alone.record(tile, &Outcome::Unchanged, due);
+                asked += 1;
+            }
+        }
+
+        let mut scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, seeds);
+        let metrics = Metrics::new();
+        let stop = stop_after(RUN_FOR);
+        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &metrics, PACING, EPOCH, &stop, |_| {})
+            .await
+            .unwrap();
+        let sent: u64 = metrics.snapshot().counters.values().sum();
+
+        let ceiling = RATE * RUN_FOR.as_secs_f64();
+        assert!(sent as f64 <= asked as f64 * 1.1, "{sent} requests, the cadence asks {asked}");
+        assert!(sent as f64 >= asked as f64 * 0.5, "{sent} requests, the cadence asks {asked}");
+        assert!((sent as f64) < ceiling / 5.0, "{sent} requests of the {ceiling} the lanes allow");
+    }
+
     const EPOCH: u64 = 1_700_000_000;
+    /// The archiver's default chance of a change at which a tile is polled again.
+    const CHANGE_CHANCE: f64 = 0.2;
     const RATE: f64 = 1_000.0;
     const PACING: Pacing = Pacing {
         concurrency: 4,

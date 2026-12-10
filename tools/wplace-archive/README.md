@@ -52,6 +52,18 @@ keyframe is as close to one moment as it can be; the timelapse starts there. A r
 during pass 1 runs it again; one during pass 2 finishes it. Then the adaptive loop takes
 over, with the empty tiles on the frontier at their re-probe cadence.
 
+The adaptive loop polls a tile once the chance that it has changed since its last poll reaches
+`politeness.change_chance` (0.2 by default), from the tile's own change rate or the activity
+forecast. It sends only those polls, however much more the lanes allow. Every 10 seconds the
+status line shows how many answered requests each captured change cost over that interval:
+
+```text
+212 req/s, 4.3 req/change, 1.8 MB/s painted, p50 41.2 ms, p99 180.5 ms | painted 51200, unchanged 160311, empty 2201, throttled 0, errors 3
+```
+
+A lower `change_chance` costs fewer requests per change and lets each change wait longer
+before it is captured.
+
 The archiver runs until Ctrl-C unless `runtime.stop_after` says otherwise: `"capture"` asks
 every tile once (on a fresh store, both passes) and stops when all have answered; a duration
 such as `"24h"` stops after that long. Either way it saves what it learned before exiting. A

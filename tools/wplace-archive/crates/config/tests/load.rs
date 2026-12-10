@@ -143,6 +143,7 @@ fn loads_all_sections() {
     assert_eq!(egress.per_lane_rate, 24);
     assert_eq!(config.politeness.global_max_rate, 60000);
     assert_eq!(config.politeness.min_poll_interval, Duration::from_secs(5));
+    assert_eq!(config.politeness.change_chance, 0.2, "0.2 when absent");
     assert_eq!(config.politeness.user_agent, "tile-archiver/0.1");
     assert_eq!(
         config.baseline.refetch_404_every,
@@ -283,6 +284,8 @@ fn rejects_invalid_settings_with_field_names() {
         ("2001:db8::/56", "2001:db8::/129", "prefix"),
         ("\"5s\"", "\"soon\"", "min_poll_interval"),
         ("\"5s\"", "\"0s\"", "politeness.min_poll_interval"),
+        ("\"5s\"", "\"5s\"\nchange_chance = 0.0", "politeness.change_chance"),
+        ("\"5s\"", "\"5s\"\nchange_chance = 1.0", "politeness.change_chance"),
         ("\"6h\"", "\"1s\"", "baseline.refetch_404_every"),
     ] {
         let error = load_toml(&TOML.replace(valid, invalid)).unwrap_err();

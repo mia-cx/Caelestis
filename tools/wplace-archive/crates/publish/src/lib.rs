@@ -609,8 +609,8 @@ mod tests {
         assert!(!records.contains_key("pages/0/0/0/0.seg") && records.contains_key("pages/0/0/0/1.seg"));
     }
 
-    /// The capacity governor caps capture at this rate, so it must be the share of the
-    /// interval a publish may take, over the cost of one change.
+    /// The rate the report line prints is the share of the interval a publish may take, over
+    /// the cost of one change.
     #[test]
     fn the_sustainable_rate_keeps_a_publish_within_its_share_of_the_interval() {
         let report = Report {
