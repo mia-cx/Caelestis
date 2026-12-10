@@ -72,6 +72,12 @@ const reads = [
   `/telemetry/progress/${id}`,
   `/telemetry/templates/${id}/versions/${id}/tiles/0/0/mismatches`,
 ]
+/** Reads that post their query because it outgrows a URL. */
+const postedReads = ['/telemetry/progress']
+const readOperations = [
+  ...reads.map((path) => ['GET', path] as const),
+  ...postedReads.map((path) => ['POST', path] as const),
+]
 const adminOperations = [
   ['PATCH', '/admin/server'],
   ['GET', '/admin/tokens'],
@@ -131,9 +137,9 @@ describe('backend API trust boundary', () => {
     const runner = await eventRunner(backend)
     for (const prefix of ['', '/v1']) {
       const operations = [
-        ...reads.flatMap((path) =>
+        ...readOperations.flatMap(([method, path]) =>
           [read.token, report.token, runner, adminToken].map((token) => ({
-            method: 'GET',
+            method,
             path,
             token,
           })),
@@ -155,9 +161,9 @@ describe('backend API trust boundary', () => {
   it('requires authentication on every protected read at both API prefixes', async () => {
     const backend = await createTestBackend()
     for (const prefix of ['', '/v1']) {
-      for (const path of reads) {
-        const response = await request(backend, prefix + path)
-        expect(response.status, prefix + path).toBe(401)
+      for (const [method, path] of readOperations) {
+        const response = await request(backend, prefix + path, method)
+        expect(response.status, `${method} ${prefix}${path}`).toBe(401)
         expect(await response.json()).toEqual({ error: 'unauthorized' })
       }
     }
@@ -550,6 +556,19 @@ describe('backend API trust boundary', () => {
       const response = await request(backend, path, 'GET', adminToken)
       expect(response.status, path).toBe(400)
       expect(await response.json(), path).toMatchObject({ error: expect.any(String) })
+    }
+    const scope = { from: 1, to: 2, templates: [{ id }] }
+    const invalidScopes = [
+      { ...scope, from: 2, to: 1 },
+      { ...scope, from: -1 },
+      { ...scope, templates: [] },
+      { ...scope, templates: [{ id: 'not-a-uuid' }] },
+      { ...scope, templates: [{ id }, { id }] },
+      { ...scope, templates: [{ id, progressWindow: { start: 3, end: 2 } }] },
+    ]
+    for (const body of invalidScopes) {
+      const response = await request(backend, '/telemetry/progress', 'POST', adminToken, body)
+      expect(response.status, JSON.stringify(body)).toBe(400)
     }
   })
 

@@ -1,5 +1,6 @@
 import type { Millis } from '@caelestis/shared'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { readByIds } from '../../adapters/relational-database.js'
 import { RelationalStore } from '../../adapters/relational-store.js'
 import { tileBlobGcState, tileBlobObjects } from '../../db/schema.js'
 import type {
@@ -50,6 +51,20 @@ export class RelationalTileBlobStore extends RelationalStore implements TileBlob
       .orderBy(asc(tileBlobObjects.blobKey))
       .limit(1)
     return rows[0] === undefined ? null : toTileBlobObject(rows[0])
+  }
+
+  async readTileBlobs(hashes: readonly string[]): Promise<ReadonlyMap<string, TileBlobObject>> {
+    const rows = await readByIds(this.database, hashes, (chunk) =>
+      this.database
+        .select()
+        .from(tileBlobObjects)
+        .where(and(inArray(tileBlobObjects.sha256, chunk), eq(tileBlobObjects.state, 'active')))
+        .orderBy(asc(tileBlobObjects.blobKey)),
+    )
+    const objects = new Map<string, TileBlobObject>()
+    for (const row of rows)
+      if (!objects.has(row.sha256)) objects.set(row.sha256, toTileBlobObject(row))
+    return objects
   }
 
   async reserveTileBlob(

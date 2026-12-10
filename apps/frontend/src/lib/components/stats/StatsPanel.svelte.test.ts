@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
 
-import type { Progress, ProgressSample } from '@caelestis/shared'
-import { DAY_SECONDS, millis, seconds, type Template, type TemplateStatus } from '@caelestis/shared'
+import type { Progress, ProgressSample, TemplateHistoryReads } from '@caelestis/shared'
+import {
+  DAY_SECONDS,
+  millis,
+  readScopeHistory,
+  seconds,
+  type Template,
+  type TemplateStatus,
+} from '@caelestis/shared'
 import type { PainterHistorySource } from '@caelestis/ui/progress-history'
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -9,14 +16,21 @@ import type { AppState } from '#lib/state/app.svelte.js'
 import { appState, manifest, template } from '../../../tests/fixtures'
 
 const client = vi.hoisted(() => ({
-  getArchiveHistory: vi.fn(),
   getContributions: vi.fn(),
   getHistory: vi.fn(),
-  getTemplateProgressHistory: vi.fn(),
+  getScopeProgressHistory: vi.fn(),
   getLeaderboard: vi.fn(),
   getPainterHistory: vi.fn(),
   getPainterTotals: vi.fn(),
 }))
+/** Each template's history; the mocked scope read sums them as the server does. */
+const templateHistory = {
+  archive: vi.fn<TemplateHistoryReads['archive']>(),
+  samples:
+    vi.fn<
+      (id: string, from: number, to: number, notBefore?: number) => Promise<ProgressSample[]>
+    >(),
+}
 vi.mock('#lib/api/client.js', () => client)
 const fixture = vi.hoisted(() => ({
   app: null as unknown as AppState,
@@ -53,10 +67,24 @@ beforeEach(() => {
   vi.setSystemTime((start + 7_200) * 1_000)
   localStorage.clear()
   fixture.chart = null
-  client.getArchiveHistory
+  templateHistory.archive.mockReset().mockResolvedValue({ basis: null, samples: [] })
+  templateHistory.samples.mockReset().mockResolvedValue([])
+  client.getScopeProgressHistory
     .mockReset()
-    .mockResolvedValue({ source: 'eralyon', basis: null, samples: [], frames: [] })
-  client.getTemplateProgressHistory.mockReset().mockResolvedValue({ samples: [] })
+    .mockImplementation((templates: readonly Template[], range: { from: number; to: number }) =>
+      readScopeHistory(
+        templates,
+        {
+          archive: templateHistory.archive,
+          progress:
+            ({ id }, notBefore) =>
+            (from, to) =>
+              templateHistory.samples(id, from, to, notBefore),
+        },
+        range,
+        { concurrency: 4 },
+      ),
+    )
   client.getHistory.mockReset().mockResolvedValue({
     buckets: [
       {
@@ -97,12 +125,7 @@ const render = (
 it('reads no history again when a live status changes the progress', async () => {
   const props = render([live('a'), live('b')])
   await vi.advanceTimersByTimeAsync(0)
-  const reads = [
-    client.getHistory,
-    client.getArchiveHistory,
-    client.getTemplateProgressHistory,
-    client.getPainterTotals,
-  ]
+  const reads = [client.getHistory, client.getScopeProgressHistory, client.getPainterTotals]
   const before = reads.map((read) => read.mock.calls.length)
   // Every history was read once already, so an unchanged count means none was read again.
   for (const count of before) expect(count).toBeGreaterThan(0)
@@ -113,6 +136,24 @@ it('reads no history again when a live status changes the progress', async () =>
 
   expect(reads.map((read) => read.mock.calls.length)).toEqual(before)
   expect(subscribeDashboard).toHaveBeenCalledTimes(1)
+})
+
+it('sends a valid range when a progress window opens after the history cutoff', async () => {
+  // Mid-step, so the read's end rounds down to the step's start.
+  vi.setSystemTime((start + 7_300) * 1_000)
+  render([{ ...live('a'), progressWindow: { start: seconds(start + 7_360), end: null } }])
+  await vi.advanceTimersByTimeAsync(0)
+
+  const [, range] = client.getScopeProgressHistory.mock.calls.at(-1) ?? []
+  expect(range).toEqual({ from: start + 7_200, to: start + 7_201 })
+  expect(templateHistory.archive).toHaveBeenCalled()
+})
+
+it('reads no progress history for an empty scope', async () => {
+  render([])
+  await vi.advanceTimersByTimeAsync(0)
+
+  expect(client.getScopeProgressHistory).not.toHaveBeenCalled()
 })
 
 it('asks only for the newest buckets on each chart tick', async () => {
@@ -135,19 +176,17 @@ it('caps imported and native observations while displaying the capture range', a
   const to = seconds(start + 5_000)
   const artwork = { ...live('a'), progressWindow: { start: from, end: to } }
   const sample = (at: number) => ({ at: seconds(at), correct: 1, mismatched: 0, total: 4 })
-  client.getArchiveHistory.mockResolvedValue({
-    source: 'eralyon',
+  templateHistory.archive.mockResolvedValue({
     basis: { versionId: artwork.version, total: 4 },
     samples: [start, from, to].map((at) => ({ ...sample(at), snapshotId: at })),
-    frames: [],
   })
-  client.getTemplateProgressHistory.mockResolvedValue({ samples: [sample(start + 2_000)] })
+  templateHistory.samples.mockResolvedValue([sample(start + 2_000)])
   const captureRange = { from: start + 1_500, to: start + 3_000 }
   render([artwork], captureRange)
   await vi.advanceTimersByTimeAsync(0)
   flushSync()
 
-  expect(client.getTemplateProgressHistory).toHaveBeenCalledWith('a', from, to, from)
+  expect(templateHistory.samples).toHaveBeenCalledWith('a', from, to, from)
   expect(fixture.chart).toMatchObject(captureRange)
   expect(fixture.chart?.samples.map(({ at, correct }) => [at, correct])).toEqual([
     [from, 1],
@@ -227,9 +266,9 @@ it('chooses default painters from placements inside each template window', async
 })
 
 it('draws recorded progress over its own range when the captures could not load', async () => {
-  client.getTemplateProgressHistory.mockResolvedValue({
-    samples: [{ at: seconds(start + 2_000), correct: 1, mismatched: 0, total: 4 }],
-  })
+  templateHistory.samples.mockResolvedValue([
+    { at: seconds(start + 2_000), correct: 1, mismatched: 0, total: 4 },
+  ])
   render([live('a')], null, true)
   await vi.advanceTimersByTimeAsync(0)
   flushSync()
@@ -242,38 +281,24 @@ it('draws recorded progress over its own range when the captures could not load'
   expect(fixture.chart?.samples.map(({ at }) => at)).toEqual([start + 2_000])
 })
 
-it('loads folder archive and tiered progress histories concurrently across templates', async () => {
-  vi.setSystemTime((start + 10 * 86_400) * 1_000)
-  const pending = new Promise<never>(() => undefined)
-  client.getArchiveHistory.mockImplementation(() => pending)
-  client.getTemplateProgressHistory.mockImplementation(() => pending)
-
-  render([live('a'), live('b')])
+it('reads a large folder’s progress in one request, again only when the history step ends', async () => {
+  const folder = Array.from({ length: 181 }, (_, index) => live(`t${index}`))
+  render(folder)
   await vi.advanceTimersByTimeAsync(0)
+  expect(client.getScopeProgressHistory).toHaveBeenCalledOnce()
+  expect(client.getScopeProgressHistory.mock.calls[0]?.[0]).toHaveLength(181)
 
-  // Nothing has answered, yet both templates' reads have started.
-  const ids = (read: typeof client.getArchiveHistory) => new Set(read.mock.calls.map(([id]) => id))
-  expect(ids(client.getArchiveHistory)).toEqual(new Set(['a', 'b']))
-  expect(ids(client.getTemplateProgressHistory)).toEqual(new Set(['a', 'b']))
+  // The panel's clock ticks every 15 s; only a new five-minute step reads again.
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(client.getScopeProgressHistory).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(5 * 60_000)
+  expect(client.getScopeProgressHistory).toHaveBeenCalledTimes(2)
 })
 
-it('starts no more folder archive reads once one template fails', async () => {
-  const empty = { source: 'eralyon', basis: null, samples: [], frames: [] }
-  const held: (() => void)[] = []
-  client.getArchiveHistory.mockImplementation((id: string) =>
-    id === 'a'
-      ? Promise.reject(new Error('archive unavailable'))
-      : new Promise((resolve) => held.push(() => resolve(empty))),
-  )
-
-  const templates = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
-  render(templates.map(live))
+it('says when the progress history could not load', async () => {
+  client.getScopeProgressHistory.mockRejectedValue(new Error('server unavailable'))
+  render([live('a')])
   await vi.advanceTimersByTimeAsync(0)
-  const started = client.getArchiveHistory.mock.calls.map(([id]) => id)
-  // More templates than read at once, so some were still queued when 'a' failed.
-  expect(started.length).toBeLessThan(templates.length)
-  for (const release of held) release()
-  await vi.advanceTimersByTimeAsync(0)
-
-  expect(client.getArchiveHistory.mock.calls.map(([id]) => id)).toEqual(started)
+  flushSync()
+  expect(document.body.textContent).toContain('Progress history could not load.')
 })

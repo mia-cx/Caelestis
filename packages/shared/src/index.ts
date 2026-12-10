@@ -43,6 +43,7 @@ export {
 export * from './presence.js'
 export * from './presence-events.js'
 export * from './progress.js'
+export * from './progress-history/index.js'
 export {
   OPAQUE_ALPHA_THRESHOLD,
   type QuantiseReport,

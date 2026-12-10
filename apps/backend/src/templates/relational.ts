@@ -6,7 +6,7 @@ import {
 } from '@caelestis/shared'
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { violates } from '../adapters/constraint-violation.js'
-import { changedRows } from '../adapters/relational-database.js'
+import { changedRows, readByIds } from '../adapters/relational-database.js'
 import { RelationalStore } from '../adapters/relational-store.js'
 import { parseColourTotals } from '../db/colour-status.js'
 import {
@@ -147,12 +147,36 @@ export class RelationalTemplateStore extends RelationalStore implements Template
     ] as const
   }
 
-  async listTemplateVersions(templateId: string) {
-    return this.database
-      .select({ versionId: templateVersions.id, createdAt: templateVersions.createdAtMs })
-      .from(templateVersions)
-      .where(eq(templateVersions.templateId, templateId))
-      .orderBy(asc(templateVersions.createdAtMs), asc(templateVersions.id))
+  async listTemplateVersions(templateIds: readonly string[]) {
+    return readByIds(this.database, templateIds, (chunk) =>
+      this.database
+        .select({
+          templateId: templateVersions.templateId,
+          versionId: templateVersions.id,
+          createdAt: templateVersions.createdAtMs,
+        })
+        .from(templateVersions)
+        .where(inArray(templateVersions.templateId, chunk))
+        .orderBy(asc(templateVersions.createdAtMs), asc(templateVersions.id)),
+    )
+  }
+
+  async readTemplateHeads(templateIds: readonly string[]) {
+    const rows = await readByIds(this.database, templateIds, (chunk) =>
+      this.database
+        .select({
+          id: templates.id,
+          currentVersionId: templates.currentVersionId,
+          publishedAt: templates.publishedAt,
+        })
+        .from(templates)
+        .where(inArray(templates.id, chunk)),
+    )
+    return rows.map(({ id, currentVersionId, publishedAt }) => ({
+      id,
+      currentVersionId,
+      published: publishedAt !== null,
+    }))
   }
 
   async isPublishedArtwork(namespace: 'chunks' | 'sources', hash: string) {
@@ -172,52 +196,76 @@ export class RelationalTemplateStore extends RelationalStore implements Template
   }
 
   async readTemplateVersion(versionId: string): Promise<TemplateVersionRecord | null> {
-    const rows = await this.database
-      .select({
-        templateId: templates.id,
-        surfaceKind: templates.surfaceKind,
-        allianceId: templates.allianceId,
-        versionId: templateVersions.id,
-        createdWithToken: templateVersions.createdWithToken,
-        createdByUserId: templateVersions.createdByUserId,
-        createdAt: templateVersions.createdAtMs,
-        minX: templateVersions.minX,
-        minY: templateVersions.minY,
-        maxX: templateVersions.maxX,
-        maxY: templateVersions.maxY,
-        totalPixels: templateVersions.totalPixels,
-        colourTotalsJson: templateVersions.colourTotalsJson,
-        recipeJson: templateVersions.recipeJson,
-      })
-      .from(templateVersions)
-      .innerJoin(templates, eq(templates.id, templateVersions.templateId))
-      .where(eq(templateVersions.id, versionId))
-      .limit(1)
-    const row = rows[0]
-    if (row === undefined) return null
-    const surface = surfaceOf(row, `template ${row.templateId}`)
-    const colourTotals = parseColourTotals(row.colourTotalsJson)
-    const recipe = parseStoredRecipe(row.versionId, row.recipeJson)
+    return (await this.readTemplateVersions([versionId])).get(versionId) ?? null
+  }
 
-    const chunks = await this.database
-      .select({ tileX: versionTiles.tileX, tileY: versionTiles.tileY, hash: versionTiles.hash })
-      .from(versionTiles)
-      .where(eq(versionTiles.versionId, versionId))
-      .orderBy(asc(versionTiles.tileY), asc(versionTiles.tileX))
-
-    return {
-      templateId: row.templateId,
-      surface,
-      versionId: row.versionId,
-      createdByUserId: row.createdByUserId,
-      createdWithToken: row.createdWithToken,
-      createdAt: row.createdAt,
-      bbox: { minX: row.minX, minY: row.minY, maxX: row.maxX, maxY: row.maxY },
-      totalPixels: row.totalPixels,
-      ...(colourTotals === undefined ? {} : { colourTotals }),
-      chunks,
-      ...(recipe === undefined ? {} : { recipe }),
+  async readTemplateVersions(
+    versionIds: readonly string[],
+  ): Promise<ReadonlyMap<string, TemplateVersionRecord>> {
+    const rows = await readByIds(this.database, versionIds, (chunk) =>
+      this.database
+        .select({
+          templateId: templateVersions.templateId,
+          surfaceKind: templates.surfaceKind,
+          allianceId: templates.allianceId,
+          versionId: templateVersions.id,
+          createdWithToken: templateVersions.createdWithToken,
+          createdByUserId: templateVersions.createdByUserId,
+          createdAt: templateVersions.createdAtMs,
+          minX: templateVersions.minX,
+          minY: templateVersions.minY,
+          maxX: templateVersions.maxX,
+          maxY: templateVersions.maxY,
+          totalPixels: templateVersions.totalPixels,
+          colourTotalsJson: templateVersions.colourTotalsJson,
+          recipeJson: templateVersions.recipeJson,
+        })
+        .from(templateVersions)
+        .innerJoin(templates, eq(templates.id, templateVersions.templateId))
+        .where(inArray(templateVersions.id, chunk)),
+    )
+    if (rows.length === 0) return new Map()
+    const chunks = new Map<string, TemplateVersionRecord['chunks'][number][]>()
+    const tiles = await readByIds(
+      this.database,
+      rows.map((row) => row.versionId),
+      (chunk) =>
+        this.database
+          .select({
+            versionId: versionTiles.versionId,
+            tileX: versionTiles.tileX,
+            tileY: versionTiles.tileY,
+            hash: versionTiles.hash,
+          })
+          .from(versionTiles)
+          .where(inArray(versionTiles.versionId, chunk))
+          .orderBy(asc(versionTiles.tileY), asc(versionTiles.tileX)),
+    )
+    for (const { versionId, ...tile } of tiles) {
+      const held = chunks.get(versionId)
+      if (held === undefined) chunks.set(versionId, [tile])
+      else held.push(tile)
     }
+    return new Map(
+      rows.map((row) => {
+        const colourTotals = parseColourTotals(row.colourTotalsJson)
+        const recipe = parseStoredRecipe(row.versionId, row.recipeJson)
+        const record: TemplateVersionRecord = {
+          templateId: row.templateId,
+          surface: surfaceOf(row, `template ${row.templateId}`),
+          versionId: row.versionId,
+          createdByUserId: row.createdByUserId,
+          createdWithToken: row.createdWithToken,
+          createdAt: row.createdAt,
+          bbox: { minX: row.minX, minY: row.minY, maxX: row.maxX, maxY: row.maxY },
+          totalPixels: row.totalPixels,
+          ...(colourTotals === undefined ? {} : { colourTotals }),
+          chunks: chunks.get(row.versionId) ?? [],
+          ...(recipe === undefined ? {} : { recipe }),
+        }
+        return [row.versionId, record]
+      }),
+    )
   }
 
   async readTemplate(templateId: string): Promise<TemplateRecord | null> {

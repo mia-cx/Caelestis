@@ -1,5 +1,16 @@
 <script lang="ts">
-  import { DAY_SECONDS, formatCount, formatPixels, HOUR_SECONDS, inProgressWindow, type Progress } from '@caelestis/shared'
+  import {
+    DAY_SECONDS,
+    formatCount,
+    formatPixels,
+    HOUR_SECONDS,
+    historyKey,
+    inProgressWindow,
+    mergeObservedProgress,
+    type Progress,
+    progressHistoryCutoff,
+    type ScopeHistory,
+  } from '@caelestis/shared'
   import { untrack } from 'svelte'
   import MenuStyles from '../foundations/MenuStyles.svelte'
   import { selectFace } from '../foundations/select-face.js'
@@ -7,16 +18,13 @@
     axisScale,
     completionPace,
     type HistorySource,
-    historyKey,
     interpolateValue,
-    mergeObservedProgress,
     PACE_WINDOWS,
     type PaceWindowKey,
     paceAt,
     paceLines,
     progressSegments,
-    readScopeHistory,
-    type ScopeHistory,
+    readHistorySources,
   } from './history/index.js'
 
   /**
@@ -24,7 +32,7 @@
    * rolling pace line, and when the scope finishes at that pace.
    */
   let { sources, progress, paceWindow, onPaceWindow }: {
-    /** The templates the scope sums, each with the server that keeps its history. */
+    /** The templates the scope sums, all read from the one server that keeps their history. */
     sources: readonly HistorySource[]
     /** Current counts, added as the newest observation once every pixel is scanned. */
     progress: Progress
@@ -46,33 +54,34 @@
   let hoverT = $state<number | null>(null)
 
   // The tree passes a new `sources` array on every refresh, so reads follow its key, not its identity.
-  const key = $derived(historyKey(sources))
+  const key = $derived(historyKey(sources.map(({ template }) => template)))
 
-  // Saved history changes slowly, so it reloads when the scope changes and every few minutes.
+  // Saved history changes slowly, so it reloads when the scope changes and every few minutes. One
+  // request reads the whole scope, up to the last step boundary so repeated reads share a cache.
   $effect(() => {
     void key
     const scope = untrack(() => sources)
-    const stop = new AbortController()
+    let stopped = false
     history = null
     failed = null
     const load = (): void => {
-      const to = Math.floor(Date.now() / 1_000)
-      readScopeHistory(scope, to + 1, stop.signal).then(
+      const now = Math.floor(Date.now() / 1_000)
+      readHistorySources(scope, { from: 0, to: progressHistoryCutoff(now) }).then(
         (read) => {
-          if (stop.signal.aborted) return
+          if (stopped) return
           history = read
-          loadedAt = to
+          loadedAt = now
           failed = null
         },
         (error: unknown) => {
-          if (!stop.signal.aborted && history === null) failed = String(error)
+          if (!stopped && history === null) failed = String(error)
         },
       )
     }
     load()
     const timer = setInterval(load, REFRESH_MS)
     return () => {
-      stop.abort()
+      stopped = true
       clearInterval(timer)
     }
   })

@@ -1,11 +1,6 @@
-import {
-  type ArchiveHistory,
-  type ArchiveProgressSample,
-  type BackfillBasis,
-  DAY_SECONDS,
-  inProgressWindow,
-  type ProgressWindow,
-} from '@caelestis/shared'
+import type { ArchiveHistory, ArchiveProgressSample, BackfillBasis } from '../backfill.js'
+import { inProgressWindow, type ProgressWindow } from '../manifest.js'
+import { DAY_SECONDS } from '../time.js'
 import { observedProgressIntervals } from './progress-history.js'
 
 /** What combining reads from one template's imported history. */

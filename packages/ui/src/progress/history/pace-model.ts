@@ -1,14 +1,12 @@
-import type {
-  HistoryBucket,
-  PainterHistoryResponse,
-  PainterTotal,
-  WplaceUserId,
-} from '@caelestis/shared'
 import {
   archiveCountsFor,
+  type HistoryBucket,
   type ObservedProgressSample,
   observedProgressIntervals,
-} from './progress-history.js'
+  type PainterHistoryResponse,
+  type PainterTotal,
+  type WplaceUserId,
+} from '@caelestis/shared'
 import {
   clipSeries,
   interpolateValue,
