@@ -88,6 +88,8 @@ spec:
             - { name: egress, mountPath: /run/egress, readOnly: true }
       securityContext:
         fsGroup: 10001
+        # The volume holds millions of files: set their group once, not on every start.
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile: { type: RuntimeDefault }
       volumes:
         - name: config
