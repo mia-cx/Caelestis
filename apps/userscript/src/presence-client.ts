@@ -191,8 +191,7 @@ const eligible = (server: ServerConnection): boolean =>
   server.info?.presence === 1 &&
   typeof WebSocket !== 'undefined'
 
-const canPublish = (): boolean =>
-  getState().sharePresence && featureOn('other-painters') && !hiddenTab
+const canPublish = (): boolean => getState().sharePresence && !hiddenTab
 
 const sameDraft = (left: PresenceDraft | null, right: PresenceDraft | null): boolean =>
   left === right ||
@@ -327,15 +326,23 @@ const lobbyConnection = (): Connection | null | undefined => {
 }
 
 /**
- * What this tab is willing to publish to `connection` right now: the local state, or nothing.
- * While it is in a capture lobby, only that lobby's server hears where it looks and what it
- * drafts, so another server's teams never see a capture before it lands.
+ * What this tab is willing to publish to `connection` right now. While it is in a capture lobby,
+ * only that lobby's server hears where it looks and what it drafts, so another server's teams
+ * never see a capture before it lands.
+ *
+ * Each part goes only while a feature that is on needs it. The viewport is what the server finds
+ * nearby peers by: other painters, their quick claims, and a lobby's drafts all arrive through
+ * it. The draft is what other painters see, and what a capture lobby groups a free capture from;
+ * for the lobby alone, only its own server hears either.
  */
 const effective = (connection: Connection): typeof local => {
   const lobby = lobbyConnection()
   const shares = canPublish() && (lobby === null || lobby === connection)
+  const painters = featureOn('other-painters')
+  const capturing = featureOn('capture-lobby') && lobby === connection
   return {
-    ...(shares ? local : { viewport: null, draft: null }),
+    viewport: shares && (painters || capturing || featureOn('claims')) ? local.viewport : null,
+    draft: shares && (painters || capturing) ? local.draft : null,
     // A hidden tab is still painting; its quick claims end with the paint session or the tab.
     // An event server takes none.
     quickClaims:

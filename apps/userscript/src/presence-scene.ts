@@ -233,10 +233,10 @@ export const presenceScene = (): readonly SceneItem[] => {
     view: presenceView(),
     // Copied out: the scene depends on these four, not on the rest of the state.
     flags: {
-      // Switched off in Features, other painters are as good as hidden.
-      showPresence: state.showPresence && featureOn('other-painters'),
-      showPresenceViewports: state.showPresenceViewports,
-      showPresenceClaims: state.showPresenceClaims,
+      showPresence: state.showPresence,
+      // Each Features switch hides its own part, as its display preference would.
+      showPresenceViewports: state.showPresenceViewports && featureOn('other-painters'),
+      showPresenceClaims: state.showPresenceClaims && featureOn('claims'),
       showPresenceClaimsOnlyWhilePainting: state.showPresenceClaimsOnlyWhilePainting,
     },
     paintOpen: isPaintOpen(),
