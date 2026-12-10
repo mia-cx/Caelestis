@@ -1,7 +1,7 @@
 import type { ArchiveHistory, ArchiveProgressSample, BackfillBasis } from '../backfill.js'
 import { inProgressWindow, type ProgressWindow } from '../manifest.js'
 import { DAY_SECONDS } from '../time.js'
-import { observedProgressIntervals } from './progress-history.js'
+import { observedProgressIntervals, revisionKey } from './progress-history.js'
 
 /** What combining reads from one template's imported history. */
 export interface ArchiveProgress {
@@ -61,7 +61,7 @@ export const combineArchiveSamples = (
           (sum, index) => sum + (sampleOf(index)?.total ?? histories[index]?.basis?.total ?? 0),
           0,
         ),
-        revision: JSON.stringify(
+        revision: revisionKey(
           histories.map((history, index) =>
             inProgressWindow(at, windows[index])
               ? (sampleOf(index)?.revision ?? history.basis?.versionId)

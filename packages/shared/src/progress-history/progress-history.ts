@@ -12,6 +12,27 @@ const isDailyArchiveInterval = (interval: {
 /** Archive captures are daily, so only pace windows of a day or more may count their intervals. */
 export const archiveCountsFor = (windowSeconds: number): boolean => windowSeconds >= DAY_SECONDS
 
+/**
+ * A scope's revision: which artwork version each of its templates counts, null where a template
+ * is outside its window. Only equality matters, so the list is hashed to a short key rather than
+ * sent whole with every sample of a large scope. Distinct lists collide with 53-bit odds; a
+ * collision would only let one pace interval span an artwork replacement.
+ */
+export const revisionKey = (versions: readonly (string | null | undefined)[]): string => {
+  const text = JSON.stringify(versions)
+  // cyrb53: two 32-bit multiply-xor lanes, mixed and joined into 53 bits.
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index)
+    h1 = Math.imul(h1 ^ code, 2654435761)
+    h2 = Math.imul(h2 ^ code, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+}
+
 export interface ObservedProgressSample extends ProgressSample {
   readonly archive: boolean
 }
@@ -79,7 +100,7 @@ export const combineProgressSamples = (
   let mismatchedSum = 0
   let totalSum = 0
   let revisionCount = 0
-  let revisionKey: string | null = null
+  let scopeRevision: string | null = null
   const count = (sample: ProgressSample | undefined, sign: 1 | -1) => {
     if (sample === undefined) return
     totalSum += sign * sample.total
@@ -93,7 +114,7 @@ export const combineProgressSamples = (
   const setRevision = (scope: number, revision: string | null) => {
     if (revisions[scope] === revision) return
     revisions[scope] = revision
-    revisionKey = null
+    scopeRevision = null
   }
   return [...changes]
     .sort(([a], [b]) => a - b)
@@ -121,14 +142,14 @@ export const combineProgressSamples = (
         latest[scope] = sample
       }
       const complete = activeCount > 0 && knownCount === activeCount
-      if (revisionCount > 0 && revisionKey === null) revisionKey = JSON.stringify(revisions)
+      if (revisionCount > 0 && scopeRevision === null) scopeRevision = revisionKey(revisions)
       return {
         at,
         correct: complete ? correctSum : null,
         mismatched: complete ? mismatchedSum : null,
         total: totalSum,
         ...(allBoundary ? { boundary: true as const } : {}),
-        ...(revisionCount > 0 && revisionKey !== null ? { revision: revisionKey } : {}),
+        ...(revisionCount > 0 && scopeRevision !== null ? { revision: scopeRevision } : {}),
       }
     })
 }

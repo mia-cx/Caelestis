@@ -21,13 +21,13 @@ export interface HistoryTemplate extends ScopeTemplate {
 }
 
 /** How one server answers the two history reads for a template. */
-export interface TemplateHistoryReads {
-  readonly archive: (template: ScopeTemplate) => Promise<ArchiveProgress>
-  readonly progress: (template: ScopeTemplate, notBefore: number | undefined) => ReadProgress
+export interface TemplateHistoryReads<Template extends ScopeTemplate = ScopeTemplate> {
+  readonly archive: (template: Template) => Promise<ArchiveProgress>
+  readonly progress: (template: Template, notBefore: number | undefined) => ReadProgress
 }
 
 /**
- * A scope's history before current counts are added, as `GET /telemetry/progress` serves it.
+ * A scope's history before current counts are added, as `POST /telemetry/progress` serves it.
  * `archive` and `observed` draw the progress line; `fullArchive` credits imported contributions.
  */
 export interface ScopeHistory {
@@ -116,9 +116,9 @@ export const scopeProgressReads = <Template extends ScopeTemplate>(
     }))
   })
 
-const readTemplate = async (
-  template: ScopeTemplate,
-  reads: TemplateHistoryReads,
+const readTemplate = async <Template extends ScopeTemplate>(
+  template: Template,
+  reads: TemplateHistoryReads<Template>,
   range: ScopeHistoryRange,
 ) => {
   const { notBefore, from, until } = progressSpan(template, range)
@@ -135,9 +135,9 @@ const readTemplate = async (
  * begins. At most `concurrency` templates read at once. An abort, or the first template that fails,
  * starts no further templates.
  */
-export const readScopeHistory = async (
-  templates: readonly ScopeTemplate[],
-  reads: TemplateHistoryReads,
+export const readScopeHistory = async <Template extends ScopeTemplate>(
+  templates: readonly Template[],
+  reads: TemplateHistoryReads<Template>,
   range: ScopeHistoryRange,
   { concurrency, signal }: { readonly concurrency: number; readonly signal?: AbortSignal },
 ): Promise<ScopeHistory> => {
