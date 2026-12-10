@@ -6,10 +6,12 @@ import {
   WORLD_PIXELS,
   worldPixel,
 } from '@caelestis/shared'
+import { PANEL_ID } from './chrome-ids.js'
 import { notifyListeners } from './listeners.js'
 import { getMap, type MapLike, onMapAttached } from './map-handle.js'
 import { isMapPress, swallowNextClick } from './map-pointer.js'
 import { requestMapFrame } from './map-view.js'
+import { EDGE } from './ui/metrics.js'
 import { MAP_CANVAS } from './wplace-dom.js'
 
 /**
@@ -99,6 +101,42 @@ const LABEL_ID = 'caelestis-measure-label'
 /** CSS pixels between the line's end and the chip, so a finger or cursor there leaves it clear. */
 const LABEL_GAP = 16
 
+/** The room the chip may use, in client pixels: the window, less the open panel. */
+export interface LabelBounds {
+  readonly left: number
+  readonly right: number
+}
+
+/**
+ * The chip's top left for a line ending at `end`, both in client pixels: centred above the end, or
+ * below it when there is no room above, and slid sideways to stay within `bounds`.
+ */
+export const labelPlacement = (
+  end: Point,
+  chip: { readonly width: number; readonly height: number },
+  { left, right }: LabelBounds,
+): Point => {
+  const above = end.y - LABEL_GAP - chip.height
+  return {
+    x: Math.max(left, Math.min(end.x - chip.width / 2, right - chip.width)),
+    y: above >= EDGE ? above : end.y + LABEL_GAP,
+  }
+}
+
+/** The window less the panel, which covers the map on whichever side it opens. */
+const labelBounds = (): LabelBounds => {
+  const left = EDGE
+  const right = window.innerWidth - EDGE
+  const panel = document.getElementById(PANEL_ID)
+  // A closing panel has already given its room back.
+  if (panel === null || panel.dataset.state === 'closing') return { left, right }
+  const box = panel.getBoundingClientRect()
+  if (box.width === 0) return { left, right }
+  return box.left + box.width / 2 < window.innerWidth / 2
+    ? { left: Math.max(left, box.right + EDGE), right }
+    : { left, right: Math.min(right, box.left - EDGE) }
+}
+
 let label: HTMLElement | null = null
 
 const ensureLabel = (): HTMLElement => {
@@ -131,12 +169,18 @@ const placeLabel = (): void => {
     label?.remove()
     return
   }
+  const box = map.getCanvas().getBoundingClientRect()
+  const bounds = labelBounds()
   const chip = ensureLabel()
   const text = measureText(measureLine(line))
   if (chip.textContent !== text) chip.textContent = text
-  const box = map.getCanvas().getBoundingClientRect()
   const [, end] = lineOnMap(map, line)
-  chip.style.transform = `translate(${box.left + end.x}px, ${box.top + end.y - LABEL_GAP}px) translate(-50%, -100%)`
+  const { x, y } = labelPlacement(
+    { x: box.left + end.x, y: box.top + end.y },
+    { width: chip.offsetWidth, height: chip.offsetHeight },
+    bounds,
+  )
+  chip.style.transform = `translate(${x}px, ${y}px)`
 }
 
 const changed = (): void => {

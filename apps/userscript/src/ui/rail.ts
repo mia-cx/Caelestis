@@ -4,6 +4,7 @@ import { onAlarmBadgeChange, unacknowledgedAlarmCount } from '../alarms.js'
 import { type ActiveAllianceSurface, activeAllianceSurface } from '../alliance-surface.js'
 import { ALLIANCE_PANEL_ID, ALLIANCE_RAIL_ID, PANEL_ID } from '../chrome-ids.js'
 import {
+  claimEditorHoldsWork,
   isCaptureModeActive,
   isClaimModeActive,
   onClaimEditorChange,
@@ -26,6 +27,7 @@ import { isPaintOpen, onPaintSelectionChange } from '../wplace-paint.js'
 import { toggleSurfaceAppearance } from './appearance.js'
 import { positionChargeForecast } from './charge-forecast.js'
 import { EDGE, GAP, RAIL_BUTTON } from './metrics.js'
+import { showToast } from './notification-host.js'
 import { refreshOverlayMenu } from './overlay-menu.js'
 import { allianceRailInlineEnd, allianceRailTop, type PanelScope } from './panel-scope.js'
 import { mountRailButton, type RailControl, setRailModel, wearWplaceButton } from './rail-button.js'
@@ -186,9 +188,26 @@ const paintedArtModel = (): RailControlModel => {
   return { icon: 'paintedArt', label: `${on ? 'Hide' : 'Show'} painted art`, pressed: on }
 }
 
+/**
+ * Why Measure cannot turn on, or null. It shares the map's drag with the claim editor, so turning it
+ * on closes the editor, which it must never do while that would lose work.
+ */
+const measureRefusal = (): string | null => {
+  if (isMeasuring() || !claimEditorHoldsWork()) return null
+  return isCaptureModeActive()
+    ? 'Finish or leave capture mode to measure.'
+    : 'Save or leave claim mode to measure.'
+}
+
 const measureModel = (): RailControlModel => {
   const on = isMeasuring()
-  return { icon: 'measure', label: on ? 'Stop measuring (Esc)' : 'Measure a distance', pressed: on }
+  const refusal = measureRefusal()
+  return {
+    icon: 'measure',
+    label: on ? 'Stop measuring (Esc)' : 'Measure a distance',
+    pressed: on,
+    ...(refusal === null ? {} : { title: `Measure a distance. ${refusal}`, disabled: true }),
+  }
 }
 
 const claimModel = (): RailControlModel => {
@@ -327,6 +346,11 @@ const TOGGLES = {
     id: MEASURE_ID,
     model: measureModel,
     activate: () => {
+      const refusal = measureRefusal()
+      if (refusal !== null) {
+        showToast(refusal, 'error')
+        return
+      }
       // Both draw on the map with the same drag, so only one is on at a time.
       if (isClaimModeActive()) stopClaimMode()
       toggleMeasuring()
@@ -516,6 +540,7 @@ export const installRail = (owner: RailPanel): void => {
   onClaimEditorChange(syncClaimTool)
   onClaimEditorChange(() => {
     if (isClaimModeActive()) stopMeasuring()
+    syncMeasure()
   })
   onPresenceChange(syncClaimTool)
   onStateChange(syncMismatchMode)
