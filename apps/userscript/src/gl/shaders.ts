@@ -1,3 +1,4 @@
+import { TRANSPARENT_INDEX } from '@caelestis/shared'
 import { FULL_MINIFY_FOOTPRINT, MEDIUM_MINIFY_FOOTPRINT } from './minify-quality.js'
 
 /**
@@ -165,6 +166,42 @@ void main() {
   float alpha = coverage * u_opacity * u_fade * entry.a;
   // Premultiplied, to match the blend mode MapLibre leaves set.
   fragColor = vec4(colour * alpha, alpha);
+}
+`
+
+/**
+ * Wplace's painted art, only where a template has a pixel: what shows of the art while the art
+ * outside templates is hidden.
+ *
+ * The colour is Wplace's own tile texture, sampled through its own filtering at the same place its
+ * raster layer would, so these pixels look exactly as Wplace draws them. The mask is the template's
+ * index texture: every cell it does not leave transparent.
+ */
+export const ART_FRAGMENT_SOURCE = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp usampler2D;
+
+in vec2 v_uv;
+
+uniform usampler2D u_indices;
+uniform vec2 u_size;
+/** The texture Wplace drew this tile from. */
+uniform sampler2D u_art;
+/** The tile's left edge, top edge, width and height, in window coordinates (y up). */
+uniform vec4 u_tile;
+uniform float u_fade;
+
+out vec4 fragColor;
+
+void main() {
+  // Sampled before any discard, so its minification still has derivatives to choose a filter by.
+  vec4 art = texture(u_art, vec2(gl_FragCoord.x - u_tile.x, u_tile.y - gl_FragCoord.y) / u_tile.zw);
+  ivec2 cell = ivec2(floor(v_uv * u_size));
+  if (cell.x < 0 || cell.y < 0 || cell.x >= int(u_size.x) || cell.y >= int(u_size.y)) discard;
+  if ((texelFetch(u_indices, cell, 0).r & 63u) == ${TRANSPARENT_INDEX}u) discard;
+  // Premultiplied, as Wplace's raster layer writes it.
+  fragColor = art * u_fade;
 }
 `
 

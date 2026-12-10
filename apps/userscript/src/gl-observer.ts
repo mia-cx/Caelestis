@@ -1,7 +1,6 @@
 import { TILE_SIZE, type TileCoord } from '@caelestis/shared'
 import { count, log, logRender, warn } from './debug.js'
 import { createDraftCaptureStamps, markCanvasDirty, refreshDraftCanvas } from './draft-pixels.js'
-import { featureOn } from './feature-switches.js'
 import { getMap, type MapLike, onMapAttached } from './map-handle.js'
 import {
   type InstalledValueHook,
@@ -10,7 +9,7 @@ import {
   sideEffectFreeUnsignedLong,
 } from './page-hooks.js'
 import { isPageInstance } from './page-world.js'
-import { getState } from './settings.js'
+import { hidesArtOutsideTemplates } from './settings.js'
 import { tileOfBitmap } from './tile-attribution.js'
 import {
   discardFrameDraws,
@@ -672,13 +671,13 @@ export const installMapContextObserver = (
       }
 
       /**
-       * With painted art hidden, a textured draw of Wplace's tiles never reaches the GPU. Its
-       * observation still runs, so tiles keep their place for everything Caelestis draws. Only
+       * With art outside templates hidden, a textured draw of Wplace's tiles never reaches the GPU;
+       * the art layer redraws its pixels inside templates from the same texture. The observation
+       * still runs, so tiles keep their place and texture for everything Caelestis draws. Only
        * raster-program draws skip: the layer's stencil clipping masks still draw for later layers.
        */
       const hidesDraw = (context: WebGL2RenderingContext): boolean => {
-        if (context !== gl || getState().showPaintedArt || !featureOn('hide-painted-art'))
-          return false
+        if (context !== gl || !hidesArtOutsideTemplates()) return false
         if (activeProgram === null || !primarySamplerUnits.has(activeProgram)) return false
         try {
           return wplaceRasterRole(drawingLayerId()) === 'tile'
@@ -732,7 +731,7 @@ export const installMapContextObserver = (
           count('draw:texture-not-a-known-tile')
           return
         }
-        recordTileDraw(drawnProjection, tile, this)
+        recordTileDraw(drawnProjection, tile, this, drawnTexture)
       }
 
       const nativeDrawArrays = gl.drawArrays

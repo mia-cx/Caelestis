@@ -187,7 +187,7 @@ const tileBordersModel = (): RailControlModel => {
 
 const paintedArtModel = (): RailControlModel => {
   const on = getState().showPaintedArt
-  return { icon: 'paintedArt', label: `${on ? 'Hide' : 'Show'} painted art`, pressed: on }
+  return { icon: 'paintedArt', label: `${on ? 'Hide' : 'Show'} art outside templates`, pressed: on }
 }
 
 /**
@@ -362,7 +362,7 @@ const TOGGLES = {
 
 /**
  * One of the toggles that start on the panel's rail: colour mode, mismatch, target and overflow
- * markers, other painters, claims, tile borders, painted art and the measure tool. Always the same
+ * markers, other painters, claims, tile borders, art outside templates and the measure tool. Always the same
  * element, wherever the layout puts it, so it keeps its state.
  */
 export const panelToggleId = (name: keyof typeof TOGGLES): string => TOGGLES[name].id

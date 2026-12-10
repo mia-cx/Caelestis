@@ -14,18 +14,24 @@ import {
   recordProfileWorkload,
   registerProfileMemorySource,
 } from '../profile.js'
-import { getSurfaceAppearance, setState } from '../settings.js'
+import { getSurfaceAppearance, hidesArtOutsideTemplates, setState } from '../settings.js'
 import { MARKER_KINDS, markerField, normaliseAppearance } from '../templates/appearance.js'
 import { displayTemplatesForSurface, type PlacedTemplate } from '../templates/catalog.js'
 import { uncovered } from '../templates/occlusion.js'
 import { type HorizontalSpan, horizontalSpans } from '../templates/placement.js'
 import { noteTemplatesInView } from '../templates/residency.js'
-import { currentQuads, isDrawingTiles, underlayQuads } from '../tile-frame.js'
+import { currentQuads, drawnTexture, isDrawingTiles, underlayQuads } from '../tile-frame.js'
 import { LAYER_IDS } from './layer-stack.js'
 import { markerStamps } from './marker-stamps.js'
 import { minifyTapCap, SETTLED_TAP_CAP } from './minify-quality.js'
 import { worldRenderScene } from './render-scene.js'
-import { writeQuad } from './renderer-core.js'
+import {
+  createQuadVertexArray,
+  linkTemplateProgram,
+  QUAD_FLOATS,
+  writeQuad,
+} from './renderer-core.js'
+import { ART_FRAGMENT_SOURCE } from './shaders.js'
 import {
   TEMPLATE_UPLOAD_PIXELS_PER_FRAME,
   type TemplateGpuEntry,
@@ -140,7 +146,7 @@ const forEachTileQuad = (
   bufferHeight: number,
   margin: number,
   vertices: Float32Array,
-  draw: (source: TemplateGpuTile) => void,
+  draw: (source: TemplateGpuTile, tile: TileQuad) => void,
 ): void => {
   const templateTop = template.originY + nudgeY
   for (const source of entry.indices) {
@@ -194,7 +200,7 @@ const forEachTileQuad = (
           bufferHeight,
           vertices,
         )
-        draw(source)
+        draw(source, tile)
       }
     }
   }
@@ -495,5 +501,127 @@ export const outlineLayer = {
     const store = gpu
     if (pass === null || store === null) return
     guardedRender(gl, 'Outline', () => drawOutline(gl, pass, store))
+  },
+}
+
+/** The art layer's program, its one quad, and its uniforms. */
+interface ArtPass {
+  readonly program: WebGLProgram
+  readonly buffer: WebGLBuffer
+  readonly vao: WebGLVertexArrayObject
+  readonly vertices: Float32Array
+  readonly uniforms: Readonly<
+    Record<'indices' | 'art' | 'size' | 'tile' | 'fade', WebGLUniformLocation | null>
+  >
+}
+
+const createArtPass = (gl: WebGL2RenderingContext): ArtPass | null => {
+  const program = linkTemplateProgram(gl, ART_FRAGMENT_SOURCE)
+  if (program === null) return null
+  const quad = createQuadVertexArray(gl, program)
+  if (quad === null) {
+    gl.deleteProgram(program)
+    return null
+  }
+  const at = (name: string) => gl.getUniformLocation(program, name)
+  return {
+    program,
+    ...quad,
+    vertices: new Float32Array(QUAD_FLOATS),
+    uniforms: {
+      indices: at('u_indices'),
+      art: at('u_art'),
+      size: at('u_size'),
+      tile: at('u_tile'),
+      fade: at('u_fade'),
+    },
+  }
+}
+
+let artOwner: WebGL2RenderingContext | null = null
+let art: ArtPass | null = null
+
+const drawArt = (gl: WebGL2RenderingContext, pass: ArtPass, store: TemplateGpuStore) => {
+  if (!hidesArtOutsideTemplates() || !isDrawingTiles()) return
+  const tiles = currentQuads()
+  if (tiles.length === 0) return
+  // The overlay's own list and frame, so it reuses this scene and its uploads are what this reads.
+  const scene = worldRenderScene.advanceTemplates(
+    uncovered(displayTemplatesForSurface(WORLD_TEMPLATE_SURFACE)),
+    WORLD_TEMPLATE_SURFACE,
+    performance.now(),
+    tiles,
+  )
+  const width = gl.drawingBufferWidth
+  const height = gl.drawingBufferHeight
+  const placement = tilePlacement(tiles, width, height)
+  const { uniforms, vertices } = pass
+  gl.useProgram(pass.program)
+  gl.bindVertexArray(pass.vao)
+  gl.bindBuffer(gl.ARRAY_BUFFER, pass.buffer)
+  gl.enable(gl.BLEND)
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+  gl.disable(gl.DEPTH_TEST)
+  gl.uniform1i(uniforms.indices, 0)
+  gl.uniform1i(uniforms.art, 1)
+  let drawIntersections = 0
+  for (const { template, fade } of scene.templates) {
+    // A hidden template covers nothing; one fading out takes its art with it.
+    if (fade <= 0 || !placement.shows(template, 0)) continue
+    const entry = store.entry(template.id)
+    if (entry === null) continue
+    gl.uniform1f(uniforms.fade, fade)
+    const spans = horizontalSpans(template)
+    forEachTileQuad(template, spans, entry, tiles, width, height, 0, vertices, (source, tile) => {
+      const texture = drawnTexture(tile)
+      if (texture === undefined) return
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, source.texture)
+      gl.activeTexture(gl.TEXTURE1)
+      gl.bindTexture(gl.TEXTURE_2D, texture)
+      gl.uniform2f(uniforms.size, source.textureWidth, source.textureHeight)
+      gl.uniform4f(uniforms.tile, tile.x, height - tile.y, tile.width, tile.height)
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices)
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+      drawIntersections++
+    })
+  }
+  gl.bindVertexArray(null)
+  if (isProfileEnabled()) recordProfileWorkload('Art draw intersections', drawIntersections)
+}
+
+/**
+ * Wplace's painted art inside visible templates, while the art outside them is hidden.
+ *
+ * The GL hook then skips Wplace's own tile draws, and this layer, straight above where they would
+ * have drawn, draws them again through each template's pixels. It samples the very textures Wplace
+ * drew from, so it uploads nothing, and the pixels it shows are Wplace's own.
+ */
+export const artLayer = {
+  id: LAYER_IDS.art,
+  type: 'custom' as const,
+  renderingMode: '2d' as const,
+
+  onAdd(_map: unknown, gl: WebGL2RenderingContext): void {
+    artOwner = gl
+    art = createArtPass(gl)
+  },
+
+  onRemove(_map: unknown, gl: WebGL2RenderingContext): void {
+    if (artOwner !== gl) return
+    if (art !== null) {
+      gl.deleteBuffer(art.buffer)
+      gl.deleteVertexArray(art.vao)
+      gl.deleteProgram(art.program)
+    }
+    artOwner = null
+    art = null
+  },
+
+  render(gl: WebGL2RenderingContext): void {
+    const pass = art
+    const store = gpu
+    if (pass === null || store === null) return
+    guardedRender(gl, 'Art', () => drawArt(gl, pass, store))
   },
 }

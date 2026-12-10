@@ -45,6 +45,7 @@ describe('the layer stack', () => {
       'background',
       LAYER_IDS.outline,
       'pixel-art-layer',
+      LAYER_IDS.art,
       ...TERRITORY,
       LAYER_IDS.overlay,
       LAYER_IDS.markers,
@@ -52,6 +53,20 @@ describe('the layer stack', () => {
       LAYER_IDS.presence,
       LAYER_IDS.measure,
       'pixel-hover',
+    ])
+  })
+
+  it("draws the art inside templates where Wplace's art is: over the outline, under a tint Wplace puts right over its art", () => {
+    const order = ['background', 'pixel-art-layer', 'pixel-hover']
+    const map = mapWith(order)
+    settle(map, order)
+    order.splice(order.indexOf('pixel-art-layer') + 1, 0, 'territory-canvas')
+    expect(settle(map, order).slice(0, 5)).toEqual([
+      'background',
+      LAYER_IDS.outline,
+      'pixel-art-layer',
+      LAYER_IDS.art,
+      'territory-canvas',
     ])
   })
 
@@ -68,6 +83,7 @@ describe('the layer stack', () => {
       'background',
       LAYER_IDS.outline,
       'pixel-art-layer',
+      LAYER_IDS.art,
       ...TERRITORY,
       'territory-wave-1',
       LAYER_IDS.overlay,

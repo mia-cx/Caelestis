@@ -309,13 +309,25 @@ export const recordDraw = (): void => {
   frameDraws++
 }
 
-/** Record one draw of a Wplace tile under MapLibre's projection matrix for it. */
+/** Weak, so a quad keeps no texture alive once its frame is gone. */
+const textureOfQuad = new WeakMap<TileQuad, WebGLTexture>()
+
+/**
+ * The texture Wplace drew this quad's tile from, in the map's context: the same pixels it shows. A
+ * quad Caelestis projected itself (`underlayQuads`) has none.
+ */
+export const drawnTexture = (quad: TileQuad): WebGLTexture | undefined => textureOfQuad.get(quad)
+
+/** Record one draw of a Wplace tile, from `texture`, under MapLibre's projection matrix for it. */
 export const recordTileDraw = (
   matrix: ArrayLike<number>,
   tile: TileCoord,
   canvas: HTMLCanvasElement,
+  texture: WebGLTexture,
 ): void => {
   frameTileDraws++
   const quad = quadFromMatrix(matrix, tile, canvas)
-  if (quad !== null) pending.push(quad)
+  if (quad === null) return
+  pending.push(quad)
+  textureOfQuad.set(quad, texture)
 }
