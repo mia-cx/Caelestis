@@ -4,7 +4,11 @@ import { createLocalFolder } from '../local-folders.js'
 import { createNode, listServerNodes } from '../server-api.js'
 import { getState, MAX_LOCAL_FOLDERS, type ServerConnection } from '../settings.js'
 import type { ArchivedTemplate } from '../templates/import.js'
-import { addLocalTemplate, setTemplatesFolder } from '../templates/template-edits.js'
+import {
+  addLocalTemplate,
+  setLocalVisible,
+  setTemplatesFolder,
+} from '../templates/template-edits.js'
 import type { ImportedTemplate } from '../templates/template-record.js'
 import { importTemplatesToServer } from './import-to-server.js'
 import { serverNodesFailure } from './tree-server.js'
@@ -95,9 +99,10 @@ const admitLocal = async (
     const admitted: string[] = []
     for (const template of group.templates) {
       try {
-        // A PNG without a saved position is kept where it opened, at the centre of the view, so it
-        // survives a reload; the painter moves it from the tree.
+        // A PNG without a saved position is kept, hidden, where it opened at the centre of the view,
+        // so it survives a reload without stacking on the others. The painter shows and moves it.
         await addLocalTemplate(template, surface, true)
+        if (template.source === 'image') await setLocalVisible(template.id, false)
         admitted.push(template.id)
       } catch (error) {
         failures.push(`${template.name}: ${errorText(error)}`)

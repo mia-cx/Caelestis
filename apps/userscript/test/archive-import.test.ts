@@ -272,11 +272,17 @@ it('admits a batch into Local folders that follow its directories, reusing them 
       return pathOf(local?.origin === 'local' ? local.folderId : undefined)
     }),
   ).toEqual(['rooms/city/a', 'rooms/city/b', 'rooms'])
-  // The lone PNG has no saved position, so it's kept at the centre of the view and survives a reload.
-  expect(first.templates.map(({ template }) => templateById(template.id)?.everPlaced)).toEqual([
-    true,
-    true,
-    true,
+  // The lone PNG has no saved position, so it's kept, hidden, at the centre of the view: it survives
+  // a reload without stacking on the others.
+  expect(
+    first.templates.map(({ template }) => {
+      const kept = templateById(template.id)
+      return [kept?.everPlaced, kept?.visible]
+    }),
+  ).toEqual([
+    [true, true],
+    [true, true],
+    [true, false],
   ])
 
   const again = await importArchive(archive, centre)
