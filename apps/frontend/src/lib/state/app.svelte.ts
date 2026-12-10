@@ -32,6 +32,11 @@ import {
   usesServerReadProxy,
 } from '#lib/api/client.js'
 
+// A browser closes a socket only with 1000 or a code from 3000 to 4999; any other throws and leaves
+// the socket open. These are the protocol's codes moved into the application range: 4000 + code.
+const CLOSE_PROTOCOL_ERROR = 4002
+const CLOSE_INTERNAL_ERROR = 4011
+
 // Live events carry what the backend validated against the same schema; a mismatch closes the socket.
 const decodeManifest = Schema.decodeUnknownSync(Wire.Manifest)
 const decodeStatus = Schema.decodeUnknownSync(Wire.StatusResponse)
@@ -241,7 +246,7 @@ export class AppState {
       if (this.liveSocket !== socket || this.manifest === null) return
       this.liveAttempts = 0
       if (socket.protocol !== LIVE_PROTOCOL_V2) {
-        socket.close(1002, 'live protocol not negotiated')
+        socket.close(CLOSE_PROTOCOL_ERROR, 'live protocol not negotiated')
         return
       }
       this.live = true
@@ -273,7 +278,7 @@ export class AppState {
         const event = this.liveSnapshots.push(JSON.parse(message.data))
         if (event !== null) this.applyLiveEvent(event)
       } catch {
-        socket.close(1002, 'invalid live event')
+        socket.close(CLOSE_PROTOCOL_ERROR, 'invalid live event')
       }
     })
     socket.addEventListener('error', () => socket.close())
@@ -304,7 +309,7 @@ export class AppState {
 
   private applyLiveStatusDelta(delta: StatusDelta): void {
     if (this.statusRevision !== delta.baseRevision) {
-      this.liveSocket?.close(1011, 'status revision gap')
+      this.liveSocket?.close(CLOSE_INTERNAL_ERROR, 'status revision gap')
       return
     }
     const next = new Map(this.statuses)
@@ -335,7 +340,7 @@ export class AppState {
       return
     }
     if (event.type === 'status-reconcile') {
-      this.liveSocket?.close(1011, 'status snapshot required')
+      this.liveSocket?.close(CLOSE_INTERNAL_ERROR, 'status snapshot required')
       return
     }
     if (event.type === 'alarms-snapshot') {

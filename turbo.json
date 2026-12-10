@@ -8,6 +8,7 @@
         "CAELESTIS_TARGET",
         "CAELESTIS_BUILD_ID",
         "CAELESTIS_BASE_PATH",
+        "CAELESTIS_SITE_URL",
         "VITE_CAELESTIS_SERVER"
       ],
       "outputs": [

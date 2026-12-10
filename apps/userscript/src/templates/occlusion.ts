@@ -8,6 +8,7 @@ import {
   type PlacedTemplate,
   stackedTemplates,
   type TemplateArtwork,
+  templateDraft,
   wrapsX,
 } from './catalog.js'
 import { claimedHiddenFor } from './colour-filter.js'
@@ -243,29 +244,78 @@ const complete = (template: PlacedTemplate, held: Uncovered): void => {
   )
 }
 
+/** A saved template and the visible templates above it that overlap it, bottom to top. */
+interface StackPlace {
+  readonly saved: PlacedTemplate
+  readonly above: readonly PlacedTemplate[]
+}
+
+/**
+ * Each template's place in one saved stack under one state, worked out the first time it is asked
+ * for. Renderers ask for every template every frame, and walking the stack each time checked every
+ * template above it for visibility: quadratic in the library, on every frame.
+ *
+ * Keyed on everything visibility reads: the stack changes with the order, folders, servers, server
+ * nodes and templates, the state with every visibility switch, and the editor's draft shows a
+ * template with its id whatever its folders say.
+ */
+let places:
+  | {
+      readonly stack: readonly PlacedTemplate[]
+      readonly state: unknown
+      readonly draftId: string | undefined
+      readonly index: ReadonlyMap<string, number>
+      readonly visible: (boolean | undefined)[]
+      readonly byId: Map<string, StackPlace | null>
+    }
+  | undefined
+
+const stackPlaces = () => {
+  const stack = stackedTemplates()
+  const state = getState()
+  const draftId = templateDraft()?.id
+  if (places?.stack === stack && places.state === state && places.draftId === draftId) return places
+  const index = new Map<string, number>()
+  stack.forEach(({ id }, at) => {
+    if (!index.has(id)) index.set(id, at)
+  })
+  places = { stack, state, draftId, index, visible: [], byId: new Map() }
+  return places
+}
+
 /** Where a template sits in the saved stack, and the visible templates above it that overlap it. */
 const placeInStack = (
   template: PlacedTemplate,
 ): { readonly saved: PlacedTemplate; readonly covers: readonly Cover[] } | null => {
-  const stack = stackedTemplates()
-  const index = stack.findIndex(({ id }) => id === template.id)
-  // The editor's draft is in no stack, and nothing covers it.
-  const saved = stack[index]
-  if (saved === undefined) return null
-  const covers: Cover[] = []
-  for (const above of stack.slice(index + 1)) {
-    if (
-      sameTemplateSurface(above.surface, saved.surface) &&
-      isTemplateVisible(above) &&
-      overlaps(saved, above)
-    )
-      covers.push({
-        template: above,
-        unclaimed: claimedHiddenFor(appearanceOf(above)),
-        pixels: above.artwork.pixels,
-      })
+  const held = stackPlaces()
+  let place = held.byId.get(template.id)
+  if (place === undefined) {
+    const index = held.index.get(template.id)
+    // The editor's draft is in no stack, and nothing covers it.
+    const saved = index === undefined ? undefined : held.stack[index]
+    if (index === undefined || saved === undefined) place = null
+    else {
+      const above: PlacedTemplate[] = []
+      for (let at = index + 1; at < held.stack.length; at++) {
+        const candidate = held.stack[at] as PlacedTemplate
+        if (!sameTemplateSurface(candidate.surface, saved.surface)) continue
+        held.visible[at] ??= isTemplateVisible(candidate)
+        if (held.visible[at] && overlaps(saved, candidate)) above.push(candidate)
+      }
+      place = { saved, above }
+    }
+    held.byId.set(template.id, place)
   }
-  return { saved, covers }
+  if (place === null) return null
+  return {
+    saved: place.saved,
+    // Pixels come and go with eviction, so each call reads them afresh.
+    covers: place.above.map((above) => ({
+      template: above,
+      unclaimed: claimedHiddenFor(appearanceOf(above)),
+      pixels: above.artwork.pixels,
+    })),
+  }
 }
 
 /**

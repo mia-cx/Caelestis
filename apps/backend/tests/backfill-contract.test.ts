@@ -307,6 +307,25 @@ describe('template backfill contract', () => {
     expect(await importer.history(nextVersionId)).toMatchObject(earlier)
   })
 
+  it('names the area of every import a version reads, so a moved artwork keeps its old tiles', async () => {
+    const { importer, sql } = await createImporter({
+      snapshots: async () => [snapshot],
+      tile: async () => new Uint8Array(1_000_000).fill(1),
+    })
+    const first = await importer.start(template, [versionId], snapshot.id)
+    for (let step = 0; step < first.total; step++) await importer.step()
+    await addNextVersion(sql, 2)
+    const second = await importer.start(template, [nextVersionId], snapshot.id)
+    for (let step = 0; step < second.total; step++) await importer.step()
+
+    const earlier = { minX: 0, minY: 0, maxX: 1, maxY: 1 }
+    expect((await importer.history(nextVersionId)).areas).toEqual([
+      earlier,
+      { minX: 0, minY: 0, maxX: 2, maxY: 1 },
+    ])
+    expect((await importer.history(versionId, { x: 0, y: 0 })).areas).toEqual([earlier])
+  })
+
   it('keeps the earlier import at every snapshot a newer one has not reached', async () => {
     const { importer, storage, sql } = await createImporter({
       snapshots: async () => [snapshot, { id: 2, at: 150 }],

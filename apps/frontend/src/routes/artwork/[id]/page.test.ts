@@ -416,6 +416,27 @@ it('seeks to the first and last recorded captures at the chart edges', async () 
   expect(playheadX()).toBeCloseTo(px(to), 5)
 })
 
+it('keeps imported frames from a capture area a newer version moved away from', async () => {
+  const imported = start - 3_600
+  // The import was scored on tile 5/0; the current version moved the artwork to tile 0/0.
+  fixture.api.getArchiveHistory.mockImplementation(
+    async (_id: string, _version: string, tile?: { x: number; y: number }) => ({
+      source: 'eralyon',
+      basis: null,
+      samples: [],
+      frames: tile?.x === 5 ? [{ at: imported, snapshotId: 1, hash: 'imported' }] : [],
+      areas: [{ minX: 5_000, minY: 0, maxX: 5_001, maxY: 1 }],
+    }),
+  )
+  await show()
+
+  expect(
+    Number(document.querySelector('[data-handle="head"]')?.getAttribute('aria-valuemin')),
+  ).toBe(imported)
+  clickChart(imported)
+  expect(fixture.viewer?.hashFor(tileKey({ x: 5, y: 0 }))).toBe('archive:imported')
+})
+
 it('does not draw a time axis when there are no tile captures', async () => {
   fixture.api.getTileHistory.mockResolvedValue({ frames: [] })
   mounted = mount(Page, { target: document.body })
