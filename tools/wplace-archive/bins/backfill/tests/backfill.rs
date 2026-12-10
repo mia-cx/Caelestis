@@ -1,0 +1,329 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use rusqlite::Connection;
+use wpa_backfill::eralyon::hour_ms;
+use wpa_backfill::{convert, provenance};
+use wpa_codec::Decoder;
+use wpa_codec::manifest::{MANIFEST, Manifest, PageIndex, index_path, segment_path};
+use wpa_encode::PALETTE;
+use wpa_publish::{Bucket, Uploader};
+use wpa_pyramid::{PAGE, PageId, TILE, TOP};
+
+const PIXELS: usize = (TILE * TILE) as usize;
+const UNCHANGED: u8 = 254;
+const PREFIX: &str = "eralyon";
+
+/// A tile's state: `base` with the rectangle `x × y` painted `colour` (0 erases).
+fn paint(base: &[u8], x: std::ops::Range<u32>, y: std::ops::Range<u32>, colour: u8) -> Vec<u8> {
+    let mut state = base.to_vec();
+    for row in y {
+        for column in x.clone() {
+            state[(row * PAGE + column) as usize] = colour;
+        }
+    }
+    state
+}
+
+/// One tile's snapshots in one week: its hour and whole state each time it was archived.
+type Snapshots = Vec<(u32, Vec<u8>)>;
+/// A week's name, snapshot hours, and each tile's snapshots.
+type WeekFile = (&'static str, Vec<u32>, Vec<((u16, u16), Snapshots)>);
+
+/// A week's file as Eralyon writes it: `<dir>/<name>/<name>.db`, each tile's first snapshot
+/// whole and every later one as a delta, [`UNCHANGED`] where a pixel stayed.
+fn write_week(
+    dir: &Path,
+    name: &str,
+    versions: &[u32],
+    tiles: &[((u16, u16), Snapshots)],
+    cut_short: bool,
+) {
+    let folder = dir.join(name);
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(format!("{name}.db"));
+    let _ = fs::remove_file(&path);
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TABLE versions(date INTEGER PRIMARY KEY, original_file TEXT);
+         CREATE TABLE tiles(z INTEGER, x INTEGER, y INTEGER, data BLOB, PRIMARY KEY(z, x, y));",
+    )
+    .unwrap();
+    for hour in versions {
+        db.execute("INSERT INTO versions VALUES (?1, 'snapshot.zip')", [hour])
+            .unwrap();
+    }
+    for (n, ((x, y), snapshots)) in tiles.iter().enumerate() {
+        let mut blob = Vec::new();
+        let mut previous: Option<&[u8]> = None;
+        for (hour, state) in snapshots {
+            let pixels: Vec<u8> = match previous {
+                None => state.clone(),
+                Some(before) => before
+                    .iter()
+                    .zip(state)
+                    .map(|(a, b)| if a == b { UNCHANGED } else { *b })
+                    .collect(),
+            };
+            let image = [TILE.to_le_bytes().as_slice(), &TILE.to_le_bytes(), &pixels].concat();
+            let frame = zstd::bulk::compress(&image, 3).unwrap();
+            blob.extend(hour.to_le_bytes());
+            blob.extend((frame.len() as u32).to_le_bytes());
+            blob.extend(frame);
+            previous = Some(state);
+        }
+        if cut_short && n == tiles.len() - 1 {
+            blob.pop();
+        }
+        db.execute("INSERT INTO tiles VALUES (11, ?1, ?2, ?3)", (x, y, blob))
+            .unwrap();
+        // Eralyon's own downsample of the same spot, which the converter ignores.
+        db.execute("INSERT INTO tiles VALUES (10, ?1, ?2, x'00')", (x, y))
+            .unwrap();
+    }
+}
+
+/// Three weeks of three tiles. Tile A changes, then stays the same for a snapshot and across
+/// a week's boundary; B appears mid-week and skips a week; C has pixels erased.
+struct Archive {
+    weeks: Vec<WeekFile>,
+}
+
+impl Archive {
+    fn new() -> Self {
+        let blank = vec![0; PIXELS];
+        let a1 = paint(&blank, 0..400, 0..300, 7);
+        let a2 = paint(&a1, 100..120, 50..900, 19);
+        let a3 = paint(&a2, 999..1000, 999..1000, 63);
+        let a4 = paint(&a3, 0..1000, 500..501, 1);
+        let b1 = paint(&blank, 10..990, 10..990, 5);
+        let b2 = paint(&b1, 500..600, 0..1000, 12);
+        let c1 = paint(&blank, 0..1000, 0..1000, 32);
+        let c2 = paint(&c1, 200..300, 200..300, 0);
+        let (a, b, c) = ((0, 0), (1, 0), (5, 3));
+        Self {
+            weeks: vec![
+                (
+                    "w01_100",
+                    vec![100, 124, 148],
+                    vec![
+                        (a, vec![(100, a1), (124, a2.clone()), (148, a2.clone())]),
+                        (b, vec![(124, b1)]),
+                    ],
+                ),
+                (
+                    "w02_268",
+                    vec![268, 292],
+                    vec![
+                        (a, vec![(268, a2), (292, a3)]),
+                        (c, vec![(268, c1.clone())]),
+                    ],
+                ),
+                (
+                    "w03_436",
+                    vec![436, 460],
+                    vec![
+                        (a, vec![(436, a4)]),
+                        (b, vec![(460, b2)]),
+                        (c, vec![(436, c1), (460, c2)]),
+                    ],
+                ),
+            ],
+        }
+    }
+
+    fn write(&self, dir: &Path, weeks: usize, cut_last_short: bool) {
+        for (n, (name, versions, tiles)) in self.weeks.iter().take(weeks).enumerate() {
+            write_week(dir, name, versions, tiles, cut_last_short && n + 1 == weeks);
+        }
+    }
+
+    fn hours(&self) -> Vec<u32> {
+        self.weeks
+            .iter()
+            .flat_map(|(_, versions, _)| versions.clone())
+            .collect()
+    }
+
+    /// Each tile's snapshots across all weeks.
+    fn tiles(&self) -> BTreeMap<(u16, u16), Snapshots> {
+        let mut tiles = BTreeMap::<_, Snapshots>::new();
+        for (_, _, week) in &self.weeks {
+            for (tile, snapshots) in week {
+                tiles
+                    .entry(*tile)
+                    .or_default()
+                    .extend(snapshots.iter().cloned());
+            }
+        }
+        tiles
+    }
+}
+
+fn uploader(work: &Path, bucket: &Path) -> Uploader {
+    let endpoint = format!("{}{}", wpa_publish::FILE_SCHEME, bucket.display());
+    Uploader::new(
+        work.to_owned(),
+        Bucket::with_env_keys(&endpoint, "timelapse").unwrap(),
+    )
+    .unwrap()
+    .under(PREFIX)
+}
+
+/// The timelapse as uploaded, the folder the converter writes into.
+fn published(bucket: &Path) -> PathBuf {
+    bucket.join("timelapse").join(PREFIX)
+}
+
+fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    let mut dirs = vec![root.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                files.insert(
+                    path.strip_prefix(root).unwrap().to_owned(),
+                    fs::read(&path).unwrap(),
+                );
+            }
+        }
+    }
+    files
+}
+
+/// The page's segments as published, decoded.
+fn segments(timelapse: &Path, page: PageId) -> Vec<Decoder> {
+    let Ok(index) = fs::read(timelapse.join(index_path(page))) else {
+        return Vec::new();
+    };
+    let index: PageIndex = serde_json::from_slice(&index).unwrap();
+    (0..index.segments.len())
+        .map(|n| {
+            Decoder::new(
+                &fs::read(timelapse.join(segment_path(page, n))).unwrap(),
+                &PALETTE,
+            )
+            .unwrap()
+        })
+        .collect()
+}
+
+/// The page at `at_ms` as published; `None` before its history starts.
+fn state_at(timelapse: &Path, page: PageId, at_ms: u64) -> Option<Vec<u8>> {
+    let mut decoders = segments(timelapse, page);
+    let n = decoders
+        .iter()
+        .rposition(|decoder| decoder.start_ms() <= at_ms)?;
+    decoders[n].seek(at_ms);
+    Some(decoders[n].state().to_vec())
+}
+
+/// Every snapshot of every tile reads back from the uploaded level 0 at its time, a
+/// snapshot equal to the one before adds nothing, the levels above are built, and the
+/// manifest credits the archive.
+#[test]
+fn a_converted_archive_plays_back_every_snapshot_with_its_credit() {
+    let (archive, work, bucket) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let source = Archive::new();
+    source.write(archive.path(), 3, false);
+    convert(
+        archive.path(),
+        work.path(),
+        &uploader(work.path(), bucket.path()),
+        |_| {},
+    )
+    .unwrap();
+
+    let timelapse = published(bucket.path());
+    for ((x, y), snapshots) in source.tiles() {
+        let page = PageId::new(0, x, y);
+        for hour in source.hours() {
+            let expected = snapshots
+                .iter()
+                .rev()
+                .find(|(at, _)| *at <= hour)
+                .map(|(_, state)| state.clone());
+            assert!(
+                state_at(&timelapse, page, hour_ms(hour)) == expected,
+                "tile {x},{y} at hour {hour} doesn't match its snapshot"
+            );
+        }
+        let distinct = snapshots
+            .windows(2)
+            .filter(|pair| pair[0].1 != pair[1].1)
+            .count()
+            + 1;
+        let states: usize = segments(&timelapse, page)
+            .iter()
+            .map(|segment| 1 + segment.event_times().len())
+            .sum();
+        assert_eq!(states, distinct, "tile {x},{y} keeps one state per change");
+        for level in 1..=TOP {
+            let ancestor = page.ancestor(level);
+            assert!(
+                !segments(&timelapse, ancestor).is_empty(),
+                "level {level} above tile {x},{y} is built"
+            );
+        }
+    }
+
+    let manifest: Manifest =
+        serde_json::from_slice(&fs::read(timelapse.join(MANIFEST)).unwrap()).unwrap();
+    assert_eq!(manifest.source, Some(provenance()));
+    assert_eq!(
+        (manifest.start_ms, manifest.end_ms),
+        (hour_ms(100), hour_ms(460))
+    );
+    assert_eq!((manifest.tiles.x, manifest.tiles.y), ([0, 5], [0, 3]));
+}
+
+/// A run that fails part-way through a week leaves the weeks before it published, and the
+/// next run finishes the job: the bucket ends up exactly as one clean run leaves it, so no
+/// snapshot was encoded twice.
+#[test]
+fn a_run_cut_short_resumes_after_the_last_finished_week() {
+    let source = Archive::new();
+    let clean = tempfile::tempdir().unwrap();
+    let (archive, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    source.write(archive.path(), 3, false);
+    convert(
+        archive.path(),
+        work.path(),
+        &uploader(work.path(), clean.path()),
+        |_| {},
+    )
+    .unwrap();
+
+    let resumed = tempfile::tempdir().unwrap();
+    let (archive, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    source.write(archive.path(), 3, true);
+    let mut finished = Vec::new();
+    let failed = convert(
+        archive.path(),
+        work.path(),
+        &uploader(work.path(), resumed.path()),
+        |week| finished.push(week.path.clone()),
+    );
+    assert!(failed.is_err(), "the cut-short tile fails its week");
+    assert_eq!(finished.len(), 2);
+
+    source.write(archive.path(), 3, false);
+    let mut finished = Vec::new();
+    convert(
+        archive.path(),
+        work.path(),
+        &uploader(work.path(), resumed.path()),
+        |week| finished.push(week.path.file_name().unwrap().to_owned()),
+    )
+    .unwrap();
+    assert_eq!(finished, ["w03_436.db"]);
+    assert!(files(&published(resumed.path())) == files(&published(clean.path())));
+}

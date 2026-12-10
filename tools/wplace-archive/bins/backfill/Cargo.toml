@@ -1,0 +1,21 @@
+[package]
+name = "wpa-backfill"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde.workspace = true
+serde_json = "1"
+wpa-codec = { path = "../../crates/codec" }
+wpa-contracts.workspace = true
+wpa-encode = { path = "../encode" }
+wpa-publish = { path = "../../crates/publish" }
+wpa-pyramid = { path = "../../crates/pyramid" }
+zstd = { version = "0.14.5", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"

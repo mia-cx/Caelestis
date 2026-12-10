@@ -29,6 +29,7 @@ prototypes against a local mock so no test traffic reaches production.
 | `bins/archived` | orchestrator (`wplace-archive`) | opus-5.5 |
 | `bins/mock-server` | local tile server (`wpa-mock`), serves from memory | gpt-6.2-sol |
 | `bins/bench` | load-ramp driver (`wpa-bench`) | gpt-6.2-sol |
+| `bins/backfill` | timelapse from Wplace Daily Archives' weekly snapshots (`wpa-backfill`) | opus-5.5 |
 
 ## Run against the mock
 
@@ -138,6 +139,10 @@ under `shards/<k>/`. `wpa-merge <config.toml>` builds the levels above and the r
 and trends, then exits; run it every `publish.every`. It reads only the config's `[publish]`
 section, keeps its own state in `publish.dir` (give it a directory no archiver uses), and
 downloads only what the shards changed since its last run.
+
+The canvas from before the archive started comes from Wplace Daily Archives: `wpa-backfill`
+converts Hugi-R's weekly snapshots into a timelapse under `eralyon/` in the same bucket,
+which the player plays first and credits. See [docs/backfill-eralyon.md](docs/backfill-eralyon.md).
 
 `scripts/build-image.sh [--push]` builds the container image,
 `ghcr.io/mia-cx/wplace-archive:<short git sha>`, with every binary but the player in

@@ -56,3 +56,20 @@ merge:
     limits: { memory: 4Gi }
   # A claim for the merge's own timelapse directory, which only grows.
   existingClaim: ''
+
+# A one-off Job building the older timelapse from Wplace Daily Archives (Eralyon) and
+# uploading it under `prefix` in the publish bucket; see docs/backfill-eralyon.md. Run it
+# again (delete the finished Job, upgrade) to resume after the last week it finished.
+backfill:
+  enabled: false
+  prefix: eralyon
+  # Encoder threads; memory grows with them.
+  threads: 8
+  resources:
+    requests: { cpu: '2', memory: 2Gi }
+    limits: { memory: 8Gi }
+  # A claim holding Eralyon's week folders, mounted read-only.
+  archiveClaim: ''
+  # A claim for the converter's own timelapse directory: each page's last segment, kept to
+  # resume. A block device, not NFS.
+  workClaim: ''

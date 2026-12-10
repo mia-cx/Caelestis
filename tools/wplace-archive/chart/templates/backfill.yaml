@@ -1,0 +1,51 @@
+{{- if .Values.backfill.enabled }}
+## Builds the timelapse from before the archive started, from Eralyon's weekly snapshots,
+## and uploads it beside the live one, week by week.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: backfill-eralyon
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wplace-archive-backfill
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: backfill
+          image: {{ include "wpa.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - wpa-backfill
+            - /archive
+            - /work
+            - --bucket
+            - {{ .Values.publish.bucket | quote }}
+            - --endpoint
+            - {{ required "publish.endpoint is required" .Values.publish.endpoint | quote }}
+            - --prefix
+            - {{ .Values.backfill.prefix | quote }}
+          env:
+            {{- include "wpa.r2env" . | nindent 12 }}
+            - name: RAYON_NUM_THREADS
+              value: {{ .Values.backfill.threads | quote }}
+          securityContext:
+            {{- include "wpa.restricted" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.backfill.resources | nindent 12 }}
+          volumeMounts:
+            - { name: archive, mountPath: /archive, readOnly: true }
+            - { name: work, mountPath: /work }
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      volumes:
+        - name: archive
+          persistentVolumeClaim:
+            claimName: {{ required "backfill.archiveClaim is required" .Values.backfill.archiveClaim }}
+            readOnly: true
+        - name: work
+          persistentVolumeClaim:
+            claimName: {{ required "backfill.workClaim is required" .Values.backfill.workClaim }}
+{{- end }}
