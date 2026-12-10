@@ -17,7 +17,12 @@ concurrency:
 jobs:
   check:
     name: Check for a released extension
-    if: github.event.workflow_run.conclusion != 'cancelled'
+    # App release only runs for pushes to main and manual runs, so the checked-out commit below is
+    # always this repository's own main, never a pull request's code.
+    if: >-
+      github.event.workflow_run.conclusion != 'cancelled' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      contains(fromJSON('["push", "workflow_dispatch"]'), github.event.workflow_run.event)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
