@@ -32,20 +32,21 @@ if (!isBasePath(basePath)) {
 }
 
 function cloudflareAdapter() {
-  const cloudflare = adapter()
+  const cloudflare = adapter({ config: process.env.CAELESTIS_FRONTEND_WRANGLER_CONFIG })
   return {
     ...cloudflare,
     async adapt(builder: Parameters<typeof cloudflare.adapt>[0]) {
       await cloudflare.adapt(builder)
-      const entry = join(builder.getBuildDirectory('cloudflare'), '_worker.js')
+      const worker = join(builder.getBuildDirectory('cloudflare'), 'worker')
+      const entry = join(worker, 'index.js')
       // SvelteKit answers 404 outside its base path before any hook runs, so the former host's
       // handoff goes in front of it.
-      renameSync(entry, join(builder.getBuildDirectory('cloudflare-tmp'), 'adapter-worker.js'))
+      renameSync(entry, join(worker, 'adapter-worker.js'))
       writeFileSync(
         entry,
-        `import worker from '../cloudflare-tmp/adapter-worker.js'
-import { FORMER_DASHBOARD_ORIGIN } from '../../src/lib/deployment.ts'
-import { leaveFormerHost } from '../../src/lib/server/dashboard-move.ts'
+        `import worker from './adapter-worker.js'
+import { FORMER_DASHBOARD_ORIGIN } from '../../../src/lib/deployment.ts'
+import { leaveFormerHost } from '../../../src/lib/server/dashboard-move.ts'
 
 export default {
   ...worker,
@@ -57,6 +58,10 @@ export default {
 }
 `,
       )
+      // The handoff imports TypeScript outside the adapter output, so Wrangler must bundle it.
+      const configPath = join(worker, 'wrangler.json')
+      const config = JSON.parse(readFileSync(configPath, 'utf8'))
+      writeFileSync(configPath, JSON.stringify({ ...config, no_bundle: false }, null, 2))
     },
   }
 }
