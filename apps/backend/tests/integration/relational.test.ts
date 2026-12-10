@@ -106,6 +106,35 @@ describe('external relational adapter contract', () => {
     await Promise.all([read, write])
     expect(settled).toEqual(['write', 'read'])
   })
+  it('keeps clients for tile writes and other queries while several scopes load at once', async () => {
+    if (connection === undefined) throw new Error('Integration fixture did not open a database')
+    await connection.migrate(migrations)
+    await connection.claimOwnership(() => undefined)
+    const sql = relationalSqlStore(connection)
+    // Four cold scopes each read three tiers at once: twelve read-only batches, more than the nine
+    // clients the owner session leaves in the pool.
+    const tier = (index: number) =>
+      Array.from({ length: 181 }, (_, template) => ({
+        versionId: `version-${index}-${template}`,
+        from: seconds(0),
+        to: seconds(1_000_000),
+        resolution: 0,
+        initialAt: seconds(500_000),
+      }))
+    const settled: string[] = []
+    const reads = Array.from({ length: 4 * 3 }, (_, index) =>
+      sql.readTemplateProgress(tier(index)).then(() => settled.push('read')),
+    )
+    const write = connection
+      .batch([connection.prepare('DELETE FROM tile_history WHERE tile_x < 0')])
+      .then(() => settled.push('write'))
+    const query = connection
+      .prepare('SELECT 1 AS one')
+      .first()
+      .then(() => settled.push('query'))
+    await Promise.all([...reads, write, query])
+    expect(settled.slice(0, 2).sort()).toEqual(['query', 'write'])
+  })
   it('migrates and preserves shared persistence boundaries in the selected real database', async () => {
     if (connection === undefined) throw new Error('Integration fixture did not open a database')
     await connection.migrate(migrations)

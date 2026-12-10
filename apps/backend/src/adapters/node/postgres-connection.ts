@@ -52,6 +52,31 @@ const SERIALIZABLE = 'BEGIN ISOLATION LEVEL SERIALIZABLE'
 /** One consistent view that never fails to serialize, so reads need neither a lane nor retries. */
 const SNAPSHOT = 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'
 /**
+ * Read-only snapshots that may hold a pool client at once. A snapshot holds its client for its
+ * whole transaction, and one cold scope read starts a snapshot per tier, so a few scopes loading
+ * together would otherwise take every client. Of the pool's ten, the owner session holds one and
+ * snapshots at most two, which leaves seven for tile writes and every other query.
+ */
+const SNAPSHOT_SLOTS = 2
+
+/** Run at most `slots` operations at once; the rest wait in call order. */
+const limiter = (slots: number) => {
+  let running = 0
+  const waiting: (() => void)[] = []
+  return async <A>(operation: () => Promise<A>): Promise<A> => {
+    if (running < slots) running++
+    else await new Promise<void>((resolve) => waiting.push(resolve))
+    try {
+      return await operation()
+    } finally {
+      // Hand the slot straight to the next waiter, or give it back.
+      const next = waiting.shift()
+      if (next) next()
+      else running--
+    }
+  }
+}
+/**
  * Every table a tile commit reads or writes. Batches that touch any of them take turns.
  *
  * Rows alone do not decide conflicts under SERIALIZABLE: these tables are small, so the planner
@@ -147,6 +172,7 @@ export class PostgresConnection implements TransactionalSqlConnection, Statement
   private lostOwnership: ((error: Error) => void) | undefined
   private readonly fenced = new WeakSet<PoolClient>()
   private readonly lanes = new Map<Lane, SerialQueue>()
+  private readonly snapshots = limiter(SNAPSHOT_SLOTS)
   private retriesLogged = 0
   private closing = false
   private ended: Promise<void> | undefined
@@ -308,11 +334,14 @@ export class PostgresConnection implements TransactionalSqlConnection, Statement
   /**
    * A batch is one transaction. A batch that only reads runs in a read-only snapshot outside every
    * lane: it neither conflicts with writers nor waits for them, so a long read, such as a scope's
-   * saved progress, never holds up a tile commit queued behind it.
+   * saved progress, never holds up a tile commit queued behind it. Snapshots wait for one of
+   * `SNAPSHOT_SLOTS` before they take a client, so they never starve the pool.
    */
   async batch<T>(statements: SqlStatement[]): Promise<SqlResult<T>[]> {
     if (readOnly(statements))
-      return this.transactionAs(SNAPSHOT, (connection) => connection.batch<T>(statements))
+      return this.snapshots(() =>
+        this.transactionAs(SNAPSHOT, (connection) => connection.batch<T>(statements)),
+      )
     return this.inLane(laneFor(statements), () =>
       this.retrying(() => this.commitBatch<T>(statements)),
     )
