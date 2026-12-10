@@ -1,5 +1,11 @@
 # @caelestis/userscript
 
+## 1.17.1
+
+### Patch Changes
+
+- ef6b75a: The iOS Safari app passes App Store Connect's manifest check, so it reaches TestFlight again.
+
 ## 1.17.0
 
 ### Minor Changes
