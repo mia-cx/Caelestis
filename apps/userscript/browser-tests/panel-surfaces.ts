@@ -213,6 +213,12 @@ export const runPanelSurfaceContracts = async () => {
   }
   const button = (label: string) => find<HTMLButtonElement>(`button[aria-label="${label}"]`)
   const clock = removalClock()
+  // The popout decides whether Escape docks it in a zero-delay task, once the key has reached every
+  // listener. The removal clock holds that task too, so each Escape releases it before asserting.
+  const pressEscape = async () => {
+    await key('Escape')
+    clock.advance(0)
+  }
   // Freeze exit frames before CDP returns, then sample the real CSS transition at its midpoint.
   const exits = new MutationObserver((records) => {
     for (const { target } of records) {
@@ -252,9 +258,11 @@ export const runPanelSurfaceContracts = async () => {
     for (const poppedOut of [false, true]) {
       if (poppedOut) {
         await click(button('Pop out menu'))
+        // The fixture has no rail, like the alliance editor's panel inside Wplace's transformed,
+        // clipping modal box: only a modal popout escapes that box whole.
         await until(
-          () => root.querySelector('dialog')?.open === true,
-          'Popout did not become modal',
+          () => root.querySelector('dialog')?.matches(':modal') === true,
+          'Popout without a rail did not become modal',
         )
         await settled(find('dialog'))
       }
@@ -372,7 +380,7 @@ export const runPanelSurfaceContracts = async () => {
       await click(row, 'right')
       const dismissed = find('[data-caelestis-context-menu]')
       await settled(dismissed, true)
-      await key('Escape')
+      await pressEscape()
       assert(tree.contextMenu === undefined, 'Escape did not dismiss the live menu model')
       if (poppedOut)
         assert(find<HTMLDialogElement>('dialog').open, 'Menu Escape also docked popout')
@@ -399,7 +407,7 @@ export const runPanelSurfaceContracts = async () => {
     clock.advance(paneDuration + 1)
     await settled(pane, true)
     assert(pane.isConnected, 'Cancelled progress close removed the reopened pane')
-    await key('Escape')
+    await pressEscape()
     await sampleExit(pane, 'Progress Escape')
     await removed(pane, paneDuration, 'Progress')
     assert(find<HTMLDialogElement>('dialog').open, 'Progress Escape also docked the popout')
@@ -407,7 +415,7 @@ export const runPanelSurfaceContracts = async () => {
     for (const path of ['button', 'escape']) {
       const dialog = find<HTMLDialogElement>('dialog')
       if (path === 'button') await click(button('Return to sidebar'))
-      else await key('Escape')
+      else await pressEscape()
       assert(
         !dialog.open && !dialog.matches(':modal') && popouts.at(-1) === false,
         `${path}: popout modality/owner remained active during exit`,
