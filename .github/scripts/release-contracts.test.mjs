@@ -172,8 +172,19 @@ test('a release ships its apps in order, skips unchanged apps, and only a failed
   const app = workflow('app-release')
   const finish = workflow('finish-release')
 
-  // 1. Userscript and extension stores, unchanged: the userscript skips unless this merge released it.
-  assert.match(condition(job(app, 'userscript')), /has_userscript_changesets == 'false'/)
+  // 1. Userscript and extension stores: the userscript skips unless this merge bumped its version.
+  assert.match(
+    condition(job(app, 'userscript')),
+    /needs.version.outputs.release == 'true' &&\n\s*needs.version.outputs.userscript_released == 'true'\) \|\|\n\s*inputs.retry_userscript_announcement$/,
+  )
+  assert.match(
+    job(app, 'version'),
+    /userscript_released: \$\{\{ steps.released.outputs.userscript \}\}/,
+  )
+  assert.match(
+    condition(job(app, 'extension-stores')),
+    /needs.userscript.outputs.verified == 'true' \|\| inputs.retry_extension_submission/,
+  )
   assert.equal(needs(job(app, 'extension-stores')), '[version, userscript]')
 
   // 2. Backend, after the stores, whether or not they ran or failed.
@@ -201,12 +212,21 @@ test('a release ships its apps in order, skips unchanged apps, and only a failed
     /CAELESTIS_BASE_PATH: \$\{\{ inputs.app == 'frontend' && '\/frontend' \|\| '' \}\}/,
   )
 
-  // Tags and announcements follow the app that actually deployed.
+  // Tags and announcements follow the app that actually deployed, with the version and notes of the
+  // deployed commit, even when a retry deploys an older commit than the one it runs from.
   const tags = job(app, 'deployed-apps')
   assert.equal(needs(tags), '[version, backend, frontend]')
   assert.doesNotMatch(app, /needs\.deploy\b/)
-  assert.match(step(tags, 'Prepare frontend version'), /needs.frontend.result == 'success'/)
-  assert.match(step(tags, 'Prepare backend version'), /needs.backend.result == 'success'/)
+  assert.doesNotMatch(tags, /changesets/)
+  assert.match(
+    step(tags, 'Check out repository'),
+    /ref: \$\{\{ needs.version.outputs.target_release_sha \}\}/,
+  )
+  assert.match(
+    step(tags, 'Prepare frontend version'),
+    /if: needs.frontend.result == 'success' \|\| inputs.retry_frontend_announcement\n/,
+  )
+  assert.match(step(tags, 'Prepare backend version'), /if: needs.backend.result == 'success'\n/)
   assert.match(step(tags, 'Create frontend version tag'), /needs.frontend.result == 'success'/)
   for (const name of [
     'Create backend version tag',
@@ -250,7 +270,11 @@ test('a release ships its apps in order, skips unchanged apps, and only a failed
   assert.match(record, new RegExp(`EXTENSION_SUBMITTED: \\$\\{\\{ ${submitted.source} \\}\\}`))
   assert.match(record, /DOCS: \$\{\{ needs.version.outputs.docs_changed == 'true' \}\}/)
   assert.match(record, /WEB: \$\{\{ needs.version.outputs.web_changed == 'true' \}\}/)
-  assert.match(step(handoff, 'Upload the handoff'), /name: release\n/)
+  // One handoff per attempt, so a re-run that hands off nothing replays nothing.
+  assert.match(
+    step(handoff, 'Upload the handoff'),
+    /name: release-\$\{\{ github.run_attempt \}\}\n/,
+  )
 
   // 4. Safari, in its own workflow so its failure never fails App release. Only a same-repo push or
   // manual App release run counts, and only uploads share the Safari queue.
@@ -262,8 +286,31 @@ test('a release ships its apps in order, skips unchanged apps, and only a failed
     /contains\(fromJSON\('\["push", "workflow_dispatch"\]'\), github.event.workflow_run.event\)/,
   )
   assert.match(read, /actions: read/)
-  assert.match(step(read, 'Download the handoff'), /gh run download "\$RUN_ID" .*--name release/)
-  assert.match(step(read, 'Download the handoff'), /test\("\^\[0-9a-f\]\{40\}\$"\)/)
+  const download = step(read, 'Download the handoff')
+  assert.match(download, /NAME: release-\$\{\{ github.event.workflow_run.run_attempt \}\}\n/)
+  assert.match(download, /artifacts\?name=\$NAME"/)
+  assert.match(download, /gh run download "\$RUN_ID" .*--name "\$NAME"/)
+  assert.match(download, /test\("\^\[0-9a-f\]\{40\}\$"\)/)
+  // A release that finishes after a newer one leaves the sites that release changed to it.
+  for (const name of ['docs', 'web']) {
+    assert.match(
+      read,
+      new RegExp(
+        `${name}: \\$\\{\\{ steps.newer.outputs.${name} \\|\\| steps.handoff.outputs.${name} \\}\\}`,
+      ),
+    )
+  }
+  assert.match(
+    step(read, 'Find a newer release'),
+    /git log -1 --first-parent --format=%H "\$RELEASE_SHA..origin\/main" -- apps\/userscript\/CHANGELOG.md apps\/frontend\/CHANGELOG.md apps\/backend\/CHANGELOG.md/,
+  )
+  const newer = step(read, 'Skip sites a newer release ships')
+  assert.match(newer, /if: steps.newest.outputs.sha != ''\n/)
+  assert.match(
+    newer,
+    /turbo query affected --packages @caelestis\/docs @caelestis\/web --base "\$RELEASE_SHA" --head "\$NEWEST"/,
+  )
+  assert.match(newer, /echo "\$app=false"/)
   assert.doesNotMatch(finish, /^concurrency:/m)
   const safari = job(finish, 'safari')
   assert.equal(needs(safari), 'release')
@@ -282,6 +329,58 @@ test('a release ships its apps in order, skips unchanged apps, and only a failed
     assert.match(site, /release_sha: \$\{\{ needs.release.outputs.release_sha \}\}/)
     assert.match(site, /secrets: inherit/)
   }
+})
+
+test('a backend-only release selects only the backend', (t) => {
+  const app = readFileSync(new URL('../workflows/app-release.yml', import.meta.url), 'utf8')
+  const released = app
+    .match(
+      /- name: Find apps changed by the merged release\n[\s\S]*?run: \|\n([\s\S]*?)(?=\n\n)/,
+    )[1]
+    .split('\n')
+    .map((line) => line.slice(10))
+    .join('\n')
+  const directory = mkdtempSync(join(tmpdir(), 'caelestis-released-apps-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const git = (...args) => execFileSync('git', args, { cwd: directory, stdio: 'ignore' })
+  const bump = (name, version) => {
+    mkdirSync(join(directory, 'apps', name), { recursive: true })
+    writeFileSync(join(directory, 'apps', name, 'package.json'), JSON.stringify({ version }))
+  }
+  git('init', '-b', 'main')
+  for (const name of ['userscript', 'frontend', 'backend']) bump(name, '1.0.0')
+  git('add', '.')
+  git(
+    '-c',
+    'user.name=t',
+    '-c',
+    'user.email=t@t',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '-m',
+    'base',
+  )
+  bump('backend', '1.1.0')
+  git(
+    '-c',
+    'user.name=t',
+    '-c',
+    'user.email=t@t',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '-am',
+    'release',
+  )
+  const output = join(directory, 'output')
+  const result = spawnSync('bash', ['-e', '-c', released], {
+    cwd: directory,
+    env: { ...process.env, GITHUB_OUTPUT: output, GITHUB_SHA: 'HEAD' },
+    encoding: 'utf8',
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(readFileSync(output, 'utf8'), 'userscript=false\nfrontend=false\nbackend=true\n')
 })
 
 test('portable release gates require every proof on the release PR and only images after it', () => {

@@ -40,12 +40,10 @@ jobs:
     outputs:
       release: ${{ steps.release.outputs.release }}
       validated: ${{ steps.validate.outputs.validated }}
-      frontend_released: ${{ steps.released.outputs.frontend }}
-      backend_released: ${{ steps.released.outputs.backend }}
+      userscript_released: ${{ steps.released.outputs.userscript }}
       target_release_sha: ${{ steps.target.outputs.release_sha }}
       target_frontend_released: ${{ steps.target.outputs.frontend }}
       target_backend_released: ${{ steps.target.outputs.backend }}
-      has_userscript_changesets: ${{ steps.pending.outputs.userscript }}
       has_frontend_changesets: ${{ steps.pending.outputs.frontend }}
       has_backend_changesets: ${{ steps.pending.outputs.backend }}
       docs_changed: ${{ steps.sites.outputs.docs }}
@@ -93,7 +91,7 @@ jobs:
         run: |
           status="$RUNNER_TEMP/changeset-status.json"
           pnpm changeset status --output="$status"
-          for app in userscript frontend backend; do
+          for app in frontend backend; do
             if jq -e --arg name "@caelestis/$app" '.releases | any(.name == $name)' "$status" >/dev/null; then
               echo "$app=true" >> "$GITHUB_OUTPUT"
             else
@@ -105,7 +103,7 @@ jobs:
         id: released
         if: steps.release.outputs.release == 'true'
         run: |
-          for app in frontend backend; do
+          for app in userscript frontend backend; do
             if git diff --quiet "$GITHUB_SHA^1" "$GITHUB_SHA" -- "apps/$app/package.json"; then
               echo "$app=false" >> "$GITHUB_OUTPUT"
             else
@@ -225,7 +223,7 @@ jobs:
     needs: version
     if: >-
       (needs.version.outputs.release == 'true' &&
-      needs.version.outputs.has_userscript_changesets == 'false') ||
+      needs.version.outputs.userscript_released == 'true') ||
       inputs.retry_userscript_announcement
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -510,22 +508,23 @@ jobs:
           --argjson web "$WEB"
           '$ARGS.named' > "$RUNNER_TEMP/release.json"
 
+      # Named per attempt: re-running a failed job re-triggers Finish release, which must not
+      # replay the handoff an earlier attempt already shipped.
       - name: Upload the handoff
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release
+          name: release-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release.json
           if-no-files-found: error
 
   deployed-apps:
     name: Tag deployed frontend and backend
     needs: [version, backend, frontend]
+    # An app deploys only when the release commit bumped its version, so a successful deploy is what
+    # makes it taggable, on a release and on a retry alike.
     if: >-
       !cancelled() &&
-      ((needs.backend.result == 'success' &&
-      needs.version.outputs.has_backend_changesets == 'false') ||
-      (needs.frontend.result == 'success' &&
-      needs.version.outputs.has_frontend_changesets == 'false') ||
+      (needs.backend.result == 'success' || needs.frontend.result == 'success' ||
       inputs.retry_frontend_announcement)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -534,9 +533,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The version and notes come from the deployed commit, which a retry can set to an older one.
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.version.outputs.target_release_sha }}
           fetch-depth: 0
 
       - name: Set up pnpm
@@ -553,10 +554,7 @@ jobs:
 
       - name: Prepare frontend version
         id: frontend
-        if: >-
-          (needs.frontend.result == 'success' &&
-          needs.version.outputs.has_frontend_changesets == 'false') ||
-          inputs.retry_frontend_announcement
+        if: needs.frontend.result == 'success' || inputs.retry_frontend_announcement
         run: >-
           node .github/scripts/prepare-app-release.mjs
           --app frontend
@@ -565,9 +563,7 @@ jobs:
 
       - name: Prepare backend version
         id: backend
-        if: >-
-          needs.backend.result == 'success' &&
-          needs.version.outputs.has_backend_changesets == 'false'
+        if: needs.backend.result == 'success'
         run: >-
           node .github/scripts/prepare-app-release.mjs
           --app backend
