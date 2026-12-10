@@ -360,13 +360,13 @@ fn encoding_event_by_event_matches_reducing_the_canvas_from_scratch() {
 }
 
 /// Every output file after each of two runs, hashed, so a change to any byte of the format
-/// fails here. Captured from the first format 3 encoder, whose pages decoded change for
-/// change as the format 2 encoder's did on the same journal.
+/// fails here. Captured from the format 3 encoder with lossy closed mip keyframes; its level
+/// 0 pages decode change for change as the format 2 encoder's did on the same journal.
 #[test]
-fn output_is_byte_identical_to_the_first_format_3_encoder() {
+fn output_is_byte_identical_to_the_format_3_encoder() {
     const GOLDEN: [&str; 2] = [
-        "bdf7cb90faf222a149742f52c9216582e1662698f24c937086ee50cca2c3e8f8",
-        "962b2569edbe16c8e96445fc75fd963c93348997425972d3bbb1e95d66ed1c5a",
+        "1271041fefea0d714094ed0494fb48eef90feaf1ffc58b81673067f23f4d774d",
+        "fedebc9323b626c1df1ceaba9eed322305b70fb86491a4355be4615bc39304c1",
     ];
     // Wplace's first five colours, with transparent.
     const GRAYS: [[u8; 4]; 6] = [
@@ -639,8 +639,8 @@ fn output_hash(out: &Path) -> String {
 #[test]
 fn ties_and_late_changes_replay_as_one_global_order() {
     const GOLDEN: [&str; 2] = [
-        "17e995cac47c9971ccda04b965202bfe9a973de3aabc398033d0f77c785416ed",
-        "f084762f67a5fe1437d185782df0d031414141e4a28b198c774aad3d9dbaa260",
+        "03d2ef76ee5de365dad1f7bb5b66381ca65bc354b19a2db5e96c70216d9db6a8",
+        "983cf80c64db4401732d5b8f24a45a7585a0c555662e5395cc9031971a7b5c3f",
     ];
     let store = tempdir().unwrap();
     let out = tempdir().unwrap();

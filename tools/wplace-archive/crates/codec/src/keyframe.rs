@@ -1,15 +1,21 @@
-//! A segment's keyframe as a lossless WebP image of the page's `PAGE × PAGE` samples.
+//! A segment's keyframe as a WebP image of the page's `PAGE × PAGE` samples.
 //!
 //! Level 0 stores real colours: palette index `i` is `palette[i]`, and index 0 (transparent)
 //! is `[0, 0, 0, 0]`, whatever the palette says. Reading maps each pixel back to its index,
-//! and a colour outside the palette is an error. RGBA samples are stored as they are and read
-//! back byte for byte.
+//! and a colour outside the palette is an error. RGBA samples are stored lossless, which
+//! reads back byte for byte, or lossy ([`encode_lossy`]), which reads back near, clamped to
+//! premultiplied colour.
 
 use std::collections::HashMap;
 use std::io::Cursor;
 
 use anyhow::{Context, bail, ensure};
-use wpa_pyramid::{PAGE, PAGE_SAMPLES};
+use wpa_pyramid::{PAGE, PAGE_SAMPLES, clamp_premultiplied};
+
+/// The quality of lossy keyframes. Higher barely helps: lossy WebP halves colour resolution,
+/// which bounds how close a mip comes back.
+#[cfg(feature = "write")]
+const LOSSY_QUALITY: f32 = 85.0;
 
 /// What index 0 is stored as.
 const TRANSPARENT: [u8; 4] = [0; 4];
@@ -36,7 +42,21 @@ pub(crate) fn encode(state: &[u8], sample: usize, palette: &[[u8; 4]]) -> anyhow
     Ok(image.to_vec())
 }
 
-/// Read a keyframe written by [`encode`] back into samples of `sample` bytes.
+/// Encode RGBA samples as a lossy WebP image, alpha lossless: libwebp, method 4.
+#[cfg(feature = "write")]
+pub(crate) fn encode_lossy(rgba: &[u8]) -> anyhow::Result<Vec<u8>> {
+    let mut config = webp::WebPConfig::new().map_err(|()| anyhow::anyhow!("libwebp's config"))?;
+    config.quality = LOSSY_QUALITY;
+    config.method = 4;
+    config.alpha_quality = 100;
+    let image = webp::Encoder::from_rgba(rgba, PAGE, PAGE)
+        .encode_advanced(&config)
+        .map_err(|error| anyhow::anyhow!("libwebp failed to encode a keyframe: {error:?}"))?;
+    Ok(image.to_vec())
+}
+
+/// Read a keyframe written by [`encode`] or [`encode_lossy`] back into samples of `sample`
+/// bytes.
 pub(crate) fn decode(
     bytes: &[u8],
     sample: usize,
@@ -61,7 +81,12 @@ pub(crate) fn decode(
             .collect();
     }
     match sample {
-        4 => Ok(pixels.into()),
+        4 => {
+            if decoder.is_lossy() {
+                clamp_premultiplied(&mut pixels);
+            }
+            Ok(pixels.into())
+        }
         _ => to_indices(&pixels, palette),
     }
 }

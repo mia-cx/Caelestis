@@ -125,7 +125,7 @@ pub fn merge(dir: &Path, bucket: &Bucket) -> anyhow::Result<Report> {
     let inputs = fetched.pages.len();
     let pyramid = Pyramid::new(batch, SHARD_LEVEL + 1..=TOP, append);
     let changes = replay::replay(&pyramid, fetched.pages, &mut state.pages)?;
-    let (batch, written) = pyramid.close();
+    let (batch, written) = pyramid.close()?;
 
     let shards: Vec<PathBuf> = fetched
         .shards

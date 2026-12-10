@@ -196,7 +196,7 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
     )?;
     manifest.activity.counts = counts.into_iter().map(AtomicU64::into_inner).collect();
 
-    let (batch, written) = pyramid.close();
+    let (batch, written) = pyramid.close()?;
     manifest.unwatched = unwatched(&store.join(WATCHED), manifest.start_ms, manifest.end_ms)?;
     if whole != 0 {
         batch.stage(TILE_TIMES.into(), &serde_json::to_vec(&tile_times)?)?;

@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::fs;
 use std::ops::{Range, RangeInclusive};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Context;
@@ -79,6 +80,8 @@ pub struct Pyramid<'a> {
     /// Pages whose index changed, and segment files staged.
     pages: AtomicUsize,
     segments: AtomicUsize,
+    /// Mip segments closed this run, as [`Page::closed`].
+    closed: Mutex<Vec<(String, bool)>>,
 }
 
 impl<'a> Pyramid<'a> {
@@ -92,6 +95,7 @@ impl<'a> Pyramid<'a> {
             reducer: Reducer::new(&PALETTE),
             pages: AtomicUsize::new(0),
             segments: AtomicUsize::new(0),
+            closed: Mutex::default(),
         }
     }
 
@@ -221,6 +225,14 @@ impl<'a> Pyramid<'a> {
                 .push_back((self.batch.root().join(path), Some(events)));
         }
         self.segments.fetch_add(page.staged, Ordering::Relaxed);
+        // The top level stays lossless: `wpa-merge` reads a shard's top pages back as its
+        // inputs, and they must be the states its own levels were reduced from.
+        if page.id.level < *self.levels.end() {
+            self.closed
+                .lock()
+                .expect("closed segments poisoned")
+                .extend(page.closed);
+        }
         Ok(Built {
             changes: changes.into_iter(),
             segments: page.segments,
@@ -229,14 +241,32 @@ impl<'a> Pyramid<'a> {
         })
     }
 
-    /// Hand back the batch, with every page staged, for the files that must follow them,
-    /// such as the manifest.
-    pub fn close(self) -> (Batch<'a>, Written) {
+    /// Make the keyframes of the mip segments closed this run lossy, now that no page reads
+    /// them back, and hand back the batch, with every page staged, for the files that must
+    /// follow them, such as the manifest.
+    pub fn close(self) -> anyhow::Result<(Batch<'a>, Written)> {
+        let closed = self.closed.into_inner().expect("closed segments poisoned");
+        let restaged = AtomicUsize::new(0);
+        closed.into_par_iter().try_for_each(|(path, staged)| {
+            let from = match staged {
+                true => self.batch.staged_path(&path),
+                false => self.batch.root().join(&path),
+            };
+            let bytes = fs::read(&from).with_context(|| format!("reading {}", from.display()))?;
+            let lossy = wpa_codec::with_lossy_keyframe(&bytes)
+                .with_context(|| format!("making {}'s keyframe lossy", from.display()))?;
+            if staged {
+                fs::write(&from, lossy).with_context(|| format!("writing {}", from.display()))
+            } else {
+                restaged.fetch_add(1, Ordering::Relaxed);
+                self.batch.stage(path, &lossy)
+            }
+        })?;
         let written = Written {
             pages: self.pages.into_inner(),
-            segments: self.segments.into_inner(),
+            segments: self.segments.into_inner() + restaged.into_inner(),
         };
-        (self.batch, written)
+        Ok((self.batch, written))
     }
 }
 
@@ -321,6 +351,9 @@ pub(crate) struct Page {
     segments: VecDeque<(PathBuf, Option<usize>)>,
     /// Segment files staged.
     staged: usize,
+    /// Mip segments a later one followed this run: their paths, and whether this run staged
+    /// them. Their keyframes turn lossy once nothing reads them back ([`Pyramid::close`]).
+    closed: Vec<(String, bool)>,
 }
 
 impl Page {
@@ -333,6 +366,7 @@ impl Page {
             resumed: None,
             segments: VecDeque::new(),
             staged: 0,
+            closed: Vec::new(),
         };
         if append && let Some(mut index) = read_json::<PageIndex>(&out.join(index_path(id)))? {
             if index.segments.pop().is_some() {
@@ -366,14 +400,19 @@ impl Page {
             }
             // Match SegmentWriter::push when a late event arrives after an earlier append.
             at_ms = at_ms.max(writer.end_ms());
-            self.close(batch)?;
+            let staged = self.dirty;
+            let path = self.close(batch)?;
+            if self.id.level > 0 {
+                self.closed.push((path, staged));
+            }
         }
         self.open = Some(SegmentWriter::new(at_ms, state, &PALETTE)?);
         self.dirty = true;
         Ok(true)
     }
 
-    fn close(&mut self, batch: &Batch<'_>) -> anyhow::Result<()> {
+    /// Close the open segment, staging it if it changed; returns its path.
+    fn close(&mut self, batch: &Batch<'_>) -> anyhow::Result<String> {
         let writer = self.open.take().expect("only an open segment can close");
         let path = segment_path(self.id, self.index.segments.len());
         let read_from = if self.dirty {
@@ -387,6 +426,6 @@ impl Page {
         self.index
             .segments
             .push([writer.start_ms(), writer.end_ms()]);
-        Ok(())
+        Ok(path)
     }
 }

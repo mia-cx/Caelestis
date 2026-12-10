@@ -205,6 +205,19 @@ impl Reducer {
     }
 }
 
+/// Clamp RGBA8 samples back to premultiplied colour, where no channel holds more light than
+/// its alpha covers. A lossy codec's output can break that, which would draw colour onto
+/// transparent canvas.
+pub fn clamp_premultiplied(samples: &mut [u8]) {
+    let limit: [u8; 256] = std::array::from_fn(|a| encode([a as f32 / 255.0; 4])[0]);
+    for sample in samples.chunks_exact_mut(RGBA) {
+        let max = limit[usize::from(sample[3])];
+        for channel in &mut sample[..3] {
+            *channel = (*channel).min(max);
+        }
+    }
+}
+
 /// A linear premultiplied colour as an RGBA8 sample.
 fn encode([r, g, b, a]: Linear) -> [u8; 4] {
     let byte = |v: f32| (v * 255.0).round() as u8;

@@ -10,9 +10,10 @@
 //! On disk a segment (format 3) is:
 //!
 //! 1. `WPTS`, the version byte `3`, and the sample size in bytes.
-//! 2. The keyframe's length as a little-endian `u32`, then the keyframe as a lossless WebP
-//!    image (see [`keyframe`]): level 0 as real palette colours, levels above as their RGBA
-//!    bytes.
+//! 2. The keyframe's length as a little-endian `u32`, then the keyframe as a WebP image (see
+//!    [`keyframe`]): level 0 lossless, as real palette colours; levels above as their RGBA
+//!    bytes, lossless while the segment is its page's last and lossy once it is closed
+//!    ([`with_lossy_keyframe`]).
 //! 3. A zstd frame holding the start time, the event count, then the events. Times are Unix
 //!    milliseconds; numbers are LEB128 varints. An event is its time since the previous one,
 //!    its run count, then per run the samples skipped since the previous run, the run length
@@ -455,6 +456,26 @@ fn merge(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
     merged
 }
 
+/// A closed mip segment's bytes with its keyframe re-encoded lossy. Its events stay as
+/// written, against the exact states, so a reader sees the lossy keyframe's samples until an
+/// event rewrites them exactly. Only a segment no writer resumes may be made lossy: resuming
+/// takes its state from the keyframe.
+#[cfg(feature = "write")]
+pub fn with_lossy_keyframe(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
+    ensure!(bytes.len() > HEADER && bytes.starts_with(MAGIC), "not a timelapse segment");
+    ensure!(bytes[MAGIC.len()] == VERSION, "not a format {VERSION} segment");
+    ensure!(bytes[MAGIC.len() + 1] == 4, "only RGBA keyframes are made lossy");
+    let length = u32::from_le_bytes(bytes[HEADER - 4..HEADER].try_into()?) as usize;
+    let lossless = bytes.get(HEADER..HEADER + length).context("segment ends inside its keyframe")?;
+    let lossy = keyframe::encode_lossy(&keyframe::decode(lossless, 4, &[])?)?;
+    let mut out = Vec::with_capacity(bytes.len() - length + lossy.len());
+    out.extend(&bytes[..HEADER - 4]);
+    out.extend(u32::try_from(lossy.len())?.to_le_bytes());
+    out.extend(&lossy);
+    out.extend(&bytes[HEADER + length..]);
+    Ok(out)
+}
+
 #[cfg(feature = "write")]
 fn write_varint(out: &mut Vec<u8>, mut value: u64) {
     while value >= 0x80 {
@@ -645,6 +666,34 @@ mod tests {
 
         let error = Decoder::new(&bytes, &palette[..32]).err().unwrap();
         assert!(error.to_string().contains("isn't on the palette"), "{error}");
+    }
+
+    /// A closed mip segment with a lossy keyframe still plays its events exactly, and the
+    /// keyframe's ringing around sharp edges never reads back as colour on transparent canvas.
+    #[test]
+    fn a_lossy_mip_keyframe_keeps_events_exact_and_transparent_canvas_clear() {
+        // Saturated stripes beside transparent columns: the edges lossy coding smears.
+        let first: Vec<u8> = (0..PAGE_SAMPLES)
+            .flat_map(|i| match (i % wpa_pyramid::PAGE as usize) / 3 % 4 {
+                0 | 2 => [0, 0, 0, 0],
+                1 => [255, 0, 40, 255],
+                _ => [20, 255, 255, 255],
+            })
+            .collect();
+        let mut later = first.clone();
+        later[..40_000].fill(200);
+        let mut writer = SegmentWriter::new(0, &first, &palette()).unwrap();
+        writer.push(1_000, &later).unwrap();
+        let lossy = with_lossy_keyframe(&writer.encode().unwrap()).unwrap();
+
+        let mut decoder = decode(&lossy).unwrap();
+        for (got, want) in decoder.state().chunks_exact(4).zip(first.chunks_exact(4)) {
+            if want[3] == 0 {
+                assert_eq!(got, [0; 4], "colour on a transparent sample");
+            }
+        }
+        decoder.seek(1_000);
+        assert!(decoder.state()[..40_000] == later[..40_000], "the event's samples");
     }
 
     /// Format 2 cut on raw bytes; format 3 cuts once the events, compressed, outweigh the
