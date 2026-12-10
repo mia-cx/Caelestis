@@ -6,6 +6,7 @@ import {
   combineProgressSamples,
   firstNativeAt,
   mergeObservedProgress,
+  revisionKey,
   seconds,
 } from '@caelestis/shared'
 import { mergeArchiveFrames } from '@caelestis/social'
@@ -232,7 +233,7 @@ describe('observed progress and archive precedence', () => {
       { ...histories[0], samples: [archive(0, 2), archive(3600, 4)] },
     ])
     const native = combineProgressSamples([[{ ...sample(7200, 6), revision: basis.versionId }]])
-    const current = { ...sample(14400, 8), revision: JSON.stringify([basis.versionId]) }
+    const current = { ...sample(14400, 8), revision: revisionKey([basis.versionId]) }
     expect(completionPace(mergeObservedProgress(imported, native, current), 14400, null)).toEqual({
       correct: 1.5,
       hours: 4,

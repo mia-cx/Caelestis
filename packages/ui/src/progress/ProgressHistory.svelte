@@ -9,6 +9,7 @@
     mergeObservedProgress,
     type Progress,
     progressHistoryCutoff,
+    revisionKey,
     type ScopeHistory,
   } from '@caelestis/shared'
   import { untrack } from 'svelte'
@@ -96,7 +97,7 @@
       correct: progress.completed,
       mismatched: progress.mismatched,
       total: progress.total,
-      revision: JSON.stringify(sources.map(({ template }) => template.version)),
+      revision: revisionKey(sources.map(({ template }) => template.version)),
     }
   })
   const samples = $derived(history === null ? null : mergeObservedProgress(history.archive, history.observed, current))

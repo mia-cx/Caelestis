@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { archiveContributionDays, DAY_SECONDS, emptyProgress, type HistoryBucket, HOUR_SECONDS, inProgressWindow, mergeObservedProgress, type Progress, sumProgress, type Template } from '@caelestis/shared'
+  import { archiveContributionDays, DAY_SECONDS, emptyProgress, type HistoryBucket, HOUR_SECONDS, inProgressWindow, mergeObservedProgress, type Progress, revisionKey, sumProgress, type Template } from '@caelestis/shared'
   import { completionPace, type TimeWindow } from '@caelestis/ui/progress-history'
   import Select from '#lib/components/Select.svelte'
   import { STORAGE_KEYS } from '#lib/deployment.js'
@@ -83,7 +83,7 @@
       correct: counts.completed,
       mismatched: counts.mismatched,
       total: counts.total,
-      revision: JSON.stringify(templates.map((template) =>
+      revision: revisionKey(templates.map((template) =>
         inProgressWindow(at, template.progressWindow) ? template.version : null,
       )),
     }
