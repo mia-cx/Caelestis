@@ -2,8 +2,7 @@
 
 Format 3 stores each segment's keyframe as a WebP image (lossless at level 0, lossy on the
 mips once the segment closes) and its events, at every level, as zstd-compressed deltas. The
-archiver stores captured tiles as lossless WebP too, and after each publish it packs a cycle's
-captures onto long-term storage and frees its hot volume.
+archiver stores captured tiles as lossless WebP too, and deletes them once encoded.
 
 Format 2 stays readable only to tell readers to re-encode: the encoder refuses to append to a
 format 2 directory, as it does for a palette change.
@@ -62,21 +61,17 @@ still encode.
 
 ## Publish cycle
 
-`publish.every` is 6 hours. Each publish:
+Level 0 is a lossless record of every change, so the timelapse is the archive: captures are
+not kept once encoded.
 
-1. Encodes the journal since the last publish into the timelapse directory.
-2. Uploads what changed to R2 (or the configured `file://` directory).
-3. Packs the captures the encode consumed into one `.tar` on long-term storage
-   (`publish.pack`, a directory on the HDD pool): `<shard or "all">/<first seen_ms>-<last
-   seen_ms>.tar` holding `revisions.jsonl` (exactly the journal lines packed) and one
-   `objects/<hash>.webp` per distinct object they name. The pack is written through a temp
-   file, synced and renamed before anything is deleted, and the store keeps the journal
-   offset it has packed up to.
-4. Frees the hot volume: deletes each packed object that no journal line after the packed
-   offset names, and deletes each timelapse segment the upload record shows uploaded with its
-   current checksum, except every page's last segment, which the next encode resumes. The
-   object deletion runs inside the archiver's store, under the lock its writes take, so a
-   capture can't reuse an object the prune is deleting.
+1. Every `publish.encode_every` (5 minutes) the archiver encodes the journal since the last
+   encode into the timelapse directory, then deletes each capture that no journal line after
+   the encoded offset names. The deletion runs inside the archiver's store, under the lock
+   its writes take, so a capture can't reuse an object the prune is deleting.
+2. Every `publish.every` (6 hours) it uploads what changed to R2 (or the configured
+   `file://` directory), then deletes each timelapse segment the upload record shows uploaded
+   with its current checksum, except every page's last segment, which the next encode
+   resumes.
 
-The journal, learned state, activity counts and the timelapse's indexes and manifest stay on
-the hot volume.
+The hot volume holds minutes of captures and each page's last segment. The journal, learned
+state, activity counts and the timelapse's indexes, manifest and trends stay on it too.

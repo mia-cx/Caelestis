@@ -16,10 +16,9 @@
 //! hour from `storage.path/activity/` (`wpa-activity`), blended by the minute so they don't
 //! step on the hour, and refitted from the journal daily; tiles
 //! it doesn't know keep the longitude-band prior, spread over the tiles this run watches in
-//! each band. With `[publish]`, it also encodes the timelapse
-//! and uploads what changed every `publish.every`, on a thread of its own, and with
-//! `publish.pack` packs the captures each publish encoded onto long-term storage and frees
-//! the hot volume. The store keeps each captured tile as lossless WebP.
+//! each band. With `[publish]`, it also encodes the timelapse every `publish.encode_every`,
+//! deleting the captures each encode consumed, and uploads what changed every
+//! `publish.every`, on a thread of its own. The store keeps each captured tile as lossless WebP.
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
@@ -42,7 +41,7 @@ use wpa_fetch::HttpFetcher;
 use wpa_governor::Governor;
 use wpa_lanes::{AddressPool, RoundRobinLanePool};
 use wpa_metrics::{Metrics, Snapshot};
-use wpa_publish::{Bucket, Publisher};
+use wpa_publish::{Bucket, Publisher, Report};
 use wpa_pyramid::shard_of;
 use wpa_schedule::{AdaptiveScheduler, SchedulerConfig};
 use wpa_store::BlobStore;
@@ -150,29 +149,39 @@ fn totals(snapshot: &Snapshot) -> String {
     )
 }
 
-/// Publish at once, then every `every`, on a thread of its own, so encoding, uploading and
-/// packing never hold up the capture loop. Publishing at start brings a missing or stale timelapse (pages,
-/// mip levels, trends) up to the journal without waiting out `every`; with nothing new it
-/// encodes and uploads nothing. A failed publish is finished by the next one. Each report
-/// tells `governor` how many changes a second publishing can keep up with, so capture never
-/// outruns it.
+/// Encode at once and then every `encode_every`, and upload at once and then every `every`,
+/// on a thread of its own, so publishing never holds up the capture loop. Publishing at start
+/// brings a missing or stale timelapse (pages, mip levels, trends) up to the journal without
+/// waiting out `every`; with nothing new it encodes and uploads nothing. A failed encode or
+/// upload is finished by the next one. Each upload prints what the cycle since the last one
+/// did, and tells `governor` how many changes a second publishing can keep up with, so
+/// capture never outruns it.
 fn spawn_publisher(
     publisher: Publisher,
+    encode_every: Duration,
     every: Duration,
     governor: Option<Arc<Governor>>,
 ) -> std::io::Result<()> {
     std::thread::Builder::new().name("publish".to_owned()).spawn(move || {
+        let (mut report, mut upload_at) = (Report::default(), Instant::now());
         loop {
-            match publisher.publish() {
-                Ok(report) => {
-                    println!("{report}");
-                    if let Some(governor) = &governor {
-                        governor.set_pipeline_limit(report.sustainable_rate());
-                    }
-                }
-                Err(error) => eprintln!("publish failed: {error:#}"),
+            if let Err(error) = publisher.encode(&mut report) {
+                eprintln!("encode failed: {error:#}");
             }
-            std::thread::sleep(every);
+            if Instant::now() >= upload_at {
+                upload_at = Instant::now() + every;
+                match publisher.upload(&mut report) {
+                    Ok(()) => {
+                        println!("{report}");
+                        if let Some(governor) = &governor {
+                            governor.set_pipeline_limit(report.sustainable_rate());
+                        }
+                        report = Report::default();
+                    }
+                    Err(error) => eprintln!("upload failed: {error:#}"),
+                }
+            }
+            std::thread::sleep(encode_every);
         }
     })?;
     Ok(())
@@ -293,14 +302,12 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     let publisher = match &config.publish {
         Some(publish) => {
             let bucket = Bucket::from_env(publish)?;
-            let mut publisher = Publisher::new(config.storage.path.clone(), publish.dir.clone(), bucket)?;
+            let mut publisher = Publisher::new(config.storage.path.clone(), publish.dir.clone(), bucket)?
+                .freeing(store.clone());
             if let Some(shard) = config.shard {
                 publisher = publisher.for_shard(shard.index);
             }
-            if let Some(pack) = &publish.pack {
-                publisher = publisher.packing(store.clone(), pack);
-            }
-            Some((publisher, publish.every))
+            Some((publisher, publish.encode_every, publish.every))
         }
         None => None,
     };
@@ -365,8 +372,8 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     let pending = capture.map(|(_, pending)| pending);
     // A capture asks each tile once, so it spends nothing on asking known paint again.
     let governor = capture.is_none().then(|| Arc::new(Governor::new(ceiling(config), Instant::now())));
-    if let Some((publisher, every)) = publisher {
-        spawn_publisher(publisher, every, governor.clone())?;
+    if let Some((publisher, encode_every, every)) = publisher {
+        spawn_publisher(publisher, encode_every, every, governor.clone())?;
     }
     let snapshot = |scheduler: &AdaptiveScheduler<Prior>| Learned {
         scheduler: scheduler.export(Instant::now()),

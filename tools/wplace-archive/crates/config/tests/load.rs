@@ -211,11 +211,9 @@ endpoint = "https://account.r2.cloudflarestorage.com"
     assert_eq!(publish.dir, Path::new("/var/lib/timelapse"));
     assert_eq!(publish.bucket, "timelapse");
     assert_eq!(publish.endpoint, "https://account.r2.cloudflarestorage.com");
-    assert_eq!(publish.pack, None, "packing is off without publish.pack");
-    let packing = format!("{TOML}{PUBLISH}pack = \"/mnt/pool/packs\"\n");
-    assert_eq!(load_toml(&packing).unwrap().publish.unwrap().pack.unwrap(), Path::new("/mnt/pool/packs"));
-    let relative = load_toml(&packing.replace("/mnt", "mnt")).unwrap_err();
-    assert!(format!("{relative:#}").contains("publish.pack"), "{relative:#}");
+    assert_eq!(publish.encode_every, Duration::from_secs(5 * 60), "encodes every 5 minutes");
+    let often = load_toml(&format!("{TOML}{PUBLISH}encode_every = \"1m\"\n")).unwrap();
+    assert_eq!(often.publish.unwrap().encode_every, Duration::from_secs(60));
     for every in ["1h", "24h"] {
         let toml = format!("{TOML}{}", PUBLISH.replace("6h", every));
         assert!(load_toml(&toml).is_ok(), "{every}");
@@ -229,6 +227,8 @@ endpoint = "https://account.r2.cloudflarestorage.com"
         ("https://account", "ftp://account", "publish.endpoint"),
         ("https://account", "file://relative", "publish.endpoint"),
         ("bucket = \"timelapse\"", "bucket = \"timelapse\"\naccess_key = \"x\"", "access_key"),
+        ("bucket = \"timelapse\"", "bucket = \"timelapse\"\nencode_every = \"0s\"", "encode_every"),
+        ("bucket = \"timelapse\"", "bucket = \"timelapse\"\nencode_every = \"7h\"", "encode_every"),
     ] {
         let error = load_toml(&format!("{TOML}{}", PUBLISH.replace(valid, invalid))).unwrap_err();
         assert!(format!("{error:#}").contains(expected), "{invalid}: {error:#}");

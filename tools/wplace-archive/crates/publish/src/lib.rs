@@ -1,8 +1,10 @@
-//! Publish the timelapse: encode the archive's journal since the last publish into a local
-//! timelapse directory, roll the archive's activity counts up into its trend dataset
-//! ([`wpa_activity::roll_up_trends`]), then upload what changed to an S3-compatible bucket
-//! such as R2. One shard of a sharded archive publishes its own part ([`Publisher::for_shard`]).
-//! [`Uploader`] is the upload step alone, for a directory written some other way.
+//! Publish the timelapse in two steps. [`Publisher::encode`] encodes the archive's journal
+//! since the last encode into a local timelapse directory and rolls the archive's activity
+//! counts up into its trend dataset ([`wpa_activity::roll_up_trends`]);
+//! [`Publisher::upload`] uploads what changed to an S3-compatible bucket such as R2. The
+//! archiver encodes often and uploads rarely. One shard of a sharded archive publishes its
+//! own part ([`Publisher::for_shard`]). [`Uploader`] is the upload step alone, for a directory
+//! written some other way.
 //!
 //! Uploads go segments and trend blocks first, then page and trend indexes, then the
 //! manifest, so a viewer never reads a file that names one the bucket lacks. Each upload is recorded in the directory's
@@ -12,14 +14,12 @@
 //! The S3 client is `object_store`'s: maintained by Apache Arrow, it signs requests, retries
 //! transient failures, and takes a custom endpoint, which is all R2 needs.
 //!
-//! A publisher [`packing`](Publisher::packing) into a long-term directory then frees the hot
-//! volume. After a successful upload it [`pack`]s the journal lines the encode consumed, with
-//! their objects, into `<pack>/<shard index or "all">/`; prunes the store's packed objects
-//! ([`BlobStore::prune`]); and deletes each timelapse segment the upload record shows
-//! uploaded as it is now, except every page's last, which the next encode resumes. A step
-//! that fails fails the publish, and the next publish runs it again.
-
-mod pack;
+//! A publisher [`freeing`](Publisher::freeing) the hot volume deletes what the timelapse
+//! already holds. After each encode it deletes the captures that encode consumed
+//! ([`BlobStore::prune`]): level 0 of the timelapse records every change losslessly. After
+//! each upload it deletes each timelapse segment the upload record shows uploaded as it is
+//! now, except every page's last, which the next encode resumes. A step that fails fails its
+//! encode or upload, and the next one runs it again.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -41,8 +41,6 @@ use serde::{Deserialize, Serialize};
 use wpa_codec::manifest::{Manifest, PageIndex};
 use wpa_pyramid::{SHARD_LEVEL, TOP};
 use wpa_store::BlobStore;
-
-pub use crate::pack::{Packed, pack};
 
 /// The environment variables holding the bucket's access key, never the config file.
 pub const ACCESS_KEY_ID: &str = "R2_ACCESS_KEY_ID";
@@ -122,47 +120,37 @@ impl Bucket {
     }
 }
 
-/// What one publish did and cost.
-#[derive(Clone, Copy, Debug)]
+/// What the encodes and upload of one publish cycle did and cost: [`Publisher::encode`] and
+/// [`Publisher::upload`] add to it.
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Report {
     /// Captured changes (journal revisions) encoded.
     pub changes: usize,
-    /// Encoding the timelapse and rolling up the trends.
+    /// Encoding the timelapse, rolling up the trends and deleting the captures encoded.
     pub encode: Duration,
+    /// Uploading, and deleting the segments uploaded.
     pub upload: Duration,
     pub files: usize,
     pub bytes: u64,
-    /// What packing did, when the publisher packs.
-    pub freed: Option<Freed>,
-}
-
-/// What packing and freeing the hot volume did in one publish.
-#[derive(Clone, Copy, Debug)]
-pub struct Freed {
-    /// The pack written, if any line was left to pack.
-    pub packed: Option<Packed>,
-    /// Objects and segments deleted from the hot volume.
-    pub objects: usize,
+    /// Captures and segments deleted from the hot volume.
+    pub captures: usize,
     pub segments: usize,
-    pub took: Duration,
 }
 
 impl Report {
-    /// Captured changes per second the pipeline sustains at this publish's cost per change,
-    /// while each publish takes at most [`SAFETY_SHARE`] of its interval. The interval cancels
-    /// out: twice the interval brings twice the changes to publish in twice the time. `None`
-    /// when nothing was encoded, which says nothing about the cost.
+    /// Captured changes per second the pipeline sustains at this cycle's cost per change,
+    /// while publishing takes at most [`SAFETY_SHARE`] of the time. The interval cancels out:
+    /// twice the interval brings twice the changes to publish in twice the time. `None` when
+    /// nothing was encoded, which says nothing about the cost.
     pub fn sustainable_rate(&self) -> Option<f64> {
-        let freeing = self.freed.map_or(Duration::ZERO, |freed| freed.took);
-        let seconds = (self.encode + self.upload + freeing).as_secs_f64();
+        let seconds = (self.encode + self.upload).as_secs_f64();
         (self.changes > 0).then(|| SAFETY_SHARE * self.changes as f64 / seconds.max(f64::EPSILON))
     }
 }
 
 impl fmt::Display for Report {
     /// One line, e.g. `published 1200 changes: encoded in 2.1s, uploaded 40 files (3.2 MB)
-    /// in 4.0s; packed 1200 revisions and 800 objects (41.0 MB), freed 790 objects and 30
-    /// segments in 1.2s; sustains 76 changes/s`.
+    /// in 4.0s; freed 800 captures and 30 segments; sustains 76 changes/s`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
@@ -173,13 +161,8 @@ impl fmt::Display for Report {
             self.bytes as f64 / 1e6,
             self.upload.as_secs_f64(),
         )?;
-        if let Some(Freed { packed, objects, segments, took }) = self.freed {
-            if let Some(Packed { revisions, objects, bytes }) = packed {
-                let mb = bytes as f64 / 1e6;
-                write!(f, "; packed {revisions} revisions and {objects} objects ({mb:.1} MB)")?;
-            }
-            let took = took.as_secs_f64();
-            write!(f, "; freed {objects} objects and {segments} segments in {took:.1}s")?;
+        if self.captures + self.segments > 0 {
+            write!(f, "; freed {} captures and {} segments", self.captures, self.segments)?;
         }
         match self.sustainable_rate() {
             Some(rate) => write!(f, "; sustains {rate:.0} changes/s"),
@@ -192,28 +175,21 @@ impl fmt::Display for Report {
 pub struct Publisher {
     store: PathBuf,
     uploader: Uploader,
-    packing: Option<Packing>,
-}
-
-/// The open store a publisher packs and prunes, and the directory it packs into.
-struct Packing {
-    store: Arc<BlobStore>,
-    dir: PathBuf,
+    /// The open store whose hot volume this publisher frees.
+    freeing: Option<Arc<BlobStore>>,
 }
 
 impl Publisher {
     /// Publish `store`'s journal through the timelapse directory `dir` to `bucket`. Checks
     /// the bucket's settings now, rather than at the first publish.
     pub fn new(store: PathBuf, dir: PathBuf, bucket: Bucket) -> anyhow::Result<Self> {
-        Ok(Self { store, uploader: Uploader::new(dir, bucket)?, packing: None })
+        Ok(Self { store, uploader: Uploader::new(dir, bucket)?, freeing: None })
     }
 
-    /// After each successful upload, pack what the encode consumed into `<dir>/<shard index
-    /// or "all">/` and free the hot volume (see the crate docs). `store` is the store this
-    /// publisher encodes, open: it is the only writer of its journal.
-    pub fn packing(self, store: Arc<BlobStore>, dir: &Path) -> Self {
-        let part = self.uploader.shard.map_or("all".to_owned(), |index| index.to_string());
-        Self { packing: Some(Packing { store, dir: dir.join(part) }), ..self }
+    /// Free the hot volume as the crate docs describe. `store` is the store this publisher
+    /// encodes, open: it is the only writer of its journal.
+    pub fn freeing(self, store: Arc<BlobStore>) -> Self {
+        Self { freeing: Some(store), ..self }
     }
 
     /// Publish as shard `index` of a sharded archive: pages at levels 0 to
@@ -225,38 +201,51 @@ impl Publisher {
         Self { uploader, ..self }
     }
 
-    /// Encode what the journal gained since the last publish and roll up the activity
-    /// counts the archiver has synced since, then upload every file that changed since the
-    /// last successful upload, manifest last, then pack and free the hot volume if
-    /// [`packing`](Publisher::packing). Blocks until all are done, so call it off the
-    /// capture loop, and outside any async runtime: the upload runs on its own. After a
-    /// failure, the next call finishes the job.
-    pub fn publish(&self) -> anyhow::Result<Report> {
+    /// Encode what the journal gained since the last encode and roll up the activity counts
+    /// the archiver has synced since, then, if [`freeing`](Publisher::freeing), delete the
+    /// captures encoded. Adds what it did to `report`. Blocks, so call it off the capture
+    /// loop. After a failure, the next call finishes the job.
+    pub fn encode(&self, report: &mut Report) -> anyhow::Result<()> {
         let started = Instant::now();
         let dir = &self.uploader.dir;
         let top = if self.uploader.shard.is_some() { SHARD_LEVEL } else { TOP };
         let summary =
             wpa_encode::encode_up_to(&self.store, dir, top).context("encoding the timelapse")?;
+        report.changes += summary.revisions;
         wpa_activity::roll_up_trends(&self.store, dir)
             .context("rolling up the activity trends")?;
-        let encode = started.elapsed();
-        let started = Instant::now();
-        let Sent { files, bytes } = self.uploader.upload()?;
-        let upload = started.elapsed();
-        let freed = self.packing.as_ref().map(|packing| self.free(packing)).transpose()?;
-        Ok(Report { changes: summary.revisions, encode, upload, files, bytes, freed })
+        if let Some(store) = &self.freeing {
+            let manifest = wpa_encode::read_json::<Manifest>(&dir.join(MANIFEST))?
+                .context("the encode wrote no manifest")?;
+            report.captures +=
+                store.prune(manifest.journal_offset).context("deleting the captures encoded")?;
+        }
+        report.encode += started.elapsed();
+        Ok(())
     }
 
-    /// Pack the journal up to where the encode reached, then delete the packed objects and
-    /// the uploaded segments the next encode doesn't resume.
-    fn free(&self, Packing { store, dir }: &Packing) -> anyhow::Result<Freed> {
+    /// Upload every file that changed since the last successful upload, manifest last, then,
+    /// if [`freeing`](Publisher::freeing), delete the segments uploaded that the next encode
+    /// doesn't resume. Adds what it did to `report`. Blocks until all are done, so call it
+    /// outside any async runtime: the upload runs on its own. After a failure, the next call
+    /// finishes the job.
+    pub fn upload(&self, report: &mut Report) -> anyhow::Result<()> {
         let started = Instant::now();
-        let manifest = wpa_encode::read_json::<Manifest>(&self.uploader.dir.join(MANIFEST))?
-            .context("the encode wrote no manifest")?;
-        let packed = pack(store, dir, manifest.journal_offset).context("packing the captures")?;
-        let objects = store.prune().context("pruning packed objects")?;
-        let segments = self.uploader.prune_segments().context("pruning uploaded segments")?;
-        Ok(Freed { packed, objects, segments, took: started.elapsed() })
+        let Sent { files, bytes } = self.uploader.upload()?;
+        (report.files, report.bytes) = (report.files + files, report.bytes + bytes);
+        if self.freeing.is_some() {
+            report.segments += self.uploader.prune_segments().context("pruning uploaded segments")?;
+        }
+        report.upload += started.elapsed();
+        Ok(())
+    }
+
+    /// [`encode`](Self::encode), then [`upload`](Self::upload).
+    pub fn publish(&self) -> anyhow::Result<Report> {
+        let mut report = Report::default();
+        self.encode(&mut report)?;
+        self.upload(&mut report)?;
+        Ok(report)
     }
 }
 
@@ -396,10 +385,11 @@ impl Uploader {
     }
 
     /// Delete each segment the upload record shows uploaded as it is now, but every page's
-    /// last, which the next encode resumes. Returns how many it deleted.
+    /// last, which the next encode resumes, and forget its record. Returns how many it
+    /// deleted.
     fn prune_segments(&self) -> anyhow::Result<usize> {
-        let records = Uploaded::open(&self.dir, &self.bucket)?.records;
-        let mut deleted = 0;
+        let uploaded = Uploaded::open(&self.dir, &self.bucket)?;
+        let mut deleted = Vec::new();
         for index in published_files(&self.dir)? {
             let Some(page) = index.strip_suffix("/index.json").filter(|_| index.starts_with(PAGES))
             else {
@@ -410,16 +400,20 @@ impl Uploader {
             for n in 0..segments.saturating_sub(1) {
                 let key = format!("{page}/{n}.seg");
                 let path = self.dir.join(&key);
-                let Some(record) = records.get(&key).filter(|_| path.exists()) else { continue };
-                let uploaded = record.stat() == stat(&path)?
+                let Some(record) = uploaded.records.get(&key).filter(|_| path.exists()) else {
+                    continue;
+                };
+                let sent = record.stat() == stat(&path)?
                     || blake3::hash(&fs::read(&path)?).to_hex().as_str() == record.hash;
-                if uploaded {
+                if sent {
                     fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
-                    deleted += 1;
+                    deleted.push(key);
                 }
             }
         }
-        Ok(deleted)
+        let count = deleted.len();
+        uploaded.forget(deleted)?;
+        Ok(count)
     }
 }
 
@@ -479,6 +473,7 @@ impl Record {
 /// The upload record: one line per upload, appended as each completes; the last line for a
 /// key wins. Each destination keeps its own, so moving to another bucket uploads everything.
 struct Uploaded {
+    path: PathBuf,
     file: File,
     records: HashMap<String, Record>,
 }
@@ -510,17 +505,21 @@ impl Uploaded {
             Err(error) => return Err(error).with_context(|| format!("opening {}", path.display())),
         }
         if torn || lines > 2 * records.len() + COMPACT_SLACK {
-            let temp = path.with_extension("tmp");
-            let mut out = BufWriter::new(File::create(&temp)?);
-            for record in records.values() {
-                serde_json::to_writer(&mut out, record)?;
-                out.write_all(b"\n")?;
-            }
-            out.into_inner()?.sync_all()?;
-            fs::rename(&temp, &path).with_context(|| format!("rewriting {}", path.display()))?;
+            rewrite(&path, &records)?;
         }
         let file = OpenOptions::new().create(true).append(true).open(&path)?;
-        Ok(Self { file, records })
+        Ok(Self { path, file, records })
+    }
+
+    /// Drop the records of `keys`, deleted files that will never be uploaded again.
+    fn forget(mut self, keys: Vec<String>) -> anyhow::Result<()> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        for key in keys {
+            self.records.remove(&key);
+        }
+        rewrite(&self.path, &self.records)
     }
 
     fn record(&mut self, record: Record) -> anyhow::Result<()> {
@@ -532,12 +531,24 @@ impl Uploaded {
     }
 }
 
+/// Replace the upload record at `path` with one line per record, through a synced temp file.
+fn rewrite(path: &Path, records: &HashMap<String, Record>) -> anyhow::Result<()> {
+    let temp = path.with_extension("tmp");
+    let mut out = BufWriter::new(File::create(&temp)?);
+    for record in records.values() {
+        serde_json::to_writer(&mut out, record)?;
+        out.write_all(b"\n")?;
+    }
+    out.into_inner()?.sync_all()?;
+    fs::rename(&temp, path).with_context(|| format!("rewriting {}", path.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// Once uploaded, a page's segments are deleted but its last, which the next encode
-    /// resumes, and any changed since its upload.
+    /// resumes, and any changed since its upload. The upload record forgets what was deleted.
     #[test]
     fn a_segment_prune_keeps_each_pages_last_and_any_changed_since_its_upload() {
         let (dir, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -568,6 +579,8 @@ mod tests {
         let segments: Vec<_> = left.iter().filter(|key| key.ends_with(".seg")).collect();
         assert_eq!(segments, ["pages/0/0/0/1.seg", "pages/0/0/0/2.seg", "pages/1/0/0/0.seg"]);
         assert_eq!(uploader.prune_segments().unwrap(), 0);
+        let records = Uploaded::open(dir.path(), &uploader.bucket).unwrap().records;
+        assert!(!records.contains_key("pages/0/0/0/0.seg") && records.contains_key("pages/0/0/0/1.seg"));
     }
 
     /// The capacity governor caps capture at this rate, so it must be the share of the
@@ -580,7 +593,7 @@ mod tests {
             upload: Duration::from_secs(3),
             files: 40,
             bytes: 3_200_000,
-            freed: None,
+            ..Report::default()
         };
         // 5 ms a change, and half of every second to spend on it.
         assert_eq!(report.sustainable_rate(), Some(100.0));

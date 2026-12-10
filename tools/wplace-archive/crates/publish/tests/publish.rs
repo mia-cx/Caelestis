@@ -21,8 +21,9 @@ use s3s::{S3, S3Request, S3Response, S3Result, s3_error};
 use tempfile::{TempDir, tempdir};
 use wpa_activity::{CountStore, read_trend_index};
 use wpa_codec::trends::{Grain, INDEX};
-use wpa_contracts::TileId;
-use wpa_publish::{Bucket, Publisher};
+use wpa_contracts::{ETag, TileId, TileStore};
+use wpa_publish::{Bucket, Publisher, Report};
+use wpa_store::BlobStore;
 
 const BUCKET: &str = "timelapse";
 const MANIFEST: &str = "manifest.json";
@@ -151,16 +152,9 @@ impl Harness {
         std::mem::take(&mut self.stored.lock().unwrap())
     }
 
-    /// Record that `tile` became `color` at `at_ms`.
+    /// Record that `tile` became `color` at `at_ms`, writing the store's files directly.
     fn capture(&self, tile: TileId, at_ms: u64, color: [u8; 3]) {
-        let mut png = Vec::new();
-        let mut encoder = png::Encoder::new(&mut png, TILE, TILE);
-        encoder.set_color(png::ColorType::Rgb);
-        let mut writer = encoder.write_header().unwrap();
-        writer
-            .write_image_data(&color.repeat((TILE * TILE) as usize))
-            .unwrap();
-        writer.finish().unwrap();
+        let png = tile_png(color);
         let hash = blake3::hash(&png).to_hex().to_string();
         let objects = self.store.path().join("objects").join(&hash[..2]);
         fs::create_dir_all(&objects).unwrap();
@@ -230,6 +224,17 @@ impl Harness {
         contents.insert(MANIFEST.to_owned(), fs::read(root.join(MANIFEST)).unwrap());
         contents
     }
+}
+
+/// A tile all of `color`, as Wplace serves one.
+fn tile_png(color: [u8; 3]) -> Vec<u8> {
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, TILE, TILE);
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&color.repeat((TILE * TILE) as usize)).unwrap();
+    writer.finish().unwrap();
+    png
 }
 
 fn key(root: &Path, path: &Path) -> String {
@@ -467,43 +472,32 @@ fn a_directory_stands_in_for_the_bucket_and_a_new_destination_gets_everything() 
     assert_eq!(harness.bucket_contents(), harness.local_contents());
 }
 
-/// A packing publisher packs what it encoded once the upload succeeds, then frees the hot
-/// volume. A pack that fails deletes nothing, and the next publish packs it all. Objects
-/// here are PNG, as before captures were WebP; the pack holds them as WebP.
+/// A freeing publisher deletes each capture once an encode has consumed it, with no upload
+/// needed, and keeps any captured since for the next encode.
 #[test]
-fn a_failed_pack_deletes_nothing_and_the_next_publish_packs_it_all() {
+fn a_freeing_publisher_deletes_each_capture_once_encoded() {
     let harness = Harness::new();
-    let packs = tempdir().unwrap();
-    harness.capture(TileId::new(2, 3), 60_000, RED);
-    harness.capture(TileId::new(2, 3), 120_000, BLUE);
-    let objects = || fs::read_dir(harness.store.path().join("objects")).unwrap().flat_map(|shard| fs::read_dir(shard.unwrap().path()).unwrap()).count();
-    // The store is opened after the captures: the harness appends to its journal directly.
-    let store = Arc::new(wpa_store::BlobStore::open(harness.store.path()).unwrap());
-    let publisher = harness.publisher().packing(store.clone(), packs.path());
-    let blocked = packs.path().join("all");
-    fs::write(&blocked, "not a directory").unwrap();
+    let (a, b) = (TileId::new(2, 3), TileId::new(900, 1400));
+    harness.capture(a, 60_000, RED);
+    harness.capture(a, 120_000, BLUE);
+    let objects = || {
+        let shards = fs::read_dir(harness.store.path().join("objects")).unwrap();
+        shards.flat_map(|shard| fs::read_dir(shard.unwrap().path()).unwrap()).count()
+    };
+    // Opened after the captures: the harness writes its journal directly.
+    let store = Arc::new(BlobStore::open(harness.store.path()).unwrap());
+    let publisher = harness.publisher().freeing(store.clone());
 
-    let failed = publisher.publish().unwrap_err();
-    assert!(format!("{failed:#}").contains("packing"), "{failed:#}");
-    assert_eq!(harness.bucket_contents(), harness.local_contents(), "the upload went through");
-    assert_eq!((objects(), store.packed().unwrap()), (2, 0));
+    let mut report = Report::default();
+    publisher.encode(&mut report).unwrap();
+    assert_eq!((report.changes, report.captures, objects()), (2, 2, 0));
+    assert_eq!(harness.take_stored(), Vec::<String>::new(), "nothing uploaded yet");
 
-    fs::remove_file(&blocked).unwrap();
-    let report = publisher.publish().unwrap();
-    let freed = report.freed.unwrap();
-    let packed = freed.packed.unwrap();
-    assert_eq!((report.changes, packed.revisions, packed.objects), (0, 2, 2));
-    assert_eq!((freed.objects, objects()), (2, 0));
-    let tars: Vec<_> = fs::read_dir(&blocked).unwrap().map(|e| e.unwrap().file_name()).collect();
-    assert_eq!(tars.len(), 1);
-    let names: Vec<_> = tar::Archive::new(fs::File::open(blocked.join(&tars[0])).unwrap())
-        .entries()
-        .unwrap()
-        .map(|entry| entry.unwrap().path().unwrap().to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(names[0], "revisions.jsonl");
-    assert!(names[1..].iter().all(|name| name.starts_with("objects/") && name.ends_with(".webp")));
-
-    let again = publisher.publish().unwrap().freed.unwrap();
-    assert_eq!((again.packed, again.objects), (None, 0), "nothing new to pack or free");
+    let blue = tile_png(BLUE);
+    let put = store.put(b, &blue, ETag("\"e\"".to_owned()), None);
+    assert!(harness.runtime.block_on(put).unwrap());
+    publisher.encode(&mut report).unwrap();
+    assert_eq!((report.changes, report.captures, objects()), (3, 3, 0));
+    publisher.upload(&mut report).unwrap();
+    assert_eq!(harness.bucket_contents(), harness.local_contents());
 }

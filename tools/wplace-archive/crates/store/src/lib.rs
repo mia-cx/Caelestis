@@ -18,11 +18,10 @@
 //! least every [`SYNC_EVERY`] while writing and on [`BlobStore::sync`]; a failed sync stops
 //! further appends until the store is reopened.
 //!
-//! Packing moves history to long-term storage: once a pack holds the journal up to some
-//! offset ([`BlobStore::set_packed`]), [`BlobStore::prune`] deletes the objects no later line
-//! names. A write holds the prune lock shared from the moment it finds its object present
-//! until its line is appended, and the prune holds it exclusively, so a capture never names
-//! an object the prune deletes.
+//! Once the timelapse encoder has consumed the journal up to some offset, [`BlobStore::prune`]
+//! deletes the objects no later line names: the timelapse holds them now. A write holds the
+//! prune lock shared from the moment it finds its object present until its line is appended,
+//! and the prune holds it exclusively, so a capture never names an object the prune deletes.
 //!
 //! One process at a time: `open` takes an exclusive lock on `root/lock` for the store's life.
 
@@ -34,7 +33,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, anyhow, ensure};
+use anyhow::{Context, anyhow};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use wpa_contracts::{ETag, TileId, TileStore};
@@ -42,10 +41,7 @@ use wpa_contracts::{ETag, TileId, TileStore};
 const OBJECTS_DIR: &str = "objects";
 const JOURNAL_FILE: &str = "revisions.jsonl";
 const LOCK_FILE: &str = "lock";
-/// The journal offset packed up to, as decimal text.
-const PACKED_FILE: &str = "packed";
 const TEMP_EXTENSION: &str = "tmp";
-const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// libwebp's effort setting for captures: measured 11–58 ms per 1000×1000 tile.
 const WEBP_METHOD: i32 = 2;
 /// The longest a journal line waits in the page cache while revisions keep arriving.
@@ -217,52 +213,16 @@ impl BlobStore {
         Ok(from + read)
     }
 
-    /// The journal offset a pack holds every line up to; 0 before the first pack.
-    pub fn packed(&self) -> anyhow::Result<u64> {
-        let path = self.root.join(PACKED_FILE);
-        match fs::read_to_string(&path) {
-            Ok(text) => text.trim().parse().with_context(|| format!("reading {}", path.display())),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(0),
-            Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
-        }
-    }
-
-    /// Record durably that a pack on long-term storage holds every journal line up to
-    /// `offset`, which must end a line. Call it only once that pack is durable: from then
-    /// on, [`BlobStore::prune`] may delete the objects those lines name.
-    pub fn set_packed(&self, offset: u64) -> anyhow::Result<()> {
-        let len = self.journal.lock().expect("journal poisoned").len;
-        ensure!(offset <= len, "packed offset {offset} is past the journal's end ({len})");
-        let path = self.root.join(PACKED_FILE);
-        let temp = path.with_extension(TEMP_EXTENSION);
-        let mut file = File::create(&temp)?;
-        writeln!(file, "{offset}")?;
-        file.sync_all()?;
-        fs::rename(&temp, &path).with_context(|| format!("writing {}", path.display()))?;
-        sync_dir(&self.root)
-    }
-
-    /// The object `hash` (a blake3 hex digest) as WebP, converting an object stored as PNG
-    /// before captures were WebP.
-    pub fn webp_object(&self, hash: &str) -> anyhow::Result<Vec<u8>> {
-        let hash = blake3::Hash::from_hex(hash)?;
-        let path = self.object_path(&hash);
-        let bytes = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-        match bytes.starts_with(PNG_MAGIC) {
-            true => to_webp(&bytes).with_context(|| format!("converting {}", path.display())),
-            false => Ok(bytes),
-        }
-    }
-
-    /// Delete every object no journal line after the packed offset ([`BlobStore::packed`])
-    /// names: those a pack holds, and any a crash left unnamed. Returns how many it deleted.
+    /// Delete every object no journal line from offset `from` on names: those only the lines
+    /// before it name, which the timelapse holds once its encoder has read them, and any a
+    /// crash left unnamed. `from` must start a line. Returns how many it deleted.
     ///
     /// It reads most of the journal without the prune lock, then one shard at a time takes
     /// the lock exclusively, catches up on the lines appended meanwhile, and deletes, so
     /// captures wait on at most one shard's deletions.
-    pub fn prune(&self) -> anyhow::Result<usize> {
+    pub fn prune(&self, from: u64) -> anyhow::Result<usize> {
         let mut named = HashSet::new();
-        let mut read = self.name_objects(self.packed()?, &mut named)?;
+        let mut read = self.name_objects(from, &mut named)?;
         let objects_dir = self.root.join(OBJECTS_DIR);
         let mut deleted = 0;
         for shard in 0..=u8::MAX {
@@ -762,38 +722,26 @@ mod tests {
         assert_eq!(webp_rgba(&object), pixels);
     }
 
-    /// An object stored as PNG before captures were WebP reads back as WebP all the same.
-    #[test]
-    fn a_png_object_reads_as_webp() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = BlobStore::open(dir.path()).unwrap();
-        let fetched = indexed_png(1);
-        fs::write(object_of(&store, &fetched), &fetched).unwrap();
-
-        let hash = blake3::hash(&fetched).to_hex();
-        assert_eq!(webp_rgba(&store.webp_object(&hash).unwrap()), png_rgba(&fetched));
-    }
-
     fn journal_len(store: &BlobStore) -> u64 {
         fs::metadata(store.journal_path()).unwrap().len()
     }
 
-    /// A prune deletes the objects only packed lines name, and keeps those a line after the
-    /// packed offset names, whether new or reused.
+    /// A prune deletes the objects only lines before its offset name, and keeps those a line
+    /// from the offset on names, whether new or reused.
     #[tokio::test]
-    async fn a_prune_deletes_only_packed_objects_no_later_line_names() {
+    async fn a_prune_deletes_only_objects_no_later_line_names() {
         let dir = tempfile::tempdir().unwrap();
         let store = BlobStore::open(dir.path()).unwrap();
         let (gone, reused, new) = (png("gone"), png("reused"), png("new"));
         store.put(TileId::new(0, 0), &gone, etag("1"), None).await.unwrap();
         store.put(TileId::new(1, 0), &reused, etag("2"), None).await.unwrap();
-        assert_eq!(store.prune().unwrap(), 0, "nothing is packed yet");
+        assert_eq!(store.prune(0).unwrap(), 0, "every line still names its object");
 
-        store.set_packed(journal_len(&store)).unwrap();
+        let encoded = journal_len(&store);
         store.put(TileId::new(2, 0), &reused, etag("3"), None).await.unwrap();
         store.put(TileId::new(0, 0), &new, etag("4"), None).await.unwrap();
 
-        assert_eq!(store.prune().unwrap(), 1);
+        assert_eq!(store.prune(encoded).unwrap(), 1);
         assert!(!object_of(&store, &gone).exists());
         assert!(object_of(&store, &reused).exists());
         assert!(object_of(&store, &new).exists());
@@ -810,12 +758,12 @@ mod tests {
         let store = Arc::new(BlobStore::open(dir.path()).unwrap());
         let body = png("reused");
         store.put(TileId::new(0, 0), &body, etag("1"), None).await.unwrap();
-        store.set_packed(journal_len(&store)).unwrap();
+        let encoded = journal_len(&store);
 
         let (pruner, (sent, pruned)) = (store.clone(), std::sync::mpsc::channel());
         *store.during_write.lock().unwrap() = Some(Box::new(move || {
             assert!(object_of(&pruner, &body).exists(), "the write found it stored");
-            let prune = std::thread::spawn(move || pruner.prune().unwrap());
+            let prune = std::thread::spawn(move || pruner.prune(encoded).unwrap());
             std::thread::sleep(Duration::from_millis(200));
             sent.send(prune).unwrap();
         }));
@@ -832,27 +780,10 @@ mod tests {
         let store = BlobStore::open(dir.path()).unwrap();
         let body = png("pruned");
         store.put(TileId::new(0, 0), &body, etag("1"), None).await.unwrap();
-        store.set_packed(journal_len(&store)).unwrap();
-        assert_eq!(store.prune().unwrap(), 1);
+        assert_eq!(store.prune(journal_len(&store)).unwrap(), 1);
         store.put(TileId::new(1, 0), &body, etag("2"), None).await.unwrap();
 
         assert_eq!(webp_rgba(&fs::read(object_of(&store, &body)).unwrap()), png_rgba(&body));
-    }
-
-    /// The packed offset survives a reopen, and can't run past the journal.
-    #[tokio::test]
-    async fn the_packed_offset_is_durable() {
-        let dir = tempfile::tempdir().unwrap();
-        {
-            let store = BlobStore::open(dir.path()).unwrap();
-            assert_eq!(store.packed().unwrap(), 0);
-            store.put(TileId::new(0, 0), &png("a"), etag("1"), None).await.unwrap();
-            let len = journal_len(&store);
-            assert!(store.set_packed(len + 1).is_err());
-            store.set_packed(len).unwrap();
-        }
-        let store = BlobStore::open(dir.path()).unwrap();
-        assert_eq!(store.packed().unwrap(), journal_len(&store));
     }
 
     #[tokio::test]
