@@ -5,6 +5,7 @@ import { bridgedNotification } from '../storage-bridge/connect.js'
 import type { NotificationRequest } from '../storage-bridge/protocol.js'
 import {
   chargeForecast,
+  chargeReading,
   formatCountdown,
   onChargesChange,
   onChargesSignedOut,
@@ -136,12 +137,27 @@ const syncNotification = (): void => {
     return
   }
   const due = now + forecast.fullInMs
+  const reading = chargeReading()
+  // A change that leaves the forecast as it was, like a paint acknowledged at the count already
+  // spent, sends nothing: stamped now, it could replace another tab's newer reading. A fresh
+  // reading always sends, so it can bring back a reminder another tab withdrew.
+  const unchanged = forecast.full
+    ? sent?.action === 'full'
+    : sent?.action === 'schedule' && Math.abs(sent.due - due) < SAME_DUE_MS
+  if (unchanged && reading === sentReading) return
+  sentReading = reading
   send(
     forecast.full
       ? { action: 'full', kind: 'chargesFull', observed: now }
       : { action: 'schedule', kind: 'chargesFull', at: ceilMinute(due), due, observed: now },
   )
 }
+
+/** How far apart two forecasts of the same moment can land, from the clock moving between them. */
+const SAME_DUE_MS = 1000
+
+/** The reading behind the last request sent, so a repeat of it is told from a fresh one. */
+let sentReading: object | null = null
 
 /**
  * Withdraw the app's notification. On sign-out this runs even on a page that never scheduled one,

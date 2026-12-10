@@ -271,6 +271,25 @@ describe('charge forecast with the Safari app', () => {
     expect(app.pending).toBe(time(13, 2))
   })
 
+  it("keeps a newer tab's time when an older tab's paint is acknowledged at the count it spent", async () => {
+    const first = await openTab()
+    first.observeCharges(NEARLY_FULL, NOON, 1)
+    const paint = {}
+    first.paint({ kind: 'sent', identity: paint, painted: 1, order: 2, at: NOON })
+    const firstTime = app.pending
+
+    // Before the paint's answer comes, a second tab reads charges that put the time later.
+    vi.setSystemTime(time(12, 5))
+    const second = await openTab()
+    second.observeCharges({ ...NEARLY_FULL, count: 55 }, time(12, 5), 3)
+    const secondTime = app.pending
+    expect(secondTime).not.toBe(firstTime)
+
+    // The answer confirms what the first tab already spent, so its forecast is unchanged.
+    first.paint({ kind: 'answered', identity: paint, order: 4, painted: 1 })
+    expect(app.pending).toBe(secondTime)
+  })
+
   it("keeps a newer tab's time when the painter returns to an older tab", async () => {
     const first = await openTab()
     first.observeCharges(NEARLY_FULL, NOON)
