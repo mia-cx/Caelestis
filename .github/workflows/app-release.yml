@@ -416,6 +416,10 @@ jobs:
             checksum="$(sha256sum "$zip")"
             grep -qFx -- "$checksum" SHA256SUMS
           done
+          # The release zip carries Safari's manifest for the Xcode build. Chrome and Edge refuse a
+          # package with two manifests, so they get a copy without it.
+          cp caelestis-extension.zip caelestis-extension-chromium.zip
+          zip -q -d caelestis-extension-chromium.zip 'safari/*'
 
       - name: Submit to the Chrome Web Store
         if: ${{ !cancelled() && steps.download.outcome == 'success' }}
@@ -423,7 +427,7 @@ jobs:
           CHROME_SERVICE_ACCOUNT_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_KEY }}
           CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
           CHROME_ITEM_ID: ${{ secrets.CHROME_ITEM_ID }}
-        run: node .github/scripts/extension-stores.mjs chrome "$RUNNER_TEMP/caelestis-extension.zip"
+        run: node .github/scripts/extension-stores.mjs chrome "$RUNNER_TEMP/caelestis-extension-chromium.zip"
 
       - name: Submit to Microsoft Edge Add-ons
         if: ${{ !cancelled() && steps.download.outcome == 'success' }}
@@ -431,7 +435,7 @@ jobs:
           EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
           EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
           EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
-        run: node .github/scripts/extension-stores.mjs edge "$RUNNER_TEMP/caelestis-extension.zip"
+        run: node .github/scripts/extension-stores.mjs edge "$RUNNER_TEMP/caelestis-extension-chromium.zip"
 
       - name: Submit to addons.mozilla.org
         if: ${{ !cancelled() && steps.download.outcome == 'success' }}
