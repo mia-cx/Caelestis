@@ -21,6 +21,7 @@ import { uncovered } from '../templates/occlusion.js'
 import { type HorizontalSpan, horizontalSpans } from '../templates/placement.js'
 import { noteTemplatesInView } from '../templates/residency.js'
 import { currentQuads, drawnTexture, isDrawingTiles, underlayQuads } from '../tile-frame.js'
+import { PIXEL_ART_LAYER } from '../wplace-raster.js'
 import { LAYER_IDS } from './layer-stack.js'
 import { markerStamps } from './marker-stamps.js'
 import { minifyTapCap, SETTLED_TAP_CAP } from './minify-quality.js'
@@ -564,13 +565,16 @@ const drawArt = (gl: WebGL2RenderingContext, pass: ArtPass, store: TemplateGpuSt
   gl.disable(gl.DEPTH_TEST)
   gl.uniform1i(uniforms.indices, 0)
   gl.uniform1i(uniforms.art, 1)
+  // Wplace draws its art at the painter's art opacity; the redraw keeps it.
+  const opacity = getMap()?.getPaintProperty?.(PIXEL_ART_LAYER, 'raster-opacity')
+  const artOpacity = typeof opacity === 'number' && opacity >= 0 && opacity <= 1 ? opacity : 1
   let drawIntersections = 0
   for (const { template, fade } of scene.templates) {
     // A hidden template covers nothing; one fading out takes its art with it.
     if (fade <= 0 || !placement.shows(template, 0)) continue
     const entry = store.entry(template.id)
     if (entry === null) continue
-    gl.uniform1f(uniforms.fade, fade)
+    gl.uniform1f(uniforms.fade, fade * artOpacity)
     const spans = horizontalSpans(template)
     forEachTileQuad(template, spans, entry, tiles, width, height, 0, vertices, (source, tile) => {
       const texture = drawnTexture(tile)

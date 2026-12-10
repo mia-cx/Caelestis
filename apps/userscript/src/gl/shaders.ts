@@ -190,6 +190,7 @@ uniform vec2 u_size;
 uniform sampler2D u_art;
 /** The tile's left edge, top edge, width and height, in window coordinates (y up). */
 uniform vec4 u_tile;
+/** The template's fade times Wplace's art opacity, as its raster layer applies it. */
 uniform float u_fade;
 
 out vec4 fragColor;

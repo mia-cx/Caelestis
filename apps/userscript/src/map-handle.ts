@@ -68,6 +68,8 @@ export interface MapLike {
   project(lngLat: [number, number]): { x: number; y: number }
   on(type: MapEvent, listener: (event: MapEventData) => void): unknown
   off(type: MapEvent, listener: (event: MapEventData) => void): unknown
+  /** A style layer's paint property, such as the opacity Wplace gives its art. */
+  getPaintProperty?(layerId: string, name: string): unknown
   /** MapLibre-private: re-request some or all tiles of a source. */
   refreshTiles?(id: string, tiles?: readonly { x: number; y: number; z: number }[]): unknown
   cameraForBounds?(
