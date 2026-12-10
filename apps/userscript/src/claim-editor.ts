@@ -140,6 +140,13 @@ export const isClaimModeActive = (): boolean => editor !== null
 
 export const isCaptureModeActive = (): boolean => editor !== null && captureHost !== null
 
+/**
+ * Whether leaving now would lose work: unsaved claim shapes, a pen path still being drawn, a save
+ * in flight, or any capture, whose selection belongs to the flow that opened it.
+ */
+export const claimEditorHoldsWork = (): boolean =>
+  editor !== null && (captureHost !== null || editor.dirty || editor.pen !== null || editor.pending)
+
 export const claimEditorTool = (): ClaimTool | null => editor?.tool ?? null
 
 const NOT_EDITING: readonly string[] = []

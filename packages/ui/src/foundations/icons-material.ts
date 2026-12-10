@@ -74,6 +74,7 @@ import sortByAlphaRounded from '@iconify-icons/material-symbols/sort-by-alpha-ro
 import spaceDashboardOutline from '@iconify-icons/material-symbols/space-dashboard-outline'
 import speed from '@iconify-icons/material-symbols/speed'
 import starGlyph from '@iconify-icons/material-symbols/star'
+import straighten from '@iconify-icons/material-symbols/straighten'
 import target from '@iconify-icons/material-symbols/target'
 import taskAlt from '@iconify-icons/material-symbols/task-alt'
 import tune from '@iconify-icons/material-symbols/tune'
@@ -139,6 +140,7 @@ export const ICONS = define({
   keyboard,
   layout: spaceDashboardOutline,
   lightMode,
+  measure: straighten,
   move: openWith,
   overflowMarkers: disabledByDefault,
   shapes: shapesGlyph,
