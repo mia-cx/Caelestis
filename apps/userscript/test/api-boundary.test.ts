@@ -2,12 +2,14 @@ import {
   decodeWplaceIndexedPng,
   encodeIndexedPng,
   LIVE_PROTOCOL_V2,
+  millis,
   seconds,
   sha256Hex,
   type TemplateRecipe,
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { seedTileObservation } from '../../backend/dist/node/memory-stores.js'
 import type { TemplateAuthoring } from '../src/templates/authoring.js'
 import { adminToken, backendFetch, createTestBackend, readToken } from './backend.js'
 import { installBitmapDecoder } from './image-decoder.js'
@@ -976,5 +978,60 @@ describe('server data reuse', () => {
     }
     expect(origins.map((url) => manifestReads(fetch, url))).toEqual([1, 1])
     for (const url of origins) state.removeServer(url)
+  })
+})
+
+describe('progress history through the backend', () => {
+  it('reads a folder’s summed progress in one request and shares it across tree renders', async () => {
+    const { app, sql } = await createTestBackend()
+    const fetch = vi.fn(backendFetch(app, origin))
+    vi.stubGlobal('fetch', fetch)
+    window.fetch = fetch
+    const now = Math.floor(Date.now() / 1_000)
+    const templates = [0, 1].map((index) => ({
+      id: `01890f3e-7b2c-7abc-8def-00000000000${index}`,
+      version: `01890f3e-7b2c-7abc-8def-00000000001${index}`,
+    }))
+    for (const [index, { id, version }] of templates.entries()) {
+      await sql.createTemplate({
+        templateId: id,
+        versionId: version,
+        surface: WORLD_TEMPLATE_SURFACE,
+        season: 3,
+        nodeId: null,
+        name: `Strawberry ${index}`,
+        createdWithToken: 'a'.repeat(64),
+        createdByUserId: null,
+        createdAt: millis((now - 3_600) * 1_000),
+        bbox: { minX: index * 1_000, minY: 0, maxX: index * 1_000 + 2, maxY: 2 },
+        totalPixels: 4,
+        chunks: [{ tileX: index, tileY: 0, hash: 'b'.repeat(64) }],
+      })
+      const hash = `${index}`.padStart(64, 'c')
+      await seedTileObservation(sql, {
+        season: 3,
+        tile: { x: index, y: 0 },
+        hash,
+        observedAt: millis((now - 600) * 1_000),
+        reportedAt: seconds(now - 600),
+        reportedWithToken: 'a'.repeat(64),
+        reportedByUserId: 42,
+      })
+      await sql.writeTileMeasurements(version, { x: index, y: 0 }, [
+        { hash, correct: 2 + index, wrong: 1 - index, blank: 0 },
+      ])
+    }
+    const { server } = await connect()
+    const { serverScopeReads } = await import('../src/server-history.js')
+    fetch.mockClear()
+
+    const range = { from: 0, to: now + 1 }
+    const summed = await serverScopeReads(server)(templates, range)
+    expect(summed.observed).toContainEqual(
+      expect.objectContaining({ at: now - 600, correct: 5, mismatched: 1, total: 8 }),
+    )
+    // The tree builds a new reader on every render; the same scope and range reads once.
+    expect(await serverScopeReads({ ...server })(templates, range)).toBe(summed)
+    expect(fetch).toHaveBeenCalledOnce()
   })
 })

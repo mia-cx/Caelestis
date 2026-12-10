@@ -2,7 +2,7 @@ import type { AlarmKind, ColourProgress, Progress } from '@caelestis/shared'
 import type { ContextMenuItem, ContextMenuModel } from '../foundations/context-menu.js'
 import type { IconName } from '../foundations/icons.svelte.js'
 import type { PaceWindowKey } from '../progress/history/progress-pace.js'
-import type { HistorySource } from '../progress/history/scope-history.js'
+import type { HistorySource } from '../progress/history/scope-sources.js'
 
 export type TreeIcon = Extract<
   IconName,

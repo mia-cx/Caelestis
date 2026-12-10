@@ -1,12 +1,16 @@
-import { type ArchiveProgressSample, isRecord, type ProgressSample } from '@caelestis/shared'
-import type { ArchiveProgress, HistoryReads } from '@caelestis/ui/progress-history'
+import {
+  type ArchiveProgressSample,
+  historyKey,
+  isRecord,
+  type ProgressSample,
+  type ScopeHistory,
+  scopeHistoryRequest,
+} from '@caelestis/shared'
+import type { ReadScopeHistory } from '@caelestis/ui/progress-history'
 import { serverRequest } from './server-request.js'
 import type { ServerConnection } from './settings.js'
 
 /** A server's saved and imported progress, read with the connection's `read` credential. */
-
-const NOT_FOUND = 404
-const NO_ARCHIVE: ArchiveProgress = { basis: null, samples: [] }
 
 const whole = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
@@ -46,49 +50,50 @@ const parseList = <T>(raw: unknown, parse: (entry: unknown) => T | null): readon
   return parsed.every((entry): entry is T => entry !== null) ? parsed : null
 }
 
-const readJson = async (
-  server: ServerConnection,
-  route: string,
-  query: Record<string, string | number>,
-): Promise<{ readonly status: number; readonly body: unknown }> => {
-  const { response, body } = await serverRequest(server, route, {
-    query,
-    limits: 'background',
-    read: 'json',
-  })
-  if (!response.ok && response.status !== NOT_FOUND)
-    throw new Error(`Server said ${response.status} to ${route}.`)
-  return { status: response.status, body }
+const parseScopeHistory = (body: unknown): ScopeHistory => {
+  const archive = isRecord(body) ? parseList(body.archive, parseArchiveSample) : null
+  const observed = isRecord(body) ? parseList(body.observed, parseSample) : null
+  const fullArchive = isRecord(body) ? parseList(body.fullArchive, parseArchiveSample) : null
+  if (archive === null || observed === null || fullArchive === null)
+    throw new Error('The server returned invalid progress history.')
+  return { archive, observed, fullArchive }
 }
 
-const malformed = (): never => {
-  throw new Error('The server returned invalid progress history.')
-}
+/** Scope reads kept across tree renders: a few graphs open at once, each over a step or two. */
+const CACHED_SCOPES = 32
+const scopes = new Map<string, Promise<ScopeHistory>>()
 
-/** `HistoryReads` for one connected server. */
-export const serverHistoryReads = (server: ServerConnection): HistoryReads => ({
-  archive: async (template) => {
-    const { status, body } = await readJson(
-      server,
-      `/archive/templates/${encodeURIComponent(template.id)}`,
-      { version: template.version },
-    )
-    if (status === NOT_FOUND) return NO_ARCHIVE
-    if (!isRecord(body)) return malformed()
-    const samples = parseList(body.samples, parseArchiveSample) ?? malformed()
-    const basis = body.basis
-    if (basis === null) return { basis: null, samples }
-    if (!isRecord(basis) || typeof basis.versionId !== 'string' || !whole(basis.total))
-      return malformed()
-    return { basis: { versionId: basis.versionId, total: basis.total }, samples }
-  },
-  progress: (template, notBefore) => async (from, to) => {
-    const { status, body } = await readJson(
-      server,
-      `/telemetry/progress/${encodeURIComponent(template.id)}`,
-      { from, to, ...(notBefore === undefined ? {} : { notBefore }) },
-    )
-    if (status === NOT_FOUND) return []
-    return (isRecord(body) ? parseList(body.samples, parseSample) : null) ?? malformed()
-  },
-})
+/**
+ * Reads scopes from one connected server, one request each. Rows, the details pane and tree
+ * refreshes that ask for the same scope and range share one read; a failed read is forgotten so
+ * the next one asks again.
+ */
+export const serverScopeReads =
+  (server: ServerConnection): ReadScopeHistory =>
+  (templates, range) => {
+    const key = `${server.url} ${server.token ?? ''} ${range.from}:${range.to} ${historyKey(templates)}`
+    const held = scopes.get(key)
+    if (held !== undefined) {
+      scopes.delete(key)
+      scopes.set(key, held)
+      return held
+    }
+    const pending = serverRequest(server, '/telemetry/progress', {
+      method: 'POST',
+      json: scopeHistoryRequest(templates, range),
+      limits: 'background',
+      read: 'json',
+    }).then(({ response, body }) => {
+      if (!response.ok) throw new Error(`Server said ${response.status} to /telemetry/progress.`)
+      return parseScopeHistory(body)
+    })
+    scopes.set(key, pending)
+    pending.catch(() => {
+      if (scopes.get(key) === pending) scopes.delete(key)
+    })
+    for (const oldest of scopes.keys()) {
+      if (scopes.size <= CACHED_SCOPES) break
+      scopes.delete(oldest)
+    }
+    return pending
+  }

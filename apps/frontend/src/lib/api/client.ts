@@ -16,10 +16,14 @@ import {
   type ProgressHistoryResponse,
   type ProgressWindow,
   resolveServerUrl,
+  type ScopeHistory,
+  type ScopeHistoryRange,
+  type ScopeTemplate,
   type ServerAsset,
   type ServerAssetKind,
   type ServerInfo,
   type StatusResponse,
+  scopeHistoryRequest,
   serverAssetPath,
   type TemplateProgressHistoryResponse,
   type TileHistoryResponse,
@@ -247,6 +251,19 @@ export const getTemplateProgressHistory = (
   json(
     `/telemetry/progress/${encodeURIComponent(templateId)}?from=${from}&to=${to}${notBefore === undefined ? '' : `&notBefore=${notBefore}`}`,
   )
+
+/** A scope's summed imported and saved progress: one request, however many templates it holds. */
+export const getScopeProgressHistory = async (
+  templates: readonly ScopeTemplate[],
+  range: ScopeHistoryRange,
+): Promise<ScopeHistory> =>
+  (
+    await request('/telemetry/progress', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(scopeHistoryRequest(templates, range)),
+    })
+  ).json() as Promise<ScopeHistory>
 
 export const getHistory = (
   templateIds: readonly string[],

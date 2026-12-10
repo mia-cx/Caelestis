@@ -1,6 +1,7 @@
 import {
   encodeIndexedPng,
   millis,
+  type ScopeHistory,
   seconds,
   sha256Hex,
   type TemplateProgressHistoryResponse,
@@ -375,4 +376,99 @@ describe('template lifetime progress', () => {
       }
     },
   )
+})
+
+describe('scope progress', () => {
+  const secondId = '01890f3e-7b2c-7abc-8def-012345678904'
+  const secondVersionId = '01890f3e-7b2c-7abc-8def-012345678905'
+
+  /** The lifetime fixture's template beside a second one on tile 5, observed once. */
+  const scopeFixture = async (options: { openAccess?: boolean } = {}) => {
+    vi.spyOn(Date, 'now').mockReturnValue((start + 600) * 1_000)
+    const backend = await createTestBackend(options)
+    await backend.sql.createTemplate(version(originalId, start, 10, [0, 1]))
+    await observe(backend.sql, originalId, 0, start + 30, 3, 2)
+    await observe(backend.sql, originalId, 1, start + 30, 4, 1)
+    await backend.sql.addTemplateVersion({
+      ...version(updatedId, start + 180, 20, [1, 2]),
+      createdAt: millis((start + 180) * 1_000),
+    })
+    await observe(backend.sql, updatedId, 1, start + 210, 8, 2)
+    await observe(backend.sql, updatedId, 2, start + 240, 9, 1)
+    await backend.sql.createTemplate({
+      ...version(secondVersionId, start, 4, [5]),
+      templateId: secondId,
+    })
+    await observe(backend.sql, secondVersionId, 5, start + 60, 2, 1)
+    return backend
+  }
+
+  const readScope = async (
+    backend: Awaited<ReturnType<typeof scopeFixture>>,
+    templates: readonly { id: string; progressWindow?: { start: null; end: number } }[],
+  ) => {
+    const response = await backend.app.fetch(
+      authorized('/v1/telemetry/progress', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ from: 0, to: start + 600, templates }),
+      }),
+    )
+    expect(response.status).toBe(200)
+    return (await response.json()) as ScopeHistory
+  }
+
+  it('sums a scope in one read and answers a repeat from the cache', async () => {
+    const backend = await scopeFixture()
+    const readFrames = vi.spyOn(backend.sql, 'readTemplateProgressFrames')
+    const scope = [{ id: templateId }, { id: secondId }]
+
+    const first = await readScope(backend, scope)
+    expect(first.observed).toContainEqual(
+      expect.objectContaining({ at: start + 60, correct: 9, mismatched: 4, total: 14 }),
+    )
+    expect(first.observed).toContainEqual(
+      expect.objectContaining({ at: start + 240, correct: 19, mismatched: 4, total: 24 }),
+    )
+    const replays = readFrames.mock.calls.length
+    expect(replays).toBeGreaterThan(0)
+
+    expect(await readScope(backend, scope)).toEqual(first)
+    expect(readFrames).toHaveBeenCalledTimes(replays)
+  })
+
+  it('answers a membership or window change on the next read', async () => {
+    const backend = await scopeFixture()
+    const both = await readScope(backend, [{ id: templateId }, { id: secondId }])
+    expect(both.observed).toContainEqual(expect.objectContaining({ at: start + 240, correct: 19 }))
+
+    const removed = await readScope(backend, [{ id: templateId }])
+    expect(removed.observed).toContainEqual(
+      expect.objectContaining({ at: start + 240, correct: 17, total: 20 }),
+    )
+
+    const closed = await readScope(backend, [
+      { id: templateId },
+      { id: secondId, progressWindow: { start: null, end: start + 100 } },
+    ])
+    expect(closed.observed).toContainEqual(
+      expect.objectContaining({ at: start + 240, correct: 17, total: 20 }),
+    )
+  })
+
+  it('counts an unpublished template as nothing for a reader, as its own read answers 404', async () => {
+    const backend = await scopeFixture({ openAccess: true })
+    const body = JSON.stringify({ from: 0, to: start + 600, templates: [{ id: secondId }] })
+    const anonymous = await backend.app.fetch(
+      new Request('https://backend.test/v1/telemetry/progress', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      }),
+    )
+    expect(anonymous.status).toBe(200)
+    expect(await anonymous.json()).toEqual({ archive: [], observed: [], fullArchive: [] })
+    const admin = await readScope(backend, [{ id: secondId }])
+    expect(admin.observed).toContainEqual(expect.objectContaining({ at: start + 60, correct: 2 }))
+  })
 })

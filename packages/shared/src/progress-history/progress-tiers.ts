@@ -1,10 +1,6 @@
-import {
-  DAY_SECONDS,
-  HOUR_SECONDS,
-  HOURLY_TILE_HISTORY_SECONDS,
-  type ProgressSample,
-  RAW_TILE_HISTORY_SECONDS,
-} from '@caelestis/shared'
+import { HOURLY_TILE_HISTORY_SECONDS, RAW_TILE_HISTORY_SECONDS } from '../history-retention.js'
+import type { ProgressSample } from '../telemetry.js'
+import { DAY_SECONDS, HOUR_SECONDS } from '../time.js'
 
 /** One saved-progress read for a template: `/telemetry/progress/:templateId` over `[from, to)`. */
 export type ReadProgress = (from: number, to: number) => Promise<readonly ProgressSample[]>

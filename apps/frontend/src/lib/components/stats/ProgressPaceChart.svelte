@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  import { DAY_SECONDS, formatCount, formatPixels, type HistoryBucket, type PainterTotal } from '@caelestis/shared'
+  import { DAY_SECONDS, formatCount, formatPixels, type HistoryBucket, type ObservedProgressSample, type PainterTotal } from '@caelestis/shared'
   import { prefersReducedMotion } from '@caelestis/ui/motion'
   import {
     axisScale,
@@ -14,7 +14,6 @@
     lerpProgress,
     lerpRate,
     nearestSorted,
-    type ObservedProgressSample,
     type PaceRatePoint,
     type PainterHistorySource,
     paceAt,

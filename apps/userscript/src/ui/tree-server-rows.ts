@@ -13,7 +13,7 @@ import {
   serverSnapshotError,
 } from '../application/tree-server-state.js'
 import { serverAlarmFor, serverAlarmKindFor } from '../server-alarms.js'
-import { serverHistoryReads } from '../server-history.js'
+import { serverScopeReads } from '../server-history.js'
 import type { ServerTemplate } from '../server-manifest.js'
 import { manifestRows } from '../server-manifests.js'
 import { serverProgressFor } from '../server-status.js'
@@ -63,11 +63,11 @@ const historyReader = (
   const windows = resolveProgressWindows(
     manifestRows(server, surface) ?? { nodes: [], templates: [] },
   )
-  const reads = serverHistoryReads(server)
+  const read = serverScopeReads(server)
   return ({ id, version }) => {
     const progressWindow = windows.get(id)
     return {
-      reads,
+      read,
       template: { id, version, ...(progressWindow === undefined ? {} : { progressWindow }) },
     }
   }

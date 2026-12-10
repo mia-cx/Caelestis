@@ -1,10 +1,7 @@
-import {
-  type ArchiveProgressSample,
-  DAY_SECONDS,
-  inProgressWindow,
-  type ProgressSample,
-  type ProgressWindow,
-} from '@caelestis/shared'
+import type { ArchiveProgressSample } from '../backfill.js'
+import { inProgressWindow, type ProgressWindow } from '../manifest.js'
+import type { ProgressSample } from '../telemetry.js'
+import { DAY_SECONDS } from '../time.js'
 
 /** Consecutive UTC capture dates count as daily observations despite hour-level drift. */
 const isDailyArchiveInterval = (interval: {

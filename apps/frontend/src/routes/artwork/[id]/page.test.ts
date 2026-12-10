@@ -1,5 +1,12 @@
 // @vitest-environment happy-dom
-import { millis, seconds, tileKey } from '@caelestis/shared'
+import {
+  millis,
+  readScopeHistory,
+  type ScopeHistoryRange,
+  type ScopeTemplate,
+  seconds,
+  tileKey,
+} from '@caelestis/shared'
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { STORAGE_KEYS } from '#lib/deployment.js'
@@ -16,6 +23,7 @@ const fixture = vi.hoisted(() => ({
     getContributions: vi.fn(),
     getHistory: vi.fn(),
     getTemplateProgressHistory: vi.fn(),
+    getScopeProgressHistory: vi.fn(),
     getLeaderboard: vi.fn(),
     getPainterHistory: vi.fn(),
     getPainterTotals: vi.fn(),
@@ -81,6 +89,23 @@ beforeEach(() => {
   fixture.api.getTemplateProgressHistory.mockReset().mockResolvedValue({
     samples: [{ at: start + 60, correct: 1, mismatched: 0, total: 1 }],
   })
+  // The server sums a scope from each template's own reads; this sums the mocked ones the same way.
+  fixture.api.getScopeProgressHistory
+    .mockReset()
+    .mockImplementation((templates: readonly ScopeTemplate[], range: ScopeHistoryRange) =>
+      readScopeHistory(
+        templates,
+        {
+          archive: ({ id }) => fixture.api.getArchiveHistory(id),
+          progress:
+            ({ id }, notBefore) =>
+            async (from, to) =>
+              (await fixture.api.getTemplateProgressHistory(id, from, to, notBefore)).samples,
+        },
+        range,
+        { concurrency: 4 },
+      ),
+    )
   fixture.api.getContributions.mockReset().mockResolvedValue({ days: [] })
   fixture.api.getLeaderboard.mockReset().mockResolvedValue({ entries: [] })
   fixture.api.getPainterHistory.mockReset().mockResolvedValue({ buckets: [] })

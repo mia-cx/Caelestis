@@ -1,14 +1,17 @@
-import { type ArchiveHistory, seconds } from '@caelestis/shared'
-import { mergeArchiveFrames } from '@caelestis/social'
 import {
+  type ArchiveHistory,
   archiveContributionDays,
-  clipSeries,
   combineArchiveBeforeNative,
   combineArchiveSamples,
   combineProgressSamples,
-  completionPace,
   firstNativeAt,
   mergeObservedProgress,
+  seconds,
+} from '@caelestis/shared'
+import { mergeArchiveFrames } from '@caelestis/social'
+import {
+  clipSeries,
+  completionPace,
   progressSegments,
   rollingIntervalPace,
 } from '@caelestis/ui/progress-history'
