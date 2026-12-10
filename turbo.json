@@ -15,7 +15,7 @@
         "dist/**",
         "build/**",
         ".svelte-kit/cloudflare/**",
-        ".svelte-kit/cloudflare-tmp/**",
+        ".wrangler/deploy/config.json",
         ".svelte-kit/output/server/**"
       ]
     },

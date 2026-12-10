@@ -19,7 +19,7 @@ git clone https://github.com/mia-cx/Caelestis.git
 cd Caelestis
 corepack enable
 pnpm install --frozen-lockfile
-pnpm build
+pnpm --filter @caelestis/backend... build
 ~~~
 
 Run the remaining commands from the repository root. The frontend targets Cloudflare when you leave `CAELESTIS_TARGET` unset.
@@ -119,7 +119,8 @@ Set the frontend Worker's read token and deploy it.
 
 ~~~sh
 pnpm --dir apps/frontend exec wrangler secret put CAELESTIS_READ_TOKEN --config wrangler.self-hosted.toml
-pnpm --dir apps/frontend exec wrangler deploy --config wrangler.self-hosted.toml
+CAELESTIS_FRONTEND_WRANGLER_CONFIG=wrangler.self-hosted.toml pnpm --filter @caelestis/frontend... build && \
+  pnpm --dir apps/frontend exec wrangler deploy
 ~~~
 
 Open the frontend URL printed by Wrangler. An empty server shows **No templates yet**.
