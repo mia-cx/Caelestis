@@ -2,7 +2,8 @@
 //!
 //! Loads a TOML config, builds the lane pool, HTTP fetcher, blob store and adaptive scheduler,
 //! resumes learned state from `storage.path` if saved before, then runs the archive loop until
-//! Ctrl-C, or until `runtime.stop_after` (one full capture, or a duration), printing throughput
+//! Ctrl-C, or until `runtime.stop_after` (one full capture, resumed if one was cut short, or a
+//! duration), printing throughput
 //! every 10 seconds and saving learned state every 5 minutes and on exit. Except in a capture,
 //! a [`Governor`] sets the fetch rate to spend, and the status line shows it and the limit
 //! that binds it. With `[egress]`, requests go out over its paced IPv6 lanes. Without it they go out as
@@ -63,6 +64,10 @@ const REPORT_EVERY: Duration = Duration::from_secs(10);
 const CHECKPOINT_EVERY: Duration = Duration::from_secs(5 * 60);
 /// Learned state's file name inside `storage.path`.
 const LEARNED_FILE: &str = "learned.bin";
+/// Inside `storage.path` while a capture is unfinished: when it began, in Unix milliseconds.
+const CAPTURE_FILE: &str = "capture-started";
+/// How long a capture holds back the tiles it already has, so it doesn't ask them again.
+const CAPTURE_HOLD: Duration = MAX_POLL_INTERVAL;
 /// Exit status after a second Ctrl-C: 128 + SIGINT.
 const INTERRUPTED: i32 = 130;
 
@@ -143,9 +148,12 @@ fn totals(snapshot: &Snapshot) -> String {
     )
 }
 
-/// Publish every `every` on a thread of its own, so encoding and uploading never hold up the
-/// capture loop. A failed publish is finished by the next one. Each report tells `governor`
-/// how many changes a second publishing can keep up with, so capture never outruns it.
+/// Publish at once, then every `every`, on a thread of its own, so encoding and uploading never
+/// hold up the capture loop. Publishing at start brings a missing or stale timelapse (pages,
+/// mip levels, trends) up to the journal without waiting out `every`; with nothing new it
+/// encodes and uploads nothing. A failed publish is finished by the next one. Each report
+/// tells `governor` how many changes a second publishing can keep up with, so capture never
+/// outruns it.
 fn spawn_publisher(
     publisher: Publisher,
     every: Duration,
@@ -153,7 +161,6 @@ fn spawn_publisher(
 ) -> std::io::Result<()> {
     std::thread::Builder::new().name("publish".to_owned()).spawn(move || {
         loop {
-            std::thread::sleep(every);
             match publisher.publish() {
                 Ok(report) => {
                     println!("{report}");
@@ -163,9 +170,25 @@ fn spawn_publisher(
                 }
                 Err(error) => eprintln!("publish failed: {error:#}"),
             }
+            std::thread::sleep(every);
         }
     })?;
     Ok(())
+}
+
+/// When the store's unfinished capture began, in Unix milliseconds, from [`CAPTURE_FILE`]; a
+/// new capture begins now and records that there. The file goes once the capture completes.
+fn capture_began(store: &Path) -> anyhow::Result<u64> {
+    let path = store.join(CAPTURE_FILE);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => text.trim().parse().with_context(|| format!("reading {}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let now = now_ms();
+            std::fs::write(&path, format!("{now}\n")).with_context(|| format!("writing {}", path.display()))?;
+            Ok(now)
+        }
+        Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
+    }
 }
 
 fn lane_spread(spread: Spread) -> wpa_lanes::Spread {
@@ -299,11 +322,22 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
             (temporal, AdaptiveScheduler::new(prior, scheduler_config, seeds))
         }
     };
-    // A capture asks every tile now, even after a restore, and ends once each has answered.
-    let capture = (config.runtime.stop_after == Some(StopAfter::Capture)).then(|| {
-        scheduler.all_due(Instant::now());
-        scheduler.working_set()
-    });
+    // A capture asks every tile that hasn't answered since it began, and ends once each has,
+    // so one cut short resumes where it stopped instead of asking the whole canvas again.
+    let capture = match config.runtime.stop_after == Some(StopAfter::Capture) {
+        true => {
+            let began = capture_began(&config.storage.path)?;
+            let now = Instant::now();
+            Some((began, scheduler.resume_capture(began, now, now + CAPTURE_HOLD)))
+        }
+        false => None,
+    };
+    if let Some((_, 0)) = capture {
+        std::fs::remove_file(config.storage.path.join(CAPTURE_FILE))?;
+        println!("the capture had already finished; nothing left to ask");
+        return Ok(());
+    }
+    let pending = capture.map(|(_, pending)| pending);
     // A capture asks each tile once, so it spends nothing on asking known paint again.
     let governor = capture.is_none().then(|| Arc::new(Governor::new(ceiling(config), Instant::now())));
     if let Some((publisher, every)) = publisher {
@@ -338,8 +372,8 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     }
 
     let sample = lanes.acquire().await;
-    let until = match (config.runtime.stop_after, capture) {
-        (_, Some(tiles)) => format!("until all {tiles} tiles have answered"),
+    let until = match (config.runtime.stop_after, pending) {
+        (_, Some(tiles)) => format!("until the {tiles} tiles this capture lacks have answered"),
         (Some(StopAfter::Elapsed(after)), _) => format!("for {after:?}"),
         _ => "until Ctrl-C".to_owned(),
     };
@@ -378,7 +412,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         concurrency: config.runtime.fetch_concurrency,
         idle: IDLE,
         checkpoint_every: CHECKPOINT_EVERY,
-        capture,
+        capture: pending,
     };
     // Snapshot on the loop; sync and write off it, skipping a checkpoint while the last one is
     // still writing. The revisions go to disk first, so a checkpoint never saves a cadence
@@ -421,5 +455,11 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     }
     save_checkpoint(&store, &learned_path, &snapshot(&scheduler), from_ms, now_ms())?;
     println!("saved learned state to {}", learned_path.display());
+    if let Some((began, _)) = capture
+        && scheduler.unanswered_since(began) == 0
+    {
+        std::fs::remove_file(config.storage.path.join(CAPTURE_FILE))?;
+        println!("capture complete: every tile has answered since it began");
+    }
     Ok(())
 }

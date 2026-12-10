@@ -277,14 +277,29 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         self.tiles.len()
     }
 
-    /// Makes every tile due now, keeping what was learned about each: the start of a full
-    /// capture after a restore, which would otherwise wait out every saved cadence.
-    pub fn all_due(&mut self, now: Instant) {
+    /// How many tiles haven't answered since `since_unix_ms`: never, or only before it.
+    pub fn unanswered_since(&self, since_unix_ms: u64) -> usize {
+        self.tiles.values().filter(|state| !state.answered_since(since_unix_ms)).count()
+    }
+
+    /// Starts or resumes a full capture that began at `since_unix_ms`, keeping what was learned
+    /// about each tile: tiles that haven't answered since then are due at `now`, and the rest
+    /// wait until `hold_until`, so a capture cut short asks only what it still lacks. Returns
+    /// how many tiles are due.
+    pub fn resume_capture(&mut self, since_unix_ms: u64, now: Instant, hold_until: Instant) -> usize {
         let mut tiles = std::mem::take(&mut self.tiles);
+        let mut due = 0;
         for state in tiles.values_mut() {
-            state.next_due = now;
+            state.next_due = match state.answered_since(since_unix_ms) {
+                true => hold_until,
+                false => {
+                    due += 1;
+                    now
+                }
+            };
         }
         self.replace_tiles(tiles);
+        due
     }
 
     /// Snapshots every tile's learned cadence and due time. A tile leased by
@@ -515,6 +530,10 @@ impl TileState {
             leased: false,
             resumed: false,
         }
+    }
+
+    fn answered_since(&self, since_unix_ms: u64) -> bool {
+        self.last_polled.is_some_and(|polled| polled >= since_unix_ms)
     }
 
     fn class(&self) -> Class {
@@ -1106,28 +1125,35 @@ mod tests {
         assert_eq!(new.rate(active, after, 0), old.rate(active, before, 0));
     }
 
-    /// A full capture after a restore asks for every tile at once, not as each saved cadence
-    /// comes round, and keeps what was learned about each.
+    /// A capture asks at once for every tile that hasn't answered since it began, not as each
+    /// saved cadence comes round, holds back the tiles that have, and keeps what was learned
+    /// about each. A new capture begins now, so it asks for every tile.
     #[test]
-    fn all_due_makes_a_restored_working_set_due_now() {
-        let tiles = [TileId::new(0, 0), TileId::new(1, 0), TileId::new(2, 0)];
+    fn a_capture_asks_only_for_tiles_unanswered_since_it_began() {
+        let tiles = [TileId::new(0, 0), TileId::new(1, 0), TileId::new(2, 0), TileId::new(3, 0)];
         let mut old = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), tiles);
         let t0 = old.created;
+        let began = t0 + Duration::from_secs(60);
         old.record(tiles[0], &Outcome::Unchanged, t0);
         old.record(tiles[1], &painted(), t0);
-        old.record(tiles[2], &Outcome::Empty, t0);
+        old.record(tiles[2], &Outcome::Empty, began);
+        let since = old.unix_ms(began);
         let mut new =
-            AdaptiveScheduler::restore(Constant(HOURLY), config(0.0), through_bincode(old.export(t0)), []);
+            AdaptiveScheduler::restore(Constant(HOURLY), config(0.0), through_bincode(old.export(began)), []);
         let now = new.created;
-        assert!(new.next_due(now, 10).is_empty(), "every tile waits out its cadence");
+        assert_eq!(new.unanswered_since(since), 3, "tile 3 never answered");
 
-        new.all_due(now);
+        let hold = now + Duration::from_secs(24 * 60 * 60);
+        assert_eq!(new.resume_capture(since, now, hold), 3);
         let mut due = new.next_due(now, 10);
         due.sort_by_key(|tile| tile.index());
-        assert_eq!(due, tiles);
-        assert_eq!(new.working_set(), 3);
+        assert_eq!(due, [tiles[0], tiles[1], tiles[3]]);
+        assert_eq!(new.due_at(tiles[2]), Some(hold));
         let (before, after) = (&old.tiles[&tiles[1]], &new.tiles[&tiles[1]]);
         assert_eq!(new.rate(tiles[1], after, 0), old.rate(tiles[1], before, 0));
+
+        let after_all = old.unix_ms(began + Duration::from_secs(1));
+        assert_eq!(new.resume_capture(after_all, now, hold), 4, "a new capture asks for all");
     }
 
     /// Tile `x` changes `(x + 1)²` times per `scale` seconds, so its fair share of a budget

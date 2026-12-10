@@ -43,9 +43,15 @@ Without `[egress]`, requests go out as one lane paced by `global_max_rate`: from
 address in `source.base_url`, or for a real server from whichever address the system routes
 from. `source.region = { x = [first, last], y = [first, last] }` limits the archive to a
 rectangle of tiles, for example a small busy area for a first live run. The archiver runs
-until Ctrl-C unless `runtime.stop_after` says otherwise: `"capture"` asks every tile once
-(even right after a restart) and stops when all have answered; a duration such as `"24h"`
-stops after that long. Either way it saves what it learned before exiting.
+until Ctrl-C unless `runtime.stop_after` says otherwise: `"capture"` asks every tile once and
+stops when all have answered; a duration such as `"24h"` stops after that long. Either way it
+saves what it learned before exiting. A capture cut short leaves `capture-started` in the
+store, and the next capture asks only the tiles that haven't answered since; once complete,
+the file goes and the next capture asks the whole canvas again.
+
+Everything the archiver derives from the store rebuilds itself when missing or behind: the
+activity counts and forecast from the journal, and the timelapse (pages, mip levels, trends),
+which it publishes at start and then every `publish.every`.
 
 To run the real IPv6 lanes against the mock, `scripts/lanes-sandbox.sh` gives a command a
 private network namespace with a /56 on loopback (no root, the host is untouched). Inside it,

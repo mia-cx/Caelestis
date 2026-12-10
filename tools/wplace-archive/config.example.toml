@@ -10,7 +10,8 @@ path_tmpl = "/files/s0/tiles/{x}/{y}.png"
 
 [runtime]
 fetch_concurrency = 512   # max in-flight requests
-# Stop on its own: "capture" once every tile has answered, or a duration such as "24h".
+# Stop on its own: "capture" once every tile has answered (resuming one cut short), or a
+# duration such as "24h".
 # Runs until Ctrl-C when absent.
 # stop_after = "capture"
 
