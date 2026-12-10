@@ -91,7 +91,8 @@ const admitLocal = async (
     const admitted: string[] = []
     for (const template of group.templates) {
       try {
-        await addLocalTemplate(template, surface, true)
+        // A PNG without a saved position waits in its folder until the painter places it.
+        await addLocalTemplate(template, surface, template.source !== 'image')
         admitted.push(template.id)
       } catch (error) {
         failures.push(`${template.name}: ${errorText(error)}`)
@@ -132,8 +133,14 @@ const admitServer = async (
   })
 
   let placed = 0
-  const failures: string[] = []
-  for (const group of byFolder(templates)) {
+  // A server takes a template only once it has a position, and a PNG without one has none yet.
+  const failures = templates
+    .filter(({ template }) => template.source === 'image')
+    .map(
+      ({ template }) => `${template.name}: no saved position, so import it on its own to place it`,
+    )
+  const located = templates.filter(({ template }) => template.source !== 'image')
+  for (const group of byFolder(located)) {
     let nodeId: string | null
     try {
       nodeId = await folderFor(group.folder)

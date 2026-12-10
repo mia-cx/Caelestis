@@ -126,19 +126,20 @@ const importArchiveFile = async (
         ? { placed: 0, failures: [] }
         : await admitArchive(templates, destination, surface, rerender)
     rerender()
-    if (placed > 0)
-      showToast(
-        placed === 1
-          ? `Imported 1 template from ${file.name}.`
-          : `Imported ${placed.toLocaleString()} templates from ${file.name}.`,
-      )
+    const imported =
+      placed === 1
+        ? `Imported 1 template from ${file.name}.`
+        : `Imported ${placed.toLocaleString()} templates from ${file.name}.`
     const missed = [...skipped.map(({ path, reason }) => `${path}: ${reason}`), ...failures]
+    const notImported = `Not imported: ${missed.map((line) => line.replace(/\.$/, '')).join('. ')}.`
+    // One toast, so the count of what landed isn't replaced by the list of what didn't.
     if (missed.length > 0)
       showToast(
-        `Not imported: ${missed.map((line) => line.replace(/\.$/, '')).join('. ')}.`,
+        placed > 0 ? `${imported} ${notImported}` : notImported,
         placed > 0 ? 'warning' : 'error',
       )
-    else if (placed === 0) showToast('Nothing importable in that file.', 'error')
+    else if (placed > 0) showToast(imported)
+    else showToast('Nothing importable in that file.', 'error')
     const located = templates.find(({ template }) => template.source !== 'image')?.template
     if (placed > 0 && located !== undefined && surface.kind === 'world')
       navigateTo(centreOf(located))
