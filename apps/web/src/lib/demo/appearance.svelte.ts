@@ -121,12 +121,7 @@ export class OverlayAppearance {
     const tweened = this.#style.current
     const shown = {
       ...this.values,
-      templateMarker: {
-        ...this.values.templateMarker,
-        ...tweened,
-        width: tweened.size,
-        height: tweened.size,
-      },
+      templateMarker: { ...this.values.templateMarker, ...tweened },
     }
     return this.visible && !this.peeking ? shown : hidden(shown)
   }
