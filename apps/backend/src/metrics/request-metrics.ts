@@ -84,8 +84,7 @@ export const normalizeMetricClientIdentity = (
     client === 'userscript' || client === 'frontend' || client === 'third-party'
       ? client
       : 'unknown',
-  clientVersion:
-    version.length <= MAX_VERSION_LENGTH && SEMVER.test(version) ? version : 'unknown',
+  clientVersion: version.length <= MAX_VERSION_LENGTH && SEMVER.test(version) ? version : 'unknown',
 })
 
 const route = (method: string, pattern: string): string => `${method} ${pattern}`
