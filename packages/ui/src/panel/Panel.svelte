@@ -52,12 +52,19 @@
     })
   }
 
-  // The popout isn't modal: a modal sits in the top layer, above anything the host places over the
-  // rail's slots, and makes the rest of the page inert. A backdrop stands in for the modal's. The
-  // host hears about it after it opens and before it closes, so it can follow the rail.
+  /**
+   * With a rail of its own, the popout isn't modal: a modal sits in the top layer, above anything
+   * the host places over the rail's slots, and makes the rest of the page inert. A backdrop stands
+   * in for the modal's. Without a rail, it's modal, since only the top layer keeps it whole inside a
+   * transformed, clipping host, such as the box of Wplace's alliance editor.
+   */
+  const modal = $derived(rail === undefined)
+
+  // The host hears about the popout after it opens and before it closes, so it can follow the rail.
   $effect(() => {
     if (poppedOut && !closingPopout && dialog != null && !dialog.open) {
-      dialog.show()
+      if (modal) dialog.showModal()
+      else dialog.show()
       emit({ type: 'popout', open: true })
       morph(dialog, false)
     }
@@ -313,10 +320,14 @@
 <ModalStyles />
 
 {#if poppedOut}
-  <!-- Escape docks; the backdrop is for the pointer. -->
+  <!-- Escape docks; the backdrop is for the pointer. A modal's own close request would close it
+       without docking, so the modal leaves Escape to `dockOnEscape` too, and a click on its
+       `::backdrop` lands on the dialog itself. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="backdrop" class:closing={closingPopout} onclick={() => void dock()}></div>
-  <dialog bind:this={dialog} class="caelestis-modal" aria-label="Caelestis menu" onkeydown={dockOnEscape}>
+  {#if !modal}<div class="backdrop" class:closing={closingPopout} onclick={() => void dock()}></div>{/if}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <!-- A modal popout leaves the page's filter behind in the top layer, so it takes the root's copy of Wplace's colour-blind filter. -->
+  <dialog bind:this={dialog} class="caelestis-modal" data-caelestis-top-layer={modal ? '' : undefined} aria-label="Caelestis menu" onkeydown={dockOnEscape} oncancel={(event) => event.preventDefault()} onclick={(event) => { if (modal && event.target === dialog) void dock() }}>
     {@render contents()}
   </dialog>
 {:else}
