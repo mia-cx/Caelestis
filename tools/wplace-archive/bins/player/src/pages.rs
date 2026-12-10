@@ -163,6 +163,16 @@ impl Pages {
         tables.concat()
     }
 
+    /// Give up every GPU slot, for another timelapse to draw into; indexes and decoders stay,
+    /// so coming back only uploads the pages again.
+    pub fn release_slots(&mut self) {
+        for entry in self.entries.values_mut() {
+            entry.slot = None;
+        }
+        self.pools = [Pool::new(INDEXED_SLOTS), Pool::new(COLOR_SLOTS)];
+        self.resolved.clear();
+    }
+
     /// Whether every page asked for last frame was drawn, empty, or crowded out.
     pub fn settled(&self) -> bool {
         !self.resolved.values().any(|r| *r == Ready::Pending)

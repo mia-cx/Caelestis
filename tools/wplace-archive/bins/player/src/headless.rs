@@ -7,6 +7,7 @@ use std::time::Duration;
 use anyhow::Context;
 
 use crate::app::{BACKGROUND_RGB, fit_tiles};
+use crate::chain;
 use crate::gpu::MapGpu;
 use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
@@ -104,26 +105,36 @@ impl Headless {
     }
 }
 
-/// Render the timelapse at `source` at moment `at`, fitted to its tiles, to a `size` PNG.
-pub fn frame(source: &str, at: At, size: [u32; 2], out: &Path) -> anyhow::Result<()> {
+/// Render the chain of timelapses at `sources` (oldest first, as the player plays them) at
+/// moment `at`, fitted to their tiles, to a `size` PNG.
+pub fn frame(sources: &[String], at: At, size: [u32; 2], out: &Path) -> anyhow::Result<()> {
     let headless = Headless::new()?;
     let gpu = MapGpu::new(&headless.device, FORMAT, BACKGROUND_RGB);
-    let mut loader = Loader::new(source, || {});
-    loader.manifest();
-    let manifest = loop {
-        if let Some(Fetched::Manifest(manifest)) = loader.drain().pop() {
-            break manifest?;
-        }
-        std::thread::sleep(POLL);
-    };
-    gpu.set_palette(&headless.queue, &manifest.palette);
+    let mut parts = Vec::new();
+    for source in sources {
+        let mut loader = Loader::new(source, || {});
+        loader.manifest();
+        let manifest = loop {
+            if let Some(Fetched::Manifest(manifest)) = loader.drain().pop() {
+                break manifest?;
+            }
+            std::thread::sleep(POLL);
+        };
+        parts.extend(manifest.map(|manifest| (loader, manifest)));
+    }
+    let chain: Vec<_> = parts.iter().map(|(_, manifest)| manifest).collect();
+    anyhow::ensure!(!chain.is_empty(), "there's no timelapse at {}", sources.join(", "));
+    let [start, end] = chain::bounds(&chain);
     let t = match at {
-        At::Start => manifest.start_ms,
-        At::End => manifest.end_ms,
+        At::Start => start,
+        At::End => end,
         At::Ms(ms) => ms,
     };
     let area = [f64::from(size[0]), f64::from(size[1])];
-    let view = Frame::new(&fit_tiles(&manifest, area), area);
+    let view = Frame::new(&fit_tiles(chain::tiles(&chain), area), area);
+    let playing = chain::playing(&chain, t);
+    let (mut loader, manifest) = parts.swap_remove(playing);
+    gpu.set_palette(&headless.queue, &manifest.palette);
 
     let mut resident = Pages::default();
     let queue = &headless.queue;

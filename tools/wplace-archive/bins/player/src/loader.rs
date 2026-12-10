@@ -13,9 +13,10 @@ use wpa_pyramid::PageId;
 /// screen of pages behind ones scrolled past.
 const MAX_IN_FLIGHT: usize = 8;
 
-/// A finished fetch. `Ok(None)` means the file doesn't exist: the page has no history.
+/// A finished fetch. `Ok(None)` means the file doesn't exist: the page has no history, or
+/// there is no timelapse at the loader's base.
 pub enum Fetched {
-    Manifest(anyhow::Result<Manifest>),
+    Manifest(anyhow::Result<Option<Manifest>>),
     Index(PageId, anyhow::Result<Option<PageIndex>>),
     Segment(PageId, usize, anyhow::Result<Option<Decoder>>),
 }
@@ -94,7 +95,7 @@ impl Loader {
         let done = move |bytes: Bytes| {
             let fetched = match job {
                 Job::Manifest => Fetched::Manifest(bytes.and_then(|b| {
-                    let b = b.context("the timelapse has no manifest.json")?;
+                    let Some(b) = b else { return Ok(None) };
                     let manifest: Manifest = serde_json::from_slice(&b).context("reading manifest.json")?;
                     anyhow::ensure!(
                         manifest.format == manifest::FORMAT,
@@ -103,7 +104,7 @@ impl Loader {
                         manifest::FORMAT
                     );
                     shared.lock().expect("loader poisoned").palette = manifest.palette.as_slice().into();
-                    Ok(manifest)
+                    Ok(Some(manifest))
                 })),
                 Job::Index(page) => Fetched::Index(
                     page,

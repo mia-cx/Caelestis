@@ -1,15 +1,20 @@
 //! The player window: the map filling the window, and a control bar with play backward,
 //! play forward, a timeline of activity to scrub, the current time and the playback speed.
 //!
+//! It plays a [`chain`] of timelapses as one timeline. While one built from someone else's
+//! archive is on screen, a credit naming the archive and its maintainer sits in the map's
+//! corner, and the timeline tints that span.
+//!
 //! Keys: Space pauses or plays on; J plays backward and L forward (again: faster); K
 //! pauses; ← and → skip a second of viewing; [ and ] change the speed.
 
 use eframe::egui::{self, Color32, CornerRadius, Key, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu;
-use wpa_codec::manifest::Manifest;
+use wpa_codec::manifest::{Manifest, Provenance, TileBounds};
 use wpa_pyramid::TILE;
 
 use crate::camera::Camera;
+use crate::chain;
 use crate::gpu::MapGpu;
 use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
@@ -24,37 +29,61 @@ pub const BACKGROUND_RGB: [u8; 3] = [0x14, 0x15, 0x18];
 const BACKGROUND: Color32 = Color32::from_rgb(BACKGROUND_RGB[0], BACKGROUND_RGB[1], BACKGROUND_RGB[2]);
 const TRACK: Color32 = Color32::from_rgb(0x24, 0x26, 0x2b);
 const ACTIVITY: Color32 = Color32::from_rgb(0x5f, 0xb3, 0xa8);
+/// The track and activity where a credited archive plays.
+const ARCHIVED_TRACK: Color32 = Color32::from_rgb(0x2b, 0x28, 0x38);
+const ARCHIVED_ACTIVITY: Color32 = Color32::from_rgb(0xa8, 0x96, 0xe0);
 const UNWATCHED: Color32 = Color32::from_rgba_premultiplied(0x60, 0x48, 0x20, 0x60);
 const PLAYHEAD: Color32 = Color32::from_rgb(0xf2, 0xf2, 0xf2);
+/// Behind the credit, so it reads over any canvas.
+const CREDIT_FILL: Color32 = Color32::from_rgba_premultiplied(0x10, 0x11, 0x13, 0xd8);
 
-pub struct PlayerApp {
+/// One timelapse of the chain: its files and its pages.
+struct Part {
     loader: Loader,
     pages: Pages,
+    manifest: Option<Manifest>,
+    /// Its source holds no timelapse, so it drops out of the chain.
+    missing: bool,
+}
+
+pub struct PlayerApp {
+    /// Oldest first. Once every manifest has loaded or turned out missing, only the loaded
+    /// remain, and playback starts.
+    parts: Vec<Part>,
+    sources: String,
+    /// The part whose pages are in the GPU's slots.
+    drawing: usize,
     gpu: MapGpu,
     queue: eframe::wgpu::Queue,
-    manifest: Option<Manifest>,
     error: Option<String>,
     camera: Option<Camera>,
-    /// The clock, once the manifest says how long the timelapse is.
+    /// The clock, once the manifests say how long the timeline is.
     playback: Option<Playback>,
 }
 
 impl PlayerApp {
-    /// A player for the timelapse at `source`: a directory, or a URL.
-    pub fn new(cc: &eframe::CreationContext<'_>, source: &str) -> Self {
+    /// A player for the timelapses at `sources`, oldest first: directories, or URLs. One
+    /// that holds no timelapse is left out.
+    pub fn new(cc: &eframe::CreationContext<'_>, sources: &[String]) -> Self {
         let render = cc.wgpu_render_state.as_ref().expect("the player draws with wgpu");
         let gpu = MapGpu::new(&render.device, render.target_format, BACKGROUND_RGB);
         render.renderer.write().callback_resources.insert(gpu.clone());
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
-        let ctx = cc.egui_ctx.clone();
-        let mut loader = Loader::new(source, move || ctx.request_repaint());
-        loader.manifest();
+        let parts = sources
+            .iter()
+            .map(|source| {
+                let ctx = cc.egui_ctx.clone();
+                let mut loader = Loader::new(source, move || ctx.request_repaint());
+                loader.manifest();
+                Part { loader, pages: Pages::default(), manifest: None, missing: false }
+            })
+            .collect();
         Self {
-            loader,
-            pages: Pages::default(),
+            parts,
+            sources: sources.join(", "),
+            drawing: 0,
             gpu,
             queue: render.queue.clone(),
-            manifest: None,
             error: None,
             camera: None,
             playback: None,
@@ -62,21 +91,35 @@ impl PlayerApp {
     }
 
     fn take_fetched(&mut self) {
-        for fetched in self.loader.drain() {
-            match fetched {
-                Fetched::Manifest(Ok(manifest)) => {
-                    self.gpu.set_palette(&self.queue, &manifest.palette);
-                    self.playback = Some(Playback::new(manifest.start_ms, manifest.end_ms));
-                    self.manifest = Some(manifest);
-                }
-                Fetched::Manifest(Err(error)) => self.error = Some(format!("{error:#}")),
-                other => {
-                    if let Some(error) = self.pages.receive(other) {
-                        eprintln!("wpa-player: {error}");
+        for part in &mut self.parts {
+            for fetched in part.loader.drain() {
+                match fetched {
+                    Fetched::Manifest(Ok(manifest)) => {
+                        part.missing = manifest.is_none();
+                        part.manifest = manifest;
+                    }
+                    Fetched::Manifest(Err(error)) => self.error = Some(format!("{error:#}")),
+                    other => {
+                        if let Some(error) = part.pages.receive(other) {
+                            eprintln!("wpa-player: {error}");
+                        }
                     }
                 }
             }
         }
+        if self.playback.is_some() || !self.parts.iter().all(|part| part.manifest.is_some() || part.missing) {
+            return;
+        }
+        self.parts.retain(|part| part.manifest.is_some());
+        if self.parts.is_empty() {
+            self.error = Some(format!("There's no timelapse at {}.", self.sources));
+            return;
+        }
+        let chain = manifests(&self.parts);
+        let [start, end] = chain::bounds(&chain);
+        self.drawing = chain::playing(&chain, start);
+        self.gpu.set_palette(&self.queue, &chain[self.drawing].palette);
+        self.playback = Some(Playback::new(start, end));
     }
 
     /// Keyboard control of playback.
@@ -114,7 +157,8 @@ impl PlayerApp {
     }
 
     fn controls(&mut self, ui: &mut egui::Ui) {
-        let (Some(manifest), Some(p)) = (&self.manifest, &mut self.playback) else { return };
+        let Some(p) = &mut self.playback else { return };
+        let chain = manifests(&self.parts);
         ui.horizontal_centered(|ui| {
             let button = |ui: &mut egui::Ui, playing_this_way: bool, icon: &str, hint: &str| {
                 let icon = if playing_this_way { "⏸" } else { icon };
@@ -141,7 +185,7 @@ impl PlayerApp {
                     .response
                     .on_hover_text("Playback speed ([ and ])");
                 ui.label(egui::RichText::new(format_time(p.t as u64)).monospace());
-                if let Some(t) = timeline(ui, manifest, p.t) {
+                if let Some(t) = timeline(ui, &chain, p.t) {
                     p.seek(t);
                 }
             });
@@ -151,15 +195,17 @@ impl PlayerApp {
     fn map(&mut self, ui: &mut egui::Ui) {
         let rect = ui.max_rect();
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
-        let Some(manifest) = &self.manifest else {
+        let Some(playback) = &self.playback else {
             let text = self.error.as_deref().unwrap_or("Loading…");
             ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(14.0), Color32::GRAY);
             return;
         };
+        let t = playback.t as u64;
+        let chain = manifests(&self.parts);
+        let (now, credit) = (chain::playing(&chain, t), chain::credit(&chain, t).cloned());
         let ppp = f64::from(ui.ctx().pixels_per_point());
         let size = [f64::from(rect.width()) * ppp, f64::from(rect.height()) * ppp];
-        let tiles = manifest.tiles;
-        let camera = self.camera.get_or_insert_with(|| fit_tiles(manifest, size));
+        let camera = self.camera.get_or_insert_with(|| fit_tiles(chain::tiles(&chain), size));
 
         if response.dragged() {
             let d = response.drag_delta();
@@ -174,21 +220,26 @@ impl PlayerApp {
             }
         }
 
+        // Another timelapse takes over the GPU's slots.
+        if now != self.drawing {
+            self.parts[self.drawing].pages.release_slots();
+            self.drawing = now;
+            let palette = &self.parts[now].manifest.as_ref().expect("a chained part has a manifest").palette;
+            self.gpu.set_palette(&self.queue, palette);
+        }
         let frame = Frame::new(camera, size);
-        let t = self.playback.as_ref().map_or(manifest.start_ms, |p| p.t as u64);
+        let Part { loader, pages, manifest, .. } = &mut self.parts[now];
+        let tiles = manifest.as_ref().expect("a chained part has a manifest").tiles;
         let (gpu, queue) = (&self.gpu, &self.queue);
-        let table = self.pages.table(
-            &frame,
-            tiles,
-            t,
-            &mut self.loader,
-            &mut |page, slot, rows, bytes| gpu.write(queue, page, slot, rows, bytes),
-        );
+        let table = pages.table(&frame, tiles, t, loader, &mut |page, slot, rows, bytes| gpu.write(queue, page, slot, rows, bytes));
         gpu.set_frame(queue, &frame, &table);
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, MapPaint));
-        if self.loader.busy() {
+        if loader.busy() {
             let corner = rect.right_top() + Vec2::new(-12.0, 12.0);
             ui.painter().text(corner, egui::Align2::RIGHT_TOP, "Loading…", egui::FontId::proportional(12.0), Color32::GRAY);
+        }
+        if let Some(source) = credit {
+            show_credit(ui.ctx(), rect.left_bottom() + Vec2::new(12.0, -12.0), &source);
         }
     }
 }
@@ -209,10 +260,16 @@ impl eframe::App for PlayerApp {
             .frame(egui::Frame::NONE.fill(BACKGROUND))
             .show(ui, |ui| self.map(ui));
 
-        if self.playback.as_ref().is_some_and(|p| p.playing) || self.loader.busy() {
+        let busy = self.parts.iter().any(|part| part.loader.busy());
+        if self.playback.as_ref().is_some_and(|p| p.playing) || busy {
             ui.ctx().request_repaint();
         }
     }
+}
+
+/// The chain's manifests, oldest first: every part's, once playback has started.
+fn manifests(parts: &[Part]) -> Vec<&Manifest> {
+    parts.iter().filter_map(|part| part.manifest.as_ref()).collect()
 }
 
 /// Draws the map into egui's render pass.
@@ -231,43 +288,89 @@ impl egui_wgpu::CallbackTrait for MapPaint {
     }
 }
 
-/// A camera showing every tile with history, in a drawing area `size` physical pixels.
-pub fn fit_tiles(manifest: &Manifest, size: [f64; 2]) -> Camera {
+/// The credit for an archive someone else collected, its bottom left at `at`: the archive
+/// and its maintainer, each linking to their page.
+fn show_credit(ctx: &egui::Context, at: Pos2, source: &Provenance) {
+    egui::Area::new(egui::Id::unique("credit"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(at)
+        .pivot(egui::Align2::LEFT_BOTTOM)
+        .show(ctx, |ui| {
+            egui::Frame::NONE
+                .fill(CREDIT_FILL)
+                .corner_radius(CornerRadius::same(4))
+                .inner_margin(egui::Margin::symmetric(8, 4))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let link = |name: &str, url: &str| egui::Hyperlink::from_label_and_url(name, url).open_in_new_tab(true);
+                        ui.label("Snapshots from");
+                        ui.add(link(&source.name, &source.url));
+                        ui.label("by");
+                        ui.add(link(&source.maintainer, &source.maintainer_url));
+                    });
+                })
+                .response
+                .on_hover_text(&source.note);
+        });
+}
+
+/// A camera showing `tiles`, in a drawing area `size` physical pixels.
+pub fn fit_tiles(tiles: TileBounds, size: [f64; 2]) -> Camera {
     let edge = |tile: u16| f64::from(u32::from(tile) * TILE);
-    let tiles = manifest.tiles;
     Camera::fit([edge(tiles.x[0]), edge(tiles.y[0])], [edge(tiles.x[1] + 1), edge(tiles.y[1] + 1)], size)
 }
 
-/// The timeline: activity over the whole timelapse, unwatched spans shaded, and the
-/// playhead at `t`. Returns the time clicked or dragged to; playback carries on from there.
-fn timeline(ui: &mut egui::Ui, manifest: &Manifest, t: f64) -> Option<f64> {
+/// The timeline: activity over the whole chain, each timelapse's only over the span it
+/// plays, spans from a credited archive tinted, unwatched spans shaded, and the playhead at
+/// `t`. Returns the time clicked or dragged to; playback carries on from there.
+fn timeline(ui: &mut egui::Ui, chain: &[&Manifest], t: f64) -> Option<f64> {
     let size = Vec2::new(ui.available_width().max(80.0), 28.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, CornerRadius::same(4), TRACK);
 
-    let (start, end) = (manifest.start_ms as f64, manifest.end_ms as f64);
+    let [start, end] = chain::bounds(chain).map(|ms| ms as f64);
     let span = (end - start).max(1.0);
     let x_of = |ms: f64| rect.left() + ((ms - start) / span).clamp(0.0, 1.0) as f32 * rect.width();
 
-    for [from, to] in &manifest.unwatched {
-        let band = Rect::from_x_y_ranges(x_of(*from as f64)..=x_of(*to as f64), rect.y_range());
-        painter.rect_filled(band, CornerRadius::ZERO, UNWATCHED);
-    }
-
     let columns = rect.width().max(1.0) as usize;
     let mut heights = vec![0u64; columns];
-    let activity = &manifest.activity;
-    for (i, &count) in activity.counts.iter().enumerate() {
-        let at = start + (i as f64 + 0.5) * activity.bucket_ms as f64;
-        let column = ((x_of(at) - rect.left()) as usize).min(columns - 1);
-        heights[column] += count;
+    let mut colours = vec![ACTIVITY; columns];
+    for (i, manifest) in chain.iter().enumerate() {
+        let [from, to] = chain::span(chain, i).map(|ms| ms as f64);
+        let colour = match manifest.source {
+            Some(_) => {
+                let band = Rect::from_x_y_ranges(x_of(from)..=x_of(to), rect.y_range());
+                painter.rect_filled(band, CornerRadius::same(4), ARCHIVED_TRACK);
+                ARCHIVED_ACTIVITY
+            }
+            None => ACTIVITY,
+        };
+        for [gap_from, gap_to] in &manifest.unwatched {
+            let (gap_from, gap_to) = ((*gap_from as f64).max(from), (*gap_to as f64).min(to));
+            if gap_from < gap_to {
+                let band = Rect::from_x_y_ranges(x_of(gap_from)..=x_of(gap_to), rect.y_range());
+                painter.rect_filled(band, CornerRadius::ZERO, UNWATCHED);
+            }
+        }
+        let activity = &manifest.activity;
+        for (bucket, &count) in activity.counts.iter().enumerate() {
+            let at = manifest.start_ms as f64 + (bucket as f64 + 0.5) * activity.bucket_ms as f64;
+            // The last timelapse keeps what it records after its end.
+            if count == 0 || at < from || (at >= to && i + 1 < chain.len()) {
+                continue;
+            }
+            let column = ((x_of(at) - rect.left()) as usize).min(columns - 1);
+            heights[column] += count;
+            colours[column] = colour;
+        }
     }
     let tallest = heights.iter().copied().max().unwrap_or(0).max(1) as f32;
     for (column, &h) in heights.iter().enumerate().filter(|(_, h)| **h > 0) {
         let x = rect.left() + column as f32 + 0.5;
         let bar = (h as f32 / tallest).sqrt() * (rect.height() - 6.0) + 1.0;
-        painter.line_segment([Pos2::new(x, rect.bottom() - 3.0), Pos2::new(x, rect.bottom() - 3.0 - bar)], Stroke::new(1.0, ACTIVITY));
+        painter.line_segment([Pos2::new(x, rect.bottom() - 3.0), Pos2::new(x, rect.bottom() - 3.0 - bar)], Stroke::new(1.0, colours[column]));
     }
 
     let x = x_of(t);
@@ -277,7 +380,11 @@ fn timeline(ui: &mut egui::Ui, manifest: &Manifest, t: f64) -> Option<f64> {
     let seek = response.interact_pointer_pos().map(time_at);
     response.on_hover_ui_at_pointer(|ui| {
         if let Some(pointer) = ui.ctx().pointer_hover_pos() {
-            ui.label(format_time(time_at(pointer) as u64));
+            let at = time_at(pointer);
+            ui.label(format_time(at as u64));
+            if let Some(source) = chain::credit(chain, at as u64) {
+                ui.label(format!("Snapshots from {}", source.name));
+            }
         }
     });
     seek

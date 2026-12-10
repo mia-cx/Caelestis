@@ -3,12 +3,13 @@
 
 use wasm_bindgen::prelude::*;
 
-/// Play the timelapse at `source` (a URL path such as `/data`) on `canvas`. A crash after
+/// Play the timelapses at `sources` (URL paths such as `/data`), oldest first, as one
+/// timeline on `canvas`; one that holds no timelapse is left out. A crash after
 /// starting is reported to `on_error` with its message; a failure to start rejects.
 #[wasm_bindgen]
 pub async fn start(
     canvas: web_sys::HtmlCanvasElement,
-    source: String,
+    sources: Vec<String>,
     on_error: js_sys::Function,
 ) -> Result<(), JsValue> {
     std::panic::set_hook(Box::new(move |info| {
@@ -18,7 +19,7 @@ pub async fn start(
         .start(
             canvas,
             eframe::WebOptions::default(),
-            Box::new(move |cc| Ok(Box::new(crate::app::PlayerApp::new(cc, &source)))),
+            Box::new(move |cc| Ok(Box::new(crate::app::PlayerApp::new(cc, &sources)))),
         )
         .await
 }

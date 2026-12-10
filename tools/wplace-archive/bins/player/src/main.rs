@@ -1,5 +1,6 @@
-//! `wpa-player [<timelapse dir or URL>]` opens the player (default: `timelapse`).
-//! `wpa-player <source> --frame out.png [--at start|end|<unix ms>] [--size 1600x900]`
+//! `wpa-player [<timelapse dir or URL>...]` opens the player (default: `timelapse`). Several
+//! timelapses play as one timeline, oldest first (see `wpa_player::chain`).
+//! `wpa-player <sources> --frame out.png [--at start|end|<unix ms>] [--size 1600x900]`
 //! renders one frame without a window.
 //!
 //! The web player starts from `wpa_player::web::start` instead (see `apps/timelapse`).
@@ -9,7 +10,7 @@ fn main() -> anyhow::Result<()> {
     use anyhow::Context;
     use wpa_player::headless::{self, At};
 
-    let mut source = "timelapse".to_owned();
+    let mut sources = Vec::new();
     let (mut frame, mut at, mut size) = (None, At::End, [1600, 900]);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -28,11 +29,14 @@ fn main() -> anyhow::Result<()> {
                 let (w, h) = v.split_once('x').context("--size is WIDTHxHEIGHT")?;
                 size = [w.parse()?, h.parse()?];
             }
-            _ => source = arg,
+            _ => sources.push(arg),
         }
     }
+    if sources.is_empty() {
+        sources.push("timelapse".to_owned());
+    }
     if let Some(out) = frame {
-        return headless::frame(&source, at, size, out.as_ref());
+        return headless::frame(&sources, at, size, out.as_ref());
     }
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
@@ -43,7 +47,7 @@ fn main() -> anyhow::Result<()> {
     eframe::run_native(
         "wpa-player",
         options,
-        Box::new(move |cc| Ok(Box::new(wpa_player::app::PlayerApp::new(cc, &source)))),
+        Box::new(move |cc| Ok(Box::new(wpa_player::app::PlayerApp::new(cc, &sources)))),
     )
     .map_err(|e| anyhow::anyhow!("{e}"))
 }
