@@ -45,38 +45,37 @@ interface RunPoint {
 }
 
 /**
- * Cumulative pixels at each interval's ends, spread evenly within an interval. Time between
- * intervals, where nothing was observed, adds nothing, so the line runs flat through it.
+ * Cumulative pixels from the start of coverage, stepping at each interval's end: the observation
+ * that saw its pixels. Nothing records when they landed between samples, and spreading them evenly
+ * turned every burst into a ramp.
  */
 const cumulativeRun = (intervals: readonly PaceInterval[]): RunPoint[] => {
   const run: RunPoint[] = []
   for (const { from, to, pixels } of intervals) {
     const last = run.at(-1) ?? { t: from, total: 0 }
-    if (run.length === 0 || from > last.t) run.push({ t: from, total: last.total })
+    if (run.length === 0) run.push(last)
     if (to > last.t) run.push({ t: to, total: last.total + pixels })
   }
   return run
 }
 
-/** Cumulative pixels at `t`, interpolated within the run; `t` lies inside it. */
-const cumulativeAt = (run: readonly RunPoint[], t: number): number => {
+/** Cumulative pixels at `t`, or just before `t` when `before` is set, so a step reads either side. */
+const cumulativeAt = (run: readonly RunPoint[], t: number, before: boolean): number => {
   let low = 0
-  let high = run.length - 1
-  while (high - low > 1) {
+  let high = run.length
+  while (low < high) {
     const middle = (low + high) >> 1
-    if ((run[middle]?.t ?? Infinity) <= t) low = middle
+    const at = run[middle]?.t ?? Infinity
+    if (before ? at < t : at <= t) low = middle + 1
     else high = middle
   }
-  const before = run[low]
-  const after = run[high]
-  if (before === undefined || after === undefined || after.t === before.t) return before?.total ?? 0
-  return before.total + ((after.total - before.total) * (t - before.t)) / (after.t - before.t)
+  return run[low - 1]?.total ?? 0
 }
 
 /**
  * Trailing px/h over complete windows, as one continuous line from the first full window to the
- * last observation. The rate bends only where either edge of the window crosses an observation,
- * so it is drawn exactly by a point at each.
+ * last observation. The rate steps only where either edge of the window crosses an observation,
+ * so each step is drawn exactly by a point on either side of it.
  */
 export const rollingIntervalPace = (
   intervals: readonly PaceInterval[],
@@ -89,12 +88,14 @@ export const rollingIntervalPace = (
   const times = [...new Set(run.flatMap(({ t }) => [t, t + windowSeconds]))]
     .filter((t) => t - windowSeconds >= first.t && t <= last.t)
     .sort((a, b) => a - b)
-  const series = times.map((t) => ({
-    t,
-    v:
-      ((cumulativeAt(run, t) - cumulativeAt(run, t - windowSeconds)) * HOUR_SECONDS) /
-      windowSeconds,
-  }))
+  const rate = (t: number, before: boolean): number =>
+    ((cumulativeAt(run, t, before) - cumulativeAt(run, t - windowSeconds, before)) * HOUR_SECONDS) /
+    windowSeconds
+  const series = times.flatMap((t, index) => {
+    const at = { t, v: rate(t, false) }
+    const justBefore = rate(t, true)
+    return index === 0 || justBefore === at.v ? [at] : [{ t, v: justBefore }, at]
+  })
   return series.length === 0 ? [] : [series]
 }
 
@@ -234,7 +235,10 @@ export const lerpRate = (a: PaceRatePoint, b: PaceRatePoint, fraction: number): 
   v: a.v + (b.v - a.v) * fraction,
 })
 
-/** A series' value at `t`, interpolated between its neighbours; null outside the series. */
+/**
+ * A series' value at `t`, interpolated between its neighbours; null outside the series. A step
+ * draws two points at one time, and `t` reads the later one: the value from that moment on.
+ */
 export const interpolateValue = <T extends { readonly t: number }>(
   series: readonly T[],
   t: number,
@@ -242,15 +246,15 @@ export const interpolateValue = <T extends { readonly t: number }>(
 ): number | null => {
   let previous: T | undefined
   for (const point of series) {
-    if (point.t === t) return value(point)
     if (point.t > t) {
       if (previous === undefined) return null
+      if (previous.t === t) return value(previous)
       const fraction = (t - previous.t) / (point.t - previous.t)
       return value(previous) + (value(point) - value(previous)) * fraction
     }
     previous = point
   }
-  return null
+  return previous?.t === t ? value(previous) : null
 }
 
 /** A rate series' value at `t`, or null outside it. */
