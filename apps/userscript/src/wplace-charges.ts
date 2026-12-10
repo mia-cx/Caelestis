@@ -230,6 +230,22 @@ export const observeCharges = (
 /** Drop the reading when Wplace no longer vouches for it: signed out, or an unreadable account. */
 export const forgetCharges = (): void => apply({ kind: 'forget' })
 
+const signOutListeners = new Set<() => void>()
+
+/**
+ * Wplace refused the account. Drops the reading, and tells sign-out listeners even when this page
+ * never had one, since what a previous page left for the account (a reminder) is now stale too.
+ */
+export const observeChargesSignedOut = (): void => {
+  forgetCharges()
+  notifyListeners(signOutListeners, 'sign-out listener failed')
+}
+
+export const onChargesSignedOut = (listener: () => void): (() => void) => {
+  signOutListeners.add(listener)
+  return () => signOutListeners.delete(listener)
+}
+
 /** Spend charges on every paint Wplace sends, and give them back when it's refused. */
 export const installChargeSpending = (): void => {
   onPaintCharge(apply)
@@ -256,4 +272,5 @@ export const formatCountdown = (ms: number): string => {
 export const resetCharges = (): void => {
   ledger = EMPTY_LEDGER
   listeners.clear()
+  signOutListeners.clear()
 }

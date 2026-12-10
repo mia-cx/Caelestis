@@ -1,7 +1,7 @@
 import { claimPage } from '../page-claim.js'
 import { BRIDGE_HANDOFF, type Build } from '../page-markers.js'
 import { useStoredValues } from '../stored-values.js'
-import type { BridgeMessage, PageMessage } from './protocol.js'
+import type { BridgeMessage, NotificationRequest, PageMessage } from './protocol.js'
 
 let askForResource: ((name: string) => Promise<string>) | null = null
 
@@ -11,6 +11,16 @@ let askForResource: ((name: string) => Promise<string>) | null = null
  */
 export const bridgedResource = (name: string): Promise<string> =>
   askForResource?.(name) ?? Promise.reject(new Error('no storage bridge to read resources over'))
+
+let askToNotify: ((request: NotificationRequest) => Promise<boolean>) | null = null
+
+/**
+ * Pass `request` to the Safari extension's app, which holds the painter's notification. Resolves
+ * whether a notification of that kind is pending: always `false` for the userscript and other
+ * browsers, which have no app to ask.
+ */
+export const bridgedNotification = (request: NotificationRequest): Promise<boolean> =>
+  askToNotify?.(request) ?? Promise.resolve(false)
 
 /**
  * Claim the page for `build`, unless `standby`, and take its stored values over the storage bridge.
@@ -44,6 +54,17 @@ export const connectStorageBridge = (
       )
       send({ type: 'resource', id, name })
     })
+  const notifications = new Map<number, (pending: boolean) => void>()
+  let lastNotification = 0
+  // Only the copy running Caelestis schedules; a standby copy's bridge belongs to the other build.
+  if (claimed) {
+    askToNotify = (request) =>
+      new Promise((resolve) => {
+        const id = ++lastNotification
+        notifications.set(id, resolve)
+        send({ type: 'notify', id, request })
+      })
+  }
   const watched = new Set<string>()
   /** Keys this page has written, whose `watched` answers are older than what it holds. */
   const written = new Set<string>()
@@ -86,6 +107,10 @@ export const connectStorageBridge = (
       case 'resource':
         resources.get(message.id)?.(message.url)
         resources.delete(message.id)
+        break
+      case 'notify':
+        notifications.get(message.id)?.(message.pending)
+        notifications.delete(message.id)
         break
     }
   }
