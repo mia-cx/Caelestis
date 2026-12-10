@@ -146,14 +146,10 @@ describe('saved layouts', () => {
     })
 
     it('round-trips items at spots inside the menu and moves them back out to the map', () => {
-      const inMenu = toMenu(
-        toMenu(menuDefaults, 'level', 'menu-heading'),
-        'colour',
-        'menu-button-2',
-      )
+      const inMenu = toMenu(toMenu(menuDefaults, 'level', 'menu-heading'), 'colour', 'menu-logout')
       const stages = changesOf(inMenu)
       expect(stages.profile).toEqual({
-        docks: { 'menu-heading': [['level']], 'menu-button-2': [['colour']] },
+        docks: { 'menu-heading': [['level']], 'menu-logout': [['colour']] },
         sizes: { level: 'm', colour: 'm' },
       })
       const loaded = load(stages)
@@ -181,6 +177,13 @@ describe('saved layouts', () => {
     it('loads a layout saved with an item at the end of the menu there', () => {
       const loaded = load({ map: { hidden: [] }, profile: { docks: { menu: [['level']] } } })
       expect(loaded.profile.docks.menu).toEqual([['level']])
+      expect(loaded.map.hidden).toEqual([])
+    })
+
+    it('loads items of a menu dock it no longer knows at the end of the menu', () => {
+      const docks = { menu: [['level']], 'menu-button-3': [['colour']] }
+      const loaded = load({ map: { hidden: [] }, profile: { docks } })
+      expect(loaded.profile.docks.menu).toEqual([['level', 'colour']])
       expect(loaded.map.hidden).toEqual([])
     })
 

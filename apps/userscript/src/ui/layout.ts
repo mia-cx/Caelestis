@@ -69,6 +69,7 @@ import {
 import { LEVEL_CALCULATOR_ID } from './level-calculator.js'
 import { EDGE, EDITOR_LAYER, PANEL_CONTROL_LAYER } from './metrics.js'
 import { showAmbientToast } from './notification-host.js'
+import { MENU_SPOT, menuDockLists, menuSpots } from './profile-menu.js'
 import { positionRail, railContainer } from './rail.js'
 import { wearWplaceButton } from './rail-button.js'
 import { applyWplaceTheme, wplaceUiGap } from './theme.js'
@@ -129,8 +130,6 @@ const PROFILE_DROPDOWN = '.dropdown:has(> [data-tooltip="Show profile"])'
 const PROFILE_MENU = `${PROFILE_DROPDOWN} > .dropdown-content`
 /** The end of the profile menu's dock, by the id it had while it was the menu's only one. */
 const MENU_DOCK_ID = 'caelestis-profile-dock'
-/** On each of our profile menu docks: which one it is. */
-const MENU_SPOT = 'data-caelestis-menu-dock'
 /** On each of our items while it sits in a profile menu dock, spanning the menu's width. */
 const MENU_ITEM = 'data-caelestis-menu-item'
 
@@ -434,44 +433,6 @@ const openMenuElement = (): HTMLElement | null => {
   return menu?.checkVisibility() ? menu : null
 }
 
-/** Where a menu dock goes: into `parent`, before `before`, or at its end. */
-interface MenuSpot {
-  readonly parent: Element
-  readonly before: Element | null
-}
-
-/**
- * Where each menu dock goes in Wplace's open menu: before the part of the menu it's named for, or
- * at the end. Parts are found by structure, ours skipped, so the docks hold their places whatever
- * language Wplace speaks and however often it redraws the menu. A dock whose part isn't drawn has
- * no spot; its items go to the end.
- */
-const menuSpots = (menu: Element): Record<MenuDockId, MenuSpot | null> => {
-  const header = menu.querySelector(':scope > section')
-  const badges = menu.querySelector(
-    `:scope > section ~ div:not(.divider, [${MENU_SPOT}]):has(~ .divider)`,
-  )
-  const divider = menu.querySelector(':scope > .divider')
-  const section = menu.querySelector(':scope > .divider ~ section')
-  const buttons = [...(section?.querySelectorAll(':scope > .btn') ?? [])].filter((button) =>
-    button.checkVisibility(),
-  )
-  const before = (parent: Element | null | undefined, el: Element | null | undefined) =>
-    parent == null || el == null ? null : { parent, before: el }
-  return {
-    'menu-top': before(menu, header),
-    'menu-badges': before(menu, badges),
-    'menu-heading': before(menu, divider),
-    'menu-button-1': before(section, buttons[0]),
-    'menu-button-2': before(section, buttons[1]),
-    'menu-button-3': before(section, buttons[2]),
-    'menu-button-4': before(section, buttons[3]),
-    'menu-button-5': before(section, buttons[4]),
-    'menu-button-6': before(section, buttons[5]),
-    menu: { parent: menu, before: null },
-  }
-}
-
 /** A menu dock while the menu is open and shows it. */
 const shownMenuDock = (dock: MenuDockId): HTMLElement | null => {
   const el = menuDocks.get(dock)
@@ -536,20 +497,16 @@ const fillMenuDock = (
 const arrangeMenu = (layout: StagedLayout, carried: HTMLElement | null): void => {
   const menu = openMenuElement()
   const spots = menu === null ? null : menuSpots(menu)
-  const lists = new Map<MenuDockId, HTMLElement[]>()
-  const fallen: HTMLElement[] = []
-  for (const dock of MENU_DOCKS) {
-    const listed: HTMLElement[] = []
-    for (const id of layout.profile.docks[dock].flat()) {
-      const item = layoutItem.get(id)
-      const own = item === undefined ? null : ownElement(item)
-      if (item === undefined || own === null) continue
-      listed.push(own === carried ? slotFor(id, extentAt(item, sizeIn(layout.profile, item))) : own)
-    }
-    if (spots !== null && spots[dock] === null) fallen.push(...listed)
-    else lists.set(dock, listed)
-  }
-  lists.set('menu', [...(lists.get('menu') ?? []), ...fallen])
+  const lists = menuDockLists(
+    (dock) =>
+      layout.profile.docks[dock].flat().flatMap((id) => {
+        const item = layoutItem.get(id)
+        const own = item === undefined ? null : ownElement(item)
+        if (item === undefined || own === null) return []
+        return own === carried ? slotFor(id, extentAt(item, sizeIn(layout.profile, item))) : own
+      }),
+    spots,
+  )
   const wanted = new Set([...lists.values()].flat())
   for (const item of LAYOUT_ITEMS) {
     const own = ownElement(item)

@@ -146,6 +146,7 @@ const isIds = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((id) => typeof id === 'string')
 
 const isDockId = (value: string): value is StageDockId => STAGE_DOCKS.some((dock) => dock === value)
+const MENU_DOCK_PREFIX = 'menu-'
 const isItemSize = (value: unknown): value is ItemSize => ITEM_SIZES.some((size) => size === value)
 const isCorner = (value: unknown): value is Corner =>
   typeof value === 'string' && CORNERS.includes(value)
@@ -168,10 +169,15 @@ const parseChanges = (value: unknown): StageLayoutChanges | null => {
   const parsedDocks: Partial<Record<StageDockId, string[][]>> = {}
   if (docks !== undefined) {
     if (!isRecord(docks)) return null
+    const fallen: string[] = []
     for (const [dock, rows] of Object.entries(docks)) {
-      if (!isDockId(dock) || !Array.isArray(rows) || !rows.every(isIds)) return null
-      parsedDocks[dock] = rows
+      if (!Array.isArray(rows) || !rows.every(isIds)) return null
+      if (isDockId(dock)) parsedDocks[dock] = rows
+      // A menu dock this version doesn't draw keeps its items at the menu's end.
+      else if (dock.startsWith(MENU_DOCK_PREFIX)) fallen.push(...rows.flat())
+      else return null
     }
+    if (fallen.length > 0) parsedDocks.menu = [[...(parsedDocks.menu?.flat() ?? []), ...fallen]]
   }
   if (floating !== undefined && !isSpots(floating)) return null
   if (hidden !== undefined && !isIds(hidden)) return null

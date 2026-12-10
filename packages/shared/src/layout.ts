@@ -16,19 +16,19 @@ export type Corner = 'tl' | 'tr' | 'bl' | 'br'
 export const DOCKS: readonly DockId[] = ['tl', 't', 'tr', 'r', 'br', 'b', 'bl', 'l']
 
 /**
- * A menu stage's docks, top to bottom: one before each part of the menu, named for that part, and
- * `menu` at its end. `menu-button-N` sits before the menu's Nth button.
+ * A menu stage's docks, top to bottom: one before each part or row of the menu, named for it, and
+ * `menu` at its end, which also takes the items of a dock whose part isn't drawn.
  */
 export const MENU_DOCKS = [
   'menu-top',
   'menu-badges',
   'menu-heading',
-  'menu-button-1',
-  'menu-button-2',
-  'menu-button-3',
-  'menu-button-4',
-  'menu-button-5',
-  'menu-button-6',
+  'menu-install',
+  'menu-support',
+  'menu-patch-notes',
+  'menu-purchases',
+  'menu-refund',
+  'menu-logout',
   'menu',
 ] as const
 export type MenuDockId = (typeof MENU_DOCKS)[number]
