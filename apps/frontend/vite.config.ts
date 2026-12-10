@@ -15,9 +15,10 @@ import {
   READ_PROXY,
 } from './src/lib/deployment.ts'
 
-const deploymentVersion = /^[0-9a-f]{40}$/i.test(process.env.CAELESTIS_BUILD_ID ?? '')
-  ? (process.env.CAELESTIS_BUILD_ID ?? '').slice(0, 12)
-  : 'development'
+/** The version the dashboard reports for request metrics. */
+const frontendVersion: string = JSON.parse(
+  readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+).version
 
 /**
  * The path the dashboard serves under. The official dashboard builds with `/frontend`
@@ -103,7 +104,7 @@ export default defineConfig(({ command }) => {
           : undefined,
     },
     define: {
-      __CAELESTIS_FRONTEND_VERSION__: JSON.stringify(deploymentVersion),
+      __CAELESTIS_FRONTEND_VERSION__: JSON.stringify(frontendVersion),
       __CAELESTIS_BASE_PATH__: JSON.stringify(basePath),
     },
     resolve: {

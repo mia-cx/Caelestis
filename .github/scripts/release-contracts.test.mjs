@@ -18,7 +18,6 @@ import { prepareUserscriptRelease } from './prepare-userscript-release.mjs'
 import { releaseBody, shippedIssues } from './release-issues.mjs'
 import { isReleaseMerge, releaseValidated } from './release-merge.mjs'
 import { fitReleaseNotes, releaseNotesFor } from './release-notes.mjs'
-import { userscriptMetricVersions } from './userscript-metric-versions.mjs'
 
 const notes = '### Patch Changes\n\n- abc1234: Preserve template placement.'
 const changelog = `# Changes\n\n## 1.2.3\n\n${notes}\n\n## 1.2.2\n\nOlder change.\n`
@@ -787,14 +786,6 @@ test('portable releases separate immutable versions from app-scoped moving alias
   for (const version of ['01.2.3', '1.2', '1.2.3-beta', '../bad'])
     assert.throws(() => portableVersion(version, '1.0.0'))
   assert.throws(() => portableImages(identity, '../bad/repository'))
-})
-
-test('metric version lists preserve semantic ordering and omit releases before metrics existed', () => {
-  assert.deepEqual(
-    userscriptMetricVersions('0.12.0', '## 0.9.0\n## 0.5.4\n## 0.5.5\n## 0.12.0\n'),
-    ['0.12.0', '0.9.0', '0.5.5'],
-  )
-  assert.throws(() => userscriptMetricVersions('invalid', ''), /invalid/)
 })
 
 test('announcements preserve release identity and bound content without triggering mentions', () => {
