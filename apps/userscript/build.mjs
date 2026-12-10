@@ -193,7 +193,9 @@ const manifest = {
 const safariManifest = {
   ...manifest,
   permissions: [...manifest.permissions, 'nativeMessaging'],
-  background: { scripts: ['background.js'] },
+  // App Store Connect refuses an iOS extension whose background scripts are not marked
+  // non-persistent.
+  background: { scripts: ['background.js'], persistent: false },
 }
 
 const extensionPlugins = [
