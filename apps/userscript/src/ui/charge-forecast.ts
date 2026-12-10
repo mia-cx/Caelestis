@@ -1,6 +1,7 @@
 import { drawIcon } from '@caelestis/ui/elements'
 import { type CalendarEvent, calendarFile } from '../calendar-event.js'
 import { bridgedNotification } from '../storage-bridge/connect.js'
+import type { NotificationRequest } from '../storage-bridge/protocol.js'
 import { chargeForecast, formatCountdown, onChargesChange } from '../wplace-charges.js'
 import { paintDockButton } from '../wplace-dom.js'
 import { GAP } from './metrics.js'
@@ -45,14 +46,14 @@ const OFFER_ACTION: Record<Offer, string> = {
   notification: ", you'll be notified",
 }
 
-/**
- * When charges are full, rounded up to the minute, the precision calendars show, so neither the
- * event nor the notification comes early. `null` while unknown or once they are full.
- */
+/** Rounded up to the minute, the precision calendars show, so neither event nor notification comes early. */
+const ceilMinute = (time: number): number => Math.ceil(time / MINUTE_MS) * MINUTE_MS
+
+/** When charges are full, to the minute. `null` while unknown or once they are full. */
 const fullMinute = (now: number): number | null => {
   const forecast = chargeForecast(now)
   if (forecast === null || forecast.full) return null
-  return Math.ceil((now + forecast.fullInMs) / MINUTE_MS) * MINUTE_MS
+  return ceilMinute(now + forecast.fullInMs)
 }
 
 /**
@@ -95,24 +96,39 @@ const addToCalendar = (): void => {
 let current: Chip | null = null
 /** Whether the app has the painter's "Charges full" notification on, as it last answered. */
 let offer: Offer = 'calendar'
-/** The time last sent to the app, or `null` to send the next one whatever it is. */
-let sentMinute: number | null = null
+/** The request last sent to the app, or `null` before the first. */
+let sent: NotificationRequest | null = null
+/** When the charges last scheduled were due full, unrounded. Filling before then is a correction. */
+let dueFull = 0
 
-/**
- * Keep the app's notification on the forecast by sending each new time; the app replaces the one
- * it holds. Once charges are full there is nothing to move: a notification still to come says
- * what is already true. Each answer says whether the painter has it on, which picks the chip's
- * action.
- */
-const syncNotification = (): void => {
-  const minute = fullMinute(Date.now())
-  if (minute === null || minute === sentMinute) return
-  sentMinute = minute
-  void bridgedNotification('chargesFull', minute).then((on) => {
+/** Each answer says whether the painter has the notification on, which picks the chip's action. */
+const send = (request: NotificationRequest): void => {
+  sent = request
+  void bridgedNotification(request).then((on) => {
     offer = on ? 'notification' : 'calendar'
     // Before the chip mounts there may be no body yet; mounting renders the answer.
     if (current !== null) renderChargeForecast()
   })
+}
+
+/**
+ * Keep the app's notification on the forecast as the charges change: each new time replaces the
+ * one the app holds, stamped with when this page observed it. Charges that fill when they were due
+ * leave the notification to come, since it says what is now true. Charges no longer known (signed
+ * out) or full before they were due (a refused paint) withdraw it.
+ */
+const syncNotification = (): void => {
+  const now = Date.now()
+  const forecast = chargeForecast(now)
+  if (forecast === null || forecast.full) {
+    if (sent?.action === 'schedule' && (forecast === null || now < dueFull))
+      send({ action: 'cancel', kind: 'chargesFull', observed: now })
+    return
+  }
+  dueFull = now + forecast.fullInMs
+  const at = ceilMinute(dueFull)
+  if (sent?.action === 'schedule' && sent.at === at) return
+  send({ action: 'schedule', kind: 'chargesFull', at, observed: now })
 }
 
 const chip = (): Chip => {
@@ -219,11 +235,10 @@ export const positionChargeForecast = (): void => {
  */
 export const installChargeForecast = (): void => {
   onChargesChange(syncNotification)
-  // Coming back from the app, where the painter may have turned the notification on or off.
+  // Coming back from the app, where the painter may have turned the notification on or off, ask
+  // again. The request keeps its stamp, so the app ignores it if another tab has sent a newer one.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return
-    sentMinute = null
-    syncNotification()
+    if (document.visibilityState === 'visible' && sent !== null) send(sent)
   })
   const mount = (): void => {
     onChargesChange(renderChargeForecast)

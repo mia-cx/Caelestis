@@ -1,5 +1,6 @@
 import Foundation
 import UserNotifications
+import os.log
 
 /// The App Group the app and its Safari extension share: the app writes the painter's choices here,
 /// and the extension reads them.
@@ -32,9 +33,23 @@ enum NotificationKind: String, CaseIterable, Identifiable {
     /// Whether the painter turned this kind on. Off until they do.
     var isOn: Bool { UserDefaults(suiteName: appGroup)?.bool(forKey: choiceKey) ?? false }
 
+    /// Where the observation time of the newest request the extension took is kept.
+    private var observedKey: String { "notify.\(rawValue).observed" }
+
+    /// Take a request whose charges were observed at `observed` (epoch milliseconds) if it's no older
+    /// than the last one taken. Each Wplace tab sends its own, so a tab coming back into view can't
+    /// move the notification back to what it knew earlier. Returns whether it was taken.
+    func take(observed: Double) -> Bool {
+        let defaults = UserDefaults(suiteName: appGroup)
+        guard observed >= defaults?.double(forKey: observedKey) ?? 0 else { return false }
+        defaults?.set(observed, forKey: observedKey)
+        return true
+    }
+
     /// Notify the painter at `date`, replacing this kind's pending notification. Each kind keeps one,
     /// under its own identifier. The system delivers it at that time, with Safari and the app closed.
-    func schedule(at date: Date) async throws {
+    /// Handed to the notification center at once, so requests reach it in the order they were taken.
+    func schedule(at date: Date) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.sound = .default
@@ -42,9 +57,16 @@ enum NotificationKind: String, CaseIterable, Identifiable {
             dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date),
             repeats: false
         )
-        try await UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: rawValue, content: content, trigger: trigger)
-        )
+        let request = UNNotificationRequest(identifier: rawValue, content: content, trigger: trigger)
+        UNUserNotificationCenter.current().add(request) { error in
+            guard let error else { return }
+            os_log(.error, "Caelestis: couldn't schedule the %@ notification: %@", rawValue, String(describing: error))
+        }
+    }
+
+    /// Withdraw this kind's pending notification.
+    func cancel() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [rawValue])
     }
 }
 

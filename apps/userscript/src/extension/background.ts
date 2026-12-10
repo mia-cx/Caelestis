@@ -1,4 +1,4 @@
-import type { AppNotification } from './app-notifications.js'
+import type { NotificationRequest } from '../storage-bridge/protocol.js'
 
 /**
  * Safari's background script: the one part of the extension that can message its app, which
@@ -9,10 +9,10 @@ import type { AppNotification } from './app-notifications.js'
 declare const browser: {
   readonly runtime: {
     readonly onMessage: {
-      addListener(listener: (message: AppNotification) => Promise<unknown>): void
+      addListener(listener: (message: NotificationRequest) => Promise<unknown>): void
     }
     /** Safari ignores the application ID and always asks the extension's own app. */
-    sendNativeMessage(application: string, message: AppNotification): Promise<unknown>
+    sendNativeMessage(application: string, message: NotificationRequest): Promise<unknown>
   }
 }
 

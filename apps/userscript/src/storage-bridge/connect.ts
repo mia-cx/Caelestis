@@ -1,7 +1,7 @@
 import { claimPage } from '../page-claim.js'
 import { BRIDGE_HANDOFF, type Build } from '../page-markers.js'
 import { useStoredValues } from '../stored-values.js'
-import type { BridgeMessage, NotificationKind, PageMessage } from './protocol.js'
+import type { BridgeMessage, NotificationRequest, PageMessage } from './protocol.js'
 
 let askForResource: ((name: string) => Promise<string>) | null = null
 
@@ -12,15 +12,15 @@ let askForResource: ((name: string) => Promise<string>) | null = null
 export const bridgedResource = (name: string): Promise<string> =>
   askForResource?.(name) ?? Promise.reject(new Error('no storage bridge to read resources over'))
 
-let askToNotify: ((kind: NotificationKind, at: number) => Promise<boolean>) | null = null
+let askToNotify: ((request: NotificationRequest) => Promise<boolean>) | null = null
 
 /**
- * Have the Safari extension's app notify the painter of `kind` at `at` (epoch milliseconds),
- * replacing the time sent before. Resolves whether the painter has that kind on in the app: always
- * `false` for the userscript and other browsers, which have no app to ask.
+ * Pass `request` to the Safari extension's app, which holds the painter's notification. Resolves
+ * whether the painter has that kind on in the app: always `false` for the userscript and other
+ * browsers, which have no app to ask.
  */
-export const bridgedNotification = (kind: NotificationKind, at: number): Promise<boolean> =>
-  askToNotify?.(kind, at) ?? Promise.resolve(false)
+export const bridgedNotification = (request: NotificationRequest): Promise<boolean> =>
+  askToNotify?.(request) ?? Promise.resolve(false)
 
 /**
  * Claim the page for `build`, unless `standby`, and take its stored values over the storage bridge.
@@ -58,11 +58,11 @@ export const connectStorageBridge = (
   let lastNotification = 0
   // Only the copy running Caelestis schedules; a standby copy's bridge belongs to the other build.
   if (claimed) {
-    askToNotify = (kind, at) =>
+    askToNotify = (request) =>
       new Promise((resolve) => {
         const id = ++lastNotification
         notifications.set(id, resolve)
-        send({ type: 'notify', id, kind, at })
+        send({ type: 'notify', id, request })
       })
   }
   const watched = new Set<string>()

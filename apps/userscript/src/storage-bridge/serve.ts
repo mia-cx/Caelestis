@@ -1,6 +1,6 @@
 import { BRIDGE_HANDOFF, type Build } from '../page-markers.js'
 import { pageWindow } from '../page-world.js'
-import type { BridgeMessage, NotificationKind, PageMessage } from './protocol.js'
+import type { BridgeMessage, NotificationRequest, PageMessage } from './protocol.js'
 
 /** Where a build keeps its stored strings, seen from its storage world. */
 export interface StringStore {
@@ -18,10 +18,10 @@ export interface StringStore {
   /** The userscript's `@resource` called `name`, as a `data:` URL. The extension has none. */
   resource?(name: string): Promise<string>
   /**
-   * Have the app notify the painter of `kind` at `at`, replacing the time it holds. Resolves whether
-   * the painter has that kind on. Only Safari's extension has an app to ask.
+   * Pass `request` to the app. Resolves whether the painter has that kind on. Only Safari's
+   * extension has an app to ask.
    */
-  notify?(kind: NotificationKind, at: number): Promise<boolean>
+  notify?(request: NotificationRequest): Promise<boolean>
 }
 
 /**
@@ -71,11 +71,14 @@ export const serveStorageBridge = (build: Build, store: StringStore): (() => voi
         return
       }
       if (message.type === 'notify') {
-        const { id, kind, at } = message
+        const { id, request } = message
         Promise.resolve()
-          .then(() => store.notify?.(kind, at) ?? false)
+          .then(() => store.notify?.(request) ?? false)
           .catch((error: unknown) => {
-            console.warn(`[caelestis] could not schedule the ${kind} notification`, error)
+            console.warn(
+              `[caelestis] could not ${request.action} the ${request.kind} notification`,
+              error,
+            )
             return false
           })
           .then((on) => send({ type: 'notify', id, on }))

@@ -25,6 +25,23 @@
  */
 export type NotificationKind = 'chargesFull'
 
+/**
+ * A change to the one notification of `kind` the Safari extension's app holds. `observed` is when the
+ * page observed the charges behind it (epoch milliseconds). Each tab sends its own, so the app takes
+ * a request only when it's no older than the last it took, and a tab coming back into view can't
+ * move the notification back to what it knew earlier.
+ */
+export type NotificationRequest =
+  /** Notify at `at` (epoch milliseconds), replacing the time sent before. */
+  | {
+      readonly action: 'schedule'
+      readonly kind: NotificationKind
+      readonly at: number
+      readonly observed: number
+    }
+  /** Withdraw it: the forecast it was for no longer holds, as after signing out or a refused paint. */
+  | { readonly action: 'cancel'; readonly kind: NotificationKind; readonly observed: number }
+
 /** Storage world to page world. `null` stands for a deleted value. */
 export type BridgeMessage =
   /** Once, first: every stored value. */
@@ -63,13 +80,5 @@ export type PageMessage =
   | { readonly type: 'watch'; readonly key: string }
   /** A `@resource` of the userscript, which only the manager's world can read. Answered out of order. */
   | { readonly type: 'resource'; readonly id: number; readonly name: string }
-  /**
-   * Notify the painter of `kind` at `at` (epoch milliseconds), replacing the time sent before. Only
-   * Safari's extension has an app to deliver it. Answered out of order.
-   */
-  | {
-      readonly type: 'notify'
-      readonly id: number
-      readonly kind: NotificationKind
-      readonly at: number
-    }
+  /** For the app's notification. Only Safari's extension has an app to deliver it. Answered out of order. */
+  | { readonly type: 'notify'; readonly id: number; readonly request: NotificationRequest }
