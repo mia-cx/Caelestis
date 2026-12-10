@@ -669,12 +669,16 @@ const scrollRailUnder = (event: WheelEvent): void => {
   const { target } = event
   if (!(target instanceof Node) || nav.contains(target)) return
   if (distance(rectOf(nav), { x: event.clientX, y: event.clientY }) > 0) return
-  // Only over a control placed on the rail: a dialog drawn over the rail keeps its own scrolling.
-  const onRail = (draft ?? saved).panel.docks.rail.flat().some((id) => {
+  // Only over a control placed on the rail. A dialog drawn over the rail, or a menu a control opens,
+  // such as Profile's, keeps its own scrolling.
+  const overControl = (draft ?? saved).panel.docks.rail.flat().some((id) => {
     const item = layoutItem.get(id)
     return item !== undefined && element(item)?.contains(target) === true
   })
-  if (!onRail) return
+  const inOpenedMenu =
+    (target instanceof Element ? target : target.parentElement)?.closest('.dropdown-content') !=
+    null
+  if (!overControl || inOpenedMenu) return
   const unit =
     event.deltaMode === WheelEvent.DOM_DELTA_LINE
       ? WHEEL_LINE_PX
