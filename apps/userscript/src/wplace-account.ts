@@ -8,7 +8,7 @@ import { count, log, warn } from './debug.js'
 import { observePageRequests, type RequestRoute } from './page-requests.js'
 import { nextPixelObservation } from './pixel-observation.js'
 import { discardResponseBody } from './response.js'
-import { forgetCharges, observeCharges } from './wplace-charges.js'
+import { forgetCharges, observeCharges, observeChargesSignedOut } from './wplace-charges.js'
 import { observePixelsPainted, observeSignedOut } from './wplace-level.js'
 import { BACKEND_ORIGIN } from './wplace-raster.js'
 
@@ -117,7 +117,7 @@ const applyMe = (body: unknown, requested: number, arrived: number): void => {
   if (!isRecord(body)) {
     owned = null
     replaceIdentity(null)
-    forgetCharges()
+    observeChargesSignedOut()
     observeSignedOut()
     return
   }

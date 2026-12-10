@@ -16,7 +16,7 @@ let askToNotify: ((request: NotificationRequest) => Promise<boolean>) | null = n
 
 /**
  * Pass `request` to the Safari extension's app, which holds the painter's notification. Resolves
- * whether the painter has that kind on in the app: always `false` for the userscript and other
+ * whether a notification of that kind is pending: always `false` for the userscript and other
  * browsers, which have no app to ask.
  */
 export const bridgedNotification = (request: NotificationRequest): Promise<boolean> =>
@@ -54,7 +54,7 @@ export const connectStorageBridge = (
       )
       send({ type: 'resource', id, name })
     })
-  const notifications = new Map<number, (on: boolean) => void>()
+  const notifications = new Map<number, (pending: boolean) => void>()
   let lastNotification = 0
   // Only the copy running Caelestis schedules; a standby copy's bridge belongs to the other build.
   if (claimed) {
@@ -109,7 +109,7 @@ export const connectStorageBridge = (
         resources.delete(message.id)
         break
       case 'notify':
-        notifications.get(message.id)?.(message.on)
+        notifications.get(message.id)?.(message.pending)
         notifications.delete(message.id)
         break
     }

@@ -18,8 +18,8 @@ export interface StringStore {
   /** The userscript's `@resource` called `name`, as a `data:` URL. The extension has none. */
   resource?(name: string): Promise<string>
   /**
-   * Pass `request` to the app. Resolves whether the painter has that kind on. Only Safari's
-   * extension has an app to ask.
+   * Pass `request` to the app. Resolves whether a notification of that kind is pending. Only
+   * Safari's extension has an app to ask.
    */
   notify?(request: NotificationRequest): Promise<boolean>
 }
@@ -81,7 +81,7 @@ export const serveStorageBridge = (build: Build, store: StringStore): (() => voi
             )
             return false
           })
-          .then((on) => send({ type: 'notify', id, on }))
+          .then((pending) => send({ type: 'notify', id, pending }))
         return
       }
       queue = queue.then(async () => {

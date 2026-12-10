@@ -7,9 +7,9 @@ import type { NotificationRequest } from '../storage-bridge/protocol.js'
  * that script, so every other browser has no app to ask.
  */
 
-/** What the app answers: whether the painter has that kind on, with permission to notify. */
+/** What the app answers: whether a notification of that kind is pending once it has applied the request. */
 interface AppReply {
-  readonly on?: unknown
+  readonly pending?: unknown
 }
 
 declare const chrome: {
@@ -20,11 +20,11 @@ declare const chrome: {
 }
 
 /**
- * Pass `request` to the app. Resolves whether the painter has that kind on: always `false` in a
- * build without an app.
+ * Pass `request` to the app. Resolves whether a notification of that kind is pending: always
+ * `false` in a build without an app.
  */
 export const notifyThroughApp = async (request: NotificationRequest): Promise<boolean> => {
   if (!chrome.runtime.getManifest().permissions?.includes('nativeMessaging')) return false
   const reply = await chrome.runtime.sendMessage(request)
-  return reply?.on === true
+  return reply?.pending === true
 }

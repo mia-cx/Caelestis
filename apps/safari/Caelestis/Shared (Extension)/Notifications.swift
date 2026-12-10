@@ -35,21 +35,45 @@ enum NotificationKind: String, CaseIterable, Identifiable {
 
     /// Where the observation time of the newest request the extension took is kept.
     private var observedKey: String { "notify.\(rawValue).observed" }
+    /// Where that request's time is kept (epoch milliseconds), absent when it withdrew the notification.
+    private var atKey: String { "notify.\(rawValue).at" }
 
-    /// Take a request whose charges were observed at `observed` (epoch milliseconds) if it's no older
-    /// than the last one taken. Each Wplace tab sends its own, so a tab coming back into view can't
-    /// move the notification back to what it knew earlier. Returns whether it was taken.
-    func take(observed: Double) -> Bool {
+    /// Keep the newest request: one whose charges were observed at `observed` (epoch milliseconds),
+    /// to notify at `at`, or to withdraw the notification when `at` is nil. Kept whether or not the
+    /// painter has this kind on, so turning it on later picks up the newest forecast. Each Wplace tab
+    /// sends its own, so one no older than the last kept replaces it, and a tab coming back into view
+    /// can't move the notification back to what it knew earlier.
+    func keep(observed: Double, at: Double?) {
         let defaults = UserDefaults(suiteName: appGroup)
-        guard observed >= defaults?.double(forKey: observedKey) ?? 0 else { return false }
+        guard observed >= defaults?.double(forKey: observedKey) ?? 0 else { return }
         defaults?.set(observed, forKey: observedKey)
+        defaults?.set(at, forKey: atKey)
+    }
+
+    /// When the newest request kept says to notify, or nil when it withdrew the notification or its
+    /// time has passed.
+    var due: Date? {
+        guard let at = UserDefaults(suiteName: appGroup)?.object(forKey: atKey) as? Double else { return nil }
+        let date = Date(timeIntervalSince1970: at / 1000)
+        return date > .now ? date : nil
+    }
+
+    /// Make the pending notification match the newest request kept: one at its time, or none.
+    /// Called while the painter has this kind on and lets the app notify. Returns whether one is pending.
+    @discardableResult
+    func apply() -> Bool {
+        guard let due else {
+            cancel()
+            return false
+        }
+        schedule(at: due)
         return true
     }
 
     /// Notify the painter at `date`, replacing this kind's pending notification. Each kind keeps one,
     /// under its own identifier. The system delivers it at that time, with Safari and the app closed.
-    /// Handed to the notification center at once, so requests reach it in the order they were taken.
-    func schedule(at date: Date) {
+    /// Handed to the notification center at once, so requests reach it in the order they were kept.
+    private func schedule(at date: Date) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.sound = .default

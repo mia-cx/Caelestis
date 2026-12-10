@@ -65,8 +65,8 @@ export type BridgeMessage =
   | { readonly type: 'watched'; readonly key: string; readonly value: string }
   /** The answer to a `resource`: its `data:` URL, or `null` when it could not be read. */
   | { readonly type: 'resource'; readonly id: number; readonly url: string | null }
-  /** The answer to a `notify`: whether the painter has that kind on, so it will arrive. */
-  | { readonly type: 'notify'; readonly id: number; readonly on: boolean }
+  /** The answer to a `notify`: whether a notification of that kind is pending, so one will arrive. */
+  | { readonly type: 'notify'; readonly id: number; readonly pending: boolean }
 
 /** Page world to storage world, handled in order. */
 export type PageMessage =

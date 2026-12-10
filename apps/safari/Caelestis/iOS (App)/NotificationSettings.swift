@@ -29,21 +29,28 @@ struct NotificationSettings: View {
         // Coming back from Settings, where the painter may have changed what the app can do.
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            await refresh()
         }
     }
 
     /// Asks the first time; the system answers later asks itself, without a prompt.
     private func requestPermission() {
         Task {
-            let center = UNUserNotificationCenter.current()
             do {
-                _ = try await center.requestAuthorization(options: [.alert, .sound])
+                _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             } catch {
                 print("Caelestis: couldn't ask to notify: \(error)")
             }
-            status = await center.notificationSettings().authorizationStatus
+            await refresh()
         }
+    }
+
+    /// Read what the app can do and, if it can notify, schedule each kind that's on from the newest
+    /// forecast the extension kept, so a switch turned on notifies without a visit to Wplace.
+    private func refresh() async {
+        status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        guard status?.allowsNotifications == true else { return }
+        for kind in NotificationKind.allCases where kind.isOn { kind.apply() }
     }
 }
 

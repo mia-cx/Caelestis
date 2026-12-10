@@ -6,24 +6,43 @@ import type { NotificationRequest } from '../storage-bridge/protocol.js'
 /**
  * The chip with an app behind the bridge, as in Safari. happy-dom can't hand a port across
  * `postMessage`, so a fake app stands at the bridge. Like the real one
- * (`SafariWebExtensionHandler.swift`), it holds one pending time, takes a request only when it's no
- * older than the last it took, and answers whether the painter has the kind on. Each Wplace tab is
- * its own copy of the page's modules, since the chip keeps its state for the page's lifetime.
+ * (`SafariWebExtensionHandler.swift` and `NotificationSettings.swift`), it keeps the newest request
+ * whether or not the painter has the kind on, holds one pending time that follows that request while
+ * it's on, and answers whether one is pending. Each Wplace tab is its own copy of the page's modules,
+ * since the chip keeps its state for the page's lifetime.
  */
 const app = {
   on: true,
   newest: Number.NEGATIVE_INFINITY,
+  /** The newest request's time, or `null` when it withdrew the notification. */
+  at: null as number | null,
   pending: null as number | null,
   received: [] as NotificationRequest[],
+  /** Make the pending notification follow the newest request. Returns whether one is pending. */
+  apply(): boolean {
+    app.pending = app.at !== null && app.at > Date.now() ? app.at : null
+    return app.pending !== null
+  },
+  /** The painter turns the kind on in the app. */
+  turnOn(): void {
+    app.on = true
+    app.apply()
+  },
+  /** The painter turns the kind off in the app. */
+  turnOff(): void {
+    app.on = false
+    app.pending = null
+  },
 }
 
 vi.mock('../storage-bridge/connect.js', () => ({
   bridgedNotification: async (request: NotificationRequest): Promise<boolean> => {
     app.received.push(request)
-    if (request.observed < app.newest) return app.on
-    app.newest = request.observed
-    if (app.on) app.pending = request.action === 'schedule' ? request.at : null
-    return app.on
+    if (request.observed >= app.newest) {
+      app.newest = request.observed
+      app.at = request.action === 'schedule' ? request.at : null
+    }
+    return app.on && app.apply()
   },
 }))
 
@@ -82,7 +101,13 @@ beforeEach(() => {
   vi.setSystemTime(NOON)
   documentListeners = vi.spyOn(document, 'addEventListener')
   document.body.replaceChildren()
-  Object.assign(app, { on: true, newest: Number.NEGATIVE_INFINITY, pending: null, received: [] })
+  Object.assign(app, {
+    on: true,
+    newest: Number.NEGATIVE_INFINITY,
+    at: null,
+    pending: null,
+    received: [],
+  })
 })
 
 afterEach(() => {
@@ -111,7 +136,7 @@ describe('charge forecast with the Safari app', () => {
     tab.observeCharges(NEARLY_FULL, NOON)
     await vi.waitFor(() => expect(accessibleName()).toContain("you'll be notified"))
 
-    app.on = false
+    app.turnOff()
     comeBack()
     await vi.waitFor(() => expect(accessibleName()).toBe('Full in 1:01:40, add to calendar'))
     expect(chip().hasAttribute('disabled')).toBe(false)
@@ -122,7 +147,19 @@ describe('charge forecast with the Safari app', () => {
     tab.observeCharges(NEARLY_FULL, NOON)
     expect(app.pending).toBe(time(13, 2))
 
-    tab.forgetCharges()
+    tab.observeChargesSignedOut()
+    expect(app.pending).toBeNull()
+  })
+
+  it('withdraws the notification a closed tab left when the next page finds the painter signed out', async () => {
+    const first = await openTab()
+    first.observeCharges(NEARLY_FULL, NOON)
+    expect(app.pending).toBe(time(13, 2))
+    first.close()
+
+    vi.setSystemTime(time(12, 10))
+    const next = await openTab()
+    next.observeChargesSignedOut()
     expect(app.pending).toBeNull()
   })
 
@@ -160,5 +197,37 @@ describe('charge forecast with the Safari app', () => {
     second.close()
     comeBack()
     expect(app.pending).toBe(time(14, 9))
+  })
+
+  it('notifies at the newest forecast once turned on, and an older tab shows the bell for it', async () => {
+    app.on = false
+    const first = await openTab()
+    first.observeCharges(NEARLY_FULL, NOON)
+    vi.setSystemTime(time(12, 30))
+    const second = await openTab()
+    second.observeCharges({ ...NEARLY_FULL, count: 56 }, time(12, 30))
+    await vi.waitFor(() => expect(accessibleName()).toContain('add to calendar'))
+    expect(app.pending).toBeNull()
+
+    second.close()
+    app.turnOn()
+    expect(app.pending).toBe(time(14, 9))
+    comeBack()
+    await vi.waitFor(() => expect(accessibleName()).toContain("you'll be notified"))
+    expect(app.pending).toBe(time(14, 9))
+  })
+
+  it('offers the calendar in an older tab when the newest request withdrew the notification', async () => {
+    const first = await openTab()
+    first.observeCharges(NEARLY_FULL, NOON)
+    await vi.waitFor(() => expect(accessibleName()).toContain("you'll be notified"))
+
+    vi.setSystemTime(time(12, 30))
+    const second = await openTab()
+    second.observeChargesSignedOut()
+    second.close()
+    comeBack()
+    await vi.waitFor(() => expect(accessibleName()).toContain('add to calendar'))
+    expect(app.pending).toBeNull()
   })
 })

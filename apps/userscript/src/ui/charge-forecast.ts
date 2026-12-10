@@ -2,7 +2,12 @@ import { drawIcon } from '@caelestis/ui/elements'
 import { type CalendarEvent, calendarFile } from '../calendar-event.js'
 import { bridgedNotification } from '../storage-bridge/connect.js'
 import type { NotificationRequest } from '../storage-bridge/protocol.js'
-import { chargeForecast, formatCountdown, onChargesChange } from '../wplace-charges.js'
+import {
+  chargeForecast,
+  formatCountdown,
+  onChargesChange,
+  onChargesSignedOut,
+} from '../wplace-charges.js'
 import { paintDockButton } from '../wplace-dom.js'
 import { GAP } from './metrics.js'
 import { applyWplaceTheme } from './theme.js'
@@ -17,8 +22,8 @@ import { applyWplaceTheme } from './theme.js'
  *
  * While it counts down, pressing it saves that moment as a calendar event, so the reminder reaches
  * the painter with Wplace closed. Where the painter has "Charges full" on in the Safari app, the
- * app notifies them instead: the chip keeps the notification on the forecast's time and shows a
- * bell in place of the calendar action.
+ * app notifies them instead: the chip keeps the notification on the forecast's time and, while the
+ * app says one is pending, shows a bell in place of the calendar action.
  */
 const CHIP_ID = 'caelestis-charge-forecast'
 const TICK_MS = 1_000
@@ -94,18 +99,18 @@ const addToCalendar = (): void => {
 }
 
 let current: Chip | null = null
-/** Whether the app has the painter's "Charges full" notification on, as it last answered. */
+/** Whether the app has a "Charges full" notification pending, as it last answered. */
 let offer: Offer = 'calendar'
 /** The request last sent to the app, or `null` before the first. */
 let sent: NotificationRequest | null = null
 /** When the charges last scheduled were due full, unrounded. Filling before then is a correction. */
 let dueFull = 0
 
-/** Each answer says whether the painter has the notification on, which picks the chip's action. */
+/** Each answer says whether a notification is pending, which picks the chip's action. */
 const send = (request: NotificationRequest): void => {
   sent = request
-  void bridgedNotification(request).then((on) => {
-    offer = on ? 'notification' : 'calendar'
+  void bridgedNotification(request).then((pending) => {
+    offer = pending ? 'notification' : 'calendar'
     // Before the chip mounts there may be no body yet; mounting renders the answer.
     if (current !== null) renderChargeForecast()
   })
@@ -114,21 +119,29 @@ const send = (request: NotificationRequest): void => {
 /**
  * Keep the app's notification on the forecast as the charges change: each new time replaces the
  * one the app holds, stamped with when this page observed it. Charges that fill when they were due
- * leave the notification to come, since it says what is now true. Charges no longer known (signed
- * out) or full before they were due (a refused paint) withdraw it.
+ * leave the notification to come, since it says what is now true. Charges full before they were due
+ * (a refused paint) withdraw it, and so does signing out (`withdrawNotification`).
  */
 const syncNotification = (): void => {
   const now = Date.now()
   const forecast = chargeForecast(now)
-  if (forecast === null || forecast.full) {
-    if (sent?.action === 'schedule' && (forecast === null || now < dueFull))
-      send({ action: 'cancel', kind: 'chargesFull', observed: now })
+  if (forecast === null) return
+  if (forecast.full) {
+    if (sent?.action === 'schedule' && now < dueFull) withdrawNotification()
     return
   }
   dueFull = now + forecast.fullInMs
   const at = ceilMinute(dueFull)
   if (sent?.action === 'schedule' && sent.at === at) return
   send({ action: 'schedule', kind: 'chargesFull', at, observed: now })
+}
+
+/**
+ * Withdraw the app's notification. On sign-out this runs even on a page that never scheduled one,
+ * since a page closed before may have left one for the account.
+ */
+const withdrawNotification = (): void => {
+  send({ action: 'cancel', kind: 'chargesFull', observed: Date.now() })
 }
 
 const chip = (): Chip => {
@@ -235,8 +248,9 @@ export const positionChargeForecast = (): void => {
  */
 export const installChargeForecast = (): void => {
   onChargesChange(syncNotification)
+  onChargesSignedOut(withdrawNotification)
   // Coming back from the app, where the painter may have turned the notification on or off, ask
-  // again. The request keeps its stamp, so the app ignores it if another tab has sent a newer one.
+  // again. The request keeps its stamp, so the app keeps another tab's newer one, and answers for it.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && sent !== null) send(sent)
   })
