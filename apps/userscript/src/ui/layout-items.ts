@@ -181,7 +181,7 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   toggle('c-painters', 'Other painters', 'painters', 'other-painters'),
   toggle('c-claims', 'Claims', 'claims', 'claims'),
   toggle('c-tile-borders', 'Tile borders', 'tileBorders', 'tile-borders'),
-  toggle('c-painted-art', 'Painted art', 'paintedArt', 'hide-painted-art'),
+  toggle('c-painted-art', 'Art outside templates', 'paintedArt', 'hide-painted-art'),
   toggle('c-measure', 'Measure', 'measure', 'measure'),
 ]
 
@@ -245,8 +245,8 @@ const MENU = [['c-level']]
 /**
  * The layout every painter starts with: Wplace's controls along the right edge, the Caelestis
  * button by Favourites, the marker toggles down the left edge and Measure, Claims and Other
- * painters down the right, Tile borders and Painted art on the panel's rail, the level calculator
- * at the end of the profile menu, and Overlays hidden.
+ * painters down the right, Tile borders and Art outside templates on the panel's rail, the level
+ * calculator at the end of the profile menu, and Overlays hidden.
  */
 export const DEFAULT_LAYOUT: Layout<StageName> = {
   map: {

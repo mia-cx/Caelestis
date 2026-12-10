@@ -48,7 +48,7 @@ describe('a layout saved before the tile borders toggle', () => {
   })
 })
 
-describe('a layout saved before the painted art toggle', () => {
+describe('a layout saved before the art outside templates toggle', () => {
   it('adds it to the end of the rail, and leaves the toggles the painter arranged', () => {
     const loaded = load({
       map: { docks: { l: [['c-colour', 'c-markers']] } },

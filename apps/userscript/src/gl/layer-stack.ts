@@ -11,6 +11,7 @@ import {
 /** Our MapLibre layers' ids, by role. */
 export const LAYER_IDS = {
   outline: 'caelestis-outline',
+  art: 'caelestis-art',
   overlay: 'caelestis-overlay',
   markers: 'caelestis-markers',
   tileBorders: 'caelestis-tile-borders',
@@ -33,10 +34,12 @@ interface Placement {
 /**
  * The declared order, bottom to top:
  *
- *     outline < pixel-art < territory < overlay < Wplace's drafts < markers < tile borders
+ *     outline < pixel-art < art < territory < overlay < Wplace's drafts < markers < tile borders
  *       < presence < measure < crosshair < pick cell
  *
- * The outline sits under Wplace's art, so painted pixels cover it. The territory event tints the
+ * The outline sits under Wplace's art, so painted pixels cover it. While the art outside templates
+ * is hidden, our art layer stands in for Wplace's right after it, so painted pixels inside templates
+ * still cover the outline and still take the territory tint. The territory event tints the
  * art with each team's colour; templates, markers and other painters' viewports go over that tint,
  * or it hides them. Wplace adds its territory layers whenever the event's map loads, before or after
  * ours, so ours move above them, and one it adds over a draft moves under the draft (`lowerTint`).
@@ -49,8 +52,12 @@ interface Placement {
 const placements = (order: readonly string[]): Record<Role, Placement> => {
   const present = (id: string): string | undefined => (order.includes(id) ? id : undefined)
   const pixelArt = present(PIXEL_ART_LAYER)
+  const pixelArtAt = pixelArt === undefined ? -1 : order.indexOf(pixelArt)
   const crosshair = present(CROSSHAIR_LAYER)
   const crosshairAt = crosshair === undefined ? order.length : order.indexOf(crosshair)
+  const tintOverArt = order.filter(
+    (id, index) => isTerritoryLayer(id) && index > pixelArtAt && index < crosshairAt,
+  )
   // Only drafts under the crosshair can be ordered against; one above it is out of our reach.
   const drafts = order.filter((id, index) => isDraftLayer(id) && index < crosshairAt)
   const markersAt = order.indexOf(LAYER_IDS.markers)
@@ -69,8 +76,17 @@ const placements = (order: readonly string[]): Record<Role, Placement> => {
       before: [PIXEL_ART_LAYER],
       anchor: pixelArt ?? null,
     },
+    art: {
+      after: [LAYER_IDS.outline, PIXEL_ART_LAYER],
+      before: [...tintOverArt, LAYER_IDS.overlay, ...drafts, CROSSHAIR_LAYER],
+      // Straight after Wplace's art, wherever it is: the layer above it, or the top.
+      anchor:
+        pixelArt === undefined
+          ? null
+          : order.slice(pixelArtAt + 1).find((id) => id !== LAYER_IDS.art),
+    },
     overlay: {
-      after: [PIXEL_ART_LAYER, LAYER_IDS.outline, ...tint(overlayAnchor)],
+      after: [PIXEL_ART_LAYER, LAYER_IDS.outline, LAYER_IDS.art, ...tint(overlayAnchor)],
       before: [...drafts, LAYER_IDS.markers, CROSSHAIR_LAYER],
       anchor: overlayAnchor,
     },

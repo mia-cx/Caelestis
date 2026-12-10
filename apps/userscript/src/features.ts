@@ -57,8 +57,8 @@ export const FEATURES = [
   { id: 'tile-borders', label: 'Tile borders', group: 'Map', on: true, start: drawnByRenderer },
   {
     id: 'hide-painted-art',
-    label: 'Hide painted art',
-    hint: "A switch that hides Wplace's art while you draw from a template.",
+    label: 'Hide art outside templates',
+    hint: "A switch that hides Wplace's art around your templates while you draw.",
     group: 'Map',
     on: true,
     start: drawnByRenderer,

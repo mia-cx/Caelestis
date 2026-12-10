@@ -1,3 +1,4 @@
+import { TRANSPARENT_INDEX } from '@caelestis/shared'
 import { FULL_MINIFY_FOOTPRINT, MEDIUM_MINIFY_FOOTPRINT } from './minify-quality.js'
 
 /**
@@ -165,6 +166,59 @@ void main() {
   float alpha = coverage * u_opacity * u_fade * entry.a;
   // Premultiplied, to match the blend mode MapLibre leaves set.
   fragColor = vec4(colour * alpha, alpha);
+}
+`
+
+/**
+ * One template's coverage of the screen: its fade on every cell it does not leave transparent.
+ * Drawn with `MAX` blending, so where templates overlap, a pixel keeps the strongest coverage.
+ */
+export const COVERAGE_FRAGMENT_SOURCE = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp usampler2D;
+
+in vec2 v_uv;
+
+uniform usampler2D u_indices;
+uniform vec2 u_size;
+uniform float u_fade;
+
+out vec4 fragColor;
+
+void main() {
+  ivec2 cell = ivec2(floor(v_uv * u_size));
+  if (cell.x < 0 || cell.y < 0 || cell.x >= int(u_size.x) || cell.y >= int(u_size.y)) discard;
+  if ((texelFetch(u_indices, cell, 0).r & 63u) == ${TRANSPARENT_INDEX}u) discard;
+  fragColor = vec4(u_fade);
+}
+`
+
+/**
+ * Wplace's painted art, only where templates cover it: what shows of the art while the art outside
+ * templates is hidden.
+ *
+ * Drawn once per tile Wplace drew, from the very texture it drew, over the same quad, so these
+ * pixels look exactly as Wplace draws them, however many templates overlap them.
+ */
+export const ART_FRAGMENT_SOURCE = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+
+/** The texture Wplace drew this tile from. */
+uniform sampler2D u_art;
+/** Every screen pixel's strongest template coverage, in window coordinates. */
+uniform sampler2D u_coverage;
+/** Wplace's art opacity, as its raster layer applies it. */
+uniform float u_opacity;
+
+out vec4 fragColor;
+
+void main() {
+  float coverage = texelFetch(u_coverage, ivec2(gl_FragCoord.xy), 0).r;
+  // Premultiplied, as Wplace's raster layer writes it.
+  fragColor = texture(u_art, v_uv) * (coverage * u_opacity);
 }
 `
 

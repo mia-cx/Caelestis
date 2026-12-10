@@ -3,7 +3,7 @@ import { onStateChange } from '../settings.js'
 import { onLocalChange, onLocalPreviewChange } from '../templates/catalog.js'
 import { pixelAccounting } from '../templates/mismatch.js'
 import { onMapThemeChange } from './contrast-outline.js'
-import { installOverlayDiagnostics, outlineLayer, overlayLayer } from './layer.js'
+import { artLayer, installOverlayDiagnostics, outlineLayer, overlayLayer } from './layer.js'
 import { installLayerStack } from './layer-stack.js'
 import { installMarkerLayer, markerLayer } from './markers.js'
 import { measureLayer } from './measure-layer.js'
@@ -16,6 +16,7 @@ export const installOverlayLayers = (): void => {
   installMarkerLayer()
   installLayerStack({
     outline: outlineLayer,
+    art: artLayer,
     overlay: overlayLayer,
     markers: markerLayer,
     tileBorders: tileBordersLayer,

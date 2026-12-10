@@ -29,6 +29,7 @@ import {
   type StudioLayout,
 } from '@caelestis/ui/studio'
 import { log, warn } from './debug.js'
+import { featureOn } from './feature-switches.js'
 import { addListener, notifyListeners, type Stop } from './listeners.js'
 import { DEFAULT_MARKER_BUDGET, normaliseMarkerBudget } from './marker-budget.js'
 import { parseServerInfo, type ServerInfo } from './server-manifest.js'
@@ -167,7 +168,7 @@ export interface State {
   readonly showPresenceClaimsOnlyWhilePainting: boolean
   /** Draw where each 1,000 × 1,000 Wplace tile ends on the map. */
   readonly showTileBorders: boolean
-  /** Draw Wplace's painted tiles. Off leaves the base map, templates, drafts and markers. */
+  /** Draw Wplace's painted art outside templates. Off still draws the art inside visible templates. */
   readonly showPaintedArt: boolean
   readonly notifyRegressions: boolean
   readonly notifyGriefing: boolean
@@ -766,6 +767,13 @@ export const loadState = (): State => {
 }
 
 export const getState = (): State => state
+
+/**
+ * Whether Wplace's art outside visible templates is hidden. The GL hook skips Wplace's own tile draws
+ * and the art layer redraws what lies inside templates.
+ */
+export const hidesArtOutsideTemplates = (): boolean =>
+  !state.showPaintedArt && featureOn('hide-painted-art')
 
 /** The global appearance currently shown on the map, including an uncommitted slider gesture. */
 let globalAppearancePreview: Appearance | null = null
