@@ -25,6 +25,10 @@
       "types": "./dist/appearance/values.d.ts",
       "default": "./dist/appearance/values.js"
     },
+    "./marker-draw": {
+      "types": "./dist/appearance/marker-draw.d.ts",
+      "default": "./dist/appearance/marker-draw.js"
+    },
     "./theme": {
       "types": "./dist/theme.d.ts",
       "default": "./dist/theme.js"

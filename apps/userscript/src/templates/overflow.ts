@@ -52,7 +52,8 @@ export interface TileDrafts {
 
 /**
  * The overflow drafts of one tile, as tile-local offsets, each with the first visible template
- * covering it (null outside every template), whose appearance draws its marker.
+ * asking for a colour there (null outside every template), whose appearance draws its marker. A
+ * template's transparent pixel isn't part of it, so a draft there belongs to no template.
  */
 export const overflowDrafts = (
   { tile, offsets }: TileDrafts,
@@ -70,7 +71,8 @@ export const overflowDrafts = (
         sourceXAt(template, worldX) !== null,
     )
     if (!isOverflowDraft(asksAt(covering, worldX, worldY), served?.[offset] ?? null)) continue
-    found.push({ offset, owner: covering[0] ?? null })
+    const owner = covering.find((template) => asksAt([template], worldX, worldY)?.length === 1)
+    found.push({ offset, owner: owner ?? null })
   }
   return found
 }

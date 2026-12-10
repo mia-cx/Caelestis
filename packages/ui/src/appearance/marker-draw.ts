@@ -10,6 +10,9 @@ import { traceMarker } from './marker-shape.js'
 import type { SpriteImage } from './sprite.js'
 import type { MarkerStyle } from './values.js'
 
+// A host drawing markers outside the editor (`@caelestis/ui/marker-draw`) needs their images too.
+export { onSpriteLoad, spriteImage } from './sprite.js'
+
 export type MarkerContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
 /** Turn the context about the pixel's centre, then move it along the turned axes by the offset. */

@@ -1,5 +1,16 @@
+import { DEFAULT_APPEARANCE } from '@caelestis/ui/appearance'
 import { expect, test } from 'vitest'
-import { cellAt, marked, snap } from './render'
+import { cellAt, drawsDetail, marked, snap } from './render'
+
+test('zoomed out, a template marker sized in screen pixels keeps its shape and outline', () => {
+  const art = { ...DEFAULT_APPEARANCE.templateMarker, unit: 'art', outline: false } as const
+  expect(drawsDetail(art, 3.01)).toBe(true)
+  // Art-sized and too small to see: a square stands in.
+  expect(drawsDetail(art, 3)).toBe(false)
+  expect(drawsDetail({ ...art, unit: 'screen' }, 3)).toBe(true)
+  expect(drawsDetail({ ...art, outline: true, outlineUnit: 'screen' }, 3)).toBe(true)
+  expect(drawsDetail({ ...art, outline: true, outlineUnit: 'art' }, 3)).toBe(false)
+})
 
 test('markers go on wrong colours only, not on pixels nobody painted yet', () => {
   const cell = { x: 0, y: 0, colour: '#D2D2D2' }

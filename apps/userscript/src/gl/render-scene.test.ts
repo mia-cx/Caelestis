@@ -1,5 +1,6 @@
 import { WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
+import { setFeatureOn } from '../feature-switches.js'
 import { getState, setState } from '../settings.js'
 import { isPlain, studioPreviewAppearance } from '../templates/appearance.js'
 import { clearAppearancePreview, setAppearancePreview } from '../templates/appearance-preview.js'
@@ -132,4 +133,38 @@ it('draws the studio draft its own way and leaves every other template as it was
   expect(following.other.palette?.[6 * 4 + 3]).toBe(0)
   expect(following.preview.palette?.[5 * 4 + 3]).toBe(255)
   expect(following.preview.palette?.[6 * 4 + 3]).toBe(255)
+})
+
+// Proves: switching a marker feature or Selected colour off on a settled scene clears what it drew.
+it('follows feature switches once a template has settled', () => {
+  const before = getState().appearance
+  setState({
+    appearance: { ...before, markMismatch: true, markSelectedColour: true },
+    onlySelectedColour: true,
+  })
+  onTestFinished(() => void setState({ appearance: before, onlySelectedColour: false }))
+  onTestFinished(() => {
+    for (const id of ['mismatch-markers', 'target-markers', 'selected-colour'] as const)
+      setFeatureOn(id, true)
+  })
+  paint.selected = 5
+  const scene = new RenderScene()
+  const frame = (now: number) => {
+    const templates = scene.advanceTemplates([shown], WORLD_TEMPLATE_SURFACE, now).templates
+    return { templates, markers: scene.advanceMarkers(templates, paint.selected, now).templates }
+  }
+  frame(0)
+  const settled = frame(1000)
+  expect(settled.markers[0]?.mismatchFade).toBe(1)
+  expect(settled.markers[0]?.selectedFades).toEqual([{ index: 5, fade: 1 }])
+  expect(settled.templates[0]?.palette?.[6 * 4 + 3]).toBe(0)
+
+  setFeatureOn('mismatch-markers', false)
+  setFeatureOn('target-markers', false)
+  setFeatureOn('selected-colour', false)
+  frame(2000)
+  const off = frame(3000)
+  expect(off.markers[0]?.mismatchFade).toBe(0)
+  expect(off.markers[0]?.selectedFades.some(({ fade }) => fade > 0)).toBe(false)
+  expect(off.templates[0]?.palette?.[6 * 4 + 3]).toBe(255)
 })

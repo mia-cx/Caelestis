@@ -318,6 +318,16 @@ const textureOfQuad = new WeakMap<TileQuad, WebGLTexture>()
  */
 export const drawnTexture = (quad: TileQuad): WebGLTexture | undefined => textureOfQuad.get(quad)
 
+/**
+ * Whether a tile drawn under `matrix` gets a quad. One that doesn't (the map is rotated or pitched)
+ * has nothing of Caelestis's to stand in for it, so it must keep Wplace's own draw.
+ */
+export const placesTileDraw = (
+  matrix: ArrayLike<number>,
+  tile: TileCoord,
+  canvas: HTMLCanvasElement,
+): boolean => quadFromMatrix(matrix, tile, canvas) !== null
+
 /** Record one draw of a Wplace tile, from `texture`, under MapLibre's projection matrix for it. */
 export const recordTileDraw = (
   matrix: ArrayLike<number>,
