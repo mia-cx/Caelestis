@@ -12,6 +12,7 @@ import { mergeArchiveFrames } from '@caelestis/social'
 import {
   clipSeries,
   completionPace,
+  paceAt,
   progressSegments,
   rollingIntervalPace,
 } from '@caelestis/ui/progress-history'
@@ -334,20 +335,22 @@ describe('pace and chart windows', () => {
     ).toEqual([
       [
         { t: 3600, v: 10 },
+        { t: 7200, v: 10 },
         { t: 7200, v: 0 },
-        { t: 10800, v: 0 },
+        { t: 14400, v: 0 },
         { t: 14400, v: 20 },
       ],
     ])
   })
 
-  it('spreads an observation longer than the window evenly across it', () => {
-    expect(rollingIntervalPace([{ from: 0, to: 7200, pixels: 20 }], 3600)).toEqual([
-      [
-        { t: 3600, v: 10 },
-        { t: 7200, v: 10 },
-      ],
+  it('books an observation longer than the window at the sample that saw it', () => {
+    const [series = []] = rollingIntervalPace([{ from: 0, to: 7200, pixels: 20 }], 3600)
+    expect(series).toEqual([
+      { t: 3600, v: 0 },
+      { t: 7200, v: 0 },
+      { t: 7200, v: 20 },
     ])
+    expect(paceAt(series, 7200)).toBe(20)
   })
 
   it('constrains keyboard/drag windows and interpolates visible series edges', () => {

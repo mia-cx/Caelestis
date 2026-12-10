@@ -1,10 +1,14 @@
 import {
+  type ArchiveTileFrame,
+  type BoundingBox,
   type CanvasTileSummary,
   inProgressWindow,
   type ProgressWindow,
   parseTileKey,
   type Seconds,
   type Template,
+  type TileCoord,
+  type TileHistoryResponse,
   type TileKey,
 } from '@caelestis/shared'
 import { mergeArchiveFrames, type PlaybackFrame } from '@caelestis/social'
@@ -16,8 +20,24 @@ import { tileProgressWindow } from '#lib/progress-window.js'
 import { type TimelapseLayout, timelapseLayout } from '#lib/render.js'
 import { frameAt, playbackSpeed, TimelapseClock, transportScale } from '#lib/timelapse.js'
 
+const IMPORT_FAILED = 'Imported timelapse history could not load.'
+
 /** The longest delay `setTimeout` honours; a later boundary re-arms once this one fires. */
 const MAX_TIMEOUT_MS = 2 ** 31 - 1
+
+/** Each tile key's current or archived owners; a tile drawn at both ends of the layout is one key. */
+const ownersByKey = (
+  layout: TimelapseLayout,
+  owners: 'templates' | 'archived',
+): Map<TileKey, Template[]> => {
+  const byKey = new Map<TileKey, Set<Template>>()
+  for (const tile of layout.tiles) {
+    for (const template of tile[owners]) {
+      byKey.set(tile.key, (byKey.get(tile.key) ?? new Set()).add(template))
+    }
+  }
+  return new Map([...byKey].map(([key, set]) => [key, [...set]]))
+}
 
 const timelineOf = (map: ReadonlyMap<TileKey, readonly PlaybackFrame[]>): number[] => {
   const starts = new Set<number>()
@@ -38,8 +58,9 @@ export interface TimelapseSource {
 }
 
 /**
- * One timelapse over a set of templates on a shared world canvas. Each tile loads the history its
- * capturing templates recorded, between the earliest start and latest finish among them.
+ * One timelapse over a set of templates on a shared world canvas. Each tile loads the native history
+ * of the templates that capture it now, between the earliest start and latest finish among them,
+ * and the imported frames of every template whose current or imported capture area covers it.
  *
  * Construct it while a component initialises. `TimelapsePanel` draws it; a linked pace chart seeks
  * it through `seekTo` and `beginScrub`.
@@ -48,7 +69,11 @@ export class TimelapsePlayer {
   readonly #source: TimelapseSource
 
   frames = $state<ReadonlyMap<TileKey, readonly PlaybackFrame[]> | null>(null)
-  #windows = $state<ReadonlyMap<TileKey, ProgressWindow>>(new Map())
+  /**
+   * Each tile's current progress window, and whether a template captures it now: only those show
+   * live. Recorded playback stops at the window's end; an imported frame may predate its start.
+   */
+  #tiles = $state<ReadonlyMap<TileKey, { window: ProgressWindow; current: boolean }>>(new Map())
   #currentAt = $state(0)
   /** Counts window cutoffs passed while open; each one reloads the history. */
   #windowsClosed = $state(0)
@@ -61,7 +86,12 @@ export class TimelapsePlayer {
   playhead = $state(0)
   playing = $state(false)
 
-  readonly layout: TimelapseLayout = $derived(timelapseLayout(this.templates))
+  /** The artwork bounds each template's imported history was scored against, by template ID. */
+  #imported = $state<ReadonlyMap<string, readonly BoundingBox[]>>(new Map())
+  /** The templates `#imported` was read for; a closing window reloads without reading it again. */
+  #importedFor: readonly Template[] | null = null
+
+  readonly layout: TimelapseLayout = $derived(timelapseLayout(this.templates, this.#imported))
 
   readonly timeline = $derived(this.frames === null ? [] : timelineOf(this.frames))
   readonly captureRange = $derived.by(() => {
@@ -98,15 +128,20 @@ export class TimelapsePlayer {
     const map = this.frames
     const t = this.scrubTime
     const canvas = this.#source.canvas()
-    const windows = this.#windows
+    const tiles = this.#tiles
     if (t == null || map === null) {
       const now = this.#currentAt
       const showsCurrent = this.showsCurrent
-      return (key: TileKey) =>
-        inProgressWindow(now, windows.get(key)) && showsCurrent ? canvas.get(key)?.hash : undefined
+      return (key: TileKey) => {
+        const tile = tiles.get(key)
+        return showsCurrent && tile?.current === true && inProgressWindow(now, tile.window)
+          ? canvas.get(key)?.hash
+          : undefined
+      }
     }
+    // Every frame was read within its own window, so a recorded tile only stops at its window's end.
     return (key: TileKey): string | undefined => {
-      if (!inProgressWindow(t, windows.get(key))) return undefined
+      if (t >= (tiles.get(key)?.window.end ?? Infinity)) return undefined
       const tileFrames = map.get(key)
       if (tileFrames === undefined) return undefined
       let hash: string | undefined
@@ -128,11 +163,11 @@ export class TimelapsePlayer {
     this.#source = source
 
     $effect(() => {
-      const layout = this.layout
+      const templates = this.templates
       const season = this.#source.season()
       this.#windowsClosed
       if (season === undefined) return
-      return untrack(() => this.#load(layout, season))
+      return untrack(() => this.#load(templates, season))
     })
 
     // The live end shows the canvas only inside a window, so the clock moves at each boundary.
@@ -216,7 +251,31 @@ export class TimelapsePlayer {
     }
   }
 
-  #load(layout: TimelapseLayout, season: number): () => void {
+  /**
+   * Read each template's imported capture areas once per template list, so the layout asks for
+   * every tile its imported history covers. A failed read leaves that template's areas out.
+   */
+  async #readImported(scope: readonly Template[], generation: { cancelled: boolean }) {
+    if (this.#importedFor === scope) return
+    let complete = true
+    const entries = await Promise.all(
+      scope.map((template) =>
+        getArchiveHistory(template.id, template.version).then(
+          ({ areas = [] }) => [template.id, areas] as const,
+          () => {
+            complete = false
+            return [template.id, []] as const
+          },
+        ),
+      ),
+    )
+    if (generation.cancelled) return
+    this.#imported = new Map(entries)
+    this.#importedFor = complete ? scope : null
+    if (!complete) this.archiveError = IMPORT_FAILED
+  }
+
+  #load(scope: readonly Template[], season: number): () => void {
     const generation = { cancelled: false }
     const resume = this.#resume
     this.#resume = null
@@ -229,62 +288,118 @@ export class TimelapsePlayer {
     const fail = (message: string): void => {
       if (!generation.cancelled) this.archiveError = message
     }
-    this.historyEnd = Math.max(0, ...this.templates.map(endOf))
+    this.historyEnd = Math.max(0, ...scope.map(endOf))
     this.frames = null
     this.archiveError = null
     this.playing = false
-    // A tile drawn at both ends of the layout still loads its history once.
-    const capturing = new Map<TileKey, Set<Template>>()
-    for (const { key, templates } of layout.tiles) {
-      capturing.set(key, new Set([...(capturing.get(key) ?? []), ...templates]))
+    /** The progress window and exclusive end that a tile's owners give its history. */
+    const spanOf = (owners: readonly Template[]) => ({
+      window: tileProgressWindow(owners),
+      to: Math.max(...owners.map(endOf)) + 1,
+    })
+    type Span = ReturnType<typeof spanOf>
+    /** Keeps the template's archived frames on a tile that fall inside every given span. */
+    const readArchive = (template: Template, tile: TileCoord, ...spans: Span[]) =>
+      getArchiveHistory(template.id, template.version, tile).then(
+        (archive) =>
+          archive.frames.filter(
+            (frame) =>
+              frame.at <= naturalEndOf(template) &&
+              spans.every(({ window, to }) => frame.at < to && inProgressWindow(frame.at, window)),
+          ),
+        (): ArchiveTileFrame[] => {
+          fail(IMPORT_FAILED)
+          return []
+        },
+      )
+    const readNative = async (
+      tile: TileCoord,
+      owners: readonly Template[],
+      { window, to }: Span,
+    ): Promise<TileHistoryResponse> => {
+      const from = Math.max(
+        window.start ?? 0,
+        Math.min(...owners.map((template) => Math.floor(template.createdAt / 1_000))),
+      )
+      if (from >= to) return { frames: [] }
+      const response = await getTileHistory(tile.x, tile.y, season, from, to).catch(() => {
+        fail('Some timelapse history could not load.')
+        return { frames: [] }
+      })
+      return {
+        ...response,
+        frames: response.frames.filter(
+          (frame) => frame.bucketStart < to && inProgressWindow(frame.bucketStart, window),
+        ),
+      }
     }
-    const windows = new Map([...capturing].map(([key, set]) => [key, tileProgressWindow([...set])]))
-    this.#windows = windows
-    Promise.all(
-      [...capturing].map(async ([key, set]) => {
-        const templates = [...set]
+
+    // Native history, the tile's window, and the live canvas follow only the templates that capture
+    // a tile now, so those reads start at once. A template's imported capture areas add only its
+    // archived frames, within its own window and, on a captured tile, before its owners' end.
+    const reads = new Map<
+      TileKey,
+      {
+        owners: readonly Template[]
+        span: Span
+        native: Promise<TileHistoryResponse>
+        archives: Promise<readonly ArchiveTileFrame[]>[]
+      }
+    >()
+    const publishTiles = () => {
+      this.#tiles = new Map(
+        [...reads].map(([key, { owners, span }]) => [
+          key,
+          { window: span.window, current: owners.length > 0 },
+        ]),
+      )
+    }
+    for (const [key, owners] of ownersByKey(timelapseLayout(scope), 'templates')) {
+      const tile = parseTileKey(key)
+      if (tile === null) continue
+      const span = spanOf(owners)
+      reads.set(key, {
+        owners,
+        span,
+        native: readNative(tile, owners, span),
+        archives: owners.map((template) => readArchive(template, tile, span)),
+      })
+    }
+    publishTiles()
+    const readFrames = async () => {
+      await this.#readImported(scope, generation)
+      if (generation.cancelled) return []
+      for (const [key, archived] of ownersByKey(this.layout, 'archived')) {
         const tile = parseTileKey(key)
-        if (tile === null) return [key, []] as const
-        const window = windows.get(key)
-        const from = Math.max(
-          window?.start ?? 0,
-          Math.min(...templates.map((template) => Math.floor(template.createdAt / 1_000))),
-        )
-        const to = Math.max(...templates.map(endOf)) + 1
-        const [archives, response] = await Promise.all([
-          Promise.all(
-            templates.map((template) =>
-              getArchiveHistory(template.id, template.version, tile).then(
-                (archive) =>
-                  archive.frames.filter(
-                    (frame) =>
-                      frame.at < to &&
-                      frame.at <= naturalEndOf(template) &&
-                      inProgressWindow(frame.at, window),
-                  ),
-                () => {
-                  fail('Imported timelapse history could not load.')
-                  return []
-                },
-              ),
-            ),
-          ),
-          from >= to
-            ? { frames: [] }
-            : getTileHistory(tile.x, tile.y, season, from, to).catch(() => {
-                fail('Some timelapse history could not load.')
-                return { frames: [] }
-              }),
-        ])
-        const native = {
-          ...response,
-          frames: response.frames.filter(
-            (frame) => frame.bucketStart < to && inProgressWindow(frame.bucketStart, window),
-          ),
+        if (tile === null) continue
+        const read = reads.get(key)
+        if (read === undefined) {
+          const span = spanOf(archived)
+          reads.set(key, {
+            owners: [],
+            span,
+            native: Promise.resolve({ frames: [] }),
+            archives: archived.map((template) => readArchive(template, tile, span)),
+          })
+          continue
         }
-        return [key, mergeArchiveFrames(native, archives.flat())] as const
-      }),
-    ).then((entries) => {
+        // The current owners cap only the end: an import may predate their start.
+        const end: Span = { window: { ...read.span.window, start: null }, to: read.span.to }
+        // A seam tile drawn at both ends can be archived at one and captured at the other.
+        for (const template of archived) {
+          if (!read.owners.includes(template))
+            read.archives.push(readArchive(template, tile, spanOf([template]), end))
+        }
+      }
+      publishTiles()
+      return Promise.all(
+        [...reads].map(
+          async ([key, { native, archives }]) =>
+            [key, mergeArchiveFrames(await native, (await Promise.all(archives)).flat())] as const,
+        ),
+      )
+    }
+    void readFrames().then((entries) => {
       if (generation.cancelled) return
       this.frames = new Map(entries)
       if (resume !== null) {

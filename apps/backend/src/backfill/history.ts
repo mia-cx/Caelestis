@@ -16,8 +16,8 @@ const ARCHIVE_MIN_REPLY_BYTES = 128
 /** Counts the basis chunks too: every per-tile reply carries its own copy of them. */
 const archiveReplyBytes = (reply: BackfillReply<ArchiveHistory>): number => {
   if (!reply.ok) return 0
-  const { basis, samples, frames } = reply.value
-  const rows = samples.length + frames.length + (basis?.chunks.length ?? 0)
+  const { basis, areas = [], samples, frames } = reply.value
+  const rows = samples.length + frames.length + areas.length + (basis?.chunks.length ?? 0)
   return Math.max(ARCHIVE_MIN_REPLY_BYTES, rows * ARCHIVE_ROW_ESTIMATED_BYTES)
 }
 

@@ -31,6 +31,7 @@ export {
   WPLACE_PALETTE,
 } from './palette.js'
 export {
+  crc32,
   decodePng,
   decodeWplaceIndexedPng,
   encodeIndexedPng,
