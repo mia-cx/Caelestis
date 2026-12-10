@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isMenuDock, type ItemSize, type LayoutRect } from '@caelestis/shared'
+  import { isMenuDock, type ItemSize, type LayoutRect, pressMotion } from '@caelestis/shared'
   import Button from '../foundations/Button.svelte'
   import Choices from '../foundations/Choices.svelte'
   import Icon from '../foundations/Icon.svelte'
@@ -13,8 +13,6 @@
   /** Overflow carets point away from their dock. */
   const CARET = { down: 'expandMore', up: 'expandLess', left: 'chevronLeft', right: 'chevronRight' } as const
   const SIZE_NAMES: Readonly<Record<ItemSize, string>> = { s: 'Small', m: 'Medium', l: 'Large' }
-  /** Movement past this turns a press into a drag. */
-  const DRAG_THRESHOLD = 4
   /** Holding an item this long without moving opens its size and Hide. */
   const LONG_PRESS_MS = 500
   /** Space between a popover and what it opens from, and from the viewport's edge. */
@@ -42,18 +40,20 @@
   let dragged = false
 
   /**
-   * A press on an item or chip: past the threshold it drags. An item held still opens its size and
-   * Hide, as a right click does, the same with a mouse or a finger in every browser. An item let go
-   * without either was clicked, and the click reaches it untouched. Followed on the window, since a
-   * chip can leave the tray under the pointer.
+   * A press on an item or chip: past the threshold it drags, unless it's a finger swiping up or down
+   * an item that `swipes`, which leaves the item to the rail's scrolling. An item held still opens
+   * its size and Hide, as a right click does, the same with a mouse or a finger in every browser. An
+   * item let go without either was clicked, and the click reaches it untouched. Followed on the
+   * window, since a chip can leave the tray under the pointer.
    */
-  const press = (event: PointerEvent, id: string, from: 'item' | 'chip'): void => {
+  const press = (event: PointerEvent, id: string, from: 'item' | 'chip', swipes = false): void => {
     if (event.button !== 0) return
     if (from === 'chip') {
       event.preventDefault()
       event.stopPropagation()
     }
     const start = { x: event.clientX, y: event.clientY }
+    const scrolls = swipes && event.pointerType === 'touch'
     let moved = false
     let held = false
     const hold =
@@ -63,17 +63,24 @@
             onIntent({ type: 'select', id })
           }, LONG_PRESS_MS)
         : undefined
+    const release = (): void => {
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerup', end, true)
+      window.removeEventListener('pointercancel', end, true)
+      clearTimeout(hold)
+    }
     const move = (next: PointerEvent): void => {
-      if (!moved && Math.hypot(next.clientX - start.x, next.clientY - start.y) < DRAG_THRESHOLD) return
+      if (!moved) {
+        const motion = pressMotion(start, { x: next.clientX, y: next.clientY })
+        if (motion === 'press') return
+        if (motion === 'swipe' && scrolls) return release()
+      }
       moved = true
       clearTimeout(hold)
       onIntent({ type: 'drag', id, from, grab: start, x: next.clientX, y: next.clientY, overTray: overTray(next.clientX, next.clientY) })
     }
     const end = (last: PointerEvent): void => {
-      window.removeEventListener('pointermove', move, true)
-      window.removeEventListener('pointerup', end, true)
-      window.removeEventListener('pointercancel', end, true)
-      clearTimeout(hold)
+      release()
       dragged = moved || held
       if (last.type === 'pointercancel') onIntent({ type: 'dismiss' })
       else if (moved) onIntent({ type: 'drop' })
@@ -145,7 +152,7 @@
       } else if (event.type === 'pointerdown') {
         dragged = false
         if (model.toolbar !== undefined || model.overflowMenu !== undefined) onIntent({ type: 'dismiss' })
-        press(event as PointerEvent, item.id, 'item')
+        press(event as PointerEvent, item.id, 'item', item.swipes)
       } else if (event.type === 'mousedown' && point !== undefined && outsideMenu(point.clientX, point.clientY)) {
         event.preventDefault()
       }
