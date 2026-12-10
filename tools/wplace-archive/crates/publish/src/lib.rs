@@ -80,14 +80,20 @@ impl Bucket {
     /// The configured bucket, with its keys from [`ACCESS_KEY_ID`] and [`SECRET_ACCESS_KEY`]
     /// unless it is a directory.
     pub fn from_env(publish: &wpa_config::Publish) -> anyhow::Result<Self> {
-        let local = publish.endpoint.starts_with(FILE_SCHEME);
+        Self::with_env_keys(&publish.endpoint, &publish.bucket)
+    }
+
+    /// The bucket `name` at `endpoint`, with its keys from [`ACCESS_KEY_ID`] and
+    /// [`SECRET_ACCESS_KEY`] unless it is a directory.
+    pub fn with_env_keys(endpoint: &str, name: &str) -> anyhow::Result<Self> {
+        let local = endpoint.starts_with(FILE_SCHEME);
         let var = |name| match local {
             true => Ok(String::new()),
             false => std::env::var(name).with_context(|| format!("{name} must be set to publish")),
         };
         Ok(Self {
-            endpoint: publish.endpoint.clone(),
-            name: publish.bucket.clone(),
+            endpoint: endpoint.to_owned(),
+            name: name.to_owned(),
             access_key_id: var(ACCESS_KEY_ID)?,
             secret_access_key: var(SECRET_ACCESS_KEY)?,
         })
@@ -269,6 +275,8 @@ pub struct Uploader {
     bucket: Bucket,
     /// The shard this directory is, if it is one of several.
     shard: Option<u32>,
+    /// Prepended to every bucket key: empty, or a folder ending in `/`.
+    prefix: String,
 }
 
 impl Uploader {
@@ -276,7 +284,15 @@ impl Uploader {
     /// rather than at the first upload.
     pub fn new(dir: PathBuf, bucket: Bucket) -> anyhow::Result<Self> {
         bucket.client()?;
-        Ok(Self { dir, bucket, shard: None })
+        Ok(Self { dir, bucket, shard: None, prefix: String::new() })
+    }
+
+    /// Upload into the bucket's folder `prefix` (e.g. `eralyon`) rather than its root, for a
+    /// timelapse published beside another.
+    pub fn under(self, prefix: &str) -> Self {
+        let prefix = prefix.trim_matches('/');
+        let prefix = if prefix.is_empty() { String::new() } else { format!("{prefix}/") };
+        Self { prefix, ..self }
     }
 
     /// Upload every file that changed since the last successful upload, manifest last.
@@ -297,9 +313,10 @@ impl Uploader {
 
     /// The bucket key of the timelapse directory's file `key`.
     fn bucket_key(&self, key: &str) -> String {
+        let prefix = &self.prefix;
         match self.shard {
-            Some(index) if !key.starts_with(PAGES) => format!("{SHARDS}/{index}/{key}"),
-            _ => key.to_owned(),
+            Some(index) if !key.starts_with(PAGES) => format!("{prefix}{SHARDS}/{index}/{key}"),
+            _ => format!("{prefix}{key}"),
         }
     }
 
@@ -393,7 +410,7 @@ impl Uploader {
     /// Delete each segment the upload record shows uploaded as it is now, but every page's
     /// last, which the next encode resumes, and forget its record. Returns how many it
     /// deleted.
-    fn prune_segments(&self) -> anyhow::Result<usize> {
+    pub fn prune_segments(&self) -> anyhow::Result<usize> {
         let uploaded = Uploaded::open(&self.dir, &self.bucket)?;
         let mut deleted = Vec::new();
         for index in published_files(&self.dir)? {
