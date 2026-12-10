@@ -12,9 +12,7 @@ If no message appears, Caelestis did not run on the page the link opened:
 
 ## 1. Open Settings
 
-Open the Caelestis panel in Wplace. Click the gear in its header.
-
-![The Settings gear outlined in orange.](images/settings/connection-open-settings.png)
+Open the Caelestis panel in Wplace. Choose **Settings** at the foot of the panel rail.
 
 ## 2. Add the address
 

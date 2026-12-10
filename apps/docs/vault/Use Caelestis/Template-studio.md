@@ -25,6 +25,8 @@ Turn an image into a Wplace template. Preview the result on the canvas while you
 
 Use **Replace image** to try another source, or **Undo** and **Redo** to revisit an edit.
 
+The studio shows the draft in full pixels. Open **Opacity** on its toolbar to see more of the canvas underneath. The studio remembers this setting for the next preview.
+
 ## Choose the paint colours
 
 In **Palette**, choose **All**, **Free**, **Premium** or **Owned**. **Owned** uses the colours available to your signed-in Wplace account. Click individual swatches to change which colours the template may use.

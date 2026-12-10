@@ -14,6 +14,12 @@ Import artwork, organise it into folders, or export a copy from the template pan
 
 Templates can contain up to 64 megapixels. Caelestis loads artwork into memory as you view it. The tree keeps its progress and previews while other artwork is out of view.
 
+### Import a ZIP
+
+Choose **Import template** on the destination row and select a ZIP, such as a Ditherette batch. Each `.wplace` goes to its saved map position. A PNG with the same name beside it is skipped. A PNG on its own lands at the centre of your view.
+
+The archive’s directories become folders under the destination. Caelestis reuses matching folders and reports any skipped entries when the import finishes.
+
 ## Capture artwork from the world map
 
 1. Right-click **Local** or a writable folder. Choose **Capture from canvas**.
@@ -30,7 +36,7 @@ Hover a row for its controls. Right-click to open its menu, or hold the row on a
 
 - Choose **New folder** to group artwork. Drag a row to move it. Use **Manage tags** to create reusable tags and **Edit tags** to apply them to folders or templates.
 - Search by name. Use the filters for sources, visibility, states, alarms, claims and tags. Sort by remaining work to find unfinished artwork.
-- The eye shows or hides a row. **Show only this** hides the other templates in its folder. Show hidden artwork before changing its position or pixels.
+- The eye shows or hides a row. To focus on one folder or template, right-click it and choose **Show only this**. Its row becomes visible and the other rows in the same folder are hidden. Show hidden artwork before changing its position or pixels.
 - **Pop out menu** gives the library more room. Choose **Preview grid view** to expand folder cards and open a template's progress alongside its preview.
 
 ![The template filters.](images/templates/filters.png)

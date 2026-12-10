@@ -6,6 +6,8 @@ Browse shared artwork and watch its progress without opening Wplace. Visit your 
 
 ## Find the artwork
 
+To paint with Caelestis, choose **Install Caelestis** in the dashboard header. It opens [caelest.is](https://caelest.is/), where you can choose your browser’s extension or the userscript.
+
 1. Open a folder on the home page. Its page combines published artwork from that folder and its subfolders.
 2. Select a template for its dimensions, position, progress and individual history. **View on wplace** opens its location when a world-map link is available.
 3. Share the page address to link directly to the artwork. Discord previews can include a template timelapse or the server's preview image. Cloudflare servers refresh published templates' share GIFs daily.
@@ -19,6 +21,8 @@ Browse shared artwork and watch its progress without opening Wplace. Visit your 
 1. Open a template or folder. Zoom into the map and adjust **Template overlay** to compare the target with the recorded tiles.
 2. Press play below the map. Choose a playback speed or drag the timeline to a date. Scrubbing the progress chart moves the map to the same point.
 3. Return to the live end to see the latest observation. A frozen template's timeline ends at its freeze point.
+
+If a template moves or shrinks, its timelapse still shows tiles from the earlier [backfill](Progress-and-collaboration#backfill-a-template-or-folder). The progress chart covers those imported frames too.
 
 ![Playback speed, timeline and live indicator below the map.](images/dashboard/timelapse.png)
 

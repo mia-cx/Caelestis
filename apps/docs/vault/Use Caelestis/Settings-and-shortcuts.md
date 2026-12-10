@@ -2,9 +2,7 @@
 title: Settings and shortcuts
 ---
 
-Click the gear in the Caelestis panel header to open **Settings**. The extension's moon in the browser toolbar also opens global settings. Changes there apply to open Wplace tabs.
-
-![The Settings gear in the panel header.](images/settings/connection-open-settings.png)
+Open **Settings** at the foot of the Caelestis panel rail. The extension's moon in the browser toolbar also opens global settings. Changes there apply to open Wplace tabs.
 
 ## Servers
 
@@ -15,6 +13,10 @@ Each server has an address and can have its own access token. Expand its entry t
 [Connect to a server](Connect-to-a-server) walks through adding an address and token. **Disconnect** removes this browser's connection.
 
 An administrator connection also shows [access-token management](Authentication-and-tokens#create-a-token). For details on what each connection sends, read the [privacy policy](https://caelest.is/legal/privacy/).
+
+## Features
+
+Open **Settings → Features** on Wplace to switch a map tool, marker, painting aid or charge widget on or off. Changes apply in open Wplace tabs without a reload. Switching a feature off stops it, removes its controls from the screen and the hidden tray, and releases its shortcuts. Switch it back on to restore its controls wherever your [layout](Wplace-panel#edit-layout) puts them.
 
 ## Painting
 
@@ -50,6 +52,8 @@ These switches control toast messages inside Wplace.
 
 Turning off **Show other painters** changes what you see. Turn off **Share where I am** to stop sharing your own viewport and drafts.
 
+To keep using claims or a capture lobby without showing your viewport and drafts to painters outside your lobby, switch off **Other painters** under **Settings → Features**.
+
 ## Keyboard shortcuts
 
 Press `Shift+/` to open the keyboard reference. It lists the bindings currently assigned, including any you changed.
@@ -66,7 +70,7 @@ On the Territory Weekend arena, `B` opens **Paint** and `Shift+B` opens **Swap s
 
 ## Wplace appearance and performance
 
-In Wplace's accessibility settings, **FalseType font** changes the font and **Caelestis cursors** changes the pointer artwork. Both switches also appear in the extension popup.
+In Wplace's accessibility settings, **FalseType font** changes the font and **Caelestis cursors** changes the pointer artwork. Both switches also appear in the extension popup. Choose your colour-blind filter and strength in Wplace. Caelestis follows them on the map, in the panel and in menus, colour pickers and dialogs.
 
 Under **Wplace performance**, **Stop idle redraws** and **Settle event outlines** reduce map redraws. **Download changed tiles only** checks visible tiles for changes between full refreshes. **Reload drafted tiles only** refreshes tiles affected by draft edits. **Pick from loaded tiles** lets Wplace's colour picker read the tile already on screen instead of downloading it again. **Skip identical tile reads** avoids reading the same pixels twice. **Pause hidden marker animations** pauses the event marker animation while it is hidden.
 
