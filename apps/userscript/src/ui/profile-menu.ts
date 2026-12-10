@@ -1,4 +1,4 @@
-import { MENU_DOCKS, type MenuDockId } from '@caelestis/shared'
+import { type LayoutRect, MENU_DOCKS, type MenuDockId } from '@caelestis/shared'
 
 /** On each of our profile menu docks: which one it is. */
 export const MENU_SPOT = 'data-caelestis-menu-dock'
@@ -62,4 +62,16 @@ export const menuDockLists = <T>(
   }
   lists.set('menu', [...(lists.get('menu') ?? []), ...fallen])
   return lists
+}
+
+/**
+ * What of `rect`, a dock or an item in the open menu, shows through `menu`, the menu's rect, which
+ * scrolls while editing: `rect` cut to the menu, or null when it's scrolled out of view.
+ */
+export const shownInMenu = (rect: LayoutRect, menu: LayoutRect): LayoutRect | null => {
+  const x = Math.max(rect.x, menu.x)
+  const y = Math.max(rect.y, menu.y)
+  const w = Math.min(rect.x + rect.w, menu.x + menu.w) - x
+  const h = Math.min(rect.y + rect.h, menu.y + menu.h) - y
+  return w <= 0 || h <= 0 ? null : { x, y, w, h }
 }

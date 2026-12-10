@@ -69,7 +69,7 @@ import {
 import { LEVEL_CALCULATOR_ID } from './level-calculator.js'
 import { EDGE, EDITOR_LAYER, PANEL_CONTROL_LAYER } from './metrics.js'
 import { showAmbientToast } from './notification-host.js'
-import { MENU_SPOT, menuDockLists, menuSpots } from './profile-menu.js'
+import { MENU_SPOT, menuDockLists, menuSpots, shownInMenu } from './profile-menu.js'
 import { positionRail, railContainer } from './rail.js'
 import { wearWplaceButton } from './rail-button.js'
 import { applyWplaceTheme, wplaceUiGap } from './theme.js'
@@ -630,17 +630,21 @@ const railZone = (): LayoutRect | null => {
   return dock === null ? null : rectOf(dock)
 }
 
-/** Each profile menu dock the open menu shows, and where. */
-const menuZones = (): [MenuDockId, LayoutRect][] =>
-  MENU_DOCKS.flatMap((dock) => {
-    const el = shownMenuDock(dock)
-    return el === null ? [] : [[dock, rectOf(el)]]
-  })
-
 /** The whole profile menu while it's open, which covers what's under it. */
 const openMenu = (): LayoutRect | null => {
   const menu = openMenuElement()
   return menu === null ? null : rectOf(menu)
+}
+
+/** Each profile menu dock the open menu shows, and the part of it scrolled into view. */
+const menuZones = (): [MenuDockId, LayoutRect][] => {
+  const menu = openMenu()
+  if (menu === null) return []
+  return MENU_DOCKS.flatMap((dock) => {
+    const el = shownMenuDock(dock)
+    const zone = el === null ? null : shownInMenu(rectOf(el), menu)
+    return zone === null ? [] : [[dock, zone]]
+  })
 }
 
 const overlaps = (a: LayoutRect, b: LayoutRect): boolean =>
@@ -883,11 +887,12 @@ const toolbarFor = (
     across > along ? (rect.x < width / 2 ? 'right' : 'left') : rect.y < height / 2 ? 'down' : 'up'
   const dock = dockOfItem(layout.map, item.id)
   const box = ownElement(item)?.parentElement
+  const menu = openMenu()
   const zone = onRail(layout, item.id)
     ? railZone()
     : inMenu(layout, item.id)
-      ? box?.hasAttribute(MENU_SPOT)
-        ? rectOf(box)
+      ? box?.hasAttribute(MENU_SPOT) && menu !== null
+        ? shownInMenu(rectOf(box), menu)
         : null
       : dock === null || dock === 'rail' || isMenuDock(dock)
         ? null
@@ -1020,16 +1025,19 @@ const render = (): void => {
     // Our own toggles sit in the rail's column; the rest are placed over their slots.
     if (layoutItem.get(id)?.element !== undefined) untouched.add(id)
   }
-  // Every item in the profile menu sits in its dock as itself.
+  // Every item in the profile menu sits in its dock as itself. The editor sees only the part of it
+  // scrolled into view; the whole rect keeps its order for drops.
+  const menu = openMenu()
   lastMenuRects =
-    openMenuElement() === null
+    menu === null
       ? new Map()
       : listRects(
           MENU_DOCKS.flatMap((dock) => shown.profile.docks[dock].flat()),
           ownElement,
         )
   for (const [id, rect] of lastMenuRects) {
-    rects.set(id, rect)
+    const inView = menu === null ? null : shownInMenu(rect, menu)
+    if (inView !== null) rects.set(id, inView)
     untouched.add(id)
   }
   if (drag !== null) {

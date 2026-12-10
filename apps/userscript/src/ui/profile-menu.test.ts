@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { MenuDockId } from '@caelestis/shared'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { menuDockLists, menuSpots } from './profile-menu.js'
+import { menuDockLists, menuSpots, shownInMenu } from './profile-menu.js'
 
 /** Wplace's open profile menu, as it draws in Chromium, with its rows' icons cut to their start. */
 const MENU = `
@@ -46,4 +46,22 @@ it('keeps each menu dock at its own row when Wplace leaves rows out, and the res
   expect(lists.get('menu-logout')).toEqual(['menu-logout item'])
   expect(lists.has('menu-refund')).toBe(false)
   expect(lists.get('menu')).toEqual(['menu item', 'menu-install item', 'menu-refund item'])
+})
+
+it('offers only the part of a menu dock scrolled into view, and nothing of one scrolled out', () => {
+  // The menu ends at the screen's edge and scrolls: it shows y 60 to 460.
+  const menu = { x: 1000, y: 60, w: 300, h: 400 }
+
+  // Scrolled up past the menu's top, over the map above it.
+  expect(shownInMenu({ x: 1012, y: 20, w: 276, h: 32 }, menu)).toBeNull()
+  // Half under the menu's bottom edge.
+  expect(shownInMenu({ x: 1012, y: 440, w: 276, h: 40 }, menu)).toEqual({
+    x: 1012,
+    y: 440,
+    w: 276,
+    h: 20,
+  })
+  // Fully in view.
+  const shown = { x: 1012, y: 200, w: 276, h: 40 }
+  expect(shownInMenu(shown, menu)).toEqual(shown)
 })
