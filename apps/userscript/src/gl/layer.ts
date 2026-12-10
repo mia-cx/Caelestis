@@ -32,7 +32,7 @@ import {
   QUAD_FLOATS,
   writeQuad,
 } from './renderer-core.js'
-import { ART_FRAGMENT_SOURCE } from './shaders.js'
+import { ART_FRAGMENT_SOURCE, COVERAGE_FRAGMENT_SOURCE } from './shaders.js'
 import {
   TEMPLATE_UPLOAD_PIXELS_PER_FRAME,
   type TemplateGpuEntry,
@@ -262,7 +262,7 @@ let outline: TemplatePass | null = null
 let lastOutlineQuadKey = ''
 
 export const overlayGpuMemoryBytes = (): number =>
-  (overlay?.memoryBytes() ?? 0) + (gpu?.memoryBytes() ?? 0)
+  (overlay?.memoryBytes() ?? 0) + (gpu?.memoryBytes() ?? 0) + artMemoryBytes()
 
 /** Register the overlay's profile memory source and its `nudge` debug entry. */
 export const installOverlayDiagnostics = (): void => {
@@ -505,42 +505,114 @@ export const outlineLayer = {
   },
 }
 
-/** The art layer's program, its one quad, and its uniforms. */
-interface ArtPass {
+/** A program with its own quad buffer. */
+interface QuadProgram {
   readonly program: WebGLProgram
   readonly buffer: WebGLBuffer
   readonly vao: WebGLVertexArrayObject
-  readonly vertices: Float32Array
-  readonly uniforms: Readonly<
-    Record<'indices' | 'art' | 'size' | 'tile' | 'fade', WebGLUniformLocation | null>
-  >
 }
 
-const createArtPass = (gl: WebGL2RenderingContext): ArtPass | null => {
-  const program = linkTemplateProgram(gl, ART_FRAGMENT_SOURCE)
+const linkQuadProgram = (gl: WebGL2RenderingContext, source: string): QuadProgram | null => {
+  const program = linkTemplateProgram(gl, source)
   if (program === null) return null
   const quad = createQuadVertexArray(gl, program)
   if (quad === null) {
     gl.deleteProgram(program)
     return null
   }
-  const at = (name: string) => gl.getUniformLocation(program, name)
+  return { program, ...quad }
+}
+
+const deleteQuadProgram = (gl: WebGL2RenderingContext, quad: QuadProgram): void => {
+  gl.deleteBuffer(quad.buffer)
+  gl.deleteVertexArray(quad.vao)
+  gl.deleteProgram(quad.program)
+}
+
+/**
+ * The art layer's two programs and the coverage target between them: one R8 texel per screen
+ * pixel, holding the strongest template coverage there this frame.
+ */
+interface ArtPass {
+  readonly coverage: QuadProgram
+  readonly art: QuadProgram
+  readonly target: WebGLFramebuffer
+  readonly texture: WebGLTexture
+  /** The size the coverage texture was allocated at; 0 until the first frame sizes it. */
+  width: number
+  height: number
+  readonly vertices: Float32Array
+  readonly uniforms: Readonly<
+    Record<
+      'indices' | 'size' | 'fade' | 'art' | 'coverage' | 'opacity',
+      WebGLUniformLocation | null
+    >
+  >
+}
+
+const createArtPass = (gl: WebGL2RenderingContext): ArtPass | null => {
+  const coverage = linkQuadProgram(gl, COVERAGE_FRAGMENT_SOURCE)
+  const art = linkQuadProgram(gl, ART_FRAGMENT_SOURCE)
+  const target = gl.createFramebuffer()
+  const texture = gl.createTexture()
+  if (coverage === null || art === null || target === null || texture === null) {
+    if (coverage !== null) deleteQuadProgram(gl, coverage)
+    if (art !== null) deleteQuadProgram(gl, art)
+    gl.deleteFramebuffer(target)
+    gl.deleteTexture(texture)
+    return null
+  }
+  const at = (quad: QuadProgram, name: string) => gl.getUniformLocation(quad.program, name)
   return {
-    program,
-    ...quad,
+    coverage,
+    art,
+    target,
+    texture,
+    width: 0,
+    height: 0,
     vertices: new Float32Array(QUAD_FLOATS),
     uniforms: {
-      indices: at('u_indices'),
-      art: at('u_art'),
-      size: at('u_size'),
-      tile: at('u_tile'),
-      fade: at('u_fade'),
+      indices: at(coverage, 'u_indices'),
+      size: at(coverage, 'u_size'),
+      fade: at(coverage, 'u_fade'),
+      art: at(art, 'u_art'),
+      coverage: at(art, 'u_coverage'),
+      opacity: at(art, 'u_opacity'),
     },
   }
 }
 
+const deleteArtPass = (gl: WebGL2RenderingContext, pass: ArtPass): void => {
+  deleteQuadProgram(gl, pass.coverage)
+  deleteQuadProgram(gl, pass.art)
+  gl.deleteFramebuffer(pass.target)
+  gl.deleteTexture(pass.texture)
+}
+
+const WHOLE_TEXTURE = { u0: 0, v0: 0, u1: 1, v1: 1 } as const
+
+/**
+ * Allocate the coverage texture at the drawing buffer's size, with the target bound. Done during a
+ * render, never in `onAdd`, because MapLibre forgets its cached GL state only after a render.
+ */
+const fitCoverage = (gl: WebGL2RenderingContext, pass: ArtPass, width: number, height: number) => {
+  if (pass.width === width && pass.height === height) return true
+  gl.bindTexture(gl.TEXTURE_2D, pass.texture)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, null)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pass.texture, 0)
+  const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+  pass.width = complete ? width : 0
+  pass.height = complete ? height : 0
+  return complete
+}
+
 let artOwner: WebGL2RenderingContext | null = null
 let art: ArtPass | null = null
+
+/** The art pass's coverage texture, for the overlay's GPU memory figure. */
+const artMemoryBytes = (): number => (art === null ? 0 : art.width * art.height)
 
 const drawArt = (gl: WebGL2RenderingContext, pass: ArtPass, store: TemplateGpuStore) => {
   if (!hidesArtOutsideTemplates() || !isDrawingTiles()) return
@@ -556,39 +628,75 @@ const drawArt = (gl: WebGL2RenderingContext, pass: ArtPass, store: TemplateGpuSt
   const width = gl.drawingBufferWidth
   const height = gl.drawingBufferHeight
   const placement = tilePlacement(tiles, width, height)
+  // A hidden template covers nothing; one fading out takes its art with it.
+  const covering = scene.templates.flatMap(({ template, fade }) => {
+    const entry = fade > 0 && placement.shows(template, 0) ? store.entry(template.id) : null
+    return entry === null ? [] : [{ template, fade, entry }]
+  })
+  if (covering.length === 0) return
   const { uniforms, vertices } = pass
-  gl.useProgram(pass.program)
-  gl.bindVertexArray(pass.vao)
-  gl.bindBuffer(gl.ARRAY_BUFFER, pass.buffer)
-  gl.enable(gl.BLEND)
-  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+  const screen: WebGLFramebuffer | null = gl.getParameter(gl.FRAMEBUFFER_BINDING)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, pass.target)
+  if (!fitCoverage(gl, pass, width, height)) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, screen)
+    return
+  }
   gl.disable(gl.DEPTH_TEST)
+  gl.enable(gl.BLEND)
+
+  // Each template's mask, at its fade. MAX keeps the strongest where masks overlap, never a sum.
+  gl.clearColor(0, 0, 0, 0)
+  gl.clear(gl.COLOR_BUFFER_BIT)
+  gl.blendEquation(gl.MAX)
+  gl.useProgram(pass.coverage.program)
+  gl.bindVertexArray(pass.coverage.vao)
+  gl.bindBuffer(gl.ARRAY_BUFFER, pass.coverage.buffer)
   gl.uniform1i(uniforms.indices, 0)
-  gl.uniform1i(uniforms.art, 1)
-  // Wplace draws its art at the painter's art opacity; the redraw keeps it.
-  const opacity = getMap()?.getPaintProperty?.(PIXEL_ART_LAYER, 'raster-opacity')
-  const artOpacity = typeof opacity === 'number' && opacity >= 0 && opacity <= 1 ? opacity : 1
+  gl.activeTexture(gl.TEXTURE0)
   let drawIntersections = 0
-  for (const { template, fade } of scene.templates) {
-    // A hidden template covers nothing; one fading out takes its art with it.
-    if (fade <= 0 || !placement.shows(template, 0)) continue
-    const entry = store.entry(template.id)
-    if (entry === null) continue
-    gl.uniform1f(uniforms.fade, fade * artOpacity)
+  for (const { template, fade, entry } of covering) {
+    gl.uniform1f(uniforms.fade, fade)
     const spans = horizontalSpans(template)
-    forEachTileQuad(template, spans, entry, tiles, width, height, 0, vertices, (source, tile) => {
-      const texture = drawnTexture(tile)
-      if (texture === undefined) return
-      gl.activeTexture(gl.TEXTURE0)
+    forEachTileQuad(template, spans, entry, tiles, width, height, 0, vertices, (source) => {
       gl.bindTexture(gl.TEXTURE_2D, source.texture)
-      gl.activeTexture(gl.TEXTURE1)
-      gl.bindTexture(gl.TEXTURE_2D, texture)
       gl.uniform2f(uniforms.size, source.textureWidth, source.textureHeight)
-      gl.uniform4f(uniforms.tile, tile.x, height - tile.y, tile.width, tile.height)
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices)
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
       drawIntersections++
     })
+  }
+
+  // Each tile Wplace drew, once, from its own texture, through that coverage.
+  gl.bindFramebuffer(gl.FRAMEBUFFER, screen)
+  gl.blendEquation(gl.FUNC_ADD)
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+  gl.useProgram(pass.art.program)
+  gl.bindVertexArray(pass.art.vao)
+  gl.bindBuffer(gl.ARRAY_BUFFER, pass.art.buffer)
+  gl.uniform1i(uniforms.art, 0)
+  gl.uniform1i(uniforms.coverage, 1)
+  // Wplace draws its art at the painter's art opacity; the redraw keeps it.
+  const opacity = getMap()?.getPaintProperty?.(PIXEL_ART_LAYER, 'raster-opacity')
+  gl.uniform1f(
+    uniforms.opacity,
+    typeof opacity === 'number' && opacity >= 0 && opacity <= 1 ? opacity : 1,
+  )
+  gl.activeTexture(gl.TEXTURE1)
+  gl.bindTexture(gl.TEXTURE_2D, pass.texture)
+  gl.activeTexture(gl.TEXTURE0)
+  for (const tile of tiles) {
+    const texture = drawnTexture(tile)
+    if (texture === undefined) continue
+    const box = {
+      left: tile.x,
+      top: tile.y,
+      right: tile.x + tile.width,
+      bottom: tile.y + tile.height,
+    }
+    writeQuad(box, WHOLE_TEXTURE, width, height, vertices)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
   gl.bindVertexArray(null)
   if (isProfileEnabled()) recordProfileWorkload('Art draw intersections', drawIntersections)
@@ -598,8 +706,10 @@ const drawArt = (gl: WebGL2RenderingContext, pass: ArtPass, store: TemplateGpuSt
  * Wplace's painted art inside visible templates, while the art outside them is hidden.
  *
  * The GL hook then skips Wplace's own tile draws, and this layer, straight above where they would
- * have drawn, draws them again through each template's pixels. It samples the very textures Wplace
- * drew from, so it uploads nothing, and the pixels it shows are Wplace's own.
+ * have drawn, draws them again where templates cover them. It first draws every template's mask
+ * into an offscreen coverage texture, then each tile once through it, so a pixel under several
+ * templates still shows once, at Wplace's own opacity. It samples the very textures Wplace drew
+ * from, so it uploads no art, and the pixels it shows are Wplace's own.
  */
 export const artLayer = {
   id: LAYER_IDS.art,
@@ -613,11 +723,7 @@ export const artLayer = {
 
   onRemove(_map: unknown, gl: WebGL2RenderingContext): void {
     if (artOwner !== gl) return
-    if (art !== null) {
-      gl.deleteBuffer(art.buffer)
-      gl.deleteVertexArray(art.vao)
-      gl.deleteProgram(art.program)
-    }
+    if (art !== null) deleteArtPass(gl, art)
     artOwner = null
     art = null
   },
