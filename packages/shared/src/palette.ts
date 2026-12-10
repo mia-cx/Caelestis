@@ -6,8 +6,8 @@
  * then transparent at 63 — a 64-entry palette whose last slot is "no pixel here".
  *
  * Index 63 is Transparent. wplace lets you *paint* it, so it is a real colour on their palette and
- * not a gap — but inside a template it means **wildcard**, "this pixel may be anything", rather than
- * "this pixel must be erased". Nothing draws it and nothing may count it wrong.
+ * not a gap — but a template's transparent pixel is not part of the template: it never means "this
+ * pixel must be erased". Nothing draws it and nothing may count it wrong.
  *
  * ## Source: wplace's own palette array, read out of their bundle
  *

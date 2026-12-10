@@ -15,13 +15,17 @@ import arrowSelectorTool from '@iconify-icons/material-symbols/arrow-selector-to
 import block from '@iconify-icons/material-symbols/block'
 import brushGlyph from '@iconify-icons/material-symbols/brush'
 import bugReport from '@iconify-icons/material-symbols/bug-report'
+import calendarAddOn from '@iconify-icons/material-symbols/calendar-add-on'
 import check from '@iconify-icons/material-symbols/check'
+import chevronLeft from '@iconify-icons/material-symbols/chevron-left'
 import chevronRight from '@iconify-icons/material-symbols/chevron-right'
 import circleGlyph from '@iconify-icons/material-symbols/circle'
 import close from '@iconify-icons/material-symbols/close'
+import contentCopy from '@iconify-icons/material-symbols/content-copy'
 import createNewFolder from '@iconify-icons/material-symbols/create-new-folder'
 import darkMode from '@iconify-icons/material-symbols/dark-mode'
 import deleteOutline from '@iconify-icons/material-symbols/delete-outline'
+import disabledByDefault from '@iconify-icons/material-symbols/disabled-by-default'
 import dns from '@iconify-icons/material-symbols/dns'
 import download from '@iconify-icons/material-symbols/download'
 import editGlyph from '@iconify-icons/material-symbols/edit'
@@ -32,6 +36,8 @@ import filterAltOutline from '@iconify-icons/material-symbols/filter-alt-outline
 import fitScreen from '@iconify-icons/material-symbols/fit-screen'
 import flag from '@iconify-icons/material-symbols/flag'
 import folder from '@iconify-icons/material-symbols/folder'
+import formatColorFill from '@iconify-icons/material-symbols/format-color-fill'
+import grid3x3 from '@iconify-icons/material-symbols/grid-3x3'
 import gridView from '@iconify-icons/material-symbols/grid-view'
 import groups from '@iconify-icons/material-symbols/groups'
 import image from '@iconify-icons/material-symbols/image'
@@ -63,8 +69,13 @@ import search from '@iconify-icons/material-symbols/search'
 import settings from '@iconify-icons/material-symbols/settings'
 import shapesGlyph from '@iconify-icons/material-symbols/shapes'
 import share from '@iconify-icons/material-symbols/share'
+import shield from '@iconify-icons/material-symbols/shield'
 import sortByAlphaRounded from '@iconify-icons/material-symbols/sort-by-alpha-rounded'
+import spaceDashboardOutline from '@iconify-icons/material-symbols/space-dashboard-outline'
+import speed from '@iconify-icons/material-symbols/speed'
 import starGlyph from '@iconify-icons/material-symbols/star'
+import straighten from '@iconify-icons/material-symbols/straighten'
+import target from '@iconify-icons/material-symbols/target'
 import taskAlt from '@iconify-icons/material-symbols/task-alt'
 import tune from '@iconify-icons/material-symbols/tune'
 import undo from '@iconify-icons/material-symbols/undo'
@@ -95,13 +106,16 @@ export const ICONS = define({
   arrowBack,
   ban: block,
   bug: bugReport,
+  calendarAdd: calendarAddOn,
   bell: notifications,
   caret: arrowRight,
   check,
+  chevronLeft,
   chevronRight,
   close,
   createFolder: createNewFolder,
   darkMode,
+  duplicate: contentCopy,
   discord,
   dock: viewSidebarOutline,
   download,
@@ -111,6 +125,7 @@ export const ICONS = define({
   extension,
   eye: visibility,
   painters: groups,
+  paintedArt: formatColorFill,
   eyeOff: visibilityOff,
   filter: filterAltOutline,
   flyTo: nearMe,
@@ -123,8 +138,11 @@ export const ICONS = define({
   info,
   kebab: moreVert,
   keyboard,
+  layout: spaceDashboardOutline,
   lightMode,
+  measure: straighten,
   move: openWith,
+  overflowMarkers: disabledByDefault,
   shapes: shapesGlyph,
   toolSelect: arrowSelectorTool,
   toolDirect: nearMe,
@@ -153,10 +171,14 @@ export const ICONS = define({
   server: dns,
   settings,
   share,
+  shield,
   snowflake: acUnit,
   sort: sortByAlphaRounded,
+  speed,
   tag: labelOutline,
+  targetMarkers: target,
   taskAlt,
+  tileBorders: grid3x3,
   trash: deleteOutline,
   treeView: accountTree,
   tune,

@@ -20,3 +20,19 @@ export const useIconSet = (set: IconSet): void => {
 
 export const activeIconSet = (): IconSet => active.set
 export const activeIcons = (): Readonly<Record<IconName, IconData>> => active.icons
+
+/**
+ * Draw `name` from the active set into `svg`, as `Icon` does, for elements built outside Svelte.
+ * Call it again to follow a later `useIconSet`.
+ */
+export const drawIcon = (svg: SVGSVGElement, name: IconName): void => {
+  const icon = active.icons[name]
+  svg.setAttribute('viewBox', `0 0 ${icon.width ?? 24} ${icon.height ?? 24}`)
+  svg.setAttribute('fill', 'currentColor')
+  svg.setAttribute('aria-hidden', 'true')
+  // Pixelarticons draw on a 24 unit grid in 2 unit strokes: whole pixels at multiples of 12px only.
+  if (active.set === 'pixel') svg.setAttribute('shape-rendering', 'crispEdges')
+  else svg.removeAttribute('shape-rendering')
+  // Iconify bodies are static markup from the package, each path already carrying its fill.
+  svg.innerHTML = icon.body
+}

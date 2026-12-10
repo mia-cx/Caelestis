@@ -34,7 +34,7 @@ import {
 import { CLAIM_OVERLAY_ID, handleOf, overlayMarks, renderOverlay } from './claim-overlay.js'
 import type { ClaimSaveResult } from './claim-routing.js'
 import { errorText } from './error-text.js'
-import { notifyListeners } from './listeners.js'
+import { addListener, notifyListeners, type Stop } from './listeners.js'
 import { getMap } from './map-handle.js'
 import { isMapPress, mapPointAt, swallowNextClick } from './map-pointer.js'
 import { isMapInteractionTarget, screenProjection } from './map-view.js'
@@ -131,14 +131,19 @@ const notify = (): void => {
   applyCursor()
 }
 
-export const onClaimEditorChange = (listener: () => void): void => {
-  listeners.push(listener)
-}
+export const onClaimEditorChange = (listener: () => void): Stop => addListener(listeners, listener)
 
 /** Whether the editor is open, for claims or for a capture. */
 export const isClaimModeActive = (): boolean => editor !== null
 
 export const isCaptureModeActive = (): boolean => editor !== null && captureHost !== null
+
+/**
+ * Whether leaving now would lose work: unsaved claim shapes, a pen path still being drawn, a save
+ * in flight, or any capture, whose selection belongs to the flow that opened it.
+ */
+export const claimEditorHoldsWork = (): boolean =>
+  editor !== null && (captureHost !== null || editor.dirty || editor.pen !== null || editor.pending)
 
 export const claimEditorTool = (): ClaimTool | null => editor?.tool ?? null
 

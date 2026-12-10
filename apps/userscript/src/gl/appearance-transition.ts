@@ -1,47 +1,52 @@
-import { type Appearance, type PixelStyle, pixelStylePresetOf } from '../templates/appearance.js'
+import { type Appearance, type MarkerStyle, pixelStylePresetOf } from '../templates/appearance.js'
 import { FADE_MS, fadeProgress } from './fade.js'
 
+/** The template marker's controls a preset moves through, rather than jumps between. */
 const FIELDS = [
   'size',
-  'radius',
-  'translateX',
-  'translateY',
+  'width',
+  'height',
+  'outerRounding',
+  'offsetX',
+  'offsetY',
   'rotation',
   'opacity',
-] as const satisfies readonly (keyof PixelStyle)[]
+] as const satisfies readonly (keyof MarkerStyle)[]
 
-const styleOf = (appearance: Appearance): PixelStyle => ({
-  size: appearance.size,
-  radius: appearance.radius,
-  translateX: appearance.translateX,
-  translateY: appearance.translateY,
-  rotation: appearance.rotation,
-  opacity: appearance.opacity,
-})
+type Field = (typeof FIELDS)[number]
+type TweenedStyle = Pick<MarkerStyle, Field>
 
-const sameStyle = (left: PixelStyle, right: PixelStyle): boolean =>
+const styleOf = ({ templateMarker: style }: Appearance): TweenedStyle => {
+  const tweened: Partial<Record<Field, number>> = {}
+  for (const field of FIELDS) tweened[field] = style[field]
+  return tweened as TweenedStyle
+}
+
+const sameStyle = (left: TweenedStyle, right: TweenedStyle): boolean =>
   FIELDS.every((field) => left[field] === right[field])
 
-const interpolate = (from: PixelStyle, to: PixelStyle, progress: number): PixelStyle => ({
-  size: from.size + (to.size - from.size) * progress,
-  radius: from.radius + (to.radius - from.radius) * progress,
-  translateX: from.translateX + (to.translateX - from.translateX) * progress,
-  translateY: from.translateY + (to.translateY - from.translateY) * progress,
-  rotation: from.rotation + (to.rotation - from.rotation) * progress,
-  opacity: from.opacity + (to.opacity - from.opacity) * progress,
-})
+const interpolate = (from: TweenedStyle, to: TweenedStyle, progress: number): TweenedStyle => {
+  const between: Partial<Record<Field, number>> = {}
+  for (const field of FIELDS) between[field] = from[field] + (to[field] - from[field]) * progress
+  return between as TweenedStyle
+}
 
-const withStyle = (appearance: Appearance, style: PixelStyle): Appearance => ({
+const withStyle = (appearance: Appearance, style: TweenedStyle): Appearance => ({
   ...appearance,
-  ...style,
+  templateMarker: { ...appearance.templateMarker, ...style },
 })
 
 interface Transition {
-  readonly from: PixelStyle
-  readonly target: PixelStyle
+  readonly from: TweenedStyle
+  readonly target: TweenedStyle
   readonly since: number
   readonly moving: boolean
+  /** What the tweened numbers measure; across a change of it, a tween would mean nothing. */
+  readonly form: string
 }
+
+const formOf = ({ templateMarker: style }: Appearance): string =>
+  `${style.shape}:${style.sides}:${style.unit}:${style.splitSize}`
 
 export interface AppearanceTransitions {
   readonly advance: (
@@ -65,7 +70,7 @@ export const prefersReducedMotion = (): boolean =>
 export const appearanceTransitionSet = (): AppearanceTransitions => {
   const transitions = new Map<string, Transition>()
 
-  const valueAt = (transition: Transition, now: number): PixelStyle =>
+  const valueAt = (transition: Transition, now: number): TweenedStyle =>
     transition.moving
       ? interpolate(transition.from, transition.target, fadeProgress(now - transition.since))
       : transition.target
@@ -73,23 +78,31 @@ export const appearanceTransitionSet = (): AppearanceTransitions => {
   return {
     advance: (id, target, now, interactive = false) => {
       const next = styleOf(target)
+      const form = formOf(target)
       const existing = transitions.get(id)
-      if (existing === undefined) {
-        transitions.set(id, { from: next, target: next, since: now, moving: false })
+      if (existing === undefined || existing.form !== form) {
+        transitions.set(id, { from: next, target: next, since: now, moving: false, form })
         return { appearance: target, done: true }
       }
 
       if (!sameStyle(existing.target, next)) {
         const current = valueAt(existing, now)
         const moving =
-          !prefersReducedMotion() && (interactive || pixelStylePresetOf(target) !== null)
-        transitions.set(id, { from: moving ? current : next, target: next, since: now, moving })
+          !prefersReducedMotion() &&
+          (interactive || pixelStylePresetOf(target.templateMarker) !== null)
+        transitions.set(id, {
+          from: moving ? current : next,
+          target: next,
+          since: now,
+          moving,
+          form,
+        })
         return { appearance: moving ? withStyle(target, current) : target, done: !moving }
       }
 
       if (!existing.moving) return { appearance: target, done: true }
       if (now - existing.since >= FADE_MS) {
-        transitions.set(id, { from: next, target: next, since: now, moving: false })
+        transitions.set(id, { from: next, target: next, since: now, moving: false, form })
         return { appearance: target, done: true }
       }
       return { appearance: withStyle(target, valueAt(existing, now)), done: false }

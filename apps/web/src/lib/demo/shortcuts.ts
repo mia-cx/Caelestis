@@ -36,17 +36,25 @@ const EDITABLE_TEXT =
 const editingText = (event: Event): boolean =>
   event.composedPath().some((target) => target instanceof Element && target.matches(EDITABLE_TEXT))
 
-const toggle =
-  (key: 'contrastOutline' | 'markMismatch'): Action =>
-  ({ appearance }) => {
-    appearance.handle({ type: 'set-boolean', key, value: !appearance.values[key] })
-    return true
-  }
+const toggleOutline: Action = ({ appearance }) => {
+  const value = !appearance.values.templateMarker.outline
+  appearance.handle({ type: 'set-marker', kind: 'template', key: 'outline', value })
+  return true
+}
+
+const toggleMarkers: Action = ({ appearance }) => {
+  appearance.handle({
+    type: 'set-boolean',
+    key: 'markMismatch',
+    value: !appearance.values.markMismatch,
+  })
+  return true
+}
 
 const setOpacity: Action = ({ appearance }, id) => {
   const value = SHORTCUTS[id].opacity
   if (value === undefined) return false
-  appearance.handle({ type: 'commit-number', key: 'opacity', value })
+  appearance.handle({ type: 'commit-marker', kind: 'template', key: 'opacity', value })
   return true
 }
 
@@ -66,12 +74,12 @@ const ACTIONS: Partial<Record<ShortcutId, Action>> = {
   },
   'undo-paint': history('undo'),
   'redo-paint': history('redo'),
-  'toggle-rings': toggle('contrastOutline'),
+  'toggle-rings': toggleOutline,
   'toggle-visibility': ({ appearance }) => {
     appearance.visible = !appearance.visible
     return true
   },
-  'toggle-markers': toggle('markMismatch'),
+  'toggle-markers': toggleMarkers,
   'set-opacity-20': setOpacity,
   'set-opacity-40': setOpacity,
   'set-opacity-60': setOpacity,

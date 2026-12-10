@@ -6,7 +6,7 @@ import {
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
-import { installQuickClaims, quickClaimRect } from './quick-claims.js'
+import { quickClaimRect, startQuickClaims } from './quick-claims.js'
 
 const harness = vi.hoisted(() => ({
   open: true,
@@ -26,12 +26,17 @@ vi.mock('./settings.js', () => ({
     showPresenceClaims: harness.showPresenceClaims,
     showPresenceClaimsOnlyWhilePainting: false,
   }),
-  onStateChange: (listener: (state: { sharePresence: boolean }) => void) =>
-    harness.stateListeners.push(listener),
+  onStateChange: (listener: (state: { sharePresence: boolean }) => void) => {
+    harness.stateListeners.push(listener)
+    return () => {}
+  },
 }))
 vi.mock('./wplace-paint.js', () => ({
   isPaintOpen: () => harness.open,
-  onPaintSelectionChange: (listener: () => void) => harness.drawer.push(listener),
+  onPaintSelectionChange: (listener: () => void) => {
+    harness.drawer.push(listener)
+    return () => {}
+  },
 }))
 // One client pixel is one canvas pixel. Like the real map, the position is fractional: the pointer
 // lands inside a pixel, never on its corner. Anything but the canvas is off the map.
@@ -88,7 +93,7 @@ const drag = (from: [number, number], to: [number, number], ctrlKey = true): voi
   pointer('pointerup', ...to, ctrlKey)
 }
 
-beforeAll(() => installQuickClaims())
+beforeAll(() => startQuickClaims())
 
 beforeEach(() => {
   harness.open = true

@@ -83,7 +83,14 @@ export const renderLocalCategory = (ctx: TreeContext): boolean => {
       : []
   for (const folder of folders) {
     const key = localFolderKey(folder.id)
-    const target: TreeTarget = { server: null, surface, nodeId: null, key, name: folder.name }
+    const target: TreeTarget = {
+      server: null,
+      surface,
+      nodeId: null,
+      key,
+      name: folder.name,
+      showOnly: () => source.showOnly(key, root.switch),
+    }
     entries.push({
       parentId: folder.parentId,
       item: {

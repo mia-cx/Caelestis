@@ -34,8 +34,11 @@ describe('notification and panel interactions', () => {
       const dialog = target.querySelector('dialog') as HTMLDialogElement
       dialog.style.setProperty('--caelestis-surface-close-duration', '150ms')
       expect(dialog.open).toBe(true)
-      if (path === 'escape') dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
-      else (dialog.querySelector('[aria-label="Return to sidebar"]') as HTMLButtonElement).click()
+      if (path === 'escape') {
+        // The popout docks once Escape has reached every listener and none of them used it.
+        dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        vi.advanceTimersByTime(0)
+      } else (dialog.querySelector('[aria-label="Return to sidebar"]') as HTMLButtonElement).click()
       expect(dialog.open).toBe(false)
       expect(intents).toEqual([
         { type: 'popout', open: true },

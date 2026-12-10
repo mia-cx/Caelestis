@@ -1,3 +1,11 @@
+# Features
+
+The Features page, second at the top level after Servers, switches whole features on or off. Its
+row summary reads "All on" or "12 of 15 on". The page lists the host's features under short group
+headings in the keyboard page's heading style, one switch row each, labelled for the on state.
+A row carries a hint only where its label alone doesn't say what switching it off takes away.
+The host owns the list, so a new feature adds no markup here.
+
 # Notification settings
 
 Keep notification choices in one section between Painting and Contribution. Reuse the existing
@@ -31,8 +39,8 @@ the shortcut reference notes a shortcut whose switch is off.
 # Global settings
 
 `GlobalSettings.svelte` holds the sections that apply to every Wplace tab: Notifications,
-Contribution, Painters, Wplace performance, Diagnostics, and Accessibility. The Settings view places
-each between its own sections; the extension's toolbar popup (`caelestis-extension-settings`) shows
+Contribution, Painters, Map, Wplace performance, Diagnostics, and Accessibility. The Settings view places
+each between its own sections, with Map at the top of its Painting page; the extension's toolbar popup (`caelestis-extension-settings`) shows
 them in that order under a version line, with the same rows and copy. Accessibility appears only in
 the popup, because on the page those switches live in Wplace's own Accessibility settings. The
 Userscript updates row is absent wherever the model leaves `notifyUpdates` out, as the extension does.

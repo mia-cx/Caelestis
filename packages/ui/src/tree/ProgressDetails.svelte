@@ -6,11 +6,16 @@
   import ColourProgress from '../progress/ColourProgress.svelte'
   import { COLOUR_PROGRESS_SORTS, type ColourProgressSort } from '../progress/colour-sorts.js'
   import ProgressMeter from '../progress/ProgressMeter.svelte'
+  import type { HistorySource, PaceWindowKey } from '../progress/history/index.js'
+  import ProgressHistory from '../progress/ProgressHistory.svelte'
 
-  let { name, progress, colours = [], onClose }: {
+  let { name, progress, colours = [], history = [], paceWindow, onPaceWindow, onClose }: {
     name: string
     progress: Progress
     colours?: readonly Colour[] | undefined
+    history?: readonly HistorySource[] | undefined
+    paceWindow: PaceWindowKey
+    onPaceWindow: (window: PaceWindowKey) => void
     onClose: () => void
   } = $props()
 
@@ -35,6 +40,9 @@
       {/if}
     </dl>
   </div>
+  {#if history.length > 0}
+    <div class="history"><ProgressHistory sources={history} {progress} {paceWindow} {onPaceWindow} /></div>
+  {/if}
   {#if colours.length > 0}
     <div class="colour-toolbar">
       <h4>Colours <span>{colours.length}</span></h4>
@@ -52,7 +60,7 @@
   header > div { flex: 1; min-inline-size: 0; }
   h3 { margin: 0; overflow-wrap: anywhere; font-size: 0.875rem; font-weight: 600; }
   p { margin: 0.25rem 0 0; color: var(--caelestis-muted-text); }
-  .summary { flex: 0 0 auto; padding: 0 1rem 1rem; }
+  .summary, .history { flex: 0 0 auto; padding: 0 1rem 1rem; }
   dl { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem 1rem; margin: 1rem 0 0; }
   dt { display: flex; align-items: center; gap: 0.5rem; }
   dt::before { content: ''; inline-size: 0.5rem; block-size: 0.5rem; border-radius: 50%; background: var(--caelestis-muted-text); }

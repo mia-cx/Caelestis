@@ -21,9 +21,16 @@ import {
   templateSurfaceKey,
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
-import { DEFAULT_STUDIO_LAYOUT, parseStudioLayout, type StudioLayout } from '@caelestis/ui/studio'
+import {
+  DEFAULT_STUDIO_LAYOUT,
+  PREVIEW_OPACITY,
+  parsePreviewOpacity,
+  parseStudioLayout,
+  type StudioLayout,
+} from '@caelestis/ui/studio'
 import { log, warn } from './debug.js'
-import { notifyListeners } from './listeners.js'
+import { featureOn } from './feature-switches.js'
+import { addListener, notifyListeners, type Stop } from './listeners.js'
 import { DEFAULT_MARKER_BUDGET, normaliseMarkerBudget } from './marker-budget.js'
 import { parseServerInfo, type ServerInfo } from './server-manifest.js'
 import { onStoredValueChange, storedValue, storeValue } from './stored-values.js'
@@ -159,6 +166,10 @@ export interface State {
   readonly showPresenceClaims: boolean
   /** With `showPresenceClaims`: draw claims only while Wplace's paint drawer is open. */
   readonly showPresenceClaimsOnlyWhilePainting: boolean
+  /** Draw where each 1,000 × 1,000 Wplace tile ends on the map. */
+  readonly showTileBorders: boolean
+  /** Draw Wplace's painted art outside templates. Off still draws the art inside visible templates. */
+  readonly showPaintedArt: boolean
   readonly notifyRegressions: boolean
   readonly notifyGriefing: boolean
   readonly notifyUpdates: boolean
@@ -167,6 +178,8 @@ export interface State {
   readonly shortcutOverrides: ShortcutOverrides
   /** Where the template studio's windows sit. */
   readonly studioLayout: StudioLayout
+  /** How opaque the template studio draws its draft, which it always draws in full pixels. */
+  readonly studioPreviewOpacity: number
 }
 
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -507,12 +520,15 @@ const FIELDS = {
   fillPresenceViewports: globalFlag(!hoverless),
   showPresenceClaims: globalFlag(true),
   showPresenceClaimsOnlyWhilePainting: globalFlag(false),
+  showTileBorders: globalFlag(false),
+  showPaintedArt: globalFlag(true),
   notifyRegressions: globalFlag(false),
   notifyGriefing: globalFlag(false),
   notifyUpdates: globalFlag(true),
   notifyActivity: globalFlag(false),
   shortcutOverrides: { default: {}, decode: normaliseShortcutOverrides },
   studioLayout: { default: DEFAULT_STUDIO_LAYOUT, decode: parseStudioLayout },
+  studioPreviewOpacity: { default: PREVIEW_OPACITY.initial, decode: parsePreviewOpacity },
 } satisfies { readonly [K in keyof State]: Field<State[K]> }
 
 const fieldNames = Object.keys(FIELDS) as (keyof State)[]
@@ -752,6 +768,13 @@ export const loadState = (): State => {
 
 export const getState = (): State => state
 
+/**
+ * Whether Wplace's art outside visible templates is hidden. The GL hook skips Wplace's own tile draws
+ * and the art layer redraws what lies inside templates.
+ */
+export const hidesArtOutsideTemplates = (): boolean =>
+  !state.showPaintedArt && featureOn('hide-painted-art')
+
 /** The global appearance currently shown on the map, including an uncommitted slider gesture. */
 let globalAppearancePreview: Appearance | null = null
 const allianceAppearancePreviews = new Map<string, Appearance>()
@@ -880,9 +903,9 @@ export const commitState = (patch: Partial<State>): boolean => {
   return true
 }
 
-export const onStateChange = (listener: (next: State) => void): void => {
-  listeners.push(listener)
-}
+/** Run `listener` after every state change. Returns how to stop. */
+export const onStateChange = (listener: (next: State) => void): Stop =>
+  addListener(listeners, listener)
 
 export const isScopeVisible = (key: string): boolean => !state.hiddenScopes.includes(key)
 

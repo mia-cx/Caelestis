@@ -21,7 +21,7 @@
   import { cubicOut } from 'svelte/easing'
   import type { TransitionConfig } from 'svelte/transition'
   import { formatTime } from '#lib/time-format.js'
-  import type { Readout } from './pace-model.js'
+  import type { Readout } from '@caelestis/ui/progress-history'
 
   let {
     readout,

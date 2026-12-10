@@ -5,10 +5,32 @@ import type { TemplateTreeIntent, TemplateTreeModel } from '../tree/model.js'
 
 export type PanelView = 'tree' | 'settings' | 'appearance'
 
+/** A page open inside Settings or Appearance, which the panel's header leads back from. */
+export interface PanelCrumb {
+  readonly id: string
+  readonly title: string
+}
+
 export interface PanelModel {
   readonly view: PanelView
   readonly title?: string
   readonly showSettings?: boolean
+  /**
+   * The side of the screen the panel opens on, beside the rail its button is in. It slides in from
+   * that edge and resizes from the other. Absent for the alliance drawer, which opens on the right.
+   */
+  readonly side?: 'left' | 'right'
+  /**
+   * Whether the panel has its own rail on its screen-edge side. The host slots its controls in as
+   * `rail` and its Appearance and Settings buttons as `rail-end`, which then leave the header.
+   */
+  readonly rail?: boolean
+  /**
+   * While edit layout is open the panel stays docked and dims all but its rail's controls, which
+   * edit layout arranges. A popped-out panel docks back.
+   */
+  readonly editingLayout?: boolean
+  /** The panel's whole width, rail included. Equal min and max widths leave nothing to resize. */
   readonly width: number
   readonly minWidth: number
   readonly maxWidth: number
@@ -87,7 +109,10 @@ export interface PresenceSummaryModel {
   readonly players: readonly PainterRowModel[]
   /** Everyone banned from the servers this painter administers; absent when they administer none. */
   readonly banned?: readonly BannedRowModel[]
-  /** Every known region claim, the current painter's first. */
+  /**
+   * Every known region claim, the current painter's first. Absent while claims are switched off,
+   * which takes the claim button away too.
+   */
   readonly claims?: readonly ClaimRowModel[]
   /** Whether the claim tool can start: signed in, connected, and not already open. */
   readonly canClaim: boolean

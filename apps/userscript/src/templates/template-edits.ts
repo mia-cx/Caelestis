@@ -747,12 +747,14 @@ export const setAppearance = async (
   )
 }
 
-/** Toggle one appearance switch against the value current when its ordered write executes. */
-export const toggleAppearanceBoolean = async (
+/**
+ * Change this overlay's appearance from the value current when its ordered write executes, so a
+ * toggle queued behind another edit flips what that edit left.
+ */
+export const updateAppearance = async (
   id: string,
-  property: 'contrastOutline' | 'markMismatch' | 'markSelectedColour',
-): Promise<boolean> =>
-  await mutateAppearance(id, (current) => ({ ...current, [property]: !current[property] }))
+  update: (current: Appearance) => Appearance,
+): Promise<boolean> => await mutateAppearance(id, update)
 
 /**
  * Take one group over, or hand it back to the defaults.

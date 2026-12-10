@@ -1,23 +1,19 @@
 <script lang="ts">
-  import { DAY_SECONDS, emptyProgress, type HistoryBucket, HOUR_SECONDS, type Progress, sumProgress, type Template } from '@caelestis/shared'
+  import { archiveContributionDays, DAY_SECONDS, emptyProgress, type HistoryBucket, HOUR_SECONDS, inProgressWindow, mergeObservedProgress, type Progress, revisionKey, sumProgress, type Template } from '@caelestis/shared'
+  import { completionPace, type TimeWindow } from '@caelestis/ui/progress-history'
   import Select from '#lib/components/Select.svelte'
   import { STORAGE_KEYS } from '#lib/deployment.js'
   import { Persisted } from '#lib/persisted.svelte.js'
-  import { inProgressWindow } from '#lib/progress-window.js'
   import { useApp } from '#lib/state/app.svelte.js'
   import { ActivityReads } from './activity-reads.svelte.js'
-  import { archiveContributionDays } from './archive-history.js'
   import { Community } from './community.svelte.js'
-  import { completionPace } from './completion-pace.js'
   import ContributionHeatmap from './ContributionHeatmap.svelte'
   import Leaderboard from './Leaderboard.svelte'
   import { PaceSelection } from './pace-selection.svelte.js'
   import PainterFilter from './PainterFilter.svelte'
-  import { mergeObservedProgress } from './progress-history.js'
   import { ProgressReads } from './progress-reads.svelte.js'
   import ProgressPaceChart, { CHART_HEIGHT } from './ProgressPaceChart.svelte'
   import { StatsScope } from './stats-scope.svelte.js'
-  import type { TimeWindow } from './time-window.svelte.js'
 
   let {
     templates,
@@ -87,7 +83,7 @@
       correct: counts.completed,
       mismatched: counts.mismatched,
       total: counts.total,
-      revision: JSON.stringify(templates.map((template) =>
+      revision: revisionKey(templates.map((template) =>
         inProgressWindow(at, template.progressWindow) ? template.version : null,
       )),
     }
@@ -119,7 +115,7 @@
       estimatePeriods[2],
   )
   const pace = $derived(
-    reads.archives === null || reads.samples === null
+    reads.samples === null
       ? null
       : completionPace(
           mergeObservedProgress(reads.archiveSamples, reads.samples, currentObservation),
@@ -169,7 +165,7 @@
       <div class="flex items-center justify-center text-sm text-base-content/50" style:height="{CHART_HEIGHT}px">
         Could not load pace history.
       </div>
-    {:else if chartRange === undefined || activity.buckets === null || reads.archives === null || recordedObservations === null}
+    {:else if chartRange === undefined || activity.buckets === null || recordedObservations === null}
       <div class="skeleton w-full" style:height="{CHART_HEIGHT}px"></div>
     {:else if chartRange === null}
       <div class="flex items-center justify-center text-sm text-base-content/50" style:height="{CHART_HEIGHT}px">
@@ -190,7 +186,6 @@
         {onScrubStart}
       />
     {/if}
-    {#if reads.archiveError}<p class="mt-2 text-sm text-error" role="alert">{reads.archiveError}</p>{/if}
     {#if reads.error}<p class="mt-2 text-sm text-error" role="alert">{reads.error}</p>{/if}
   </section>
 

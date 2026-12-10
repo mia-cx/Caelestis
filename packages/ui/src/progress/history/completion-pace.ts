@@ -1,9 +1,9 @@
-import { HOUR_SECONDS } from '@caelestis/shared'
 import {
   archiveCountsFor,
+  HOUR_SECONDS,
   type ObservedProgressSample,
   observedProgressIntervals,
-} from './progress-history'
+} from '@caelestis/shared'
 
 /** Average signed progress within each artwork revision; null uses the full elapsed lifetime. */
 export const completionPace = (

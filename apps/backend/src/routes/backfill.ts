@@ -1,6 +1,7 @@
-import { type ArchiveHistory, isSha256Hex, isUuidV7, parseTileKey } from '@caelestis/shared'
-import { Effect, Context as Services } from 'effect'
+import { isSha256Hex, isUuidV7, parseTileKey } from '@caelestis/shared'
+import { Context as Services } from 'effect'
 import { type Context, Hono } from 'hono'
+import { readArchiveHistory } from '../backfill/history.js'
 import {
   type BackfillClients,
   type BackfillReply,
@@ -13,9 +14,7 @@ import {
   BackfillService,
   BlobStoreService,
 } from '../runtime/backend-runtime.js'
-import { BoundedCache, memoize } from '../runtime/bounded-cache.js'
 import { runBackendHttp } from '../runtime/hono.js'
-import { readVisibleVersion } from '../templates/use-cases.js'
 import { jsonObject } from './params.js'
 
 const respond = <T>(c: Context, result: BackfillReply<T>): Response => {
@@ -89,21 +88,6 @@ export const createBackfillAdminRoutes = (runtime: BackendRuntime) => {
     .route('/', subjectRoutes(clientFor, SUBJECTS.template))
 }
 
-const ARCHIVE_HISTORY_CACHE_TTL_MS = 60_000
-const ARCHIVE_HISTORY_CACHE_MAX_ENTRIES = 512
-const ARCHIVE_HISTORY_CACHE_MAX_BYTES = 16 * 1024 * 1024
-
-const ARCHIVE_ROW_ESTIMATED_BYTES = 96
-const ARCHIVE_MIN_REPLY_BYTES = 128
-
-/** Counts the basis chunks too: every per-tile reply carries its own copy of them. */
-const archiveReplyBytes = (reply: BackfillReply<ArchiveHistory>): number => {
-  if (!reply.ok) return 0
-  const { basis, areas = [], samples, frames } = reply.value
-  const rows = samples.length + frames.length + areas.length + (basis?.chunks.length ?? 0)
-  return Math.max(ARCHIVE_MIN_REPLY_BYTES, rows * ARCHIVE_ROW_ESTIMATED_BYTES)
-}
-
 /**
  * Backfilled canvas history, read through templates. Sparse reads share template visibility rules;
  * PNGs remain outside live tile GC.
@@ -111,12 +95,6 @@ const archiveReplyBytes = (reply: BackfillReply<ArchiveHistory>): number => {
 export const createCanvasHistoryRoutes = (runtime: BackendRuntime) => {
   const routes = new Hono()
   const blobs = Services.get(runtime.context, BlobStoreService)
-  const clients = Services.get(runtime.context, BackfillService)
-  const historyCache = new BoundedCache<Promise<BackfillReply<ArchiveHistory>>>({
-    maxEntries: ARCHIVE_HISTORY_CACHE_MAX_ENTRIES,
-    maxBytes: ARCHIVE_HISTORY_CACHE_MAX_BYTES,
-    ttlMs: ARCHIVE_HISTORY_CACHE_TTL_MS,
-  })
   routes.get('/templates/:templateId', async (c) => {
     const id = c.req.param('templateId')
     if (!isUuidV7(id)) return c.json({ error: 'Invalid template ID.' }, 400)
@@ -124,23 +102,11 @@ export const createCanvasHistoryRoutes = (runtime: BackendRuntime) => {
     const y = c.req.query('y')
     const tile = x === undefined && y === undefined ? undefined : parseTileKey(`${x}/${y}`)
     if (tile === null) return c.json({ error: 'Invalid tile coordinates.' }, 400)
-    const history = Effect.flatMap(
-      readVisibleVersion(id, c.req.query('version'), c.get('caller').canSeeDrafts),
-      (version) => {
-        const key = `${id}:${version}:${tile === undefined ? 'all' : `${tile.x}/${tile.y}`}`
-        return Effect.promise(() =>
-          memoize(
-            historyCache,
-            key,
-            async () => {
-              const reply = await clients(id).history(version, tile)
-              mergeD1Usage(reply.usage)
-              return reply
-            },
-            archiveReplyBytes,
-          ),
-        )
-      },
+    const history = readArchiveHistory(
+      id,
+      c.req.query('version'),
+      tile,
+      c.get('caller').canSeeDrafts,
     )
     return runBackendHttp(c, runtime, history, (reply) =>
       reply.ok

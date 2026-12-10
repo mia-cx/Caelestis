@@ -4,7 +4,10 @@ import { warn } from '../debug.js'
 import {
   type Appearance,
   type AppearanceGroup,
+  type AppearanceSetting,
+  type AppearanceSettingValue,
   DEFAULT_APPEARANCE,
+  withSetting,
 } from '../templates/appearance.js'
 import { clearAppearancePreview, setAppearancePreview } from '../templates/appearance-preview.js'
 import { appearanceOf, type PlacedTemplate, templateById } from '../templates/catalog.js'
@@ -186,16 +189,13 @@ export const commitVisible = (id: string, next: boolean, rerender: () => void): 
   )
 }
 
+/** The group a change takes over: `template.*` is the pixels', a colour toggle the colours'. */
 const groupForProperty = (property: string): AppearanceGroup =>
   property.startsWith('hiddenColours')
     ? 'colours'
-    : property.startsWith('mark') ||
-        property.startsWith('marker') ||
-        property.startsWith('unpainted') ||
-        property.startsWith('dimOthers') ||
-        property.startsWith('other')
-      ? 'markers'
-      : 'pixels'
+    : property.startsWith('template')
+      ? 'pixels'
+      : 'markers'
 
 const commitAppearance = (
   id: string,
@@ -217,15 +217,12 @@ const commitAppearance = (
       },
       refused: (name) => `Could not change ${label} for “${name}”.`,
       release: () => overlayAppearanceState.release(id, properties, seq),
+      // The patch touches only its own properties, so the whole appearance compares them.
       satisfied:
         satisfied ??
         (() => {
           const stored = storedAppearance(id)
-          const asked = { ...stored, ...patch(stored) }
-          return properties.every((property) => {
-            const field = property.split(':')[0] as keyof Appearance
-            return JSON.stringify(stored[field]) === JSON.stringify(asked[field])
-          })
+          return JSON.stringify(stored) === JSON.stringify({ ...stored, ...patch(stored) })
         }),
       serialise: true,
       finished,
@@ -235,18 +232,18 @@ const commitAppearance = (
 }
 
 /** Commit a previewed value, and drop the preview once storage has answered. */
-const commitPreviewed = <K extends keyof Appearance>(
+const commitPreviewed = <Setting extends AppearanceSetting>(
   id: string,
-  key: K,
-  value: Appearance[K],
+  setting: Setting,
+  value: AppearanceSettingValue<Setting>,
   label: string,
   rerender: () => void,
 ): void =>
   commitAppearance(
     id,
-    { properties: [key], label, patch: () => ({ [key]: value }) },
+    { properties: [setting], label, patch: (base) => withSetting(base, setting, value) },
     rerender,
-    () => clearAppearancePreview(id, key, value),
+    () => clearAppearancePreview(id, setting, value),
   )
 
 /**

@@ -19,6 +19,39 @@
  * Port messages are JSON strings, so Firefox's cross-world wrappers have no objects to wrap.
  */
 
+/**
+ * A notification the painter can turn on in the Safari extension's app. Keep in step with
+ * `NotificationKind` in `apps/safari/Caelestis/Shared (Extension)/Notifications.swift`.
+ */
+export type NotificationKind = 'chargesFull'
+
+/**
+ * A change to the one notification of `kind` the Safari extension's app holds. `observed` is when the
+ * page observed the charges behind it (epoch milliseconds). Each tab sends its own, so the app takes
+ * a request only when it's no older than the last it took, and a tab coming back into view can't
+ * move the notification back to what it knew earlier.
+ */
+export type NotificationRequest =
+  /**
+   * Notify at `at` (epoch milliseconds), replacing the time sent before. `due` is when the forecast
+   * comes true, unrounded, which `at` rounds up; an app that predates it ignores it.
+   */
+  | {
+      readonly action: 'schedule'
+      readonly kind: NotificationKind
+      readonly at: number
+      readonly due: number
+      readonly observed: number
+    }
+  /** Withdraw it: the forecast it was for no longer holds, as after signing out. */
+  | { readonly action: 'cancel'; readonly kind: NotificationKind; readonly observed: number }
+  /**
+   * Charges were full when observed. Before the notification's `due`, they beat its forecast, as
+   * after a refused paint, and it is withdrawn; from then on it is the forecast coming true, and it
+   * stays. An app that predates it ignores it.
+   */
+  | { readonly action: 'full'; readonly kind: NotificationKind; readonly observed: number }
+
 /** Storage world to page world. `null` stands for a deleted value. */
 export type BridgeMessage =
   /** Once, first: every stored value. */
@@ -42,6 +75,8 @@ export type BridgeMessage =
   | { readonly type: 'watched'; readonly key: string; readonly value: string }
   /** The answer to a `resource`: its `data:` URL, or `null` when it could not be read. */
   | { readonly type: 'resource'; readonly id: number; readonly url: string | null }
+  /** The answer to a `notify`: whether a notification of that kind is pending, so one will arrive. */
+  | { readonly type: 'notify'; readonly id: number; readonly pending: boolean }
 
 /** Page world to storage world, handled in order. */
 export type PageMessage =
@@ -55,3 +90,5 @@ export type PageMessage =
   | { readonly type: 'watch'; readonly key: string }
   /** A `@resource` of the userscript, which only the manager's world can read. Answered out of order. */
   | { readonly type: 'resource'; readonly id: number; readonly name: string }
+  /** For the app's notification. Only Safari's extension has an app to deliver it. Answered out of order. */
+  | { readonly type: 'notify'; readonly id: number; readonly request: NotificationRequest }

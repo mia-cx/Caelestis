@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { build, context } from 'esbuild'
 import {
   INSTALLER_URL,
@@ -128,6 +128,7 @@ const options = {
  * without the metadata block; `bridge.js` is the isolated-world script that owns its storage. The
  * bridge is listed first so its handoff listener exists before the page-world script posts.
  * `popup.html` is the toolbar popup with the settings that apply to every Wplace tab.
+ * `background.js` runs only in Safari, whose manifest lists it.
  */
 const extensionDir = 'dist/extension'
 
@@ -183,6 +184,18 @@ const manifest = {
   ],
 }
 
+/**
+ * Safari's manifest, in `safari/` where the Xcode project picks it up in place of the shared one.
+ * Only Safari's extension has an app to schedule notifications, and only a background script can
+ * message it. Other browsers never see the permission, which Chrome and Firefox would ask every
+ * painter to approve.
+ */
+const safariManifest = {
+  ...manifest,
+  permissions: [...manifest.permissions, 'nativeMessaging'],
+  background: { scripts: ['background.js'] },
+}
+
 const extensionPlugins = [
   ditherettePlugin({ minify: !development, wasm: 'inline' }),
   workerPlugin({ minify: !development }),
@@ -205,15 +218,15 @@ const extensionOptions = [
     banner: undefined,
     footer: undefined,
   },
-  {
-    entryPoints: ['src/extension/bridge.ts'],
-    outfile: `${extensionDir}/bridge.js`,
+  ...['bridge', 'background'].map((name) => ({
+    entryPoints: [`src/extension/${name}.ts`],
+    outfile: `${extensionDir}/${name}.js`,
     bundle: true,
     format: 'iife',
     target: 'es2022',
     minify: !development,
     logLevel: 'info',
-  },
+  })),
 ]
 
 if (process.argv.includes('--watch')) {
@@ -224,4 +237,9 @@ if (process.argv.includes('--watch')) {
   copyFileSync('src/extension/popup.html', `${extensionDir}/popup.html`)
   cpSync('src/extension/icons', `${extensionDir}/icons`, { recursive: true })
   writeFileSync(`${extensionDir}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`)
+  mkdirSync(`${extensionDir}/safari`, { recursive: true })
+  writeFileSync(
+    `${extensionDir}/safari/manifest.json`,
+    `${JSON.stringify(safariManifest, null, 2)}\n`,
+  )
 }

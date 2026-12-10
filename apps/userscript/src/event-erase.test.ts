@@ -1,12 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { installEventErase } from './event-erase.js'
+import { startEventErase } from './event-erase.js'
 
 vi.mock('./alliance-editor-dom.js', () => ({
   activeAllianceEditorStage: () => null,
   activeAllianceDialog: () => null,
 }))
 
+let stop = (): void => {}
+
 afterEach(() => {
+  stop()
   localStorage.clear()
   document.body.replaceChildren()
 })
@@ -31,7 +34,7 @@ const bind = (bindings: Record<string, string[]>): void =>
 
 it("presses Wplace's eraser key from the event panel, with no switch to turn on", async () => {
   const canvas = openEventPanel()
-  installEventErase()
+  stop = startEventErase()
   const button = eraseButton()
   expect(button?.nextElementSibling?.textContent).toBe('CancelPaint')
   expect(button?.getAttribute('aria-pressed')).toBe('false')
@@ -50,7 +53,7 @@ it("presses Wplace's eraser key from the event panel, with no switch to turn on"
 it("presses the painter's own eraser key, never one on Paint Hold's", () => {
   bind({ 'paint.eraser': ['MouseBack', 'Shift+Space', 'Shift+X'] })
   openEventPanel()
-  installEventErase()
+  stop = startEventErase()
   const keys: KeyboardEvent[] = []
   document.addEventListener('keydown', (event) => keys.push(event))
   eraseButton()?.click()
@@ -59,17 +62,32 @@ it("presses the painter's own eraser key, never one on Paint Hold's", () => {
   ])
 })
 
+it('leaves the event panel as Wplace drew it while switched off, and comes back when on', async () => {
+  openEventPanel()
+  stop = startEventErase()
+  stop()
+  expect(eraseButton()).toBeNull()
+
+  // Wplace redraws its panel; nothing of ours follows it while off.
+  document.querySelector('.paint-arena .grid')?.append(document.createElement('span'))
+  await new Promise((resolve) => requestAnimationFrame(resolve))
+  expect(eraseButton()).toBeNull()
+
+  stop = startEventErase()
+  expect(eraseButton()?.nextElementSibling?.textContent).toBe('CancelPaint')
+})
+
 it('hides when only a mouse button erases', () => {
   bind({ 'paint.eraser': ['MouseBack'] })
   openEventPanel()
-  installEventErase()
+  stop = startEventErase()
   expect(eraseButton()).toBeNull()
 })
 
 it('taps an eraser on Space once Paint Hold is on another key, releasing it at once', () => {
   bind({ 'paint-hold': ['J'], 'paint.eraser': ['Space'] })
   openEventPanel()
-  installEventErase()
+  stop = startEventErase()
   const keys: string[] = []
   for (const type of ['keydown', 'keyup'])
     document.addEventListener(type, (event) =>

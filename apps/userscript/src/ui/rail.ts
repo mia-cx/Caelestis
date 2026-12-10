@@ -4,6 +4,7 @@ import { onAlarmBadgeChange, unacknowledgedAlarmCount } from '../alarms.js'
 import { type ActiveAllianceSurface, activeAllianceSurface } from '../alliance-surface.js'
 import { ALLIANCE_PANEL_ID, ALLIANCE_RAIL_ID, PANEL_ID } from '../chrome-ids.js'
 import {
+  claimEditorHoldsWork,
   isCaptureModeActive,
   isClaimModeActive,
   onClaimEditorChange,
@@ -11,6 +12,9 @@ import {
 } from '../claim-editor.js'
 import { claimAvailability, openClaimTool } from '../claims.js'
 import { log } from '../debug.js'
+import { featureOn, onFeatureChange } from '../feature-switches.js'
+import type { FeatureId } from '../features.js'
+import { isMeasuring, onMeasureChange, stopMeasuring, toggleMeasuring } from '../measure.js'
 import { onPresenceChange } from '../presence-client.js'
 import {
   getState,
@@ -25,13 +29,13 @@ import { isPaintOpen, onPaintSelectionChange } from '../wplace-paint.js'
 import { toggleSurfaceAppearance } from './appearance.js'
 import { positionChargeForecast } from './charge-forecast.js'
 import { EDGE, GAP, RAIL_BUTTON } from './metrics.js'
+import { showToast } from './notification-host.js'
 import { refreshOverlayMenu } from './overlay-menu.js'
 import { allianceRailInlineEnd, allianceRailTop, type PanelScope } from './panel-scope.js'
-import { mountRailButton, type RailControl } from './rail-button.js'
+import { mountRailButton, type RailControl, setRailModel, wearWplaceButton } from './rail-button.js'
 import {
   findWplaceRail,
   onWplaceLayoutChange,
-  wplaceButtonBelow,
   wplaceFreeTop,
   wplaceRailGap,
 } from './wplace-rail.js'
@@ -59,14 +63,18 @@ interface RailPanel {
 const BUTTON_ID = 'caelestis-rail-button'
 const COLOUR_MODE_ID = 'caelestis-colour-mode'
 const MISMATCH_MODE_ID = 'caelestis-mismatch-mode'
+const TARGET_MODE_ID = 'caelestis-target-mode'
+const OVERFLOW_MODE_ID = 'caelestis-overflow-mode'
 const PRESENCE_MODE_ID = 'caelestis-presence-mode'
 const CLAIM_TOOL_ID = 'caelestis-claim-tool-mode'
+const TILE_BORDERS_ID = 'caelestis-tile-borders-mode'
+const PAINTED_ART_ID = 'caelestis-painted-art-mode'
+const MEASURE_ID = 'caelestis-measure-mode'
 const RAIL_ID = 'caelestis-rail'
-const MORE_ID = 'caelestis-rail-more'
-const TRAY_ID = 'caelestis-rail-tray'
 const ALLIANCE_BUTTON_ID = 'caelestis-alliance-rail-button'
 const ALLIANCE_COLOUR_MODE_ID = 'caelestis-alliance-colour-mode'
 const ALLIANCE_MISMATCH_MODE_ID = 'caelestis-alliance-mismatch-mode'
+const ALLIANCE_TARGET_MODE_ID = 'caelestis-alliance-target-mode'
 
 /**
  * Named for the alliance it was built for. From Latin `caelum` — sky, heavens — so it carries
@@ -84,16 +92,18 @@ let panel: RailPanel | null = null
 const railControl = (id: string, doc: Document = document): RailControl | null =>
   doc.getElementById(id) as RailControl | null
 
+/**
+ * The panel rail's toggles, made once and kept while off the page: edit layout puts each on the
+ * panel's rail, on the map, or nowhere while it's hidden or the panel is closed.
+ */
+const toggles = new Map<string, RailControl>()
+
 const syncModel = (id: string, model: RailControlModel): void => {
-  const button = railControl(id)
-  if (button !== null) button.model = model
+  const button = toggles.get(id) ?? railControl(id)
+  if (button !== null) setRailModel(button, model)
 }
 
-/**
- * wplace marks an open rail button by adding `btn-primary`, measured by opening theirs and diffing
- * the class list. Using the same class rather than a colour of our own means our button lights up
- * in whatever their theme calls primary, now and after any theme change.
- */
+/** Open while its panel is: on the map, the button shows it as Wplace shows a pressed button. */
 const panelButtonModel = (scope: PanelScope): RailControlModel => {
   const open = panel?.isOpen(scope) ?? false
   const badge = scope === 'world' ? unacknowledgedAlarmCount() : 0
@@ -139,12 +149,66 @@ const allianceMismatchModel = (surface: TemplateSurface): RailControlModel => {
   }
 }
 
+/** Pixels that still need the colour selected in Wplace. */
+const targetModel = (surface: TemplateSurface = WORLD_TEMPLATE_SURFACE): RailControlModel => {
+  const on = getSurfaceAppearance(surface).markSelectedColour
+  const where =
+    surface === WORLD_TEMPLATE_SURFACE ? 'global target markers' : 'target markers on this canvas'
+  return {
+    icon: 'targetMarkers',
+    label: `${on ? 'Hide' : 'Show'} ${where}${shortcutHint('toggle-selected-colour-markers')}`,
+    pressed: on,
+  }
+}
+
+/** Drafts outside every template, or on a pixel that's already correct. */
+const overflowModel = (): RailControlModel => {
+  const on = getState().appearance.markOverflow
+  return {
+    icon: 'overflowMarkers',
+    label: `${on ? 'Hide' : 'Show'} global overflow markers`,
+    pressed: on,
+  }
+}
+
 const presenceModel = (): RailControlModel => {
   const on = getState().showPresence
   return {
     icon: 'painters',
     label: `${on ? 'Hide' : 'Show'} other painters and claims${shortcutHint('toggle-presence')}`,
     pressed: on,
+  }
+}
+
+const tileBordersModel = (): RailControlModel => {
+  const on = getState().showTileBorders
+  return { icon: 'tileBorders', label: `${on ? 'Hide' : 'Show'} tile borders`, pressed: on }
+}
+
+const paintedArtModel = (): RailControlModel => {
+  const on = getState().showPaintedArt
+  return { icon: 'paintedArt', label: `${on ? 'Hide' : 'Show'} art outside templates`, pressed: on }
+}
+
+/**
+ * Why Measure cannot turn on, or null. It shares the map's drag with the claim editor, so turning it
+ * on closes the editor, which it must never do while that would lose work.
+ */
+const measureRefusal = (): string | null => {
+  if (isMeasuring() || !claimEditorHoldsWork()) return null
+  return isCaptureModeActive()
+    ? 'Finish or leave capture mode to measure.'
+    : 'Save or leave claim mode to measure.'
+}
+
+const measureModel = (): RailControlModel => {
+  const on = isMeasuring()
+  const refusal = measureRefusal()
+  return {
+    icon: 'measure',
+    label: on ? 'Stop measuring (Esc)' : 'Measure a distance',
+    pressed: on,
+    ...(refusal === null ? {} : { title: `Measure a distance. ${refusal}`, disabled: true }),
   }
 }
 
@@ -174,8 +238,13 @@ const claimModel = (): RailControlModel => {
 
 const syncColourMode = (): void => syncModel(COLOUR_MODE_ID, colourModel())
 const syncMismatchMode = (): void => syncModel(MISMATCH_MODE_ID, mismatchModel())
+const syncTargetMode = (): void => syncModel(TARGET_MODE_ID, targetModel())
+const syncOverflowMode = (): void => syncModel(OVERFLOW_MODE_ID, overflowModel())
 const syncPresenceMode = (): void => syncModel(PRESENCE_MODE_ID, presenceModel())
 const syncClaimTool = (): void => syncModel(CLAIM_TOOL_ID, claimModel())
+const syncTileBorders = (): void => syncModel(TILE_BORDERS_ID, tileBordersModel())
+const syncPaintedArt = (): void => syncModel(PAINTED_ART_ID, paintedArtModel())
+const syncMeasure = (): void => syncModel(MEASURE_ID, measureModel())
 
 /** Show the panel buttons' open state and the panel shortcut's current key. */
 export const syncPanelButtons = (): void => {
@@ -187,74 +256,138 @@ const syncAllianceModes = (active = activeAllianceSurface()): void => {
   if (active === null) return
   syncModel(ALLIANCE_COLOUR_MODE_ID, colourModel(active.surface))
   syncModel(ALLIANCE_MISMATCH_MODE_ID, allianceMismatchModel(active.surface))
+  syncModel(ALLIANCE_TARGET_MODE_ID, targetModel(active.surface))
 }
 
-/** Every world rail button in rail order; the first ones win the slots when the column is short. */
-const worldButtons = (): RailControl[] => [
-  railControl(BUTTON_ID) ??
-    mountRailButton({
-      id: BUTTON_ID,
-      model: panelButtonModel('world'),
-      activate: () => panel?.toggleWorld(),
-    }),
-  railControl(COLOUR_MODE_ID) ??
-    mountRailButton({
-      id: COLOUR_MODE_ID,
-      model: colourModel(),
-      activate: () => {
-        setOnlySelectedColourFor(
-          WORLD_TEMPLATE_SURFACE,
-          !onlySelectedColourFor(WORLD_TEMPLATE_SURFACE),
-        )
-        syncColourMode()
-      },
-    }),
-  // The always-reachable switch for the global marker default.
-  railControl(MISMATCH_MODE_ID) ??
-    mountRailButton({
-      id: MISMATCH_MODE_ID,
-      model: mismatchModel(),
-      activate: () => {
-        toggleSurfaceAppearance(WORLD_TEMPLATE_SURFACE, 'markMismatch')
-        syncMismatchMode()
-      },
-    }),
-  // The always-reachable switch for other painters, so it works where there is no keyboard.
-  railControl(PRESENCE_MODE_ID) ??
-    mountRailButton({
-      id: PRESENCE_MODE_ID,
-      model: presenceModel(),
-      activate: () => {
-        setState({ showPresence: !getState().showPresence })
-        syncPresenceMode()
-      },
-    }),
-  // The always-reachable way into the region claim tool.
-  railControl(CLAIM_TOOL_ID) ??
-    mountRailButton({
-      id: CLAIM_TOOL_ID,
-      model: claimModel(),
-      activate: () => {
-        if (isClaimModeActive()) stopClaimMode()
-        else openClaimTool()
-        syncClaimTool()
-      },
-    }),
-]
+/**
+ * The button that opens the world panel, dressed as a Wplace map button. It never hides, and the
+ * panel opens on its side.
+ */
+export const worldPanelButton = (): RailControl => {
+  const existing = railControl(BUTTON_ID)
+  if (existing !== null) return existing
+  const button = mountRailButton({
+    id: BUTTON_ID,
+    model: panelButtonModel('world'),
+    activate: () => panel?.toggleWorld(),
+  })
+  wearWplaceButton(button, 'map')
+  return button
+}
+
+const TOGGLES = {
+  colour: {
+    id: COLOUR_MODE_ID,
+    model: () => colourModel(),
+    activate: () => {
+      setOnlySelectedColourFor(
+        WORLD_TEMPLATE_SURFACE,
+        !onlySelectedColourFor(WORLD_TEMPLATE_SURFACE),
+      )
+      syncColourMode()
+    },
+  },
+  markers: {
+    id: MISMATCH_MODE_ID,
+    model: mismatchModel,
+    activate: () => {
+      toggleSurfaceAppearance(WORLD_TEMPLATE_SURFACE, 'markMismatch')
+      syncMismatchMode()
+    },
+  },
+  target: {
+    id: TARGET_MODE_ID,
+    model: () => targetModel(),
+    activate: () => {
+      toggleSurfaceAppearance(WORLD_TEMPLATE_SURFACE, 'markSelectedColour')
+      syncTargetMode()
+    },
+  },
+  overflow: {
+    id: OVERFLOW_MODE_ID,
+    model: overflowModel,
+    activate: () => {
+      toggleSurfaceAppearance(WORLD_TEMPLATE_SURFACE, 'markOverflow')
+      syncOverflowMode()
+    },
+  },
+  painters: {
+    id: PRESENCE_MODE_ID,
+    model: presenceModel,
+    activate: () => {
+      setState({ showPresence: !getState().showPresence })
+      syncPresenceMode()
+    },
+  },
+  claims: {
+    id: CLAIM_TOOL_ID,
+    model: claimModel,
+    activate: () => {
+      if (isClaimModeActive()) stopClaimMode()
+      else openClaimTool()
+      syncClaimTool()
+    },
+  },
+  tileBorders: {
+    id: TILE_BORDERS_ID,
+    model: tileBordersModel,
+    activate: () => {
+      setState({ showTileBorders: !getState().showTileBorders })
+      syncTileBorders()
+    },
+  },
+  paintedArt: {
+    id: PAINTED_ART_ID,
+    model: paintedArtModel,
+    activate: () => {
+      setState({ showPaintedArt: !getState().showPaintedArt })
+      syncPaintedArt()
+    },
+  },
+  measure: {
+    id: MEASURE_ID,
+    model: measureModel,
+    activate: () => {
+      const refusal = measureRefusal()
+      if (refusal !== null) {
+        showToast(refusal, 'error')
+        return
+      }
+      // Both draw on the map with the same drag, so only one is on at a time.
+      if (isClaimModeActive()) stopClaimMode()
+      toggleMeasuring()
+    },
+  },
+} as const
+
+/**
+ * One of the toggles that start on the panel's rail: colour mode, mismatch, target and overflow
+ * markers, other painters, claims, tile borders, art outside templates and the measure tool. Always the same
+ * element, wherever the layout puts it, so it keeps its state.
+ */
+export const panelToggleId = (name: keyof typeof TOGGLES): string => TOGGLES[name].id
+
+export const panelToggle = (name: keyof typeof TOGGLES): RailControl => {
+  const { id, model, activate } = TOGGLES[name]
+  const existing = toggles.get(id)
+  if (existing !== undefined) return existing
+  const button = mountRailButton({ id, model: model(), activate })
+  toggles.set(id, button)
+  return button
+}
 
 /** Wplace's rail spacing, last measured; kept while their rail is gone, as in the paint drawer. */
 let railGap = GAP
-let moreControl: RailControl | null = null
-let tray: HTMLElement | null = null
 
 /**
  * Our own rail, beneath wplace's when they have one and in its place when they do not.
  *
  * Not appended *into* their rail: that would look native and disappear with it, and it disappears
  * exactly when the paint drawer opens, which is when these controls are most wanted. Owning the
- * container decouples the two.
+ * container decouples the two. Panel toggles a layout moves onto the map live here too, each placed
+ * by its own layout rule.
  */
-const railContainer = (): HTMLElement => {
+export const railContainer = (): HTMLElement => {
   const existing = document.getElementById(RAIL_ID)
   if (existing !== null) return existing
   const el = document.createElement('div')
@@ -270,80 +403,6 @@ const railContainer = (): HTMLElement => {
   return el
 }
 
-const trayOpen = (): boolean => tray !== null && !tray.hidden
-
-const moreModel = (): RailControlModel => ({
-  icon: 'kebab',
-  label: 'More Caelestis controls',
-  popup: 'menu',
-  controls: TRAY_ID,
-  expanded: trayOpen(),
-})
-
-const setTrayOpen = (open: boolean): void => {
-  if (tray === null || trayOpen() === open) return
-  tray.hidden = !open
-  if (moreControl !== null) moreControl.model = moreModel()
-  if (open) {
-    window.addEventListener('pointerdown', closeTrayOutside, true)
-    window.addEventListener('keydown', closeTrayOnEscape)
-  } else {
-    window.removeEventListener('pointerdown', closeTrayOutside, true)
-    window.removeEventListener('keydown', closeTrayOnEscape)
-  }
-}
-
-const closeTrayOutside = (event: PointerEvent): void => {
-  const target = event.target as Node
-  if (tray?.contains(target) === true || moreControl?.contains(target) === true) return
-  setTrayOpen(false)
-}
-
-const closeTrayOnEscape = (event: KeyboardEvent): void => {
-  if (event.key !== 'Escape') return
-  setTrayOpen(false)
-  moreControl?.focus()
-}
-
-/** The rail's last slot when the column is short: opens the buttons that did not fit. */
-const moreButton = (): RailControl => {
-  moreControl ??= mountRailButton({
-    id: MORE_ID,
-    model: moreModel(),
-    activate: () => setTrayOpen(!trayOpen()),
-  })
-  return moreControl
-}
-
-/**
- * The popout beside More: a row of the overflowed rail buttons, the same elements the rail would
- * have shown, so their state and handlers carry over untouched. A button in it does its job and
- * the tray closes, like a menu.
- */
-const trayContainer = (): HTMLElement => {
-  if (tray !== null) return tray
-  tray = document.createElement('div')
-  tray.id = TRAY_ID
-  Object.assign(tray.style, { display: 'flex', alignItems: 'center' })
-  tray.setAttribute('role', 'menu')
-  tray.setAttribute('aria-label', 'More Caelestis controls')
-  Object.assign(tray.style, { position: 'fixed', zIndex: '30' })
-  tray.hidden = true
-  tray.addEventListener('click', (event) => {
-    if (event.target !== tray) setTrayOpen(false)
-  })
-  document.body.appendChild(tray)
-  return tray
-}
-
-/** Put exactly these children in this order, touching only the ones out of place. */
-const place = (host: HTMLElement, children: readonly HTMLElement[]): void => {
-  children.forEach((child, index) => {
-    if (host.children[index] !== child) host.insertBefore(child, host.children[index] ?? null)
-  })
-  while (host.children.length > children.length) host.lastElementChild?.remove()
-}
-
 /** Write `top`/`right` only when they change, so an unmoved rail leaves layout clean. */
 const setFixedOffset = (el: HTMLElement, top: number, right: number): void => {
   const topPx = `${top}px`
@@ -353,15 +412,12 @@ const setFixedOffset = (el: HTMLElement, top: number, right: number): void => {
 }
 
 /**
- * Keep our rail where wplace's is, and following it when it moves.
+ * Keep the Caelestis button under Wplace's rail, and following it when it moves. That is its spot
+ * in the default layout; a layout that moves it places it with a rule over this.
  *
  * Read from their rail's own box rather than from a copy of their Tailwind offsets: they own that
  * layout and are free to change it. The fallback is the paint-drawer case, where their rail is
  * gone and only the Store button, when they show it while painting, is left in the corner.
- *
- * The column ends above whatever wplace button sits below it — My location, the profile button,
- * the paint drawer. Buttons that do not fit move behind More rather than into a second column,
- * because the space to the left belongs to each overlay's own controls.
  */
 export const positionRail = (): void => {
   const rail = railContainer()
@@ -380,20 +436,9 @@ export const positionRail = (): void => {
     beside ? theirs.bottom + gap : EDGE,
     gap,
   )
-  const below = wplaceButtonBelow({ left: columnRight - RAIL_BUTTON, right: columnRight, top })
-  const floor = below === null ? window.innerHeight - EDGE : below - gap
-  const slots = Math.max(1, Math.floor((floor - top + gap) / (RAIL_BUTTON + gap)))
-  const buttons = worldButtons()
-  const fits = slots >= buttons.length
   setFixedOffset(rail, top, right)
-  place(rail, fits ? buttons : [...buttons.slice(0, slots - 1), moreButton()])
-  place(trayContainer(), fits ? [] : buttons.slice(slots - 1))
-  if (fits) setTrayOpen(false)
-  const tray = trayContainer()
-  setFixedOffset(tray, top + (slots - 1) * (RAIL_BUTTON + gap), right + RAIL_BUTTON + gap)
-  const gapPx = `${gap}px`
-  if (rail.style.gap !== gapPx) rail.style.gap = gapPx
-  if (tray.style.gap !== gapPx) tray.style.gap = gapPx
+  const button = worldPanelButton()
+  if (button.parentElement !== rail) rail.append(button)
 }
 
 let allianceRailObserver: MutationObserver | null = null
@@ -416,7 +461,10 @@ export const unmountAllianceRail = (): void => {
   document.getElementById(ALLIANCE_RAIL_ID)?.remove()
 }
 
-/** The alliance editor's rail: its drawer button and that canvas's colour and marker switches. */
+/**
+ * The alliance editor's rail: its drawer button and that canvas's colour, mismatch and target
+ * switches. Overflow markers mark drafts on Wplace's map, which the editor's canvas never has.
+ */
 export const mountAllianceRail = (active: ActiveAllianceSurface): void => {
   unmountAllianceRail()
   const doc = active.stage.ownerDocument
@@ -429,6 +477,40 @@ export const mountAllianceRail = (active: ActiveAllianceSurface): void => {
     flexDirection: 'column',
     gap: `${GAP}px`,
   } satisfies Partial<CSSStyleDeclaration>)
+  // Each of the canvas's switches, while its feature is on.
+  const allianceSwitches: readonly (readonly [FeatureId, () => RailControl])[] = [
+    [
+      'selected-colour',
+      () =>
+        railControl(ALLIANCE_COLOUR_MODE_ID) ??
+        mountRailButton({
+          id: ALLIANCE_COLOUR_MODE_ID,
+          model: colourModel(active.surface),
+          activate: () =>
+            setOnlySelectedColourFor(active.surface, !onlySelectedColourFor(active.surface)),
+        }),
+    ],
+    [
+      'mismatch-markers',
+      () =>
+        railControl(ALLIANCE_MISMATCH_MODE_ID) ??
+        mountRailButton({
+          id: ALLIANCE_MISMATCH_MODE_ID,
+          model: allianceMismatchModel(active.surface),
+          activate: () => toggleSurfaceAppearance(active.surface, 'markMismatch'),
+        }),
+    ],
+    [
+      'target-markers',
+      () =>
+        railControl(ALLIANCE_TARGET_MODE_ID) ??
+        mountRailButton({
+          id: ALLIANCE_TARGET_MODE_ID,
+          model: targetModel(active.surface),
+          activate: () => toggleSurfaceAppearance(active.surface, 'markSelectedColour'),
+        }),
+    ],
+  ]
   wrapper.append(
     railControl(ALLIANCE_BUTTON_ID, doc) ??
       mountRailButton({
@@ -438,19 +520,7 @@ export const mountAllianceRail = (active: ActiveAllianceSurface): void => {
         activate: () => panel?.toggleAlliance(active),
         isolatePointerDown: true,
       }),
-    railControl(ALLIANCE_COLOUR_MODE_ID) ??
-      mountRailButton({
-        id: ALLIANCE_COLOUR_MODE_ID,
-        model: colourModel(active.surface),
-        activate: () =>
-          setOnlySelectedColourFor(active.surface, !onlySelectedColourFor(active.surface)),
-      }),
-    railControl(ALLIANCE_MISMATCH_MODE_ID) ??
-      mountRailButton({
-        id: ALLIANCE_MISMATCH_MODE_ID,
-        model: allianceMismatchModel(active.surface),
-        activate: () => toggleSurfaceAppearance(active.surface, 'markMismatch'),
-      }),
+    ...allianceSwitches.filter(([feature]) => featureOn(feature)).map(([, control]) => control()),
   )
   ;(active.stage.parentElement ?? active.stage).appendChild(wrapper)
   positionAllianceRail(active)
@@ -477,13 +547,27 @@ export const installRail = (owner: RailPanel): void => {
   onAlarmBadgeChange(syncPanelButtons)
   syncColourMode()
   syncMismatchMode()
+  syncTargetMode()
+  syncOverflowMode()
   syncPresenceMode()
   syncClaimTool()
+  syncTileBorders()
+  syncPaintedArt()
+  syncMeasure()
+  onMeasureChange(syncMeasure)
   onClaimEditorChange(syncClaimTool)
+  onClaimEditorChange(() => {
+    if (isClaimModeActive()) stopMeasuring()
+    syncMeasure()
+  })
   onPresenceChange(syncClaimTool)
   onStateChange(syncMismatchMode)
+  onStateChange(syncTargetMode)
+  onStateChange(syncOverflowMode)
   onStateChange(syncPresenceMode)
   onStateChange(syncClaimTool)
+  onStateChange(syncTileBorders)
+  onStateChange(syncPaintedArt)
   onStateChange(syncColourMode)
   onStateChange(() => syncAllianceModes())
   // Opening wplace's paint drawer changes what the colour switches say without changing any state.
@@ -495,6 +579,11 @@ export const installRail = (owner: RailPanel): void => {
   onWplaceLayoutChange(() => {
     positionRail()
     positionChargeForecast()
+  })
+  // The alliance editor's switches follow their features; the map's are layout items.
+  onFeatureChange(() => {
+    const active = activeAllianceSurface()
+    if (active !== null) mountAllianceRail(active)
   })
   log('rail installed beside wplace’s')
 }

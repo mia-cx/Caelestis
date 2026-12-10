@@ -998,19 +998,24 @@ export const sentCaptures = (
 }
 
 /**
+ * Each session in a lobby, painting, waiting or watching, by the lobby's id: a `lookupOnly`
+ * session's viewport and draft reach only the others in it.
+ */
+export const captureSessions = (runs: readonly CaptureRun[]): Map<string, string> =>
+  new Map(
+    runs.flatMap((run) =>
+      [...captureEveryone(run), ...captureWatching(run)]
+        .filter((entry) => inCapture(run, entry.sessionId))
+        .map((entry) => [entry.sessionId, run.id] as const),
+    ),
+  )
+
+/**
  * Each session in a private lobby, by the lobby's id: their viewports and drafts reach only the
  * others in it.
  */
 export const privateCaptureSessions = (runs: readonly CaptureRun[]): Map<string, string> =>
-  new Map(
-    runs
-      .filter((run) => run.code !== undefined)
-      .flatMap((run) =>
-        [...captureEveryone(run), ...captureWatching(run)]
-          .filter((entry) => inCapture(run, entry.sessionId))
-          .map((entry) => [entry.sessionId, run.id] as const),
-      ),
-  )
+  captureSessions(runs.filter((run) => run.code !== undefined))
 
 /** The lobbies that started their countdown between `before` and `after`. */
 export const newlyStarted = (

@@ -5,6 +5,7 @@ import {
   type CanvasTilesResponse,
   type ContributionsResponse,
   type HistoryResponse,
+  type HistoryTemplate,
   isTransientStatus,
   type LeaderboardResponse,
   LIVE_PROTOCOL_V2,
@@ -15,11 +16,15 @@ import {
   type PainterTotalsResponse,
   type ProgressHistoryResponse,
   type ProgressWindow,
+  readScopeHistory,
   resolveServerUrl,
+  type ScopeHistory,
+  type ScopeHistoryRange,
   type ServerAsset,
   type ServerAssetKind,
   type ServerInfo,
   type StatusResponse,
+  scopeHistoryRequest,
   serverAssetPath,
   type TemplateProgressHistoryResponse,
   type TileHistoryResponse,
@@ -35,6 +40,10 @@ const { server: SERVER_KEY, token: TOKEN_KEY, liveClientId: LIVE_CLIENT_ID_KEY }
 type ApiVersionPath = typeof API_VERSION_PATH | ''
 /** Servers whose `/server` answered only at the unversioned root (see `getServer`). */
 const legacyServers = new Set<string>()
+/** Servers without `POST /telemetry/progress` (see `getScopeProgressHistory`). */
+const perTemplateHistoryServers = new Set<string>()
+/** Templates an older server's scope reads at once, as the dashboard did before the scope route. */
+const PER_TEMPLATE_HISTORY_CONCURRENCY = 4
 const apiVersionPath = (): ApiVersionPath =>
   typeof window !== 'undefined' && legacyServers.has(readServerUrl()) ? '' : API_VERSION_PATH
 const DEV_SERVER = 'http://127.0.0.1:8787'
@@ -193,6 +202,7 @@ const json = async <T>(path: string, versionPath?: ApiVersionPath): Promise<T> =
 export const getServer = async (): Promise<ServerInfo> => {
   const url = readServerUrl()
   legacyServers.delete(url)
+  perTemplateHistoryServers.delete(url)
   try {
     return sanitizeServerInfo(await json('/server', API_VERSION_PATH))
   } catch (error) {
@@ -247,6 +257,44 @@ export const getTemplateProgressHistory = (
   json(
     `/telemetry/progress/${encodeURIComponent(templateId)}?from=${from}&to=${to}${notBefore === undefined ? '' : `&notBefore=${notBefore}`}`,
   )
+
+/**
+ * A scope's summed imported and saved progress: one request, however many templates it holds.
+ * A server that predates the scope route answers 404 (405 through a proxy that only reads); its
+ * scopes are summed here from each template's reads, without asking it again until `getServer`.
+ */
+export const getScopeProgressHistory = async (
+  templates: readonly HistoryTemplate[],
+  range: ScopeHistoryRange,
+): Promise<ScopeHistory> => {
+  const server = readServerUrl()
+  if (!perTemplateHistoryServers.has(server)) {
+    try {
+      const response = await request('/telemetry/progress', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(scopeHistoryRequest(templates, range)),
+      })
+      return (await response.json()) as ScopeHistory
+    } catch (error) {
+      if (!(error instanceof ApiError && (error.status === 404 || error.status === 405)))
+        throw error
+      perTemplateHistoryServers.add(server)
+    }
+  }
+  return readScopeHistory(
+    templates,
+    {
+      archive: ({ id, version }) => getArchiveHistory(id, version),
+      progress:
+        ({ id }, notBefore) =>
+        async (from, to) =>
+          (await getTemplateProgressHistory(id, from, to, notBefore)).samples,
+    },
+    range,
+    { concurrency: PER_TEMPLATE_HISTORY_CONCURRENCY },
+  )
+}
 
 export const getHistory = (
   templateIds: readonly string[],

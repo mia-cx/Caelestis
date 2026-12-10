@@ -39,7 +39,9 @@ import {
 } from './claim-store.js'
 import { userscriptVersion } from './client-metrics.js'
 import { log, warn } from './debug.js'
-import { notifyListeners } from './listeners.js'
+import { eventTeam, readEventTeam } from './event-team.js'
+import { featureOn, onFeatureChange } from './feature-switches.js'
+import { addListener, notifyListeners, type Stop } from './listeners.js'
 import { liveClientId } from './live-identity.js'
 import {
   isProfileEnabled,
@@ -80,6 +82,8 @@ const RATE_WINDOW_MS = 1_000
 const SEND_BUDGET = MAX_PRESENCE_MESSAGES_PER_SECOND - 1
 /** The shortest time between two sync bursts on one socket. */
 const CLOCK_RESYNC_MS = CLOCK_PINGS * CLOCK_PING_GAP_MS + 1_000
+/** How long a failed team lookup waits before trying again. */
+const TEAM_RETRY_MS = 5_000
 
 /**
  * This tab's clock for capture timing: wall time at page load plus monotonic time since, so a
@@ -94,6 +98,10 @@ interface Sent {
   quickClaims: readonly PresenceRect[]
   /** The event team last reported to an event server. */
   team: TerritoryTeam | null
+  /** Whether the server was last told the viewport and draft are lookup-only; a new session is not. */
+  lookupOnly: boolean
+  /** Whether an event server was last told this tab's capture lobby is on; a new session is. */
+  captureLobby: boolean
   viewportAt: number
   draftAt: number
   quickClaimsAt: number
@@ -104,6 +112,8 @@ const nothingSent = (): Sent => ({
   draft: undefined,
   quickClaims: [],
   team: null,
+  lookupOnly: false,
+  captureLobby: true,
   viewportAt: Number.NEGATIVE_INFINITY,
   draftAt: Number.NEGATIVE_INFINITY,
   quickClaimsAt: Number.NEGATIVE_INFINITY,
@@ -177,12 +187,14 @@ const changed = (): void => {
   notifyListeners(listeners, 'presence listener failed')
 }
 
-/** Runs after any peer, region, or connection change. */
-export const onPresenceChange = (listener: () => void): void => {
-  listeners.push(listener)
-}
+/** Runs after any peer, region, or connection change. Returns how to stop. */
+export const onPresenceChange = (listener: () => void): Stop => addListener(listeners, listener)
+
+/** The features that talk to a server's presence socket; with all three off, none is opened. */
+const PRESENCE_FEATURES = ['other-painters', 'claims', 'capture-lobby'] as const
 
 const eligible = (server: ServerConnection): boolean =>
+  PRESENCE_FEATURES.some(featureOn) &&
   server.status === 'connected' &&
   server.season !== null &&
   server.info?.presence === 1 &&
@@ -323,21 +335,43 @@ const lobbyConnection = (): Connection | null | undefined => {
 }
 
 /**
- * What this tab is willing to publish to `connection` right now: the local state, or nothing.
- * While it is in a capture lobby, only that lobby's server hears where it looks and what it
- * drafts, so another server's teams never see a capture before it lands.
+ * What this tab is willing to publish to `connection` right now. While it is in a capture lobby,
+ * only that lobby's server hears where it looks and what it drafts, so another server's teams
+ * never see a capture before it lands.
+ *
+ * Each part goes only while a feature that is on needs it. The viewport is what the server finds
+ * nearby peers by: other painters, their quick claims, and a lobby's drafts all arrive through
+ * it. The draft is what other painters see, and what a capture lobby groups a free capture from;
+ * for the lobby alone, only its own server hears either.
+ *
+ * Other painters is the only feature that shows this tab to anyone. Without it, both are
+ * `lookupOnly`, which a server keeps from everyone outside this tab's lobby; a server that can't
+ * hears neither. The team goes whenever it is known; with the capture lobby off, the tab says so
+ * (`captureLobby`), and the server keeps it out of its team's lobbies' places.
  */
-const effective = (connection: Connection): typeof local => {
+const effective = (
+  connection: Connection,
+): typeof local & { readonly lookupOnly: boolean; readonly captureLobby: boolean } => {
   const lobby = lobbyConnection()
-  const shares = canPublish() && (lobby === null || lobby === connection)
+  const painters = featureOn('other-painters')
+  const shares =
+    canPublish() &&
+    (lobby === null || lobby === connection) &&
+    (painters || connection.server.info?.presenceLookup === 1)
+  const capturing = featureOn('capture-lobby') && lobby === connection
+  // An event server relays no quick claims to find.
+  const claims = featureOn('claims') && !isEventServer(connection.server.info)
   return {
-    ...(shares ? local : { viewport: null, draft: null }),
+    viewport: shares && (painters || capturing || claims) ? local.viewport : null,
+    draft: shares && (painters || capturing) ? local.draft : null,
+    lookupOnly: !painters,
     // A hidden tab is still painting; its quick claims end with the paint session or the tab.
     // An event server takes none.
     quickClaims:
       getState().sharePresence && !isEventServer(connection.server.info) ? local.quickClaims : [],
     // The team is no presence of its own: a hidden tab still needs its team's capture lobbies.
     team: local.team,
+    captureLobby: featureOn('capture-lobby'),
   }
 }
 
@@ -348,9 +382,21 @@ const effective = (connection: Connection): typeof local => {
  * server's per-second limit.
  */
 const channels = (connection: Connection, at: number) => {
-  const { viewport, draft, quickClaims, team } = effective(connection)
+  const { viewport, draft, quickClaims, team, lookupOnly, captureLobby } = effective(connection)
   const { sent } = connection
   return {
+    // Only an event server runs lobbies; it hears this with or before the team.
+    captureLobby: {
+      value: captureLobby,
+      dirty: captureLobby !== sent.captureLobby && isEventServer(connection.server.info),
+      wait: 0,
+    },
+    // Only a server that honours it is told; it goes with or before what it covers.
+    lookupOnly: {
+      value: lookupOnly,
+      dirty: lookupOnly !== sent.lookupOnly && connection.server.info?.presenceLookup === 1,
+      wait: 0,
+    },
     // Only an event server routes by team; others are never told it.
     team: {
       value: team,
@@ -388,12 +434,15 @@ const flush = (connection: Connection): void => {
   connection.flushTimer = null
   if (connection.socket?.readyState !== WebSocket.OPEN) return
   const at = localClock()
-  const { viewport, draft, quickClaims, team } = channels(connection, at)
+  const { viewport, draft, quickClaims, team, lookupOnly, captureLobby } = channels(connection, at)
   const sendViewport = viewport.dirty && viewport.wait === 0
   const sendDraft = draft.dirty && draft.wait === 0
   const sendQuickClaims = quickClaims.dirty && quickClaims.wait === 0
   const sendTeam = team.dirty
-  const due = sendViewport || sendDraft || sendQuickClaims || sendTeam
+  const sendLookupOnly = lookupOnly.dirty
+  const sendCaptureLobby = captureLobby.dirty
+  const due =
+    sendViewport || sendDraft || sendQuickClaims || sendTeam || sendLookupOnly || sendCaptureLobby
   if (due && sendWait(connection) > 0) {
     // Over budget for this second: the same changes go as soon as there is room.
     connection.flushTimer = setTimeout(() => flush(connection), sendWait(connection))
@@ -403,6 +452,8 @@ const flush = (connection: Connection): void => {
     due &&
     send(connection, {
       type: 'presence-update',
+      ...(sendLookupOnly ? { lookupOnly: lookupOnly.value } : {}),
+      ...(sendCaptureLobby ? { captureLobby: captureLobby.value } : {}),
       ...(sendViewport ? { viewport: viewport.value } : {}),
       ...(sendDraft ? { draft: draft.value } : {}),
       ...(sendQuickClaims ? { quickClaims: quickClaims.value } : {}),
@@ -411,6 +462,8 @@ const flush = (connection: Connection): void => {
   ) {
     const { sent } = connection
     if (sendTeam) sent.team = team.value
+    if (sendLookupOnly) sent.lookupOnly = lookupOnly.value
+    if (sendCaptureLobby) sent.captureLobby = captureLobby.value
     if (sendViewport) {
       sent.viewport = viewport.value
       sent.viewportAt = at
@@ -942,6 +995,42 @@ export const setPresenceTeam = (team: TerritoryTeam | null): void => {
   scheduleAll()
 }
 
+/** When this tab last asked Wplace for the team, so a failed lookup waits before the next. */
+let teamTriedAt = Number.NEGATIVE_INFINITY
+
+/** Read this painter's team from Wplace, until it is known. */
+export const refreshEventTeam = async (): Promise<TerritoryTeam | null> => {
+  if (eventTeam() === null) teamTriedAt = localClock()
+  return readEventTeam()
+}
+
+/** Keep event servers told this painter's team, reading it until it is known. */
+const syncTeam = (): void => {
+  setPresenceTeam(eventTeam())
+  if (eventTeam() !== null || accountIdentity() === null) return
+  if (localClock() - teamTriedAt < TEAM_RETRY_MS) return
+  if (!captureViews().some((view) => isEventServer(view.server.info))) return
+  void refreshEventTeam()
+    .then(setPresenceTeam)
+    .catch(() => undefined)
+}
+
+/**
+ * Keep event servers told this painter's team while a feature that needs it runs: Other painters
+ * shows it on each painter, and the capture lobby lists its team's lobbies. Returns how to stop.
+ */
+export const followEventTeam = (): Stop => {
+  syncTeam()
+  const stopPresence = onPresenceChange(syncTeam)
+  // The account can load after the last presence change; the team is read once it has, whether
+  // or not anything else changes.
+  const timer = setInterval(syncTeam, TEAM_RETRY_MS)
+  return () => {
+    stopPresence()
+    clearInterval(timer)
+  }
+}
+
 /** Publish this tab's viewport. */
 export const setPresenceViewport = (viewport: PresenceRect | null): void => {
   if (sameRect(viewport, local.viewport)) return
@@ -980,10 +1069,13 @@ export const installPresence = (): void => {
   installed = true
   // The view merges claims too, so every claim change is a presence change.
   onClaimsChange(changed)
-  onStateChange(() => {
+  const follow = (): void => {
     reconcile()
     scheduleAll()
-  })
+  }
+  onStateChange(follow)
+  // The last presence feature switched off closes every socket; the first one on opens them.
+  onFeatureChange(follow)
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onVisibility)
     // A tab that installs while hidden gets no visibility event; read the state now so a hidden

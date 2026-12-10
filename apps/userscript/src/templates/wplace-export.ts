@@ -125,7 +125,10 @@ export const templateAsWplace = async (
   const dataUrl = await blobAsDataUrl(png)
   const block = await caelestisBlock(template, authoring)
   if (!isCurrentTemplate(template) || movingId() === template.id) return null
-  const record = { ...wplaceFile(template, dataUrl, appearanceOf(template).opacity), ...block }
+  const record = {
+    ...wplaceFile(template, dataUrl, appearanceOf(template).templateMarker.opacity),
+    ...block,
+  }
   return new Blob([`${JSON.stringify(record, null, 2)}\n`], { type: 'application/json' })
 }
 

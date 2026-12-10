@@ -4,6 +4,7 @@
   import Button from '../foundations/Button.svelte'
   import Icon from '../foundations/Icon.svelte'
   import MenuStyles from '../foundations/MenuStyles.svelte'
+  import { anchorPopover } from '../foundations/popover.js'
   import { commitOnEnter } from './commit-on-enter.js'
   import {
     type Box,
@@ -25,6 +26,8 @@
   import { STUDIO_WINDOWS, type StudioFrame, type StudioLayout, type StudioNode, type StudioRect, type StudioWindowId, type TemplateStudioIntent, type TemplateStudioModel } from './model.js'
   import ImagePicker from './ImagePicker.svelte'
   import PanelContents from './PanelContents.svelte'
+  import { PREVIEW_OPACITY } from './preview.js'
+  import RangeField from './RangeField.svelte'
   import StudioStyles from './StudioStyles.svelte'
   import StudioWindow from './StudioWindow.svelte'
 
@@ -186,11 +189,30 @@
   let barHeight = $state(0)
 
   /* The bar's popups, and crop mode's keys: Enter applies the crop, Escape discards it. */
-  let popup = $state<'panels' | 'image' | null>(null)
-  const togglePopup = (which: 'panels' | 'image'): void => { popup = popup === which ? null : which }
-  const pickImage = (intent: TemplateStudioIntent): void => {
+  type Popup = 'panels' | 'image' | 'opacity'
+  let popup = $state<Popup | null>(null)
+  const togglePopup = (which: Popup): void => { popup = popup === which ? null : which }
+  /** Close the open popup. Focus inside it goes back to its button, not to the page. */
+  const closePopup = (): void => {
+    const open = root?.querySelector<HTMLElement>('.bar-popup')
+    if (open?.matches(':focus-within') === true) open.parentElement?.querySelector('button')?.focus()
     popup = null
+  }
+  const pickImage = (intent: TemplateStudioIntent): void => {
+    closePopup()
     onIntent(intent)
+  }
+  /** Space between a popup and its button. */
+  const POPUP_GAP = 6
+  /**
+   * A bar popup floats in the top layer, above every window whatever the bar's stacking, under its
+   * button and inside the viewport wherever the bar wraps it to.
+   */
+  const floatUnder = (align: 'start' | 'end') => (node: HTMLElement) => {
+    const trigger = node.parentElement
+    if (trigger === null) return
+    node.showPopover()
+    return anchorPopover(node, { anchor: () => trigger.getBoundingClientRect(), align, gap: POPUP_GAP }).stop
   }
   const inField = (event: Event): boolean =>
     event.composedPath().some((node) => node instanceof HTMLElement && node.matches('input, select, textarea'))
@@ -198,7 +220,7 @@
     if (event.key === 'Escape' && popup !== null) {
       event.preventDefault()
       event.stopImmediatePropagation()
-      popup = null
+      closePopup()
       return
     }
     if (model.cropping === null || (event.key !== 'Escape' && event.key !== 'Enter')) return
@@ -350,7 +372,7 @@
       <div class="popup-anchor">
         <Button label="Replace image" kind="ghost" size="small" popup="dialog" pressed={popup === 'image'} disabled={model.source === null || model.pending} onclick={() => togglePopup('image')} />
         {#if popup === 'image'}
-          <div class="popover caelestis-surface" role="dialog" aria-label="Replace image">
+          <div class="bar-popup popover caelestis-dropdown caelestis-surface" popover="manual" role="dialog" aria-label="Replace image" {@attach floatUnder('start')}>
             <ImagePicker {model} onIntent={pickImage} />
           </div>
         {/if}
@@ -363,6 +385,25 @@
         disabled={model.source === null || model.pending}
         onclick={() => onIntent({ type: 'crop-mode', on: model.cropping === null })}
       />
+      <!-- The draft always draws in full pixels; its opacity is the one thing about it to choose. -->
+      <div class="popup-anchor">
+        <Button label="Opacity" title="Opacity" kind="ghost" size="compact" iconOnly popup="dialog" pressed={popup === 'opacity'} disabled={model.source === null} onclick={() => togglePopup('opacity')}>
+          <Icon name="eye" />
+        </Button>
+        {#if popup === 'opacity'}
+          <div class="bar-popup popover caelestis-dropdown caelestis-surface" popover="manual" role="dialog" aria-label="Opacity" {@attach floatUnder('start')}>
+            <RangeField
+              label="Opacity"
+              value={Math.round(model.previewOpacity * 100)}
+              min={PREVIEW_OPACITY.min * 100}
+              max={PREVIEW_OPACITY.max * 100}
+              step={1}
+              unit="%"
+              onChange={(percent) => onIntent({ type: 'preview-opacity', opacity: percent / 100 })}
+            />
+          </div>
+        {/if}
+      </div>
     </div>
     <div class="group">
       <Button label="Undo" title="Undo" kind="ghost" size="compact" iconOnly disabled={model.pending || !model.history.undo} onclick={() => onIntent({ type: 'undo' })}>
@@ -375,7 +416,7 @@
     <div class="windows popup-anchor" hidden={phone}>
       <Button label="Panels" kind="ghost" size="small" popup="menu" pressed={popup === 'panels'} onclick={() => togglePopup('panels')} />
       {#if popup === 'panels'}
-        <div class="menu caelestis-menu" role="menu" aria-label="Panels">
+        <div class="bar-popup menu caelestis-menu caelestis-dropdown" popover="manual" role="menu" aria-label="Panels" {@attach floatUnder('end')}>
           {#each STUDIO_WINDOWS as window (window.id)}
             {@const open = isOpen(layout, window.id)}
             <button
@@ -545,12 +586,8 @@
   .status.failed { color: var(--caelestis-danger); white-space: normal; }
   .group, .tools { display: flex; flex: 0 0 auto; gap: 0.125rem; }
   .bar > :is(.group, .windows, .actions) { padding-inline-start: 0.5rem; border-inline-start: 1px solid var(--caelestis-border); }
-  .popup-anchor { position: relative; }
+  /* The bar's popups are placed by `floatUnder`, in the top layer. */
   .popover {
-    position: absolute;
-    inset-block-start: calc(100% + 6px);
-    inset-inline-start: 0;
-    z-index: 2;
     box-sizing: border-box;
     inline-size: var(--studio-window-width);
     padding: 0.75rem;
@@ -627,8 +664,8 @@
     background: var(--caelestis-surface);
     font-weight: 600;
   }
-  .windows { position: relative; flex: 0 0 auto; }
-  .menu { position: absolute; inset-block-start: calc(100% + 6px); inset-inline-end: 0; z-index: 2; display: flex; flex-direction: column; min-inline-size: 11rem; }
+  .windows { flex: 0 0 auto; }
+  .menu { min-inline-size: 11rem; }
   .menu button { display: flex; align-items: center; gap: 0.4rem; }
   .check { display: inline-grid; inline-size: 1rem; }
   .actions { display: flex; flex: 0 0 auto; gap: 0.25rem; }

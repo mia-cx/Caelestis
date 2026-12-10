@@ -93,6 +93,7 @@ export interface TreeRowOptions {
   readonly progress?: TemplateProgress | undefined
   readonly progressReader?: (() => TemplateProgress) | undefined
   readonly colourProgress?: (() => readonly TemplateColourProgress[] | undefined) | undefined
+  readonly history?: TreeRowModel['history']
   readonly leadingActions?: readonly RowAction[] | undefined
   readonly container: boolean
   readonly parentKey?: string | null | undefined

@@ -53,11 +53,13 @@ const watchWplaceLayout = (): boolean => {
 
 /**
  * Call `listener` at most once per frame after Wplace adds or removes DOM nodes, or finishes a
- * transition. Our own nodes never count, so positioning them cannot wake this again.
+ * transition. Our own nodes never count, so positioning them cannot wake this again. Returns how to
+ * stop.
  */
-export const onWplaceLayoutChange = (listener: () => void): void => {
+export const onWplaceLayoutChange = (listener: () => void): (() => void) => {
   layoutListeners.add(listener)
   watchWplaceLayout()
+  return () => layoutListeners.delete(listener)
 }
 
 const scanForAnchor = (): Element | null => {
@@ -118,28 +120,4 @@ export const wplaceFreeTop = (
   for (const box of boxes)
     if (box.top < top + RAIL_BUTTON && box.bottom > top) top = box.bottom + gap
   return top
-}
-
-/**
- * The top edge of the highest visible Wplace button under a column, or null when nothing is there.
- *
- * Measured rather than looked up by class because what sits under our rail changes with state:
- * My location and the profile button when idle, the paint drawer's own controls while painting.
- * Anything of ours is skipped so the rail never measures itself.
- */
-export const wplaceButtonBelow = (column: {
-  readonly left: number
-  readonly right: number
-  readonly top: number
-}): number | null => {
-  let nearest: number | null = null
-  for (const button of document.querySelectorAll('button')) {
-    const box = button.getBoundingClientRect()
-    if (box.width === 0 || box.top < column.top) continue
-    if (box.right <= column.left || box.left >= column.right) continue
-    if (nearest !== null && box.top >= nearest) continue
-    if (isCaelestis(button)) continue
-    nearest = box.top
-  }
-  return nearest
 }

@@ -76,17 +76,25 @@ import {
   pixelMask,
 } from './capture-scene.js'
 import { observeWplaceTiming } from './capture-timing.js'
-import { isCaptureModeActive, onClaimEditorChange, startCaptureMode } from './claim-editor.js'
+import {
+  isCaptureModeActive,
+  onClaimEditorChange,
+  startCaptureMode,
+  stopClaimMode,
+} from './claim-editor.js'
 import { log, warn } from './debug.js'
 import { comparisonDraftPixelAt } from './draft-pixels.js'
-import { eventTeam, eventTeamUnjoined, readEventTeam } from './event-team.js'
+import { eventTeamUnjoined } from './event-team.js'
+import type { Stop } from './listeners.js'
 import { getMap, type MapLike, mapCaptureMissed, onMapAttached } from './map-handle.js'
 import { requestMapFrame, viewportCentre } from './map-view.js'
 import {
   type CaptureView,
   captureViews,
+  followEventTeam,
   localClock,
   onPresenceChange,
+  refreshEventTeam,
   sendCapture,
   sessionDrafts,
   setPresenceTeam,
@@ -136,8 +144,6 @@ const CUE_LEAD_MS = 20
 const CUE_RETIME_MS = 20
 /** The most often a member reports their drafted count; the latest count goes each time. */
 const DRAFTED_REPORT_MS = 1_000
-/** How long a failed team lookup waits before trying again. */
-const TEAM_RETRY_MS = 5_000
 /** How long a failed plan map load waits before trying again. */
 const PLAN_RETRY_MS = 5_000
 /** The share of the view the arena must fill for the card to show. */
@@ -154,6 +160,8 @@ interface Proposal extends PlannedProposal {
 
 let proposals: readonly Proposal[] = []
 let message: string | undefined
+/** Whether the capture lobby card is switched on and started. */
+let running = false
 let element: CaelestisElement<'caelestis-capture-run'> | null = null
 let timer: ReturnType<typeof setInterval> | null = null
 /**
@@ -177,7 +185,6 @@ let armed: Armed | null = null
 let draftedSentAt = Number.NEGATIVE_INFINITY
 /** The place, as server, lobby, session, cut and seat, this tab last said has a Ready button. */
 let readySaid: string | null = null
-let teamTriedAt = Number.NEGATIVE_INFINITY
 let joinedRun: string | null = null
 
 /** An event server's lobbies, with the one this tab's session paints in or watches. */
@@ -308,26 +315,6 @@ const ownSeat = (view: Shown, member: { sessionId: string; left?: true }): boole
 /** Local `localClock()` time of a server time, once this tab's clock is synced. */
 const localTime = (view: Shown, serverTime: number): number | null =>
   view.clockOffset === null ? null : serverTime - view.clockOffset
-
-/**
- * Read this painter's team, until it is known. It decides which run this tab sees; everything
- * about a run itself uses the run's own team.
- */
-const refreshTeam = async (): Promise<TerritoryTeam | null> => {
-  if (eventTeam() === null) teamTriedAt = localClock()
-  return readEventTeam()
-}
-
-/** Keep event servers told this painter's team, reading it until it is known. */
-const syncTeam = (): void => {
-  setPresenceTeam(eventTeam())
-  if (eventTeam() !== null || accountIdentity() === null) return
-  if (localClock() - teamTriedAt < TEAM_RETRY_MS) return
-  if (!captureViews().some((view) => isEventServer(view.server.info))) return
-  void refreshTeam()
-    .then(setPresenceTeam)
-    .catch(() => undefined)
-}
 
 /**
  * Wplace's territory map as a painter last read it, so a leg's pixels the team already holds count
@@ -762,6 +749,7 @@ const proposalsFor = (run: CaptureRun): typeof proposals =>
  * and the shape, and the team's dark shade for everyone else's legs.
  */
 export const captureItems = (): readonly CaptureItem[] => {
+  if (!running) return NO_ITEMS
   const view = active()
   const run = view?.run ?? null
   if (view === null || run === null) return NO_ITEMS
@@ -1572,7 +1560,7 @@ const handleIntent = (intent: CaptureRunIntent): void => {
       break
     case 'open': {
       // The lobby is for this painter's team.
-      void refreshTeam()
+      void refreshEventTeam()
         .then((team) => {
           // The painter chose this server while in no lobby; a change while Wplace answered
           // drops it.
@@ -2021,6 +2009,8 @@ const removeElement = (): void => {
  * never depend on where they look.
  */
 const render = (): void => {
+  // An answer that lands after the card was switched off has nothing to show.
+  if (!running) return
   if (!territoryEventLive(Date.now())) {
     // The event is over: nothing plans, waits for a slot or watches an anchor any more.
     stopPlanning()
@@ -2043,12 +2033,16 @@ const render = (): void => {
   else removeElement()
 }
 
-/** Install once, after presence. */
-export const installCaptureRuns = (): void => {
-  observeWplaceTiming()
+/**
+ * Show the card and run the lobby this tab is in, after presence. Returns how to stop: the tab
+ * leaves its lobbies, and the card, its timers and its map drawing go.
+ */
+export const startCaptureRuns = (): Stop => {
+  running = true
+  const stopTiming = observeWplaceTiming()
   let lastRun: string | null = null
-  onPresenceChange(() => {
-    syncTeam()
+  const stopTeam = followEventTeam()
+  const stopPresence = onPresenceChange(() => {
     const view = active()
     const run = view?.run ?? null
     // A started run re-syncs the clock once more, just before the countdown matters.
@@ -2063,17 +2057,39 @@ export const installCaptureRuns = (): void => {
     watchAnchor(view, run, view === null ? -1 : memberIndex(view))
     render()
   })
-  onStateChange(render)
-  onClaimEditorChange(syncDrawing)
-  // The account can load after the last presence change; the team is read once it has, whether
-  // or not anything else changes.
-  setInterval(syncTeam, TEAM_RETRY_MS)
+  const stopState = onStateChange(render)
+  const stopEditor = onClaimEditorChange(syncDrawing)
   // A style swap attaches the same map again; follow each map once.
   let followed: MapLike | null = null
-  onMapAttached((map) => {
+  const stopMaps = onMapAttached((map) => {
     if (map === followed) return
     followed?.off('moveend', render)
     map.on('moveend', render)
     followed = map
   })
+  render()
+  return () => {
+    running = false
+    stopTiming()
+    stopTeam()
+    stopPresence()
+    stopState()
+    stopEditor()
+    stopMaps()
+    followed?.off('moveend', render)
+    // Only the wall editor is the lobby's to close; another capture, such as a tree import's, stays.
+    if (drawing) stopClaimMode()
+    drawing = false
+    for (const view of eventViews())
+      if (view.run !== null) sendCapture(view.server, { type: 'capture-leave' })
+    // As when the event ends: nothing plans, waits for a slot or watches an anchor.
+    stopPlanning()
+    disarmLeft(true)
+    watchAnchor(null, null, -1)
+    useLobbyServer(null)
+    removeElement()
+    if (timer !== null) clearInterval(timer)
+    timer = null
+    requestMapFrame()
+  }
 }

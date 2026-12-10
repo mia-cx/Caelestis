@@ -58,7 +58,8 @@ const currentWplaceTheme = (): string => {
   return resolved
 }
 
-const isWplaceDarkTheme = (): boolean => currentWplaceTheme() === DARK_THEME
+/** Whether Wplace shows its dark theme. */
+export const isWplaceDarkTheme = (): boolean => currentWplaceTheme() === DARK_THEME
 
 const nextTheme = (): string => (isWplaceDarkTheme() ? rememberedLight : DARK_THEME)
 

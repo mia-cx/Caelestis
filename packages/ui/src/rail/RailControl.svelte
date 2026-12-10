@@ -3,13 +3,24 @@
   import Icon from '../foundations/Icon.svelte'
   import type { RailControlModel } from './model.js'
 
-  let { model }: { model: RailControlModel } = $props()
+  let { model, plain = false, caption = '' }: {
+    model: RailControlModel
+    /**
+     * The page draws the button on the host, as one of its own: this one draws only its icon and
+     * badge, and the focus ring the host can't show.
+     */
+    plain?: boolean
+    /** A name shown beside its icon, as on a menu's full-width buttons; empty for none. */
+    caption?: string
+  } = $props()
 </script>
 
 <button
   type="button"
-  class="caelestis-bevel"
-  class:pressed={model.pressed}
+  class:caelestis-bevel={!plain}
+  class:plain
+  class:captioned={caption !== ''}
+  class:pressed={model.pressed && !plain}
   class:danger={model.danger}
   title={model.title ?? model.label}
   aria-label={model.label}
@@ -21,6 +32,7 @@
   aria-disabled={model.disabled}
 >
   {#if model.icon === 'logo'}<Logo />{:else}<Icon name={model.icon} size="1.25rem" />{/if}
+  {#if caption !== ''}<span aria-hidden="true">{caption}</span>{/if}
   {#if model.badge !== undefined && model.badge > 0}
     <span class="badge" aria-label={`${model.badge} new alarms`}>{model.badge}</span>
   {/if}
@@ -46,6 +58,7 @@
     touch-action: manipulation;
     user-select: none;
   }
+  button.captioned { display: flex; justify-content: center; align-items: center; gap: 0.5rem; font: inherit; white-space: nowrap; }
   button.pressed { --button-base-colour: var(--caelestis-primary); color: var(--caelestis-primary-content); }
   button.danger { color: var(--caelestis-danger); }
   button[aria-disabled='true'] { cursor: not-allowed; opacity: 0.5; }
@@ -78,8 +91,18 @@
     border-color: var(--caelestis-pixel-ink);
     border-radius: 0;
   }
+  /* Plain: the host is the button, so this one fills it and takes its colour, and Wplace's cursors
+     when it has its own. A focused shadow button doesn't make its host match :focus-visible, so
+     the ring is drawn here, past the host's border, in its outline colour, or primary as Wplace's
+     pixel buttons draw it. */
+  :host button.plain { inline-size: 100%; block-size: 100%; border: 0; border-radius: inherit; background: none; color: inherit; box-shadow: none; transition: none; cursor: var(--cursor-pointer, pointer); }
+  :host button.plain[aria-disabled='true'] { cursor: var(--cursor-not-allowed, not-allowed); }
+  :host button.plain:active { translate: none; }
+  :host button.plain:focus-visible { outline: 2px solid; outline-color: inherit; outline-offset: calc(2px + var(--caelestis-border-width)); }
+  :host([data-caelestis-style='pixel']) button.plain:focus-visible { outline-color: var(--caelestis-primary); }
+  :host button.plain .badge { border-color: var(--caelestis-surface); }
   @media (forced-colors: active) {
-    :host([data-caelestis-style='pixel']) button { border: 2px solid ButtonText; }
+    :host([data-caelestis-style='pixel']) button:not(.plain) { border: 2px solid ButtonText; }
     /* As specific as the pixel pressed rule above, so the system colours win over its bevel. */
     :host([data-caelestis-style='pixel']) button.pressed[aria-pressed='true']:not([aria-disabled='true']) { background: Highlight; color: HighlightText; }
   }

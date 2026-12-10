@@ -42,7 +42,7 @@ import {
 import type { MarkerBatch } from './marker-batching.js'
 import { visibleListPoints, visibleSourceRect } from './marker-density.js'
 import { budgetMarkers, markerStyles } from './marker-frame.js'
-import { MarkerRenderer, type MarkerStyle } from './marker-renderer.js'
+import { type MarkerDrawStyle, MarkerRenderer } from './marker-renderer.js'
 import { minifyTapCap } from './minify-quality.js'
 import { RenderScene, type SceneTemplate } from './render-scene.js'
 import { writeQuad } from './renderer-core.js'
@@ -256,7 +256,7 @@ interface MarkerLayer {
   readonly batch: ArtboardMarkerBatch
   readonly tile: object
   readonly marks: MarkList
-  readonly style: MarkerStyle
+  readonly style: MarkerDrawStyle
   readonly fade: number
 }
 
@@ -697,6 +697,7 @@ class ArtboardRenderer {
       generation: this.renderGeneration,
       peekOpacity: peek.opacity,
       minifyTapCap: tapCap,
+      artPixel: viewport.frameWidth / this.geometry.width,
     }
     const outlineResult = this.outline.render(templates, ids, this.geometry, viewport, {
       ...frame,

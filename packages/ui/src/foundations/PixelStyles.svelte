@@ -11,7 +11,10 @@
 <ThemeDefaults />
 
 <style>
-  :global(:host *) { box-sizing: border-box; }
+  /* No scroll area hands a gesture on to the page. Chromium latches a gesture to the scroller that
+     takes it, so a flick up at the top of a list would otherwise send the flick back down to the
+     unscrollable page, and the list wouldn't move. */
+  :global(:host *) { box-sizing: border-box; overscroll-behavior: contain; }
 
   /* Notched frame: a 2px ink border drawn as four edge gradients, corners left open. */
   :global(:host([data-caelestis-style='pixel']) :is(.caelestis-surface, .caelestis-panel-surface, .caelestis-menu)),

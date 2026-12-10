@@ -12,6 +12,9 @@ export * from './drawn-wall.js'
 export * from './guards.js'
 export { isSha256Hex, SHA256_HEX_PATTERN, sha256Hex } from './hash.js'
 export * from './history-retention.js'
+export * from './layout.js'
+export * from './layout-document.js'
+export * from './layout-library.js'
 export * from './live.js'
 export * from './live-paint.js'
 export * from './manifest.js'
@@ -41,6 +44,7 @@ export {
 export * from './presence.js'
 export * from './presence-events.js'
 export * from './progress.js'
+export * from './progress-history/index.js'
 export {
   OPAQUE_ALPHA_THRESHOLD,
   type QuantiseReport,

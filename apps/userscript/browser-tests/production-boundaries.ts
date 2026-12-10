@@ -1,6 +1,7 @@
 import { encodeIndexedPng } from '@caelestis/shared'
 import './open-menu.js'
 import './overlay-menu.js'
+import './rail-scroll.js'
 import { clearDraftPixels, draftPixels, registerDraftCanvas } from '../src/draft-pixels.js'
 import { install } from '../src/page-taps.js'
 import {
@@ -19,6 +20,7 @@ import { installWplaceFont } from '../src/wplace-font.js'
 import { runMarkerPatchingContracts } from './marker-patching.js'
 import { runPanelSurfaceContracts } from './panel-surfaces.js'
 import { runSparseOutlineContracts } from './sparse-outlines.js'
+import { runTemplatePassContracts } from './template-pass.js'
 
 const tile = { x: 3, y: 4 }
 const TILE_SIZE = 1_000
@@ -147,6 +149,7 @@ export const runProductionBrowserBoundaries = async () => {
   if (mismatchWorkerMemoryBytes() !== 0)
     throw new Error('forgetInWorker retained browser test pixels')
   runSparseOutlineContracts()
+  runTemplatePassContracts()
   runMarkerPatchingContracts()
 
   // Font override contract against Wplace's own font rules as shipped (copied verbatim from

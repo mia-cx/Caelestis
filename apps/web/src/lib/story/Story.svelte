@@ -14,6 +14,8 @@
     colourShown,
     drawCellMarkers,
     drawCells,
+    markerSpan,
+    spriteRevision,
     unpaintedShare,
   } from '../demo/render.js'
   import { Life } from './life.js'
@@ -611,8 +613,8 @@
       const view = { cs, ox, oy, width: stage.width, height: stage.height }
       if ('nebulae' in plan) {
         if (plan.nebulae) life.sky.drawNebulae(sky, view, region)
-        // Cells just outside the region spill into it: stamps past their cell, and crosshairs.
-        const spill = 3 + (look.markerSize / 2 + look.markerThickness) / cs
+        // Cells just outside the region spill into it: stamps past their cell, and markers.
+        const spill = 3 + markerSpan(look.mismatchMarker, cs) / cs
         const left = (region.x - ox) / cs - spill
         const top = (region.y - oy) / cs - spill
         const right = (region.x + region.width - ox) / cs + spill
@@ -620,7 +622,7 @@
         drawCells(sky, { ...stars, cells: life.sky.within(left, top, right, bottom) })
         return
       }
-      sky.globalAlpha = look.opacity
+      sky.globalAlpha = look.templateMarker.opacity
       life.sky.drawFar(sky, view, region, plan.far)
       sky.globalAlpha = 1
       drawCellMarkers(sky, { ...stars, cells: life.damagedStars() })
@@ -666,6 +668,7 @@
         stars.dark,
         life.version,
         JSON.stringify(stars.appearance),
+        spriteRevision(),
         'nebulae' in plan ? plan.nebulae : plan.far.key,
       ].join('|')
       const last = skyCache

@@ -19,7 +19,7 @@ import { socialMetadata } from '../lib/server/social'
 import { HOME_HEADING } from '../lib/server-info'
 import { load } from '../routes/+layout.server'
 import HomePage from '../routes/+page.svelte'
-import { GET as proxy } from '../routes/api/[...path]/+server'
+import { POST as postProxy, GET as proxy } from '../routes/api/[...path]/+server'
 import ArtworkPage from '../routes/artwork/[id]/+page.svelte'
 import { GET as imageGet, HEAD as imageHead } from '../routes/social/template/[id].gif/+server'
 import { GET as legacyPageGet, HEAD as legacyPageHead } from '../routes/template/[id]/+server'
@@ -305,6 +305,31 @@ describe('server-side read boundaries', () => {
     expect(response.headers.get('content-encoding')).toBeNull()
     expect(response.headers.get('content-length')).toBeNull()
     expect(response.headers.get('etag')).toBe('"version"')
+  })
+
+  it('proxy posts only the scope progress read, with its body', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const request = new Request(input, init)
+      expect(request.url).toBe('https://backend.test/v1/telemetry/progress')
+      expect(request.headers.get('content-type')).toBe('application/json')
+      expect(request.headers.get('authorization')).toBe(`Bearer ${adminToken}`)
+      expect(await request.json()).toEqual({ from: 0, to: 1, templates: [] })
+      return Response.json({ archive: [], observed: [], fullArchive: [] })
+    })
+    const post = (path: string) =>
+      postProxy(
+        Object.assign(
+          requestEvent(`https://frontend.test/api/${path}`, fetcher, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ from: 0, to: 1, templates: [] }),
+          }),
+          { params: { path }, route: { id: '/api/[...path]' as const } },
+        ),
+      )
+    expect((await post('v1/telemetry/progress')).status).toBe(200)
+    expect((await post('v1/admin/tokens')).status).toBe(405)
+    expect(fetcher).toHaveBeenCalledOnce()
   })
 
   it('SSR keeps a useful manifest when optional telemetry fails and marks recovery', async () => {

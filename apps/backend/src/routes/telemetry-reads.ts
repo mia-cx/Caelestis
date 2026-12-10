@@ -1,9 +1,12 @@
 import {
+  isRecord,
   isUuidV7,
   type ProgressWindow,
   parseProgressWindow,
   parseTileKey,
   parseWholeNumber,
+  type ScopeHistoryRequest,
+  type ScopeTemplate,
   type Seconds,
   type ServerInfo,
   seconds,
@@ -30,7 +33,9 @@ import {
   readStatus,
   readTileHistory,
 } from '../telemetry/queries.js'
+import { readVisibleScopeHistory } from '../telemetry/scope-history.js'
 import { TILE_HISTORY_RESOLUTIONS } from '../telemetry/tiles/ladder.js'
+import { jsonObject, wholeNumber } from './params.js'
 
 export interface TelemetryRouteOptions {
   readonly currentSeason: number
@@ -118,6 +123,47 @@ const parseRange = (
   if (from === null || to === null) return null
   if (to <= from || to > MAX_EPOCH_SECONDS) return null
   return { fromSeconds: seconds(from), toSeconds: seconds(to) }
+}
+
+const SCOPE_ERROR = `Send from and to as Unix seconds with from < to, and 1..${MAX_IDS_PER_READ} distinct templates, each an id with an optional progressWindow.`
+
+/** A `POST /telemetry/progress` body, or null when any part is invalid. */
+const parseScopeHistoryRequest = (
+  body: Partial<Record<string, unknown>>,
+): ScopeHistoryRequest | null => {
+  const { from, to, templates } = body
+  if (
+    typeof from !== 'number' ||
+    typeof to !== 'number' ||
+    wholeNumber(from) === null ||
+    wholeNumber(to) === null ||
+    to <= from ||
+    to > MAX_EPOCH_SECONDS ||
+    !Array.isArray(templates) ||
+    templates.length === 0 ||
+    templates.length > MAX_IDS_PER_READ
+  )
+    return null
+  const parsed: ScopeTemplate[] = []
+  const ids = new Set<string>()
+  for (const entry of templates) {
+    if (
+      !isRecord(entry) ||
+      typeof entry.id !== 'string' ||
+      !isUuidV7(entry.id) ||
+      ids.has(entry.id)
+    )
+      return null
+    ids.add(entry.id)
+    if (entry.progressWindow === undefined) {
+      parsed.push({ id: entry.id })
+      continue
+    }
+    const progressWindow = parseProgressWindow(entry.progressWindow)
+    if (progressWindow === null) return null
+    parsed.push({ id: entry.id, progressWindow })
+  }
+  return { from, to, templates: parsed }
 }
 
 const optionalWholeNumber = (value: string | undefined): number | undefined | null =>
@@ -245,6 +291,18 @@ export const createTelemetryReadRoutes = (
           'cache-control': 'private, max-age=300',
           vary: 'Authorization',
         }),
+    )
+  })
+
+  routes.post('/progress', read, async (c) => {
+    const body = await jsonObject(c)
+    const scope = body === null ? null : parseScopeHistoryRequest(body)
+    if (scope === null) return c.json({ error: SCOPE_ERROR }, 400)
+    return runBackendHttp(
+      c,
+      runtime,
+      readVisibleScopeHistory(scope, includeUnpublished(c)),
+      (response) => c.json(response),
     )
   })
 

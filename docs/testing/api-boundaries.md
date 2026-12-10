@@ -16,7 +16,7 @@ contracts remain responsible for their own persistence and network guarantees.
 | Backend trust boundary | `apps/backend/tests/api-boundary.test.ts`, existing HTTP/work/SQLite contracts, and separate runtime/D1 contracts |
 | Archive client → backend | `apps/backend/tests/archive.test.ts` drives every archive route through the real client; `tests/worker/archive.test.ts` and `tests/integration/archive.test.ts` repeat the round trip on Cloudflare, PostgreSQL, and S3 |
 
-The backend matrix checks authentication on all 20 protected read shapes at root and `/v1`.
+The backend matrix checks authentication on all 23 protected read shapes at root and `/v1`, including the scope progress read, which posts its template list.
 It checks all 34 administrative method/path combinations against anonymous, read, and report callers,
 and all six reporting mutations against anonymous and read callers. These are permission contracts;
 they do not claim successful decoding or mutation coverage for those operations.

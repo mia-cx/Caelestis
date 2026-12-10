@@ -56,6 +56,13 @@ export interface TileMeasurement {
   readonly blank: number
 }
 
+/** A measurement of one canvas image on one tile against one artwork version. */
+export interface VersionTileMeasurement extends TileMeasurement {
+  readonly versionId: string
+  readonly tileX: number
+  readonly tileY: number
+}
+
 export interface MeasuredTileFrame {
   readonly tileX: number
   readonly tileY: number
@@ -63,6 +70,26 @@ export interface MeasuredTileFrame {
   readonly hash: string
   readonly correct: number | null
   readonly wrong: number | null
+}
+
+/** One artwork version's saved frames to replay over `[from, to)` at `resolution`. */
+export interface TemplateProgressQuery {
+  readonly versionId: string
+  readonly from: Seconds
+  readonly to: Seconds
+  readonly resolution: number
+  /** Excludes observations outside the artwork's active lifetime. */
+  readonly lifetime?: { readonly fromSeconds: Seconds; readonly toSeconds: Seconds } | undefined
+  /** Also read the latest frame per tile as of this time: where the replay starts. */
+  readonly initialAt?: Seconds | undefined
+  /** No starting frame is older than this. */
+  readonly notBefore?: Seconds | undefined
+}
+
+/** A `TemplateProgressQuery`'s winning frames, and its starting frames when it asked for them. */
+export interface TemplateProgressFrames {
+  readonly frames: readonly MeasuredTileFrame[]
+  readonly initial: readonly MeasuredTileFrame[]
 }
 
 export interface TemplateTileStatusChange {
@@ -173,21 +200,13 @@ export interface TileStore {
   /** Earliest native observation bucket across this version's tiles and all retained tiers. */
   readFirstTemplateObservation(versionId: string): Promise<Seconds | null>
 
-  /** Read winning frames, optionally excluding observations outside the artwork's active lifetime. */
-  readTemplateProgressFrames(
-    versionId: string,
-    from: Seconds,
-    to: Seconds,
-    resolution: number,
-    lifetime?: { readonly fromSeconds: Seconds; readonly toSeconds: Seconds },
-  ): Promise<readonly MeasuredTileFrame[]>
-
-  /** Latest retained canvas frame per tile as of this time, with cached counts for this artwork. */
-  readTemplateProgressAt(
-    versionId: string,
-    at: Seconds,
-    notBefore?: Seconds,
-  ): Promise<readonly MeasuredTileFrame[]>
+  /**
+   * Each query's winning frames, and the latest retained frame per tile as of its `initialAt`, with
+   * cached counts for its artwork. Every query shares one database round trip.
+   */
+  readTemplateProgress(
+    queries: readonly TemplateProgressQuery[],
+  ): Promise<readonly TemplateProgressFrames[]>
 
   /** Insert missing measurements, preserving existing counts and all live/placement records. */
   writeTileMeasurements(
@@ -195,4 +214,7 @@ export interface TileStore {
     tile: TileCoord,
     measurements: readonly TileMeasurement[],
   ): Promise<void>
+
+  /** `writeTileMeasurements` across versions and tiles, in one database round trip. */
+  writeVersionTileMeasurements(rows: readonly VersionTileMeasurement[]): Promise<void>
 }

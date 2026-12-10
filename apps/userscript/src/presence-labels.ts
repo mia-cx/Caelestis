@@ -17,6 +17,7 @@ import {
   type ScreenProjection,
   type TileFrame,
 } from './coordinates.js'
+import { listenerScope, type Stop } from './listeners.js'
 import { presenceCss } from './presence-colour.js'
 import {
   displayedRect,
@@ -82,7 +83,7 @@ interface TagNode {
 let host: HTMLElement | null = null
 const nodes = new Map<SceneItemId, TagNode>()
 let pointer: { x: number; y: number } | null = null
-let pointerWatched = false
+let unwatchPointer: Stop | null = null
 const MAX_MEASURED_LABELS = 128
 const widths = new Map<string, number>()
 
@@ -118,9 +119,11 @@ const overMap = (target: EventTarget | null): boolean =>
   (target.matches(MAP_CANVAS) || target.closest(`#${CLAIM_OVERLAY_ID}`) !== null)
 
 const watchPointer = (window: Window): void => {
-  if (pointerWatched) return
-  pointerWatched = true
-  window.addEventListener(
+  if (unwatchPointer !== null) return
+  const page = listenerScope(window)
+  const doc = listenerScope(window.document)
+  const clearWidths = (): void => widths.clear()
+  page.addEventListener(
     'pointermove',
     (event) => {
       pointer = overMap(event.target) ? { x: event.clientX, y: event.clientY } : null
@@ -130,11 +133,24 @@ const watchPointer = (window: Window): void => {
   const clear = (): void => {
     pointer = null
   }
-  window.addEventListener('pointerleave', clear, { capture: true, passive: true })
-  window.addEventListener('blur', clear)
-  window.document.addEventListener('pointercancel', clear, { capture: true, passive: true })
-  window.addEventListener('resize', () => widths.clear())
-  window.document.fonts?.addEventListener('loadingdone', () => widths.clear())
+  page.addEventListener('pointerleave', clear, { capture: true, passive: true })
+  page.addEventListener('blur', clear)
+  doc.addEventListener('pointercancel', clear, { capture: true, passive: true })
+  page.addEventListener('resize', clearWidths)
+  window.document.fonts?.addEventListener('loadingdone', clearWidths)
+  unwatchPointer = () => {
+    page.stop()
+    doc.stop()
+    window.document.fonts?.removeEventListener('loadingdone', clearWidths)
+    pointer = null
+  }
+}
+
+/** Take every tag off the page and stop following the pointer, until the next render. */
+export const stopPresenceLabels = (): void => {
+  removeAll()
+  unwatchPointer?.()
+  unwatchPointer = null
 }
 
 const ensureHost = (document: Document): HTMLElement => {

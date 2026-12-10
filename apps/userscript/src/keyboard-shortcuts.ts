@@ -11,21 +11,21 @@ import { activeAllianceEditorStage } from './alliance-editor-dom.js'
 import { type ActiveAllianceSurface, activeAllianceSurface } from './alliance-surface.js'
 import { isClaimModeActive } from './claim-editor.js'
 import { openClaimTool } from './claims.js'
+import { featureOn } from './feature-switches.js'
+import type { FeatureId } from './features.js'
 import { requestMapFrame } from './map-view.js'
 import { setOverlayPeekActive } from './overlay-peek.js'
 import { cycleFocusedColour, navigateFocusedSelectedColour } from './palette-navigation.js'
 import { getState, onlySelectedColourFor, setOnlySelectedColourFor, setState } from './settings.js'
 import { activeShortcutBindings, shortcutFor } from './shortcuts.js'
 import { isForwardedEvent, simulatedInputAllowed } from './simulated-input.js'
+import { type Appearance, withSetting, withTemplateOpacity } from './templates/appearance.js'
 import { ownsGroup } from './templates/catalog.js'
 import { isMoving } from './templates/move.js'
 import { focusedTemplate } from './templates/nearest.js'
-import {
-  setAppearance,
-  setLocalVisible,
-  toggleAppearanceBoolean,
-} from './templates/template-edits.js'
-import { patchSurfaceAppearance, toggleSurfaceAppearance } from './ui/appearance.js'
+import { setLocalVisible, updateAppearance } from './templates/template-edits.js'
+import { toggleSurfaceAppearance, updateSurfaceAppearance } from './ui/appearance.js'
+import { isEditingLayout } from './ui/layout.js'
 import { refreshOverlayMenu, toggleOverlayMenu } from './ui/overlay-menu.js'
 import { togglePanel } from './ui/panel.js'
 import { toggleShortcutHelp } from './ui/shortcut-help.js'
@@ -56,7 +56,7 @@ const toggleMarkerKind = (
 ): void => {
   const focused = focusedTemplate()
   if (focused !== null && ownsGroup(focused, 'markers')) {
-    void toggleAppearanceBoolean(focused.id, property)
+    void updateAppearance(focused.id, (current) => ({ ...current, [property]: !current[property] }))
     // Its menu may be open on the switch this moved, and it does not rebuild on a redraw.
     refreshOverlayMenu()
     return
@@ -64,17 +64,21 @@ const toggleMarkerKind = (
   toggleSurfaceAppearance(allianceSurface ?? WORLD_TEMPLATE_SURFACE, property)
 }
 
+/** The contrast outline is the template marker's own. */
+const toggleOutline = (current: Appearance): Appearance =>
+  withSetting(current, 'template.outline', !current.templateMarker.outline)
+
 const toggleRings = (allianceSurface: AllianceSurface | null): void => {
   const focused = focusedTemplate()
   if (focused !== null && ownsGroup(focused, 'pixels')) {
-    void toggleAppearanceBoolean(focused.id, 'contrastOutline').then((changed) => {
+    void updateAppearance(focused.id, toggleOutline).then((changed) => {
       if (!changed) return
       refreshOverlayMenu()
       if (allianceSurface === null) requestMapFrame()
     })
     return
   }
-  toggleSurfaceAppearance(allianceSurface ?? WORLD_TEMPLATE_SURFACE, 'contrastOutline')
+  updateSurfaceAppearance(allianceSurface ?? WORLD_TEMPLATE_SURFACE, toggleOutline)
   if (allianceSurface === null) requestMapFrame()
 }
 
@@ -92,6 +96,8 @@ interface ShortcutHandler {
    * rather than falling through to the world.
    */
   readonly withoutSurface?: true
+  /** The feature the action belongs to. Switched off, the key is Wplace's again. */
+  readonly feature?: FeatureId
 }
 
 /**
@@ -124,10 +130,12 @@ export const installKeyboardShortcuts = (
     if (opacity === undefined) return false
     const focused = focusedTemplate()
     if (focused !== null && ownsGroup(focused, 'pixels')) {
-      void setAppearance(focused.id, { opacity })
+      void updateAppearance(focused.id, (current) => withTemplateOpacity(current, opacity))
       return true
     }
-    patchSurfaceAppearance(allianceSurface ?? WORLD_TEMPLATE_SURFACE, { opacity })
+    updateSurfaceAppearance(allianceSurface ?? WORLD_TEMPLATE_SURFACE, (current) =>
+      withTemplateOpacity(current, opacity),
+    )
     if (allianceSurface === null) requestMapFrame()
     return true
   }
@@ -178,12 +186,14 @@ export const installKeyboardShortcuts = (
         openClaimTool('rectangle')
         return true
       },
+      feature: 'claims',
     },
     'toggle-presence': {
       run: () => {
         setState({ showPresence: !getState().showPresence })
         return true
       },
+      feature: 'other-painters',
     },
     'toggle-rings': {
       run: ({ allianceSurface }) => {
@@ -197,6 +207,7 @@ export const installKeyboardShortcuts = (
         setOnlySelectedColourFor(surface, !onlySelectedColourFor(surface))
         return true
       },
+      feature: 'selected-colour',
     },
     'toggle-template-menu': {
       run: () => {
@@ -218,12 +229,14 @@ export const installKeyboardShortcuts = (
         toggleMarkerKind('markMismatch', allianceSurface)
         return true
       },
+      feature: 'mismatch-markers',
     },
     'toggle-selected-colour-markers': {
       run: ({ allianceSurface }) => {
         toggleMarkerKind('markSelectedColour', allianceSurface)
         return true
       },
+      feature: 'target-markers',
     },
     'set-opacity-20': { run: setOpacity },
     'set-opacity-40': { run: setOpacity },
@@ -256,7 +269,8 @@ export const installKeyboardShortcuts = (
     // modal cannot swallow shortcuts before they reach the shared key map.
     if (isMoving() && (event.key === 'Escape' || event.key === 'Enter')) return
     // Claim mode is its own keyboard world: tool letters, confirm, cancel, delete all belong to it.
-    if (isClaimModeActive()) return
+    // So is edit layout, where the rest of the page stops responding.
+    if (isClaimModeActive() || isEditingLayout()) return
     const shortcut = shortcutFor(event, platform)
     if (shortcut === null) return
     const alliance = activeAllianceSurface()
@@ -265,6 +279,7 @@ export const installKeyboardShortcuts = (
     // An asset editor intentionally has no resolved surface while Wplace's draft metadata is
     // pending or invalid.
     const handler = handlers[shortcut]
+    if (handler.feature !== undefined && !featureOn(handler.feature)) return
     const acted =
       (!inAllianceEditor || alliance !== null || handler.withoutSurface === true) &&
       handler.run({ shortcut, allianceSurface: alliance?.surface ?? null })

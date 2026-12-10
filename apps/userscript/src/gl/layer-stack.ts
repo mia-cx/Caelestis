@@ -11,9 +11,12 @@ import {
 /** Our MapLibre layers' ids, by role. */
 export const LAYER_IDS = {
   outline: 'caelestis-outline',
+  art: 'caelestis-art',
   overlay: 'caelestis-overlay',
   markers: 'caelestis-markers',
+  tileBorders: 'caelestis-tile-borders',
   presence: 'caelestis-presence',
+  measure: 'caelestis-measure',
 } as const
 
 type Role = keyof typeof LAYER_IDS
@@ -31,23 +34,30 @@ interface Placement {
 /**
  * The declared order, bottom to top:
  *
- *     outline < pixel-art < territory < overlay < Wplace's drafts < markers < presence < crosshair
- *       < pick cell
+ *     outline < pixel-art < art < territory < overlay < Wplace's drafts < markers < tile borders
+ *       < presence < measure < crosshair < pick cell
  *
- * The outline sits under Wplace's art, so painted pixels cover it. The territory event tints the
+ * The outline sits under Wplace's art, so painted pixels cover it. While the art outside templates
+ * is hidden, our art layer stands in for Wplace's right after it, so painted pixels inside templates
+ * still cover the outline and still take the territory tint. The territory event tints the
  * art with each team's colour; templates, markers and other painters' viewports go over that tint,
  * or it hides them. Wplace adds its territory layers whenever the event's map loads, before or after
  * ours, so ours move above them, and one it adds over a draft moves under the draft (`lowerTint`).
  * The overlay sits under a pixel waiting to be placed, which is what makes placing one look like it
- * covers the template; a marker annotates a pixel, so it cannot sit beneath it. Presence stays
- * under Wplace's crosshair. The pick cell clears one cell to a template colour for Wplace's picker
+ * covers the template; a marker annotates a pixel, so it cannot sit beneath it. Tile borders cross
+ * everything on the art, and other painters' shapes cross them. The measure tool's line crosses
+ * all of that, and stays under Wplace's crosshair with presence. The pick cell clears one cell to a template colour for Wplace's picker
  * to read, so it draws last of these.
  */
 const placements = (order: readonly string[]): Record<Role, Placement> => {
   const present = (id: string): string | undefined => (order.includes(id) ? id : undefined)
   const pixelArt = present(PIXEL_ART_LAYER)
+  const pixelArtAt = pixelArt === undefined ? -1 : order.indexOf(pixelArt)
   const crosshair = present(CROSSHAIR_LAYER)
   const crosshairAt = crosshair === undefined ? order.length : order.indexOf(crosshair)
+  const tintOverArt = order.filter(
+    (id, index) => isTerritoryLayer(id) && index > pixelArtAt && index < crosshairAt,
+  )
   // Only drafts under the crosshair can be ordered against; one above it is out of our reach.
   const drafts = order.filter((id, index) => isDraftLayer(id) && index < crosshairAt)
   const markersAt = order.indexOf(LAYER_IDS.markers)
@@ -66,8 +76,17 @@ const placements = (order: readonly string[]): Record<Role, Placement> => {
       before: [PIXEL_ART_LAYER],
       anchor: pixelArt ?? null,
     },
+    art: {
+      after: [LAYER_IDS.outline, PIXEL_ART_LAYER],
+      before: [...tintOverArt, LAYER_IDS.overlay, ...drafts, CROSSHAIR_LAYER],
+      // Straight after Wplace's art, wherever it is: the layer above it, or the top.
+      anchor:
+        pixelArt === undefined
+          ? null
+          : order.slice(pixelArtAt + 1).find((id) => id !== LAYER_IDS.art),
+    },
     overlay: {
-      after: [PIXEL_ART_LAYER, LAYER_IDS.outline, ...tint(overlayAnchor)],
+      after: [PIXEL_ART_LAYER, LAYER_IDS.outline, LAYER_IDS.art, ...tint(overlayAnchor)],
       before: [...drafts, LAYER_IDS.markers, CROSSHAIR_LAYER],
       anchor: overlayAnchor,
     },
@@ -76,8 +95,18 @@ const placements = (order: readonly string[]): Record<Role, Placement> => {
       before: [CROSSHAIR_LAYER],
       anchor: crosshair,
     },
+    tileBorders: {
+      after: [LAYER_IDS.markers, ...drafts, ...tint(crosshair)],
+      before: [LAYER_IDS.presence, CROSSHAIR_LAYER],
+      anchor: present(LAYER_IDS.presence) ?? crosshair ?? null,
+    },
     presence: {
       after: [PIXEL_ART_LAYER, LAYER_IDS.markers, ...tint(crosshair)],
+      before: [LAYER_IDS.measure, CROSSHAIR_LAYER],
+      anchor: present(LAYER_IDS.measure) ?? crosshair ?? null,
+    },
+    measure: {
+      after: [LAYER_IDS.presence, LAYER_IDS.tileBorders, ...tint(crosshair)],
       before: [CROSSHAIR_LAYER],
       anchor: crosshair ?? null,
     },

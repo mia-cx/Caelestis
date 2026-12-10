@@ -25,6 +25,10 @@
       "types": "./dist/appearance/values.d.ts",
       "default": "./dist/appearance/values.js"
     },
+    "./marker-draw": {
+      "types": "./dist/appearance/marker-draw.d.ts",
+      "default": "./dist/appearance/marker-draw.js"
+    },
     "./theme": {
       "types": "./dist/theme.d.ts",
       "default": "./dist/theme.js"
@@ -32,6 +36,10 @@
     "./motion": {
       "types": "./dist/foundations/motion.d.ts",
       "default": "./dist/foundations/motion.js"
+    },
+    "./progress-history": {
+      "types": "./dist/progress/history/index.d.ts",
+      "default": "./dist/progress/history/index.js"
     },
     "./pixel-grid.css": "./dist/pixel-grid.css"
   },
@@ -47,7 +55,9 @@
     "@caelestis/shared": "workspace:*",
     "@iconify-icons/material-symbols": "2.0.12",
     "@iconify-icons/pixelarticons": "2.0.0",
-    "@iconify-icons/simple-icons": "^2.0.12"
+    "@iconify-icons/simple-icons": "^2.0.12",
+    "@internationalized/date": "^3.12.4",
+    "bits-ui": "^2.22.0"
   },
   "peerDependencies": {
     "ditherette": "1.0.3",

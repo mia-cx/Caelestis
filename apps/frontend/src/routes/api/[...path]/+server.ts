@@ -7,10 +7,12 @@ const proxyRead: RequestHandler = async (event) => {
   if (path === undefined || path.length === 0) return new Response(null, { status: 404 })
   const headers = new Headers()
   const upgrade = event.request.headers.get('upgrade')?.toLowerCase() === 'websocket'
+  const posted = event.request.method === 'POST'
   for (const name of [
     'accept',
     'if-none-match',
     'range',
+    ...(posted ? ['content-type'] : []),
     ...(upgrade ? ['upgrade', 'connection'] : []),
   ]) {
     const value = event.request.headers.get(name)
@@ -23,6 +25,7 @@ const proxyRead: RequestHandler = async (event) => {
     const response = await fetchBackend(event, `${path}${event.url.search}`, {
       method: event.request.method,
       headers,
+      ...(posted ? { body: await event.request.arrayBuffer() } : {}),
     })
     if (upgrade) return response
     // The body below is whatever `fetch` handed back, which is already decoded, so the backend's
@@ -43,5 +46,12 @@ const proxyRead: RequestHandler = async (event) => {
   }
 }
 
+/** Reads whose query outgrows a URL, so they post it. Nothing else posts with the deployment's credential. */
+const POSTED_READS = new Set(['telemetry/progress', 'v1/telemetry/progress'])
+
 export const GET = proxyRead
 export const HEAD = proxyRead
+export const POST: RequestHandler = (event) =>
+  POSTED_READS.has(event.params.path ?? '')
+    ? proxyRead(event)
+    : Promise.resolve(new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } }))

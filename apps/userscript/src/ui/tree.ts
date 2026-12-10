@@ -17,6 +17,7 @@ import { getState, setState } from '../settings.js'
 import { localTagCatalog } from '../templates/tags.js'
 import { LOCAL_ROOT_KEY, serverScopeKey } from '../tree-keys.js'
 import { templateDisplayMode } from './display-mode.js'
+import { paceWindow } from './pace-window.js'
 import type {
   SiblingLevel,
   TemplateTreeAdapter,
@@ -214,6 +215,7 @@ export const templateTreeAdapter = (
         descendantAlarmKind: options.descendantAlarmKind,
         ...(options.lifecycle === undefined ? {} : { lifecycle: options.lifecycle }),
         ...rowProgress(options),
+        ...(options.history === undefined ? {} : { history: options.history }),
         ...(navigate === undefined
           ? {}
           : { navigate: actionModel(options.key, 'navigate', navigate) }),
@@ -286,6 +288,7 @@ export const templateTreeAdapter = (
     query,
     sort: getState().sort,
     displayMode: templateDisplayMode(),
+    paceWindow: paceWindow(),
     filters: getState().filters,
     tagOptions: [...tagOptions.values()].sort(
       (a, b) => a.name.localeCompare(b.name) || a.owner.localeCompare(b.owner),

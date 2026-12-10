@@ -5,14 +5,17 @@ import {
   type PainterHistoryResponse,
   type PainterTotal,
 } from '@caelestis/shared'
+import {
+  maxPaceResolution,
+  PACE_WINDOWS,
+  type PainterHistorySource,
+  type TimeWindow,
+} from '@caelestis/ui/progress-history'
 import { untrack } from 'svelte'
 import { getHistory, getPainterHistory, getPainterTotals } from '#lib/api/client.js'
 import { type HeldHistory, refreshHistory } from './history-tail.js'
-import { maxPaceResolution } from './pace-model.js'
 import { MAX_PAINTER_OPTIONS, type PaceSelection } from './pace-selection.svelte.js'
-import { PACE_WINDOWS, type PainterHistorySource } from './progress-pace.js'
 import type { StatsScope } from './stats-scope.svelte.js'
-import type { TimeWindow } from './time-window.svelte.js'
 
 /**
  * Each tick reads only the buckets that can still change. An hourly full read lets the server choose

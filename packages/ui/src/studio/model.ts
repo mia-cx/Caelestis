@@ -170,6 +170,8 @@ export interface TemplateStudioModel {
   readonly pending: boolean
   readonly message?: string
   readonly layout: StudioLayout
+  /** How opaque the draft draws on the map, as a share. It always draws in full pixels. */
+  readonly previewOpacity: number
 }
 
 export type TemplateStudioIntent =
@@ -207,6 +209,7 @@ export type TemplateStudioIntent =
   | { readonly type: 'origin'; readonly x: number; readonly y: number }
   | { readonly type: 'centre' }
   | { readonly type: 'layout'; readonly layout: StudioLayout }
+  | { readonly type: 'preview-opacity'; readonly opacity: number }
   | { readonly type: 'undo' }
   | { readonly type: 'redo' }
   | { readonly type: 'save' }

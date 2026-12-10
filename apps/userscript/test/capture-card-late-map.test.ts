@@ -34,7 +34,7 @@ const loadWithoutMap = async () => {
   const connected = await connectPresence({ capture: 1, scope: 'report', canWrite: true })
   dispose = connected.dispose
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
-  ;(await import('../src/capture-runs.js')).installCaptureRuns()
+  ;(await import('../src/capture-runs.js')).startCaptureRuns()
   connected.socket.receive({ type: 'capture-runs', runs: [] })
   return document.getElementById('caelestis-capture-run')
 }

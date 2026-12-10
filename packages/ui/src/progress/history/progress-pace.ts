@@ -13,7 +13,16 @@ export const PACE_WINDOWS = [
   { key: '30d', seconds: 30 * DAY_SECONDS },
 ] as const
 
-type PaceWindowKey = (typeof PACE_WINDOWS)[number]['key']
+export type PaceWindowKey = (typeof PACE_WINDOWS)[number]['key']
+
+/** The window a progress graph paces over until someone picks another. */
+export const DEFAULT_PACE_WINDOW: PaceWindowKey = '7d'
+
+/** A span of chart time, in seconds. */
+export interface TimeWindow {
+  readonly from: number
+  readonly to: number
+}
 
 /** Retained reported activity for one painter rolling window. */
 export interface PainterHistorySource {
@@ -135,7 +144,7 @@ export const timeTickStep = (span: number, plotWidth: number): number => {
   const minimumStep = span / targetTicks
   const listed = TIME_TICK_STEPS.find((step) => step >= minimumStep)
   if (listed !== undefined) return listed
-  const year = TIME_TICK_STEPS[TIME_TICK_STEPS.length - 1]
+  const year = 365 * DAY_SECONDS
   return Math.ceil(minimumStep / year) * year
 }
 

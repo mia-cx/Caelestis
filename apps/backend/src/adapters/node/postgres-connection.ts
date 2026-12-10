@@ -48,6 +48,34 @@ const integer = (value: string): number => {
 }
 
 const TRANSACTION_ATTEMPTS = 10
+const SERIALIZABLE = 'BEGIN ISOLATION LEVEL SERIALIZABLE'
+/** One consistent view that never fails to serialize, so reads need neither a lane nor retries. */
+const SNAPSHOT = 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'
+/**
+ * Read-only snapshots that may hold a pool client at once. A snapshot holds its client for its
+ * whole transaction, and one cold scope read starts a snapshot per tier, so a few scopes loading
+ * together would otherwise take every client. Of the pool's ten, the owner session holds one and
+ * snapshots at most two, which leaves seven for tile writes and every other query.
+ */
+const SNAPSHOT_SLOTS = 2
+
+/** Run at most `slots` operations at once; the rest wait in call order. */
+const limiter = (slots: number) => {
+  let running = 0
+  const waiting: (() => void)[] = []
+  return async <A>(operation: () => Promise<A>): Promise<A> => {
+    if (running < slots) running++
+    else await new Promise<void>((resolve) => waiting.push(resolve))
+    try {
+      return await operation()
+    } finally {
+      // Hand the slot straight to the next waiter, or give it back.
+      const next = waiting.shift()
+      if (next) next()
+      else running--
+    }
+  }
+}
 /**
  * Every table a tile commit reads or writes. Batches that touch any of them take turns.
  *
@@ -79,6 +107,16 @@ const laneFor = (statements: readonly SqlStatement[]): Lane | undefined =>
   )
     ? 'tileLane'
     : undefined
+const READ = /^\s*(?:select|with)\b/i
+const WRITE = /\b(?:insert|update|delete)\b/i
+/** Every statement only reads. The snapshot transaction is READ ONLY, so a misjudged write fails. */
+const readOnly = (statements: readonly SqlStatement[]): boolean =>
+  statements.every(
+    (statement) =>
+      statement instanceof DriverStatement &&
+      READ.test(statement.query) &&
+      !WRITE.test(statement.query),
+  )
 const RETRY_LOG_LIMIT = 20
 /** Serialization failure and deadlock: the transaction rolled back and can run again. */
 const RETRYABLE_CODES: readonly unknown[] = ['40001', '40P01']
@@ -121,7 +159,8 @@ const SESSION_LOCK = "hashtext('caelestis-runtime-sessions'), hashtext(current_s
  * obtain the session lock exclusively before it serves, which the database only grants once every
  * session of the old process has closed. Losing the owner session ends this process's pool at
  * once, so no query of a former owner can commit after a replacement starts writing. Reads and
- * single statements run concurrently on the pool; transactions take turns, see `transaction`.
+ * single statements run concurrently on the pool, as do batches that only read; transactions that
+ * write take turns, see `inLane`.
  */
 export class PostgresConnection implements TransactionalSqlConnection, StatementDriver<PoolClient> {
   readonly dialect = 'postgres'
@@ -133,6 +172,7 @@ export class PostgresConnection implements TransactionalSqlConnection, Statement
   private lostOwnership: ((error: Error) => void) | undefined
   private readonly fenced = new WeakSet<PoolClient>()
   private readonly lanes = new Map<Lane, SerialQueue>()
+  private readonly snapshots = limiter(SNAPSHOT_SLOTS)
   private retriesLogged = 0
   private closing = false
   private ended: Promise<void> | undefined
@@ -291,7 +331,17 @@ export class PostgresConnection implements TransactionalSqlConnection, Statement
     return new DriverStatement(this, query)
   }
 
+  /**
+   * A batch is one transaction. A batch that only reads runs in a read-only snapshot outside every
+   * lane: it neither conflicts with writers nor waits for them, so a long read, such as a scope's
+   * saved progress, never holds up a tile commit queued behind it. Snapshots wait for one of
+   * `SNAPSHOT_SLOTS` before they take a client, so they never starve the pool.
+   */
   async batch<T>(statements: SqlStatement[]): Promise<SqlResult<T>[]> {
+    if (readOnly(statements))
+      return this.snapshots(() =>
+        this.transactionAs(SNAPSHOT, (connection) => connection.batch<T>(statements)),
+      )
     return this.inLane(laneFor(statements), () =>
       this.retrying(() => this.commitBatch<T>(statements)),
     )
@@ -362,11 +412,18 @@ export class PostgresConnection implements TransactionalSqlConnection, Statement
     )
   }
 
-  private async serializableTransaction<T>(
+  private serializableTransaction<T>(
+    operation: (connection: SqlConnection) => Promise<T>,
+  ): Promise<T> {
+    return this.transactionAs(SERIALIZABLE, operation)
+  }
+
+  private async transactionAs<T>(
+    begin: string,
     operation: (connection: SqlConnection) => Promise<T>,
   ): Promise<T> {
     return this.withClient(async (client) => {
-      await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE')
+      await client.query(begin)
       try {
         const result = await operation({
           dialect: this.dialect,

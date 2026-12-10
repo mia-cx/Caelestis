@@ -6,7 +6,7 @@
    */
   import { formatTime } from '#lib/time-format.js'
   import { DRAG_THRESHOLD_PX, followPointer } from './pointer-drag.js'
-  import { type PaceRatePoint, snapTime } from './progress-pace.js'
+  import { type PaceRatePoint, snapTime } from '@caelestis/ui/progress-history'
   import { type ChartWindow, windowKeyStep } from './time-window.svelte.js'
 
   let {

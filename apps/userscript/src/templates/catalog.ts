@@ -4,7 +4,7 @@ import {
   templateSurfaceKey,
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
-import { notifyListeners } from '../listeners.js'
+import { addListener, notifyListeners, type Stop } from '../listeners.js'
 import { localFolderChainVisible } from '../local-folders.js'
 import { isCurrentServerConnection } from '../server-connections.js'
 import {
@@ -22,7 +22,13 @@ import {
   serverScopeKey,
   serverTemplateTreeKey,
 } from '../tree-keys.js'
-import { type Appearance, type AppearanceGroup, GROUP_FIELDS } from './appearance.js'
+import {
+  APPEARANCE_GROUPS,
+  type Appearance,
+  type AppearanceGroup,
+  GROUP_FIELDS,
+  withTemplateOpacity,
+} from './appearance.js'
 import { validatePlacement } from './placement.js'
 import { nodeChainVisible, serverNodeParents, serverNodesRevision } from './server-nodes.js'
 import { cutPixels, type SparsePixels } from './sparse-pixels.js'
@@ -324,9 +330,7 @@ const displayOrder = (): readonly PlacedTemplate[] => {
   return [...result, ...ordered.filter((template) => !included.has(template.id))]
 }
 
-export const onLocalChange = (listener: () => void): void => {
-  listeners.push(listener)
-}
+export const onLocalChange = (listener: () => void): Stop => addListener(listeners, listener)
 export const onLocalPreviewChange = (listener: () => void): void => {
   previewListeners.push(listener)
 }
@@ -467,10 +471,20 @@ export const templateDraft = (): PlacedTemplate | null => draft
 /** Whether this is the editor's draft rather than a catalog entry. */
 export const isTemplateDraft = (template: PlacedTemplate): boolean => template.id === draft?.id
 
-/** Show new draft artwork. Its painted tiles are not tracked: nothing scans or navigates a draft. */
+/** The draft fields that draw it with `appearance`, or with the overlay appearance for null. */
+const draftLook = (appearance: Appearance | null) => ({
+  appearance,
+  owns: appearance === null ? [] : APPEARANCE_GROUPS,
+})
+
+/**
+ * Show new draft artwork, drawn with `appearance`, or with the overlay appearance for null. Its
+ * painted tiles are not tracked: nothing scans or navigates a draft.
+ */
 export const setTemplateDraft = (
   next: ImportedTemplate | null,
   surface: TemplateSurface = WORLD_TEMPLATE_SURFACE,
+  appearance: Appearance | null = null,
 ): void => {
   if (next === null) {
     draft = null
@@ -488,11 +502,17 @@ export const setTemplateDraft = (
     tiles: new Set(),
     visible: true,
     everPlaced: true,
-    appearance: null,
-    owns: [],
+    ...draftLook(appearance),
     revision: 0,
     folderId: null,
   }
+  notifyPreview()
+}
+
+/** Draw the draft with `appearance`, as `setTemplateDraft` takes it, keeping its artwork. */
+export const restyleTemplateDraft = (appearance: Appearance | null): void => {
+  if (draft === null) return
+  draft = { ...draft, ...draftLook(appearance) }
   notifyPreview()
 }
 
@@ -598,9 +618,10 @@ export const appearanceOf = (template: PlacedTemplate): Appearance => {
   const nativeOpacity =
     native?.status === 'linked' && native.opacityOverride === true ? native.opacity : undefined
   const sourceOpacity = template.origin === 'wplace' ? template.sourceOpacity : undefined
-  const inherited = sourceOpacity === undefined ? global : { ...global, opacity: sourceOpacity }
+  const inherited =
+    sourceOpacity === undefined ? global : withTemplateOpacity(global, sourceOpacity)
   if (own === null || template.owns.length === 0)
-    return nativeOpacity === undefined ? inherited : { ...inherited, opacity: nativeOpacity }
+    return nativeOpacity === undefined ? inherited : withTemplateOpacity(inherited, nativeOpacity)
 
   // Field by field, from whichever side owns that field's group: a template that has taken over its
   // markers still follows the global sliders for its shape.
@@ -608,8 +629,8 @@ export const appearanceOf = (template: PlacedTemplate): Appearance => {
   for (const group of template.owns) {
     for (const field of GROUP_FIELDS[group]) composed[field] = own[field]
   }
-  if (nativeOpacity !== undefined) composed.opacity = nativeOpacity
-  return composed as unknown as Appearance
+  const appearance = composed as unknown as Appearance
+  return nativeOpacity === undefined ? appearance : withTemplateOpacity(appearance, nativeOpacity)
 }
 
 /** Whether this template answers for itself on one group, or follows the defaults. */
