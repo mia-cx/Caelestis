@@ -254,8 +254,18 @@ const onTouch = (event: TouchEvent): void => {
   if (event.touches.length === 0) drawingTouch = false
 }
 
+/** Whether a key press came from inside a dialog or popover, whose Escape closes it instead. */
+const fromDialog = (event: KeyboardEvent): boolean =>
+  event
+    .composedPath()
+    .some(
+      (node) =>
+        node instanceof HTMLDialogElement ||
+        (node instanceof HTMLElement && node.hasAttribute('popover')),
+    )
+
 const onKeyDown = (event: KeyboardEvent): void => {
-  if (event.key !== 'Escape') return
+  if (event.key !== 'Escape' || fromDialog(event)) return
   consume(event)
   stopMeasuring()
 }
