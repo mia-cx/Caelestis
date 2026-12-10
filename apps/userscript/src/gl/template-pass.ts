@@ -209,6 +209,8 @@ export class TemplatePass {
       }
       if (entry === null || palette === null) continue
       store.uploadPalette(entry, palette)
+      // Held peek: the uploads still run, for the art layer's masks, and nothing draws.
+      if (frame.peekOpacity <= 0) continue
 
       const style = appearance.templateMarker
       const plain = kind === 'overlay' && isPlain(style)

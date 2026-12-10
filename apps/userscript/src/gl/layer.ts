@@ -316,7 +316,8 @@ const guardedRender = (gl: WebGL2RenderingContext, name: string, draw: () => voi
 const drawOverlay = (gl: WebGL2RenderingContext, pass: TemplatePass, store: TemplateGpuStore) => {
   const now = performance.now()
   const peek = overlayPeekFade(now)
-  if (peek.opacity <= 0 && peek.done) return
+  // A peek hides the overlay, but the art layer still masks with its uploads.
+  if (peek.opacity <= 0 && peek.done && !hidesArtOutsideTemplates()) return
   // Stop where Wplace stops: past the zoom where their tiles disappear, there is nothing to annotate.
   const tiles = isDrawingTiles() ? currentQuads() : []
   if (tiles.length === 0) {
