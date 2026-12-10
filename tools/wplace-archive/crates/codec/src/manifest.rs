@@ -43,8 +43,9 @@ pub struct Manifest {
     /// Spans the archiver wasn't running, Unix milliseconds `[from, to)`. Changes in them
     /// show up all at once at their end, so the player marks them.
     pub unwatched: Vec<[u64; 2]>,
-    /// How far into the archive store's revision journal this timelapse has encoded, in
-    /// bytes; the encoder carries on from here.
+    /// How far into the archive store's revision journal this timelapse has encoded, as a
+    /// logical byte offset (`wpa_store::journal`), which stays valid when the archiver drops
+    /// lines already encoded; the encoder carries on from here.
     pub journal_offset: u64,
 }
 

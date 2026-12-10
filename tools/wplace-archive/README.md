@@ -59,7 +59,7 @@ asking only the tiles that haven't answered since; once complete, the file goes 
 capture asks the whole canvas again.
 
 Everything the archiver derives from the store rebuilds itself when missing or behind: the
-activity counts and forecast from the journal, and the timelapse (pages, mip levels, trends),
+activity counts and forecast from the journal, as far back as it reaches, and the timelapse (pages, mip levels, trends),
 which it encodes and uploads at start and then on its schedule.
 
 To run the real IPv6 lanes against the mock, `scripts/lanes-sandbox.sh` gives a command a
@@ -101,15 +101,21 @@ month and year, for every tile and every area of the pyramid up to the whole can
 ### What stays on the hot volume
 
 Level 0 of the timelapse records every change losslessly, so the archiver keeps no capture
-once it is encoded:
+once it is encoded, and only as much history as something still reads:
 
 1. Each encode deletes the captures it consumed that no later journal line names. Captures
    wait on this one shard of objects at a time, so none can name an object as it goes.
-2. Each upload deletes each timelapse segment the bucket already holds as it is now, except
+2. It then drops the journal lines that both the encoder and the activity counts have
+   consumed, once they outweigh what the rewrite copies. The journal keeps each tile's current
+   revision in its header, and offsets into it stay valid across a drop.
+3. The activity counts keep the last 393 days (`wpa_activity::RETAIN_HOURS`): as far back as
+   the forecast reads. Older weeks are deleted; the trend dataset in the timelapse keeps them.
+4. Each upload deletes each timelapse segment the bucket already holds as it is now, except
    every page's last, which the next encode resumes.
 
-So `storage.path` holds minutes of captures, and `publish.dir` each page's last segment plus
-the indexes, manifest and trends. The cluster uploads every 6 hours.
+So `storage.path` holds minutes of captures, an hour or two of journal and a year of hourly
+counts, and `publish.dir` each page's last segment plus the indexes, manifest and trends.
+`watched.jsonl` keeps a line per archiver run. The cluster uploads every 6 hours.
 
 ## Run as shards
 

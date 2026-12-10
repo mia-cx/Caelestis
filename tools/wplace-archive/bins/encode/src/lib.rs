@@ -6,7 +6,7 @@ mod pyramid;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Cursor};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -15,13 +15,11 @@ use serde::{Deserialize, de::DeserializeOwned};
 use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, TileBounds};
 use wpa_contracts::{CANVAS_TILES, TileId};
 use wpa_pyramid::{PAGE, PageId, TILE, TOP, unit_index, unit_of};
-use wpa_store::Revision;
 
 pub use crate::batch::{Batch, read_json};
 pub use crate::pyramid::{History, Key, Pyramid, Rect, Written};
 use crate::pyramid::{Built, Change};
 
-const JOURNAL: &str = "revisions.jsonl";
 const WATCHED: &str = "watched.jsonl";
 const TILE_TIMES: &str = ".encode-tile-times.json";
 const TILE_PIXELS: usize = (TILE * TILE) as usize;
@@ -75,6 +73,9 @@ struct Event {
 
 /// Encode the whole journal on the first run, then resume from its last complete line.
 /// Appends keep the activity origin fixed and clamp late playback events to each page's last event.
+/// The manifest keeps the journal's logical offset (see `wpa_store::journal`), so an encode
+/// resumes after the archiver has dropped the lines it consumed; a first encode needs the
+/// journal from its start.
 ///
 /// Pages are built bottom-up ([`Pyramid::build`]): each tile's revisions are decoded one at a
 /// time into its level-0 page, then each coarser page is reduced from its children's changes
@@ -119,33 +120,21 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
         .map(|(index, color)| (color, index))
         .collect();
     let mut revisions = Vec::new();
-    let journal = store.join(JOURNAL);
-    let mut file =
-        File::open(&journal).with_context(|| format!("opening {}", journal.display()))?;
-    let len = file.metadata()?.len();
-    ensure!(
-        previous_offset <= len,
-        "{} is shorter than the saved journal offset",
-        journal.display()
-    );
-    file.seek(SeekFrom::Start(previous_offset))?;
-    // Take a snapshot of the length so a busy archiver can't extend this encode indefinitely.
-    let whole = for_each_line(
-        BufReader::new(file.take(len - previous_offset)),
-        |revision: Revision| {
-            ensure!(
-                revision.tile < u32::from(CANVAS_TILES).pow(2),
-                "tile index {} is outside the canvas",
-                revision.tile
-            );
-            let hash = revision.hash.as_deref().map(blake3::Hash::from_hex).transpose()?;
-            let at_ms = revision.modified_ms.unwrap_or(revision.seen_ms);
-            revisions.push((revision.tile, revision.seen_ms, at_ms, hash));
-            Ok(())
-        },
-    )
-    .with_context(|| format!("reading {} from byte {previous_offset}", journal.display()))?;
-    manifest.journal_offset += whole;
+    // Reads to the journal's end as it is now, so a busy archiver can't extend this encode
+    // indefinitely.
+    manifest.journal_offset = wpa_store::read_journal(store, previous_offset, |revision, _| {
+        ensure!(
+            revision.tile < u32::from(CANVAS_TILES).pow(2),
+            "tile index {} is outside the canvas",
+            revision.tile
+        );
+        let hash = revision.hash.as_deref().map(blake3::Hash::from_hex).transpose()?;
+        let at_ms = revision.modified_ms.unwrap_or(revision.seen_ms);
+        revisions.push((revision.tile, revision.seen_ms, at_ms, hash));
+        Ok(())
+    })
+    .context("reading the revision journal")?;
+    let whole = manifest.journal_offset - previous_offset;
 
     if previous_offset == 0 {
         manifest.start_ms = revisions.iter().map(|&(_, seen_ms, ..)| seen_ms).min().unwrap_or(0);

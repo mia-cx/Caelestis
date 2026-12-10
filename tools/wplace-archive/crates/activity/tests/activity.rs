@@ -11,7 +11,7 @@ use tempfile::TempDir;
 use wpa_activity::{
     ACTIVITY_DIR, Activity, ActivityPrior, BacktestConfig, BandTiles, CountStore, Counts, FLAT,
     HOUR_OF_DAY,
-    HOUR_OF_WEEK, History, HourlyRates, Predictor, backtest,
+    HOUR_OF_WEEK, History, HourlyRates, Predictor, RETAIN_HOURS, backtest,
 };
 use wpa_contracts::{CANVAS_TILES, TileId};
 use wpa_schedule::ActivityModel;
@@ -95,8 +95,19 @@ fn store(tiles: &[TileId], hours: u32, pattern: impl Fn(usize, u32) -> u32) -> T
     store
 }
 
-fn activity_files(store: &Path) -> [Vec<u8>; 2] {
-    ["hours.bin", "watched.bin"].map(|name| fs::read(store.join(ACTIVITY_DIR).join(name)).unwrap())
+/// The `hours` segments by name, then `watched.bin`.
+fn activity_files(store: &Path) -> Vec<(String, Vec<u8>)> {
+    let dir = store.join(ACTIVITY_DIR);
+    let mut files: Vec<_> = fs::read_dir(dir.join("hours"))
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            (path.file_name().unwrap().to_string_lossy().into_owned(), fs::read(&path).unwrap())
+        })
+        .collect();
+    files.sort();
+    files.push(("watched.bin".to_owned(), fs::read(dir.join("watched.bin")).unwrap()));
+    files
 }
 
 /// Changes per `(hour, tile index)`, summing repeated records.
@@ -178,11 +189,39 @@ fn a_torn_append_is_trimmed_and_counted_again() {
     let synced = activity_files(store.path());
 
     // A crash mid-append leaves the last block without its whole trailer.
-    let hours = OpenOptions::new().write(true).open(store.path().join(ACTIVITY_DIR).join("hours.bin")).unwrap();
-    hours.set_len(synced[0].len() as u64 - 5).unwrap();
+    let (name, bytes) = &synced[synced.len() - 2];
+    let segment = store.path().join(ACTIVITY_DIR).join("hours").join(name);
+    OpenOptions::new().write(true).open(segment).unwrap().set_len(bytes.len() as u64 - 5).unwrap();
     CountStore::open(store.path()).unwrap().sync().unwrap();
 
     assert_eq!(activity_files(store.path()), synced);
+}
+
+/// Synced weekly for a year and a half, the counts keep only what the forecast reads: a
+/// segment a week, those older than the retention dropped, and the watched time the kept
+/// counts cover, so dropped weeks don't read as quiet ones.
+#[test]
+fn counts_older_than_the_retention_are_dropped_with_their_watched_time() {
+    const WEEKS: u32 = 80;
+    let tile = TileId::new(10, 10);
+    let store = TempDir::new().unwrap();
+    let mut counts = None;
+    for week in 0..WEEKS {
+        let at = ms(week * WEEK);
+        append(store.path(), &[change(tile, at, at + 1_000)]);
+        watch(store.path(), 0, week * WEEK + 1);
+        counts.get_or_insert_with(|| CountStore::open(store.path()).unwrap()).sync().unwrap();
+    }
+
+    let loaded = counts.unwrap().load().unwrap();
+    // Watching ends in the hour after the last change's.
+    let end = START_HOUR + (WEEKS - 1) * WEEK + 2;
+    assert_eq!(loaded.watched.hours(), end - RETAIN_HOURS..end);
+    // Whole segments go, a week each, so the oldest kept count is within a week of the cutoff.
+    let (oldest, cutoff) = (loaded.records.iter().map(|count| count.hour).min().unwrap(), end - RETAIN_HOURS);
+    assert!((cutoff - WEEK..cutoff + WEEK).contains(&oldest), "{oldest} against {cutoff}");
+    let segments = fs::read_dir(store.path().join(ACTIVITY_DIR).join("hours")).unwrap().count() as u32;
+    assert!(segments <= RETAIN_HOURS / WEEK + 2, "{segments} segments");
 }
 
 #[test]

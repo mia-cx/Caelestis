@@ -16,10 +16,12 @@
 //!
 //! A publisher [`freeing`](Publisher::freeing) the hot volume deletes what the timelapse
 //! already holds. After each encode it deletes the captures that encode consumed
-//! ([`BlobStore::prune`]): level 0 of the timelapse records every change losslessly. After
-//! each upload it deletes each timelapse segment the upload record shows uploaded as it is
-//! now, except every page's last, which the next encode resumes. A step that fails fails its
-//! encode or upload, and the next one runs it again.
+//! ([`BlobStore::prune`]): level 0 of the timelapse records every change losslessly. It also
+//! drops the journal lines that the activity counts have consumed too
+//! ([`BlobStore::trim_journal`]); a store that keeps no counts keeps its journal. After each
+//! upload it deletes each timelapse segment the upload record shows uploaded as it is now,
+//! except every page's last, which the next encode resumes. A step that fails fails its encode
+//! or upload, and the next one runs it again.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -38,6 +40,7 @@ use object_store::local::LocalFileSystem;
 use object_store::path::Path as Key;
 use object_store::{Attribute, Attributes, ObjectStore, PutOptions, PutPayload};
 use serde::{Deserialize, Serialize};
+use wpa_activity::CountStore;
 use wpa_codec::manifest::{Manifest, PageIndex};
 use wpa_pyramid::{SHARD_LEVEL, TOP};
 use wpa_store::BlobStore;
@@ -203,7 +206,7 @@ impl Publisher {
 
     /// Encode what the journal gained since the last encode and roll up the activity counts
     /// the archiver has synced since, then, if [`freeing`](Publisher::freeing), delete the
-    /// captures encoded. Adds what it did to `report`. Blocks, so call it off the capture
+    /// captures encoded and drop the journal lines consumed. Adds what it did to `report`. Blocks, so call it off the capture
     /// loop. After a failure, the next call finishes the job.
     pub fn encode(&self, report: &mut Report) -> anyhow::Result<()> {
         let started = Instant::now();
@@ -215,10 +218,13 @@ impl Publisher {
         wpa_activity::roll_up_trends(&self.store, dir)
             .context("rolling up the activity trends")?;
         if let Some(store) = &self.freeing {
-            let manifest = wpa_encode::read_json::<Manifest>(&dir.join(MANIFEST))?
-                .context("the encode wrote no manifest")?;
-            report.captures +=
-                store.prune(manifest.journal_offset).context("deleting the captures encoded")?;
+            let encoded = wpa_encode::read_json::<Manifest>(&dir.join(MANIFEST))?
+                .context("the encode wrote no manifest")?
+                .journal_offset;
+            report.captures += store.prune(encoded).context("deleting the captures encoded")?;
+            if let Some(counted) = CountStore::synced(&self.store)? {
+                store.trim_journal(encoded.min(counted)).context("trimming the journal")?;
+            }
         }
         report.encode += started.elapsed();
         Ok(())

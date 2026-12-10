@@ -20,8 +20,8 @@
 //! step on the hour, and refitted from the journal daily; tiles
 //! it doesn't know keep the longitude-band prior, spread over the tiles this run watches in
 //! each band. With `[publish]`, it also encodes the timelapse every `publish.encode_every`,
-//! deleting the captures each encode consumed, and uploads what changed every
-//! `publish.every`, on a thread of its own.
+//! deleting the captures each encode consumed and the journal lines the activity counts have
+//! consumed too, and uploads what changed every `publish.every`, on a thread of its own.
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 

@@ -29,7 +29,7 @@ use crate::{BandTiles, Counts, DAY_HOURS, History, Hour, Predictor, WEEK_HOURS, 
 pub const MIN_TILE_CHANGES: u64 = 100;
 /// The slowest fetch rate scored: once a day, the real allocator's floor.
 const MIN_FETCH_RATE: f64 = 1.0 / 86_400.0;
-const MAX_FOLDS: u32 = 4;
+pub(crate) const MAX_FOLDS: u32 = 4;
 
 /// How [`backtest`] holds out data.
 #[derive(Clone, Debug)]

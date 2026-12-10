@@ -6,7 +6,7 @@
 //! object. An object's bytes and its directory entry are synced before any journal line names
 //! it, so a crash never leaves a short or missing object behind a revision.
 //!
-//! The revision journal, `root/revisions.jsonl`, is the archive's history: one line per
+//! The revision journal, `root/revisions.jsonl`, is the archive's recent history: one line per
 //! revision, naming the tile, its object and `ETag` (or neither, when the tile went back to
 //! 404), and when it was stored. Lines are never rewritten. The same bytes served again are
 //! not a new revision. `open` streams the journal to find each tile's current revision (the
@@ -15,24 +15,32 @@
 //! least every [`SYNC_EVERY`] while writing and on [`BlobStore::sync`]; a failed sync stops
 //! further appends until the store is reopened.
 //!
-//! Once the timelapse encoder has consumed the journal up to some offset, [`BlobStore::prune`]
-//! deletes the objects no later line names: the timelapse holds them now. A write holds the
+//! The timelapse is the long-term history. Once its encoder has consumed the journal up to
+//! some offset, [`BlobStore::prune`] deletes the objects no later line names. A write holds the
 //! prune lock shared from the moment it finds its object present until its line is appended,
 //! and the prune holds it exclusively, so a capture never names an object the prune deletes.
+//! Once the activity counts have consumed the lines too, [`BlobStore::trim_journal`] drops
+//! them, keeping each tile's current revision in the journal's header ([`journal`] describes
+//! the layout). Journal offsets are logical, so they survive a trim; [`read_journal`] reads
+//! from one.
 //!
 //! One process at a time: `open` takes an exclusive lock on `root/lock` for the store's life.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, anyhow};
+use anyhow::{Context, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use wpa_contracts::{ETag, TileId, TileStore};
+
+pub mod journal;
+use journal::{Header, Layout, for_each_revision, read_lines};
+pub use journal::{journal_span, read_journal};
 
 const OBJECTS_DIR: &str = "objects";
 const JOURNAL_FILE: &str = "revisions.jsonl";
@@ -60,9 +68,11 @@ struct Current {
     etag: ETag,
 }
 
-/// The journal file, its length up to the last whole line, and when it was last synced.
+/// The journal file, its layout, its length up to the last whole line, and when it was last
+/// synced.
 struct Journal {
     file: File,
+    layout: Layout,
     len: u64,
     synced: Instant,
     /// The first unrecoverable failure: a sync that failed, or a failed append that couldn't
@@ -127,11 +137,15 @@ impl BlobStore {
         }
         sync_dir(&objects_dir)?;
         sync_dir(root)?;
-        let mut current = HashMap::new();
-        let whole = for_each_revision(BufReader::new(&file), |revision| {
-            apply(&mut current, revision)
-        })
-        .with_context(|| format!("replaying {}", journal_path.display()))?;
+        let replay = || -> anyhow::Result<_> {
+            let layout = Layout::of(&file)?;
+            (&file).seek(SeekFrom::Start(layout.state))?;
+            let mut current = HashMap::new();
+            // The state after a trim, then the lines since: the last line per tile wins.
+            let whole = for_each_revision(BufReader::new(&file), |revision, _| apply(&mut current, revision))?;
+            Ok((layout, current, layout.state + whole))
+        };
+        let (layout, current, whole) = replay().with_context(|| format!("replaying {}", journal_path.display()))?;
         // Drop a torn final line, so the next append starts on a line boundary.
         file.set_len(whole)
             .with_context(|| format!("trimming {}", journal_path.display()))?;
@@ -143,6 +157,7 @@ impl BlobStore {
             current: Arc::new(RwLock::new(current)),
             journal: Arc::new(Mutex::new(Journal {
                 file,
+                layout,
                 len: whole,
                 synced: Instant::now(),
                 failure: failure.clone(),
@@ -164,10 +179,11 @@ impl BlobStore {
         self.objects.load(Ordering::Relaxed)
     }
 
-    /// Every stored revision of `tile`, oldest first.
+    /// Every revision of `tile` the journal still holds, oldest first.
     pub fn history(&self, tile: TileId) -> anyhow::Result<Vec<Revision>> {
         let mut revisions = Vec::new();
-        for_each_revision(BufReader::new(File::open(&self.journal_path)?), |revision| {
+        let start = self.journal.lock().expect("journal poisoned").layout.base;
+        read_lines(&self.journal_path, start, None, |revision, _| {
             if revision.tile == tile.index() {
                 revisions.push(revision);
             }
@@ -186,20 +202,73 @@ impl BlobStore {
         &self.journal_path
     }
 
-    /// Stream the whole journal lines between byte offsets `from` and `to` into `each`,
+    /// The journal's logical end: the offset its next line will start at.
+    pub fn journal_end(&self) -> u64 {
+        self.journal.lock().expect("journal poisoned").end()
+    }
+
+    /// Drop the journal's lines before logical offset `before`, which must start a line, once
+    /// they outweigh what dropping them copies: the lines from `before` on, and a line per tile
+    /// holding an object, which keep each tile's current revision. So the copying stays within
+    /// what was appended, while the journal stays within about twice that. Call it only with an
+    /// offset every reader has consumed: the timelapse encoder and the activity counts. Returns
+    /// how many bytes of lines it dropped.
+    ///
+    /// The journal is rewritten through a synced temp file and a rename, so a crash leaves the
+    /// old journal or the new one, both whole. Appends wait while it rewrites.
+    pub fn trim_journal(&self, before: u64) -> anyhow::Result<u64> {
+        let mut journal = self.journal.lock().expect("journal poisoned");
+        journal.failed()?;
+        let (base, end) = (journal.layout.base, journal.end());
+        ensure!(before <= end, "trimming to byte {before}, past the journal's end ({end})");
+        let mut state = Vec::new();
+        for (tile, Current { hash, etag }) in self.current.read().expect("store state poisoned").iter() {
+            let held = Revision {
+                tile: tile.index(),
+                seen_ms: 0,
+                modified_ms: None,
+                hash: Some(hash.to_hex().to_string()),
+                etag: Some(etag.0.clone()),
+            };
+            serde_json::to_writer(&mut state, &held)?;
+            state.push(b'\n');
+        }
+        let kept = end - before;
+        if before <= base || before - base < state.len() as u64 + kept {
+            return Ok(0);
+        }
+
+        let header = Header { base: before, state_bytes: state.len() as u64 };
+        let mut header_line = serde_json::to_vec(&header)?;
+        header_line.push(b'\n');
+        let temp = self.journal_path.with_extension(TEMP_EXTENSION);
+        let write = || -> io::Result<()> {
+            let mut new = File::create(&temp)?;
+            new.write_all(&header_line)?;
+            new.write_all(&state)?;
+            let mut old = File::open(&self.journal_path)?;
+            old.seek(SeekFrom::Start(journal.layout.physical(before)))?;
+            io::copy(&mut old.take(kept), &mut new)?;
+            new.sync_all()
+        };
+        write().with_context(|| format!("writing {}", temp.display()))?;
+        fs::rename(&temp, &self.journal_path)
+            .with_context(|| format!("replacing {}", self.journal_path.display()))?;
+        // From here the old journal is gone: appending to its file would lose the lines.
+        let reopened = sync_dir(&self.root).map_err(io::Error::other).and_then(|()| {
+            OpenOptions::new().read(true).append(true).open(&self.journal_path)
+        });
+        journal.file = reopened.map_err(|error| journal.fail("reopening the trimmed journal", error))?;
+        journal.layout = Layout::after(&header, header_line.len() as u64);
+        journal.len = journal.layout.head + kept;
+        journal.synced = Instant::now();
+        Ok(before - base)
+    }
+
+    /// Stream the whole journal lines between logical offsets `from` and `to` into `each`,
     /// returning the offset after the last one. `from` must start a line.
-    pub fn revisions(
-        &self,
-        from: u64,
-        to: u64,
-        each: impl FnMut(Revision) -> anyhow::Result<()>,
-    ) -> anyhow::Result<u64> {
-        let mut file = File::open(&self.journal_path)
-            .with_context(|| format!("opening {}", self.journal_path.display()))?;
-        file.seek(SeekFrom::Start(from))?;
-        let read = for_each_revision(BufReader::new(file.take(to.saturating_sub(from))), each)
-            .with_context(|| format!("reading {} from byte {from}", self.journal_path.display()))?;
-        Ok(from + read)
+    fn revisions(&self, from: u64, to: u64, mut each: impl FnMut(Revision) -> anyhow::Result<()>) -> anyhow::Result<u64> {
+        read_lines(&self.journal_path, from, Some(to), |revision, _| each(revision))
     }
 
     /// Delete every object no journal line from offset `from` on names: those only the lines
@@ -236,8 +305,8 @@ impl BlobStore {
     /// Add the objects the journal names from offset `from` to its end into `named`,
     /// returning the offset read to.
     fn name_objects(&self, from: u64, named: &mut HashSet<blake3::Hash>) -> anyhow::Result<u64> {
-        let len = self.journal.lock().expect("journal poisoned").len;
-        self.revisions(from, len, |revision| {
+        let end = self.journal_end();
+        self.revisions(from, end, |revision| {
             if let Some(hash) = revision.hash {
                 named.insert(blake3::Hash::from_hex(hash)?);
             }
@@ -369,6 +438,11 @@ impl TileStore for BlobStore {
 }
 
 impl Journal {
+    /// The logical offset after the last whole line.
+    fn end(&self) -> u64 {
+        self.layout.logical(self.len)
+    }
+
     /// The recorded failure, if any, as an error.
     fn failed(&self) -> io::Result<()> {
         match self.failure.get() {
@@ -500,27 +574,6 @@ fn publish(object: &Path, temp: &Path, bytes: &[u8]) -> io::Result<bool> {
     };
     fs::remove_file(temp)?;
     Ok(published)
-}
-
-/// Stream the journal's whole lines into `each`, returning their total length in bytes. A
-/// final line without its newline is a write torn by a crash and is skipped; any other
-/// unreadable line is an error.
-fn for_each_revision(
-    mut reader: impl BufRead,
-    mut each: impl FnMut(Revision) -> anyhow::Result<()>,
-) -> anyhow::Result<u64> {
-    let (mut line, mut whole, mut number) = (Vec::new(), 0, 0_u64);
-    loop {
-        line.clear();
-        let read = reader.read_until(b'\n', &mut line)?;
-        if read == 0 || line.last() != Some(&b'\n') {
-            return Ok(whole);
-        }
-        number += 1;
-        let revision = serde_json::from_slice(&line).with_context(|| format!("line {number}"))?;
-        each(revision).with_context(|| format!("line {number}"))?;
-        whole += read as u64;
-    }
 }
 
 /// Count finished objects across every shard, skipping temp files a crash left behind.
@@ -706,6 +759,45 @@ mod tests {
         store.put(TileId::new(1, 0), &body, etag("2"), None).await.unwrap();
 
         assert_eq!(fs::read(object_of(&store, &body)).unwrap(), body);
+    }
+
+    /// A trim drops the lines before its offset once they outweigh what it keeps. Offsets stay
+    /// logical: the lines after it read back at the offsets they had, and the dropped ones
+    /// can't be read. A reopen still knows every tile's validator, including those whose lines
+    /// were dropped, and still drops a torn final line.
+    #[tokio::test]
+    async fn a_trimmed_journal_keeps_its_offsets_and_every_tiles_validator() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        let (old, kept) = (TileId::new(0, 0), TileId::new(1, 0));
+        for n in 0..20 {
+            store.put(old, &png(&format!("old {n}")), etag(&n.to_string()), None).await.unwrap();
+        }
+        let cut = store.journal_end();
+        store.put(kept, &png("kept"), etag("k1"), None).await.unwrap();
+        let end = store.journal_end();
+
+        assert_eq!(store.trim_journal(cut).unwrap(), cut);
+        assert!(journal_len(&store) < end - cut + cut / 4, "{} bytes left", journal_len(&store));
+        let mut lines = Vec::new();
+        let read = read_journal(dir.path(), cut, |revision, at| {
+            lines.push((revision.tile, at));
+            Ok(())
+        });
+        assert_eq!((read.unwrap(), lines), (end, vec![(kept.index(), cut)]));
+        assert!(read_journal(dir.path(), 0, |_, _| Ok(())).is_err(), "the dropped lines are gone");
+        assert_eq!(store.trim_journal(end).unwrap(), 0, "one line is less than the state it costs");
+
+        store.put(kept, &png("again"), etag("k2"), None).await.unwrap();
+        drop(store);
+        let mut journal = OpenOptions::new().append(true).open(dir.path().join(JOURNAL_FILE)).unwrap();
+        journal.write_all(br#"{"tile":5,"hash":"ab"#).unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        assert_eq!(store.etag_of(old).await.unwrap(), Some(etag("19")));
+        assert_eq!(store.etag_of(kept).await.unwrap(), Some(etag("k2")));
+        assert_eq!(store.history(kept).unwrap().len(), 2);
+        assert_eq!(store.history(old).unwrap(), [], "its lines were dropped");
+        assert_eq!(journal_span(dir.path()).unwrap(), Some(cut..store.journal_end()));
     }
 
     #[tokio::test]

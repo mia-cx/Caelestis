@@ -185,30 +185,38 @@ impl Learned {
     }
 }
 
-/// Record how far one archiver run watched the canvas. The store lock serializes writers.
+/// Record how far one archiver run watched the canvas: from `from_ms`, when it began, to
+/// `to_ms`. A later checkpoint of the same run replaces its line, so the file holds a line per
+/// run. The store lock serializes writers.
 pub fn append_watched_span(store: &Path, from_ms: u64, to_ms: u64) -> anyhow::Result<()> {
     let path = store.join("watched.jsonl");
+    let run_line = format!("{{\"from_ms\":{from_ms},");
     let append = || -> io::Result<()> {
         let mut file = OpenOptions::new().create(true).read(true).append(true).open(&path)?;
-        if file.metadata()?.len() > 0 {
-            file.seek(SeekFrom::End(-1))?;
-            let mut last = [0];
-            file.read_exact(&mut last)?;
-            // A killed run can leave a partial line. Keep all earlier checkpoints.
-            if last[0] != b'\n' {
-                file.rewind()?;
-                let mut bytes = Vec::new();
-                file.read_to_end(&mut bytes)?;
-                let whole = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-                file.set_len(whole as u64)?;
-            }
+        // Only the last line can be this run's, or a partial line a killed run left.
+        let len = file.metadata()?.len();
+        let tail_start = len.saturating_sub(LAST_LINES_BYTES);
+        file.seek(SeekFrom::Start(tail_start))?;
+        let mut tail = Vec::new();
+        file.read_to_end(&mut tail)?;
+        let whole = tail.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        let last = tail[..whole.saturating_sub(1)].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        let keep = match tail[last..whole].starts_with(run_line.as_bytes()) {
+            true => last,
+            false => whole,
+        };
+        if tail_start + keep as u64 != len {
+            file.set_len(tail_start + keep as u64)?;
         }
-        let line = format!("{{\"from_ms\":{from_ms},\"to_ms\":{to_ms}}}\n");
+        let line = format!("{run_line}\"to_ms\":{to_ms}}}\n");
         file.write_all(line.as_bytes())?;
         file.sync_data()
     };
     append().with_context(|| format!("appending to {}", path.display()))
 }
+
+/// How much of `watched.jsonl`'s end [`append_watched_span`] reads: two lines' worth and more.
+const LAST_LINES_BYTES: u64 = 256;
 
 /// How the archive loop paces itself.
 #[derive(Clone, Copy, Debug)]
@@ -622,10 +630,13 @@ mod tests {
     use wpa_schedule::{AdaptiveScheduler, SchedulerConfig};
     use wpa_store::BlobStore;
 
+    /// Each run keeps one line, its latest checkpoint, so the file grows by run, not by
+    /// checkpoint; a partial line a killed run left is dropped.
     #[test]
-    fn checkpoints_keep_watched_spans_across_runs() {
+    fn checkpoints_keep_a_watched_span_per_run() {
         let store = tempfile::tempdir().unwrap();
         let path = store.path().join("watched.jsonl");
+        append_watched_span(store.path(), 1_000, 2_000).unwrap();
         append_watched_span(store.path(), 100, 200).unwrap();
         append_watched_span(store.path(), 100, 300).unwrap();
         OpenOptions::new()
@@ -635,13 +646,14 @@ mod tests {
             .write_all(b"{\"from_ms\":100")
             .unwrap();
         append_watched_span(store.path(), 400, 500).unwrap();
+        append_watched_span(store.path(), 400, 600).unwrap();
 
         assert_eq!(
             fs::read_to_string(path).unwrap(),
             concat!(
-                "{\"from_ms\":100,\"to_ms\":200}\n",
+                "{\"from_ms\":1000,\"to_ms\":2000}\n",
                 "{\"from_ms\":100,\"to_ms\":300}\n",
-                "{\"from_ms\":400,\"to_ms\":500}\n",
+                "{\"from_ms\":400,\"to_ms\":600}\n",
             ),
         );
     }

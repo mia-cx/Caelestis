@@ -71,8 +71,9 @@ impl Grain {
 pub struct TrendIndex {
     /// Only [`FORMAT`] is readable.
     pub format: u8,
-    /// How far into the archive store's `activity/hours.bin` the dataset has counted, in
-    /// bytes; the next rollup carries on from here.
+    /// How far into the archive store's hourly counts (`activity/hours/`) the dataset has
+    /// counted, as a logical byte offset that stays valid when old weeks are dropped; the next
+    /// rollup carries on from here.
     pub counts_offset: u64,
     pub day: Vec<Period>,
     pub week: Vec<Period>,

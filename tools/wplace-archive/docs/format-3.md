@@ -65,11 +65,15 @@ not kept once encoded.
 1. Every `publish.encode_every` (5 minutes) the archiver encodes the journal since the last
    encode into the timelapse directory, then deletes each capture that no journal line after
    the encoded offset names. The deletion runs inside the archiver's store, under the lock
-   its writes take, so a capture can't reuse an object the prune is deleting.
+   its writes take, so a capture can't reuse an object the prune is deleting. It also drops
+   the journal lines the activity counts have consumed too (`wpa_store::journal` describes
+   the layout); the manifest's `journal_offset` is logical, so the next encode resumes on the
+   shortened journal.
 2. Every `publish.every` (6 hours) it uploads what changed to R2 (or the configured
    `file://` directory), then deletes each timelapse segment the upload record shows uploaded
    with its current checksum, except every page's last segment, which the next encode
    resumes.
 
-The hot volume holds minutes of captures and each page's last segment. The journal, learned
-state, activity counts and the timelapse's indexes, manifest and trends stay on it too.
+The hot volume holds minutes of captures, an hour or two of journal, the last 393 days of
+hourly activity counts, and each page's last segment. Learned state and the timelapse's
+indexes, manifest and trends stay on it too.

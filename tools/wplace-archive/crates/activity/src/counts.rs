@@ -13,21 +13,24 @@ use serde::de::DeserializeOwned;
 use wpa_contracts::TileId;
 use wpa_store::Revision;
 
-use crate::{HOUR_MS, Hour, TILE_COUNT, hour_of_ms};
+use crate::{HOUR_MS, Hour, RETAIN_HOURS, TILE_COUNT, WEEK_HOURS, hour_of_ms};
 
 /// The directory inside a store that holds the activity files.
 pub const ACTIVITY_DIR: &str = "activity";
-const JOURNAL: &str = "revisions.jsonl";
 const WATCHED_SPANS: &str = "watched.jsonl";
-const HOURS_FILE: &str = "hours.bin";
+/// The directory of `hours` segments, inside [`ACTIVITY_DIR`].
+const HOURS_DIR: &str = "hours";
+const SEGMENT_EXTENSION: &str = "bin";
 const WATCHED_FILE: &str = "watched.bin";
+/// The journal offset the counts have consumed, as decimal text.
+const SYNCED_FILE: &str = "synced";
 const RECORD_BYTES: usize = 12;
 /// The first word of a block trailer; no real hour reaches it.
 const TRAILER: u32 = u32::MAX;
 const BITS_PER_WORD: u32 = u64::BITS;
 
-/// Changes to one tile in one hour, as `hours.bin` stores them. `changes == 0` marks the hour
-/// the tile was first seen.
+/// Changes to one tile in one hour, as `hours` stores them. `changes == 0` marks the hour the
+/// tile was first seen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Count {
     pub hour: Hour,
@@ -45,7 +48,7 @@ pub struct Watched {
 /// A journal's counts and watched time, from [`CountStore::load`] or [`Counts::read_journal`].
 #[derive(Clone, Debug, Default)]
 pub struct Counts {
-    /// In `hours.bin` order; one `(hour, tile)` may appear in several records, to be summed.
+    /// In `hours` order; one `(hour, tile)` may appear in several records, to be summed.
     pub records: Vec<Count>,
     pub watched: Watched,
 }
@@ -61,6 +64,20 @@ impl Watched {
         hour.checked_sub(self.first)
             .and_then(|i| self.secs.get(i as usize))
             .map_or(0, |&secs| u32::from(secs))
+    }
+
+    /// The first hour whose counts are kept: [`RETAIN_HOURS`] before the end of watching.
+    pub fn retained_from(&self) -> Hour {
+        self.hours().end.saturating_sub(RETAIN_HOURS)
+    }
+
+    /// Only the hours from [`retained_from`](Self::retained_from) on, which the kept counts
+    /// cover.
+    fn retained(mut self) -> Self {
+        let dropped = self.retained_from().saturating_sub(self.first).min(self.secs.len() as Hour);
+        self.secs.drain(..dropped as usize);
+        self.first += dropped;
+        self
     }
 
     /// Read `watched.jsonl`; nothing is watched before it exists. Each run appends its span at
@@ -120,17 +137,14 @@ impl Watched {
 }
 
 impl Counts {
-    /// Count a store's whole journal in memory, writing nothing: for stores that must stay
-    /// read-only. Unlike [`CountStore`], it includes the journal's last, still open hour.
+    /// Count a store's journal, as far back as it reaches, in memory, writing nothing: for
+    /// stores that must stay read-only. Unlike [`CountStore`], it includes the journal's last,
+    /// still open hour, and every watched hour.
     pub fn read_journal(store: &Path) -> anyhow::Result<Self> {
-        let path = store.join(JOURNAL);
-        let file = File::open(&path).with_context(|| format!("opening {}", path.display()))?;
+        let start = wpa_store::journal_span(store)?.context("the store has no journal")?.start;
         let (mut blocks, mut bytes) = (Blocks::new(), Vec::new());
-        let whole = for_each_line(BufReader::new(file), |revision, at| {
-            blocks.push(&revision, at, &mut bytes)
-        })
-        .with_context(|| format!("reading {}", path.display()))?;
-        blocks.close(whole, &mut bytes);
+        let end = wpa_store::read_journal(store, start, |revision, at| blocks.push(&revision, at, &mut bytes))?;
+        blocks.close(end, &mut bytes);
         let mut records = Vec::new();
         read_records(&bytes[..], |record| {
             if let Record::Count(count) = record {
@@ -141,18 +155,29 @@ impl Counts {
     }
 }
 
-/// The activity counts of one store, appended from its journal by [`sync`](Self::sync).
-/// Rebuilt from the journal when `hours.bin` is missing.
+/// One file of `hours`: the bytes from logical offset `start` on.
+struct Segment {
+    start: u64,
+    path: PathBuf,
+    /// The latest hour any of its records counts, once it has one.
+    newest: Option<Hour>,
+}
+
+/// The activity counts of one store, appended from its journal by [`sync`](Self::sync), and
+/// their newest [`RETAIN_HOURS`] kept. Rebuilt from the journal, as far back as it reaches,
+/// when `hours/` is empty.
 pub struct CountStore {
     store: PathBuf,
     dir: PathBuf,
-    /// `hours.bin`, opened for appending.
-    file: File,
-    /// Length of `hours.bin` through its last trailer.
+    /// Oldest first; the last is the one appended to.
+    segments: Vec<Segment>,
+    /// The last segment, opened for appending.
+    file: Option<File>,
+    /// Logical length of `hours` through its last trailer.
     len: u64,
-    /// Journal offset after the last block in `hours.bin`.
+    /// Journal offset after the last block.
     offset: u64,
-    /// Which tiles `hours.bin` has seen.
+    /// Which tiles the kept counts, and the counts dropped while open, have seen.
     blocks: Blocks,
 }
 
@@ -162,125 +187,206 @@ impl CountStore {
     /// dropped and rebuilt.
     pub fn open(store: &Path) -> anyhow::Result<Self> {
         let dir = store.join(ACTIVITY_DIR);
-        fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-        let path = dir.join(HOURS_FILE);
-        let file = OpenOptions::new()
-            .read(true)
-            .append(true)
-            .create(true)
-            .open(&path)
-            .with_context(|| format!("opening {}", path.display()))?;
+        let hours = dir.join(HOURS_DIR);
+        fs::create_dir_all(&hours).with_context(|| format!("creating {}", hours.display()))?;
+        let mut segments = list_segments(&hours)?;
 
-        let (mut blocks, mut len, mut offset, mut at) = (Blocks::new(), 0, 0, 0);
-        read_records(BufReader::new(&file), |record| {
-            at += RECORD_BYTES as u64;
-            match record {
-                Record::Count(count) => {
-                    blocks.see(count.tile.index());
+        let (mut blocks, mut len, mut offset) = (Blocks::new(), segments.first().map_or(0, |s| s.start), 0);
+        let count = segments.len();
+        for (i, segment) in segments.iter_mut().enumerate() {
+            ensure!(segment.start == len, "{} doesn't follow on from the counts before it", segment.path.display());
+            let file = File::open(&segment.path).with_context(|| format!("opening {}", segment.path.display()))?;
+            let (mut at, mut whole) = (segment.start, segment.start);
+            read_records(BufReader::new(&file), |record| {
+                at += RECORD_BYTES as u64;
+                match record {
+                    Record::Count(count) => {
+                        blocks.see(count.tile.index());
+                        segment.newest = segment.newest.max(Some(count.hour));
+                    }
+                    Record::Trailer(journal_offset) => {
+                        blocks.fresh.clear();
+                        (whole, offset) = (at, journal_offset);
+                    }
                 }
-                Record::Trailer(journal_offset) => {
-                    blocks.fresh.clear();
-                    (len, offset) = (at, journal_offset);
-                }
-            }
-        })
-        .with_context(|| format!("reading {}", path.display()))?;
+            })
+            .with_context(|| format!("reading {}", segment.path.display()))?;
+            let size = file.metadata()?.len();
+            ensure!(i + 1 == count || whole == segment.start + size, "{} ends mid-block", segment.path.display());
+            len = whole;
+        }
         blocks.discard();
 
-        let journal_len = open_if_exists(&store.join(JOURNAL))?
-            .map_or(Ok(0), |journal| journal.metadata().map(|meta| meta.len()))?;
-        if offset > journal_len {
+        let journal_end = wpa_store::journal_span(store)?.map_or(0, |span| span.end);
+        if offset > journal_end {
+            for segment in segments.drain(..) {
+                fs::remove_file(&segment.path).with_context(|| format!("deleting {}", segment.path.display()))?;
+            }
             (blocks, len, offset) = (Blocks::new(), 0, 0);
         }
-        if file.metadata()?.len() != len {
-            file.set_len(len).with_context(|| format!("trimming {}", path.display()))?;
-        }
-        Ok(Self { store: store.to_owned(), dir, file, len, offset, blocks })
+        let file = match segments.last() {
+            Some(segment) => {
+                let file = OpenOptions::new().append(true).open(&segment.path)?;
+                // Drop what a crash left after the last whole block.
+                file.set_len(len - segment.start).with_context(|| format!("trimming {}", segment.path.display()))?;
+                Some(file)
+            }
+            None => None,
+        };
+        write_atomically(&dir.join(SYNCED_FILE), offset.to_string().as_bytes())?;
+        Ok(Self { store: store.to_owned(), dir, segments, file, len, offset, blocks })
     }
 
     /// Append every hour the journal has finished since the last sync, then rewrite the
-    /// watched time from `watched.jsonl`.
+    /// watched time from `watched.jsonl` and drop the segments whose counts are all older than
+    /// [`Watched::retained_from`]. A rebuild starts where the journal does.
     pub fn sync(&mut self) -> anyhow::Result<()> {
-        let path = self.store.join(JOURNAL);
         // Work on a copy, so a failed append leaves the seen tiles matching the file.
         let (mut blocks, mut bytes) = (self.blocks.clone(), Vec::new());
-        if let Some(mut journal) = open_if_exists(&path)? {
-            let len = journal.metadata()?.len();
-            ensure!(self.offset <= len, "{} is shorter than its activity counts", path.display());
-            journal.seek(SeekFrom::Start(self.offset))?;
-            // Snapshot the length so a busy archiver can't extend this sync indefinitely.
-            let base = self.offset;
-            for_each_line(BufReader::new(journal.take(len - base)), |revision, at| {
-                blocks.push(&revision, base + at, &mut bytes)
-            })
-            .with_context(|| format!("reading {} from byte {base}", path.display()))?;
+        if let Some(span) = wpa_store::journal_span(&self.store)? {
+            ensure!(self.offset <= span.end, "the journal is shorter than its activity counts");
+            wpa_store::read_journal(&self.store, self.offset.max(span.start), |revision, at| {
+                blocks.push(&revision, at, &mut bytes)
+            })?;
             blocks.discard();
         }
         if let Some(trailer) = bytes.last_chunk::<8>() {
             let offset = u64::from_le_bytes(*trailer);
-            if let Err(error) = self.file.write_all(&bytes).and_then(|()| self.file.sync_data()) {
-                // Keep the file ending on a trailer; the next open trims it if this fails too.
-                let _ = self.file.set_len(self.len);
-                return Err(error).context("appending activity counts");
-            }
-            (self.len, self.offset, self.blocks) = (self.len + bytes.len() as u64, offset, blocks);
+            self.append(&bytes)?;
+            (self.offset, self.blocks) = (offset, blocks);
+            write_atomically(&self.dir.join(SYNCED_FILE), offset.to_string().as_bytes())?;
         }
         let watched = Watched::read_spans(&self.store)?;
-        write_atomically(&self.dir.join(WATCHED_FILE), &watched.encode())
+        write_atomically(&self.dir.join(WATCHED_FILE), &watched.encode())?;
+        self.drop_older_than(watched.retained_from())
     }
 
-    /// Everything synced so far.
-    pub fn load(&self) -> anyhow::Result<Counts> {
-        let path = self.dir.join(HOURS_FILE);
-        let file = File::open(&path).with_context(|| format!("opening {}", path.display()))?;
-        let mut records = Vec::new();
-        read_records(BufReader::new(file.take(self.len)), |record| {
+    /// Append whole blocks, starting a new segment when they begin a later week than the last
+    /// segment's newest count. A failed append is trimmed back off.
+    fn append(&mut self, bytes: &[u8]) -> anyhow::Result<()> {
+        let mut newest = None;
+        read_records(bytes, |record| {
             if let Record::Count(count) = record {
-                records.push(count);
+                newest = newest.max(Some(count.hour));
             }
-        })
-        .with_context(|| format!("reading {}", path.display()))?;
-        Ok(Counts { records, watched: Watched::load(&self.store)? })
+        })?;
+        let week = |hour: Option<Hour>| hour.map(|hour| hour / WEEK_HOURS);
+        let rotate = self.segments.last().is_none_or(|last| last.newest.is_some() && week(last.newest) < week(newest));
+        if rotate {
+            let path = self.dir.join(HOURS_DIR).join(format!("{:020}.{SEGMENT_EXTENSION}", self.len));
+            self.file = Some(File::create(&path).with_context(|| format!("creating {}", path.display()))?);
+            self.segments.push(Segment { start: self.len, path, newest: None });
+        }
+        let (file, segment) = (self.file.as_mut().expect("a segment is open"), self.segments.last_mut().expect("a segment exists"));
+        if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_data()) {
+            // Keep the file ending on a trailer; the next open trims it if this fails too.
+            let _ = file.set_len(self.len - segment.start);
+            return Err(error).context("appending activity counts");
+        }
+        segment.newest = segment.newest.max(newest);
+        self.len += bytes.len() as u64;
+        Ok(())
     }
 
-    /// Stream `store`'s synced counts from byte `from` of `hours.bin`, one whole block at a
-    /// time: its count records, then the byte offset after it. Opens nothing for writing, so
-    /// it is safe beside the [`CountStore`] that appends. Returns whether the store keeps
-    /// counts at all. A file shorter than `from` is being rebuilt, which reproduces the same
-    /// bytes, so it reads as nothing new yet.
+    /// Delete each segment, but the last, whose counts are all before `hour`.
+    fn drop_older_than(&mut self, hour: Hour) -> anyhow::Result<()> {
+        let old = self.segments.iter().take(self.segments.len().saturating_sub(1));
+        let dropped = old.take_while(|segment| segment.newest.is_some_and(|newest| newest < hour)).count();
+        for segment in self.segments.drain(..dropped) {
+            fs::remove_file(&segment.path).with_context(|| format!("deleting {}", segment.path.display()))?;
+        }
+        Ok(())
+    }
+
+    /// Everything kept, with the watched time it covers.
+    pub fn load(&self) -> anyhow::Result<Counts> {
+        let mut records = Vec::new();
+        for segment in &self.segments {
+            let file = File::open(&segment.path).with_context(|| format!("opening {}", segment.path.display()))?;
+            let size = (self.len - segment.start).min(file.metadata()?.len());
+            read_records(BufReader::new(file.take(size)), |record| {
+                if let Record::Count(count) = record {
+                    records.push(count);
+                }
+            })
+            .with_context(|| format!("reading {}", segment.path.display()))?;
+        }
+        Ok(Counts { records, watched: Watched::load(&self.store)?.retained() })
+    }
+
+    /// The journal offset `store`'s counts have consumed: every line before it is counted.
+    /// `None` when the store keeps no counts. Reads one small file, so it is cheap beside the
+    /// [`CountStore`] that syncs.
+    pub fn synced(store: &Path) -> anyhow::Result<Option<u64>> {
+        let path = store.join(ACTIVITY_DIR).join(SYNCED_FILE);
+        match fs::read_to_string(&path) {
+            Ok(text) => Ok(Some(text.trim().parse().with_context(|| format!("reading {}", path.display()))?)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
+        }
+    }
+
+    /// Stream `store`'s synced counts from logical byte `from` of `hours`, one whole block at
+    /// a time: its count records, then the logical offset after it. Opens nothing for writing,
+    /// so it is safe beside the [`CountStore`] that appends. Returns whether the store keeps
+    /// counts at all. Counts shorter than `from` are being rebuilt, which reproduces the same
+    /// bytes, so they read as nothing new yet. Counts dropped before `from` was reached are
+    /// skipped.
     pub fn read_blocks(
         store: &Path,
         from: u64,
         mut each: impl FnMut(&[Count], u64) -> anyhow::Result<()>,
     ) -> anyhow::Result<bool> {
-        let path = store.join(ACTIVITY_DIR).join(HOURS_FILE);
-        let Some(mut file) = open_if_exists(&path)? else {
+        let hours = store.join(ACTIVITY_DIR).join(HOURS_DIR);
+        if !hours.is_dir() {
             return Ok(false);
-        };
-        let len = file.metadata()?.len();
-        if len <= from {
-            return Ok(true);
         }
-        file.seek(SeekFrom::Start(from))?;
-        let (mut block, mut at, mut failure) = (Vec::new(), from, None);
-        read_records(BufReader::new(file.take(len - from)), |record| {
-            at += RECORD_BYTES as u64;
-            match record {
-                Record::Count(count) => block.push(count),
-                Record::Trailer(_) if failure.is_none() => {
-                    failure = each(&block, at).err();
-                    block.clear();
-                }
-                Record::Trailer(_) => {}
+        let mut failure = None;
+        for segment in list_segments(&hours)? {
+            // A segment the archiver dropped meanwhile held only counts older than `from`.
+            let Some(mut file) = open_if_exists(&segment.path)? else { continue };
+            let size = file.metadata()?.len();
+            if segment.start + size <= from {
+                continue;
             }
-        })
-        .with_context(|| format!("reading {}", path.display()))?;
+            let skip = from.saturating_sub(segment.start);
+            file.seek(SeekFrom::Start(skip))?;
+            let (mut block, mut at) = (Vec::new(), segment.start + skip);
+            read_records(BufReader::new(file.take(size - skip)), |record| {
+                at += RECORD_BYTES as u64;
+                match record {
+                    Record::Count(count) => block.push(count),
+                    Record::Trailer(_) if failure.is_none() => {
+                        failure = each(&block, at).err();
+                        block.clear();
+                    }
+                    Record::Trailer(_) => {}
+                }
+            })
+            .with_context(|| format!("reading {}", segment.path.display()))?;
+        }
         failure.map_or(Ok(true), Err)
     }
 }
 
+/// The segments in `hours`, oldest first, by the logical offset each file is named for.
+fn list_segments(hours: &Path) -> anyhow::Result<Vec<Segment>> {
+    let mut segments = Vec::new();
+    for entry in fs::read_dir(hours).with_context(|| format!("listing {}", hours.display()))? {
+        let path = entry?.path();
+        let start = path.extension().filter(|extension| *extension == SEGMENT_EXTENSION).and_then(|_| {
+            path.file_stem()?.to_str()?.parse().ok()
+        });
+        if let Some(start) = start {
+            segments.push(Segment { start, path, newest: None });
+        }
+    }
+    segments.sort_by_key(|segment| segment.start);
+    Ok(segments)
+}
+
 impl Watched {
-    /// `store`'s synced watched time; nothing before the first sync.
+    /// `store`'s synced watched time, all of it; nothing before the first sync.
     pub fn load(store: &Path) -> anyhow::Result<Self> {
         let path = store.join(ACTIVITY_DIR).join(WATCHED_FILE);
         match fs::read(&path) {
@@ -313,7 +419,7 @@ impl TileSet {
     }
 }
 
-/// Turns journal lines into `hours.bin` blocks, one per hour of `seen_ms`.
+/// Turns journal lines into `hours` blocks, one per hour of `seen_ms`.
 #[derive(Clone)]
 struct Blocks {
     seen: TileSet,
@@ -381,7 +487,7 @@ enum Record {
     Trailer(u64),
 }
 
-/// Stream `hours.bin` records into `each`, stopping at a partial final record.
+/// Stream `hours` records into `each`, stopping at a partial final record.
 fn read_records(mut reader: impl Read, mut each: impl FnMut(Record)) -> io::Result<()> {
     let mut bytes = [0; RECORD_BYTES];
     loop {

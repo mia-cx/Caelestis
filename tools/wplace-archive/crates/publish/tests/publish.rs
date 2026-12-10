@@ -19,7 +19,7 @@ use s3s::dto::{
 };
 use s3s::{S3, S3Request, S3Response, S3Result, s3_error};
 use tempfile::{TempDir, tempdir};
-use wpa_activity::{CountStore, read_trend_index};
+use wpa_activity::{CountStore, RETAIN_HOURS, read_trend_index};
 use wpa_codec::trends::{Grain, INDEX};
 use wpa_contracts::{ETag, TileId, TileStore};
 use wpa_publish::{Bucket, Publisher, Report};
@@ -197,6 +197,14 @@ impl Harness {
             }
             contents
         })
+    }
+
+    /// Record that one archiver run, begun at `from_ms`, has watched until `to_ms`.
+    fn watch(&self, from_ms: u64, to_ms: u64) {
+        let line = format!(r#"{{"from_ms":{from_ms},"to_ms":{to_ms}}}"#);
+        let path = self.store.path().join("watched.jsonl");
+        let mut file = OpenOptions::new().create(true).append(true).open(path).unwrap();
+        writeln!(file, "{line}").unwrap();
     }
 
     /// Sync the store's activity counts, as the archiver does every hour.
@@ -500,4 +508,50 @@ fn a_freeing_publisher_deletes_each_capture_once_encoded() {
     assert_eq!((report.changes, report.captures, objects()), (3, 3, 0));
     publisher.upload(&mut report).unwrap();
     assert_eq!(harness.bucket_contents(), harness.local_contents());
+}
+
+/// Freeing the hot volume changes nothing in the timelapse. Over sixty weeks of encodes, one
+/// store frees as the archiver does while a twin keeps everything. The freed one
+/// keeps no capture past its encode, its journal stops growing and its counts stop at the
+/// retention, and its timelapse, trends included, matches the twin's byte for byte, though
+/// each encode resumes on a journal that starts mid-history.
+#[test]
+fn freeing_bounds_the_hot_volume_and_leaves_the_timelapse_the_same() {
+    // Sixty weeks: past the counts' retention, in few encodes, which are slow in debug builds.
+    const CYCLES: u64 = 7;
+    const STEP_HOURS: u64 = 10 * 7 * 24;
+    let (freed, kept) = (Harness::new(), Harness::new());
+    let tiles = [TileId::new(2, 3), TileId::new(900, 1400)];
+    let journal = |harness: &Harness| fs::metadata(harness.store.path().join("revisions.jsonl")).unwrap().len();
+    let segments = || fs::read_dir(freed.store.path().join("activity/hours")).unwrap().count() as u64;
+    // As shard 0, to build the pyramid only to level 6: the levels above add time, not cases.
+    let publisher = |harness: &Harness| harness.publisher().for_shard(0);
+    let mut journal_lens = Vec::new();
+    for cycle in 0..CYCLES {
+        let at = JUNE_1 + cycle * STEP_HOURS * HOUR_MS;
+        for harness in [&freed, &kept] {
+            for (i, &tile) in (0..).zip(&tiles) {
+                harness.capture(tile, at + i * HOUR_MS, if (cycle + i) % 2 == 0 { RED } else { BLUE });
+            }
+            harness.watch(JUNE_1, at + 2 * HOUR_MS);
+            harness.sync_counts();
+        }
+        // Opened after the captures: the harness writes its journal directly.
+        let store = Arc::new(BlobStore::open(freed.store.path()).unwrap());
+        publisher(&freed).freeing(store.clone()).encode(&mut Report::default()).unwrap();
+        assert_eq!(store.object_count(), 0, "cycle {cycle}: every capture is encoded");
+        drop(store);
+        publisher(&kept).encode(&mut Report::default()).unwrap();
+        journal_lens.push(journal(&freed));
+    }
+
+    // It stops growing: the trim header's offset gains digits, nothing else does.
+    let (early, late) = journal_lens.split_at(journal_lens.len() / 2);
+    let peak = early.iter().max().unwrap() * 11 / 10;
+    assert!(late.iter().all(|&len| len <= peak), "{journal_lens:?}");
+    assert!(journal(&freed) * 2 < journal(&kept), "{} of {} bytes", journal(&freed), journal(&kept));
+    assert!(wpa_store::journal_span(freed.store.path()).unwrap().unwrap().start > 0);
+    let retained_steps = u64::from(RETAIN_HOURS).div_ceil(STEP_HOURS);
+    assert!(segments() <= retained_steps + 1 && segments() < CYCLES, "{} segments", segments());
+    assert_eq!(freed.local_contents(), kept.local_contents());
 }
