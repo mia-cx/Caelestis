@@ -230,26 +230,29 @@ export const OWNER_PLACEMENT: StageLayout = {
 const MAP_DOCKS = {
   tl: [['w-info', 'w-zoom-in', 'w-zoom-out']],
   tr: [['w-profile', 'w-login', 'w-store', 'w-leaderboard', 'w-search', 'w-alliance']],
-  r: [['c-claims', 'c-painters']],
+  r: [['c-measure', 'c-claims', 'c-painters']],
   l: [['c-colour', 'c-markers', 'c-target', 'c-overflow']],
   bl: [['w-settings']],
   br: [['c-menu', 'w-favourites']],
   b: [['w-paint', 'w-welcome'], ['c-countdown']],
 }
 
-const RAIL = [['c-tile-borders', 'c-painted-art', 'c-measure']]
+const RAIL = [['c-tile-borders', 'c-painted-art']]
+
+/** The profile menu's end dock. */
+const MENU = [['c-level']]
 
 /**
  * The layout every painter starts with: Wplace's controls along the right edge, the Caelestis
- * button by Favourites, the marker toggles down the left edge and the painter and claim toggles
- * down the right, Tile borders, Painted art and Measure on the panel's rail, and Overlays and the
- * level calculator hidden.
+ * button by Favourites, the marker toggles down the left edge and Measure, Claims and Other
+ * painters down the right, Tile borders and Painted art on the panel's rail, the level calculator
+ * at the end of the profile menu, and Overlays hidden.
  */
 export const DEFAULT_LAYOUT: Layout<StageName> = {
   map: {
     docks: { ...emptyDocks(), ...MAP_DOCKS },
     floating: {},
-    hidden: ['w-overlays', 'c-level'],
+    hidden: ['w-overlays'],
     sizes: {
       ...sizesOf(Object.values(MAP_DOCKS).flat(2)),
       'c-menu': 'l',
@@ -260,6 +263,7 @@ export const DEFAULT_LAYOUT: Layout<StageName> = {
       'c-overflow': 'm',
       'c-painters': 'm',
       'c-claims': 'm',
+      'c-measure': 'm',
     },
   },
   panel: {
@@ -268,5 +272,10 @@ export const DEFAULT_LAYOUT: Layout<StageName> = {
     hidden: [],
     sizes: sizesOf(RAIL.flat()),
   },
-  profile: { docks: emptyDocks(), floating: {}, hidden: [], sizes: {} },
+  profile: {
+    docks: { ...emptyDocks(), menu: MENU },
+    floating: {},
+    hidden: [],
+    sizes: sizesOf(MENU.flat()),
+  },
 }
