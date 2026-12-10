@@ -16,7 +16,6 @@ import {
   millis,
   type ProgressWindow,
   progressHistoryCutoff,
-  readScopeHistory,
   seconds,
   sha256Hex,
   TRANSPARENT_INDEX,
@@ -389,7 +388,7 @@ describe('frontend API client against the built backend', () => {
     ])
   })
 
-  it('sums a 181-template folder in one request, as the per-template client sum did', async () => {
+  it('sums a 181-template folder in one compact request, as per-template reads on an older server do', async () => {
     const archive = backfillClients()
     const noArchive = localBackfillClient({
       preview: () => Promise.reject(new Error('no archive')),
@@ -450,7 +449,8 @@ describe('frontend API client against the built backend', () => {
         chunks: [{ tileX: index, tileY: 0, hash: 'b'.repeat(64) }],
       })
       await observe(version, index, fixtureNow - 6_000, index % 4)
-      await observe(version, index, fixtureNow - 1_200, (index % 4) + 1)
+      // Staggered, so every observation changes the sum and carries the scope's revision.
+      await observe(version, index, fixtureNow - 1_200 - index, (index % 4) + 1)
       // Mixed windows: some open late, some close early, some both.
       const start = index % 3 === 0 ? seconds(fixtureNow - 5_000) : null
       const end = index % 5 === 0 ? seconds(fixtureNow - 2_000) : null
@@ -475,22 +475,25 @@ describe('frontend API client against the built backend', () => {
     const range = { from: 0, to: progressHistoryCutoff(fixtureNow) }
     const summed = await getScopeProgressHistory(templates, range)
     expect(requests).toHaveLength(1)
+    const samples = summed.archive.length + summed.observed.length + summed.fullArchive.length
+    expect(summed.observed.length).toBeGreaterThan(100)
+    // A sample's size is independent of how many templates the scope sums.
+    expect(JSON.stringify(summed).length).toBeLessThan(samples * 200)
 
-    const perTemplate = await readScopeHistory(
-      templates,
-      {
-        archive: ({ id }) =>
-          getArchiveHistory(id, templates.find((template) => template.id === id)?.version ?? ''),
-        progress:
-          ({ id }, notBefore) =>
-          async (from, to) =>
-            (await getTemplateProgressHistory(id, from, to, notBefore)).samples,
-      },
-      range,
-      { concurrency: 4 },
-    )
+    // A server that predates the scope route answers 404; the client sums each template's reads.
+    const olderServer = frontendFetch(backend.app, requests)
+    let probes = 0
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method !== 'POST') return olderServer(input, init)
+      probes += 1
+      return new Response(null, { status: 404 })
+    })
+    requests.length = 0
+    expect(await getScopeProgressHistory(templates, range)).toEqual(summed)
     expect(requests.length).toBeGreaterThan(templates.length * 2)
-    expect(summed).toEqual(perTemplate)
+    // Another graph on the same server reads per template without asking again.
+    await getScopeProgressHistory(templates.slice(1), range)
+    expect(probes).toBe(1)
     expect(summed.archive.map(({ at }) => at)).toContain(archiveSnapshot.at)
     expect(summed.observed.filter(({ correct }) => correct !== null).length).toBeGreaterThan(1)
     // Seeding 181 templates and replaying every one twice takes seconds, not a flaky wait.

@@ -1,10 +1,15 @@
 import {
+  type ArchiveProgress,
   type ArchiveProgressSample,
+  type HistoryTemplate,
   historyKey,
   isRecord,
   type ProgressSample,
+  readScopeHistory,
   type ScopeHistory,
+  type ScopeHistoryRange,
   scopeHistoryRequest,
+  type TemplateHistoryReads,
 } from '@caelestis/shared'
 import type { ReadScopeHistory } from '@caelestis/ui/progress-history'
 import { serverRequest } from './server-request.js'
@@ -43,6 +48,10 @@ const parseArchiveSample = (raw: unknown): ArchiveProgressSample | null => {
   return { ...counts, snapshotId: raw.snapshotId }
 }
 
+const malformed = (): never => {
+  throw new Error('The server returned invalid progress history.')
+}
+
 /** Every entry parsed, or null when the list or any entry is malformed. */
 const parseList = <T>(raw: unknown, parse: (entry: unknown) => T | null): readonly T[] | null => {
   if (!Array.isArray(raw)) return null
@@ -54,9 +63,83 @@ const parseScopeHistory = (body: unknown): ScopeHistory => {
   const archive = isRecord(body) ? parseList(body.archive, parseArchiveSample) : null
   const observed = isRecord(body) ? parseList(body.observed, parseSample) : null
   const fullArchive = isRecord(body) ? parseList(body.fullArchive, parseArchiveSample) : null
-  if (archive === null || observed === null || fullArchive === null)
-    throw new Error('The server returned invalid progress history.')
+  if (archive === null || observed === null || fullArchive === null) return malformed()
   return { archive, observed, fullArchive }
+}
+
+const NOT_FOUND = 404
+const METHOD_NOT_ALLOWED = 405
+const NO_ARCHIVE: ArchiveProgress = { basis: null, samples: [] }
+/** Templates an older server's scope reads at once, as the tree did before the scope route. */
+const PER_TEMPLATE_CONCURRENCY = 4
+
+/** A GET that resolves 404 as absent, as a template the caller cannot see. */
+const readJson = async (
+  server: ServerConnection,
+  route: string,
+  query: Record<string, string | number>,
+): Promise<unknown> => {
+  const { response, body } = await serverRequest(server, route, {
+    query,
+    limits: 'background',
+    read: 'json',
+  })
+  if (response.status === NOT_FOUND) return null
+  if (!response.ok) throw new Error(`Server said ${response.status} to ${route}.`)
+  return body
+}
+
+/** Each template's own reads, for a server that predates `POST /telemetry/progress`. */
+const templateHistoryReads = (server: ServerConnection): TemplateHistoryReads<HistoryTemplate> => ({
+  archive: async ({ id, version }) => {
+    const body = await readJson(server, `/archive/templates/${encodeURIComponent(id)}`, {
+      version,
+    })
+    if (body === null) return NO_ARCHIVE
+    if (!isRecord(body)) return malformed()
+    const samples = parseList(body.samples, parseArchiveSample) ?? malformed()
+    const basis = body.basis
+    if (basis === null) return { basis: null, samples }
+    if (!isRecord(basis) || typeof basis.versionId !== 'string' || !whole(basis.total))
+      return malformed()
+    return { basis: { versionId: basis.versionId, total: basis.total }, samples }
+  },
+  progress:
+    ({ id }, notBefore) =>
+    async (from, to) => {
+      const body = await readJson(server, `/telemetry/progress/${encodeURIComponent(id)}`, {
+        from,
+        to,
+        ...(notBefore === undefined ? {} : { notBefore }),
+      })
+      if (body === null) return []
+      return (isRecord(body) ? parseList(body.samples, parseSample) : null) ?? malformed()
+    },
+})
+
+/** Servers that answered the scope route 404 or 405: they sum each template's reads instead. */
+const perTemplateServers = new Set<string>()
+
+const readScope = async (
+  server: ServerConnection,
+  templates: readonly HistoryTemplate[],
+  range: ScopeHistoryRange,
+): Promise<ScopeHistory> => {
+  if (!perTemplateServers.has(server.url)) {
+    const { response, body } = await serverRequest(server, '/telemetry/progress', {
+      method: 'POST',
+      json: scopeHistoryRequest(templates, range),
+      limits: 'background',
+      read: 'json',
+    })
+    if (response.ok) return parseScopeHistory(body)
+    if (response.status !== NOT_FOUND && response.status !== METHOD_NOT_ALLOWED)
+      throw new Error(`Server said ${response.status} to /telemetry/progress.`)
+    perTemplateServers.add(server.url)
+  }
+  return readScopeHistory(templates, templateHistoryReads(server), range, {
+    concurrency: PER_TEMPLATE_CONCURRENCY,
+  })
 }
 
 /** Scope reads kept across tree renders: a few graphs open at once, each over a step or two. */
@@ -78,15 +161,7 @@ export const serverScopeReads =
       scopes.set(key, held)
       return held
     }
-    const pending = serverRequest(server, '/telemetry/progress', {
-      method: 'POST',
-      json: scopeHistoryRequest(templates, range),
-      limits: 'background',
-      read: 'json',
-    }).then(({ response, body }) => {
-      if (!response.ok) throw new Error(`Server said ${response.status} to /telemetry/progress.`)
-      return parseScopeHistory(body)
-    })
+    const pending = readScope(server, templates, range)
     scopes.set(key, pending)
     pending.catch(() => {
       if (scopes.get(key) === pending) scopes.delete(key)

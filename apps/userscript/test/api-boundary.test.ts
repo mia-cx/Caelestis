@@ -1033,5 +1033,17 @@ describe('progress history through the backend', () => {
     // The tree builds a new reader on every render; the same scope and range reads once.
     expect(await serverScopeReads({ ...server })(templates, range)).toBe(summed)
     expect(fetch).toHaveBeenCalledOnce()
+
+    // A server that predates the scope route answers 404; the tree sums each template's reads.
+    const posts = vi.fn(() => new Response(null, { status: 404 }))
+    const olderServer = backendFetch(app, origin)
+    fetch.mockImplementation((input, init) =>
+      init?.method === 'POST' ? Promise.resolve(posts()) : olderServer(input, init),
+    )
+    const later = { from: 0, to: now + 2 }
+    expect(await serverScopeReads(server)(templates, later)).toEqual(summed)
+    // Another graph on the same server reads per template without asking again.
+    await serverScopeReads(server)(templates.slice(1), later)
+    expect(posts).toHaveBeenCalledOnce()
   })
 })
