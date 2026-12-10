@@ -339,15 +339,25 @@ export function drawCellMarkers(ctx: Context2D, layer: CellLayer): void {
   )
 }
 
+/**
+ * Whether template markers draw as their shape and outline at `cs` CSS pixels per cell, rather than
+ * as plain squares. Below a few pixels an art-sized shape can't be seen, but one measured in screen
+ * pixels, or with a screen-pixel outline, keeps its size however small the cells get.
+ */
+export const drawsDetail = (style: MarkerStyle, cs: number): boolean =>
+  cs > FAST_STAMP_PIXELS ||
+  style.unit === 'screen' ||
+  (style.outline && style.outlineUnit === 'screen')
+
 /** Draw one template: outline, painted pixels, overlay stamps, then markers. */
 export function drawCells(ctx: Context2D, layer: CellLayer): void {
   const { cellSize: cs, originX, originY, appearance } = layer
   const shown = appearance.hiddenColours.length
     ? layer.cells.filter(colourShown(appearance))
     : layer.cells
-  const detailed = cs > FAST_STAMP_PIXELS
-
   const style = appearance.templateMarker
+  const detailed = drawsDetail(style, cs)
+
   const inCell: StampBox = { clipped: true }
   if (style.outline && detailed) {
     // Black on a light map and white on a dark one, under the painted art, which covers it.
