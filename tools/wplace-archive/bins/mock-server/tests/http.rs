@@ -70,6 +70,31 @@ async fn serves_tiles_and_honors_the_current_etag() {
     assert_eq!(response.text().await.unwrap(), "not found");
 }
 
+/// As on Wplace, a HEAD answers a painted tile with its validators and no body, and a
+/// missing one with 404.
+#[tokio::test]
+async fn answers_head_with_validators_and_no_body() {
+    let root = tempdir().unwrap();
+    fs::create_dir(root.path().join("12")).unwrap();
+    let path = root.path().join("12/34.png");
+    fs::write(&path, b"tile bytes").unwrap();
+    fs::File::open(&path)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)))
+        .unwrap();
+    let base = start(wpa_mock::router(root.path().to_path_buf(), None, None, None)).await;
+    let client = Client::new();
+
+    let painted = client.head(format!("{base}/12/34.png")).send().await.unwrap();
+    assert_eq!(painted.status(), StatusCode::OK);
+    assert_eq!(painted.headers()[header::ETAG], "\"6553f100-a\"");
+    assert_eq!(painted.headers()[header::LAST_MODIFIED], "Tue, 14 Nov 2023 22:13:20 GMT");
+    assert!(painted.bytes().await.unwrap().is_empty());
+
+    let empty = client.head(format!("{base}/12/35.png")).send().await.unwrap();
+    assert_eq!(empty.status(), StatusCode::NOT_FOUND);
+}
+
 #[tokio::test]
 async fn substitutes_a_sample_for_a_missing_tile() {
     let root = tempdir().unwrap();

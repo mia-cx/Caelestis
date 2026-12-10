@@ -2,7 +2,7 @@
 //!
 //! Delegate model: opus-5.5
 //!
-//! One conditional GET per call, bound to the lane's source address, mapped to
+//! One conditional GET, or one HEAD, per call, bound to the lane's source address, mapped to
 //! an [`Outcome`] by `wpa_classify`. Pacing and retries are the caller's job.
 //! Implements `wpa_contracts::Fetcher`.
 #![allow(async_fn_in_trait)]
@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use reqwest::header::{ETAG, IF_NONE_MATCH, LAST_MODIFIED, RETRY_AFTER};
-use reqwest::{Client, Url};
+use reqwest::{Client, Method, Url};
 use wpa_contracts::{ETag, Fetcher, Lane, Outcome, TileId};
 
 /// Whole-request deadline: a tile that hasn't answered by here comes back as `Outcome::Err`
@@ -61,21 +61,23 @@ impl HttpFetcher {
     }
 }
 
-impl Fetcher for HttpFetcher {
-    async fn fetch(&self, tile: TileId, known: Option<ETag>, lane: &Lane) -> Outcome {
+impl HttpFetcher {
+    /// Send `method` for `tile` over `lane`, with `known` as `If-None-Match`, and classify
+    /// the response.
+    async fn request(&self, method: Method, tile: TileId, known: Option<ETag>, lane: &Lane) -> Outcome {
         let path = tile.render_path(&self.path_tmpl);
         let url = format!("{}/{}", self.base_url, path.trim_start_matches('/'));
         let client = match self.client_for(lane.source) {
             Ok(client) => client,
             Err(err) => return Outcome::Err(format!("client for {}: {err}", lane.source)),
         };
-        let mut request = client.get(&url);
+        let mut request = client.request(method.clone(), &url);
         if let Some(ETag(tag)) = known {
             request = request.header(IF_NONE_MATCH, tag);
         }
         let response = match request.send().await {
             Ok(response) => response,
-            Err(err) => return Outcome::Err(format!("GET {url}: {:#}", anyhow::Error::from(err))),
+            Err(err) => return Outcome::Err(format!("{method} {url}: {:#}", anyhow::Error::from(err))),
         };
 
         let status = response.status().as_u16();
@@ -92,7 +94,7 @@ impl Fetcher for HttpFetcher {
             Ok(body) => body.to_vec(),
             Err(err) => {
                 return Outcome::Err(format!(
-                    "GET {url}: reading body: {:#}",
+                    "{method} {url}: reading body: {:#}",
                     anyhow::Error::from(err)
                 ));
             }
@@ -106,6 +108,16 @@ impl Fetcher for HttpFetcher {
     }
 }
 
+impl Fetcher for HttpFetcher {
+    async fn fetch(&self, tile: TileId, known: Option<ETag>, lane: &Lane) -> Outcome {
+        self.request(Method::GET, tile, known, lane).await
+    }
+
+    async fn head(&self, tile: TileId, lane: &Lane) -> Outcome {
+        self.request(Method::HEAD, tile, None, lane).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +128,8 @@ mod tests {
 
     const TAG: &str = r#""rev-1""#;
     const PNG: &[u8] = b"\x89PNG tile";
+    const MODIFIED: &str = "Mon, 07 Dec 2026 20:31:20 GMT";
+    const MODIFIED_MS: u64 = 1_796_675_480_000;
 
     /// Tile 1/2 is painted with `TAG`, tile 9/9 is rate limited, every other tile is empty.
     async fn tile(
@@ -126,7 +140,7 @@ mod tests {
             (1, "2.png") if headers.get(header::IF_NONE_MATCH).is_some_and(|v| v == TAG) => {
                 StatusCode::NOT_MODIFIED.into_response()
             }
-            (1, "2.png") => ([(header::ETAG, TAG)], PNG).into_response(),
+            (1, "2.png") => ([(header::ETAG, TAG), (header::LAST_MODIFIED, MODIFIED)], PNG).into_response(),
             (9, "9.png") => {
                 (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "7")]).into_response()
             }
@@ -186,6 +200,22 @@ mod tests {
         assert!(matches!(refetch, Outcome::Unchanged), "got {refetch:?}");
 
         let missing = fetcher.fetch(TileId::new(3, 4), None, &LANE).await;
+        assert!(matches!(missing, Outcome::Empty), "got {missing:?}");
+    }
+
+    /// A HEAD says a tile is painted, with its validator and change time but no body, or
+    /// that it is empty.
+    #[tokio::test]
+    async fn head_reports_paint_without_the_body() {
+        let fetcher = serve().await;
+
+        match fetcher.head(TileId::new(1, 2), &LANE).await {
+            Outcome::Painted { bytes, etag, modified_ms } => {
+                assert_eq!((bytes, etag, modified_ms), (vec![], ETag(TAG.into()), Some(MODIFIED_MS)));
+            }
+            other => panic!("expected Painted, got {other:?}"),
+        }
+        let missing = fetcher.head(TileId::new(3, 4), &LANE).await;
         assert!(matches!(missing, Outcome::Empty), "got {missing:?}");
     }
 

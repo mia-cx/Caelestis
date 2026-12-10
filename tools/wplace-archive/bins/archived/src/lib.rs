@@ -3,9 +3,10 @@
 //! The canvas is polled like a variable-framerate video. [`run`] keeps a fixed number of requests
 //! in flight, asking the [`Scheduler`] which tiles are due, fetching each over a [`LanePool`] lane,
 //! storing changed tiles in a [`TileStore`] and feeding every outcome back to the scheduler and the
-//! activity model. Every seeded tile starts due, so the first pass is the baseline keyframe.
-//! What the scheduler and activity model learn is checkpointed as [`Learned`], so a restart
-//! resumes each tile's cadence instead of polling the whole canvas again.
+//! activity model. On a fresh store, [`probe`] first asks every tile with a HEAD, so the first
+//! pass GETs only the painted tiles, most recently changed first: that pass is the baseline
+//! keyframe. What the scheduler and activity model learn is checkpointed as [`Learned`], so a
+//! restart resumes each tile's cadence instead of polling the whole canvas again.
 //!
 //! The functions are generic over the `wpa-contracts` traits, so the binary runs them against the
 //! real HTTP fetcher and IPv6 lanes while tests run them against a local mock over loopback.
@@ -25,7 +26,7 @@ use tokio::sync::watch;
 use wpa_contracts::{CANVAS_TILES, Fetcher, Lane, LanePool, Outcome, Scheduler, TileId, TileStore};
 use wpa_metrics::Metrics;
 use wpa_ratelimit::RateLimiter;
-use wpa_schedule::{ActivityModel, SchedulerState};
+use wpa_schedule::{ActivityModel, AdaptiveScheduler, SchedulerState};
 use wpa_temporal::TemporalModel;
 
 mod governed;
@@ -99,27 +100,48 @@ impl LanePool for FixedLanePool {
 
 /// A stop signal the archive loop and its waiting requests can await. Clones share it.
 #[derive(Clone)]
-pub struct Stop(watch::Sender<bool>);
+pub struct Stop {
+    own: watch::Sender<bool>,
+    /// A [`child`](Self::child)'s parent, whose stop stops it too.
+    parent: Option<Box<Stop>>,
+}
 
 impl Stop {
     pub fn new() -> Self {
-        Self(watch::channel(false).0)
+        Self { own: watch::channel(false).0, parent: None }
     }
 
     /// Ask [`run`] to stop: it sends nothing new and lets requests already sent finish.
     pub fn stop(&self) {
-        self.0.send_replace(true);
+        self.own.send_replace(true);
     }
 
     pub fn is_stopped(&self) -> bool {
-        *self.0.borrow()
+        *self.own.borrow() || self.parent.as_ref().is_some_and(|parent| parent.is_stopped())
     }
 
-    /// Resolves once [`stop`](Self::stop) has been called.
+    /// A stop signal of its own that is also stopped whenever this one is: for a phase, such
+    /// as a capture, that stops itself without stopping what follows it.
+    pub fn child(&self) -> Self {
+        Self { own: watch::channel(false).0, parent: Some(Box::new(self.clone())) }
+    }
+
+    /// Resolves once this signal, or a parent's, is stopped.
     pub async fn stopped(&self) {
-        let mut stopped = self.0.subscribe();
+        let mut stopped = self.own.subscribe();
         // The sender is `self`, so the channel can't close while this waits.
-        let _ = stopped.wait_for(|stopped| *stopped).await;
+        let own = async {
+            let _ = stopped.wait_for(|stopped| *stopped).await;
+        };
+        match &self.parent {
+            Some(parent) => {
+                tokio::select! {
+                    () = own => {}
+                    () = Box::pin(parent.stopped()) => {}
+                }
+            }
+            None => own.await,
+        }
     }
 }
 
@@ -265,6 +287,36 @@ fn note_answer(
     temporal.observe(at_unix);
 }
 
+/// A lane once one is ready, or `None` when `stop` fires first.
+async fn acquire<L: LanePool>(lanes: &L, stop: &Stop) -> Option<Lane> {
+    tokio::select! {
+        // Stop wins a tie with a ready lane: nothing new goes out after it.
+        biased;
+        () = stop.stopped() => None,
+        lane = lanes.acquire() => Some(lane),
+    }
+}
+
+/// Ask `tile` with a HEAD over a freshly acquired lane, for a probe: it stores nothing and
+/// feeds no activity model. A painted or empty answer counts as answered, and a 429 holds the
+/// lane for its `Retry-After`. Returns as [`visit`] does.
+async fn head<L, F>(lanes: &L, fetcher: &F, answered: &Answered, tile: TileId, stop: &Stop) -> Option<(Outcome, Duration)>
+where
+    L: LanePool,
+    F: Fetcher,
+{
+    let lane = acquire(lanes, stop).await?;
+    let sent = Instant::now();
+    let outcome = fetcher.head(tile, &lane).await;
+    let latency = sent.elapsed();
+    match &outcome {
+        Outcome::Throttled { retry_after } => lanes.penalize(&lane, *retry_after),
+        Outcome::Err(_) => {}
+        Outcome::Painted { .. } | Outcome::Empty | Outcome::Unchanged => _ = answered.mark(tile),
+    }
+    Some((outcome, latency))
+}
+
 /// Fetch one tile over a freshly acquired lane and store what it shows now. The store's
 /// current validator is sent as the conditional-GET `If-None-Match`, and a 429 holds the lane
 /// for its `Retry-After`. A painted tile is stored as a revision unless its bytes are the ones
@@ -289,12 +341,7 @@ where
     F: Fetcher,
     St: TileStore,
 {
-    let lane = tokio::select! {
-        // Stop wins a tie with a ready lane: nothing new goes out after it.
-        biased;
-        () = stop.stopped() => return None,
-        lane = lanes.acquire() => lane,
-    };
+    let lane = acquire(lanes, stop).await?;
     let known = store.etag_of(tile).await.unwrap_or(None);
     // Stop may have fired on another thread while the lane was granted or the validator read;
     // this is the last point before anything is sent.
@@ -413,6 +460,79 @@ pub async fn run<L, F, St, C>(
     pacing: Pacing,
     epoch_unix: u64,
     stop: &Stop,
+    checkpoint: impl FnMut(&C),
+) -> anyhow::Result<()>
+where
+    L: LanePool,
+    F: Fetcher,
+    St: TileStore,
+    C: Scheduler,
+{
+    let ask = Ask::Get { temporal, epoch_unix };
+    drive(ask, lanes, fetcher, store, scheduler, metrics, pacing, stop, checkpoint).await
+}
+
+/// Pass 1 of a fresh start: ask every tile in `scheduler`'s working set with a HEAD, through
+/// the same lanes and loop as [`run`], until each has answered or `stop` fires. It stores
+/// nothing and checkpoints nothing. A painted tile is noted with its `Last-Modified`
+/// ([`AdaptiveScheduler::probed`]) but stays unanswered, so the capture that follows
+/// ([`AdaptiveScheduler::resume_capture`]) asks it, most recently changed first; an empty one
+/// is recorded as answered, so that capture skips it. `store` is only checked, as in `run`.
+pub async fn probe<L, F, St, A>(
+    lanes: &L,
+    fetcher: &F,
+    store: &St,
+    scheduler: &mut AdaptiveScheduler<A>,
+    metrics: &Metrics,
+    pacing: Pacing,
+    stop: &Stop,
+) -> anyhow::Result<()>
+where
+    L: LanePool,
+    F: Fetcher,
+    St: TileStore,
+    A: ActivityModel,
+{
+    let pacing = Pacing { capture: Some(scheduler.working_set()), ..pacing };
+    drive(Ask::Head, lanes, fetcher, store, &mut Probing(scheduler), metrics, pacing, stop, |_| {}).await
+}
+
+/// How [`drive`] asks each tile.
+#[derive(Clone, Copy)]
+enum Ask<'a> {
+    /// [`visit`]: a conditional GET, stored, with the activity model's clock at `epoch_unix`.
+    Get { temporal: &'a Mutex<TemporalModel>, epoch_unix: u64 },
+    /// [`head`]: a probe.
+    Head,
+}
+
+/// The scheduler during a [`probe`]: a painted tile is noted, not answered.
+struct Probing<'a, A: ActivityModel>(&'a mut AdaptiveScheduler<A>);
+
+impl<A: ActivityModel> Scheduler for Probing<'_, A> {
+    fn next_due(&mut self, now: Instant, budget: usize) -> Vec<TileId> {
+        self.0.next_due(now, budget)
+    }
+
+    fn record(&mut self, tile: TileId, outcome: &Outcome, at: Instant) {
+        match outcome {
+            Outcome::Painted { modified_ms, .. } => self.0.probed(tile, *modified_ms, at),
+            _ => self.0.record(tile, outcome, at),
+        }
+    }
+}
+
+/// The loop behind [`run`] and [`probe`], asking each tile as `ask` says.
+#[allow(clippy::too_many_arguments)]
+async fn drive<L, F, St, C>(
+    ask: Ask<'_>,
+    lanes: &L,
+    fetcher: &F,
+    store: &St,
+    scheduler: &mut C,
+    metrics: &Metrics,
+    pacing: Pacing,
+    stop: &Stop,
     mut checkpoint: impl FnMut(&C),
 ) -> anyhow::Result<()>
 where
@@ -421,6 +541,10 @@ where
     St: TileStore,
     C: Scheduler,
 {
+    let epoch_unix = match ask {
+        Ask::Get { epoch_unix, .. } => epoch_unix,
+        Ask::Head => 0,
+    };
     let clock = Clock { started: Instant::now(), epoch_unix };
     let Pacing { idle, checkpoint_every, .. } = pacing;
     let concurrency = pacing.concurrency.max(1);
@@ -439,8 +563,12 @@ where
         if !stopping && in_flight.len() < concurrency {
             for tile in scheduler.next_due(Instant::now(), concurrency - in_flight.len()) {
                 in_flight.push(async move {
-                    let visited =
-                        visit(lanes, fetcher, store, temporal, answered, tile, clock, stop).await;
+                    let visited = match ask {
+                        Ask::Get { temporal, .. } => {
+                            visit(lanes, fetcher, store, temporal, answered, tile, clock, stop).await
+                        }
+                        Ask::Head => head(lanes, fetcher, answered, tile, stop).await,
+                    };
                     (tile, visited)
                 });
             }
@@ -567,7 +695,7 @@ mod tests {
             refetch_404: Duration::from_millis(50),
             explore_fraction: 0.0,
             frontier_share: 0.25,
-            epoch_unix: EPOCH,
+            epoch_ms: EPOCH * 1000,
         };
         let seeds = [TileId::new(1, 1), TileId::new(5, 5)];
         let mut scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, seeds);
@@ -606,7 +734,7 @@ mod tests {
             refetch_404: Duration::from_secs(3600),
             explore_fraction: 0.0,
             frontier_share: 0.25,
-            epoch_unix: EPOCH,
+            epoch_ms: EPOCH * 1000,
         };
         let seeds: Vec<TileId> = (0..3).flat_map(|y| (0..3).map(move |x| TileId::new(x, y))).collect();
         let mut scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, seeds);
@@ -650,7 +778,7 @@ mod tests {
             refetch_404: Duration::from_millis(30),
             explore_fraction: 0.0,
             frontier_share: 0.25,
-            epoch_unix: EPOCH,
+            epoch_ms: EPOCH * 1000,
         };
         let mut scheduler =
             AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, [TileId::new(1, 1)]);
@@ -707,7 +835,7 @@ mod tests {
             refetch_404: Duration::from_millis(50),
             explore_fraction: 0.0,
             frontier_share: 0.25,
-            epoch_unix: EPOCH,
+            epoch_ms: EPOCH * 1000,
         };
         let mut scheduler =
             AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, [TileId::new(1, 1)]);
@@ -747,7 +875,7 @@ mod tests {
             refetch_404: Duration::from_secs(600),
             explore_fraction: 0.0,
             frontier_share: 0.25,
-            epoch_unix: EPOCH,
+            epoch_ms: EPOCH * 1000,
         };
         let seeds = [TileId::new(1, 1), TileId::new(2, 2)];
         let mut scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, seeds);
@@ -791,7 +919,7 @@ mod tests {
             refetch_404: Duration::from_secs(600),
             explore_fraction: 0.0,
             frontier_share: 0.25,
-            epoch_unix: EPOCH,
+            epoch_ms: EPOCH * 1000,
         };
         let mut scheduler =
             AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, [TileId::new(1, 1)]);
@@ -822,7 +950,7 @@ mod tests {
             refetch_404: Duration::from_secs(600),
             explore_fraction: 0.0,
             frontier_share: 0.25,
-            epoch_unix: EPOCH,
+            epoch_ms: EPOCH * 1000,
         };
         let seeds = [TileId::new(1, 1), TileId::new(5, 5)];
         let temporal = Arc::new(Mutex::new(TemporalModel::new()));

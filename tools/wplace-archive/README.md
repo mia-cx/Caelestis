@@ -42,16 +42,25 @@ cargo run --release -p wpa-bench -- --base-url http://127.0.0.1:8787
 Without `[egress]`, requests go out as one lane paced by `global_max_rate`: from the loopback
 address in `source.base_url`, or for a real server from whichever address the system routes
 from. `source.region = { x = [first, last], y = [first, last] }` limits the archive to a
-rectangle of tiles, for example a small busy area for a first live run. The archiver runs
-until Ctrl-C unless `runtime.stop_after` says otherwise: `"capture"` asks every tile once and
-stops when all have answered; a duration such as `"24h"` stops after that long. Either way it
-saves what it learned before exiting. A capture cut short leaves `capture-started` in the
-store, and the next capture asks only the tiles that haven't answered since; once complete,
-the file goes and the next capture asks the whole canvas again.
+rectangle of tiles, for example a small busy area for a first live run.
+
+A fresh store starts in two passes. Pass 1 asks every tile with a HEAD, which Wplace answers
+with 200 and `Last-Modified` for a painted tile and 404 for an empty one, and stores nothing.
+Pass 2, a capture, GETs only the painted tiles, most recently changed first, so the first
+keyframe is as close to one moment as it can be; the timelapse starts there. A restart
+during pass 1 runs it again; one during pass 2 finishes it. Then the adaptive loop takes
+over, with the empty tiles on the frontier at their re-probe cadence.
+
+The archiver runs until Ctrl-C unless `runtime.stop_after` says otherwise: `"capture"` asks
+every tile once (on a fresh store, both passes) and stops when all have answered; a duration
+such as `"24h"` stops after that long. Either way it saves what it learned before exiting. A
+capture cut short leaves `capture-started` in the store, and the next start finishes it,
+asking only the tiles that haven't answered since; once complete, the file goes and the next
+capture asks the whole canvas again.
 
 Everything the archiver derives from the store rebuilds itself when missing or behind: the
 activity counts and forecast from the journal, and the timelapse (pages, mip levels, trends),
-which it publishes at start and then every `publish.every`.
+which it encodes and uploads at start and then on its schedule.
 
 To run the real IPv6 lanes against the mock, `scripts/lanes-sandbox.sh` gives a command a
 private network namespace with a /56 on loopback (no root, the host is untouched). Inside it,

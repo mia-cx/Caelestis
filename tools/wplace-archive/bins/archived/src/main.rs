@@ -1,9 +1,12 @@
 //! **wplace-archive** — activity-aware incremental archiver.
 //!
 //! Loads a TOML config, builds the lane pool, HTTP fetcher, blob store and adaptive scheduler,
-//! resumes learned state from `storage.path` if saved before, then runs the archive loop until
-//! Ctrl-C, or until `runtime.stop_after` (one full capture, resumed if one was cut short, or a
-//! duration), printing throughput
+//! and resumes learned state from `storage.path` if saved before. A fresh store starts in two
+//! passes: pass 1 asks every tile with a HEAD and stores nothing, then pass 2, a capture, GETs
+//! only the painted tiles, most recently changed first, so the first keyframe is as close to
+//! one moment as it can be. A restart redoes an unfinished pass 1 and finishes an unfinished
+//! capture. Then it runs the archive loop until Ctrl-C, or until `runtime.stop_after` (one
+//! full capture, resumed if one was cut short, or a duration), printing throughput
 //! every 10 seconds and saving learned state every 5 minutes and on exit. Except in a capture,
 //! a [`Governor`] sets the fetch rate to spend, and the status line shows it and the limit
 //! that binds it. With `[egress]`, requests go out over its paced IPv6 lanes. Without it they go out as
@@ -33,7 +36,7 @@ use url::{Host, Url};
 use wpa_activity::{Activity, ActivityPrior, BandPrior, BandTiles, HOUR_SECS, HourlyRates};
 use wpa_archive::{
     EMPTY, ERRORS, FixedLanePool, Governed, Learned, PAINTED, Pacing, Stop, THROTTLED, UNCHANGED,
-    append_watched_span, run,
+    append_watched_span, probe, run,
 };
 use wpa_config::{Config, Egress, Shard, Spread, StopAfter};
 use wpa_contracts::{LanePool, TileId};
@@ -271,9 +274,11 @@ async fn run_archiver() -> anyhow::Result<()> {
     }
 }
 
-/// Run the archive loop over `lanes` until Ctrl-C, then print what it saw.
+/// Run the archive loop over `lanes` until it stops, then print what it saw. A fresh store
+/// starts with a probe (pass 1) and a capture of the painted tiles (pass 2); an unfinished
+/// capture, or `stop_after = "capture"`, starts with a capture. Then the adaptive loop runs,
+/// unless only a capture was asked for.
 async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
-    let from_ms = now_ms();
     let fetcher = HttpFetcher::new(
         config.source.base_url.clone(),
         config.source.path_tmpl.clone(),
@@ -296,6 +301,8 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     };
     let learned_path = config.storage.path.join(LEARNED_FILE);
     let learned = Learned::load(&learned_path)?;
+    // Nothing learned yet: a fresh store, or one whose first probe never finished.
+    let fresh = learned.is_none();
 
     let scheduler_config = SchedulerConfig {
         min_interval: config.politeness.min_poll_interval,
@@ -304,7 +311,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         refetch_404: config.baseline.refetch_404_every,
         explore_fraction: EXPLORE_FRACTION,
         frontier_share: FRONTIER_SHARE,
-        epoch_unix: now_unix(),
+        epoch_ms: now_ms(),
     };
     // Seed the configured region, or the whole canvas, keeping only this shard's tiles; the
     // scheduler's 404 frontier cadence keeps empty ocean cheap.
@@ -337,24 +344,10 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
             (temporal, AdaptiveScheduler::new(prior, scheduler_config, seeds))
         }
     };
-    // A capture asks every tile that hasn't answered since it began, and ends once each has,
-    // so one cut short resumes where it stopped instead of asking the whole canvas again.
-    let capture = match config.runtime.stop_after == Some(StopAfter::Capture) {
-        true => {
-            let began = capture_began(&config.storage.path)?;
-            let now = Instant::now();
-            Some((began, scheduler.resume_capture(began, now, now + CAPTURE_HOLD)))
-        }
-        false => None,
-    };
-    if let Some((_, 0)) = capture {
-        std::fs::remove_file(config.storage.path.join(CAPTURE_FILE))?;
-        println!("the capture had already finished; nothing left to ask");
-        return Ok(());
-    }
-    let pending = capture.map(|(_, pending)| pending);
-    // A capture asks each tile once, so it spends nothing on asking known paint again.
-    let governor = capture.is_none().then(|| Arc::new(Governor::new(ceiling(config), Instant::now())));
+    let only_capture = config.runtime.stop_after == Some(StopAfter::Capture);
+    // The adaptive loop spends what the governor allows. A capture asks each tile once, so it
+    // spends nothing on asking known paint again, and needs none.
+    let governor = (!only_capture).then(|| Arc::new(Governor::new(ceiling(config), Instant::now())));
     if let Some((publisher, encode_every, every)) = publisher {
         spawn_publisher(publisher, encode_every, every, governor.clone())?;
     }
@@ -387,10 +380,10 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     }
 
     let sample = lanes.acquire().await;
-    let until = match (config.runtime.stop_after, pending) {
-        (_, Some(tiles)) => format!("until the {tiles} tiles this capture lacks have answered"),
-        (Some(StopAfter::Elapsed(after)), _) => format!("for {after:?}"),
-        _ => "until Ctrl-C".to_owned(),
+    let until = match config.runtime.stop_after {
+        Some(StopAfter::Capture) => "until a capture is complete".to_owned(),
+        Some(StopAfter::Elapsed(after)) => format!("for {after:?}"),
+        None => "until Ctrl-C".to_owned(),
     };
     println!(
         "wplace-archive: polling {} from {} and other lanes {until}{}",
@@ -427,54 +420,95 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         concurrency: config.runtime.fetch_concurrency,
         idle: IDLE,
         checkpoint_every: CHECKPOINT_EVERY,
-        capture: pending,
+        capture: None,
     };
-    // Snapshot on the loop; sync and write off it, skipping a checkpoint while the last one is
-    // still writing. The revisions go to disk first, so a checkpoint never saves a cadence
-    // ahead of them; if they can't, the checkpoint is skipped and the run stops on the
-    // store's failure.
-    let mut writing: Option<tokio::task::JoinHandle<()>> = None;
-    let mut checkpoint = |scheduler: &AdaptiveScheduler<Prior>| {
-        if writing.as_ref().is_some_and(|write| !write.is_finished()) {
+    let capture_path = config.storage.path.join(CAPTURE_FILE);
+
+    // Pass 1 of a fresh start: a HEAD for every tile. It saves nothing until it is complete,
+    // so one cut short runs again from the start.
+    if fresh {
+        std::fs::write(&capture_path, format!("{}\n", now_ms()))
+            .with_context(|| format!("writing {}", capture_path.display()))?;
+        println!("pass 1: asking {} tiles with HEAD which are painted", scheduler.working_set());
+        probe(&lanes, &fetcher, &*store, &mut scheduler, &metrics, pacing, &stop.child()).await?;
+        if stop.is_stopped() {
+            println!("stopped in pass 1, which the next start runs again. {}", totals(&metrics.snapshot()));
+            return Ok(());
+        }
+        snapshot(&scheduler).save(&learned_path)?;
+    }
+
+    // Watching starts with the first capture's GETs: pass 2 of a fresh start.
+    let mut checkpoints =
+        Checkpoints { store: store.clone(), path: learned_path.clone(), from_ms: now_ms(), writing: None };
+    // A capture asks every tile that hasn't answered since it began, and ends once each has,
+    // so one cut short resumes where it stopped instead of asking the whole canvas again.
+    if fresh || only_capture || capture_path.exists() {
+        let began = capture_began(&config.storage.path)?;
+        let now = Instant::now();
+        let pending = scheduler.resume_capture(began, now, now + CAPTURE_HOLD);
+        if pending > 0 {
+            println!("capture: asking the {pending} tiles it lacks, latest change first");
+            let pacing = Pacing { capture: Some(pending), ..pacing };
+            let ran = run(&lanes, &fetcher, &*store, &mut scheduler, &temporal, &metrics, pacing, now_unix(), &stop.child(), |scheduler| {
+                checkpoints.in_background(snapshot(scheduler));
+            })
+            .await;
+            ran?;
+            checkpoints.save(&snapshot(&scheduler)).await?;
+        }
+        if scheduler.unanswered_since(began) == 0 {
+            std::fs::remove_file(&capture_path)?;
+            println!("capture complete: every tile has answered since it began");
+        }
+    }
+
+    if let Some(governor) = governor.filter(|_| !stop.is_stopped()) {
+        let mut governed = Governed { scheduler, governor };
+        let ran = run(&lanes, &fetcher, &*store, &mut governed, &temporal, &metrics, pacing, now_unix(), &stop, |governed| {
+            checkpoints.in_background(snapshot(&governed.scheduler));
+        })
+        .await;
+        scheduler = governed.scheduler;
+        ran?;
+        checkpoints.save(&snapshot(&scheduler)).await?;
+    }
+    println!("stopped. {}", totals(&metrics.snapshot()));
+    println!("saved learned state to {}", learned_path.display());
+    Ok(())
+}
+
+/// Saves learned state with [`save_checkpoint`], from `from_ms`, when the run began watching.
+struct Checkpoints {
+    store: Arc<BlobStore>,
+    path: PathBuf,
+    from_ms: u64,
+    /// The checkpoint still writing, if any.
+    writing: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Checkpoints {
+    /// Save `learned` on the blocking pool, off the capture loop, unless the last checkpoint
+    /// is still writing. The revisions go to disk first, so a checkpoint never saves a cadence
+    /// ahead of them; if they can't, the checkpoint is skipped and the run stops on the
+    /// store's failure.
+    fn in_background(&mut self, learned: Learned) {
+        if self.writing.as_ref().is_some_and(|write| !write.is_finished()) {
             return;
         }
-        let to_ms = now_ms();
-        let learned = snapshot(scheduler);
-        let (store, path) = (store.clone(), learned_path.clone());
-        writing = Some(tokio::task::spawn_blocking(move || {
+        let (store, path, from_ms, to_ms) = (self.store.clone(), self.path.clone(), self.from_ms, now_ms());
+        self.writing = Some(tokio::task::spawn_blocking(move || {
             if let Err(error) = save_checkpoint(&store, &path, &learned, from_ms, to_ms) {
                 eprintln!("checkpoint failed: {error:#}");
             }
         }));
-    };
-    let ran = match governor {
-        None => {
-            run(&lanes, &fetcher, &*store, &mut scheduler, &temporal, &metrics, pacing, now_unix(), &stop, &mut checkpoint)
-                .await
-        }
-        Some(governor) => {
-            let mut governed = Governed { scheduler, governor };
-            let checkpoint = |governed: &Governed<Prior>| checkpoint(&governed.scheduler);
-            let ran =
-                run(&lanes, &fetcher, &*store, &mut governed, &temporal, &metrics, pacing, now_unix(), &stop, checkpoint)
-                    .await;
-            scheduler = governed.scheduler;
-            ran
-        }
-    };
-    println!("stopped. {}", totals(&metrics.snapshot()));
-    ran?;
+    }
 
-    if let Some(write) = writing {
-        write.await?;
+    /// Save `learned` now, once the checkpoint still writing is done.
+    async fn save(&mut self, learned: &Learned) -> anyhow::Result<()> {
+        if let Some(write) = self.writing.take() {
+            write.await?;
+        }
+        save_checkpoint(&self.store, &self.path, learned, self.from_ms, now_ms())
     }
-    save_checkpoint(&store, &learned_path, &snapshot(&scheduler), from_ms, now_ms())?;
-    println!("saved learned state to {}", learned_path.display());
-    if let Some((began, _)) = capture
-        && scheduler.unanswered_since(began) == 0
-    {
-        std::fs::remove_file(config.storage.path.join(CAPTURE_FILE))?;
-        println!("capture complete: every tile has answered since it began");
-    }
-    Ok(())
 }

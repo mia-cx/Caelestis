@@ -78,7 +78,7 @@ mod tests {
             refetch_404: Duration::from_secs(60),
             explore_fraction: 0.0,
             frontier_share: 0.25,
-            epoch_unix: EPOCH,
+            epoch_ms: EPOCH * 1000,
         };
         let seeds = (0..4).map(|x| TileId::new(x, 0));
         let scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, seeds);

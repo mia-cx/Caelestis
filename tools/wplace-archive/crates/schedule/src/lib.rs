@@ -20,10 +20,17 @@
 //! the known paint moves by more than a tenth. A budget only adds fetches: no tile is polled
 //! less often than its own rate alone would poll it.
 //!
+//! A full capture ([`AdaptiveScheduler::resume_capture`]) asks every tile that hasn't answered
+//! since it began, latest known change first. On a fresh start the archiver first probes every
+//! tile with a HEAD: [`AdaptiveScheduler::probed`] notes each painted tile's `Last-Modified`
+//! without counting it answered, so the capture then asks only the painted tiles, most active
+//! first.
+//!
 //! [`AdaptiveScheduler::export`] snapshots what the scheduler has learned as a serde
 //! [`SchedulerState`], with times in wall-clock Unix milliseconds, and
 //! [`AdaptiveScheduler::restore`] rebuilds a scheduler from it after a restart.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
@@ -56,8 +63,10 @@ pub struct SchedulerConfig {
     /// `Empty`) while known-active tiles are due too; whatever one side cannot use goes to the
     /// other. Carries over between calls like `explore_fraction`. `0.25` is a good default.
     pub frontier_share: f64,
-    /// Wall-clock seconds at the `Instant` the scheduler was created; localizes `now` for the model.
-    pub epoch_unix: u64,
+    /// Wall-clock Unix milliseconds at the `Instant` the scheduler was created; places `now`
+    /// on the wall clock, for the model and for comparing with wall-clock times such as when a
+    /// capture began.
+    pub epoch_ms: u64,
 }
 
 /// Smoothing factor for a tile's change rate as new change gaps arrive.
@@ -283,23 +292,48 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
     }
 
     /// Starts or resumes a full capture that began at `since_unix_ms`, keeping what was learned
-    /// about each tile: tiles that haven't answered since then are due at `now`, and the rest
-    /// wait until `hold_until`, so a capture cut short asks only what it still lacks. Returns
-    /// how many tiles are due.
+    /// about each tile: tiles that haven't answered since then are due by `now`, and the rest
+    /// wait until `hold_until`, so a capture cut short asks only what it still lacks. The due
+    /// tiles queue by their last known change, latest first, so the most active go first;
+    /// before a tile has answered, only a [`probe`](Self::probed) knows its last change.
+    /// Returns how many tiles are due.
     pub fn resume_capture(&mut self, since_unix_ms: u64, now: Instant, hold_until: Instant) -> usize {
         let mut tiles = std::mem::take(&mut self.tiles);
-        let mut due = 0;
-        for state in tiles.values_mut() {
-            state.next_due = match state.answered_since(since_unix_ms) {
-                true => hold_until,
-                false => {
-                    due += 1;
-                    now
-                }
-            };
+        let mut due = Vec::new();
+        for (tile, state) in &mut tiles {
+            match state.answered_since(since_unix_ms) {
+                true => state.next_due = hold_until,
+                false => due.push((Reverse(state.last_change), tile.index())),
+            }
+        }
+        due.sort_unstable();
+        // A nanosecond apart, ending at `now`, so the queue keeps this order.
+        let count = due.len() as u64;
+        for (rank, &(_, index)) in (0..).zip(&due) {
+            let state = tiles.get_mut(&TileId::from_index(index)).expect("due tiles are in the set");
+            let early = Duration::from_nanos(count - rank);
+            state.next_due = now.checked_sub(early).unwrap_or(now);
         }
         self.replace_tiles(tiles);
-        due
+        due.len()
+    }
+
+    /// Notes what a probe (a HEAD) found: `tile` is painted, and last changed at
+    /// `modified_ms` if the server said. The tile stays unanswered, so a capture still asks
+    /// it, and is held until then. Its rate is how long it had gone unchanged, as for a
+    /// first sighting with `Last-Modified`, so a capture's picks favour it as its queue
+    /// order ([`resume_capture`](Self::resume_capture)) does.
+    pub fn probed(&mut self, tile: TileId, modified_ms: Option<u64>, at: Instant) {
+        let min_interval = self.config.min_interval;
+        let mut state = self.take(tile).unwrap_or_else(|| TileState::seed(at, min_interval));
+        let at_ms = self.unix_ms(at);
+        state.leased = false;
+        state.last_change = modified_ms.map(|modified| modified.min(at_ms));
+        state.own_rate = state.last_change.map_or(0.0, |changed| {
+            1_000.0 / (at_ms - changed).max(millis(min_interval).max(1)) as f64
+        });
+        state.next_due = at + self.config.max_interval;
+        self.put(tile, state);
     }
 
     /// Snapshots every tile's learned cadence and due time. A tile leased by
@@ -324,7 +358,7 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
     }
 
     /// Rebuilds a scheduler from an [`export`](Self::export) under a new `config`, whose
-    /// `epoch_unix` places the restart on the wall clock. Learned rates carry over unchanged,
+    /// `epoch_ms` places the restart on the wall clock. Learned rates carry over unchanged,
     /// and each saved interval is held to the new bounds: clamped to the cadence bounds, or
     /// the new `refetch_404` for an empty tile. A tile that has answered is due that interval
     /// after its saved last poll, so a config change applies at once. A tile leased at export
@@ -402,7 +436,7 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
 
     /// Wall-clock Unix milliseconds of `at`, which may precede `created` after a restore.
     fn unix_ms(&self, at: Instant) -> u64 {
-        let epoch_ms = self.config.epoch_unix * MILLIS_PER_SEC;
+        let epoch_ms = self.config.epoch_ms;
         match at.checked_duration_since(self.created) {
             Some(since) => epoch_ms + millis(since),
             None => epoch_ms.saturating_sub(millis(self.created - at)),
@@ -412,7 +446,7 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
     /// The inverse of `unix_ms`, for due times. A time the platform's `Instant` cannot reach
     /// before `created` clamps to `created`, which is just as due.
     fn instant(&self, unix_ms: u64) -> Instant {
-        let epoch_ms = self.config.epoch_unix * MILLIS_PER_SEC;
+        let epoch_ms = self.config.epoch_ms;
         match unix_ms.checked_sub(epoch_ms) {
             Some(since) => self.created + Duration::from_millis(since),
             None => self
@@ -491,25 +525,27 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
             .iter()
             .take_while(|&&(next_due, _)| next_due <= now)
             .take(n.saturating_mul(RANKING_WINDOW))
-            .map(|&(_, index)| {
+            .map(|&(next_due, index)| {
                 let tile = TileId::from_index(index);
                 let state = &self.tiles[&tile];
                 Candidate {
                     tile,
                     rate: self.rate(tile, state, now_unix),
                     last_polled: state.last_polled,
+                    next_due,
                 }
             })
             .collect();
 
-        // Hottest first, then the stalest of the rest; tile index breaks ties deterministically.
+        // Hottest first, then the stalest of the rest, the earliest due among equals; tile
+        // index breaks ties deterministically.
         take_smallest(&mut due, exploit, |a, b| {
             b.rate
                 .total_cmp(&a.rate)
                 .then(a.tile.index().cmp(&b.tile.index()))
         });
         take_smallest(&mut due[exploit..], explore, |a, b| {
-            (a.last_polled, a.tile.index()).cmp(&(b.last_polled, b.tile.index()))
+            (a.last_polled, a.next_due, a.tile.index()).cmp(&(b.last_polled, b.next_due, b.tile.index()))
         });
         due.truncate(n);
         due.into_iter().map(|candidate| candidate.tile).collect()
@@ -547,19 +583,20 @@ impl TileState {
     /// the server's `Last-Modified` for new paint, when it sent one.
     ///
     /// New paint, and known paint going back to 404, is a change. Its gap from the last known
-    /// change is a rate sample. On a first sighting, or the first answer after a restore (whose
-    /// gap would span the downtime), the sample is instead how long the tile had gone unchanged,
-    /// which only `Last-Modified` can say; without it the tile starts at the fastest cadence.
-    /// An unchanged answer caps the rate at one change per quiet stretch so far.
+    /// change is a rate sample. On a first sighting (even of a probed tile), or the first answer
+    /// after a restore (whose gap would span the downtime), the sample is instead how long the
+    /// tile had gone unchanged, which only `Last-Modified` can say; without it the tile starts
+    /// at the fastest cadence. An unchanged answer caps the rate at one change per quiet
+    /// stretch so far.
     fn observe(&mut self, seen: Seen, at_ms: u64, modified_ms: Option<u64>, min_gap: Duration) {
-        let resumed = std::mem::replace(&mut self.resumed, false);
+        let first = std::mem::replace(&mut self.resumed, false) || self.last_polled.is_none();
         let was_painted = matches!(self.last_outcome, Some(Seen::Painted | Seen::Unchanged));
         let min_gap_ms = millis(min_gap).max(1);
         let changed = seen == Seen::Painted || (seen == Seen::Empty && was_painted);
         match seen {
             _ if changed => {
                 let changed_at = modified_ms.unwrap_or(at_ms).min(at_ms);
-                let gap = match self.last_change.filter(|_| !resumed) {
+                let gap = match self.last_change.filter(|_| !first) {
                     Some(previous) => changed_at.saturating_sub(previous),
                     None => modified_ms.map_or(0, |_| at_ms - changed_at),
                 };
@@ -620,6 +657,7 @@ struct Candidate {
     tile: TileId,
     rate: f64,
     last_polled: Option<u64>,
+    next_due: Instant,
 }
 
 impl<A: ActivityModel> Scheduler for AdaptiveScheduler<A> {
@@ -716,7 +754,7 @@ mod tests {
             refetch_404: REFETCH_404,
             explore_fraction,
             frontier_share: FRONTIER_SHARE,
-            epoch_unix: 1_700_000_000,
+            epoch_ms: 1_700_000_000_000,
         }
     }
 
@@ -1048,7 +1086,7 @@ mod tests {
         // Restarted four minutes of wall clock after the export.
         let downtime = Duration::from_secs(4 * 60);
         let mut restarted = config(0.0);
-        restarted.epoch_unix += (export_at - t0 + downtime).as_secs();
+        restarted.epoch_ms += millis(export_at - t0 + downtime);
         let new = AdaptiveScheduler::restore(
             Constant(HOURLY),
             restarted,
@@ -1076,7 +1114,7 @@ mod tests {
         let exported_at = old.due_at(tile).unwrap();
 
         let mut two_days_on = config(0.0);
-        two_days_on.epoch_unix += (exported_at - t0 + TWO_DAYS).as_secs();
+        two_days_on.epoch_ms += millis(exported_at - t0 + TWO_DAYS);
         let mut new = AdaptiveScheduler::restore(
             Constant(HOURLY),
             two_days_on,
@@ -1107,7 +1145,7 @@ mod tests {
         assert_eq!(old.next_due(export_at, 1), [leased]);
 
         let mut tighter = config(0.0);
-        tighter.epoch_unix += HOUR.as_secs();
+        tighter.epoch_ms += millis(HOUR);
         tighter.min_interval = 2 * HOUR;
         tighter.refetch_404 = minutes(20);
         let mut new = AdaptiveScheduler::restore(
@@ -1154,6 +1192,31 @@ mod tests {
 
         let after_all = old.unix_ms(began + Duration::from_secs(1));
         assert_eq!(new.resume_capture(after_all, now, hold), 4, "a new capture asks for all");
+    }
+
+    /// After a probe, a capture asks the painted tiles, the most recently changed first, and
+    /// holds back the empty one. A probed tile's first answer rates it by how long it had gone
+    /// unchanged, not by the moments since the probe.
+    #[test]
+    fn a_capture_after_a_probe_asks_painted_tiles_latest_change_first() {
+        let tiles = tiles(4);
+        let mut scheduler = AdaptiveScheduler::new(Constant(HOURLY), config(0.5), tiles.clone());
+        let t0 = scheduler.created;
+        let (began, hour) = (scheduler.unix_ms(t0), millis(HOUR));
+        assert_eq!(scheduler.next_due(t0, 4).len(), 4);
+        scheduler.probed(tiles[0], Some(began - 3 * hour), t0);
+        scheduler.record(tiles[1], &Outcome::Empty, t0);
+        scheduler.probed(tiles[2], Some(began - hour), t0);
+        scheduler.probed(tiles[3], Some(began - 2 * hour), t0);
+        assert_eq!(scheduler.next_due(t0, 4), [], "a probe asks no tile twice");
+
+        assert_eq!(scheduler.resume_capture(began, t0, t0 + MAX), 3);
+        // One pick a call, the second an explore pick.
+        let order: Vec<_> = (0..4).flat_map(|_| scheduler.next_due(t0, 1)).collect();
+        assert_eq!(order, [tiles[2], tiles[3], tiles[0]]);
+
+        scheduler.record(tiles[2], &painted_at(began - hour), t0);
+        assert_close(scheduler.due_at(tiles[2]).unwrap() - t0, HOUR);
     }
 
     /// Tile `x` changes `(x + 1)²` times per `scale` seconds, so its fair share of a budget

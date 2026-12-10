@@ -1,8 +1,9 @@
-//! A local fixture for tile downloads and conditional GETs.
+//! A local fixture for tile downloads, conditional GETs and HEADs.
 //!
 //! Each tile is read from disk on its first request and served from memory after, so the fixture
 //! can outrun the client it benchmarks. The tile tree is treated as fixed while the server runs.
-//! An optional [`Limit`] rate limits each client like a real edge would.
+//! A HEAD gets the GET's status and headers without the body, as on Wplace: a painted tile's
+//! validators, or 404. An optional [`Limit`] rate limits each client like a real edge would.
 
 use std::{
     collections::HashMap,

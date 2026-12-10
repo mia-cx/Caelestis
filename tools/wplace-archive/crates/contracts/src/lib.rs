@@ -85,9 +85,13 @@ pub trait LanePool: Send + Sync {
     fn penalize(&self, lane: &Lane, wait: Duration);
 }
 
-/// Performs one conditional tile request over a given lane.
+/// Performs one tile request over a given lane.
 pub trait Fetcher: Send + Sync {
+    /// A conditional GET: `Unchanged` when the tile still matches `known`.
     async fn fetch(&self, tile: TileId, known: Option<ETag>, lane: &Lane) -> Outcome;
+    /// A HEAD: whether `tile` is painted, without its body. A painted tile comes back as
+    /// `Painted` with no bytes, carrying its validator and `Last-Modified`.
+    async fn head(&self, tile: TileId, lane: &Lane) -> Outcome;
 }
 
 /// Persists tile bytes and remembers the validator last stored for each tile.
