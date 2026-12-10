@@ -1,28 +1,31 @@
 import {
   type ArchiveProgress,
+  type HistoryTemplate,
   historyKey,
   PROGRESS_HISTORY_STEP_SECONDS,
+  type ProgressSample,
   readScopeHistory,
   type ScopeHistory,
+  type ScopeHistoryRange,
   type ScopeHistoryRequest,
+  scopeProgressReads,
   seconds,
-  type TemplateHistoryReads,
 } from '@caelestis/shared'
 import { Context, Effect } from 'effect'
-import { readArchiveHistory } from '../backfill/history.js'
+import { readVersionArchiveHistory } from '../backfill/history.js'
 import {
   type BackfillService,
   type BlobStoreService,
   SqlStoreService,
 } from '../runtime/backend-runtime.js'
 import { BoundedCache, memoize } from '../runtime/bounded-cache.js'
-import { StorageError } from '../runtime/errors.js'
-import { readVisibleProgressHistory } from './progress-history.js'
+import { StorageError, storage } from '../runtime/errors.js'
+import { readTemplatesProgressHistory } from './progress-history.js'
 
 type ScopeServices = SqlStoreService | BlobStoreService | BackfillService
 
-/** Templates one scope read replays at once: enough to hide storage latency, few enough to share. */
-const SCOPE_TEMPLATE_CONCURRENCY = 16
+/** Archive objects one scope read asks at once: enough to hide their latency, few enough to share. */
+const ARCHIVE_CONCURRENCY = 16
 
 /** A sum serves its request's history step; the next step asks for a later `to`. */
 const SCOPE_CACHE_TTL_MS = PROGRESS_HISTORY_STEP_SECONDS * 1_000
@@ -32,6 +35,7 @@ const SAMPLE_ESTIMATED_BYTES = 96
 const MIN_SCOPE_BYTES = 128
 
 const NO_ARCHIVE: ArchiveProgress = { basis: null, samples: [] }
+const EMPTY_SCOPE: ScopeHistory = { archive: [], observed: [], fullArchive: [] }
 
 /** Keyed by store instance so separate runtimes and tests never share cached sums. */
 const scopeCaches = new WeakMap<object, BoundedCache<Promise<ScopeHistory>>>()
@@ -55,54 +59,71 @@ const scopeBytes = ({ archive, observed, fullArchive }: ScopeHistory): number =>
     (archive.length + observed.length + fullArchive.length) * SAMPLE_ESTIMATED_BYTES,
   )
 
+const progressReadKey = (id: string, from: number, to: number): string => `${id}:${from}:${to}`
+
+/** A template's imported history at its current version, or none when it has no archive. */
+const readArchive = ({ id, version }: HistoryTemplate) =>
+  readVersionArchiveHistory(id, version).pipe(
+    Effect.flatMap((reply) =>
+      reply.ok
+        ? Effect.succeed<ArchiveProgress>(reply.value)
+        : reply.status === 404
+          ? Effect.succeed(NO_ARCHIVE)
+          : Effect.fail(new StorageError({ operation: 'readArchiveHistory', cause: reply.error })),
+    ),
+  )
+
 /**
- * Each template's history as its own routes serve it, in process. A template the caller cannot see
- * adds nothing, as its 404 did for clients that read templates one by one.
+ * Every template's history, read with the scope's database work batched: the saved progress of
+ * every template and tier shares one set of reads, so a large scope costs no more round trips than
+ * one template. Imported history comes from each template's own archive object.
  */
-const templateReads = (
-  context: Context.Context<ScopeServices>,
-  includeUnpublished: boolean,
-): TemplateHistoryReads => {
-  const run = <A, E>(effect: Effect.Effect<A, E, ScopeServices>): Promise<A> =>
-    Effect.runPromise(Effect.provideContext(effect, context))
-  return {
-    archive: ({ id }) =>
-      run(
-        readArchiveHistory(id, undefined, undefined, includeUnpublished).pipe(
-          Effect.flatMap((reply) =>
-            reply.ok
-              ? Effect.succeed<ArchiveProgress>(reply.value)
-              : reply.status === 404
-                ? Effect.succeed(NO_ARCHIVE)
-                : Effect.fail(
-                    new StorageError({ operation: 'readArchiveHistory', cause: reply.error }),
-                  ),
-          ),
-          Effect.catchTag('NotFoundError', () => Effect.succeed(NO_ARCHIVE)),
+const loadScopeHistory = (templates: readonly HistoryTemplate[], range: ScopeHistoryRange) =>
+  Effect.gen(function* () {
+    const progressReads = scopeProgressReads(templates, range)
+    const [progress, archives] = yield* Effect.all(
+      [
+        readTemplatesProgressHistory(
+          progressReads.map(({ template, from, to, notBefore }) => ({
+            templateId: template.id,
+            range: { fromSeconds: seconds(from), toSeconds: seconds(to) },
+            notBefore: notBefore === undefined ? undefined : seconds(notBefore),
+          })),
         ),
+        Effect.forEach(templates, readArchive, { concurrency: ARCHIVE_CONCURRENCY }),
+      ],
+      { concurrency: 'unbounded' },
+    )
+    const samples = new Map<string, readonly ProgressSample[]>()
+    for (const [index, { template, from, to }] of progressReads.entries())
+      samples.set(progressReadKey(template.id, from, to), progress[index]?.samples ?? [])
+    const archiveOf = new Map(templates.map(({ id }, index) => [id, archives[index] ?? NO_ARCHIVE]))
+    return yield* Effect.promise(() =>
+      readScopeHistory(
+        templates,
+        {
+          archive: async ({ id }) => archiveOf.get(id) ?? NO_ARCHIVE,
+          progress:
+            ({ id }) =>
+            async (from, to) => {
+              const read = samples.get(progressReadKey(id, from, to))
+              if (read === undefined)
+                throw new Error(`unplanned progress read ${id} ${from}..${to}`)
+              return read
+            },
+        },
+        range,
+        { concurrency: templates.length },
       ),
-    progress:
-      ({ id }, notBefore) =>
-      (from, to) =>
-        run(
-          readVisibleProgressHistory(
-            id,
-            undefined,
-            { fromSeconds: seconds(from), toSeconds: seconds(to) },
-            includeUnpublished,
-            notBefore === undefined ? undefined : seconds(notBefore),
-          ).pipe(
-            Effect.map((response) => response.samples),
-            Effect.catchTag('NotFoundError', () => Effect.succeed([])),
-          ),
-        ),
-  }
-}
+    )
+  })
 
 /**
  * A scope's imported and saved progress, summed exactly as clients summed each template's reads.
- * Concurrent and repeated reads of one scope and range share one sum while the cache keeps it, so
- * a client that reads up to `progressHistoryCutoff` recomputes at most once per history step.
+ * Each read checks which templates the caller may see now; a template the caller cannot see adds
+ * nothing, as its 404 did for clients that read templates one by one. Reads of the same visible
+ * templates, at the same versions and range, share one sum while the cache keeps it, so a client
+ * that reads up to `progressHistoryCutoff` recomputes at most once per history step.
  */
 export const readVisibleScopeHistory = (
   { templates, from, to }: ScopeHistoryRequest,
@@ -110,18 +131,28 @@ export const readVisibleScopeHistory = (
 ): Effect.Effect<ScopeHistory, StorageError, ScopeServices> =>
   Effect.gen(function* () {
     const context = yield* Effect.context<ScopeServices>()
-    const key = `${includeUnpublished}:${from}:${to}:${historyKey(templates)}`
+    const sql = Context.get(context, SqlStoreService)
+    const heads = yield* storage('readTemplateHeads', () =>
+      sql.readTemplateHeads(templates.map(({ id }) => id)),
+    )
+    const current = new Map(
+      heads
+        .filter(({ published }) => includeUnpublished || published)
+        .map(({ id, currentVersionId }) => [id, currentVersionId]),
+    )
+    const visible = templates.flatMap((template): HistoryTemplate[] => {
+      const version = current.get(template.id)
+      return version == null ? [] : [{ ...template, version }]
+    })
+    if (visible.length === 0) return EMPTY_SCOPE
     return yield* Effect.tryPromise({
       try: () =>
         memoize(
-          scopeCacheFor(Context.get(context, SqlStoreService)),
-          key,
+          scopeCacheFor(sql),
+          `${from}:${to}:${historyKey(visible)}`,
           () =>
-            readScopeHistory(
-              templates,
-              templateReads(context, includeUnpublished),
-              { from, to },
-              { concurrency: SCOPE_TEMPLATE_CONCURRENCY },
+            Effect.runPromise(
+              Effect.provideContext(loadScopeHistory(visible, { from, to }), context),
             ),
           scopeBytes,
         ),

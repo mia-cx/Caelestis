@@ -6,6 +6,20 @@ import { DAY_SECONDS, HOUR_SECONDS } from '../time.js'
 export type ReadProgress = (from: number, to: number) => Promise<readonly ProgressSample[]>
 
 /**
+ * The starts of the reads `readProgressTiers` makes over `[start, end)`, each ending at `end`: the
+ * lifetime read first, then each finer tier it refines.
+ */
+export const progressTierStarts = (start: number, end: number): readonly number[] => [
+  start,
+  ...[
+    // A day inside the hourly tier's retention, on its grid.
+    Math.floor((end - HOURLY_TILE_HISTORY_SECONDS + DAY_SECONDS) / HOUR_SECONDS) * HOUR_SECONDS,
+    // Inside the raw day by more than `end` can trail the server's clock.
+    end - RAW_TILE_HISTORY_SECONDS + 10 * 60,
+  ].filter((recentStart) => start < recentStart),
+]
+
+/**
  * A template's saved progress over `[start, end)`. A lifetime read can be daily. The server keeps
  * hourly measurements for a week and every measurement for a day, so short pace windows read those
  * finer tiers too. Those only refine the lifetime read, so one that fails leaves its span at the
@@ -16,12 +30,7 @@ export const readProgressTiers = async (
   start: number,
   end: number,
 ): Promise<readonly ProgressSample[]> => {
-  const recentStarts = [
-    // A day inside the hourly tier's retention, on its grid.
-    Math.floor((end - HOURLY_TILE_HISTORY_SECONDS + DAY_SECONDS) / HOUR_SECONDS) * HOUR_SECONDS,
-    // Inside the raw day by more than `end` can trail the server's clock.
-    end - RAW_TILE_HISTORY_SECONDS + 10 * 60,
-  ].filter((recentStart) => start < recentStart)
+  const [, ...recentStarts] = progressTierStarts(start, end)
   const [lifetime, ...recents] = await Promise.all([
     read(start, end),
     ...recentStarts.map((recentStart) =>

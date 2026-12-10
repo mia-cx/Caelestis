@@ -44,11 +44,14 @@ import {
   type LatestTileObservation,
   type MeasuredTileFrame,
   type TelemetryTarget,
+  type TemplateProgressFrames,
+  type TemplateProgressQuery,
   type TileHistoryQuery,
   type TileMeasurement,
   type TileObservationCommit,
   type TileObservationCommitRequest,
   type TileStore,
+  type VersionTileMeasurement,
 } from './store.js'
 
 /** History rows on the tiles of the template version bound as `?1`, in its template's season. */
@@ -178,21 +181,44 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
     return row?.at == null ? null : seconds(row.at)
   }
 
-  async readTemplateProgressFrames(
-    versionId: string,
-    from: Seconds,
-    to: Seconds,
-    resolution: number,
-    lifetime?: { readonly fromSeconds: Seconds; readonly toSeconds: Seconds },
-  ): Promise<readonly MeasuredTileFrame[]> {
+  async readTemplateProgress(
+    queries: readonly TemplateProgressQuery[],
+  ): Promise<readonly TemplateProgressFrames[]> {
+    const statements: SqlStatement[] = []
+    // Each query's statements' positions in the batch, or undefined for a read with nothing to find.
+    const positions = queries.map((query) => {
+      const frames = this.#progressFrames(query)
+      const initial =
+        query.initialAt === undefined ? null : this.#progressAt(query, query.initialAt)
+      const at = (statement: SqlStatement | null) =>
+        statement === null ? undefined : statements.push(statement) - 1
+      return { frames: at(frames), initial: at(initial) }
+    })
+    if (statements.length === 0) return queries.map(() => ({ frames: [], initial: [] }))
+    const results = await this.client.batch<MeasuredTileFrame>(statements)
+    const rows = (position: number | undefined) =>
+      position === undefined ? [] : (results[position]?.results ?? [])
+    return positions.map((position) => ({
+      frames: rows(position.frames),
+      initial: rows(position.initial),
+    }))
+  }
+
+  #progressFrames({
+    versionId,
+    from,
+    to,
+    resolution,
+    lifetime,
+  }: TemplateProgressQuery): SqlStatement | null {
     // Explicit resolution list lets SQLite/D1 seek `bucket_start_s` directly on the primary key
     // `(season, tile_x, tile_y, resolution_s, bucket_start_s)` instead of scanning every tier.
     const resolutions = TILE_HISTORY_RESOLUTIONS.filter((tier) => tier <= resolution)
     const lower = Math.max(from, lifetime?.fromSeconds ?? from)
     // Frames must close by `upper`, so a bucket still open at the read cutoff stays out.
     const upper = Math.min(to, lifetime?.toSeconds ?? to)
-    if (resolutions.length === 0 || lower >= upper) return []
-    const result = await this.client
+    if (resolutions.length === 0 || lower >= upper) return null
+    return this.client
       .prepare(`
       WITH ${bucketWinners(`AND history.resolution_s IN (${resolutions.join(', ')})
         AND history.bucket_start_s >= ?2 AND history.bucket_start_s < ?3
@@ -214,15 +240,9 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
       WHERE frame.frame_rank = 1 ORDER BY frame.target_start, frame.tile_x, frame.tile_y
     `)
       .bind(versionId, lower, upper, resolution, from)
-      .all<MeasuredTileFrame>()
-    return result.results
   }
 
-  async readTemplateProgressAt(
-    versionId: string,
-    at: Seconds,
-    notBefore?: Seconds,
-  ): Promise<readonly MeasuredTileFrame[]> {
+  #progressAt({ versionId, notBefore }: TemplateProgressQuery, at: Seconds): SqlStatement {
     // Seek the single latest bucket per (tile, resolution) via the primary key instead of grouping
     // every historical observation before `at`. GROUP BY keeps SQLite from flattening this CTE
     // into `votes` and scanning all rows of `tile_history` before evaluating the MAX subquery.
@@ -230,7 +250,7 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
       (tier) =>
         `SELECT ${tier} AS resolution_s, CAST(${tier === 0 ? 1 : tier} AS BIGINT) AS min_age_s`,
     ).join(' UNION ALL ')
-    const result = await this.client
+    return this.client
       .prepare(`
       WITH latest_buckets AS (
         SELECT chunk.tile_x, chunk.tile_y, template.season, r.resolution_s,
@@ -280,8 +300,6 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
       WHERE frame.frame_rank = 1 ORDER BY frame.tile_x, frame.tile_y
     `)
       .bind(versionId, at, notBefore ?? 0)
-      .all<MeasuredTileFrame>()
-    return result.results
   }
 
   async writeTileMeasurements(
@@ -289,14 +307,21 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
     tile: TileCoord,
     measurements: readonly TileMeasurement[],
   ): Promise<void> {
-    for (const group of chunkRows(measurements, TILE_MEASUREMENT_ROWS_PER_INSERT)) {
-      await this.database
-        .insert(templateTileMeasurements)
-        .values(
-          group.map((measurement) => ({ versionId, tileX: tile.x, tileY: tile.y, ...measurement })),
-        )
-        .onConflictDoNothing()
-    }
+    return this.writeVersionTileMeasurements(
+      measurements.map((measurement) => ({
+        versionId,
+        tileX: tile.x,
+        tileY: tile.y,
+        ...measurement,
+      })),
+    )
+  }
+
+  async writeVersionTileMeasurements(rows: readonly VersionTileMeasurement[]): Promise<void> {
+    const [first, ...rest] = chunkRows(rows, TILE_MEASUREMENT_ROWS_PER_INSERT).map((group) =>
+      this.database.insert(templateTileMeasurements).values(group).onConflictDoNothing(),
+    )
+    if (first !== undefined) await this.database.batch([first, ...rest])
   }
 
   async foldTileHistory(

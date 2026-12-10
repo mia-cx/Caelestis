@@ -7,7 +7,7 @@ import {
   combineArchiveSamples,
 } from './archive-history.js'
 import { combineProgressSamples, firstNativeAt } from './progress-history.js'
-import { type ReadProgress, readProgressTiers } from './progress-tiers.js'
+import { progressTierStarts, type ReadProgress, readProgressTiers } from './progress-tiers.js'
 
 /** A template whose progress a scope sums, counted only inside its effective progress window. */
 export interface ScopeTemplate {
@@ -79,14 +79,46 @@ export const scopeHistoryRequest = (
   ),
 })
 
+/** The span of a template's saved progress a scope read covers: inside the range and its window. */
+const progressSpan = (template: ScopeTemplate, range: ScopeHistoryRange) => {
+  const notBefore = template.progressWindow?.start ?? undefined
+  return {
+    notBefore,
+    from: Math.max(range.from, notBefore ?? 0),
+    until: Math.min(range.to, template.progressWindow?.end ?? Infinity),
+  }
+}
+
+/** One saved-progress read `readScopeHistory` makes: `reads.progress(template, notBefore)(from, to)`. */
+export interface ScopeProgressRead<Template extends ScopeTemplate = ScopeTemplate> {
+  readonly template: Template
+  readonly notBefore: number | undefined
+  readonly from: number
+  readonly to: number
+}
+
+/** Every saved-progress read `readScopeHistory` makes over the range, so a server can load them together. */
+export const scopeProgressReads = <Template extends ScopeTemplate>(
+  templates: readonly Template[],
+  range: ScopeHistoryRange,
+): readonly ScopeProgressRead<Template>[] =>
+  templates.flatMap((template) => {
+    const { notBefore, from, until } = progressSpan(template, range)
+    if (from >= until) return []
+    return progressTierStarts(from, until).map((start) => ({
+      template,
+      notBefore,
+      from: start,
+      to: until,
+    }))
+  })
+
 const readTemplate = async (
   template: ScopeTemplate,
   reads: TemplateHistoryReads,
   range: ScopeHistoryRange,
 ) => {
-  const notBefore = template.progressWindow?.start ?? undefined
-  const from = Math.max(range.from, notBefore ?? 0)
-  const until = Math.min(range.to, template.progressWindow?.end ?? Infinity)
+  const { notBefore, from, until } = progressSpan(template, range)
   const [archive, observed] = await Promise.all([
     reads.archive(template),
     from >= until ? [] : readProgressTiers(reads.progress(template, notBefore), from, until),

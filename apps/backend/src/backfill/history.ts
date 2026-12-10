@@ -38,19 +38,16 @@ const cacheFor = (clients: BackfillClients) => {
 }
 
 /**
- * A template's imported history at one version, its current one when `versionId` is unset, or at
- * one tile. An unpublished template answers as though it did not exist. Replies stay cached for a
- * minute, so the archive route and scope reads share them.
+ * A template's imported history at a version of it the caller may see, or at one tile. Replies
+ * stay cached for a minute, so the archive route and scope reads share them.
  */
-export const readArchiveHistory = (
+export const readVersionArchiveHistory = (
   templateId: string,
-  versionId: string | undefined,
-  tile: { readonly x: number; readonly y: number } | undefined,
-  includeUnpublished: boolean,
+  version: string,
+  tile?: { readonly x: number; readonly y: number },
 ) =>
   Effect.gen(function* () {
     const clients = yield* BackfillService
-    const version = yield* readVisibleVersion(templateId, versionId, includeUnpublished)
     const key = `${templateId}:${version}:${tile === undefined ? 'all' : `${tile.x}/${tile.y}`}`
     return yield* Effect.promise(() =>
       memoize(
@@ -65,3 +62,17 @@ export const readArchiveHistory = (
       ),
     )
   })
+
+/**
+ * A template's imported history at one version, its current one when `versionId` is unset, or at
+ * one tile. An unpublished template answers as though it did not exist.
+ */
+export const readArchiveHistory = (
+  templateId: string,
+  versionId: string | undefined,
+  tile: { readonly x: number; readonly y: number } | undefined,
+  includeUnpublished: boolean,
+) =>
+  readVisibleVersion(templateId, versionId, includeUnpublished).pipe(
+    Effect.flatMap((version) => readVersionArchiveHistory(templateId, version, tile)),
+  )

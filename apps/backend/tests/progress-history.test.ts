@@ -9,6 +9,8 @@ import {
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { relationalSqlStore } from '../src/adapters/relational-sql-store.js'
+import type { SqlConnection, SqlStatement } from '../src/adapters/sql-connection.js'
 import { seedTileObservation } from '../src/node/memory-stores.js'
 import type { SqlStore } from '../src/ports/sql-store.js'
 import type { NewTemplateRecord } from '../src/templates/store.js'
@@ -265,7 +267,7 @@ describe('template lifetime progress', () => {
 
   it('caches repeated progress reads without bypassing publication visibility', async () => {
     const backend = await fixture()
-    const readFrames = vi.spyOn(backend.sql, 'readTemplateProgressFrames')
+    const readFrames = vi.spyOn(backend.sql, 'readTemplateProgress')
     const url = `/telemetry/progress/${templateId}?from=${start}&to=${start + 600}`
 
     const first = await backend.app.fetch(authorized(url))
@@ -420,7 +422,7 @@ describe('scope progress', () => {
 
   it('sums a scope in one read and answers a repeat from the cache', async () => {
     const backend = await scopeFixture()
-    const readFrames = vi.spyOn(backend.sql, 'readTemplateProgressFrames')
+    const readFrames = vi.spyOn(backend.sql, 'readTemplateProgress')
     const scope = [{ id: templateId }, { id: secondId }]
 
     const first = await readScope(backend, scope)
@@ -471,4 +473,109 @@ describe('scope progress', () => {
     const admin = await readScope(backend, [{ id: secondId }])
     expect(admin.observed).toContainEqual(expect.objectContaining({ at: start + 60, correct: 2 }))
   })
+
+  it('drops a template from the next read once it is unpublished', async () => {
+    const backend = await scopeFixture({ openAccess: true })
+    const at = millis(start * 1_000)
+    for (const id of [templateId, secondId])
+      await backend.sql.updateTemplate(id, { publishedAt: at }, at)
+    const readAnonymously = async () => {
+      const response = await backend.app.fetch(
+        new Request('https://backend.test/v1/telemetry/progress', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            from: 0,
+            to: start + 600,
+            templates: [{ id: templateId }, { id: secondId }],
+          }),
+        }),
+      )
+      expect(response.status).toBe(200)
+      return ((await response.json()) as ScopeHistory).observed
+    }
+    expect(await readAnonymously()).toContainEqual(
+      expect.objectContaining({ at: start + 240, correct: 19, total: 24 }),
+    )
+
+    await backend.sql.updateTemplate(secondId, { publishedAt: null }, at)
+
+    expect(await readAnonymously()).toContainEqual(
+      expect.objectContaining({ at: start + 240, correct: 17, total: 20 }),
+    )
+  })
+
+  it('reads a large scope cold in as many database round trips as one template', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue((start + 600) * 1_000)
+    let roundTrips = 0
+    const backend = await createTestBackend({
+      sql: (connection) =>
+        relationalSqlStore(
+          countRoundTrips(connection, () => {
+            roundTrips++
+          }),
+        ),
+    })
+    const FOLDER_SIZE = 181
+    const folder = Array.from({ length: FOLDER_SIZE }, (_, index) => ({
+      id: `01890f3e-7b2c-7abc-8def-${index.toString(16).padStart(12, '0')}`,
+      versionId: `01890f3e-7b2c-7abc-9def-${index.toString(16).padStart(12, '0')}`,
+    }))
+    for (const [tileX, { id, versionId }] of folder.entries()) {
+      await backend.sql.createTemplate({ ...version(versionId, start, 4, [tileX]), templateId: id })
+      await observe(backend.sql, versionId, tileX, start + 60, 2, 1)
+    }
+    const coldRead = async (templates: readonly { id: string }[]) => {
+      roundTrips = 0
+      const history = await readScope(backend, templates)
+      return { roundTrips, history }
+    }
+
+    // The first request also looks up the caller's token.
+    await readScope(backend, folder.slice(-1))
+    const one = await coldRead(folder.slice(0, 1))
+    const all = await coldRead(folder)
+
+    expect(all.history.observed.at(-1)).toMatchObject({
+      correct: 2 * FOLDER_SIZE,
+      total: 4 * FOLDER_SIZE,
+    })
+    expect(all.roundTrips).toBe(one.roundTrips)
+  }, /* Seeding 181 templates takes seconds when the suite shares the machine. */ 30_000)
 })
+
+/** `connection`, calling `count` once per database round trip: each statement run, or each batch. */
+const countRoundTrips = (connection: SqlConnection, count: () => void): SqlConnection => {
+  const unwrapped = new WeakMap<SqlStatement, SqlStatement>()
+  const counted = (statement: SqlStatement): SqlStatement => {
+    const wrapper: SqlStatement = {
+      bind: (...values) => counted(statement.bind(...values)),
+      run: () => {
+        count()
+        return statement.run()
+      },
+      all: () => {
+        count()
+        return statement.all()
+      },
+      first: () => {
+        count()
+        return statement.first()
+      },
+      raw: () => {
+        count()
+        return statement.raw()
+      },
+    }
+    unwrapped.set(wrapper, statement)
+    return wrapper
+  }
+  return {
+    dialect: connection.dialect,
+    prepare: (query) => counted(connection.prepare(query)),
+    batch: (statements) => {
+      count()
+      return connection.batch(statements.map((statement) => unwrapped.get(statement) ?? statement))
+    },
+  }
+}
