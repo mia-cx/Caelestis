@@ -666,8 +666,15 @@ const WHEEL_LINE_PX = 16
 const scrollRailUnder = (event: WheelEvent): void => {
   const nav = railDock()?.closest('nav')
   if (nav == null || nav.scrollHeight <= nav.clientHeight) return
-  if (event.target instanceof Node && nav.contains(event.target)) return
+  const { target } = event
+  if (!(target instanceof Node) || nav.contains(target)) return
   if (distance(rectOf(nav), { x: event.clientX, y: event.clientY }) > 0) return
+  // Only over a control placed on the rail: a dialog drawn over the rail keeps its own scrolling.
+  const onRail = (draft ?? saved).panel.docks.rail.flat().some((id) => {
+    const item = layoutItem.get(id)
+    return item !== undefined && element(item)?.contains(target) === true
+  })
+  if (!onRail) return
   const unit =
     event.deltaMode === WheelEvent.DOM_DELTA_LINE
       ? WHEEL_LINE_PX
