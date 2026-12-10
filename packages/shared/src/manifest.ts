@@ -149,6 +149,8 @@ export interface ServerInfo {
   readonly capturePrivate?: 1
   /** Present when an administrator can ban a painter from the whole server, not only the room. */
   readonly presenceServerBans?: 1
+  /** Present when presence honours `lookupOnly`, keeping a session's viewport and draft from peers. */
+  readonly presenceLookup?: 1
   /** Accepts bounded paint-part transfers on live protocol v2. */
   readonly livePaintParts?: 1
   /** Canonical `https://discord.gg/<code>` the public home page offers as a join action. */

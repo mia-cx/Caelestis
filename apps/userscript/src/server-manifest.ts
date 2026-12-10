@@ -39,6 +39,8 @@ export interface ServerInfo {
   readonly capturePrivate?: 1
   /** Present when an administrator can ban a painter from the whole server. */
   readonly presenceServerBans?: 1
+  /** Present when presence keeps a `lookupOnly` session's viewport and draft from peers. */
+  readonly presenceLookup?: 1
   readonly livePaintParts?: 1
   /** Public presentation an admin configured. See `@caelestis/shared` server branding. */
   readonly discordInviteUrl?: string
@@ -201,6 +203,7 @@ export const parseServerInfo = (value: unknown): ServerInfo | null => {
       : {}),
     ...(value.capturePrivate === 1 ? { capturePrivate: 1 as const } : {}),
     ...(value.presenceServerBans === 1 ? { presenceServerBans: 1 as const } : {}),
+    ...(value.presenceLookup === 1 ? { presenceLookup: 1 as const } : {}),
     ...(value.livePaintParts === 1 ? { livePaintParts: 1 as const } : {}),
     ...parseServerVersion(value),
     ...parseServerPresentation(value),

@@ -95,6 +95,8 @@ interface Sent {
   quickClaims: readonly PresenceRect[]
   /** The event team last reported to an event server. */
   team: TerritoryTeam | null
+  /** Whether the server was last told the viewport and draft are lookup-only; a new session is not. */
+  lookupOnly: boolean
   viewportAt: number
   draftAt: number
   quickClaimsAt: number
@@ -105,6 +107,7 @@ const nothingSent = (): Sent => ({
   draft: undefined,
   quickClaims: [],
   team: null,
+  lookupOnly: false,
   viewportAt: Number.NEGATIVE_INFINITY,
   draftAt: Number.NEGATIVE_INFINITY,
   quickClaimsAt: Number.NEGATIVE_INFINITY,
@@ -334,15 +337,25 @@ const lobbyConnection = (): Connection | null | undefined => {
  * nearby peers by: other painters, their quick claims, and a lobby's drafts all arrive through
  * it. The draft is what other painters see, and what a capture lobby groups a free capture from;
  * for the lobby alone, only its own server hears either.
+ *
+ * Other painters is the only feature that shows this tab to anyone. Without it, both are
+ * `lookupOnly`, which a server keeps from everyone outside this tab's lobby; a server that can't
+ * hears neither.
  */
-const effective = (connection: Connection): typeof local => {
+const effective = (connection: Connection): typeof local & { readonly lookupOnly: boolean } => {
   const lobby = lobbyConnection()
-  const shares = canPublish() && (lobby === null || lobby === connection)
   const painters = featureOn('other-painters')
+  const shares =
+    canPublish() &&
+    (lobby === null || lobby === connection) &&
+    (painters || connection.server.info?.presenceLookup === 1)
   const capturing = featureOn('capture-lobby') && lobby === connection
+  // An event server relays no quick claims to find.
+  const claims = featureOn('claims') && !isEventServer(connection.server.info)
   return {
-    viewport: shares && (painters || capturing || featureOn('claims')) ? local.viewport : null,
+    viewport: shares && (painters || capturing || claims) ? local.viewport : null,
     draft: shares && (painters || capturing) ? local.draft : null,
+    lookupOnly: !painters,
     // A hidden tab is still painting; its quick claims end with the paint session or the tab.
     // An event server takes none.
     quickClaims:
@@ -359,9 +372,15 @@ const effective = (connection: Connection): typeof local => {
  * server's per-second limit.
  */
 const channels = (connection: Connection, at: number) => {
-  const { viewport, draft, quickClaims, team } = effective(connection)
+  const { viewport, draft, quickClaims, team, lookupOnly } = effective(connection)
   const { sent } = connection
   return {
+    // Only a server that honours it is told; it goes with or before what it covers.
+    lookupOnly: {
+      value: lookupOnly,
+      dirty: lookupOnly !== sent.lookupOnly && connection.server.info?.presenceLookup === 1,
+      wait: 0,
+    },
     // Only an event server routes by team; others are never told it.
     team: {
       value: team,
@@ -399,12 +418,13 @@ const flush = (connection: Connection): void => {
   connection.flushTimer = null
   if (connection.socket?.readyState !== WebSocket.OPEN) return
   const at = localClock()
-  const { viewport, draft, quickClaims, team } = channels(connection, at)
+  const { viewport, draft, quickClaims, team, lookupOnly } = channels(connection, at)
   const sendViewport = viewport.dirty && viewport.wait === 0
   const sendDraft = draft.dirty && draft.wait === 0
   const sendQuickClaims = quickClaims.dirty && quickClaims.wait === 0
   const sendTeam = team.dirty
-  const due = sendViewport || sendDraft || sendQuickClaims || sendTeam
+  const sendLookupOnly = lookupOnly.dirty
+  const due = sendViewport || sendDraft || sendQuickClaims || sendTeam || sendLookupOnly
   if (due && sendWait(connection) > 0) {
     // Over budget for this second: the same changes go as soon as there is room.
     connection.flushTimer = setTimeout(() => flush(connection), sendWait(connection))
@@ -414,6 +434,7 @@ const flush = (connection: Connection): void => {
     due &&
     send(connection, {
       type: 'presence-update',
+      ...(sendLookupOnly ? { lookupOnly: lookupOnly.value } : {}),
       ...(sendViewport ? { viewport: viewport.value } : {}),
       ...(sendDraft ? { draft: draft.value } : {}),
       ...(sendQuickClaims ? { quickClaims: quickClaims.value } : {}),
@@ -422,6 +443,7 @@ const flush = (connection: Connection): void => {
   ) {
     const { sent } = connection
     if (sendTeam) sent.team = team.value
+    if (sendLookupOnly) sent.lookupOnly = lookupOnly.value
     if (sendViewport) {
       sent.viewport = viewport.value
       sent.viewportAt = at
