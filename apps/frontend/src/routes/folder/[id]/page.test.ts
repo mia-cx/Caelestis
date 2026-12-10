@@ -250,3 +250,40 @@ it('plays a tile a template captured before it moved only within its current own
   expect(hashFor(shared)).toBeUndefined()
   expect(hashFor(here)).toBe('3600')
 })
+
+it('plays a moved template import that predates its tile current owner window', async () => {
+  const shared = tileKey({ x: 10, y: 10 })
+  // `moved` captures 500/500 now; its import on 10/10 predates `top`, the tile's current owner.
+  const moved = {
+    ...at('moved', 'child', 500_000, 500_000),
+    progressWindow: { start: seconds(start - 7_200), end: null },
+  }
+  fixture.app = appState({
+    manifest: manifest({
+      nodes: [node('route', null), node('child', 'route')],
+      templates: [{ ...top, progressWindow: { start: seconds(start - 1_800), end: null } }, moved],
+    }),
+  })
+  fixture.archive.mockImplementation(
+    async (id: string, _version: string, tile?: { x: number; y: number }) => ({
+      source: 'eralyon',
+      basis: null,
+      samples: [],
+      frames:
+        id === moved.id && tile !== undefined && tileKey(tile) === shared
+          ? [{ at: start - 3_600, snapshotId: 1, hash: 'shared' }]
+          : [],
+      areas: id === moved.id ? [top.bbox] : [],
+    }),
+  )
+  mounted = mount(Page, { target: document.body })
+  flushSync()
+  await vi.advanceTimersByTimeAsync(0)
+  flushSync()
+
+  expect(fixture.stats?.captureRange?.from).toBe(start - 3_600)
+  fixture.stats?.onSeek?.(start - 3_600)
+  flushSync()
+  expect(position()).toBe(-3_600)
+  expect(fixture.viewer?.hashFor(shared)).toBe('archive:shared')
+})

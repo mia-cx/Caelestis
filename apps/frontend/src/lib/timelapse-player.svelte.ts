@@ -68,7 +68,10 @@ export class TimelapsePlayer {
   readonly #source: TimelapseSource
 
   frames = $state<ReadonlyMap<TileKey, readonly PlaybackFrame[]> | null>(null)
-  /** Each tile's progress window, and whether a template captures it now: only those show live. */
+  /**
+   * Each tile's current progress window, and whether a template captures it now: only those show
+   * live. Recorded playback stops at the window's end; an imported frame may predate its start.
+   */
   #tiles = $state<ReadonlyMap<TileKey, { window: ProgressWindow; current: boolean }>>(new Map())
   #currentAt = $state(0)
   /** Counts window cutoffs passed while open; each one reloads the history. */
@@ -135,8 +138,9 @@ export class TimelapsePlayer {
           : undefined
       }
     }
+    // Every frame was read within its own window, so a recorded tile only stops at its window's end.
     return (key: TileKey): string | undefined => {
-      if (!inProgressWindow(t, tiles.get(key)?.window)) return undefined
+      if (t >= (tiles.get(key)?.window.end ?? Infinity)) return undefined
       const tileFrames = map.get(key)
       if (tileFrames === undefined) return undefined
       let hash: string | undefined
@@ -293,14 +297,14 @@ export class TimelapsePlayer {
       to: Math.max(...owners.map(endOf)) + 1,
     })
     type Span = ReturnType<typeof spanOf>
-    const readArchive = (template: Template, tile: TileCoord, { window, to }: Span) =>
+    /** Keeps the template's archived frames on a tile that fall inside every given span. */
+    const readArchive = (template: Template, tile: TileCoord, ...spans: Span[]) =>
       getArchiveHistory(template.id, template.version, tile).then(
         (archive) =>
           archive.frames.filter(
             (frame) =>
-              frame.at < to &&
               frame.at <= naturalEndOf(template) &&
-              inProgressWindow(frame.at, window),
+              spans.every(({ window, to }) => frame.at < to && inProgressWindow(frame.at, window)),
           ),
         (): ArchiveTileFrame[] => {
           fail(IMPORT_FAILED)
@@ -331,7 +335,7 @@ export class TimelapsePlayer {
 
     // Native history, the tile's window, and the live canvas follow only the templates that capture
     // a tile now, so those reads start at once. A template's imported capture areas add only its
-    // archived frames, within the window of the tile's current owners when it has any.
+    // archived frames, within its own window and, on a captured tile, before its owners' end.
     const reads = new Map<
       TileKey,
       {
@@ -378,10 +382,12 @@ export class TimelapsePlayer {
           })
           continue
         }
+        // The current owners cap only the end: an import may predate their start.
+        const end: Span = { window: { ...read.span.window, start: null }, to: read.span.to }
         // A seam tile drawn at both ends can be archived at one and captured at the other.
         for (const template of archived) {
           if (!read.owners.includes(template))
-            read.archives.push(readArchive(template, tile, read.span))
+            read.archives.push(readArchive(template, tile, spanOf([template]), end))
         }
       }
       publishTiles()
