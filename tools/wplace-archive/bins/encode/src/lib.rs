@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, bail, ensure};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -178,21 +179,24 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
     // Each tile's events in journal order, tiles in Morton order, as `Pyramid::build` takes
     // them. A tile's clamped times rise in journal order, so it replays them in order.
     events.sort_by_key(|event| PageId::of_tile(event.tile).morton());
-    let mut pyramid = Pyramid::new(batch, 0..=top, previous_offset != 0);
+    let pyramid = Pyramid::new(batch, 0..=top, previous_offset != 0);
     let tiles = Tiles {
         store,
         palette,
         start_ms: manifest.start_ms,
         empty: vec![0; TILE_PIXELS].into(),
     };
-    let counts = &mut manifest.activity.counts;
+    // Tiles encode in parallel, so they count changed pixels into shared buckets.
+    let counts: Vec<AtomicU64> =
+        manifest.activity.counts.iter().map(|&count| AtomicU64::new(count)).collect();
     pyramid.build(
         &mut events,
         |event| PageId::of_tile(event.tile),
-        |pyramid, id, events| Ok(Box::new(tiles.encode(pyramid, id, events, counts)?)),
+        |pyramid, id, events| Ok(Box::new(tiles.encode(pyramid, id, events, &counts)?)),
     )?;
+    manifest.activity.counts = counts.into_iter().map(AtomicU64::into_inner).collect();
 
-    let (mut batch, written) = pyramid.close();
+    let (batch, written) = pyramid.close();
     manifest.unwatched = unwatched(&store.join(WATCHED), manifest.start_ms, manifest.end_ms)?;
     if whole != 0 {
         batch.stage(TILE_TIMES.into(), &serde_json::to_vec(&tile_times)?)?;
@@ -222,10 +226,10 @@ impl Tiles<'_> {
     /// image at a time, and count the pixels each changes into `counts`.
     fn encode(
         &self,
-        pyramid: &mut Pyramid<'_>,
+        pyramid: &Pyramid<'_>,
         id: PageId,
         events: &[Event],
-        counts: &mut [u64],
+        counts: &[AtomicU64],
     ) -> anyhow::Result<Built> {
         let mut page = pyramid.load(id)?;
         let mut changes = Vec::new();
@@ -251,7 +255,7 @@ impl Tiles<'_> {
             if !first {
                 let bucket = (at_ms.saturating_sub(self.start_ms) / BUCKET_MS) as usize;
                 let differ = old.iter().zip(pixels.iter()).filter(|(a, b)| a != b).count();
-                counts[bucket] += differ as u64;
+                counts[bucket].fetch_add(differ as u64, Ordering::Relaxed);
             }
             let rect = changed_rect(old, pixels);
             let changed = pyramid.push(&mut page, at_ms, pixels)?;

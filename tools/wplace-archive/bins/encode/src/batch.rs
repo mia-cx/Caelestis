@@ -1,6 +1,7 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 
 use anyhow::{Context, ensure};
 use serde::de::DeserializeOwned;
@@ -8,12 +9,12 @@ use serde::de::DeserializeOwned;
 const PENDING: &str = ".encode-pending.json";
 
 /// The files of one run of a timelapse directory's writer, staged beside their destinations
-/// and installed together in staging order, so the manifest goes last. Opening a directory
-/// locks it and finishes installing a batch an earlier run left part-way, before anything
-/// reads its state.
+/// and installed together in staging order, so the manifest goes last. Threads may stage at
+/// once; each thread's files keep their order. Opening a directory locks it and finishes
+/// installing a batch an earlier run left part-way, before anything reads its state.
 pub struct Batch<'a> {
     root: &'a Path,
-    paths: Vec<String>,
+    paths: Mutex<Vec<String>>,
     ready: bool,
     _lock: File,
 }
@@ -33,7 +34,7 @@ impl<'a> Batch<'a> {
         }
         Ok(Self {
             root,
-            paths: Vec::new(),
+            paths: Mutex::default(),
             ready: false,
             _lock: lock,
         })
@@ -45,9 +46,9 @@ impl<'a> Batch<'a> {
     }
 
     /// Stage `bytes` for the file at `relative`, a path inside the directory.
-    pub fn stage(&mut self, relative: String, bytes: &[u8]) -> anyhow::Result<()> {
+    pub fn stage(&self, relative: String, bytes: &[u8]) -> anyhow::Result<()> {
         let path = self.root.join(&relative);
-        self.paths.push(relative);
+        self.paths.lock().expect("staged paths poisoned").push(relative);
         stage(&path, bytes).with_context(|| format!("staging {}", path.display()))
     }
 
@@ -59,17 +60,19 @@ impl<'a> Batch<'a> {
     /// Install files in staging order, with the manifest last.
     pub fn publish(mut self) -> anyhow::Result<()> {
         let pending = self.root.join(PENDING);
-        stage(&pending, &serde_json::to_vec(&self.paths)?)?;
+        let paths = std::mem::take(self.paths.get_mut().expect("staged paths poisoned"));
+        stage(&pending, &serde_json::to_vec(&paths)?)?;
         fs::rename(temp_path(&pending), &pending)?;
         self.ready = true;
-        finish(self.root, &self.paths)
+        finish(self.root, &paths)
     }
 }
 
 impl Drop for Batch<'_> {
     fn drop(&mut self) {
         if !self.ready {
-            for path in &self.paths {
+            let paths = self.paths.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner());
+            for path in paths.iter() {
                 let _ = fs::remove_file(temp_path(&self.root.join(path)));
             }
         }

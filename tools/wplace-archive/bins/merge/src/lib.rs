@@ -123,16 +123,16 @@ pub fn merge(dir: &Path, bucket: &Bucket) -> anyhow::Result<Report> {
     drop(runtime);
 
     let inputs = fetched.pages.len();
-    let mut pyramid = Pyramid::new(batch, SHARD_LEVEL + 1..=TOP, append);
-    let changes = replay::replay(&mut pyramid, fetched.pages, &mut state.pages)?;
-    let (mut batch, written) = pyramid.close();
+    let pyramid = Pyramid::new(batch, SHARD_LEVEL + 1..=TOP, append);
+    let changes = replay::replay(&pyramid, fetched.pages, &mut state.pages)?;
+    let (batch, written) = pyramid.close();
 
     let shards: Vec<PathBuf> = fetched
         .shards
         .iter()
         .map(|k| dir.join(SHARD_COPIES).join(k.to_string()))
         .collect();
-    merge_trends(&mut batch, &shards, &fetched.trends)?;
+    merge_trends(&batch, &shards, &fetched.trends)?;
     let manifests = shards
         .iter()
         .filter_map(|shard| read_json::<Manifest>(&shard.join(MANIFEST)).transpose())
@@ -159,7 +159,7 @@ pub fn merge(dir: &Path, bucket: &Bucket) -> anyhow::Result<Report> {
 /// Stage the root trend files that `changed`, paths under `trends/` that a shard changed:
 /// each block the sum of the shards' blocks, and the index from all of theirs.
 fn merge_trends(
-    batch: &mut Batch<'_>,
+    batch: &Batch<'_>,
     shards: &[PathBuf],
     changed: &[String],
 ) -> anyhow::Result<()> {

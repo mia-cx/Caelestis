@@ -15,7 +15,7 @@ use crate::fetch::Input;
 /// ([`Pyramid::build`]), and record in `positions` how far each input was read. Returns the
 /// changes replayed.
 pub(crate) fn replay(
-    pyramid: &mut Pyramid<'_>,
+    pyramid: &Pyramid<'_>,
     inputs: Vec<Input>,
     positions: &mut BTreeMap<String, Position>,
 ) -> anyhow::Result<usize> {
