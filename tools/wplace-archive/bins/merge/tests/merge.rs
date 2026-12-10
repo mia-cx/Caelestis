@@ -470,6 +470,7 @@ fn manifest(
         },
         unwatched: unwatched.to_vec(),
         journal_offset: 100,
+        source: None,
     }
 }
 

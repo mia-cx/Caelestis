@@ -273,6 +273,7 @@ fn empty_manifest() -> Manifest {
         },
         unwatched: Vec::new(),
         journal_offset: 0,
+        source: None,
     }
 }
 

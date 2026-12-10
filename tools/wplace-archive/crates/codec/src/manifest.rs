@@ -47,10 +47,29 @@ pub struct Manifest {
     /// logical byte offset (`wpa_store::journal`), which stays valid when the archiver drops
     /// lines already encoded; the encoder carries on from here.
     pub journal_offset: u64,
+    /// Where the timelapse's data came from, when someone else collected it; `None` for the
+    /// archive's own captures, and then left out of the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Provenance>,
 }
 
 fn first_format() -> u8 {
     1
+}
+
+/// Credit for a timelapse built from someone else's archive, which the player shows while
+/// that timelapse is on screen.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Provenance {
+    /// The archive's name, e.g. `Wplace Daily Archives`.
+    pub name: String,
+    /// The archive's home page.
+    pub url: String,
+    /// Who maintains it, and a page of theirs.
+    pub maintainer: String,
+    pub maintainer_url: String,
+    /// One line on what the archive holds.
+    pub note: String,
 }
 
 /// Inclusive tile ranges.
@@ -123,5 +142,7 @@ mod tests {
         let current = Manifest { format: FORMAT, ..manifest };
         let json = serde_json::to_string(&current).unwrap();
         assert_eq!(serde_json::from_str::<Manifest>(&json).unwrap().format, FORMAT);
+        assert_eq!(serde_json::from_str::<Manifest>(&json).unwrap().source, None);
+        assert!(!json.contains("source"), "the archive's own manifest keeps its bytes");
     }
 }

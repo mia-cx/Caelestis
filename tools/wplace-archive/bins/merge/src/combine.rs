@@ -89,6 +89,7 @@ pub fn manifest(shards: &[Manifest]) -> anyhow::Result<Option<Manifest>> {
         activity: Activity { bucket_ms, counts },
         unwatched,
         journal_offset: 0,
+        source: None,
     }))
 }
 
