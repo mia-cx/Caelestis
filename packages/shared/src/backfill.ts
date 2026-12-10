@@ -86,6 +86,12 @@ export interface ArchiveTileFrame {
 export interface ArchiveHistory {
   readonly source: 'eralyon'
   readonly basis: BackfillBasis | null
+  /**
+   * The artwork bounds of every import this history reads, oldest first. A version that moved its
+   * artwork keeps the imported frames of tiles only an earlier area captured. Absent on servers
+   * predating it.
+   */
+  readonly areas?: readonly PixelBounds[]
   readonly samples: readonly ArchiveProgressSample[]
   readonly frames: readonly ArchiveTileFrame[]
 }
