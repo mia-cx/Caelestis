@@ -25,6 +25,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use anyhow::Context;
 use futures::{StreamExt, future, stream};
 use object_store::aws::AmazonS3Builder;
+use object_store::local::LocalFileSystem;
 use object_store::path::Path as Key;
 use object_store::{Attribute, Attributes, ObjectStore, PutOptions, PutPayload};
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,8 @@ use wpa_pyramid::{SHARD_LEVEL, TOP};
 /// The environment variables holding the bucket's access key, never the config file.
 pub const ACCESS_KEY_ID: &str = "R2_ACCESS_KEY_ID";
 pub const SECRET_ACCESS_KEY: &str = "R2_SECRET_ACCESS_KEY";
+/// An endpoint with this prefix is a local directory standing in for a bucket.
+pub const FILE_SCHEME: &str = "file://";
 /// The share of its interval a publish may take, leaving the rest as headroom.
 pub const SAFETY_SHARE: f64 = 0.5;
 
@@ -41,13 +44,16 @@ const PAGES: &str = "pages";
 const TRENDS: &str = "trends";
 /// Where each shard's manifest and trends go in the bucket: `shards/<index>/`.
 const SHARDS: &str = "shards";
-const UPLOADED: &str = ".publish-uploaded.jsonl";
+/// The upload record's name, before the destination it records.
+const UPLOADED: &str = ".publish-uploaded";
 /// Files uploaded at once.
 const PARALLEL: usize = 16;
 /// Superseded lines the upload record may hold before it is rewritten.
 const COMPACT_SLACK: usize = 1024;
 
-/// An S3-compatible bucket and the keys to it. No `Debug`, so the secret never prints.
+/// An S3-compatible bucket and the keys to it, or with a `file://` endpoint a local directory
+/// standing in for one: `<endpoint path>/<name>`, needing no keys. No `Debug`, so the secret
+/// never prints.
 #[derive(Clone)]
 pub struct Bucket {
     pub endpoint: String,
@@ -57,10 +63,14 @@ pub struct Bucket {
 }
 
 impl Bucket {
-    /// The configured bucket, with its keys from [`ACCESS_KEY_ID`] and [`SECRET_ACCESS_KEY`].
+    /// The configured bucket, with its keys from [`ACCESS_KEY_ID`] and [`SECRET_ACCESS_KEY`]
+    /// unless it is a directory.
     pub fn from_env(publish: &wpa_config::Publish) -> anyhow::Result<Self> {
-        let var =
-            |name| std::env::var(name).with_context(|| format!("{name} must be set to publish"));
+        let local = publish.endpoint.starts_with(FILE_SCHEME);
+        let var = |name| match local {
+            true => Ok(String::new()),
+            false => std::env::var(name).with_context(|| format!("{name} must be set to publish")),
+        };
         Ok(Self {
             endpoint: publish.endpoint.clone(),
             name: publish.bucket.clone(),
@@ -69,9 +79,22 @@ impl Bucket {
         })
     }
 
+    /// The directory standing in for the bucket, if the endpoint is a `file://` path.
+    pub fn directory(&self) -> Option<PathBuf> {
+        let root = self.endpoint.strip_prefix(FILE_SCHEME)?;
+        Some(Path::new(root).join(&self.name))
+    }
+
     /// A client for the bucket. It holds a connection pool, so keep it within the async
     /// runtime that first uses it.
     pub fn client(&self) -> anyhow::Result<Arc<dyn ObjectStore>> {
+        if let Some(directory) = self.directory() {
+            fs::create_dir_all(&directory)
+                .with_context(|| format!("creating {}", directory.display()))?;
+            let local = LocalFileSystem::new_with_prefix(&directory)
+                .with_context(|| format!("opening {}", directory.display()))?;
+            return Ok(Arc::new(local));
+        }
         let s3 = AmazonS3Builder::new()
             .with_endpoint(&self.endpoint)
             .with_bucket_name(&self.name)
@@ -226,7 +249,7 @@ impl Uploader {
     }
 
     async fn upload_with(&self, client: &dyn ObjectStore) -> anyhow::Result<(usize, u64)> {
-        let mut uploaded = Uploaded::open(&self.dir)?;
+        let mut uploaded = Uploaded::open(&self.dir, &self.bucket)?;
         let (indexes, blocks) = published_files(&self.dir)?
             .into_iter()
             .partition(|key| key.ends_with(".json"));
@@ -305,10 +328,12 @@ impl Uploader {
         } else {
             "application/octet-stream"
         };
-        let options = PutOptions {
-            attributes: Attributes::from_iter([(Attribute::ContentType, content_type)]),
-            ..PutOptions::default()
+        // A directory has no content types to set.
+        let attributes = match self.bucket.directory() {
+            Some(_) => Attributes::new(),
+            None => Attributes::from_iter([(Attribute::ContentType, content_type)]),
         };
+        let options = PutOptions { attributes, ..PutOptions::default() };
         let location = Key::parse(self.bucket_key(&record.key))?;
         client
             .put_opts(&location, PutPayload::from(bytes), options)
@@ -358,15 +383,16 @@ struct Record {
 }
 
 /// The upload record: one line per upload, appended as each completes; the last line for a
-/// key wins.
+/// key wins. Each destination keeps its own, so moving to another bucket uploads everything.
 struct Uploaded {
     file: File,
     records: HashMap<String, Record>,
 }
 
 impl Uploaded {
-    fn open(dir: &Path) -> anyhow::Result<Self> {
-        let path = dir.join(UPLOADED);
+    fn open(dir: &Path, bucket: &Bucket) -> anyhow::Result<Self> {
+        let destination = blake3::hash(format!("{}\n{}", bucket.endpoint, bucket.name).as_bytes());
+        let path = dir.join(format!("{UPLOADED}-{}.jsonl", &destination.to_hex()[..12]));
         let mut records = HashMap::new();
         let (mut lines, mut torn) = (0, false);
         match File::open(&path) {
@@ -390,7 +416,7 @@ impl Uploaded {
             Err(error) => return Err(error).with_context(|| format!("opening {}", path.display())),
         }
         if torn || lines > 2 * records.len() + COMPACT_SLACK {
-            let temp = dir.join(format!("{UPLOADED}.tmp"));
+            let temp = path.with_extension("tmp");
             let mut out = BufWriter::new(File::create(&temp)?);
             for record in records.values() {
                 serde_json::to_writer(&mut out, record)?;

@@ -222,6 +222,7 @@ endpoint = "https://account.r2.cloudflarestorage.com"
         ("\"6h\"", "\"soon\"", "every"),
         ("bucket = \"timelapse\"", "bucket = \"\"", "publish.bucket"),
         ("https://account", "ftp://account", "publish.endpoint"),
+        ("https://account", "file://relative", "publish.endpoint"),
         ("bucket = \"timelapse\"", "bucket = \"timelapse\"\naccess_key = \"x\"", "access_key"),
     ] {
         let error = load_toml(&format!("{TOML}{}", PUBLISH.replace(valid, invalid))).unwrap_err();

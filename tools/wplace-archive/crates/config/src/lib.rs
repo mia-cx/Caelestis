@@ -165,7 +165,8 @@ pub struct Publish {
     /// The local timelapse directory each publish encodes into and uploads from.
     pub dir: PathBuf,
     pub bucket: String,
-    /// The S3 API endpoint, e.g. `https://<account id>.r2.cloudflarestorage.com`.
+    /// The S3 API endpoint, e.g. `https://<account id>.r2.cloudflarestorage.com`, or
+    /// `file:///some/dir` to publish into the local directory `/some/dir/<bucket>` instead.
     pub endpoint: String,
 }
 
@@ -286,9 +287,12 @@ fn check_publish(publish: &Publish) -> Result<()> {
         "publish.every must be from 1h to 24h"
     );
     ensure!(!publish.bucket.is_empty(), "publish.bucket must not be empty");
+    let endpoint = &publish.endpoint;
     ensure!(
-        publish.endpoint.starts_with("https://") || publish.endpoint.starts_with("http://"),
-        "publish.endpoint must be an http(s) URL"
+        endpoint.starts_with("https://")
+            || endpoint.starts_with("http://")
+            || endpoint.strip_prefix("file://").is_some_and(|path| path.starts_with('/')),
+        "publish.endpoint must be an http(s) URL or a file:// absolute path"
     );
     Ok(())
 }

@@ -427,3 +427,42 @@ fn the_trends_go_up_with_the_timelapse_and_only_changed_periods_are_sent_again()
         index.periods(Grain::Day).iter().map(|day| (day.key.as_str(), day.changes)).collect();
     assert_eq!(days, [("2026-06-01", 1), ("2026-06-10", 1)]);
 }
+
+/// A `file://` endpoint publishes into a local directory, with no keys, exactly what a bucket
+/// would hold. Moving to another destination sends everything there, since each keeps its own
+/// record of what it has.
+#[test]
+fn a_directory_stands_in_for_the_bucket_and_a_new_destination_gets_everything() {
+    let harness = Harness::new();
+    let local = tempdir().unwrap();
+    let directory = Bucket {
+        endpoint: format!("file://{}", local.path().display()),
+        name: BUCKET.to_owned(),
+        access_key_id: String::new(),
+        secret_access_key: String::new(),
+    };
+    harness.capture(TileId::new(2, 3), 60_000, RED);
+
+    let into_directory =
+        Publisher::new(harness.store.path().to_owned(), harness.timelapse.path().to_owned(), directory)
+            .unwrap();
+    let report = into_directory.publish().unwrap();
+    let published = local.path().join(BUCKET);
+    let mut contents = BTreeMap::new();
+    let mut dirs = vec![published.clone()];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            match path.is_dir() {
+                true => dirs.push(path),
+                false => _ = contents.insert(key(&published, &path), fs::read(&path).unwrap()),
+            }
+        }
+    }
+    assert_eq!(contents, harness.local_contents());
+    assert_eq!(report.files, contents.len());
+
+    let to_bucket = harness.publisher().publish().unwrap();
+    assert_eq!(to_bucket.files, contents.len(), "the bucket gets every file");
+    assert_eq!(harness.bucket_contents(), harness.local_contents());
+}
