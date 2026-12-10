@@ -291,39 +291,40 @@ test('a release ships its apps in order, skips unchanged apps, and only a failed
   assert.match(download, /artifacts\?name=\$NAME"/)
   assert.match(download, /gh run download "\$RUN_ID" .*--name "\$NAME"/)
   assert.match(download, /test\("\^\[0-9a-f\]\{40\}\$"\)/)
-  // A release that finishes after a newer one leaves the sites that release changed to it.
-  for (const name of ['docs', 'web']) {
-    assert.match(
-      read,
-      new RegExp(
-        `${name}: \\$\\{\\{ steps.newer.outputs.${name} \\|\\| steps.handoff.outputs.${name} \\}\\}`,
-      ),
-    )
-  }
-  assert.match(
-    step(read, 'Find a newer release'),
-    /git log -1 --first-parent --format=%H "\$RELEASE_SHA..origin\/main" -- apps\/userscript\/CHANGELOG.md apps\/frontend\/CHANGELOG.md apps\/backend\/CHANGELOG.md/,
-  )
-  const newer = step(read, 'Skip sites a newer release ships')
-  assert.match(newer, /if: steps.newest.outputs.sha != ''\n/)
-  assert.match(
-    newer,
-    /turbo query affected --packages @caelestis\/docs @caelestis\/web --base "\$RELEASE_SHA" --head "\$NEWEST"/,
-  )
-  assert.match(newer, /echo "\$app=false"/)
   assert.doesNotMatch(finish, /^concurrency:/m)
   const safari = job(finish, 'safari')
   assert.equal(needs(safari), 'release')
   assert.match(safari, /if: needs.release.outputs.extension_submitted == 'true'\n/)
   assert.match(safari, /concurrency:\n {6}group: safari-release\n {6}cancel-in-progress: false/)
 
-  // 5. Docs and product site last, even when Safari fails or is skipped.
+  // 5. Docs and product site last, even when Safari fails or is skipped. A release that Safari held
+  // up past a newer release leaves the sites that newer release changed to it, judged after Safari.
+  const fresh = job(finish, 'sites')
+  assert.equal(needs(fresh), '[release, safari]')
+  assert.match(condition(fresh), /^\s*!cancelled\(\) &&/)
+  assert.match(
+    step(fresh, 'Find a newer release'),
+    /git log -1 --first-parent --format=%H "\$RELEASE_SHA..origin\/main" -- apps\/userscript\/CHANGELOG.md apps\/frontend\/CHANGELOG.md apps\/backend\/CHANGELOG.md/,
+  )
+  const newer = step(fresh, 'Skip sites the newer release changed')
+  assert.match(newer, /if: steps.newest.outputs.sha != ''\n/)
+  assert.match(
+    newer,
+    /turbo query affected --packages @caelestis\/docs @caelestis\/web --base "\$RELEASE_SHA" --head "\$NEWEST"/,
+  )
+  assert.match(newer, /echo "\$app=false"/)
   for (const name of ['docs', 'web']) {
+    assert.match(
+      fresh,
+      new RegExp(
+        `${name}: \\$\\{\\{ steps.newer.outputs.${name} \\|\\| needs.release.outputs.${name} \\}\\}`,
+      ),
+    )
     const site = job(finish, name)
-    assert.equal(needs(site), '[release, safari]')
+    assert.equal(needs(site), '[release, sites]')
     assert.match(
       condition(site),
-      new RegExp(`^\\s*!cancelled\\(\\) && needs.release.outputs.${name} == 'true'$`),
+      new RegExp(`^\\s*!cancelled\\(\\) && needs.sites.outputs.${name} == 'true'$`),
     )
     assert.match(site, new RegExp(`app: ${name}\n`))
     assert.match(site, /release_sha: \$\{\{ needs.release.outputs.release_sha \}\}/)
