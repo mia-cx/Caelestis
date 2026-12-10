@@ -656,6 +656,28 @@ const railView = (): LayoutRect | null => {
   return view == null ? null : rectOf(view)
 }
 
+/** How many pixels a wheel line moves, for wheels that count in lines rather than pixels. */
+const WHEEL_LINE_PX = 16
+
+/**
+ * A Wplace control placed on the rail stays in Wplace's dock, outside the rail's scrolling box, so
+ * a wheel over it would scroll nothing. It scrolls the rail instead, as a wheel over its gaps does.
+ */
+const scrollRailUnder = (event: WheelEvent): void => {
+  const nav = railDock()?.closest('nav')
+  if (nav == null || nav.scrollHeight <= nav.clientHeight) return
+  if (event.target instanceof Node && nav.contains(event.target)) return
+  if (distance(rectOf(nav), { x: event.clientX, y: event.clientY }) > 0) return
+  const unit =
+    event.deltaMode === WheelEvent.DOM_DELTA_LINE
+      ? WHEEL_LINE_PX
+      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+        ? nav.clientHeight
+        : 1
+  nav.scrollBy({ top: event.deltaY * unit })
+  event.preventDefault()
+}
+
 /** The part of the rail's dock scrolled into view. */
 const railZone = (): LayoutRect | null => {
   const dock = railDock()
@@ -1482,6 +1504,7 @@ export const installLayout = (): void => {
     if (draft !== null) onDockScroll()
   }
   document.addEventListener('scroll', onScroll, { capture: true, passive: true })
+  window.addEventListener('wheel', scrollRailUnder, { capture: true, passive: false })
   // A feature switched on or off brings its items back, or takes them away.
   onFeatureChange(schedule)
   document.addEventListener('focusin', onFocusChange)

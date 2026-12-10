@@ -100,9 +100,10 @@ describe('measuring on a map Wplace has drawn no tiles on yet', () => {
     expect(measuredLine()?.to.x).toBeGreaterThan(measuredLine()?.from.x ?? Infinity)
   })
 
-  it('leaves a press on a page control to the control', () => {
+  it('leaves a press on a control MapLibre mounts beside the canvas to the control', () => {
     map.canvas = mapCanvas()
-    const button = document.body.appendChild(document.createElement('button'))
+    const button = map.canvas.parentElement?.appendChild(document.createElement('button'))
+    if (button === undefined) throw new Error('the canvas has no container')
     startMeasuring()
 
     press(button, 'pointerdown', 100)

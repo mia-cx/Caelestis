@@ -203,11 +203,12 @@ const consume = (event: Event): void => {
 }
 
 /**
- * A press on the map's canvas, read from the captured map rather than from a frame Wplace drew, so
- * Measure works before Wplace draws a tile, as when zoomed out past them.
+ * A press on the map's canvas itself, read from the captured map rather than from a frame Wplace
+ * drew, so Measure works before Wplace draws a tile, as when zoomed out past them. Markers and
+ * controls MapLibre mounts beside the canvas keep their clicks.
  */
 const isCanvasPress = (target: EventTarget | null, map: MapLike): boolean =>
-  target instanceof Node && map.getCanvas().parentElement?.contains(target) === true
+  target === map.getCanvas()
 
 const onPointerDown = (event: PointerEvent): void => {
   const map = getMap()
