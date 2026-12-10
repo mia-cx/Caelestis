@@ -5,6 +5,7 @@ import {
   type Layout,
   type StageLayout,
 } from '@caelestis/shared'
+import type { FeatureId } from '../features.js'
 import { LEVEL_CALCULATOR_ID } from './level-calculator.js'
 import { panelToggle, panelToggleId } from './rail.js'
 import type { RailControl } from './rail-button.js'
@@ -48,6 +49,11 @@ export interface LayoutItem {
    * rail container on the map. Other items stay where their owner mounts them.
    */
   readonly element?: () => RailControl
+  /**
+   * The feature it belongs to. Switched off in Settings, the item leaves the screen and the hidden
+   * tray, and comes back where the layout keeps it when switched on again.
+   */
+  readonly feature?: FeatureId
 }
 
 /** Wplace's map stage. Its docks are this element's children; the paint drawer is one too. */
@@ -82,6 +88,7 @@ const toggle = (
   id: string,
   label: string,
   name: Parameters<typeof panelToggle>[0],
+  feature: FeatureId,
 ): LayoutItem => ({
   id,
   label,
@@ -92,6 +99,7 @@ const toggle = (
   box: `#${panelToggleId(name)}`,
   hideable: true,
   element: () => panelToggle(name),
+  feature,
 })
 
 export const LAYOUT_ITEMS: readonly LayoutItem[] = [
@@ -151,6 +159,7 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
     box: '#caelestis-charge-forecast',
     hideable: true,
     lift: '#caelestis-charge-forecast',
+    feature: 'charge-countdown',
   },
   {
     id: 'c-level',
@@ -163,16 +172,17 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
     box: `#${LEVEL_CALCULATOR_ID}`,
     hideable: true,
     lift: `#${LEVEL_CALCULATOR_ID}`,
+    feature: 'level-calculator',
   },
-  toggle('c-colour', 'Selected colour', 'colour'),
-  toggle('c-markers', 'Mismatch markers', 'markers'),
-  toggle('c-target', 'Target markers', 'target'),
-  toggle('c-overflow', 'Overflow markers', 'overflow'),
-  toggle('c-painters', 'Other painters', 'painters'),
-  toggle('c-claims', 'Claims', 'claims'),
-  toggle('c-tile-borders', 'Tile borders', 'tileBorders'),
-  toggle('c-painted-art', 'Painted art', 'paintedArt'),
-  toggle('c-measure', 'Measure', 'measure'),
+  toggle('c-colour', 'Selected colour', 'colour', 'selected-colour'),
+  toggle('c-markers', 'Mismatch markers', 'markers', 'mismatch-markers'),
+  toggle('c-target', 'Target markers', 'target', 'target-markers'),
+  toggle('c-overflow', 'Overflow markers', 'overflow', 'overflow-markers'),
+  toggle('c-painters', 'Other painters', 'painters', 'other-painters'),
+  toggle('c-claims', 'Claims', 'claims', 'claims'),
+  toggle('c-tile-borders', 'Tile borders', 'tileBorders', 'tile-borders'),
+  toggle('c-painted-art', 'Painted art', 'paintedArt', 'hide-painted-art'),
+  toggle('c-measure', 'Measure', 'measure', 'measure'),
 ]
 
 export const layoutItem = new Map(LAYOUT_ITEMS.map((item) => [item.id, item]))

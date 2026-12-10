@@ -1,4 +1,5 @@
 import { log } from './debug.js'
+import { listenerScope, type Stop } from './listeners.js'
 import { CLICK_SLOP_PX } from './map-pointer.js'
 import { overlayIndexAt, pickedIndexAt, pickerPointAt } from './paint-cell.js'
 import {
@@ -13,7 +14,7 @@ import { isMoving } from './templates/move.js'
 import { activeNativeTool, OPEN_DIALOG } from './wplace-dom.js'
 import { findWplaceLabelled } from './wplace-messages.js'
 import { isPaintOpen, selectPaintColour } from './wplace-paint.js'
-import { answerPickNow, installPickTileRoute } from './wplace-pick-tile.js'
+import { answerPickNow } from './wplace-pick-tile.js'
 
 /**
  * Colour picking, answered from source pixels rather than from the composited canvas.
@@ -80,9 +81,9 @@ const exitNativePicker = (): void => {
  * Install source-only native picking and continuous middle-button overlay picking. Each gesture
  * reads its switches when it starts, so a gesture already under way finishes as it began.
  */
-export const installColourPicker = (): void => {
+export const startColourPicker = (): Stop => {
   installHeldKeyTracker()
-  installPickTileRoute()
+  const page = listenerScope(window)
 
   /**
    * The button of a press Wplace's own picker answers. Wplace picks on that press's `click` for the
@@ -99,7 +100,7 @@ export const installColourPicker = (): void => {
     if (point === null || point.alliance !== null) return
     answerPickNow(point.x, point.y, overlayIndexAt(point.surface, point.x, point.y))
   }
-  window.addEventListener(
+  page.addEventListener(
     'mousedown',
     (event) => {
       if (event.button === 1) answerNativePick(event)
@@ -150,7 +151,7 @@ export const installColourPicker = (): void => {
    * without patching a Svelte store. The matching click is swallowed below so Wplace cannot run its
    * composited fallback after we have answered from source pixels.
    */
-  window.addEventListener(
+  page.addEventListener(
     'pointerdown',
     (event) => {
       // A new pointer sequence supersedes any pick that never produced its click.
@@ -194,7 +195,7 @@ export const installColourPicker = (): void => {
     { capture: true },
   )
 
-  window.addEventListener(
+  page.addEventListener(
     'pointercancel',
     (event) => {
       if (pendingLeftPick?.pointerId === event.pointerId) pendingLeftPick = null
@@ -202,7 +203,7 @@ export const installColourPicker = (): void => {
     { capture: true },
   )
 
-  window.addEventListener(
+  page.addEventListener(
     'pointerup',
     (event) => {
       const pending = pendingLeftPick
@@ -216,7 +217,7 @@ export const installColourPicker = (): void => {
     { capture: true },
   )
 
-  window.addEventListener(
+  page.addEventListener(
     'click',
     (event) => {
       answerNativePick(event)
@@ -245,7 +246,7 @@ export const installColourPicker = (): void => {
    * runs on the way down, before the canvas is reached at all, which is the only way to answer a
    * pick *instead of* them rather than after them.
    */
-  window.addEventListener(
+  page.addEventListener(
     'pointerdown',
     (event) => {
       if (event.button !== 1 || middlePick !== null) return
@@ -291,7 +292,7 @@ export const installColourPicker = (): void => {
     { capture: true },
   )
 
-  window.addEventListener(
+  page.addEventListener(
     'pointermove',
     (event) => {
       if (isForwardedEvent(event)) return
@@ -337,7 +338,7 @@ export const installColourPicker = (): void => {
   )
 
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-    window.addEventListener(
+    page.addEventListener(
       type,
       (event) => {
         if (middlePick?.pointerId !== event.pointerId) return
@@ -348,12 +349,12 @@ export const installColourPicker = (): void => {
       { capture: true },
     )
   }
-  window.addEventListener('blur', () => endMiddlePick(), { capture: true })
+  page.addEventListener('blur', () => endMiddlePick(), { capture: true })
 
   // The claimed press cannot start a native drag. A drag pick forwards its own moves so Wplace
   // updates its crosshair and the pixel painted by Space; a single pick lets the real ones through.
   for (const type of ['mousedown', 'mousemove', 'mouseup', 'auxclick'] as const) {
-    window.addEventListener(
+    page.addEventListener(
       type,
       (event) => {
         if (isForwardedEvent(event)) return
@@ -368,5 +369,9 @@ export const installColourPicker = (): void => {
       },
       { capture: true },
     )
+  }
+  return () => {
+    endMiddlePick()
+    page.stop()
   }
 }

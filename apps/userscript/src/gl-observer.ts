@@ -1,6 +1,7 @@
 import { TILE_SIZE, type TileCoord } from '@caelestis/shared'
 import { count, log, logRender, warn } from './debug.js'
 import { createDraftCaptureStamps, markCanvasDirty, refreshDraftCanvas } from './draft-pixels.js'
+import { featureOn } from './feature-switches.js'
 import { getMap, type MapLike, onMapAttached } from './map-handle.js'
 import {
   type InstalledValueHook,
@@ -676,7 +677,8 @@ export const installMapContextObserver = (
        * raster-program draws skip: the layer's stencil clipping masks still draw for later layers.
        */
       const hidesDraw = (context: WebGL2RenderingContext): boolean => {
-        if (context !== gl || getState().showPaintedArt) return false
+        if (context !== gl || getState().showPaintedArt || !featureOn('hide-painted-art'))
+          return false
         if (activeProgram === null || !primarySamplerUnits.has(activeProgram)) return false
         try {
           return wplaceRasterRole(drawingLayerId()) === 'tile'

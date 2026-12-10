@@ -8,22 +8,20 @@ import { installClaims } from './claims.js'
 import { installCursorRefresh } from './cursor-refresh.js'
 import { installDebugApi, loadDebugSetting, warn } from './debug.js'
 import { installDraftPixels } from './draft-pixels.js'
-import { installEventErase } from './event-erase.js'
 import { installEventTeam } from './event-team.js'
+import { loadFeatures, startFeatures } from './features.js'
 import { installAllianceOverlayLayer } from './gl/artboard-layer.js'
 import { installOverlayLayers } from './gl/overlay-layers.js'
-import { installKeyboardShortcuts } from './keyboard-shortcuts.js'
 import { installMapCapture } from './map-handle.js'
 import { installMapView } from './map-view.js'
 import { install as installTileCapture } from './page-taps.js'
-import { installPaintPaletteProgress } from './palette-decoration.js'
+import { installPaintPaletteProjection } from './palette-decoration.js'
 import { installPresenceFeatures } from './presence.js'
 import { installProfile, registerProfileContextSource } from './profile.js'
 import { readProfileContext } from './profile-context.js'
 import { installServerConnections } from './server-connections.js'
 import { installServerSyncCoordinator } from './server-sync-coordinator.js'
 import { loadState } from './settings.js'
-import { installShiftPaint } from './shift-paint.js'
 import { installTelemetry } from './telemetry.js'
 import { installMismatchAccounting } from './templates/mismatch.js'
 import { installOfficialEvents } from './templates/official-overlays.js'
@@ -32,9 +30,8 @@ import { installServerSync } from './templates/server-sync.js'
 import { installStudioFrame } from './templates/studio-frame.js'
 import { installTerritoryRefusals } from './territory-refusals.js'
 import { installTilePixelCapture } from './tile-capture-scope.js'
-import { installChargeForecast } from './ui/charge-forecast.js'
+import { startChargeNotification } from './ui/charge-forecast.js'
 import { installLayout } from './ui/layout.js'
-import { installLevelCalculator } from './ui/level-calculator.js'
 import { installOverlayControls, showAllianceOverlayControls } from './ui/overlay-menu.js'
 import { installPanel } from './ui/panel.js'
 import { openInviteFromLocation } from './ui/settings-controller.js'
@@ -48,7 +45,7 @@ import { installLevelTracking } from './wplace-level.js'
 import { installWplaceMessages } from './wplace-modules.js'
 import { watchPaintSelection } from './wplace-paint.js'
 import { installWplacePatches } from './wplace-patches.js'
-import { installColourPicker } from './wplace-picker.js'
+import { installPickTileRoute } from './wplace-pick-tile.js'
 import { installWplaceSettings } from './wplace-settings.js'
 import { installWplaceStateCapture } from './wplace-state.js'
 import { installServiceWorkerTap } from './wplace-tile-refresh.js'
@@ -108,6 +105,7 @@ export const installFeatures = (): void => {
   step('performance profile', installProfile)
   step('Wplace settings', installWplaceSettings)
   step('settings', () => void loadState())
+  step('feature switches', loadFeatures)
   step('server connections', installServerConnections)
   step('server transfers', installTransfers)
   step('mismatch accounting', installMismatchAccounting)
@@ -124,19 +122,14 @@ export const installFeatures = (): void => {
   step('alarm notifications', installAlarmNotifications)
   step('wplace account', () => void loadAccount())
   step('charge spending', installChargeSpending)
-  step('charge forecast', installChargeForecast)
   step('level tracking', installLevelTracking)
-  step('level calculator', installLevelCalculator)
   step('paint watcher', watchPaintSelection)
   step('draft pixels', installDraftPixels)
-  step('paint palette progress', installPaintPaletteProgress)
+  step('paint palette projection', installPaintPaletteProjection)
   step('cursor refresh', installCursorRefresh)
   step('territory refusals', () => void installTerritoryRefusals())
-  // Middle-click picking, answered from the template when the template is what you can see.
-  step('colour picker', installColourPicker)
-  step('shift paint', installShiftPaint)
-  step('event erase', installEventErase)
-  step('keyboard shortcuts', () => installKeyboardShortcuts())
+  // Wplace's picks answered from the template, which the colour picker feature arms.
+  step('pick tile route', installPickTileRoute)
   step('presence', installPresenceFeatures)
   step('claims', installClaims)
   step('template studio handles', installStudioFrame)
@@ -147,6 +140,10 @@ export const installFeatures = (): void => {
   step('overlay controls', installOverlayControls)
   step('map view', installMapView)
   step('tree copy', installTreeCopy)
+  // The app's "Charges full" notification, which the painter switches in the app, not here.
+  step('charge notification', startChargeNotification)
+  // Each feature the painter has switched on, from the countdown to the shortcuts.
+  step('features', () => afterDocumentLoads(startFeatures))
   step('panel', () => afterDocumentLoads(installPanel))
   // After the panel, whose rail and countdown are items of the layout.
   step('layout', () => afterDocumentLoads(installLayout))

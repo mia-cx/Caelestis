@@ -109,7 +109,10 @@ export interface PresenceSummaryModel {
   readonly players: readonly PainterRowModel[]
   /** Everyone banned from the servers this painter administers; absent when they administer none. */
   readonly banned?: readonly BannedRowModel[]
-  /** Every known region claim, the current painter's first. */
+  /**
+   * Every known region claim, the current painter's first. Absent while claims are switched off,
+   * which takes the claim button away too.
+   */
   readonly claims?: readonly ClaimRowModel[]
   /** Whether the claim tool can start: signed in, connected, and not already open. */
   readonly canClaim: boolean

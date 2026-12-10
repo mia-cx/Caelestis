@@ -4,7 +4,7 @@ import {
   templateSurfaceKey,
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
-import { notifyListeners } from '../listeners.js'
+import { addListener, notifyListeners, type Stop } from '../listeners.js'
 import { localFolderChainVisible } from '../local-folders.js'
 import { isCurrentServerConnection } from '../server-connections.js'
 import {
@@ -330,9 +330,7 @@ const displayOrder = (): readonly PlacedTemplate[] => {
   return [...result, ...ordered.filter((template) => !included.has(template.id))]
 }
 
-export const onLocalChange = (listener: () => void): void => {
-  listeners.push(listener)
-}
+export const onLocalChange = (listener: () => void): Stop => addListener(listeners, listener)
 export const onLocalPreviewChange = (listener: () => void): void => {
   previewListeners.push(listener)
 }

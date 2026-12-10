@@ -1,3 +1,11 @@
+# Features
+
+The Features page, second at the top level after Servers, switches whole features on or off. Its
+row summary reads "All on" or "12 of 15 on". The page lists the host's features under short group
+headings in the keyboard page's heading style, one switch row each, labelled for the on state.
+A row carries a hint only where its label alone doesn't say what switching it off takes away.
+The host owns the list, so a new feature adds no markup here.
+
 # Notification settings
 
 Keep notification choices in one section between Painting and Contribution. Reuse the existing

@@ -93,4 +93,10 @@ Small, medium, or large. Small matches Wplace's zoom buttons, medium its rail bu
 A control or widget that can't move while it is locked, like the paint button and palette while painting.
 
 **Hidden**:
-A control or widget that is in the layout but not on screen.
+A control or widget that is in the layout but not on screen. Its feature keeps running, so its shortcut still works.
+
+## Features
+
+**Feature**:
+Something Caelestis does that a painter can switch on or off on Settings' Features page, such as tile borders or the charge countdown. A feature switched off does nothing at all: its controls and widgets leave the screen and the hidden tray, and its shortcuts do nothing, until it is switched on again.
+_Avoid_: Module, plugin, toggle

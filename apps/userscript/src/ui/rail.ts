@@ -12,6 +12,8 @@ import {
 } from '../claim-editor.js'
 import { claimAvailability, openClaimTool } from '../claims.js'
 import { log } from '../debug.js'
+import { featureOn, onFeatureChange } from '../feature-switches.js'
+import type { FeatureId } from '../features.js'
 import { isMeasuring, onMeasureChange, stopMeasuring, toggleMeasuring } from '../measure.js'
 import { onPresenceChange } from '../presence-client.js'
 import {
@@ -475,6 +477,40 @@ export const mountAllianceRail = (active: ActiveAllianceSurface): void => {
     flexDirection: 'column',
     gap: `${GAP}px`,
   } satisfies Partial<CSSStyleDeclaration>)
+  // Each of the canvas's switches, while its feature is on.
+  const allianceSwitches: readonly (readonly [FeatureId, () => RailControl])[] = [
+    [
+      'selected-colour',
+      () =>
+        railControl(ALLIANCE_COLOUR_MODE_ID) ??
+        mountRailButton({
+          id: ALLIANCE_COLOUR_MODE_ID,
+          model: colourModel(active.surface),
+          activate: () =>
+            setOnlySelectedColourFor(active.surface, !onlySelectedColourFor(active.surface)),
+        }),
+    ],
+    [
+      'mismatch-markers',
+      () =>
+        railControl(ALLIANCE_MISMATCH_MODE_ID) ??
+        mountRailButton({
+          id: ALLIANCE_MISMATCH_MODE_ID,
+          model: allianceMismatchModel(active.surface),
+          activate: () => toggleSurfaceAppearance(active.surface, 'markMismatch'),
+        }),
+    ],
+    [
+      'target-markers',
+      () =>
+        railControl(ALLIANCE_TARGET_MODE_ID) ??
+        mountRailButton({
+          id: ALLIANCE_TARGET_MODE_ID,
+          model: targetModel(active.surface),
+          activate: () => toggleSurfaceAppearance(active.surface, 'markSelectedColour'),
+        }),
+    ],
+  ]
   wrapper.append(
     railControl(ALLIANCE_BUTTON_ID, doc) ??
       mountRailButton({
@@ -484,25 +520,7 @@ export const mountAllianceRail = (active: ActiveAllianceSurface): void => {
         activate: () => panel?.toggleAlliance(active),
         isolatePointerDown: true,
       }),
-    railControl(ALLIANCE_COLOUR_MODE_ID) ??
-      mountRailButton({
-        id: ALLIANCE_COLOUR_MODE_ID,
-        model: colourModel(active.surface),
-        activate: () =>
-          setOnlySelectedColourFor(active.surface, !onlySelectedColourFor(active.surface)),
-      }),
-    railControl(ALLIANCE_MISMATCH_MODE_ID) ??
-      mountRailButton({
-        id: ALLIANCE_MISMATCH_MODE_ID,
-        model: allianceMismatchModel(active.surface),
-        activate: () => toggleSurfaceAppearance(active.surface, 'markMismatch'),
-      }),
-    railControl(ALLIANCE_TARGET_MODE_ID) ??
-      mountRailButton({
-        id: ALLIANCE_TARGET_MODE_ID,
-        model: targetModel(active.surface),
-        activate: () => toggleSurfaceAppearance(active.surface, 'markSelectedColour'),
-      }),
+    ...allianceSwitches.filter(([feature]) => featureOn(feature)).map(([, control]) => control()),
   )
   ;(active.stage.parentElement ?? active.stage).appendChild(wrapper)
   positionAllianceRail(active)
@@ -561,6 +579,11 @@ export const installRail = (owner: RailPanel): void => {
   onWplaceLayoutChange(() => {
     positionRail()
     positionChargeForecast()
+  })
+  // The alliance editor's switches follow their features; the map's are layout items.
+  onFeatureChange(() => {
+    const active = activeAllianceSurface()
+    if (active !== null) mountAllianceRail(active)
   })
   log('rail installed beside wplace’s')
 }

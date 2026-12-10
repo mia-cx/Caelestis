@@ -96,10 +96,11 @@
    * a back button. A server's page is `server:` and its address.
    */
   type PageId =
-    | 'servers' | 'notifications' | 'painters' | 'privacy' | 'painting' | 'danger'
+    | 'servers' | 'features' | 'notifications' | 'painters' | 'privacy' | 'painting' | 'danger'
     | 'keyboard' | 'accessibility' | 'performance' | 'about' | 'diagnostics' | `server:${string}`
   const TITLES: Record<Exclude<PageId, `server:${string}`>, string> = {
     servers: 'Servers',
+    features: 'Features',
     notifications: 'Notifications',
     painters: 'Other painters',
     privacy: 'Privacy and sharing',
@@ -143,6 +144,11 @@
 
   const slide = tokenized(shift, '--caelestis-duration-fast')
   const onCount = (values: readonly (boolean | undefined)[]): number => values.filter((value) => value === true).length
+  const featuresSummary = $derived.by(() => {
+    const features = model.features.flatMap((group) => group.features)
+    const on = onCount(features.map((feature) => feature.on))
+    return on === features.length ? 'All on' : `${on} of ${features.length} on`
+  })
   const dangerSummary = $derived.by(() => {
     const on = SIMULATED_INPUT_IDS.filter((id) => simulatedInputOn(model.simulatedInput, id)).length
     return on === 0 ? 'All off' : `${on} on`
@@ -219,6 +225,7 @@
 {#if page === undefined}
   <nav class="nav-list" aria-label="Settings">
     {@render navRow('servers', 'server', `${model.servers.length} ${model.servers.length === 1 ? 'server' : 'servers'}`)}
+    {@render navRow('features', 'tune', featuresSummary)}
     {@render navRow('notifications', 'bell', `${onCount([model.notifyRegressions, model.notifyGriefing, model.notifyUpdates, model.notifyActivity])} on`)}
     {@render navRow('painters', 'painters', model.showPresence ? 'On' : 'Off')}
     {@render navRow('privacy', 'shield')}
@@ -289,6 +296,15 @@
             {/if}
             <Button label="Disconnect" kind="danger-ghost" size="small" disabled={server.pending === true} onclick={() => emit({ type: 'disconnect-server', url: server.url })} />
           </div>
+{:else if page === 'features'}
+  {#each model.features as group (group.label)}
+    <section class="feature-group" aria-label={group.label}>
+      <h3>{group.label}</h3>
+      {#each group.features as feature (feature.id)}
+        <SettingRow label={feature.label} hint={feature.hint}>{#snippet children()}<Toggle label={feature.label} checked={feature.on} onChange={(on) => emit({ type: 'set-feature', id: feature.id, on })} />{/snippet}</SettingRow>
+      {/each}
+    </section>
+  {/each}
 {:else if page === 'notifications'}
   <GlobalSettings section="notifications" heading={false} {model} onIntent={emitGlobal} />
 {:else if page === 'painters'}
@@ -421,7 +437,8 @@
   .token-error { margin: 0; font-size: 0.72rem; }
   .error { color: var(--caelestis-danger); }
   .shortcut-group { padding: 0 var(--caelestis-content-inset, 1rem); }
-  .shortcut-group h3 { margin: 0.5rem 0 0.15rem; color: var(--caelestis-muted-text); font-size: 0.72rem; }
+  .shortcut-group h3, .feature-group h3 { margin: 0.5rem 0 0.15rem; color: var(--caelestis-muted-text); font-size: 0.72rem; }
+  .feature-group h3 { padding-inline: var(--caelestis-content-inset, 1rem); }
   .shortcut-row { display: flex; align-items: center; gap: 0.5rem; min-block-size: 2.25rem; }
   .shortcut-label { flex: 1; min-inline-size: 0; }
   .shortcut-row.inert { opacity: 0.45; pointer-events: none; }

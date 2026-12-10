@@ -75,19 +75,21 @@ const openTabs: Array<() => void> = []
 const openTab = async () => {
   vi.resetModules()
   const charges = await import('../wplace-charges.js')
-  const { installChargeForecast } = await import('./charge-forecast.js')
+  const { startChargeForecast, startChargeNotification } = await import('./charge-forecast.js')
   const before = documentListeners.mock.calls.length
   charges.installChargeSpending()
-  installChargeForecast()
+  startChargeNotification()
+  const stop = startChargeForecast()
   const own = documentListeners.mock.calls.slice(before)
   const paint = paintListeners.at(-1)
   if (paint === undefined) throw new Error('the tab spends no charges')
   const close = (): void => {
+    stop()
     for (const [type, listener, options] of own)
       document.removeEventListener(type, listener, options)
   }
   openTabs.push(close)
-  return { ...charges, paint, close }
+  return { ...charges, paint, close, stopCountdown: stop }
 }
 
 /** The painter comes back to Wplace, from the app or another tab. */
@@ -147,6 +149,18 @@ describe('charge forecast with the Safari app', () => {
     tab.observeCharges(NEARLY_FULL, NOON)
     expect(app.pending).toBe(time(13, 2))
 
+    tab.observeChargesSignedOut()
+    expect(app.pending).toBeNull()
+  })
+
+  it('keeps the notification current with the countdown switched off', async () => {
+    const tab = await openTab()
+    tab.observeCharges(NEARLY_FULL, NOON)
+    expect(app.pending).toBe(time(13, 2))
+
+    tab.stopCountdown()
+    tab.observeCharges({ ...NEARLY_FULL, count: 59.5 }, NOON)
+    expect(app.pending).toBe(time(12, 13))
     tab.observeChargesSignedOut()
     expect(app.pending).toBeNull()
   })

@@ -31,6 +31,7 @@ import { ALLIANCE_PANEL_ID, PANEL_ID } from '../chrome-ids.js'
 import { isClaimModeActive, onClaimEditorChange } from '../claim-editor.js'
 import { openClaimTool } from '../claims.js'
 import { log } from '../debug.js'
+import { onFeatureChange } from '../feature-switches.js'
 import { frameQueue } from '../frame-queue.js'
 import {
   canvasWritesTouchArtboard,
@@ -786,6 +787,11 @@ export const installPanel = (): void => {
   onServerSnapshot(followServerSnapshot)
   onAllianceManifestChange(refreshView)
   onSettingsViewChange(refreshSettings)
+  // A feature switched here or in another tab: its switch, and the Painters drawer's claim button.
+  onFeatureChange(() => {
+    refreshSettings()
+    refreshPresenceDrawer()
+  })
   // A patch switched from the console must not leave an open settings view showing the old state.
   onWplacePatchChange(refreshSettings)
   // The same for any setting changed in the extension's toolbar popup or another tab.

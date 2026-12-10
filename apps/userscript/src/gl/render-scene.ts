@@ -4,6 +4,7 @@ import {
   TRANSPARENT_INDEX,
   WPLACE_PALETTE,
 } from '@caelestis/shared'
+import { featureOn } from '../feature-switches.js'
 import { getState, getSurfaceAppearance, type State } from '../settings.js'
 import { type Appearance, isColourHidden } from '../templates/appearance.js'
 import {
@@ -302,10 +303,15 @@ export class RenderScene {
       const selectedKey = `selected:${template.id}`
       markerKeys.add(mismatchKey)
       markerKeys.add(selectedKey)
-      const mismatch = this.markerFades.advance(mismatchKey, appearance.markMismatch ? 1 : 0, now)
+      const mismatch = this.markerFades.advance(
+        mismatchKey,
+        appearance.markMismatch && featureOn('mismatch-markers') ? 1 : 0,
+        now,
+      )
       const selected = this.markerFades.advance(
         selectedKey,
         appearance.markSelectedColour &&
+          featureOn('target-markers') &&
           selectedColour !== null &&
           !isColourHidden(appearance, selectedColour)
           ? 1

@@ -90,6 +90,13 @@ export interface PresenceUpdate {
   /** Rectangles claimed for the current paint session; `[]` clears them. */
   readonly quickClaims?: readonly PresenceRect[]
   /**
+   * The session's viewport and draft serve only its own lookups and its capture lobby: the server
+   * finds what is near the viewport, and shows both only to those in the same lobby. It holds for
+   * the session until sent again. Only a server that advertises `presenceLookup` honours it; an
+   * older one drops the key and shows both to everyone.
+   */
+  readonly lookupOnly?: boolean
+  /**
    * On an event server, the painter's event team: capture runs are shared within a team only, so a
    * session that has not said sees none of them. Viewports and drafts reach every team.
    */

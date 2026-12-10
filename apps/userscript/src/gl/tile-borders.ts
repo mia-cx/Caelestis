@@ -1,6 +1,7 @@
 import { canvasPixelToLatLng, latLngToCanvasPixel, TILE_SIZE, WORLD_TILES } from '@caelestis/shared'
 import type { TileQuad } from '../coordinates.js'
 import { log, warn } from '../debug.js'
+import { featureOn } from '../feature-switches.js'
 import { getMap, type MapLike } from '../map-handle.js'
 import { getState } from '../settings.js'
 import { currentQuads, isDrawingTiles } from '../tile-frame.js'
@@ -202,7 +203,7 @@ export const tileBordersLayer = {
   },
 
   render(gl: WebGL2RenderingContext): void {
-    if (!getState().showTileBorders) return
+    if (!getState().showTileBorders || !featureOn('tile-borders')) return
     // A throw from a custom layer freezes MapLibre's whole render loop, so it never escapes.
     try {
       draw(gl)
