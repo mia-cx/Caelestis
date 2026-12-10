@@ -143,7 +143,9 @@ const syncNotification = (): void => {
   // reading always sends, so it can bring back a reminder another tab withdrew.
   const unchanged = forecast.full
     ? sent?.action === 'full'
-    : sent?.action === 'schedule' && Math.abs(sent.due - due) < SAME_DUE_MS
+    : sent?.action === 'schedule' &&
+      sent.at === ceilMinute(due) &&
+      Math.abs(sent.due - due) < SAME_DUE_MS
   if (unchanged && reading === sentReading) return
   sentReading = reading
   send(
