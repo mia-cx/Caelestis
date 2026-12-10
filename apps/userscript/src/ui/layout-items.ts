@@ -88,7 +88,7 @@ const toggle = (
   id: string,
   label: string,
   name: Parameters<typeof panelToggle>[0],
-  feature?: FeatureId,
+  feature: FeatureId,
 ): LayoutItem => ({
   id,
   label,
@@ -182,7 +182,7 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   toggle('c-claims', 'Claims', 'claims', 'claims'),
   toggle('c-tile-borders', 'Tile borders', 'tileBorders', 'tile-borders'),
   toggle('c-painted-art', 'Painted art', 'paintedArt', 'hide-painted-art'),
-  toggle('c-measure', 'Measure', 'measure'),
+  toggle('c-measure', 'Measure', 'measure', 'measure'),
 ]
 
 export const layoutItem = new Map(LAYOUT_ITEMS.map((item) => [item.id, item]))

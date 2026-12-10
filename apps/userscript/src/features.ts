@@ -7,6 +7,7 @@ import { featureOn, loadFeatureSwitches, onFeatureChange } from './feature-switc
 import { installKeyboardShortcuts } from './keyboard-shortcuts.js'
 import type { Stop } from './listeners.js'
 import { redraw } from './map-view.js'
+import { stopMeasuring } from './measure.js'
 import { startPaintPaletteProgress } from './palette-decoration.js'
 import { startOtherPainters } from './presence.js'
 import { startShiftPaint } from './shift-paint.js'
@@ -77,6 +78,15 @@ export const FEATURES = [
     group: 'Map',
     on: true,
     start: () => startCaptureRuns(),
+  },
+  {
+    id: 'measure',
+    label: 'Measure',
+    hint: 'Drag across the map to measure a distance.',
+    group: 'Map',
+    on: true,
+    // Idle until its button is pressed; switched off, a measurement in progress ends.
+    start: () => () => stopMeasuring(),
   },
   {
     id: 'selected-colour',
