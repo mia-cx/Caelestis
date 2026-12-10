@@ -520,7 +520,7 @@ mod tests {
 
     const TAG: &str = r#""rev-1""#;
 
-    /// A one-pixel PNG of red level `red`: the store keeps tiles as WebP, so they must decode.
+    /// A one-pixel PNG of red level `red`.
     pub(crate) fn png(red: u8) -> Vec<u8> {
         let mut png = Vec::new();
         let mut encoder = png::Encoder::new(&mut png, 1, 1);

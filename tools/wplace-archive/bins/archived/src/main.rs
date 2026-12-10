@@ -18,7 +18,7 @@
 //! it doesn't know keep the longitude-band prior, spread over the tiles this run watches in
 //! each band. With `[publish]`, it also encodes the timelapse every `publish.encode_every`,
 //! deleting the captures each encode consumed, and uploads what changed every
-//! `publish.every`, on a thread of its own. The store keeps each captured tile as lossless WebP.
+//! `publish.every`, on a thread of its own.
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
@@ -246,24 +246,7 @@ fn ceiling(config: &Config) -> f64 {
     }
 }
 
-/// Keep glibc from handing each WebP conversion's multi-megabyte buffers back to the kernel
-/// and faulting them in again: with a core per conversion, that churn cost more system time
-/// than the conversions' own CPU (47 s against 80 s over 3072 tiles), and these limits cut
-/// it to 4 s. Both are needed; raising only the mmap limit moves the churn to heap trimming.
-#[cfg(target_env = "gnu")]
-fn keep_conversion_buffers() {
-    const MMAP_THRESHOLD: i32 = 32 << 20;
-    const TRIM_THRESHOLD: i32 = 256 << 20;
-    // SAFETY: mallopt only sets allocator parameters; it runs before any other thread starts.
-    unsafe {
-        libc::mallopt(libc::M_MMAP_THRESHOLD, MMAP_THRESHOLD);
-        libc::mallopt(libc::M_TRIM_THRESHOLD, TRIM_THRESHOLD);
-    }
-}
-
 fn main() -> anyhow::Result<()> {
-    #[cfg(target_env = "gnu")]
-    keep_conversion_buffers();
     tokio::runtime::Runtime::new()?.block_on(run_archiver())
 }
 

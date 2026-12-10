@@ -192,22 +192,11 @@ fn the_palette_is_wplaces_in_wplaces_order() {
     assert_eq!(PALETTE[1..], wplace);
 }
 
-/// A tile whose pixel `(x, y)` is `color(x, y)`, stored as a lossless WebP, as the archiver
-/// stores captures.
-fn painted_webp(store: &Path, color: impl Fn(u32, u32) -> [u8; 4]) -> String {
-    let data: Vec<u8> = (0..TILE * TILE)
-        .flat_map(|i| color(i % TILE, i / TILE))
-        .collect();
-    let image = webp::Encoder::from_rgba(&data, TILE, TILE).encode_lossless();
-    store_object(store, image.to_vec())
-}
-
-/// Whether the store holds a capture as PNG or, as the archiver now stores them, WebP.
 #[test]
 fn every_wplace_colour_encodes_as_its_wplace_index() {
     let store = tempdir().unwrap();
     let out = tempdir().unwrap();
-    let (png_tile, webp_tile) = (TileId::new(2, 3), TileId::new(4, 3));
+    let tile = TileId::new(2, 3);
     // Transparent pixels carry any RGB; Wplace's own are black.
     let index = |x: u32, y: u32| (x + y) as usize % PALETTE.len();
     let colour = |x, y| match index(x, y) {
@@ -215,17 +204,13 @@ fn every_wplace_colour_encodes_as_its_wplace_index() {
         i => PALETTE[i],
     };
     let png = painted(store.path(), colour);
-    let webp = painted_webp(store.path(), colour);
-    append(store.path(), &revision(png_tile, 100, None, Some(&png)));
-    append(store.path(), &revision(webp_tile, 100, None, Some(&webp)));
+    append(store.path(), &revision(tile, 100, None, Some(&png)));
 
     assert_eq!(encode(store.path(), out.path()).palette, PALETTE);
     let expected: Vec<u8> = (0..TILE * TILE)
         .map(|i| index(i % TILE, i / TILE) as u8)
         .collect();
-    for tile in [png_tile, webp_tile] {
-        assert!(samples_at(out.path(), PageId::of_tile(tile), 100) == expected, "{tile:?}");
-    }
+    assert!(samples_at(out.path(), PageId::of_tile(tile), 100) == expected);
 }
 
 #[test]

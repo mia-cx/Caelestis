@@ -1,8 +1,8 @@
-# Timelapse format 3 and WebP captures
+# Timelapse format 3 and captures
 
 Format 3 stores each segment's keyframe as a WebP image (lossless at level 0, lossy on the
 mips once the segment closes) and its events, at every level, as zstd-compressed deltas. The
-archiver stores captured tiles as lossless WebP too, and deletes them once encoded.
+archiver keeps captured tiles as the PNGs Wplace serves, and deletes them once encoded.
 
 Format 2 stays readable only to tell readers to re-encode: the encoder refuses to append to a
 format 2 directory, as it does for a palette change.
@@ -53,11 +53,9 @@ the segment paths keep their format 2 layout.
 
 ## Captures
 
-The archiver converts each tile it fetches to lossless WebP (method 2) before storing it.
-The object keeps the name it has today, the blake3 hash of the fetched PNG, so unchanged
-bodies are still recognised without converting them, and the journal is unchanged. The
-encoder reads an object as WebP or PNG by its magic bytes, so stores written before this
-still encode.
+The archiver stores each tile it fetches exactly as Wplace serves it, a PNG, named by its
+blake3 hash. A capture lives only until the next encode (see below), so converting it to a
+smaller format would cost CPU for no lasting saving.
 
 ## Publish cycle
 

@@ -5294,13 +5294,11 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "blake3",
- "image-webp",
  "png",
  "rayon",
  "serde",
  "serde_json",
  "tempfile",
- "webp",
  "wpa-codec",
  "wpa-contracts",
  "wpa-pyramid",
@@ -5456,13 +5454,11 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "blake3",
- "image-webp",
  "png",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
- "webp",
  "wpa-contracts",
 ]
 
@@ -5484,7 +5480,6 @@ dependencies = [
  "axum",
  "bincode",
  "futures",
- "libc",
  "png",
  "serde",
  "tempfile",

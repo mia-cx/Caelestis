@@ -1,13 +1,10 @@
 //! **wpa-store** — content-addressed, deduplicating tile blobs with a revision history.
 //!
-//! Each distinct tile body is stored once at `root/objects/<aa>/<hash>`, where `<hash>` is
-//! the blake3 hex digest of the PNG the server sent and `<aa>` that digest's first byte. The
-//! object holds the same image as lossless WebP ([`to_webp`]); naming it by the PNG lets an
-//! unchanged body be recognised without converting it. Tiles with identical bytes, and a
-//! tile that returns to an earlier body, share one object. An object's bytes and its
-//! directory entry are synced before any journal line names it, so a crash never leaves a
-//! short or missing object behind a revision. Stores written before WebP hold PNG objects;
-//! [`BlobStore::webp_object`] reads either as WebP.
+//! Each distinct tile body is stored once at `root/objects/<aa>/<hash>`, exactly as the server
+//! sent it (a PNG), where `<hash>` is its blake3 hex digest and `<aa>` that digest's first
+//! byte. Tiles with identical bytes, and a tile that returns to an earlier body, share one
+//! object. An object's bytes and its directory entry are synced before any journal line names
+//! it, so a crash never leaves a short or missing object behind a revision.
 //!
 //! The revision journal, `root/revisions.jsonl`, is the archive's history: one line per
 //! revision, naming the tile, its object and `ETag` (or neither, when the tile went back to
@@ -35,15 +32,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, anyhow};
 use serde::{Deserialize, Serialize};
-use tokio::sync::Semaphore;
 use wpa_contracts::{ETag, TileId, TileStore};
 
 const OBJECTS_DIR: &str = "objects";
 const JOURNAL_FILE: &str = "revisions.jsonl";
 const LOCK_FILE: &str = "lock";
 const TEMP_EXTENSION: &str = "tmp";
-/// libwebp's effort setting for captures: measured 11–58 ms per 1000×1000 tile.
-const WEBP_METHOD: i32 = 2;
 /// The longest a journal line waits in the page cache while revisions keep arriving.
 pub const SYNC_EVERY: Duration = Duration::from_secs(1);
 
@@ -82,9 +76,7 @@ struct Journal {
 
 /// A deduplicating blob store for tile bytes. Implements [`TileStore`].
 ///
-/// WebP conversions run on the blocking pool, at most one per core at once, so a pass over
-/// many new tiles waits on the CPU instead of piling up. Object writes run concurrently on
-/// the blocking pool too. Journal appends are serialized behind their own lock, also on the
+/// Object writes run concurrently on the blocking pool. Journal appends are serialized behind their own lock, also on the
 /// blocking pool, so a slow disk never stalls the async tasks reading validators. A tile's
 /// current validator changes only after its line is appended.
 pub struct BlobStore {
@@ -95,8 +87,6 @@ pub struct BlobStore {
     /// Held shared by each write from its object check to its journal line, and exclusively
     /// by [`BlobStore::prune`] while it deletes.
     pruning: Arc<RwLock<()>>,
-    /// One permit per core, for WebP conversions.
-    converting: Semaphore,
     /// The journal's failure, readable without waiting on its lock.
     failure: Arc<OnceLock<String>>,
     objects: Arc<AtomicUsize>,
@@ -160,7 +150,6 @@ impl BlobStore {
                 fail_next_sync: false,
             })),
             pruning: Arc::default(),
-            converting: Semaphore::new(std::thread::available_parallelism().map_or(1, usize::from)),
             failure,
             objects: Arc::new(AtomicUsize::new(count_objects(&objects_dir)?)),
             writes: AtomicUsize::new(0),
@@ -256,12 +245,6 @@ impl BlobStore {
         })
     }
 
-    /// `png` as lossless WebP, on the blocking pool once a conversion permit is free.
-    async fn convert(&self, png: Vec<u8>) -> anyhow::Result<Vec<u8>> {
-        let _permit = self.converting.acquire().await?;
-        tokio::task::spawn_blocking(move || to_webp(&png)).await?
-    }
-
     fn object_path(&self, hash: &blake3::Hash) -> PathBuf {
         let hex = hash.to_hex();
         self.root
@@ -342,12 +325,6 @@ impl TileStore for BlobStore {
             }
         }
         let object = self.object_path(&hash);
-        // Convert ahead of the prune lock; under it, an object pruned meanwhile is
-        // converted after all.
-        let webp = match object.exists() {
-            true => None,
-            false => Some(self.convert(bytes.to_vec()).await?),
-        };
         let write = self.writes.fetch_add(1, Ordering::Relaxed);
         let temp = object.with_extension(format!("{write}.{TEMP_EXTENSION}"));
         let (png, objects) = (bytes.to_vec(), self.objects.clone());
@@ -359,7 +336,7 @@ impl TileStore for BlobStore {
             etag: Some(etag.0),
         };
         self.append(revision, move || {
-            if write_object(&object, &temp, || webp.map_or_else(|| to_webp(&png), Ok))? {
+            if write_object(&object, &temp, &png)? {
                 objects.fetch_add(1, Ordering::Relaxed);
             }
             Ok(())
@@ -494,41 +471,10 @@ fn now_ms() -> u64 {
     u64::try_from(since_epoch.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// Convert a PNG to lossless WebP: libwebp at [`WEBP_METHOD`], keeping the colour of
-/// transparent pixels too, so decoding gives back the PNG's pixels exactly, as 8-bit RGBA.
-pub fn to_webp(png: &[u8]) -> anyhow::Result<Vec<u8>> {
-    let mut decoder = png::Decoder::new(io::Cursor::new(png));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info()?;
-    let mut pixels = vec![0; reader.output_buffer_size().context("PNG too large")?];
-    let frame = reader.next_frame(&mut pixels)?;
-    pixels.truncate(frame.buffer_size());
-    let rgba = match frame.color_type {
-        png::ColorType::Rgba => pixels,
-        png::ColorType::Rgb => pixels.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
-        png::ColorType::GrayscaleAlpha => pixels.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
-        png::ColorType::Grayscale => pixels.iter().flat_map(|&v| [v, v, v, 255]).collect(),
-        png::ColorType::Indexed => unreachable!("EXPAND expands palettes"),
-    };
-    let mut config = webp::WebPConfig::new().map_err(|()| anyhow!("initialising libwebp"))?;
-    config.lossless = 1;
-    config.method = WEBP_METHOD;
-    config.exact = 1;
-    let encoded = webp::Encoder::from_rgba(&rgba, frame.width, frame.height)
-        .encode_advanced(&config)
-        .map_err(|error| anyhow!("encoding WebP: {error:?}"))?;
-    Ok(encoded.to_vec())
-}
-
-/// Write `body()` as `object` unless it already exists, staging and syncing it at `temp`,
-/// and make sure its directory entry is durable either way. Returns whether this call
-/// created it.
-fn write_object(
-    object: &Path,
-    temp: &Path,
-    body: impl FnOnce() -> anyhow::Result<Vec<u8>>,
-) -> anyhow::Result<bool> {
-    let created = !object.exists() && publish(object, temp, &body()?)?;
+/// Write `body` as `object` unless it already exists, staging and syncing it at `temp`, and
+/// make sure its directory entry is durable either way. Returns whether this call created it.
+fn write_object(object: &Path, temp: &Path, body: &[u8]) -> anyhow::Result<bool> {
+    let created = !object.exists() && publish(object, temp, body)?;
     // Whoever published the object, its name must survive a crash before a journal line
     // names it: another writer may have linked it and not synced the shard yet.
     let shard = object.parent().expect("object paths sit inside a shard directory");
@@ -682,44 +628,20 @@ mod tests {
         indexed_png(blake3::hash(name.as_bytes()).as_bytes()[0])
     }
 
-    /// A PNG's pixels as 8-bit RGBA.
-    fn png_rgba(png: &[u8]) -> Vec<u8> {
-        let mut decoder = png::Decoder::new(io::Cursor::new(png));
-        decoder.set_transformations(png::Transformations::EXPAND);
-        let mut reader = decoder.read_info().unwrap();
-        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
-        let frame = reader.next_frame(&mut pixels).unwrap();
-        assert_eq!(frame.color_type, png::ColorType::Rgba);
-        pixels
-    }
-
-    fn webp_rgba(webp: &[u8]) -> Vec<u8> {
-        let mut decoder = image_webp::WebPDecoder::new(io::Cursor::new(webp)).unwrap();
-        assert!(decoder.has_alpha());
-        let mut pixels = vec![0; decoder.output_buffer_size().unwrap()];
-        decoder.read_image(&mut pixels).unwrap();
-        pixels
-    }
-
     fn object_of(store: &BlobStore, png: &[u8]) -> PathBuf {
         store.object_path(&blake3::hash(png))
     }
 
-    /// The object under the fetched PNG's hash is lossless WebP: it decodes to the PNG's
-    /// pixels exactly, the colour under transparent pixels included.
+    /// The object under the fetched body's hash is that body, byte for byte.
     #[tokio::test]
-    async fn an_object_is_the_fetched_png_as_lossless_webp() {
+    async fn an_object_is_the_fetched_png() {
         let dir = tempfile::tempdir().unwrap();
         let store = BlobStore::open(dir.path()).unwrap();
         let fetched = indexed_png(0);
 
         store.put(TileId::new(3, 4), &fetched, etag("x"), None).await.unwrap();
 
-        let object = fs::read(object_of(&store, &fetched)).unwrap();
-        assert!(object.starts_with(b"RIFF") && &object[8..12] == b"WEBP");
-        let pixels = png_rgba(&fetched);
-        assert!(pixels.chunks(4).any(|p| p == [10, 20, 30, 0]), "transparent with a colour");
-        assert_eq!(webp_rgba(&object), pixels);
+        assert_eq!(fs::read(object_of(&store, &fetched)).unwrap(), fetched);
     }
 
     fn journal_len(store: &BlobStore) -> u64 {
@@ -783,7 +705,7 @@ mod tests {
         assert_eq!(store.prune(journal_len(&store)).unwrap(), 1);
         store.put(TileId::new(1, 0), &body, etag("2"), None).await.unwrap();
 
-        assert_eq!(webp_rgba(&fs::read(object_of(&store, &body)).unwrap()), png_rgba(&body));
+        assert_eq!(fs::read(object_of(&store, &body)).unwrap(), body);
     }
 
     #[tokio::test]
