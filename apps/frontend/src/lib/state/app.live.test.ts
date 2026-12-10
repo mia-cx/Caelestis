@@ -15,6 +15,9 @@ class FakeSocket extends EventTarget {
   }
   send(): void {}
   close(code = 1000): void {
+    // As a browser does: a client may close only with 1000 or a code from 3000 to 4999.
+    if (code !== 1000 && (code < 3000 || code > 4999))
+      throw new DOMException(`close code ${code}`, 'InvalidAccessError')
     this.closedWith = code
     this.readyState = 3
   }
@@ -72,6 +75,6 @@ it('closes the socket on a status delta the wire schema refuses', () => {
     type: 'status-delta',
     delta: { baseRevision: 4, revision: 5, templates: [status(9)], removedTemplateIds: [] },
   })
-  expect(socket.closedWith).toBe(1002)
+  expect(socket.closedWith).toBe(4002)
   expect(app.statuses.get(artwork.id)?.correct).toBe(1)
 })
