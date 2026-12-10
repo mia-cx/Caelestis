@@ -30,6 +30,7 @@ import { installServerSync } from './templates/server-sync.js'
 import { installStudioFrame } from './templates/studio-frame.js'
 import { installTerritoryRefusals } from './territory-refusals.js'
 import { installTilePixelCapture } from './tile-capture-scope.js'
+import { startChargeNotification } from './ui/charge-forecast.js'
 import { installLayout } from './ui/layout.js'
 import { installOverlayControls, showAllianceOverlayControls } from './ui/overlay-menu.js'
 import { installPanel } from './ui/panel.js'
@@ -139,6 +140,8 @@ export const installFeatures = (): void => {
   step('overlay controls', installOverlayControls)
   step('map view', installMapView)
   step('tree copy', installTreeCopy)
+  // The app's "Charges full" notification, which the painter switches in the app, not here.
+  step('charge notification', startChargeNotification)
   // Each feature the painter has switched on, from the countdown to the shortcuts.
   step('features', () => afterDocumentLoads(startFeatures))
   step('panel', () => afterDocumentLoads(installPanel))

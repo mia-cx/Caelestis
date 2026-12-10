@@ -252,21 +252,22 @@ const askAgain = (): void => {
 }
 
 /**
- * Show the countdown, keep it and the app's notification current, once there is a body. Returns
- * how to take it away.
+ * Keep the app's "Charges full" notification on the forecast, for the whole page. The painter turns
+ * it on and off in the app, so it runs whether or not the countdown shows.
  */
-export const startChargeForecast = (): Stop => {
-  const stops = [
-    onChargesChange(syncNotification),
-    onChargesSignedOut(withdrawNotification),
-    onChargesChange(renderChargeForecast),
-  ]
+export const startChargeNotification = (): void => {
+  onChargesChange(syncNotification)
+  onChargesSignedOut(withdrawNotification)
   document.addEventListener('visibilitychange', askAgain)
+}
+
+/** Show the countdown once there is a body. Returns how to take it away. */
+export const startChargeForecast = (): Stop => {
+  const stop = onChargesChange(renderChargeForecast)
   const timer = setInterval(renderChargeForecast, TICK_MS)
   renderChargeForecast()
   return () => {
-    for (const stop of stops) stop()
-    document.removeEventListener('visibilitychange', askAgain)
+    stop()
     clearInterval(timer)
     current?.button.remove()
     current = null
