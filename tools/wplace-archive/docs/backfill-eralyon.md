@@ -6,9 +6,9 @@ near-daily snapshots of the whole canvas that Hugi-R collects and publishes
 ([source](https://github.com/Hugi-R/wplace-daily-archives); also u/EralyonDotnet on Reddit).
 It runs from August 2025 to mid-November 2026, one snapshot about every day.
 
-The pixels are the art of Wplace's players; Hugi-R collected the snapshots. Neither Hugi-R
-nor the site states a licence or attribution terms, so the timelapse credits the archive and
-its maintainer wherever it is shown:
+The pixels are the art of Wplace's players; Hugi-R collected the snapshots and shared the
+archive with this project over torrent for this timelapse. The timelapse credits the archive
+and its maintainer wherever it is shown:
 
 - Its manifest carries the credit in `source` (`wpa_codec::manifest::Provenance`): the
   archive's name and home page, its maintainer and their page, and a one-line note. The
