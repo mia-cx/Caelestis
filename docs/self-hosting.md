@@ -71,6 +71,7 @@ Compose stores SQLite in its `data` volume and files in its `objects` volume, bi
 The frontend shares only the object volume. It receives no database or administrator credentials.
 `docker compose down` preserves that volume. The `--volumes` option removes its data.
 Set `CAELESTIS_HTTP_PORT` or `CAELESTIS_BIND_ADDRESS` in `.env` to change the host binding.
+Put any other change only your server needs, such as a published backend port, in `compose.override.yaml`. Compose merges it whenever you run without `-f`, and git ignores it.
 The container listens on port 3000 regardless of the host port.
 Set `CAELESTIS_BACKEND_IMAGE` and `CAELESTIS_FRONTEND_IMAGE` to pin other published references.
 Other adapter settings in `.env` follow the configuration table below. Mount certificate files separately when using a private PostgreSQL CA.
