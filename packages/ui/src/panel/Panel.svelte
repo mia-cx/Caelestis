@@ -351,7 +351,8 @@
   .main { display: flex; flex: 1; min-block-size: 0; }
   .main.rail-end { flex-direction: row-reverse; }
   /* Wplace's rail rhythm: 8px from the screen edge, a button gap between buttons. */
-  .rail { display: flex; flex: none; flex-direction: column; align-items: center; gap: 0.75rem; padding: 0.5rem; }
+  /* On a short screen the rail scrolls, so its foot stays in reach. A scrollbar would narrow it. */
+  .rail { display: flex; flex: none; flex-direction: column; align-items: center; gap: 0.75rem; padding: 0.5rem; overflow-y: auto; scrollbar-width: none; }
   .body { display: grid; flex: 1; min-block-size: 0; min-inline-size: 0; }
   /* Edit layout dims the panel like the map; its rail's controls stay lit (see Panel.element). */
   .editing-layout > header, .editing-layout .body, .editing-layout .sidebar { filter: brightness(0.4) saturate(0.7); }

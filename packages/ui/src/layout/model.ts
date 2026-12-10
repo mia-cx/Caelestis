@@ -7,6 +7,8 @@ export interface EditLayoutItem {
   /** Wplace's own controls and Caelestis's are told apart by their handle's marker. */
   readonly owner: 'wplace' | 'caelestis'
   readonly rect: LayoutRect
+  /** False when a click would end edit layout: it still drags and opens its size, but a click does nothing. */
+  readonly pressable?: false
 }
 
 /** An item as a chip, in the hidden tray or a dock's overflow menu, to drag back out. */
@@ -36,8 +38,11 @@ export interface EditLayoutModel {
     readonly rect: LayoutRect
     readonly target: boolean
   }[]
-  /** An open menu, which wheel and touch input over it scroll, to bring its lower docks into view. */
-  readonly scrollable?: LayoutRect
+  /**
+   * What scrolls under wheel and touch input, to bring its lower docks into view: an open menu, and
+   * the panel's rail on a short screen.
+   */
+  readonly scrollable?: readonly LayoutRect[]
   /** Every saved layout, by name, and the one being edited, which is the one shown. */
   readonly layouts?: {
     readonly items: readonly { readonly id: string; readonly name: string }[]

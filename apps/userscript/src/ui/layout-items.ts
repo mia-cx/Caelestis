@@ -39,6 +39,13 @@ export interface LayoutItem {
    * menu, which hides them while the menu is closed.
    */
   readonly hideable: boolean
+  /** False for an item too wide for the panel's rail, which would leave the panel no room. */
+  readonly fitsRail?: false
+  /**
+   * False when a click would end edit layout, as Paint's drawer does: in edit layout it still drags
+   * and opens its size, but a click does nothing.
+   */
+  readonly pressable?: false
   /**
    * Selects what lifts above the panel while the item sits on the panel's rail: the dock its owner
    * keeps it in, which stacks below the panel.
@@ -61,6 +68,15 @@ const STAGE = '.disable-pinch-zoom'
 
 const byTooltip = (tooltip: string) =>
   `${STAGE} > :not(.game-floating-panel) button[data-tooltip="${tooltip}"]`
+
+/**
+ * Wplace's profile button is known by its level ring, as its tooltip and labels follow Wplace's
+ * language. Its dropdown holds the profile menu. `:has()` can't nest, so each selector names the
+ * ring itself.
+ */
+export const PROFILE_RING = '[role="button"] .level-fill'
+export const PROFILE_BUTTON = '[role="button"]:has(.level-fill)'
+export const PROFILE_DROPDOWN = `.dropdown:has(> ${PROFILE_RING})`
 
 /** The Wplace dock that holds a match for `inner`. */
 const dockHolding = (inner: string) => `${STAGE} > :not(.game-floating-panel):has(${inner})`
@@ -112,10 +128,10 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
     lift: `${STAGE} > .right-safe-2`,
   }),
   // The dropdown moves as a whole so its panel stays under the button; only the button scales.
-  wplace('w-profile', 'Profile', 'l', `${STAGE} .dropdown:has(> [data-tooltip="Show profile"])`, {
+  wplace('w-profile', 'Profile', 'l', `${STAGE} ${PROFILE_DROPDOWN}`, {
     sizes: ['m', 'l'],
-    scales: '[data-tooltip="Show profile"]',
-    lift: dockHolding('[data-tooltip="Show profile"]'),
+    scales: PROFILE_BUTTON,
+    lift: dockHolding(PROFILE_RING),
   }),
   // Store carries its sale in its label, so it matches by prefix.
   wplace(
@@ -134,6 +150,7 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   // The palette and paint drawer aren't items: they open above Paint wherever it is.
   wplace('w-paint', 'Paint', 'l', `${STAGE} button:has(> .paint-button-content)`, {
     hideable: false,
+    pressable: false,
   }),
   wplace('w-welcome', 'What is Wplace?', 'l', `${STAGE} button:has(> .what-is-wplace-globe)`, {
     sizes: ['l'],
@@ -171,7 +188,7 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
     size: 'm',
     box: `#${LEVEL_CALCULATOR_ID}`,
     hideable: true,
-    lift: `#${LEVEL_CALCULATOR_ID}`,
+    fitsRail: false,
     feature: 'level-calculator',
   },
   toggle('c-colour', 'Selected colour', 'colour', 'selected-colour'),
