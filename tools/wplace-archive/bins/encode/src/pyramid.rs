@@ -9,7 +9,8 @@ use anyhow::Context;
 use rayon::prelude::*;
 use wpa_codec::manifest::{PageIndex, index_path, segment_path};
 use wpa_codec::{Decoder, SegmentWriter};
-use wpa_pyramid::{PAGE_SAMPLES, PageId, Reducer, sample_bytes};
+use wpa_contracts::TileId;
+use wpa_pyramid::{PAGE, PAGE_SAMPLES, PageId, Reducer, sample_bytes, unit_index, unit_of};
 
 use crate::PALETTE;
 use crate::batch::{Batch, read_json};
@@ -200,19 +201,20 @@ impl<'a> Pyramid<'a> {
         Ok(Some(Box::new(self.finish(page, changes)?)))
     }
 
-    /// The page `id` as the directory holds it, to push its changes into.
-    pub(crate) fn load(&self, id: PageId) -> anyhow::Result<Page> {
-        Page::load(self.batch.root(), id, self.append)
-    }
-
-    /// Record that `page` became `state` at `at_ms`; returns whether its state changed.
-    pub(crate) fn push(&self, page: &mut Page, at_ms: u64, state: &[u8]) -> anyhow::Result<bool> {
-        page.push(at_ms, state, &self.batch)
+    /// The level-0 page `id` as the directory holds it, to push its states into: the leaf
+    /// [`Pyramid::build`] takes for it.
+    pub fn leaf(&self, id: PageId) -> anyhow::Result<Leaf> {
+        debug_assert_eq!(id.level, 0);
+        Ok(Leaf {
+            page: Page::load(self.batch.root(), id, self.append)?,
+            unit: unit_index(unit_of(TileId::new(id.x, id.y))),
+            changes: Vec::new(),
+        })
     }
 
     /// Stage `page`'s open segment and index if it changed, and hand back its history this
-    /// run, `changes` being what [`Pyramid::push`] did that changed samples, in order.
-    pub(crate) fn finish(&self, mut page: Page, changes: Vec<Change>) -> anyhow::Result<Built> {
+    /// run, `changes` being what it did that changed samples, in order.
+    fn finish(&self, mut page: Page, changes: Vec<Change>) -> anyhow::Result<Built> {
         if page.dirty {
             page.close(&self.batch)?;
             self.batch
@@ -268,6 +270,78 @@ impl<'a> Pyramid<'a> {
         };
         Ok((self.batch, written))
     }
+}
+
+/// A level-0 page taking whole states in time order ([`Pyramid::leaf`]): the archive's
+/// captures in [`crate::encode`], or another archive's snapshots.
+pub struct Leaf {
+    page: Page,
+    unit: u32,
+    changes: Vec<Change>,
+}
+
+/// A level-0 page before its first state: transparent.
+static EMPTY: [u8; PAGE_SAMPLES] = [0; PAGE_SAMPLES];
+
+impl Leaf {
+    /// The page's palette indices now; `None` while it has no history.
+    pub fn state(&self) -> Option<&[u8]> {
+        self.page.state()
+    }
+
+    /// Record that the page became `state`, palette indices, at `at_ms`. `seq` orders pushes
+    /// at the same time in the same unit ([`Key`]), so it must rise between such pushes.
+    /// Returns how many samples differ from the page's last state (all transparent before
+    /// its first); 0 adds no event.
+    pub fn push(
+        &mut self,
+        pyramid: &Pyramid<'_>,
+        at_ms: u64,
+        seq: u32,
+        state: &[u8],
+    ) -> anyhow::Result<u64> {
+        let old = self.page.state().unwrap_or(&EMPTY);
+        let differ = old.iter().zip(state).filter(|(a, b)| a != b).count() as u64;
+        let rect = changed_rect(old, state);
+        let changed = self.page.push(at_ms, state, &pyramid.batch)?;
+        if let Some(rect) = rect {
+            let key = Key {
+                at_ms,
+                unit: self.unit,
+                seq,
+            };
+            self.changes.push(Change::new(key, rect, changed));
+        }
+        Ok(differ)
+    }
+
+    /// Stage the page if it changed, and hand back its history this run for its parent.
+    pub fn finish<'s>(self, pyramid: &Pyramid<'_>) -> anyhow::Result<Child<'s>> {
+        Ok(Box::new(pyramid.finish(self.page, self.changes)?))
+    }
+}
+
+/// The smallest rectangle of a level-0 page, as column and row ranges, holding every sample
+/// where `old` and `new` differ. `None` when they are equal.
+fn changed_rect(old: &[u8], new: &[u8]) -> Option<Rect> {
+    let width = PAGE as usize;
+    let mut rect: Option<Rect> = None;
+    for (j, (a, b)) in old.chunks(width).zip(new.chunks(width)).enumerate() {
+        let differs = |(x, y): (&u8, &u8)| x != y;
+        let Some(first) = a.iter().zip(b).position(differs) else {
+            continue;
+        };
+        let last = a.iter().zip(b).rposition(differs).expect("the row differs");
+        let (first, end, j) = (first as u32, last as u32 + 1, j as u32);
+        rect = Some(match rect {
+            None => (first..end, j..j + 1),
+            Some((columns, rows)) => (
+                columns.start.min(first)..columns.end.max(end),
+                rows.start..j + 1,
+            ),
+        });
+    }
+    rect
 }
 
 /// A push into a page that may have changed samples, as its parent replays it.

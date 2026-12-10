@@ -14,11 +14,10 @@ use anyhow::{Context, bail, ensure};
 use serde::{Deserialize, de::DeserializeOwned};
 use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, TileBounds};
 use wpa_contracts::{CANVAS_TILES, TileId};
-use wpa_pyramid::{PAGE, PageId, TILE, TOP, unit_index, unit_of};
+use wpa_pyramid::{PageId, TILE, TOP};
 
 pub use crate::batch::{Batch, read_json};
-pub use crate::pyramid::{History, Key, Pyramid, Rect, Written};
-use crate::pyramid::{Built, Change};
+pub use crate::pyramid::{Child, History, Key, Leaf, Pyramid, Rect, Written};
 
 const WATCHED: &str = "watched.jsonl";
 const TILE_TIMES: &str = ".encode-tile-times.json";
@@ -181,7 +180,7 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
     pyramid.build(
         &mut events,
         |event| PageId::of_tile(event.tile),
-        |pyramid, id, events| Ok(Box::new(tiles.encode(pyramid, id, events, &counts)?)),
+        |pyramid, id, events| tiles.encode(pyramid, id, events, &counts),
     )?;
     manifest.activity.counts = counts.into_iter().map(AtomicU64::into_inner).collect();
 
@@ -213,15 +212,14 @@ struct Tiles<'a> {
 impl Tiles<'_> {
     /// Push `events`, one tile's in journal order, into its level-0 page `id`, decoding one
     /// image at a time, and count the pixels each changes into `counts`.
-    fn encode(
+    fn encode<'s>(
         &self,
         pyramid: &Pyramid<'_>,
         id: PageId,
         events: &[Event],
         counts: &[AtomicU64],
-    ) -> anyhow::Result<Built> {
-        let mut page = pyramid.load(id)?;
-        let mut changes = Vec::new();
+    ) -> anyhow::Result<Child<'s>> {
+        let mut leaf = pyramid.leaf(id)?;
         // The last image decoded: a tile often comes back to the same one.
         let mut decoded: Option<(blake3::Hash, Box<[u8]>)> = None;
         for &Event { tile, at_ms, hash, first, seq } in events {
@@ -240,20 +238,13 @@ impl Tiles<'_> {
                 _ => &self.empty,
             };
 
-            let old = page.state().unwrap_or(&self.empty);
+            let differ = leaf.push(pyramid, at_ms, seq, pixels)?;
             if !first {
                 let bucket = (at_ms.saturating_sub(self.start_ms) / BUCKET_MS) as usize;
-                let differ = old.iter().zip(pixels.iter()).filter(|(a, b)| a != b).count();
-                counts[bucket].fetch_add(differ as u64, Ordering::Relaxed);
-            }
-            let rect = changed_rect(old, pixels);
-            let changed = pyramid.push(&mut page, at_ms, pixels)?;
-            if let Some(rect) = rect {
-                let unit = unit_index(unit_of(tile));
-                changes.push(Change::new(Key { at_ms, unit, seq }, rect, changed));
+                counts[bucket].fetch_add(differ, Ordering::Relaxed);
             }
         }
-        pyramid.finish(page, changes)
+        leaf.finish(pyramid)
     }
 }
 
@@ -280,29 +271,6 @@ fn empty_manifest() -> Manifest {
 fn extend(bounds: &mut [u16; 2], value: u16) {
     bounds[0] = bounds[0].min(value);
     bounds[1] = bounds[1].max(value);
-}
-
-/// The smallest rectangle of a level-0 page, as column and row ranges, holding every sample
-/// where `old` and `new` differ. `None` when they are equal.
-fn changed_rect(old: &[u8], new: &[u8]) -> Option<Rect> {
-    let width = PAGE as usize;
-    let mut rect: Option<Rect> = None;
-    for (j, (a, b)) in old.chunks(width).zip(new.chunks(width)).enumerate() {
-        let differs = |(x, y): (&u8, &u8)| x != y;
-        let Some(first) = a.iter().zip(b).position(differs) else {
-            continue;
-        };
-        let last = a.iter().zip(b).rposition(differs).expect("the row differs");
-        let (first, end, j) = (first as u32, last as u32 + 1, j as u32);
-        rect = Some(match rect {
-            None => (first..end, j..j + 1),
-            Some((columns, rows)) => (
-                columns.start.min(first)..columns.end.max(end),
-                rows.start..j + 1,
-            ),
-        });
-    }
-    rect
 }
 
 /// A tile's pixels, decoded: the channel bytes, the bytes per pixel, and how to read one
