@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { MenuDockId } from '@caelestis/shared'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { menuDockLists, menuSpots, shownInMenu } from './profile-menu.js'
+import { menuDockLists, menuSpots, shownWithin, uncovered } from './profile-menu.js'
 
 /** Wplace's open profile menu, as it draws in Chromium, with its rows' icons cut to their start. */
 const MENU = `
@@ -53,9 +53,9 @@ it('offers only the part of a menu dock scrolled into view, and nothing of one s
   const menu = { x: 1000, y: 60, w: 300, h: 400 }
 
   // Scrolled up past the menu's top, over the map above it.
-  expect(shownInMenu({ x: 1012, y: 20, w: 276, h: 32 }, menu)).toBeNull()
+  expect(shownWithin({ x: 1012, y: 20, w: 276, h: 32 }, menu)).toBeNull()
   // Half under the menu's bottom edge.
-  expect(shownInMenu({ x: 1012, y: 440, w: 276, h: 40 }, menu)).toEqual({
+  expect(shownWithin({ x: 1012, y: 440, w: 276, h: 40 }, menu)).toEqual({
     x: 1012,
     y: 440,
     w: 276,
@@ -63,5 +63,28 @@ it('offers only the part of a menu dock scrolled into view, and nothing of one s
   })
   // Fully in view.
   const shown = { x: 1012, y: 200, w: 276, h: 40 }
-  expect(shownInMenu(shown, menu)).toEqual(shown)
+  expect(shownWithin(shown, menu)).toEqual(shown)
+})
+
+it('lets a control the open menu partly covers be pressed by the part still showing', () => {
+  const menu = { x: 1000, y: 60, w: 300, h: 400 }
+
+  // 21 px of a 40 px toggle left of the menu.
+  expect(uncovered({ x: 979, y: 100, w: 40, h: 40 }, menu)).toEqual({
+    x: 979,
+    y: 100,
+    w: 21,
+    h: 40,
+  })
+  // Under the menu's corner: the larger of the parts beside and below it.
+  expect(uncovered({ x: 990, y: 440, w: 40, h: 40 }, menu)).toEqual({
+    x: 990,
+    y: 460,
+    w: 40,
+    h: 20,
+  })
+  // Wholly under the menu, and wholly clear of it.
+  expect(uncovered({ x: 1100, y: 100, w: 40, h: 40 }, menu)).toBeNull()
+  const clear = { x: 900, y: 100, w: 40, h: 40 }
+  expect(uncovered(clear, menu)).toEqual(clear)
 })

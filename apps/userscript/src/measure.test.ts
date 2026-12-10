@@ -1,6 +1,28 @@
+// @vitest-environment happy-dom
 import { WORLD_PIXELS } from '@caelestis/shared'
-import { describe, expect, it } from 'vitest'
-import { labelPlacement, measureLine, measureText, nearestCopy } from './measure.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  labelPlacement,
+  measuredLine,
+  measureLine,
+  measureText,
+  nearestCopy,
+  startMeasuring,
+  stopMeasuring,
+} from './measure.js'
+
+/** Wplace's MapLibre map, captured, with its canvas on the page. Each client pixel is 0.01° east. */
+const map = vi.hoisted(() => ({
+  canvas: null as HTMLCanvasElement | null,
+  getCanvas() {
+    return this.canvas as HTMLCanvasElement
+  },
+  unproject: ([x]: [number, number]) => ({ lng: -180 + x * 0.01, lat: 0 }),
+  project: () => ({ x: 0, y: 0 }),
+  getCenter: () => ({ lng: 0, lat: 0 }),
+  triggerRepaint: () => {},
+}))
+vi.mock('./map-handle.js', () => ({ getMap: () => map, onMapAttached: () => () => {} }))
 
 describe('a measured line', () => {
   it('reads across, down, straight-line and in tiles between pixel centres', () => {
@@ -42,5 +64,51 @@ describe('the readout beside a measured line', () => {
     expect(labelPlacement({ x: 0, y: 400 }, chip, room).x).toBe(8)
     expect(labelPlacement({ x: 1200, y: 400 }, chip, room).x).toBe(992)
     expect(labelPlacement({ x: 900, y: 400 }, chip, { left: 8, right: 820 }).x).toBe(620)
+  })
+})
+
+describe('measuring on a map Wplace has drawn no tiles on yet', () => {
+  afterEach(() => {
+    stopMeasuring()
+    document.body.replaceChildren()
+  })
+
+  const press = (target: EventTarget, type: string, clientX: number): void => {
+    const init = { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX, clientY: 50 }
+    target.dispatchEvent(new PointerEvent(type, init))
+  }
+
+  /** MapLibre's canvas, alone in its container. */
+  const mapCanvas = (): HTMLCanvasElement => {
+    const container = document.body.appendChild(document.createElement('div'))
+    return container.appendChild(document.createElement('canvas'))
+  }
+
+  it('draws a line from a drag on the map, rather than panning it', () => {
+    map.canvas = mapCanvas()
+    let panned = false
+    map.canvas.addEventListener('pointerdown', () => {
+      panned = true
+    })
+    startMeasuring()
+
+    press(map.canvas, 'pointerdown', 100)
+    press(map.canvas, 'pointermove', 300)
+    press(map.canvas, 'pointerup', 300)
+
+    expect(panned).toBe(false)
+    expect(measuredLine()?.to.x).toBeGreaterThan(measuredLine()?.from.x ?? Infinity)
+  })
+
+  it('leaves a press on a control MapLibre mounts beside the canvas to the control', () => {
+    map.canvas = mapCanvas()
+    const button = map.canvas.parentElement?.appendChild(document.createElement('button'))
+    if (button === undefined) throw new Error('the canvas has no container')
+    startMeasuring()
+
+    press(button, 'pointerdown', 100)
+    press(button, 'pointerup', 300)
+
+    expect(measuredLine()).toBeNull()
   })
 })

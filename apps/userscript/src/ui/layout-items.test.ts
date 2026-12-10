@@ -1,6 +1,20 @@
+// @vitest-environment happy-dom
 import { applyLayoutDocument, parseLayoutDocument } from '@caelestis/shared'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_LAYOUT, layoutItem } from './layout-items.js'
+import { DEFAULT_LAYOUT, layoutItem, PROFILE_DROPDOWN } from './layout-items.js'
+
+it('finds Wplace’s profile menu whatever language Wplace speaks', () => {
+  document.body.innerHTML = `
+    <div class="dropdown"><div tabindex="0" role="button" data-tooltip="Mostrar perfil">
+      <div class="level-fill"></div><div class="avatar"></div>
+    </div><div class="dropdown-content"></div></div>
+    <div class="dropdown"><button data-tooltip="Mostrar perfil"></button></div>`
+  expect(document.querySelectorAll(PROFILE_DROPDOWN)).toHaveLength(1)
+  expect(
+    document.querySelector(PROFILE_DROPDOWN)?.querySelector('.dropdown-content'),
+  ).not.toBeNull()
+  document.body.replaceChildren()
+})
 
 /** A layout as an earlier slice saved it, read back from storage. */
 const load = (stages: unknown) => {

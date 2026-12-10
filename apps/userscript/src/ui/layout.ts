@@ -65,12 +65,14 @@ import {
   type LayoutItem,
   layoutItem,
   OWNER_PLACEMENT,
+  PROFILE_DROPDOWN,
+  PROFILE_RING,
   type StageName,
 } from './layout-items.js'
 import { LEVEL_CALCULATOR_ID } from './level-calculator.js'
 import { EDGE, EDITOR_LAYER, PANEL_CONTROL_LAYER } from './metrics.js'
 import { showAmbientToast } from './notification-host.js'
-import { MENU_SPOT, menuDockLists, menuSpots, shownInMenu } from './profile-menu.js'
+import { MENU_SPOT, menuDockLists, menuSpots, shownWithin, uncovered } from './profile-menu.js'
 import { positionRail, railContainer } from './rail.js'
 import { wearWplaceButton } from './rail-button.js'
 import { applyWplaceTheme, wplaceUiGap } from './theme.js'
@@ -105,6 +107,7 @@ import { applyWplaceTheme, wplaceUiGap } from './theme.js'
 
 type EditLayoutHost = CaelestisElement<'caelestis-edit-layout'>
 type StagedLayout = Layout<StageName>
+type DragIntent = Extract<EditLayoutIntent, { type: 'drag' }>
 
 const HOST_ID = 'caelestis-edit-layout'
 const RULES_ID = 'caelestis-layout-rules'
@@ -126,8 +129,7 @@ const RAIL_SLOT_PREFIX = 'caelestis-rail-slot-'
  * profile menu while it opens or closes.
  */
 const DOCK_SETTLE_MS = 300
-/** Wplace's profile button and its menu, which shows while focus is inside it. */
-const PROFILE_DROPDOWN = '.dropdown:has(> [data-tooltip="Show profile"])'
+/** Wplace's profile menu, which shows while focus is inside its dropdown. */
 const PROFILE_MENU = `${PROFILE_DROPDOWN} > .dropdown-content`
 /** The end of the profile menu's dock, by the id it had while it was the menu's only one. */
 const MENU_DOCK_ID = 'caelestis-profile-dock'
@@ -224,6 +226,8 @@ let drag: {
   readonly at: { readonly x: number; readonly y: number }
   readonly to: StageName
   readonly target: DropTarget | null
+  /** The pointer's last report, carried again when a dock scrolls under it. */
+  readonly intent: DragIntent
 } | null = null
 let selected: string | null = null
 /** The dock whose overflow menu is open. */
@@ -646,9 +650,50 @@ const listRects = (
   return rects
 }
 
+/** The box the panel's rail shows through, which scrolls on a short screen. */
+const railView = (): LayoutRect | null => {
+  const view = railDock()?.closest('nav')
+  return view == null ? null : rectOf(view)
+}
+
+/** How many pixels a wheel line moves, for wheels that count in lines rather than pixels. */
+const WHEEL_LINE_PX = 16
+
+/**
+ * A Wplace control placed on the rail stays in Wplace's dock, outside the rail's scrolling box, so
+ * a wheel over it would scroll nothing. It scrolls the rail instead, as a wheel over its gaps does.
+ */
+const scrollRailUnder = (event: WheelEvent): void => {
+  const nav = railDock()?.closest('nav')
+  if (nav == null || nav.scrollHeight <= nav.clientHeight) return
+  const { target } = event
+  if (!(target instanceof Node) || nav.contains(target)) return
+  if (distance(rectOf(nav), { x: event.clientX, y: event.clientY }) > 0) return
+  // Only over a control placed on the rail. A dialog drawn over the rail, or a menu a control opens,
+  // such as Profile's, keeps its own scrolling.
+  const overControl = (draft ?? saved).panel.docks.rail.flat().some((id) => {
+    const item = layoutItem.get(id)
+    return item !== undefined && element(item)?.contains(target) === true
+  })
+  const inOpenedMenu =
+    (target instanceof Element ? target : target.parentElement)?.closest('.dropdown-content') !=
+    null
+  if (!overControl || inOpenedMenu) return
+  const unit =
+    event.deltaMode === WheelEvent.DOM_DELTA_LINE
+      ? WHEEL_LINE_PX
+      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+        ? nav.clientHeight
+        : 1
+  nav.scrollBy({ top: event.deltaY * unit })
+  event.preventDefault()
+}
+
+/** The part of the rail's dock scrolled into view. */
 const railZone = (): LayoutRect | null => {
   const dock = railDock()
-  return dock === null ? null : rectOf(dock)
+  const view = railView()
+  return dock === null || view === null ? null : shownWithin(rectOf(dock), view)
 }
 
 /** The whole profile menu while it's open, which covers what's under it. */
@@ -663,7 +708,7 @@ const menuZones = (): [MenuDockId, LayoutRect][] => {
   if (menu === null) return []
   return MENU_DOCKS.flatMap((dock) => {
     const el = shownMenuDock(dock)
-    const zone = el === null ? null : shownInMenu(rectOf(el), menu)
+    const zone = el === null ? null : shownWithin(rectOf(el), menu)
     return zone === null ? [] : [[dock, zone]]
   })
 }
@@ -712,8 +757,10 @@ const menuTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarge
 /** A spot on the rail for a drop with the pointer at (x, y), or null when it's not near it. */
 const railTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarget | null => {
   const zone = railZone()
+  const item = liveItem(id)
   // Only items that can hide can sit on the rail: it leaves the screen with the panel.
-  if (zone === null || liveItem(id)?.hideable !== true || !near(zone, pointer)) return null
+  if (zone === null || item?.hideable !== true || item.fitsRail === false) return null
+  if (!near(zone, pointer)) return null
   const others = (layout.panel.docks.rail[0] ?? []).filter((each) => each !== id)
   let index = 0
   for (const [i, each] of others.entries()) {
@@ -726,8 +773,7 @@ const railTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarge
 // ---- Rules ------------------------------------------------------------------------------------
 
 /** The Wplace dock holding the profile button, while its menu is open. */
-const OPEN_PROFILE_DOCK =
-  '.disable-pinch-zoom > :has(.dropdown:focus-within > [data-tooltip="Show profile"])'
+const OPEN_PROFILE_DOCK = `.disable-pinch-zoom > :has(.dropdown:focus-within > ${PROFILE_RING})`
 
 const MENU_DOCK = `[${MENU_SPOT}]`
 /**
@@ -788,7 +834,9 @@ ${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
       continue
     }
     const el = element(item)
-    if (!onRail(layout, item.id) && lifted.some((dock) => el !== null && dock.contains(el)))
+    // Our items in the open profile menu sit in the lifted dock too, and show with the menu.
+    const besideRail = !onRail(layout, item.id) && !inMenu(layout, item.id)
+    if (besideRail && lifted.some((dock) => el !== null && dock.contains(el)))
       out.push(`${item.box} { visibility: hidden !important; }`)
     const zoom = zoomFor(item, sizeOf(layout, item))
     zooms.set(item.id, zoom)
@@ -913,7 +961,7 @@ const toolbarFor = (
     ? railZone()
     : inMenu(layout, item.id)
       ? box?.hasAttribute(MENU_SPOT) && menu !== null
-        ? shownInMenu(rectOf(box), menu)
+        ? shownWithin(rectOf(box), menu)
         : null
       : dock === null || dock === 'rail' || isMenuDock(dock)
         ? null
@@ -973,16 +1021,20 @@ const modelFor = (
     editing: true,
     items: liveItems().flatMap((item) => {
       const rect = rects.get(item.id)
-      const hidden =
-        rect === undefined || (covered(rect) && drag?.id !== item.id && !lastMenuRects.has(item.id))
-      return hidden ? [] : [{ id: item.id, label: item.label, owner: item.owner, rect }]
+      if (rect === undefined) return []
+      // An item the menu partly covers is pressed by the part still showing.
+      const over = drag?.id === item.id || lastMenuRects.has(item.id)
+      const shown = menu === null || over ? rect : uncovered(rect, menu)
+      if (shown === null) return []
+      const { id, label, owner, pressable } = item
+      return [{ id, label, owner, rect: shown, ...(pressable === false ? { pressable } : {}) }]
     }),
     zones: [
       ...DOCKS.flatMap((dock) => zone(dock, placed.docks[dock].zone)),
       ...zone('rail', railZone()),
       ...menuZones().flatMap(([dock, rect]) => zone(dock, rect)),
     ],
-    ...(menu === null ? {} : { scrollable: menu }),
+    scrollable: [menu, railView()].filter((rect) => rect !== null),
     layouts: {
       items: session.layouts.map(({ id, document }) => ({ id, name: document.name })),
       active: session.active,
@@ -1014,7 +1066,10 @@ let followUntil = 0
 /** Reads the page, places every item, writes the rules and redraws the overlay. */
 const render = (): void => {
   if (host === null) return
-  if (draft !== null && isPaintOpen()) leaveEditLayout(false)
+  followRailScroll()
+  // Paint's own click does nothing in edit layout; should the drawer open anyway, edit layout
+  // finishes as Done, keeping every change.
+  if (draft !== null && isPaintOpen()) leaveEditLayout(true)
   const base = current()
   let shown = base
   // While dragging, every other item makes way for the spot the drop would take.
@@ -1043,10 +1098,16 @@ const render = (): void => {
     railDock() === null
       ? new Map()
       : listRects(shown.panel.docks.rail.flat(), (item) => item.element?.())
+  // Our own toggles sit in the rail's column, which cuts them off as it scrolls. The rest are
+  // placed over their slots, and hide while their slot is even partly scrolled out of view.
+  const railBox = railView()
   for (const [id, rect] of lastRailRects) {
-    rects.set(id, rect)
-    // Our own toggles sit in the rail's column; the rest are placed over their slots.
-    if (liveItem(id)?.element !== undefined) untouched.add(id)
+    const inView = railBox === null ? null : shownWithin(rect, railBox)
+    if (liveItem(id)?.element !== undefined) {
+      untouched.add(id)
+      if (inView !== null) rects.set(id, inView)
+    } else if (inView !== null && inView.w >= rect.w - 1 && inView.h >= rect.h - 1)
+      rects.set(id, rect)
   }
   // Every item in the profile menu sits in its dock as itself. The editor sees only the part of it
   // scrolled into view; the whole rect keeps its order for drops.
@@ -1059,7 +1120,7 @@ const render = (): void => {
           ownElement,
         )
   for (const [id, rect] of lastMenuRects) {
-    const inView = menu === null ? null : shownInMenu(rect, menu)
+    const inView = menu === null ? null : shownWithin(rect, menu)
     if (inView !== null) rects.set(id, inView)
     untouched.add(id)
   }
@@ -1095,6 +1156,35 @@ const schedule = (): void => {
 export const followPanel = (ms: number): void => {
   followUntil = Math.max(followUntil, performance.now() + ms)
   schedule()
+}
+
+/**
+ * The profile menu or the panel's rail scrolled: their items follow, and a carried item's drop
+ * spot becomes the one now under the pointer, read once the docks are redrawn where the scroll
+ * left them.
+ */
+const onDockScroll = (): void => {
+  if (drag !== null && draft !== null) {
+    render()
+    carry(drag.intent, draft)
+  }
+  schedule()
+}
+
+/** Panels whose rail's scrolling is followed. A scroll inside the panel stays in its shadow root. */
+const followedPanels = new WeakSet<ShadowRoot>()
+
+const followRailScroll = (): void => {
+  const root = document.getElementById(PANEL_ID)?.shadowRoot
+  if (root == null || followedPanels.has(root)) return
+  followedPanels.add(root)
+  root.addEventListener(
+    'scroll',
+    (event) => {
+      if (event.target === railDock()?.closest('nav')) onDockScroll()
+    },
+    { capture: true, passive: true },
+  )
 }
 
 /**
@@ -1179,7 +1269,7 @@ const cornerOf = (at: Point, grip: Point, size: Extent): Point => ({
 })
 
 /** Follow the pointer carrying an item: where it is, and where a drop would land. */
-const carry = (intent: Extract<EditLayoutIntent, { type: 'drag' }>, layout: StagedLayout): void => {
+const carry = (intent: DragIntent, layout: StagedLayout): void => {
   const at = { x: intent.x, y: intent.y }
   const home = homeOf(layout, intent.id)
   const size = dims(intent.id, layout[home]) ?? { w: OVERFLOW_BUTTON, h: OVERFLOW_BUTTON }
@@ -1221,7 +1311,7 @@ const carry = (intent: Extract<EditLayoutIntent, { type: 'drag' }>, layout: Stag
         : rail !== null
           ? ['panel', rail]
           : ['map', dropTarget(layout.map, intent.id, stage(), at, corner)]
-  drag = { id: intent.id, grip, at, to, target }
+  drag = { id: intent.id, grip, at, to, target, intent }
 }
 
 const handleIntent = (intent: EditLayoutIntent): void => {
@@ -1302,8 +1392,9 @@ const handleIntent = (intent: EditLayoutIntent): void => {
 
 /**
  * While editing, no key reaches Wplace or Caelestis: they stop at the window, where only Escape
- * acts. It closes a popover first, then finishes as Done. Outside edit layout, Escape closes an
- * open overflow menu.
+ * acts. It closes a popover first, then finishes as Done. A modal dialog an item opened, such as
+ * Search's, takes its own keys, Escape closing it. Outside edit layout, Escape closes an open
+ * overflow menu.
  */
 const onKey = (event: KeyboardEvent): void => {
   if (draft === null) {
@@ -1313,6 +1404,7 @@ const onKey = (event: KeyboardEvent): void => {
     }
     return
   }
+  if (document.activeElement?.closest(':modal') != null) return
   event.stopImmediatePropagation()
   if (event.type !== 'keydown' || event.key !== 'Escape') return
   event.preventDefault()
@@ -1418,11 +1510,12 @@ export const installLayout = (): void => {
     attributeFilter: ['class', 'style', 'hidden', 'aria-label', 'data-tooltip'],
   })
   window.addEventListener('resize', schedule)
-  // The profile menu scrolled its docks and items: the editor follows them.
+  // The profile menu, which scrolls only while editing.
   const onScroll = (): void => {
-    if (draft !== null) schedule()
+    if (draft !== null) onDockScroll()
   }
   document.addEventListener('scroll', onScroll, { capture: true, passive: true })
+  window.addEventListener('wheel', scrollRailUnder, { capture: true, passive: false })
   // A feature switched on or off brings its items back, or takes them away.
   onFeatureChange(schedule)
   document.addEventListener('focusin', onFocusChange)

@@ -110,11 +110,16 @@
    * A menu's dock shows while its menu holds focus, and a press moves focus. Pressing an item
    * outside the menu leaves focus where it is, so the menu stays open for it to be dropped into.
    * Wheel and touch input over an open menu still scroll it, so its lower docks can be reached.
+   *
+   * A modal dialog an item opens, such as Wplace's Search, takes its own input wherever it draws:
+   * while it's open, the browser keeps input from the rest of the page.
    */
   $effect(() => {
     if (!model.editing) return
     const guard = (event: Event): void => {
-      if (stage !== undefined && event.composedPath().includes(stage)) return
+      const path = event.composedPath()
+      if (stage !== undefined && path.includes(stage)) return
+      if (path.some((node) => node instanceof Element && node.matches(':modal'))) return
       const point = 'changedTouches' in event ? (event as TouchEvent).changedTouches[0] : (event as MouseEvent)
       const item = point === undefined ? undefined : itemAt(point.clientX, point.clientY)
       const block = (): void => {
@@ -125,7 +130,7 @@
       if (item === undefined) {
         // A press in the open menu leaves it open, and the menu still scrolls; the page under it
         // just doesn't hear about either.
-        const inMenu = point !== undefined && model.scrollable !== undefined && within(model.scrollable, point.clientX, point.clientY)
+        const inMenu = point !== undefined && model.scrollable?.some((rect) => within(rect, point.clientX, point.clientY)) === true
         const popover = model.toolbar !== undefined || model.overflowMenu !== undefined
         if (event.type === 'pointerdown' && (!inMenu || popover)) onIntent({ type: 'dismiss' })
         if (inMenu && (event.type === 'wheel' || event.type === 'touchstart')) return event.stopImmediatePropagation()
@@ -134,7 +139,7 @@
       if (event.type === 'contextmenu') {
         block()
         onIntent({ type: 'select', id: item.id })
-      } else if (event.type === 'click' && dragged) {
+      } else if (event.type === 'click' && (dragged || item.pressable === false)) {
         dragged = false
         block()
       } else if (event.type === 'pointerdown') {
