@@ -326,7 +326,8 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   {#if !modal}<div class="backdrop" class:closing={closingPopout} onclick={() => void dock()}></div>{/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-  <dialog bind:this={dialog} class="caelestis-modal" aria-label="Caelestis menu" onkeydown={dockOnEscape} oncancel={(event) => event.preventDefault()} onclick={(event) => { if (modal && event.target === dialog) void dock() }}>
+  <!-- A modal popout leaves the page's filter behind in the top layer, so it takes the root's copy of Wplace's colour-blind filter. -->
+  <dialog bind:this={dialog} class="caelestis-modal" data-caelestis-top-layer={modal ? '' : undefined} aria-label="Caelestis menu" onkeydown={dockOnEscape} oncancel={(event) => event.preventDefault()} onclick={(event) => { if (modal && event.target === dialog) void dock() }}>
     {@render contents()}
   </dialog>
 {:else}
