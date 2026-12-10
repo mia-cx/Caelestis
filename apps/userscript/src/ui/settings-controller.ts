@@ -8,6 +8,8 @@ import {
   userscriptVersion,
 } from '../client-metrics.js'
 import { log } from '../debug.js'
+import { setFeatureOn } from '../feature-switches.js'
+import { featureSettingsModel, isFeatureId } from '../features.js'
 import { applyGlobalSettingsIntent, globalSettingsModel } from '../global-settings.js'
 import { consumeInvite } from '../invite.js'
 import { notifyListeners } from '../listeners.js'
@@ -121,6 +123,7 @@ export const settingsModel = (): SettingsModel => {
         ...(message === undefined ? {} : { message }),
       }
     }),
+    features: featureSettingsModel(),
     ...(addServerPending ? { addServerPending: true } : {}),
     ...(addServerMessage === undefined ? {} : { addServerMessage }),
     colourNavigationOrder: state.colourNavigationOrder,
@@ -446,6 +449,10 @@ export const handleSettingsIntent = (intent: SettingsIntent): void => {
     case 'set-accessibility':
       applyGlobalSettingsIntent(intent, 'tab')
       refreshSettings()
+      break
+    case 'set-feature':
+      // The panel redraws from the switch, which the feature follows live.
+      if (isFeatureId(intent.id)) setFeatureOn(intent.id, intent.on)
       break
     case 'set-dark-theme':
       // The switch can finish a frame later, when it has to go through Wplace's settings dialog.

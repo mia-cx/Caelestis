@@ -11,6 +11,8 @@ import { activeAllianceEditorStage } from './alliance-editor-dom.js'
 import { type ActiveAllianceSurface, activeAllianceSurface } from './alliance-surface.js'
 import { isClaimModeActive } from './claim-editor.js'
 import { openClaimTool } from './claims.js'
+import { featureOn } from './feature-switches.js'
+import type { FeatureId } from './features.js'
 import { requestMapFrame } from './map-view.js'
 import { setOverlayPeekActive } from './overlay-peek.js'
 import { cycleFocusedColour, navigateFocusedSelectedColour } from './palette-navigation.js'
@@ -94,6 +96,8 @@ interface ShortcutHandler {
    * rather than falling through to the world.
    */
   readonly withoutSurface?: true
+  /** The feature the action belongs to. Switched off, the key is Wplace's again. */
+  readonly feature?: FeatureId
 }
 
 /**
@@ -182,12 +186,14 @@ export const installKeyboardShortcuts = (
         openClaimTool('rectangle')
         return true
       },
+      feature: 'claims',
     },
     'toggle-presence': {
       run: () => {
         setState({ showPresence: !getState().showPresence })
         return true
       },
+      feature: 'other-painters',
     },
     'toggle-rings': {
       run: ({ allianceSurface }) => {
@@ -201,6 +207,7 @@ export const installKeyboardShortcuts = (
         setOnlySelectedColourFor(surface, !onlySelectedColourFor(surface))
         return true
       },
+      feature: 'selected-colour',
     },
     'toggle-template-menu': {
       run: () => {
@@ -222,12 +229,14 @@ export const installKeyboardShortcuts = (
         toggleMarkerKind('markMismatch', allianceSurface)
         return true
       },
+      feature: 'mismatch-markers',
     },
     'toggle-selected-colour-markers': {
       run: ({ allianceSurface }) => {
         toggleMarkerKind('markSelectedColour', allianceSurface)
         return true
       },
+      feature: 'target-markers',
     },
     'set-opacity-20': { run: setOpacity },
     'set-opacity-40': { run: setOpacity },
@@ -270,6 +279,7 @@ export const installKeyboardShortcuts = (
     // An asset editor intentionally has no resolved surface while Wplace's draft metadata is
     // pending or invalid.
     const handler = handlers[shortcut]
+    if (handler.feature !== undefined && !featureOn(handler.feature)) return
     const acted =
       (!inAllianceEditor || alliance !== null || handler.withoutSurface === true) &&
       handler.run({ shortcut, allianceSurface: alliance?.surface ?? null })

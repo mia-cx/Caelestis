@@ -75,14 +75,15 @@ const openTabs: Array<() => void> = []
 const openTab = async () => {
   vi.resetModules()
   const charges = await import('../wplace-charges.js')
-  const { installChargeForecast } = await import('./charge-forecast.js')
+  const { startChargeForecast } = await import('./charge-forecast.js')
   const before = documentListeners.mock.calls.length
   charges.installChargeSpending()
-  installChargeForecast()
+  const stop = startChargeForecast()
   const own = documentListeners.mock.calls.slice(before)
   const paint = paintListeners.at(-1)
   if (paint === undefined) throw new Error('the tab spends no charges')
   const close = (): void => {
+    stop()
     for (const [type, listener, options] of own)
       document.removeEventListener(type, listener, options)
   }

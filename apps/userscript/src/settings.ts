@@ -29,7 +29,7 @@ import {
   type StudioLayout,
 } from '@caelestis/ui/studio'
 import { log, warn } from './debug.js'
-import { notifyListeners } from './listeners.js'
+import { addListener, notifyListeners, type Stop } from './listeners.js'
 import { DEFAULT_MARKER_BUDGET, normaliseMarkerBudget } from './marker-budget.js'
 import { parseServerInfo, type ServerInfo } from './server-manifest.js'
 import { onStoredValueChange, storedValue, storeValue } from './stored-values.js'
@@ -895,9 +895,9 @@ export const commitState = (patch: Partial<State>): boolean => {
   return true
 }
 
-export const onStateChange = (listener: (next: State) => void): void => {
-  listeners.push(listener)
-}
+/** Run `listener` after every state change. Returns how to stop. */
+export const onStateChange = (listener: (next: State) => void): Stop =>
+  addListener(listeners, listener)
 
 export const isScopeVisible = (key: string): boolean => !state.hiddenScopes.includes(key)
 

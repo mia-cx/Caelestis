@@ -8,9 +8,9 @@ import {
   resetCharges,
 } from '../wplace-charges.js'
 import {
-  installChargeForecast,
   positionChargeForecast,
   renderChargeForecast,
+  startChargeForecast,
 } from './charge-forecast.js'
 
 const paintChargeListeners: Array<(event: PaintCharge) => void> = []
@@ -44,8 +44,12 @@ const mountPaintDock = (rect: Partial<DOMRect>): HTMLButtonElement => {
   return button
 }
 
+let stop = (): void => {}
+
 beforeEach(() => document.body.replaceChildren())
 afterEach(() => {
+  stop()
+  stop = () => {}
   resetCharges()
   vi.useRealTimers()
 })
@@ -72,7 +76,7 @@ describe('charge forecast chip', () => {
     vi.useFakeTimers()
     vi.setSystemTime(0)
     installChargeSpending()
-    installChargeForecast()
+    stop = startChargeForecast()
     // The read is requested first in the page's event order, then the paint goes out.
     observeCharges({ count: 10, max: 60, cooldownMs: 30_000 }, 0, 1)
 
@@ -132,9 +136,30 @@ describe('charge forecast chip', () => {
     expect(chip().hasAttribute('disabled')).toBe(true)
   })
 
+  it('leaves the screen when switched off and counts down again when switched on', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(0)
+    observeCharges({ count: 58, max: 60, cooldownMs: 30_000 }, 0)
+    stop = startChargeForecast()
+    stop()
+    stop = () => {}
+    expect(chip()).toBeNull()
+
+    // Nothing it followed brings it back while it's off: a tick, new charges, or the layout.
+    vi.advanceTimersByTime(5_000)
+    observeCharges({ count: 59, max: 60, cooldownMs: 30_000 }, 5_000)
+    mountPaintDock({ left: 300, top: 740, width: 120, height: 48 })
+    positionChargeForecast()
+    expect(chip()).toBeNull()
+
+    stop = startChargeForecast()
+    expect(accessibleName()).toBe('Full in 0:30, add to calendar')
+  })
+
   it('sits centred above the Paint button and hides when there is none', () => {
     window.innerHeight = 800
     mountPaintDock({ left: 300, top: 740, width: 120, height: 48 })
+    stop = startChargeForecast()
     positionChargeForecast()
     expect(chip().style.visibility).toBe('')
     expect(chip().style.left).toBe('360px')

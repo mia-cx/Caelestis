@@ -2,6 +2,7 @@ import { TILE_SIZE, tileKey, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { registerDebugEntry } from '../console-api.js'
 import type { TileQuad } from '../coordinates.js'
 import { draftedPixelOffsets, draftedTiles, nativeDraftPixelAt } from '../draft-pixels.js'
+import { featureOn } from '../feature-switches.js'
 import { canvasPixelAt } from '../map-view.js'
 import { getSurfaceAppearance } from '../settings.js'
 import { toRgbUnit } from '../templates/appearance.js'
@@ -85,7 +86,7 @@ export const overflowWork = (
   tiles: readonly TileQuad[],
   fade: number,
 ): { readonly work: OverflowWork[]; readonly deferred: boolean } => {
-  if (!isPaintOpen()) {
+  if (!isPaintOpen() || !featureOn('overflow-markers')) {
     held.clear()
     return { work: [], deferred: false }
   }

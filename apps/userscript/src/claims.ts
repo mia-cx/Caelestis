@@ -16,6 +16,7 @@ import {
   type ClaimEditorHost,
   claimEditorTool,
   installClaimEditor,
+  isCaptureModeActive,
   isClaimModeActive,
   onClaimEditorChange,
   startClaimMode,
@@ -25,9 +26,11 @@ import {
 import { claimRouter, installClaimRouting } from './claim-routing.js'
 import { claimServers } from './claim-store.js'
 import { registerDebugEntry } from './console-api.js'
+import { featureOn } from './feature-switches.js'
+import type { Stop } from './listeners.js'
 import { onMapFrame, requestMapFrame } from './map-view.js'
 import { presenceView } from './presence-client.js'
-import { installQuickClaims, onQuickClaimPreviewChange } from './quick-claims.js'
+import { onQuickClaimPreviewChange, startQuickClaims } from './quick-claims.js'
 import { activeServerToken } from './server-connections.js'
 import { localTemplates, type PlacedTemplate } from './templates/catalog.js'
 import { showToast } from './ui/notification-host.js'
@@ -138,6 +141,8 @@ const editorHost: ClaimEditorHost = {
  * not possible, say why.
  */
 export const openClaimTool = (tool?: ClaimTool): boolean => {
+  // Switched off, claims show nothing at all, not even why the tool won't open.
+  if (!featureOn('claims')) return false
   const availability = claimAvailability()
   if (!availability.ready) {
     showToast(availability.reason, 'error')
@@ -147,11 +152,26 @@ export const openClaimTool = (tool?: ClaimTool): boolean => {
   return true
 }
 
-/** Install region claims once: routing, the editor, quick claims, and their redraws. */
+/**
+ * Let the painter claim regions: the claim tool and quick claims. Returns how to stop, which
+ * closes the claim tool and ends this tab's quick claims.
+ */
+export const startClaims = (): Stop => {
+  const stopQuickClaims = startQuickClaims()
+  return () => {
+    stopQuickClaims()
+    // The capture lobby's wall editor is the capture's own, and stays.
+    if (isClaimModeActive() && !isCaptureModeActive()) stopClaimMode()
+  }
+}
+
+/**
+ * Install what region claims stand on, once: routing, the editor that the capture lobby shares,
+ * and their redraws. `startClaims` adds what the painter uses to claim.
+ */
 export const installClaims = (): void => {
   installClaimRouting()
   installClaimEditor(editorHost)
-  installQuickClaims()
   onClaimEditorChange(requestMapFrame)
   onQuickClaimPreviewChange(requestMapFrame)
   onMapFrame(syncClaimEditorFrame, 'Claim editor overlay')

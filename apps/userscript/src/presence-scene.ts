@@ -8,6 +8,7 @@ import {
 import { captureItems } from './capture-runs.js'
 import type { CaptureItem } from './capture-scene.js'
 import { claimEditorEditingIds, claimEditorPixels } from './claim-editor.js'
+import { featureOn } from './feature-switches.js'
 import { notifyListeners } from './listeners.js'
 import { claimsVisible, type DisplayClaim, displayClaims } from './presence-claims.js'
 import { type PresenceView, presenceQuickClaims, presenceView } from './presence-client.js'
@@ -232,7 +233,8 @@ export const presenceScene = (): readonly SceneItem[] => {
     view: presenceView(),
     // Copied out: the scene depends on these four, not on the rest of the state.
     flags: {
-      showPresence: state.showPresence,
+      // Switched off in Features, other painters are as good as hidden.
+      showPresence: state.showPresence && featureOn('other-painters'),
       showPresenceViewports: state.showPresenceViewports,
       showPresenceClaims: state.showPresenceClaims,
       showPresenceClaimsOnlyWhilePainting: state.showPresenceClaimsOnlyWhilePainting,

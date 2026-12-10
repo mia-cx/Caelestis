@@ -39,7 +39,8 @@ import {
 } from './claim-store.js'
 import { userscriptVersion } from './client-metrics.js'
 import { log, warn } from './debug.js'
-import { notifyListeners } from './listeners.js'
+import { featureOn, onFeatureChange } from './feature-switches.js'
+import { addListener, notifyListeners, type Stop } from './listeners.js'
 import { liveClientId } from './live-identity.js'
 import {
   isProfileEnabled,
@@ -177,18 +178,21 @@ const changed = (): void => {
   notifyListeners(listeners, 'presence listener failed')
 }
 
-/** Runs after any peer, region, or connection change. */
-export const onPresenceChange = (listener: () => void): void => {
-  listeners.push(listener)
-}
+/** Runs after any peer, region, or connection change. Returns how to stop. */
+export const onPresenceChange = (listener: () => void): Stop => addListener(listeners, listener)
+
+/** The features that talk to a server's presence socket; with all three off, none is opened. */
+const PRESENCE_FEATURES = ['other-painters', 'claims', 'capture-lobby'] as const
 
 const eligible = (server: ServerConnection): boolean =>
+  PRESENCE_FEATURES.some(featureOn) &&
   server.status === 'connected' &&
   server.season !== null &&
   server.info?.presence === 1 &&
   typeof WebSocket !== 'undefined'
 
-const canPublish = (): boolean => getState().sharePresence && !hiddenTab
+const canPublish = (): boolean =>
+  getState().sharePresence && featureOn('other-painters') && !hiddenTab
 
 const sameDraft = (left: PresenceDraft | null, right: PresenceDraft | null): boolean =>
   left === right ||
@@ -980,10 +984,13 @@ export const installPresence = (): void => {
   installed = true
   // The view merges claims too, so every claim change is a presence change.
   onClaimsChange(changed)
-  onStateChange(() => {
+  const follow = (): void => {
     reconcile()
     scheduleAll()
-  })
+  }
+  onStateChange(follow)
+  // The last presence feature switched off closes every socket; the first one on opens them.
+  onFeatureChange(follow)
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onVisibility)
     // A tab that installs while hidden gets no visibility event; read the state now so a hidden

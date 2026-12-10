@@ -7,7 +7,7 @@ import {
   worldPixel,
 } from '@caelestis/shared'
 import { log } from './debug.js'
-import { notifyListeners } from './listeners.js'
+import { listenerScope, notifyListeners, type Stop } from './listeners.js'
 import { CLICK_SLOP_PX, swallowNextClick } from './map-pointer.js'
 import { pickerPointAt } from './paint-cell.js'
 import {
@@ -141,13 +141,13 @@ const finish = (event: PointerEvent): void => {
   }
 }
 
-let installed = false
-
-/** Install once. Clears quick claims whenever the paint drawer closes. */
-export const installQuickClaims = (): void => {
-  if (installed) return
-  installed = true
-  window.addEventListener(
+/**
+ * Listen for the gesture. Clears quick claims whenever the paint drawer closes. Returns how to
+ * stop, which ends this tab's quick claims too.
+ */
+export const startQuickClaims = (): Stop => {
+  const page = listenerScope(window)
+  page.addEventListener(
     'pointerdown',
     (event) => {
       // macOS reports a Ctrl+click as the secondary button on some browsers.
@@ -174,7 +174,7 @@ export const installQuickClaims = (): void => {
     },
     { capture: true },
   )
-  window.addEventListener(
+  page.addEventListener(
     'pointermove',
     (event) => {
       if (drag === null || event.pointerId !== drag.pointerId) return
@@ -185,8 +185,8 @@ export const installQuickClaims = (): void => {
     },
     { capture: true },
   )
-  window.addEventListener('pointerup', finish, { capture: true })
-  window.addEventListener(
+  page.addEventListener('pointerup', finish, { capture: true })
+  page.addEventListener(
     'pointercancel',
     (event) => {
       if (drag === null || event.pointerId !== drag.pointerId) return
@@ -195,7 +195,7 @@ export const installQuickClaims = (): void => {
     },
     { capture: true },
   )
-  window.addEventListener(
+  page.addEventListener(
     'keydown',
     (event) => {
       if (event.key !== 'Escape' || drag === null || drag.cancelled) return
@@ -205,7 +205,7 @@ export const installQuickClaims = (): void => {
     },
     { capture: true },
   )
-  window.addEventListener(
+  page.addEventListener(
     'contextmenu',
     (event) => {
       if (
@@ -217,23 +217,27 @@ export const installQuickClaims = (): void => {
     },
     { capture: true },
   )
-  // Stopping sharing ends them too, so they cannot come back for everyone when sharing resumes.
-  onStateChange((state) => {
-    if (state.sharePresence) return
+  const end = (): void => {
     // A drag in progress ends like an Escape: no claim, and the rest of the gesture stays ours.
     if (drag !== null && !drag.cancelled) {
       drag.cancelled = true
       changed()
     }
     if (presenceQuickClaims().length > 0) setPresenceQuickClaims([])
+  }
+  // Stopping sharing ends them too, so they cannot come back for everyone when sharing resumes.
+  const stopState = onStateChange((state) => {
+    if (!state.sharePresence) end()
   })
   // Painting and cancelling both close the drawer; either way the paint session is over.
-  onPaintSelectionChange(() => {
-    if (isPaintOpen()) return
-    if (drag !== null) {
-      drag.cancelled = true
-      changed()
-    }
-    setPresenceQuickClaims([])
+  const stopPaint = onPaintSelectionChange(() => {
+    if (!isPaintOpen()) end()
   })
+  return () => {
+    stopState()
+    stopPaint()
+    page.stop()
+    end()
+    drag = null
+  }
 }

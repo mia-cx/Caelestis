@@ -249,8 +249,8 @@ const hosting = async (painters = 2, capturePainters?: number) => {
     }),
   )
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
-  const { installCaptureRuns } = await import('../src/capture-runs.js')
-  installCaptureRuns()
+  const { startCaptureRuns } = await import('../src/capture-runs.js')
+  startCaptureRuns()
   socket.receive({ type: 'capture-runs', runs: [lobby(null, painters)] })
   await vi.advanceTimersByTimeAsync(0)
   return socket

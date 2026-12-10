@@ -76,10 +76,16 @@ import {
   pixelMask,
 } from './capture-scene.js'
 import { observeWplaceTiming } from './capture-timing.js'
-import { isCaptureModeActive, onClaimEditorChange, startCaptureMode } from './claim-editor.js'
+import {
+  isCaptureModeActive,
+  onClaimEditorChange,
+  startCaptureMode,
+  stopClaimMode,
+} from './claim-editor.js'
 import { log, warn } from './debug.js'
 import { comparisonDraftPixelAt } from './draft-pixels.js'
 import { eventTeam, eventTeamUnjoined, readEventTeam } from './event-team.js'
+import type { Stop } from './listeners.js'
 import { getMap, type MapLike, mapCaptureMissed, onMapAttached } from './map-handle.js'
 import { requestMapFrame, viewportCentre } from './map-view.js'
 import {
@@ -154,6 +160,8 @@ interface Proposal extends PlannedProposal {
 
 let proposals: readonly Proposal[] = []
 let message: string | undefined
+/** Whether the capture lobby card is switched on and started. */
+let running = false
 let element: CaelestisElement<'caelestis-capture-run'> | null = null
 let timer: ReturnType<typeof setInterval> | null = null
 /**
@@ -762,6 +770,7 @@ const proposalsFor = (run: CaptureRun): typeof proposals =>
  * and the shape, and the team's dark shade for everyone else's legs.
  */
 export const captureItems = (): readonly CaptureItem[] => {
+  if (!running) return NO_ITEMS
   const view = active()
   const run = view?.run ?? null
   if (view === null || run === null) return NO_ITEMS
@@ -2021,6 +2030,8 @@ const removeElement = (): void => {
  * never depend on where they look.
  */
 const render = (): void => {
+  // An answer that lands after the card was switched off has nothing to show.
+  if (!running) return
   if (!territoryEventLive(Date.now())) {
     // The event is over: nothing plans, waits for a slot or watches an anchor any more.
     stopPlanning()
@@ -2043,11 +2054,15 @@ const render = (): void => {
   else removeElement()
 }
 
-/** Install once, after presence. */
-export const installCaptureRuns = (): void => {
-  observeWplaceTiming()
+/**
+ * Show the card and run the lobby this tab is in, after presence. Returns how to stop: the tab
+ * leaves its lobbies, and the card, its timers and its map drawing go.
+ */
+export const startCaptureRuns = (): Stop => {
+  running = true
+  const stopTiming = observeWplaceTiming()
   let lastRun: string | null = null
-  onPresenceChange(() => {
+  const stopPresence = onPresenceChange(() => {
     syncTeam()
     const view = active()
     const run = view?.run ?? null
@@ -2063,17 +2078,40 @@ export const installCaptureRuns = (): void => {
     watchAnchor(view, run, view === null ? -1 : memberIndex(view))
     render()
   })
-  onStateChange(render)
-  onClaimEditorChange(syncDrawing)
+  const stopState = onStateChange(render)
+  const stopEditor = onClaimEditorChange(syncDrawing)
   // The account can load after the last presence change; the team is read once it has, whether
   // or not anything else changes.
-  setInterval(syncTeam, TEAM_RETRY_MS)
+  const teamTimer = setInterval(syncTeam, TEAM_RETRY_MS)
   // A style swap attaches the same map again; follow each map once.
   let followed: MapLike | null = null
-  onMapAttached((map) => {
+  const stopMaps = onMapAttached((map) => {
     if (map === followed) return
     followed?.off('moveend', render)
     map.on('moveend', render)
     followed = map
   })
+  render()
+  return () => {
+    running = false
+    stopTiming()
+    stopPresence()
+    stopState()
+    stopEditor()
+    stopMaps()
+    followed?.off('moveend', render)
+    if (isCaptureModeActive()) stopClaimMode()
+    clearInterval(teamTimer)
+    for (const view of eventViews())
+      if (view.run !== null) sendCapture(view.server, { type: 'capture-leave' })
+    // As when the event ends: nothing plans, waits for a slot or watches an anchor.
+    stopPlanning()
+    disarmLeft(true)
+    watchAnchor(null, null, -1)
+    useLobbyServer(null)
+    removeElement()
+    if (timer !== null) clearInterval(timer)
+    timer = null
+    requestMapFrame()
+  }
 }

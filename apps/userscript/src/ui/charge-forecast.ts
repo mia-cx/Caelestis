@@ -1,5 +1,6 @@
 import { drawIcon } from '@caelestis/ui/elements'
 import { type CalendarEvent, calendarFile } from '../calendar-event.js'
+import type { Stop } from '../listeners.js'
 import { bridgedNotification } from '../storage-bridge/connect.js'
 import type { NotificationRequest } from '../storage-bridge/protocol.js'
 import {
@@ -229,6 +230,8 @@ export const renderChargeForecast = (): void => {
  * by its own width rather than a transform, so a layout rule can place it like any other item.
  */
 export const positionChargeForecast = (): void => {
+  // Nothing to place while the countdown is switched off.
+  if (current === null) return
   const { button: el } = chip()
   const anchor = paintDockButton()?.getBoundingClientRect()
   if (anchor === undefined || anchor.width === 0) {
@@ -242,26 +245,30 @@ export const positionChargeForecast = (): void => {
   if (el.style.bottom !== bottom) el.style.bottom = bottom
 }
 
+/** Coming back from the app, where the painter may have turned the notification on or off, ask again. */
+const askAgain = (): void => {
+  // The request keeps its stamp, so the app keeps another tab's newer one, and answers for it.
+  if (document.visibilityState === 'visible' && sent !== null) send(sent)
+}
+
 /**
- * Subscribe now; touch the DOM only once there is a body. The userscript runs at `document-start`,
- * where `document.body` is still null, and a throw here would leave the chip uninstalled for good.
+ * Show the countdown, keep it and the app's notification current, once there is a body. Returns
+ * how to take it away.
  */
-export const installChargeForecast = (): void => {
-  onChargesChange(syncNotification)
-  onChargesSignedOut(withdrawNotification)
-  // Coming back from the app, where the painter may have turned the notification on or off, ask
-  // again. The request keeps its stamp, so the app keeps another tab's newer one, and answers for it.
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && sent !== null) send(sent)
-  })
-  const mount = (): void => {
-    onChargesChange(renderChargeForecast)
-    setInterval(renderChargeForecast, TICK_MS)
-    renderChargeForecast()
-  }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', mount, { once: true })
-  } else {
-    mount()
+export const startChargeForecast = (): Stop => {
+  const stops = [
+    onChargesChange(syncNotification),
+    onChargesSignedOut(withdrawNotification),
+    onChargesChange(renderChargeForecast),
+  ]
+  document.addEventListener('visibilitychange', askAgain)
+  const timer = setInterval(renderChargeForecast, TICK_MS)
+  renderChargeForecast()
+  return () => {
+    for (const stop of stops) stop()
+    document.removeEventListener('visibilitychange', askAgain)
+    clearInterval(timer)
+    current?.button.remove()
+    current = null
   }
 }

@@ -1,5 +1,6 @@
 import { type Point, type PresencePeer, rectContains } from '@caelestis/shared'
 import type { CaelestisElement, PainterMenuIntent } from '@caelestis/ui/elements'
+import { listenerScope, type Stop } from '../listeners.js'
 import { CLICK_SLOP_PX, isMapPress, mapPointAt } from '../map-pointer.js'
 import { banScopes, canBanPainter } from '../presence-client.js'
 import { presenceCss } from '../presence-colour.js'
@@ -140,28 +141,35 @@ const openAt = (event: MouseEvent): void => {
   event.stopPropagation()
 }
 
-/** Listen for right-clicks on the map. Install once. */
-export const installPainterMenu = (): void => {
+/** Listen for right-clicks on the map. Returns how to stop. */
+export const startPainterMenu = (): Stop => {
   const options = { capture: true }
-  window.addEventListener(
+  const page = listenerScope(window)
+  page.addEventListener(
     'pointerdown',
     (event) => {
       if (event.button === 2) gesture.press(event.clientX, event.clientY)
     },
     options,
   )
-  window.addEventListener(
+  page.addEventListener(
     'pointermove',
     (event) => gesture.move(event.clientX, event.clientY),
     options,
   )
-  window.addEventListener(
+  page.addEventListener(
     'pointerup',
     (event) => {
       if (event.button === 2) gesture.release()
     },
     options,
   )
-  window.addEventListener('pointercancel', () => gesture.cancel(), options)
-  window.addEventListener('contextmenu', openAt, options)
+  page.addEventListener('pointercancel', () => gesture.cancel(), options)
+  page.addEventListener('contextmenu', openAt, options)
+  return () => {
+    page.stop()
+    gesture.cancel()
+    element?.remove()
+    element = null
+  }
 }

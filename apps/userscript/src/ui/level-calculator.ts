@@ -1,3 +1,4 @@
+import type { Stop } from '../listeners.js'
 import { storedValue, storeValue } from '../stored-values.js'
 import { onChargesChange } from '../wplace-charges.js'
 import { levelEstimate, onLevelChange } from '../wplace-level.js'
@@ -75,6 +76,7 @@ const readTarget = (): number | null => {
 let target: number | null = null
 
 interface Parts {
+  readonly style: HTMLStyleElement
   readonly root: HTMLElement
   readonly level: HTMLElement
   readonly goal: HTMLLabelElement
@@ -151,22 +153,22 @@ const mountParts = (): Parts => {
   // A goal already reached reads back as the next level once the field lets go.
   input.addEventListener('blur', renderLevelCalculator)
   document.body.append(root)
-  return { root, level, goal, input, pixels, time }
+  return { style, root, level, goal, input, pixels, time }
 }
 
-/** Subscribe now; build the widget once there is a body, as the charge countdown does. */
-export const installLevelCalculator = (): void => {
-  const mount = (): void => {
-    target = readTarget()
-    parts = mountParts()
-    onLevelChange(renderLevelCalculator)
-    onChargesChange(renderLevelCalculator)
-    setInterval(renderLevelCalculator, TICK_MS)
-    renderLevelCalculator()
-  }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', mount, { once: true })
-  } else {
-    mount()
+/** Build the widget and keep it current, once there is a body. Returns how to take it away. */
+export const startLevelCalculator = (): Stop => {
+  target = readTarget()
+  const mounted = mountParts()
+  parts = mounted
+  const stops = [onLevelChange(renderLevelCalculator), onChargesChange(renderLevelCalculator)]
+  const timer = setInterval(renderLevelCalculator, TICK_MS)
+  renderLevelCalculator()
+  return () => {
+    for (const stop of stops) stop()
+    clearInterval(timer)
+    mounted.root.remove()
+    mounted.style.remove()
+    parts = null
   }
 }

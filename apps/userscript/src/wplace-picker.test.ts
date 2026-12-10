@@ -17,7 +17,8 @@ import { installHeldKeyTracker, isForwardedEvent } from './simulated-input.js'
 import { addLocalTemplate, removeLocalTemplate } from './templates/template-edits.js'
 import { observeTileResponses } from './tile-attribution.js'
 import { isPaintOpen, watchPaintSelection } from './wplace-paint.js'
-import { installColourPicker } from './wplace-picker.js'
+import { installPickTileRoute } from './wplace-pick-tile.js'
+import { startColourPicker } from './wplace-picker.js'
 import { setWplacePatchEnabled } from './wplace-switches.js'
 
 // Each test sets the alliance editor it shows and the native art Wplace has drawn in it.
@@ -116,7 +117,8 @@ const installPicker = (simulatedInput: SimulatedInputSwitches): (() => void) => 
   )
   watchPaintSelection()
   removeListeners.push(installHeldKeyTracker())
-  installColourPicker()
+  installPickTileRoute()
+  removeListeners.push(startColourPicker())
   return () => {
     for (const remove of removeListeners) remove()
     for (const observer of observers) observer.disconnect()

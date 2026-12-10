@@ -18,7 +18,7 @@ import {
   draftedPixelOffsets,
   draftPixels,
 } from '../draft-pixels.js'
-import { notifyListeners } from '../listeners.js'
+import { addListener, notifyListeners, type Stop } from '../listeners.js'
 import { UNPAINTED } from '../native-pixels.js'
 import { onTilePixels, type PixelChangeSource } from '../pixel-changes.js'
 import { pixelObservationOf } from '../pixel-observation.js'
@@ -1356,9 +1356,7 @@ const patchTile = (tile: TileCoord, triples: readonly number[]): void => {
  * that has been cleared in memory but not on screen is indistinguishable from one that has not been
  * cleared at all. This is what turns a patch, or a worker's answer, into a repaint.
  */
-const onMismatchesChanged = (listener: () => void): void => {
-  changeListeners.push(listener)
-}
+const onMismatchesChanged = (listener: () => void): Stop => addListener(changeListeners, listener)
 
 const MAX_PATCHED_PIXELS = 32
 
@@ -1438,9 +1436,7 @@ const serverMismatchesChanged = (): void => {
 }
 
 /** Subscribe specifically to native draft placement, repaint, undo, and clear operations. */
-const onDraftsChanged = (listener: () => void): void => {
-  draftChangeListeners.push(listener)
-}
+const onDraftsChanged = (listener: () => void): Stop => addListener(draftChangeListeners, listener)
 
 const forgetEvictedTile = (tile: TileCoord): void => {
   const suffix = tileSuffix(tile)

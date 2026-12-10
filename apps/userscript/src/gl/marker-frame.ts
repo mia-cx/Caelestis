@@ -1,4 +1,5 @@
 import type { TemplateSurface } from '@caelestis/shared'
+import { featureOn } from '../feature-switches.js'
 import { onlySelectedColourFor } from '../settings.js'
 import { type Appearance, toRgbUnit } from '../templates/appearance.js'
 import { type BatchableMarkerWork, batchMarkerWork, type MarkerBatch } from './marker-batching.js'
@@ -30,7 +31,10 @@ export const markerStyles = (
         ? null
         : toRgbUnit(appearance.otherColour),
     otherOpacity: appearance.dimOthers ? appearance.otherOpacity : 1,
-    selected: onlySelectedColourFor(surface) && selected !== null ? selected : -1,
+    selected:
+      onlySelectedColourFor(surface) && featureOn('selected-colour') && selected !== null
+        ? selected
+        : -1,
   },
   selected: {
     marker: appearance.targetMarker,

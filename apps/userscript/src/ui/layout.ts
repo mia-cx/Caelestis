@@ -49,6 +49,7 @@ import type {
 import { PANEL_ID } from '../chrome-ids.js'
 import { log } from '../debug.js'
 import { errorText } from '../error-text.js'
+import { featureOn, onFeatureChange } from '../feature-switches.js'
 import {
   deleteStoredValue,
   onStoredValueChange,
@@ -260,6 +261,21 @@ const inMenu = (layout: StagedLayout, id: string): boolean =>
 
 // ---- Reading the page -------------------------------------------------------------------------
 
+/**
+ * Whether an item takes part in the layout: its feature, if it has one, is switched on. An item
+ * switched off keeps its place in every layout, but isn't on screen or in the hidden tray.
+ */
+const live = (item: LayoutItem): boolean => item.feature === undefined || featureOn(item.feature)
+
+/** The item `id` names, while it takes part in the layout. */
+const liveItem = (id: string): LayoutItem | undefined => {
+  const item = layoutItem.get(id)
+  return item !== undefined && live(item) ? item : undefined
+}
+
+/** Every item taking part in the layout now. */
+const liveItems = (): LayoutItem[] => LAYOUT_ITEMS.filter(live)
+
 const element = (item: LayoutItem): HTMLElement | null =>
   item.element?.() ?? document.querySelector<HTMLElement>(item.box)
 
@@ -323,13 +339,13 @@ const extentAt = (item: LayoutItem, size: ItemSize): Extent => {
 }
 
 const dims: Stage['measure'] = (id, layout) => {
-  const item = layoutItem.get(id)
+  const item = liveItem(id)
   return item === undefined || !onPage.has(id) ? null : extentAt(item, sizeIn(layout, item))
 }
 
 /** Where the owner draws an item: readable only while it has no rule and isn't being dragged. */
 const drawn = (id: string): LayoutRect | null => {
-  const item = layoutItem.get(id)
+  const item = liveItem(id)
   if (item === undefined || ruled.has(id) || drag?.id === id) return null
   const rect = element(item)?.getBoundingClientRect()
   return rect === undefined ? null : { x: rect.x, y: rect.y, w: rect.width, h: rect.height }
@@ -388,7 +404,7 @@ const railDock = (): HTMLElement | null => {
 const liftedOverPopout = (layout: StagedLayout): HTMLElement[] => {
   if (railDock()?.closest('dialog') == null) return []
   return layout.panel.docks.rail.flat().flatMap((id) => {
-    const lift = layoutItem.get(id)?.lift
+    const lift = liveItem(id)?.lift
     const dock = lift === undefined ? null : document.querySelector<HTMLElement>(lift)
     return dock === null ? [] : [dock]
   })
@@ -500,7 +516,7 @@ const arrangeMenu = (layout: StagedLayout, carried: HTMLElement | null): void =>
   const lists = menuDockLists(
     (dock) =>
       layout.profile.docks[dock].flat().flatMap((id) => {
-        const item = layoutItem.get(id)
+        const item = liveItem(id)
         const own = item === undefined ? null : ownElement(item)
         if (item === undefined || own === null) return []
         return own === carried ? slotFor(id, extentAt(item, sizeIn(layout.profile, item))) : own
@@ -556,11 +572,11 @@ const arrange = (layout: StagedLayout): void => {
 const arrangeItems = (layout: StagedLayout): void => {
   const panel = document.getElementById(PANEL_ID)
   const railShown = railDock() !== null
-  const carriedItem = drag === null ? undefined : layoutItem.get(drag.id)
+  const carriedItem = drag === null ? undefined : liveItem(drag.id)
   const carried = carriedItem?.element?.()
   const rail: HTMLElement[] = []
   for (const id of layout.panel.docks.rail.flat()) {
-    const item = layoutItem.get(id)
+    const item = liveItem(id)
     if (item === undefined) continue
     const own = item.element?.()
     if (own !== undefined && own !== carried) rail.push(own)
@@ -582,6 +598,11 @@ const arrangeItems = (layout: StagedLayout): void => {
   for (const item of LAYOUT_ITEMS) {
     const own = item.element?.()
     if (own === undefined) continue
+    // Switched off: off the page wherever the layout keeps it.
+    if (!live(item)) {
+      own.remove()
+      continue
+    }
     if (own === carried) {
       // A hidden toggle carried out of the tray needs a place on the page to follow the pointer.
       if (!own.isConnected) railContainer().append(own)
@@ -618,7 +639,7 @@ const listRects = (
 ): Map<string, LayoutRect> => {
   const rects = new Map<string, LayoutRect>()
   for (const id of ids) {
-    const item = layoutItem.get(id)
+    const item = liveItem(id)
     const el = (drag?.id === id || item === undefined ? undefined : own(item)) ?? slots.get(id)
     if (el?.isConnected) rects.set(id, rectOf(el))
   }
@@ -669,7 +690,7 @@ const near = (zone: LayoutRect, pointer: Point): boolean => distance(zone, point
  * over the open menu, or near one of its docks. Null when it's neither.
  */
 const menuTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarget | null => {
-  const item = layoutItem.get(id)
+  const item = liveItem(id)
   const menu = openMenu()
   if (item === undefined || !fitsMenu(item) || menu === null) return null
   const over = distance(menu, pointer) === 0
@@ -692,7 +713,7 @@ const menuTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarge
 const railTarget = (layout: StagedLayout, id: string, pointer: Point): DropTarget | null => {
   const zone = railZone()
   // Only items that can hide can sit on the rail: it leaves the screen with the panel.
-  if (zone === null || layoutItem.get(id)?.hideable !== true || !near(zone, pointer)) return null
+  if (zone === null || liveItem(id)?.hideable !== true || !near(zone, pointer)) return null
   const others = (layout.panel.docks.rail[0] ?? []).filter((each) => each !== id)
   let index = 0
   for (const [i, each] of others.entries()) {
@@ -877,7 +898,7 @@ const toolbarFor = (
   placed: StageGeometry,
   rects: ReadonlyMap<string, LayoutRect>,
 ): EditLayoutModel['toolbar'] => {
-  const item = selected === null ? undefined : layoutItem.get(selected)
+  const item = selected === null ? undefined : liveItem(selected)
   const rect = item === undefined ? undefined : rects.get(item.id)
   if (item === undefined || rect === undefined) return undefined
   const { width, height } = stage()
@@ -927,7 +948,7 @@ const modelFor = (
   const empty = { editing: false, overflow, items: [], zones: [], hidden: [], trayTarget: false }
   if (draft === null || session === null) return empty
   const chip = (id: string) => {
-    const item = layoutItem.get(id)
+    const item = liveItem(id)
     return item === undefined ? [] : [{ id, label: item.label }]
   }
   const target = drag?.target ?? null
@@ -950,7 +971,7 @@ const modelFor = (
   return {
     ...empty,
     editing: true,
-    items: LAYOUT_ITEMS.flatMap((item) => {
+    items: liveItems().flatMap((item) => {
       const rect = rects.get(item.id)
       const hidden =
         rect === undefined || (covered(rect) && drag?.id !== item.id && !lastMenuRects.has(item.id))
@@ -1000,7 +1021,9 @@ const render = (): void => {
   if (drag?.target != null) shown = moveItem(base, drag.id, drag.to, drag.target, stage())
   arrange(shown)
   onPage = new Set(
-    LAYOUT_ITEMS.filter((item) => shownByOwner(element(item))).map((item) => item.id),
+    liveItems()
+      .filter((item) => shownByOwner(element(item)))
+      .map((item) => item.id),
   )
   measure()
   // Items back at their owner's spot drop their rule first, so their owner's placement can be
@@ -1023,7 +1046,7 @@ const render = (): void => {
   for (const [id, rect] of lastRailRects) {
     rects.set(id, rect)
     // Our own toggles sit in the rail's column; the rest are placed over their slots.
-    if (layoutItem.get(id)?.element !== undefined) untouched.add(id)
+    if (liveItem(id)?.element !== undefined) untouched.add(id)
   }
   // Every item in the profile menu sits in its dock as itself. The editor sees only the part of it
   // scrolled into view; the whole rect keeps its order for drops.
@@ -1101,7 +1124,7 @@ export const openEditLayout = (): void => {
   draft = saved
   selected = null
   openDock = null
-  const items = LAYOUT_ITEMS.flatMap((item) => element(item) ?? [])
+  const items = liveItems().flatMap((item) => element(item) ?? [])
   const map = document.getElementById('map')
   inerted = [...document.body.children, ...(map === null ? [] : [map])].filter(
     // The profile menu's docks may wait in the body now and move into the menu while editing.
@@ -1176,7 +1199,7 @@ const carry = (intent: Extract<EditLayoutIntent, { type: 'drag' }>, layout: Stag
     selected = null
     openDock = null
   }
-  const hideable = layoutItem.get(intent.id)?.hideable === true
+  const hideable = liveItem(intent.id)?.hideable === true
   // The open profile menu draws over the panel, so its docks come first.
   const menu = intent.overTray ? null : menuTarget(layout, intent.id, at)
   const rail = intent.overTray || menu !== null ? null : railTarget(layout, intent.id, at)
@@ -1400,6 +1423,8 @@ export const installLayout = (): void => {
     if (draft !== null) schedule()
   }
   document.addEventListener('scroll', onScroll, { capture: true, passive: true })
+  // A feature switched on or off brings its items back, or takes them away.
+  onFeatureChange(schedule)
   document.addEventListener('focusin', onFocusChange)
   document.addEventListener('focusout', onFocusChange)
   // Layouts saved, or another one made active, in another tab on this device.

@@ -53,11 +53,13 @@ const watchWplaceLayout = (): boolean => {
 
 /**
  * Call `listener` at most once per frame after Wplace adds or removes DOM nodes, or finishes a
- * transition. Our own nodes never count, so positioning them cannot wake this again.
+ * transition. Our own nodes never count, so positioning them cannot wake this again. Returns how to
+ * stop.
  */
-export const onWplaceLayoutChange = (listener: () => void): void => {
+export const onWplaceLayoutChange = (listener: () => void): (() => void) => {
   layoutListeners.add(listener)
   watchWplaceLayout()
+  return () => layoutListeners.delete(listener)
 }
 
 const scanForAnchor = (): Element | null => {
