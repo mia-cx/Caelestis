@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import { API_VERSION_PATH } from '@caelestis/shared'
@@ -7,7 +7,7 @@ import adapter from '@sveltejs/adapter-cloudflare'
 import nodeAdapter from '@sveltejs/adapter-node'
 import { sveltekit } from '@sveltejs/kit/vite'
 import tailwindcss from '@tailwindcss/vite'
-import { defineConfig } from 'vite'
+import { defineConfig, transformWithOxc } from 'vite'
 import {
   DEV_TUNNEL_HOST,
   FORMER_DASHBOARD_ORIGIN,
@@ -31,6 +31,9 @@ if (!isBasePath(basePath)) {
   throw new Error('CAELESTIS_BASE_PATH must start with / and not end with one, like /frontend')
 }
 
+/** The former host's handoff and what it imports, relative to `src/lib`, keeping their layout. */
+const FORMER_HOST_MODULES = ['deployment', 'server/dashboard-move'] as const
+
 function cloudflareAdapter() {
   const cloudflare = adapter({ config: process.env.CAELESTIS_FRONTEND_WRANGLER_CONFIG })
   return {
@@ -40,13 +43,21 @@ function cloudflareAdapter() {
       const worker = join(builder.getBuildDirectory('cloudflare'), 'worker')
       const entry = join(worker, 'index.js')
       // SvelteKit answers 404 outside its base path before any hook runs, so the former host's
-      // handoff goes in front of it.
+      // handoff goes in front of it. Its modules go into the Worker output as JavaScript, beside the
+      // entry, because Cloudflare's preview loads modules only from there.
       renameSync(entry, join(worker, 'adapter-worker.js'))
+      for (const file of FORMER_HOST_MODULES) {
+        const source = fileURLToPath(new URL(`./src/lib/${file}.ts`, import.meta.url))
+        const { code } = await transformWithOxc(readFileSync(source, 'utf8'), source)
+        const out = join(worker, 'former-host', `${file}.js`)
+        mkdirSync(dirname(out), { recursive: true })
+        writeFileSync(out, code)
+      }
       writeFileSync(
         entry,
         `import worker from './adapter-worker.js'
-import { FORMER_DASHBOARD_ORIGIN } from '../../../src/lib/deployment.ts'
-import { leaveFormerHost } from '../../../src/lib/server/dashboard-move.ts'
+import { FORMER_DASHBOARD_ORIGIN } from './former-host/deployment.js'
+import { leaveFormerHost } from './former-host/server/dashboard-move.js'
 
 export default {
   ...worker,
@@ -58,7 +69,7 @@ export default {
 }
 `,
       )
-      // The handoff imports TypeScript outside the adapter output, so Wrangler must bundle it.
+      // Wrangler bundles the handoff's modules into the deployed Worker.
       const configPath = join(worker, 'wrangler.json')
       const config = JSON.parse(readFileSync(configPath, 'utf8'))
       writeFileSync(configPath, JSON.stringify({ ...config, no_bundle: false }, null, 2))
