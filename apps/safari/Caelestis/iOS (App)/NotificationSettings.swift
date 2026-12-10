@@ -65,7 +65,8 @@ private struct KindToggle: View {
             .tint(Color.accent)
             .frame(minHeight: 48)
             .onChange(of: isOn) { _, on in
-                if on { onTurnOn() }
+                // Off takes effect at once, even for a notification already scheduled.
+                if on { onTurnOn() } else { kind.cancel() }
             }
     }
 }
