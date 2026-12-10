@@ -81,8 +81,10 @@ const SVG_NS = 'http://www.w3.org/2000/svg'
 /**
  * Wplace's own rule, scoped to one shadow root. Top-layer nodes escape the filter on `:root`, and
  * `url(#…)` in a shadow root only finds a filter inside that root, so each root needs its own copy.
+ * It matches every popover and every dialog marked as always modal, open or not: they stay in the
+ * top layer while they fade out, and while closed they don't render at all.
  */
-const COLOUR_FILTER_CSS = `:host([${COLOUR_FILTER_COPY}]) :is(dialog:modal, [popover]:popover-open) { filter: url(#${COLOUR_FILTER_ID}); }`
+const COLOUR_FILTER_CSS = `:host([${COLOUR_FILTER_COPY}]) :is([popover], dialog[data-caelestis-top-layer]) { filter: url(#${COLOUR_FILTER_ID}); }`
 
 /**
  * Follow Wplace's colour-blind filter inside one Caelestis shadow root.

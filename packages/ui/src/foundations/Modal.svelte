@@ -60,6 +60,7 @@
 
 <dialog
   bind:this={dialog}
+  data-caelestis-top-layer
   class="caelestis-modal caelestis-panel-surface"
   style:--modal-width={width}
   aria-labelledby={labelledby}
