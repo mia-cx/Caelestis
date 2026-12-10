@@ -1,5 +1,18 @@
 # @caelestis/backend
 
+## 2.1.0
+
+### Minor Changes
+
+- ca2a292: Presence keeps a lookup-only viewport and draft from every painter outside the session's capture lobby, so Claims and Capture lobby work without showing you to others.
+
+### Patch Changes
+
+- d41c609: A template's backfilled progress history stays on its graphs and timelapse after it gets a new version.
+- ca2a292: Folder progress graphs load in one request, however many templates the folder holds, and the server reuses the sum for five minutes.
+- 2f53677: Server images upgrade glibc and util-linux past CVE-2026-136270, CVE-2026-53613 and CVE-2026-53615.
+- baa3eb0: A backfilled timelapse keeps every imported tile after a new version moves or shrinks the artwork, and its chart covers the imported history.
+
 ## 2.0.0
 
 ### Major Changes

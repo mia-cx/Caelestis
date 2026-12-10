@@ -1,5 +1,54 @@
 # @caelestis/userscript
 
+## 1.17.0
+
+### Minor Changes
+
+- ca2a292: The art toggle now hides only the art outside your templates, so each template's progress stays visible while you draw.
+- ca2a292: Pressing the charge countdown saves a calendar event for the moment your charges are full.
+- ca2a292: Edit layout keeps the panel open, and its rail's toggles now move to the map, and map controls onto the rail.
+- ca2a292: Edit layout can put Caelestis items anywhere in Wplace's profile menu, where they span its width like its own menu buttons.
+- ca2a292: Edit layout can put Caelestis controls and widgets, like the level calculator, in Wplace's profile menu.
+- ca2a292: Edit layout, from the panel's rail, moves, resizes and hides Wplace's map controls and Caelestis's, and this device keeps the result.
+- ca2a292: Expanded progress graphs a template's or folder's progress over time, with one pace line and the estimated completion.
+- ca2a292: Settings has a Features page that switches each Caelestis feature on or off, from tile borders and markers to the capture lobby, shortcuts and the charge countdown.
+- ca2a292: A Painted art toggle on the rail, beside Tile borders, hides the art painted on the map, so templates stand out while you draw.
+- ca2a292: Edit layout keeps several named layouts: pick, create, rename, duplicate or delete them in its dialog, and the one you pick applies at once.
+
+### Patch Changes
+
+- ca2a292: Appearance's choice and pixel style buttons keep their border and width on hover.
+- ca2a292: Appearance gives each marker group the same marker style: unit, shape, fill and outline, and position, with two-zoom previews and a reset on every row and group.
+- ca2a292: Backfill picks its start day on a calendar, with a dot on every day that has an Eralyon snapshot.
+- 9c7ee9e: Templates from current Blue Marble versions import at their position, from a JSON export or a downloaded PNG.
+- ca2a292: The charge countdown never shows charges you don't have yet when Wplace re-reads your account while a paint is on its way.
+- ca2a292: The charge countdown no longer spends a paint twice when Wplace re-reads your account around it.
+- ca2a292: The charges-full notification follows the newest charge reading from any tab, after a reload too.
+- ca2a292: On iPhone and iPad, the Caelestis app can notify you when your charges are full.
+- ca2a292: A Wplace control moved onto the panel's rail stays there, and works, while the panel is popped out.
+- ca2a292: In edit layout, Wplace's profile menu scrolls on short screens, so every spot in it can be reached.
+- dce60fd: Expand progress on a template in a folder you just opened shows the whole progress detail again, instead of cutting it off at the row's old height.
+- ca2a292: Folders' right-click menu offers "Show only this", and a row with no actions opens no menu instead of an empty one.
+- ca2a292: Folder progress graphs load in one request, however many templates the folder holds, and the server reuses the sum for five minutes.
+- ca2a292: Caelestis's menus, popovers and dialogs follow Wplace's colour-blind filter, as its map, markers and panel already did.
+- c7c974a: Import a ZIP of templates, such as a Ditherette batch, in one go: each `.wplace` lands at its place, in folders that follow the archive's directories.
+- ca2a292: A level calculator widget, shown from edit layout, gives your level and the pixels and time to a goal level at your charge rate.
+- 18b0dfb: Live sync recovers when its connection falls out of step, instead of staying stuck on stale progress.
+- 0243c89: The map pans smoothly again with hundreds of templates.
+- ca2a292: Caelestis buttons on the map are drawn by Wplace's own button style, so they match its map buttons in every state.
+- ca2a292: Marker sizes, corners, offsets and outlines are measured in art pixels or screen pixels, and saved appearances keep their look.
+- ca2a292: Measure, on the panel's rail, draws a line on the map and reads its length in pixels across and down, in a straight line, and in tiles.
+- ca2a292: Template, mismatch and target markers draw as polygons, stars, crosses or tinted sprites, with rounded corners and a contrast outline, in art or screen pixels.
+- ca2a292: While painting, overflow markers show each draft outside every template or on a pixel that is already correct, before it spends a charge.
+- c0b61eb: Wplace's colour picker and middle-click pick read the tile already on screen instead of downloading it again, with a **Pick from loaded tiles** switch under Wplace performance.
+- ca2a292: Progress dates are picked on one calendar: click the start, then the end, and clear either to leave it open.
+- ca2a292: Progress dates open in a dialog in the middle of the screen, like Backfill.
+- ca2a292: The panel's rail switches target and overflow markers on and off, and the alliance editor's rail switches its target markers.
+- ca2a292: Every slider shows its reset button, greyed out while the value is the default.
+- ca2a292: The template studio previews its draft in full pixels, at an opacity set from its bar and remembered, whatever the overlay appearance says.
+- ca2a292: A Tile borders switch on the panel's rail and in Settings › Painting shows where each 1,000 × 1,000 tile ends on the map.
+- dce60fd: Progress bars in the template tree are the same width on folders and templates; the hover buttons cover the bar instead of widening it.
+
 ## 1.16.1
 
 ### Patch Changes
