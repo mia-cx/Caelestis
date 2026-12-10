@@ -14,6 +14,7 @@ import { tileOfBitmap } from './tile-attribution.js'
 import {
   discardFrameDraws,
   frameCanvas,
+  placesTileDraw,
   recordDraw,
   recordTileDraw,
   restartFrame,
@@ -675,16 +676,25 @@ export const installMapContextObserver = (
        * the art layer redraws its pixels inside templates from the same texture. The observation
        * still runs, so tiles keep their place and texture for everything Caelestis draws. Only
        * raster-program draws skip: the layer's stencil clipping masks still draw for later layers.
+       * A tile the recorder can't place, as on a rotated map, keeps its draw: nothing redraws it.
        */
       const hidesDraw = (context: WebGL2RenderingContext): boolean => {
-        if (context !== gl || !hidesArtOutsideTemplates()) return false
-        if (activeProgram === null || !primarySamplerUnits.has(activeProgram)) return false
+        if (context !== gl || !hidesArtOutsideTemplates() || activeProgram === null) return false
+        const unit = primarySamplerUnits.get(activeProgram)
+        if (unit === undefined) return false
         try {
-          return wplaceRasterRole(drawingLayerId()) === 'tile'
+          if (wplaceRasterRole(drawingLayerId()) !== 'tile') return false
         } catch {
           // Instrumentation never stops a draw it cannot classify.
           return false
         }
+        const texture = texture2DByUnit.get(unit)
+        const tile =
+          texture === undefined || texture === null ? undefined : tileOfTexture.get(texture)
+        const projection = projectionByProgram.get(activeProgram)
+        return (
+          tile === undefined || projection === undefined || placesTileDraw(projection, tile, this)
+        )
       }
 
       const recordDrawCall = (drawCount: number): void => {
