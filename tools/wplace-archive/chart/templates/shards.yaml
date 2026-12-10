@@ -1,0 +1,108 @@
+## One StatefulSet per shard, so each pod keeps its own shard index, MAC and /64.
+## Shard k: WPA_SHARD_INDEX k, SUBNET_ID 1k (hex /64 ID in the delegated /56),
+## MAC 02:00:00:00:00:1k, so the router's next hop is fe80::ff:fe00:1k on the LAN.
+{{- range $k := until (int .Values.shards) }}
+{{- $id := printf "%x" (add 16 $k) }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: shard-{{ $k }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wplace-archive
+      wplace-archive/shard: {{ $k | quote }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wplace-archive
+        wplace-archive/shard: {{ $k | quote }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") $ | sha256sum }}
+        k8s.v1.cni.cncf.io/networks: '[{"name": "{{ $.Release.Name }}-lan", "interface": "net1", "mac": "02:00:00:00:00:{{ $id }}"}]'
+    spec:
+      terminationGracePeriodSeconds: 120
+      # Shards spread evenly: no node runs more than one shard more than any other.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: wplace-archive
+      initContainers:
+        - name: egress
+          image: {{ include "wpa.image" $ | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          restartPolicy: Always
+          command: [wpa-pod-egress]
+          env:
+            - name: SUBNET_ID
+              value: {{ $id | quote }}
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [NET_ADMIN]
+          startupProbe:
+            exec:
+              command: [test, -s, /run/egress/prefix]
+            periodSeconds: 2
+            failureThreshold: 150
+          resources:
+            requests: { cpu: 5m, memory: 8Mi }
+            limits: { memory: 32Mi }
+          volumeMounts:
+            - { name: egress, mountPath: /run/egress }
+      containers:
+        - name: archiver
+          image: {{ include "wpa.image" $ | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          # Start from the sidecar's /64; restart when the sidecar moves to a new one.
+          command:
+            - sh
+            - -c
+            - cp /run/egress/prefix /tmp/egress-prefix && WPA_EGRESS_PREFIX=$(cat /tmp/egress-prefix) exec wplace-archive /config/archive.toml
+          livenessProbe:
+            exec:
+              command: [cmp, -s, /run/egress/prefix, /tmp/egress-prefix]
+            periodSeconds: 60
+            failureThreshold: 2
+          env:
+            - name: WPA_SHARD_INDEX
+              value: {{ $k | quote }}
+            - name: RAYON_NUM_THREADS
+              value: {{ $.Values.shard.encodeThreads | quote }}
+            {{- include "wpa.r2env" $ | nindent 12 }}
+          securityContext:
+            {{- include "wpa.restricted" $ | nindent 12 }}
+          resources:
+            {{- toYaml $.Values.shard.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: data, mountPath: /data }
+            - { name: egress, mountPath: /run/egress, readOnly: true }
+      securityContext:
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      volumes:
+        - name: config
+          configMap: { name: {{ $.Release.Name }} }
+        - name: egress
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $.Values.shard.storage.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $.Values.shard.storage.size }}
+{{- end }}

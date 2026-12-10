@@ -1,0 +1,53 @@
+{{- $n := int .Values.shards -}}
+{{- if not (has $n (list 1 2 4 8 16)) -}}
+{{- fail "shards must be a power of two from 1 to 16" -}}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}
+data:
+  # Shared by every shard: WPA_SHARD_INDEX picks the shard, and WPA_EGRESS_PREFIX, set from
+  # the egress sidecar, replaces egress.prefix with the pod's own /64.
+  archive.toml: |
+    [source]
+    base_url  = "https://backend.wplace.live"
+    path_tmpl = "/files/s0/tiles/{x}/{y}.png"
+
+    [runtime]
+    fetch_concurrency = {{ .Values.archive.fetchConcurrency }}
+
+    [egress]
+    prefix        = "2001:db8::/64"
+    addresses     = {{ .Values.egress.addresses }}
+    spread        = "flat"
+    per_lane_rate = {{ .Values.egress.perLaneRate }}
+
+    [politeness]
+    global_max_rate   = {{ .Values.archive.globalMaxRate }}
+    min_poll_interval = {{ .Values.archive.minPollInterval | quote }}
+    user_agent        = {{ .Values.archive.userAgent | quote }}
+
+    [baseline]
+    refetch_404_every = {{ .Values.archive.refetch404Every | quote }}
+
+    [storage]
+    path = "/data/store"
+
+    [publish]
+    encode_every = {{ .Values.publish.encodeEvery | quote }}
+    every        = {{ .Values.publish.every | quote }}
+    dir          = "/data/timelapse"
+    bucket       = {{ .Values.publish.bucket | quote }}
+    endpoint     = {{ required "publish.endpoint is required" .Values.publish.endpoint | quote }}
+
+    [shard]
+    count = {{ $n }}
+
+  # wpa-merge reads only [publish]; its dir holds the merge's own state.
+  merge.toml: |
+    [publish]
+    every    = {{ .Values.publish.every | quote }}
+    dir      = "/merge"
+    bucket   = {{ .Values.publish.bucket | quote }}
+    endpoint = {{ .Values.publish.endpoint | quote }}

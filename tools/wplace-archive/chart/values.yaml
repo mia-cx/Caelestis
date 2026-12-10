@@ -1,0 +1,58 @@
+image:
+  repository: ghcr.io/mia-cx/wplace-archive
+  # Pin by digest; tag is used only without one.
+  digest: ''
+  tag: ''
+  pullPolicy: IfNotPresent
+
+# Shards split the canvas between pods. A power of two, at most 16: shard k sends from the
+# /64 with ID 0x10 + k in the delegated /56, which the router must route to the pod's
+# link-local address fe80::ff:fe00:1k (from its MAC 02:00:00:00:00:1k).
+shards: 2
+
+egress:
+  # The node NIC the pods' macvlan interface (net1) attaches to.
+  master: ens18
+  # Source addresses per shard, and requests per second from each.
+  addresses: 350
+  perLaneRate: 20
+
+archive:
+  # Requests per second per shard, at most addresses × perLaneRate.
+  globalMaxRate: 7000
+  fetchConcurrency: 1024
+  minPollInterval: 5s
+  # How often a tile last seen empty (404) is checked again.
+  refetch404Every: 6h
+  userAgent: wplace-archive/0.1
+
+publish:
+  # Encode new captures into the timelapse this often, then free them.
+  encodeEvery: 5m
+  # Upload what changed to R2 this often.
+  every: 6h
+  bucket: wplace-timelapse
+  endpoint: ''
+  # Secret with R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY.
+  existingSecret: wplace-archive-r2
+
+shard:
+  # Encoder threads per shard. Fetching keeps its own threads.
+  encodeThreads: 4
+  resources:
+    requests: { cpu: '1', memory: 2Gi }
+    limits: { memory: 6Gi }
+  # The hot volume: recent captures, the journal, learned state and each page's last
+  # segment. Many small files, so a block device, not NFS.
+  storage:
+    storageClass: ''
+    size: 25Gi
+
+# Builds the levels above the shards, the root manifest and trends from the shards' uploads.
+merge:
+  schedule: '30 */6 * * *'
+  resources:
+    requests: { cpu: 500m, memory: 512Mi }
+    limits: { memory: 4Gi }
+  # A claim for the merge's own timelapse directory, which only grows.
+  existingClaim: ''
