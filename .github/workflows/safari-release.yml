@@ -10,10 +10,6 @@ on:
     types: [completed]
     branches: [main]
 
-concurrency:
-  group: safari-release
-  cancel-in-progress: false
-
 jobs:
   check:
     name: Check for a released extension
@@ -48,6 +44,10 @@ jobs:
     name: Upload Safari apps to App Store Connect
     needs: check
     if: needs.check.outputs.submitted == 'true'
+    # Only uploads queue here, so an ordinary push to main never takes a waiting upload's place.
+    concurrency:
+      group: safari-release
+      cancel-in-progress: false
     runs-on: xcode-27
     # Each platform archives and uploads, and App Store Connect can take half an hour to process them.
     timeout-minutes: 90
