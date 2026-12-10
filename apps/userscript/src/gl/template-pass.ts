@@ -168,8 +168,15 @@ export class TemplatePass {
     // Premultiplied source, which is what the fragment shaders write.
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.disable(gl.DEPTH_TEST)
-    if (kind === 'outline') gl.uniform1i(this.uniform('u_darkTheme'), isDarkMapTheme() ? 1 : 0)
-    else gl.uniform1i(this.uniform('u_maxMinifyTaps'), frame.minifyTapCap)
+    // Every sampler gets its own unit, bound to a texture or not: two samplers of different types
+    // left on unit 0 fail the draw, even where the shader never reads one of them.
+    gl.uniform1i(this.uniform('u_indices'), 0)
+    gl.uniform1i(this.uniform('u_palette'), 1)
+    gl.uniform1i(this.uniform('u_stamp'), 2)
+    if (kind === 'outline') {
+      gl.uniform1i(this.uniform('u_stampOutline'), 3)
+      gl.uniform1i(this.uniform('u_darkTheme'), isDarkMapTheme() ? 1 : 0)
+    } else gl.uniform1i(this.uniform('u_maxMinifyTaps'), frame.minifyTapCap)
 
     const { margin } = this
     let uploadsLeft =
@@ -211,18 +218,16 @@ export class TemplatePass {
       if (stamp !== null) {
         gl.activeTexture(gl.TEXTURE2)
         gl.bindTexture(gl.TEXTURE_2D, stamp.fill)
-        gl.uniform1i(this.uniform('u_stamp'), 2)
         if (kind === 'outline') {
           gl.activeTexture(gl.TEXTURE3)
           gl.bindTexture(gl.TEXTURE_2D, stamp.outline)
-          gl.uniform1i(this.uniform('u_stampOutline'), 3)
         }
       }
       gl.activeTexture(gl.TEXTURE1)
       gl.bindTexture(gl.TEXTURE_2D, entry.palette)
-      gl.uniform1i(this.uniform('u_palette'), 1)
+      // Opacity fades the fill and leaves the outline whole (docs/marker-styles.md).
       if (kind === 'outline') {
-        gl.uniform1f(this.uniform('u_fade'), fade * style.opacity * outlineFade * frame.peekOpacity)
+        gl.uniform1f(this.uniform('u_fade'), fade * outlineFade * frame.peekOpacity)
       } else {
         gl.uniform1i(this.uniform('u_sprite'), stamp?.sprite === true ? 1 : 0)
         gl.uniform1f(this.uniform('u_fade'), fade * frame.peekOpacity)
@@ -233,7 +238,6 @@ export class TemplatePass {
       placement.forEachQuad(template, entry, margin, this.vertices, (source) => {
         gl.activeTexture(gl.TEXTURE0)
         gl.bindTexture(gl.TEXTURE_2D, source.texture)
-        gl.uniform1i(this.uniform('u_indices'), 0)
         gl.uniform2f(this.uniform('u_size'), source.textureWidth, source.textureHeight)
         if (kind === 'outline')
           gl.uniform4iv(this.uniform('u_diagonals'), source.diagonals.map(Number))
