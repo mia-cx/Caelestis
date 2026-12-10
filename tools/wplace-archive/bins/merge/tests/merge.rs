@@ -492,6 +492,17 @@ fn trends(days: Vec<Period>) -> Vec<u8> {
     .unwrap()
 }
 
+/// A merge scheduled before any shard has published finds nothing, uploads nothing, and
+/// succeeds.
+#[test]
+fn a_merge_before_any_shard_publishes_uploads_nothing() {
+    let server = Server::new();
+    let dir = tempdir().unwrap();
+    let report = server.merge(dir.path()).unwrap();
+    assert_eq!((report.shards, report.files), (0, 0));
+    assert!(server.take_stored().is_empty());
+}
+
 #[test]
 fn shard_manifests_and_trends_merge_into_the_roots() {
     let server = Server::new();

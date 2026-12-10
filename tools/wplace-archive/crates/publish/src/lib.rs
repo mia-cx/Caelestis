@@ -325,8 +325,11 @@ impl Uploader {
         let (indexes, blocks) = published_files(&self.dir)?
             .into_iter()
             .partition(|key| key.ends_with(".json"));
+        // A merge before any shard has published has no manifest yet.
+        let manifest: Vec<_> =
+            self.dir.join(MANIFEST).exists().then(|| MANIFEST.to_owned()).into_iter().collect();
         let (mut files, mut bytes) = (0, 0);
-        for phase in [blocks, indexes, vec![MANIFEST.to_owned()]] {
+        for phase in [blocks, indexes, manifest] {
             let jobs: Vec<_> = phase
                 .into_iter()
                 .map(|key| {
