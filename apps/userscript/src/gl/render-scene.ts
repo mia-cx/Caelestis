@@ -86,7 +86,8 @@ const sameBytes = (left: Uint8Array, right: Uint8Array): boolean => {
  * Each value is replaced, or its revision moves, whenever what it covers changes: the state holds
  * folder, scope and server switches, hidden colours and the follow-selection mode; `inherited` is
  * the surface's defaults with any uncommitted slider gesture; `previews` covers per-template
- * previews; `nodes` the servers' folder trees; and the paint drawer feeds follow-selection.
+ * previews; `nodes` the servers' folder trees; and the paint drawer and the Selected colour feature
+ * feed follow-selection.
  */
 interface SceneInputs {
   readonly state: State
@@ -95,6 +96,7 @@ interface SceneInputs {
   readonly nodes: number
   /** Null while the paint drawer is closed. */
   readonly paintColour: number | null
+  readonly followsSelection: boolean
 }
 
 const sceneInputs = (surface: TemplateSurface): SceneInputs => ({
@@ -103,6 +105,7 @@ const sceneInputs = (surface: TemplateSurface): SceneInputs => ({
   previews: appearancePreviewRevision(),
   nodes: serverNodesRevision(),
   paintColour: selectedColour(),
+  followsSelection: featureOn('selected-colour'),
 })
 
 const sameInputs = (left: SceneInputs, right: SceneInputs): boolean =>
@@ -110,7 +113,8 @@ const sameInputs = (left: SceneInputs, right: SceneInputs): boolean =>
   left.inherited === right.inherited &&
   left.previews === right.previews &&
   left.nodes === right.nodes &&
-  left.paintColour === right.paintColour
+  left.paintColour === right.paintColour &&
+  left.followsSelection === right.followsSelection
 
 /**
  * Owns every host-independent transition in one render scene.
@@ -129,6 +133,8 @@ export class RenderScene {
   private preparedMarkers: {
     readonly templates: readonly SceneTemplate[]
     readonly selectedColour: number | null
+    readonly mismatchOn: boolean
+    readonly targetOn: boolean
     readonly result: SceneMarkers
   } | null = null
   private readonly retained = new Map<string, RetainedTemplate>()
@@ -264,18 +270,25 @@ export class RenderScene {
     return result
   }
 
-  /** Advance marker fades. Settled templates and an unchanged selection reuse the last result. */
+  /**
+   * Advance marker fades. Settled templates, an unchanged selection and unchanged marker features
+   * reuse the last result.
+   */
   advanceMarkers(
     templates: readonly SceneTemplate[],
     selectedColour: number | null,
     now: number,
   ): SceneMarkers {
     const prepared = this.preparedMarkers
+    const mismatchOn = featureOn('mismatch-markers')
+    const targetOn = featureOn('target-markers')
     if (
       prepared !== null &&
       !prepared.result.animating &&
       prepared.templates === templates &&
-      prepared.selectedColour === selectedColour
+      prepared.selectedColour === selectedColour &&
+      prepared.mismatchOn === mismatchOn &&
+      prepared.targetOn === targetOn
     )
       return prepared.result
     let animating = false
@@ -305,13 +318,13 @@ export class RenderScene {
       markerKeys.add(selectedKey)
       const mismatch = this.markerFades.advance(
         mismatchKey,
-        appearance.markMismatch && featureOn('mismatch-markers') ? 1 : 0,
+        appearance.markMismatch && mismatchOn ? 1 : 0,
         now,
       )
       const selected = this.markerFades.advance(
         selectedKey,
         appearance.markSelectedColour &&
-          featureOn('target-markers') &&
+          targetOn &&
           selectedColour !== null &&
           !isColourHidden(appearance, selectedColour)
           ? 1
@@ -332,7 +345,7 @@ export class RenderScene {
     })
     this.markerFades.prune(markerKeys)
     const result = { templates: rendered, animating }
-    this.preparedMarkers = { templates, selectedColour, result }
+    this.preparedMarkers = { templates, selectedColour, mismatchOn, targetOn, result }
     return result
   }
 
