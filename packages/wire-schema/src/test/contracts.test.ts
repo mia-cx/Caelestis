@@ -241,7 +241,7 @@ describe('wire schema public contracts', () => {
 
   it('rejects malformed presence masks at the public boundary', () => {
     expect(
-      decode(PresenceDraft, { rect: { x: 0, y: 0, w: 8, h: 1 }, pixels: 1, mask: 'gA==' }),
+      decode(PresenceDraft, { rect: { x: 0, y: 0, w: 8, h: 1 }, pixels: 1, mask: 'F///////' }),
     ).toBeDefined()
     invalid(PresenceDraft, { rect: { x: 0, y: 0, w: 8, h: 1 }, pixels: 1, mask: 'not-base64' })
   })

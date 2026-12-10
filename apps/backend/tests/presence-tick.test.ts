@@ -465,8 +465,8 @@ it('keeps a draft made in a private lobby from everyone else once the lobby clos
             .map((peer) => peer.draft?.rect)
         : [],
     )
-  // Both pixels of its two-pixel rect drafted.
-  const secret = { rect: { x: 40, y: 0, w: 2, h: 1 }, pixels: 2, mask: 'wA==' }
+  // Both pixels of its two-pixel rect drafted, colour index 5.
+  const secret = { rect: { x: 40, y: 0, w: 2, h: 1 }, pixels: 2, mask: 'FFA=' }
   try {
     await coordinator.alarm()
     send(host, { type: 'capture-new-private', painters: 3, staggerMs: 500 })

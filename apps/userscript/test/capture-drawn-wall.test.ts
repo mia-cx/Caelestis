@@ -564,6 +564,7 @@ it('starts a countdown with no wall, its painters grouped by how far their draft
       Array.from({ length: pixels.length / 2 }, (_, at) => ({
         x: pixels[2 * at] as number,
         y: pixels[2 * at + 1] as number,
+        index: 0,
       })),
     ),
   })

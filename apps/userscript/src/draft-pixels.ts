@@ -141,6 +141,11 @@ export function* draftedPixelOffsets(tile: TileCoord): IterableIterator<number> 
   yield* draftedOffsets.get(tileKey(tile))?.keys() ?? []
 }
 
+/** Sparse native Wplace draft offsets paired with their palette colour, for one tile. */
+export function* draftedPixelEntries(tile: TileCoord): IterableIterator<readonly [number, number]> {
+  yield* draftedOffsets.get(tileKey(tile))?.entries() ?? []
+}
+
 /** Every tile that currently holds at least one drafted pixel, on screen or not. */
 export const draftedTiles = (): readonly TileCoord[] => {
   const tiles: TileCoord[] = []

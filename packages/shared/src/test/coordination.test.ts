@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   assignShortcutBinding,
+  decodePresenceDraftColours,
   decodePresenceDraftMask,
   decodePresenceServerEvent,
   encodePresenceDraft,
@@ -74,10 +75,11 @@ describe('coordination and geometry contracts', () => {
     const changed = assignShortcutBinding({}, 'redo-paint', binding!)
     expect(changed.displaced).toContain('undo-paint')
     const draft = encodePresenceDraft([
-      { x: 2, y: 3 },
-      { x: 3, y: 3 },
+      { x: 2, y: 3, index: 5 },
+      { x: 3, y: 3, index: 5 },
     ])!
     expect(decodePresenceDraftMask(draft)).toEqual(new Uint8Array([1, 1]))
+    expect(decodePresenceDraftColours(draft)).toEqual(new Uint8Array([5, 5]))
     expect(rectsIntersect({ x: 0, y: 0, w: 2, h: 2 }, { x: 2, y: 0, w: 1, h: 1 })).toBe(false)
     expect(rectIntersection({ x: 0, y: 0, w: 3, h: 3 }, { x: 2, y: 2, w: 3, h: 3 })).toEqual({
       x: 2,

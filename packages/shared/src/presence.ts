@@ -1,6 +1,7 @@
-import { bytesToBase64, isPackedBits, unpackBits } from './bitmask.js'
+import { isPackedIndices, PACKED_INDEX_BITS, packIndices, unpackIndices } from './bitmask.js'
 import type { CaptureClientEvent, CaptureServerEvent } from './capture-run.js'
 import { isSafeInteger } from './guards.js'
+import { TRANSPARENT_INDEX } from './palette.js'
 import type { RegionDocument } from './region-shape.js'
 import type { PainterIdentity } from './telemetry.js'
 import type { TemplateSurface } from './template-surface.js'
@@ -75,7 +76,12 @@ export interface PresenceRect {
   readonly h: number
 }
 
-/** Pixels drafted but not yet placed. `mask` is a row-major bitmask over `rect`, base64, MSB first. */
+/**
+ * Pixels drafted but not yet placed. `mask` is a row-major palette index per cell over `rect`,
+ * base64, `PACKED_INDEX_BITS` bits each, MSB first - `TRANSPARENT_INDEX` marks a cell nothing is
+ * drafted on. One array carries both occupancy and colour, so there is nothing to keep in sync
+ * between them: a cell is drafted exactly when its index is not `TRANSPARENT_INDEX`.
+ */
 export interface PresenceDraft {
   readonly rect: PresenceRect
   readonly mask?: string
@@ -288,12 +294,16 @@ export const rectCentreDistance = (a: PresenceRect, b: PresenceRect): number => 
 export const peerRect = (peer: PresencePeer): PresenceRect | null =>
   peer.draft?.rect ?? peer.viewport
 
+/** Cells beyond this many palette-index bits drop the mask; peers see only the rect and count. */
+const fitsPresenceMask = (cells: number): boolean => cells * PACKED_INDEX_BITS <= MAX_PRESENCE_MASK_BITS
+
 /**
- * Pack drafted canvas pixels into a bounded draft. Beyond `MAX_PRESENCE_MASK_BITS` the mask is
- * omitted and peers only see the rect; the count still tells them how much is drafted.
+ * Pack drafted canvas pixels, each with its palette colour, into a bounded draft. Beyond
+ * `MAX_PRESENCE_MASK_BITS` worth of cells the mask is omitted and peers only see the rect; the
+ * count still tells them how much is drafted.
  */
 export const encodePresenceDraft = (
-  pixels: readonly { readonly x: number; readonly y: number }[],
+  pixels: readonly { readonly x: number; readonly y: number; readonly index: number }[],
 ): PresenceDraft | null => {
   if (pixels.length === 0) return null
   let left = Number.POSITIVE_INFINITY
@@ -307,23 +317,35 @@ export const encodePresenceDraft = (
     if (y > bottom) bottom = y
   }
   const rect: PresenceRect = { x: left, y: top, w: right - left + 1, h: bottom - top + 1 }
-  const bits = rect.w * rect.h
-  if (bits > MAX_PRESENCE_MASK_BITS) return { rect, pixels: pixels.length }
-  const bytes = new Uint8Array(Math.ceil(bits / 8))
-  for (const { x, y } of pixels) {
-    const bit = (y - rect.y) * rect.w + (x - rect.x)
-    const index = bit >> 3
-    bytes[index] = (bytes[index] ?? 0) | (128 >> (bit & 7))
+  const cells = rect.w * rect.h
+  if (!fitsPresenceMask(cells)) return { rect, pixels: pixels.length }
+  const indices = new Uint8Array(cells).fill(TRANSPARENT_INDEX)
+  for (const { x, y, index } of pixels) {
+    indices[(y - rect.y) * rect.w + (x - rect.x)] = index
   }
-  return { rect, mask: bytesToBase64(bytes), pixels: pixels.length }
+  return { rect, mask: packIndices(indices), pixels: pixels.length }
 }
 
-/** Every drafted pixel in canvas coordinates, or null when the draft carries only a rect. */
-export const decodePresenceDraftMask = (draft: PresenceDraft): Uint8Array | null => {
+/** Every drafted pixel's palette index in canvas coordinates, or null when the draft is rect-only. */
+export const decodePresenceDraftColours = (draft: PresenceDraft): Uint8Array | null => {
   if (draft.mask === undefined) return null
-  const bits = draft.rect.w * draft.rect.h
-  if (bits > MAX_PRESENCE_MASK_BITS) return null
-  return unpackBits(draft.mask, bits)
+  const cells = draft.rect.w * draft.rect.h
+  if (!fitsPresenceMask(cells)) return null
+  return unpackIndices(draft.mask, cells)
+}
+
+/**
+ * Every drafted pixel in canvas coordinates as a 0/1 occupancy mask, or null when the draft
+ * carries only a rect. A cell is occupied exactly when its colour is not `TRANSPARENT_INDEX`;
+ * callers that only need "is something drafted here" (the scene layer, quantisation) can ignore
+ * colour entirely and keep reading this the same way they read the old presence-only bitmask.
+ */
+export const decodePresenceDraftMask = (draft: PresenceDraft): Uint8Array | null => {
+  const colours = decodePresenceDraftColours(draft)
+  if (colours === null) return null
+  const mask = new Uint8Array(colours.length)
+  for (let i = 0; i < colours.length; i++) mask[i] = colours[i] === TRANSPARENT_INDEX ? 0 : 1
+  return mask
 }
 
 export const isPresenceDraft = (value: unknown): value is PresenceDraft => {
@@ -331,8 +353,8 @@ export const isPresenceDraft = (value: unknown): value is PresenceDraft => {
   const draft = value as PresenceDraft
   if (!isPresenceRect(draft.rect) || !isSafeInteger(draft.pixels) || draft.pixels < 0) return false
   if (draft.mask === undefined) return true
-  const bits = draft.rect.w * draft.rect.h
-  return bits <= MAX_PRESENCE_MASK_BITS && isPackedBits(draft.mask, bits)
+  const cells = draft.rect.w * draft.rect.h
+  return fitsPresenceMask(cells) && isPackedIndices(draft.mask, cells)
 }
 
 export interface PresenceColour {

@@ -1,7 +1,7 @@
 import {
   CAPTURE_RTT_GAP_MS,
   type CaptureRun,
-  decodePresenceDraftMask,
+  decodePresenceDraftColours,
   LATENCY_FRESH_MS,
   LATENCY_REPORT_GAP_MS,
   MAX_PRESENCE_MASK_BITS,
@@ -10,6 +10,8 @@ import {
   MAX_PRESENCE_PEERS,
   MAX_PRESENCE_SUBSCRIBERS,
   MAX_PRESENCE_SUBSCRIBERS_PER_CLIENT,
+  PACKED_INDEX_BITS,
+  packIndices,
   PRESENCE_INTEREST_PADDING,
   PRESENCE_PROTOCOL_V1,
   PRESENCE_STALE_MS,
@@ -29,6 +31,7 @@ import {
   sameRect,
   satisfiesScope,
   type TerritoryTeam,
+  TRANSPARENT_INDEX,
   uuidV7,
   type WplaceUserId,
 } from '@caelestis/shared'
@@ -243,24 +246,24 @@ interface RegionExpiry extends PresenceRoomId {
   readonly at: number | null
 }
 
-/** Repack a mask after snapping its rectangle outward; the bit origins must move together. */
+/** Repack a mask after snapping its rectangle outward; each cell's colour must move with it. */
 const quantisedDraft = (draft: PresenceDraft): PresenceDraft => {
   const rect = quantiseRect(draft.rect)
   if (sameRect(rect, draft.rect)) return draft
-  const bits = rect.w * rect.h
-  if (draft.mask === undefined || bits > MAX_PRESENCE_MASK_BITS)
+  const cells = rect.w * rect.h
+  if (draft.mask === undefined || cells * PACKED_INDEX_BITS > MAX_PRESENCE_MASK_BITS)
     return { rect, pixels: draft.pixels }
-  const source = decodePresenceDraftMask(draft)
+  const source = decodePresenceDraftColours(draft)
   if (source === null) return { rect, pixels: draft.pixels }
-  const bytes = new Uint8Array(Math.ceil(bits / 8))
-  for (let bit = 0; bit < source.length; bit++) {
-    if (source[bit] !== 1) continue
-    const x = draft.rect.x - rect.x + (bit % draft.rect.w)
-    const y = draft.rect.y - rect.y + Math.floor(bit / draft.rect.w)
-    const target = y * rect.w + x
-    bytes[target >> 3] = (bytes[target >> 3] ?? 0) | (128 >> (target & 7))
+  const indices = new Uint8Array(cells).fill(TRANSPARENT_INDEX)
+  for (let cell = 0; cell < source.length; cell++) {
+    const colour = source[cell] as number
+    if (colour === TRANSPARENT_INDEX) continue
+    const x = draft.rect.x - rect.x + (cell % draft.rect.w)
+    const y = draft.rect.y - rect.y + Math.floor(cell / draft.rect.w)
+    indices[y * rect.w + x] = colour
   }
-  return { rect, pixels: draft.pixels, mask: btoa(String.fromCharCode(...bytes)) }
+  return { rect, pixels: draft.pixels, mask: packIndices(indices) }
 }
 
 /** One hibernating room per season and drawing surface. Only region claims live in D1. */

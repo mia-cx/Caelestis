@@ -6,7 +6,7 @@ import {
   type TileCoord,
 } from '@caelestis/shared'
 import { type TileFrame, viewportRectIn } from './coordinates.js'
-import { draftedPixelOffsets, draftedTiles } from './draft-pixels.js'
+import { draftedPixelEntries, draftedTiles } from './draft-pixels.js'
 import { presenceConnected, setPresenceDraft, setPresenceViewport } from './presence-client.js'
 import { measureProfileDetail, recordProfileWorkload } from './profile.js'
 
@@ -21,15 +21,16 @@ const MAX_PUBLISHED_DRAFT_PIXELS = 4_096
 /**
  * The drafted pixels across every tile that holds any, as one bounded presence draft.
  *
- * `offsetsOf` yields tile-local `y * TILE_SIZE + x` offsets, the shape the draft capture keeps.
+ * `entriesOf` yields tile-local `[y * TILE_SIZE + x, colourIndex]` pairs, the shape the draft
+ * capture keeps.
  */
 const draftIn = (
   tiles: readonly TileCoord[],
-  offsetsOf: (tile: TileCoord) => Iterable<number>,
+  entriesOf: (tile: TileCoord) => Iterable<readonly [number, number]>,
 ): PresenceDraft | null => {
   // The mask stops at the cap, but the bounds and the count cover every drafted pixel: a peer
   // must see the whole draft's extent even when it only gets a rect.
-  const pixels: { x: number; y: number }[] = []
+  const pixels: { x: number; y: number; index: number }[] = []
   let count = 0
   let left = Number.POSITIVE_INFINITY
   let top = Number.POSITIVE_INFINITY
@@ -38,7 +39,7 @@ const draftIn = (
   for (const tile of tiles) {
     const baseX = tile.x * TILE_SIZE
     const baseY = tile.y * TILE_SIZE
-    for (const offset of offsetsOf(tile)) {
+    for (const [offset, index] of entriesOf(tile)) {
       const x = baseX + (offset % TILE_SIZE)
       const y = baseY + Math.floor(offset / TILE_SIZE)
       count++
@@ -46,7 +47,7 @@ const draftIn = (
       if (x > right) right = x
       if (y < top) top = y
       if (y > bottom) bottom = y
-      if (pixels.length < MAX_PUBLISHED_DRAFT_PIXELS) pixels.push({ x, y })
+      if (pixels.length < MAX_PUBLISHED_DRAFT_PIXELS) pixels.push({ x, y, index })
     }
   }
   if (count <= MAX_PUBLISHED_DRAFT_PIXELS) return encodePresenceDraft(pixels)
@@ -62,7 +63,7 @@ const scanDraft = (at: number): void => {
   const draft =
     tiles.length === 0
       ? null
-      : measureProfileDetail('Presence draft scan', () => draftIn(tiles, draftedPixelOffsets))
+      : measureProfileDetail('Presence draft scan', () => draftIn(tiles, draftedPixelEntries))
   recordProfileWorkload('Presence local draft tiles', tiles.length)
   recordProfileWorkload('Presence local draft pixels', draft?.pixels ?? 0)
   setPresenceDraft(draft)
