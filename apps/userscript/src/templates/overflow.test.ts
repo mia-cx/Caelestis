@@ -58,7 +58,17 @@ describe('overflowDrafts', () => {
     expect(found).toEqual([
       { offset: 0, owner: null },
       { offset: 2, owner },
-      { offset: 4, owner },
+      { offset: 4, owner: null },
     ])
+  })
+
+  // Proves: a template whose transparent hole lies over another template's pixel never owns it.
+  it('gives a draft through a transparent hole to the template beneath', () => {
+    const holed = template('holed', 0, [TRANSPARENT_INDEX])
+    const beneath = template('beneath', 0, [5])
+    const served = new Uint8Array(TILE_SIZE).fill(UNPAINTED)
+    served[0] = 5
+    const found = overflowDrafts({ tile: { x: 0, y: 0 }, offsets: [0] }, [holed, beneath], served)
+    expect(found).toEqual([{ offset: 0, owner: beneath }])
   })
 })
