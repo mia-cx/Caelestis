@@ -16,8 +16,12 @@ const app = {
   newest: Number.NEGATIVE_INFINITY,
   /** The newest request's time, or `null` when it withdrew the notification. */
   at: null as number | null,
+  /** When that request's charges were due full, unrounded. */
+  due: null as number | null,
   pending: null as number | null,
   received: [] as NotificationRequest[],
+  /** While set, answers wait for it, as from a slow app; requests are still kept in order. */
+  gate: null as Promise<void> | null,
   /** Make the pending notification follow the newest request. Returns whether one is pending. */
   apply(): boolean {
     app.pending = app.at !== null && app.at > Date.now() ? app.at : null
@@ -40,9 +44,14 @@ vi.mock('../storage-bridge/connect.js', () => ({
     app.received.push(request)
     if (request.observed >= app.newest) {
       app.newest = request.observed
-      app.at = request.action === 'schedule' ? request.at : null
+      if (request.action === 'schedule') Object.assign(app, { at: request.at, due: request.due })
+      // Full charges keep a notification they reached when due, and withdraw one they beat.
+      else if (request.action === 'cancel' || request.observed < (app.due ?? Infinity))
+        Object.assign(app, { at: null, due: null })
     }
-    return app.on && app.apply()
+    const pending = app.on && app.apply()
+    await app.gate
+    return pending
   },
 }))
 
@@ -107,8 +116,10 @@ beforeEach(() => {
     on: true,
     newest: Number.NEGATIVE_INFINITY,
     at: null,
+    due: null,
     pending: null,
     received: [],
+    gate: null,
   })
 })
 
@@ -126,11 +137,45 @@ describe('charge forecast with the Safari app', () => {
     expect(app.pending).toBe(time(13, 2))
     expect(chip().hasAttribute('disabled')).toBe(true)
 
-    // The same forecast again sends nothing; a new one moves the notification.
-    tab.observeCharges(NEARLY_FULL, NOON)
+    // A new forecast moves the notification.
     tab.observeCharges({ ...NEARLY_FULL, count: 59.5 }, NOON)
-    expect(app.received).toHaveLength(2)
     expect(app.pending).toBe(time(12, 13))
+  })
+
+  it('shows only the answer to the latest request, however late an earlier one comes', async () => {
+    const tab = await openTab()
+    tab.observeCharges(NEARLY_FULL, NOON)
+    await vi.waitFor(() => expect(accessibleName()).toContain("you'll be notified"))
+
+    let answer = () => {}
+    app.gate = new Promise((resolve) => {
+      answer = resolve
+    })
+    tab.observeCharges({ ...NEARLY_FULL, count: 59.5 }, NOON)
+    app.gate = null
+    app.turnOff()
+    comeBack()
+    await vi.waitFor(() => expect(accessibleName()).toContain('add to calendar'))
+    // The answer from before the painter turned it off arrives now, saying one was pending.
+    answer()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(accessibleName()).toContain('add to calendar')
+  })
+
+  it('withdraws what it scheduled once its reading is lost; a page with no reading sends nothing', async () => {
+    const tab = await openTab()
+    tab.observeCharges(NEARLY_FULL, NOON)
+    expect(app.pending).toBe(time(13, 2))
+
+    // A signed-in read with no usable charges.
+    tab.forgetCharges()
+    expect(app.pending).toBeNull()
+    expect(app.received.at(-1)?.action).toBe('cancel')
+
+    const next = await openTab()
+    next.forgetCharges()
+    expect(app.received).toHaveLength(2)
   })
 
   it('offers the calendar once the painter turns the notification off in the app', async () => {
@@ -195,6 +240,35 @@ describe('charge forecast with the Safari app', () => {
     vi.setSystemTime(time(12, 0, 30))
     tab.observeCharges(FULL, time(12, 0, 30), 5)
     expect(app.pending).toBe(time(12, 1))
+  })
+
+  it('withdraws the notification a closed tab left when the next page reads charges full before it', async () => {
+    const first = await openTab()
+    first.observeCharges(NEARLY_FULL, NOON)
+    expect(app.pending).toBe(time(13, 2))
+    first.close()
+
+    vi.setSystemTime(time(12, 10))
+    const next = await openTab()
+    next.observeCharges({ ...NEARLY_FULL, count: 60 }, time(12, 10))
+    expect(app.pending).toBeNull()
+  })
+
+  it('schedules again when a fresh reading confirms the time another tab withdrew', async () => {
+    const first = await openTab()
+    first.observeCharges(NEARLY_FULL, NOON)
+    expect(app.pending).toBe(time(13, 2))
+
+    vi.setSystemTime(time(12, 5))
+    const second = await openTab()
+    second.observeChargesSignedOut()
+    expect(app.pending).toBeNull()
+    second.close()
+
+    // Signed in again, the first tab reads the same charges, still full at 13:02.
+    vi.setSystemTime(time(12, 10))
+    first.observeCharges(NEARLY_FULL, NOON)
+    expect(app.pending).toBe(time(13, 2))
   })
 
   it("keeps a newer tab's time when the painter returns to an older tab", async () => {

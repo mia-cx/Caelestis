@@ -37,17 +37,32 @@ enum NotificationKind: String, CaseIterable, Identifiable {
     private var observedKey: String { "notify.\(rawValue).observed" }
     /// Where that request's time is kept (epoch milliseconds), absent when it withdrew the notification.
     private var atKey: String { "notify.\(rawValue).at" }
+    /// Where the unrounded time that request's forecast comes true is kept, alongside `at`.
+    private var dueKey: String { "notify.\(rawValue).due" }
 
     /// Keep the newest request: one whose charges were observed at `observed` (epoch milliseconds),
-    /// to notify at `at`, or to withdraw the notification when `at` is nil. Kept whether or not the
-    /// painter has this kind on, so turning it on later picks up the newest forecast. Each Wplace tab
-    /// sends its own, so one no older than the last kept replaces it, and a tab coming back into view
-    /// can't move the notification back to what it knew earlier.
-    func keep(observed: Double, at: Double?) {
+    /// to notify at `at`, or to withdraw the notification when `at` is nil. `due` is when its forecast
+    /// comes true, which `at` rounds up; a page that predates it sends none, and `at` stands in. Kept
+    /// whether or not the painter has this kind on, so turning it on later picks up the newest
+    /// forecast. Each Wplace tab sends its own, so one no older than the last kept replaces it, and a
+    /// tab coming back into view can't move the notification back to what it knew earlier.
+    func keep(observed: Double, at: Double?, due: Double?) {
         let defaults = UserDefaults(suiteName: appGroup)
         guard observed >= defaults?.double(forKey: observedKey) ?? 0 else { return }
         defaults?.set(observed, forKey: observedKey)
         defaults?.set(at, forKey: atKey)
+        defaults?.set(at == nil ? nil : due ?? at, forKey: dueKey)
+    }
+
+    /// Keep a reading of full charges observed at `observed` (epoch milliseconds), if it is the
+    /// newest request. Full before the notification was due, the charges beat its forecast, as after
+    /// a refused paint, so it is withdrawn. Full once it was due, the forecast came true, and it stays.
+    func keepFull(observed: Double) {
+        let defaults = UserDefaults(suiteName: appGroup)
+        let at = defaults?.object(forKey: atKey) as? Double
+        let due = defaults?.object(forKey: dueKey) as? Double ?? at
+        let came = due.map { observed >= $0 } ?? false
+        keep(observed: observed, at: came ? at : nil, due: came ? due : nil)
     }
 
     /// When the newest request kept says to notify, or nil when it withdrew the notification or its
