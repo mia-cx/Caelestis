@@ -109,6 +109,7 @@
    *
    * A menu's dock shows while its menu holds focus, and a press moves focus. Pressing an item
    * outside the menu leaves focus where it is, so the menu stays open for it to be dropped into.
+   * Wheel and touch input over an open menu still scroll it, so its lower docks can be reached.
    */
   $effect(() => {
     if (!model.editing) return
@@ -122,7 +123,12 @@
       }
       if (event.type === 'dragstart') return block()
       if (item === undefined) {
-        if (event.type === 'pointerdown') onIntent({ type: 'dismiss' })
+        // A press in the open menu leaves it open, and the menu still scrolls; the page under it
+        // just doesn't hear about either.
+        const inMenu = point !== undefined && model.scrollable !== undefined && within(model.scrollable, point.clientX, point.clientY)
+        const popover = model.toolbar !== undefined || model.overflowMenu !== undefined
+        if (event.type === 'pointerdown' && (!inMenu || popover)) onIntent({ type: 'dismiss' })
+        if (inMenu && (event.type === 'wheel' || event.type === 'touchstart')) return event.stopImmediatePropagation()
         return block()
       }
       if (event.type === 'contextmenu') {

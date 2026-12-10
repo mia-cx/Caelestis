@@ -36,6 +36,8 @@ export interface EditLayoutModel {
     readonly rect: LayoutRect
     readonly target: boolean
   }[]
+  /** An open menu, which wheel and touch input over it scroll, to bring its lower docks into view. */
+  readonly scrollable?: LayoutRect
   /** Every saved layout, by name, and the one being edited, which is the one shown. */
   readonly layouts?: {
     readonly items: readonly { readonly id: string; readonly name: string }[]

@@ -718,6 +718,7 @@ ${MENU_DOCK} > * { position: static !important; flex: none !important; }
 ${MENU_DOCK} > [id^="${RAIL_SLOT_PREFIX}"] { inline-size: 100% !important; }
 [${MENU_ITEM}]:not(caelestis-rail-control) { inline-size: 100% !important; padding-inline: 0 !important; background: none !important; box-shadow: none !important; }
 html[${EDITING}] ${MENU_DOCK} { min-block-size: 0.5rem !important; }
+html[${EDITING}] [${MENU_ITEM}] { touch-action: none !important; }
 body > ${MENU_DOCK} { display: none !important; }`
 
 // An open profile menu draws above the panel, so the items in it can be seen and dropped into.
@@ -746,6 +747,14 @@ const writeRules = (
   written = { layout, rects, untouched }
   const animate = draft !== null && !matchMedia('(prefers-reduced-motion: reduce)').matches
   const out = ['@layer caelestis-layout {', BASE_RULES]
+  // While editing, the open profile menu ends at the screen's edge and scrolls, so every one of
+  // its docks can be reached however short the screen.
+  const menu = draft === null ? null : openMenuElement()
+  if (menu !== null) {
+    const height = Math.floor(window.innerHeight - menu.getBoundingClientRect().top - EDGE)
+    out.push(`${PROFILE_MENU} { max-block-size: ${height}px !important; overflow-y: auto !important; flex-wrap: nowrap !important; }
+${PROFILE_MENU} > * { flex-shrink: 0 !important; }`)
+  }
   const next = new Set<string>()
   const lifted = liftedOverPopout(layout)
   for (const item of LAYOUT_ITEMS) {
@@ -947,6 +956,7 @@ const modelFor = (
       ...zone('rail', railZone()),
       ...menuZones().flatMap(([dock, rect]) => zone(dock, rect)),
     ],
+    ...(menu === null ? {} : { scrollable: menu }),
     layouts: {
       items: session.layouts.map(({ id, document }) => ({ id, name: document.name })),
       active: session.active,
@@ -1377,6 +1387,11 @@ export const installLayout = (): void => {
     attributeFilter: ['class', 'style', 'hidden', 'aria-label', 'data-tooltip'],
   })
   window.addEventListener('resize', schedule)
+  // The profile menu scrolled its docks and items: the editor follows them.
+  const onScroll = (): void => {
+    if (draft !== null) schedule()
+  }
+  document.addEventListener('scroll', onScroll, { capture: true, passive: true })
   document.addEventListener('focusin', onFocusChange)
   document.addEventListener('focusout', onFocusChange)
   // Layouts saved, or another one made active, in another tab on this device.
