@@ -138,6 +138,24 @@ it('reads no history again when a live status changes the progress', async () =>
   expect(subscribeDashboard).toHaveBeenCalledTimes(1)
 })
 
+it('sends a valid range when a progress window opens after the history cutoff', async () => {
+  // Mid-step, so the read's end rounds down to the step's start.
+  vi.setSystemTime((start + 7_300) * 1_000)
+  render([{ ...live('a'), progressWindow: { start: seconds(start + 7_360), end: null } }])
+  await vi.advanceTimersByTimeAsync(0)
+
+  const [, range] = client.getScopeProgressHistory.mock.calls.at(-1) ?? []
+  expect(range).toEqual({ from: start + 7_200, to: start + 7_201 })
+  expect(templateHistory.archive).toHaveBeenCalled()
+})
+
+it('reads no progress history for an empty scope', async () => {
+  render([])
+  await vi.advanceTimersByTimeAsync(0)
+
+  expect(client.getScopeProgressHistory).not.toHaveBeenCalled()
+})
+
 it('asks only for the newest buckets on each chart tick', async () => {
   render([live('a')])
   await vi.advanceTimersByTimeAsync(0)

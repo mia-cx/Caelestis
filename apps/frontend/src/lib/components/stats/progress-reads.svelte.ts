@@ -26,13 +26,18 @@ export class ProgressReads {
     let loadedScope: string | undefined
     $effect(() => {
       const templates = scope.templates
-      const range = { from: scope.progressFrom, to }
+      // A window that opens after the rounded end still reads its imported history.
+      const range = { from: Math.min(scope.progressFrom, to - 1), to }
       const key = historyKey(templates)
       // A new step keeps the line it has; a new scope starts over.
       if (loadedScope !== key) {
         loadedScope = key
         this.history = null
         this.error = null
+      }
+      if (templates.length === 0) {
+        this.history = EMPTY
+        return
       }
       let cancelled = false
       getScopeProgressHistory(templates, range).then(
