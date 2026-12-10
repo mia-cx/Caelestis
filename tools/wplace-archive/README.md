@@ -21,11 +21,11 @@ prototypes against a local mock so no test traffic reaches production.
 | `crates/metrics` | counters / rates / percentiles | gpt-6.2-sol |
 | `crates/lanes` | derive + bind IPv6 source addresses | opus-5.5 |
 | `crates/fetch` | conditional-GET hot path | opus-5.5 |
-| `crates/store` | content-addressed, deduplicated blobs + timestamped revision journal | opus-5.5 |
+| `crates/store` | content-addressed, deduplicated lossless WebP blobs + timestamped revision journal | opus-5.5 |
 | `crates/schedule` | per-tile change-rate EWMA, tiles ordered by due time | opus-5.5 |
 | `crates/temporal` | per-region activity model (bonus dataset) | opus-5.5 |
 | `crates/activity` | per-tile hourly change counts on disk, ranked predictors, hourly rates, trend rollups (`wpa-activity-backtest <store>` ranks the predictors on a journal; `wpa-activity-trends <dir>` prints the trends) | opus-5.5 |
-| `crates/publish` | encode the timelapse, roll up the trends, upload what changed to R2 | opus-5.5 |
+| `crates/publish` | encode the timelapse, roll up the trends, upload what changed to R2, pack captures onto long-term storage | opus-5.5 |
 | `bins/archived` | orchestrator (`wplace-archive`) | opus-5.5 |
 | `bins/mock-server` | local tile server (`wpa-mock`), serves from memory | gpt-6.2-sol |
 | `bins/bench` | load-ramp driver (`wpa-bench`) | gpt-6.2-sol |
@@ -87,6 +87,27 @@ dataset under `trends/` in the same directory: changes and watched time per UTC 
 month and year, for every tile and every area of the pyramid up to the whole canvas.
 `wpa_codec::trends` documents the format. Only the periods that gained changes are rewritten.
 `wpa-activity-trends <timelapse or store dir> [day|week|month|year] [level]` prints it.
+
+### Pack captures onto long-term storage
+
+The store keeps each captured tile as lossless WebP, under the blake3 hash of the PNG the
+server sent. With `publish.pack`, an absolute directory such as one on an HDD pool, each
+publish then frees the hot volume (`storage.path` and `publish.dir`) once its upload succeeds:
+
+1. It packs the journal lines its encode consumed into
+   `<publish.pack>/<shard index or "all">/<first seen_ms>-<last seen_ms>.tar`: the lines as
+   `revisions.jsonl`, and each object they name as `objects/<hash>.webp`. The pack is synced
+   and renamed into place before the store records how far it has packed.
+2. It deletes each packed object no later journal line names. Captures wait on this one
+   shard of objects at a time, so none can name an object as it goes.
+3. It deletes each timelapse segment the bucket already holds as it is now, except every
+   page's last, which the next encode resumes.
+
+A step that fails deletes nothing it hasn't packed, and the next publish runs it again. The
+journal, learned state, activity counts and the timelapse's indexes and manifest stay on the
+hot volume. The cluster publishes every 6 hours. The publish line then ends with what packing
+did, for example `packed 1200 revisions and 800 objects (41.0 MB); freed 790 objects and 30
+segments in 1.2s`.
 
 ## Run as shards
 

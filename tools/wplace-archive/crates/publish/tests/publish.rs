@@ -466,3 +466,44 @@ fn a_directory_stands_in_for_the_bucket_and_a_new_destination_gets_everything() 
     assert_eq!(to_bucket.files, contents.len(), "the bucket gets every file");
     assert_eq!(harness.bucket_contents(), harness.local_contents());
 }
+
+/// A packing publisher packs what it encoded once the upload succeeds, then frees the hot
+/// volume. A pack that fails deletes nothing, and the next publish packs it all. Objects
+/// here are PNG, as before captures were WebP; the pack holds them as WebP.
+#[test]
+fn a_failed_pack_deletes_nothing_and_the_next_publish_packs_it_all() {
+    let harness = Harness::new();
+    let packs = tempdir().unwrap();
+    harness.capture(TileId::new(2, 3), 60_000, RED);
+    harness.capture(TileId::new(2, 3), 120_000, BLUE);
+    let objects = || fs::read_dir(harness.store.path().join("objects")).unwrap().flat_map(|shard| fs::read_dir(shard.unwrap().path()).unwrap()).count();
+    // The store is opened after the captures: the harness appends to its journal directly.
+    let store = Arc::new(wpa_store::BlobStore::open(harness.store.path()).unwrap());
+    let publisher = harness.publisher().packing(store.clone(), packs.path());
+    let blocked = packs.path().join("all");
+    fs::write(&blocked, "not a directory").unwrap();
+
+    let failed = publisher.publish().unwrap_err();
+    assert!(format!("{failed:#}").contains("packing"), "{failed:#}");
+    assert_eq!(harness.bucket_contents(), harness.local_contents(), "the upload went through");
+    assert_eq!((objects(), store.packed().unwrap()), (2, 0));
+
+    fs::remove_file(&blocked).unwrap();
+    let report = publisher.publish().unwrap();
+    let freed = report.freed.unwrap();
+    let packed = freed.packed.unwrap();
+    assert_eq!((report.changes, packed.revisions, packed.objects), (0, 2, 2));
+    assert_eq!((freed.objects, objects()), (2, 0));
+    let tars: Vec<_> = fs::read_dir(&blocked).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(tars.len(), 1);
+    let names: Vec<_> = tar::Archive::new(fs::File::open(blocked.join(&tars[0])).unwrap())
+        .entries()
+        .unwrap()
+        .map(|entry| entry.unwrap().path().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names[0], "revisions.jsonl");
+    assert!(names[1..].iter().all(|name| name.starts_with("objects/") && name.ends_with(".webp")));
+
+    let again = publisher.publish().unwrap().freed.unwrap();
+    assert_eq!((again.packed, again.objects), (None, 0), "nothing new to pack or free");
+}

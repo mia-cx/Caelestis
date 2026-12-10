@@ -168,6 +168,10 @@ pub struct Publish {
     /// The S3 API endpoint, e.g. `https://<account id>.r2.cloudflarestorage.com`, or
     /// `file:///some/dir` to publish into the local directory `/some/dir/<bucket>` instead.
     pub endpoint: String,
+    /// An absolute directory on long-term storage. With it, each publish packs the captures
+    /// it encoded into a `.tar` there and frees the hot volume; without it, nothing is packed
+    /// or deleted.
+    pub pack: Option<PathBuf>,
 }
 
 /// The range `publish.every` must fall in.
@@ -293,6 +297,10 @@ fn check_publish(publish: &Publish) -> Result<()> {
             || endpoint.starts_with("http://")
             || endpoint.strip_prefix("file://").is_some_and(|path| path.starts_with('/')),
         "publish.endpoint must be an http(s) URL or a file:// absolute path"
+    );
+    ensure!(
+        publish.pack.as_deref().is_none_or(Path::is_absolute),
+        "publish.pack must be an absolute path"
     );
     Ok(())
 }

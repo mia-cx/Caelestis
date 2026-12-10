@@ -17,7 +17,9 @@
 //! step on the hour, and refitted from the journal daily; tiles
 //! it doesn't know keep the longitude-band prior, spread over the tiles this run watches in
 //! each band. With `[publish]`, it also encodes the timelapse
-//! and uploads what changed every `publish.every`, on a thread of its own.
+//! and uploads what changed every `publish.every`, on a thread of its own, and with
+//! `publish.pack` packs the captures each publish encoded onto long-term storage and frees
+//! the hot volume. The store keeps each captured tile as lossless WebP.
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
@@ -148,8 +150,8 @@ fn totals(snapshot: &Snapshot) -> String {
     )
 }
 
-/// Publish at once, then every `every`, on a thread of its own, so encoding and uploading never
-/// hold up the capture loop. Publishing at start brings a missing or stale timelapse (pages,
+/// Publish at once, then every `every`, on a thread of its own, so encoding, uploading and
+/// packing never hold up the capture loop. Publishing at start brings a missing or stale timelapse (pages,
 /// mip levels, trends) up to the journal without waiting out `every`; with nothing new it
 /// encodes and uploads nothing. A failed publish is finished by the next one. Each report
 /// tells `governor` how many changes a second publishing can keep up with, so capture never
@@ -274,6 +276,9 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
             let mut publisher = Publisher::new(config.storage.path.clone(), publish.dir.clone(), bucket)?;
             if let Some(shard) = config.shard {
                 publisher = publisher.for_shard(shard.index);
+            }
+            if let Some(pack) = &publish.pack {
+                publisher = publisher.packing(store.clone(), pack);
             }
             Some((publisher, publish.every))
         }

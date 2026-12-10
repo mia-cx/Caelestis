@@ -211,6 +211,11 @@ endpoint = "https://account.r2.cloudflarestorage.com"
     assert_eq!(publish.dir, Path::new("/var/lib/timelapse"));
     assert_eq!(publish.bucket, "timelapse");
     assert_eq!(publish.endpoint, "https://account.r2.cloudflarestorage.com");
+    assert_eq!(publish.pack, None, "packing is off without publish.pack");
+    let packing = format!("{TOML}{PUBLISH}pack = \"/mnt/pool/packs\"\n");
+    assert_eq!(load_toml(&packing).unwrap().publish.unwrap().pack.unwrap(), Path::new("/mnt/pool/packs"));
+    let relative = load_toml(&packing.replace("/mnt", "mnt")).unwrap_err();
+    assert!(format!("{relative:#}").contains("publish.pack"), "{relative:#}");
     for every in ["1h", "24h"] {
         let toml = format!("{TOML}{}", PUBLISH.replace("6h", every));
         assert!(load_toml(&toml).is_ok(), "{every}");
