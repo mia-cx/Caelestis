@@ -137,6 +137,7 @@ const loadScopeHistory = (templates: readonly HistoryTemplate[], range: ScopeHis
       for (const [index, { template, from, to }] of reads.entries())
         samples.set(progressReadKey(template.id, from, to), progress[tier]?.[index] ?? [])
     const archiveOf = new Map(templates.map(({ id }, index) => [id, archives[index] ?? NO_ARCHIVE]))
+    const failed = progress.some((tier) => tier.some((read) => read instanceof StorageError))
     return yield* Effect.tryPromise({
       try: () =>
         readScopeHistory(
@@ -155,13 +156,23 @@ const loadScopeHistory = (templates: readonly HistoryTemplate[], range: ScopeHis
           },
           range,
           { concurrency: templates.length },
-        ),
+        ).then((history) => {
+          if (failed) partial.add(history)
+          return history
+        }),
       catch: (cause) =>
         cause instanceof StorageError
           ? cause
           : new StorageError({ operation: 'readScopeHistory', cause }),
     })
   })
+
+/** Sums that fell back to coarser tiers because a finer one failed. They're never cached. */
+const partial = new WeakSet<ScopeHistory>()
+
+/** A sum's size in the cache, zero for a partial one, which the cache then drops. */
+const cachedBytes = (history: ScopeHistory): number =>
+  partial.has(history) ? 0 : scopeBytes(history)
 
 /**
  * A scope's imported and saved progress, summed exactly as clients summed each template's reads.
@@ -199,7 +210,7 @@ export const readVisibleScopeHistory = (
             Effect.runPromise(
               Effect.provideContext(loadScopeHistory(visible, { from, to }), context),
             ),
-          scopeBytes,
+          cachedBytes,
         ),
       catch: (cause) =>
         cause instanceof StorageError

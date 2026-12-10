@@ -462,6 +462,26 @@ describe('scope progress', () => {
     expect(failing.history).toEqual(empty.history)
   })
 
+  it('reads a scope again once a failed finest tier recovers, instead of keeping the fallback', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const scope = [{ id: templateId }, { id: secondId }]
+    const backend = await scopeFixture()
+    const read = backend.sql.readTemplateProgress.bind(backend.sql)
+    let finestDown = true
+    vi.spyOn(backend.sql, 'readTemplateProgress').mockImplementation(async (queries) => {
+      if (finestDown && queries.some(({ resolution }) => resolution === 0))
+        throw new Error('raw history unavailable')
+      return read(queries)
+    })
+
+    const fallback = await readScope(backend, scope)
+    finestDown = false
+    const recovered = await readScope(backend, scope)
+
+    expect(recovered).not.toEqual(fallback)
+    expect(await readScope(backend, scope)).toEqual(recovered)
+  })
+
   it('answers a membership or window change on the next read', async () => {
     const backend = await scopeFixture()
     const both = await readScope(backend, [{ id: templateId }, { id: secondId }])
