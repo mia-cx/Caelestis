@@ -519,7 +519,17 @@ mod tests {
     }
 
     const TAG: &str = r#""rev-1""#;
-    const PNG: &[u8] = b"\x89PNG painted tile";
+
+    /// A one-pixel PNG of red level `red`: the store keeps tiles as WebP, so they must decode.
+    pub(crate) fn png(red: u8) -> Vec<u8> {
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[red, 0, 0, 255]).unwrap();
+        writer.finish().unwrap();
+        png
+    }
 
     /// Tile 1/1 is painted (and revalidates to 304 with its ETag); every other tile is 404.
     async fn tile(Path((x, y)): Path<(u16, String)>, headers: HeaderMap) -> impl IntoResponse {
@@ -527,7 +537,7 @@ mod tests {
             (1, "1.png") if headers.get(header::IF_NONE_MATCH).is_some_and(|v| v == TAG) => {
                 StatusCode::NOT_MODIFIED.into_response()
             }
-            (1, "1.png") => ([(header::ETAG, TAG)], PNG).into_response(),
+            (1, "1.png") => ([(header::ETAG, TAG)], png(1)).into_response(),
             _ => StatusCode::NOT_FOUND.into_response(),
         }
     }
@@ -621,7 +631,7 @@ mod tests {
         let revision = Arc::new(AtomicUsize::new(0));
         let changing = move || {
             let n = revision.fetch_add(1, Ordering::Relaxed);
-            async move { ([(header::ETAG, format!("\"rev-{n}\""))], format!("tile {n}")).into_response() }
+            async move { ([(header::ETAG, format!("\"rev-{n}\""))], png(n as u8)).into_response() }
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());

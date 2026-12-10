@@ -36,4 +36,5 @@ url = "2"
 
 [dev-dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+png = "0.18"
 tempfile = "3"

@@ -54,7 +54,7 @@ mod tests {
     async fn unchanging(headers: HeaderMap) -> impl IntoResponse {
         match headers.get(header::IF_NONE_MATCH).is_some_and(|v| v == TAG) {
             true => StatusCode::NOT_MODIFIED.into_response(),
-            false => ([(header::ETAG, TAG)], "tile").into_response(),
+            false => ([(header::ETAG, TAG)], crate::tests::png(1)).into_response(),
         }
     }
 
