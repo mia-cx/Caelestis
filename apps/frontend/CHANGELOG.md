@@ -1,5 +1,20 @@
 # @caelestis/frontend
 
+## 1.3.1
+
+### Patch Changes
+
+- 3c39d3e: The dashboard home has a heading and a title that say what it shows, and each artwork's search description opens with its name.
+- d41c609: A template's backfilled progress history stays on its graphs and timelapse after it gets a new version.
+- ca2a292: Folder progress graphs load in one request, however many templates the folder holds, and the server reuses the sum for five minutes.
+- 2f53677: Server images upgrade glibc and util-linux past CVE-2026-136270, CVE-2026-53613 and CVE-2026-53615.
+- 27ad306: The dashboard's install button opens caelest.is, which offers the extension for your browser and the userscript.
+- 18b0dfb: Live sync recovers when its connection falls out of step, instead of staying stuck on stale progress.
+- 9028c72: Shared links to a dashboard's home or folders show the new moon in a starfield.
+- 82fa942: Pace lines step when a sample sees new progress instead of ramping across the time between samples.
+- ca2a292: Progress & pace keeps its line when the last day's or week's detailed history fails to load.
+- baa3eb0: A backfilled timelapse keeps every imported tile after a new version moves or shrinks the artwork, and its chart covers the imported history.
+
 ## 1.3.0
 
 ### Minor Changes
