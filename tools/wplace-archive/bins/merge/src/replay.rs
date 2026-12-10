@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use anyhow::{Context, ensure};
 use wpa_codec::Decoder;
-use wpa_encode::{History, Key, Pyramid, Rect};
+use wpa_encode::{History, Key, PALETTE, Pyramid, Rect};
 use wpa_pyramid::{PAGE, PageId, sample_bytes, unit_index};
 
 use crate::Position;
@@ -111,7 +111,8 @@ impl Cursor {
                 return Ok(None);
             };
             let path = format!("{}/{segment}.seg", self.page.path());
-            let mut decoder = Decoder::new(&bytes).with_context(|| format!("reading {path}"))?;
+            let mut decoder =
+                Decoder::new(&bytes, &PALETTE).with_context(|| format!("reading {path}"))?;
             self.times = decoder.event_times().collect();
             self.applied = 0;
             if let Some(read) = self.resume.take() {

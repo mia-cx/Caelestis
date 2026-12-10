@@ -40,6 +40,8 @@ pub struct Loader {
 struct Shared {
     done: Vec<Fetched>,
     in_flight: usize,
+    /// The manifest's palette, which segments are decoded with; set when it loads.
+    palette: Arc<[[u8; 4]]>,
 }
 
 impl Loader {
@@ -100,6 +102,7 @@ impl Loader {
                         manifest.format,
                         manifest::FORMAT
                     );
+                    shared.lock().expect("loader poisoned").palette = manifest.palette.as_slice().into();
                     Ok(manifest)
                 })),
                 Job::Index(page) => Fetched::Index(
@@ -107,7 +110,8 @@ impl Loader {
                     bytes.and_then(|b| b.map(|b| serde_json::from_slice(&b)).transpose().map_err(Into::into)),
                 ),
                 Job::Segment(page, n) => {
-                    Fetched::Segment(page, n, bytes.and_then(|b| b.map(|b| Decoder::new(&b)).transpose()))
+                    let palette = shared.lock().expect("loader poisoned").palette.clone();
+                    Fetched::Segment(page, n, bytes.and_then(|b| b.map(|b| Decoder::new(&b, &palette)).transpose()))
                 }
             };
             let mut shared = shared.lock().expect("loader poisoned");

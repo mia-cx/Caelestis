@@ -274,7 +274,7 @@ impl Built {
             .segments
             .pop_front()
             .context("a change has a segment")?;
-        let read = || Decoder::new(&fs::read(&path)?);
+        let read = || Decoder::new(&fs::read(&path)?, &PALETTE);
         let mut decoder = read().with_context(|| format!("reading back {}", path.display()))?;
         self.applied = events.unwrap_or(0);
         decoder.seek_events(self.applied);
@@ -337,7 +337,7 @@ impl Page {
         if append && let Some(mut index) = read_json::<PageIndex>(&out.join(index_path(id)))? {
             if index.segments.pop().is_some() {
                 let path = out.join(segment_path(id, index.segments.len()));
-                let load = || SegmentWriter::resume(&fs::read(&path)?);
+                let load = || SegmentWriter::resume(&fs::read(&path)?, &PALETTE);
                 let writer = load().with_context(|| format!("resuming {}", path.display()))?;
                 page.resumed = Some(writer.events());
                 page.open = Some(writer);
@@ -357,7 +357,7 @@ impl Page {
         let mut at_ms = at_ms;
         if let Some(writer) = &mut self.open {
             if !writer.is_full() {
-                let changed = writer.push(at_ms, state);
+                let changed = writer.push(at_ms, state)?;
                 self.dirty |= changed;
                 return Ok(changed);
             }
@@ -368,7 +368,7 @@ impl Page {
             at_ms = at_ms.max(writer.end_ms());
             self.close(batch)?;
         }
-        self.open = Some(SegmentWriter::new(at_ms, state));
+        self.open = Some(SegmentWriter::new(at_ms, state, &PALETTE)?);
         self.dirty = true;
         Ok(true)
     }
@@ -377,7 +377,7 @@ impl Page {
         let writer = self.open.take().expect("only an open segment can close");
         let path = segment_path(self.id, self.index.segments.len());
         let read_from = if self.dirty {
-            batch.stage(path.clone(), &writer.encode())?;
+            batch.stage(path.clone(), &writer.encode()?)?;
             self.staged += 1;
             batch.staged_path(&path)
         } else {

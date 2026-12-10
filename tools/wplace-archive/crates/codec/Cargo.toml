@@ -7,9 +7,19 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+image-webp = "0.2.5"
 ruzstd = "0.9.1"
-wpa-pyramid = { path = "../pyramid" }
 serde.workspace = true
+webp = { version = "0.3.1", default-features = false, optional = true }
+wpa-pyramid = { path = "../pyramid" }
+zstd = { version = "0.14.5", default-features = false, optional = true }
+
+[features]
+# `SegmentWriter`, which encodes with libwebp and C zstd. Readers (the player, in wasm too)
+# leave it off and stay pure Rust.
+write = ["dep:webp", "dep:zstd"]
 
 [dev-dependencies]
 serde_json = "1"
+# The tests write segments.
+wpa-codec = { path = ".", features = ["write"] }

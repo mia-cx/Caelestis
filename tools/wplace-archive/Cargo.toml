@@ -32,6 +32,12 @@ wpa-temporal    = { path = "crates/temporal" }
 wpa-activity    = { path = "crates/activity" }
 wpa-governor    = { path = "crates/governor" }
 
-# Tests compress and decompress whole 4 MB pages; unoptimised zstd doubles their run time.
+# Tests encode and decode whole 4 MB pages; unoptimised codecs multiply their run time.
 [profile.dev.package.ruzstd]
+opt-level = 3
+[profile.dev.package.image-webp]
+opt-level = 3
+[profile.dev.package.libwebp-sys]
+opt-level = 3
+[profile.dev.package.zstd-sys]
 opt-level = 3
