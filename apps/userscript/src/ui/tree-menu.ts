@@ -14,7 +14,12 @@ import { templateById } from '../templates/catalog.js'
 import { beginMove } from '../templates/move.js'
 import { templateAsPng } from '../templates/residency.js'
 import { exportFilename, templateAsWplace } from '../templates/wplace-export.js'
-import { localTemplateIdOf, serverTemplateKey } from '../tree-keys.js'
+import {
+  LOCAL_ROOT_KEY,
+  localTemplateIdOf,
+  serverScopeKey,
+  serverTemplateKey,
+} from '../tree-keys.js'
 import { canBackfill, openBackfill } from './backfill.js'
 import { showToast } from './notification-host.js'
 import {
@@ -25,7 +30,14 @@ import type { TreeTarget } from './tree-context.js'
 import { copyToServer } from './tree-copy.js'
 import { deleteTreeRow } from './tree-delete.js'
 import { createFolder } from './tree-folders.js'
-import { captureTemplate, createFromImage, download, importTemplate } from './tree-import.js'
+import {
+  backUp,
+  captureTemplate,
+  createFromImage,
+  download,
+  importTemplate,
+  restoreBackup,
+} from './tree-import.js'
 import { goToLocalTemplate, goToServerTemplate } from './tree-navigation.js'
 import { editProgressWindow } from './tree-progress-window.js'
 import {
@@ -357,6 +369,28 @@ export const openContextMenu = (
             danger: [remove],
           }
   const claimed = hasOwnTemplateClaim(target)
+  const shown =
+    target.server === null || target.server.isAdmin || target.templateId !== undefined
+      ? existingGroups
+      : {}
+  // An environment's root backs up everything in it, and restores into it where it can take
+  // templates: Local always, a server with an admin code.
+  const isRoot =
+    target.key === LOCAL_ROOT_KEY ||
+    (target.server !== null && target.key === serverScopeKey(target.server.url))
+  const backupEntries: ReadonlyArray<MenuEntry | null> = isRoot
+    ? [
+        { icon: 'download', label: 'Back up', run: () => void backUp(target) },
+        target.server === null || target.server.isAdmin
+          ? {
+              icon: 'uploadFile',
+              label: 'Restore backup',
+              returnToCanvas: true,
+              run: () => restoreBackup(target, rerender),
+            }
+          : null,
+      ]
+    : []
   const groups: MenuGroups = {
     // Fly-to leads every template menu: on touch the menu is the only way to reach it.
     navigate: [
@@ -380,9 +414,8 @@ export const openContextMenu = (
             },
           ]
         : [],
-    ...(target.server === null || target.server.isAdmin || target.templateId !== undefined
-      ? existingGroups
-      : {}),
+    ...shown,
+    organise: [...(shown.organise ?? []), ...backupEntries],
   }
   showContextMenu({ rowKey: target.key, x: event.clientX, y: event.clientY }, groups, rerender)
 }

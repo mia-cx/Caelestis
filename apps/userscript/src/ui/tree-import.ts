@@ -6,8 +6,10 @@ import {
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
 import { allianceSurfaceCentre, currentSurface } from '../alliance-surface.js'
+import { backUpEnvironment, backupFilename } from '../application/environment-backup.js'
 import { type ArchiveDestination, admitArchive } from '../application/import-archive.js'
 import { importTemplatesToServer, type ServerUpload } from '../application/import-to-server.js'
+import { plural } from '../application/plural.js'
 import { startCaptureMode } from '../claim-editor.js'
 import { errorText } from '../error-text.js'
 import { viewportCentre } from '../map-view.js'
@@ -45,8 +47,8 @@ export const download = (file: Blob, filename: string): void => {
 const importCentre = (surface: TemplateSurface): { x: number; y: number } =>
   surface.kind === 'world' ? (viewportCentre() ?? { x: 0, y: 0 }) : allianceSurfaceCentre(surface)
 
-export const importTemplate = async (target: TreeTarget, rerender: () => void): Promise<void> => {
-  const { surface } = target
+/** Ask for one file for a tree row, unless the map hides that row. `accept` filters the picker. */
+const pickFile = (target: TreeTarget, accept: string, picked: (file: File) => void): void => {
   const notice = hiddenNotice(target)
   if (notice !== null) {
     showToast(notice, 'warning')
@@ -54,18 +56,45 @@ export const importTemplate = async (target: TreeTarget, rerender: () => void): 
   }
   const picker = document.createElement('input')
   picker.type = 'file'
-  // iOS disables custom extensions such as .wplace when an accept filter is present.
-  if (surface.kind !== 'world') picker.accept = 'image/png,image/*'
+  if (accept !== '') picker.accept = accept
   picker.addEventListener('change', () => {
     const file = picker.files?.[0]
-    if (file !== undefined)
-      void importTemplateFile(file, target, rerender, surface, importCentre(surface))
+    if (file !== undefined) picked(file)
   })
   picker.style.display = 'none'
   document.body.appendChild(picker)
   picker.click()
   // File inputs fire no cancel event on every browser, so a dismissed picker is reaped by time.
   setTimeout(() => picker.remove(), 60_000)
+}
+
+export const importTemplate = async (target: TreeTarget, rerender: () => void): Promise<void> => {
+  const { surface } = target
+  // iOS disables custom extensions such as .wplace when an accept filter is present.
+  pickFile(target, surface.kind === 'world' ? '' : 'image/png,image/*', (file) => {
+    void importTemplateFile(file, target, rerender, surface, importCentre(surface))
+  })
+}
+
+/** Restore a backup into a tree row: its folders and templates, beside what is already there. */
+export const restoreBackup = (target: TreeTarget, rerender: () => void): void => {
+  const { surface } = target
+  pickFile(target, '.zip,application/zip', (file) => {
+    void importArchiveFile(file, target, rerender, surface, importCentre(surface))
+  })
+}
+
+/** Back up the environment at a tree root to one file, or say why it cannot be backed up. */
+export const backUp = async (target: TreeTarget): Promise<void> => {
+  showToast(`Backing up ${target.name}…`)
+  try {
+    const { file, templates } = await backUpEnvironment(target.server, target.surface)
+    download(file, backupFilename(target.name))
+    showToast(`Backed up ${plural(templates, 'template')} from ${target.name}.`)
+  } catch (error) {
+    const reason = errorText(error).replace(/\.$/, '')
+    showToast(`Could not back up ${target.name}: ${reason}.`, 'error')
+  }
 }
 
 /**
@@ -116,7 +145,7 @@ const importArchiveFile = async (
 ): Promise<boolean> => {
   try {
     showToast(`Reading ${file.name}…`)
-    const { templates, skipped } = await importArchive(file, centre)
+    const { templates, folders, skipped } = await importArchive(file, centre)
     const destination: ArchiveDestination =
       target.server === null
         ? { kind: 'local', folderId: localFolderIdOf(target.key) }
@@ -125,9 +154,10 @@ const importArchiveFile = async (
       placed,
       failures,
       keptLocal = 0,
-    } = templates.length === 0
+      drafts = [],
+    } = templates.length === 0 && folders.length === 0
       ? { placed: 0, failures: [] }
-      : await admitArchive(templates, destination, surface, rerender)
+      : await admitArchive({ templates, folders }, destination, surface, rerender)
     rerender()
     const kept =
       keptLocal === 0
@@ -136,14 +166,18 @@ const importArchiveFile = async (
     const imported =
       (placed === 1
         ? `Imported 1 template from ${file.name}.`
-        : `Imported ${placed.toLocaleString()} templates from ${file.name}.`) + kept
+        : `Imported ${placed.toLocaleString()} templates from ${file.name}.`) +
+      kept +
+      (drafts.length === 0
+        ? ''
+        : ` Not published, so only admins see them: ${drafts.map((name) => `“${name}”`).join(', ')}.`)
     const missed = [...skipped.map(({ path, reason }) => `${path}: ${reason}`), ...failures]
     const notImported = `Not imported: ${missed.map((line) => line.replace(/\.$/, '')).join('. ')}.`
     // One toast, so the count of what landed isn't replaced by the list of what didn't.
-    const landed = placed + keptLocal > 0
+    const landed = placed + keptLocal > 0 || folders.length > 0
     if (missed.length > 0)
       showToast(landed ? `${imported} ${notImported}` : notImported, landed ? 'warning' : 'error')
-    else if (landed) showToast(imported)
+    else if (landed) showToast(imported, drafts.length === 0 ? undefined : 'warning')
     else showToast('Nothing importable in that file.', 'error')
     const located = templates.find(({ template }) => template.source !== 'image')?.template
     if (placed > 0 && located !== undefined && surface.kind === 'world')

@@ -7,7 +7,7 @@ import {
 } from '@caelestis/shared'
 import type { TemplateAuthoring } from './authoring.js'
 import { CAELESTIS_FORMAT, CAELESTIS_VERSION, type CaelestisBlock } from './caelestis-file.js'
-import { appearanceOf, isCurrentTemplate, type PlacedTemplate } from './catalog.js'
+import { appearanceOf, isCurrentTemplate, isPendingImage, type PlacedTemplate } from './catalog.js'
 import { movingId } from './move.js'
 import { templateAsPng, templatePixels } from './residency.js'
 
@@ -111,14 +111,15 @@ const caelestisBlock = async (
 }
 
 /**
- * Encode a current placed template as the JSON file Wplace's own editor imports, with a Caelestis
- * block that keeps its processed artwork, source, and recipe for the next Caelestis import.
+ * Encode a current template as the JSON file Wplace's own editor imports, with a Caelestis block
+ * that keeps its processed artwork, source, and recipe for the next Caelestis import. An image
+ * still waiting for its first placement has no position to write, so it encodes to null.
  */
 export const templateAsWplace = async (
   template: PlacedTemplate,
   authoring: TemplateAuthoring | null,
 ): Promise<Blob | null> => {
-  if (!isCurrentTemplate(template) || !template.everPlaced || movingId() === template.id)
+  if (!isCurrentTemplate(template) || isPendingImage(template) || movingId() === template.id)
     return null
   const png = await templateAsPng(template)
   if (png === null || !isCurrentTemplate(template) || movingId() === template.id) return null

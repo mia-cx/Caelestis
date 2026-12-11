@@ -245,7 +245,7 @@ it('admits a batch into Local folders that follow its directories, reusing them 
   const { archive } = await ditheretteBatch()
   const first = await importArchive(archive, centre)
   const result = await admitArchive(
-    first.templates,
+    first,
     { kind: 'local', folderId: null },
     WORLD_TEMPLATE_SURFACE,
     () => {},
@@ -286,12 +286,7 @@ it('admits a batch into Local folders that follow its directories, reusing them 
   ])
 
   const again = await importArchive(archive, centre)
-  await admitArchive(
-    again.templates,
-    { kind: 'local', folderId: null },
-    WORLD_TEMPLATE_SURFACE,
-    () => {},
-  )
+  await admitArchive(again, { kind: 'local', folderId: null }, WORLD_TEMPLATE_SURFACE, () => {})
   admittedIds.push(...again.templates.map(({ template }) => template.id))
   expect(getState().localFolders).toHaveLength(4)
 })

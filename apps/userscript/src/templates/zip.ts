@@ -4,6 +4,8 @@ import { crc32 } from '@caelestis/shared'
  * Reading the ZIP archives that batch tools such as Ditherette export: stored or deflated entries,
  * UTF-8 names, no Zip64 and no encryption. Only the central directory is read up front; each entry
  * reads its own bytes from the archive when asked, so one damaged entry fails alone.
+ *
+ * `zipArchive` writes the same subset, which is what a backup is.
  */
 
 const END_SIGNATURE = 0x06054b50
@@ -133,4 +135,95 @@ export const zipEntries = async (archive: Blob, maxEntries: number): Promise<Zip
       directory.getUint16(at + 32, true)
   }
   return entries
+}
+
+/** One file to write: `data` is its content, or absent for a directory, whose path ends in `/`. */
+export interface ZipFile {
+  readonly path: string
+  readonly data?: Blob
+}
+
+const UTF8_FLAG = 0x0800
+const VERSION_NEEDED = 20
+const MAX_ENTRIES = 0xffff
+const MAX_OFFSET = 0xfffffffe
+const DOS_EPOCH = 1980
+
+const deflate = async (bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> =>
+  bytesOf(
+    await new Response(
+      new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw')),
+    ).blob(),
+  )
+
+/** The time and date fields of a ZIP header, in the local time an archiver shows. */
+const dosTime = (at: Date): { time: number; date: number } => ({
+  time: (at.getHours() << 11) | (at.getMinutes() << 5) | Math.floor(at.getSeconds() / 2),
+  date: ((at.getFullYear() - DOS_EPOCH) << 9) | ((at.getMonth() + 1) << 5) | at.getDate(),
+})
+
+/**
+ * A ZIP archive of `files`, in order. Each file is deflated unless that would not make it smaller.
+ * Throws past what an archive without Zip64 can address.
+ */
+export const zipArchive = async (files: readonly ZipFile[], at = new Date()): Promise<Blob> => {
+  if (files.length > MAX_ENTRIES) throw new Error('too many files for one archive')
+  const { time, date } = dosTime(at)
+  const names = new TextEncoder()
+  const parts: BlobPart[] = []
+  const central: Uint8Array<ArrayBuffer>[] = []
+  let offset = 0
+  for (const file of files) {
+    const name = names.encode(file.path)
+    const bytes = file.data === undefined ? new Uint8Array(0) : await bytesOf(file.data)
+    const packed = bytes.length === 0 ? bytes : await deflate(bytes)
+    const method = packed.length < bytes.length ? DEFLATED : STORED
+    const data = method === DEFLATED ? packed : bytes
+    const crc = crc32(bytes)
+    const header = (size: number, signature: number) => {
+      const record = new Uint8Array(size + name.length)
+      const view = viewOf(record)
+      view.setUint32(0, signature, true)
+      record.set(name, size)
+      return { record, view }
+    }
+
+    const local = header(LOCAL_SIZE, LOCAL_SIGNATURE)
+    local.view.setUint16(4, VERSION_NEEDED, true)
+    local.view.setUint16(6, UTF8_FLAG, true)
+    local.view.setUint16(8, method, true)
+    local.view.setUint16(10, time, true)
+    local.view.setUint16(12, date, true)
+    local.view.setUint32(14, crc, true)
+    local.view.setUint32(18, data.length, true)
+    local.view.setUint32(22, bytes.length, true)
+    local.view.setUint16(26, name.length, true)
+
+    const entry = header(CENTRAL_SIZE, CENTRAL_SIGNATURE)
+    entry.view.setUint16(4, VERSION_NEEDED, true)
+    entry.view.setUint16(6, VERSION_NEEDED, true)
+    entry.view.setUint16(8, UTF8_FLAG, true)
+    entry.view.setUint16(10, method, true)
+    entry.view.setUint16(12, time, true)
+    entry.view.setUint16(14, date, true)
+    entry.view.setUint32(16, crc, true)
+    entry.view.setUint32(20, data.length, true)
+    entry.view.setUint32(24, bytes.length, true)
+    entry.view.setUint16(28, name.length, true)
+    entry.view.setUint32(42, offset, true)
+
+    parts.push(local.record, data)
+    central.push(entry.record)
+    offset += local.record.length + data.length
+    if (offset > MAX_OFFSET) throw new Error('the archive is too large to write')
+  }
+  const directorySize = central.reduce((total, record) => total + record.length, 0)
+  const end = new Uint8Array(END_SIZE)
+  const trailer = viewOf(end)
+  trailer.setUint32(0, END_SIGNATURE, true)
+  trailer.setUint16(8, files.length, true)
+  trailer.setUint16(10, files.length, true)
+  trailer.setUint32(12, directorySize, true)
+  trailer.setUint32(16, offset, true)
+  return new Blob([...parts, ...central, end], { type: 'application/zip' })
 }
