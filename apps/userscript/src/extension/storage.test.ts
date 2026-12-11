@@ -20,9 +20,10 @@ const fakeChrome = () => {
             name,
           )
       },
-      remove: async (key: string) => {
-        items.delete(key)
-        for (const listener of listeners) listener({ [key]: {} }, name)
+      remove: async (keys: string[]) => {
+        for (const key of keys) items.delete(key)
+        for (const listener of listeners)
+          listener(Object.fromEntries(keys.map((key) => [key, {}])), name)
       },
     }
   }
@@ -45,19 +46,37 @@ describe('extension storage', () => {
     const changes = vi.fn()
     storage.onStoredStringsChange(changes)
 
-    await storage.writeStoredString('caelestis.sync.friends.0', '[[1,"Ada"]]')
-    await storage.writeStoredString('caelestis.features', '{}')
-
-    expect([...sync.items.keys()]).toEqual(['caelestis.sync.friends.0'])
-    expect([...local.items.keys()]).toEqual(['caelestis.features'])
-    expect(await storage.loadStoredStrings()).toEqual({
-      'caelestis.sync.friends.0': '[[1,"Ada"]]',
+    await storage.writeStoredStrings({
+      'caelestis.sync.friend.1': '[1,"Ada"]',
       'caelestis.features': '{}',
     })
-    expect(changes).toHaveBeenCalledWith({ 'caelestis.sync.friends.0': '[[1,"Ada"]]' })
 
-    await storage.writeStoredString('caelestis.sync.friends.0', null)
+    expect([...sync.items.keys()]).toEqual(['caelestis.sync.friend.1'])
+    expect([...local.items.keys()]).toEqual(['caelestis.features'])
+    expect(await storage.loadStoredStrings()).toEqual({
+      'caelestis.sync.friend.1': '[1,"Ada"]',
+      'caelestis.features': '{}',
+    })
+    expect(changes).toHaveBeenCalledWith({ 'caelestis.sync.friend.1': '[1,"Ada"]' })
+
+    await storage.writeStoredStrings({ 'caelestis.sync.friend.1': null })
     expect(sync.items.size).toBe(0)
-    expect(changes).toHaveBeenLastCalledWith({ 'caelestis.sync.friends.0': null })
+    expect(changes).toHaveBeenLastCalledWith({ 'caelestis.sync.friend.1': null })
+  })
+
+  it('writes many synced keys in one call, since sync counts writes per call', async () => {
+    const { sync } = fakeChrome()
+    const storage = await import('./storage.js')
+    const set = vi.spyOn(sync, 'set')
+    const remove = vi.spyOn(sync, 'remove')
+    const keys = Array.from({ length: 130 }, (_, index) => `caelestis.sync.friend.${index + 1}`)
+
+    await storage.writeStoredStrings(Object.fromEntries(keys.map((key) => [key, '[]'])))
+    expect(sync.items.size).toBe(130)
+    await storage.writeStoredStrings(Object.fromEntries(keys.map((key) => [key, null])))
+
+    expect(set).toHaveBeenCalledTimes(1)
+    expect(remove).toHaveBeenCalledTimes(1)
+    expect(sync.items.size).toBe(0)
   })
 })

@@ -16,7 +16,7 @@ interface StorageChange {
 interface StorageArea {
   get(keys: null): Promise<Record<string, unknown>>
   set(items: Record<string, string>): Promise<void>
-  remove(key: string): Promise<void>
+  remove(keys: string[]): Promise<void>
 }
 
 declare const chrome: {
@@ -55,10 +55,25 @@ export const loadStoredStrings = async (): Promise<Record<string, string>> => {
   }
 }
 
-/** Store `value` under `key`, or delete it for `null`. */
-export const writeStoredString = async (key: string, value: string | null): Promise<void> => {
-  const area = areaFor(key)
-  await (value === null ? area.remove(key) : area.set({ [key]: value }))
+/**
+ * Store each of `changes`, `null` for a delete, with at most one `set` and one `remove` per area:
+ * Chrome counts each call against sync's 120 writes a minute, however many keys it holds.
+ */
+export const writeStoredStrings = async (
+  changes: Readonly<Record<string, string | null>>,
+): Promise<void> => {
+  const calls = [chrome.storage.local, chrome.storage.sync].flatMap((area) => {
+    const own = Object.entries(changes).filter(([key]) => areaFor(key) === area)
+    const set = Object.fromEntries(
+      own.filter((change): change is [string, string] => change[1] !== null),
+    )
+    const removed = own.filter(([, value]) => value === null).map(([key]) => key)
+    return [
+      ...(Object.keys(set).length > 0 ? [area.set(set)] : []),
+      ...(removed.length > 0 ? [area.remove(removed)] : []),
+    ]
+  })
+  await Promise.all(calls)
 }
 
 /**

@@ -1,6 +1,6 @@
 import { serveStorageBridge } from '../storage-bridge/serve.js'
 import { notifyThroughApp } from './app-notifications.js'
-import { loadStoredStrings, onStoredStringsChange, writeStoredString } from './storage.js'
+import { loadStoredStrings, onStoredStringsChange, writeStoredStrings } from './storage.js'
 
 /**
  * The extension's isolated-world content script: the page world's only way to `chrome.storage`.
@@ -11,7 +11,7 @@ import { loadStoredStrings, onStoredStringsChange, writeStoredString } from './s
  */
 serveStorageBridge('extension', {
   load: loadStoredStrings,
-  write: writeStoredString,
+  write: writeStoredStrings,
   onChange: onStoredStringsChange,
   notify: notifyThroughApp,
 })

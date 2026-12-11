@@ -6,8 +6,8 @@ import type { BridgeMessage, NotificationRequest, PageMessage } from './protocol
 export interface StringStore {
   /** Every stored string. Rejects when storage could not be read. */
   load(): Promise<Record<string, string>>
-  /** Store `value` under `key`, or delete it for `null`. Rejects when that failed. */
-  write(key: string, value: string | null): Promise<void>
+  /** Store each of `changes`, `null` for a delete. Rejects when that failed. */
+  write(changes: Readonly<Record<string, string | null>>): Promise<void>
   /** Run `listener` with each change made in another context, `null` for a delete. */
   onChange?(listener: (changes: Record<string, string | null>) => void): void
   /**
@@ -86,8 +86,11 @@ export const serveStorageBridge = (build: Build, store: StringStore): (() => voi
       }
       queue = queue.then(async () => {
         if (message.type === 'write') {
-          await store.write(message.key, message.value).catch((error: unknown) => {
-            console.warn(`[caelestis] could not store ${message.key}`, error)
+          await store.write(message.changes).catch((error: unknown) => {
+            console.warn(
+              `[caelestis] could not store ${Object.keys(message.changes).join(', ')}`,
+              error,
+            )
             writeFailed = true
           })
           return
