@@ -106,9 +106,12 @@
     void select(move(selected, event.shiftKey), true)
   }
 
+  // Each redraw brings a new model; only opening or a new anchor resets the chosen day and focus.
+  const open = $derived(model.open)
+  const anchor = $derived(model.anchor)
+
   // Open on today, hanging from the anchor.
   $effect(() => {
-    const { open, anchor } = model
     if (!open || anchor === null) {
       if (menu.matches(':popover-open')) menu.hidePopover()
       return
@@ -124,10 +127,10 @@
 
   // Close on a press outside the menu and what opened it.
   $effect(() => {
-    if (!model.open) return
+    if (!open) return
     const press = (event: PointerEvent): void => {
       const path = event.composedPath()
-      if (path.includes(menu) || (model.anchor !== null && path.includes(model.anchor))) return
+      if (path.includes(menu) || (anchor !== null && path.includes(anchor))) return
       onIntent({ type: 'close' })
     }
     window.addEventListener('pointerdown', press, true)

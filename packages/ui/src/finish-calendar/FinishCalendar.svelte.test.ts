@@ -1,7 +1,7 @@
 import { flushSync, mount, tick, unmount } from 'svelte'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import FinishCalendar from './FinishCalendar.svelte'
-import type { FinishCalendarIntent, FinishEventModel } from './model.js'
+import type { FinishCalendarIntent, FinishCalendarModel, FinishEventModel } from './model.js'
 
 // Happy DOM has no top layer; real popover placement is a browser contract.
 const showPopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover')
@@ -27,15 +27,19 @@ const open = (events: readonly FinishEventModel[]) => {
   vi.setSystemTime(new Date(2026, 11, 11, 9, 0))
   const intents: FinishCalendarIntent[] = []
   const anchor = document.body.appendChild(document.createElement('button'))
-  component = mount(FinishCalendar, {
-    target: document.body,
-    props: {
+  const props: { model: FinishCalendarModel; onIntent: (intent: FinishCalendarIntent) => void } =
+    $state({
       model: { open: true, anchor, events, loading: false },
-      onIntent: (intent: FinishCalendarIntent) => intents.push(intent),
-    },
-  })
+      onIntent: (intent) => intents.push(intent),
+    })
+  component = mount(FinishCalendar, { target: document.body, props })
   flushSync()
-  return intents
+  /** Hand the calendar a fresh model, as each redraw does. */
+  const redraw = (changes: Partial<FinishCalendarModel>): void => {
+    props.model = { ...props.model, ...changes }
+    flushSync()
+  }
+  return { intents, redraw }
 }
 
 const day = (name: string): HTMLButtonElement => {
@@ -69,7 +73,7 @@ const comet = {
 }
 
 it('puts each template on its day, lists the chosen day by time, and flies to the one picked', () => {
-  const intents = open([moon, flag, comet])
+  const { intents } = open([moon, flag, comet])
 
   expect(day('December 14').getAttribute('aria-label')).toContain('2 templates finish')
   expect(day('December 11').getAttribute('aria-current')).toBe('date')
@@ -105,5 +109,22 @@ it('moves through days and months from the keyboard', async () => {
   await press('PageDown')
   expect(document.querySelector('h2')?.textContent).toBe('January 2027')
   expect(document.activeElement).toBe(day('January 19'))
+  expect(day('January 3').getAttribute('aria-label')).toContain('1 template finishes')
+})
+
+it('keeps the chosen day and focus when a redraw brings new events', async () => {
+  const { redraw } = open([moon])
+  await tick()
+  document.activeElement?.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }),
+  )
+  flushSync()
+  await tick()
+
+  redraw({ events: [moon, comet], loading: false })
+  await tick()
+
+  expect(document.querySelector('h2')?.textContent).toBe('January 2027')
+  expect(document.activeElement).toBe(day('January 11'))
   expect(day('January 3').getAttribute('aria-label')).toContain('1 template finishes')
 })
