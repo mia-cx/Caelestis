@@ -3,6 +3,7 @@ import CaptureRunElement from './CaptureRun.element.svelte'
 import ClaimModeElement from './ClaimMode.element.svelte'
 import EditLayoutElement from './EditLayout.element.svelte'
 import ExtensionSettingsElement from './ExtensionSettings.element.svelte'
+import FriendsElement from './Friends.element.svelte'
 import NotificationsElement from './Notifications.element.svelte'
 import OverlayControlsElement from './OverlayControls.element.svelte'
 import PainterMenuElement from './PainterMenu.element.svelte'
@@ -33,6 +34,7 @@ export {
 } from '../claim/model.js'
 // The userscript bundles this entry as a separate module instance, so it needs its own export.
 export { drawIcon, type IconSet, useIconSet } from '../foundations/icons.svelte.js'
+export type * from '../friends/model.js'
 export type * from '../layout/model.js'
 export type * from '../notifications/model.js'
 export type * from '../overlay/model.js'
@@ -58,6 +60,7 @@ const ELEMENTS: Readonly<Record<CaelestisTag, { readonly element?: typeof HTMLEl
   'caelestis-claim-mode': ClaimModeElement,
   'caelestis-edit-layout': EditLayoutElement,
   'caelestis-extension-settings': ExtensionSettingsElement,
+  'caelestis-friends': FriendsElement,
   'caelestis-notifications': NotificationsElement,
   'caelestis-overlay-controls': OverlayControlsElement,
   'caelestis-painter-menu': PainterMenuElement,
