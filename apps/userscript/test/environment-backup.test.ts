@@ -409,4 +409,27 @@ describe('servers', () => {
       ],
     })
   })
+
+  it('keeps a Local template nobody placed in Local when restoring to a server', async () => {
+    await setTemplateFolder(await add('Placed', 100, 200, [1, 2, 3, 4]), folder(null, 'City A'))
+    await setTemplateFolder(
+      await add('Saved', 300, 400, [5, 6, 7, 8], false),
+      folder(null, 'a/b: rooms'),
+    )
+    const { file } = await backUpEnvironment(null, surface)
+    for (const template of mine()) await removeLocalTemplate(template.id)
+    setState({ localFolders: [] })
+    const { server, contents } = await restoreServer()
+
+    expect(await restoreTo(server, file)).toMatchObject({ placed: 1, keptLocal: 1, failures: [] })
+    expect(await contents()).toEqual({
+      // The server still gets every folder the backup lists, empty ones too.
+      folders: ['City A', 'a/b: rooms'],
+      templates: [{ name: 'Placed', folder: 'City A', published: false }],
+    })
+    expect(mine().map(({ name, everPlaced }) => ({ name, everPlaced }))).toEqual([
+      { name: 'Saved', everPlaced: false },
+    ])
+    expect(getState().localFolders.map(({ name }) => name)).toEqual(['a/b: rooms'])
+  })
 })

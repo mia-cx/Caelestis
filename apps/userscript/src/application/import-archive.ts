@@ -203,10 +203,16 @@ const admitServer = async (
     return made.node.id
   })
 
-  // A server takes a template only at a position the painter chose, and a PNG without a saved one
-  // has none yet: it goes to Local instead, in its archive folders, for the painter to place.
-  const unplaced = templates.filter(({ template }) => template.source === 'image')
-  const kept = await admitLocal({ templates: unplaced, folders: [] }, null, surface)
+  // A server takes a template only at a position the painter chose. A PNG without a saved one, or a
+  // backed-up template the painter never placed, has none yet: it goes to Local instead, in its
+  // archive folders under their backed-up names, for the painter to place.
+  const needsPlacing = ({ template, settings }: ArchivedTemplate) =>
+    template.source === 'image' || settings?.placed === false
+  const unplaced = templates.filter(needsPlacing)
+  const unplacedFolders = folders.filter(({ path }) =>
+    unplaced.some(({ folder }) => path.every((directory, index) => folder[index] === directory)),
+  )
+  const kept = await admitLocal({ templates: unplaced, folders: unplacedFolders }, null, surface)
   let placed = 0
   const failures = [...kept.failures]
   const drafts: string[] = []
@@ -217,7 +223,7 @@ const admitServer = async (
       failures.push(`${path.join('/')}: ${errorText(error)}`)
     }
   }
-  for (const group of byFolder(templates.filter(({ template }) => template.source !== 'image'))) {
+  for (const group of byFolder(templates.filter((archived) => !needsPlacing(archived)))) {
     let nodeId: string | null
     try {
       nodeId = await folderFor(group.folder)
