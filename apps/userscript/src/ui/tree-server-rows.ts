@@ -1,10 +1,4 @@
-import {
-  type AlarmKind,
-  resolveProgressWindows,
-  type TemplateSurface,
-  WORLD_PIXELS,
-} from '@caelestis/shared'
-import type { HistorySource } from '@caelestis/ui/progress-history'
+import { type AlarmKind, WORLD_PIXELS } from '@caelestis/shared'
 import {
   hasRefreshedServer,
   isServerRefreshing,
@@ -13,7 +7,7 @@ import {
   serverSnapshotError,
 } from '../application/tree-server-state.js'
 import { serverAlarmFor, serverAlarmKindFor } from '../server-alarms.js'
-import { serverScopeReads } from '../server-history.js'
+import { type HistoryOf, historyReader } from '../server-history.js'
 import type { ServerTemplate } from '../server-manifest.js'
 import { manifestRows } from '../server-manifests.js'
 import { serverProgressFor } from '../server-status.js'
@@ -50,28 +44,6 @@ import {
 import { groupedTreeSource, type TreeItem, type TreeSource } from './tree-source.js'
 
 type ServerRows = NonNullable<ReturnType<typeof manifestRows>>
-
-/** A template's progress history: its effective window, read from this server. */
-type HistoryOf = (template: ServerTemplate) => HistorySource
-
-/** The server keeps progress history for world templates only. */
-const historyReader = (
-  server: ServerConnection,
-  surface: TemplateSurface,
-): HistoryOf | undefined => {
-  if (surface.kind !== 'world') return undefined
-  const windows = resolveProgressWindows(
-    manifestRows(server, surface) ?? { nodes: [], templates: [] },
-  )
-  const read = serverScopeReads(server)
-  return ({ id, version }) => {
-    const progressWindow = windows.get(id)
-    return {
-      read,
-      template: { id, version, ...(progressWindow === undefined ? {} : { progressWindow }) },
-    }
-  }
-}
 
 /** The server's rows on this surface; the claimed list keeps only its templates, flat. */
 const scopedRows = (ctx: TreeContext, server: ServerConnection): ServerRows | undefined => {

@@ -6,12 +6,16 @@ import {
   isRecord,
   type ProgressSample,
   readScopeHistory,
+  resolveProgressWindows,
   type ScopeHistory,
   type ScopeHistoryRange,
   scopeHistoryRequest,
   type TemplateHistoryReads,
+  type TemplateSurface,
 } from '@caelestis/shared'
-import type { ReadScopeHistory } from '@caelestis/ui/progress-history'
+import type { HistorySource, ReadScopeHistory } from '@caelestis/ui/progress-history'
+import type { ServerTemplate } from './server-manifest.js'
+import { manifestRows } from './server-manifests.js'
 import { serverRequest } from './server-request.js'
 import type { ServerConnection } from './settings.js'
 
@@ -172,3 +176,25 @@ export const serverScopeReads =
     }
     return pending
   }
+
+/** A template's progress history: its effective window, read from this server. */
+export type HistoryOf = (template: ServerTemplate) => HistorySource
+
+/** How to read each template's history on `surface`; the server keeps it for world templates only. */
+export const historyReader = (
+  server: ServerConnection,
+  surface: TemplateSurface,
+): HistoryOf | undefined => {
+  if (surface.kind !== 'world') return undefined
+  const windows = resolveProgressWindows(
+    manifestRows(server, surface) ?? { nodes: [], templates: [] },
+  )
+  const read = serverScopeReads(server)
+  return ({ id, version }) => {
+    const progressWindow = windows.get(id)
+    return {
+      read,
+      template: { id, version, ...(progressWindow === undefined ? {} : { progressWindow }) },
+    }
+  }
+}

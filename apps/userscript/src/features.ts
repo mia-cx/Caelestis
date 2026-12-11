@@ -12,6 +12,7 @@ import { startPaintPaletteProgress } from './palette-decoration.js'
 import { startOtherPainters } from './presence.js'
 import { startShiftPaint } from './shift-paint.js'
 import { startChargeForecast } from './ui/charge-forecast.js'
+import { startFinishCalendar } from './ui/finish-calendar.js'
 import { startFriends } from './ui/friends-menu.js'
 import { startLevelCalculator } from './ui/level-calculator.js'
 import { startColourPicker } from './wplace-picker.js'
@@ -96,6 +97,14 @@ export const FEATURES = [
     group: 'Map',
     on: true,
     start: () => startFriends(),
+  },
+  {
+    id: 'finish-calendar',
+    label: 'Finish calendar',
+    hint: 'A month calendar of when each server template finishes at its pace.',
+    group: 'Map',
+    on: true,
+    start: () => startFinishCalendar(),
   },
   {
     id: 'selected-colour',

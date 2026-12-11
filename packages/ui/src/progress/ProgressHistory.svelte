@@ -5,11 +5,8 @@
     formatPixels,
     HOUR_SECONDS,
     historyKey,
-    inProgressWindow,
-    mergeObservedProgress,
     type Progress,
     progressHistoryCutoff,
-    revisionKey,
     type ScopeHistory,
   } from '@caelestis/shared'
   import { untrack } from 'svelte'
@@ -17,7 +14,7 @@
   import { selectFace } from '../foundations/select-face.js'
   import {
     axisScale,
-    completionPace,
+    completionEstimate,
     type HistorySource,
     interpolateValue,
     PACE_WINDOWS,
@@ -87,29 +84,26 @@
     }
   })
 
+  const windowSeconds = $derived(PACE_WINDOWS.find((pace) => pace.key === paceWindow)?.seconds ?? 7 * DAY_SECONDS)
   // Live counts join the line only when they are complete for the whole scope.
-  const current = $derived.by(() => {
-    const at = Math.max(loadedAt, Math.floor(Date.now() / 1_000))
-    if (progress.known < progress.total) return undefined
-    if (!sources.every(({ template }) => inProgressWindow(at, template.progressWindow))) return undefined
-    return {
-      at,
-      correct: progress.completed,
-      mismatched: progress.mismatched,
-      total: progress.total,
-      revision: revisionKey(sources.map(({ template }) => template.version)),
-    }
-  })
-  const samples = $derived(history === null ? null : mergeObservedProgress(history.archive, history.observed, current))
-  const to = $derived(current?.at ?? loadedAt)
+  const estimate = $derived(
+    history === null
+      ? null
+      : completionEstimate(
+          history,
+          { templates: sources.map(({ template }) => template), progress },
+          { loadedAt, now: Math.floor(Date.now() / 1_000) },
+          windowSeconds,
+        ),
+  )
+  const samples = $derived(estimate?.samples ?? null)
+  const to = $derived(estimate?.to ?? loadedAt)
   const segments = $derived(samples === null ? [] : progressSegments(samples))
   const from = $derived(segments[0]?.[0]?.t ?? to)
-  const windowSeconds = $derived(PACE_WINDOWS.find((pace) => pace.key === paceWindow)?.seconds ?? 7 * DAY_SECONDS)
   const pace = $derived(samples === null ? undefined : paceLines(samples, to).find((line) => line.key === paceWindow))
   const paceSeries = $derived(pace?.segments.flat() ?? [])
   const remaining = $derived(progress.total - progress.completed)
-  const rate = $derived(samples === null ? null : completionPace(samples, to, windowSeconds))
-  const eta = $derived(rate === null || rate.correct <= 0 || remaining <= 0 ? null : (remaining / rate.correct) * HOUR_SECONDS)
+  const eta = $derived(estimate?.remaining ?? null)
 
   const leftMax = $derived(axisScale(Math.max(0, ...segments.flat().map((point) => point.v + point.mismatched)), 2).max)
   const paceValues = $derived(paceSeries.map((point) => point.v))
