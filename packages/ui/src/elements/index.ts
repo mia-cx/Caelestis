@@ -3,6 +3,7 @@ import CaptureRunElement from './CaptureRun.element.svelte'
 import ClaimModeElement from './ClaimMode.element.svelte'
 import EditLayoutElement from './EditLayout.element.svelte'
 import ExtensionSettingsElement from './ExtensionSettings.element.svelte'
+import FinishCalendarElement from './FinishCalendar.element.svelte'
 import FriendsElement from './Friends.element.svelte'
 import NotificationsElement from './Notifications.element.svelte'
 import OverlayControlsElement from './OverlayControls.element.svelte'
@@ -32,6 +33,7 @@ export {
   claimToolForKey,
   clampClaimOption,
 } from '../claim/model.js'
+export type * from '../finish-calendar/model.js'
 // The userscript bundles this entry as a separate module instance, so it needs its own export.
 export { drawIcon, type IconSet, useIconSet } from '../foundations/icons.svelte.js'
 export type * from '../friends/model.js'
@@ -60,6 +62,7 @@ const ELEMENTS: Readonly<Record<CaelestisTag, { readonly element?: typeof HTMLEl
   'caelestis-claim-mode': ClaimModeElement,
   'caelestis-edit-layout': EditLayoutElement,
   'caelestis-extension-settings': ExtensionSettingsElement,
+  'caelestis-finish-calendar': FinishCalendarElement,
   'caelestis-friends': FriendsElement,
   'caelestis-notifications': NotificationsElement,
   'caelestis-overlay-controls': OverlayControlsElement,

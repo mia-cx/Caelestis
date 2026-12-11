@@ -16,6 +16,7 @@ import block from '@iconify-icons/material-symbols/block'
 import brushGlyph from '@iconify-icons/material-symbols/brush'
 import bugReport from '@iconify-icons/material-symbols/bug-report'
 import calendarAddOn from '@iconify-icons/material-symbols/calendar-add-on'
+import calendarMonth from '@iconify-icons/material-symbols/calendar-month'
 import check from '@iconify-icons/material-symbols/check'
 import chevronLeft from '@iconify-icons/material-symbols/chevron-left'
 import chevronRight from '@iconify-icons/material-symbols/chevron-right'
@@ -109,6 +110,7 @@ export const ICONS = define({
   ban: block,
   bug: bugReport,
   calendarAdd: calendarAddOn,
+  calendar: calendarMonth,
   bell: notifications,
   caret: arrowRight,
   check,

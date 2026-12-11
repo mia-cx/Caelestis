@@ -1,7 +1,7 @@
 import {
   archiveCountsFor,
-  HOUR_SECONDS,
   type HistoryTemplate,
+  HOUR_SECONDS,
   inProgressWindow,
   mergeObservedProgress,
   type ObservedProgressSample,
