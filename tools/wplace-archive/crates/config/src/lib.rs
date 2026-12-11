@@ -136,6 +136,9 @@ pub struct Politeness {
     pub global_max_rate: u64,
     #[serde(with = "humantime_serde")]
     pub min_poll_interval: Duration,
+    /// The longest a painted tile goes unchecked, however quiet it has been.
+    #[serde(with = "humantime_serde")]
+    pub max_poll_interval: Duration,
     pub user_agent: String,
 }
 
@@ -249,6 +252,10 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
     ensure!(
         !config.politeness.min_poll_interval.is_zero(),
         "politeness.min_poll_interval must be > 0"
+    );
+    ensure!(
+        config.politeness.max_poll_interval >= config.politeness.min_poll_interval,
+        "politeness.max_poll_interval must be at least politeness.min_poll_interval"
     );
     ensure!(
         config.baseline.refetch_404_every >= config.politeness.min_poll_interval,

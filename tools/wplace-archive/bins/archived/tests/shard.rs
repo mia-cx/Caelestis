@@ -53,6 +53,7 @@ stop_after = "capture"
 [politeness]
 global_max_rate = 1000
 min_poll_interval = "1m"
+max_poll_interval = "24h"
 user_agent = "wpa-test"
 
 [baseline]

@@ -51,8 +51,6 @@ use wpa_schedule::{AdaptiveScheduler, SchedulerConfig};
 use wpa_store::BlobStore;
 use wpa_temporal::TemporalModel;
 
-/// Cadence ceiling for a tile that never seems to change: poll it at least daily.
-const MAX_POLL_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// Share of each budget spent sampling the least-recently-polled tiles.
 const EXPLORE_FRACTION: f64 = 0.2;
 /// Share of picks guaranteed to the frontier (unseen and empty tiles) while active tiles are
@@ -71,8 +69,6 @@ const CHECKPOINT_EVERY: Duration = Duration::from_secs(5 * 60);
 const LEARNED_FILE: &str = "learned.bin";
 /// Inside `storage.path` while a capture is unfinished: when it began, in Unix milliseconds.
 const CAPTURE_FILE: &str = "capture-started";
-/// How long a capture holds back the tiles it already has, so it doesn't ask them again.
-const CAPTURE_HOLD: Duration = MAX_POLL_INTERVAL;
 /// Exit status after a second Ctrl-C: 128 + SIGINT.
 const INTERRUPTED: i32 = 130;
 
@@ -293,8 +289,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
 
     let scheduler_config = SchedulerConfig {
         min_interval: config.politeness.min_poll_interval,
-        // A floor above a day raises the ceiling with it, rather than inverting the bounds.
-        max_interval: MAX_POLL_INTERVAL.max(config.politeness.min_poll_interval),
+        max_interval: config.politeness.max_poll_interval,
         refetch_404: config.baseline.refetch_404_every,
         explore_fraction: EXPLORE_FRACTION,
         frontier_share: FRONTIER_SHARE,
@@ -435,7 +430,9 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     if fresh || only_capture || capture_path.exists() {
         let began = capture_began(&config.storage.path)?;
         let now = Instant::now();
-        let pending = scheduler.resume_capture(began, now, now + CAPTURE_HOLD);
+        // Tiles the capture already has wait the longest interval, so it doesn't ask them again.
+        let hold_until = now + config.politeness.max_poll_interval;
+        let pending = scheduler.resume_capture(began, now, hold_until);
         if pending > 0 {
             println!("capture: asking the {pending} tiles it lacks, latest change first");
             let pacing = Pacing { capture: Some(pending), ..pacing };

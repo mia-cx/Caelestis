@@ -42,6 +42,7 @@ $egress
 [politeness]
 global_max_rate = $grate
 min_poll_interval = "5s"
+max_poll_interval = "24h"
 user_agent = "wplace-archive/0.1"
 [baseline]
 refetch_404_every = "6h"

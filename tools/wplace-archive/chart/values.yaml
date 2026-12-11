@@ -22,6 +22,9 @@ archive:
   globalMaxRate: 7000
   fetchConcurrency: 1024
   minPollInterval: 5s
+  # The longest a painted tile goes unchecked, however quiet it has been. Each shard spends
+  # about its painted tiles divided by this on the quiet ones (1.3M / 6h ≈ 60 req/s).
+  maxPollInterval: 6h
   # How often a tile last seen empty (404) is checked again.
   refetch404Every: 6h
   userAgent: wplace-archive/0.1

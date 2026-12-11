@@ -22,6 +22,7 @@ per_lane_rate = 24
 [politeness]
 global_max_rate = 60000
 min_poll_interval = "5s"
+max_poll_interval = "12h"
 user_agent = "tile-archiver/0.1"
 
 [baseline]
@@ -283,6 +284,7 @@ fn rejects_invalid_settings_with_field_names() {
         ("2001:db8::/56", "2001:db8::/129", "prefix"),
         ("\"5s\"", "\"soon\"", "min_poll_interval"),
         ("\"5s\"", "\"0s\"", "politeness.min_poll_interval"),
+        ("\"12h\"", "\"1s\"", "politeness.max_poll_interval"),
         ("\"6h\"", "\"1s\"", "baseline.refetch_404_every"),
     ] {
         let error = load_toml(&TOML.replace(valid, invalid)).unwrap_err();
