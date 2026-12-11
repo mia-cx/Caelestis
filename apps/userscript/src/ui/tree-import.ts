@@ -339,7 +339,7 @@ export const captureTemplate = (
         if (opaque === 0) return 'There is no painted art in this selection.'
         const { x, y, w, h } = selection.rect
         // Blue Marble's coordinates: tile, then pixel within it.
-        const name = `Capture ${Math.floor(x / TILE_SIZE)}-${Math.floor(y / TILE_SIZE)}-${x % TILE_SIZE}-${y % TILE_SIZE}`
+        const name = `${purpose === 'snapshot' ? 'Snapshot' : 'Capture'} ${Math.floor(x / TILE_SIZE)}-${Math.floor(y / TILE_SIZE)}-${x % TILE_SIZE}-${y % TILE_SIZE}`
         if (action === 'download') {
           const png = new Blob([Uint8Array.from(await encodeIndexedPng(w, h, indices))], {
             type: 'image/png',
