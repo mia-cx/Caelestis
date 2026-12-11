@@ -105,6 +105,20 @@ _Avoid_: Contact, bookmark, buddy
 Where a friend in the painter's own alliance last painted, when they share it with their alliance.
 _Avoid_: Location, last seen
 
+## Progress
+
+**Pace**:
+How many pixels a template gains per hour, averaged over the pace window a painter picks beside its progress graph.
+_Avoid_: Speed, velocity
+
+**Estimated finish**:
+The moment a template's pace, carried forward, makes every pixel correct. Only server templates have one, because only servers keep progress history.
+_Avoid_: ETA, deadline
+
+**Finish calendar**:
+A month calendar of server templates, each on the day it finished or its estimated finish.
+_Avoid_: Completion calendar, ETA calendar
+
 ## Features
 
 **Feature**:
