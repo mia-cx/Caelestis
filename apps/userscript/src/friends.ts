@@ -3,8 +3,8 @@ import { notifyListeners, type Stop } from './listeners.js'
 import {
   deleteStoredValue,
   onStoredValueChange,
-  SYNC_ITEM_BYTES,
   SYNC_KEY_PREFIX,
+  storedKeys,
   storedValue,
   storeValue,
   syncItemBytes,
@@ -13,10 +13,12 @@ import {
 /**
  * The painter's friends: Wplace players they saved, each with a note and tags.
  *
- * The list is stored in the order friends were added, split across a few synced keys so it follows
- * the painter's browser account (see `SYNC_KEY_PREFIX`). Each key stays under the per-item limit,
- * and the list never takes more than `SYNCED_KEYS` keys of the budget it shares with layouts.
- * Friends past that stay on this device, under a key that never syncs.
+ * Each friend is stored under their own synced key, so the list follows the painter's browser
+ * account (see `SYNC_KEY_PREFIX`). Browser sync settles conflicts per key, last writer wins, so a
+ * key per friend means edits to different friends on two devices never discard each other; only
+ * two edits to the same friend do. The synced friends stay inside `SYNCED_BYTES` and
+ * `SYNCED_FRIENDS` of the budget they share with layouts. Friends past that stay on this device,
+ * under one key that never syncs.
  */
 
 export interface Friend {
@@ -41,19 +43,19 @@ export const TAGS_MAX = 10
 /** Tags are typed and exported as one comma-separated list, so a tag never holds a comma. */
 const TAG_SEPARATOR = ','
 
-const CHUNK_PREFIX = `${SYNC_KEY_PREFIX}friends.`
+const FRIEND_PREFIX = `${SYNC_KEY_PREFIX}friend.`
 /**
- * How many synced keys the list may fill: 24 KB of the 100 KB sync budget, a few hundred friends.
- * Layouts keep the rest, at up to 50 synced layouts.
+ * The share of the sync budget friends may fill: 24 KB of its 100 KB, and 400 of its 512 items,
+ * a couple of hundred friends with typical notes. Layouts keep the rest, at up to 50 synced
+ * layouts. Two devices adding friends at the same time can each fill the last of the share, so it
+ * stays well clear of the browser's limits.
  */
-export const SYNCED_KEYS = 3
-const chunkKey = (index: number): string => `${CHUNK_PREFIX}${index}`
-/** Friends past the synced keys, kept on this device. */
+export const SYNCED_BYTES = 24 * 1024
+export const SYNCED_FRIENDS = 400
+const friendKey = (id: number): string => `${FRIEND_PREFIX}${id}`
+/** Friends past the synced share, kept on this device. */
 const UNSYNCED_KEY = 'caelestis.friends.unsynced'
-const FRIEND_KEYS = [
-  ...Array.from({ length: SYNCED_KEYS }, (_, index) => chunkKey(index)),
-  UNSYNCED_KEY,
-]
+const isFriendKey = (key: string): boolean => key.startsWith(FRIEND_PREFIX) || key === UNSYNCED_KEY
 
 /** `text` cut to `max` characters, never splitting a surrogate pair. */
 const clip = (text: string, max: number): string => [...text].slice(0, max).join('')
@@ -140,47 +142,51 @@ const fromStored = (entry: unknown): Friend | null => {
 }
 
 /**
- * `friends` as stored values: as many as fit in each synced key, in order, and the rest unsynced.
- * Keys with nothing to hold are absent.
+ * `friends` as stored values: each under their own synced key while the synced share has room, in
+ * order, and the rest together under the unsynced key. A friend's limits keep any one key well under
+ * the browser's per-item limit.
  */
-export const encodeFriends = (friends: readonly Friend[]): Map<string, string> => {
+const encodeFriends = (friends: readonly Friend[]): Map<string, string> => {
   const values = new Map<string, string>()
-  let index = 0
-  let chunk: StoredFriend[] = []
-  for (const [at, friend] of friends.entries()) {
-    const next = [...chunk, stored(friend)]
-    if (syncItemBytes(chunkKey(index), JSON.stringify(next)) <= SYNC_ITEM_BYTES) {
-      chunk = next
-      continue
-    }
-    values.set(chunkKey(index), JSON.stringify(chunk))
-    index += 1
-    chunk = [stored(friend)]
-    if (index === SYNCED_KEYS) {
-      values.set(UNSYNCED_KEY, JSON.stringify(friends.slice(at).map(stored)))
-      return values
-    }
+  const unsynced: StoredFriend[] = []
+  let bytes = 0
+  for (const friend of friends) {
+    const key = friendKey(friend.id)
+    const value = JSON.stringify(stored(friend))
+    const cost = syncItemBytes(key, value)
+    if (values.size < SYNCED_FRIENDS && bytes + cost <= SYNCED_BYTES) {
+      values.set(key, value)
+      bytes += cost
+    } else unsynced.push(stored(friend))
   }
-  if (chunk.length > 0) values.set(chunkKey(index), JSON.stringify(chunk))
+  if (unsynced.length > 0) values.set(UNSYNCED_KEY, JSON.stringify(unsynced))
   return values
 }
 
-/** The friends `read` finds under the friend keys, in order, each id once. */
-export const decodeFriends = (read: (key: string) => string | null): Friend[] => {
-  const byId = new Map<number, Friend>()
-  for (const key of FRIEND_KEYS) {
-    let entries: unknown = null
-    try {
-      const text = read(key)
-      entries = text === null ? null : JSON.parse(text)
-    } catch (error) {
-      log(`friends under ${key} unreadable: ${String(error)}`)
-    }
-    if (!Array.isArray(entries)) continue
-    for (const entry of entries) {
-      const friend = fromStored(entry)
-      if (friend !== null && !byId.has(friend.id)) byId.set(friend.id, friend)
-    }
+const parsed = (key: string): unknown => {
+  try {
+    const text = storedValue(key)
+    return text === null ? null : JSON.parse(text)
+  } catch (error) {
+    log(`friends under ${key} unreadable: ${String(error)}`)
+    return null
+  }
+}
+
+/**
+ * The stored friends, each id once: the synced ones by id, so every device reads the same order,
+ * then the ones kept on this device.
+ */
+const read = (): Friend[] => {
+  const synced = storedKeys(FRIEND_PREFIX)
+    .map((key) => fromStored(parsed(key)))
+    .filter((friend) => friend !== null)
+    .sort((left, right) => left.id - right.id)
+  const local = parsed(UNSYNCED_KEY)
+  const byId = new Map(synced.map((friend) => [friend.id, friend]))
+  for (const entry of Array.isArray(local) ? local : []) {
+    const friend = fromStored(entry)
+    if (friend !== null && !byId.has(friend.id)) byId.set(friend.id, friend)
   }
   return [...byId.values()]
 }
@@ -195,13 +201,14 @@ const adopt = (next: readonly Friend[]): void => {
   notifyListeners(listeners, 'friends listener failed')
 }
 
-const read = (): Friend[] => decodeFriends((key) => storedValue(key))
-
-/** Store `next`, writing only the keys that changed, and tell every listener. */
+/**
+ * Store `next`, writing only the keys that changed, and tell every listener. Every key another
+ * device added has already reached `list`, so a key `next` lacks is one removed here.
+ */
 const save = (next: readonly Friend[]): void => {
   const values = encodeFriends(next)
   try {
-    for (const key of FRIEND_KEYS) {
+    for (const key of new Set([...storedKeys(FRIEND_PREFIX), UNSYNCED_KEY, ...values.keys()])) {
       const value = values.get(key) ?? null
       if (storedValue(key) === value) continue
       if (value === null) deleteStoredValue(key)
@@ -214,7 +221,7 @@ const save = (next: readonly Friend[]): void => {
   adopt(next)
 }
 
-/** Every friend, in the order they were added. */
+/** Every friend, the synced ones first, so they keep their place in the synced share. */
 export const friends = (): readonly Friend[] => list
 
 export const friendById = (id: number): Friend | undefined =>
@@ -258,6 +265,6 @@ export const onFriendsChange = (listener: () => void): Stop => {
 export const loadFriends = (): Stop => {
   adopt(read())
   return onStoredValueChange((key) => {
-    if (FRIEND_KEYS.includes(key)) adopt(read())
+    if (isFriendKey(key)) adopt(read())
   })
 }

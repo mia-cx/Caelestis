@@ -15,14 +15,14 @@ sync storage in the extension and imports and exports Mr. Wplace's Friends book 
 - [x] The list persists on reload, syncs through `storage.sync` within its size limits, and
       round-trips through Mr. Wplace's CSV.
 - [x] Alliance friends with `showLastPixel` show a button that flies the map to their last pixel.
-- [x] Typecheck, lint and tests pass; tests cover CSV round-trip and sync chunking.
+- [x] Typecheck, lint and tests pass; tests cover CSV round-trip and the synced share.
 - [x] Screenshots of the friends menu and the pixel card in the PR body.
 
 ## TODOs
 
 - [x] Extension storage keeps `caelestis.sync.` keys in `storage.sync` (test: routing and changes).
-- [x] Friends store: chunked under the sync item and budget limits, overflow kept on the device
-      (test: chunking limits and reload round-trip).
+- [x] Friends store: one synced key per friend within its share of the sync budget, overflow kept
+      on the device (test: share limits, reload round-trip, edits on two devices).
 - [x] Mr. Wplace CSV import and export (test: table of round-trip and import cases).
 - [x] Friends menu component and element in `@caelestis/ui`.
 - [x] Friends control, menu host, feature switch and layout item in the userscript.

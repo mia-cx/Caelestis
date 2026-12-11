@@ -155,6 +155,10 @@ export const storeValue = (key: string, value: string): void => backing.set(key,
 
 export const deleteStoredValue = (key: string): void => backing.delete(key)
 
+/** Every stored key that starts with `prefix`. */
+export const storedKeys = (prefix: string): string[] =>
+  backing.keys().filter((key) => key.startsWith(prefix))
+
 /**
  * A switch stored as `'1'` while on and absent while off. A storage failure reads as off and drops
  * the write, so callers keep their in-memory value for the session.
