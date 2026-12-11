@@ -28,6 +28,8 @@ The archive’s directories become folders under the destination. Caelestis reus
 
 ![A rectangle selected over artwork in capture mode, with the drawing tools, Download PNG and Add as template.](images/templates/capture-from-canvas.png)
 
+To save an image without adding a template, choose **Snapshot from canvas** instead. Select the area, then choose **Export to PNG**.
+
 ## Organise your library
 
 Hover a row for its controls. Right-click to open its menu, or hold the row on a touchscreen. Arrow keys and Enter also work in the menu.

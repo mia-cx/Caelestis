@@ -255,12 +255,14 @@ export const clampClaimOption = (option: ClaimOption, of: ClaimTool, value: numb
   return Math.min(max, Math.max(min, Math.round(value)))
 }
 
-export type ClaimPurpose = 'claim' | 'capture' | 'update' | 'wall'
+export type ClaimPurpose = 'claim' | 'capture' | 'snapshot' | 'update' | 'wall'
 
 /** The line under the bar when nothing more pressing is said. */
 export const claimModeHint = (purpose: ClaimPurpose, items: number, of: ClaimTool): string => {
   if (purpose === 'capture' && items === 0)
     return 'Draw around the art to capture. Enter adds it as a template.'
+  if (purpose === 'snapshot' && items === 0)
+    return 'Draw around the art to snapshot. Enter exports it to PNG.'
   if (purpose === 'update' && items === 0)
     return 'Draw around the parts to take from the canvas. Enter updates the template.'
   if (purpose === 'wall' && items === 0)

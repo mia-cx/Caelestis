@@ -300,13 +300,20 @@ const importTemplateData = async (
   }
 }
 
+/** Capture from canvas, or Snapshot from canvas, which only exports the selection to PNG. */
+export type CanvasCapture = 'capture' | 'snapshot'
+
 /**
  * Capture committed world art into a new template. The claim editor's tools select the art; the
  * capture downloads as a PNG, or imports into `target` as Import template would, with placement
- * starting over the source so it can be dragged onto the damaged copy.
+ * starting over the source so it can be dragged onto the damaged copy. A snapshot only downloads.
  */
-export const captureTemplate = (target: TreeTarget, rerender: () => void): void => {
-  const notice = hiddenNotice(target)
+export const captureTemplate = (
+  target: TreeTarget,
+  rerender: () => void,
+  purpose: CanvasCapture = 'capture',
+): void => {
+  const notice = purpose === 'capture' ? hiddenNotice(target) : null
   if (notice !== null) {
     showToast(notice, 'warning')
     return
@@ -316,7 +323,7 @@ export const captureTemplate = (target: TreeTarget, rerender: () => void): void 
     return
   }
   const started = startCaptureMode({
-    purpose: 'capture',
+    purpose,
     capture: async (selection, action, signal) => {
       signal.throwIfAborted()
       const reservation = action === 'template' ? reserveMove() : null
