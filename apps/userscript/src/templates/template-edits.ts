@@ -10,6 +10,7 @@ import { leaseLocalFolder } from '../local-folders.js'
 import { getState, setScopeVisible, setServerTemplatePreference } from '../settings.js'
 import { type Appearance, type AppearanceGroup, isValidAppearance } from './appearance.js'
 import type { TemplateAuthoring } from './authoring.js'
+import type { TemplateSettings } from './backup.js'
 import {
   appearanceOf,
   clearLocalPreview,
@@ -711,6 +712,15 @@ export const setLocalVisible = async (id: string, visible: boolean): Promise<boo
     (existing) => (existing.visible === visible ? 'unchanged' : { ...existing, visible }),
     // A server row's visibility is a scope switch, not part of its stored preference.
     (next) => next.origin === 'local' || setScopeVisible(id, visible),
+  )
+
+/** Give a restored Local template the visibility and appearance it was backed up with. */
+export const restoreTemplateSettings = async (
+  id: string,
+  { visible, appearance, owns }: TemplateSettings,
+): Promise<boolean> =>
+  await commitEdit(id, 'restored settings', (existing) =>
+    existing.origin === 'local' ? { ...existing, visible, appearance, owns } : null,
   )
 
 const mutateAppearance = async (
