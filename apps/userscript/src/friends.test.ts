@@ -61,6 +61,17 @@ describe('friends storage', () => {
     expect((await freshStore()).friends()).toHaveLength(10)
   })
 
+  it('keeps every synced friend synced when one note grows past the share', async () => {
+    const store = await freshStore()
+    store.importFriends(manyFriends(400))
+    const before = Object.keys(syncedValues())
+
+    store.saveFriend({ ...painter(1), note: '✿'.repeat(500) })
+
+    expect(Object.keys(syncedValues()).sort()).toEqual(before.sort())
+    expect((await freshStore()).friendById(1)?.note).toBe('✿'.repeat(500))
+  })
+
   it('keeps changes to different friends made on two devices before either synced', async () => {
     const [ada, bo, cy] = [painter(1), painter(2), painter(3)]
     ;(await freshStore()).importFriends([ada, bo, cy])

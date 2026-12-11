@@ -49,8 +49,12 @@ const FRIEND_PREFIX = `${SYNC_KEY_PREFIX}friend.`
  * a couple of hundred friends with typical notes. Layouts keep the rest, at up to 50 synced
  * layouts. Two devices adding friends at the same time can each fill the last of the share, so it
  * stays well clear of the browser's limits.
+ *
+ * The share decides which friends start syncing. Friends already synced keep their keys as notes
+ * grow, up to `SYNCED_BYTES_MAX`, since a key dropped here is a friend gone on every other device.
  */
 export const SYNCED_BYTES = 24 * 1024
+export const SYNCED_BYTES_MAX = 32 * 1024
 export const SYNCED_FRIENDS = 400
 const friendKey = (id: number): string => `${FRIEND_PREFIX}${id}`
 /** Friends past the synced share, kept on this device. */
@@ -142,23 +146,31 @@ const fromStored = (entry: unknown): Friend | null => {
 }
 
 /**
- * `friends` as stored values: each under their own synced key while the synced share has room, in
- * order, and the rest together under the unsynced key. A friend's limits keep any one key well under
- * the browser's per-item limit.
+ * `friends` as stored values: each under their own synced key, and the rest together under the
+ * unsynced key. Friends synced and unchanged keep their keys; friends synced and edited keep them
+ * within `SYNCED_BYTES_MAX`; others join sync, in order, while the share has room. A friend's
+ * limits keep any one key well under the browser's per-item limit.
  */
 const encodeFriends = (friends: readonly Friend[]): Map<string, string> => {
-  const values = new Map<string, string>()
-  const unsynced: StoredFriend[] = []
-  let bytes = 0
-  for (const friend of friends) {
+  const entries = friends.map((friend) => {
     const key = friendKey(friend.id)
     const value = JSON.stringify(stored(friend))
+    const now = storedValue(key)
+    return { friend, key, value, rank: now === value ? 0 : now === null ? 2 : 1 }
+  })
+  const values = new Map<string, string>()
+  let bytes = 0
+  for (const { key, value, rank } of [...entries].sort((left, right) => left.rank - right.rank)) {
     const cost = syncItemBytes(key, value)
-    if (values.size < SYNCED_FRIENDS && bytes + cost <= SYNCED_BYTES) {
-      values.set(key, value)
-      bytes += cost
-    } else unsynced.push(stored(friend))
+    const fits =
+      rank === 0 ||
+      (rank === 1 && bytes + cost <= SYNCED_BYTES_MAX) ||
+      (values.size < SYNCED_FRIENDS && bytes + cost <= SYNCED_BYTES)
+    if (!fits) continue
+    values.set(key, value)
+    bytes += cost
   }
+  const unsynced = entries.filter(({ key }) => !values.has(key)).map(({ friend }) => stored(friend))
   if (unsynced.length > 0) values.set(UNSYNCED_KEY, JSON.stringify(unsynced))
   return values
 }
