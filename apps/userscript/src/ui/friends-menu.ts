@@ -6,6 +6,7 @@ import {
   friendFrom,
   friends,
   importFriends,
+  isFriendSynced,
   loadFriends,
   NAME_MAX,
   NOTE_MAX,
@@ -56,7 +57,11 @@ const render = (): void => {
   element.model = {
     open: anchor !== null,
     anchor,
-    friends: friends().map((friend) => ({ ...friend, located: hasLastPixel(friend.id) })),
+    friends: friends().map((friend) => ({
+      ...friend,
+      located: hasLastPixel(friend.id),
+      synced: isFriendSynced(friend.id),
+    })),
     form:
       formFor === undefined
         ? undefined

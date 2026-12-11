@@ -28,6 +28,7 @@ const ada = {
   note: 'paints the moon',
   tags: ['crew'],
   located: false,
+  synced: true,
 }
 
 const open = (model: Omit<FriendsMenuModel, 'open' | 'anchor' | 'limits'>) => {

@@ -9,6 +9,8 @@ export interface FriendRowModel {
   readonly tags: readonly string[]
   /** Whether their last pixel is known, so the row offers to fly there. */
   readonly located: boolean
+  /** False while this device keeps them, or an edit to them, out of sync. */
+  readonly synced: boolean
 }
 
 /** A player whose form the menu opens on: a friend to edit, or a painter to add. */
