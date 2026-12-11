@@ -27,14 +27,17 @@ describe("Mr. Wplace's Friends book CSV", () => {
     )
   })
 
-  it('reads back everything it wrote', () => {
+  it('reads back everything it wrote, each friend on one line as Mr. Wplace splits them', () => {
     const list = [
       friend({ id: 1, name: 'Ada', note: 'line one\nline "two", end', tags: ['grief', 'café'] }),
       friend({ id: 2, name: 'Bo, the second', allianceId: 42, allianceName: 'Sky "HQ"' }),
-      friend({ id: 3, name: '🦊', equippedFlag: 12 }),
+      friend({ id: 3, name: '🦊', note: 'saved in C:\\new\\\\n', equippedFlag: 12 }),
     ]
 
-    expect(parseFriendsCsv(formatFriendsCsv(list))).toEqual(list)
+    const csv = formatFriendsCsv(list)
+    expect(csv.split(/\r\n|\r|\n/)).toHaveLength(list.length + 1)
+    expect(csv).toContain('"line one\\nline ""two"", end"')
+    expect(parseFriendsCsv(csv)).toEqual(list)
   })
 
   it.each([

@@ -7,6 +7,10 @@ import { type Friend, formatTags, friendFrom, parseTags } from './friends.js'
  * plain names, written together in `tagName` and read back from it; `tagColor` gets one neutral
  * colour so Mr. Wplace keeps the tag. A Mr. Wplace tag with a colour and no name comes in named by
  * its colour.
+ *
+ * Mr. Wplace splits a file into rows at every line break, even inside quotes, so each friend is
+ * written on one line: line breaks in a note become `\n`, and a backslash `\\`, which import turns
+ * back.
  */
 
 const HEADER = 'id,name,equippedFlag,allianceId,allianceName,memo,tagColor,tagName'
@@ -19,6 +23,12 @@ const field = (value: string | number): string => {
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
 }
 
+const escapeNote = (note: string): string =>
+  note.replaceAll('\\', '\\\\').replace(/\r\n|\r|\n/g, '\\n')
+
+const unescapeNote = (memo: string): string =>
+  memo.replace(/\\([\\n])/g, (_, char: string) => (char === 'n' ? '\n' : '\\'))
+
 export const formatFriendsCsv = (friends: readonly Friend[]): string =>
   [
     HEADER,
@@ -29,7 +39,7 @@ export const formatFriendsCsv = (friends: readonly Friend[]): string =>
         friend.equippedFlag,
         friend.allianceId === 0 ? '' : friend.allianceId,
         friend.allianceName,
-        friend.note,
+        escapeNote(friend.note),
         friend.tags.length === 0 ? '' : EXPORT_TAG_COLOUR,
         formatTags(friend.tags),
       ]
@@ -85,7 +95,7 @@ export const parseFriendsCsv = (text: string): Friend[] => {
       const friend = friendFrom({
         id: integer(id),
         name,
-        note: memo,
+        note: memo === undefined ? undefined : unescapeNote(memo),
         tags: parseTags(tagName.trim() === '' ? tagColor : tagName),
         allianceId: integer(allianceId),
         allianceName,
