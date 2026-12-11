@@ -50,8 +50,10 @@ const FRIEND_PREFIX = `${SYNC_KEY_PREFIX}friend.`
  * layouts. Two devices adding friends at the same time can each fill the last of the share, so it
  * stays well clear of the browser's limits.
  *
- * The share decides which friends start syncing. Friends already synced keep their keys as notes
- * grow, up to `SYNCED_BYTES_MAX`, since a key dropped here is a friend gone on every other device.
+ * The share decides which friends start syncing. Only removing a friend deletes their synced key,
+ * since a key dropped here is a friend gone on every other device. Edits to synced friends sync
+ * while they fit `SYNCED_BYTES_MAX`; past it, the synced copy stays as it was and the edit stays on
+ * this device.
  */
 export const SYNCED_BYTES = 24 * 1024
 export const SYNCED_BYTES_MAX = 32 * 1024
@@ -146,9 +148,10 @@ const fromStored = (entry: unknown): Friend | null => {
 }
 
 /**
- * `friends` as stored values: each under their own synced key, and the rest together under the
- * unsynced key. Friends synced and unchanged keep their keys; friends synced and edited keep them
- * within `SYNCED_BYTES_MAX`; others join sync, in order, while the share has room. A friend's
+ * `friends` as stored values: each under their own synced key, and every friend whose synced key
+ * doesn't hold them as they are together under the unsynced key. Unchanged synced friends keep
+ * their keys, edits to synced friends sync within `SYNCED_BYTES_MAX` and otherwise leave the synced
+ * copy as it was, and other friends join sync, in order, while the share has room. A friend's
  * limits keep any one key well under the browser's per-item limit.
  */
 const encodeFriends = (friends: readonly Friend[]): Map<string, string> => {
@@ -156,21 +159,28 @@ const encodeFriends = (friends: readonly Friend[]): Map<string, string> => {
     const key = friendKey(friend.id)
     const value = JSON.stringify(stored(friend))
     const now = storedValue(key)
-    return { friend, key, value, rank: now === value ? 0 : now === null ? 2 : 1 }
+    return { friend, key, value, now, rank: now === value ? 0 : now === null ? 2 : 1 }
   })
   const values = new Map<string, string>()
-  let bytes = 0
-  for (const { key, value, rank } of [...entries].sort((left, right) => left.rank - right.rank)) {
-    const cost = syncItemBytes(key, value)
+  // What sync holds of these friends now; each change below adds only what it grows by.
+  let bytes = entries.reduce(
+    (sum, { key, now }) => sum + (now === null ? 0 : syncItemBytes(key, now)),
+    0,
+  )
+  const byRank = [...entries].sort((left, right) => left.rank - right.rank)
+  for (const { key, value, now, rank } of byRank) {
+    const growth = syncItemBytes(key, value) - (now === null ? 0 : syncItemBytes(key, now))
+    const limit = rank === 2 ? SYNCED_BYTES : SYNCED_BYTES_MAX
     const fits =
-      rank === 0 ||
-      (rank === 1 && bytes + cost <= SYNCED_BYTES_MAX) ||
-      (values.size < SYNCED_FRIENDS && bytes + cost <= SYNCED_BYTES)
-    if (!fits) continue
-    values.set(key, value)
-    bytes += cost
+      rank === 0 || (bytes + growth <= limit && (rank === 1 || values.size < SYNCED_FRIENDS))
+    if (fits) {
+      values.set(key, value)
+      bytes += growth
+    } else if (now !== null) values.set(key, now)
   }
-  const unsynced = entries.filter(({ key }) => !values.has(key)).map(({ friend }) => stored(friend))
+  const unsynced = entries
+    .filter(({ key, value }) => values.get(key) !== value)
+    .map(({ friend }) => stored(friend))
   if (unsynced.length > 0) values.set(UNSYNCED_KEY, JSON.stringify(unsynced))
   return values
 }
@@ -187,7 +197,8 @@ const parsed = (key: string): unknown => {
 
 /**
  * The stored friends, each id once: the synced ones by id, so every device reads the same order,
- * then the ones kept on this device.
+ * then the ones kept on this device. A friend in both is the edit this device couldn't sync, so
+ * this device's copy wins.
  */
 const read = (): Friend[] => {
   const synced = storedKeys(FRIEND_PREFIX)
@@ -198,7 +209,7 @@ const read = (): Friend[] => {
   const byId = new Map(synced.map((friend) => [friend.id, friend]))
   for (const entry of Array.isArray(local) ? local : []) {
     const friend = fromStored(entry)
-    if (friend !== null && !byId.has(friend.id)) byId.set(friend.id, friend)
+    if (friend !== null) byId.set(friend.id, friend)
   }
   return [...byId.values()]
 }

@@ -61,15 +61,21 @@ describe('friends storage', () => {
     expect((await freshStore()).friends()).toHaveLength(10)
   })
 
-  it('keeps every synced friend synced when one note grows past the share', async () => {
+  it('keeps every synced friend on other devices when notes grow past the synced limit', async () => {
     const store = await freshStore()
-    store.importFriends(manyFriends(400))
-    const before = Object.keys(syncedValues())
+    const short = manyFriends(130).map((friend) => ({ ...friend, note: '' }))
+    store.importFriends(short)
+    const before = Object.keys(syncedValues()).sort()
 
-    store.saveFriend({ ...painter(1), note: '✿'.repeat(500) })
+    const long = short.map((friend) => ({ ...friend, note: 'n'.repeat(250) }))
+    store.importFriends(long)
 
-    expect(Object.keys(syncedValues()).sort()).toEqual(before.sort())
-    expect((await freshStore()).friendById(1)?.note).toBe('✿'.repeat(500))
+    const synced = Object.entries(syncedValues())
+    expect(synced.map(([key]) => key).sort()).toEqual(before)
+    const bytes = synced.reduce((total, [key, value]) => total + syncItemBytes(key, value), 0)
+    expect(bytes).toBeLessThanOrEqual(store.SYNCED_BYTES_MAX)
+    // This device keeps every edit, including the ones that didn't fit.
+    expect((await freshStore()).friends()).toEqual(long)
   })
 
   it('keeps changes to different friends made on two devices before either synced', async () => {
