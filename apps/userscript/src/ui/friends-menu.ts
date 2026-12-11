@@ -123,15 +123,15 @@ const doneFromCard = (): void => {
 const act = (intent: FriendsMenuIntent): void => {
   switch (intent.type) {
     case 'save': {
-      // What Wplace last said about them, or the friend as saved, keeps their alliance and flag.
+      // The friend as saved now, or what Wplace last said about them, keeps every field the
+      // painter left alone.
       const known =
         friendById(intent.id) ?? (formFor?.player.id === intent.id ? formFor.player : null)
+      const { type, tags, ...changed } = intent
       const friend = friendFrom({
         ...known,
-        id: intent.id,
-        name: intent.name,
-        note: intent.note,
-        tags: parseTags(intent.tags),
+        ...changed,
+        ...(tags === undefined ? {} : { tags: parseTags(tags) }),
       })
       if (friend !== null) saveFriend(friend)
       doneFromCard()

@@ -31,6 +31,8 @@
   let confirming = $state(false)
   let problem = $state('')
   let fileInput: HTMLInputElement
+  /** The name, note and tags the form opened with, so saving an edit sends only what changed. */
+  let opened = { name: '', note: '', tags: '' }
 
   const byName = (left: { name: string }, right: { name: string }): number =>
     left.name.localeCompare(right.name, undefined, { sensitivity: 'base' })
@@ -53,6 +55,7 @@
 
   const openForm = (next: Form): void => {
     form = next
+    opened = { name: next.name, note: next.note, tags: next.tags }
     idText = ''
     nameText = ''
     confirming = false
@@ -129,6 +132,7 @@
     nameText = friend?.name ?? ''
     form.note = friend?.note ?? ''
     form.tags = friend?.tags.join(', ') ?? ''
+    opened = { name: nameText, note: form.note, tags: form.tags }
     return friend !== undefined
   }
 
@@ -145,7 +149,14 @@
       problem = 'Enter their name.'
       return
     }
-    onIntent({ type: 'save', id, name, note: form.note, tags: form.tags })
+    const { note, tags } = form
+    onIntent({
+      type: 'save',
+      id,
+      ...(!existing || name !== opened.name ? { name } : {}),
+      ...(!existing || note !== opened.note ? { note } : {}),
+      ...(!existing || tags !== opened.tags ? { tags } : {}),
+    })
     backToList()
   }
 
