@@ -1,4 +1,4 @@
-import { flushSync, mount, unmount } from 'svelte'
+import { flushSync, mount, tick, unmount } from 'svelte'
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
 import FriendsMenu from './FriendsMenu.svelte'
 import type { FriendsMenuIntent, FriendsMenuModel } from './model.js'
@@ -93,4 +93,27 @@ it("opens an existing friend's saved note and tags when their ID is added again"
   expect(intents).toEqual([
     { type: 'save', id: 7, name: 'Ada', note: 'paints the moon', tags: 'crew' },
   ])
+})
+
+it('adds a new ID as typed, and drops a saved friend’s details once their ID is corrected', async () => {
+  const { intents } = open({ friends: [ada] })
+  document.querySelector<HTMLButtonElement>('button[aria-label="Add friend"]')?.click()
+  flushSync()
+  const id = field('Wplace ID')
+  type(id, '7')
+  id.dispatchEvent(new Event('change', { bubbles: true }))
+  flushSync()
+  expect(field('Note').value).toBe('paints the moon')
+
+  type(id, '8')
+  id.dispatchEvent(new Event('change', { bubbles: true }))
+  flushSync()
+  expect(document.querySelector('h2')?.textContent).toBe('Add friend')
+  expect([field('Name').value, field('Note').value, field('Tags').value]).toEqual(['', '', ''])
+
+  type(field('Name'), 'Bo')
+  type(field('Note'), 'new here')
+  await tick()
+  submit()
+  expect(intents).toEqual([{ type: 'save', id: 8, name: 'Bo', note: 'new here', tags: '' }])
 })

@@ -118,18 +118,18 @@
 
   /**
    * Turn the Add form into an edit of the friend whose ID was typed, with their saved name, note
-   * and tags, so saving never clears them. Returns whether it just did.
+   * and tags, so saving never clears them, and back into a blank Add form once the ID changes
+   * again. Returns whether it just opened a friend.
    */
   const editTypedFriend = (): boolean => {
     if (form === null || form.known) return false
     const friend = model.friends.find(({ id }) => id === typedId())
-    if (friend?.id === form.id) return false
+    if ((friend?.id ?? null) === form.id) return false
     form.id = friend?.id ?? null
-    if (friend === undefined) return false
-    nameText = friend.name
-    form.note = friend.note
-    form.tags = friend.tags.join(', ')
-    return true
+    nameText = friend?.name ?? ''
+    form.note = friend?.note ?? ''
+    form.tags = friend?.tags.join(', ') ?? ''
+    return friend !== undefined
   }
 
   const save = (event: SubmitEvent): void => {
