@@ -70,7 +70,7 @@ const callbacks = ({ surface, rerender, addServer }: TreeViewHost): TreeCallback
   onAddServer: addServer,
   onCreateFolder: (target) => void createFolder(target, rerender),
   onImportTemplate: (target) => void importTemplate(target, rerender),
-  onCaptureTemplate: (target) => captureTemplate(target, rerender),
+  onCaptureTemplate: (target, purpose) => captureTemplate(target, rerender, purpose),
   onContextMenu: (target, event) => openContextMenu(target, event, rerender),
   onCopyToServer: (id) => void copyToServer(id, rerender),
   onDropInServer: (server, nodeId, draggedKey) =>

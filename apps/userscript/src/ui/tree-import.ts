@@ -300,13 +300,20 @@ const importTemplateData = async (
   }
 }
 
+/** Capture from canvas, or Snapshot from canvas, which only exports the selection to PNG. */
+export type CanvasCapture = 'capture' | 'snapshot'
+
 /**
  * Capture committed world art into a new template. The claim editor's tools select the art; the
  * capture downloads as a PNG, or imports into `target` as Import template would, with placement
- * starting over the source so it can be dragged onto the damaged copy.
+ * starting over the source so it can be dragged onto the damaged copy. A snapshot only downloads.
  */
-export const captureTemplate = (target: TreeTarget, rerender: () => void): void => {
-  const notice = hiddenNotice(target)
+export const captureTemplate = (
+  target: TreeTarget,
+  rerender: () => void,
+  purpose: CanvasCapture = 'capture',
+): void => {
+  const notice = purpose === 'capture' ? hiddenNotice(target) : null
   if (notice !== null) {
     showToast(notice, 'warning')
     return
@@ -316,7 +323,7 @@ export const captureTemplate = (target: TreeTarget, rerender: () => void): void 
     return
   }
   const started = startCaptureMode({
-    purpose: 'capture',
+    purpose,
     capture: async (selection, action, signal) => {
       signal.throwIfAborted()
       const reservation = action === 'template' ? reserveMove() : null
@@ -332,7 +339,7 @@ export const captureTemplate = (target: TreeTarget, rerender: () => void): void 
         if (opaque === 0) return 'There is no painted art in this selection.'
         const { x, y, w, h } = selection.rect
         // Blue Marble's coordinates: tile, then pixel within it.
-        const name = `Capture ${Math.floor(x / TILE_SIZE)}-${Math.floor(y / TILE_SIZE)}-${x % TILE_SIZE}-${y % TILE_SIZE}`
+        const name = `${purpose === 'snapshot' ? 'Snapshot' : 'Capture'} ${Math.floor(x / TILE_SIZE)}-${Math.floor(y / TILE_SIZE)}-${x % TILE_SIZE}-${y % TILE_SIZE}`
         if (action === 'download') {
           const png = new Blob([Uint8Array.from(await encodeIndexedPng(w, h, indices))], {
             type: 'image/png',

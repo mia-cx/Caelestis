@@ -301,6 +301,14 @@ export const openContextMenu = (
                     run: () => captureTemplate(target, rerender),
                   }
                 : null,
+              surface.kind === 'world'
+                ? {
+                    icon: 'download',
+                    label: 'Snapshot from canvas',
+                    returnToCanvas: true,
+                    run: () => captureTemplate(target, rerender, 'snapshot'),
+                  }
+                : null,
             ],
             publish: [folderPublication],
             state: [progressDates],

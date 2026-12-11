@@ -275,8 +275,8 @@
 {/snippet}
 
 <style>
-  /* 12.5rem seats every current label on one line at 14px; wrapping stays as the fallback for long translations. */
-  .context-menu { inline-size: 12.5rem; }
+  /* 13rem seats every current label on one line at 14px; wrapping stays as the fallback for long translations. */
+  .context-menu { inline-size: 13rem; }
   .context-menu button { inline-size: 100%; }
   .context-menu button.danger { color: var(--caelestis-danger); }
   .context-menu :global(.menu-trailing) { margin-inline-start: auto; opacity: 0.7; }

@@ -100,6 +100,20 @@ it('owns touch drawing without swallowing the next toolbar action or Hand gestur
   expect(mapTouch).toHaveBeenCalledTimes(3)
 })
 
+it('exports a snapshot to PNG on Enter instead of adding a template', () => {
+  const actions: CaptureAction[] = []
+  startCaptureMode({
+    purpose: 'snapshot',
+    capture: async (_selection, action) => {
+      actions.push(action)
+      return null
+    },
+  })
+  draw(10)
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }))
+  expect(actions).toEqual(['download'])
+})
+
 it('runs the update on Enter and leaves keys inside its confirmation dialog alone', () => {
   const actions: CaptureAction[] = []
   startCaptureMode({

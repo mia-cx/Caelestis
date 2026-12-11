@@ -43,7 +43,7 @@ export const claimFacts = (ctx: TreeContext, key: string) => {
     : { mine: claim.mine, claimed: claim.people.length > 0 }
 }
 
-/** Capture selects with the claim editor, which only works over the world canvas. */
+/** Capture and snapshot select with the claim editor, which only works over the world canvas. */
 const captureActions = (ctx: TreeContext, target: TreeTarget): RowAction[] =>
   ctx.surface.kind === 'world'
     ? [
@@ -52,6 +52,12 @@ const captureActions = (ctx: TreeContext, target: TreeTarget): RowAction[] =>
           label: 'Capture from canvas',
           returnToCanvas: true,
           run: () => ctx.callbacks.onCaptureTemplate(target),
+        },
+        {
+          icon: 'download',
+          label: 'Snapshot from canvas',
+          returnToCanvas: true,
+          run: () => ctx.callbacks.onCaptureTemplate(target, 'snapshot'),
         },
       ]
     : []
