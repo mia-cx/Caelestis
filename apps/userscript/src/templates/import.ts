@@ -28,9 +28,9 @@ import type { TemplateAuthoring } from './authoring.js'
 import {
   BACKUP_MANIFEST,
   type BackupManifest,
+  type KeptTemplate,
   MAX_MANIFEST_BYTES,
   parseBackupManifest,
-  type TemplateSettings,
 } from './backup.js'
 import { type CaelestisBlock, parseCaelestisBlock } from './caelestis-file.js'
 import type { NativeTemplate } from './native-store.js'
@@ -971,7 +971,7 @@ export interface ArchivedTemplate {
   readonly template: ImportedTemplate
   readonly folder: readonly string[]
   /** What a backup kept beside it; absent from any other archive. */
-  readonly settings?: TemplateSettings
+  readonly settings?: KeptTemplate
 }
 
 /** A folder a backup lists, by its directories, outermost first, with its own name. */

@@ -8,12 +8,19 @@ import {
   type BackupTemplate,
   backupManifest,
 } from '../templates/backup.js'
-import { localTemplates, type PlacedTemplate, templateById } from '../templates/catalog.js'
+import {
+  isPendingImage,
+  localTemplates,
+  type PlacedTemplate,
+  templateById,
+} from '../templates/catalog.js'
 import { MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_PIXELS } from '../templates/import.js'
+import { serverTemplatesSettled } from '../templates/server-sync.js'
 import { MAX_IMAGE_BYTES } from '../templates/template-record.js'
 import { templateAsWplace } from '../templates/wplace-export.js'
 import { type ZipFile, zipArchive } from '../templates/zip.js'
 import { nodeScopeKey, serverTemplateKey } from '../tree-keys.js'
+import { plural } from './plural.js'
 import { authoringOf } from './template-authoring.js'
 
 /**
@@ -33,6 +40,8 @@ interface Item {
   /** The drawn template, or why there is none to back up. */
   readonly template: PlacedTemplate | string
   readonly name: string
+  /** A server template's publication. */
+  readonly published?: boolean
 }
 
 interface Contents {
@@ -40,25 +49,32 @@ interface Contents {
   readonly items: readonly Item[]
 }
 
-/** A backup file, how many templates it holds, and each one it left out with the reason. */
+/** A backup file, and how many templates it holds. */
 export interface EnvironmentBackup {
   readonly file: Blob
   readonly templates: number
-  readonly left: readonly string[]
 }
 
+// Every template Local keeps across a reload: an image mid-way through its first placement is not
+// kept yet, and neither is a copy staged for upload to a server.
 const localContents = (surface: TemplateSurface): Contents => ({
   folders: getState().localFolders.filter((folder) => sameTemplateSurface(folder.surface, surface)),
   items: localTemplates().flatMap((template) =>
     template.origin === 'local' &&
     template.staged === undefined &&
+    !isPendingImage(template) &&
     sameTemplateSurface(template.surface, surface)
       ? [{ folderId: template.folderId, template, name: template.name }]
       : [],
   ),
 })
 
-const serverContents = (server: ServerConnection, surface: TemplateSurface): Contents => {
+/** A server's folders and templates once the artwork it is downloading has arrived. */
+const serverContents = async (
+  server: ServerConnection,
+  surface: TemplateSurface,
+): Promise<Contents> => {
+  await serverTemplatesSettled(server, surface)
   const rows = manifestRows(server, surface)
   if (rows === undefined) throw new Error('this server’s templates have not loaded yet')
   return {
@@ -73,10 +89,11 @@ const serverContents = (server: ServerConnection, surface: TemplateSurface): Con
       return {
         folderId: row.nodeId,
         name: row.name,
+        published: row.published,
         template:
           drawn?.origin === 'server' && drawn.version === row.version
             ? drawn
-            : 'it has not loaded yet',
+            : 'has not loaded yet',
       }
     }),
   }
@@ -155,16 +172,29 @@ const checkBounds = ({ folders, items }: Contents): void => {
     )
 }
 
+/** At most this many templates are named when a backup is refused; the rest are counted. */
+const MAX_NAMED = 3
+
+/** Refuse a backup for the templates it could not write, each `“name” reason`. */
+const refusal = (problems: readonly string[]): Error => {
+  const named = problems.slice(0, MAX_NAMED).join('; ')
+  const more = problems.length - MAX_NAMED
+  return new Error(
+    more > 0 ? `${named}; and ${plural(more, 'other template')} cannot be backed up` : named,
+  )
+}
+
 /**
  * Back up Local, or `server`, on `surface`: every folder, empty ones too, and every template as a
- * `.wplace` file with its placement, pixels, source, and settings. A template that cannot be
- * written yet is left out and named, rather than failing the rest.
+ * `.wplace` file with its placement, pixels, source, and settings. A server's backup waits for the
+ * artwork it is still downloading. A backup holds everything or is refused, naming what it could
+ * not write, so restoring one always brings the whole environment back.
  */
 export const backUpEnvironment = async (
   server: ServerConnection | null,
   surface: TemplateSurface,
 ): Promise<EnvironmentBackup> => {
-  const contents = server === null ? localContents(surface) : serverContents(server, surface)
+  const contents = server === null ? localContents(surface) : await serverContents(server, surface)
   checkBounds(contents)
   const paths = directories(contents.folders)
   const files: ZipFile[] = []
@@ -177,21 +207,21 @@ export const backUpEnvironment = async (
 
   const names = new Map<string, (base: string, extension: string) => string>()
   const templates: BackupTemplate[] = []
-  const left: string[] = []
-  for (const { folderId, template, name } of contents.items) {
-    const leave = (reason: string) => left.push(`${name}: ${reason}`)
+  const problems: string[] = []
+  for (const { folderId, template, name, published } of contents.items) {
+    const refuse = (reason: string) => problems.push(`“${name}” ${reason}`)
     if (typeof template === 'string') {
-      leave(template)
+      refuse(template)
       continue
     }
     try {
       const file = await templateAsWplace(template, await authoringOf(template))
       if (file === null) {
-        leave(template.everPlaced ? 'it changed while it was backed up' : 'it is not placed yet')
+        refuse('changed while it was backed up')
         continue
       }
       if (file.size > MAX_IMAGE_BYTES) {
-        leave('it is too large to restore')
+        refuse('is too large to restore')
         continue
       }
       const directory = paths.get(folderId) ?? ''
@@ -199,12 +229,20 @@ export const backUpEnvironment = async (
       names.set(directory, unique)
       const path = `${directory}${unique(safeSegment(name), '.wplace')}`
       files.push({ path, data: file })
-      const { visible, appearance, owns } = template
-      templates.push({ path, visible, appearance, owns })
+      const { visible, appearance, owns, everPlaced: placed } = template
+      templates.push({
+        path,
+        visible,
+        appearance,
+        owns,
+        placed,
+        ...(published === undefined ? {} : { published }),
+      })
     } catch (error) {
-      leave(errorText(error).replace(/\.$/, ''))
+      refuse(`could not be written: ${errorText(error).replace(/\.$/, '')}`)
     }
   }
+  if (problems.length > 0) throw refusal(problems)
 
   const manifest = JSON.stringify(backupManifest(folders, templates))
   const file = await zipArchive([
@@ -215,7 +253,7 @@ export const backUpEnvironment = async (
     throw new Error(
       `a backup holds up to ${MAX_ARCHIVE_BYTES / 1024 / 1024} MB, and this would be larger`,
     )
-  return { file, templates: templates.length, left }
+  return { file, templates: templates.length }
 }
 
 /** The download name for a backup of `environment`, made today. */

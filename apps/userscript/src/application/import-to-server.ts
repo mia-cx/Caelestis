@@ -1,5 +1,5 @@
 import { type TemplateSurface, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
-import { uploadTemplate } from '../server-api.js'
+import { patchTemplate, uploadTemplate } from '../server-api.js'
 import { isCurrentServerConnection } from '../server-connections.js'
 import type { ServerConnection } from '../settings.js'
 import { isCurrentTemplate, templateById } from '../templates/catalog.js'
@@ -15,10 +15,14 @@ import type { ImportedTemplate } from '../templates/template-record.js'
 import { authoringOf } from './template-authoring.js'
 import { refreshEditedSurface } from './tree-server.js'
 
-/** What uploading the admitted templates did. Each failure was kept in Local. */
+/**
+ * What uploading the admitted templates did. Each failure was kept in Local. `drafts` names the
+ * uploads that were to be published and could not be, so painters do not see them yet.
+ */
 export interface ServerUpload {
   readonly uploaded: number
   readonly failures: readonly string[]
+  readonly drafts: readonly string[]
 }
 
 /**
@@ -45,9 +49,11 @@ const uploadAdmitted = async (
   templateIds: readonly string[],
   rerender: () => void,
   surface: TemplateSurface,
+  publish: ReadonlySet<string>,
 ): Promise<ServerUpload> => {
   let uploaded = 0
   const failures: string[] = []
+  const drafts: string[] = []
 
   try {
     for (const templateId of templateIds) {
@@ -87,6 +93,10 @@ const uploadAdmitted = async (
       }
 
       uploaded++
+      if (publish.has(template.id)) {
+        const published = await patchTemplate(server, result.id, { published: true })
+        if (!published.ok) drafts.push(template.name)
+      }
       if (!(await removeLocalTemplate(template.id))) {
         failures.push(
           `${template.name}: uploaded, but its temporary Local copy could not be removed`,
@@ -99,7 +109,7 @@ const uploadAdmitted = async (
   }
   if (uploaded > 0) await refreshEditedSurface(server, surface, rerender)
   rerender()
-  return { uploaded, failures }
+  return { uploaded, failures, drafts }
 }
 
 /** Stage file imports locally only long enough to place and upload them to their chosen server. */
@@ -112,6 +122,8 @@ export interface ServerImportOptions {
   readonly signal?: AbortSignal
   /** Positioned in the template studio: upload straight away, without a placement. */
   readonly placed?: boolean
+  /** The imports to publish once they upload; the rest stay drafts. */
+  readonly publish?: ReadonlySet<string>
 }
 
 export const importTemplatesToServer = async (
@@ -124,6 +136,7 @@ export const importTemplatesToServer = async (
     surface = WORLD_TEMPLATE_SURFACE,
     signal,
     placed = false,
+    publish = new Set(),
   }: ServerImportOptions,
 ): Promise<ServerImport> => {
   if (!server.isAdmin) {
@@ -170,7 +183,7 @@ export const importTemplatesToServer = async (
     }
 
     if (!needsPlacement) {
-      const upload = uploadAdmitted(server, nodeId, admitted, rerender, surface)
+      const upload = uploadAdmitted(server, nodeId, admitted, rerender, surface, publish)
       return { started: true, failures, placementStarted: false, upload }
     }
 
@@ -181,7 +194,7 @@ export const importTemplatesToServer = async (
     })
     const started = reservation?.start(first.id, () => {
       rerender()
-      uploadAfterPlacement(uploadAdmitted(server, nodeId, admitted, rerender, surface))
+      uploadAfterPlacement(uploadAdmitted(server, nodeId, admitted, rerender, surface, publish))
     })
     if (started !== true) {
       for (const templateId of admitted) await removeLocalTemplate(templateId)

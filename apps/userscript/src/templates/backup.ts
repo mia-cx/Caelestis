@@ -31,13 +31,21 @@ export interface BackupFolder {
   readonly visible: boolean
 }
 
-/** A template's settings that its `.wplace` file does not carry, by that file's path. */
-export interface BackupTemplate extends TemplateSettings {
-  readonly path: string
-}
-
 /** What a Local template keeps beside its artwork and placement. */
 export type TemplateSettings = Pick<PlacedTemplate, 'visible' | 'appearance' | 'owns'>
+
+/** What a backup keeps about a template that its `.wplace` file does not carry. */
+export interface KeptTemplate extends TemplateSettings {
+  /** False for a template saved before it was ever placed, which restores still to be placed. */
+  readonly placed: boolean
+  /** Whether painters see it; only a server's backup says. */
+  readonly published?: boolean
+}
+
+/** A template's kept state, by its `.wplace` file's path. */
+export interface BackupTemplate extends KeptTemplate {
+  readonly path: string
+}
 
 export interface BackupManifest {
   readonly format: typeof BACKUP_FORMAT
@@ -81,7 +89,13 @@ const parseFolder = (value: unknown): BackupFolder => {
 }
 
 const parseTemplate = (value: unknown): BackupTemplate => {
-  if (!isRecord(value) || !isArchivePath(value.path) || typeof value.visible !== 'boolean')
+  if (
+    !isRecord(value) ||
+    !isArchivePath(value.path) ||
+    typeof value.visible !== 'boolean' ||
+    typeof value.placed !== 'boolean' ||
+    (value.published !== undefined && typeof value.published !== 'boolean')
+  )
     throw unreadable()
   const owns: unknown = value.owns
   if (!Array.isArray(owns) || !owns.every(isAppearanceGroup) || new Set(owns).size !== owns.length)
@@ -89,7 +103,14 @@ const parseTemplate = (value: unknown): BackupTemplate => {
   const appearance: Appearance | null =
     value.appearance === null ? null : normaliseAppearance(value.appearance)
   if (value.appearance !== null && appearance === null) throw unreadable()
-  return { path: value.path, visible: value.visible, appearance, owns }
+  return {
+    path: value.path,
+    visible: value.visible,
+    appearance,
+    owns,
+    placed: value.placed,
+    ...(value.published === undefined ? {} : { published: value.published }),
+  }
 }
 
 /**

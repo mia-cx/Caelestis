@@ -84,15 +84,13 @@ export const restoreBackup = (target: TreeTarget, rerender: () => void): void =>
   })
 }
 
-/** Back up the environment at a tree root to one file, and say what it left out. */
+/** Back up the environment at a tree root to one file, or say why it cannot be backed up. */
 export const backUp = async (target: TreeTarget): Promise<void> => {
   showToast(`Backing up ${target.name}…`)
   try {
-    const { file, templates, left } = await backUpEnvironment(target.server, target.surface)
+    const { file, templates } = await backUpEnvironment(target.server, target.surface)
     download(file, backupFilename(target.name))
-    const saved = `Backed up ${plural(templates, 'template')} from ${target.name}.`
-    if (left.length === 0) showToast(saved)
-    else showToast(`${saved} Left out: ${left.join('. ')}.`, 'warning')
+    showToast(`Backed up ${plural(templates, 'template')} from ${target.name}.`)
   } catch (error) {
     const reason = errorText(error).replace(/\.$/, '')
     showToast(`Could not back up ${target.name}: ${reason}.`, 'error')
@@ -156,6 +154,7 @@ const importArchiveFile = async (
       placed,
       failures,
       keptLocal = 0,
+      drafts = [],
     } = templates.length === 0 && folders.length === 0
       ? { placed: 0, failures: [] }
       : await admitArchive({ templates, folders }, destination, surface, rerender)
@@ -167,14 +166,18 @@ const importArchiveFile = async (
     const imported =
       (placed === 1
         ? `Imported 1 template from ${file.name}.`
-        : `Imported ${placed.toLocaleString()} templates from ${file.name}.`) + kept
+        : `Imported ${placed.toLocaleString()} templates from ${file.name}.`) +
+      kept +
+      (drafts.length === 0
+        ? ''
+        : ` Not published, so only admins see them: ${drafts.map((name) => `“${name}”`).join(', ')}.`)
     const missed = [...skipped.map(({ path, reason }) => `${path}: ${reason}`), ...failures]
     const notImported = `Not imported: ${missed.map((line) => line.replace(/\.$/, '')).join('. ')}.`
     // One toast, so the count of what landed isn't replaced by the list of what didn't.
     const landed = placed + keptLocal > 0 || folders.length > 0
     if (missed.length > 0)
       showToast(landed ? `${imported} ${notImported}` : notImported, landed ? 'warning' : 'error')
-    else if (landed) showToast(imported)
+    else if (landed) showToast(imported, drafts.length === 0 ? undefined : 'warning')
     else showToast('Nothing importable in that file.', 'error')
     const located = templates.find(({ template }) => template.source !== 'image')?.template
     if (placed > 0 && located !== undefined && surface.kind === 'world')

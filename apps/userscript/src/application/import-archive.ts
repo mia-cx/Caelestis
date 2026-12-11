@@ -28,12 +28,14 @@ export type Archive = Pick<ArchiveImport, 'templates' | 'folders'>
 
 /**
  * How many templates an archive placed, how many of a server import's went to Local instead for
- * want of a saved position, and why the rest did not land.
+ * want of a saved position, and why the rest did not land. `drafts` names the templates a server
+ * backup had published that arrived unpublished.
  */
 export interface ArchiveAdmission {
   readonly placed: number
   readonly failures: readonly string[]
   readonly keptLocal?: number
+  readonly drafts?: readonly string[]
 }
 
 /** A folder to find or make: its name, and whether it starts switched on. */
@@ -113,7 +115,7 @@ const admitLocalTemplate = async (
   { template, settings }: ArchivedTemplate,
   surface: TemplateSurface,
 ): Promise<void> => {
-  await addLocalTemplate(template, surface, true)
+  await addLocalTemplate(template, surface, settings?.placed ?? true)
   if (settings !== undefined) {
     if (!(await restoreTemplateSettings(template.id, settings)))
       throw new Error('restored, but without its visibility and appearance')
@@ -178,15 +180,26 @@ const admitServer = async (
   const listed = await listServerNodes(server, undefined, surface)
   if (listed.status !== 'ok') return { placed: 0, failures: [serverNodesFailure(listed)] }
   const nodes = [...listed.nodes]
-  // Compared as the server stores them: it slugs `City A` and `city-a` to the same path.
+  const claimed = new Set<string>()
+  // Compared as the server stores them: it slugs `City A` and `City-A` to the same path, which one
+  // folder can hold. Each folder stands for one directory, so a second one that slugs alike is
+  // made beside it as `City-A (2)` rather than merged into it.
   const folderFor = folderResolver(root, folders, async (parentId, { name }) => {
-    const existing = nodes.find(
-      (node) => node.parentId === parentId && nodeSlug(node.name) === nodeSlug(name),
+    const siblings = nodes.filter((node) => node.parentId === parentId)
+    const existing = siblings.find(
+      (node) => !claimed.has(node.id) && nodeSlug(node.name) === nodeSlug(name),
     )
-    if (existing !== undefined) return existing.id
-    const made = await createNode(server, name, parentId, undefined, surface)
+    if (existing !== undefined) {
+      claimed.add(existing.id)
+      return existing.id
+    }
+    const taken = new Set(siblings.map((node) => nodeSlug(node.name)))
+    let free = name
+    for (let copy = 2; taken.has(nodeSlug(free)); copy++) free = `${name} (${copy})`
+    const made = await createNode(server, free, parentId, undefined, surface)
     if (!made.ok) throw new Error(made.message)
     nodes.push(made.node)
+    claimed.add(made.node.id)
     return made.node.id
   })
 
@@ -196,6 +209,7 @@ const admitServer = async (
   const kept = await admitLocal({ templates: unplaced, folders: [] }, null, surface)
   let placed = 0
   const failures = [...kept.failures]
+  const drafts: string[] = []
   for (const { path } of folders) {
     try {
       await folderFor(path)
@@ -212,11 +226,17 @@ const admitServer = async (
       continue
     }
     const uploads: ImportedTemplate[] = group.templates.map(({ template }) => template)
+    const publish = new Set(
+      group.templates.flatMap(({ template, settings }) =>
+        settings?.published === true ? [template.id] : [],
+      ),
+    )
     const result = await importTemplatesToServer(uploads, server, nodeId, {
       reservation: null,
       rerender,
       surface,
       placed: true,
+      publish,
     })
     failures.push(...result.failures)
     if (!result.started) {
@@ -226,8 +246,9 @@ const admitServer = async (
     const upload = await result.upload
     placed += upload.uploaded
     failures.push(...upload.failures)
+    drafts.push(...upload.drafts)
   }
-  return { placed, failures, keptLocal: kept.placed }
+  return { placed, failures, keptLocal: kept.placed, drafts }
 }
 
 /**
@@ -236,7 +257,8 @@ const admitServer = async (
  * the same name already there are reused; templates always arrive as new ones, so nothing already
  * there changes. Each template stands or falls on its own, so one failure leaves the rest in place.
  *
- * A backup's template settings are this browser's, so they come back in Local only.
+ * A backup's template settings are this browser's, so they come back in Local only. A server
+ * backup's templates come back published or not, as they were.
  */
 export const admitArchive = (
   archive: Archive,
