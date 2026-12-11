@@ -182,7 +182,7 @@ const overflowModel = (): RailControlModel => {
 const presenceModel = (): RailControlModel => {
   const on = getState().showPresence
   return {
-    icon: 'painters',
+    icon: 'presence',
     label: `${on ? 'Hide' : 'Show'} other painters and claims${shortcutHint('toggle-presence')}`,
     pressed: on,
   }

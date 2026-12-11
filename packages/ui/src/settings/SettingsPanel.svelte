@@ -227,7 +227,7 @@
     {@render navRow('servers', 'server', `${model.servers.length} ${model.servers.length === 1 ? 'server' : 'servers'}`)}
     {@render navRow('features', 'tune', featuresSummary)}
     {@render navRow('notifications', 'bell', `${onCount([model.notifyRegressions, model.notifyGriefing, model.notifyUpdates, model.notifyActivity])} on`)}
-    {@render navRow('painters', 'painters', model.showPresence ? 'On' : 'Off')}
+    {@render navRow('painters', 'presence', model.showPresence ? 'On' : 'Off')}
     {@render navRow('privacy', 'shield')}
     {@render navRow('painting', 'toolBrush')}
     {@render navRow('keyboard', 'keyboard', model.shortcuts.customised ? 'Customised' : '')}

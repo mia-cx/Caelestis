@@ -43,7 +43,6 @@ import gps from '@iconify-icons/pixelarticons/gps'
 import grid from '@iconify-icons/pixelarticons/grid'
 import grid3x3 from '@iconify-icons/pixelarticons/grid-3x3'
 import hand from '@iconify-icons/pixelarticons/hand'
-import heart from '@iconify-icons/pixelarticons/heart'
 import image from '@iconify-icons/pixelarticons/image'
 import infoBox from '@iconify-icons/pixelarticons/info-box'
 import keyboard from '@iconify-icons/pixelarticons/keyboard'
@@ -51,6 +50,7 @@ import label from '@iconify-icons/pixelarticons/label'
 import lasso from '@iconify-icons/pixelarticons/lasso'
 import layout from '@iconify-icons/pixelarticons/layout'
 import layoutSidebarRight from '@iconify-icons/pixelarticons/layout-sidebar-right'
+import mapPin from '@iconify-icons/pixelarticons/map-pin'
 import minus from '@iconify-icons/pixelarticons/minus'
 import moon from '@iconify-icons/pixelarticons/moon'
 import moreVertical from '@iconify-icons/pixelarticons/more-vertical'
@@ -117,10 +117,11 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   extension: blocks,
   eye,
   painters: users,
+  presence: mapPin,
   paintedArt: paintBucket,
   eyeOff: eyeClosed,
   filter,
-  friends: heart,
+  friends: users,
   addFriend: userPlus,
   flyTo: gps,
   fitScreen: expand,
