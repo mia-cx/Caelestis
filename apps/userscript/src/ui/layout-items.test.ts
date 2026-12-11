@@ -75,11 +75,13 @@ describe('a layout saved before the art outside templates toggle', () => {
   })
 })
 
-describe('a layout saved before the measure and friends toggles', () => {
+describe('a layout saved before the measure, friends and finish calendar toggles', () => {
   it('puts them with the right-hand toggles, and leaves everything the painter arranged where it was', () => {
     const map = { docks: { r: [['c-claims', 'c-tile-borders']] }, hidden: ['c-painters'] }
     const loaded = load({ map, panel: { docks: { rail: [['c-painted-art']] } } })
-    expect(loaded.map.docks.r).toEqual([['c-claims', 'c-tile-borders', 'c-measure', 'c-friends']])
+    expect(loaded.map.docks.r).toEqual([
+      ['c-claims', 'c-tile-borders', 'c-measure', 'c-friends', 'c-finish-calendar'],
+    ])
     expect(loaded.panel.docks.rail).toEqual([['c-painted-art']])
     expect(loaded.map.hidden).toContain('c-painters')
   })

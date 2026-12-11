@@ -28,6 +28,11 @@ import { shortcutHint } from '../shortcuts.js'
 import { isPaintOpen, onPaintSelectionChange } from '../wplace-paint.js'
 import { toggleSurfaceAppearance } from './appearance.js'
 import { positionChargeForecast } from './charge-forecast.js'
+import {
+  finishCalendarOpen,
+  onFinishCalendarChange,
+  toggleFinishCalendar,
+} from './finish-calendar.js'
 import { friendsMenuOpen, onFriendsMenuChange, toggleFriendsMenu } from './friends-menu.js'
 import { EDGE, GAP, RAIL_BUTTON } from './metrics.js'
 import { showToast } from './notification-host.js'
@@ -72,6 +77,7 @@ const TILE_BORDERS_ID = 'caelestis-tile-borders-mode'
 const PAINTED_ART_ID = 'caelestis-painted-art-mode'
 const MEASURE_ID = 'caelestis-measure-mode'
 const FRIENDS_ID = 'caelestis-friends-mode'
+const FINISH_CALENDAR_ID = 'caelestis-finish-calendar-mode'
 const RAIL_ID = 'caelestis-rail'
 const ALLIANCE_BUTTON_ID = 'caelestis-alliance-rail-button'
 const ALLIANCE_COLOUR_MODE_ID = 'caelestis-alliance-colour-mode'
@@ -254,6 +260,19 @@ const friendsModel = (): RailControlModel => {
   return { icon: 'friends', label: 'Friends', pressed: open, expanded: open, popup: 'dialog' }
 }
 
+const syncFinishCalendar = (): void => syncModel(FINISH_CALENDAR_ID, finishCalendarModel())
+
+const finishCalendarModel = (): RailControlModel => {
+  const open = finishCalendarOpen()
+  return {
+    icon: 'calendar',
+    label: 'Finish calendar',
+    pressed: open,
+    expanded: open,
+    popup: 'dialog',
+  }
+}
+
 /** Show the panel buttons' open state and the panel shortcut's current key. */
 export const syncPanelButtons = (): void => {
   syncModel(BUTTON_ID, panelButtonModel('world'))
@@ -371,11 +390,17 @@ const TOGGLES = {
     model: friendsModel,
     activate: () => toggleFriendsMenu(panelToggle('friends')),
   },
+  finishCalendar: {
+    id: FINISH_CALENDAR_ID,
+    model: finishCalendarModel,
+    activate: () => toggleFinishCalendar(panelToggle('finishCalendar')),
+  },
 } as const
 
 /**
  * One of the toggles the layout places: colour mode, mismatch, target and overflow markers, other
- * painters, claims, tile borders, art outside templates, the measure tool and the friends menu.
+ * painters, claims, tile borders, art outside templates, the measure tool, the friends menu and
+ * the finish calendar.
  * Always the same element, wherever the layout puts it, so it keeps its state.
  */
 export const panelToggleId = (name: keyof typeof TOGGLES): string => TOGGLES[name].id
@@ -570,6 +595,8 @@ export const installRail = (owner: RailPanel): void => {
   onMeasureChange(syncMeasure)
   syncFriends()
   onFriendsMenuChange(syncFriends)
+  syncFinishCalendar()
+  onFinishCalendarChange(syncFinishCalendar)
   onClaimEditorChange(syncClaimTool)
   onClaimEditorChange(() => {
     if (isClaimModeActive()) stopMeasuring()
