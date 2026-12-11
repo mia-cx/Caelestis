@@ -10,25 +10,25 @@ sync storage in the extension and imports and exports Mr. Wplace's Friends book 
 
 ## Acceptance criteria
 
-- [ ] Add, edit and remove a friend with note and tags from the pixel card and from the friends menu.
-- [ ] The friends menu opens from its own edit layout control; the Caelestis panel has no friends page.
-- [ ] The list persists on reload, syncs through `storage.sync` within its size limits, and
+- [x] Add, edit and remove a friend with note and tags from the pixel card and from the friends menu.
+- [x] The friends menu opens from its own edit layout control; the Caelestis panel has no friends page.
+- [x] The list persists on reload, syncs through `storage.sync` within its size limits, and
       round-trips through Mr. Wplace's CSV.
-- [ ] Alliance friends with `showLastPixel` show a button that flies the map to their last pixel.
-- [ ] Typecheck, lint and tests pass; tests cover CSV round-trip and sync chunking.
-- [ ] Screenshots of the friends menu and the pixel card in the PR body.
+- [x] Alliance friends with `showLastPixel` show a button that flies the map to their last pixel.
+- [x] Typecheck, lint and tests pass; tests cover CSV round-trip and sync chunking.
+- [x] Screenshots of the friends menu and the pixel card in the PR body.
 
 ## TODOs
 
-- [ ] Extension storage keeps `caelestis.sync.` keys in `storage.sync` (test: routing and changes).
-- [ ] Friends store: chunked under the sync item and budget limits, overflow kept on the device
+- [x] Extension storage keeps `caelestis.sync.` keys in `storage.sync` (test: routing and changes).
+- [x] Friends store: chunked under the sync item and budget limits, overflow kept on the device
       (test: chunking limits and reload round-trip).
-- [ ] Mr. Wplace CSV import and export (test: table of round-trip and import cases).
-- [ ] Friends menu component and element in `@caelestis/ui`.
-- [ ] Friends control, menu host, feature switch and layout item in the userscript.
-- [ ] Pixel card: note, tags and Add/Edit from the painter Wplace already fetched.
-- [ ] Alliance last pixels from the member leaderboard, with Fly to.
-- [ ] Changeset, CONTEXT.md term, full checks, browser QA and screenshots.
+- [x] Mr. Wplace CSV import and export (test: table of round-trip and import cases).
+- [x] Friends menu component and element in `@caelestis/ui`.
+- [x] Friends control, menu host, feature switch and layout item in the userscript.
+- [x] Pixel card: note, tags and Add/Edit from the painter Wplace already fetched.
+- [x] Alliance last pixels from the member leaderboard, with Fly to.
+- [x] Changeset, CONTEXT.md term, full checks, browser QA and screenshots.
 
 ## Notes
 
@@ -40,3 +40,10 @@ sync storage in the extension and imports and exports Mr. Wplace's Friends book 
 - Alliance member leaderboard (`GET /alliance/leaderboard/{period}`) answers an array of entries
   keyed by `userId`, with `lastLatitude` and `lastLongitude` when the member shares their last
   pixel (read from Wplace's client bundle, 2026-12-11).
+- Validation: `pnpm lint` (2 pre-existing warnings outside this change), `pnpm turbo check` for
+  userscript and ui, userscript tests 716 passed, ui tests 136 passed, `pnpm test:tooling` 47
+  passed, release notes check passed, `pnpm build` for the userscript and extension.
+- Browser QA on Chromium (CDP 9333, own profile), signed out: added, edited and removed friends from
+  the pixel card and the menu, reload kept the list, CSV import merged, Fly to flew with the
+  leaderboard fulfilled through CDP (signed-out Wplace answers 401).
+- Not verified live: sync between two signed-in browsers; the routing is covered by a test.
