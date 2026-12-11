@@ -1,4 +1,9 @@
-import { DAY_SECONDS, progressHistoryCutoff, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
+import {
+  DAY_SECONDS,
+  historyKey,
+  progressHistoryCutoff,
+  WORLD_TEMPLATE_SURFACE,
+} from '@caelestis/shared'
 import type { CaelestisElement, FinishCalendarIntent } from '@caelestis/ui/elements'
 import { type HistorySource, PACE_WINDOWS } from '@caelestis/ui/progress-history'
 import { warn } from '../debug.js'
@@ -35,12 +40,15 @@ const seconds = (): number => Math.floor(Date.now() / 1_000)
 
 let element: CalendarElement | null = null
 let anchor: Element | null = null
-let loading = false
-/** Each template's history by key and version, kept across opens; reads repeat on each open. */
+/** Each template's history by its history key, kept across opens; reads repeat on each open. */
 const histories = new Map<string, ReadHistory>()
+/** History keys read, being read, or queued since the calendar opened. */
+const requested = new Set<string>()
+const queue: Source[] = []
+let reading = 0
 const listeners = new Set<() => void>()
 
-const historyKeyOf = (source: Source): string => `${source.key} ${source.template.version}`
+const historyKeyOf = (source: Source): string => historyKey([source.template])
 
 const sources = (): Source[] => {
   const facts = treeFacts(WORLD_TEMPLATE_SURFACE, undefined)
@@ -77,7 +85,7 @@ export const onFinishCalendarChange = (listener: () => void): Stop => {
 const render = (): void => {
   if (element === null) return
   if (anchor === null) {
-    element.model = { open: false, anchor, events: [], loading }
+    element.model = { open: false, anchor, events: [], loading: reading > 0 }
     return
   }
   // The window the panel's estimate averages over, so both give the same date.
@@ -91,40 +99,53 @@ const render = (): void => {
       (source) =>
         finishEvent(source, histories.get(historyKeyOf(source)), now, windowSeconds) ?? [],
     ),
-    loading,
+    loading: reading > 0,
   }
 }
 
-/** Read every unfinished template's history, a few at a time, redrawing as each arrives. */
-const load = async (): Promise<void> => {
-  if (loading) return
-  loading = true
-  render()
-  const queue = sources().filter((source) => !source.finished)
-  const readNext = async (): Promise<void> => {
-    for (let source = queue.shift(); source !== undefined; source = queue.shift()) {
-      const loadedAt = seconds()
-      try {
-        const history = await source.history.read([source.template], {
-          from: 0,
-          to: progressHistoryCutoff(loadedAt),
-        })
-        histories.set(historyKeyOf(source), { history, loadedAt })
-        render()
-      } catch (error) {
-        warn(`could not read progress history for ${source.name}`, String(error))
-      }
+const readQueue = async (): Promise<void> => {
+  for (let source = queue.shift(); source !== undefined; source = queue.shift()) {
+    const loadedAt = seconds()
+    try {
+      const history = await source.history.read([source.template], {
+        from: 0,
+        to: progressHistoryCutoff(loadedAt),
+      })
+      histories.set(historyKeyOf(source), { history, loadedAt })
+      render()
+    } catch (error) {
+      warn(`could not read progress history for ${source.name}`, String(error))
     }
   }
-  await Promise.all(Array.from({ length: READS_AT_ONCE }, readNext))
-  loading = false
+  reading -= 1
+  render()
+}
+
+/**
+ * While open, queue each unfinished template whose history has not been asked for since opening,
+ * and read them a few at a time. Runs on every manifest change, so late templates join the queue.
+ */
+const load = (): void => {
+  if (anchor === null) return
+  for (const source of sources()) {
+    const key = historyKeyOf(source)
+    if (source.finished || requested.has(key)) continue
+    requested.add(key)
+    queue.push(source)
+  }
+  for (; reading < READS_AT_ONCE && queue.length > 0; reading += 1) void readQueue()
+}
+
+const refresh = (): void => {
+  load()
   render()
 }
 
 const setAnchor = (next: Element | null): void => {
+  // Reads repeat on each open, unless the last open's reads are still running.
+  if (anchor === null && reading === 0) requested.clear()
   anchor = next
-  render()
-  if (next !== null) void load()
+  refresh()
   for (const listener of listeners) listener()
 }
 
@@ -157,7 +178,7 @@ const mount = (): CalendarElement => {
 export const startFinishCalendar = (): Stop => {
   element = mount()
   render()
-  return stopAll(onServerStatusChange(render), onManifestChange(render), () => {
+  return stopAll(onServerStatusChange(refresh), onManifestChange(refresh), () => {
     closeFinishCalendar()
     element?.remove()
     element = null
