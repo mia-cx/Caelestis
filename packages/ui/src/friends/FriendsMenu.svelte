@@ -14,8 +14,8 @@
   let { model, onIntent }: { model: FriendsMenuModel; onIntent: (intent: FriendsMenuIntent) => void } = $props()
 
   interface Form {
-    /** Null while adding from the menu, until the painter types an id. */
-    readonly id: number | null
+    /** While adding from the menu, the friend whose ID the painter typed, or null for none. */
+    id: number | null
     readonly name: string
     note: string
     tags: string
@@ -114,10 +114,28 @@
     else onIntent({ type: 'close' })
   }
 
+  const typedId = (): number => Number(idText.trim().replace(/^#/, ''))
+
+  /**
+   * Turn the Add form into an edit of the friend whose ID was typed, with their saved name, note
+   * and tags, so saving never clears them. Returns whether it just did.
+   */
+  const editTypedFriend = (): boolean => {
+    if (form === null || form.known) return false
+    const friend = model.friends.find(({ id }) => id === typedId())
+    if (friend?.id === form.id) return false
+    form.id = friend?.id ?? null
+    if (friend === undefined) return false
+    nameText = friend.name
+    form.note = friend.note
+    form.tags = friend.tags.join(', ')
+    return true
+  }
+
   const save = (event: SubmitEvent): void => {
     event.preventDefault()
-    if (form === null) return
-    const id = form.known ? form.id : Number(idText.trim().replace(/^#/, ''))
+    if (form === null || editTypedFriend()) return
+    const id = form.known ? form.id : typedId()
     const name = form.known ? form.name : nameText.trim()
     if (id === null || !Number.isSafeInteger(id) || id <= 0) {
       problem = 'Enter their Wplace ID: the number after # in their pixel card.'
@@ -196,10 +214,10 @@
     <form onsubmit={save} novalidate>
       <header>
         <Button label="Back to friends" size="small" kind="ghost" iconOnly onclick={backToList}><Icon name="arrowBack" /></Button>
-        <h2>{form.known ? form.name : 'Add friend'}{#if form.known}{" "}<span class="muted">#{form.id}</span>{/if}</h2>
+        <h2>{form.known ? form.name : existing ? 'Edit friend' : 'Add friend'}{#if form.known}{" "}<span class="muted">#{form.id}</span>{/if}</h2>
       </header>
       {#if !form.known}
-        <label>Wplace ID<input class="caelestis-field" inputmode="numeric" autocomplete="off" bind:value={idText} /></label>
+        <label>Wplace ID<input class="caelestis-field" inputmode="numeric" autocomplete="off" bind:value={idText} onchange={editTypedFriend} /></label>
         <label>Name<input class="caelestis-field" maxlength={model.limits.name} autocomplete="off" bind:value={nameText} /></label>
       {/if}
       <label>Note<textarea class="caelestis-field" rows="3" maxlength={model.limits.note} bind:value={form.note}></textarea></label>
@@ -207,7 +225,7 @@
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
       {#if confirming}
         <div class="confirm">
-          <p>Remove {form.name} from your friends?</p>
+          <p>Remove {form.known ? form.name : nameText} from your friends?</p>
           <div class="row">
             <Button label="Remove friend" size="small" kind="danger" onclick={remove} />
             <Button label="Cancel" size="small" kind="ghost" onclick={() => (confirming = false)} />

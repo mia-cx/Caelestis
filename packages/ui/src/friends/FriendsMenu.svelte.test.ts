@@ -76,3 +76,21 @@ it('keeps a draft while the model refreshes, and starts over only for a new form
   flushSync()
   expect(field('Note').value).toBe('')
 })
+
+it("opens an existing friend's saved note and tags when their ID is added again", () => {
+  const { intents } = open({ friends: [ada] })
+  document.querySelector<HTMLButtonElement>('button[aria-label="Add friend"]')?.click()
+  flushSync()
+  type(field('Wplace ID'), '#7')
+
+  submit()
+  expect(intents).toEqual([])
+  expect(document.querySelector('h2')?.textContent).toBe('Edit friend')
+  expect(field('Note').value).toBe('paints the moon')
+  expect(field('Tags').value).toBe('crew')
+
+  submit()
+  expect(intents).toEqual([
+    { type: 'save', id: 7, name: 'Ada', note: 'paints the moon', tags: 'crew' },
+  ])
+})
