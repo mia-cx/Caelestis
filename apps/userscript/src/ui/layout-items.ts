@@ -200,6 +200,7 @@ export const LAYOUT_ITEMS: readonly LayoutItem[] = [
   toggle('c-tile-borders', 'Tile borders', 'tileBorders', 'tile-borders'),
   toggle('c-painted-art', 'Art outside templates', 'paintedArt', 'hide-painted-art'),
   toggle('c-measure', 'Measure', 'measure', 'measure'),
+  toggle('c-friends', 'Friends', 'friends', 'friends'),
 ]
 
 export const layoutItem = new Map(LAYOUT_ITEMS.map((item) => [item.id, item]))
@@ -247,7 +248,7 @@ export const OWNER_PLACEMENT: StageLayout = {
 const MAP_DOCKS = {
   tl: [['w-info', 'w-zoom-in', 'w-zoom-out']],
   tr: [['w-profile', 'w-login', 'w-store', 'w-leaderboard', 'w-search', 'w-alliance']],
-  r: [['c-measure', 'c-claims', 'c-painters']],
+  r: [['c-measure', 'c-claims', 'c-painters', 'c-friends']],
   l: [['c-colour', 'c-markers', 'c-target', 'c-overflow']],
   bl: [['w-settings']],
   br: [['c-menu', 'w-favourites']],
@@ -261,9 +262,9 @@ const MENU = [['c-level']]
 
 /**
  * The layout every painter starts with: Wplace's controls along the right edge, the Caelestis
- * button by Favourites, the marker toggles down the left edge and Measure, Claims and Other
- * painters down the right, Tile borders and Art outside templates on the panel's rail, the level
- * calculator at the end of the profile menu, and Overlays hidden.
+ * button by Favourites, the marker toggles down the left edge and Measure, Claims, Other painters
+ * and Friends down the right, Tile borders and Art outside templates on the panel's rail, the
+ * level calculator at the end of the profile menu, and Overlays hidden.
  */
 export const DEFAULT_LAYOUT: Layout<StageName> = {
   map: {
@@ -281,6 +282,7 @@ export const DEFAULT_LAYOUT: Layout<StageName> = {
       'c-painters': 'm',
       'c-claims': 'm',
       'c-measure': 'm',
+      'c-friends': 'm',
     },
   },
   panel: {

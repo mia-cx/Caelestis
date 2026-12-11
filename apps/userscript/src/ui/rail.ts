@@ -28,6 +28,7 @@ import { shortcutHint } from '../shortcuts.js'
 import { isPaintOpen, onPaintSelectionChange } from '../wplace-paint.js'
 import { toggleSurfaceAppearance } from './appearance.js'
 import { positionChargeForecast } from './charge-forecast.js'
+import { friendsMenuOpen, onFriendsMenuChange, toggleFriendsMenu } from './friends-menu.js'
 import { EDGE, GAP, RAIL_BUTTON } from './metrics.js'
 import { showToast } from './notification-host.js'
 import { refreshOverlayMenu } from './overlay-menu.js'
@@ -70,6 +71,7 @@ const CLAIM_TOOL_ID = 'caelestis-claim-tool-mode'
 const TILE_BORDERS_ID = 'caelestis-tile-borders-mode'
 const PAINTED_ART_ID = 'caelestis-painted-art-mode'
 const MEASURE_ID = 'caelestis-measure-mode'
+const FRIENDS_ID = 'caelestis-friends-mode'
 const RAIL_ID = 'caelestis-rail'
 const ALLIANCE_BUTTON_ID = 'caelestis-alliance-rail-button'
 const ALLIANCE_COLOUR_MODE_ID = 'caelestis-alliance-colour-mode'
@@ -245,6 +247,12 @@ const syncClaimTool = (): void => syncModel(CLAIM_TOOL_ID, claimModel())
 const syncTileBorders = (): void => syncModel(TILE_BORDERS_ID, tileBordersModel())
 const syncPaintedArt = (): void => syncModel(PAINTED_ART_ID, paintedArtModel())
 const syncMeasure = (): void => syncModel(MEASURE_ID, measureModel())
+const syncFriends = (): void => syncModel(FRIENDS_ID, friendsModel())
+
+const friendsModel = (): RailControlModel => {
+  const open = friendsMenuOpen()
+  return { icon: 'friends', label: 'Friends', pressed: open, expanded: open, popup: 'dialog' }
+}
 
 /** Show the panel buttons' open state and the panel shortcut's current key. */
 export const syncPanelButtons = (): void => {
@@ -358,12 +366,17 @@ const TOGGLES = {
       toggleMeasuring()
     },
   },
+  friends: {
+    id: FRIENDS_ID,
+    model: friendsModel,
+    activate: () => toggleFriendsMenu(panelToggle('friends')),
+  },
 } as const
 
 /**
- * One of the toggles that start on the panel's rail: colour mode, mismatch, target and overflow
- * markers, other painters, claims, tile borders, art outside templates and the measure tool. Always the same
- * element, wherever the layout puts it, so it keeps its state.
+ * One of the toggles the layout places: colour mode, mismatch, target and overflow markers, other
+ * painters, claims, tile borders, art outside templates, the measure tool and the friends menu.
+ * Always the same element, wherever the layout puts it, so it keeps its state.
  */
 export const panelToggleId = (name: keyof typeof TOGGLES): string => TOGGLES[name].id
 
@@ -555,6 +568,8 @@ export const installRail = (owner: RailPanel): void => {
   syncPaintedArt()
   syncMeasure()
   onMeasureChange(syncMeasure)
+  syncFriends()
+  onFriendsMenuChange(syncFriends)
   onClaimEditorChange(syncClaimTool)
   onClaimEditorChange(() => {
     if (isClaimModeActive()) stopMeasuring()
