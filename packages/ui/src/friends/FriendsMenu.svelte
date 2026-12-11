@@ -84,11 +84,14 @@
     return placement.stop
   })
 
-  // A new key opens the form on that player.
+  // A new key opens the form on that player. Only the key counts: a model refresh with the same
+  // key, such as the leaderboard arriving, keeps what the painter typed.
+  const formKey = $derived(model.form?.key)
   $effect(() => {
-    const start = model.form
-    if (start === undefined) return
-    untrack(() => openForm({ ...start.player, known: true }))
+    if (formKey === undefined) return
+    untrack(() => {
+      if (model.form !== undefined) openForm({ ...model.form.player, known: true })
+    })
   })
 
   // Close on a press outside the menu and what opened it.
