@@ -95,6 +95,16 @@ A control or widget that can't move while it is locked, like the paint button an
 **Hidden**:
 A control or widget that is in the layout but not on screen. Its feature keeps running, so its shortcut still works.
 
+## Friends
+
+**Friend**:
+A Wplace player a painter saved, with a note and tags. Wplace's pixel card shows them on every pixel that player painted last.
+_Avoid_: Contact, bookmark, buddy
+
+**Last pixel**:
+Where a friend in the painter's own alliance last painted, when they share it with their alliance.
+_Avoid_: Location, last seen
+
 ## Features
 
 **Feature**:

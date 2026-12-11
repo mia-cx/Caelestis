@@ -4,7 +4,7 @@ import { applyGlobalSettingsIntent, globalSettingsModel } from '../global-settin
 import { onStoredValueChange, useStoredValues } from '../stored-values.js'
 import { applyWplaceTheme } from '../ui/theme.js'
 import { wplaceOptions } from '../wplace-switches.js'
-import { loadStoredStrings, onStoredStringsChange, writeStoredString } from './storage.js'
+import { loadStoredStrings, onStoredStringsChange, writeStoredStrings } from './storage.js'
 
 /**
  * The extension's toolbar popup: the settings that apply to every Wplace tab.
@@ -25,7 +25,7 @@ const start = async (): Promise<void> => {
   onStoredStringsChange(
     useStoredValues(values, {
       persist: (key, value) =>
-        void writeStoredString(key, value).catch((error: unknown) =>
+        void writeStoredStrings({ [key]: value }).catch((error: unknown) =>
           console.warn(`[caelestis] could not store ${key}`, error),
         ),
       fetch: loadStoredStrings,

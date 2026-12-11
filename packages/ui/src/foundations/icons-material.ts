@@ -60,6 +60,8 @@ import palette from '@iconify-icons/material-symbols/palette'
 import panTool from '@iconify-icons/material-symbols/pan-tool'
 import pause from '@iconify-icons/material-symbols/pause'
 import pentagonGlyph from '@iconify-icons/material-symbols/pentagon'
+import personAdd from '@iconify-icons/material-symbols/person-add'
+import personHeart from '@iconify-icons/material-symbols/person-heart'
 import playArrow from '@iconify-icons/material-symbols/play-arrow'
 import rectangleGlyph from '@iconify-icons/material-symbols/rectangle'
 import redo from '@iconify-icons/material-symbols/redo'
@@ -128,6 +130,8 @@ export const ICONS = define({
   paintedArt: formatColorFill,
   eyeOff: visibilityOff,
   filter: filterAltOutline,
+  friends: personHeart,
+  addFriend: personAdd,
   flyTo: nearMe,
   fitScreen,
   flag,

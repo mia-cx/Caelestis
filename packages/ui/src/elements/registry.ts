@@ -2,6 +2,7 @@ import type { AppearanceEditorIntent, AppearancePresetModel } from '../appearanc
 import type { BackfillIntent, BackfillModel } from '../backfill/model.js'
 import type { CaptureRunIntent, CaptureRunModel } from '../capture/model.js'
 import type { ClaimModeIntent, ClaimModeModel } from '../claim/model.js'
+import type { FriendsMenuIntent, FriendsMenuModel } from '../friends/model.js'
 import type { EditLayoutIntent, EditLayoutModel } from '../layout/model.js'
 import type { NotificationsIntent, NotificationsModel } from '../notifications/model.js'
 import type { OverlayControlsIntent, OverlayControlsModel } from '../overlay/model.js'
@@ -30,6 +31,7 @@ export interface CaelestisElementTable {
     props: { model: ExtensionSettingsModel }
     intent: GlobalSettingsIntent
   }
+  'caelestis-friends': { props: { model: FriendsMenuModel }; intent: FriendsMenuIntent }
   'caelestis-notifications': { props: { model: NotificationsModel }; intent: NotificationsIntent }
   'caelestis-overlay-controls': {
     props: { model: OverlayControlsModel }

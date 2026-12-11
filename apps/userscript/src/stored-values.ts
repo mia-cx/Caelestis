@@ -155,6 +155,10 @@ export const storeValue = (key: string, value: string): void => backing.set(key,
 
 export const deleteStoredValue = (key: string): void => backing.delete(key)
 
+/** Every stored key that starts with `prefix`. */
+export const storedKeys = (prefix: string): string[] =>
+  backing.keys().filter((key) => key.startsWith(prefix))
+
 /**
  * A switch stored as `'1'` while on and absent while off. A storage failure reads as off and drops
  * the write, so callers keep their in-memory value for the session.
@@ -190,6 +194,29 @@ export const storedFlag = (key: string) => {
  * every other Caelestis value across.
  */
 export const LOCAL_KEY_PREFIX = 'caelestis.local.'
+
+/**
+ * Keys the extension keeps in browser sync storage (`storage.sync`), so they follow the painter's
+ * browser account to their other devices. The userscript has no sync, and Safari's sync storage
+ * stays on the device. They move between builds like any other portable value.
+ *
+ * Sync storage holds 102,400 bytes in all and 8,192 per item, counted as the key's length plus the
+ * JSON of its value, and every synced feature shares that total. A feature that syncs keeps each
+ * item under `SYNC_ITEM_BYTES` and stays inside its own share. A write over either
+ * limit fails, and the browser never retries it. Limits per browser: mia-cx/Caelestis#1197.
+ */
+export const SYNC_KEY_PREFIX = 'caelestis.sync.'
+
+/** The most one synced item may cost, as `syncItemBytes` counts it. */
+export const SYNC_ITEM_BYTES = 8192
+
+export const isSyncedKey = (key: string): boolean => key.startsWith(SYNC_KEY_PREFIX)
+
+const utf8 = new TextEncoder()
+
+/** What storing `value` under `key` costs in sync storage: the key, plus the value as JSON. */
+export const syncItemBytes = (key: string, value: string): number =>
+  utf8.encode(key).length + utf8.encode(JSON.stringify(value)).length
 
 const isPortable = (key: string): boolean =>
   key.startsWith('caelestis') && !key.startsWith(LOCAL_KEY_PREFIX)

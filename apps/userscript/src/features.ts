@@ -12,6 +12,7 @@ import { startPaintPaletteProgress } from './palette-decoration.js'
 import { startOtherPainters } from './presence.js'
 import { startShiftPaint } from './shift-paint.js'
 import { startChargeForecast } from './ui/charge-forecast.js'
+import { startFriends } from './ui/friends-menu.js'
 import { startLevelCalculator } from './ui/level-calculator.js'
 import { startColourPicker } from './wplace-picker.js'
 
@@ -87,6 +88,14 @@ export const FEATURES = [
     on: true,
     // Idle until its button is pressed; switched off, a measurement in progress ends.
     start: () => () => stopMeasuring(),
+  },
+  {
+    id: 'friends',
+    label: 'Friends',
+    hint: "Your friends list, and their notes in Wplace's pixel card.",
+    group: 'Map',
+    on: true,
+    start: () => startFriends(),
   },
   {
     id: 'selected-colour',

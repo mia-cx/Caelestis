@@ -41,7 +41,20 @@ export const connectStorageBridge = (
   const values = new Map<string, string>()
   const channel = new MessageChannel()
   const port = channel.port1
-  const send = (message: PageMessage): void => port.postMessage(JSON.stringify(message))
+  const post = (message: PageMessage): void => port.postMessage(JSON.stringify(message))
+  // Writes made in one run of page code travel as one message, which storage writes at once:
+  // browser sync allows 120 writes a minute, and a friends import changes hundreds of keys. Any
+  // other message sends them first, so messages stay in order.
+  let writes: Record<string, string | null> | null = null
+  const sendWrites = (): void => {
+    if (writes === null) return
+    post({ type: 'write', changes: writes })
+    writes = null
+  }
+  const send = (message: PageMessage): void => {
+    sendWrites()
+    post(message)
+  }
   const syncs = new Map<number, (values: Record<string, string> | null) => void>()
   let lastSync = 0
   const resources = new Map<number, (url: string | null) => void>()
@@ -71,7 +84,11 @@ export const connectStorageBridge = (
   const adopt = useStoredValues(values, {
     persist(key, value) {
       written.add(key)
-      send({ type: 'write', key, value })
+      if (writes === null) {
+        writes = {}
+        queueMicrotask(sendWrites)
+      }
+      writes[key] = value
     },
     watch(key) {
       if (watched.has(key)) return

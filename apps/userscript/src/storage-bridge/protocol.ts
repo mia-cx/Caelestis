@@ -80,7 +80,8 @@ export type BridgeMessage =
 
 /** Page world to storage world, handled in order. */
 export type PageMessage =
-  | { readonly type: 'write'; readonly key: string; readonly value: string | null }
+  /** Every write the page made in one run of its code. */
+  | { readonly type: 'write'; readonly changes: Record<string, string | null> }
   | { readonly type: 'sync'; readonly id: number }
   /**
    * A key the page read and does not have. A store that reports changes per key, such as the
