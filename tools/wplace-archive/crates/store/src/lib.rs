@@ -1,0 +1,679 @@
+//! **wpa-store** — content-addressed, deduplicating tile blobs with a revision history.
+//!
+//! Each distinct tile body is written once to `root/objects/<aa>/<hash>`, where `<hash>`
+//! is its blake3 hex digest and `<aa>` that digest's first byte. Tiles with identical
+//! bytes, and a tile that returns to an earlier body, share one object. An object's bytes
+//! and its directory entry are synced before any journal line names it, so a crash never
+//! leaves a short or missing object behind a revision.
+//!
+//! The revision journal, `root/revisions.jsonl`, is the archive's history: one line per
+//! revision, naming the tile, its object and `ETag` (or neither, when the tile went back to
+//! 404), and when it was stored. Lines are never rewritten. The same bytes served again are
+//! not a new revision. `open` streams the journal to find each tile's current revision (the
+//! last line per tile wins) and trims a torn final line left by a crash; a failed append is
+//! trimmed the same way, so the journal only ever holds whole lines. Appends are synced at
+//! least every [`SYNC_EVERY`] while writing and on [`BlobStore::sync`]; a failed sync stops
+//! further appends until the store is reopened.
+//!
+//! One process at a time: `open` takes an exclusive lock on `root/lock` for the store's life.
+
+use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, anyhow};
+use serde::{Deserialize, Serialize};
+use wpa_contracts::{ETag, TileId, TileStore};
+
+const OBJECTS_DIR: &str = "objects";
+const JOURNAL_FILE: &str = "revisions.jsonl";
+const LOCK_FILE: &str = "lock";
+const TEMP_EXTENSION: &str = "tmp";
+/// The longest a journal line waits in the page cache while revisions keep arriving.
+pub const SYNC_EVERY: Duration = Duration::from_secs(1);
+
+/// One stored revision: at `seen_ms` (Unix milliseconds), `tile` (its row-major index) held
+/// object `hash` under `etag`, or was gone (404) when both are `None`. `modified_ms` is when
+/// the server says the tile changed to it (its `Last-Modified`), if it said.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Revision {
+    pub tile: u32,
+    pub seen_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified_ms: Option<u64>,
+    pub hash: Option<String>,
+    pub etag: Option<String>,
+}
+
+/// A tile's current revision.
+struct Current {
+    hash: blake3::Hash,
+    etag: ETag,
+}
+
+/// The journal file, its length up to the last whole line, and when it was last synced.
+struct Journal {
+    file: File,
+    len: u64,
+    synced: Instant,
+    /// The first unrecoverable failure: a sync that failed, or a failed append that couldn't
+    /// be trimmed back off. It never clears, because Linux reports a writeback error only once
+    /// and a later sync can succeed after data was lost. Every later append and sync fails
+    /// with it, and [`TileStore::check`] reports it.
+    failure: Arc<OnceLock<String>>,
+    #[cfg(test)]
+    fail_next_sync: bool,
+}
+
+/// A deduplicating blob store for tile bytes. Implements [`TileStore`].
+///
+/// Object writes run concurrently on the blocking pool. Journal appends are serialized
+/// behind their own lock, also on the blocking pool, so a slow disk never stalls the async
+/// tasks reading validators. A tile's current validator changes only after its line is
+/// appended.
+pub struct BlobStore {
+    root: PathBuf,
+    journal_path: PathBuf,
+    current: Arc<RwLock<HashMap<TileId, Current>>>,
+    journal: Arc<Mutex<Journal>>,
+    /// The journal's failure, readable without waiting on its lock.
+    failure: Arc<OnceLock<String>>,
+    objects: Arc<AtomicUsize>,
+    /// Numbers each object write's temp file, so concurrent writers never share one.
+    writes: AtomicUsize,
+    /// Held exclusively for the store's life.
+    _lock: File,
+}
+
+impl BlobStore {
+    /// Open the store at `root`, creating it if absent and replaying its revision journal.
+    /// Fails if another process has it open.
+    pub fn open(root: &Path) -> anyhow::Result<Self> {
+        let objects_dir = root.join(OBJECTS_DIR);
+        create_dir_durably(&objects_dir)?;
+        let lock = File::create(root.join(LOCK_FILE))
+            .with_context(|| format!("creating the lock in {}", root.display()))?;
+        lock.try_lock().map_err(|error| match error {
+            TryLockError::WouldBlock => anyhow!("{} is in use by another archiver", root.display()),
+            TryLockError::Error(error) => anyhow!(error).context("locking the store"),
+        })?;
+
+        let journal_path = root.join(JOURNAL_FILE);
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .append(true)
+            .open(&journal_path)
+            .with_context(|| format!("opening {}", journal_path.display()))?;
+        // Every shard exists before any object is written, and the shards' and the journal's
+        // own directory entries are durable, so a put only ever has to sync its shard.
+        for shard in 0..=u8::MAX {
+            fs::create_dir_all(objects_dir.join(format!("{shard:02x}")))
+                .with_context(|| format!("creating shards in {}", objects_dir.display()))?;
+        }
+        sync_dir(&objects_dir)?;
+        sync_dir(root)?;
+        let mut current = HashMap::new();
+        let whole = for_each_revision(BufReader::new(&file), |revision| {
+            apply(&mut current, revision)
+        })
+        .with_context(|| format!("replaying {}", journal_path.display()))?;
+        // Drop a torn final line, so the next append starts on a line boundary.
+        file.set_len(whole)
+            .with_context(|| format!("trimming {}", journal_path.display()))?;
+
+        let failure = Arc::new(OnceLock::new());
+        Ok(Self {
+            root: root.to_owned(),
+            journal_path,
+            current: Arc::new(RwLock::new(current)),
+            journal: Arc::new(Mutex::new(Journal {
+                file,
+                len: whole,
+                synced: Instant::now(),
+                failure: failure.clone(),
+                #[cfg(test)]
+                fail_next_sync: false,
+            })),
+            failure,
+            objects: Arc::new(AtomicUsize::new(count_objects(&objects_dir)?)),
+            writes: AtomicUsize::new(0),
+            _lock: lock,
+        })
+    }
+
+    /// The number of distinct blobs on disk.
+    pub fn object_count(&self) -> usize {
+        self.objects.load(Ordering::Relaxed)
+    }
+
+    /// Every stored revision of `tile`, oldest first.
+    pub fn history(&self, tile: TileId) -> anyhow::Result<Vec<Revision>> {
+        let mut revisions = Vec::new();
+        for_each_revision(BufReader::new(File::open(&self.journal_path)?), |revision| {
+            if revision.tile == tile.index() {
+                revisions.push(revision);
+            }
+            Ok(())
+        })?;
+        Ok(revisions)
+    }
+
+    fn object_path(&self, hash: &blake3::Hash) -> PathBuf {
+        let hex = hash.to_hex();
+        self.root
+            .join(OBJECTS_DIR)
+            .join(&hex[..2])
+            .join(hex.as_str())
+    }
+
+    /// Sync the journal now. Call it before relying on every revision so far surviving a
+    /// power loss, such as before saving a checkpoint or on shutdown. Once the journal has
+    /// failed, this always fails.
+    pub fn sync(&self) -> io::Result<()> {
+        self.journal.lock().expect("journal poisoned").sync()
+    }
+
+    /// Make the next journal sync fail, as a failing disk would, and make it due on the next
+    /// append.
+    #[cfg(test)]
+    fn fail_next_sync(&self) {
+        let mut journal = self.journal.lock().expect("journal poisoned");
+        journal.fail_next_sync = true;
+        journal.synced = Instant::now().checked_sub(SYNC_EVERY).expect("uptime past a second");
+    }
+
+    /// Append `revision` on the blocking pool, after `before` (an object write) succeeds,
+    /// then update the tile's current revision.
+    async fn append(
+        &self,
+        revision: Revision,
+        before: impl FnOnce() -> io::Result<()> + Send + 'static,
+    ) -> anyhow::Result<()> {
+        let mut line = serde_json::to_vec(&revision)?;
+        line.push(b'\n');
+        let (journal, current) = (self.journal.clone(), self.current.clone());
+        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+            before()?;
+            let mut journal = journal.lock().expect("journal poisoned");
+            journal.append(&line)?;
+            // The line is in the history now, so it is the tile's current revision whatever
+            // the sync below does. A failed sync fails the journal for good, so nothing can
+            // follow it with a duplicate, and `check` reports it.
+            apply(&mut current.write().expect("store state poisoned"), revision)?;
+            journal.sync_if_due();
+            Ok(())
+        })
+        .await?
+    }
+}
+
+impl TileStore for BlobStore {
+    async fn etag_of(&self, tile: TileId) -> anyhow::Result<Option<ETag>> {
+        let current = self.current.read().expect("store state poisoned");
+        Ok(current.get(&tile).map(|current| current.etag.clone()))
+    }
+
+    async fn put(
+        &self,
+        tile: TileId,
+        bytes: &[u8],
+        etag: ETag,
+        modified_ms: Option<u64>,
+    ) -> anyhow::Result<bool> {
+        let hash = blake3::hash(bytes);
+        {
+            let mut current = self.current.write().expect("store state poisoned");
+            if let Some(same) = current.get_mut(&tile).filter(|current| current.hash == hash) {
+                // The same bytes again: not a revision, only a fresher validator.
+                same.etag = etag;
+                return Ok(false);
+            }
+        }
+        let object = self.object_path(&hash);
+        let write = self.writes.fetch_add(1, Ordering::Relaxed);
+        let temp = object.with_extension(format!("{write}.{TEMP_EXTENSION}"));
+        let (body, objects) = (bytes.to_vec(), self.objects.clone());
+        let revision = Revision {
+            tile: tile.index(),
+            seen_ms: now_ms(),
+            modified_ms,
+            hash: Some(hash.to_hex().to_string()),
+            etag: Some(etag.0),
+        };
+        self.append(revision, move || {
+            if write_object(&object, &temp, &body)? {
+                objects.fetch_add(1, Ordering::Relaxed);
+            }
+            Ok(())
+        })
+        .await?;
+        Ok(true)
+    }
+
+    async fn clear(&self, tile: TileId) -> anyhow::Result<bool> {
+        if !self.current.read().expect("store state poisoned").contains_key(&tile) {
+            return Ok(false);
+        }
+        let revision = Revision {
+            tile: tile.index(),
+            seen_ms: now_ms(),
+            modified_ms: None,
+            hash: None,
+            etag: None,
+        };
+        self.append(revision, || Ok(())).await?;
+        Ok(true)
+    }
+
+    fn check(&self) -> anyhow::Result<()> {
+        match self.failure.get() {
+            Some(failure) => Err(anyhow!("the revision journal failed: {failure}; reopen the store")),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Journal {
+    /// The recorded failure, if any, as an error.
+    fn failed(&self) -> io::Result<()> {
+        match self.failure.get() {
+            Some(failure) => Err(io::Error::other(failure.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// Record `error` as the journal's failure (the first one wins) and return it.
+    fn fail(&self, what: &str, error: io::Error) -> io::Error {
+        let _ = self.failure.set(format!("{what}: {error}"));
+        error
+    }
+
+    /// Append one whole line. A write that fails partway is trimmed back off; if even that
+    /// fails, the journal fails for good rather than let a later append complete the
+    /// fragment into a malformed line.
+    fn append(&mut self, line: &[u8]) -> io::Result<()> {
+        self.failed()?;
+        if let Err(error) = self.file.write_all(line) {
+            if let Err(trim) = self.file.set_len(self.len) {
+                self.fail("trimming a partial line", trim);
+            }
+            return Err(error);
+        }
+        self.len += line.len() as u64;
+        Ok(())
+    }
+
+    /// Sync if the last sync is [`SYNC_EVERY`] old. A failure is recorded, not returned:
+    /// the line before it was stored, and [`TileStore::check`] reports the failure.
+    fn sync_if_due(&mut self) {
+        if self.synced.elapsed() >= SYNC_EVERY {
+            let _recorded = self.sync();
+        }
+    }
+
+    /// Sync now. A failure fails the journal for good: what reached the disk is unknown.
+    fn sync(&mut self) -> io::Result<()> {
+        self.failed()?;
+        #[cfg(test)]
+        if std::mem::take(&mut self.fail_next_sync) {
+            return Err(self.fail("syncing the journal", io::Error::other("injected failure")));
+        }
+        if let Err(error) = self.file.sync_data() {
+            return Err(self.fail("syncing the journal", error));
+        }
+        self.synced = Instant::now();
+        Ok(())
+    }
+}
+
+impl Drop for Journal {
+    /// A last-chance sync for a store dropped without [`BlobStore::sync`]; its error has
+    /// nowhere to go, which is why shutdown calls `sync` first.
+    fn drop(&mut self) {
+        if self.failure.get().is_none() {
+            let _ = self.file.sync_data();
+        }
+    }
+}
+
+/// Create `dir` and any missing ancestors, syncing each new one's parent so the whole path
+/// survives a crash.
+fn create_dir_durably(dir: &Path) -> anyhow::Result<()> {
+    let missing: Vec<&Path> = dir.ancestors().take_while(|ancestor| !ancestor.exists()).collect();
+    fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    for created in missing.into_iter().rev() {
+        let parent = created.parent().filter(|parent| !parent.as_os_str().is_empty());
+        sync_dir(parent.unwrap_or(Path::new(".")))?;
+    }
+    Ok(())
+}
+
+/// Make a directory's entries durable.
+fn sync_dir(dir: &Path) -> anyhow::Result<()> {
+    File::open(dir)
+        .and_then(|dir| dir.sync_all())
+        .with_context(|| format!("syncing {}", dir.display()))
+}
+
+/// Make `revision` the tile's current one: an object and validator, or nothing for a 404.
+fn apply(current: &mut HashMap<TileId, Current>, revision: Revision) -> anyhow::Result<()> {
+    let tile = TileId::from_index(revision.tile);
+    match (revision.hash, revision.etag) {
+        (Some(hash), Some(etag)) => {
+            let hash = blake3::Hash::from_hex(&hash)?;
+            current.insert(tile, Current { hash, etag: ETag(etag) });
+        }
+        (None, None) => {
+            current.remove(&tile);
+        }
+        _ => return Err(anyhow!("a revision needs both a hash and an etag, or neither")),
+    }
+    Ok(())
+}
+
+fn now_ms() -> u64 {
+    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    u64::try_from(since_epoch.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Write `bytes` as `object` unless it already exists, staging and syncing it at `temp`, and
+/// make sure its directory entry is durable either way. Returns whether this call created it.
+fn write_object(object: &Path, temp: &Path, bytes: &[u8]) -> io::Result<bool> {
+    let created = !object.exists() && publish(object, temp, bytes)?;
+    // Whoever published the object, its name must survive a crash before a journal line
+    // names it: another writer may have linked it and not synced the shard yet.
+    let shard = object.parent().expect("object paths sit inside a shard directory");
+    File::open(shard)?.sync_all()?;
+    Ok(created)
+}
+
+/// Stage `bytes` at `temp`, sync them, and link them in as `object`. Returns whether this
+/// call published it, rather than a concurrent writer of the same bytes.
+fn publish(object: &Path, temp: &Path, bytes: &[u8]) -> io::Result<bool> {
+    let mut file = File::create(temp)?;
+    file.write_all(bytes)?;
+    // Synced before publishing: a crash must not leave a short object that `exists()` skips.
+    file.sync_data()?;
+    // Unlike a rename, a hard link refuses to replace an object another writer just published.
+    let published = match fs::hard_link(temp, object) {
+        Ok(()) => true,
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => false,
+        Err(err) => {
+            let _ = fs::remove_file(temp);
+            return Err(err);
+        }
+    };
+    fs::remove_file(temp)?;
+    Ok(published)
+}
+
+/// Stream the journal's whole lines into `each`, returning their total length in bytes. A
+/// final line without its newline is a write torn by a crash and is skipped; any other
+/// unreadable line is an error.
+fn for_each_revision(
+    mut reader: impl BufRead,
+    mut each: impl FnMut(Revision) -> anyhow::Result<()>,
+) -> anyhow::Result<u64> {
+    let (mut line, mut whole, mut number) = (Vec::new(), 0, 0_u64);
+    loop {
+        line.clear();
+        let read = reader.read_until(b'\n', &mut line)?;
+        if read == 0 || line.last() != Some(&b'\n') {
+            return Ok(whole);
+        }
+        number += 1;
+        let revision = serde_json::from_slice(&line).with_context(|| format!("line {number}"))?;
+        each(revision).with_context(|| format!("line {number}"))?;
+        whole += read as u64;
+    }
+}
+
+/// Count finished objects across every shard, skipping temp files a crash left behind.
+fn count_objects(objects_dir: &Path) -> anyhow::Result<usize> {
+    let mut count = 0;
+    for shard in fs::read_dir(objects_dir)? {
+        for object in fs::read_dir(shard?.path())? {
+            let path = object?.path();
+            if path.extension().is_none_or(|ext| ext != TEMP_EXTENSION) {
+                count += 1;
+            }
+        }
+    }
+    Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn etag(value: &str) -> ETag {
+        ETag(value.to_owned())
+    }
+
+    #[tokio::test]
+    async fn put_then_etag_of_returns_the_latest_etag() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        let tile = TileId::new(1100, 671);
+
+        assert_eq!(store.etag_of(tile).await.unwrap(), None);
+        store.put(tile, b"first", etag("\"a\""), None).await.unwrap();
+        store.put(tile, b"second", etag("\"b\""), None).await.unwrap();
+
+        assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("\"b\"")));
+    }
+
+    #[tokio::test]
+    async fn identical_bytes_share_one_object() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+
+        store
+            .put(TileId::new(0, 0), b"same", etag("1"), None)
+            .await
+            .unwrap();
+        store
+            .put(TileId::new(5, 9), b"same", etag("2"), None)
+            .await
+            .unwrap();
+        assert_eq!(store.object_count(), 1);
+
+        store
+            .put(TileId::new(0, 0), b"other", etag("3"), None)
+            .await
+            .unwrap();
+        assert_eq!(store.object_count(), 2);
+    }
+
+    /// Concurrent puts of one body race to publish the same object: all succeed, one object
+    /// lands, and no staging file is left behind.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_identical_puts_publish_one_object() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(BlobStore::open(dir.path()).unwrap());
+
+        let puts: Vec<_> = (0..64)
+            .map(|x| {
+                let store = store.clone();
+                tokio::spawn(async move { store.put(TileId::new(x, 0), b"same", etag("1"), None).await })
+            })
+            .collect();
+        for put in puts {
+            put.await.unwrap().unwrap();
+        }
+
+        assert_eq!(store.object_count(), 1);
+        let shard = dir.path().join(OBJECTS_DIR).join(&blake3::hash(b"same").to_hex()[..2]);
+        let files = fs::read_dir(shard).unwrap().count();
+        assert_eq!(files, 1, "only the object itself, no temp files");
+    }
+
+    #[tokio::test]
+    async fn objects_are_written_under_their_sharded_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+
+        store
+            .put(TileId::new(3, 4), b"pixels", etag("x"), None)
+            .await
+            .unwrap();
+
+        let hex = blake3::hash(b"pixels").to_hex();
+        let object = dir
+            .path()
+            .join("objects")
+            .join(&hex[..2])
+            .join(hex.as_str());
+        assert_eq!(fs::read(object).unwrap(), b"pixels");
+    }
+
+    #[tokio::test]
+    async fn reopen_keeps_etags_and_objects() {
+        let dir = tempfile::tempdir().unwrap();
+        let tile = TileId::new(7, 8);
+        {
+            let store = BlobStore::open(dir.path()).unwrap();
+            store.put(tile, b"old", etag("old"), None).await.unwrap();
+            store.put(tile, b"new", etag("new"), None).await.unwrap();
+            store
+                .put(TileId::new(9, 9), b"new", etag("twin"), None)
+                .await
+                .unwrap();
+        }
+
+        let store = BlobStore::open(dir.path()).unwrap();
+        assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("new")));
+        assert_eq!(
+            store.etag_of(TileId::new(9, 9)).await.unwrap(),
+            Some(etag("twin"))
+        );
+        assert_eq!(store.object_count(), 2);
+    }
+
+    /// The journal is the archive's history: a tile that goes A → B → A keeps all three
+    /// revisions, in order and timestamped, across a reopen, while sharing two objects. The
+    /// server's change time is kept when it gave one.
+    #[tokio::test]
+    async fn history_keeps_every_revision_across_a_reopen() {
+        const CHANGED: u64 = 1_796_675_480_000;
+        let dir = tempfile::tempdir().unwrap();
+        let tile = TileId::new(7, 8);
+        {
+            let store = BlobStore::open(dir.path()).unwrap();
+            store.put(tile, b"A", etag("1"), Some(CHANGED)).await.unwrap();
+            store.put(tile, b"B", etag("2"), None).await.unwrap();
+            store.put(TileId::new(9, 9), b"B", etag("other"), None).await.unwrap();
+        }
+
+        let store = BlobStore::open(dir.path()).unwrap();
+        store.put(tile, b"A", etag("3"), None).await.unwrap();
+
+        let history = store.history(tile).unwrap();
+        let etags: Vec<_> = history.iter().map(|revision| revision.etag.as_deref()).collect();
+        assert_eq!(etags, [Some("1"), Some("2"), Some("3")]);
+        assert_eq!(history[0].hash, history[2].hash, "A's revisions share an object");
+        assert!(history.windows(2).all(|pair| pair[0].seen_ms <= pair[1].seen_ms));
+        assert!(history[0].seen_ms > 1_700_000_000_000, "stamped with wall-clock time");
+        assert_eq!((history[0].modified_ms, history[1].modified_ms), (Some(CHANGED), None));
+        assert_eq!(store.object_count(), 2);
+    }
+
+    /// The same bytes served again, even under a new validator, are not a new revision; the
+    /// fresher validator is still the one sent next.
+    #[tokio::test]
+    async fn the_same_bytes_again_are_not_a_new_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        let tile = TileId::new(4, 4);
+
+        assert!(store.put(tile, b"A", etag("1"), None).await.unwrap());
+        assert!(!store.put(tile, b"A", etag("1"), None).await.unwrap());
+        assert!(!store.put(tile, b"A", etag("2"), None).await.unwrap());
+
+        assert_eq!(store.history(tile).unwrap().len(), 1);
+        assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("2")));
+    }
+
+    /// A painted tile that goes back to 404 is a revision too, so A → gone → A reads back as
+    /// three, and the gap forgets the validator.
+    #[tokio::test]
+    async fn a_tile_gone_to_404_is_a_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let tile = TileId::new(2, 3);
+        {
+            let store = BlobStore::open(dir.path()).unwrap();
+            assert!(!store.clear(tile).await.unwrap(), "nothing to clear yet");
+            store.put(tile, b"A", etag("1"), None).await.unwrap();
+            assert!(store.clear(tile).await.unwrap());
+            assert_eq!(store.etag_of(tile).await.unwrap(), None);
+        }
+
+        let store = BlobStore::open(dir.path()).unwrap();
+        assert_eq!(store.etag_of(tile).await.unwrap(), None, "the gap survives a reopen");
+        assert!(store.put(tile, b"A", etag("1"), None).await.unwrap());
+        let hashes: Vec<_> = store.history(tile).unwrap().into_iter().map(|r| r.hash).collect();
+        assert_eq!(hashes.len(), 3);
+        assert_eq!((hashes[0].is_some(), hashes[1].is_none()), (true, true));
+        assert_eq!(hashes[0], hashes[2]);
+    }
+
+    /// A failed sync fails the store for good. The revision whose append hit it is stored and
+    /// current; `check` reports the failure; and a later sync can't report success, as one
+    /// could on Linux after the kernel dropped the unwritten pages.
+    #[tokio::test]
+    async fn a_failed_sync_fails_the_store_for_good() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        let tile = TileId::new(6, 6);
+        store.check().unwrap();
+
+        store.fail_next_sync();
+        assert!(store.put(tile, b"A", etag("1"), None).await.unwrap(), "stored despite the sync");
+        assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("1")));
+
+        assert!(store.check().is_err());
+        assert!(store.sync().is_err(), "a later sync still fails");
+        assert!(store.put(tile, b"B", etag("2"), None).await.is_err());
+        assert_eq!(store.history(tile).unwrap().len(), 1, "no duplicate, nothing after");
+    }
+
+    /// Only one process may write a store: a second open fails until the first is dropped.
+    #[test]
+    fn a_second_open_of_the_same_store_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = BlobStore::open(dir.path()).unwrap();
+
+        let second = BlobStore::open(dir.path()).err().expect("a second open must fail");
+        assert!(format!("{second:#}").contains("in use"), "{second:#}");
+
+        drop(first);
+        BlobStore::open(dir.path()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn reopen_drops_a_torn_final_journal_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let tile = TileId::new(1, 2);
+        {
+            let store = BlobStore::open(dir.path()).unwrap();
+            store.put(tile, b"kept", etag("kept"), None).await.unwrap();
+        }
+        let journal = dir.path().join(JOURNAL_FILE);
+        let mut text = fs::read(&journal).unwrap();
+        text.extend_from_slice(br#"{"tile":5,"hash":"ab"#);
+        fs::write(&journal, text).unwrap();
+
+        let store = BlobStore::open(dir.path()).unwrap();
+        assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("kept")));
+        store.put(tile, b"after", etag("after"), None).await.unwrap();
+        drop(store);
+
+        let store = BlobStore::open(dir.path()).unwrap();
+        assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("after")));
+    }
+}

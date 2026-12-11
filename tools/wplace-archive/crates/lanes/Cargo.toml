@@ -1,0 +1,16 @@
+[package]
+name = "wpa-lanes"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+ipnet = "2"
+tokio.workspace = true
+wpa-contracts.workspace = true
+wpa-ratelimit = { path = "../ratelimit" }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

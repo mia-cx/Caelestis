@@ -1,0 +1,128 @@
+use std::{io::Write, path::Path, time::Duration};
+
+use tempfile::NamedTempFile;
+use wpa_config::{Config, Spread, load};
+
+const TOML: &str = r#"
+[source]
+base_url = "http://127.0.0.1:8787"
+path_tmpl = "/files/s0/tiles/{x}/{y}.png"
+
+[runtime]
+fetch_concurrency = 512
+
+[egress]
+prefix = "2001:db8::/56"
+addresses = 4000
+spread = "per_64"
+per_lane_rate = 24
+
+[politeness]
+global_max_rate = 60000
+min_poll_interval = "5s"
+user_agent = "tile-archiver/0.1"
+
+[baseline]
+refetch_404_every = "6h"
+
+[storage]
+path = "/var/lib/tile-archive"
+"#;
+
+fn load_toml(contents: &str) -> anyhow::Result<Config> {
+    let mut file = NamedTempFile::new()?;
+    file.write_all(contents.as_bytes())?;
+    load(file.path())
+}
+
+#[test]
+fn loads_all_sections() {
+    let config = load_toml(TOML).unwrap();
+    assert_eq!(config.source.base_url, "http://127.0.0.1:8787");
+    assert_eq!(config.source.path_tmpl, "/files/s0/tiles/{x}/{y}.png");
+    assert_eq!(config.runtime.fetch_concurrency, 512);
+    let egress = config.egress.unwrap();
+    assert_eq!(
+        egress.prefix,
+        "2001:db8::/56".parse::<ipnet::Ipv6Net>().unwrap()
+    );
+    assert_eq!(egress.addresses, 4000);
+    assert_eq!(egress.spread, Spread::Per64);
+    assert_eq!(egress.per_lane_rate, 24);
+    assert_eq!(config.politeness.global_max_rate, 60000);
+    assert_eq!(config.politeness.min_poll_interval, Duration::from_secs(5));
+    assert_eq!(config.politeness.user_agent, "tile-archiver/0.1");
+    assert_eq!(
+        config.baseline.refetch_404_every,
+        Duration::from_secs(21600)
+    );
+    assert_eq!(config.storage.path, Path::new("/var/lib/tile-archive"));
+}
+
+/// A region limits the archive to an inclusive rectangle of tiles.
+#[test]
+fn a_region_selects_an_inclusive_rectangle() {
+    let toml = TOML.replace(
+        "path_tmpl = \"/files/s0/tiles/{x}/{y}.png\"",
+        "path_tmpl = \"/files/s0/tiles/{x}/{y}.png\"\nregion = { x = [10, 12], y = [20, 21] }",
+    );
+    let region = load_toml(&toml).unwrap().source.region.unwrap();
+    let tiles: Vec<_> = region.tiles().map(|tile| (tile.x, tile.y)).collect();
+    assert_eq!(tiles.len(), 6);
+    assert_eq!((tiles[0], tiles[5]), ((10, 20), (12, 21)));
+
+    for bad in ["x = [12, 10], y = [20, 21]", "x = [10, 2048], y = [20, 21]"] {
+        let toml = TOML.replace(
+            "path_tmpl = \"/files/s0/tiles/{x}/{y}.png\"",
+            &format!("path_tmpl = \"/files/s0/tiles/{{x}}/{{y}}.png\"\nregion = {{ {bad} }}"),
+        );
+        let error = load_toml(&toml).unwrap_err();
+        assert!(format!("{error:#}").contains("source.region"), "{bad}: {error:#}");
+    }
+}
+
+#[test]
+fn loads_without_egress_and_accepts_a_flat_spread() {
+    let (head, rest) = TOML.split_once("[egress]").unwrap();
+    let (_, tail) = rest.split_once("[politeness]").unwrap();
+    let config = load_toml(&format!("{head}[politeness]{tail}")).unwrap();
+    assert!(config.egress.is_none());
+
+    let flat = load_toml(&TOML.replace("per_64", "flat")).unwrap();
+    assert_eq!(flat.egress.unwrap().spread, Spread::Flat);
+}
+
+#[test]
+fn rejects_invalid_settings_with_field_names() {
+    for (valid, invalid, expected) in [
+        ("addresses = 4000", "addresses = 0", "egress.addresses"),
+        (
+            "per_lane_rate = 24",
+            "per_lane_rate = 0",
+            "egress.per_lane_rate",
+        ),
+        (
+            "global_max_rate = 60000",
+            "global_max_rate = 0",
+            "politeness.global_max_rate",
+        ),
+        (
+            "fetch_concurrency = 512",
+            "fetch_concurrency = 0",
+            "runtime.fetch_concurrency",
+        ),
+        ("/{x}/{y}.png", "/{x}/0.png", "source.path_tmpl"),
+        ("/{x}/{y}.png", "/0/{y}.png", "source.path_tmpl"),
+        ("2001:db8::/56", "192.0.2.0/24", "prefix"),
+        ("2001:db8::/56", "2001:db8::/129", "prefix"),
+        ("\"5s\"", "\"soon\"", "min_poll_interval"),
+        ("\"5s\"", "\"0s\"", "politeness.min_poll_interval"),
+        ("\"6h\"", "\"1s\"", "baseline.refetch_404_every"),
+    ] {
+        let error = load_toml(&TOML.replace(valid, invalid)).unwrap_err();
+        assert!(
+            format!("{error:#}").contains(expected),
+            "{invalid}: {error:#}"
+        );
+    }
+}
