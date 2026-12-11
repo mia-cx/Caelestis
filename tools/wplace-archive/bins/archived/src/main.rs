@@ -8,9 +8,9 @@
 //! capture. Then it runs the archive loop until Ctrl-C, or until `runtime.stop_after` (one
 //! full capture, resumed if one was cut short, or a duration), printing throughput and
 //! requests per captured change every 10 seconds and saving learned state every 5 minutes and
-//! on exit. After the capture, each tile is polled once the chance it has changed since its
-//! last poll reaches `politeness.change_chance`, so the request rate follows the canvas's
-//! activity and stays below what the lanes allow. With `[egress]`, requests go out over its
+//! on exit. After the capture, each tile is polled once per its expected gap between
+//! changes, so the request rate follows the canvas's activity and stays below what the lanes
+//! allow. With `[egress]`, requests go out over its
 //! paced IPv6 lanes. Without it they go out as
 //! one lane paced by `global_max_rate`: from a loopback `source.base_url`'s own address, or for
 //! any other server, from whichever address the system routes from. `source.region` limits the
@@ -296,7 +296,6 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         // A floor above a day raises the ceiling with it, rather than inverting the bounds.
         max_interval: MAX_POLL_INTERVAL.max(config.politeness.min_poll_interval),
         refetch_404: config.baseline.refetch_404_every,
-        change_chance: config.politeness.change_chance,
         explore_fraction: EXPLORE_FRACTION,
         frontier_share: FRONTIER_SHARE,
         epoch_ms: now_ms(),

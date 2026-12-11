@@ -22,9 +22,6 @@ archive:
   globalMaxRate: 7000
   fetchConcurrency: 1024
   minPollInterval: 5s
-  # Poll a tile again once the chance it has changed since its last poll reaches this.
-  # Lower means fewer requests per captured change, and changes wait longer to be captured.
-  changeChance: 0.2
   # How often a tile last seen empty (404) is checked again.
   refetch404Every: 6h
   userAgent: wplace-archive/0.1

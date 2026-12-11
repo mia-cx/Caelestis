@@ -702,7 +702,6 @@ mod tests {
             min_interval: Duration::from_millis(10),
             max_interval: Duration::from_millis(50),
             refetch_404: Duration::from_millis(50),
-            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -742,7 +741,6 @@ mod tests {
             min_interval: Duration::from_secs(60),
             max_interval: Duration::from_secs(3600),
             refetch_404: Duration::from_secs(3600),
-            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -787,7 +785,6 @@ mod tests {
             min_interval: Duration::from_millis(10),
             max_interval: Duration::from_millis(30),
             refetch_404: Duration::from_millis(30),
-            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -845,7 +842,6 @@ mod tests {
             min_interval: Duration::from_millis(10),
             max_interval: Duration::from_millis(50),
             refetch_404: Duration::from_millis(50),
-            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -886,7 +882,6 @@ mod tests {
             min_interval: Duration::from_secs(5),
             max_interval: Duration::from_secs(86_400),
             refetch_404: Duration::from_secs(600),
-            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -931,7 +926,6 @@ mod tests {
             min_interval: Duration::from_secs(5),
             max_interval: Duration::from_secs(86_400),
             refetch_404: Duration::from_secs(600),
-            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -963,7 +957,6 @@ mod tests {
             min_interval: Duration::from_secs(5),
             max_interval: Duration::from_secs(86_400),
             refetch_404: Duration::from_secs(600),
-            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -1026,7 +1019,6 @@ mod tests {
             min_interval: Duration::from_millis(10),
             max_interval: Duration::from_secs(60),
             refetch_404: Duration::from_secs(60),
-            change_chance: CHANGE_CHANCE,
             explore_fraction: 0.0,
             frontier_share: 0.25,
             epoch_ms: EPOCH * 1000,
@@ -1062,8 +1054,6 @@ mod tests {
     }
 
     const EPOCH: u64 = 1_700_000_000;
-    /// The archiver's default chance of a change at which a tile is polled again.
-    const CHANGE_CHANCE: f64 = 0.2;
     const RATE: f64 = 1_000.0;
     const PACING: Pacing = Pacing {
         concurrency: 4,

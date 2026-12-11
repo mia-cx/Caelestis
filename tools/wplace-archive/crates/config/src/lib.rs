@@ -136,15 +136,7 @@ pub struct Politeness {
     pub global_max_rate: u64,
     #[serde(with = "humantime_serde")]
     pub min_poll_interval: Duration,
-    /// Chance, between 0 and 1 exclusive, that a tile has changed since its last poll at
-    /// which it is polled again; 0.2 by default.
-    #[serde(default = "default_change_chance")]
-    pub change_chance: f64,
     pub user_agent: String,
-}
-
-fn default_change_chance() -> f64 {
-    0.2
 }
 
 /// How often tiles that were empty are probed again for new paint.
@@ -257,11 +249,6 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
     ensure!(
         !config.politeness.min_poll_interval.is_zero(),
         "politeness.min_poll_interval must be > 0"
-    );
-    let change_chance = config.politeness.change_chance;
-    ensure!(
-        change_chance > 0.0 && change_chance < 1.0,
-        "politeness.change_chance must be between 0 and 1 exclusive"
     );
     ensure!(
         config.baseline.refetch_404_every >= config.politeness.min_poll_interval,

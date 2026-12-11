@@ -26,7 +26,6 @@ data:
     [politeness]
     global_max_rate   = {{ .Values.archive.globalMaxRate }}
     min_poll_interval = {{ .Values.archive.minPollInterval | quote }}
-    change_chance     = {{ .Values.archive.changeChance }}
     user_agent        = {{ .Values.archive.userAgent | quote }}
 
     [baseline]

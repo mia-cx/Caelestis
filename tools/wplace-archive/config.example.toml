@@ -27,7 +27,6 @@ fetch_concurrency = 512   # max in-flight requests
 [politeness]
 global_max_rate   = 60000        # ceiling across all lanes, req/s
 min_poll_interval = "5s"         # physical floor = CDN s-maxage; never below
-change_chance     = 0.2          # poll a tile again once it has changed with this chance; 0.2 when absent
 user_agent        = "wplace-archive/0.1"
 
 [baseline]
