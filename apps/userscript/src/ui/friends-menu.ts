@@ -15,6 +15,12 @@ import {
   saveFriend,
   TAG_MAX,
 } from '../friends.js'
+import {
+  flyToLastPixel,
+  hasLastPixel,
+  refreshLastPixels,
+  watchLastPixels,
+} from '../friends-alliance.js'
 import { formatFriendsCsv, parseFriendsCsv } from '../friends-csv.js'
 import { type Stop, stopAll } from '../listeners.js'
 import { startFriendCard } from './friend-card.js'
@@ -50,7 +56,7 @@ const render = (): void => {
   element.model = {
     open: anchor !== null,
     anchor,
-    friends: friends().map((friend) => ({ ...friend, located: false })),
+    friends: friends().map((friend) => ({ ...friend, located: hasLastPixel(friend.id) })),
     form:
       formFor === undefined
         ? undefined
@@ -67,6 +73,7 @@ const setAnchor = (next: Element | null): void => {
   if (next === null) formFor = undefined
   importError = undefined
   anchor = next
+  if (next !== null) void refreshLastPixels()
   render()
   for (const listener of listeners) listener()
 }
@@ -130,6 +137,7 @@ const act = (intent: FriendsMenuIntent): void => {
       doneFromCard()
       return
     case 'fly':
+      if (flyToLastPixel(intent.id)) closeFriendsMenu()
       return
     case 'import': {
       try {
@@ -166,9 +174,15 @@ const mount = (): FriendsElement => {
 export const startFriends = (): Stop => {
   element = mount()
   render()
-  return stopAll(loadFriends(), onFriendsChange(render), startFriendCard(), () => {
-    closeFriendsMenu()
-    element?.remove()
-    element = null
-  })
+  return stopAll(
+    loadFriends(),
+    onFriendsChange(render),
+    watchLastPixels(render),
+    startFriendCard(),
+    () => {
+      closeFriendsMenu()
+      element?.remove()
+      element = null
+    },
+  )
 }
