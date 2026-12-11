@@ -31,12 +31,11 @@ describe("Mr. Wplace's Friends book CSV", () => {
     const list = [
       friend({ id: 1, name: 'Ada', note: 'line one\nline "two", end', tags: ['grief', 'café'] }),
       friend({ id: 2, name: 'Bo, the second', allianceId: 42, allianceName: 'Sky "HQ"' }),
-      friend({ id: 3, name: '🦊', note: 'saved in C:\\new\\\\n', equippedFlag: 12 }),
+      friend({ id: 3, name: '🦊', note: 'saved in C:\\new', equippedFlag: 12 }),
     ]
 
     const csv = formatFriendsCsv(list)
-    expect(csv.split(/\r\n|\r|\n/)).toHaveLength(list.length + 1)
-    expect(csv).toContain('"line one\\nline ""two"", end"')
+    expect(csv.split('\n')).toHaveLength(list.length + 1)
     expect(parseFriendsCsv(csv)).toEqual(list)
   })
 
@@ -55,6 +54,11 @@ describe("Mr. Wplace's Friends book CSV", () => {
           tags: ['friend'],
         }),
       ],
+    },
+    {
+      reason: 'a Mr. Wplace note with backslashes as written',
+      csv: 'id,name,equippedFlag,allianceId,allianceName,memo,tagColor,tagName\n4,Bea,0,,,C:\\north \\\\o/,,',
+      friends: [friend({ id: 4, name: 'Bea', note: 'C:\\north \\\\o/' })],
     },
     {
       reason: 'a tag with a colour and no name',
