@@ -9,6 +9,8 @@ export interface FriendRowModel {
   readonly tags: readonly string[]
   /** Whether their last pixel is known, so the row offers to fly there. */
   readonly located: boolean
+  /** False while this device keeps them, or an edit to them, out of sync. */
+  readonly synced: boolean
 }
 
 /** A player whose form the menu opens on: a friend to edit, or a painter to add. */
@@ -47,13 +49,16 @@ export interface FriendsMenuModel {
 }
 
 export type FriendsMenuIntent =
-  /** Add a friend, or replace the one with this id. */
+  /**
+   * Add a friend with every field, or edit the one with this id. An edit carries only the fields
+   * the painter changed since the form opened, so a change synced in meanwhile keeps the rest.
+   */
   | {
       readonly type: 'save'
       readonly id: number
-      readonly name: string
-      readonly note: string
-      readonly tags: string
+      readonly name?: string
+      readonly note?: string
+      readonly tags?: string
     }
   | { readonly type: 'remove'; readonly id: number }
   | { readonly type: 'fly'; readonly id: number }

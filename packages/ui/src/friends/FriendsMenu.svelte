@@ -31,6 +31,8 @@
   let confirming = $state(false)
   let problem = $state('')
   let fileInput: HTMLInputElement
+  /** The name, note and tags the form opened with, so saving an edit sends only what changed. */
+  let opened = { name: '', note: '', tags: '' }
 
   const byName = (left: { name: string }, right: { name: string }): number =>
     left.name.localeCompare(right.name, undefined, { sensitivity: 'base' })
@@ -53,6 +55,7 @@
 
   const openForm = (next: Form): void => {
     form = next
+    opened = { name: next.name, note: next.note, tags: next.tags }
     idText = ''
     nameText = ''
     confirming = false
@@ -129,6 +132,7 @@
     nameText = friend?.name ?? ''
     form.note = friend?.note ?? ''
     form.tags = friend?.tags.join(', ') ?? ''
+    opened = { name: nameText, note: form.note, tags: form.tags }
     return friend !== undefined
   }
 
@@ -145,7 +149,14 @@
       problem = 'Enter their name.'
       return
     }
-    onIntent({ type: 'save', id, name, note: form.note, tags: form.tags })
+    const { note, tags } = form
+    onIntent({
+      type: 'save',
+      id,
+      ...(!existing || name !== opened.name ? { name } : {}),
+      ...(!existing || note !== opened.note ? { note } : {}),
+      ...(!existing || tags !== opened.tags ? { tags } : {}),
+    })
     backToList()
   }
 
@@ -194,7 +205,7 @@
         <ul aria-label="Friends">
           {#each shown as friend (friend.id)}
             <li>
-              <p class="who"><span class="name">{friend.name}</span> <span class="muted">#{friend.id}</span>{#if friend.allianceName}<span class="muted alliance">{friend.allianceName}</span>{/if}</p>
+              <p class="who"><span class="name">{friend.name}</span> <span class="muted">#{friend.id}</span>{#if friend.allianceName}<span class="muted alliance">{friend.allianceName}</span>{/if}{#if !friend.synced}<span class="unsynced caelestis-badge">Not synced</span>{/if}</p>
               <div class="actions">
                 {#if friend.located}
                   <Button label={`Fly to ${friend.name}'s last pixel`} title="Fly to last pixel" size="small" kind="ghost" iconOnly onclick={() => onIntent({ type: 'fly', id: friend.id })}><Icon name="flyTo" /></Button>
@@ -262,6 +273,7 @@
   .who { overflow-wrap: anywhere; }
   .name { font-weight: 600; }
   .alliance::before { content: ' · '; }
+  .unsynced { display: inline-block; margin-inline-start: 0.375rem; border: 1px solid color-mix(in oklab, currentColor 20%, transparent); border-radius: var(--caelestis-pill-radius); padding: 0 0.375rem; color: var(--caelestis-muted-text); font: 500 0.6875rem/1.125rem var(--caelestis-font); white-space: nowrap; vertical-align: 0.0625rem; }
   .tags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
   .tag { border: 1px solid color-mix(in oklab, currentColor 20%, transparent); border-radius: var(--caelestis-pill-radius); padding: 0 0.5rem; background: color-mix(in oklab, currentColor 8%, transparent); color: inherit; font: 500 0.75rem/1.25rem var(--caelestis-font); cursor: pointer; }
   .tag:focus-visible { outline: 2px solid var(--caelestis-focus); outline-offset: 1px; }

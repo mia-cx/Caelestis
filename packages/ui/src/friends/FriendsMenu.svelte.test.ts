@@ -28,6 +28,7 @@ const ada = {
   note: 'paints the moon',
   tags: ['crew'],
   located: false,
+  synced: true,
 }
 
 const open = (model: Omit<FriendsMenuModel, 'open' | 'anchor' | 'limits'>) => {
@@ -77,7 +78,7 @@ it('keeps a draft while the model refreshes, and starts over only for a new form
   expect(field('Note').value).toBe('')
 })
 
-it("opens an existing friend's saved note and tags when their ID is added again", () => {
+it("opens an existing friend's saved note and tags when their ID is added again", async () => {
   const { intents } = open({ friends: [ada] })
   document.querySelector<HTMLButtonElement>('button[aria-label="Add friend"]')?.click()
   flushSync()
@@ -89,10 +90,26 @@ it("opens an existing friend's saved note and tags when their ID is added again"
   expect(field('Note').value).toBe('paints the moon')
   expect(field('Tags').value).toBe('crew')
 
+  type(field('Note'), 'griefed the moon')
+  await tick()
   submit()
-  expect(intents).toEqual([
-    { type: 'save', id: 7, name: 'Ada', note: 'paints the moon', tags: 'crew' },
-  ])
+  expect(intents).toEqual([{ type: 'save', id: 7, note: 'griefed the moon' }])
+})
+
+it('saves only the fields the painter changed, so tags synced while the form was open stay', async () => {
+  const { props, intents } = open({
+    friends: [ada],
+    form: { key: 1, player: { ...ada, tags: 'crew' } },
+  })
+
+  // Another device's tag edit arrives while the form is open.
+  props.model = { ...props.model, friends: [{ ...ada, tags: ['sky'] }] }
+  flushSync()
+  type(field('Note'), 'griefed the moon')
+  await tick()
+  submit()
+
+  expect(intents).toEqual([{ type: 'save', id: 7, note: 'griefed the moon' }])
 })
 
 it('adds a new ID as typed, and drops a saved friend’s details once their ID is corrected', async () => {
