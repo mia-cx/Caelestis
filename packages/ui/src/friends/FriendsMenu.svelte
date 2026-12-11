@@ -193,7 +193,7 @@
     <form onsubmit={save} novalidate>
       <header>
         <Button label="Back to friends" size="small" kind="ghost" iconOnly onclick={backToList}><Icon name="arrowBack" /></Button>
-        <h2>{form.known ? form.name : 'Add friend'}{#if form.known}<span class="muted"> #{form.id}</span>{/if}</h2>
+        <h2>{form.known ? form.name : 'Add friend'}{#if form.known}{" "}<span class="muted">#{form.id}</span>{/if}</h2>
       </header>
       {#if !form.known}
         <label>Wplace ID<input class="caelestis-field" inputmode="numeric" autocomplete="off" bind:value={idText} /></label>

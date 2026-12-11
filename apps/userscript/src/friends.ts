@@ -85,8 +85,8 @@ const whole = (value: unknown): number | null =>
  * null without a valid id and name.
  */
 export const friendFrom = (parts: {
-  readonly id: unknown
-  readonly name: unknown
+  readonly id?: unknown
+  readonly name?: unknown
   readonly note?: unknown
   readonly tags?: unknown
   readonly allianceId?: unknown

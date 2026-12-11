@@ -17,6 +17,7 @@ import {
 } from '../friends.js'
 import { formatFriendsCsv, parseFriendsCsv } from '../friends-csv.js'
 import { type Stop, stopAll } from '../listeners.js'
+import { startFriendCard } from './friend-card.js'
 import { showToast } from './notification-host.js'
 import { applyWplaceTheme } from './theme.js'
 
@@ -72,6 +73,11 @@ const setAnchor = (next: Element | null): void => {
 
 export const closeFriendsMenu = (): void => setAnchor(null)
 
+/** Close the menu if it hangs from something inside `root`, which is leaving the page. */
+export const closeFriendsMenuWithin = (root: Element): void => {
+  if (anchor !== null && root.contains(anchor)) closeFriendsMenu()
+}
+
 /** Open the menu hanging from `from`, or close it if it already hangs there. */
 export const toggleFriendsMenu = (from: Element): void => setAnchor(anchor === from ? null : from)
 
@@ -94,6 +100,14 @@ const download = (name: string, text: string): void => {
   setTimeout(() => URL.revokeObjectURL(url))
 }
 
+/**
+ * A form the pixel card opened is done once saved or removed: the card redraws its row, and the
+ * menu would be left hanging from a button that is gone.
+ */
+const doneFromCard = (): void => {
+  if (formFor !== undefined) closeFriendsMenu()
+}
+
 const act = (intent: FriendsMenuIntent): void => {
   switch (intent.type) {
     case 'save': {
@@ -108,10 +122,12 @@ const act = (intent: FriendsMenuIntent): void => {
         tags: parseTags(intent.tags),
       })
       if (friend !== null) saveFriend(friend)
+      doneFromCard()
       return
     }
     case 'remove':
       removeFriend(intent.id)
+      doneFromCard()
       return
     case 'fly':
       return
@@ -150,7 +166,7 @@ const mount = (): FriendsElement => {
 export const startFriends = (): Stop => {
   element = mount()
   render()
-  return stopAll(loadFriends(), onFriendsChange(render), () => {
+  return stopAll(loadFriends(), onFriendsChange(render), startFriendCard(), () => {
     closeFriendsMenu()
     element?.remove()
     element = null
