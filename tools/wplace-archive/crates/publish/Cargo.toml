@@ -12,7 +12,7 @@ futures = "0.3"
 object_store = { version = "0.14", default-features = false, features = ["aws", "fs"] }
 serde.workspace = true
 serde_json = "1"
-tokio = { version = "1.43.0", features = ["rt"] }
+tokio = { version = "1.43.0", features = ["rt", "sync"] }
 wpa-activity.workspace = true
 wpa-codec = { path = "../codec" }
 wpa-config = { path = "../config" }

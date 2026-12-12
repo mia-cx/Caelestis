@@ -44,6 +44,7 @@ use object_store::local::LocalFileSystem;
 use object_store::path::Path as Key;
 use object_store::{Attribute, Attributes, ObjectStore, PutOptions, PutPayload};
 use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
 use wpa_codec::manifest::PageIndex;
 use wpa_pyramid::{SHARD_LEVEL, TOP};
 
@@ -62,8 +63,12 @@ const TRENDS: &str = "trends";
 const SHARDS: &str = "shards";
 /// The upload record's name, before the destination it records.
 const UPLOADED: &str = ".publish-uploaded";
-/// Files uploaded at once.
-const PARALLEL: usize = 16;
+/// Files read and uploaded at once.
+const PARALLEL: usize = 64;
+/// Files the walk runs ahead of the oldest unfinished one. Most files a walk passes are
+/// unchanged and finish at once, so only a window of many files keeps [`PARALLEL`] uploads
+/// busy: with a window of 16, a walk where one file in twelve changed had one upload in flight.
+const WINDOW: usize = 4096;
 
 /// An S3-compatible bucket and the keys to it, or with a `file://` endpoint a local directory
 /// standing in for one: `<endpoint path>/<name>`, needing no keys. No `Debug`, so the secret
@@ -350,16 +355,18 @@ impl Uploader {
             ),
         };
         let stopped = Cell::new(false);
+        let permits = Semaphore::new(PARALLEL);
         let (mut sent, mut failure) = (Sent { files: 0, bytes: 0 }, None);
         {
             let jobs = keys.map(|key| {
                 let found = key.map_err(anyhow::Error::from).and_then(|key| Ok((previous.take(&key)?, key)));
+                let permits = &permits;
                 async move {
                     let (previous, key) = match found {
                         Ok(found) => found,
                         Err(error) => return (None, Err(error)),
                     };
-                    match self.put_if_changed(client, key, previous.clone()).await {
+                    match self.put_if_changed(client, permits, key, previous.clone()).await {
                         Ok((record, sent)) => (Some(record), Ok(sent)),
                         // The bucket still holds what the record says.
                         Err(error) => (previous, Err(error)),
@@ -368,7 +375,7 @@ impl Uploader {
             });
             // In order, so the next record comes out sorted as it is written.
             let mut puts =
-                stream::iter(jobs).take_while(|_| future::ready(!stopped.get())).buffered(PARALLEL);
+                stream::iter(jobs).take_while(|_| future::ready(!stopped.get())).buffered(WINDOW);
             while let Some((record, outcome)) = puts.next().await {
                 if let Some(record) = &record {
                     next.write(record)?;
@@ -397,11 +404,12 @@ impl Uploader {
     }
 
     /// Upload `key` unless its checksum matches the last upload, which isn't read when its
-    /// size and modification time match too. Returns the record to keep, and whether it was
-    /// sent.
+    /// size and modification time match too. Reading and sending take one of `permits`.
+    /// Returns the record to keep, and whether it was sent.
     async fn put_if_changed(
         &self,
         client: &dyn ObjectStore,
+        permits: &Semaphore,
         key: String,
         previous: Option<Record>,
     ) -> anyhow::Result<(Record, bool)> {
@@ -410,6 +418,7 @@ impl Uploader {
         if let Some(previous) = previous.as_ref().filter(|previous| previous.stat() == (len, modified_ns)) {
             return Ok((previous.clone(), false));
         }
+        let _permit = permits.acquire().await?;
         let bytes = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
         let record = Record {
             hash: blake3::hash(&bytes).to_hex().to_string(),
