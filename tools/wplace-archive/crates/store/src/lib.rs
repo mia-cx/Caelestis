@@ -25,6 +25,9 @@
 //! from one.
 //!
 //! One process at a time: `open` takes an exclusive lock on `root/lock` for the store's life.
+//! Another process may still read the store without opening it, as the timelapse encoder does:
+//! [`read_journal`] sees only whole lines, a trim keeps every offset a reader saved, and an
+//! object stays until a prune from past every line naming it.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -40,7 +43,7 @@ use wpa_contracts::{ETag, TileId, TileStore};
 
 pub mod journal;
 use journal::{Header, Layout, for_each_revision, read_lines};
-pub use journal::{journal_span, read_journal};
+pub use journal::{journal_span, read_journal, read_journal_lines};
 
 const OBJECTS_DIR: &str = "objects";
 const JOURNAL_FILE: &str = "revisions.jsonl";
@@ -142,7 +145,8 @@ impl BlobStore {
             (&file).seek(SeekFrom::Start(layout.state))?;
             let mut current = HashMap::new();
             // The state after a trim, then the lines since: the last line per tile wins.
-            let whole = for_each_revision(BufReader::new(&file), |revision, _| apply(&mut current, revision))?;
+            let whole =
+                for_each_revision(BufReader::new(&file), usize::MAX, |revision, _| apply(&mut current, revision))?;
             Ok((layout, current, layout.state + whole))
         };
         let (layout, current, whole) = replay().with_context(|| format!("replaying {}", journal_path.display()))?;
@@ -183,7 +187,7 @@ impl BlobStore {
     pub fn history(&self, tile: TileId) -> anyhow::Result<Vec<Revision>> {
         let mut revisions = Vec::new();
         let start = self.journal.lock().expect("journal poisoned").layout.base;
-        read_lines(&self.journal_path, start, None, |revision, _| {
+        read_lines(&self.journal_path, start, None, usize::MAX, |revision, _| {
             if revision.tile == tile.index() {
                 revisions.push(revision);
             }
@@ -268,7 +272,7 @@ impl BlobStore {
     /// Stream the whole journal lines between logical offsets `from` and `to` into `each`,
     /// returning the offset after the last one. `from` must start a line.
     fn revisions(&self, from: u64, to: u64, mut each: impl FnMut(Revision) -> anyhow::Result<()>) -> anyhow::Result<u64> {
-        read_lines(&self.journal_path, from, Some(to), |revision, _| each(revision))
+        read_lines(&self.journal_path, from, Some(to), usize::MAX, |revision, _| each(revision))
     }
 
     /// Delete every object no journal line from offset `from` on names: those only the lines

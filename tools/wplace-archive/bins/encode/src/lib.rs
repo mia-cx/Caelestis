@@ -54,6 +54,8 @@ pub const PALETTE: [[u8; 4]; 64] = {
 pub struct Summary {
     /// Journal revisions read: the captured changes this run encoded.
     pub revisions: usize,
+    /// It stopped at its cap on revisions, so the journal may hold more to encode now.
+    pub capped: bool,
     /// Pages whose index changed.
     pub pages: usize,
     /// Segment files written.
@@ -86,12 +88,14 @@ struct Event {
 /// earlier, but nothing else about the canvas is known before the archive started watching,
 /// so every event is placed at the start or later.
 pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
-    encode_up_to(store, out, TOP)
+    encode_up_to(store, out, TOP, usize::MAX)
 }
 
-/// [`encode`], building the pyramid only up to level `top`. A shard stops at
-/// `wpa_pyramid::SHARD_LEVEL`, since the pages above it straddle shards.
-pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary> {
+/// [`encode`], building the pyramid only up to level `top` and reading at most
+/// `max_revisions` journal lines. A shard stops at `wpa_pyramid::SHARD_LEVEL`, since the pages
+/// above it straddle shards. A capped run installs what it read and records where it stopped,
+/// so the next run carries on from there and a backlog encodes in bounded batches.
+pub fn encode_up_to(store: &Path, out: &Path, top: u8, max_revisions: usize) -> anyhow::Result<Summary> {
     let batch = Batch::open(out)?;
     let mut manifest = read_json::<Manifest>(&out.join(MANIFEST))?.unwrap_or_else(empty_manifest);
     ensure!(
@@ -119,9 +123,9 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
         .map(|(index, color)| (color, index))
         .collect();
     let mut revisions = Vec::new();
-    // Reads to the journal's end as it is now, so a busy archiver can't extend this encode
-    // indefinitely.
-    manifest.journal_offset = wpa_store::read_journal(store, previous_offset, |revision, _| {
+    // Reads to the journal's end as it is now, or to the cap, so a busy archiver can't extend
+    // this encode indefinitely.
+    let read = wpa_store::read_journal_lines(store, previous_offset, max_revisions, |revision, _| {
         ensure!(
             revision.tile < u32::from(CANVAS_TILES).pow(2),
             "tile index {} is outside the canvas",
@@ -133,6 +137,8 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
         Ok(())
     })
     .context("reading the revision journal")?;
+    manifest.journal_offset = read;
+    let capped = revisions.len() == max_revisions;
     let whole = manifest.journal_offset - previous_offset;
 
     if previous_offset == 0 {
@@ -194,6 +200,7 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8) -> anyhow::Result<Summary
 
     Ok(Summary {
         revisions: events.len(),
+        capped,
         pages: written.pages,
         segments: written.segments,
     })

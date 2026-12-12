@@ -92,14 +92,27 @@ pub fn read_journal(
     from: u64,
     each: impl FnMut(Revision, u64) -> anyhow::Result<()>,
 ) -> anyhow::Result<u64> {
-    read_lines(&root.join(JOURNAL_FILE), from, None, each)
+    read_journal_lines(root, from, usize::MAX, each)
 }
 
-/// [`read_journal`] from the file at `path`, stopping at logical offset `to` if given.
+/// [`read_journal`], stopping after `limit` lines. The offset it returns starts the next line,
+/// so a read from there carries on with nothing skipped or read twice.
+pub fn read_journal_lines(
+    root: &Path,
+    from: u64,
+    limit: usize,
+    each: impl FnMut(Revision, u64) -> anyhow::Result<()>,
+) -> anyhow::Result<u64> {
+    read_lines(&root.join(JOURNAL_FILE), from, None, limit, each)
+}
+
+/// [`read_journal`] from the file at `path`, stopping at logical offset `to` if given and after
+/// `limit` lines.
 pub(crate) fn read_lines(
     path: &Path,
     from: u64,
     to: Option<u64>,
+    limit: usize,
     mut each: impl FnMut(Revision, u64) -> anyhow::Result<()>,
 ) -> anyhow::Result<u64> {
     let mut file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
@@ -114,7 +127,7 @@ pub(crate) fn read_lines(
     let end = to.unwrap_or(u64::MAX).min(layout.logical(len));
     ensure!(from <= end, "{} is shorter than byte {from}", path.display());
     file.seek(SeekFrom::Start(layout.physical(from)))?;
-    let read = for_each_revision(BufReader::new(file.take(end - from)), |revision, at| {
+    let read = for_each_revision(BufReader::new(file.take(end - from)), limit, |revision, at| {
         each(revision, from + at)
     })
     .with_context(|| format!("reading {} from byte {from}", path.display()))?;
@@ -122,14 +135,19 @@ pub(crate) fn read_lines(
 }
 
 /// Stream the journal's whole lines into `each` with their offset from the reader's start,
-/// returning their total length in bytes. A final line without its newline is a write torn by
-/// a crash and is skipped; any other unreadable line is an error.
+/// returning their total length in bytes. Stops after `limit` lines. A final line without its
+/// newline is a write torn by a crash, or one still being appended, and is skipped; any other
+/// unreadable line is an error.
 pub(crate) fn for_each_revision(
     mut reader: impl BufRead,
+    limit: usize,
     mut each: impl FnMut(Revision, u64) -> anyhow::Result<()>,
 ) -> anyhow::Result<u64> {
-    let (mut line, mut whole, mut number) = (Vec::new(), 0, 0_u64);
+    let (mut line, mut whole, mut number) = (Vec::new(), 0, 0_usize);
     loop {
+        if number == limit {
+            return Ok(whole);
+        }
         line.clear();
         let read = reader.read_until(b'\n', &mut line)?;
         if read == 0 || line.last() != Some(&b'\n') {

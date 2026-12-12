@@ -219,7 +219,7 @@ impl Publisher {
         let dir = &self.uploader.dir;
         let top = if self.uploader.shard.is_some() { SHARD_LEVEL } else { TOP };
         let summary =
-            wpa_encode::encode_up_to(&self.store, dir, top).context("encoding the timelapse")?;
+            wpa_encode::encode_up_to(&self.store, dir, top, usize::MAX).context("encoding the timelapse")?;
         report.changes += summary.revisions;
         wpa_activity::roll_up_trends(&self.store, dir)
             .context("rolling up the activity trends")?;

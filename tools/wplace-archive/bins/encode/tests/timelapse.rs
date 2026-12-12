@@ -486,6 +486,59 @@ fn appending_matches_a_full_encode_and_preserves_closed_segments() {
     }
 }
 
+/// An encode capped at 4 revisions stops after the 4th line and records the offset after it;
+/// the next run carries on from there. Together they write what one uncapped encode does, so
+/// no revision is lost or encoded twice.
+#[test]
+fn a_capped_encode_stops_at_its_cap_and_the_next_resumes_there() {
+    let store = tempdir().unwrap();
+    let capped = tempdir().unwrap();
+    let full = tempdir().unwrap();
+    let (tile, neighbor) = (TileId::new(2, 3), TileId::new(3, 3));
+    let red = object(store.path(), png::BitDepth::Four, &[RED], &[255], [0, 0]);
+    let blue = object(store.path(), png::BitDepth::Four, &[BLUE], &[255], [0, 0]);
+    let lines = [
+        revision(tile, 1_000, None, Some(&red)),
+        revision(neighbor, 6_000, None, Some(&blue)),
+        revision(tile, 61_000, None, Some(&blue)),
+        revision(tile, 121_000, None, Some(&red)),
+        revision(neighbor, 130_000, None, Some(&red)),
+        revision(tile, 181_000, None, None),
+    ];
+    for line in &lines {
+        append(store.path(), line);
+    }
+    let after = |count: usize| lines[..count].iter().map(String::len).sum::<usize>() as u64;
+
+    let mut runs = Vec::new();
+    loop {
+        let summary = wpa_encode::encode_up_to(store.path(), capped.path(), TOP, 4).unwrap();
+        let manifest: Manifest =
+            serde_json::from_slice(&fs::read(capped.path().join(MANIFEST)).unwrap()).unwrap();
+        runs.push((summary.revisions, summary.capped, manifest.journal_offset));
+        if !summary.capped {
+            break;
+        }
+    }
+
+    assert_eq!(runs, [(4, true, after(4)), (2, false, after(6))]);
+    let whole = encode(store.path(), full.path());
+    let manifest: Manifest =
+        serde_json::from_slice(&fs::read(capped.path().join(MANIFEST)).unwrap()).unwrap();
+    assert_eq!(manifest, whole);
+    for tile in [tile, neighbor] {
+        for level in [0, 1, TOP] {
+            let page = PageId::new(level, tile.x >> level, tile.y >> level);
+            for at in [0, 1_000, 6_000, 61_000, 121_000, 130_000, 181_000] {
+                assert!(
+                    samples_at(capped.path(), page, at) == samples_at(full.path(), page, at),
+                    "page {page:?} at {at}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_torn_line_is_read_only_after_its_newline_arrives() {
     let store = tempdir().unwrap();
