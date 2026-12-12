@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, ensure};
-use futures::{StreamExt, TryStreamExt, stream};
+use futures::{StreamExt, TryStreamExt, future, stream};
 use object_store::path::Path as Key;
 use object_store::{Attribute, Attributes, ObjectStore, PutOptions, PutPayload};
 use serde::{Deserialize, Serialize};
@@ -158,7 +158,7 @@ impl Migration {
             .with_context(|| format!("creating {}", self.state.display()))?;
         let client = self.bucket.client()?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
+            .worker_threads(8)
             .enable_all()
             .build()?;
         runtime.block_on(self.run_with(client))
@@ -178,13 +178,29 @@ impl Migration {
             indexed.extend(parse_page(path));
         }
         let destinations = self.destinations(indexed);
-        let mut migrated = Migrated {
-            destinations: destinations.len(),
-            ..Migrated::default()
-        };
-        for destination in &destinations {
-            self.migrate(&client, destination, &mut migrated).await?;
-        }
+        // Destinations are independent, and a single one waits on GET latency, so they run
+        // at once.
+        let runs = future::try_join_all(destinations.iter().map(|destination| {
+            let client = &client;
+            async move {
+                let mut migrated = Migrated::default();
+                self.migrate(client, destination, &mut migrated).await?;
+                anyhow::Ok(migrated)
+            }
+        }))
+        .await?;
+        let mut migrated = runs.into_iter().fold(
+            Migrated {
+                destinations: destinations.len(),
+                ..Migrated::default()
+            },
+            |sum, run| Migrated {
+                pages: sum.pages + run.pages,
+                segments: sum.segments + run.segments,
+                bytes: sum.bytes + run.bytes,
+                ..sum
+            },
+        );
         if !self.delete {
             return Ok(migrated);
         }
