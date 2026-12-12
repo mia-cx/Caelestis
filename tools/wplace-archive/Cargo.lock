@@ -5307,6 +5307,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "wpa-codec",
  "wpa-contracts",
  "wpa-encode",
@@ -5450,6 +5451,14 @@ dependencies = [
 [[package]]
 name = "wpa-metrics"
 version = "0.0.0"
+
+[[package]]
+name = "wpa-migrate"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "wpa-publish",
+]
 
 [[package]]
 name = "wpa-mock"

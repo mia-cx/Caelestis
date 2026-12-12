@@ -342,7 +342,7 @@ fn thousands_of_changed_files_cost_one_pack_and_one_manifest_per_destination() {
         expected.push((Op::Put, format!("{prefix}manifest.json")));
         expected
     };
-    for k in 0..2 {
+    for (k, shard) in shards.iter().enumerate() {
         let report = upload(k);
         assert_eq!(report.files, pages.len() * 2 + 2);
         let requests = mock.take_requests();
@@ -354,8 +354,8 @@ fn thousands_of_changed_files_cost_one_pack_and_one_manifest_per_destination() {
             report.bytes
         );
         assert_eq!(
-            published(&mock, &prefix, shards[k].path()),
-            local_files(shards[k].path())
+            published(&mock, &prefix, shard.path()),
+            local_files(shard.path())
         );
     }
 
@@ -372,7 +372,7 @@ fn thousands_of_changed_files_cost_one_pack_and_one_manifest_per_destination() {
         }
         shard.manifest(5_000);
     }
-    for k in 0..2 {
+    for (k, shard) in shards.iter().enumerate() {
         let report = upload(k);
         let prefix = format!("shards/{k}/");
         // A third gained a segment, the rest changed one; rewriting the same bytes sends none.
@@ -381,8 +381,8 @@ fn thousands_of_changed_files_cost_one_pack_and_one_manifest_per_destination() {
         assert_eq!(writes(&requests), multipart(&prefix, 2, report.bytes));
         assert!(requests.iter().all(|(op, _)| *op != Op::List));
         assert_eq!(
-            published(&mock, &prefix, shards[k].path()),
-            local_files(shards[k].path())
+            published(&mock, &prefix, shard.path()),
+            local_files(shard.path())
         );
     }
 }

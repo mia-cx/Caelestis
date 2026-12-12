@@ -8,7 +8,7 @@ use wpa_backfill::{convert, provenance};
 use wpa_codec::Decoder;
 use wpa_codec::manifest::{MANIFEST, Manifest, PageIndex, index_path, segment_path};
 use wpa_encode::PALETTE;
-use wpa_publish::{Bucket, Uploader};
+use wpa_publish::{Bucket, Remote, Uploader, unpack};
 use wpa_pyramid::{PAGE, PageId, TILE, TOP};
 
 const PIXELS: usize = (TILE * TILE) as usize;
@@ -171,9 +171,26 @@ fn uploader(work: &Path, bucket: &Path) -> Uploader {
     .under(PREFIX)
 }
 
-/// The timelapse as uploaded, the folder the converter writes into.
-fn published(bucket: &Path) -> PathBuf {
-    bucket.join("timelapse").join(PREFIX)
+/// The timelapse as uploaded under the prefix, unpacked into a directory of its files and
+/// manifest.
+fn published(bucket: &Path) -> tempfile::TempDir {
+    let endpoint = format!("{}{}", wpa_publish::FILE_SCHEME, bucket.display());
+    let client = Bucket::with_env_keys(&endpoint, "timelapse")
+        .unwrap()
+        .client()
+        .unwrap();
+    let remote = Remote::new(&*client, &format!("{PREFIX}/"));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let manifest = runtime.block_on(remote.manifest()).unwrap().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    for (path, bytes) in runtime.block_on(unpack(&remote, &manifest)).unwrap() {
+        let path = dir.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+    let json = serde_json::to_vec(&manifest.timelapse).unwrap();
+    fs::write(dir.path().join(MANIFEST), json).unwrap();
+    dir
 }
 
 fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
@@ -242,7 +259,8 @@ fn a_converted_archive_plays_back_every_snapshot_with_its_credit() {
     )
     .unwrap();
 
-    let timelapse = published(bucket.path());
+    let unpacked = published(bucket.path());
+    let timelapse = unpacked.path();
     for ((x, y), snapshots) in source.tiles() {
         let page = PageId::new(0, x, y);
         for hour in source.hours() {
@@ -325,5 +343,5 @@ fn a_run_cut_short_resumes_after_the_last_finished_week() {
     )
     .unwrap();
     assert_eq!(finished, ["w03_436.db"]);
-    assert!(files(&published(resumed.path())) == files(&published(clean.path())));
+    assert!(files(published(resumed.path()).path()) == files(published(clean.path()).path()));
 }

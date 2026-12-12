@@ -1,0 +1,10 @@
+[package]
+name = "wpa-migrate"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+wpa-publish = { path = "../../crates/publish" }

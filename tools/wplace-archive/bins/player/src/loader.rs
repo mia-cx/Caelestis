@@ -61,7 +61,7 @@ enum Want {
     Segments {
         prefix: String,
         range: Range<u64>,
-        members: Vec<(PageId, usize, Location)>,
+        members: Vec<Member>,
     },
 }
 
@@ -109,7 +109,7 @@ enum DestinationState {
     Loading,
     Missing,
     Failed(String),
-    Ready(PackedManifest),
+    Ready(Box<PackedManifest>),
 }
 
 enum ChunkState {
@@ -252,7 +252,7 @@ impl Loader {
                 };
                 out.push(Fetched::Manifest(Ok(Some(manifest.timelapse.clone()))));
                 self.destinations.entry(String::new()).or_default().state =
-                    DestinationState::Ready(manifest);
+                    DestinationState::Ready(Box::new(manifest));
             }
             Done::Root(Ok(Some(Root::Directory(manifest)))) => {
                 self.layout = Layout::Directory;
@@ -264,7 +264,7 @@ impl Loader {
                 let destination = self.destinations.entry(prefix).or_default();
                 destination.chunks.clear();
                 destination.state = match result {
-                    Ok(Some(manifest)) => DestinationState::Ready(manifest),
+                    Ok(Some(manifest)) => DestinationState::Ready(Box::new(manifest)),
                     Ok(None) => DestinationState::Missing,
                     Err(error) => DestinationState::Failed(format!("{error:#}")),
                 };
@@ -557,13 +557,17 @@ fn packed(bytes: &[u8], prefix: &str) -> anyhow::Result<PackedManifest> {
     Ok(manifest)
 }
 
-/// Segments wanted, as one request per run of a pack whose gaps are at most [`GAP`]: each
-/// destination folder, byte range, and the segments in it.
-type Batch = Vec<(String, PageId, usize, Location)>;
+/// A segment wanted: its page, number and location.
+type Member = (PageId, usize, Location);
+/// One request for segments: the destination folder, the byte range of the pack, and the
+/// segments in it.
+type Run = (String, Range<u64>, Vec<Member>);
 
-fn coalesce(mut batch: Batch) -> Vec<(String, Range<u64>, Vec<(PageId, usize, Location)>)> {
+/// Segments wanted in `batch` (each with its destination folder), as one request per run of a
+/// pack whose gaps are at most [`GAP`].
+fn coalesce(mut batch: Vec<(String, PageId, usize, Location)>) -> Vec<Run> {
     batch.sort_by(|a, b| (&a.0, a.3.pack, a.3.offset).cmp(&(&b.0, b.3.pack, b.3.offset)));
-    let mut runs: Vec<(String, Range<u64>, Vec<(PageId, usize, Location)>)> = Vec::new();
+    let mut runs: Vec<Run> = Vec::new();
     for (prefix, page, n, at) in batch {
         match runs.last_mut() {
             Some((last, range, members))

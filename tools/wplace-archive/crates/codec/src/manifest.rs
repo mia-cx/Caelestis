@@ -1,5 +1,7 @@
-//! The timelapse directory's index files, shared by the encoder that writes them and the
-//! player that reads them.
+//! The timelapse directory's index files (format 3), shared by the encoder that writes them,
+//! the uploader that packs them, and the player that plays a directory for development. A
+//! bucket holds the timelapse as packs instead (format 4, [`pack`](crate::pack)), whose
+//! manifest carries this [`Manifest`] and whose chunks carry each page's [`PageIndex`].
 //!
 //! A timelapse directory holds:
 //!
@@ -19,9 +21,10 @@ use wpa_pyramid::PageId;
 /// The manifest's file name in a timelapse directory.
 pub const MANIFEST: &str = "manifest.json";
 
-/// The timelapse format this crate reads and writes: palette indices at level 0, RGBA above
-/// (see [`wpa_pyramid`]), in version 3 segments, whose keyframes are lossless WebP (see
-/// [`crate`]). Older formats must be encoded again.
+/// The format of a timelapse directory: palette indices at level 0, RGBA above (see
+/// [`wpa_pyramid`]), in version 3 segments, whose keyframes are lossless WebP (see
+/// [`crate`]). Older formats must be encoded again. Published, the same timelapse is
+/// [`pack::FORMAT`](crate::pack::FORMAT), and readers of a bucket refuse this one.
 pub const FORMAT: u8 = 3;
 
 /// What a timelapse covers.
@@ -98,7 +101,9 @@ impl PageIndex {
     /// The segment that holds the page at `at_ms`: the last one starting at or before it.
     /// `None` before the first, when the page is still transparent.
     pub fn segment_at(&self, at_ms: u64) -> Option<usize> {
-        self.segments.partition_point(|[start, _]| *start <= at_ms).checked_sub(1)
+        self.segments
+            .partition_point(|[start, _]| *start <= at_ms)
+            .checked_sub(1)
     }
 }
 
@@ -123,7 +128,9 @@ mod tests {
 
     #[test]
     fn the_segment_at_a_time_is_the_last_to_start_by_then() {
-        let index = PageIndex { segments: vec![[100, 180], [200, 260], [300, 300]] };
+        let index = PageIndex {
+            segments: vec![[100, 180], [200, 260], [300, 300]],
+        };
         assert_eq!(index.segment_at(99), None);
         assert_eq!(index.segment_at(100), Some(0));
         assert_eq!(index.segment_at(250), Some(1));
@@ -139,10 +146,22 @@ mod tests {
             "unwatched":[],"journal_offset":0}"#;
         let manifest: Manifest = serde_json::from_str(old).unwrap();
         assert_eq!(manifest.format, 1);
-        let current = Manifest { format: FORMAT, ..manifest };
+        let current = Manifest {
+            format: FORMAT,
+            ..manifest
+        };
         let json = serde_json::to_string(&current).unwrap();
-        assert_eq!(serde_json::from_str::<Manifest>(&json).unwrap().format, FORMAT);
-        assert_eq!(serde_json::from_str::<Manifest>(&json).unwrap().source, None);
-        assert!(!json.contains("source"), "the archive's own manifest keeps its bytes");
+        assert_eq!(
+            serde_json::from_str::<Manifest>(&json).unwrap().format,
+            FORMAT
+        );
+        assert_eq!(
+            serde_json::from_str::<Manifest>(&json).unwrap().source,
+            None
+        );
+        assert!(
+            !json.contains("source"),
+            "the archive's own manifest keeps its bytes"
+        );
     }
 }

@@ -174,6 +174,11 @@ config's `[publish]` section, whose `shards` is the shard count, keeps its own s
 `publish.dir` (give it a directory no encoder uses), and downloads only what the shards
 changed since its last run, through their manifests.
 
+A bucket published in format 3, an object per file, moves over with `wpa-migrate <state dir>
+--bucket <name> --endpoint <url> --shards <count>` (or `--prefix eralyon` for the Eralyon
+timelapse); run it again with the same state directory to resume. It keeps the format-3
+objects unless given `--delete-format-3`.
+
 The canvas from before the archive started comes from Wplace Daily Archives: `wpa-backfill`
 converts Hugi-R's weekly snapshots into a timelapse under `eralyon/` in the same bucket,
 which the player plays first and credits. See [docs/backfill-eralyon.md](docs/backfill-eralyon.md).

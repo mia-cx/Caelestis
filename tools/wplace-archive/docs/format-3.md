@@ -7,6 +7,9 @@ archiver keeps captured tiles as the PNGs Wplace serves, and deletes them once e
 Format 2 stays readable only to tell readers to re-encode: the encoder refuses to append to a
 format 2 directory, as it does for a palette change.
 
+Format 3 is the timelapse directory the encoder writes, a file per page index and segment.
+A bucket holds the same segments packed, as [format 4](format-4.md).
+
 ## Segment
 
 A segment file is:
@@ -72,9 +75,9 @@ not kept once encoded.
    consumed too (`wpa_store::journal` describes the layout); the offset is logical, so the
    next encode resumes on the shortened journal.
 3. Every `every` (6 hours) the encoder uploads what changed to R2 (or the configured
-   `file://` directory), then deletes each timelapse segment the upload record shows uploaded
-   with its current checksum, except every page's last segment, which the next encode
-   resumes.
+   `file://` directory) as one pack ([format 4](format-4.md)), then deletes each timelapse
+   segment its upload records show uploaded as it is now, except every page's last segment,
+   which the next encode resumes.
 
 The hot volume holds minutes of captures, an hour or two of journal, the last 393 days of
 hourly activity counts, and each page's last segment. Learned state and the timelapse's

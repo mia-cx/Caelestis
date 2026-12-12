@@ -1,0 +1,196 @@
+# Timelapse format 4: packs
+
+Format 4 is how a timelapse is published to a bucket (R2, or a `file://` directory standing
+in for one). The encoder's own timelapse directory keeps the layout of
+[format 3](format-3.md), a file per page index and segment; packing happens when it uploads.
+The segments themselves are format-3 segments, byte for byte.
+
+A bucket of objects billed per write can't hold a file per segment: live changes touch nearly
+every page of a shard between uploads, and sending each changed file as its own PUT cost about
+100,000 writes per shard per upload. Format 4 puts a destination's bytes in a few large
+immutable *packs* and keeps one small manifest that says where everything is, so an upload
+costs two writes and a reader fetches byte ranges.
+
+## Destinations
+
+A destination is one folder of the bucket with its own manifest and packs:
+
+- `shards/<k>/` for shard `k` of a sharded archive: its pages at levels 0 to 6, its trends,
+  and its manifest. The encoder uploads it.
+- The root, for the merge: the pages above level 6, the root trends, and the root manifest,
+  which names the shard count.
+- A prefix such as `eralyon/`, for a timelapse published beside another; unsharded, it holds
+  every level itself.
+
+Each destination holds:
+
+- `manifest.json`, the **manifest**.
+- `packs/<n>.pack`, the **packs**. A pack is written once and never changed: an upload adds a
+  new one. Its number is the upload that wrote it.
+
+## Manifest
+
+The manifest is the timelapse's manifest (palette, times, tile bounds, activity, unwatched
+spans; see `wpa_codec::manifest`) with `format: 4`, and beside those fields:
+
+- `upload`: how many manifests the destination has had, this one included.
+- `shards`: on the root of a sharded archive, the shard count. A page at level 6 or below is
+  then in destination `shards/<k>/`, where `k` is the shard owning it
+  (`wpa_pyramid::shard_of_page`): the level-6 page's Morton index, divided into `shards` equal
+  runs.
+- `packs`: the packs this manifest reads, each `{pack, size, live}`, where `live` counts the
+  bytes this manifest still names. The rest of the pack is garbage, copies later packs
+  superseded.
+- `retired`: packs earlier manifests read and this one doesn't, each with the upload that
+  retired it. They stay in the bucket for readers still holding an older manifest.
+- `chunks`: each index chunk's location, by key `<level>/<y>/<x>`.
+- `trends`: each trend period's chunk location, by `<grain>/<period>`.
+- `trend_index`: the location of `trends/index.json`.
+
+A **location** is `[pack, offset, len]`: `len` bytes from byte `offset` of `packs/<pack>.pack`.
+
+The manifest grows with the chunks and trend periods, not the pages: a whole canvas has about
+1,400 chunks, a year of trends about 430 periods. It stays tens of kilobytes.
+
+## Chunks
+
+An **index chunk** covers 64×64 pages of one level: chunk `(x, y)` of level `n` holds pages
+`(64x … 64x + 63, 64y … 64y + 63)`. Levels with fewer than 64 pages a side are one chunk. At
+level 0 a chunk is exactly a shard's unit, so shards never share a chunk below level 6.
+
+A chunk lists each page in it with history, in pack order:
+
+```json
+{"pages": [{"x": 130, "y": 71, "segments": [[start_ms, end_ms, pack, offset, len], …]}, …]}
+```
+
+A page's segments come oldest first, as a format-3 `index.json` lists them, each with its
+location. A page missing from its chunk, or a chunk missing from the manifest, has no history.
+
+A **trend chunk** covers one period of one grain and lists its block files:
+
+```json
+{"files": {"<level>/<by>/<bx>.bin": [pack, offset, len], …}}
+```
+
+Block files and the trend index keep their format-3 encoding (see `wpa_codec::trends`).
+
+Chunks are zstd-compressed JSON. Compressed, a chunk costs about 20 bytes per segment on
+irregular times and offsets (a full level-0 chunk of 4,096 pages and 10,000 segments: 625 KB of
+JSON, 208 KB compressed), and well under half that on the regular runs real packs hold. A
+binary encoding would save perhaps a third more, at the price of a second format to version
+and debug; JSON stays readable with `zstd -d | jq`, and every reader already has serde_json
+and a pure-Rust zstd decoder.
+
+## Pack order
+
+Everything in a pack comes in one order:
+
+1. Pages by level, then by the Morton index of the page. Morton order sorts by chunk first
+   (a chunk is a power of two pages a side), so each chunk's pages are one run of the pack,
+   and within it a square of neighbouring pages is at most a few runs. A page's segments
+   follow each other by number.
+2. After each chunk's pages, that chunk's new version, when it changed.
+3. Trend files by path, each period's files followed by its chunk.
+4. The trend index.
+
+Every pack is in this order, so two packs merge in one pass over each, front to back.
+
+## Uploading
+
+The uploader keeps a local copy of the destination's index in the timelapse directory,
+`.publish-<destination>/`: the manifest it last wrote, and a record per chunk and for the
+trends holding the remote entries plus, for each file read from the directory, its size,
+modification time and checksum as uploaded. It knows where every segment is, the ones deleted
+locally once uploaded included, without listing the bucket.
+
+An upload walks the chunks in pack order, and in each the pages the directory or the record
+holds. A file whose size and time match its record isn't read; one whose checksum matches
+isn't sent. Everything that changed, and the new version of each chunk naming a change, goes
+into one new pack, streamed as it is written: one PUT when it fits in a part (512 MiB), else a
+multipart upload of equal parts, two in memory at most. Then the manifest is written. A
+reader therefore never sees a manifest naming bytes that aren't there. An upload with nothing
+new writes nothing.
+
+The records an upload changes are staged and marked with its upload number before the
+manifest is written, and installed after. If the process dies between the two, the next
+upload reads the remote manifest back: if it has the staged number, the records are installed;
+otherwise they are dropped, and the pack written is overwritten by the retry, as no manifest
+names it.
+
+A directory without records for a destination that already has a manifest (a migrated
+bucket, a lost volume) reads the manifest and its chunks back, then sends each of its own
+files once, since it can't know which the bucket has.
+
+## Compaction
+
+Each upload whose timelapse manifest changed may merge the newest packs into the pack it
+writes, by two rules (`wpa_publish` `compact`):
+
+- **Size tiers.** Going from the newest pack back, a pack holding fewer live bytes than all
+  packs newer than it merges with them. Each kept pack then holds at least as much as
+  everything after it, so pack sizes at least double going back and the count grows with the
+  logarithm of the uploads. A manifest never reads more than 16 packs.
+- **Garbage.** Once the packs hold more than twice their live bytes, the newest packs, where
+  superseded open segments gather, merge too, until the rest would hold at most 1.5 times.
+
+Merging reads each merged pack once, front to back, in one whole-object GET, skipping the
+garbage, and copies its live bytes into the new pack in pack order. The merged packs are
+retired: they stay in the bucket while a manifest of the last two uploads names them, so a
+reader holding the previous manifest keeps reading, and are deleted by the upload after.
+Deletes are free on R2.
+
+## Reading
+
+A reader fetches `manifest.json`, then the chunks it needs, then segments, all by byte range.
+On the root of a sharded archive it fetches `shards/<k>/manifest.json` for the shards whose
+pages it needs below level 7.
+
+**The player** (`wpa-player`) asks for the pages in view each frame. It fetches each chunk
+once, then each page's segments; segments asked for in the same frame that lie in the same
+pack within 64 KiB of each other come in one Range request. A viewport of neighbouring pages
+in one pack costs the manifest, a request per chunk in view, and a request per run of pages in
+pack order: three for a 3×2 viewport inside one chunk. A pack missing on the server means the
+manifest was replaced and its packs since deleted: the player fetches that destination's
+manifest again, once.
+
+The player still plays a format-3 directory, a file per request, for local development.
+
+**The merge** (`wpa-merge`) reads each shard's manifest (the shard count comes from its
+config), then only the level-6 chunk if it moved, the level-6 segments whose locations
+changed, and the trend chunks and files whose locations changed. A location changes when a
+shard sends a file again or a compaction moves it; a moved segment is replayed from where the
+last merge stopped in it. It uploads the root as any destination.
+
+## Migrating from format 3
+
+`wpa-migrate` moves a format-3 bucket over (`wpa_publish::Migration`): every shard's
+destination and the root with `--shards`, or the timelapse under `--prefix`. The format-3
+objects are the only copy of closed segments, so it reads every one of them. It lists the
+bucket once and keeps the listing, writes each destination in pack order as packs of
+`--pack-size` (16 GiB by default), reads each pack back and checks every byte against what it
+read, and keeps its progress in its state directory, so a run that stops resumes after the
+last pack it finished. A destination's manifest goes up once all its packs are, shards before
+the root, so readers see format 3 until then. `--delete-format-3` deletes the format-3 objects
+once every destination is migrated; without it they stay.
+
+After migrating, the encoder and the merge take their destinations over: their first upload
+reads the destination's index back and sends their local files once.
+
+## Requests
+
+For a shard of about 1.4M local files whose 6-hourly uploads change about 106,000 files
+(5 GB):
+
+| | Class A (writes, lists) | Class B (reads) |
+| --- | --- | --- |
+| Format 3, one upload | ~106,000 PUTs | 0 |
+| Format 4, one upload | 13: 10 parts and 2 to open and complete the pack, the manifest | 0 |
+| Format 4, a compaction merging 50 GB live | about 100 more parts | one GET per merged pack |
+| Format 4, a month of uploads every 6 hours | about 1,600, plus compaction parts: about 4,000 | a few hundred |
+| Merge, one run (format 3) | listings of the level-6 pages and every shard file, and a PUT per changed root file | every changed file |
+| Merge, one run (format 4) | 2: the root's pack and manifest | a manifest per shard, then the chunks and files that moved |
+
+The month's compaction parts are an estimate, not a measurement: merging in size tiers copies
+each live byte about once per doubling of the packs it joins, which for a month of 120 uploads
+of a few live gigabytes each comes to roughly a terabyte and a few thousand 512 MiB parts.
