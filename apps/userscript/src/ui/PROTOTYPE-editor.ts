@@ -10,7 +10,8 @@ import { getState } from '../settings.js'
 import { studioPreviewAppearance } from '../templates/appearance.js'
 import { setTemplateDraft } from '../templates/catalog.js'
 import { beginDraftPlacement, endDraftPlacement, isMoving } from '../templates/move.js'
-import { PROTO_ICONS } from './PROTOTYPE-editor-icons.js'
+import { PROTO_ICONS, PROTO_PIXEL_ICONS } from './PROTOTYPE-editor-icons.js'
+import { applyWplaceTheme } from './theme.js'
 
 type Kind = 'image' | 'draw' | 'text' | 'reference'
 interface Layer {
@@ -51,7 +52,7 @@ const ART_MAX = 120
 const TAP_SLOP = 5
 
 const icon = (name: string): string =>
-  `<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true">${PROTO_ICONS[name] ?? ''}</svg>`
+  `<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true">${(host?.dataset.caelestisStyle === 'pixel' ? PROTO_PIXEL_ICONS : PROTO_ICONS)[name] ?? ''}</svg>`
 
 let nextId = 1
 const fresh = () => ({
@@ -210,10 +211,10 @@ const onUp = (e: PointerEvent): void => {
 const CSS = `
 :host { all: initial; }
 * { box-sizing: border-box; }
-.app { --rail: 56px; --panel: 320px; --sheet: 76px; --gap: 10px; font: 14px/1.3 ui-sans-serif, system-ui, sans-serif; color: #111827; }
+.app { --rail: 56px; --panel: 320px; --sheet: 76px; --gap: 10px; font: 14px/1.3 ui-sans-serif, system-ui, sans-serif; color: var(--caelestis-text, #111827); }
 button, select, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
-.surface { background: #fff; box-shadow: 0 2px 12px rgb(0 0 0 / .18); pointer-events: auto; }
+.surface { background: var(--caelestis-surface, #fff); box-shadow: 0 2px 12px rgb(0 0 0 / .18); pointer-events: auto; }
 .icon-btn { width: 40px; height: 40px; display: grid; place-items: center; border: 0; background: none; border-radius: 10px; font-size: 22px; flex: none; }
 .icon-btn[aria-pressed="true"] { background: #e0efff; color: #1e90ff; }
 .icon-btn:disabled { opacity: .35; }
@@ -294,6 +295,57 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #
   .pop { left: 0; right: 0; bottom: 0; width: auto; border-radius: 18px 18px 0 0; padding-bottom: 24px; top: auto !important; }
   .scrim { display: block; position: fixed; inset: 0; background: rgb(0 0 0 / .3); pointer-events: auto; z-index: 4; }
 }
+/* Wplace's pixel look, as the shared PixelStyles draw it: notched frames, bevelled buttons, square fields. */
+:host([data-caelestis-style='pixel']) .app { font: 16px/1.25 var(--caelestis-font); }
+:host([data-caelestis-style='pixel']) :is(.surface, .pill, .tab, .pop, .panel, .toolbtn, .toolbar, .layer, .thumb, .start button, .menu button, .pop .actions button, .switch, .switch::after, .sizes, .sizes button, .seg button, .icon-btn, .save) { border-radius: 0; }
+:host([data-caelestis-style='pixel']) .surface {
+  --pixel-edge: 2px; --pixel-inner: calc(100% - var(--pixel-edge) * 2);
+  border: var(--pixel-edge) solid transparent;
+  background:
+    linear-gradient(var(--caelestis-pixel-ink), var(--caelestis-pixel-ink)) top center / var(--pixel-inner) var(--pixel-edge),
+    linear-gradient(var(--caelestis-pixel-ink), var(--caelestis-pixel-ink)) bottom center / var(--pixel-inner) var(--pixel-edge),
+    linear-gradient(var(--caelestis-pixel-ink), var(--caelestis-pixel-ink)) left center / var(--pixel-edge) var(--pixel-inner),
+    linear-gradient(var(--caelestis-pixel-ink), var(--caelestis-pixel-ink)) right center / var(--pixel-edge) var(--pixel-inner),
+    linear-gradient(var(--caelestis-surface), var(--caelestis-surface)) center / var(--pixel-inner) 100%,
+    linear-gradient(var(--caelestis-surface), var(--caelestis-surface)) center / 100% var(--pixel-inner);
+  background-repeat: no-repeat; background-origin: border-box; background-clip: border-box;
+  box-shadow: var(--caelestis-popover-shadow);
+}
+:host([data-caelestis-style='pixel']) :is(.panel, .rail, .pop) { --pixel-edge: 3px; box-shadow: inset -3px -3px 0 var(--caelestis-border), var(--caelestis-shadow); }
+:host([data-caelestis-style='pixel']) :is(.save, .start button, .menu button, .pop .actions button, .seg button[aria-pressed="true"], .icon-btn[aria-pressed="true"], .sizes button[aria-pressed="true"], .tab, .toolbtn) {
+  --fw: 2px; --depth: 4px; --frame: var(--caelestis-pixel-ink);
+  --fill: var(--caelestis-pixel-button); --top: var(--caelestis-pixel-button-light); --bottom: var(--caelestis-pixel-button-shade);
+  --inner: calc(100% - var(--fw) * 2);
+  border: 0; box-shadow: none; color: var(--caelestis-text);
+  background:
+    linear-gradient(var(--frame), var(--frame)) top center / var(--inner) var(--fw) no-repeat border-box,
+    linear-gradient(var(--frame), var(--frame)) bottom center / var(--inner) var(--fw) no-repeat border-box,
+    linear-gradient(var(--frame), var(--frame)) left center / var(--fw) var(--inner) no-repeat border-box,
+    linear-gradient(var(--frame), var(--frame)) right center / var(--fw) var(--inner) no-repeat border-box,
+    linear-gradient(var(--top), var(--top)) left var(--fw) top var(--fw) / var(--inner) calc(var(--depth) - var(--fw)) no-repeat border-box,
+    linear-gradient(var(--top), var(--top)) left var(--fw) top var(--fw) / calc(var(--depth) - var(--fw)) var(--inner) no-repeat border-box,
+    linear-gradient(var(--bottom), var(--bottom)) right var(--fw) bottom var(--fw) / var(--inner) calc(var(--depth) - var(--fw)) no-repeat border-box,
+    linear-gradient(var(--bottom), var(--bottom)) right var(--fw) bottom var(--fw) / calc(var(--depth) - var(--fw)) var(--inner) no-repeat border-box,
+    linear-gradient(var(--fill), var(--fill)) center / var(--inner) 100% no-repeat border-box,
+    linear-gradient(var(--fill), var(--fill)) center / 100% var(--inner) no-repeat border-box;
+}
+:host([data-caelestis-style='pixel']) :is(.seg button[aria-pressed="true"], .icon-btn[aria-pressed="true"], .sizes button[aria-pressed="true"]) {
+  --fill: color-mix(in srgb, var(--caelestis-primary) 18%, var(--caelestis-surface));
+  --top: color-mix(in srgb, var(--caelestis-primary) 80%, black);
+  --bottom: color-mix(in srgb, var(--caelestis-primary) 35%, var(--caelestis-surface));
+  --frame: var(--caelestis-primary);
+}
+:host([data-caelestis-style='pixel']) button.save { --fill: var(--caelestis-primary); --top: var(--caelestis-pixel-primary-light); --bottom: var(--caelestis-pixel-primary-shade); color: var(--caelestis-primary-content); }
+:host([data-caelestis-style='pixel']) :is(.row select, .row input[type=text]) { border: 2px solid var(--caelestis-pixel-ink); border-radius: 0; box-shadow: inset 3px 3px 0 var(--caelestis-pixel-field-shade); background: var(--caelestis-surface); }
+:host([data-caelestis-style='pixel']) .switch { border: 2px solid var(--caelestis-pixel-ink); }
+:host([data-caelestis-style='pixel']) .switch::after { top: 1px; left: 1px; border: 2px solid var(--caelestis-pixel-ink); }
+:host([data-caelestis-style='pixel']) .switch[aria-checked="true"]::after { left: 17px; }
+:host([data-caelestis-style='pixel']) .layer.on { background: color-mix(in srgb, var(--caelestis-primary) 18%, var(--caelestis-surface)); outline: 2px solid var(--caelestis-primary); outline-offset: -2px; }
+:host([data-caelestis-style='pixel']) .handle::before { border-radius: 0; background: var(--caelestis-pixel-ink); }
+:host([data-caelestis-style='pixel']) .thumb { outline: 2px solid var(--caelestis-pixel-ink); outline-offset: -2px; }
+:host([data-caelestis-style='pixel']) h2 { font-size: 14px; letter-spacing: 0; }
+:host([data-caelestis-style='pixel']) svg { shape-rendering: crispEdges; }
+
 `
 
 const startBody = (): string => `
@@ -578,6 +630,7 @@ export const openEditorPrototype = (): void => {
     pointerEvents: 'none',
   })
   root = host.attachShadow({ mode: 'open' })
+  applyWplaceTheme(host)
   root.addEventListener('click', (e) => void onClick(e))
   root.addEventListener('change', onChange)
   root.addEventListener('input', onChange)
