@@ -44,8 +44,9 @@ use crate::sink::{MAX_PACK, PackWriter, Sources};
 use crate::state::checksum;
 use crate::{Bucket, SHARDS};
 
-/// Downloads at once.
-const PARALLEL: usize = 64;
+/// Downloads at once. Most format-3 objects are a few KB and a GET takes ~0.2 s, so only
+/// many in flight keep the migration from taking days: 64 read ~0.4 MB/s.
+const PARALLEL: usize = 512;
 
 /// A format-3 bucket (or a folder of one) to migrate.
 pub struct Migration {
