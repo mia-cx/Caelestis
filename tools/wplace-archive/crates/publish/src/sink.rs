@@ -1,5 +1,5 @@
-//! Writing one pack as it is built, and reading the packs a compaction merges, each as one
-//! stream.
+//! Writing packs as they are built, each at most [`MAX_PACK`], and reading the packs a
+//! compaction merges, each as one stream.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -10,42 +10,49 @@ use futures::StreamExt;
 use futures::stream::BoxStream;
 use object_store::path::Path as Key;
 use object_store::{
-    Attribute, Attributes, GetOptions, GetRange, MultipartUpload, ObjectStore, PutMultipartOptions,
-    PutOptions, PutPayload,
+    Attribute, Attributes, GetOptions, GetRange, ObjectStore, PutOptions, PutPayloadMut,
 };
 use tokio::task::JoinHandle;
-use wpa_codec::pack::{Location, pack_key};
+use wpa_codec::pack::{Location, Pack, pack_key};
 
+/// The most bytes a pack holds. The bucket is read through Cloudflare's CDN, which below
+/// Enterprise caches files of at most 512 MB, so a larger pack is never cached and every Range
+/// read into it reaches R2. Cloudflare doesn't say whether it means MB or MiB; this is under
+/// both. A pack this size also fits one PUT (R2 takes up to 5 GiB), so packs are never sent in
+/// parts.
+pub const MAX_PACK: u64 = 500_000_000;
 /// A pack's bytes never change, so a reader may cache them for good.
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
-/// Parts uploading while the next fills.
-const PARTS_IN_FLIGHT: usize = 1;
+/// The buffer a pack fills grows by blocks of this size, never copying what it holds.
+const BLOCK: usize = 4 << 20;
 /// Times a compaction source reconnects at its position before giving up.
 const RECONNECTS: usize = 3;
 
-/// Uploads one pack as it is appended to: in one PUT if it ends within a part, otherwise as a
-/// multipart upload of equal parts (R2 requires that) sent as each fills, so a pack never sits
-/// whole in memory or on disk.
-pub(crate) struct PackSink {
+/// Writes consecutive packs, numbered up from the first, each one PUT of at most its size
+/// limit. A pack fills in memory and goes up when the next thing appended wouldn't fit, while
+/// the next fills: two packs in memory at most.
+pub(crate) struct PackWriter {
     client: Arc<dyn ObjectStore>,
-    key: Key,
-    pack: u64,
-    part: usize,
+    /// The destination's folder.
+    prefix: String,
+    max: u64,
     /// Content types and caching; a directory standing in for a bucket takes none.
     attributes: Attributes,
-    buf: Vec<u8>,
-    len: u64,
-    upload: Option<Box<dyn MultipartUpload>>,
-    in_flight: Vec<JoinHandle<object_store::Result<()>>>,
+    /// The open pack's number and bytes.
+    pack: u64,
+    buf: PutPayloadMut,
+    /// The packs sent, oldest first, every byte live.
+    sent: Vec<Pack>,
+    in_flight: Option<JoinHandle<anyhow::Result<()>>>,
 }
 
-impl PackSink {
-    /// A sink for pack `pack` at `key`, cut into parts of `part` bytes.
+impl PackWriter {
+    /// Packs of at most `max` bytes in the destination at `prefix`, numbered from `first`.
     pub fn new(
         client: Arc<dyn ObjectStore>,
-        key: Key,
-        pack: u64,
-        part: usize,
+        prefix: &str,
+        first: u64,
+        max: u64,
         local: bool,
     ) -> Self {
         let attributes = match local {
@@ -57,109 +64,94 @@ impl PackSink {
         };
         Self {
             client,
-            key,
-            pack,
-            part,
+            prefix: prefix.to_owned(),
+            max,
             attributes,
-            buf: Vec::new(),
-            len: 0,
-            upload: None,
-            in_flight: Vec::new(),
+            pack: first,
+            buf: PutPayloadMut::new().with_block_size(BLOCK),
+            sent: Vec::new(),
+            in_flight: None,
         }
     }
 
-    /// Bytes appended so far.
+    /// Bytes appended so far, to every pack.
     pub fn len(&self) -> u64 {
-        self.len
+        self.sent.iter().map(|pack| pack.size).sum::<u64>() + self.buf.content_length() as u64
     }
 
-    /// Append `bytes`, returning where they are.
+    /// Whether `len` more bytes fit in the open pack.
+    pub fn fits(&self, len: u64) -> bool {
+        self.buf.content_length() as u64 + len <= self.max
+    }
+
+    /// Append `bytes`, starting the next pack first if they don't fit in this one, and return
+    /// where they are. Nothing larger than a pack fits anywhere.
     pub async fn append(&mut self, bytes: &[u8]) -> anyhow::Result<Location> {
+        let len = bytes.len() as u64;
+        ensure!(
+            len <= self.max,
+            "{len} bytes don't fit in a pack of at most {}",
+            self.max
+        );
+        if !self.fits(len) {
+            self.cut().await?;
+        }
         let at = Location {
             pack: self.pack,
-            offset: self.len,
-            len: bytes.len() as u64,
+            offset: self.buf.content_length() as u64,
+            len,
         };
         self.buf.extend_from_slice(bytes);
-        self.len += at.len;
-        while self.buf.len() >= self.part {
-            self.send_part().await?;
-        }
         Ok(at)
     }
 
-    async fn send_part(&mut self) -> anyhow::Result<()> {
-        if self.upload.is_none() {
-            let options = PutMultipartOptions {
+    /// Send the open pack, unless it is empty, and start the next. Returns the pack sent.
+    pub async fn cut(&mut self) -> anyhow::Result<Option<Pack>> {
+        if self.buf.is_empty() {
+            return Ok(None);
+        }
+        self.flush().await?;
+        let buf = std::mem::replace(&mut self.buf, PutPayloadMut::new().with_block_size(BLOCK));
+        let size = buf.content_length() as u64;
+        let key = Key::from(format!("{}{}", self.prefix, pack_key(self.pack)));
+        let (client, options) = (
+            self.client.clone(),
+            PutOptions {
                 attributes: self.attributes.clone(),
-                ..Default::default()
-            };
-            let upload = self.client.put_multipart_opts(&self.key, options).await;
-            self.upload = Some(upload.with_context(|| format!("starting {}", self.key))?);
-        }
-        let rest = self.buf.split_off(self.part.min(self.buf.len()));
-        let part = std::mem::replace(&mut self.buf, rest);
-        let upload = self.upload.as_mut().expect("started above");
-        self.in_flight
-            .push(tokio::spawn(upload.put_part(PutPayload::from(part))));
-        while self.in_flight.len() > PARTS_IN_FLIGHT {
-            self.in_flight
-                .remove(0)
-                .await?
-                .with_context(|| format!("uploading {}", self.key))?;
-        }
-        Ok(())
-    }
-
-    /// Finish the upload and return the pack's size. A pack with nothing in it is never sent.
-    /// A failure aborts a multipart upload, so no part lingers.
-    pub async fn finish(mut self) -> anyhow::Result<u64> {
-        let finished = self.try_finish().await;
-        if finished.is_err() {
-            self.abort().await;
-        }
-        finished.map(|()| self.len)
-    }
-
-    /// Give up the pack, dropping the parts sent.
-    pub async fn abort(&mut self) {
-        for part in std::mem::take(&mut self.in_flight) {
-            let _ = part.await;
-        }
-        if let Some(mut upload) = self.upload.take() {
-            let _ = upload.abort().await;
-        }
-    }
-
-    async fn try_finish(&mut self) -> anyhow::Result<()> {
-        if self.len == 0 {
-            return Ok(());
-        }
-        if self.upload.is_none() {
-            let options = PutOptions {
-                attributes: self.attributes.clone(),
-                ..Default::default()
-            };
-            let payload = PutPayload::from(std::mem::take(&mut self.buf));
-            self.client
-                .put_opts(&self.key, payload, options)
+                ..PutOptions::default()
+            },
+        );
+        self.in_flight = Some(tokio::spawn(async move {
+            client
+                .put_opts(&key, buf.freeze(), options)
                 .await
-                .with_context(|| format!("uploading {}", self.key))?;
-            return Ok(());
+                .with_context(|| format!("uploading {key}"))?;
+            Ok(())
+        }));
+        let pack = Pack {
+            pack: self.pack,
+            size,
+            live: size,
+        };
+        self.sent.push(pack);
+        self.pack += 1;
+        Ok(Some(pack))
+    }
+
+    /// Wait for the packs sent to be up.
+    pub async fn flush(&mut self) -> anyhow::Result<()> {
+        match self.in_flight.take() {
+            Some(put) => put.await?,
+            None => Ok(()),
         }
-        if !self.buf.is_empty() {
-            self.send_part().await?;
-        }
-        for part in std::mem::take(&mut self.in_flight) {
-            part.await?
-                .with_context(|| format!("uploading {}", self.key))?;
-        }
-        let upload = self.upload.as_mut().expect("multipart");
-        upload
-            .complete()
-            .await
-            .with_context(|| format!("completing {}", self.key))?;
-        Ok(())
+    }
+
+    /// Send the open pack and wait for every pack to be up. Returns the packs written, oldest
+    /// first: none if nothing was appended.
+    pub async fn finish(mut self) -> anyhow::Result<Vec<Pack>> {
+        self.cut().await?;
+        self.flush().await?;
+        Ok(self.sent)
     }
 }
 

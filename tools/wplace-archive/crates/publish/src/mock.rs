@@ -244,6 +244,20 @@ impl MockBucket {
         *self.accept.lock().unwrap() = writes;
     }
 
+    /// The size of every object under `prefix`, by key, in one listing, unrecorded.
+    pub fn sizes(&self, prefix: &str) -> BTreeMap<String, u64> {
+        let before = self.log.lock().unwrap().len();
+        let listed: Vec<_> = self
+            .runtime
+            .block_on(self.client.list(Some(&Key::from(prefix))).try_collect())
+            .unwrap();
+        self.log.lock().unwrap().truncate(before);
+        listed
+            .into_iter()
+            .map(|object| (object.location.to_string(), object.size))
+            .collect()
+    }
+
     /// Every object in the bucket. Its requests aren't recorded.
     pub fn objects(&self) -> BTreeMap<String, Vec<u8>> {
         let before = self.log.lock().unwrap().len();

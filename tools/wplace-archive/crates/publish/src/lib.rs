@@ -9,15 +9,15 @@
 //! directory written some other way.
 //!
 //! The bucket holds the timelapse in format 4 ([`wpa_codec::pack`], `docs/format-4.md`):
-//! each destination is a few immutable packs and a manifest naming where everything is in
-//! them. An upload writes one new pack, holding every file that changed since the last upload
-//! and the new version of every index chunk naming one, then the manifest: two writes, plus a
-//! multipart upload's parts for a pack past one part. It never lists the bucket: the
-//! directory keeps a copy of the destination's index, with each file's size, modification time
-//! and checksum as uploaded (see `state`). A file whose size and time match isn't read; one
-//! whose checksum matches isn't sent again. Each upload may merge the newest packs into the one
-//! it writes, to keep the pack count and the garbage of superseded copies small (see
-//! `compact`), and deletes the packs no manifest of the last two uploads names. An upload
+//! each destination is immutable packs of at most [`MAX_PACK`] bytes and a manifest naming
+//! where everything is in them. An upload writes every file that changed since the last upload
+//! and the new version of every index chunk naming one into new packs, one PUT each, then the
+//! manifest. It never lists the bucket: the directory keeps a copy of the destination's
+//! index, with each file's size, modification time and checksum as uploaded (see `state`). A
+//! file whose size and time match isn't read; one whose checksum matches isn't sent again.
+//! Each upload may merge earlier packs into the ones it writes, to keep the small packs few
+//! and the garbage of superseded copies small (see `compact`), and deletes the packs no
+//! manifest of the last two uploads names. An upload
 //! that fails part-way sends nothing the manifest names, and the next starts again.
 //!
 //! The S3 client is `object_store`'s: maintained by Apache Arrow, it signs requests, retries
@@ -51,6 +51,7 @@ use wpa_pyramid::{SHARD_LEVEL, TOP};
 
 pub use migrate::{Migrated, Migration};
 pub use remote::{Remote, unpack};
+pub use sink::MAX_PACK;
 pub use upload::{Sent, Uploader};
 
 /// The environment variables holding the bucket's access key, never the config file.
@@ -228,10 +229,10 @@ impl Publisher {
         }
     }
 
-    /// Cut packs into parts of `bytes`; see [`Uploader::part_size`].
-    pub fn part_size(self, bytes: usize) -> Self {
+    /// Write packs of at most `bytes`; see [`Uploader::pack_size`].
+    pub fn pack_size(self, bytes: u64) -> Self {
         Self {
-            uploader: self.uploader.part_size(bytes),
+            uploader: self.uploader.pack_size(bytes),
             ..self
         }
     }

@@ -18,7 +18,7 @@ use wpa_encode::read_json;
 use wpa_pyramid::PageId;
 
 use crate::remote::Remote;
-use crate::sink::{PackSink, Sources};
+use crate::sink::{MAX_PACK, PackWriter, Sources};
 use crate::state::{
     ChunkRecord, FileRecord, PageRecord, SegmentRecord, Staging, Stamp, State, TrendRecords,
     checksum, stat,
@@ -29,23 +29,23 @@ const PAGES: &str = "pages";
 const TRENDS: &str = "trends";
 /// The trend index, under `trends/`.
 const TREND_INDEX: &str = "index.json";
-/// A pack's part size: a 5 GB upload goes in 10 parts, and memory holds two at most.
-const PART: usize = 512 << 20;
 
 /// What one [`Uploader::upload`] sent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sent {
     /// Local files that changed since the last upload.
     pub files: usize,
-    /// The pack written: those files, the live bytes of the packs it merged, and the index
-    /// chunks that changed.
+    /// The bytes of the packs written: those files, the live bytes of the packs merged, and
+    /// the index chunks that changed.
     pub bytes: u64,
-    /// Earlier packs merged into it.
+    /// The packs written.
+    pub packs: usize,
+    /// Earlier packs merged into them.
     pub merged: usize,
 }
 
-/// Uploads what changed in a timelapse directory to its destination as one new pack, then
-/// the manifest: the publisher's last step, and `wpa-merge`'s. See the crate docs.
+/// Uploads what changed in a timelapse directory to its destination as new packs, then the
+/// manifest: the publisher's last step, and `wpa-merge`'s. See the crate docs.
 pub struct Uploader {
     pub(crate) dir: PathBuf,
     bucket: Bucket,
@@ -55,7 +55,8 @@ pub struct Uploader {
     prefix: String,
     /// For the root of a sharded archive, the shard count its manifest names.
     shards: Option<u32>,
-    part: usize,
+    /// The most bytes a pack it writes holds.
+    max_pack: u64,
 }
 
 impl Uploader {
@@ -69,7 +70,7 @@ impl Uploader {
             shard: None,
             prefix: String::new(),
             shards: None,
-            part: PART,
+            max_pack: MAX_PACK,
         })
     }
 
@@ -103,10 +104,11 @@ impl Uploader {
         }
     }
 
-    /// Cut packs into parts of `bytes`, rather than 512 MiB. R2 takes 5 MiB to 5 GiB.
-    pub fn part_size(self, bytes: usize) -> Self {
+    /// Write packs of at most `bytes`, rather than [`MAX_PACK`]: smaller, never larger.
+    pub fn pack_size(self, bytes: u64) -> Self {
+        assert!(bytes <= MAX_PACK, "packs hold at most {MAX_PACK} bytes");
         Self {
-            part: bytes,
+            max_pack: bytes,
             ..self
         }
     }
@@ -130,13 +132,13 @@ impl Uploader {
         State::open(&self.dir, &identity)
     }
 
-    /// Upload every file that changed since the last successful upload, in one pack, then the
-    /// manifest. Blocks until done, so call it outside any async runtime: it runs its own.
+    /// Upload every file that changed since the last successful upload, in new packs, then
+    /// the manifest. Blocks until done, so call it outside any async runtime: it runs its own.
     /// After a failure, the next call starts again.
     pub fn upload(&self) -> anyhow::Result<Sent> {
         // A client and runtime per upload: hourly at most, and a connection pool never
-        // outlives the runtime that drives it. Two workers send a pack's parts while the
-        // upload reads on.
+        // outlives the runtime that drives it. Two workers send a full pack while the upload
+        // reads on.
         let client = self.bucket.client()?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -161,88 +163,80 @@ impl Uploader {
             Some(manifest) => Some(manifest),
             None => bootstrap(&state, &remote).await?,
         };
-        let (upload, packs, retired) = match &previous {
+        let (last, packs, retired) = match &previous {
             Some(previous) => (
-                previous.upload + 1,
+                previous.upload,
                 previous.packs.clone(),
                 previous.retired.clone(),
             ),
-            None => (1, Vec::new(), Vec::new()),
+            None => (0, Vec::new(), Vec::new()),
         };
         // Merge only along with new history, so an upload with nothing new costs nothing.
         let new = previous
             .as_ref()
             .is_none_or(|previous| previous.timelapse != timelapse);
-        let first = if new {
-            compact::plan(&packs)
-        } else {
-            packs.len()
+        let merged = match new {
+            true => compact::plan(&packs, self.max_pack),
+            false => Vec::new(),
         };
-        let merged: Vec<u64> = packs[first..].iter().map(|pack| pack.pack).collect();
 
+        // Packs and manifests share one sequence of numbers, so a pack number a manifest named
+        // never names other bytes: the CDN keeps a pack's bytes for good. A failed upload's
+        // packs, which no manifest named, the retry writes over.
         let local = self.bucket.directory().is_some();
-        let key = remote.key(&pack_key(upload));
         let mut walk = Walk {
             dir: &self.dir,
-            sink: PackSink::new(client.clone(), key, upload, self.part, local),
+            sink: PackWriter::new(client.clone(), &destination, last + 1, self.max_pack, local),
             sources: Sources::new(client.clone(), &destination, merged.iter().copied()),
             staging: state.stage()?,
             live: HashMap::new(),
             files: 0,
         };
-        let walked = walk.everything(&state, previous.as_ref()).await;
-        let (chunks, trends, trend_index) = match walked {
-            Ok(walked) => walked,
-            Err(error) => {
-                walk.sink.abort().await;
-                return Err(error);
-            }
-        };
+        let (chunks, trends, trend_index) = walk.everything(&state, previous.as_ref()).await?;
 
         let written = walk.sink.len() > 0;
         let live = |pack: u64| walk.live.get(&pack).copied().unwrap_or(0);
-        let mut next_packs: Vec<Pack> = packs[..first]
+        let kept_packs: Vec<Pack> = packs
             .iter()
+            .filter(|p| !merged.contains(&p.pack))
             .map(|p| Pack {
                 live: live(p.pack),
                 ..*p
             })
             .collect();
-        if written {
-            next_packs.push(Pack {
-                pack: upload,
-                size: walk.sink.len(),
-                live: live(upload),
-            });
-        }
-        // Delete a pack once no manifest of the last two uploads names it: this one and the
-        // one before don't.
-        let (expired, mut kept): (Vec<Retired>, Vec<Retired>) = retired
-            .into_iter()
-            .partition(|retired| retired.upload < upload);
-        kept.extend(merged.iter().map(|&pack| Retired { pack, upload }));
-        let manifest = PackedManifest {
-            timelapse,
-            upload,
-            shards: self.shards,
-            packs: next_packs,
-            retired: kept,
-            chunks,
-            trends,
-            trend_index,
-        };
-        let unchanged = previous.as_ref().is_some_and(|previous| {
-            PackedManifest {
+        let manifest = |upload: u64, new_packs: &[Pack]| {
+            // Delete a pack once no manifest of the last two uploads names it: this one and
+            // the one before don't.
+            let (expired, mut kept): (Vec<Retired>, Vec<Retired>) =
+                retired.iter().partition(|retired| retired.upload < upload);
+            kept.extend(merged.iter().map(|&pack| Retired { pack, upload }));
+            let manifest = PackedManifest {
+                timelapse: timelapse.clone(),
                 upload,
-                ..previous.clone()
-            } == manifest
-        });
-        if !written && unchanged {
+                shards: self.shards,
+                packs: kept_packs.iter().chain(new_packs).copied().collect(),
+                retired: kept,
+                chunks: chunks.clone(),
+                trends: trends.clone(),
+                trend_index,
+            };
+            (manifest, expired)
+        };
+        if !written
+            && let Some(previous) = &previous
+            && manifest(last + 1, &[]).0
+                == (PackedManifest {
+                    upload: last + 1,
+                    ..previous.clone()
+                })
+        {
             walk.staging.install()?;
             return Ok(Sent::default());
         }
 
-        let bytes = walk.sink.finish().await?;
+        let new_packs = walk.sink.finish().await?;
+        let upload = new_packs.last().map_or(last + 1, |pack| pack.pack);
+        let (manifest, expired) = manifest(upload, &new_packs);
         for retired in &expired {
             let key = remote.key(&pack_key(retired.pack));
             match client.delete(&key).await {
@@ -269,7 +263,8 @@ impl Uploader {
         walk.staging.install()?;
         Ok(Sent {
             files: walk.files,
-            bytes,
+            bytes: new_packs.iter().map(|pack| pack.size).sum(),
+            packs: new_packs.len(),
             merged: merged.len(),
         })
     }
@@ -338,7 +333,7 @@ async fn bootstrap(state: &State, remote: &Remote<'_>) -> anyhow::Result<Option<
 /// One upload's pass over the directory and its records, in pack order.
 struct Walk<'a> {
     dir: &'a Path,
-    sink: PackSink,
+    sink: PackWriter,
     sources: Sources,
     staging: Staging,
     /// Live bytes per pack, of what the next manifest names.

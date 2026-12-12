@@ -300,12 +300,40 @@ fn spread(count: u16) -> Vec<PageId> {
         .collect()
 }
 
-/// Criterion: thousands of changed files across many pages and chunks cost one pack (in
-/// parts, when larger than one) and one manifest per destination, and never a listing.
+/// Every pack in the bucket holds at most `max` bytes.
+fn assert_capped(mock: &MockBucket, max: u64) {
+    for (key, size) in mock.sizes("") {
+        if key.contains("packs/") {
+            assert!(size <= max, "{key}: {size} bytes");
+        }
+    }
+}
+
+/// The packs the upload after manifest `before` wrote to the destination at `prefix`, now
+/// its manifest is up.
+fn new_packs(mock: &MockBucket, prefix: &str, before: u64) -> Vec<pack::Pack> {
+    let manifest = mock.manifest(prefix).unwrap();
+    let new: Vec<pack::Pack> = manifest
+        .packs
+        .into_iter()
+        .filter(|pack| pack.pack > before)
+        .collect();
+    assert_eq!(
+        Some(manifest.upload),
+        new.last().map(|pack| pack.pack),
+        "packs and manifests share their numbers"
+    );
+    new
+}
+
+/// Criterion: thousands of changed files across many pages and chunks cost a PUT per pack,
+/// each pack as full as the limit allows, and one PUT for the manifest per destination: no
+/// multipart upload, and never a listing.
 #[test]
-fn thousands_of_changed_files_cost_one_pack_and_one_manifest_per_destination() {
-    // R2's smallest part, which the mock enforces too.
-    const PART: usize = 5 << 20;
+fn thousands_of_changed_files_cost_a_put_per_full_pack_and_one_for_the_manifest() {
+    const MAX: u64 = 1 << 20;
+    // Comfortably more than the largest segment or index chunk.
+    const LARGEST: u64 = 16 << 10;
     let mock = MockBucket::new();
     let shards = [Synthetic::new(), Synthetic::new()];
     let pages = spread(3000);
@@ -315,7 +343,7 @@ fn thousands_of_changed_files_cost_one_pack_and_one_manifest_per_destination() {
         Publisher::new(store.path().to_owned(), dir, mock.bucket.clone())
             .unwrap()
             .for_shard(k as u32)
-            .part_size(PART)
+            .pack_size(MAX)
     };
     for (k, shard) in shards.iter().enumerate() {
         for &page in &pages {
@@ -330,29 +358,33 @@ fn thousands_of_changed_files_cost_one_pack_and_one_manifest_per_destination() {
         publisher(k).upload(&mut report).unwrap();
         report
     };
-    let multipart = |prefix: &str, upload: u64, bytes: u64| {
-        if bytes <= PART as u64 {
-            return one_pack_then_the_manifest(prefix, upload);
-        }
-        let key = format!("{prefix}packs/{upload}.pack");
-        let parts = bytes.div_ceil(PART as u64) as usize;
-        let mut expected = vec![(Op::CreateMultipart, key.clone())];
-        expected.extend(std::iter::repeat_n((Op::UploadPart, key.clone()), parts));
-        expected.push((Op::CompleteMultipart, key));
+    // A PUT per pack, every pack but the last full, then the manifest's.
+    let check = |prefix: &str, before: u64, bytes: u64, requests: &[(Op, String)]| {
+        let new = new_packs(&mock, prefix, before);
+        let mut expected: Vec<(Op, String)> = new
+            .iter()
+            .map(|pack| (Op::Put, format!("{prefix}packs/{}.pack", pack.pack)))
+            .collect();
         expected.push((Op::Put, format!("{prefix}manifest.json")));
-        expected
+        assert_eq!(writes(requests), expected);
+        assert!(requests.iter().all(|(op, _)| *op != Op::List));
+        assert_eq!(new.iter().map(|pack| pack.size).sum::<u64>(), bytes);
+        let (last, full) = new.split_last().unwrap();
+        assert!(last.size <= MAX);
+        assert!(
+            full.iter()
+                .all(|pack| MAX - LARGEST < pack.size && pack.size <= MAX),
+            "{new:?}"
+        );
+        new.len()
     };
     for (k, shard) in shards.iter().enumerate() {
         let report = upload(k);
         assert_eq!(report.files, pages.len() * 2 + 2);
         let requests = mock.take_requests();
         let prefix = format!("shards/{k}/");
-        assert_eq!(writes(&requests), multipart(&prefix, 1, report.bytes));
-        assert!(
-            report.bytes > 2 * PART as u64,
-            "{} bytes in several parts",
-            report.bytes
-        );
+        let packs = check(&prefix, 0, report.bytes, &requests);
+        assert!(packs > 5, "{} bytes in {packs} packs", report.bytes);
         assert_eq!(
             published(&mock, &prefix, shard.path()),
             local_files(shard.path())
@@ -373,18 +405,60 @@ fn thousands_of_changed_files_cost_one_pack_and_one_manifest_per_destination() {
         shard.manifest(5_000);
     }
     for (k, shard) in shards.iter().enumerate() {
-        let report = upload(k);
         let prefix = format!("shards/{k}/");
+        let before = mock.manifest(&prefix).unwrap().upload;
+        let report = upload(k);
         // A third gained a segment, the rest changed one; rewriting the same bytes sends none.
         assert_eq!(report.files, pages.len(), "{prefix}");
         let requests = mock.take_requests();
-        assert_eq!(writes(&requests), multipart(&prefix, 2, report.bytes));
-        assert!(requests.iter().all(|(op, _)| *op != Op::List));
+        check(&prefix, before, report.bytes, &requests);
         assert_eq!(
             published(&mock, &prefix, shard.path()),
             local_files(shard.path())
         );
     }
+    assert_capped(&mock, MAX);
+}
+
+/// A pack larger than the limit, as an older publisher wrote, is rewritten into packs within
+/// it by the next upload with new history.
+#[test]
+fn a_pack_over_the_limit_is_rewritten_within_it() {
+    const MAX: u64 = 64 << 10;
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    for &page in &spread(200) {
+        dir.page(page, &[1500, 900], "large");
+    }
+    let store = tempdir().unwrap();
+    let publisher = || {
+        Publisher::new(
+            store.path().to_owned(),
+            dir.path().to_owned(),
+            mock.bucket.clone(),
+        )
+        .unwrap()
+    };
+    publisher().upload(&mut Report::default()).unwrap();
+    let large = mock.manifest("").unwrap();
+    assert!(large.packs[0].size > 4 * MAX, "{:?}", large.packs);
+    let before = local_files(dir.path());
+
+    dir.write(&segment_path(spread(1)[0], 1), b"changed");
+    dir.manifest(1);
+    publisher()
+        .pack_size(MAX)
+        .upload(&mut Report::default())
+        .unwrap();
+    let manifest = mock.manifest("").unwrap();
+    assert!(manifest.packs.iter().all(|pack| pack.size <= MAX));
+    assert_eq!(manifest.retired[0].pack, large.packs[0].pack);
+    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
+    assert_eq!(
+        mock.unpack("", &large).unwrap(),
+        before,
+        "the last manifest still reads"
+    );
 }
 
 /// An upload that fails part-way leaves the bucket's manifest as it was, naming only what is
@@ -482,16 +556,6 @@ fn pruned_segments_stay_published_and_a_lost_record_is_read_back() {
         .count();
     assert_eq!(report.files, left, "only the files still here go up again");
     assert_eq!(published(&mock, "", dir.path()), expected);
-}
-
-/// The size of each pack in the bucket under the destination at `prefix`, by key.
-fn pack_sizes(mock: &MockBucket, prefix: &str) -> BTreeMap<String, usize> {
-    let packs = format!("{prefix}packs/");
-    mock.objects()
-        .into_iter()
-        .filter(|(key, _)| key.starts_with(&packs))
-        .map(|(key, bytes)| (key, bytes.len()))
-        .collect()
 }
 
 /// A shard writes everything, its pages up to level 6 included, into its own destination
@@ -737,12 +801,14 @@ fn freeing_bounds_the_hot_volume_and_leaves_the_timelapse_the_same() {
     assert_eq!(freed.local_contents(), kept.local_contents());
 }
 
-/// Criterion: uploads that each send every page's open segment again keep the packs a
-/// manifest reads within about twice their live bytes and few in number, and a reader holding
-/// the manifest before the last upload still reads everything it names.
+/// Criterion: uploads that each send every page's open segment again keep every pack within
+/// the limit, the packs a manifest reads within about twice their live bytes, and the small
+/// packs few, merging packs that aren't the newest along the way; a reader holding the
+/// manifest before the last upload still reads everything it names.
 #[test]
-fn compaction_bounds_garbage_and_packs_and_keeps_the_last_manifest_readable() {
+fn compaction_bounds_garbage_and_small_packs_and_keeps_the_last_manifest_readable() {
     const UPLOADS: usize = 60;
+    const MAX: u64 = 64 << 10;
     let mock = MockBucket::new();
     let dir = Synthetic::new();
     let store = tempdir().unwrap();
@@ -752,10 +818,11 @@ fn compaction_bounds_garbage_and_packs_and_keeps_the_last_manifest_readable() {
         dir.path().to_owned(),
         mock.bucket.clone(),
     )
-    .unwrap();
+    .unwrap()
+    .pack_size(MAX);
     let mut lens: Vec<Vec<usize>> = vec![vec![1000]; pages.len()];
     let mut previous: Option<(PackedManifest, BTreeMap<String, Vec<u8>>)> = None;
-    let mut most_packs = 0;
+    let (mut most_packs, mut most_small, mut not_a_suffix) = (0, 0, false);
     for upload in 1..=UPLOADS {
         // Every page's open segment grows and goes up again; every eighth upload closes it.
         for (lens, &page) in lens.iter_mut().zip(&pages) {
@@ -777,6 +844,7 @@ fn compaction_bounds_garbage_and_packs_and_keeps_the_last_manifest_readable() {
             files,
             "upload {upload}"
         );
+        let before = previous.as_ref().map_or(0, |(manifest, _)| manifest.upload);
         if let Some((manifest, files)) = previous.take() {
             assert_eq!(
                 mock.unpack("", &manifest).unwrap(),
@@ -787,7 +855,7 @@ fn compaction_bounds_garbage_and_packs_and_keeps_the_last_manifest_readable() {
         let live: u64 = manifest.packs.iter().map(|pack| pack.live).sum();
         let named: u64 = manifest.packs.iter().map(|pack| pack.size).sum();
         // What the bucket stores: the packs named, and those retired but kept for readers.
-        let stored = pack_sizes(&mock, "");
+        let sizes = mock.sizes("packs/");
         let kept: BTreeSet<String> = manifest
             .packs
             .iter()
@@ -796,7 +864,7 @@ fn compaction_bounds_garbage_and_packs_and_keeps_the_last_manifest_readable() {
             .map(|pack| format!("packs/{pack}.pack"))
             .collect();
         assert_eq!(
-            stored.keys().cloned().collect::<BTreeSet<_>>(),
+            sizes.keys().cloned().collect::<BTreeSet<_>>(),
             kept,
             "upload {upload}: old packs age out"
         );
@@ -806,15 +874,45 @@ fn compaction_bounds_garbage_and_packs_and_keeps_the_last_manifest_readable() {
         );
         // The packs this upload merged stay one more upload for readers of the last manifest:
         // at most one more copy of the live bytes.
-        let stored: u64 = stored.values().map(|&len| len as u64).sum();
+        let stored: u64 = sizes.values().sum();
         assert!(
             stored <= 3 * live,
             "upload {upload}: {stored} bytes stored for {live} live"
         );
+        assert!(
+            sizes.values().all(|&size| size <= MAX),
+            "upload {upload}: {sizes:?}"
+        );
+        // Packs the last upload superseded are garbage the next rewrites, not small packs.
+        let small = manifest
+            .packs
+            .iter()
+            .filter(|pack| pack.size < MAX / 2)
+            .count();
+        most_small = most_small.max(small);
         most_packs = most_packs.max(manifest.packs.len());
+        // A pack merged while a newer one stays: the merge isn't a suffix of the packs.
+        let merged = manifest
+            .retired
+            .iter()
+            .filter(|retired| retired.upload == manifest.upload);
+        let newest_kept = manifest
+            .packs
+            .iter()
+            .map(|pack| pack.pack)
+            .filter(|&pack| pack <= before)
+            .max();
+        not_a_suffix |= merged
+            .into_iter()
+            .any(|retired| newest_kept.is_some_and(|kept| kept > retired.pack));
         previous = Some((manifest, files));
     }
-    assert!(most_packs <= 6, "{most_packs} packs at most");
+    assert!(
+        most_packs > 10,
+        "{most_packs} packs at most: the test fills several"
+    );
+    assert!(most_small <= 6, "{most_small} small packs at most");
+    assert!(not_a_suffix, "some merge kept a newer pack");
 }
 
 /// Format-3 objects of a sharded bucket: `pages/…` at the root for every shard and the
@@ -932,12 +1030,13 @@ fn a_format_3_bucket_migrates_resumably_and_the_uploaders_take_over() {
     }
     let pages: Vec<PageId> = pages.into_iter().collect();
     let format3 = Format3::write(&mock, &pages, &["shards/0/", "shards/1/", ""]);
+    // Smaller than the largest page, 12 kB in three segments.
+    const PACK: u64 = 10_000;
     let state = tempdir().unwrap();
     let migration = || {
         Migration::new(mock.bucket.clone(), state.path().to_owned())
             .sharded(2)
-            .pack_size(20_000)
-            .part_size(5 << 20)
+            .pack_size(PACK)
     };
     let page_gets = |requests: &[(Op, String)]| {
         requests
@@ -950,9 +1049,27 @@ fn a_format_3_bucket_migrates_resumably_and_the_uploaders_take_over() {
     mock.accept_writes(Some(8));
     assert!(migration().run().is_err());
     let interrupted = page_gets(&mock.take_requests());
+    let progress: String = fs::read_dir(state.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.to_string_lossy().ends_with("progress.json"))
+        .map(|path| fs::read_to_string(path).unwrap())
+        .collect();
+    assert!(
+        progress.contains("\"pending\""),
+        "a pack ended part-way into a chunk: {progress}"
+    );
     mock.accept_writes(None);
     let migrated = migration().run().unwrap();
-    let resumed = page_gets(&mock.take_requests());
+    let requests = mock.take_requests();
+    let resumed = page_gets(&requests);
+    assert!(
+        requests
+            .iter()
+            .all(|(op, key)| *op != Op::List || !key.starts_with("pages/")),
+        "the listing is kept"
+    );
+    assert_capped(&mock, PACK);
     let objects = pages.len()
         + format3
             .objects

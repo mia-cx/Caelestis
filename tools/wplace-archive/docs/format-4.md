@@ -7,9 +7,13 @@ The segments themselves are format-3 segments, byte for byte.
 
 A bucket of objects billed per write can't hold a file per segment: live changes touch nearly
 every page of a shard between uploads, and sending each changed file as its own PUT cost about
-100,000 writes per shard per upload. Format 4 puts a destination's bytes in a few large
-immutable *packs* and keeps one small manifest that says where everything is, so an upload
-costs two writes and a reader fetches byte ranges.
+100,000 writes per shard per upload. Format 4 puts a destination's bytes in immutable
+*packs* of up to 500 MB and keeps one small manifest that says where everything is, so an
+upload costs a write per 500 MB and one for the manifest, and a reader fetches byte ranges.
+
+Readers reach the bucket through Cloudflare's CDN, which below Enterprise caches files of at
+most 512 MB (`wpa_publish::MAX_PACK`). Packs stay under that, whether Cloudflare means MB or
+MiB, so every Range read into a pack can come from the cache rather than from R2.
 
 ## Destinations
 
@@ -25,15 +29,19 @@ A destination is one folder of the bucket with its own manifest and packs:
 Each destination holds:
 
 - `manifest.json`, the **manifest**.
-- `packs/<n>.pack`, the **packs**. A pack is written once and never changed: an upload adds a
-  new one. Its number is the upload that wrote it.
+- `packs/<n>.pack`, the **packs**, each at most 500,000,000 bytes. A pack is written once and
+  never changed: an upload adds new ones. Packs and manifests share one sequence of numbers:
+  an upload numbers its packs on from the last manifest's `upload`, and its manifest takes the
+  last pack's number. A pack number a manifest has named never names other bytes, so the CDN
+  can cache a pack for good.
 
 ## Manifest
 
 The manifest is the timelapse's manifest (palette, times, tile bounds, activity, unwatched
 spans; see `wpa_codec::manifest`) with `format: 4`, and beside those fields:
 
-- `upload`: how many manifests the destination has had, this one included.
+- `upload`: the manifest's number, greater than the last manifest's and no less than any pack
+  it names. An upload that writes no pack takes the next number.
 - `shards`: on the root of a sharded archive, the shard count. A page at level 6 or below is
   then in destination `shards/<k>/`, where `k` is the shard owning it
   (`wpa_pyramid::shard_of_page`): the level-6 page's Morton index, divided into `shards` equal
@@ -94,7 +102,8 @@ Everything in a pack comes in one order:
 3. Trend files by path, each period's files followed by its chunk.
 4. The trend index.
 
-Every pack is in this order, so two packs merge in one pass over each, front to back.
+Every pack is in this order, and the packs one upload writes are its output cut into
+consecutive runs, so any packs merge in one pass over each, front to back.
 
 ## Uploading
 
@@ -107,16 +116,16 @@ locally once uploaded included, without listing the bucket.
 An upload walks the chunks in pack order, and in each the pages the directory or the record
 holds. A file whose size and time match its record isn't read; one whose checksum matches
 isn't sent. Everything that changed, and the new version of each chunk naming a change, goes
-into one new pack, streamed as it is written: one PUT when it fits in a part (512 MiB), else a
-multipart upload of equal parts, two in memory at most. Then the manifest is written. A
-reader therefore never sees a manifest naming bytes that aren't there. An upload with nothing
-new writes nothing.
+into new packs in pack order: a pack fills in memory and goes up in one PUT when the next
+thing wouldn't fit, while the next fills, so two packs are in memory at most. Once every pack
+is up, the manifest is written. A reader therefore never sees a manifest naming bytes that
+aren't there. An upload with nothing new writes nothing.
 
 The records an upload changes are staged and marked with its upload number before the
 manifest is written, and installed after. If the process dies between the two, the next
 upload reads the remote manifest back: if it has the staged number, the records are installed;
-otherwise they are dropped, and the pack written is overwritten by the retry, as no manifest
-names it.
+otherwise they are dropped, and the retry numbers its packs from the same manifest, writing
+over the packs no manifest named.
 
 A directory without records for a destination that already has a manifest (a migrated
 bucket, a lost volume) reads the manifest and its chunks back, then sends each of its own
@@ -124,21 +133,27 @@ files once, since it can't know which the bucket has.
 
 ## Compaction
 
-Each upload whose timelapse manifest changed may merge the newest packs into the pack it
-writes, by two rules (`wpa_publish` `compact`):
+A destination holds as many packs as its bytes need: 60 GB is over a hundred, which costs a
+reader nothing, since it fetches byte ranges. Each upload whose timelapse manifest changed
+may merge earlier packs into the ones it writes, by three rules (`wpa_publish` `compact`):
 
-- **Size tiers.** Going from the newest pack back, a pack holding fewer live bytes than all
-  packs newer than it merges with them. Each kept pack then holds at least as much as
-  everything after it, so pack sizes at least double going back and the count grows with the
-  logarithm of the uploads. A manifest never reads more than 16 packs.
-- **Garbage.** Once the packs hold more than twice their live bytes, the newest packs, where
-  superseded open segments gather, merge too, until the rest would hold at most 1.5 times.
+- **Garbage.** A pack holding less than half its size live is merged, wherever it is, so the
+  packs a manifest reads hold at most about twice their live bytes. Most garbage is the open
+  segments each upload sends again.
+- **Over the limit.** A pack larger than 500,000,000 bytes is merged, and so rewritten into
+  packs within it.
+- **Small packs.** Every upload ends in a pack smaller than the rest. Among the packs with
+  less than half the limit live, going from the newest back, one holding fewer live bytes
+  than all of those newer than it merges with them. Each small pack kept then holds at least
+  as much as the small packs after it, so they stay few, and a merge that fills a pack takes
+  it out of the tiers.
 
 Merging reads each merged pack once, front to back, in one whole-object GET, skipping the
-garbage, and copies its live bytes into the new pack in pack order. The merged packs are
-retired: they stay in the bucket while a manifest of the last two uploads names them, so a
-reader holding the previous manifest keeps reading, and are deleted by the upload after.
-Deletes are free on R2.
+garbage, and copies its live bytes into the new packs in pack order. The upload copies what
+its index names in each merged pack, which is the newest copy of everything, so the merged
+packs need not be the newest. They are retired: they stay in the bucket while a manifest of
+the last two uploads names them, so a reader holding the previous manifest keeps reading, and
+are deleted by the upload after. Deletes are free on R2.
 
 ## Reading
 
@@ -167,10 +182,11 @@ last merge stopped in it. It uploads the root as any destination.
 `wpa-migrate` moves a format-3 bucket over (`wpa_publish::Migration`): every shard's
 destination and the root with `--shards`, or the timelapse under `--prefix`. The format-3
 objects are the only copy of closed segments, so it reads every one of them. It lists the
-bucket once and keeps the listing, writes each destination in pack order as packs of
-`--pack-size` (16 GiB by default), reads each pack back and checks every byte against what it
-read, and keeps its progress in its state directory, so a run that stops resumes after the
-last pack it finished. A destination's manifest goes up once all its packs are, shards before
+bucket once and keeps the listing, writes each destination in pack order as packs of at most
+500,000,000 bytes (`--pack-size` in MiB makes them smaller, never larger), cut between pages,
+reads each pack back and checks every byte against what it read, and keeps its progress in
+its state directory: the packs done, the chunks they complete, and the pages of the chunk the
+last one ends in. A run that stops resumes after the last pack it finished. A destination's manifest goes up once all its packs are, shards before
 the root, so readers see format 3 until then. `--delete-format-3` deletes the format-3 objects
 once every destination is migrated; without it they stay.
 
@@ -185,12 +201,15 @@ For a shard of about 1.4M local files whose 6-hourly uploads change about 106,00
 | | Class A (writes, lists) | Class B (reads) |
 | --- | --- | --- |
 | Format 3, one upload | ~106,000 PUTs | 0 |
-| Format 4, one upload | 13: 10 parts and 2 to open and complete the pack, the manifest | 0 |
-| Format 4, a compaction merging 50 GB live | about 100 more parts | one GET per merged pack |
-| Format 4, a month of uploads every 6 hours | about 1,600, plus compaction parts: about 4,000 | a few hundred |
+| Format 4, one upload | 12: 11 packs (10 full, the rest), the manifest | 0 |
+| Format 4, rewriting all of 60 GB live | about 121 more pack PUTs | one GET per merged pack: 120 to 240 |
+| Format 4, a month of uploads every 6 hours | about 1,450 for the uploads, plus merges: about 3,000 | a few hundred |
 | Merge, one run (format 3) | listings of the level-6 pages and every shard file, and a PUT per changed root file | every changed file |
-| Merge, one run (format 4) | 2: the root's pack and manifest | a manifest per shard, then the chunks and files that moved |
+| Merge, one run (format 4) | a PUT per pack (one for a run's few changes), the manifest | a manifest per shard, then the chunks and files that moved |
 
-The month's compaction parts are an estimate, not a measurement: merging in size tiers copies
-each live byte about once per doubling of the packs it joins, which for a month of 120 uploads
-of a few live gigabytes each comes to roughly a terabyte and a few thousand 512 MiB parts.
+No upload lists the bucket or sends a pack in parts. Rewriting a whole destination never
+happens in the course of uploads: only packs mostly garbage, over the limit or small merge.
+The month's merges are an estimate, not a measurement: each upload's packs are mostly the open
+segments the next upload supersedes, so their closed segments are copied about once more, and
+small packs a few times while they climb the tiers, about as many bytes again as the uploads
+send.

@@ -1,12 +1,13 @@
-//! The published timelapse, format 4: a destination in a bucket holds a few large immutable
-//! *packs* and one manifest naming where everything is in them. `docs/format-4.md` describes
+//! The published timelapse, format 4: a destination in a bucket holds immutable *packs*, each
+//! small enough for the CDN in front of the bucket to cache, and one manifest naming where everything is in them. `docs/format-4.md` describes
 //! the layout for readers; this module holds its types.
 //!
 //! A destination (a bucket folder: the root, `shards/<k>/`, or a prefix such as `eralyon/`)
 //! holds:
 //!
 //! - `packs/<n>.pack`: the bytes of segments, trend files and index chunks, back to back. A
-//!   pack is written once and never changed.
+//!   pack is written once and never changed, and once a manifest names its number, the number
+//!   never names other bytes.
 //! - `manifest.json`: a [`PackedManifest`]. It names the [`Location`] of every index chunk's
 //!   current version, so a reader fetches the manifest, then the chunks it needs, then the
 //!   segments they name, each by a byte range of a pack.
@@ -136,7 +137,8 @@ pub fn page_order(page: PageId) -> (u8, u32) {
 pub struct PackedManifest {
     #[serde(flatten)]
     pub timelapse: Manifest,
-    /// Counts the manifests this destination has had; this one is the `upload`th.
+    /// The manifest's number, from the sequence pack numbers come from too: greater than the
+    /// last manifest's, and no less than any pack it names.
     pub upload: u64,
     /// For the root of a sharded archive, the shard count: pages up to
     /// [`SHARD_LEVEL`](wpa_pyramid::SHARD_LEVEL) are in shard

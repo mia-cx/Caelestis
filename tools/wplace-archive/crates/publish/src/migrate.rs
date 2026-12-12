@@ -8,11 +8,13 @@
 //! holding the shard's pages up to [`SHARD_LEVEL`], and the root, holding the pages above it,
 //! shards first: the root's format-4 manifest is what readers switch on.
 //!
-//! Each destination is written in pack order as packs of about [`Migration::pack_size`], and
-//! each pack is read back and checked against what was read from format 3 before it counts.
-//! The bucket is listed once and the listing kept, with the packs done, in the state
-//! directory, so a migration that stops resumes after the last pack it finished. The
-//! destination's manifest goes up once all its packs are; until then readers see format 3.
+//! Each destination is written in pack order as packs of at most [`Migration::pack_size`]
+//! ([`MAX_PACK`] unless smaller), cut between pages, and each pack is read back and checked
+//! against what was read from format 3 before it counts. The bucket is listed once and the
+//! listing kept in the state directory, with the packs done, the chunks they complete and the
+//! pages of the chunk they end in, so a migration that stops resumes after the last pack it
+//! finished. The destination's manifest goes up once all its packs are; until then readers
+//! see format 3.
 //!
 //! The uploaders then take the destinations over: with no local record of one, an upload
 //! reads its manifest and chunks back (see `Uploader`). Deleting the format-3 objects is a
@@ -38,15 +40,12 @@ use wpa_codec::trends::INDEX;
 use wpa_pyramid::{PageId, SHARD_LEVEL, shard_of_page};
 
 use crate::remote::Remote;
-use crate::sink::{PackSink, Sources};
+use crate::sink::{MAX_PACK, PackWriter, Sources};
 use crate::state::checksum;
 use crate::{Bucket, SHARDS};
 
 /// Downloads at once.
 const PARALLEL: usize = 64;
-/// About how large a pack grows before it is sent and checked.
-const PACK_SIZE: u64 = 16 << 30;
-const PART: usize = 512 << 20;
 
 /// A format-3 bucket (or a folder of one) to migrate.
 pub struct Migration {
@@ -56,7 +55,6 @@ pub struct Migration {
     prefix: String,
     shards: Option<u32>,
     pack_size: u64,
-    part: usize,
     delete: bool,
 }
 
@@ -75,11 +73,21 @@ pub struct Migrated {
 /// One destination's progress, kept in the state directory.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Progress {
-    /// The packs written and checked, and the chunks they hold.
+    /// The packs written and checked, and the chunks they hold whole.
     packs: Vec<Pack>,
     chunks: BTreeMap<String, Location>,
+    /// The chunk the last pack ends in, with its pages the packs hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending: Option<Pending>,
     /// Whether its manifest is up.
     done: bool,
+}
+
+/// A chunk part-way into the packs: the first of its pages, in pack order.
+#[derive(Debug, Serialize, Deserialize)]
+struct Pending {
+    chunk: String,
+    pages: Chunk,
 }
 
 /// A destination of the migration and the format-3 pages that go into it.
@@ -100,8 +108,7 @@ impl Migration {
             state,
             prefix: String::new(),
             shards: None,
-            pack_size: PACK_SIZE,
-            part: PART,
+            pack_size: MAX_PACK,
             delete: false,
         }
     }
@@ -125,18 +132,11 @@ impl Migration {
         }
     }
 
-    /// Send each pack once it holds about `bytes`, rather than 16 GiB.
+    /// Write packs of at most `bytes`, rather than [`MAX_PACK`]: smaller, never larger.
     pub fn pack_size(self, bytes: u64) -> Self {
+        assert!(bytes <= MAX_PACK, "packs hold at most {MAX_PACK} bytes");
         Self {
             pack_size: bytes,
-            ..self
-        }
-    }
-
-    /// Cut packs into parts of `bytes`; see [`Uploader::part_size`](crate::Uploader::part_size).
-    pub fn part_size(self, bytes: usize) -> Self {
-        Self {
-            part: bytes,
             ..self
         }
     }
@@ -292,13 +292,19 @@ impl Migration {
         let source = Remote::new(&**client, &self.prefix);
         let target = Remote::new(&**client, &destination.prefix);
         let local = self.bucket.directory().is_some();
-        let mut out = Packer::new(
-            client.clone(),
-            &destination.prefix,
-            progress.packs.len() as u64 + 1,
-            self.part,
-            local,
-        );
+        let mut out = Packer {
+            writer: PackWriter::new(
+                client.clone(),
+                &destination.prefix,
+                progress.packs.last().map_or(1, |pack| pack.pack + 1),
+                self.pack_size,
+                local,
+            ),
+            client: client.clone(),
+            prefix: destination.prefix.clone(),
+            written: Vec::new(),
+            done: Vec::new(),
+        };
 
         let mut chunks: BTreeMap<(u8, u32), (ChunkId, Vec<PageId>)> = BTreeMap::new();
         for &page in &destination.pages {
@@ -309,27 +315,34 @@ impl Migration {
                 .1
                 .push(page);
         }
+        // Chunks complete in the open pack, which the progress records once it is checked.
         let mut written = BTreeMap::new();
         for (id, pages) in chunks.into_values() {
-            if progress.chunks.contains_key(&id.key()) {
+            let key = id.key();
+            if progress.chunks.contains_key(&key) {
                 continue;
             }
-            let indexes: Vec<(PageId, PageIndex)> = stream::iter(pages)
-                .map(|page| {
-                    let source = &source;
-                    async move {
-                        let bytes = source
-                            .get(&index_path(page))
-                            .await?
-                            .with_context(|| index_path(page))?;
-                        let index: PageIndex = serde_json::from_slice(&bytes)
-                            .with_context(|| format!("reading {}", index_path(page)))?;
-                        anyhow::Ok((page, index))
-                    }
-                })
-                .buffered(PARALLEL)
-                .try_collect()
-                .await?;
+            let mut chunk = match progress.pending.take() {
+                Some(pending) if pending.chunk == key => pending.pages,
+                _ => Chunk::default(),
+            };
+            let indexes: Vec<(PageId, PageIndex)> =
+                stream::iter(pages[chunk.pages.len()..].to_vec())
+                    .map(|page| {
+                        let source = &source;
+                        async move {
+                            let bytes = source
+                                .get(&index_path(page))
+                                .await?
+                                .with_context(|| index_path(page))?;
+                            let index: PageIndex = serde_json::from_slice(&bytes)
+                                .with_context(|| format!("reading {}", index_path(page)))?;
+                            anyhow::Ok((page, index))
+                        }
+                    })
+                    .buffered(PARALLEL)
+                    .try_collect()
+                    .await?;
             let keys: Vec<String> = indexes
                 .iter()
                 .flat_map(|(page, index)| (0..index.segments.len()).map(|n| segment_path(*page, n)))
@@ -345,11 +358,37 @@ impl Migration {
                     }
                 })
                 .buffered(PARALLEL);
-            let mut chunk = Chunk::default();
+            // Send the open pack, if `len` more bytes don't fit, and save the progress.
+            let checkpoint = async |out: &mut Packer,
+                                    progress: &mut Progress,
+                                    written: &mut BTreeMap<String, Location>,
+                                    chunk: &Chunk,
+                                    len: u64| {
+                if out.writer.fits(len) {
+                    return anyhow::Ok(0);
+                }
+                out.cut().await?;
+                let done = std::mem::take(&mut out.done);
+                let bytes = done.iter().map(|pack| pack.size).sum();
+                progress.packs.extend(done);
+                progress.chunks.append(written);
+                progress.pending = Some(Pending {
+                    chunk: key.clone(),
+                    pages: chunk.clone(),
+                });
+                save(&progress_path, progress)?;
+                Ok(bytes)
+            };
             for (page, index) in indexes {
-                let mut packed = Vec::with_capacity(index.segments.len());
-                for [start_ms, end_ms] in index.segments {
-                    let bytes = segments.next().await.expect("one download per segment")?;
+                let mut bytes = Vec::with_capacity(index.segments.len());
+                for _ in &index.segments {
+                    bytes.push(segments.next().await.expect("one download per segment")?);
+                }
+                let len = bytes.iter().map(|b| b.len() as u64).sum();
+                migrated.bytes +=
+                    checkpoint(&mut out, &mut progress, &mut written, &chunk, len).await?;
+                let mut packed = Vec::with_capacity(bytes.len());
+                for ([start_ms, end_ms], bytes) in index.segments.into_iter().zip(bytes) {
                     packed.push(PackedSegment {
                         start_ms,
                         end_ms,
@@ -365,20 +404,16 @@ impl Migration {
                 });
             }
             drop(segments);
-            written.insert(id.key(), out.append(&encode_chunk(&chunk)?).await?);
-            if out.len() >= self.pack_size {
-                migrated.bytes += out.len();
-                progress.packs.push(out.finish(client).await?);
-                progress.chunks.append(&mut written);
-                save(&progress_path, &progress)?;
-                out = Packer::new(
-                    client.clone(),
-                    &destination.prefix,
-                    progress.packs.len() as u64 + 1,
-                    self.part,
-                    local,
-                );
-            }
+            let encoded = encode_chunk(&chunk)?;
+            migrated.bytes += checkpoint(
+                &mut out,
+                &mut progress,
+                &mut written,
+                &chunk,
+                encoded.len() as u64,
+            )
+            .await?;
+            written.insert(key, out.append(&encoded).await?);
         }
 
         let trends_prefix = format!("{}trends/", destination.prefix);
@@ -426,10 +461,10 @@ impl Migration {
             Some(bytes) => Some(out.append(&bytes).await?),
             None => None,
         };
-        migrated.bytes += out.len();
-        if out.len() > 0 {
-            progress.packs.push(out.finish(client).await?);
-        }
+        let done = out.finish().await?;
+        migrated.bytes += done.iter().map(|pack| pack.size).sum::<u64>();
+        progress.packs.extend(done);
+        progress.pending = None;
 
         let bytes = target
             .get(MANIFEST)
@@ -491,60 +526,51 @@ fn trend_key(period: &str) -> String {
     format!("{TREND_KEY}{period}")
 }
 
-/// A pack being written and the checksum of each thing in it, to check it once sent.
+/// Packs being written, each checked once sent against the checksum of everything in it.
 struct Packer {
-    sink: PackSink,
+    writer: PackWriter,
+    client: Arc<dyn ObjectStore>,
     prefix: String,
-    pack: u64,
+    /// What the open pack holds.
     written: Vec<(Location, String)>,
+    /// The packs sent and checked, until taken.
+    done: Vec<Pack>,
 }
 
 impl Packer {
-    fn new(
-        client: Arc<dyn ObjectStore>,
-        prefix: &str,
-        pack: u64,
-        part: usize,
-        local: bool,
-    ) -> Self {
-        let key = Key::from(format!("{prefix}{}", pack_key(pack)));
-        Self {
-            sink: PackSink::new(client, key, pack, part, local),
-            prefix: prefix.to_owned(),
-            pack,
-            written: Vec::new(),
-        }
-    }
-
-    fn len(&self) -> u64 {
-        self.sink.len()
-    }
-
     async fn append(&mut self, bytes: &[u8]) -> anyhow::Result<Location> {
-        let at = self.sink.append(bytes).await?;
+        if !self.writer.fits(bytes.len() as u64) {
+            self.cut().await?;
+        }
+        let at = self.writer.append(bytes).await?;
         self.written.push((at, checksum(bytes)));
         Ok(at)
     }
 
-    /// Send the pack, then read it back whole and check every byte.
-    async fn finish(self, client: &Arc<dyn ObjectStore>) -> anyhow::Result<Pack> {
-        let size = self.sink.finish().await?;
-        let mut sources = Sources::new(client.clone(), &self.prefix, [self.pack]);
-        for (at, expected) in &self.written {
-            let bytes = sources.read(*at).await?;
+    /// Send the open pack, unless it is empty, then read it back whole and check every byte.
+    async fn cut(&mut self) -> anyhow::Result<()> {
+        let Some(pack) = self.writer.cut().await? else {
+            return Ok(());
+        };
+        self.writer.flush().await?;
+        let mut sources = Sources::new(self.client.clone(), &self.prefix, [pack.pack]);
+        for (at, expected) in self.written.drain(..) {
+            let bytes = sources.read(at).await?;
             ensure!(
-                checksum(&bytes) == *expected,
-                "{}{} differs at {:?}",
+                checksum(&bytes) == expected,
+                "{}{} differs at {at:?}",
                 self.prefix,
-                pack_key(self.pack),
-                at
+                pack_key(pack.pack),
             );
         }
-        Ok(Pack {
-            pack: self.pack,
-            size,
-            live: size,
-        })
+        self.done.push(pack);
+        Ok(())
+    }
+
+    /// Send and check the open pack, and return every pack done.
+    async fn finish(mut self) -> anyhow::Result<Vec<Pack>> {
+        self.cut().await?;
+        Ok(self.done)
     }
 }
 

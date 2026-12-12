@@ -19,8 +19,8 @@
 //! manifest, a copy of each shard's manifest and trends under `.shards/`, and in
 //! `.merge-state.json` how far it has read each level-6 page and the version of each file it
 //! copied, so each run downloads only what changed. All of it is installed together, manifest
-//! last, then uploaded to the bucket's root as a publish is ([`Uploader`]): one pack, then the
-//! manifest, which names the shard count so readers find the levels the shards hold.
+//! last, then uploaded to the bucket's root as a publish is ([`Uploader`]): new packs, then
+//! the manifest, which names the shard count so readers find the levels the shards hold.
 
 mod combine;
 mod fetch;
