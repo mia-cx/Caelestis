@@ -35,4 +35,7 @@ web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 wgpu = { version = "30.0.2", default-features = false, features = ["fragile-send-sync-non-atomic-wasm"] }
 
 [dev-dependencies]
+tempfile = "3"
 wpa-codec = { path = "../../crates/codec", features = ["write"] }
+# The loader test reads a timelapse as the publisher packs it.
+wpa-publish = { path = "../../crates/publish" }
