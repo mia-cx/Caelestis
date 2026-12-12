@@ -2,7 +2,8 @@ use std::{io::Write, path::Path, time::Duration};
 
 use tempfile::NamedTempFile;
 use wpa_config::{
-    Config, EGRESS_PREFIX, SHARD_INDEX, Shard, Spread, StopAfter, load_publish, load_with_env,
+    Config, DEFAULT_MAX_REVISIONS, EGRESS_PREFIX, EncodedStore, SHARD_INDEX, Shard, Spread,
+    StopAfter, load_encoder, load_publish, load_with_env,
 };
 
 const TOML: &str = r#"
@@ -196,9 +197,16 @@ fn stop_after_is_a_capture_or_a_duration() {
     }
 }
 
-/// Publishing is off without `[publish]`; with it, `every` runs from an hour to a day.
+/// A file holding `contents`, kept until dropped.
+fn file_of(contents: &str) -> NamedTempFile {
+    let mut file = NamedTempFile::new().unwrap();
+    file.write_all(contents.as_bytes()).unwrap();
+    file
+}
+
+/// `wpa-merge` reads only `[publish]`, run from every hour to every day.
 #[test]
-fn publish_runs_every_hour_to_day_to_an_http_bucket() {
+fn the_merge_runs_every_hour_to_day_to_an_http_bucket() {
     const PUBLISH: &str = r#"
 [publish]
 every = "6h"
@@ -206,46 +214,82 @@ dir = "/var/lib/timelapse"
 bucket = "timelapse"
 endpoint = "https://account.r2.cloudflarestorage.com"
 "#;
-    assert!(load_toml(TOML).unwrap().publish.is_none());
-    let publish = load_toml(&format!("{TOML}{PUBLISH}")).unwrap().publish.unwrap();
+    let load = |contents: &str| load_publish(file_of(contents).path());
+    let publish = load(PUBLISH).unwrap();
     assert_eq!(publish.every, Duration::from_secs(6 * 3600));
     assert_eq!(publish.dir, Path::new("/var/lib/timelapse"));
     assert_eq!(publish.bucket, "timelapse");
     assert_eq!(publish.endpoint, "https://account.r2.cloudflarestorage.com");
-    assert_eq!(publish.encode_every, Duration::from_secs(5 * 60), "encodes every 5 minutes");
-    let often = load_toml(&format!("{TOML}{PUBLISH}encode_every = \"1m\"\n")).unwrap();
-    assert_eq!(often.publish.unwrap().encode_every, Duration::from_secs(60));
     for every in ["1h", "24h"] {
-        let toml = format!("{TOML}{}", PUBLISH.replace("6h", every));
-        assert!(load_toml(&toml).is_ok(), "{every}");
+        assert!(load(&PUBLISH.replace("6h", every)).is_ok(), "{every}");
     }
 
     for (valid, invalid, expected) in [
-        ("\"6h\"", "\"59m\"", "publish.every"),
-        ("\"6h\"", "\"1day 1s\"", "publish.every"),
+        ("\"6h\"", "\"59m\"", "every"),
+        ("\"6h\"", "\"1day 1s\"", "every"),
         ("\"6h\"", "\"soon\"", "every"),
-        ("bucket = \"timelapse\"", "bucket = \"\"", "publish.bucket"),
-        ("https://account", "ftp://account", "publish.endpoint"),
-        ("https://account", "file://relative", "publish.endpoint"),
+        ("bucket = \"timelapse\"", "bucket = \"\"", "bucket"),
+        ("https://account", "ftp://account", "endpoint"),
+        ("https://account", "file://relative", "endpoint"),
         ("bucket = \"timelapse\"", "bucket = \"timelapse\"\naccess_key = \"x\"", "access_key"),
-        ("bucket = \"timelapse\"", "bucket = \"timelapse\"\nencode_every = \"0s\"", "encode_every"),
-        ("bucket = \"timelapse\"", "bucket = \"timelapse\"\nencode_every = \"7h\"", "encode_every"),
     ] {
-        let error = load_toml(&format!("{TOML}{}", PUBLISH.replace(valid, invalid))).unwrap_err();
+        let error = load(&PUBLISH.replace(valid, invalid)).unwrap_err();
         assert!(format!("{error:#}").contains(expected), "{invalid}: {error:#}");
     }
-
-    // `wpa-merge` reads the shards' shared config, with no shard index of its own.
-    let load = |contents: &str| {
-        let mut file = NamedTempFile::new().unwrap();
-        file.write_all(contents.as_bytes()).unwrap();
-        load_publish(file.path())
-    };
-    let merged = load(&format!("{TOML}{TWO_SHARDS}{PUBLISH}")).unwrap();
-    assert_eq!(merged.dir, Path::new("/var/lib/timelapse"));
-    let error = load(&format!("{TOML}{}", PUBLISH.replace("6h", "59m"))).unwrap_err();
-    assert!(format!("{error:#}").contains("publish.every"), "{error:#}");
     assert!(format!("{:#}", load(TOML).unwrap_err()).contains("[publish]"));
+}
+
+/// The encoder encodes every 5 minutes, at most `DEFAULT_MAX_REVISIONS` a time, and uploads
+/// from every hour to every day; each store it names is its own.
+#[test]
+fn the_encoder_names_each_store_once_and_uploads_every_hour_to_day() {
+    const ENCODER: &str = r#"
+every = "6h"
+bucket = "timelapse"
+endpoint = "https://account.r2.cloudflarestorage.com"
+
+[[shards]]
+index = 0
+store = "/shards/0/store"
+timelapse = "/shards/0/timelapse"
+
+[[shards]]
+index = 1
+store = "/shards/1/store"
+timelapse = "/shards/1/timelapse"
+"#;
+    let load = |contents: &str| load_encoder(file_of(contents).path());
+    let encoder = load(ENCODER).unwrap();
+    assert_eq!(encoder.every, Duration::from_secs(6 * 3600));
+    assert_eq!(encoder.encode_every, Duration::from_secs(5 * 60));
+    assert_eq!(encoder.max_revisions, DEFAULT_MAX_REVISIONS);
+    assert_eq!(
+        encoder.shards[1],
+        EncodedStore {
+            index: Some(1),
+            store: "/shards/1/store".into(),
+            timelapse: "/shards/1/timelapse".into(),
+        }
+    );
+    let tuned = "every = \"6h\"\nencode_every = \"1m\"\nmax_revisions = 10";
+    let tuned = load(&ENCODER.replace("every = \"6h\"", tuned)).unwrap();
+    assert_eq!((tuned.encode_every, tuned.max_revisions), (Duration::from_secs(60), 10));
+
+    for (valid, invalid, expected) in [
+        ("\"6h\"", "\"59m\"", "every"),
+        ("bucket = \"timelapse\"", "bucket = \"\"", "bucket"),
+        ("https://account", "ftp://account", "endpoint"),
+        ("every = \"6h\"", "every = \"6h\"\nencode_every = \"0s\"", "encode_every"),
+        ("every = \"6h\"", "every = \"6h\"\nencode_every = \"7h\"", "encode_every"),
+        ("every = \"6h\"", "every = \"6h\"\nmax_revisions = 0", "max_revisions"),
+        ("index = 1", "index = 0", "index"),
+        ("/shards/1/timelapse", "/shards/0/timelapse", "/shards/0/timelapse"),
+    ] {
+        let error = load(&ENCODER.replace(valid, invalid)).unwrap_err();
+        assert!(format!("{error:#}").contains(expected), "{invalid}: {error:#}");
+    }
+    let (head, _) = ENCODER.split_once("[[shards]]").unwrap();
+    assert!(format!("{:#}", load(head).unwrap_err()).contains("shards"));
 }
 
 #[test]

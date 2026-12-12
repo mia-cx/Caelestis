@@ -18,9 +18,11 @@ wpa-codec = { path = "../codec" }
 wpa-config = { path = "../config" }
 wpa-encode = { path = "../../bins/encode" }
 wpa-pyramid = { path = "../pyramid" }
-wpa-store.workspace = true
 
 [dev-dependencies]
+# The archiver's side of freeing what the timelapse holds.
+wplace-archive = { path = "../../bins/archived" }
+wpa-store.workspace = true
 async-trait = "0.1"
 hyper-util = { version = "0.1", features = ["server-auto", "tokio"] }
 png = "0.18"

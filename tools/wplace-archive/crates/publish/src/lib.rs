@@ -1,33 +1,37 @@
 //! Publish the timelapse in two steps. [`Publisher::encode`] encodes the archive's journal
-//! since the last encode into a local timelapse directory and rolls the archive's activity
-//! counts up into its trend dataset ([`wpa_activity::roll_up_trends`]);
-//! [`Publisher::upload`] uploads what changed to an S3-compatible bucket such as R2. The
-//! archiver encodes often and uploads rarely. One shard of a sharded archive publishes its
-//! own part ([`Publisher::for_shard`]). [`Uploader`] is the upload step alone, for a directory
-//! written some other way.
+//! since the last encode, at most [`Publisher::encoding_at_most`] revisions of it, into a local
+//! timelapse directory and rolls the archive's activity counts up into its trend dataset
+//! ([`wpa_activity::roll_up_trends`]); [`Publisher::upload`] uploads what changed to an
+//! S3-compatible bucket such as R2. `wpa-encoder` encodes often and uploads rarely, reading
+//! each store without its lock while the archiver captures into it; the archiver deletes the
+//! captures the timelapse's manifest says are encoded. One shard of a sharded archive publishes
+//! its own part ([`Publisher::for_shard`]). [`Uploader`] is the upload step alone, for a
+//! directory written some other way.
 //!
 //! Uploads go segments and trend blocks first, then page and trend indexes, then the
-//! manifest, so a viewer never reads a file that names one the bucket lacks. Each upload is recorded in the directory's
-//! `.publish-uploaded.jsonl` as it completes, with the file's checksum, so a publish that
-//! fails part-way resumes at the next one and a file whose checksum matches isn't sent again.
+//! manifest, so a viewer never reads a file that names one the bucket lacks. Each phase keeps
+//! an upload record in the directory, `.publish-uploaded-<destination>.<phase>.jsonl`: a line
+//! per file it uploaded that is still there, with the file's size, modification time and
+//! checksum, sorted in the order [`Uploader::upload`] walks the directory. An upload walks the
+//! files and the record side by side, so neither is ever held in memory whole, and writes the
+//! next record as it goes, which drops the files deleted since. A file whose size and time
+//! match isn't read; one whose checksum matches isn't sent again. An upload that fails
+//! part-way keeps what it sent in the record, so the next resumes where it stopped.
 //!
 //! The S3 client is `object_store`'s: maintained by Apache Arrow, it signs requests, retries
 //! transient failures, and takes a custom endpoint, which is all R2 needs.
 //!
-//! A publisher [`freeing`](Publisher::freeing) the hot volume deletes what the timelapse
-//! already holds. After each encode it deletes the captures that encode consumed
-//! ([`BlobStore::prune`]): level 0 of the timelapse records every change losslessly. It also
-//! drops the journal lines that the activity counts have consumed too
-//! ([`BlobStore::trim_journal`]); a store that keeps no counts keeps its journal. After each
-//! upload it deletes each timelapse segment the upload record shows uploaded as it is now,
-//! except every page's last, which the next encode resumes. A step that fails fails its encode
-//! or upload, and the next one runs it again.
+//! A publisher [`freeing`](Publisher::freeing) its timelapse directory deletes, after each
+//! upload, each segment the upload record shows uploaded as it is now, except every page's
+//! last, which the next encode resumes. A step that fails fails its encode or upload, and the
+//! next one runs it again.
 
 use std::cell::Cell;
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -40,10 +44,8 @@ use object_store::local::LocalFileSystem;
 use object_store::path::Path as Key;
 use object_store::{Attribute, Attributes, ObjectStore, PutOptions, PutPayload};
 use serde::{Deserialize, Serialize};
-use wpa_activity::CountStore;
-use wpa_codec::manifest::{Manifest, PageIndex};
+use wpa_codec::manifest::PageIndex;
 use wpa_pyramid::{SHARD_LEVEL, TOP};
-use wpa_store::BlobStore;
 
 /// The environment variables holding the bucket's access key, never the config file.
 pub const ACCESS_KEY_ID: &str = "R2_ACCESS_KEY_ID";
@@ -62,8 +64,6 @@ const SHARDS: &str = "shards";
 const UPLOADED: &str = ".publish-uploaded";
 /// Files uploaded at once.
 const PARALLEL: usize = 16;
-/// Superseded lines the upload record may hold before it is rewritten.
-const COMPACT_SLACK: usize = 1024;
 
 /// An S3-compatible bucket and the keys to it, or with a `file://` endpoint a local directory
 /// standing in for one: `<endpoint path>/<name>`, needing no keys. No `Debug`, so the secret
@@ -135,14 +135,13 @@ impl Bucket {
 pub struct Report {
     /// Captured changes (journal revisions) encoded.
     pub changes: usize,
-    /// Encoding the timelapse, rolling up the trends and deleting the captures encoded.
+    /// Encoding the timelapse and rolling up the trends.
     pub encode: Duration,
     /// Uploading, and deleting the segments uploaded.
     pub upload: Duration,
     pub files: usize,
     pub bytes: u64,
-    /// Captures and segments deleted from the hot volume.
-    pub captures: usize,
+    /// Segments deleted from the timelapse directory once uploaded.
     pub segments: usize,
 }
 
@@ -159,7 +158,7 @@ impl Report {
 
 impl fmt::Display for Report {
     /// One line, e.g. `published 1200 changes: encoded in 2.1s, uploaded 40 files (3.2 MB)
-    /// in 4.0s; freed 800 captures and 30 segments; sustains 76 changes/s`.
+    /// in 4.0s; freed 30 segments; sustains 76 changes/s`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
@@ -170,8 +169,8 @@ impl fmt::Display for Report {
             self.bytes as f64 / 1e6,
             self.upload.as_secs_f64(),
         )?;
-        if self.captures + self.segments > 0 {
-            write!(f, "; freed {} captures and {} segments", self.captures, self.segments)?;
+        if self.segments > 0 {
+            write!(f, "; freed {} segments", self.segments)?;
         }
         match self.sustainable_rate() {
             Some(rate) => write!(f, "; sustains {rate:.0} changes/s"),
@@ -184,21 +183,28 @@ impl fmt::Display for Report {
 pub struct Publisher {
     store: PathBuf,
     uploader: Uploader,
-    /// The open store whose hot volume this publisher frees.
-    freeing: Option<Arc<BlobStore>>,
+    /// Journal revisions one encode reads at most.
+    max_revisions: usize,
+    /// Delete the segments each upload sent, as the crate docs describe.
+    freeing: bool,
 }
 
 impl Publisher {
     /// Publish `store`'s journal through the timelapse directory `dir` to `bucket`. Checks
     /// the bucket's settings now, rather than at the first publish.
     pub fn new(store: PathBuf, dir: PathBuf, bucket: Bucket) -> anyhow::Result<Self> {
-        Ok(Self { store, uploader: Uploader::new(dir, bucket)?, freeing: None })
+        let uploader = Uploader::new(dir, bucket)?;
+        Ok(Self { store, uploader, max_revisions: usize::MAX, freeing: false })
     }
 
-    /// Free the hot volume as the crate docs describe. `store` is the store this publisher
-    /// encodes, open: it is the only writer of its journal.
-    pub fn freeing(self, store: Arc<BlobStore>) -> Self {
-        Self { freeing: Some(store), ..self }
+    /// Delete each segment once uploaded, but every page's last, as the crate docs describe.
+    pub fn freeing(self) -> Self {
+        Self { freeing: true, ..self }
+    }
+
+    /// Read at most `max_revisions` journal lines an encode, so a backlog encodes in batches.
+    pub fn encoding_at_most(self, max_revisions: usize) -> Self {
+        Self { max_revisions, ..self }
     }
 
     /// Publish as shard `index` of a sharded archive: pages at levels 0 to
@@ -210,30 +216,21 @@ impl Publisher {
         Self { uploader, ..self }
     }
 
-    /// Encode what the journal gained since the last encode and roll up the activity counts
-    /// the archiver has synced since, then, if [`freeing`](Publisher::freeing), delete the
-    /// captures encoded and drop the journal lines consumed. Adds what it did to `report`. Blocks, so call it off the capture
-    /// loop. After a failure, the next call finishes the job.
-    pub fn encode(&self, report: &mut Report) -> anyhow::Result<()> {
+    /// Encode what the journal gained since the last encode, up to the cap, and roll up the
+    /// activity counts the archiver has synced since. Adds what it did to `report`, and returns
+    /// whether it stopped at the cap, so the journal may hold more to encode now. Blocks. After
+    /// a failure, the next call finishes the job.
+    pub fn encode(&self, report: &mut Report) -> anyhow::Result<bool> {
         let started = Instant::now();
         let dir = &self.uploader.dir;
         let top = if self.uploader.shard.is_some() { SHARD_LEVEL } else { TOP };
-        let summary =
-            wpa_encode::encode_up_to(&self.store, dir, top, usize::MAX).context("encoding the timelapse")?;
+        let summary = wpa_encode::encode_up_to(&self.store, dir, top, self.max_revisions)
+            .context("encoding the timelapse")?;
         report.changes += summary.revisions;
         wpa_activity::roll_up_trends(&self.store, dir)
             .context("rolling up the activity trends")?;
-        if let Some(store) = &self.freeing {
-            let encoded = wpa_encode::read_json::<Manifest>(&dir.join(MANIFEST))?
-                .context("the encode wrote no manifest")?
-                .journal_offset;
-            report.captures += store.prune(encoded).context("deleting the captures encoded")?;
-            if let Some(counted) = CountStore::synced(&self.store)? {
-                store.trim_journal(encoded.min(counted)).context("trimming the journal")?;
-            }
-        }
         report.encode += started.elapsed();
-        Ok(())
+        Ok(summary.capped)
     }
 
     /// Upload every file that changed since the last successful upload, manifest last, then,
@@ -245,7 +242,7 @@ impl Publisher {
         let started = Instant::now();
         let Sent { files, bytes } = self.uploader.upload()?;
         (report.files, report.bytes) = (report.files + files, report.bytes + bytes);
-        if self.freeing.is_some() {
+        if self.freeing {
             report.segments += self.uploader.prune_segments().context("pruning uploaded segments")?;
         }
         report.upload += started.elapsed();
@@ -321,65 +318,97 @@ impl Uploader {
     }
 
     async fn upload_with(&self, client: &dyn ObjectStore) -> anyhow::Result<(usize, u64)> {
-        let mut uploaded = Uploaded::open(&self.dir, &self.bucket)?;
-        let (indexes, blocks) = published_files(&self.dir)?
-            .into_iter()
-            .partition(|key| key.ends_with(".json"));
-        // A merge before any shard has published has no manifest yet.
-        let manifest: Vec<_> =
-            self.dir.join(MANIFEST).exists().then(|| MANIFEST.to_owned()).into_iter().collect();
+        let records = Records::open(&self.dir, &self.bucket)?;
         let (mut files, mut bytes) = (0, 0);
-        for phase in [blocks, indexes, manifest] {
-            let jobs: Vec<_> = phase
-                .into_iter()
-                .map(|key| {
-                    let previous = uploaded.records.get(&key).cloned();
-                    self.put_if_changed(client, key, previous)
-                })
-                .collect();
-            // After a failure, start nothing new but record the uploads still in flight that
-            // succeed, so the next publish doesn't send them again.
-            let stopped = Cell::new(false);
-            let mut failure = None;
-            let mut puts = stream::iter(jobs)
-                .take_while(|_| future::ready(!stopped.get()))
-                .buffer_unordered(PARALLEL);
-            while let Some(put) = puts.next().await {
-                match put {
-                    Ok(None) => {}
-                    Ok(Some((record, sent))) => {
-                        if sent {
-                            files += 1;
-                            bytes += record.len;
-                        }
-                        uploaded.record(record)?;
+        for phase in Phase::ALL {
+            let sent = self.upload_phase(client, &records, phase).await?;
+            (files, bytes) = (files + sent.files, bytes + sent.bytes);
+        }
+        Ok((files, bytes))
+    }
+
+    /// Upload the files of `phase` that changed since their record, walking the files and the
+    /// phase's record side by side, in order, and writing its next record as each upload
+    /// completes. After a failure, start nothing new but record the uploads still in flight,
+    /// and keep the records of the files not reached, so the next upload resumes here.
+    async fn upload_phase(
+        &self,
+        client: &dyn ObjectStore,
+        records: &Records,
+        phase: Phase,
+    ) -> anyhow::Result<Sent> {
+        let mut previous = records.read(phase)?;
+        let mut next = records.write(phase)?;
+        let keys: Box<dyn Iterator<Item = io::Result<String>>> = match phase {
+            // A merge before any shard has published has no manifest yet.
+            Phase::Manifest => {
+                Box::new(self.dir.join(MANIFEST).exists().then(|| Ok(MANIFEST.to_owned())).into_iter())
+            }
+            _ => Box::new(
+                published_files(&self.dir)
+                    .filter(move |key| key.as_ref().map_or(true, |key| Phase::of(key) == phase)),
+            ),
+        };
+        let stopped = Cell::new(false);
+        let (mut sent, mut failure) = (Sent { files: 0, bytes: 0 }, None);
+        {
+            let jobs = keys.map(|key| {
+                let found = key.map_err(anyhow::Error::from).and_then(|key| Ok((previous.take(&key)?, key)));
+                async move {
+                    let (previous, key) = match found {
+                        Ok(found) => found,
+                        Err(error) => return (None, Err(error)),
+                    };
+                    match self.put_if_changed(client, key, previous.clone()).await {
+                        Ok((record, sent)) => (Some(record), Ok(sent)),
+                        // The bucket still holds what the record says.
+                        Err(error) => (previous, Err(error)),
                     }
+                }
+            });
+            // In order, so the next record comes out sorted as it is written.
+            let mut puts =
+                stream::iter(jobs).take_while(|_| future::ready(!stopped.get())).buffered(PARALLEL);
+            while let Some((record, outcome)) = puts.next().await {
+                if let Some(record) = &record {
+                    next.write(record)?;
+                }
+                match outcome {
+                    Ok(true) => {
+                        sent.files += 1;
+                        sent.bytes += record.map_or(0, |record| record.len);
+                    }
+                    Ok(false) => {}
                     Err(error) => {
                         stopped.set(true);
                         failure.get_or_insert(error);
                     }
                 }
             }
-            if let Some(error) = failure {
-                return Err(error);
-            }
         }
-        Ok((files, bytes))
+        if failure.is_some() {
+            next.copy(&mut previous)?;
+        }
+        next.finish()?;
+        match failure {
+            Some(error) => Err(error),
+            None => Ok(sent),
+        }
     }
 
-    /// Upload `key` unless its checksum matches the last upload. `None` when its size and
-    /// modification time do too, so it wasn't read; otherwise the record to keep, and whether
-    /// it was sent.
+    /// Upload `key` unless its checksum matches the last upload, which isn't read when its
+    /// size and modification time match too. Returns the record to keep, and whether it was
+    /// sent.
     async fn put_if_changed(
         &self,
         client: &dyn ObjectStore,
         key: String,
         previous: Option<Record>,
-    ) -> anyhow::Result<Option<(Record, bool)>> {
+    ) -> anyhow::Result<(Record, bool)> {
         let path = self.dir.join(&key);
         let (len, modified_ns) = stat(&path)?;
-        if previous.as_ref().is_some_and(|previous| previous.stat() == (len, modified_ns)) {
-            return Ok(None);
+        if let Some(previous) = previous.as_ref().filter(|previous| previous.stat() == (len, modified_ns)) {
+            return Ok((previous.clone(), false));
         }
         let bytes = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
         let record = Record {
@@ -389,7 +418,7 @@ impl Uploader {
             key,
         };
         if previous.is_some_and(|previous| previous.hash == record.hash) {
-            return Ok(Some((record, false)));
+            return Ok((record, false));
         }
         let content_type = if record.key.ends_with(".json") {
             "application/json"
@@ -407,39 +436,51 @@ impl Uploader {
             .put_opts(&location, PutPayload::from(bytes), options)
             .await
             .with_context(|| format!("uploading {}", record.key))?;
-        Ok(Some((record, true)))
+        Ok((record, true))
     }
 
     /// Delete each segment the upload record shows uploaded as it is now, but every page's
     /// last, which the next encode resumes, and forget its record. Returns how many it
     /// deleted.
     pub fn prune_segments(&self) -> anyhow::Result<usize> {
-        let uploaded = Uploaded::open(&self.dir, &self.bucket)?;
-        let mut deleted = Vec::new();
-        for index in published_files(&self.dir)? {
-            let Some(page) = index.strip_suffix("/index.json").filter(|_| index.starts_with(PAGES))
-            else {
-                continue;
-            };
-            let segments = wpa_encode::read_json::<PageIndex>(&self.dir.join(&index))?
-                .map_or(0, |index| index.segments.len());
-            for n in 0..segments.saturating_sub(1) {
-                let key = format!("{page}/{n}.seg");
-                let path = self.dir.join(&key);
-                let Some(record) = uploaded.records.get(&key).filter(|_| path.exists()) else {
-                    continue;
-                };
-                let sent = record.stat() == stat(&path)?
-                    || blake3::hash(&fs::read(&path)?).to_hex().as_str() == record.hash;
-                if sent {
-                    fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
-                    deleted.push(key);
-                }
+        let records = Records::open(&self.dir, &self.bucket)?;
+        let (mut uploaded, mut kept) = (records.read(Phase::Blocks)?, records.write(Phase::Blocks)?);
+        // The page last looked up and its segment count: a page's records come together.
+        let mut page: Option<(String, usize)> = None;
+        let mut deleted = 0;
+        while let Some(record) = uploaded.pop()? {
+            if self.uploaded_and_closed(&record, &mut page)? {
+                let path = self.dir.join(&record.key);
+                fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
+                deleted += 1;
+            } else {
+                kept.write(&record)?;
             }
         }
-        let count = deleted.len();
-        uploaded.forget(deleted)?;
-        Ok(count)
+        kept.finish()?;
+        Ok(deleted)
+    }
+
+    /// Whether `record` is of a segment that is still there as it was uploaded and isn't its
+    /// page's last. `page` caches the last page's segment count.
+    fn uploaded_and_closed(&self, record: &Record, page: &mut Option<(String, usize)>) -> anyhow::Result<bool> {
+        let Some((dir, name)) = record.key.rsplit_once('/').filter(|_| record.key.starts_with(PAGES)) else {
+            return Ok(false);
+        };
+        let Some(n) = name.strip_suffix(".seg").and_then(|n| n.parse::<usize>().ok()) else {
+            return Ok(false);
+        };
+        if page.as_ref().is_none_or(|(cached, _)| cached != dir) {
+            let segments = wpa_encode::read_json::<PageIndex>(&self.dir.join(dir).join("index.json"))?
+                .map_or(0, |index| index.segments.len());
+            *page = Some((dir.to_owned(), segments));
+        }
+        let segments = page.as_ref().map_or(0, |(_, segments)| *segments);
+        let path = self.dir.join(&record.key);
+        if n + 1 >= segments || !path.exists() {
+            return Ok(false);
+        }
+        Ok(record.stat() == stat(&path)? || blake3::hash(&fs::read(&path)?).to_hex().as_str() == record.hash)
     }
 }
 
@@ -450,34 +491,100 @@ fn stat(path: &Path) -> anyhow::Result<(u64, u64)> {
     Ok((metadata.len(), modified_ns))
 }
 
-/// Every file under `pages/` and `trends/` but the manifest, as bucket keys, leaving out
-/// staged and bookkeeping files.
-fn published_files(dir: &Path) -> io::Result<Vec<String>> {
-    let mut keys = Vec::new();
-    let mut dirs = vec![dir.join(PAGES), dir.join(TRENDS)];
-    while let Some(next) = dirs.pop() {
-        let entries = match fs::read_dir(&next) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error),
-        };
-        for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-            if entry.file_type()?.is_dir() {
-                dirs.push(path);
-            } else if path
-                .extension()
-                .is_some_and(|extension| ["seg", "bin", "json"].map(OsStr::new).contains(&extension))
-            {
-                let relative = path.strip_prefix(dir).expect("walked from dir");
-                let parts: Vec<_> = relative.iter().map(|part| part.to_string_lossy()).collect();
-                keys.push(parts.join("/"));
+/// The order keys are walked and recorded in: by path component, so a directory's files come
+/// together, as a depth-first walk with each directory's entries sorted visits them.
+fn walk_order(a: &str, b: &str) -> Ordering {
+    a.split('/').cmp(b.split('/'))
+}
+
+/// The files of an upload, in the order they go up. Each phase's files go up only once the
+/// files they name are up, and each keeps its own upload record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// Segments and trend blocks.
+    Blocks,
+    /// Page and trend indexes.
+    Indexes,
+    Manifest,
+}
+
+impl Phase {
+    const ALL: [Self; 3] = [Self::Blocks, Self::Indexes, Self::Manifest];
+
+    fn of(key: &str) -> Self {
+        match key {
+            MANIFEST => Self::Manifest,
+            key if key.ends_with(".json") => Self::Indexes,
+            _ => Self::Blocks,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Blocks => "blocks",
+            Self::Indexes => "indexes",
+            Self::Manifest => "manifest",
+        }
+    }
+}
+
+/// Every file under `pages/` and `trends/` with a published extension, as bucket keys in
+/// [`walk_order`], leaving out staged and bookkeeping files. It lists one directory at a time,
+/// so it holds a listing per level of the tree, never the whole tree.
+fn published_files(dir: &Path) -> PublishedFiles {
+    let top = vec![(PAGES.to_owned(), true), (TRENDS.to_owned(), true)];
+    PublishedFiles { root: dir.to_owned(), stack: vec![top.into_iter()] }
+}
+
+struct PublishedFiles {
+    root: PathBuf,
+    /// The entries left to visit in each directory from the root down: a key and whether it
+    /// is a directory.
+    stack: Vec<std::vec::IntoIter<(String, bool)>>,
+}
+
+impl Iterator for PublishedFiles {
+    type Item = io::Result<String>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let Some((key, is_dir)) = self.stack.last_mut()?.next() else {
+                self.stack.pop();
+                continue;
+            };
+            if !is_dir {
+                let published = Path::new(&key)
+                    .extension()
+                    .is_some_and(|extension| ["seg", "bin", "json"].map(OsStr::new).contains(&extension));
+                if published {
+                    return Some(Ok(key));
+                }
+                continue;
+            }
+            match list(&self.root, &key) {
+                Ok(entries) => self.stack.push(entries.into_iter()),
+                Err(error) => return Some(Err(error)),
             }
         }
     }
-    keys.sort();
-    Ok(keys)
+}
+
+/// The entries of directory `key` under `root`, as keys sorted by name, each with whether it
+/// is a directory. A missing directory has none.
+fn list(root: &Path, key: &str) -> io::Result<Vec<(String, bool)>> {
+    let entries = match fs::read_dir(root.join(key)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut listed = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        listed.push((name, entry.file_type()?.is_dir()));
+    }
+    listed.sort_unstable();
+    Ok(listed.into_iter().map(|(name, is_dir)| (format!("{key}/{name}"), is_dir)).collect())
 }
 
 /// One uploaded file: its key, checksum, and the size and modification time it had then.
@@ -496,77 +603,199 @@ impl Record {
     }
 }
 
-/// The upload record: one line per upload, appended as each completes; the last line for a
-/// key wins. Each destination keeps its own, so moving to another bucket uploads everything.
-struct Uploaded {
-    path: PathBuf,
-    file: File,
-    records: HashMap<String, Record>,
+/// The upload records of one destination, one per [`Phase`], as the crate docs describe. Each
+/// destination keeps its own, so moving to another bucket uploads everything.
+struct Records {
+    /// Every record's path but its phase: `<dir>/.publish-uploaded-<destination>`.
+    stem: PathBuf,
 }
 
-impl Uploaded {
+impl Records {
+    /// The records of `dir`'s uploads to `bucket`, folding in any a crash left pending.
     fn open(dir: &Path, bucket: &Bucket) -> anyhow::Result<Self> {
         let destination = blake3::hash(format!("{}\n{}", bucket.endpoint, bucket.name).as_bytes());
-        let path = dir.join(format!("{UPLOADED}-{}.jsonl", &destination.to_hex()[..12]));
-        let mut records = HashMap::new();
-        let (mut lines, mut torn) = (0, false);
-        match File::open(&path) {
-            Ok(file) => {
-                let mut reader = BufReader::new(file);
-                let mut line = Vec::new();
-                while reader.read_until(b'\n', &mut line)? != 0 {
-                    // A line cut short by a crash: that upload is simply checked again.
-                    if line.last() != Some(&b'\n') {
-                        torn = true;
-                        break;
-                    }
-                    let record: Record = serde_json::from_slice(&line)
-                        .with_context(|| format!("reading {}", path.display()))?;
-                    records.insert(record.key.clone(), record);
-                    lines += 1;
-                    line.clear();
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error).with_context(|| format!("opening {}", path.display())),
+        let records = Self { stem: dir.join(format!("{UPLOADED}-{}", &destination.to_hex()[..12])) };
+        records.migrate()?;
+        for phase in Phase::ALL {
+            records.recover(phase)?;
         }
-        if torn || lines > 2 * records.len() + COMPACT_SLACK {
-            rewrite(&path, &records)?;
-        }
-        let file = OpenOptions::new().create(true).append(true).open(&path)?;
-        Ok(Self { path, file, records })
+        Ok(records)
     }
 
-    /// Drop the records of `keys`, deleted files that will never be uploaded again.
-    fn forget(mut self, keys: Vec<String>) -> anyhow::Result<()> {
-        if keys.is_empty() {
+    fn path(&self, phase: Phase) -> PathBuf {
+        with_suffix(&self.stem, &format!(".{}.jsonl", phase.name()))
+    }
+
+    fn pending(&self, phase: Phase) -> PathBuf {
+        with_suffix(&self.path(phase), ".pending")
+    }
+
+    fn read(&self, phase: Phase) -> anyhow::Result<RecordReader> {
+        RecordReader::open(&self.path(phase))
+    }
+
+    /// Start `phase`'s next record, which replaces the current one once
+    /// [`finished`](RecordWriter::finish). Until then it is pending, and if a crash leaves it
+    /// so, the next [`open`](Self::open) folds the uploads it holds into the record.
+    fn write(&self, phase: Phase) -> anyhow::Result<RecordWriter> {
+        RecordWriter::create(self.pending(phase), self.path(phase))
+    }
+
+    /// Fold `phase`'s pending record into its record: both are sorted, and the pending one's
+    /// line for a key is the later upload.
+    fn recover(&self, phase: Phase) -> anyhow::Result<()> {
+        let pending_path = self.pending(phase);
+        if !pending_path.exists() {
             return Ok(());
         }
-        for key in keys {
-            self.records.remove(&key);
+        let (mut pending, mut current) = (RecordReader::open(&pending_path)?, self.read(phase)?);
+        let mut merged = RecordWriter::create(with_suffix(&self.path(phase), ".tmp"), self.path(phase))?;
+        loop {
+            let order = match (pending.peek(), current.peek()) {
+                (None, None) => break,
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (Some(pending), Some(current)) => walk_order(&pending.key, &current.key),
+            };
+            if order != Ordering::Less {
+                let current = current.pop()?.expect("peeked");
+                if order == Ordering::Greater {
+                    merged.write(&current)?;
+                    continue;
+                }
+            }
+            merged.write(&pending.pop()?.expect("peeked"))?;
         }
-        rewrite(&self.path, &self.records)
+        merged.finish()?;
+        fs::remove_file(&pending_path).with_context(|| format!("deleting {}", pending_path.display()))
     }
 
-    fn record(&mut self, record: Record) -> anyhow::Result<()> {
-        let mut line = serde_json::to_vec(&record)?;
-        line.push(b'\n');
-        self.file.write_all(&line).context("recording an upload")?;
-        self.records.insert(record.key.clone(), record);
-        Ok(())
+    /// Replace a record from before the phases, one unsorted file whose last line per key
+    /// counts, with a sorted one per phase. It is read whole, once.
+    fn migrate(&self) -> anyhow::Result<()> {
+        let legacy = with_suffix(&self.stem, ".jsonl");
+        let file = match File::open(&legacy) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error).with_context(|| format!("opening {}", legacy.display())),
+        };
+        let mut latest = HashMap::new();
+        let mut lines = RecordReader { path: legacy.clone(), lines: Some(BufReader::new(file)), next: None };
+        lines.advance()?;
+        while let Some(record) = lines.pop()? {
+            latest.insert(record.key.clone(), record);
+        }
+        let mut records: Vec<_> = latest.into_values().collect();
+        records.sort_unstable_by(|a, b| walk_order(&a.key, &b.key));
+        for phase in Phase::ALL {
+            let mut out = RecordWriter::create(with_suffix(&self.path(phase), ".tmp"), self.path(phase))?;
+            for record in records.iter().filter(|record| Phase::of(&record.key) == phase) {
+                out.write(record)?;
+            }
+            out.finish()?;
+        }
+        fs::remove_file(&legacy).with_context(|| format!("deleting {}", legacy.display()))
     }
 }
 
-/// Replace the upload record at `path` with one line per record, through a synced temp file.
-fn rewrite(path: &Path, records: &HashMap<String, Record>) -> anyhow::Result<()> {
-    let temp = path.with_extension("tmp");
-    let mut out = BufWriter::new(File::create(&temp)?);
-    for record in records.values() {
-        serde_json::to_writer(&mut out, record)?;
-        out.write_all(b"\n")?;
+/// `path` with `suffix` appended to its file name.
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut path = path.as_os_str().to_owned();
+    path.push(suffix);
+    path.into()
+}
+
+/// Reads an upload record a line at a time, in order. A final line without its newline was
+/// cut short by a crash; its upload is simply checked again.
+struct RecordReader {
+    path: PathBuf,
+    /// `None` once read to the end, or for a record not yet written.
+    lines: Option<BufReader<File>>,
+    next: Option<Record>,
+}
+
+impl RecordReader {
+    fn open(path: &Path) -> anyhow::Result<Self> {
+        let lines = match File::open(path) {
+            Ok(file) => Some(BufReader::new(file)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error).with_context(|| format!("opening {}", path.display())),
+        };
+        let mut reader = Self { path: path.to_owned(), lines, next: None };
+        reader.advance()?;
+        Ok(reader)
     }
-    out.into_inner()?.sync_all()?;
-    fs::rename(&temp, path).with_context(|| format!("rewriting {}", path.display()))
+
+    fn advance(&mut self) -> anyhow::Result<()> {
+        self.next = None;
+        let Some(lines) = &mut self.lines else { return Ok(()) };
+        let mut line = Vec::new();
+        if lines.read_until(b'\n', &mut line)? == 0 || line.last() != Some(&b'\n') {
+            self.lines = None;
+            return Ok(());
+        }
+        let record = serde_json::from_slice(&line).with_context(|| format!("reading {}", self.path.display()))?;
+        self.next = Some(record);
+        Ok(())
+    }
+
+    fn peek(&self) -> Option<&Record> {
+        self.next.as_ref()
+    }
+
+    fn pop(&mut self) -> anyhow::Result<Option<Record>> {
+        let next = self.next.take();
+        if next.is_some() {
+            self.advance()?;
+        }
+        Ok(next)
+    }
+
+    /// The record of `key`, if any, skipping the records before it: files gone since.
+    fn take(&mut self, key: &str) -> anyhow::Result<Option<Record>> {
+        while let Some(next) = &self.next {
+            match walk_order(&next.key, key) {
+                Ordering::Less => self.advance()?,
+                Ordering::Equal => return self.pop(),
+                Ordering::Greater => break,
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// Writes an upload record into `temp`, in order, and installs it at `path` on
+/// [`finish`](Self::finish).
+struct RecordWriter {
+    temp: PathBuf,
+    path: PathBuf,
+    out: BufWriter<File>,
+}
+
+impl RecordWriter {
+    fn create(temp: PathBuf, path: PathBuf) -> anyhow::Result<Self> {
+        let file = File::create(&temp).with_context(|| format!("creating {}", temp.display()))?;
+        Ok(Self { temp, path, out: BufWriter::new(file) })
+    }
+
+    fn write(&mut self, record: &Record) -> anyhow::Result<()> {
+        serde_json::to_writer(&mut self.out, record)?;
+        self.out.write_all(b"\n").context("recording an upload")
+    }
+
+    /// Write every record `reader` has left.
+    fn copy(&mut self, reader: &mut RecordReader) -> anyhow::Result<()> {
+        while let Some(record) = reader.pop()? {
+            self.write(&record)?;
+        }
+        Ok(())
+    }
+
+    /// Replace the record with what was written, through a synced rename.
+    fn finish(self) -> anyhow::Result<()> {
+        self.out.into_inner().map_err(io::IntoInnerError::into_error)?.sync_all()?;
+        fs::rename(&self.temp, &self.path).with_context(|| format!("replacing {}", self.path.display()))
+    }
 }
 
 #[cfg(test)]
@@ -601,12 +830,14 @@ mod tests {
         write("pages/0/0/0/1.seg", b"changed since its upload");
 
         assert_eq!(uploader.prune_segments().unwrap(), 1);
-        let left = published_files(dir.path()).unwrap();
+        let left: Vec<_> = published_files(dir.path()).collect::<io::Result<_>>().unwrap();
         let segments: Vec<_> = left.iter().filter(|key| key.ends_with(".seg")).collect();
         assert_eq!(segments, ["pages/0/0/0/1.seg", "pages/0/0/0/2.seg", "pages/1/0/0/0.seg"]);
         assert_eq!(uploader.prune_segments().unwrap(), 0);
-        let records = Uploaded::open(dir.path(), &uploader.bucket).unwrap().records;
-        assert!(!records.contains_key("pages/0/0/0/0.seg") && records.contains_key("pages/0/0/0/1.seg"));
+        let records = Records::open(dir.path(), &uploader.bucket).unwrap();
+        let mut blocks = records.read(Phase::Blocks).unwrap();
+        assert!(blocks.take("pages/0/0/0/0.seg").unwrap().is_none());
+        assert!(blocks.take("pages/0/0/0/1.seg").unwrap().is_some());
     }
 
     /// The rate the report line prints is the share of the interval a publish may take, over

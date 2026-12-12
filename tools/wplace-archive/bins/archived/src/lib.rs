@@ -23,10 +23,13 @@ use anyhow::Context;
 use futures::stream::{FuturesUnordered, StreamExt};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
+use wpa_activity::CountStore;
+use wpa_codec::manifest::{MANIFEST, Manifest};
 use wpa_contracts::{CANVAS_TILES, Fetcher, Lane, LanePool, Outcome, Scheduler, TileId, TileStore};
 use wpa_metrics::Metrics;
 use wpa_ratelimit::RateLimiter;
 use wpa_schedule::{ActivityModel, AdaptiveScheduler, SchedulerState};
+use wpa_store::BlobStore;
 use wpa_temporal::TemporalModel;
 
 /// [`Metrics`] counter for tiles that came back with new bytes.
@@ -214,6 +217,36 @@ pub fn append_watched_span(store: &Path, from_ms: u64, to_ms: u64) -> anyhow::Re
 
 /// How much of `watched.jsonl`'s end [`append_watched_span`] reads: two lines' worth and more.
 const LAST_LINES_BYTES: u64 = 256;
+
+/// The journal offset the timelapse in directory `timelapse` is encoded up to, from its
+/// manifest, or `None` before its first encode. `wpa-encoder` installs the manifest last, once
+/// everything before the offset is encoded, and starts its next encode there.
+pub fn encoded_offset(timelapse: &Path) -> anyhow::Result<Option<u64>> {
+    let path = timelapse.join(MANIFEST);
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
+    };
+    let manifest: Manifest = serde_json::from_slice(&bytes).with_context(|| format!("reading {}", path.display()))?;
+    Ok(Some(manifest.journal_offset))
+}
+
+/// Free what the timelapse holds, once it is encoded up to journal offset `encoded`
+/// ([`encoded_offset`]): delete the captures no line from there on names
+/// ([`BlobStore::prune`]), since level 0 of the timelapse records every change losslessly, and
+/// drop the lines before both it and what the activity counts have consumed
+/// ([`BlobStore::trim_journal`]); a store that keeps no counts keeps its journal. The encoder
+/// reads the store without its lock, so only the archiver frees it, and never past `encoded`:
+/// the next encode reads only lines from there on and the captures they name, and journal
+/// offsets survive the trim. Returns how many captures it deleted.
+pub fn free_encoded(store: &BlobStore, encoded: u64) -> anyhow::Result<usize> {
+    let captures = store.prune(encoded).context("deleting the captures encoded")?;
+    if let Some(counted) = CountStore::synced(store.root())? {
+        store.trim_journal(encoded.min(counted)).context("trimming the journal")?;
+    }
+    Ok(captures)
+}
 
 /// How the archive loop paces itself.
 #[derive(Clone, Copy, Debug)]
@@ -625,7 +658,6 @@ mod tests {
     use wpa_contracts::ETag;
     use wpa_fetch::HttpFetcher;
     use wpa_schedule::{AdaptiveScheduler, SchedulerConfig};
-    use wpa_store::BlobStore;
 
     /// Each run keeps one line, its latest checkpoint, so the file grows by run, not by
     /// checkpoint; a partial line a killed run left is dropped.
@@ -981,7 +1013,7 @@ mod tests {
         let Learned { scheduler: state, temporal: model } = Learned::load(&path).unwrap().unwrap();
         let temporal = Arc::new(Mutex::new(model));
         let mut restored =
-            AdaptiveScheduler::restore(TemporalPrior(temporal.clone()), config, state, seeds);
+            AdaptiveScheduler::restore(TemporalPrior(temporal.clone()), config, state, seeds, None);
         let second = Metrics::new();
         let stop = stop_after(Duration::from_millis(200));
         run(&lanes, &fetcher, &store, &mut restored, &temporal, &second, PACING, EPOCH, &stop, |_| {})

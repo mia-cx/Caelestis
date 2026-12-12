@@ -275,11 +275,18 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
     /// is due now, and a tile that never answered keeps its saved due time. A due time
     /// already past is due now. Tiles in `seeds` but not in `state` join due now, as in
     /// [`new`](Self::new).
+    ///
+    /// `polled_until_ms` is when the run that saved `state` was last seen polling, if known.
+    /// It kept polling after it saved, so a tile due before then was most likely polled when
+    /// due, and is due again a whole number of intervals later: the first after
+    /// `polled_until_ms`. Only what came due once that run stopped is due at once, not every
+    /// tile whose poll the saved state missed.
     pub fn restore(
         model: A,
         config: SchedulerConfig,
         state: SchedulerState,
         seeds: impl IntoIterator<Item = TileId>,
+        polled_until_ms: Option<u64>,
     ) -> Self {
         let mut scheduler = Self::new(model, config, []);
         let created = scheduler.created;
@@ -301,7 +308,14 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
                 state.interval = scheduler.bounded(&state);
                 state.next_due = match state.last_polled {
                     _ if saved.leased => created,
-                    Some(last) => scheduler.instant(last + millis(state.interval)),
+                    Some(last) => {
+                        let interval_ms = millis(state.interval).max(1);
+                        let mut due_ms = last + interval_ms;
+                        if let Some(until) = polled_until_ms.filter(|&until| due_ms < until) {
+                            due_ms += (until - due_ms).div_ceil(interval_ms) * interval_ms;
+                        }
+                        scheduler.instant(due_ms)
+                    }
                     None => scheduler.instant(saved.next_due_ms),
                 };
                 (TileId::from_index(saved.index), state)
@@ -1042,6 +1056,7 @@ mod tests {
             restarted,
             through_bincode(old.export(export_at)),
             [tile],
+            None,
         );
 
         assert_close(new.due_at(tile).unwrap() - new.created, left - downtime);
@@ -1070,6 +1085,7 @@ mod tests {
             two_days_on,
             through_bincode(old.export(exported_at)),
             [tile],
+            None,
         );
         let at = new.created;
         new.record(tile, &painted(), at);
@@ -1103,6 +1119,7 @@ mod tests {
             tighter,
             through_bincode(old.export(export_at)),
             [],
+            None,
         );
 
         let created = new.created;
@@ -1127,7 +1144,7 @@ mod tests {
         old.record(tiles[2], &Outcome::Empty, began);
         let since = old.unix_ms(began);
         let mut new =
-            AdaptiveScheduler::restore(Constant(HOURLY), config(0.0), through_bincode(old.export(began)), []);
+            AdaptiveScheduler::restore(Constant(HOURLY), config(0.0), through_bincode(old.export(began)), [], None);
         let now = new.created;
         assert_eq!(new.unanswered_since(since), 3, "tile 3 never answered");
 
@@ -1169,6 +1186,40 @@ mod tests {
         assert_close(scheduler.due_at(tiles[2]).unwrap() - t0, HOUR);
     }
 
+    /// A run killed five minutes after its last save had kept polling until then. Restored a
+    /// minute later, only the tiles that came due in that minute are due at once, not every
+    /// tile whose poll the save missed.
+    #[test]
+    fn a_restore_makes_due_only_what_came_due_after_the_last_run_stopped() {
+        let seconds = |n: u64| Duration::from_secs(n);
+        // Every ten minutes, a hundred tiles polled six seconds apart.
+        let tiles: Vec<_> = (0..100).map(|x| TileId::new(x, 0)).collect();
+        let mut old = AdaptiveScheduler::new(Constant(1.0 / 600.0), config(0.0), tiles.clone());
+        let t0 = old.created;
+        for (i, &tile) in (0..).zip(&tiles) {
+            old.record(tile, &Outcome::Unchanged, t0 + seconds(6 * i));
+        }
+        let (saved_at, stopped_at, restarted_at) = (t0 + seconds(600), t0 + seconds(900), seconds(960));
+        let restore = |polled_until_ms| {
+            let mut restarted = config(0.0);
+            restarted.epoch_ms += millis(restarted_at);
+            let state = through_bincode(old.export(saved_at));
+            AdaptiveScheduler::restore(Constant(1.0 / 600.0), restarted, state, [], polled_until_ms)
+        };
+
+        let mut resumed = restore(Some(old.unix_ms(stopped_at)));
+        let created = resumed.created;
+        let mut due = resumed.next_due(created, 1000);
+        due.sort_by_key(|tile| tile.index());
+        assert_eq!(due, tiles[50..=60], "due from 15 minutes, when the run stopped, through 16");
+        let polled_then = tiles[0];
+        assert_close(resumed.due_at(polled_then).unwrap() - created, seconds(240));
+
+        let mut unaware = restore(None);
+        let created = unaware.created;
+        assert_eq!(unaware.next_due(created, 1000).len(), 61, "everything the save missed");
+    }
+
     #[test]
     fn leased_tiles_are_due_at_once_after_restore() {
         let [leased, idle, fresh] = [TileId::new(0, 0), TileId::new(1, 0), TileId::new(2, 0)];
@@ -1181,6 +1232,7 @@ mod tests {
             config(0.0),
             through_bincode(old.export(now)),
             [fresh],
+            None,
         );
         let created = new.created;
         assert_eq!(new.next_due(created, 10), [leased, idle, fresh]);

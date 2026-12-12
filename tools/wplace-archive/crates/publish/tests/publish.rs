@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use futures::TryStreamExt;
@@ -272,6 +272,7 @@ fn assert_ordered(stored: &[String]) {
 }
 
 const RED: [u8; 3] = [237, 28, 36];
+const GREEN: [u8; 3] = [14, 185, 104];
 const BLUE: [u8; 3] = [64, 147, 228];
 
 #[test]
@@ -352,6 +353,76 @@ fn an_interrupted_publish_finishes_at_the_next_without_sending_a_file_twice() {
     // A fresh publisher (a restart) has nothing left to send.
     harness.publisher().publish().unwrap();
     assert_eq!(harness.take_stored(), Vec::<String>::new());
+}
+
+/// The upload record files in `dir`, and the lines each holds.
+fn upload_records(dir: &Path) -> BTreeMap<PathBuf, Vec<String>> {
+    fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.file_name().unwrap().to_str().unwrap().starts_with(".publish-uploaded"))
+        .map(|path| {
+            let lines = fs::read_to_string(&path).unwrap().lines().map(str::to_owned).collect();
+            (path, lines)
+        })
+        .collect()
+}
+
+/// The upload record keeps a line per file still in the directory, not per file ever
+/// uploaded, and a restart reading it back sends nothing twice.
+#[test]
+fn the_upload_record_holds_only_the_files_still_there() {
+    let harness = Harness::new();
+    harness.capture(TileId::new(2, 3), 60_000, RED);
+    harness.capture(TileId::new(900, 1400), 61_000, BLUE);
+    harness.publisher().publish().unwrap();
+    harness.take_stored();
+    let recorded = || upload_records(harness.timelapse.path()).values().map(Vec::len).sum::<usize>();
+    assert_eq!(recorded(), harness.local_contents().len());
+
+    let local = harness.local_contents();
+    let segments: Vec<_> = local.keys().filter(|key| key.ends_with(".seg")).take(3).collect();
+    for key in &segments {
+        fs::remove_file(harness.timelapse.path().join(key)).unwrap();
+    }
+    harness.publisher().publish().unwrap();
+    assert_eq!(harness.take_stored(), Vec::<String>::new());
+    assert_eq!(recorded(), local.len() - segments.len());
+}
+
+/// A record from before the phases, one unsorted file whose last line per key counts, as the
+/// live shards have, still keeps what it lists from being sent again.
+#[test]
+fn an_upload_record_from_before_the_phases_still_counts() {
+    let harness = Harness::new();
+    let (a, b) = (TileId::new(2, 3), TileId::new(900, 1400));
+    harness.capture(a, 60_000, RED);
+    harness.capture(b, 61_000, BLUE);
+    harness.publisher().publish().unwrap();
+    harness.take_stored();
+    // Merge the phases' records into one file, out of order and with a stale line first.
+    let records = upload_records(harness.timelapse.path());
+    let (first, _) = records.keys().next().unwrap().to_str().unwrap().split_once(".jsonl").unwrap();
+    let stem = first.rsplit_once('.').unwrap().0;
+    let mut lines: Vec<String> = records.values().flatten().cloned().collect();
+    lines.reverse();
+    let stale = lines[0].replacen("\"hash\":\"", "\"hash\":\"stale", 1);
+    lines.insert(0, stale);
+    for path in records.keys() {
+        fs::remove_file(path).unwrap();
+    }
+    fs::write(format!("{stem}.jsonl"), lines.join("\n") + "\n").unwrap();
+
+    let before = harness.local_contents();
+    harness.capture(a, 120_000, BLUE);
+    harness.publisher().publish().unwrap();
+    let after = harness.local_contents();
+    let mut changed: Vec<_> = after.keys().filter(|key| before.get(*key) != after.get(*key)).cloned().collect();
+    let mut stored = harness.take_stored();
+    (changed.sort(), stored.sort());
+    assert_eq!(stored, changed);
+    assert!(!Path::new(&format!("{stem}.jsonl")).exists(), "replaced by the phases' records");
+    assert_eq!(harness.bucket_contents(), after);
 }
 
 /// The level of a `pages/<level>/…` key.
@@ -480,33 +551,36 @@ fn a_directory_stands_in_for_the_bucket_and_a_new_destination_gets_everything() 
     assert_eq!(harness.bucket_contents(), harness.local_contents());
 }
 
-/// A freeing publisher deletes each capture once an encode has consumed it, with no upload
-/// needed, and keeps any captured since for the next encode.
+/// The archiver frees only what the encoder's manifest says is encoded: a capture made after
+/// an encode stays until the next encode has consumed it, with no upload needed.
 #[test]
-fn a_freeing_publisher_deletes_each_capture_once_encoded() {
+fn the_archiver_frees_captures_only_up_to_the_encoders_manifest() {
     let harness = Harness::new();
     let (a, b) = (TileId::new(2, 3), TileId::new(900, 1400));
     harness.capture(a, 60_000, RED);
-    harness.capture(a, 120_000, BLUE);
+    harness.capture(a, 120_000, GREEN);
     let objects = || {
         let shards = fs::read_dir(harness.store.path().join("objects")).unwrap();
         shards.flat_map(|shard| fs::read_dir(shard.unwrap().path()).unwrap()).count()
     };
     // Opened after the captures: the harness writes its journal directly.
-    let store = Arc::new(BlobStore::open(harness.store.path()).unwrap());
-    let publisher = harness.publisher().freeing(store.clone());
-
-    let mut report = Report::default();
-    publisher.encode(&mut report).unwrap();
-    assert_eq!((report.changes, report.captures, objects()), (2, 2, 0));
-    assert_eq!(harness.take_stored(), Vec::<String>::new(), "nothing uploaded yet");
-
+    let store = BlobStore::open(harness.store.path()).unwrap();
+    let encoded = || wpa_archive::encoded_offset(harness.timelapse.path()).unwrap();
+    assert_eq!(encoded(), None, "nothing to free before the first encode");
+    let publisher = harness.publisher();
+    publisher.encode(&mut Report::default()).unwrap();
     let blue = tile_png(BLUE);
     let put = store.put(b, &blue, ETag("\"e\"".to_owned()), None);
     assert!(harness.runtime.block_on(put).unwrap());
-    publisher.encode(&mut report).unwrap();
-    assert_eq!((report.changes, report.captures, objects()), (3, 3, 0));
-    publisher.upload(&mut report).unwrap();
+
+    let first = encoded().unwrap();
+    assert_eq!(wpa_archive::free_encoded(&store, first).unwrap(), 2);
+    assert_eq!(objects(), 1, "the capture after the encode stays");
+    publisher.encode(&mut Report::default()).unwrap();
+    assert!(encoded().unwrap() > first);
+    assert_eq!(wpa_archive::free_encoded(&store, encoded().unwrap()).unwrap(), 1);
+    assert_eq!(objects(), 0);
+    publisher.upload(&mut Report::default()).unwrap();
     assert_eq!(harness.bucket_contents(), harness.local_contents());
 }
 
@@ -537,8 +611,10 @@ fn freeing_bounds_the_hot_volume_and_leaves_the_timelapse_the_same() {
             harness.sync_counts();
         }
         // Opened after the captures: the harness writes its journal directly.
-        let store = Arc::new(BlobStore::open(freed.store.path()).unwrap());
-        publisher(&freed).freeing(store.clone()).encode(&mut Report::default()).unwrap();
+        let store = BlobStore::open(freed.store.path()).unwrap();
+        publisher(&freed).encode(&mut Report::default()).unwrap();
+        let encoded = wpa_archive::encoded_offset(freed.timelapse.path()).unwrap().unwrap();
+        wpa_archive::free_encoded(&store, encoded).unwrap();
         assert_eq!(store.object_count(), 0, "cycle {cycle}: every capture is encoded");
         drop(store);
         publisher(&kept).encode(&mut Report::default()).unwrap();

@@ -5500,6 +5500,7 @@ dependencies = [
  "wpa-encode",
  "wpa-pyramid",
  "wpa-store",
+ "wplace-archive",
 ]
 
 [[package]]
@@ -5559,17 +5560,18 @@ dependencies = [
  "futures",
  "png",
  "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "url",
  "wpa-activity",
+ "wpa-codec",
  "wpa-config",
  "wpa-contracts",
  "wpa-fetch",
  "wpa-lanes",
  "wpa-metrics",
  "wpa-mock",
- "wpa-publish",
  "wpa-pyramid",
  "wpa-ratelimit",
  "wpa-schedule",

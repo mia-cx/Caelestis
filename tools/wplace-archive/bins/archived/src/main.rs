@@ -8,7 +8,10 @@
 //! capture. Then it runs the archive loop until Ctrl-C, or until `runtime.stop_after` (one
 //! full capture, resumed if one was cut short, or a duration), printing throughput and
 //! requests per captured change every 10 seconds and saving learned state every 5 minutes and
-//! on exit. After the capture, each tile is polled once per its expected gap between
+//! on exit. It notes in `storage.path/polled-until` every 10 seconds that it is still polling,
+//! so a restart after a kill, whose learned state misses the polls since its last save,
+//! re-polls only what came due once the killed run stopped. After the capture, each tile is
+//! polled once per its expected gap between
 //! changes, so the request rate follows the canvas's activity and stays below what the lanes
 //! allow. With `[egress]`, requests go out over its
 //! paced IPv6 lanes. Without it they go out as
@@ -16,14 +19,15 @@
 //! any other server, from whichever address the system routes from. `source.region` limits the
 //! archive to a rectangle of tiles. With `[shard]`, it archives only the tiles its shard owns
 //! (`wpa_pyramid::shard_of`, the index from `WPA_SHARD_INDEX`), within the region if one is
-//! set, sends from its shard's part of the egress prefix, and publishes as that shard. At
+//! set, and sends from its shard's part of the egress prefix. At
 //! every wall-clock hour the scheduler's prior reloads each tile's expected rates around that
 //! hour from `storage.path/activity/` (`wpa-activity`), blended by the minute so they don't
 //! step on the hour, and refitted from the journal daily; tiles
 //! it doesn't know keep the longitude-band prior, spread over the tiles this run watches in
-//! each band. With `[publish]`, it also encodes the timelapse every `publish.encode_every`,
-//! deleting the captures each encode consumed and the journal lines the activity counts have
-//! consumed too, and uploads what changed every `publish.every`, on a thread of its own.
+//! each band. It only captures: `wpa-encoder` encodes and uploads the timelapse. With
+//! `storage.timelapse`, the archiver checks that timelapse's manifest every minute, on a thread
+//! of its own, and once the encoder has moved on deletes the captures it consumed and the
+//! journal lines the activity counts have consumed too ([`wpa_archive::free_encoded`]).
 //!
 //!   wplace-archive [config.toml]   (defaults to ./config.toml)
 
@@ -38,14 +42,13 @@ use url::{Host, Url};
 use wpa_activity::{Activity, ActivityPrior, BandPrior, BandTiles, HOUR_SECS, HourlyRates};
 use wpa_archive::{
     EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, UNCHANGED,
-    append_watched_span, probe, run,
+    append_watched_span, encoded_offset, free_encoded, probe, run,
 };
 use wpa_config::{Config, Egress, Shard, Spread, StopAfter};
 use wpa_contracts::{LanePool, TileId};
 use wpa_fetch::HttpFetcher;
 use wpa_lanes::{AddressPool, RoundRobinLanePool};
 use wpa_metrics::{Metrics, Snapshot};
-use wpa_publish::{Bucket, Publisher, Report};
 use wpa_pyramid::shard_of;
 use wpa_schedule::{AdaptiveScheduler, SchedulerConfig};
 use wpa_store::BlobStore;
@@ -69,6 +72,10 @@ const CHECKPOINT_EVERY: Duration = Duration::from_secs(5 * 60);
 const LEARNED_FILE: &str = "learned.bin";
 /// Inside `storage.path` while a capture is unfinished: when it began, in Unix milliseconds.
 const CAPTURE_FILE: &str = "capture-started";
+/// Inside `storage.path`: when the archiver was last seen polling, in Unix milliseconds.
+const POLLED_UNTIL_FILE: &str = "polled-until";
+/// How often the archiver checks whether the encoder has moved on, so it can free more.
+const FREE_EVERY: Duration = Duration::from_secs(60);
 /// Exit status after a second Ctrl-C: 128 + SIGINT.
 const INTERRUPTED: i32 = 130;
 
@@ -154,33 +161,34 @@ fn totals(snapshot: &Snapshot) -> String {
     )
 }
 
-/// Encode at once and then every `encode_every`, and upload at once and then every `every`,
-/// on a thread of its own, so publishing never holds up the capture loop. Publishing at start
-/// brings a missing or stale timelapse (pages, mip levels, trends) up to the journal without
-/// waiting out `every`; with nothing new it encodes and uploads nothing. A failed encode or
-/// upload is finished by the next one. Each upload prints what the cycle since the last one
-/// did.
-fn spawn_publisher(publisher: Publisher, encode_every: Duration, every: Duration) -> std::io::Result<()> {
-    std::thread::Builder::new().name("publish".to_owned()).spawn(move || {
-        let (mut report, mut upload_at) = (Report::default(), Instant::now());
+/// At once and then every [`FREE_EVERY`], on a thread of its own so deleting never holds up
+/// the capture loop, free what the timelapse in `timelapse` has encoded since the last free.
+/// A failed free is retried at the next.
+fn spawn_freeing(store: Arc<BlobStore>, timelapse: PathBuf) -> std::io::Result<()> {
+    std::thread::Builder::new().name("free".to_owned()).spawn(move || {
+        let mut freed = None;
         loop {
-            if let Err(error) = publisher.encode(&mut report) {
-                eprintln!("encode failed: {error:#}");
-            }
-            if Instant::now() >= upload_at {
-                upload_at = Instant::now() + every;
-                match publisher.upload(&mut report) {
-                    Ok(()) => {
-                        println!("{report}");
-                        report = Report::default();
+            match encoded_offset(&timelapse) {
+                Ok(Some(encoded)) if freed != Some(encoded) => match free_encoded(&store, encoded) {
+                    Ok(captures) => {
+                        println!("freed {captures} captures encoded before journal byte {encoded}");
+                        freed = Some(encoded);
                     }
-                    Err(error) => eprintln!("upload failed: {error:#}"),
-                }
+                    Err(error) => eprintln!("freeing the encoded captures failed: {error:#}"),
+                },
+                Ok(_) => {}
+                Err(error) => eprintln!("reading what the timelapse has encoded failed: {error:#}"),
             }
-            std::thread::sleep(encode_every);
+            std::thread::sleep(FREE_EVERY);
         }
     })?;
     Ok(())
+}
+
+/// When the last run was seen polling, from [`POLLED_UNTIL_FILE`]; `None` if it never noted it.
+fn polled_until(store: &Path) -> Option<u64> {
+    let text = std::fs::read_to_string(store.join(POLLED_UNTIL_FILE)).ok()?;
+    text.trim().parse().ok()
 }
 
 /// When the store's unfinished capture began, in Unix milliseconds, from [`CAPTURE_FILE`]; a
@@ -270,18 +278,6 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     let store = BlobStore::open(&config.storage.path)
         .with_context(|| format!("opening store at {}", config.storage.path.display()))?;
     let store = Arc::new(store);
-    let publisher = match &config.publish {
-        Some(publish) => {
-            let bucket = Bucket::from_env(publish)?;
-            let mut publisher = Publisher::new(config.storage.path.clone(), publish.dir.clone(), bucket)?
-                .freeing(store.clone());
-            if let Some(shard) = config.shard {
-                publisher = publisher.for_shard(shard.index);
-            }
-            Some((publisher, publish.encode_every, publish.every))
-        }
-        None => None,
-    };
     let learned_path = config.storage.path.join(LEARNED_FILE);
     let learned = Learned::load(&learned_path)?;
     // Nothing learned yet: a fresh store, or one whose first probe never finished.
@@ -316,7 +312,8 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         Some(Learned { scheduler: state, temporal }) => {
             let temporal = Arc::new(Mutex::new(temporal));
             let prior = prior(&temporal);
-            let scheduler = AdaptiveScheduler::restore(prior, scheduler_config, state, seeds);
+            let polled_until = polled_until(&config.storage.path);
+            let scheduler = AdaptiveScheduler::restore(prior, scheduler_config, state, seeds, polled_until);
             println!("resumed from {}", learned_path.display());
             (temporal, scheduler)
         }
@@ -327,8 +324,8 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         }
     };
     let only_capture = config.runtime.stop_after == Some(StopAfter::Capture);
-    if let Some((publisher, encode_every, every)) = publisher {
-        spawn_publisher(publisher, encode_every, every)?;
+    if let Some(timelapse) = &config.storage.timelapse {
+        spawn_freeing(store.clone(), timelapse.clone())?;
     }
     let snapshot = |scheduler: &AdaptiveScheduler<Prior>| Learned {
         scheduler: scheduler.export(Instant::now()),
@@ -374,6 +371,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     );
     let metrics = Metrics::new();
     let reporter = metrics.clone();
+    let polled_until_path = config.storage.path.join(POLLED_UNTIL_FILE);
     tokio::spawn(async move {
         let mut every = tokio::time::interval(REPORT_EVERY);
         every.tick().await;
@@ -381,6 +379,9 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         let (mut answered_before, mut painted_before) = (0, 0);
         loop {
             every.tick().await;
+            if let Err(error) = tokio::fs::write(&polled_until_path, now_ms().to_string()).await {
+                eprintln!("noting that polling goes on failed: {error}");
+            }
             let now = reporter.snapshot();
             let painted = count(&now, PAINTED);
             let answered = painted + count(&now, UNCHANGED) + count(&now, EMPTY);

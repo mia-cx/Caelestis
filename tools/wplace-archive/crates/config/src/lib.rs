@@ -23,8 +23,6 @@ pub struct Config {
     pub politeness: Politeness,
     pub baseline: Baseline,
     pub storage: Storage,
-    /// Encode and upload the timelapse on a schedule. Without it, nothing is published.
-    pub publish: Option<Publish>,
     /// Archive one shard of the canvas. Without it, this process archives all of it.
     pub shard: Option<Shard>,
 }
@@ -155,21 +153,22 @@ pub struct Baseline {
 #[serde(deny_unknown_fields)]
 pub struct Storage {
     pub path: PathBuf,
+    /// The timelapse directory `wpa-encoder` encodes this store into. With it, the archiver
+    /// deletes the captures and journal lines the timelapse's manifest says are encoded; without
+    /// it, the store keeps everything.
+    pub timelapse: Option<PathBuf>,
 }
 
-/// Where and how often the timelapse is published: encoded into `dir`, then uploaded to an
-/// S3-compatible bucket such as R2. The bucket's credentials come from the environment.
+/// Where `wpa-merge` keeps its timelapse, how often it runs, and the S3-compatible bucket such
+/// as R2 it reads the shards from and uploads to. The bucket's credentials come from the
+/// environment.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Publish {
-    /// Time between uploads, from 1 hour to 24 hours.
+    /// Time between merges, from 1 hour to 24 hours.
     #[serde(with = "humantime_serde")]
     pub every: Duration,
-    /// Time between encodes, from more than 0 to `every`; 5 minutes by default. Each encode
-    /// frees the captures it consumed, so this is how long captures wait on the hot volume.
-    #[serde(with = "humantime_serde", default = "default_encode_every")]
-    pub encode_every: Duration,
-    /// The local timelapse directory each encode writes and each upload sends from.
+    /// The merge's own timelapse directory.
     pub dir: PathBuf,
     pub bucket: String,
     /// The S3 API endpoint, e.g. `https://<account id>.r2.cloudflarestorage.com`, or
@@ -177,12 +176,55 @@ pub struct Publish {
     pub endpoint: String,
 }
 
-/// The range `publish.every` must fall in.
+/// Settings for `wpa-encoder`, from a file of its own: the archive stores it encodes, how
+/// often, and the bucket it uploads them to. The bucket's credentials come from the environment.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Encoder {
+    /// Time between uploads, from 1 hour to 24 hours.
+    #[serde(with = "humantime_serde")]
+    pub every: Duration,
+    /// Time between encodes, from more than 0 to `every`; 5 minutes by default. The archiver
+    /// frees what each encode consumed, so this is about how long captures wait on its volume.
+    #[serde(with = "humantime_serde", default = "default_encode_every")]
+    pub encode_every: Duration,
+    /// Journal revisions one encode reads at most; [`DEFAULT_MAX_REVISIONS`] when absent. An
+    /// encode stages its output before installing it, so this bounds the disk and memory a
+    /// backlog takes: a store with more encodes again at once instead of waiting.
+    #[serde(default = "default_max_revisions")]
+    pub max_revisions: usize,
+    pub bucket: String,
+    /// As [`Publish::endpoint`].
+    pub endpoint: String,
+    /// The stores to encode, each on its own: one failing holds up none of the others.
+    pub shards: Vec<EncodedStore>,
+}
+
+/// One archive store `wpa-encoder` encodes, and where.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct EncodedStore {
+    /// The store's shard index in a sharded archive; absent for one that isn't sharded.
+    pub index: Option<u32>,
+    /// The archiver's `storage.path`. The encoder only reads it.
+    pub store: PathBuf,
+    /// The archiver's `storage.timelapse`, which the encoder writes.
+    pub timelapse: PathBuf,
+}
+
+/// Revisions one encode reads when `max_revisions` is absent.
+pub const DEFAULT_MAX_REVISIONS: usize = 250_000;
+
+/// The range `every` must fall in.
 const PUBLISH_EVERY: std::ops::RangeInclusive<Duration> =
     Duration::from_secs(60 * 60)..=Duration::from_secs(24 * 60 * 60);
 
 fn default_encode_every() -> Duration {
     Duration::from_secs(5 * 60)
+}
+
+fn default_max_revisions() -> usize {
+    DEFAULT_MAX_REVISIONS
 }
 
 /// Read a TOML file and the environment's overrides ([`SHARD_INDEX`], [`EGRESS_PREFIX`]), and
@@ -273,15 +315,40 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
             );
         }
     }
-    if let Some(publish) = &config.publish {
-        check_publish(publish)?;
-    }
-
     Ok(config)
 }
 
-/// Read only a config file's `[publish]` section, which it must have: `wpa-merge` shares
-/// the archiver's config, and nothing else in it, so it needs no shard index.
+/// Read `wpa-encoder`'s config file, and reject invalid cadences, buckets and stores.
+pub fn load_encoder(path: &Path) -> Result<Encoder> {
+    let contents = fs::read_to_string(path)
+        .with_context(|| format!("could not read config {}", path.display()))?;
+    let encoder: Encoder = toml::from_str(&contents)
+        .with_context(|| format!("could not parse config {}", path.display()))?;
+    check_upload(encoder.every, &encoder.bucket, &encoder.endpoint)?;
+    ensure!(
+        !encoder.encode_every.is_zero() && encoder.encode_every <= encoder.every,
+        "encode_every must be longer than 0 and at most every"
+    );
+    ensure!(encoder.max_revisions > 0, "max_revisions must be > 0");
+    ensure!(!encoder.shards.is_empty(), "shards must name at least one store");
+    for (i, shard) in encoder.shards.iter().enumerate() {
+        let earlier = &encoder.shards[..i];
+        ensure!(
+            earlier.iter().all(|other| other.index != shard.index),
+            "two shards have index {:?}",
+            shard.index
+        );
+        ensure!(
+            earlier.iter().all(|other| other.timelapse != shard.timelapse),
+            "two shards encode into {}",
+            shard.timelapse.display()
+        );
+    }
+    Ok(encoder)
+}
+
+/// Read only a config file's `[publish]` section, which it must have: `wpa-merge` reads
+/// nothing else, so it needs no shard index.
 pub fn load_publish(path: &Path) -> Result<Publish> {
     #[derive(Deserialize)]
     struct PublishOnly {
@@ -292,26 +359,19 @@ pub fn load_publish(path: &Path) -> Result<Publish> {
     let PublishOnly { publish } = toml::from_str(&contents)
         .with_context(|| format!("could not parse config {}", path.display()))?;
     let publish = publish.with_context(|| format!("{} has no [publish]", path.display()))?;
-    check_publish(&publish)?;
+    check_upload(publish.every, &publish.bucket, &publish.endpoint).context("in [publish]")?;
     Ok(publish)
 }
 
-fn check_publish(publish: &Publish) -> Result<()> {
-    ensure!(
-        PUBLISH_EVERY.contains(&publish.every),
-        "publish.every must be from 1h to 24h"
-    );
-    ensure!(!publish.bucket.is_empty(), "publish.bucket must not be empty");
-    let endpoint = &publish.endpoint;
+/// Check the upload cadence and destination that [`Publish`] and [`Encoder`] share.
+fn check_upload(every: Duration, bucket: &str, endpoint: &str) -> Result<()> {
+    ensure!(PUBLISH_EVERY.contains(&every), "every must be from 1h to 24h");
+    ensure!(!bucket.is_empty(), "bucket must not be empty");
     ensure!(
         endpoint.starts_with("https://")
             || endpoint.starts_with("http://")
             || endpoint.strip_prefix("file://").is_some_and(|path| path.starts_with('/')),
-        "publish.endpoint must be an http(s) URL or a file:// absolute path"
-    );
-    ensure!(
-        !publish.encode_every.is_zero() && publish.encode_every <= publish.every,
-        "publish.encode_every must be longer than 0 and at most publish.every"
+        "endpoint must be an http(s) URL or a file:// absolute path"
     );
     Ok(())
 }
