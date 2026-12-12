@@ -1,0 +1,24 @@
+# wpa-encoder — example configuration. Copy to encoder.toml and edit.
+#
+# Encodes and uploads the timelapse of each archive store below, which the archivers only
+# capture into. It reads each store without its lock while its archiver runs; the archiver
+# (with storage.timelapse set to the same timelapse directory) deletes the captures each
+# encode consumed. The bucket's credentials come from R2_ACCESS_KEY_ID and
+# R2_SECRET_ACCESS_KEY in the environment.
+
+every         = "6h"               # uploads, from "1h" to "24h"
+encode_every  = "5m"               # encodes, up to `every`; 5m when absent
+max_revisions = 250000             # journal lines one encode reads; a backlog goes in batches
+bucket        = "wplace-timelapse"
+endpoint      = "https://<account id>.r2.cloudflarestorage.com"
+
+# One per store. `index` is the store's shard; leave it out for an archive that isn't sharded.
+[[shards]]
+index     = 0
+store     = "/shards/0/store"      # the archiver's storage.path
+timelapse = "/shards/0/timelapse"  # the archiver's storage.timelapse
+
+[[shards]]
+index     = 1
+store     = "/shards/1/store"
+timelapse = "/shards/1/timelapse"

@@ -5390,6 +5390,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "wpa-encoder"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "png",
+ "serde_json",
+ "tempfile",
+ "wpa-config",
+ "wpa-contracts",
+ "wpa-publish",
+]
+
+[[package]]
 name = "wpa-fetch"
 version = "0.0.0"
 dependencies = [
