@@ -1,5 +1,24 @@
 # @caelestis/userscript
 
+## 1.18.0
+
+### Minor Changes
+
+- abe9316: Back up Local or a server to one file from its menu, and restore it in another browser or send it to another painter.
+- 98574ad: A Finish calendar control opens a month calendar of when each server template finishes at its pace, or finished, and picking one flies to it.
+- 6a2bda0: A Friends control opens a list of Wplace players you saved, each with a note and tags.
+  
+  - Wplace's pixel card shows a friend's tags and note, with Add friend or Edit friend.
+  - Friends in your alliance who share their last pixel get a button that flies the map there.
+  - The list imports and exports Friends book CSV files, and the extension syncs it through your browser account.
+- ac35855: Snapshot from canvas exports a selected area of the map to PNG in one step, without adding a template.
+
+### Patch Changes
+
+- a37901b: Friends stay removed on every device, edits to one friend on two devices both keep, and friends kept only on this device show Not synced.
+- 6ac30c5: Progress graphs and the finish calendar read a folder again when the server could only send part of its history.
+- 0819da0: Other painters has its own map pin icon, and Friends uses the group icon it had.
+
 ## 1.17.1
 
 ### Patch Changes
