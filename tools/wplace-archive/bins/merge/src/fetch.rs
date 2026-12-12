@@ -1,33 +1,34 @@
-//! Reading what the shards published since the last merge.
+//! Reading what the shards published since the last merge, through their manifests: never a
+//! listing.
 //!
-//! A file's version is what the bucket's listing says of it: its ETag, size and modification
-//! time, so a store that lists no ETags still shows a change. A file that changes between
-//! the listing and its download is recorded at the listed version, so the next merge reads
-//! it again: replaying a segment skips the events already replayed, and a shard file is
-//! simply copied again.
+//! A file's version is where its bytes are (its pack, offset and length), which changes
+//! whenever a shard sends it again or a compaction moves it. A moved segment is read again
+//! from where the last merge stopped in it, so replaying skips the events already replayed;
+//! a moved shard file is simply copied again.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, ensure};
-use futures::{StreamExt, TryStreamExt, future, stream};
-use object_store::path::Path as Key;
-use object_store::{ObjectMeta, ObjectStore, ObjectStoreExt};
-use wpa_codec::manifest::{PageIndex, index_path, segment_path};
+use futures::{StreamExt, TryStreamExt, stream};
+use object_store::ObjectStore;
+use wpa_codec::manifest::MANIFEST;
+use wpa_codec::pack::{Chunk, ChunkId, ChunkPage, Location, TrendChunk};
+use wpa_codec::trends::INDEX;
+use wpa_publish::{Remote, SHARDS};
 use wpa_pyramid::{PageId, SHARD_LEVEL};
 
 use crate::{Position, SHARD_COPIES, State};
 
 /// Downloads at once.
 const PARALLEL: usize = 16;
-const SHARDS: &str = "shards";
 
 /// What the shards published since the last merge.
 pub(crate) struct Fetched {
     /// The level-6 pages with new history.
     pub pages: Vec<Input>,
-    /// Every shard in the bucket.
+    /// The shards that have published.
     pub shards: BTreeSet<u32>,
     /// Trend files, as paths under `trends/`, that any shard changed.
     pub trends: Vec<String>,
@@ -38,99 +39,121 @@ pub(crate) struct Input {
     pub page: PageId,
     /// Where the last merge stopped in the first of `segments`, when it read that one before.
     pub resume: Option<Position>,
-    /// The segments from there on: number, bytes and listed version.
+    /// The segments from there on: number, bytes and version.
     pub segments: Vec<(usize, Vec<u8>, String)>,
 }
 
-/// List the bucket, download each level-6 segment with events the last merge hasn't
-/// replayed, and copy each shard manifest and trend file that changed into `dir`'s
-/// `.shards/`, recording its version in `state`.
+/// The version of the bytes at `at`.
+fn version(at: Location) -> String {
+    format!("{} {} {}", at.pack, at.offset, at.len)
+}
+
+/// Read each of the `count` shards' manifests, download each level-6 segment with events the
+/// last merge hasn't replayed, and copy each shard manifest and trend file that changed into
+/// `dir`'s `.shards/`, recording its version in `state`.
 pub(crate) async fn fetch(
     client: &dyn ObjectStore,
+    count: u32,
     dir: &Path,
     state: &mut State,
 ) -> anyhow::Result<Fetched> {
-    // Each level-6 page's segment versions, by number.
-    let mut listed = BTreeMap::<PageId, BTreeMap<usize, String>>::new();
-    for (key, version) in list(client, &format!("pages/{SHARD_LEVEL}")).await? {
-        let parts: Vec<_> = key.split('/').collect();
-        let [_, _, y, x, name] = parts[..] else {
-            continue;
-        };
-        let (Ok(y), Ok(x)) = (y.parse(), x.parse()) else {
-            continue;
-        };
-        let page = listed.entry(PageId::new(SHARD_LEVEL, x, y)).or_default();
-        if let Some(Ok(n)) = name.strip_suffix(".seg").map(str::parse) {
-            page.insert(n, version);
-        }
-    }
-    let pages = stream::iter(listed)
-        .filter_map(|(page, segments)| {
-            let read = state.pages.get(&page.path()).cloned();
-            let newer = |read: &Position| segments.keys().any(|&n| n > read.segment);
-            let grown = |read: &Position| segments.get(&read.segment) != Some(&read.version);
-            let wanted = read.as_ref().is_none_or(|read| newer(read) || grown(read));
-            future::ready(wanted.then(|| fetch_page(client, page, read, segments)))
-        })
-        .buffer_unordered(PARALLEL)
-        .try_filter_map(|input| future::ready(Ok(input)))
-        .try_collect()
-        .await?;
-
-    let mut shards = BTreeSet::new();
-    let mut copies = Vec::new();
-    for (key, version) in list(client, SHARDS).await? {
-        let Some((shard, path)) = key
-            .strip_prefix("shards/")
-            .and_then(|rest| rest.split_once('/'))
-            .and_then(|(shard, path)| Some((shard.parse::<u32>().ok()?, path.to_owned())))
-        else {
-            continue;
-        };
-        shards.insert(shard);
-        if state.files.get(&key) != Some(&version) {
-            copies.push((key, version, shard, path));
-        }
-    }
-    let copied: Vec<(String, String, String)> = stream::iter(copies)
-        .map(|(key, version, shard, path)| async move {
-            let bytes = get(client, &key).await?;
-            let local = dir.join(SHARD_COPIES).join(shard.to_string()).join(&path);
-            fs::create_dir_all(local.parent().expect("a copy sits in a directory"))?;
-            fs::write(&local, bytes).with_context(|| format!("writing {}", local.display()))?;
-            anyhow::Ok((key, version, path))
-        })
-        .buffer_unordered(PARALLEL)
-        .try_collect()
-        .await?;
+    let mut fetched = Fetched {
+        pages: Vec::new(),
+        shards: BTreeSet::new(),
+        trends: Vec::new(),
+    };
     let mut trends = BTreeSet::new();
-    for (key, version, path) in copied {
-        state.files.insert(key, version);
-        if path.starts_with("trends/") {
+    for k in 0..count {
+        let prefix = format!("{SHARDS}/{k}/");
+        let remote = Remote::new(client, &prefix);
+        let Some(manifest) = remote.manifest().await? else {
+            continue;
+        };
+        fetched.shards.insert(k);
+        let copies = dir.join(SHARD_COPIES).join(k.to_string());
+        let key = format!("{prefix}{MANIFEST}");
+        let manifest_version = manifest.upload.to_string();
+        if state.files.get(&key) != Some(&manifest_version) {
+            write(
+                &copies.join(MANIFEST),
+                &serde_json::to_vec(&manifest.timelapse)?,
+            )?;
+            state.files.insert(key, manifest_version);
+        }
+
+        for (key, &at) in &manifest.chunks {
+            let id =
+                ChunkId::parse(key).with_context(|| format!("{prefix}: a chunk key {key:?}"))?;
+            let marker = format!("{prefix}chunks/{key}");
+            if id.level != SHARD_LEVEL || state.files.get(&marker) == Some(&version(at)) {
+                continue;
+            }
+            let chunk: Chunk = remote.chunk(at).await?;
+            let inputs: Vec<Option<Input>> = stream::iter(chunk.pages)
+                .map(|page| {
+                    let read = state
+                        .pages
+                        .get(&PageId::new(SHARD_LEVEL, page.x, page.y).path())
+                        .cloned();
+                    fetch_page(&remote, page, read)
+                })
+                .buffer_unordered(PARALLEL)
+                .try_collect()
+                .await?;
+            fetched.pages.extend(inputs.into_iter().flatten());
+            state.files.insert(marker, version(at));
+        }
+
+        let mut files = Vec::new();
+        for (period, &at) in &manifest.trends {
+            let marker = format!("{prefix}trends/{period}");
+            if state.files.get(&marker) == Some(&version(at)) {
+                continue;
+            }
+            let chunk: TrendChunk = remote.chunk(at).await?;
+            files.extend(
+                chunk
+                    .files
+                    .into_iter()
+                    .map(|(file, at)| (format!("trends/{period}/{file}"), at)),
+            );
+            state.files.insert(marker, version(at));
+        }
+        files.extend(manifest.trend_index.map(|at| (INDEX.to_owned(), at)));
+        let changed: Vec<_> = files
+            .into_iter()
+            .filter(|(path, at)| state.files.get(&format!("{prefix}{path}")) != Some(&version(*at)))
+            .collect();
+        let copied: Vec<(String, Location)> = stream::iter(changed)
+            .map(|(path, at)| {
+                let (remote, copies) = (&remote, &copies);
+                async move {
+                    write(&copies.join(&path), &remote.read(at).await?)?;
+                    anyhow::Ok((path, at))
+                }
+            })
+            .buffer_unordered(PARALLEL)
+            .try_collect()
+            .await?;
+        for (path, at) in copied {
+            state.files.insert(format!("{prefix}{path}"), version(at));
             trends.insert(path);
         }
     }
-    Ok(Fetched {
-        pages,
-        shards,
-        trends: trends.into_iter().collect(),
-    })
+    fetched.trends = trends.into_iter().collect();
+    Ok(fetched)
 }
 
-/// Download what `page` gained since `read`, whose segments the bucket lists as `listed`.
-/// The page's index names the segments a shard has finished uploading, so a later one still
-/// on its way is left for the next merge.
+/// Download what `page` gained since `read`. Its chunk names the segments its shard has
+/// finished uploading.
 async fn fetch_page(
-    client: &dyn ObjectStore,
-    page: PageId,
+    remote: &Remote<'_>,
+    page: ChunkPage,
     read: Option<Position>,
-    listed: BTreeMap<usize, String>,
 ) -> anyhow::Result<Option<Input>> {
-    let bytes = get(client, &index_path(page)).await?;
-    let index: PageIndex =
-        serde_json::from_slice(&bytes).with_context(|| format!("reading {}", index_path(page)))?;
-    let count = index.segments.len();
+    let id = PageId::new(SHARD_LEVEL, page.x, page.y);
+    let count = page.segments.len();
+    let listed = |n: usize| version(page.segments[n].at);
     let resume = match &read {
         None => None,
         Some(read) => {
@@ -138,9 +161,9 @@ async fn fetch_page(
                 read.segment < count,
                 "level-{SHARD_LEVEL} page {} lost segments the merge read; a shard rewrote its \
                  history, so delete the merge's directory and merge again",
-                page.path()
+                id.path()
             );
-            (listed.get(&read.segment) != Some(&read.version)).then(|| read.clone())
+            (listed(read.segment) != read.version).then(|| read.clone())
         }
     };
     let first = match (&read, &resume) {
@@ -153,46 +176,21 @@ async fn fetch_page(
     }
     let mut segments = Vec::with_capacity(count - first);
     for n in first..count {
-        let bytes = get(client, &segment_path(page, n)).await?;
-        segments.push((n, bytes, listed.get(&n).cloned().unwrap_or_default()));
+        segments.push((
+            n,
+            remote.read(page.segments[n].at).await?.to_vec(),
+            listed(n),
+        ));
     }
     Ok(Some(Input {
-        page,
+        page: id,
         resume,
         segments,
     }))
 }
 
-/// Every key under `prefix` with its version.
-async fn list(client: &dyn ObjectStore, prefix: &str) -> anyhow::Result<Vec<(String, String)>> {
-    let objects: Vec<ObjectMeta> = client
-        .list(Some(&Key::from(prefix)))
-        .try_collect()
-        .await
-        .with_context(|| format!("listing {prefix}/"))?;
-    Ok(objects
-        .into_iter()
-        .map(|object| {
-            let version = format!(
-                "{} {} {}",
-                object.e_tag.as_deref().unwrap_or("-"),
-                object.size,
-                object.last_modified.timestamp_millis(),
-            );
-            (object.location.to_string(), version)
-        })
-        .collect())
-}
-
-/// An object's bytes.
-async fn get(client: &dyn ObjectStore, key: &str) -> anyhow::Result<Vec<u8>> {
-    let object = client
-        .get(&Key::from(key))
-        .await
-        .with_context(|| format!("downloading {key}"))?;
-    let bytes = object
-        .bytes()
-        .await
-        .with_context(|| format!("downloading {key}"))?;
-    Ok(bytes.to_vec())
+/// Write `bytes` to `path`, creating its directory.
+fn write(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    fs::create_dir_all(path.parent().expect("a copy sits in a directory"))?;
+    fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))
 }

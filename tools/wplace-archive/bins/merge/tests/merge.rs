@@ -1,215 +1,42 @@
-//! The merge against a real S3 server in-process (`s3s-fs`, as in the publisher's tests),
-//! with shards published by the real publisher.
+//! The merge against a real S3 server in-process ([`MockBucket`], as in the publisher's
+//! tests), with shards published by the real publisher.
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::path::Path;
 
-use futures::TryStreamExt;
-use hyper_util::rt::{TokioExecutor, TokioIo};
-use hyper_util::server::conn::auto::Builder as ConnBuilder;
-use object_store::path::Path as Key;
-use object_store::{ObjectStore, ObjectStoreExt, PutPayload};
-use s3s::dto::{
-    GetObjectInput, GetObjectOutput, HeadObjectInput, HeadObjectOutput, ListObjectsV2Input,
-    ListObjectsV2Output, PutObjectInput, PutObjectOutput,
-};
-use s3s::{S3, S3Request, S3Response, S3Result};
 use tempfile::{TempDir, tempdir};
 use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, TileBounds};
+use wpa_codec::pack;
 use wpa_codec::trends::{Grain, INDEX, Period, TrendIndex, decode_rows, encode_rows};
 use wpa_contracts::TileId;
 use wpa_encode::PALETTE;
-use wpa_publish::{Bucket, Publisher};
-use wpa_pyramid::{SHARD_LEVEL, shard_of};
+use wpa_publish::mock::{MockBucket, Op};
+use wpa_publish::{Publisher, Report};
+use wpa_pyramid::shard_of;
 
-const BUCKET: &str = "timelapse";
 const TILE: u32 = 1000;
 
-/// `s3s-fs`, recording each key it stores and counting downloads.
-struct Recorder {
-    fs: s3s_fs::FileSystem,
-    stored: Arc<Mutex<Vec<String>>>,
-    gets: Arc<AtomicUsize>,
-}
-
-#[async_trait::async_trait]
-impl S3 for Recorder {
-    async fn put_object(
-        &self,
-        req: S3Request<PutObjectInput>,
-    ) -> S3Result<S3Response<PutObjectOutput>> {
-        let key = req.input.key.clone();
-        let stored = self.fs.put_object(req).await?;
-        self.stored.lock().unwrap().push(key);
-        Ok(stored)
-    }
-
-    async fn get_object(
-        &self,
-        req: S3Request<GetObjectInput>,
-    ) -> S3Result<S3Response<GetObjectOutput>> {
-        self.gets.fetch_add(1, Ordering::Relaxed);
-        self.fs.get_object(req).await
-    }
-
-    async fn head_object(
-        &self,
-        req: S3Request<HeadObjectInput>,
-    ) -> S3Result<S3Response<HeadObjectOutput>> {
-        self.fs.head_object(req).await
-    }
-
-    async fn list_objects_v2(
-        &self,
-        req: S3Request<ListObjectsV2Input>,
-    ) -> S3Result<S3Response<ListObjectsV2Output>> {
-        self.fs.list_objects_v2(req).await
-    }
-}
-
-/// An S3 server on a loopback port.
-struct Server {
-    runtime: tokio::runtime::Runtime,
-    bucket: Bucket,
-    client: Arc<dyn ObjectStore>,
-    stored: Arc<Mutex<Vec<String>>>,
-    gets: Arc<AtomicUsize>,
-    _root: TempDir,
-}
-
-impl Server {
-    fn new() -> Self {
-        let root = tempdir().unwrap();
-        fs::create_dir(root.path().join(BUCKET)).unwrap();
-        let (stored, gets) = (Arc::default(), Arc::default());
-        let recorder = Recorder {
-            fs: s3s_fs::FileSystem::new(root.path()).unwrap(),
-            stored: Arc::clone(&stored),
-            gets: Arc::clone(&gets),
-        };
-        let (access_key_id, secret_access_key) = ("test-key", "test-secret");
-        let mut builder = s3s::service::S3ServiceBuilder::new(recorder);
-        builder.set_auth(s3s::auth::SimpleAuth::from_single(
-            access_key_id,
-            secret_access_key,
-        ));
-        let service = builder.build();
-
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let listener = runtime
-            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
-            .unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        runtime.spawn(async move {
-            loop {
-                let (socket, _) = listener.accept().await.unwrap();
-                let service = service.clone();
-                tokio::spawn(async move {
-                    let _ = ConnBuilder::new(TokioExecutor::new())
-                        .serve_connection(TokioIo::new(socket), service)
-                        .await;
-                });
-            }
-        });
-        let bucket = Bucket {
-            endpoint,
-            name: BUCKET.to_owned(),
-            access_key_id: access_key_id.to_owned(),
-            secret_access_key: secret_access_key.to_owned(),
-        };
-        let client = bucket.client().unwrap();
-        Self {
-            runtime,
-            bucket,
-            client,
-            stored,
-            gets,
-            _root: root,
-        }
-    }
-
-    /// The keys stored since the last call, in the order they were stored.
-    fn take_stored(&self) -> Vec<String> {
-        std::mem::take(&mut self.stored.lock().unwrap())
-    }
-
-    /// Downloads since the last call.
-    fn take_gets(&self) -> usize {
-        self.gets.swap(0, Ordering::Relaxed)
-    }
-
-    /// Every object in the bucket whose key passes `keep`.
-    fn contents(&self, keep: impl Fn(&str) -> bool) -> BTreeMap<String, Vec<u8>> {
-        self.runtime.block_on(async {
-            let objects: Vec<_> = self.client.list(None).try_collect().await.unwrap();
-            let mut contents = BTreeMap::new();
-            for object in objects.into_iter().filter(|o| keep(o.location.as_ref())) {
-                let bytes = self
-                    .client
-                    .get(&object.location)
-                    .await
-                    .unwrap()
-                    .bytes()
-                    .await
-                    .unwrap();
-                contents.insert(object.location.to_string(), bytes.to_vec());
-            }
-            self.take_gets();
-            contents
-        })
-    }
-
-    fn put(&self, key: &str, bytes: Vec<u8>) {
-        self.runtime
-            .block_on(self.client.put(&Key::from(key), PutPayload::from(bytes)))
-            .unwrap();
-        self.take_stored();
-    }
-
-    fn merge(&self, dir: &Path) -> anyhow::Result<wpa_merge::Report> {
-        wpa_merge::merge(dir, &self.bucket)
-    }
-}
-
-/// Segments and trend blocks go up before the indexes naming them, and the manifest after
-/// all of them.
-fn assert_ordered(stored: &[String]) {
-    let rank = |key: &String| match key.as_str() {
-        MANIFEST => 2,
-        key if key.ends_with(".json") => 1,
-        _ => 0,
-    };
-    assert!(stored.is_sorted_by_key(rank), "{stored:#?}");
-    assert!(
-        stored.iter().filter(|key| *key == MANIFEST).count() <= 1,
-        "{stored:#?}"
-    );
-}
-
-fn everything(_: &str) -> bool {
-    true
-}
-
-/// Whether the merge writes `key`, rather than a shard: the pages above the shards' level,
-/// the root trends and the root manifest.
-fn merged(key: &str) -> bool {
-    match key.strip_prefix("pages/") {
-        Some(page) => page.split('/').next().unwrap().parse::<u8>().unwrap() > SHARD_LEVEL,
-        None => !key.starts_with("shards/"),
-    }
-}
-
-/// The keys whose bytes differ between two snapshots of the bucket, sorted.
-fn changed(before: &BTreeMap<String, Vec<u8>>, after: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
-    after
-        .keys()
-        .filter(|key| before.get(*key) != after.get(*key))
+/// The writes among `requests`.
+fn writes(requests: &[(Op, String)]) -> Vec<(Op, String)> {
+    requests
+        .iter()
+        .filter(|(op, _)| op.class_a())
         .cloned()
         .collect()
+}
+
+fn count(requests: &[(Op, String)], op: Op) -> usize {
+    requests.iter().filter(|(served, _)| *served == op).count()
+}
+
+/// One pack, then the manifest, at the bucket's root.
+fn one_pack_then_the_manifest(upload: u64) -> Vec<(Op, String)> {
+    vec![
+        (Op::Put, format!("packs/{upload}.pack")),
+        (Op::Put, MANIFEST.to_owned()),
+    ]
 }
 
 /// An archive store: tile images and the revision journal.
@@ -264,7 +91,7 @@ fn tile(color: [u8; 3], strip: Option<[u8; 3]>) -> Vec<u8> {
     png
 }
 
-/// Every file under `dir`'s `pages/`, by bucket key.
+/// Every file under `dir`'s `pages/`, by path.
 fn local_pages(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut contents = BTreeMap::new();
     let mut dirs = vec![dir.join("pages")];
@@ -291,7 +118,7 @@ fn local_pages(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 /// bucket, and the merge's directory.
 struct Sharded {
     count: u32,
-    server: Server,
+    mock: MockBucket,
     stores: Vec<Store>,
     dirs: Vec<TempDir>,
     merged: TempDir,
@@ -301,7 +128,7 @@ impl Sharded {
     fn new(count: u32) -> Self {
         Self {
             count,
-            server: Server::new(),
+            mock: MockBucket::new(),
             stores: (0..count).map(|_| Store::new()).collect(),
             dirs: (0..count).map(|_| tempdir().unwrap()).collect(),
             merged: tempdir().unwrap(),
@@ -314,11 +141,38 @@ impl Sharded {
 
     fn publish_shards(&self) {
         for (k, (store, dir)) in self.stores.iter().zip(&self.dirs).enumerate() {
-            let (store, dir): (PathBuf, PathBuf) = (store.0.path().into(), dir.path().into());
-            let publisher = Publisher::new(store, dir, self.server.bucket.clone()).unwrap();
+            let publisher = Publisher::new(
+                store.0.path().into(),
+                dir.path().into(),
+                self.mock.bucket.clone(),
+            )
+            .unwrap();
             publisher.for_shard(k as u32).publish().unwrap();
         }
-        self.server.take_stored();
+    }
+
+    fn merge(&self) -> anyhow::Result<wpa_merge::Report> {
+        wpa_merge::merge(self.merged.path(), &self.mock.bucket, self.count)
+    }
+
+    /// Every page the bucket holds, the shards' and the root's.
+    fn pages(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut pages = BTreeMap::new();
+        let prefixes = (0..self.count)
+            .map(|k| format!("shards/{k}/"))
+            .chain([String::new()]);
+        for prefix in prefixes {
+            let Some(manifest) = self.mock.manifest(&prefix) else {
+                continue;
+            };
+            let files = self.mock.unpack(&prefix, &manifest).unwrap();
+            pages.extend(
+                files
+                    .into_iter()
+                    .filter(|(key, _)| key.starts_with("pages/")),
+            );
+        }
+        pages
     }
 }
 
@@ -330,7 +184,8 @@ const WHITE: [u8; 3] = [255, 255, 255];
 /// one an unsharded encode of the same journal writes, byte for byte, whether the canvas
 /// splits in 2 or 4, and still after a second round appends to it. Changes share times
 /// within a unit, across units of one level-7 page, and across shards, so the order the
-/// merge replays them in shows.
+/// merge replays them in shows. The merge reads the shards through their manifests, never
+/// listing the bucket, and writes one pack and the root manifest.
 #[test]
 fn merged_pages_equal_an_unsharded_encode_of_the_same_journal() {
     // A and B share a unit; E is the next unit over, under A's level-7 page. With 2 shards
@@ -375,8 +230,8 @@ fn merged_pages_equal_an_unsharded_encode_of_the_same_journal() {
     let unsharded = Store::new();
     let encoded = tempdir().unwrap();
     let sharded = [Sharded::new(2), Sharded::new(4)];
-    for round in rounds {
-        for &(tile, at_ms, png) in round {
+    for (round, captures) in (1..).zip(rounds) {
+        for &(tile, at_ms, png) in captures {
             unsharded.capture(tile, at_ms, png);
             for archive in &sharded {
                 archive.capture(tile, at_ms, png);
@@ -388,41 +243,28 @@ fn merged_pages_equal_an_unsharded_encode_of_the_same_journal() {
 
         let expected_pages = local_pages(encoded.path());
         let check = |archive: &Sharded| {
-            let server = &archive.server;
             archive.publish_shards();
-            let before = server.contents(merged);
-            server.merge(archive.merged.path()).unwrap();
-            let stored = server.take_stored();
-            let after = server.contents(everything);
-            assert_ordered(&stored);
-            let mut sorted = stored.clone();
-            sorted.sort();
-            let outputs = after
-                .clone()
-                .into_iter()
-                .filter(|(key, _)| merged(key))
-                .collect();
+            let published = archive.mock.take_requests();
+            archive.merge().unwrap();
+            let merged = archive.mock.take_requests();
+            assert_eq!(count(&published, Op::List) + count(&merged, Op::List), 0);
             assert_eq!(
-                sorted,
-                changed(&before, &outputs),
+                writes(&merged),
+                one_pack_then_the_manifest(round),
                 "{} shards",
                 archive.count
             );
-
-            let pages: BTreeMap<_, _> = after
-                .clone()
-                .into_iter()
-                .filter(|(key, _)| key.starts_with("pages/"))
-                .collect();
             assert!(
-                pages == expected_pages,
+                archive.pages() == expected_pages,
                 "{} shards' pages differ",
                 archive.count
             );
-            let manifest: Manifest = serde_json::from_slice(&after[MANIFEST]).unwrap();
+            let manifest = archive.mock.manifest("").unwrap();
+            assert_eq!(manifest.shards, Some(archive.count));
             assert_eq!(
-                manifest,
+                manifest.timelapse,
                 Manifest {
+                    format: pack::FORMAT,
                     journal_offset: 0,
                     ..expected.clone()
                 }
@@ -435,13 +277,14 @@ fn merged_pages_equal_an_unsharded_encode_of_the_same_journal() {
         });
     }
 
-    // Nothing new: nothing is downloaded or uploaded.
+    // Nothing new: the merge reads each shard's manifest and nothing else, and uploads
+    // nothing.
     for archive in &sharded {
-        archive.server.take_gets();
-        let report = archive.server.merge(archive.merged.path()).unwrap();
+        let report = archive.merge().unwrap();
         assert_eq!((report.inputs, report.files), (0, 0));
-        assert_eq!(archive.server.take_gets(), 0);
-        assert_eq!(archive.server.take_stored(), Vec::<String>::new());
+        let requests = archive.mock.take_requests();
+        assert_eq!(requests.len(), archive.count as usize, "{requests:?}");
+        assert_eq!(count(&requests, Op::Get), archive.count as usize);
     }
 }
 
@@ -496,22 +339,61 @@ fn trends(days: Vec<Period>) -> Vec<u8> {
 /// succeeds.
 #[test]
 fn a_merge_before_any_shard_publishes_uploads_nothing() {
-    let server = Server::new();
+    let mock = MockBucket::new();
     let dir = tempdir().unwrap();
-    let report = server.merge(dir.path()).unwrap();
+    let report = wpa_merge::merge(dir.path(), &mock.bucket, 4).unwrap();
     assert_eq!((report.shards, report.files), (0, 0));
-    assert!(server.take_stored().is_empty());
+    assert_eq!(writes(&mock.take_requests()), []);
+}
+
+/// A shard's timelapse directory written directly, uploaded as its encoder would.
+struct ShardDir {
+    k: u32,
+    dir: TempDir,
+}
+
+impl ShardDir {
+    fn new(k: u32) -> Self {
+        Self {
+            k,
+            dir: tempdir().unwrap(),
+        }
+    }
+
+    fn write(&self, path: &str, bytes: Vec<u8>) {
+        let path = self.dir.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+
+    fn upload(&self, mock: &MockBucket) {
+        let store = tempdir().unwrap();
+        let publisher = Publisher::new(
+            store.path().into(),
+            self.dir.path().into(),
+            mock.bucket.clone(),
+        )
+        .unwrap();
+        publisher
+            .for_shard(self.k)
+            .upload(&mut Report::default())
+            .unwrap();
+        mock.take_requests();
+    }
 }
 
 #[test]
 fn shard_manifests_and_trends_merge_into_the_roots() {
-    let server = Server::new();
+    let mock = MockBucket::new();
     let dir = tempdir().unwrap();
+    let merge = || wpa_merge::merge(dir.path(), &mock.bucket, 4);
     let json = |manifest: &Manifest| serde_json::to_vec(manifest).unwrap();
     let start = JUNE_1;
-    // Shard 1 starts two activity buckets after shard 0; shard 2 hasn't encoded anything.
-    server.put(
-        "shards/0/manifest.json",
+    let shards: Vec<ShardDir> = (0..3).map(ShardDir::new).collect();
+    // Shard 1 starts two activity buckets after shard 0; shard 2 hasn't encoded anything,
+    // and shard 3 hasn't published at all.
+    shards[0].write(
+        MANIFEST,
         json(&manifest(
             start,
             start + 300_000,
@@ -530,9 +412,9 @@ fn shard_manifests_and_trends_merge_into_the_roots() {
             [start + 600_000, start + 700_000],
         ],
     );
-    server.put("shards/1/manifest.json", json(&one));
-    server.put(
-        "shards/2/manifest.json",
+    shards[1].write(MANIFEST, json(&one));
+    shards[2].write(
+        MANIFEST,
         json(&Manifest {
             journal_offset: 0,
             ..manifest(0, 0, ([0, 0], [0, 0]), &[], &[])
@@ -541,21 +423,21 @@ fn shard_manifests_and_trends_merge_into_the_roots() {
 
     let level0 = "trends/day/2026-06-01/0/0/0.bin";
     let top = "trends/day/2026-06-01/11/0/0.bin";
-    server.put(&format!("shards/0/{level0}"), encode_rows([(3, 2), (9, 3)]));
-    server.put(&format!("shards/0/{top}"), encode_rows([(0, 5)]));
-    server.put(
-        &format!("shards/0/{INDEX}"),
-        trends(vec![day(0, 3_600, 5), day(1, 7_200, 1)]),
-    );
-    server.put(&format!("shards/1/{level0}"), encode_rows([(5, 7)]));
-    server.put(&format!("shards/1/{top}"), encode_rows([(0, 7)]));
-    server.put(&format!("shards/1/{INDEX}"), trends(vec![day(0, 1_800, 7)]));
+    shards[0].write(level0, encode_rows([(3, 2), (9, 3)]));
+    shards[0].write(top, encode_rows([(0, 5)]));
+    shards[0].write(INDEX, trends(vec![day(0, 3_600, 5), day(1, 7_200, 1)]));
+    shards[1].write(level0, encode_rows([(5, 7)]));
+    shards[1].write(top, encode_rows([(0, 7)]));
+    shards[1].write(INDEX, trends(vec![day(0, 1_800, 7)]));
+    for shard in &shards {
+        shard.upload(&mock);
+    }
 
-    server.merge(dir.path()).unwrap();
-    let stored = server.take_stored();
-    assert_ordered(&stored);
-    let bucket = server.contents(merged);
-    let root: Manifest = serde_json::from_slice(&bucket[MANIFEST]).unwrap();
+    merge().unwrap();
+    assert_eq!(writes(&mock.take_requests()), one_pack_then_the_manifest(1));
+    let root = mock.manifest("").unwrap();
+    let bucket = mock.unpack("", &root).unwrap();
+    let root = root.timelapse;
     assert_eq!(root.start_ms, start);
     assert_eq!(root.end_ms, start + 900_000);
     assert_eq!(
@@ -585,15 +467,19 @@ fn shard_manifests_and_trends_merge_into_the_roots() {
     // shard 1 didn't watch.
     assert_eq!(index.periods(Grain::Day), [day(0, 1_800, 12), day(1, 0, 1)]);
 
-    // One shard's block and index change: only those are downloaded, and only the root's
-    // block and index go up again.
-    server.put(&format!("shards/1/{level0}"), encode_rows([(5, 7), (6, 1)]));
-    server.put(&format!("shards/1/{INDEX}"), trends(vec![day(0, 1_800, 8)]));
-    server.take_gets();
-    server.merge(dir.path()).unwrap();
-    assert_eq!(server.take_gets(), 2);
-    assert_eq!(server.take_stored(), [level0, INDEX]);
-    let bucket = server.contents(merged);
+    // One shard's block and index change: the merge reads the four manifests' worth of
+    // shards, that shard's changed period and the two files, and the root's pack holds only
+    // its block and index again.
+    shards[1].write(level0, encode_rows([(5, 7), (6, 1)]));
+    shards[1].write(INDEX, trends(vec![day(0, 1_800, 8)]));
+    shards[1].upload(&mock);
+    let report = merge().unwrap();
+    let requests = mock.take_requests();
+    assert_eq!(count(&requests, Op::Get), 4 + 1 + 2, "{requests:?}");
+    assert_eq!(writes(&requests), one_pack_then_the_manifest(2));
+    assert_eq!(report.files, 2);
+    let root = mock.manifest("").unwrap();
+    let bucket = mock.unpack("", &root).unwrap();
     assert_eq!(
         decode_rows(&bucket[level0]).unwrap(),
         [(3, 2), (5, 7), (6, 1), (9, 3)]
@@ -602,8 +488,9 @@ fn shard_manifests_and_trends_merge_into_the_roots() {
     // Shards that disagree on the palette can't make one timelapse.
     let mut palette = PALETTE.to_vec();
     palette[1] = [1, 2, 3, 255];
-    server.put("shards/1/manifest.json", json(&Manifest { palette, ..one }));
-    let error = server.merge(dir.path()).unwrap_err();
+    shards[1].write(MANIFEST, json(&Manifest { palette, ..one }));
+    shards[1].upload(&mock);
+    let error = merge().unwrap_err();
     assert!(
         format!("{error:#}").contains("palettes differ"),
         "{error:#}"

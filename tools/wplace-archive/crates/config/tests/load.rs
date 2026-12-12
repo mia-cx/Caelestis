@@ -42,7 +42,9 @@ fn load_toml_with_env(contents: &str, env: &[(&str, &str)]) -> anyhow::Result<Co
     let mut file = NamedTempFile::new()?;
     file.write_all(contents.as_bytes())?;
     load_with_env(file.path(), |name| {
-        env.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string())
+        env.iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| value.to_string())
     })
 }
 
@@ -55,7 +57,10 @@ fn a_shard_takes_its_index_from_the_environment() {
     let toml = format!("{TOML}{TWO_SHARDS}");
     let config = load_toml_with_env(&toml, &[(SHARD_INDEX, "1")]).unwrap();
     assert_eq!(config.shard, Some(Shard { count: 2, index: 1 }));
-    let whole = load_toml_with_env(&format!("{TOML}\n[shard]\ncount = 1\n"), &[(SHARD_INDEX, "0")]);
+    let whole = load_toml_with_env(
+        &format!("{TOML}\n[shard]\ncount = 1\n"),
+        &[(SHARD_INDEX, "0")],
+    );
     assert_eq!(whole.unwrap().shard, Some(Shard { count: 1, index: 0 }));
 
     for (count, index, expected) in [
@@ -68,9 +73,15 @@ fn a_shard_takes_its_index_from_the_environment() {
         ("2048", Some("0"), "shard.count"),
     ] {
         let toml = format!("{TOML}\n[shard]\ncount = {count}\n");
-        let env: Vec<_> = index.map(|index| (SHARD_INDEX, index)).into_iter().collect();
+        let env: Vec<_> = index
+            .map(|index| (SHARD_INDEX, index))
+            .into_iter()
+            .collect();
         let error = load_toml_with_env(&toml, &env).unwrap_err();
-        assert!(format!("{error:#}").contains(expected), "{count}, {index:?}: {error:#}");
+        assert!(
+            format!("{error:#}").contains(expected),
+            "{count}, {index:?}: {error:#}"
+        );
     }
     let error = load_toml(&format!("{TOML}\n[shard]\ncount = 2\nindex = 0\n")).unwrap_err();
     assert!(format!("{error:#}").contains("index"), "{error:#}");
@@ -102,7 +113,11 @@ fn each_shard_sends_from_its_own_part_of_the_egress_prefix() {
     ] {
         let addresses = shard_addresses(&toml, index);
         assert_eq!(addresses.len(), 64);
-        assert_eq!((addresses[0], addresses[63]), (first, last), "shard {index}");
+        assert_eq!(
+            (addresses[0], addresses[63]),
+            (first, last),
+            "shard {index}"
+        );
     }
 
     let narrow = format!("{TOML}{TWO_SHARDS}").replace("2001:db8::/56", "2001:db8::/128");
@@ -117,7 +132,10 @@ fn the_environment_gives_this_process_its_own_egress_prefix() {
     let toml = format!("{TOML}{TWO_SHARDS}").replace("addresses = 4000", "addresses = 2");
     let env = [(EGRESS_PREFIX, "2001:db8:0:6711::/64"), (SHARD_INDEX, "1")];
     let egress = load_toml_with_env(&toml, &env).unwrap().egress.unwrap();
-    assert_eq!(egress.prefix, "2001:db8:0:6711::/64".parse::<ipnet::Ipv6Net>().unwrap());
+    assert_eq!(
+        egress.prefix,
+        "2001:db8:0:6711::/64".parse::<ipnet::Ipv6Net>().unwrap()
+    );
     assert_eq!(egress.spread, Spread::Flat);
 
     let error = load_toml_with_env(TOML, &[(EGRESS_PREFIX, "10.0.0.0/8")]).unwrap_err();
@@ -171,7 +189,10 @@ fn a_region_selects_an_inclusive_rectangle() {
             &format!("path_tmpl = \"/files/s0/tiles/{{x}}/{{y}}.png\"\nregion = {{ {bad} }}"),
         );
         let error = load_toml(&toml).unwrap_err();
-        assert!(format!("{error:#}").contains("source.region"), "{bad}: {error:#}");
+        assert!(
+            format!("{error:#}").contains("source.region"),
+            "{bad}: {error:#}"
+        );
     }
 }
 
@@ -193,7 +214,10 @@ fn stop_after_is_a_capture_or_a_duration() {
     );
     for bad in ["\"captures\"", "\"0s\"", "24"] {
         let error = stop_after(bad).unwrap_err();
-        assert!(format!("{error:#}").contains("stop_after"), "{bad}: {error:#}");
+        assert!(
+            format!("{error:#}").contains("stop_after"),
+            "{bad}: {error:#}"
+        );
     }
 }
 
@@ -211,6 +235,7 @@ fn the_merge_runs_every_hour_to_day_to_an_http_bucket() {
 [publish]
 every = "6h"
 dir = "/var/lib/timelapse"
+shards = 4
 bucket = "timelapse"
 endpoint = "https://account.r2.cloudflarestorage.com"
 "#;
@@ -218,6 +243,7 @@ endpoint = "https://account.r2.cloudflarestorage.com"
     let publish = load(PUBLISH).unwrap();
     assert_eq!(publish.every, Duration::from_secs(6 * 3600));
     assert_eq!(publish.dir, Path::new("/var/lib/timelapse"));
+    assert_eq!(publish.shards, 4);
     assert_eq!(publish.bucket, "timelapse");
     assert_eq!(publish.endpoint, "https://account.r2.cloudflarestorage.com");
     for every in ["1h", "24h"] {
@@ -231,10 +257,18 @@ endpoint = "https://account.r2.cloudflarestorage.com"
         ("bucket = \"timelapse\"", "bucket = \"\"", "bucket"),
         ("https://account", "ftp://account", "endpoint"),
         ("https://account", "file://relative", "endpoint"),
-        ("bucket = \"timelapse\"", "bucket = \"timelapse\"\naccess_key = \"x\"", "access_key"),
+        ("shards = 4", "shards = 3", "shards"),
+        (
+            "bucket = \"timelapse\"",
+            "bucket = \"timelapse\"\naccess_key = \"x\"",
+            "access_key",
+        ),
     ] {
         let error = load(&PUBLISH.replace(valid, invalid)).unwrap_err();
-        assert!(format!("{error:#}").contains(expected), "{invalid}: {error:#}");
+        assert!(
+            format!("{error:#}").contains(expected),
+            "{invalid}: {error:#}"
+        );
     }
     assert!(format!("{:#}", load(TOML).unwrap_err()).contains("[publish]"));
 }
@@ -273,20 +307,42 @@ timelapse = "/shards/1/timelapse"
     );
     let tuned = "every = \"6h\"\nencode_every = \"1m\"\nmax_revisions = 10";
     let tuned = load(&ENCODER.replace("every = \"6h\"", tuned)).unwrap();
-    assert_eq!((tuned.encode_every, tuned.max_revisions), (Duration::from_secs(60), 10));
+    assert_eq!(
+        (tuned.encode_every, tuned.max_revisions),
+        (Duration::from_secs(60), 10)
+    );
 
     for (valid, invalid, expected) in [
         ("\"6h\"", "\"59m\"", "every"),
         ("bucket = \"timelapse\"", "bucket = \"\"", "bucket"),
         ("https://account", "ftp://account", "endpoint"),
-        ("every = \"6h\"", "every = \"6h\"\nencode_every = \"0s\"", "encode_every"),
-        ("every = \"6h\"", "every = \"6h\"\nencode_every = \"7h\"", "encode_every"),
-        ("every = \"6h\"", "every = \"6h\"\nmax_revisions = 0", "max_revisions"),
+        (
+            "every = \"6h\"",
+            "every = \"6h\"\nencode_every = \"0s\"",
+            "encode_every",
+        ),
+        (
+            "every = \"6h\"",
+            "every = \"6h\"\nencode_every = \"7h\"",
+            "encode_every",
+        ),
+        (
+            "every = \"6h\"",
+            "every = \"6h\"\nmax_revisions = 0",
+            "max_revisions",
+        ),
         ("index = 1", "index = 0", "index"),
-        ("/shards/1/timelapse", "/shards/0/timelapse", "/shards/0/timelapse"),
+        (
+            "/shards/1/timelapse",
+            "/shards/0/timelapse",
+            "/shards/0/timelapse",
+        ),
     ] {
         let error = load(&ENCODER.replace(valid, invalid)).unwrap_err();
-        assert!(format!("{error:#}").contains(expected), "{invalid}: {error:#}");
+        assert!(
+            format!("{error:#}").contains(expected),
+            "{invalid}: {error:#}"
+        );
     }
     let (head, _) = ENCODER.split_once("[[shards]]").unwrap();
     assert!(format!("{:#}", load(head).unwrap_err()).contains("shards"));

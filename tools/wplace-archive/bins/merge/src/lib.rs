@@ -1,7 +1,9 @@
 //! **wpa-merge**: one timelapse from the shards of a sharded archive.
 //!
-//! Each shard publishes its pages up to [`SHARD_LEVEL`] at their usual keys, and its
-//! manifest and trends under `shards/<k>/`. [`merge`] builds the rest from the bucket:
+//! Each shard publishes its pages up to [`SHARD_LEVEL`], its manifest and its trends into its
+//! own destination, `shards/<k>/` (format 4, [`wpa_codec::pack`]). [`merge`] reads each
+//! shard's manifest, then only the chunks and files that changed, by byte range, never
+//! listing the bucket, and builds the rest:
 //!
 //! - **Pages above [`SHARD_LEVEL`].** It feeds every level-6 page's new events into the
 //!   encoder's own [`Pyramid`], which builds levels 7 to [`TOP`](wpa_pyramid::TOP) bottom-up,
@@ -17,8 +19,8 @@
 //! manifest, a copy of each shard's manifest and trends under `.shards/`, and in
 //! `.merge-state.json` how far it has read each level-6 page and the version of each file it
 //! copied, so each run downloads only what changed. All of it is installed together, manifest
-//! last, then uploaded as a publish is ([`Uploader`]): segments and trend blocks, then
-//! indexes, then the manifest.
+//! last, then uploaded to the bucket's root as a publish is ([`Uploader`]): one pack, then the
+//! manifest, which names the shard count so readers find the levels the shards hold.
 
 mod combine;
 mod fetch;
@@ -48,7 +50,7 @@ const SHARD_COPIES: &str = ".shards";
 /// What one [`merge`] did.
 #[derive(Clone, Copy, Debug)]
 pub struct Report {
-    /// Shards in the bucket.
+    /// Shards that have published.
     pub shards: usize,
     /// Level-6 pages with new history, and the changes replayed from them.
     pub inputs: usize,
@@ -84,12 +86,13 @@ impl fmt::Display for Report {
 struct State {
     /// Each level-6 page read, by its path `<level>/<y>/<x>`.
     pages: BTreeMap<String, Position>,
-    /// The listed version of each shard manifest and trend file copied, by bucket key.
+    /// The version of each shard manifest, level-6 chunk and trend file read, by bucket key:
+    /// where its bytes were, or for a manifest its upload number.
     files: BTreeMap<String, String>,
 }
 
 /// How far a level-6 page has been replayed: up to `events` events of segment `segment`,
-/// which started at `start_ms` and was at `version` in the listing it was read after.
+/// which started at `start_ms` and whose bytes were at `version` when read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Position {
     segment: usize,
@@ -98,12 +101,12 @@ struct Position {
     version: String,
 }
 
-/// Bring the merged timelapse in `dir` up to date with the shards in `bucket` and upload
-/// what changed. Blocks until done; call it outside any async runtime. A run that fails
-/// part-way is finished by the next.
-pub fn merge(dir: &Path, bucket: &Bucket) -> anyhow::Result<Report> {
+/// Bring the merged timelapse in `dir` up to date with the `shards` shards in `bucket` and
+/// upload what changed. Blocks until done; call it outside any async runtime. A run that
+/// fails part-way is finished by the next.
+pub fn merge(dir: &Path, bucket: &Bucket, shards: u32) -> anyhow::Result<Report> {
     let started = Instant::now();
-    let uploader = Uploader::new(dir.to_owned(), bucket.clone())?;
+    let uploader = Uploader::new(dir.to_owned(), bucket.clone())?.sharded(shards);
     let batch = Batch::open(dir)?;
     let previous = read_json::<State>(&dir.join(STATE))?;
     ensure!(
@@ -118,7 +121,7 @@ pub fn merge(dir: &Path, bucket: &Bucket) -> anyhow::Result<Report> {
         .enable_all()
         .build()?;
     let fetched = runtime
-        .block_on(fetch::fetch(&*bucket.client()?, dir, &mut state))
+        .block_on(fetch::fetch(&*bucket.client()?, shards, dir, &mut state))
         .context("reading the shards")?;
     drop(runtime);
 
@@ -158,11 +161,7 @@ pub fn merge(dir: &Path, bucket: &Bucket) -> anyhow::Result<Report> {
 
 /// Stage the root trend files that `changed`, paths under `trends/` that a shard changed:
 /// each block the sum of the shards' blocks, and the index from all of theirs.
-fn merge_trends(
-    batch: &Batch<'_>,
-    shards: &[PathBuf],
-    changed: &[String],
-) -> anyhow::Result<()> {
+fn merge_trends(batch: &Batch<'_>, shards: &[PathBuf], changed: &[String]) -> anyhow::Result<()> {
     for path in changed.iter().filter(|path| path.ends_with(".bin")) {
         let mut rows = BTreeMap::<u32, u64>::new();
         for shard in shards {

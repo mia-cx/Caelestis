@@ -13,6 +13,9 @@ fn main() -> anyhow::Result<()> {
     };
     let publish = wpa_config::load_publish(Path::new(config))?;
     let bucket = Bucket::from_env(&publish)?;
-    println!("{}", wpa_merge::merge(&publish.dir, &bucket)?);
+    println!(
+        "{}",
+        wpa_merge::merge(&publish.dir, &bucket, publish.shards)?
+    );
     Ok(())
 }

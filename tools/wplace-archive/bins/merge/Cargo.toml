@@ -19,12 +19,8 @@ wpa-publish = { path = "../../crates/publish" }
 wpa-pyramid = { path = "../../crates/pyramid" }
 
 [dev-dependencies]
-async-trait = "0.1"
 blake3 = "1"
-hyper-util = { version = "0.1", features = ["server-auto", "tokio"] }
 png = "0.18"
-s3s = "0.17"
-s3s-fs = "0.17"
 tempfile = "3"
-tokio.workspace = true
 wpa-contracts.workspace = true
+wpa-publish = { path = "../../crates/publish", features = ["mock"] }

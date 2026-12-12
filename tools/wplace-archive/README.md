@@ -163,13 +163,16 @@ delegated /56 with the pod's subnet ID) routed to the pod's loopback, and writes
 the archiver starts from. When the delegated prefix changes, the sidecar follows it and the
 archiver restarts on the new /64.
 
-The encoder publishes each shard (`index` in its `[[shards]]` entry) with its pages up to
-level 6 at their usual keys, and its manifest and trends under `shards/<k>/`. In the chart,
-one encoder pod mounts every shard's volume, so the shards and the encoder all run on the
-node holding the volumes (`nodeSelector`). `wpa-merge <config.toml>` builds the levels above
-and the root manifest and trends, then exits; run it every `publish.every`. It reads only the
-config's `[publish]` section, keeps its own state in `publish.dir` (give it a directory no
-encoder uses), and downloads only what the shards changed since its last run.
+The bucket holds format 4 ([docs/format-4.md](docs/format-4.md)): a few large packs and a
+manifest per destination, so an upload costs one pack and one manifest write. The encoder
+publishes each shard (`index` in its `[[shards]]` entry) into its own destination,
+`shards/<k>/`: its pages up to level 6, its manifest and its trends. In the chart, one
+encoder pod mounts every shard's volume, so the shards and the encoder all run on the node
+holding the volumes (`nodeSelector`). `wpa-merge <config.toml>` builds the levels above and
+the root manifest and trends, then exits; run it every `publish.every`. It reads only the
+config's `[publish]` section, whose `shards` is the shard count, keeps its own state in
+`publish.dir` (give it a directory no encoder uses), and downloads only what the shards
+changed since its last run, through their manifests.
 
 The canvas from before the archive started comes from Wplace Daily Archives: `wpa-backfill`
 converts Hugi-R's weekly snapshots into a timelapse under `eralyon/` in the same bucket,

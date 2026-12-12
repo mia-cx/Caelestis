@@ -101,7 +101,9 @@ impl TryFrom<String> for StopAfter {
         }
         humantime_serde::re::humantime::parse_duration(&value)
             .map(Self::Elapsed)
-            .map_err(|error| format!("stop_after is \"capture\" or a duration such as \"24h\" ({error})"))
+            .map_err(|error| {
+                format!("stop_after is \"capture\" or a duration such as \"24h\" ({error})")
+            })
     }
 }
 
@@ -170,6 +172,9 @@ pub struct Publish {
     pub every: Duration,
     /// The merge's own timelapse directory.
     pub dir: PathBuf,
+    /// The archive's shard count, as each shard's `[shard] count`: the merge reads
+    /// `shards/0/` to `shards/<shards - 1>/` without listing the bucket.
+    pub shards: u32,
     pub bucket: String,
     /// The S3 API endpoint, e.g. `https://<account id>.r2.cloudflarestorage.com`, or
     /// `file:///some/dir` to publish into the local directory `/some/dir/<bucket>` instead.
@@ -256,16 +261,25 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
             wpa_pyramid::UNITS
         );
         let index = env(SHARD_INDEX).with_context(|| format!("[shard] needs {SHARD_INDEX}"))?;
-        shard.index = index.parse().ok().filter(|index| *index < count).with_context(|| {
-            format!("{SHARD_INDEX} must be from 0 to {}, not {index:?}", count - 1)
-        })?;
+        shard.index = index
+            .parse()
+            .ok()
+            .filter(|index| *index < count)
+            .with_context(|| {
+                format!(
+                    "{SHARD_INDEX} must be from 0 to {}, not {index:?}",
+                    count - 1
+                )
+            })?;
         if let Some(egress) = config.egress.as_mut().filter(|_| own_prefix.is_none()) {
             let prefix = egress.prefix;
             let len = prefix.prefix_len() + count.trailing_zeros() as u8;
             let mut parts = prefix.subnets(len).ok().with_context(|| {
                 format!("egress.prefix {prefix} is too narrow for {count} shards")
             })?;
-            egress.prefix = parts.nth(shard.index as usize).expect("the prefix has count parts");
+            egress.prefix = parts
+                .nth(shard.index as usize)
+                .expect("the prefix has count parts");
         }
         if let Some(egress) = &mut config.egress {
             egress.spread = Spread::Flat;
@@ -330,7 +344,10 @@ pub fn load_encoder(path: &Path) -> Result<Encoder> {
         "encode_every must be longer than 0 and at most every"
     );
     ensure!(encoder.max_revisions > 0, "max_revisions must be > 0");
-    ensure!(!encoder.shards.is_empty(), "shards must name at least one store");
+    ensure!(
+        !encoder.shards.is_empty(),
+        "shards must name at least one store"
+    );
     for (i, shard) in encoder.shards.iter().enumerate() {
         let earlier = &encoder.shards[..i];
         ensure!(
@@ -339,7 +356,9 @@ pub fn load_encoder(path: &Path) -> Result<Encoder> {
             shard.index
         );
         ensure!(
-            earlier.iter().all(|other| other.timelapse != shard.timelapse),
+            earlier
+                .iter()
+                .all(|other| other.timelapse != shard.timelapse),
             "two shards encode into {}",
             shard.timelapse.display()
         );
@@ -360,17 +379,26 @@ pub fn load_publish(path: &Path) -> Result<Publish> {
         .with_context(|| format!("could not parse config {}", path.display()))?;
     let publish = publish.with_context(|| format!("{} has no [publish]", path.display()))?;
     check_upload(publish.every, &publish.bucket, &publish.endpoint).context("in [publish]")?;
+    ensure!(
+        publish.shards.is_power_of_two(),
+        "in [publish]: shards must be a power of two"
+    );
     Ok(publish)
 }
 
 /// Check the upload cadence and destination that [`Publish`] and [`Encoder`] share.
 fn check_upload(every: Duration, bucket: &str, endpoint: &str) -> Result<()> {
-    ensure!(PUBLISH_EVERY.contains(&every), "every must be from 1h to 24h");
+    ensure!(
+        PUBLISH_EVERY.contains(&every),
+        "every must be from 1h to 24h"
+    );
     ensure!(!bucket.is_empty(), "bucket must not be empty");
     ensure!(
         endpoint.starts_with("https://")
             || endpoint.starts_with("http://")
-            || endpoint.strip_prefix("file://").is_some_and(|path| path.starts_with('/')),
+            || endpoint
+                .strip_prefix("file://")
+                .is_some_and(|path| path.starts_with('/')),
         "endpoint must be an http(s) URL or a file:// absolute path"
     );
     Ok(())

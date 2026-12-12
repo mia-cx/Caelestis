@@ -60,5 +60,6 @@ data:
     [publish]
     every    = {{ .Values.publish.every | quote }}
     dir      = "/merge"
+    shards   = {{ $n }}
     bucket   = {{ .Values.publish.bucket | quote }}
     endpoint = {{ .Values.publish.endpoint | quote }}

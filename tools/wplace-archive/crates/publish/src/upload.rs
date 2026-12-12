@@ -169,7 +169,15 @@ impl Uploader {
             ),
             None => (1, Vec::new(), Vec::new()),
         };
-        let first = compact::plan(&packs);
+        // Merge only along with new history, so an upload with nothing new costs nothing.
+        let new = previous
+            .as_ref()
+            .is_none_or(|previous| previous.timelapse != timelapse);
+        let first = if new {
+            compact::plan(&packs)
+        } else {
+            packs.len()
+        };
         let merged: Vec<u64> = packs[first..].iter().map(|pack| pack.pack).collect();
 
         let local = self.bucket.directory().is_some();

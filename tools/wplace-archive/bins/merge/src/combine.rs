@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use anyhow::ensure;
 use wpa_codec::manifest::{Activity, FORMAT, Manifest, TileBounds};
+use wpa_codec::pack;
 use wpa_codec::trends::{self, Grain, Period, TrendIndex};
 
 /// The manifest of the whole timelapse from its shards': the shared palette (an error if
@@ -26,9 +27,10 @@ pub fn manifest(shards: &[Manifest]) -> anyhow::Result<Option<Manifest>> {
     let bucket_ms = first.activity.bucket_ms;
     for shard in &shards {
         ensure!(
-            shard.format == FORMAT,
-            "a shard's timelapse is format {}, not {FORMAT}",
-            shard.format
+            shard.format == pack::FORMAT,
+            "a shard's timelapse is format {}, not {}",
+            shard.format,
+            pack::FORMAT
         );
         ensure!(
             shard.palette == first.palette,
