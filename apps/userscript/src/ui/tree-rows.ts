@@ -13,6 +13,7 @@ import { renameLocalTemplate } from '../templates/template-edits.js'
 import { loadTemplateThumbnail, templateThumbnail } from '../templates/thumbnail.js'
 import { LOCAL_ROOT_KEY, parseTreeKey, serverScopeKey } from '../tree-keys.js'
 import { showToast } from './notification-host.js'
+import { openEditorPrototype } from './PROTOTYPE-editor.js'
 import type { TreeContext, TreeRowOptions, TreeTarget } from './tree-context.js'
 import { orderedTreeItems } from './tree-order.js'
 import {
@@ -53,6 +54,12 @@ export const createActions = (ctx: TreeContext, target: TreeTarget): RowAction[]
     label: 'New template',
     menu: {
       organise: [
+        {
+          icon: 'image',
+          label: 'New template (prototype)',
+          returnToCanvas: true,
+          run: () => openEditorPrototype(),
+        },
         {
           icon: 'uploadFile',
           label: 'Import template',

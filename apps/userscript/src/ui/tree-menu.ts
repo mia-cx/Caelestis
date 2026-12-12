@@ -31,6 +31,7 @@ import {
 } from '../tree-keys.js'
 import { canBackfill, openBackfill } from './backfill.js'
 import { showToast } from './notification-host.js'
+import { openEditorPrototype } from './PROTOTYPE-editor.js'
 import {
   requestTemplateAreaUpdate,
   requestTemplateArtworkUpdate,
@@ -358,6 +359,12 @@ export const openContextMenu = (
                 label: 'Import template',
                 returnToCanvas: true,
                 run: () => void importTemplate(target, rerender),
+              },
+              {
+                icon: 'image',
+                label: 'New template (prototype)',
+                returnToCanvas: true,
+                run: () => openEditorPrototype(),
               },
               {
                 icon: 'image',
