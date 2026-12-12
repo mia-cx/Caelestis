@@ -124,11 +124,17 @@ const templateHistoryReads = (server: ServerConnection): TemplateHistoryReads<Hi
 /** Servers that answered the scope route 404 or 405: they sum each template's reads instead. */
 const perTemplateServers = new Set<string>()
 
+/** A scope read, and whether the server left something out of it, so it is not worth keeping. */
+interface ScopeRead {
+  readonly history: ScopeHistory
+  readonly partial: boolean
+}
+
 const readScope = async (
   server: ServerConnection,
   templates: readonly HistoryTemplate[],
   range: ScopeHistoryRange,
-): Promise<ScopeHistory> => {
+): Promise<ScopeRead> => {
   if (!perTemplateServers.has(server.url)) {
     const { response, body } = await serverRequest(server, '/telemetry/progress', {
       method: 'POST',
@@ -136,14 +142,19 @@ const readScope = async (
       limits: 'background',
       read: 'json',
     })
-    if (response.ok) return parseScopeHistory(body)
+    if (response.ok)
+      return {
+        history: parseScopeHistory(body),
+        partial: response.headers.get('cache-control')?.includes('no-store') === true,
+      }
     if (response.status !== NOT_FOUND && response.status !== METHOD_NOT_ALLOWED)
       throw new Error(`Server said ${response.status} to /telemetry/progress.`)
     perTemplateServers.add(server.url)
   }
-  return readScopeHistory(templates, templateHistoryReads(server), range, {
+  const history = await readScopeHistory(templates, templateHistoryReads(server), range, {
     concurrency: PER_TEMPLATE_CONCURRENCY,
   })
+  return { history, partial: false }
 }
 
 /** Scope reads kept across tree renders: a few graphs open at once, each over a step or two. */
@@ -152,8 +163,8 @@ const scopes = new Map<string, Promise<ScopeHistory>>()
 
 /**
  * Reads scopes from one connected server, one request each. Rows, the details pane and tree
- * refreshes that ask for the same scope and range share one read; a failed read is forgotten so
- * the next one asks again.
+ * refreshes that ask for the same scope and range share one read; a failed or partial read is
+ * forgotten so the next one asks again.
  */
 export const serverScopeReads =
   (server: ServerConnection): ReadScopeHistory =>
@@ -165,11 +176,15 @@ export const serverScopeReads =
       scopes.set(key, held)
       return held
     }
-    const pending = readScope(server, templates, range)
-    scopes.set(key, pending)
-    pending.catch(() => {
+    const read = readScope(server, templates, range)
+    const pending = read.then(({ history }) => history)
+    const forget = () => {
       if (scopes.get(key) === pending) scopes.delete(key)
-    })
+    }
+    scopes.set(key, pending)
+    read.then(({ partial }) => {
+      if (partial) forget()
+    }, forget)
     for (const oldest of scopes.keys()) {
       if (scopes.size <= CACHED_SCOPES) break
       scopes.delete(oldest)

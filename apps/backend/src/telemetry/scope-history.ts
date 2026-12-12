@@ -65,7 +65,7 @@ const progressReadKey = (id: string, from: number, to: number): string => `${id}
 
 /**
  * A template's imported history at its current version, none when it has no archive, or the error
- * its archive object answered. The archive object logs that error's cause.
+ * its archive object answered or failed with. The archive object logs the cause of an answered one.
  */
 const readArchive = ({ id, version }: HistoryTemplate) =>
   readVersionArchiveHistory(id, version).pipe(
@@ -76,6 +76,7 @@ const readArchive = ({ id, version }: HistoryTemplate) =>
           ? NO_ARCHIVE
           : new StorageError({ operation: 'readArchiveHistory', cause: reply.error }),
     ),
+    Effect.catch((error) => Effect.succeed(error)),
   )
 
 /** A tier's reads as `readTemplatesProgressHistory` takes them. */
@@ -183,6 +184,9 @@ const loadScopeHistory = (templates: readonly HistoryTemplate[], range: ScopeHis
  * imported history because its archive object failed. They're never cached.
  */
 const partial = new WeakSet<ScopeHistory>()
+
+/** Whether `history` left something out, so whoever receives it should ask again next time. */
+export const isPartialScope = (history: ScopeHistory): boolean => partial.has(history)
 
 /** A sum's size in the cache, zero for a partial one, which the cache then drops. */
 const cachedBytes = (history: ScopeHistory): number =>
