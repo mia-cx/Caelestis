@@ -20,6 +20,12 @@ pub fn shard_of(tile: TileId, count: u32) -> u32 {
     unit_index(unit_of(tile)) / units_per_shard(count)
 }
 
+/// The shard of `count` that owns `page`, at a level up to [`SHARD_LEVEL`].
+pub fn shard_of_page(page: PageId, count: u32) -> u32 {
+    debug_assert!(page.level <= SHARD_LEVEL, "{page:?} straddles shards");
+    unit_index(page.ancestor(SHARD_LEVEL)) / units_per_shard(count)
+}
+
 /// The unit holding `tile`.
 pub fn unit_of(tile: TileId) -> PageId {
     PageId::new(SHARD_LEVEL, tile.x >> SHARD_LEVEL, tile.y >> SHARD_LEVEL)
@@ -106,6 +112,8 @@ mod tests {
                             assert_eq!(*slot, None, "{tile:?} in two of {count} shards");
                             *slot = Some(index);
                             assert_eq!(shard_of(tile, count), index, "{tile:?}");
+                            let page = PageId::of_tile(tile).ancestor(u8::from(x % 3 == 0) * 3);
+                            assert_eq!(shard_of_page(page, count), index, "{page:?}");
                         }
                     }
                 }

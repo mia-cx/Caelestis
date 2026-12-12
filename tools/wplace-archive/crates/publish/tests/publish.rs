@@ -1,140 +1,40 @@
-//! The publisher against a real S3 server in-process: `s3s-fs`, which checks request
-//! signatures as R2 does and stores objects on disk. A thin wrapper records each stored key
-//! and can start refusing uploads, to interrupt a publish part-way.
+//! The publisher against a real S3 server in-process ([`MockBucket`]), counting every request
+//! the bucket serves. Timelapse directories come from the real encoder, or are written
+//! directly where only their files matter to the uploader.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::path::Path;
 
-use futures::TryStreamExt;
-use hyper_util::rt::{TokioExecutor, TokioIo};
-use hyper_util::server::conn::auto::Builder as ConnBuilder;
-use object_store::aws::AmazonS3Builder;
-use object_store::{ObjectStore, ObjectStoreExt};
-use s3s::dto::{
-    GetObjectInput, GetObjectOutput, HeadObjectInput, HeadObjectOutput, ListObjectsV2Input,
-    ListObjectsV2Output, PutObjectInput, PutObjectOutput,
-};
-use s3s::{S3, S3Request, S3Response, S3Result, s3_error};
 use tempfile::{TempDir, tempdir};
 use wpa_activity::{CountStore, RETAIN_HOURS, read_trend_index};
+use wpa_codec::manifest::{
+    self, Activity, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
+};
+use wpa_codec::pack::{self, PackedManifest, TrendChunk};
 use wpa_codec::trends::{Grain, INDEX};
 use wpa_contracts::{ETag, TileId, TileStore};
-use wpa_publish::{Bucket, Publisher, Report};
+use wpa_publish::mock::{MockBucket, Op};
+use wpa_publish::{Bucket, Migration, Publisher, Remote, Report, unpack};
+use wpa_pyramid::PageId;
 use wpa_store::BlobStore;
 
-const BUCKET: &str = "timelapse";
-const MANIFEST: &str = "manifest.json";
 const TILE: u32 = 1000;
 
-/// `s3s-fs`, recording each key it stores, and refusing uploads once `accept` runs out.
-struct Recorder {
-    fs: s3s_fs::FileSystem,
-    stored: Arc<Mutex<Vec<String>>>,
-    accept: Arc<Mutex<Option<usize>>>,
-}
-
-#[async_trait::async_trait]
-impl S3 for Recorder {
-    async fn put_object(
-        &self,
-        req: S3Request<PutObjectInput>,
-    ) -> S3Result<S3Response<PutObjectOutput>> {
-        let key = req.input.key.clone();
-        if let Some(accept) = self.accept.lock().unwrap().as_mut() {
-            if *accept == 0 {
-                return Err(s3_error!(AccessDenied, "the test interrupts the publish"));
-            }
-            *accept -= 1;
-        }
-        let stored = self.fs.put_object(req).await?;
-        self.stored.lock().unwrap().push(key);
-        Ok(stored)
-    }
-
-    async fn get_object(
-        &self,
-        req: S3Request<GetObjectInput>,
-    ) -> S3Result<S3Response<GetObjectOutput>> {
-        self.fs.get_object(req).await
-    }
-
-    async fn head_object(
-        &self,
-        req: S3Request<HeadObjectInput>,
-    ) -> S3Result<S3Response<HeadObjectOutput>> {
-        self.fs.head_object(req).await
-    }
-
-    async fn list_objects_v2(
-        &self,
-        req: S3Request<ListObjectsV2Input>,
-    ) -> S3Result<S3Response<ListObjectsV2Output>> {
-        self.fs.list_objects_v2(req).await
-    }
-}
-
-/// An S3 server on a loopback port, with an archive store and a timelapse directory.
+/// A bucket, an archive store and a timelapse directory.
 struct Harness {
-    runtime: tokio::runtime::Runtime,
-    bucket: Bucket,
-    stored: Arc<Mutex<Vec<String>>>,
-    accept: Arc<Mutex<Option<usize>>>,
+    mock: MockBucket,
     store: TempDir,
     timelapse: TempDir,
-    _root: TempDir,
 }
 
 impl Harness {
     fn new() -> Self {
-        let root = tempdir().unwrap();
-        fs::create_dir(root.path().join(BUCKET)).unwrap();
-        let (stored, accept) = (Arc::default(), Arc::default());
-        let recorder = Recorder {
-            fs: s3s_fs::FileSystem::new(root.path()).unwrap(),
-            stored: Arc::clone(&stored),
-            accept: Arc::clone(&accept),
-        };
-        let (access_key_id, secret_access_key) = ("test-key", "test-secret");
-        let mut builder = s3s::service::S3ServiceBuilder::new(recorder);
-        builder.set_auth(s3s::auth::SimpleAuth::from_single(
-            access_key_id,
-            secret_access_key,
-        ));
-        let service = builder.build();
-
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let listener = runtime
-            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
-            .unwrap();
-        let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        runtime.spawn(async move {
-            loop {
-                let (socket, _) = listener.accept().await.unwrap();
-                let service = service.clone();
-                tokio::spawn(async move {
-                    let _ = ConnBuilder::new(TokioExecutor::new())
-                        .serve_connection(TokioIo::new(socket), service)
-                        .await;
-                });
-            }
-        });
-        let bucket = Bucket {
-            endpoint,
-            name: BUCKET.to_owned(),
-            access_key_id: access_key_id.to_owned(),
-            secret_access_key: secret_access_key.to_owned(),
-        };
         Self {
-            runtime,
-            bucket,
-            stored,
-            accept,
+            mock: MockBucket::new(),
             store: tempdir().unwrap(),
             timelapse: tempdir().unwrap(),
-            _root: root,
         }
     }
 
@@ -142,14 +42,9 @@ impl Harness {
         Publisher::new(
             self.store.path().to_owned(),
             self.timelapse.path().to_owned(),
-            self.bucket.clone(),
+            self.mock.bucket.clone(),
         )
         .unwrap()
-    }
-
-    /// The keys stored since the last call, in the order they were stored.
-    fn take_stored(&self) -> Vec<String> {
-        std::mem::take(&mut self.stored.lock().unwrap())
     }
 
     /// Record that `tile` became `color` at `at_ms`, writing the store's files directly.
@@ -162,49 +57,19 @@ impl Harness {
         let line = serde_json::json!({
             "tile": tile.index(), "seen_ms": at_ms, "modified_ms": null, "hash": hash, "etag": "etag",
         });
-        OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.store.path().join("revisions.jsonl"))
-            .unwrap()
-            .write_all(format!("{line}\n").as_bytes())
-            .unwrap();
-    }
-
-    /// Every object in the bucket.
-    fn bucket_contents(&self) -> BTreeMap<String, Vec<u8>> {
-        let s3 = AmazonS3Builder::new()
-            .with_endpoint(&self.bucket.endpoint)
-            .with_bucket_name(BUCKET)
-            .with_access_key_id(&self.bucket.access_key_id)
-            .with_secret_access_key(&self.bucket.secret_access_key)
-            .with_region("auto")
-            .with_allow_http(true)
-            .build()
-            .unwrap();
-        self.runtime.block_on(async {
-            let objects: Vec<_> = s3.list(None).try_collect().await.unwrap();
-            let mut contents = BTreeMap::new();
-            for object in objects {
-                let bytes = s3
-                    .get(&object.location)
-                    .await
-                    .unwrap()
-                    .bytes()
-                    .await
-                    .unwrap();
-                contents.insert(object.location.to_string(), bytes.to_vec());
-            }
-            contents
-        })
+        append(
+            &self.store.path().join("revisions.jsonl"),
+            &format!("{line}\n"),
+        );
     }
 
     /// Record that one archiver run, begun at `from_ms`, has watched until `to_ms`.
     fn watch(&self, from_ms: u64, to_ms: u64) {
         let line = format!(r#"{{"from_ms":{from_ms},"to_ms":{to_ms}}}"#);
-        let path = self.store.path().join("watched.jsonl");
-        let mut file = OpenOptions::new().create(true).append(true).open(path).unwrap();
-        writeln!(file, "{line}").unwrap();
+        append(
+            &self.store.path().join("watched.jsonl"),
+            &format!("{line}\n"),
+        );
     }
 
     /// Sync the store's activity counts, as the archiver does every hour.
@@ -212,26 +77,25 @@ impl Harness {
         CountStore::open(self.store.path()).unwrap().sync().unwrap();
     }
 
-    /// The timelapse files a viewer reads: the manifest, everything under `pages/`, and the
-    /// trend dataset under `trends/` but its bookkeeping.
+    /// The pages and trend files a viewer reads.
     fn local_contents(&self) -> BTreeMap<String, Vec<u8>> {
-        let root = self.timelapse.path();
-        let mut contents = BTreeMap::new();
-        let mut dirs = vec![root.join("pages"), root.join("trends")];
-        while let Some(dir) = dirs.pop() {
-            let Ok(entries) = fs::read_dir(dir) else { continue };
-            for entry in entries {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    dirs.push(path);
-                } else if !path.file_name().unwrap().to_str().unwrap().starts_with('.') {
-                    contents.insert(key(root, &path), fs::read(&path).unwrap());
-                }
-            }
-        }
-        contents.insert(MANIFEST.to_owned(), fs::read(root.join(MANIFEST)).unwrap());
-        contents
+        local_files(self.timelapse.path())
     }
+
+    /// The destination at `prefix` as files, checking its manifest is the directory's.
+    fn published(&self, prefix: &str) -> BTreeMap<String, Vec<u8>> {
+        published(&self.mock, prefix, self.timelapse.path())
+    }
+}
+
+fn append(path: &Path, text: &str) {
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
 }
 
 /// A tile all of `color`, as Wplace serves one.
@@ -240,35 +104,69 @@ fn tile_png(color: [u8; 3]) -> Vec<u8> {
     let mut encoder = png::Encoder::new(&mut png, TILE, TILE);
     encoder.set_color(png::ColorType::Rgb);
     let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(&color.repeat((TILE * TILE) as usize)).unwrap();
+    writer
+        .write_image_data(&color.repeat((TILE * TILE) as usize))
+        .unwrap();
     writer.finish().unwrap();
     png
 }
 
-fn key(root: &Path, path: &Path) -> String {
-    let parts: Vec<_> = path
-        .strip_prefix(root)
-        .unwrap()
-        .iter()
-        .map(|part| part.to_str().unwrap())
-        .collect();
-    parts.join("/")
+/// The pages and trend files under `root`, by path: what a destination unpacks to.
+fn local_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut contents = BTreeMap::new();
+    let mut dirs = vec![root.join("pages"), root.join("trends")];
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if name == "index.json" || name.ends_with(".seg") || name.ends_with(".bin") {
+                let parts: Vec<_> = path
+                    .strip_prefix(root)
+                    .unwrap()
+                    .iter()
+                    .map(|p| p.to_str().unwrap())
+                    .collect();
+                contents.insert(parts.join("/"), fs::read(&path).unwrap());
+            }
+        }
+    }
+    contents
 }
 
-/// Segments and trend blocks go up before the indexes naming them, and the manifest after
-/// all of them.
-fn assert_ordered(stored: &[String]) {
-    let rank = |key: &String| match key.as_str() {
-        MANIFEST => 2,
-        key if key.ends_with(".json") => 1,
-        _ => 0,
-    };
-    assert!(stored.is_sorted_by_key(rank), "{stored:#?}");
+/// The destination at `prefix` as files; its manifest must be `dir`'s, in format 4.
+fn published(mock: &MockBucket, prefix: &str, dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let manifest = mock.manifest(prefix).expect("a manifest");
+    let local: Manifest = serde_json::from_slice(&fs::read(dir.join(MANIFEST)).unwrap()).unwrap();
     assert_eq!(
-        stored.iter().filter(|key| *key == MANIFEST).count(),
-        1,
-        "{stored:#?}"
+        manifest.timelapse,
+        Manifest {
+            format: pack::FORMAT,
+            ..local
+        }
     );
+    mock.unpack(prefix, &manifest).unwrap()
+}
+
+/// The writes among `requests`, as `(op, key)`.
+fn writes(requests: &[(Op, String)]) -> Vec<(Op, String)> {
+    requests
+        .iter()
+        .filter(|(op, _)| op.class_a())
+        .cloned()
+        .collect()
+}
+
+/// One pack in one PUT, then the manifest, in the destination at `prefix`.
+fn one_pack_then_the_manifest(prefix: &str, upload: u64) -> Vec<(Op, String)> {
+    vec![
+        (Op::Put, format!("{prefix}packs/{upload}.pack")),
+        (Op::Put, format!("{prefix}manifest.json")),
+    ]
 }
 
 const RED: [u8; 3] = [237, 28, 36];
@@ -276,7 +174,7 @@ const GREEN: [u8; 3] = [14, 185, 104];
 const BLUE: [u8; 3] = [64, 147, 228];
 
 #[test]
-fn a_publish_uploads_only_what_changed_with_the_manifest_last() {
+fn an_upload_writes_one_pack_of_what_changed_then_the_manifest() {
     let harness = Harness::new();
     let publisher = harness.publisher();
     let (a, b) = (TileId::new(2, 3), TileId::new(900, 1400));
@@ -284,16 +182,19 @@ fn a_publish_uploads_only_what_changed_with_the_manifest_last() {
     harness.capture(b, 61_000, BLUE);
 
     let first = publisher.publish().unwrap();
-    let stored = harness.take_stored();
-    assert_ordered(&stored);
-    assert_eq!(harness.bucket_contents(), harness.local_contents());
-    assert_eq!((first.changes, first.files), (2, stored.len()));
-    let bytes: usize = harness.local_contents().values().map(Vec::len).sum();
-    assert_eq!(first.bytes, bytes as u64);
+    let requests = harness.mock.take_requests();
+    assert_eq!(writes(&requests), one_pack_then_the_manifest("", 1));
+    assert_eq!(harness.published(""), harness.local_contents());
+    let segments = harness
+        .local_contents()
+        .keys()
+        .filter(|key| key.ends_with(".seg"))
+        .count();
+    assert_eq!(first.files, segments);
 
     // Nothing new: the encoder rewrites the manifest, but with the same bytes.
     let idle = publisher.publish().unwrap();
-    assert_eq!(harness.take_stored(), Vec::<String>::new());
+    assert_eq!(writes(&harness.mock.take_requests()), []);
     assert_eq!((idle.changes, idle.files, idle.bytes), (0, 0, 0));
     assert_eq!(idle.sustainable_rate(), None);
 
@@ -301,141 +202,302 @@ fn a_publish_uploads_only_what_changed_with_the_manifest_last() {
     harness.capture(a, 120_000, BLUE);
     let second = publisher.publish().unwrap();
     let after = harness.local_contents();
-    let mut changed: Vec<_> = after
-        .keys()
-        .filter(|key| before.get(*key) != after.get(*key))
-        .cloned()
-        .collect();
-    let stored = harness.take_stored();
-    assert_ordered(&stored);
-    let mut sorted = stored.clone();
-    sorted.sort();
-    changed.sort();
-    assert_eq!(sorted, changed);
+    let changed = after
+        .iter()
+        .filter(|(key, bytes)| key.ends_with(".seg") && before.get(*key) != Some(bytes))
+        .count();
+    assert_eq!(
+        writes(&harness.mock.take_requests()),
+        one_pack_then_the_manifest("", 2)
+    );
+    assert_eq!(second.files, changed);
     assert!(
-        stored.len() < before.len(),
+        changed < segments,
         "only {a:?}'s pages changed, not {b:?}'s"
     );
-    assert_eq!(harness.bucket_contents(), after);
-    assert_eq!(second.changes, 1);
+    assert_eq!(harness.published(""), after);
     assert!(second.sustainable_rate().is_some_and(|rate| rate > 0.0));
 }
 
-#[test]
-fn an_interrupted_publish_finishes_at_the_next_without_sending_a_file_twice() {
-    let harness = Harness::new();
-    let publisher = harness.publisher();
-    for (i, x) in [2, 300, 700, 1100, 1500].into_iter().enumerate() {
-        harness.capture(
-            TileId::new(x, 9),
-            60_000 + i as u64,
-            if i % 2 == 0 { RED } else { BLUE },
-        );
+/// A timelapse directory written directly: pages with segments of arbitrary bytes, which the
+/// uploader never decodes.
+struct Synthetic(TempDir);
+
+impl Synthetic {
+    fn new() -> Self {
+        let synthetic = Self(tempdir().unwrap());
+        synthetic.manifest(0);
+        synthetic
     }
 
-    *harness.accept.lock().unwrap() = Some(3);
-    let error = publisher.publish().unwrap_err();
-    assert!(format!("{error:#}").contains("uploading"), "{error:#}");
-    let interrupted = harness.take_stored();
-    assert_eq!(interrupted.len(), 3);
-    assert!(!harness.bucket_contents().contains_key(MANIFEST));
+    fn path(&self) -> &Path {
+        self.0.path()
+    }
 
-    *harness.accept.lock().unwrap() = None;
-    publisher.publish().unwrap();
-    let resumed = harness.take_stored();
-    assert_ordered(&resumed);
-    assert!(
-        resumed.iter().all(|key| !interrupted.contains(key)),
-        "{interrupted:?} sent again"
-    );
-    assert_eq!(harness.bucket_contents(), harness.local_contents());
+    fn manifest(&self, end_ms: u64) {
+        let manifest = Manifest {
+            format: manifest::FORMAT,
+            palette: vec![[0; 4]],
+            start_ms: 0,
+            end_ms,
+            tiles: TileBounds {
+                x: [0, 2047],
+                y: [0, 2047],
+            },
+            activity: Activity {
+                bucket_ms: 60_000,
+                counts: Vec::new(),
+            },
+            unwatched: Vec::new(),
+            journal_offset: end_ms + 1,
+            source: None,
+        };
+        fs::write(
+            self.path().join(MANIFEST),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+    }
 
-    // A fresh publisher (a restart) has nothing left to send.
-    harness.publisher().publish().unwrap();
-    assert_eq!(harness.take_stored(), Vec::<String>::new());
+    /// Give `page` segments of `lens` bytes, filled from `seed`.
+    fn page(&self, page: PageId, lens: &[usize], seed: &str) {
+        let segments = (0..lens.len() as u64)
+            .map(|n| [n * 1000, n * 1000 + 999])
+            .collect();
+        self.write(
+            &index_path(page),
+            &serde_json::to_vec(&PageIndex { segments }).unwrap(),
+        );
+        for (n, &len) in lens.iter().enumerate() {
+            self.write(
+                &segment_path(page, n),
+                &noise(&format!("{seed} {page:?} {n}"), len),
+            );
+        }
+    }
+
+    fn write(&self, key: &str, bytes: &[u8]) {
+        let path = self.path().join(key);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
 }
 
-/// The upload record files in `dir`, and the lines each holds.
-fn upload_records(dir: &Path) -> BTreeMap<PathBuf, Vec<String>> {
-    fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.file_name().unwrap().to_str().unwrap().starts_with(".publish-uploaded"))
-        .map(|path| {
-            let lines = fs::read_to_string(&path).unwrap().lines().map(str::to_owned).collect();
-            (path, lines)
-        })
+/// `len` bytes no compressor shrinks, from `seed`.
+fn noise(seed: &str, len: usize) -> Vec<u8> {
+    let mut bytes = vec![0; len];
+    blake3::Hasher::new()
+        .update(seed.as_bytes())
+        .finalize_xof()
+        .fill(&mut bytes);
+    bytes
+}
+
+/// Pages of level 0 spread over several chunks.
+fn spread(count: u16) -> Vec<PageId> {
+    (0..count)
+        .map(|i| PageId::new(0, i % 75 * 4, i / 75 * 5))
         .collect()
 }
 
-/// The upload record keeps a line per file still in the directory, not per file ever
-/// uploaded, and a restart reading it back sends nothing twice.
+/// Criterion: thousands of changed files across many pages and chunks cost one pack (in
+/// parts, when larger than one) and one manifest per destination, and never a listing.
 #[test]
-fn the_upload_record_holds_only_the_files_still_there() {
-    let harness = Harness::new();
-    harness.capture(TileId::new(2, 3), 60_000, RED);
-    harness.capture(TileId::new(900, 1400), 61_000, BLUE);
-    harness.publisher().publish().unwrap();
-    harness.take_stored();
-    let recorded = || upload_records(harness.timelapse.path()).values().map(Vec::len).sum::<usize>();
-    assert_eq!(recorded(), harness.local_contents().len());
-
-    let local = harness.local_contents();
-    let segments: Vec<_> = local.keys().filter(|key| key.ends_with(".seg")).take(3).collect();
-    for key in &segments {
-        fs::remove_file(harness.timelapse.path().join(key)).unwrap();
+fn thousands_of_changed_files_cost_one_pack_and_one_manifest_per_destination() {
+    // R2's smallest part, which the mock enforces too.
+    const PART: usize = 5 << 20;
+    let mock = MockBucket::new();
+    let shards = [Synthetic::new(), Synthetic::new()];
+    let pages = spread(3000);
+    let store = tempdir().unwrap();
+    let publisher = |k: usize| {
+        let dir = shards[k].path().to_owned();
+        Publisher::new(store.path().to_owned(), dir, mock.bucket.clone())
+            .unwrap()
+            .for_shard(k as u32)
+            .part_size(PART)
+    };
+    for (k, shard) in shards.iter().enumerate() {
+        for &page in &pages {
+            shard.page(page, &[2000, 1500], &format!("shard {k}"));
+        }
+        shard.write("trends/day/2026-06-01/0/0/0.bin", &noise("trends", 120));
+        shard.write(INDEX, b"{}");
     }
-    harness.publisher().publish().unwrap();
-    assert_eq!(harness.take_stored(), Vec::<String>::new());
-    assert_eq!(recorded(), local.len() - segments.len());
-}
 
-/// A record from before the phases, one unsorted file whose last line per key counts, as the
-/// live shards have, still keeps what it lists from being sent again.
-#[test]
-fn an_upload_record_from_before_the_phases_still_counts() {
-    let harness = Harness::new();
-    let (a, b) = (TileId::new(2, 3), TileId::new(900, 1400));
-    harness.capture(a, 60_000, RED);
-    harness.capture(b, 61_000, BLUE);
-    harness.publisher().publish().unwrap();
-    harness.take_stored();
-    // Merge the phases' records into one file, out of order and with a stale line first.
-    let records = upload_records(harness.timelapse.path());
-    let (first, _) = records.keys().next().unwrap().to_str().unwrap().split_once(".jsonl").unwrap();
-    let stem = first.rsplit_once('.').unwrap().0;
-    let mut lines: Vec<String> = records.values().flatten().cloned().collect();
-    lines.reverse();
-    let stale = lines[0].replacen("\"hash\":\"", "\"hash\":\"stale", 1);
-    lines.insert(0, stale);
-    for path in records.keys() {
-        fs::remove_file(path).unwrap();
+    let upload = |k: usize| {
+        let mut report = Report::default();
+        publisher(k).upload(&mut report).unwrap();
+        report
+    };
+    let multipart = |prefix: &str, upload: u64, bytes: u64| {
+        if bytes <= PART as u64 {
+            return one_pack_then_the_manifest(prefix, upload);
+        }
+        let key = format!("{prefix}packs/{upload}.pack");
+        let parts = bytes.div_ceil(PART as u64) as usize;
+        let mut expected = vec![(Op::CreateMultipart, key.clone())];
+        expected.extend(std::iter::repeat_n((Op::UploadPart, key.clone()), parts));
+        expected.push((Op::CompleteMultipart, key));
+        expected.push((Op::Put, format!("{prefix}manifest.json")));
+        expected
+    };
+    for k in 0..2 {
+        let report = upload(k);
+        assert_eq!(report.files, pages.len() * 2 + 2);
+        let requests = mock.take_requests();
+        let prefix = format!("shards/{k}/");
+        assert_eq!(writes(&requests), multipart(&prefix, 1, report.bytes));
+        assert!(
+            report.bytes > 2 * PART as u64,
+            "{} bytes in several parts",
+            report.bytes
+        );
+        assert_eq!(
+            published(&mock, &prefix, shards[k].path()),
+            local_files(shards[k].path())
+        );
     }
-    fs::write(format!("{stem}.jsonl"), lines.join("\n") + "\n").unwrap();
 
-    let before = harness.local_contents();
-    harness.capture(a, 120_000, BLUE);
-    harness.publisher().publish().unwrap();
-    let after = harness.local_contents();
-    let mut changed: Vec<_> = after.keys().filter(|key| before.get(*key) != after.get(*key)).cloned().collect();
-    let mut stored = harness.take_stored();
-    changed.sort();
-    stored.sort();
-    assert_eq!(stored, changed);
-    assert!(!Path::new(&format!("{stem}.jsonl")).exists(), "replaced by the phases' records");
-    assert_eq!(harness.bucket_contents(), after);
+    // Change one segment of two pages in three, and start a segment on every third.
+    for (k, shard) in shards.iter().enumerate() {
+        for (i, &page) in pages.iter().enumerate() {
+            match i % 3 {
+                0 => shard.page(page, &[2000, 1500, 900], &format!("shard {k}")),
+                _ => shard.write(
+                    &segment_path(page, 1),
+                    &noise(&format!("again {page:?}"), 1700),
+                ),
+            }
+        }
+        shard.manifest(5_000);
+    }
+    for k in 0..2 {
+        let report = upload(k);
+        let prefix = format!("shards/{k}/");
+        // A third gained a segment, the rest changed one; rewriting the same bytes sends none.
+        assert_eq!(report.files, pages.len(), "{prefix}");
+        let requests = mock.take_requests();
+        assert_eq!(writes(&requests), multipart(&prefix, 2, report.bytes));
+        assert!(requests.iter().all(|(op, _)| *op != Op::List));
+        assert_eq!(
+            published(&mock, &prefix, shards[k].path()),
+            local_files(shards[k].path())
+        );
+    }
 }
 
-/// The level of a `pages/<level>/…` key.
-fn page_level(key: &str) -> Option<u8> {
-    key.strip_prefix("pages/")?.split('/').next()?.parse().ok()
-}
-
-/// A shard writes its pages up to level 6 at the usual keys, which no other shard owns, and
-/// its manifest and trends under `shards/<k>/`, never the root manifest or trends that
-/// `wpa-merge` writes, nor the pages above level 6 that straddle shards.
+/// An upload that fails part-way leaves the bucket's manifest as it was, naming only what is
+/// there, and the next upload finishes the job.
 #[test]
-fn a_shard_publishes_its_pages_to_level_6_and_the_rest_under_its_own_prefix() {
+fn an_interrupted_upload_leaves_the_last_manifest_whole_and_the_next_finishes() {
+    let harness = Harness::new();
+    let publisher = harness.publisher();
+    harness.capture(TileId::new(2, 9), 60_000, RED);
+    publisher.publish().unwrap();
+    harness.mock.take_requests();
+    let first = harness.published("");
+
+    harness.capture(TileId::new(300, 9), 70_000, BLUE);
+    harness.mock.accept_writes(Some(1));
+    let error = publisher.publish().unwrap_err();
+    assert!(format!("{error:#}").contains("uploading"), "{error:#}");
+    assert_eq!(
+        writes(&harness.mock.take_requests()),
+        [(Op::Put, "packs/2.pack".to_owned())]
+    );
+    let manifest = harness.mock.manifest("").unwrap();
+    assert_eq!(
+        (manifest.upload, harness.mock.unpack("", &manifest).unwrap()),
+        (1, first)
+    );
+
+    harness.mock.accept_writes(None);
+    publisher.publish().unwrap();
+    assert_eq!(
+        writes(&harness.mock.take_requests()),
+        one_pack_then_the_manifest("", 2)
+    );
+    assert_eq!(harness.published(""), harness.local_contents());
+}
+
+/// Segments deleted locally once uploaded stay published, and their records stay too: a
+/// later upload names them without sending them. A directory that lost its records reads them
+/// back from the bucket and only sends its own files again.
+#[test]
+fn pruned_segments_stay_published_and_a_lost_record_is_read_back() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let pages = spread(40);
+    for &page in &pages {
+        dir.page(page, &[300, 200, 100], "first");
+    }
+    let store = tempdir().unwrap();
+    let publisher = || {
+        Publisher::new(
+            store.path().to_owned(),
+            dir.path().to_owned(),
+            mock.bucket.clone(),
+        )
+        .unwrap()
+        .freeing()
+    };
+    let all = local_files(dir.path());
+    let mut report = Report::default();
+    publisher().upload(&mut report).unwrap();
+    assert_eq!(report.segments, pages.len() * 2, "all but each page's last");
+    assert!(!dir.path().join(segment_path(pages[0], 0)).exists());
+    assert!(dir.path().join(segment_path(pages[0], 2)).exists());
+    // Rewriting the pruned segments as they were sends nothing; only the new one goes up.
+    dir.page(pages[1], &[300, 200, 100, 50], "first");
+    dir.write(&segment_path(pages[1], 3), b"changed");
+    mock.take_requests();
+
+    let mut report = Report::default();
+    publisher().upload(&mut report).unwrap();
+    assert_eq!(report.files, 1, "{report:?}");
+    let mut expected = all.clone();
+    expected.extend(local_files(dir.path()));
+    assert_eq!(published(&mock, "", dir.path()), expected);
+
+    // Lose the records: the next upload reads the destination's index back.
+    for entry in fs::read_dir(dir.path()).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with(".publish-")
+        {
+            fs::remove_dir_all(path).unwrap();
+        }
+    }
+    mock.take_requests();
+    let mut report = Report::default();
+    publisher().upload(&mut report).unwrap();
+    let left = local_files(dir.path())
+        .keys()
+        .filter(|key| key.ends_with(".seg"))
+        .count();
+    assert_eq!(report.files, left, "only the files still here go up again");
+    assert_eq!(published(&mock, "", dir.path()), expected);
+}
+
+/// The size of each pack in the bucket under the destination at `prefix`, by key.
+fn pack_sizes(mock: &MockBucket, prefix: &str) -> BTreeMap<String, usize> {
+    let packs = format!("{prefix}packs/");
+    mock.objects()
+        .into_iter()
+        .filter(|(key, _)| key.starts_with(&packs))
+        .map(|(key, bytes)| (key, bytes.len()))
+        .collect()
+}
+
+/// A shard writes everything, its pages up to level 6 included, into its own destination
+/// `shards/<k>/`.
+#[test]
+fn a_shard_publishes_everything_under_its_own_destination() {
     let harness = Harness::new();
     let publisher = harness.publisher().for_shard(1);
     let tile = TileId::new(900, 1400);
@@ -444,26 +506,20 @@ fn a_shard_publishes_its_pages_to_level_6_and_the_rest_under_its_own_prefix() {
     harness.sync_counts();
     publisher.publish().unwrap();
 
-    let stored = harness.take_stored();
-    assert_eq!(stored.last().map(String::as_str), Some("shards/1/manifest.json"));
-    let bucket = harness.bucket_contents();
-    let levels: BTreeSet<_> = bucket.keys().filter_map(|key| page_level(key)).collect();
-    assert_eq!(levels, (0..=6).collect(), "{:#?}", bucket.keys());
-    let elsewhere: Vec<_> = bucket
+    assert_eq!(
+        writes(&harness.mock.take_requests()),
+        one_pack_then_the_manifest("shards/1/", 1)
+    );
+    let keys: Vec<String> = harness.mock.objects().into_keys().collect();
+    assert_eq!(keys, ["shards/1/manifest.json", "shards/1/packs/1.pack"]);
+    let published = harness.published("shards/1/");
+    let levels: BTreeSet<&str> = published
         .keys()
-        .filter(|key| page_level(key).is_none() && !key.starts_with("shards/1/"))
+        .filter_map(|key| key.strip_prefix("pages/")?.split('/').next())
         .collect();
-    assert_eq!(elsewhere, Vec::<&String>::new());
-    assert!(bucket.contains_key(&format!("shards/1/{INDEX}")), "{:#?}", bucket.keys());
-    let local: BTreeMap<_, _> = harness
-        .local_contents()
-        .into_iter()
-        .map(|(key, bytes)| match page_level(&key) {
-            Some(_) => (key, bytes),
-            None => (format!("shards/1/{key}"), bytes),
-        })
-        .collect();
-    assert_eq!(bucket, local);
+    assert_eq!(levels, ["0", "1", "2", "3", "4", "5", "6"].into());
+    assert!(published.contains_key(INDEX));
+    assert_eq!(published, harness.local_contents());
 }
 
 /// 2026-06-01T00:00Z, a Monday in 2026-W23, and 2026-06-10, a Wednesday in 2026-W24.
@@ -483,33 +539,41 @@ fn the_trends_go_up_with_the_timelapse_and_only_changed_periods_are_sent_again()
     harness.capture(c, JUNE_1 + 12 * HOUR_MS, RED);
     harness.sync_counts();
     publisher.publish().unwrap();
-    let stored = harness.take_stored();
-    assert_ordered(&stored);
-    assert!(stored.iter().any(|key| key == INDEX), "{stored:#?}");
-    assert_eq!(harness.bucket_contents(), harness.local_contents());
+    assert!(harness.published("").contains_key(INDEX));
+    assert_eq!(harness.published(""), harness.local_contents());
 
     harness.capture(a, JUNE_10 + 9 * HOUR_MS, RED);
     harness.capture(d, JUNE_10 + 10 * HOUR_MS, BLUE);
     harness.sync_counts();
     publisher.publish().unwrap();
-    let stored = harness.take_stored();
-    assert_ordered(&stored);
-    // Each block's `<grain>/<period>`.
-    let mut trends: Vec<_> = stored
-        .iter()
-        .filter(|key| key.ends_with(".bin"))
-        .map(|key| key.split('/').skip(1).take(2).collect::<Vec<_>>().join("/"))
-        .collect();
-    trends.sort();
-    trends.dedup();
+    assert_eq!(harness.published(""), harness.local_contents());
+    // The periods whose blocks went into the second pack.
+    let manifest = harness.mock.manifest("").unwrap();
+    let remote = Remote::new(&*harness.mock.client, "");
+    let mut sent = Vec::new();
+    for (period, &at) in &manifest.trends {
+        let chunk: TrendChunk = harness.mock.runtime.block_on(remote.chunk(at)).unwrap();
+        if chunk.files.values().any(|at| at.pack == 2) {
+            sent.push(period.as_str());
+        }
+    }
     // June 1's day and week are done; June 10's day and week, the month and the year gained
     // a change.
-    assert_eq!(trends, ["day/2026-06-10", "month/2026-06", "week/2026-W24", "year/2026"]);
-    assert!(stored.iter().any(|key| key == INDEX));
-    assert_eq!(harness.bucket_contents(), harness.local_contents());
+    assert_eq!(
+        sent,
+        [
+            "day/2026-06-10",
+            "month/2026-06",
+            "week/2026-W24",
+            "year/2026"
+        ]
+    );
     let index = read_trend_index(harness.timelapse.path()).unwrap().unwrap();
-    let days: Vec<_> =
-        index.periods(Grain::Day).iter().map(|day| (day.key.as_str(), day.changes)).collect();
+    let days: Vec<_> = index
+        .periods(Grain::Day)
+        .iter()
+        .map(|day| (day.key.as_str(), day.changes))
+        .collect();
     assert_eq!(days, [("2026-06-01", 1), ("2026-06-10", 1)]);
 }
 
@@ -522,34 +586,36 @@ fn a_directory_stands_in_for_the_bucket_and_a_new_destination_gets_everything() 
     let local = tempdir().unwrap();
     let directory = Bucket {
         endpoint: format!("file://{}", local.path().display()),
-        name: BUCKET.to_owned(),
+        name: "timelapse".to_owned(),
         access_key_id: String::new(),
         secret_access_key: String::new(),
     };
     harness.capture(TileId::new(2, 3), 60_000, RED);
 
-    let into_directory =
-        Publisher::new(harness.store.path().to_owned(), harness.timelapse.path().to_owned(), directory)
-            .unwrap();
+    let into_directory = Publisher::new(
+        harness.store.path().to_owned(),
+        harness.timelapse.path().to_owned(),
+        directory.clone(),
+    )
+    .unwrap();
     let report = into_directory.publish().unwrap();
-    let published = local.path().join(BUCKET);
-    let mut contents = BTreeMap::new();
-    let mut dirs = vec![published.clone()];
-    while let Some(dir) = dirs.pop() {
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            match path.is_dir() {
-                true => dirs.push(path),
-                false => _ = contents.insert(key(&published, &path), fs::read(&path).unwrap()),
-            }
-        }
-    }
-    assert_eq!(contents, harness.local_contents());
-    assert_eq!(report.files, contents.len());
+    let client = directory.client().unwrap();
+    let remote = Remote::new(&*client, "");
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let manifest = runtime.block_on(remote.manifest()).unwrap().unwrap();
+    assert_eq!(
+        runtime.block_on(unpack(&remote, &manifest)).unwrap(),
+        harness.local_contents()
+    );
+    assert!(local.path().join("timelapse/packs/1.pack").exists());
 
     let to_bucket = harness.publisher().publish().unwrap();
-    assert_eq!(to_bucket.files, contents.len(), "the bucket gets every file");
-    assert_eq!(harness.bucket_contents(), harness.local_contents());
+    assert_eq!(
+        (to_bucket.files, to_bucket.bytes),
+        (report.files, report.bytes),
+        "the bucket gets every file"
+    );
+    assert_eq!(harness.published(""), harness.local_contents());
 }
 
 /// The archiver frees only what the encoder's manifest says is encoded: a capture made after
@@ -562,7 +628,9 @@ fn the_archiver_frees_captures_only_up_to_the_encoders_manifest() {
     harness.capture(a, 120_000, GREEN);
     let objects = || {
         let shards = fs::read_dir(harness.store.path().join("objects")).unwrap();
-        shards.flat_map(|shard| fs::read_dir(shard.unwrap().path()).unwrap()).count()
+        shards
+            .flat_map(|shard| fs::read_dir(shard.unwrap().path()).unwrap())
+            .count()
     };
     // Opened after the captures: the harness writes its journal directly.
     let store = BlobStore::open(harness.store.path()).unwrap();
@@ -572,17 +640,20 @@ fn the_archiver_frees_captures_only_up_to_the_encoders_manifest() {
     publisher.encode(&mut Report::default()).unwrap();
     let blue = tile_png(BLUE);
     let put = store.put(b, &blue, ETag("\"e\"".to_owned()), None);
-    assert!(harness.runtime.block_on(put).unwrap());
+    assert!(harness.mock.runtime.block_on(put).unwrap());
 
     let first = encoded().unwrap();
     assert_eq!(wpa_archive::free_encoded(&store, first).unwrap(), 2);
     assert_eq!(objects(), 1, "the capture after the encode stays");
     publisher.encode(&mut Report::default()).unwrap();
     assert!(encoded().unwrap() > first);
-    assert_eq!(wpa_archive::free_encoded(&store, encoded().unwrap()).unwrap(), 1);
+    assert_eq!(
+        wpa_archive::free_encoded(&store, encoded().unwrap()).unwrap(),
+        1
+    );
     assert_eq!(objects(), 0);
     publisher.upload(&mut Report::default()).unwrap();
-    assert_eq!(harness.bucket_contents(), harness.local_contents());
+    assert_eq!(harness.published(""), harness.local_contents());
 }
 
 /// Freeing the hot volume changes nothing in the timelapse. Over sixty weeks of encodes, one
@@ -597,8 +668,16 @@ fn freeing_bounds_the_hot_volume_and_leaves_the_timelapse_the_same() {
     const STEP_HOURS: u64 = 10 * 7 * 24;
     let (freed, kept) = (Harness::new(), Harness::new());
     let tiles = [TileId::new(2, 3), TileId::new(900, 1400)];
-    let journal = |harness: &Harness| fs::metadata(harness.store.path().join("revisions.jsonl")).unwrap().len();
-    let segments = || fs::read_dir(freed.store.path().join("activity/hours")).unwrap().count() as u64;
+    let journal = |harness: &Harness| {
+        fs::metadata(harness.store.path().join("revisions.jsonl"))
+            .unwrap()
+            .len()
+    };
+    let segments = || {
+        fs::read_dir(freed.store.path().join("activity/hours"))
+            .unwrap()
+            .count() as u64
+    };
     // As shard 0, to build the pyramid only to level 6: the levels above add time, not cases.
     let publisher = |harness: &Harness| harness.publisher().for_shard(0);
     let mut journal_lens = Vec::new();
@@ -606,7 +685,11 @@ fn freeing_bounds_the_hot_volume_and_leaves_the_timelapse_the_same() {
         let at = JUNE_1 + cycle * STEP_HOURS * HOUR_MS;
         for harness in [&freed, &kept] {
             for (i, &tile) in (0..).zip(&tiles) {
-                harness.capture(tile, at + i * HOUR_MS, if (cycle + i) % 2 == 0 { RED } else { BLUE });
+                harness.capture(
+                    tile,
+                    at + i * HOUR_MS,
+                    if (cycle + i) % 2 == 0 { RED } else { BLUE },
+                );
             }
             harness.watch(JUNE_1, at + 2 * HOUR_MS);
             harness.sync_counts();
@@ -614,9 +697,15 @@ fn freeing_bounds_the_hot_volume_and_leaves_the_timelapse_the_same() {
         // Opened after the captures: the harness writes its journal directly.
         let store = BlobStore::open(freed.store.path()).unwrap();
         publisher(&freed).encode(&mut Report::default()).unwrap();
-        let encoded = wpa_archive::encoded_offset(freed.timelapse.path()).unwrap().unwrap();
+        let encoded = wpa_archive::encoded_offset(freed.timelapse.path())
+            .unwrap()
+            .unwrap();
         wpa_archive::free_encoded(&store, encoded).unwrap();
-        assert_eq!(store.object_count(), 0, "cycle {cycle}: every capture is encoded");
+        assert_eq!(
+            store.object_count(),
+            0,
+            "cycle {cycle}: every capture is encoded"
+        );
         drop(store);
         publisher(&kept).encode(&mut Report::default()).unwrap();
         journal_lens.push(journal(&freed));
@@ -626,9 +715,332 @@ fn freeing_bounds_the_hot_volume_and_leaves_the_timelapse_the_same() {
     let (early, late) = journal_lens.split_at(journal_lens.len() / 2);
     let peak = early.iter().max().unwrap() * 11 / 10;
     assert!(late.iter().all(|&len| len <= peak), "{journal_lens:?}");
-    assert!(journal(&freed) * 2 < journal(&kept), "{} of {} bytes", journal(&freed), journal(&kept));
-    assert!(wpa_store::journal_span(freed.store.path()).unwrap().unwrap().start > 0);
+    assert!(
+        journal(&freed) * 2 < journal(&kept),
+        "{} of {} bytes",
+        journal(&freed),
+        journal(&kept)
+    );
+    assert!(
+        wpa_store::journal_span(freed.store.path())
+            .unwrap()
+            .unwrap()
+            .start
+            > 0
+    );
     let retained_steps = u64::from(RETAIN_HOURS).div_ceil(STEP_HOURS);
-    assert!(segments() <= retained_steps + 1 && segments() < CYCLES, "{} segments", segments());
+    assert!(
+        segments() <= retained_steps + 1 && segments() < CYCLES,
+        "{} segments",
+        segments()
+    );
     assert_eq!(freed.local_contents(), kept.local_contents());
+}
+
+/// Criterion: uploads that each send every page's open segment again keep the packs a
+/// manifest reads within about twice their live bytes and few in number, and a reader holding
+/// the manifest before the last upload still reads everything it names.
+#[test]
+fn compaction_bounds_garbage_and_packs_and_keeps_the_last_manifest_readable() {
+    const UPLOADS: usize = 60;
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let store = tempdir().unwrap();
+    let pages = spread(64);
+    let uploader = Publisher::new(
+        store.path().to_owned(),
+        dir.path().to_owned(),
+        mock.bucket.clone(),
+    )
+    .unwrap();
+    let mut lens: Vec<Vec<usize>> = vec![vec![1000]; pages.len()];
+    let mut previous: Option<(PackedManifest, BTreeMap<String, Vec<u8>>)> = None;
+    let mut most_packs = 0;
+    for upload in 1..=UPLOADS {
+        // Every page's open segment grows and goes up again; every eighth upload closes it.
+        for (lens, &page) in lens.iter_mut().zip(&pages) {
+            *lens.last_mut().unwrap() += 400;
+            if upload % 8 == 0 {
+                lens.push(500);
+            }
+            // The open segment's bytes change with its length; closed ones stay as they were.
+            dir.page(page, lens, "compaction");
+        }
+        dir.manifest(upload as u64);
+        uploader.upload(&mut Report::default()).unwrap();
+        mock.take_requests();
+
+        let manifest = mock.manifest("").unwrap();
+        let files = local_files(dir.path());
+        assert_eq!(
+            mock.unpack("", &manifest).unwrap(),
+            files,
+            "upload {upload}"
+        );
+        if let Some((manifest, files)) = previous.take() {
+            assert_eq!(
+                mock.unpack("", &manifest).unwrap(),
+                files,
+                "the manifest before upload {upload}"
+            );
+        }
+        let live: u64 = manifest.packs.iter().map(|pack| pack.live).sum();
+        let named: u64 = manifest.packs.iter().map(|pack| pack.size).sum();
+        // What the bucket stores: the packs named, and those retired but kept for readers.
+        let stored = pack_sizes(&mock, "");
+        let kept: BTreeSet<String> = manifest
+            .packs
+            .iter()
+            .map(|pack| pack.pack)
+            .chain(manifest.retired.iter().map(|retired| retired.pack))
+            .map(|pack| format!("packs/{pack}.pack"))
+            .collect();
+        assert_eq!(
+            stored.keys().cloned().collect::<BTreeSet<_>>(),
+            kept,
+            "upload {upload}: old packs age out"
+        );
+        assert!(
+            named <= 2 * live,
+            "upload {upload}: {named} bytes named for {live} live"
+        );
+        // The packs this upload merged stay one more upload for readers of the last manifest:
+        // at most one more copy of the live bytes.
+        let stored: u64 = stored.values().map(|&len| len as u64).sum();
+        assert!(
+            stored <= 3 * live,
+            "upload {upload}: {stored} bytes stored for {live} live"
+        );
+        most_packs = most_packs.max(manifest.packs.len());
+        previous = Some((manifest, files));
+    }
+    assert!(most_packs <= 6, "{most_packs} packs at most");
+}
+
+/// Format-3 objects of a sharded bucket: `pages/…` at the root for every shard and the
+/// merge, each destination's manifest and trends in its folder.
+struct Format3 {
+    /// Every object written, by key.
+    objects: BTreeMap<String, Vec<u8>>,
+}
+
+impl Format3 {
+    fn write(mock: &MockBucket, pages: &[PageId], prefixes: &[&str]) -> Self {
+        let mut objects = BTreeMap::new();
+        for (i, &page) in pages.iter().enumerate() {
+            let count = 1 + i % 3;
+            let segments = (0..count as u64)
+                .map(|n| [n * 1000, n * 1000 + 500])
+                .collect();
+            objects.insert(
+                index_path(page),
+                serde_json::to_vec(&PageIndex { segments }).unwrap(),
+            );
+            for n in 0..count {
+                objects.insert(
+                    segment_path(page, n),
+                    noise(&format!("{page:?} {n}"), 3000 + 1000 * n),
+                );
+            }
+        }
+        for prefix in prefixes {
+            let manifest = Manifest {
+                format: manifest::FORMAT,
+                palette: vec![[0; 4], [1, 2, 3, 255]],
+                start_ms: 0,
+                end_ms: 2500,
+                tiles: TileBounds {
+                    x: [0, 2047],
+                    y: [0, 2047],
+                },
+                activity: Activity {
+                    bucket_ms: 60_000,
+                    counts: vec![3],
+                },
+                unwatched: Vec::new(),
+                journal_offset: 7,
+                source: None,
+            };
+            objects.insert(
+                format!("{prefix}{MANIFEST}"),
+                serde_json::to_vec(&manifest).unwrap(),
+            );
+            for period in ["day/2026-06-01", "day/2026-06-02", "year/2026"] {
+                for block in ["0/0/0.bin", "11/0/0.bin"] {
+                    objects.insert(
+                        format!("{prefix}trends/{period}/{block}"),
+                        noise(&format!("{prefix}{period}{block}"), 24),
+                    );
+                }
+            }
+            objects.insert(
+                format!("{prefix}{INDEX}"),
+                format!("{{\"of\":\"{prefix}\"}}").into_bytes(),
+            );
+        }
+        for (key, bytes) in &objects {
+            mock.put(key, bytes.clone());
+        }
+        Self { objects }
+    }
+
+    /// The files a destination should unpack to: its pages, by `owns`, and its trends.
+    fn files(&self, prefix: &str, owns: impl Fn(PageId) -> bool) -> BTreeMap<String, Vec<u8>> {
+        let mut files = BTreeMap::new();
+        for (key, bytes) in &self.objects {
+            if let Some(page) = key.strip_prefix("pages/") {
+                let parts: Vec<u16> = page
+                    .split('/')
+                    .take(3)
+                    .map(|part| part.parse().unwrap())
+                    .collect();
+                if owns(PageId::new(parts[0] as u8, parts[2], parts[1])) {
+                    files.insert(key.clone(), bytes.clone());
+                }
+            } else if let Some(trend) = key
+                .strip_prefix(prefix)
+                .filter(|key| key.starts_with("trends/"))
+            {
+                files.insert(trend.to_owned(), bytes.clone());
+            }
+        }
+        files
+    }
+}
+
+/// Criterion: a format-3 sharded bucket migrates into a format-4 destination per shard and the
+/// root, every segment byte for byte; a migration interrupted part-way resumes without
+/// reading again what it finished; the format-3 objects go only when asked; and a shard's
+/// uploader then takes its destination over, the closed segments only the bucket had included.
+#[test]
+fn a_format_3_bucket_migrates_resumably_and_the_uploaders_take_over() {
+    let mock = MockBucket::new();
+    let tiles = [
+        (5, 5),
+        (6, 5),
+        (70, 9),
+        (130, 900),
+        (1500, 1500),
+        (1501, 1500),
+        (40, 1300),
+    ];
+    let mut pages = BTreeSet::new();
+    for (x, y) in tiles {
+        for level in [0, 1, 3, 6, 7, 11] {
+            pages.insert(PageId::of_tile(TileId::new(x, y)).ancestor(level));
+        }
+    }
+    let pages: Vec<PageId> = pages.into_iter().collect();
+    let format3 = Format3::write(&mock, &pages, &["shards/0/", "shards/1/", ""]);
+    let state = tempdir().unwrap();
+    let migration = || {
+        Migration::new(mock.bucket.clone(), state.path().to_owned())
+            .sharded(2)
+            .pack_size(20_000)
+            .part_size(5 << 20)
+    };
+    let page_gets = |requests: &[(Op, String)]| {
+        requests
+            .iter()
+            .filter(|(op, key)| *op == Op::Get && key.starts_with("pages/"))
+            .count()
+    };
+
+    // Interrupted once some packs are up.
+    mock.accept_writes(Some(8));
+    assert!(migration().run().is_err());
+    let interrupted = page_gets(&mock.take_requests());
+    mock.accept_writes(None);
+    let migrated = migration().run().unwrap();
+    let resumed = page_gets(&mock.take_requests());
+    let objects = pages.len()
+        + format3
+            .objects
+            .keys()
+            .filter(|key| key.ends_with(".seg"))
+            .count();
+    assert!(
+        interrupted > 0 && resumed < objects,
+        "resumed after {interrupted} of {objects} reads: {resumed}"
+    );
+    assert_eq!(migrated.destinations, 3);
+
+    let owner = |page: PageId| match page.level {
+        level if level > wpa_pyramid::SHARD_LEVEL => None,
+        _ => Some(wpa_pyramid::shard_of_page(page, 2)),
+    };
+    let check = |mock: &MockBucket| {
+        for (prefix, shard) in [("shards/0/", Some(0)), ("shards/1/", Some(1)), ("", None)] {
+            let manifest = mock.manifest(prefix).unwrap();
+            assert_eq!(manifest.timelapse.format, pack::FORMAT);
+            assert_eq!(manifest.shards, shard.is_none().then_some(2));
+            let expected = format3.files(prefix, |page| owner(page) == shard);
+            assert_eq!(
+                mock.unpack(prefix, &manifest).unwrap(),
+                expected,
+                "{prefix:?}"
+            );
+        }
+    };
+    check(&mock);
+    assert!(
+        mock.objects().keys().any(|key| key.starts_with("pages/")),
+        "format 3 stays unless asked"
+    );
+
+    // Deleting is its own run, once everything is migrated.
+    let deleted = migration().deleting().run().unwrap();
+    let left: Vec<String> = mock
+        .objects()
+        .into_keys()
+        .filter(|key| !key.contains("packs/"))
+        .collect();
+    assert_eq!(
+        left,
+        [
+            "manifest.json",
+            "shards/0/manifest.json",
+            "shards/1/manifest.json"
+        ]
+    );
+    assert_eq!(deleted.deleted, format3.objects.len() - 3);
+    check(&mock);
+
+    // Shard 0's encoder keeps each page's last segment; it changes one and uploads.
+    let dir = Synthetic::new();
+    let shard0: Vec<PageId> = pages
+        .iter()
+        .copied()
+        .filter(|&page| owner(page) == Some(0))
+        .collect();
+    for &page in &shard0 {
+        let index = &format3.objects[&index_path(page)];
+        dir.write(&index_path(page), index);
+        let last = serde_json::from_slice::<PageIndex>(index)
+            .unwrap()
+            .segments
+            .len()
+            - 1;
+        dir.write(
+            &segment_path(page, last),
+            &format3.objects[&segment_path(page, last)],
+        );
+    }
+    let changed = segment_path(shard0[0], 0);
+    dir.write(&changed, b"a new last segment");
+    let store = tempdir().unwrap();
+    let publisher = Publisher::new(
+        store.path().to_owned(),
+        dir.path().to_owned(),
+        mock.bucket.clone(),
+    )
+    .unwrap();
+    publisher
+        .for_shard(0)
+        .upload(&mut Report::default())
+        .unwrap();
+    let mut expected = format3.files("shards/0/", |page| owner(page) == Some(0));
+    expected.insert(changed, b"a new last segment".to_vec());
+    let manifest = mock.manifest("shards/0/").unwrap();
+    assert_eq!(mock.unpack("shards/0/", &manifest).unwrap(), expected);
 }

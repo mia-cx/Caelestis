@@ -29,6 +29,7 @@
 
 mod keyframe;
 pub mod manifest;
+pub mod pack;
 pub mod trends;
 
 use std::io::Read;

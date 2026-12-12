@@ -144,7 +144,7 @@ pub fn merge(dir: &Path, bucket: &Bucket) -> anyhow::Result<Report> {
     }
     batch.publish()?;
 
-    let Sent { files, bytes } = uploader.upload()?;
+    let Sent { files, bytes, .. } = uploader.upload()?;
     Ok(Report {
         shards: shards.len(),
         inputs,
