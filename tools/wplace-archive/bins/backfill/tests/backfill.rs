@@ -260,7 +260,7 @@ fn a_converted_archive_plays_back_every_snapshot_with_its_credit() {
     .unwrap();
 
     let unpacked = published(bucket.path());
-    let timelapse = unpacked.path();
+    let timelapse = unpacked.path().to_owned();
     for ((x, y), snapshots) in source.tiles() {
         let page = PageId::new(0, x, y);
         for hour in source.hours() {
