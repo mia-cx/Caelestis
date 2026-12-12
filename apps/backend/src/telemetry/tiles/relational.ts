@@ -54,6 +54,11 @@ import {
   type VersionTileMeasurement,
 } from './store.js'
 
+/** `TILE_HISTORY_RESOLUTIONS` as `VALUES` rows, read back as `column1` on every dialect. */
+const TILE_HISTORY_TIERS = TILE_HISTORY_RESOLUTIONS.map((resolution) => `(${resolution})`).join(
+  ', ',
+)
+
 /** History rows on the tiles of the template version bound as `?1`, in its template's season. */
 const VERSION_TILE_HISTORY = `
   FROM version_tiles AS chunk
@@ -171,10 +176,25 @@ export class RelationalTileStore extends RelationalStore implements TileStore {
         }
   }
 
+  /**
+   * One seek on the `tile_history` key per tile and tier, so the read costs the version's tiles,
+   * not every bucket observed on them. Archive reads ask this for every imported template.
+   */
   async readFirstTemplateObservation(versionId: string): Promise<Seconds | null> {
     const row = await this.client
       .prepare(`
-      SELECT MIN(history.bucket_start_s) AS at ${VERSION_TILE_HISTORY}
+      SELECT MIN(firsts.at) AS at FROM (
+        SELECT (
+          SELECT MIN(history.bucket_start_s) FROM tile_history AS history
+          WHERE history.season = template.season AND history.tile_x = chunk.tile_x
+            AND history.tile_y = chunk.tile_y AND history.resolution_s = tier.column1
+        ) AS at
+        FROM version_tiles AS chunk
+        INNER JOIN template_versions AS version ON version.id = chunk.version_id
+        INNER JOIN templates AS template ON template.id = version.template_id
+        CROSS JOIN (VALUES ${TILE_HISTORY_TIERS}) AS tier
+        WHERE chunk.version_id = ?1
+      ) AS firsts
     `)
       .bind(versionId)
       .first<{ at: number | null }>()
