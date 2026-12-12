@@ -35,17 +35,10 @@ refetch_404_every = "6h"         # re-probe empty tiles to catch new paint (fron
 
 [storage]
 path = "./archive"               # tiles, revision journal and learned state
-
-# Encode the timelapse and upload what changed, on a schedule. Off when absent. Each encode
-# deletes the captures it consumed; each upload deletes the segments the next encode doesn't
-# resume. The bucket's credentials come from R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY in the
-# environment.
-# [publish]
-# every        = "6h"              # uploads, from "1h" to "24h"
-# encode_every = "5m"              # encodes, up to `every`; 5m when absent
-# dir          = "./timelapse"     # local timelapse it encodes into and uploads from
-# bucket       = "wplace-timelapse"
-# endpoint     = "https://<account id>.r2.cloudflarestorage.com"
+# The timelapse directory wpa-encoder writes from this store (encoder.example.toml). With it,
+# the archiver deletes the captures and journal lines the timelapse has encoded; without it,
+# the store keeps everything.
+# timelapse = "./timelapse"
 
 # Archive one shard of the canvas: the tiles wpa_pyramid::shard_of assigns to the index in
 # WPA_SHARD_INDEX, sending from that shard's part of egress.prefix. Off when absent.

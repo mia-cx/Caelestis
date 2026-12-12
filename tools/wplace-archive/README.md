@@ -25,8 +25,9 @@ prototypes against a local mock so no test traffic reaches production.
 | `crates/schedule` | per-tile change-rate EWMA, tiles ordered by due time | opus-5.5 |
 | `crates/temporal` | per-region activity model (bonus dataset) | opus-5.5 |
 | `crates/activity` | per-tile hourly change counts on disk, ranked predictors, hourly rates, trend rollups (`wpa-activity-backtest <store>` ranks the predictors on a journal; `wpa-activity-trends <dir>` prints the trends) | opus-5.5 |
-| `crates/publish` | encode the timelapse, roll up the trends, upload what changed to R2, delete captures once encoded | opus-5.5 |
-| `bins/archived` | orchestrator (`wplace-archive`) | opus-5.5 |
+| `crates/publish` | encode the timelapse, roll up the trends, upload what changed to R2 | opus-5.5 |
+| `bins/archived` | orchestrator (`wplace-archive`): captures, and frees captures once encoded | opus-5.5 |
+| `bins/encoder` | encodes and uploads every store's timelapse (`wpa-encoder`) | opus-5.5 |
 | `bins/mock-server` | local tile server (`wpa-mock`), serves from memory | gpt-6.2-sol |
 | `bins/bench` | load-ramp driver (`wpa-bench`) | gpt-6.2-sol |
 | `bins/backfill` | timelapse from Wplace Daily Archives' weekly snapshots (`wpa-backfill`) | opus-5.5 |
@@ -71,8 +72,14 @@ asking only the tiles that haven't answered since; once complete, the file goes 
 capture asks the whole canvas again.
 
 Everything the archiver derives from the store rebuilds itself when missing or behind: the
-activity counts and forecast from the journal, as far back as it reaches, and the timelapse (pages, mip levels, trends),
-which it encodes and uploads at start and then on its schedule.
+activity counts and forecast from the journal, as far back as it reaches. `wpa-encoder` does
+the same for the timelapse (pages, mip levels, trends), which it encodes and uploads at start
+and then on its schedule.
+
+A restart after a kill loses the polls since the last save of learned state (every 5
+minutes). The archiver notes in `polled-until` every 10 seconds that it is polling, and a
+restart takes each tile due before then as polled when due, so it asks only what came due
+after the killed run stopped.
 
 To run the real IPv6 lanes against the mock, `scripts/lanes-sandbox.sh` gives a command a
 private network namespace with a /56 on loopback (no root, the host is untouched). Inside it,
@@ -88,16 +95,23 @@ scripts/lanes-sandbox.sh -- bash -c '
 
 ## Publish the timelapse
 
-With a `[publish]` section, the archiver publishes on its own. Every `publish.encode_every`
-(5 minutes by default) it encodes the journal since the last encode into `publish.dir`; every
-`publish.every` (1h to 24h) it uploads the files that changed to the bucket at
-`publish.endpoint`, manifest last. The bucket's keys come from `R2_ACCESS_KEY_ID` and
+The archiver only captures. `wpa-encoder <encoder.toml>` (see `encoder.example.toml`)
+publishes every store it names, reading each without its lock while its archiver runs. Every
+`encode_every` (5 minutes by default) it encodes each store's journal since the last encode
+into that store's timelapse directory, at most `max_revisions` lines at a time, so a backlog
+such as a fresh snapshot goes in batches and a store with more left encodes again at once.
+Every `every` (1h to 24h) it uploads the files that changed to the bucket at `endpoint`,
+manifest last. Stores take turns, one encode or upload at a time; one that fails is retried
+next round while the others go on. The bucket's keys come from `R2_ACCESS_KEY_ID` and
 `R2_SECRET_ACCESS_KEY`, never the config file. An encode or upload that fails part-way is
 finished by the next one. Each upload prints a line for the encodes since the last one:
 
 ```text
-published 1200 changes: encoded in 2.1s, uploaded 40 files (3.2 MB) in 4.0s; freed 800 captures and 30 segments; sustains 98 changes/s
+shard 0: published 1200 changes: encoded in 2.1s, uploaded 40 files (3.2 MB) in 4.0s; freed 30 segments; sustains 98 changes/s
 ```
+
+The upload record holds a line per file still in the timelapse directory, sorted, and each
+upload walks it beside the directory, so neither is held in memory whole.
 
 The last figure is the capture rate this cycle's cost per change can keep up with, while
 publishing takes at most half the time. Every timelapse uses Wplace's 64-colour palette in
@@ -115,8 +129,11 @@ month and year, for every tile and every area of the pyramid up to the whole can
 Level 0 of the timelapse records every change losslessly, so the archiver keeps no capture
 once it is encoded, and only as much history as something still reads:
 
-1. Each encode deletes the captures it consumed that no later journal line names. Captures
-   wait on this one shard of objects at a time, so none can name an object as it goes.
+1. With `storage.timelapse` set to the directory the encoder writes, the archiver checks the
+   timelapse's manifest every minute and, once its journal offset has moved, deletes the
+   captures no journal line from that offset on names. Only the archiver, which holds the
+   store's lock, deletes. Captures wait on this one shard of objects at a time, so none can
+   name an object as it goes.
 2. It then drops the journal lines that both the encoder and the activity counts have
    consumed, once they outweigh what the rewrite copies. The journal keeps each tile's current
    revision in its header, and offsets into it stay valid across a drop.
@@ -126,7 +143,8 @@ once it is encoded, and only as much history as something still reads:
    every page's last, which the next encode resumes.
 
 So `storage.path` holds minutes of captures, an hour or two of journal and a year of hourly
-counts, and `publish.dir` each page's last segment plus the indexes, manifest and trends.
+counts, and `storage.timelapse` each page's last segment plus the indexes, manifest and
+trends, and the segments encoded since the last upload.
 `watched.jsonl` keeps a line per archiver run. The cluster uploads every 6 hours.
 
 ## Run as shards
@@ -145,11 +163,13 @@ delegated /56 with the pod's subnet ID) routed to the pod's loopback, and writes
 the archiver starts from. When the delegated prefix changes, the sidecar follows it and the
 archiver restarts on the new /64.
 
-A shard publishes its pages up to level 6 at their usual keys, and its manifest and trends
-under `shards/<k>/`. `wpa-merge <config.toml>` builds the levels above and the root manifest
-and trends, then exits; run it every `publish.every`. It reads only the config's `[publish]`
-section, keeps its own state in `publish.dir` (give it a directory no archiver uses), and
-downloads only what the shards changed since its last run.
+The encoder publishes each shard (`index` in its `[[shards]]` entry) with its pages up to
+level 6 at their usual keys, and its manifest and trends under `shards/<k>/`. In the chart,
+one encoder pod mounts every shard's volume, so the shards and the encoder all run on the
+node holding the volumes (`nodeSelector`). `wpa-merge <config.toml>` builds the levels above
+and the root manifest and trends, then exits; run it every `publish.every`. It reads only the
+config's `[publish]` section, keeps its own state in `publish.dir` (give it a directory no
+encoder uses), and downloads only what the shards changed since its last run.
 
 The canvas from before the archive started comes from Wplace Daily Archives: `wpa-backfill`
 converts Hugi-R's weekly snapshots into a timelapse under `eralyon/` in the same bucket,

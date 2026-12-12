@@ -62,14 +62,16 @@ smaller format would cost CPU for no lasting saving.
 Level 0 is a lossless record of every change, so the timelapse is the archive: captures are
 not kept once encoded.
 
-1. Every `publish.encode_every` (5 minutes) the archiver encodes the journal since the last
-   encode into the timelapse directory, then deletes each capture that no journal line after
-   the encoded offset names. The deletion runs inside the archiver's store, under the lock
-   its writes take, so a capture can't reuse an object the prune is deleting. It also drops
-   the journal lines the activity counts have consumed too (`wpa_store::journal` describes
-   the layout); the manifest's `journal_offset` is logical, so the next encode resumes on the
-   shortened journal.
-2. Every `publish.every` (6 hours) it uploads what changed to R2 (or the configured
+1. Every `encode_every` (5 minutes) `wpa-encoder` encodes the journal since the last encode,
+   at most `max_revisions` lines of it, into the timelapse directory, reading the store
+   without its lock. A store with more left encodes again at once.
+2. Every minute the archiver reads the manifest's `journal_offset` and, once it has moved,
+   deletes each capture that no journal line from that offset on names. The deletion runs
+   inside the archiver's store, under the lock its writes take, so a capture can't reuse an
+   object the prune is deleting. It also drops the journal lines the activity counts have
+   consumed too (`wpa_store::journal` describes the layout); the offset is logical, so the
+   next encode resumes on the shortened journal.
+3. Every `every` (6 hours) the encoder uploads what changed to R2 (or the configured
    `file://` directory), then deletes each timelapse segment the upload record shows uploaded
    with its current checksum, except every page's last segment, which the next encode
    resumes.

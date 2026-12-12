@@ -33,17 +33,27 @@ data:
     refetch_404_every = {{ .Values.archive.refetch404Every | quote }}
 
     [storage]
-    path = "/data/store"
-
-    [publish]
-    encode_every = {{ .Values.publish.encodeEvery | quote }}
-    every        = {{ .Values.publish.every | quote }}
-    dir          = "/data/timelapse"
-    bucket       = {{ .Values.publish.bucket | quote }}
-    endpoint     = {{ required "publish.endpoint is required" .Values.publish.endpoint | quote }}
+    path      = "/data/store"
+    # The encoder writes it; the shard frees the captures it has encoded.
+    timelapse = "/data/timelapse"
 
     [shard]
     count = {{ $n }}
+
+  # The encoder mounts shard k's volume at /shards/k, the shard's /data.
+  encoder.toml: |
+    every         = {{ .Values.publish.every | quote }}
+    encode_every  = {{ .Values.publish.encodeEvery | quote }}
+    max_revisions = {{ .Values.publish.maxRevisions | int64 }}
+    bucket        = {{ .Values.publish.bucket | quote }}
+    endpoint      = {{ required "publish.endpoint is required" .Values.publish.endpoint | quote }}
+    {{- range $k := until $n }}
+
+    [[shards]]
+    index     = {{ $k }}
+    store     = "/shards/{{ $k }}/store"
+    timelapse = "/shards/{{ $k }}/timelapse"
+    {{- end }}
 
   # wpa-merge reads only [publish]; its dir holds the merge's own state.
   merge.toml: |

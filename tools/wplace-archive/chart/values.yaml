@@ -5,6 +5,11 @@ image:
   tag: ''
   pullPolicy: IfNotPresent
 
+# Node labels the shards and the encoder must run on, e.g. `kubernetes.io/hostname: <node>`.
+# The encoder mounts every shard's volume, and a ReadWriteOnce volume mounts only on the node
+# it is attached to, so with more than one node, pin them all to the node holding the volumes.
+nodeSelector: {}
+
 # Shards split the canvas between pods. A power of two, at most 16: shard k sends from the
 # /64 with ID 0x10 + k in the delegated /56, which the router must route to the pod's
 # link-local address fe80::ff:fe00:1k (from its MAC 02:00:00:00:00:1k).
@@ -30,26 +35,38 @@ archive:
   userAgent: wplace-archive/0.1
 
 publish:
-  # Encode new captures into the timelapse this often, then free them.
+  # The encoder encodes each shard's new captures into its timelapse this often; the shard
+  # then frees them.
   encodeEvery: 5m
-  # Upload what changed to R2 this often.
+  # Journal revisions one encode reads at most, so a backlog (a fresh snapshot) encodes in
+  # batches, each freed before the next, instead of staging all of it at once.
+  maxRevisions: 250000
+  # Upload what changed to R2, and merge the shards, this often.
   every: 6h
   bucket: wplace-timelapse
   endpoint: ''
-  # Secret with R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY.
+  # Secret with R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY, for the encoder and the merge.
   existingSecret: wplace-archive-r2
 
+# Each shard only captures: polling, its store and journal, and its activity model.
 shard:
-  # Encoder threads per shard. Fetching keeps its own threads.
-  encodeThreads: 4
   resources:
-    requests: { cpu: '1', memory: 2Gi }
-    limits: { memory: 6Gi }
-  # The hot volume: recent captures, the journal, learned state and each page's last
-  # segment. Many small files, so a block device, not NFS.
+    requests: { cpu: '1', memory: 1Gi }
+    limits: { memory: 4Gi }
+  # The hot volume: recent captures, the journal and learned state, and the encoder's
+  # timelapse of them until uploaded, then each page's last segment. Many small files, so a
+  # block device, not NFS.
   storage:
     storageClass: ''
     size: 25Gi
+
+# One pod encoding and uploading every shard's timelapse, one shard at a time.
+encoder:
+  # Encoder threads; memory grows with them.
+  threads: 4
+  resources:
+    requests: { cpu: '2', memory: 4Gi }
+    limits: { memory: 16Gi }
 
 # Builds the levels above the shards, the root manifest and trends from the shards' uploads.
 merge:

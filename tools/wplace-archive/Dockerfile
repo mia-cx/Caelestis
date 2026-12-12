@@ -1,5 +1,5 @@
 # The wplace-archive service image: every binary in this workspace but the desktop player
-# (wplace-archive, wpa-merge, wpa-backfill, and the wpa-mock tile server for dry runs among
+# (wplace-archive, wpa-encoder, wpa-merge, wpa-backfill, and the wpa-mock tile server for dry runs among
 # them) in /usr/local/bin, run as a non-root user with its config at /config/archive.toml and its
 # store at /data. Build it with scripts/build-image.sh.
 

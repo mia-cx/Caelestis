@@ -24,14 +24,10 @@ spec:
         k8s.v1.cni.cncf.io/networks: '[{"name": "{{ $.Release.Name }}-lan", "interface": "net1", "mac": "02:00:00:00:00:{{ $id }}"}]'
     spec:
       terminationGracePeriodSeconds: 120
-      # Shards spread evenly: no node runs more than one shard more than any other.
-      topologySpreadConstraints:
-        - maxSkew: 1
-          topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: DoNotSchedule
-          labelSelector:
-            matchLabels:
-              app.kubernetes.io/name: wplace-archive
+      {{- with $.Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       initContainers:
         - name: egress
           image: {{ include "wpa.image" $ | quote }}
@@ -75,9 +71,6 @@ spec:
           env:
             - name: WPA_SHARD_INDEX
               value: {{ $k | quote }}
-            - name: RAYON_NUM_THREADS
-              value: {{ $.Values.shard.encodeThreads | quote }}
-            {{- include "wpa.r2env" $ | nindent 12 }}
           securityContext:
             {{- include "wpa.restricted" $ | nindent 12 }}
           resources:
