@@ -1,0 +1,382 @@
+<!doctype html>
+<!--
+  PROTOTYPE, throwaway. Answers one question for #1184: does the docked, responsive editor layout
+  work on a phone and on desktop? Open this file in Chromium. Nothing here is production code.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor layout prototype</title>
+<script src="https://cdn.jsdelivr.net/npm/iconify-icon@2.1.0/dist/iconify-icon.min.js"></script>
+<style>
+@font-face { font-family: FalseType; src: url('../../../../apps/userscript/src/fonts/FalseType.woff2') format('woff2'); }
+:root {
+  --surface: #fff; --surface-2: #f3f4f6; --line: #e5e7eb; --text: #111827; --muted: #6b7280;
+  --accent: #1e90ff; --accent-soft: #e0efff; --radius: 12px; --touch: 40px;
+  font-family: ui-sans-serif, system-ui, sans-serif; color: var(--text);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #1f2937; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+
+/* Harness, not part of the design */
+.harness { position: fixed; left: 12px; bottom: 12px; z-index: 100; display: flex; gap: 6px; align-items: center;
+  background: #000c; color: #fff; padding: 6px 8px; border-radius: 10px; font-size: 12px; }
+.harness button { background: #ffffff1f; border: 0; border-radius: 6px; padding: 4px 8px; color: #fff; }
+.harness button[aria-pressed="true"] { background: var(--accent); }
+.state { position: fixed; right: 12px; bottom: 12px; z-index: 100; background: #000c; color: #9fe; font: 11px/1.4 ui-monospace, monospace;
+  padding: 8px 10px; border-radius: 10px; white-space: pre; pointer-events: none; }
+.viewport { height: 100%; display: grid; place-items: center; }
+.viewport.desktop .app { width: 100vw; height: 100vh; }
+.viewport.phone .app { width: 390px; height: 844px; border-radius: 36px; box-shadow: 0 0 0 10px #000, 0 30px 80px #0008; }
+
+/* The editor */
+.app { container-type: size; position: relative; overflow: hidden; background: #9ec5e8; }
+.layout { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+.stage { position: relative; overflow: hidden; display: grid; touch-action: none; }
+.stage.split { grid-template-rows: 1fr 1fr; }
+.pane { position: relative; overflow: hidden; }
+.pane + .pane { border-top: 2px solid #0003; }
+.pane canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.pane-label { position: absolute; left: 10px; bottom: 10px; font-size: 11px; background: #fffd; padding: 2px 8px; border-radius: 99px; }
+
+.topbar { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 5; display: flex; gap: 8px; align-items: center; pointer-events: none; }
+.topbar > * { pointer-events: auto; }
+.chip { background: var(--surface); border-radius: 99px; box-shadow: 0 2px 10px #0003; display: flex; align-items: center; height: var(--touch); padding: 0 4px; }
+.icon-btn { width: var(--touch); height: var(--touch); display: grid; place-items: center; border: 0; background: none; border-radius: 99px; font-size: 20px; }
+.icon-btn:disabled { opacity: .35; }
+.icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.seg { display: flex; padding: 3px; gap: 2px; }
+.seg button { border: 0; background: none; border-radius: 99px; height: 34px; padding: 0 12px; font-size: 13px; }
+.seg button[aria-pressed="true"] { background: var(--text); color: #fff; }
+.spacer { flex: 1; }
+.side { position: absolute; top: 60px; right: 10px; z-index: 5; flex-direction: column; height: auto; padding: 4px 0; }
+.done { background: var(--accent); color: #fff; border: 0; border-radius: 99px; height: var(--touch); padding: 0 16px; font-weight: 600; box-shadow: 0 2px 10px #0003; }
+
+/* Phone: bottom sheet */
+.panel { background: var(--surface); position: relative; z-index: 6; display: flex; flex-direction: column;
+  border-radius: 18px 18px 0 0; box-shadow: 0 -4px 20px #0002; max-height: 62cqh; min-height: 0; }
+.handle { border: 0; background: none; height: 22px; display: grid; place-items: center; flex: none; touch-action: none; }
+.handle::before { content: ''; width: 40px; height: 5px; border-radius: 99px; background: #d1d5db; }
+.peek { display: flex; align-items: center; gap: 6px; padding: 0 10px 10px; flex: none; }
+.tools { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 1; }
+.layers-chip { flex: none; display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--surface-2);
+  border-radius: 99px; height: 36px; padding: 0 10px 0 12px; font-size: 13px; font-weight: 600; }
+.body { overflow-y: auto; padding: 4px 14px 16px; display: none; }
+.panel.open .body { display: block; }
+.panel.open.phase-editing { height: 62cqh; }
+
+/* Desktop: side panel that pushes the map */
+@container (min-width: 720px) {
+  .layout { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) auto; }
+  .stage.split { grid-template-rows: none; grid-template-columns: 1fr 1fr; }
+  .pane + .pane { border-top: 0; border-left: 2px solid #0003; }
+  .panel { border-radius: 0; box-shadow: -4px 0 20px #0002; max-height: none; height: 100% !important; width: 60px; }
+  .panel.open { width: 340px; }
+  .handle { display: none; }
+  .peek { flex-direction: column; padding: 10px 8px; height: 100%; }
+  .panel.open .peek { flex-direction: row; height: auto; padding: 10px 12px 6px; }
+  .tools { flex-direction: column; overflow: visible; }
+  .panel.open .tools { flex-direction: row; flex-wrap: wrap; }
+  .layers-chip { order: -1; padding: 0; width: var(--touch); justify-content: center; }
+  .layers-chip .label { display: none; }
+  .panel.open .layers-chip { order: 2; }
+  .panel.open .body { flex: 1; }
+}
+
+section { padding: 12px 0; border-top: 1px solid var(--line); }
+section:first-child { border-top: 0; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; display: flex; align-items: center; }
+h2 .spacer + button { font-size: 12px; text-transform: none; letter-spacing: 0; border: 0; background: none; color: var(--accent); }
+.layer { display: grid; grid-template-columns: 32px 36px 1fr auto 32px; align-items: center; gap: 4px; height: 48px; border-radius: 10px; padding: 0 4px; }
+.layer.selected { background: var(--accent-soft); }
+.layer .thumb { width: 36px; height: 28px; border-radius: 4px; background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0/8px 8px; image-rendering: pixelated; }
+.layer .name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer .mode { font-size: 11px; color: var(--muted); }
+.layer .ref { font-size: 10px; color: var(--muted); border: 1px dashed var(--muted); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; font-size: 14px; }
+.row select, .row input[type=text] { border: 1px solid var(--line); border-radius: 8px; height: 34px; padding: 0 8px; background: var(--surface); max-width: 60%; }
+.row input[type=range] { flex: 1; max-width: 60%; accent-color: var(--accent); }
+.sizes { display: flex; gap: 2px; background: var(--surface-2); border-radius: 8px; padding: 2px; }
+.sizes button { border: 0; background: none; border-radius: 6px; width: 34px; height: 30px; }
+.sizes button[aria-pressed="true"] { background: var(--surface); box-shadow: 0 1px 3px #0002; }
+.switch { width: 40px; height: 24px; border-radius: 99px; background: #d1d5db; border: 0; position: relative; }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 99px; background: #fff; transition: left .15s; }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"]::after { left: 19px; }
+
+.start { display: grid; gap: 8px; padding: 6px 0 4px; }
+.start h1 { font-size: 18px; margin: 4px 0 6px; }
+.start button { display: flex; align-items: center; gap: 12px; height: 60px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); padding: 0 16px; font-size: 15px; font-weight: 600; text-align: left; }
+.start button iconify-icon { font-size: 24px; color: var(--accent); }
+.menu { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin-top: 8px; }
+.menu button { border: 1px solid var(--line); background: var(--surface-2); border-radius: 8px; height: 36px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="viewport" id="viewport"><div class="app" id="app"></div></div>
+<div class="harness">PROTOTYPE
+  <button id="h-desktop">Desktop</button><button id="h-phone">Phone</button><button id="h-reset">Restart</button>
+</div>
+<pre class="state" id="state"></pre>
+<script>
+// Wplace's free colours, enough to show what the final pass does.
+const PALETTE = [[0,0,0],[60,60,60],[120,120,120],[210,210,210],[255,255,255],[96,0,24],[237,28,36],[255,127,39],[246,170,9],[249,221,59],[255,250,188],[14,185,104],[19,230,123],[135,255,94],[12,129,110],[16,174,166],[19,225,190],[40,80,158],[64,147,228],[96,247,242],[107,80,246],[153,177,251],[120,12,153],[170,56,185],[224,159,249],[203,0,122],[236,31,128],[243,141,169],[104,70,52],[149,104,42],[248,178,119]]
+const BLENDS = ['Normal','Multiply','Screen','Overlay','Darken','Lighten','Difference']
+const TOOLS = [
+  ['select','material-symbols:arrow-selector-tool-outline','Select'],['brush','material-symbols:brush-outline','Brush'],
+  ['eraser','material-symbols:ink-eraser-outline','Eraser'],['fill','material-symbols:format-color-fill','Fill'],
+  ['pick','material-symbols:colorize-outline','Eyedropper'],['marquee','material-symbols:select','Selection'],
+  ['shape','material-symbols:shapes-outline','Shapes'],['pen','material-symbols:ink-pen-outline','Pen'],['text','material-symbols:title','Text'],
+]
+const W = 48, H = 32
+
+const fresh = () => ({
+  frame: innerWidth < 720 ? 'phone' : 'desktop',
+  phase: 'start',           // start → editing
+  open: true,               // panel expanded
+  view: 'map',              // map | editor | split
+  tool: 'select',
+  selectedObject: false,    // the draft on the map: tap to select before it moves
+  selectedLayer: 2,
+  pan: { x: 0, y: 0 }, draft: { x: 120, y: 80 }, zoom: 4,
+  layers: [],
+  dither: 'None', palette: 'Free colours', menu: false,
+})
+let s = fresh()
+
+const sampleLayers = (source) => [
+  { kind: 'image', name: source === 'capture' ? 'Canvas capture' : 'sunset.png', blend: 'Normal', opacity: 100, visible: true, locked: false, filter: 'Lanczos', mode: 'Convert' },
+  { kind: 'draw', name: 'Drawing', blend: 'Normal', opacity: 100, visible: true, locked: false },
+  { kind: 'text', name: 'Text', blend: 'Normal', opacity: 100, visible: true, locked: false, text: 'patch', font: 'FalseType', size: 1, smooth: false, colour: 4 },
+  { kind: 'reference', name: 'Sketch', blend: 'Normal', opacity: 50, visible: true, locked: true },
+]
+
+// ---------- rendering the draft ----------
+const off = (w = W, h = H) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c }
+const nearest = ([r,g,b]) => PALETTE.reduce((best, p) => { const d = (p[0]-r)**2+(p[1]-g)**2+(p[2]-b)**2; return d < best.d ? { d, p } : best }, { d: Infinity }).p
+
+function layerCanvas(layer) {
+  const c = off(), x = c.getContext('2d'); x.imageSmoothingEnabled = false
+  if (layer.kind === 'image') {
+    const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#ff9a3c'); g.addColorStop(1, '#5b2a86')
+    x.fillStyle = g; x.fillRect(0, 0, W, H); x.fillStyle = '#ffe680'; x.beginPath(); x.arc(30, 20, 7, 0, 7); x.fill()
+    x.fillStyle = '#20304a'; x.fillRect(0, 24, W, 8)
+  } else if (layer.kind === 'draw') {
+    x.fillStyle = '#0e5a3a'; for (const [px, py] of [[8,14],[7,15],[8,15],[9,15],[6,16],[7,16],[8,16],[9,16],[10,16],[5,17],[6,17],[7,17],[8,17],[9,17],[10,17],[11,17],[8,18],[8,19],[8,20],[8,21],[8,22],[8,23]]) x.fillRect(px, py, 1, 1)
+  } else if (layer.kind === 'text') {
+    x.font = `${8 * layer.size}px ${layer.font === 'System fonts…' ? 'Georgia' : 'FalseType'}`; x.textBaseline = 'top'
+    x.fillStyle = `rgb(${PALETTE[layer.colour]})`; x.fillText(layer.text, 3, 3)
+    if (!layer.smooth) { const d = x.getImageData(0, 0, W, H); for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] > 110 ? 255 : 0; x.putImageData(d, 0, 0) }
+  } else {
+    x.strokeStyle = '#000'; x.setLineDash([2, 2]); x.strokeRect(14.5, 6.5, 20, 14)
+  }
+  return c
+}
+
+// Merge every visible layer (minus references), then the final pass snaps to the palette.
+function finalArt() {
+  const c = off(), x = c.getContext('2d')
+  for (const l of s.layers) {
+    if (!l.visible || l.kind === 'reference') continue
+    x.globalAlpha = l.opacity / 100; x.globalCompositeOperation = l.blend === 'Normal' ? 'source-over' : l.blend.toLowerCase()
+    x.drawImage(layerCanvas(l), 0, 0)
+  }
+  const d = x.getImageData(0, 0, W, H)
+  for (let i = 0; i < d.data.length; i += 4) {
+    if (d.data[i+3] < 128) { d.data[i+3] = 0; continue }
+    const p = nearest([d.data[i], d.data[i+1], d.data[i+2]]); d.data.set([...p, 255], i)
+  }
+  x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.putImageData(d, 0, 0)
+  return c
+}
+
+let terrain
+function makeTerrain() {
+  terrain = off(160, 120); const x = terrain.getContext('2d')
+  for (let y = 0; y < 120; y++) for (let i = 0; i < 160; i++) {
+    const n = Math.sin(i * .08) + Math.cos(y * .09) + Math.sin((i + y) * .05)
+    x.fillStyle = n > .6 ? '#c8d9a5' : n > .2 ? '#e3dcc3' : '#9ec5e8'; x.fillRect(i, y, 1, 1)
+  }
+}
+
+function drawMap(canvas) {
+  const r = canvas.getBoundingClientRect(); canvas.width = r.width; canvas.height = r.height
+  const x = canvas.getContext('2d'); x.imageSmoothingEnabled = false
+  const z = s.zoom
+  const tw = 160 * z, th = 120 * z, sx = ((s.pan.x % tw) + tw) % tw - tw, sy = ((s.pan.y % th) + th) % th - th
+  for (let ty = sy; ty < r.height; ty += th) for (let tx = sx; tx < r.width; tx += tw) x.drawImage(terrain, tx, ty, tw, th)
+  if (s.phase !== 'editing') return
+  const dx = s.pan.x + s.draft.x, dy = s.pan.y + s.draft.y
+  x.drawImage(finalArt(), dx, dy, W * z, H * z)
+  if (s.selectedObject) {
+    x.strokeStyle = '#1e90ff'; x.lineWidth = 2; x.strokeRect(dx, dy, W * z, H * z); x.fillStyle = '#fff'
+    for (const [hx, hy] of [[0,0],[1,0],[0,1],[1,1],[.5,0],[.5,1],[0,.5],[1,.5]]) {
+      x.beginPath(); x.arc(dx + hx * W * z, dy + hy * H * z, 6, 0, 7); x.fill(); x.stroke()
+    }
+  }
+}
+
+function drawEditor(canvas) {
+  const r = canvas.getBoundingClientRect(); canvas.width = r.width; canvas.height = r.height
+  const x = canvas.getContext('2d'); x.imageSmoothingEnabled = false
+  x.fillStyle = '#e5e7eb'; x.fillRect(0, 0, r.width, r.height)
+  const z = Math.max(2, Math.floor(Math.min((r.width - 40) / W, (r.height - 120) / H)))
+  const ox = Math.round((r.width - W * z) / 2), oy = Math.round((r.height - H * z) / 2)
+  for (let y = 0; y < H; y++) for (let i = 0; i < W; i++) { x.fillStyle = (i + y) % 2 ? '#fff' : '#f0f0f0'; x.fillRect(ox + i * z, oy + y * z, z, z) }
+  x.drawImage(finalArt(), ox, oy, W * z, H * z)
+  const ref = s.layers.find((l) => l.kind === 'reference' && l.visible)
+  if (ref) { x.globalAlpha = ref.opacity / 100; x.drawImage(layerCanvas(ref), ox, oy, W * z, H * z); x.globalAlpha = 1 }
+  if (z >= 8) { x.strokeStyle = '#0001'; for (let i = 0; i <= W; i++) { x.beginPath(); x.moveTo(ox + i * z + .5, oy); x.lineTo(ox + i * z + .5, oy + H * z); x.stroke() } }
+}
+
+// ---------- UI ----------
+const icon = (name) => `<iconify-icon icon="${name}"></iconify-icon>`
+const app = document.getElementById('app')
+
+function render() {
+  document.getElementById('viewport').className = `viewport ${s.frame}`
+  document.getElementById('h-desktop').setAttribute('aria-pressed', s.frame === 'desktop')
+  document.getElementById('h-phone').setAttribute('aria-pressed', s.frame === 'phone')
+  const panes = s.phase === 'start' ? ['map'] : s.view === 'split' ? ['editor', 'map'] : [s.view]
+  app.innerHTML = `<div class="layout">
+    <div class="stage ${panes.length > 1 ? 'split' : ''}" id="stage">
+      ${panes.map((p) => `<div class="pane" data-pane="${p}"><canvas></canvas>${panes.length > 1 ? `<span class="pane-label">${p === 'map' ? 'Map' : 'Editor'}</span>` : ''}</div>`).join('')}
+      <div class="topbar">
+        <div class="chip"><button class="icon-btn" title="Close" data-act="close">${icon('material-symbols:close')}</button></div>
+        ${s.phase === 'editing' ? `
+        <div class="chip seg">${['map','editor','split'].map((v) => `<button data-view="${v}" aria-pressed="${s.view === v}">${{ map: 'Map', editor: 'Editor', split: 'Both' }[v]}</button>`).join('')}</div>
+        <div class="spacer"></div>
+        <button class="done">Save</button>` : ''}
+      </div>
+      ${s.phase === 'editing' ? `<div class="chip side"><button class="icon-btn" title="Undo">${icon('material-symbols:undo')}</button><button class="icon-btn" title="Redo" disabled>${icon('material-symbols:redo')}</button></div>` : ''}
+    </div>
+    <div class="panel ${s.open ? "open" : ""} phase-${s.phase}" id="panel">
+      <button class="handle" id="handle" aria-label="${s.open ? 'Collapse' : 'Expand'} panel"></button>
+      ${s.phase === 'start' ? '' : `
+      <div class="peek">
+        <div class="tools">${TOOLS.map(([id, ic, label]) => `<button class="icon-btn" title="${label}" data-tool="${id}" aria-pressed="${s.tool === id}">${icon(ic)}</button>`).join('')}</div>
+        <button class="layers-chip" data-act="toggle">${icon('material-symbols:layers-outline')}<span class="label">Layers · ${s.layers.length}</span>${icon(s.open ? 'material-symbols:expand-more' : 'material-symbols:expand-less')}</button>
+      </div>`}
+      <div class="body">${s.phase === "start" ? startBody() : editBody()}</div>
+    </div></div>`
+  for (const pane of app.querySelectorAll('.pane')) (pane.dataset.pane === 'map' ? drawMap : drawEditor)(pane.querySelector('canvas'))
+  for (const t of app.querySelectorAll('.layer .thumb')) { const c = t; const l = s.layers[+c.dataset.i]; c.getContext('2d').drawImage(layerCanvas(l), 0, 0) }
+  document.getElementById('state').textContent = JSON.stringify({
+    frame: s.frame, phase: s.phase, panel: s.open ? 'expanded' : 'collapsed', view: s.view, tool: s.tool,
+    draftSelected: s.selectedObject, selectedLayer: s.layers[s.selectedLayer]?.name ?? null,
+    wplaceControls: 'hidden while editing', note: 'drag on map = pan unless the draft is selected',
+  }, null, 1)
+}
+
+const startBody = () => `
+  <div class="start">
+    <h1>New template</h1>
+    <button data-start="import">${icon('material-symbols:add-photo-alternate-outline')}Import images</button>
+    <button data-start="capture">${icon('material-symbols:screenshot-region-outline')}Capture from canvas</button>
+    <button data-start="blank">${icon('material-symbols:draft-outline')}Blank</button>
+  </div>`
+
+function editBody() {
+  const l = s.layers[s.selectedLayer]
+  return `
+  <section>
+    <h2>Layers<span class="spacer"></span><button data-act="menu">${s.menu ? 'Close' : 'Add'}</button></h2>
+    ${s.menu ? `<div class="menu">${['Images','Drawing','Text','Shape','Reference'].map((k) => `<button data-add="${k}">${k}</button>`).join('')}</div>` : ''}
+    ${s.layers.map((x, i) => ({ x, i })).reverse().map(({ x, i }) => `
+      <div class="layer ${i === s.selectedLayer ? 'selected' : ''}" data-layer="${i}">
+        <button class="icon-btn" data-eye="${i}" title="${x.visible ? 'Hide' : 'Show'}">${icon(x.visible ? 'material-symbols:visibility-outline' : 'material-symbols:visibility-off-outline')}</button>
+        <canvas class="thumb" width="${W}" height="${H}" data-i="${i}"></canvas>
+        <span class="name">${x.name}${x.kind === 'reference' ? '<span class="ref">reference</span>' : ''}</span>
+        <span class="mode">${x.blend}${x.opacity < 100 ? ` ${x.opacity}%` : ''}</span>
+        <button class="icon-btn" data-lock="${i}" title="${x.locked ? 'Unlock' : 'Lock'}">${icon(x.locked ? 'material-symbols:lock-outline' : 'material-symbols:lock-open-outline')}</button>
+      </div>`).join('')}
+  </section>
+  ${l ? `<section>
+    <h2>${l.name}</h2>
+    <div class="row">Blend<select data-prop="blend">${BLENDS.map((b) => `<option ${b === l.blend ? 'selected' : ''}>${b}</option>`).join('')}</select></div>
+    <div class="row">Opacity<input type="range" min="0" max="100" value="${l.opacity}" data-prop="opacity"></div>
+    ${l.kind === 'image' ? `
+      <div class="row">Pass<select data-prop="mode">${['Convert','As is'].map((m) => `<option ${m === l.mode ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+      <div class="row">Resize filter<select data-prop="filter">${['Lanczos','Bilinear','Box','Nearest'].map((m) => `<option ${m === l.filter ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+      <div class="row">Crop<button class="icon-btn">${icon('material-symbols:crop')}</button></div>` : ''}
+    ${l.kind === 'text' ? `
+      <div class="row">Text<input type="text" value="${l.text}" data-prop="text"></div>
+      <div class="row">Font<select data-prop="font">${['FalseType','FalseType Mono','System fonts…'].map((m) => `<option ${m === l.font ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+      <div class="row">Size<div class="sizes">${[1,2,3,4].map((n) => `<button data-size="${n}" aria-pressed="${l.size === n}">${n}×</button>`).join('')}</div></div>
+      <div class="row">Smooth edges<button class="switch" role="switch" aria-checked="${l.smooth}" data-smooth></button></div>` : ''}
+  </section>` : ''}
+  <section>
+    <h2>Final pass</h2>
+    <div class="row">Palette<select><option>Free colours</option><option>All colours</option><option>My colours</option></select></div>
+    <div class="row">Dither<select>${['None','Floyd–Steinberg','Bayer 4×4','Atkinson'].map((m) => `<option>${m}</option>`).join('')}</select></div>
+  </section>`
+}
+
+// ---------- interaction ----------
+app.addEventListener('click', (e) => {
+  const t = e.target.closest('button'); if (!t) return
+  const d = t.dataset
+  if (d.start) { s.phase = 'editing'; s.layers = d.start === 'blank' ? [{ kind: 'draw', name: 'Drawing', blend: 'Normal', opacity: 100, visible: true, locked: false }] : sampleLayers(d.start); s.selectedLayer = 0; s.open = false; s.selectedObject = true }
+  else if (d.act === 'close') { s = { ...fresh(), frame: s.frame } }
+  else if (d.act === "toggle" || (t.id === "handle" && !sheetDragged)) { if (s.phase === 'editing') s.open = !s.open }
+  else if (d.act === 'menu') s.menu = !s.menu
+  else if (d.add) { s.layers.push(d.add === 'Text' ? sampleLayers()[2] : { kind: d.add === 'Reference' ? 'reference' : 'draw', name: d.add, blend: 'Normal', opacity: 100, visible: true, locked: false }); s.selectedLayer = s.layers.length - 1; s.menu = false }
+  else if (d.view) s.view = d.view
+  else if (d.tool) s.tool = d.tool
+  else if (d.eye) s.layers[+d.eye].visible = !s.layers[+d.eye].visible
+  else if (d.lock) s.layers[+d.lock].locked = !s.layers[+d.lock].locked
+  else if (d.size) s.layers[s.selectedLayer].size = +d.size
+  else if ('smooth' in d) s.layers[s.selectedLayer].smooth = !s.layers[s.selectedLayer].smooth
+  else return
+  render()
+})
+app.addEventListener('click', (e) => { const row = e.target.closest('.layer'); if (row && !e.target.closest('button')) { s.selectedLayer = +row.dataset.layer; render() } })
+app.addEventListener('change', (e) => { const p = e.target.dataset.prop; if (!p) return; const l = s.layers[s.selectedLayer]; l[p] = p === 'opacity' ? +e.target.value : e.target.value; render() })
+app.addEventListener('input', (e) => { if (e.target.dataset.prop === 'text' || e.target.dataset.prop === 'opacity') { const l = s.layers[s.selectedLayer]; l[e.target.dataset.prop] = e.target.dataset.prop === 'opacity' ? +e.target.value : e.target.value; for (const pane of app.querySelectorAll('.pane')) (pane.dataset.pane === 'map' ? drawMap : drawEditor)(pane.querySelector('canvas')) } })
+
+// Map pointer: a tap on the draft selects it; a drag moves it only when selected, else pans.
+let drag = null
+app.addEventListener('pointerdown', (e) => {
+  const pane = e.target.closest('.pane[data-pane="map"]'); if (!pane || e.target.closest('.topbar')) return
+  const r = pane.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, z = s.zoom
+  const inDraft = s.phase === 'editing' && px >= s.pan.x + s.draft.x && px <= s.pan.x + s.draft.x + W * z && py >= s.pan.y + s.draft.y && py <= s.pan.y + s.draft.y + H * z
+  drag = { x: e.clientX, y: e.clientY, moved: false, inDraft, move: inDraft && s.selectedObject, pane }
+  pane.setPointerCapture(e.pointerId)
+})
+app.addEventListener('pointermove', (e) => {
+  if (!drag) return
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return
+  drag.moved = true; drag.x = e.clientX; drag.y = e.clientY
+  const target = drag.move ? s.draft : s.pan
+  if (drag.move) { s.draft.x += dx; s.draft.y += dy } else { s.pan.x += dx; s.pan.y += dy }
+  drawMap(drag.pane.querySelector('canvas'))
+})
+app.addEventListener('pointerup', () => {
+  if (drag && !drag.moved) { s.selectedObject = drag.inDraft; render() }
+  drag = null
+})
+app.addEventListener('wheel', (e) => { if (!e.target.closest('.pane[data-pane="map"]')) return; e.preventDefault(); s.zoom = Math.min(12, Math.max(1, s.zoom + (e.deltaY < 0 ? 1 : -1))); render() }, { passive: false })
+
+// Bottom-sheet handle: drag up to expand, down to collapse.
+let sheet = null, sheetDragged = false
+app.addEventListener("pointerdown", (e) => { if (e.target.id === "handle") { sheet = e.clientY; sheetDragged = false } })
+addEventListener('pointerup', (e) => {
+  if (sheet === null) return
+  const dy = e.clientY - sheet; sheet = null
+  if (Math.abs(dy) > 20 && s.phase === "editing") { sheetDragged = true; s.open = dy < 0; render() }
+})
+
+document.getElementById('h-desktop').onclick = () => { s.frame = 'desktop'; render() }
+document.getElementById('h-phone').onclick = () => { s.frame = 'phone'; render() }
+document.getElementById('h-reset').onclick = () => { s = { ...fresh(), frame: s.frame }; render() }
+addEventListener('resize', render)
+makeTerrain()
+document.fonts.load('8px FalseType').finally(render)
+</script>
+</body>
+</html>
