@@ -419,7 +419,8 @@ fn an_upload_record_from_before_the_phases_still_counts() {
     let after = harness.local_contents();
     let mut changed: Vec<_> = after.keys().filter(|key| before.get(*key) != after.get(*key)).cloned().collect();
     let mut stored = harness.take_stored();
-    (changed.sort(), stored.sort());
+    changed.sort();
+    stored.sort();
     assert_eq!(stored, changed);
     assert!(!Path::new(&format!("{stem}.jsonl")).exists(), "replaced by the phases' records");
     assert_eq!(harness.bucket_contents(), after);
