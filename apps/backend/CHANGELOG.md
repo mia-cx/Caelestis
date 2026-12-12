@@ -1,5 +1,11 @@
 # @caelestis/backend
 
+## 2.1.1
+
+### Patch Changes
+
+- 6ac30c5: Folder progress graphs keep loading when the database is busy, and reading imported history no longer overloads it.
+
 ## 2.1.0
 
 ### Minor Changes
