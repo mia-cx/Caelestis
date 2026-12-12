@@ -3,6 +3,7 @@ import { Effect } from 'effect'
 import { mergeD1Usage } from '../metrics/request-metrics.js'
 import { BackfillService } from '../runtime/backend-runtime.js'
 import { BoundedCache, memoize } from '../runtime/bounded-cache.js'
+import { StorageError } from '../runtime/errors.js'
 import { readVisibleVersion } from '../templates/use-cases.js'
 import type { BackfillClients, BackfillReply } from './port.js'
 
@@ -49,18 +50,22 @@ export const readVersionArchiveHistory = (
   Effect.gen(function* () {
     const clients = yield* BackfillService
     const key = `${templateId}:${version}:${tile === undefined ? 'all' : `${tile.x}/${tile.y}`}`
-    return yield* Effect.promise(() =>
-      memoize(
-        cacheFor(clients),
-        key,
-        async () => {
-          const reply = await clients(templateId).history(version, tile)
-          mergeD1Usage(reply.usage)
-          return reply
-        },
-        archiveReplyBytes,
-      ),
-    )
+    // An archive object that cannot answer at all, such as one that is itself overloaded, rejects
+    // the call rather than replying with an error.
+    return yield* Effect.tryPromise({
+      try: () =>
+        memoize(
+          cacheFor(clients),
+          key,
+          async () => {
+            const reply = await clients(templateId).history(version, tile)
+            mergeD1Usage(reply.usage)
+            return reply
+          },
+          archiveReplyBytes,
+        ),
+      catch: (cause) => new StorageError({ operation: 'readArchiveHistory', cause }),
+    })
   })
 
 /**

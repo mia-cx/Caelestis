@@ -1,4 +1,5 @@
 import {
+  type ArchiveHistory,
   encodeIndexedPng,
   millis,
   type ScopeHistory,
@@ -11,6 +12,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { relationalSqlStore } from '../src/adapters/relational-sql-store.js'
 import type { SqlConnection, SqlStatement } from '../src/adapters/sql-connection.js'
+import { type BackfillClients, localBackfillClient } from '../src/backfill/port.js'
 import { seedTileObservation } from '../src/node/memory-stores.js'
 import type { SqlStore } from '../src/ports/sql-store.js'
 import type { NewTemplateRecord } from '../src/templates/store.js'
@@ -385,7 +387,9 @@ describe('scope progress', () => {
   const secondVersionId = '01890f3e-7b2c-7abc-8def-012345678905'
 
   /** The lifetime fixture's template beside a second one on tile 5, observed once. */
-  const scopeFixture = async (options: { openAccess?: boolean } = {}) => {
+  const scopeFixture = async (
+    options: { openAccess?: boolean; backfill?: BackfillClients } = {},
+  ) => {
     vi.spyOn(Date, 'now').mockReturnValue((start + 600) * 1_000)
     const backend = await createTestBackend(options)
     await backend.sql.createTemplate(version(originalId, start, 10, [0, 1]))
@@ -405,17 +409,23 @@ describe('scope progress', () => {
     return backend
   }
 
-  const readScope = async (
+  const fetchScope = (
     backend: Awaited<ReturnType<typeof scopeFixture>>,
     templates: readonly { id: string; progressWindow?: { start: null; end: number } }[],
-  ) => {
-    const response = await backend.app.fetch(
+  ) =>
+    backend.app.fetch(
       authorized('/v1/telemetry/progress', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ from: 0, to: start + 600, templates }),
       }),
     )
+
+  const readScope = async (
+    backend: Awaited<ReturnType<typeof scopeFixture>>,
+    templates: readonly { id: string; progressWindow?: { start: null; end: number } }[],
+  ) => {
+    const response = await fetchScope(backend, templates)
     expect(response.status).toBe(200)
     return (await response.json()) as ScopeHistory
   }
@@ -481,6 +491,68 @@ describe('scope progress', () => {
     expect(recovered).not.toEqual(fallback)
     expect(await readScope(backend, scope)).toEqual(recovered)
   })
+
+  it.each([
+    ['answers with an error', 'reply'],
+    ['cannot answer at all', 'reject'],
+  ] as const)(
+    'answers a scope without an archive object that %s, then reads it again',
+    async (_, failure) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const scope = [{ id: templateId }, { id: secondId }]
+      const archiveAt = start - 3_600
+      let secondDown = true
+      const archive = (id: string, versionId: string, total: number): ArchiveHistory => ({
+        source: 'eralyon',
+        basis: {
+          templateId: id,
+          versionId,
+          name: 'Imported artwork',
+          season: 3,
+          bbox: { minX: 0, minY: 0, maxX: 1, maxY: 1 },
+          total,
+          chunks: [],
+        },
+        samples: [{ at: archiveAt, snapshotId: 1, correct: 1, mismatched: 0, total }],
+        frames: [],
+      })
+      const backfill: BackfillClients = (id) => {
+        const client = localBackfillClient({
+          preview: () => Promise.reject(new Error('unused')),
+          start: () => Promise.reject(new Error('unused')),
+          job: async () => null,
+          cancel: async () => null,
+          history: async () => {
+            if (id === templateId) return archive(id, updatedId, 20)
+            if (secondDown) throw new Error('D1 DB is overloaded')
+            return archive(id, secondVersionId, 4)
+          },
+        })
+        // A Durable Object that is itself overloaded rejects the call instead of replying.
+        return failure === 'reject' && id === secondId
+          ? {
+              ...client,
+              history: (...args) =>
+                secondDown ? Promise.reject(new Error('overloaded')) : client.history(...args),
+            }
+          : client
+      }
+      const backend = await scopeFixture({ backfill })
+
+      const response = await fetchScope(backend, scope)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      const fallback = (await response.json()) as ScopeHistory
+      secondDown = false
+      const recovered = await readScope(backend, scope)
+
+      expect(fallback.observed).toEqual(recovered.observed)
+      expect(fallback.fullArchive).toEqual([])
+      expect(recovered.fullArchive).toContainEqual(
+        expect.objectContaining({ at: archiveAt, correct: 2, total: 24 }),
+      )
+    },
+  )
 
   it('answers a membership or window change on the next read', async () => {
     const backend = await scopeFixture()

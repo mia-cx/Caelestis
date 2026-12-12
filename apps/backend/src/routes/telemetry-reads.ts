@@ -33,7 +33,7 @@ import {
   readStatus,
   readTileHistory,
 } from '../telemetry/queries.js'
-import { readVisibleScopeHistory } from '../telemetry/scope-history.js'
+import { isPartialScope, readVisibleScopeHistory } from '../telemetry/scope-history.js'
 import { TILE_HISTORY_RESOLUTIONS } from '../telemetry/tiles/ladder.js'
 import { jsonObject, wholeNumber } from './params.js'
 
@@ -302,7 +302,11 @@ export const createTelemetryReadRoutes = (
       c,
       runtime,
       readVisibleScopeHistory(scope, includeUnpublished(c)),
-      (response) => c.json(response),
+      (history) => {
+        // A partial sum is still worth showing, but not worth keeping: the next read may be whole.
+        if (isPartialScope(history)) c.header('Cache-Control', 'no-store')
+        return c.json(history)
+      },
     )
   })
 

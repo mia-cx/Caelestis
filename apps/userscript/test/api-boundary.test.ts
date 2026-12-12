@@ -1034,6 +1034,17 @@ describe('progress history through the backend', () => {
     expect(await serverScopeReads({ ...server })(templates, range)).toBe(summed)
     expect(fetch).toHaveBeenCalledOnce()
 
+    // A sum the server marks partial is shown, but the next read asks again.
+    const partial = vi.fn(() => Response.json(summed, { headers: { 'cache-control': 'no-store' } }))
+    const wholeServer = backendFetch(app, origin)
+    fetch.mockImplementation((input, init) =>
+      init?.method === 'POST' ? Promise.resolve(partial()) : wholeServer(input, init),
+    )
+    const partialRange = { from: 0, to: now + 3 }
+    expect(await serverScopeReads(server)(templates, partialRange)).toEqual(summed)
+    await serverScopeReads(server)(templates, partialRange)
+    expect(partial).toHaveBeenCalledTimes(2)
+
     // A server that predates the scope route answers 404; the tree sums each template's reads.
     const posts = vi.fn(() => new Response(null, { status: 404 }))
     const olderServer = backendFetch(app, origin)

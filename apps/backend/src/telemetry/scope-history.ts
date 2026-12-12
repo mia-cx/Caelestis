@@ -63,16 +63,20 @@ const scopeBytes = ({ archive, observed, fullArchive }: ScopeHistory): number =>
 
 const progressReadKey = (id: string, from: number, to: number): string => `${id}:${from}:${to}`
 
-/** A template's imported history at its current version, or none when it has no archive. */
+/**
+ * A template's imported history at its current version, none when it has no archive, or the error
+ * its archive object answered or failed with. The archive object logs the cause of an answered one.
+ */
 const readArchive = ({ id, version }: HistoryTemplate) =>
   readVersionArchiveHistory(id, version).pipe(
-    Effect.flatMap((reply) =>
+    Effect.map((reply): ArchiveProgress | StorageError =>
       reply.ok
-        ? Effect.succeed<ArchiveProgress>(reply.value)
+        ? reply.value
         : reply.status === 404
-          ? Effect.succeed(NO_ARCHIVE)
-          : Effect.fail(new StorageError({ operation: 'readArchiveHistory', cause: reply.error })),
+          ? NO_ARCHIVE
+          : new StorageError({ operation: 'readArchiveHistory', cause: reply.error }),
     ),
+    Effect.catch((error) => Effect.succeed(error)),
   )
 
 /** A tier's reads as `readTemplatesProgressHistory` takes them. */
@@ -108,7 +112,8 @@ const progressTiers = (reads: readonly ScopeProgressRead<HistoryTemplate>[]) => 
 /**
  * Every template's history, read with the scope's database work batched by tier. A tier fails on
  * its own, as each template's reads did, so `readScopeHistory` keeps the coarser tiers when a finer
- * one fails. Imported history comes from each template's own archive object.
+ * one fails. Imported history comes from each template's own archive object; a template whose
+ * object fails adds no imported history rather than failing the scope.
  */
 const loadScopeHistory = (templates: readonly HistoryTemplate[], range: ScopeHistoryRange) =>
   Effect.gen(function* () {
@@ -136,8 +141,15 @@ const loadScopeHistory = (templates: readonly HistoryTemplate[], range: ScopeHis
     for (const [tier, reads] of tiers.entries())
       for (const [index, { template, from, to }] of reads.entries())
         samples.set(progressReadKey(template.id, from, to), progress[tier]?.[index] ?? [])
-    const archiveOf = new Map(templates.map(({ id }, index) => [id, archives[index] ?? NO_ARCHIVE]))
-    const failed = progress.some((tier) => tier.some((read) => read instanceof StorageError))
+    const archiveOf = new Map(
+      templates.map(({ id }, index) => {
+        const archive = archives[index]
+        return [id, archive instanceof StorageError || archive === undefined ? NO_ARCHIVE : archive]
+      }),
+    )
+    const failed =
+      progress.some((tier) => tier.some((read) => read instanceof StorageError)) ||
+      archives.some((archive) => archive instanceof StorageError)
     return yield* Effect.tryPromise({
       try: () =>
         readScopeHistory(
@@ -167,8 +179,14 @@ const loadScopeHistory = (templates: readonly HistoryTemplate[], range: ScopeHis
     })
   })
 
-/** Sums that fell back to coarser tiers because a finer one failed. They're never cached. */
+/**
+ * Sums that fell back to coarser tiers because a finer one failed, or left out a template's
+ * imported history because its archive object failed. They're never cached.
+ */
 const partial = new WeakSet<ScopeHistory>()
+
+/** Whether `history` left something out, so whoever receives it should ask again next time. */
+export const isPartialScope = (history: ScopeHistory): boolean => partial.has(history)
 
 /** A sum's size in the cache, zero for a partial one, which the cache then drops. */
 const cachedBytes = (history: ScopeHistory): number =>
