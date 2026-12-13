@@ -172,6 +172,47 @@ struct Source {
     stream: Option<BoxStream<'static, object_store::Result<Bytes>>>,
 }
 
+impl Source {
+    /// Take the pack's next bytes into `buf`, opening its stream at `pos` if it has none. A
+    /// stream that fails reopens there, `reconnects` counting how often, up to
+    /// [`RECONNECTS`]. The pack `key` must run past `end`.
+    async fn refill(
+        &mut self,
+        client: &dyn ObjectStore,
+        key: &Key,
+        end: u64,
+        reconnects: &mut usize,
+    ) -> anyhow::Result<()> {
+        loop {
+            let Some(stream) = &mut self.stream else {
+                let options = GetOptions {
+                    range: (self.pos > 0).then_some(GetRange::Offset(self.pos)),
+                    ..Default::default()
+                };
+                let result = client.get_opts(key, options).await;
+                let result = result.with_context(|| format!("downloading {key}"))?;
+                self.stream = Some(result.into_stream());
+                continue;
+            };
+            match stream.next().await {
+                Some(Ok(bytes)) => {
+                    self.buf = bytes;
+                    return Ok(());
+                }
+                None => anyhow::bail!("{key} ends at {}, before {end}", self.pos),
+                Some(Err(error)) if *reconnects < RECONNECTS => {
+                    *reconnects += 1;
+                    eprintln!("wpa-publish: reconnecting to {key} at {}: {error}", self.pos);
+                    self.stream = None;
+                }
+                Some(Err(error)) => {
+                    return Err(error).with_context(|| format!("downloading {key}"));
+                }
+            }
+        }
+    }
+}
+
 impl Sources {
     pub fn new(
         client: Arc<dyn ObjectStore>,
@@ -211,39 +252,8 @@ impl Sources {
         let mut reconnects = 0;
         while (out.len() as u64) < at.len {
             if source.buf.is_empty() {
-                let next = match &mut source.stream {
-                    Some(stream) => stream.next().await,
-                    None => {
-                        let options = GetOptions {
-                            range: (source.pos > 0).then_some(GetRange::Offset(source.pos)),
-                            ..Default::default()
-                        };
-                        let result = self.client.get_opts(&key, options).await;
-                        source.stream = Some(
-                            result
-                                .with_context(|| format!("downloading {key}"))?
-                                .into_stream(),
-                        );
-                        continue;
-                    }
-                };
-                match next {
-                    Some(Ok(bytes)) => source.buf = bytes,
-                    None => {
-                        anyhow::bail!("{key} ends at {}, before {}", source.pos, at.range().end)
-                    }
-                    Some(Err(error)) if reconnects < RECONNECTS => {
-                        reconnects += 1;
-                        eprintln!(
-                            "wpa-publish: reconnecting to {key} at {}: {error}",
-                            source.pos
-                        );
-                        source.stream = None;
-                    }
-                    Some(Err(error)) => {
-                        return Err(error).with_context(|| format!("downloading {key}"));
-                    }
-                }
+                let end = at.range().end;
+                source.refill(&*self.client, &key, end, &mut reconnects).await?;
                 continue;
             }
             let skip = at

@@ -344,14 +344,15 @@ impl Uploader {
                 let dir = self.page_root(page).join(page_dir(page));
                 for (n, segment) in closed.iter().enumerate() {
                     let path = dir.join(format!("{n}.seg"));
+                    // Only a file that went up with every event, and hasn't changed since.
                     let Some(stamp) = &segment.file.file else {
                         continue;
                     };
-                    if stamp.cut.is_none() && stat(&path)? == Some(stamp.stat()) {
-                        fs::remove_file(&path)
-                            .with_context(|| format!("deleting {}", path.display()))?;
-                        deleted += 1;
+                    if stamp.cut.is_some() || stat(&path)? != Some(stamp.stat()) {
+                        continue;
                     }
+                    fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
+                    deleted += 1;
                 }
             }
         }
