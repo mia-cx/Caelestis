@@ -20,6 +20,7 @@ pub mod gpu;
 pub mod headless;
 pub mod heat;
 pub mod heatmap;
+pub mod inertia;
 pub mod loader;
 pub mod pages;
 pub mod pixels;

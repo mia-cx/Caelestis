@@ -23,6 +23,7 @@ use crate::camera::Camera;
 use crate::chain;
 use crate::commands::{self, Command, Place, TileDone, View};
 use crate::fly::Flight;
+use crate::inertia::Inertia;
 use crate::gpu::MapGpu;
 use crate::heat::{Heat, Layers, Legend};
 use crate::heatmap::Heatmap;
@@ -70,6 +71,8 @@ pub struct PlayerApp {
     camera: Option<Camera>,
     /// The camera's flight to a place the page asked for, and when it began (egui time).
     flight: Option<(Flight, f64)>,
+    /// The map carrying on after a drag let go of it while moving.
+    inertia: Inertia,
     /// The clock, once the manifests say how long the timeline is.
     playback: Option<Playback>,
     /// What is drawn over the timelapse: the page sets it, keys change it.
@@ -113,6 +116,7 @@ impl PlayerApp {
             error: None,
             camera: None,
             flight: None,
+            inertia: Inertia::default(),
             playback: None,
             layers: Layers::default(),
             legend: None,
@@ -266,6 +270,7 @@ impl PlayerApp {
         for command in commands::drain() {
             match command {
                 Command::FlyTo { place, animate } => {
+                    self.inertia.stop();
                     let to = place.camera(ppp).clamped(size);
                     self.flight = animate.then(|| (Flight::new(*camera, to, size), now_s));
                     if !animate {
@@ -297,17 +302,27 @@ impl PlayerApp {
             self.flight = None;
         }
 
-        // Dragging or zooming takes the camera back from a flight.
+        // Dragging or zooming takes the camera back from a flight or a throw. Letting go of a
+        // moving map throws it on.
+        let dt = f64::from(ui.input(|i| i.stable_dt));
         if response.dragged() {
             self.flight = None;
             let d = response.drag_delta();
-            camera.pan([f64::from(d.x) * ppp, f64::from(d.y) * ppp], size);
+            let delta = [f64::from(d.x) * ppp, f64::from(d.y) * ppp];
+            self.inertia.drag(now_s, dt, delta);
+            camera.pan(delta, size);
+        } else if response.drag_stopped() {
+            self.inertia.release(now_s);
+        } else if let Some(delta) = self.inertia.step(dt) {
+            camera.pan(delta, size);
+            ui.ctx().request_repaint();
         }
         if let Some(pointer) = response.hover_pos() {
             let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
             let factor = f64::from(pinch * (scroll * SCROLL_ZOOM).exp());
             if factor != 1.0 {
                 self.flight = None;
+                self.inertia.stop();
                 let at = [f64::from(pointer.x - rect.left()) * ppp, f64::from(pointer.y - rect.top()) * ppp];
                 camera.zoom_at(factor, at, size);
             }
