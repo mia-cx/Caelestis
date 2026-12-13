@@ -152,7 +152,8 @@ struct Destination {
     /// The manifest a missing pack had it fetch again, until the new one lands.
     replaced: Option<Box<PackedManifest>>,
     /// Whether the manifest fetched again is the one it replaced: a pack it names that is
-    /// missing is gone for good.
+    /// missing is gone for good. The first thing that fails for it ends that; a pack missing
+    /// after has the manifest fetched again.
     unchanged: bool,
 }
 
@@ -496,6 +497,9 @@ impl Loader {
                 let destination = self.destinations.entry(prefix.clone()).or_default();
                 if generation == destination.generation {
                     if destination.unchanged {
+                        // That ends this recovery: a pack missing later, after another
+                        // republish, has the manifest fetched again.
+                        destination.unchanged = false;
                         let error = format!("a pack of {}/{prefix} is missing", self.base);
                         match held {
                             Held::Chunk(id) => {

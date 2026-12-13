@@ -442,6 +442,28 @@ fn a_trend_only_reader_reads_on_through_a_republish() {
     assert_eq!(bytes.as_ref().unwrap(), &Some(rows));
 }
 
+/// Criterion: after a pack gone for good failed what needed it, a later republish that retires
+/// the reader's packs is read through again.
+#[test]
+fn a_reader_reads_on_through_a_republish_after_a_pack_went_missing() {
+    let (encoded, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (pages, _, _, mut loader) = published(encoded.path(), bucket.path());
+    let destination = bucket.path().join("timelapse");
+    let (packs, aside) = (destination.join(PACKS), bucket.path().join("aside"));
+    fs::rename(&packs, &aside).unwrap();
+    fs::create_dir(&packs).unwrap();
+    loader.segment(pages[0], 0);
+    let [Fetched::Segment(_, _, result)] = &fetch(&mut loader, 1)[..] else { panic!("a segment asked for") };
+    assert!(result.is_err(), "every pack is gone");
+
+    fs::remove_dir(&packs).unwrap();
+    fs::rename(&aside, &packs).unwrap();
+    retire(&destination);
+    loader.segment(pages[0], 0);
+    let [Fetched::Segment(_, _, result)] = &fetch(&mut loader, 1)[..] else { panic!("a segment asked for") };
+    assert!(result.as_ref().unwrap().is_some(), "the republished segment loads");
+}
+
 /// Criterion: a page index whose chunk failed to load is fetched again when asked again, so a
 /// passing failure never sticks for the session.
 #[test]
