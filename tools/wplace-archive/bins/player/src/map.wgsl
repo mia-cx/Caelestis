@@ -53,8 +53,8 @@ struct View {
     heat_mode: u32,    // 0 none, else HEAT_ACTIVITY or HEAT_CONTESTED
     heat_dim: f32,     // how far the heatmap fades the map towards the background
     pixel_top: f32,    // the per-pixel count at the top of the ramp; 0 when none is drawn
-    _pad1: f32,
-    _pad2: f32,
+    heat_opacity: f32, // how strongly the heat ramp covers the map, 0 to 1
+    _pad: f32,
     heat: Heat,
     ramp: array<vec4<f32>, RAMP_STOPS>, // the heat ramp, low to high; alpha is its opacity
     grids: array<Grid, 2>, // the finer level, then the coarser one
@@ -223,7 +223,7 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
         let v = heat_at(canvas);
         if v >= 0.0 {
             let h = ramp(v);
-            rgb = mix(rgb, h.rgb, h.a);
+            rgb = mix(rgb, h.rgb, h.a * view.heat_opacity);
         }
     }
 

@@ -30,7 +30,7 @@ impl FlyTo {
         let x = (self.lng + 180.0) / 360.0 * canvas;
         let y = (1.0 - self.lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * canvas;
         let zoom = ppp * MAP_TILE * (self.zoom - TILE_ZOOM).exp2() / f64::from(PAGE);
-        Camera { center: [x, y.clamp(0.0, canvas)], zoom }.clamped()
+        Camera { center: [x, y.clamp(0.0, canvas)], zoom }
     }
 }
 

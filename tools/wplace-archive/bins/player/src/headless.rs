@@ -408,7 +408,8 @@ mod tests {
         };
         let near = |actual: [u8; 4], expected: [u8; 4]| actual.iter().zip(expected).all(|(a, e)| a.abs_diff(e) <= 1);
 
-        gpu.set_frame(queue, &view, &table, Overlay { heat: Some(Heat::Activity), areas: Some(&grid), ..Overlay::default() });
+        let full = Overlay { heat_opacity: 1.0, ..Overlay::default() };
+        gpu.set_frame(queue, &view, &table, Overlay { heat: Some(Heat::Activity), areas: Some(&grid), ..full });
         let pixels = headless.render(&gpu, SIZE);
         let counted = 40.0 + 8.0 * end + 16.0 * start;
         let activity = (1.0 + counted).ln() / (1.0f32 + top).ln();
@@ -425,7 +426,7 @@ mod tests {
         grid.texels = texels;
         grid.legend.top = 0.5;
         grid.version = 1;
-        gpu.set_frame(queue, &view, &table, Overlay { heat: Some(Heat::Contested), areas: Some(&grid), ..Overlay::default() });
+        gpu.set_frame(queue, &view, &table, Overlay { heat: Some(Heat::Contested), areas: Some(&grid), ..full });
         let pixels = headless.render(&gpu, SIZE);
         assert!(near(at(&pixels, (1001, 700)), expected(0.25 / 0.5)));
         assert_eq!(at(&pixels, (1003, 700)), BACKGROUND, "too few pixel changes for a share");

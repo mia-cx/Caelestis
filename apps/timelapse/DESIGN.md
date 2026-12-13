@@ -16,6 +16,7 @@ properties (`src/routes/+page.svelte`) and the player's control bar constants
 | `surface` | `#1b1c20` | The control bar, the search field, menus and popups (`surface-glass` adds 5% transparency over the map) |
 | `raised` | `#24262b` | A control resting on the surface; the timeline's track |
 | `hover` | `#2a2c32` | A control under the pointer; the highlighted search result |
+| `selected` | `#3a3d46` | A toggle that is on (a heatmap, the grid); the item picked in a menu |
 | `border` | `#2c2e34` | Edges between surfaces |
 | `text` | `#e4e4e7` | Primary text and icons |
 | `muted` | `#8b8d94` | Secondary text: place context, the time, credits |
@@ -39,8 +40,9 @@ edge separates a surface from the map. Icons are drawn as plain shapes (triangle
 
 - The search field floats at the top left, 12 px from the edges, at most 340 px wide. Its
   results open below it, with the GeoNames credit right-aligned above them.
-- The control bar runs along the bottom: play backward, play forward, the speed, the heatmap
-  picker (with its window picker while a heatmap shows) and the tile grid toggle, then the
+- The control bar runs along the bottom: play backward, play forward, the speed, a toggle per
+  heatmap (Activity, Contested; at most one on, its opacity slider and window picker beside
+  it while it shows) and the tile grid toggle, then the
   timeline filling the rest, and the time at the playhead on the right.
 - A heatmap's legend floats at the map's bottom right, 12 px from the edges: what it counts,
   the heat ramp, and its values at both ends. The heat ramp runs dark violet to pale yellow

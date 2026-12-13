@@ -90,7 +90,8 @@ struct View {
     heat_mode: u32,
     heat_dim: f32,
     pixel_top: f32,
-    _pad: [f32; 2],
+    heat_opacity: f32,
+    _pad: f32,
     heat: HeatView,
     ramp: [[f32; 4]; 5],
     grids: [Grid; 2],
@@ -103,6 +104,8 @@ pub struct Overlay<'a> {
     pub grid: bool,
     /// The heatmap, which dims the map; drawn from `pixels` where they cover, else `areas`.
     pub heat: Option<Heat>,
+    /// How strongly the heatmap covers the map, 0 to 1 ([`crate::heat::Layers::opacity`]).
+    pub heat_opacity: f32,
     pub areas: Option<&'a HeatGrid>,
     /// The level-0 pages whose slots hold per-pixel heat, and the count at the ramp's top.
     pub pixels: Option<(&'a HashSet<PageId>, f32)>,
@@ -314,7 +317,8 @@ impl MapGpu {
                 Heat::Activity => 1,
                 Heat::Contested => 2,
             };
-            view.heat_dim = DIM;
+            view.heat_dim = DIM * overlay.heat_opacity;
+            view.heat_opacity = overlay.heat_opacity;
         }
         let mut table = table[..table.len().min(MAX_ENTRIES)].to_vec();
         if let (Some(_), Some((pages, top))) = (overlay.heat, overlay.pixels) {

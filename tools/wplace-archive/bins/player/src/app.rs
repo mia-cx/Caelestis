@@ -42,6 +42,8 @@ const SURFACE: Color32 = Color32::from_rgb(0x1b, 0x1c, 0x20);
 const RAISED: Color32 = Color32::from_rgb(0x24, 0x26, 0x2b);
 /// A control under the pointer, or the item picked in a list.
 const HOVER: Color32 = Color32::from_rgb(0x2a, 0x2c, 0x32);
+/// A toggle that is on, or the item picked in a menu.
+const SELECTED: Color32 = Color32::from_rgb(0x3a, 0x3d, 0x46);
 /// Edges between surfaces.
 const BORDER: Color32 = Color32::from_rgb(0x2c, 0x2e, 0x34);
 const TEXT: Color32 = Color32::from_rgb(0xe4, 0xe4, 0xe7);
@@ -263,12 +265,12 @@ impl PlayerApp {
 
         let now_s = ui.input(|i| i.time);
         if let Some(target) = commands::take() {
-            let to = target.camera(ppp);
+            let to = target.camera(ppp).clamped(size);
             self.flight = target.animate.then(|| (Flight::new(*camera, to, size), now_s));
             *camera = if target.animate { *camera } else { to };
         }
         if let Some((flight, began)) = &self.flight {
-            *camera = flight.at(now_s - began);
+            *camera = flight.at(now_s - began).clamped(size);
             ui.ctx().request_repaint();
         }
         if self.flight.as_ref().is_some_and(|(flight, began)| now_s - began >= flight.seconds) {
@@ -279,7 +281,7 @@ impl PlayerApp {
         if response.dragged() {
             self.flight = None;
             let d = response.drag_delta();
-            camera.pan([f64::from(d.x) * ppp, f64::from(d.y) * ppp]);
+            camera.pan([f64::from(d.x) * ppp, f64::from(d.y) * ppp], size);
         }
         if let Some(pointer) = response.hover_pos() {
             let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
@@ -290,6 +292,8 @@ impl PlayerApp {
                 camera.zoom_at(factor, at, size);
             }
         }
+        // A resized window can leave the view past the limits.
+        *camera = camera.clamped(size);
 
         // Another timelapse takes over the GPU's slots.
         if now != self.drawing {
@@ -354,15 +358,15 @@ enum Icon {
 }
 
 /// A borderless square button showing `icon`, tinted on hover; true when clicked. A toggle
-/// that is on rests on `raised` with a `border` edge, as a picked control does.
+/// that is on rests on `selected`, as the heatmap toggles do.
 fn icon_button(ui: &mut egui::Ui, icon: Icon, hint: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     let response = response.on_hover_text(hint);
     let painter = ui.painter();
-    if response.hovered() {
+    if let Icon::Grid { on: true } = icon {
+        painter.rect_filled(rect, CornerRadius::same(6), SELECTED);
+    } else if response.hovered() {
         painter.rect_filled(rect, CornerRadius::same(6), HOVER);
-    } else if let Icon::Grid { on: true } = icon {
-        painter.rect(rect, CornerRadius::same(6), RAISED, Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
     }
     let c = rect.center();
     let triangle = |tip: f32| {
@@ -402,7 +406,7 @@ fn visuals() -> egui::Visuals {
     visuals.window_stroke = Stroke::new(1.0, BORDER);
     visuals.window_corner_radius = CornerRadius::same(8);
     visuals.menu_corner_radius = CornerRadius::same(8);
-    visuals.selection.bg_fill = HOVER;
+    visuals.selection.bg_fill = SELECTED;
     visuals.selection.stroke = Stroke::new(1.0, TEXT);
     let widgets = &mut visuals.widgets;
     // Panel edges and separators.
@@ -466,25 +470,24 @@ fn show_credit(ctx: &egui::Context, at: Pos2, source: &Provenance) {
         });
 }
 
-/// The heatmap and grid toggles, laid out right to left beside the speed picker.
+/// The heatmap and grid toggles beside the speed picker: one toggle per heatmap (picking one
+/// turns the other off; picking it again turns it off), and while one shows, its window and
+/// opacity.
 fn layer_controls(ui: &mut egui::Ui, layers: &mut Layers) {
-    let name = |heat: Option<Heat>| match heat {
-        None => "No heatmap",
-        Some(Heat::Activity) => "Activity",
-        Some(Heat::Contested) => "Contested",
-    };
     ui.add_space(4.0);
-    egui::ComboBox::from_id_salt("heat")
-        .width(104.0)
-        .selected_text(name(layers.heat))
-        .show_ui(ui, |ui| {
-            for heat in [None, Some(Heat::Activity), Some(Heat::Contested)] {
-                ui.selectable_value(&mut layers.heat, heat, name(heat));
-            }
-        })
-        .response
-        .on_hover_text("Heatmap (H)");
+    for (heat, name, hint) in [
+        (Heat::Activity, "Activity", "Heatmap of where the canvas changes most (H)"),
+        (Heat::Contested, "Contested", "Heatmap of pixels painted over again and again (H)"),
+    ] {
+        let on = layers.heat == Some(heat);
+        if ui.add(egui::Button::selectable(on, name)).on_hover_text(hint).clicked() {
+            layers.heat = if on { None } else { Some(heat) };
+        }
+    }
     if layers.heat.is_some() {
+        ui.spacing_mut().slider_width = 72.0;
+        ui.add(egui::Slider::new(&mut layers.opacity, 0.0..=1.0).show_value(false).trailing_fill(true))
+            .on_hover_text("Heatmap opacity");
         egui::ComboBox::from_id_salt("window")
             .width(84.0)
             .selected_text(layers.window.label())

@@ -27,12 +27,15 @@ const MIN_AREA_PIXELS: f64 = 3.0;
 const AREA_MARGIN: i32 = 1;
 
 /// What the player draws over the timelapse. [`Default`] draws nothing over it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layers {
     /// The heatmap, if any.
     pub heat: Option<Heat>,
     /// The time the heatmap counts, ending at the playback time.
     pub window: Window,
+    /// How strongly the heatmap covers the timelapse, 0 to 1: at 0 the timelapse shows as
+    /// without it, at 1 it is dimmed to [`DIM`] under the full ramp.
+    pub opacity: f32,
     /// Lines on tile boundaries, when zoomed in far enough to tell tiles apart.
     pub grid: bool,
 }
@@ -42,6 +45,7 @@ impl Default for Layers {
         Self {
             heat: None,
             window: Window::Week,
+            opacity: 1.0,
             grid: false,
         }
     }

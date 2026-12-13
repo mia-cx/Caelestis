@@ -68,6 +68,7 @@ impl Heatmap {
             Overlay {
                 grid: layers.grid,
                 heat: Some(heat),
+                heat_opacity: layers.opacity,
                 areas,
                 pixels,
             },
