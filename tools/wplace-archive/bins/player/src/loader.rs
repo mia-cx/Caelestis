@@ -786,28 +786,29 @@ fn segments(
             }
         }
     }
-    let mut parts: BTreeMap<(PageId, usize), Vec<(usize, anyhow::Result<&[u8]>)>> =
-        BTreeMap::new();
+    // Each segment's parts, by part number; `None` for one past the bytes fetched.
+    let mut parts: BTreeMap<_, BTreeMap<usize, _>> = BTreeMap::new();
     for ((range, members), bytes) in runs.iter().zip(&packs) {
         for &(page, n, part, at) in members {
             let start = (at.offset - range.start) as usize;
-            let bytes = bytes
-                .get(start..start + at.len as usize)
-                .context("a segment past the bytes fetched");
-            parts.entry((page, n)).or_default().push((part, bytes));
+            let bytes = bytes.get(start..start + at.len as usize);
+            parts.entry((page, n)).or_default().insert(part, bytes);
         }
     }
-    let joined = parts.into_iter().map(|((page, n), mut parts)| {
-        parts.sort_by_key(|&(part, _)| part);
-        let parts: anyhow::Result<Vec<&[u8]>> = parts.into_iter().map(|(_, bytes)| bytes).collect();
-        let bytes = parts.map(|parts| match parts[..] {
-            [one] => Cow::Borrowed(one),
-            _ => Cow::Owned(parts.concat()),
-        });
+    let joined = parts.into_iter().map(|((page, n), parts)| {
+        let parts: Option<Vec<&[u8]>> = parts.into_values().collect();
+        let bytes = match parts.as_deref() {
+            Some([one]) => Ok(Cow::Borrowed(*one)),
+            Some(parts) => Ok(Cow::Owned(parts.concat())),
+            None => Err(anyhow::anyhow!("a segment past the bytes fetched")),
+        };
         (page, n, bytes)
     });
     decode_all(joined.collect(), palette, finish);
 }
+
+/// A segment's page, number, and its bytes or why there are none.
+type Joined<'a> = (PageId, usize, anyhow::Result<Cow<'a, [u8]>>);
 
 /// Segments being decoded for one request, until the last lands.
 struct Gather {
@@ -816,10 +817,10 @@ struct Gather {
     finish: Option<Box<dyn FnOnce(Done) + Send>>,
 }
 
-/// Decode each of `segments` (a page, a segment number, and its bytes or why there are none)
-/// with [`decode`], then hand them all to `finish` as one [`Done::Fetched`].
+/// Decode each of `segments` with [`decode`], then hand them all to `finish` as one
+/// [`Done::Fetched`].
 fn decode_all(
-    segments: Vec<(PageId, usize, anyhow::Result<Cow<'_, [u8]>>)>,
+    segments: Vec<Joined<'_>>,
     palette: &[[u8; 4]],
     finish: impl FnOnce(Done) + Send + 'static,
 ) {
