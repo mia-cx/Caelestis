@@ -37,12 +37,14 @@ const KEY_ZOOM: f64 = 2.0;
 const TICK_GAP: f32 = 72.0;
 
 /// Heights of the timeline's rows, in points, top to bottom; the track takes the rest.
-const OVERVIEW: f32 = 6.0;
+const OVERVIEW: f32 = 8.0;
 const OVERVIEW_GAP: f32 = 2.0;
-const RULER: f32 = 13.0;
-const HEIGHT: f32 = 40.0;
+const RULER: f32 = 18.0;
+const HEIGHT: f32 = 60.0;
 /// How far from the playhead's handle a press still takes it, in points.
-const HANDLE_REACH: f32 = 8.0;
+const HANDLE_REACH: f32 = 12.0;
+/// The playhead's handle on the ruler, in points across.
+const HANDLE_WIDTH: f32 = 12.0;
 
 /// The stretch of the archive the track shows, in Unix milliseconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -296,7 +298,7 @@ impl Timeline {
         let x = window.x(t, left, width);
         if (left..=rect.right()).contains(&x) {
             painter.line_segment([Pos2::new(x, ruler.center().y), Pos2::new(x, track.bottom() - 2.0)], Stroke::new(2.0, PLAYHEAD));
-            painter.rect_filled(Rect::from_center_size(Pos2::new(x, ruler.center().y), Vec2::new(8.0, RULER - 2.0)), CornerRadius::same(2), PLAYHEAD);
+            painter.rect_filled(Rect::from_center_size(Pos2::new(x, ruler.center().y), Vec2::new(HANDLE_WIDTH, RULER - 2.0)), CornerRadius::same(3), PLAYHEAD);
         }
         if response.has_focus() {
             painter.rect_stroke(track, CornerRadius::same(4), Stroke::new(1.0, ACTIVITY), egui::StrokeKind::Inside);

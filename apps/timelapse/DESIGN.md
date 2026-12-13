@@ -77,7 +77,7 @@ from the edges.
   stack, so they never collide. The heat ramp runs dark violet to pale yellow
   (`heat::RAMP` in the player, blended in linear light) over the timelapse dimmed towards
   `background`, or towards the street map while it shows.
-- **The control bar** (56 px) runs along the bottom and holds playback only: play backward,
+- **The control bar** (76 px, so the timeline's ruler and track are easy to hit) runs along the bottom and holds playback only: play backward,
   play forward, the speed, the timeline filling the rest, the fit button, and the time at
   the playhead on the right, shortened to `MM-DD HH:MM` on a phone.
 - **The timeline** zooms like a video editor's, simple enough for touch. From the top: an

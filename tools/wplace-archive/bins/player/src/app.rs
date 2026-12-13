@@ -36,7 +36,7 @@ use crate::view::Frame;
 const SCROLL_ZOOM: f32 = 0.0025;
 /// The control bar's height in points; the page keeps clear of it (`BAR` in its
 /// `+page.svelte`).
-const BAR_HEIGHT: f32 = 56.0;
+const BAR_HEIGHT: f32 = 76.0;
 /// Points left for the timeline and the time below which the time drops its year, seconds
 /// and zone.
 const NARROW_BAR: f32 = 400.0;
