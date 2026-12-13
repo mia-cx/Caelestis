@@ -192,14 +192,9 @@ impl Uploader {
             ),
             None => (0, Vec::new(), Vec::new()),
         };
-        // Merge only along with new history, so an upload with nothing new costs nothing.
-        let new = previous
-            .as_ref()
-            .is_none_or(|previous| previous.timelapse != timelapse);
-        let merged = match new {
-            true => compact::plan(&packs, self.max_pack),
-            false => Vec::new(),
-        };
+        // Whatever changed, trends alone included. The plan is empty once the last upload's
+        // merges settled, so an upload with nothing new still costs nothing.
+        let merged = compact::plan(&packs, self.max_pack);
 
         // Packs and manifests share one sequence of numbers, so a pack number a manifest named
         // never names other bytes: the CDN keeps a pack's bytes for good. A failed upload's

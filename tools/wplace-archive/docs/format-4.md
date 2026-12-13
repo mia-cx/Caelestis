@@ -226,8 +226,11 @@ keyframe time, the last of segments sharing one to the one named.
 ## Compaction
 
 A destination holds as many packs as its bytes need: 60 GB is about 1,800, which costs a
-reader nothing, since it fetches byte ranges. Each upload whose timelapse manifest changed
-may merge earlier packs into the ones it writes, by three rules (`wpa_publish` `compact`):
+reader nothing, since it fetches byte ranges. Each upload may merge earlier packs into the
+ones it writes, by three rules (`wpa_publish` `compact`), whatever changed: an upload of trends
+alone, while a shard holds the archive's end still, leaves garbage like any other. Once the
+merges an upload leaves due have gone, the rules name no pack, so an upload with nothing new
+writes nothing.
 
 - **Garbage.** A pack holding less than half its size live is merged, wherever it is, so the
   packs a manifest reads hold at most about twice their live bytes. Garbage is the chunks

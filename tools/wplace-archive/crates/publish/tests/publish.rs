@@ -941,6 +941,28 @@ fn a_segment_after_the_end_goes_up_once_the_end_passes_it() {
     assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
 }
 
+/// Uploads that change only the trends, as while a shard holds the archive's end still, merge
+/// as any other: the trend files and chunks they replace stay a bounded share of the packs.
+#[test]
+fn uploads_of_trends_alone_keep_their_garbage_bounded() {
+    const MAX: u64 = 64 << 10;
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+        .unwrap()
+        .pack_size(MAX);
+    for n in 0..20 {
+        let block = noise(&format!("day {n}"), 8 << 10);
+        dir.write("trends/day/2026-12-10/0/0/0.bin", &block);
+        uploader.upload().unwrap();
+    }
+    let manifest = mock.manifest("").unwrap();
+    let size: u64 = manifest.packs.iter().map(|pack| pack.size).sum();
+    let live: u64 = manifest.packs.iter().map(|pack| pack.live).sum();
+    assert!(size <= 2 * live + MAX, "{size} bytes of packs for {live} live");
+    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
+}
+
 /// A pack larger than the limit, as an older publisher wrote, is rewritten into packs within
 /// it by the next upload with new history.
 #[test]
@@ -1419,4 +1441,15 @@ fn compaction_bounds_garbage_and_small_packs_and_keeps_the_last_manifest_readabl
     );
     assert!(most_small <= 6, "{most_small} small packs at most");
     assert!(not_a_suffix, "some merge kept a newer pack");
+
+    // With nothing new, a merge the last upload left due goes, then the manifest that stops
+    // keeping what it retired, and then uploads stop writing.
+    mock.take_requests();
+    let idle: Vec<usize> = (0..3)
+        .map(|_| {
+            uploader.upload().unwrap();
+            writes(&mock.take_requests()).len()
+        })
+        .collect();
+    assert_eq!(idle.last(), Some(&0), "writes of each idle upload: {idle:?}");
 }
