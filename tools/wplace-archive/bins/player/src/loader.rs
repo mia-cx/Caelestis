@@ -116,6 +116,8 @@ enum Done {
     TrendChunk(String, u64, anyhow::Result<BTreeMap<String, Location>>),
     /// A pack the destination's manifest of that generation named is gone.
     Stale(String, u64, Held),
+    /// One request's outcomes, taken in order: segments decoded and segments whose pack is gone.
+    Many(Vec<Done>),
 }
 
 /// What a pack gone missing held.
@@ -152,7 +154,8 @@ struct Destination {
     /// The manifest a missing pack had it fetch again, until the new one lands.
     replaced: Option<Box<PackedManifest>>,
     /// Whether the manifest fetched again is the one it replaced: a pack it names that is
-    /// missing is gone for good.
+    /// missing is gone for good. The first thing that fails for it ends that; a pack missing
+    /// after has the manifest fetched again.
     unchanged: bool,
 }
 
@@ -481,6 +484,7 @@ impl Loader {
                 destination.chunks.insert(id, state);
             }
             Done::Fetched(fetched) => out.extend(fetched),
+            Done::Many(dones) => dones.into_iter().for_each(|done| self.settle(done, out)),
             Done::TrendChunk(period, generation, files) => {
                 let destination = self.destinations.entry(String::new()).or_default();
                 if generation != destination.generation {
@@ -496,6 +500,9 @@ impl Loader {
                 let destination = self.destinations.entry(prefix.clone()).or_default();
                 if generation == destination.generation {
                     if destination.unchanged {
+                        // That ends this recovery: a pack missing later, after another
+                        // republish, has the manifest fetched again.
+                        destination.unchanged = false;
                         let error = format!("a pack of {}/{prefix} is missing", self.base);
                         match held {
                             Held::Chunk(id) => {
@@ -576,6 +583,12 @@ impl Loader {
     fn trend_lookup(&mut self, path: &str) -> TrendLookup {
         let room = self.room(true, 1);
         let destination = self.destinations.entry(String::new()).or_default();
+        // A missing pack retired its manifest: fetch it again.
+        if room && matches!(destination.state, DestinationState::Unrequested) {
+            destination.state = DestinationState::Loading;
+            self.issue(Want::Destination(String::new()));
+            return TrendLookup::Wait;
+        }
         let manifest = match &destination.state {
             DestinationState::Ready(manifest) => manifest,
             DestinationState::Failed(error) => return TrendLookup::Fail(error.clone()),
@@ -824,8 +837,9 @@ fn outcome(
 }
 
 /// The segments whose parts `runs` fetched (`fetched`, one per run in order), each joined
-/// from its parts and decoded, handed to `finish`. A pack gone means a replaced manifest:
-/// every segment waits for it again. A failed fetch fails the segments with parts in it.
+/// from its parts and decoded, handed to `finish`. A pack gone means a replaced manifest: the
+/// segments with parts in it wait for it again. A failed fetch fails the segments with parts
+/// in it.
 fn segments(
     prefix: String,
     generation: u64,
@@ -834,30 +848,26 @@ fn segments(
     palette: &[[u8; 4]],
     finish: impl FnOnce(Done) + Send + 'static,
 ) {
-    let mut packs = Vec::with_capacity(fetched.len());
-    for bytes in fetched {
-        match bytes {
-            Ok(Some(bytes)) => packs.push(Ok(bytes)),
-            Ok(None) => {
-                let jobs = segments_of(&runs).map(|(page, n)| Job::Segment(page, n));
-                return finish(Done::Stale(prefix, generation, Held::Jobs(jobs.collect())));
-            }
-            Err(error) => packs.push(Err(format!("{error:#}"))),
-        }
-    }
-    // Each segment's parts, by part number.
+    let packs: Vec<_> = fetched.into_iter().map(|bytes| bytes.map_err(|error| format!("{error:#}"))).collect();
+    // Each segment's parts, by part number, and the segments with a part in a pack gone.
     let mut parts: BTreeMap<_, BTreeMap<usize, Part>> = BTreeMap::new();
+    let mut stale = BTreeSet::new();
     for ((range, members), bytes) in runs.iter().zip(&packs) {
         for &(page, n, part, at) in members {
             let start = (at.offset - range.start) as usize;
             let bytes = match bytes {
-                Ok(bytes) => Ok(bytes.get(start..start + at.len as usize)),
+                Ok(Some(bytes)) => Ok(bytes.get(start..start + at.len as usize)),
+                Ok(None) => {
+                    stale.insert((page, n));
+                    continue;
+                }
                 Err(error) => Err(error.as_str()),
             };
             parts.entry((page, n)).or_default().insert(part, bytes);
         }
     }
-    let joined = parts.into_iter().map(|((page, n), parts)| {
+    parts.retain(|segment, _| !stale.contains(segment));
+    let joined: Vec<_> = parts.into_iter().map(|((page, n), parts)| {
         let parts = parts.into_values().collect::<Result<Option<Vec<&[u8]>>, &str>>();
         let bytes = match parts {
             Ok(Some(parts)) if parts.len() == 1 => Ok(Cow::Borrowed(parts[0])),
@@ -866,8 +876,16 @@ fn segments(
             Err(error) => Err(anyhow::anyhow!("{error}")),
         };
         (page, n, bytes)
-    });
-    decode_all(joined.collect(), palette, finish);
+    }).collect();
+    if stale.is_empty() {
+        return decode_all(joined, palette, finish);
+    }
+    let jobs = stale.into_iter().map(|(page, n)| Job::Segment(page, n));
+    let stale = Done::Stale(prefix, generation, Held::Jobs(jobs.collect()));
+    if joined.is_empty() {
+        return finish(stale);
+    }
+    decode_all(joined, palette, move |decoded| finish(Done::Many(vec![decoded, stale])));
 }
 
 /// A part of a segment fetched: its bytes, `None` for one past the bytes fetched, or why its

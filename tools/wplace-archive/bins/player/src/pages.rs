@@ -50,8 +50,8 @@ const AHEAD: u8 = 2;
 /// costs a copy here and GPU time, so many landing at once spread over frames: at 8 MiB a
 /// zoom into a busy area still dropped 3–5 frames, at 4 MiB none.
 const FILL_BUDGET: usize = 4 << 20;
-/// How long a page in view waits to fetch again an index or segment that failed to load.
-const RETRY: Duration = Duration::from_secs(5);
+/// How long a page in view, or the heatmap, waits to fetch again what failed to load.
+pub(crate) const RETRY: Duration = Duration::from_secs(5);
 
 /// Where a page stands this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,7 +144,7 @@ enum Segment {
 }
 
 /// Whether what failed to load at `failed` is due to be fetched again.
-fn due(failed: Instant) -> bool {
+pub(crate) fn due(failed: Instant) -> bool {
     failed.elapsed() >= RETRY
 }
 
@@ -456,7 +456,9 @@ impl Pages {
         }
 
         let decoder_ready = matches!(entry.segments.get(&n), Some(Segment::Ready(_)));
-        self.retrying |= grid.is_some() && matches!(entry.segments.get(&n), Some(Segment::Failed(Some(_))));
+        // Any segment it keeps, playing, ahead or held, that failed is fetched again.
+        let failed = entry.segments.values().any(|segment| matches!(segment, Segment::Failed(Some(_))));
+        self.retrying |= grid.is_some() && failed;
         if grid.is_some() && matches!(entry.segments.get(&n), Some(Segment::Loading)) {
             self.stalled += 1;
         }
@@ -483,10 +485,10 @@ impl Pages {
                 }
             }
             (true, current) => {
-                self.filled += PAGE_SAMPLES * sample_bytes(page.level);
                 let Some(slot) = current.map(|(slot, _)| slot).or_else(|| self.allocate(page)) else {
                     return Ready::Crowded;
                 };
+                self.filled += PAGE_SAMPLES * sample_bytes(page.level);
                 let entry = self.entries.get_mut(&page).expect("entry exists");
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
                 decoder.seek(t);
