@@ -209,18 +209,19 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
     }
 
     /// Starts or resumes a full capture that began at `since_unix_ms`, keeping what was learned
-    /// about each tile: tiles that haven't answered since then are due by `now`, and the rest
-    /// wait until `hold_until`, so a capture cut short asks only what it still lacks. The due
+    /// about each tile: tiles that haven't answered since then are due by `now`. The rest
+    /// keep their cadence unless a capture-only run sets `hold_until`. The due
     /// tiles queue by their last known change, latest first, so the most active go first;
     /// before a tile has answered, only a [`probe`](Self::probed) knows its last change.
     /// Returns the due tiles, in that order.
-    pub fn resume_capture(&mut self, since_unix_ms: u64, now: Instant, hold_until: Instant) -> Vec<TileId> {
+    pub fn resume_capture(&mut self, since_unix_ms: u64, now: Instant, hold_until: Option<Instant>) -> Vec<TileId> {
         let mut tiles = std::mem::take(&mut self.tiles);
         let mut due = Vec::new();
         for (tile, state) in &mut tiles {
-            match state.answered_since(since_unix_ms) {
-                true => state.next_due = hold_until,
-                false => due.push((Reverse(state.last_change), tile.index())),
+            if !state.answered_since(since_unix_ms) {
+                due.push((Reverse(state.last_change), tile.index()));
+            } else if let Some(hold) = hold_until {
+                state.next_due = hold;
             }
         }
         due.sort_unstable();
@@ -1164,9 +1165,22 @@ mod tests {
         assert_eq!(new.rate(active, after, 0), old.rate(active, before, 0));
     }
 
-    /// A capture asks at once for every tile that hasn't answered since it began, not as each
-    /// saved cadence comes round, holds back the tiles that have, and keeps what was learned
-    /// about each. A new capture begins now, so it asks for every tile.
+    #[test]
+    fn a_continuous_capture_keeps_the_restored_cadence_of_answered_tiles() {
+        let tiles = tiles(2);
+        let mut old = AdaptiveScheduler::new(Constant(HOURLY), config(0.0), tiles.clone());
+        let began = old.unix_ms(old.created);
+        old.record(tiles[0], &painted(), old.created);
+        let mut resumed = AdaptiveScheduler::restore(
+            Constant(HOURLY), config(0.0), old.export(old.created), tiles.clone(), None,
+        );
+        let due = resumed.due_at(tiles[0]);
+        let now = resumed.created;
+        assert_eq!(resumed.resume_capture(began, now, None), [tiles[1]]);
+        assert_eq!(resumed.due_at(tiles[0]), due);
+    }
+
+    /// A capture-only run holds back answered tiles until the remaining tiles answer.
     #[test]
     fn a_capture_asks_only_for_tiles_unanswered_since_it_began() {
         let tiles = [TileId::new(0, 0), TileId::new(1, 0), TileId::new(2, 0), TileId::new(3, 0)];
@@ -1183,7 +1197,7 @@ mod tests {
         assert_eq!(new.unanswered_since(since), 3, "tile 3 never answered");
 
         let hold = now + Duration::from_secs(24 * 60 * 60);
-        assert_eq!(new.resume_capture(since, now, hold).len(), 3);
+        assert_eq!(new.resume_capture(since, now, Some(hold)).len(), 3);
         let mut due = new.next_due(now, 10);
         due.sort_by_key(|tile| tile.index());
         assert_eq!(due, [tiles[0], tiles[1], tiles[3]]);
@@ -1192,7 +1206,7 @@ mod tests {
         assert_eq!(new.rate(tiles[1], after, 0), old.rate(tiles[1], before, 0));
 
         let after_all = old.unix_ms(began + Duration::from_secs(1));
-        assert_eq!(new.resume_capture(after_all, now, hold).len(), 4, "a new capture asks for all");
+        assert_eq!(new.resume_capture(after_all, now, Some(hold)).len(), 4, "a new capture asks for all");
     }
 
     /// After a probe, a capture asks the painted tiles, the most recently changed first, and
@@ -1211,7 +1225,8 @@ mod tests {
         scheduler.probed(tiles[3], Some(began - 2 * hour), t0);
         assert_eq!(scheduler.next_due(t0, 4), [], "a probe asks no tile twice");
 
-        assert_eq!(scheduler.resume_capture(began, t0, t0 + MAX), [tiles[2], tiles[3], tiles[0]]);
+        assert_eq!(scheduler.resume_capture(began, t0, None), [tiles[2], tiles[3], tiles[0]]);
+        assert_eq!(scheduler.due_at(tiles[1]), Some(t0 + REFETCH_404));
         // One pick a call, the second an explore pick.
         let order: Vec<_> = (0..4).flat_map(|_| scheduler.next_due(t0, 1)).collect();
         assert_eq!(order, [tiles[2], tiles[3], tiles[0]]);

@@ -433,8 +433,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     if fresh || only_capture || capture_path.exists() {
         let began = capture_began(&config.storage.path)?;
         let now = Instant::now();
-        // Tiles the capture already has wait the longest interval, so it doesn't ask them again.
-        let hold_until = now + config.politeness.max_poll_interval;
+        let hold_until = only_capture.then(|| now + config.politeness.max_poll_interval);
         let pending = scheduler.resume_capture(began, now, hold_until);
         if !pending.is_empty() {
             println!("capture: asking the {} tiles it lacks, latest change first", pending.len());

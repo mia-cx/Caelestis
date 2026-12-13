@@ -867,7 +867,7 @@ mod tests {
         let mut scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, [held, lacking]);
         let (began, now) = (EPOCH * 1000, Instant::now());
         scheduler.record(held, &Outcome::Empty, now);
-        let pending = scheduler.resume_capture(began, now, now + Duration::from_millis(30));
+        let pending = scheduler.resume_capture(began, now, None);
         assert_eq!(pending, [lacking]);
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(300)).await;
