@@ -332,49 +332,53 @@ impl Migration {
                 .1
                 .push(page);
         }
-        // Chunks complete in the open pack, which the progress records once it is checked.
-        let mut written = BTreeMap::new();
+        // The chunks left, the first resuming the pending one if the last run stopped in it.
+        let mut pending = progress.pending.take();
+        let mut remaining = Vec::new();
         for (id, pages) in chunks.into_values() {
             let key = id.key();
             if progress.chunks.contains_key(&key) {
                 continue;
             }
-            let mut chunk = match progress.pending.take() {
+            let chunk = match pending.take() {
                 Some(pending) if pending.chunk == key => pending.pages,
                 _ => Chunk::default(),
             };
-            let indexes: Vec<(PageId, PageIndex)> =
-                stream::iter(pages[chunk.pages.len()..].to_vec())
-                    .map(|page| {
-                        let source = &source;
+            remaining.push((key, chunk, pages));
+        }
+        // One stream downloads every page left, its index then its segments, in pack order
+        // and across chunk boundaries, so the next chunk downloads while this one packs.
+        let todo: Vec<PageId> = remaining
+            .iter()
+            .flat_map(|(_, chunk, pages)| pages[chunk.pages.len()..].iter().copied())
+            .collect();
+        let mut downloads = stream::iter(todo)
+            .map(|page| {
+                let source = &source;
+                async move {
+                    let bytes = source
+                        .get(&index_path(page))
+                        .await?
+                        .with_context(|| index_path(page))?;
+                    let index: PageIndex = serde_json::from_slice(&bytes)
+                        .with_context(|| format!("reading {}", index_path(page)))?;
+                    let segments = future::try_join_all((0..index.segments.len()).map(|n| {
+                        let key = segment_path(page, n);
                         async move {
-                            let bytes = source
-                                .get(&index_path(page))
+                            source
+                                .get(&key)
                                 .await?
-                                .with_context(|| index_path(page))?;
-                            let index: PageIndex = serde_json::from_slice(&bytes)
-                                .with_context(|| format!("reading {}", index_path(page)))?;
-                            anyhow::Ok((page, index))
+                                .with_context(|| format!("{key} is missing"))
                         }
-                    })
-                    .buffered(PARALLEL)
-                    .try_collect()
+                    }))
                     .await?;
-            let keys: Vec<String> = indexes
-                .iter()
-                .flat_map(|(page, index)| (0..index.segments.len()).map(|n| segment_path(*page, n)))
-                .collect();
-            let mut segments = stream::iter(keys)
-                .map(|key| {
-                    let source = &source;
-                    async move {
-                        source
-                            .get(&key)
-                            .await?
-                            .with_context(|| format!("{key} is missing"))
-                    }
-                })
-                .buffered(PARALLEL);
+                    anyhow::Ok((page, index, segments))
+                }
+            })
+            .buffered(PARALLEL);
+        // Chunks complete in the open pack, which the progress records once it is checked.
+        let mut written = BTreeMap::new();
+        for (key, mut chunk, pages) in remaining {
             // Send the open pack, if `len` more bytes don't fit, and save the progress.
             let checkpoint = async |out: &mut Packer,
                                     progress: &mut Progress,
@@ -396,11 +400,11 @@ impl Migration {
                 save(&progress_path, progress)?;
                 Ok(bytes)
             };
-            for (page, index) in indexes {
-                let mut bytes = Vec::with_capacity(index.segments.len());
-                for _ in &index.segments {
-                    bytes.push(segments.next().await.expect("one download per segment")?);
-                }
+            for _ in chunk.pages.len()..pages.len() {
+                let (page, index, bytes) = downloads
+                    .next()
+                    .await
+                    .expect("one download per page left")?;
                 let len = bytes.iter().map(|b| b.len() as u64).sum();
                 migrated.bytes +=
                     checkpoint(&mut out, &mut progress, &mut written, &chunk, len).await?;
@@ -420,7 +424,6 @@ impl Migration {
                     segments: packed,
                 });
             }
-            drop(segments);
             let encoded = encode_chunk(&chunk)?;
             migrated.bytes += checkpoint(
                 &mut out,
