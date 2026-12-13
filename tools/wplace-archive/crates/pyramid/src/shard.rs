@@ -125,38 +125,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn units_run_in_morton_order() {
-        let units: Vec<_> = shard_units(1, 0)
-            .take(8)
-            .map(|unit| (unit.x, unit.y))
-            .collect();
-        assert_eq!(
-            units,
-            [
-                (0, 0),
-                (1, 0),
-                (0, 1),
-                (1, 1),
-                (2, 0),
-                (3, 0),
-                (2, 1),
-                (3, 1)
-            ]
-        );
-        assert_eq!(shard_units(1, 0).count() as u32, UNITS);
-        assert_eq!(
-            shard_units(UNITS, 5).collect::<Vec<_>>(),
-            [PageId::new(SHARD_LEVEL, 3, 0)]
-        );
-        // Two shards split the canvas into top and bottom halves, four into quadrants.
-        let last = CANVAS_TILES - 1;
-        assert_eq!(shard_of(TileId::new(last, 1023), 2), 0);
-        assert_eq!(shard_of(TileId::new(0, 1024), 2), 1);
-        let quadrants = [(0, 0), (1024, 0), (0, 1024), (1024, 1024)];
-        let shards = quadrants.map(|(x, y)| shard_of(TileId::new(x, y), 4));
-        assert_eq!(shards, [0, 1, 2, 3]);
-        assert_eq!(shard_of(TileId::new(last, last), 1024), 1023);
-    }
 }

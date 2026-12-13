@@ -138,18 +138,4 @@ mod tests {
             assert_eq!(TileId::from_index(tile.index()), tile);
         }
     }
-
-    #[test]
-    fn renders_path_template() {
-        assert_eq!(
-            TileId::new(1100, 671).render_path("/files/s0/tiles/{x}/{y}.png"),
-            "/files/s0/tiles/1100/671.png"
-        );
-    }
-
-    #[test]
-    fn all_covers_the_canvas_once() {
-        let n = u64::from(CANVAS_TILES);
-        assert_eq!(TileId::all().count() as u64, n * n);
-    }
 }

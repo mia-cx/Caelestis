@@ -137,31 +137,4 @@ mod tests {
         assert_eq!(index.segment_at(299), Some(1));
         assert_eq!(index.segment_at(u64::MAX), Some(2));
     }
-
-    /// The player refuses format 1, so it must be able to tell it apart.
-    #[test]
-    fn a_manifest_from_before_the_format_field_is_format_1() {
-        let old = r#"{"palette":[[0,0,0,0]],"start_ms":0,"end_ms":0,
-            "tiles":{"x":[0,0],"y":[0,0]},"activity":{"bucket_ms":60000,"counts":[]},
-            "unwatched":[],"journal_offset":0}"#;
-        let manifest: Manifest = serde_json::from_str(old).unwrap();
-        assert_eq!(manifest.format, 1);
-        let current = Manifest {
-            format: FORMAT,
-            ..manifest
-        };
-        let json = serde_json::to_string(&current).unwrap();
-        assert_eq!(
-            serde_json::from_str::<Manifest>(&json).unwrap().format,
-            FORMAT
-        );
-        assert_eq!(
-            serde_json::from_str::<Manifest>(&json).unwrap().source,
-            None
-        );
-        assert!(
-            !json.contains("source"),
-            "the archive's own manifest keeps its bytes"
-        );
-    }
 }

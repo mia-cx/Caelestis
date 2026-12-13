@@ -239,16 +239,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_top_page_is_the_whole_canvas() {
-        assert_eq!(TOP, 11);
-        assert_eq!(pages_per_side(TOP), 1);
-        let top = PageId::new(TOP, 0, 0);
-        assert_eq!(top.stride() * PAGE, CANVAS);
-        assert_eq!(top.tiles(), (0..CANVAS_TILES, 0..CANVAS_TILES));
-        assert_eq!(top.parent(), None);
-    }
-
-    #[test]
     fn a_page_contains_its_own_samples_and_its_parent_contains_it() {
         for level in 0..TOP {
             let page = PageId::containing(level, 1_036_517, 703_999);

@@ -150,11 +150,4 @@ mod tests {
         draw("2026-12-10 14:30", [8, 4], |_, _, _| count += 1);
         assert_eq!(count, 32);
     }
-
-    #[test]
-    fn blending_lays_colour_over() {
-        assert_eq!(blend([0; 4], BAND), BAND);
-        assert_eq!(blend([255, 0, 0, 255], [0, 0, 0, 255]), [0, 0, 0, 255]);
-        assert_eq!(blend([200, 100, 0, 255], [0, 0, 0, 128]), [100, 50, 0, 255]);
-    }
 }

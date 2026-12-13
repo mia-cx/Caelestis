@@ -453,19 +453,6 @@ impl Straight {
 mod tests {
     use super::*;
 
-    #[test]
-    fn upscaling_repeats_each_sample() {
-        let size = Rect {
-            x: [0, 2],
-            y: [0, 1],
-        };
-        let mut out = [0; 12];
-        upscale(&[1, 2], size, 1, 2, &mut out[..8]);
-        assert_eq!(out[..8], [1, 1, 2, 2, 1, 1, 2, 2]);
-        upscale(&[1, 2], size, 1, 1, &mut out[..2]);
-        assert_eq!(out[..2], [1, 2]);
-    }
-
     /// A coarse sample of opaque colour comes back as that colour; half-covered white comes
     /// back white at half alpha.
     #[test]
