@@ -345,3 +345,51 @@ fn a_run_cut_short_resumes_after_the_last_finished_week() {
     assert_eq!(finished, ["w03_436.db"]);
     assert!(files(published(resumed.path()).path()) == files(published(clean.path()).path()));
 }
+
+/// A week still downloading (preallocated, full of zeros) ends the run before it rather than
+/// failing it, and a later run picks it up once it's whole: the bucket ends up as one clean
+/// run leaves it.
+#[test]
+fn a_week_still_downloading_waits_for_a_later_run() {
+    let source = Archive::new();
+    let clean = tempfile::tempdir().unwrap();
+    let (archive, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    source.write(archive.path(), 3, false);
+    convert(
+        archive.path(),
+        work.path(),
+        &uploader(work.path(), clean.path()),
+        |_| {},
+    )
+    .unwrap();
+
+    let resumed = tempfile::tempdir().unwrap();
+    let (archive, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    source.write(archive.path(), 3, false);
+    let last = archive.path().join("w03_436");
+    let downloading = std::fs::read(last.join("w03_436.db")).unwrap().len();
+    std::fs::remove_dir_all(&last).unwrap();
+    std::fs::write(archive.path().join("w03_436.db"), vec![0; downloading]).unwrap();
+    let mut finished = Vec::new();
+    convert(
+        archive.path(),
+        work.path(),
+        &uploader(work.path(), resumed.path()),
+        |week| finished.push(week.path.file_name().unwrap().to_owned()),
+    )
+    .unwrap();
+    assert_eq!(finished, ["w01_100.db", "w02_268.db"]);
+
+    std::fs::remove_file(archive.path().join("w03_436.db")).unwrap();
+    source.write(archive.path(), 3, false);
+    let mut finished = Vec::new();
+    convert(
+        archive.path(),
+        work.path(),
+        &uploader(work.path(), resumed.path()),
+        |week| finished.push(week.path.file_name().unwrap().to_owned()),
+    )
+    .unwrap();
+    assert_eq!(finished, ["w03_436.db"]);
+    assert!(files(published(resumed.path()).path()) == files(published(clean.path()).path()));
+}
