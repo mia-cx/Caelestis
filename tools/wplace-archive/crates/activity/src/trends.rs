@@ -415,7 +415,9 @@ pub fn finish_trends(out: &Path) -> anyhow::Result<()> {
     for dir in &dirs {
         sync_dir(dir)?;
     }
-    fs::remove_file(&pending).with_context(|| format!("clearing {}", pending.display()))
+    fs::remove_file(&pending).with_context(|| format!("clearing {}", pending.display()))?;
+    // The next rollup reuses the staged names. Its files must never meet this list.
+    sync_dir(pending.parent().expect("the pending list is in trends/"))
 }
 
 /// A block file's rows by area index; none if it doesn't exist.
