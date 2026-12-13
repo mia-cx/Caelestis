@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use wpa_codec::manifest::{
     Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
 };
-use wpa_codec::pack::{PackedManifest, decode_chunk, pack_key};
+use wpa_codec::pack::{
+    Chunk, Location, PACKS, Pack, PackedManifest, TrendChunk, decode_chunk, encode_chunk, pack_key,
+};
 use wpa_codec::trends::{Grain, INDEX, Measure, TrendIndex, block_path, encode_rows};
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_player::loader::{Fetched, Loader};
@@ -315,4 +317,109 @@ fn trend_files_read_the_same_packed_as_in_a_directory() {
     assert_eq!((&packed_index, &packed_rows), (&index, &rows));
     assert_eq!((dir_index, dir_rows), (index, rows));
     assert_eq!(packed_requests, 4, "the manifest, the index, the period's chunk and the block");
+}
+
+/// Republish the destination at `root` so that every pack it read from is retired: each
+/// moves to a new number, which the manifest and its chunks name, and the old ones are gone.
+fn retire(root: &Path) {
+    let path = root.join(MANIFEST);
+    let mut manifest: PackedManifest = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let by = manifest.upload + 1;
+    let moved = |at: Location| Location { pack: at.pack + by, ..at };
+    let read = |at: Location| {
+        let pack = fs::read(root.join(pack_key(at.pack))).unwrap();
+        pack[at.offset as usize..at.range().end as usize].to_vec()
+    };
+    // The chunks, naming the moved packs, go in a pack of their own.
+    let chunks = 2 * by;
+    let mut pack = Vec::new();
+    let mut append = |bytes: Vec<u8>| {
+        let at = Location { pack: chunks, offset: pack.len() as u64, len: bytes.len() as u64 };
+        pack.extend(bytes);
+        at
+    };
+    for at in manifest.chunks.values_mut() {
+        let mut chunk: Chunk = decode_chunk(&read(*at)).unwrap();
+        for segment in chunk.pages.iter_mut().flat_map(|page| &mut page.segments) {
+            segment.at = moved(segment.at);
+            segment.frames.iter_mut().for_each(|frame| *frame = moved(*frame));
+        }
+        *at = append(encode_chunk(&chunk).unwrap());
+    }
+    for at in manifest.trends.values_mut() {
+        let mut chunk: TrendChunk = decode_chunk(&read(*at)).unwrap();
+        chunk.files.values_mut().for_each(|file| *file = moved(*file));
+        *at = append(encode_chunk(&chunk).unwrap());
+    }
+    manifest.trend_index = manifest.trend_index.map(moved);
+    for old in &mut manifest.packs {
+        let new = old.pack + by;
+        fs::rename(root.join(pack_key(old.pack)), root.join(pack_key(new))).unwrap();
+        old.pack = new;
+    }
+    manifest.packs.push(Pack { pack: chunks, size: pack.len() as u64, live: pack.len() as u64 });
+    fs::write(root.join(pack_key(chunks)), pack).unwrap();
+    manifest.upload = chunks;
+    fs::write(path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+}
+
+/// Drain `loader` until `count` fetches land, and return them.
+fn fetch(loader: &mut Loader, count: usize) -> Vec<Fetched> {
+    let landed = std::cell::RefCell::new(Vec::new());
+    drain_until(loader, |fetched| landed.borrow_mut().push(fetched), || landed.borrow().len() == count);
+    landed.into_inner()
+}
+
+/// Criterion: a reader holding a manifest whose packs a republish retired reads on through the
+/// new manifest, for every request that was in flight against the old one, for trend files as
+/// for segments, and again after a second republish. A pack the manifest names that is gone
+/// for good fails the request rather than retrying it forever.
+#[test]
+fn a_reader_reads_on_through_republishes_that_retire_its_packs() {
+    let (encoded, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let pages = [PageId::new(0, 10, 20), PageId::new(0, 11, 20)];
+    directory(encoded.path(), &pages);
+    let block = block_path(Measure::Overpaints, Grain::Day, "1970-01-02", 3, 0, 0);
+    let rows = encode_rows([(7, 42)]);
+    for (path, bytes) in [(INDEX.to_owned(), serde_json::to_vec(&TrendIndex::default()).unwrap()), (block.clone(), rows.clone())] {
+        let path = encoded.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+    // Packs of about a segment each, so each page's segments come in a request of their own.
+    let uploader = Uploader::new(encoded.path().to_owned(), bucket_at(bucket.path())).unwrap().pack_size(600);
+    uploader.upload().unwrap();
+    let destination = bucket.path().join("timelapse");
+
+    let mut loader = Loader::new(destination.to_str().unwrap(), || {});
+    loader.manifest();
+    loader.trend_index();
+    pages.iter().for_each(|&page| loader.index(page));
+    assert!(fetch(&mut loader, 4).iter().all(|fetched| match fetched {
+        Fetched::Manifest(Ok(Some(_))) | Fetched::TrendIndex(Ok(Some(_))) => true,
+        Fetched::Index(_, Ok(Some(index))) => index.segments.len() == 2,
+        _ => false,
+    }));
+
+    for n in 0..2 {
+        retire(&destination);
+        pages.iter().for_each(|&page| loader.segment(page, n));
+        loader.trend(block.clone());
+        for fetched in fetch(&mut loader, 3) {
+            match fetched {
+                Fetched::Segment(page, _, decoder) => {
+                    assert!(decoder.unwrap().is_some(), "{page:?} segment {n} after republish {n}")
+                }
+                Fetched::Trend(_, bytes) => assert_eq!(bytes.unwrap(), Some(rows.clone())),
+                _ => panic!("only segments and a trend file asked for"),
+            }
+        }
+    }
+
+    for pack in fs::read_dir(destination.join(PACKS)).unwrap() {
+        fs::remove_file(pack.unwrap().path()).unwrap();
+    }
+    loader.segment(pages[0], 0);
+    let [Fetched::Segment(_, _, result)] = &fetch(&mut loader, 1)[..] else { panic!("a segment asked for") };
+    assert!(result.is_err(), "a pack gone for good fails its segment");
 }
