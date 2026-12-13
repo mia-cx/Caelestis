@@ -1,3 +1,10 @@
+import { namedProblems } from '../application/environment-archive.js'
+import {
+  type ExportFormat,
+  exportFolder,
+  folderExportFilename,
+} from '../application/folder-export.js'
+import { plural } from '../application/plural.js'
 import { authoringOf } from '../application/template-authoring.js'
 import { templateBusy } from '../application/template-busy.js'
 import {
@@ -6,6 +13,7 @@ import {
   showContextMenu,
 } from '../application/tree-presentation.js'
 import { warn } from '../debug.js'
+import { errorText } from '../error-text.js'
 import { serverAlarmFor } from '../server-alarms.js'
 import { dismissTemplateAlarm } from '../server-api.js'
 import { hasServerAdminToken } from '../server-connections.js'
@@ -16,6 +24,7 @@ import { templateAsPng } from '../templates/residency.js'
 import { exportFilename, templateAsWplace } from '../templates/wplace-export.js'
 import {
   LOCAL_ROOT_KEY,
+  localFolderIdOf,
   localTemplateIdOf,
   serverScopeKey,
   serverTemplateKey,
@@ -54,7 +63,7 @@ import { startRenaming } from './tree-view-state.js'
 import { canClaimTemplate, claimTemplate, hasOwnTemplateClaim } from './work.js'
 
 /** `.wplace` carries placement and authoring for Wplace and Caelestis; `.png` is the artwork alone. */
-const exportTemplate = async (target: TreeTarget, format: 'wplace' | 'png'): Promise<void> => {
+const exportTemplate = async (target: TreeTarget, format: ExportFormat): Promise<void> => {
   const localId = localTemplateIdOf(target.key)
   const id =
     localId ??
@@ -87,6 +96,36 @@ const exportTemplate = async (target: TreeTarget, format: 'wplace' | 'png'): Pro
   } catch (error) {
     warn(`could not export ${template.name}`, String(error))
     showToast(`Could not export “${template.name}”.`, 'error')
+  }
+}
+
+/** Download every template in a folder or category as one ZIP, naming any it had to leave out. */
+const exportFolderAs = async (target: TreeTarget, format: ExportFormat): Promise<void> => {
+  const folderId = target.server === null ? localFolderIdOf(target.key) : target.nodeId
+  showToast(`Preparing “${target.name}”…`)
+  try {
+    const { file, templates, skipped } = await exportFolder(
+      target.server,
+      target.surface,
+      folderId,
+      format,
+    )
+    const left = namedProblems(skipped, 'could not be exported')
+    if (file === null) {
+      showToast(
+        skipped.length === 0
+          ? `“${target.name}” has no templates to export.`
+          : `Could not export “${target.name}”: ${left}.`,
+        'warning',
+      )
+      return
+    }
+    download(file, folderExportFilename(target.name))
+    const exported = `Exported ${plural(templates, 'template')} from “${target.name}”.`
+    if (skipped.length === 0) showToast(exported)
+    else showToast(`${exported} ${left}.`, 'warning')
+  } catch (error) {
+    showToast(`Could not export “${target.name}”: ${errorText(error).replace(/\.$/, '')}.`, 'error')
   }
 }
 
@@ -391,6 +430,18 @@ export const openContextMenu = (
           : null,
       ]
     : []
+  // Every folder and category exports what it holds, whoever can see it.
+  const folderExportEntries: MenuEntry[] =
+    target.templateId === undefined && templateId === null
+      ? [
+          {
+            icon: 'download',
+            label: 'Export .wplace',
+            run: () => void exportFolderAs(target, 'wplace'),
+          },
+          { icon: 'download', label: 'Export .png', run: () => void exportFolderAs(target, 'png') },
+        ]
+      : []
   const groups: MenuGroups = {
     // Fly-to leads every template menu: on touch the menu is the only way to reach it.
     navigate: [
@@ -415,7 +466,7 @@ export const openContextMenu = (
           ]
         : [],
     ...shown,
-    organise: [...(shown.organise ?? []), ...backupEntries],
+    organise: [...(shown.organise ?? []), ...folderExportEntries, ...backupEntries],
   }
   showContextMenu({ rowKey: target.key, x: event.clientX, y: event.clientY }, groups, rerender)
 }
