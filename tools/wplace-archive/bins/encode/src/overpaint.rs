@@ -62,17 +62,37 @@ impl DayPixels {
             self.finish_day(batch, out)?;
             self.load(batch.root(), day)?;
         }
+        // A tile holds fewer pixels than u32 counts.
+        let (mut pixels, mut overpaints) = (0u32, 0u32);
         for (i, _) in old.iter().zip(new).enumerate().filter(|(_, (a, b))| a != b) {
             let (word, bit) = (i / 64, 1u64 << (i % 64));
-            self.pixels += 1;
+            pixels += 1;
             if self.changed[word] & bit != 0 {
-                self.overpaints += 1;
+                overpaints += 1;
             } else {
                 self.changed[word] |= bit;
                 self.dirty = true;
             }
         }
+        // A day's counts past u32 go out as more than one count, which the rollup sums.
+        if self.pixels.checked_add(pixels).is_none() {
+            self.take_counts(day, out);
+        }
+        self.pixels += pixels;
+        self.overpaints += overpaints;
         Ok(())
+    }
+
+    /// Add the counts so far to `out` and start them again from 0.
+    fn take_counts(&mut self, day: u32, out: &mut Vec<PixelCount>) {
+        if self.pixels > 0 {
+            out.push(PixelCount {
+                day,
+                tile: self.tile,
+                pixels: std::mem::take(&mut self.pixels),
+                overpaints: std::mem::take(&mut self.overpaints),
+            });
+        }
     }
 
     /// Stage what is left and add its counts to `out`.
@@ -93,14 +113,7 @@ impl DayPixels {
                 &zstd::bulk::compress(&bytes, ZSTD_LEVEL)?,
             )?;
         }
-        if self.pixels > 0 {
-            out.push(PixelCount {
-                day,
-                tile: self.tile,
-                pixels: self.pixels,
-                overpaints: self.overpaints,
-            });
-        }
+        self.take_counts(day, out);
         Ok(())
     }
 
