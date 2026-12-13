@@ -3,7 +3,7 @@
 //! frames show, and how long each lasts.
 
 use serde::Deserialize;
-use wpa_pyramid::{CANVAS, TOP};
+use wpa_pyramid::{CANVAS, PAGE, PAGE_SAMPLES, TOP, sample_bytes};
 
 /// The most pixels a frame may have after upscaling: 64 MiP, the cap on Caelestis templates
 /// (`MAX_TEMPLATE_PIXELS`).
@@ -12,6 +12,10 @@ pub const MAX_PIXELS: u64 = 64 << 20;
 pub const MIN_LONG_SIDE: u32 = 512;
 /// The largest whole-number upscale.
 pub const MAX_SCALE: u32 = 8;
+/// The most bytes of decoded samples an export holds: each page it reads keeps two
+/// segments' decoders. The largest square within [`MAX_PIXELS`] reads at most 10 × 10 pages,
+/// within this at every level; a long strip reads far more.
+const MAX_DECODED: u64 = 1 << 30;
 
 /// A rectangle of canvas pixels (or, at a level, of its samples): columns `x[0]..x[1]` and
 /// rows `y[0]..y[1]`. One whose ends are the wrong way round is empty.
@@ -50,6 +54,12 @@ impl Rect {
 
     fn long_side(self) -> u32 {
         self.width().max(self.height())
+    }
+
+    /// The pages this rectangle of samples reads.
+    fn pages(self) -> u64 {
+        let span = |[from, to]: [u32; 2]| u64::from(to.div_ceil(PAGE).saturating_sub(from / PAGE));
+        span(self.x) * span(self.y)
     }
 
     /// This rectangle cut to the canvas.
@@ -167,12 +177,14 @@ pub struct Settings {
 }
 
 /// The levels `area` exports at in `format`: from the finest whose output fits
-/// [`MAX_PIXELS`] (and the format's sides) to the coarsest whose long side is still
-/// [`MIN_LONG_SIDE`], or the finest alone when even it is shorter.
+/// [`MAX_PIXELS`] (and the format's sides), and whose pages' decoders fit [`MAX_DECODED`], to
+/// the coarsest whose long side is still [`MIN_LONG_SIDE`], or the finest alone when even it
+/// is shorter.
 pub fn levels(area: Rect, format: Format) -> std::ops::RangeInclusive<u8> {
     let fits = |level: u8| {
         let at = area.at_level(level);
-        at.pixels() <= MAX_PIXELS && at.long_side() <= format.max_side()
+        let decoded = at.pages() * 2 * (PAGE_SAMPLES * sample_bytes(level)) as u64;
+        at.pixels() <= MAX_PIXELS && at.long_side() <= format.max_side() && decoded <= MAX_DECODED
     };
     let finest = (0..=TOP).find(|&level| fits(level)).unwrap_or(TOP);
     let coarsest = (finest..=TOP)
@@ -308,6 +320,9 @@ mod tests {
         assert_eq!(levels(rect([5, 45], [5, 30]), Format::Png), 0..=0);
         // WebP holds at most 16,383 a side: 20 tiles across start one level coarser.
         assert_eq!(levels(rect([0, 20 * TILE], [0, TILE]), Format::Webp), 1..=5);
+        // A pixel-high strip across the canvas fits in 64 MiP at level 0, but reads 2,048 of its
+        // pages; level 4 reads 128 colour pages, within what an export holds decoded.
+        assert_eq!(levels(rect([0, CANVAS], [0, 1]), Format::Png), 4..=11);
     }
 
     #[test]
