@@ -5,6 +5,9 @@
 //! ([`Decoder::from_parts`]), which only parses the events, a bounded amount a frame
 //! ([`settle`]). A request counts as in flight until its segments are built, so the player
 //! keeps drawing frames, and settling, meanwhile.
+//!
+//! A worker that can't start (its module fails to load, or the wasm to instantiate) fails
+//! every decode waiting on the workers, and decoding moves to the page's thread.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -25,14 +28,17 @@ export function cores() {
 }
 
 // A module worker that loads this same wasm-bindgen module, from the snippet's own URL
-// (snippets/<crate>/inline0.js beside wpa_player.js), and decodes what it is sent.
+// (snippets/<crate>/inline0.js beside wpa_player.js), and decodes what it is sent. One that
+// can't start says so with `failed`: its module didn't load (an error event), or the wasm
+// didn't instantiate.
 export function spawn(receive) {
   const glue = new URL('../../wpa_player.js', import.meta.url).href
   const source = `import init, { decode_parts } from ${JSON.stringify(glue)}
 const ready = init()
+ready.catch((error) => postMessage({ failed: true, error: String(error) }))
 onmessage = async ({ data: { id, bytes, palette } }) => {
-  await ready
   try {
+    await ready
     const { sample, keyframe, events } = decode_parts(new Uint8Array(bytes), new Uint8Array(palette))
     postMessage({ id, sample, keyframe: keyframe.buffer, events: events.buffer }, [keyframe.buffer, events.buffer])
   } catch (error) {
@@ -42,7 +48,12 @@ onmessage = async ({ data: { id, bytes, palette } }) => {
   const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
   const worker = new Worker(url, { type: 'module' })
   worker.onmessage = ({ data }) => receive(data)
+  worker.onerror = (event) => receive({ failed: true, error: event.message || 'A decode worker failed to start.' })
   return worker
+}
+
+export function terminate(worker) {
+  worker.terminate()
 }
 
 export function post(worker, id, bytes, palette) {
@@ -54,6 +65,7 @@ extern "C" {
     #[wasm_bindgen(catch)]
     fn spawn(receive: &Closure<dyn FnMut(JsValue)>) -> Result<JsValue, JsValue>;
     fn post(worker: &JsValue, id: u32, bytes: Uint8Array, palette: Uint8Array);
+    fn terminate(worker: &JsValue);
 }
 
 /// The worker side: decode a segment's keyframe and events into `{sample, keyframe, events}`,
@@ -122,11 +134,18 @@ impl Pool {
     }
 }
 
-/// A worker's answer: queue it for [`settle`].
+/// A worker's answer: queue it for [`settle`]. A worker that failed stops them all: every
+/// decode waiting on them fails with its error, and the rest decode on this thread.
 fn receive(message: JsValue) {
-    let id = field(&message, "id").as_f64().unwrap_or(-1.0) as u32;
     POOL.with_borrow_mut(|pool| {
         let pool = pool.as_mut()?;
+        if field(&message, "failed").is_truthy() {
+            pool.workers.drain(..).for_each(|worker| terminate(&worker));
+            let failed = pool.pending.drain().map(|(_, done)| (done, message.clone()));
+            pool.landed.extend(failed);
+            return Some(());
+        }
+        let id = field(&message, "id").as_f64().unwrap_or(-1.0) as u32;
         let done = pool.pending.remove(&id)?;
         pool.landed.push_back((done, message));
         Some(())

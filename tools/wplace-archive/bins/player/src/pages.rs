@@ -15,9 +15,15 @@
 //! rest waits until all of it has started. Fetches for anything else, such as a level the
 //! camera zoomed past, are dropped unstarted, and other coarser levels stand in only with
 //! what is already loaded.
+//!
+//! A page whose index or segment failed to load fetches it again after [`RETRY`] while it is
+//! in view, so a passing failure never leaves it blank or behind.
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::time::Duration;
+
+use web_time::Instant;
 
 use wpa_codec::Decoder;
 use wpa_codec::manifest::{PageIndex, TileBounds};
@@ -44,6 +50,8 @@ const AHEAD: u8 = 2;
 /// costs a copy here and GPU time, so many landing at once spread over frames: at 8 MiB a
 /// zoom into a busy area still dropped 3–5 frames, at 4 MiB none.
 const FILL_BUDGET: usize = 4 << 20;
+/// How long a page in view waits to fetch again an index or segment that failed to load.
+const RETRY: Duration = Duration::from_secs(5);
 
 /// Where a page stands this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +89,10 @@ pub struct Pages {
     /// Whether a page of the level the view draws waited for room to fill, this frame and
     /// the last.
     drawn_held: [bool; 2],
+    /// Whether any page waited for room to fill this frame.
+    deferred: bool,
+    /// Whether a page in view this frame waits to fetch again what failed to load.
+    retrying: bool,
 }
 
 struct Pool {
@@ -103,8 +115,9 @@ fn pool(page: PageId) -> usize {
 struct Entry {
     index: Index,
     segments: HashMap<usize, Segment>,
-    /// The GPU slot and which segment's decoder it mirrors.
-    slot: Option<(u32, usize)>,
+    /// The GPU slot and which segment's decoder it mirrors: `None` once that decoder was
+    /// dropped, so the slot fills whole again.
+    slot: Option<(u32, Option<usize>)>,
     touched: u64,
     /// Segments kept loaded beyond playback's own, for per-pixel heat, and the frame that
     /// last asked for them ([`Pages::hold_history`]).
@@ -119,12 +132,20 @@ enum Index {
     Loading,
     Ready(PageIndex),
     Absent,
+    /// Failed to load then: drawn empty, and fetched again [`RETRY`] after.
+    Failed(Instant),
 }
 
 enum Segment {
     Loading,
     Ready(Box<Decoder>),
-    Failed,
+    /// Failed to load then, and fetched again [`RETRY`] after; `None` if missing, for good.
+    Failed(Option<Instant>),
+}
+
+/// Whether what failed to load at `failed` is due to be fetched again.
+fn due(failed: Instant) -> bool {
+    failed.elapsed() >= RETRY
 }
 
 impl Default for Pages {
@@ -140,6 +161,8 @@ impl Default for Pages {
             waiting: 0,
             filled: 0,
             drawn_held: [false; 2],
+            deferred: false,
+            retrying: false,
         }
     }
 }
@@ -154,17 +177,24 @@ impl Pages {
                 let (index, error) = match result {
                     Ok(Some(index)) if !index.segments.is_empty() => (Index::Ready(index), None),
                     Ok(_) => (Index::Absent, None),
-                    Err(error) => (Index::Absent, Some(format!("{error:#}"))),
+                    Err(error) => (Index::Failed(Instant::now()), Some(format!("{error:#}"))),
                 };
                 entry.index = index;
                 error
             }
             Fetched::Segment(page, n, result) => {
                 let entry = self.entries.entry(page).or_default();
+                // A segment loads again only after its decoder was dropped; the new one stands
+                // wherever it opened, not where the slot was last written from.
+                if let Some((_, mirrored)) = &mut entry.slot
+                    && *mirrored == Some(n)
+                {
+                    *mirrored = None;
+                }
                 let (segment, error) = match result {
                     Ok(Some(decoder)) => (Segment::Ready(Box::new(decoder)), None),
-                    Ok(None) => (Segment::Failed, Some(format!("{page:?} segment {n} is missing"))),
-                    Err(error) => (Segment::Failed, Some(format!("{error:#}"))),
+                    Ok(None) => (Segment::Failed(None), Some(format!("{page:?} segment {n} is missing"))),
+                    Err(error) => (Segment::Failed(Some(Instant::now())), Some(format!("{error:#}"))),
                 };
                 entry.segments.insert(n, segment);
                 error
@@ -200,6 +230,17 @@ impl Pages {
     /// loading last frame, each drawn from a coarser level or not at all meanwhile.
     pub fn waiting(&self) -> usize {
         self.waiting
+    }
+
+    /// How soon the pages need another frame though nothing else changes: at once, to fill
+    /// pages that waited for room this frame; after [`RETRY`], to fetch again what failed to
+    /// load; or not at all.
+    pub fn next_frame(&self) -> Option<Duration> {
+        if self.deferred {
+            Some(Duration::ZERO)
+        } else {
+            self.retrying.then_some(RETRY)
+        }
     }
 
     /// The page table for `frame` at time `t`: each grid's entries in turn, row by row.
@@ -288,7 +329,7 @@ impl Pages {
             }) {
                 Segment::Ready(_) => {}
                 Segment::Loading => loaded = false,
-                Segment::Failed => return Some(false),
+                Segment::Failed(_) => return Some(false),
             }
         }
         Some(loaded)
@@ -325,6 +366,8 @@ impl Pages {
         self.waiting = 0;
         self.filled = 0;
         self.drawn_held = [false, self.drawn_held[0]];
+        self.deferred = false;
+        self.retrying = false;
         if self.frame.is_multiple_of(IDLE_FRAMES) {
             let frame = self.frame;
             for entry in self.entries.values_mut() {
@@ -370,6 +413,9 @@ impl Pages {
         let (frame, lead, seq) = (self.frame, self.lead, self.wanted.len());
         let entry = self.entries.entry(page).or_default();
         entry.touched = frame;
+        if grid.is_some() && matches!(entry.index, Index::Failed(at) if due(at)) {
+            entry.index = Index::Unrequested;
+        }
         let n = match (&entry.index, grid) {
             (Index::Unrequested | Index::Loading, None) => return Ready::Pending,
             (Index::Unrequested | Index::Loading, Some(grid)) => {
@@ -381,6 +427,10 @@ impl Pages {
                 return Ready::Pending;
             }
             (Index::Absent, _) => return Ready::Empty,
+            (Index::Failed(_), grid) => {
+                self.retrying |= grid.is_some();
+                return Ready::Empty;
+            }
             // Before its history starts, a page draws its first segment's keyframe: the
             // canvas was there before its first capture, which is the best knowledge of it.
             (Index::Ready(index), _) => index.segment_at(t).unwrap_or(0),
@@ -391,6 +441,7 @@ impl Pages {
             // The segment playing, then those it plays into next, soonest first, then the
             // history held, which waits with them.
             let ahead = ahead(&index.segments, n, t, lead);
+            entry.segments.retain(|_, segment| !matches!(segment, Segment::Failed(Some(at)) if due(*at)));
             let wanted = std::iter::once(((grid, 0, seq), n))
                 .chain(ahead.iter().map(|&(k, ms)| ((AHEAD, ms, seq), k)))
                 .chain(held.clone().map(|k| ((AHEAD, u64::MAX, seq), k)));
@@ -405,12 +456,13 @@ impl Pages {
         }
 
         let decoder_ready = matches!(entry.segments.get(&n), Some(Segment::Ready(_)));
+        self.retrying |= grid.is_some() && matches!(entry.segments.get(&n), Some(Segment::Failed(Some(_))));
         if grid.is_some() && matches!(entry.segments.get(&n), Some(Segment::Loading)) {
             self.stalled += 1;
         }
         let slot = match (decoder_ready, entry.slot) {
             // The slot mirrors this decoder: send what changed.
-            (true, Some((slot, segment))) if segment == n => {
+            (true, Some((slot, Some(segment)))) if segment == n => {
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
                 for (rows, bytes) in uploads(&decoder.seek(t), page.level, decoder.state()) {
                     write(page, slot, rows, bytes);
@@ -423,6 +475,7 @@ impl Pages {
                 if grid.is_some() {
                     self.stalled += 1;
                 }
+                self.deferred = true;
                 self.drawn_held[0] |= grid == Some(0);
                 match current {
                     Some((slot, _)) => slot,
@@ -441,13 +494,13 @@ impl Pages {
                 for (rows, bytes) in uploads(std::slice::from_ref(&whole), page.level, decoder.state()) {
                     write(page, slot, rows, bytes);
                 }
-                entry.slot = Some((slot, n));
+                entry.slot = Some((slot, Some(n)));
                 slot
             }
             // The next segment is still loading: keep showing the last one.
             (false, Some((slot, _))) => slot,
             // A segment that failed to load shows nothing rather than waiting forever.
-            (false, None) if matches!(entry.segments.get(&n), Some(Segment::Failed)) => return Ready::Empty,
+            (false, None) if matches!(entry.segments.get(&n), Some(Segment::Failed(_))) => return Ready::Empty,
             (false, None) => return Ready::Pending,
         };
         self.pools[pool(page)].used[slot as usize] = frame;

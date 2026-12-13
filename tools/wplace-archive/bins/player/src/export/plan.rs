@@ -3,7 +3,7 @@
 //! frames show, and how long each lasts.
 
 use serde::Deserialize;
-use wpa_pyramid::{CANVAS, TOP};
+use wpa_pyramid::{CANVAS, PAGE, PAGE_SAMPLES, TOP, sample_bytes};
 
 /// The most pixels a frame may have after upscaling: 64 MiP, the cap on Caelestis templates
 /// (`MAX_TEMPLATE_PIXELS`).
@@ -12,9 +12,13 @@ pub const MAX_PIXELS: u64 = 64 << 20;
 pub const MIN_LONG_SIDE: u32 = 512;
 /// The largest whole-number upscale.
 pub const MAX_SCALE: u32 = 8;
+/// The most bytes of decoded samples an export holds: each page it reads keeps two
+/// segments' decoders. The largest square within [`MAX_PIXELS`] reads at most 10 × 10 pages,
+/// within this at every level; a long strip reads far more.
+const MAX_DECODED: u64 = 1 << 30;
 
 /// A rectangle of canvas pixels (or, at a level, of its samples): columns `x[0]..x[1]` and
-/// rows `y[0]..y[1]`.
+/// rows `y[0]..y[1]`. One whose ends are the wrong way round is empty.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub struct Rect {
     pub x: [u32; 2],
@@ -25,7 +29,11 @@ impl Rect {
     /// The samples at `level` covering this rectangle of canvas pixels: each edge rounded
     /// outward to the level's 2ⁿ-pixel grid.
     pub fn at_level(self, level: u8) -> Self {
-        let edges = |[from, to]: [u32; 2]| [from >> level, to.div_ceil(1 << level)];
+        let edges = |[from, to]: [u32; 2]| match 1u32.checked_shl(level.into()) {
+            Some(side) => [from >> level, to.div_ceil(side)],
+            // A sample wider than any coordinate.
+            None => [0, u32::from(to > 0)],
+        };
         Self {
             x: edges(self.x),
             y: edges(self.y),
@@ -33,11 +41,11 @@ impl Rect {
     }
 
     pub fn width(self) -> u32 {
-        self.x[1] - self.x[0]
+        self.x[1].saturating_sub(self.x[0])
     }
 
     pub fn height(self) -> u32 {
-        self.y[1] - self.y[0]
+        self.y[1].saturating_sub(self.y[0])
     }
 
     pub fn pixels(self) -> u64 {
@@ -46,6 +54,12 @@ impl Rect {
 
     fn long_side(self) -> u32 {
         self.width().max(self.height())
+    }
+
+    /// The pages this rectangle of samples reads.
+    fn pages(self) -> u64 {
+        let span = |[from, to]: [u32; 2]| u64::from(to.div_ceil(PAGE).saturating_sub(from / PAGE));
+        span(self.x) * span(self.y)
     }
 
     /// This rectangle cut to the canvas.
@@ -130,7 +144,7 @@ impl Time {
         };
         let seconds = match timing {
             Timing::Seconds(seconds) => seconds,
-            Timing::Speed(times) => (to - from) as f64 / 1000.0 / times,
+            Timing::Speed(times) => to.saturating_sub(from) as f64 / 1000.0 / times,
         };
         ((seconds * f64::from(fps)).round() as u64).max(2)
     }
@@ -163,12 +177,14 @@ pub struct Settings {
 }
 
 /// The levels `area` exports at in `format`: from the finest whose output fits
-/// [`MAX_PIXELS`] (and the format's sides) to the coarsest whose long side is still
-/// [`MIN_LONG_SIDE`], or the finest alone when even it is shorter.
+/// [`MAX_PIXELS`] (and the format's sides), and whose pages' decoders fit [`MAX_DECODED`], to
+/// the coarsest whose long side is still [`MIN_LONG_SIDE`], or the finest alone when even it
+/// is shorter.
 pub fn levels(area: Rect, format: Format) -> std::ops::RangeInclusive<u8> {
     let fits = |level: u8| {
         let at = area.at_level(level);
-        at.pixels() <= MAX_PIXELS && at.long_side() <= format.max_side()
+        let decoded = at.pages() * 2 * (PAGE_SAMPLES * sample_bytes(level)) as u64;
+        at.pixels() <= MAX_PIXELS && at.long_side() <= format.max_side() && decoded <= MAX_DECODED
     };
     let finest = (0..=TOP).find(|&level| fits(level)).unwrap_or(TOP);
     let coarsest = (finest..=TOP)
@@ -196,7 +212,7 @@ impl Settings {
     /// The output's width and height in pixels.
     pub fn size(&self) -> [u32; 2] {
         let samples = self.samples();
-        [samples.width() * self.scale, samples.height() * self.scale]
+        [samples.width(), samples.height()].map(|side| side.saturating_mul(self.scale))
     }
 
     /// Why these settings can't be exported, if they can't.
@@ -304,6 +320,9 @@ mod tests {
         assert_eq!(levels(rect([5, 45], [5, 30]), Format::Png), 0..=0);
         // WebP holds at most 16,383 a side: 20 tiles across start one level coarser.
         assert_eq!(levels(rect([0, 20 * TILE], [0, TILE]), Format::Webp), 1..=5);
+        // A pixel-high strip across the canvas fits in 64 MiP at level 0, but reads 2,048 of its
+        // pages; level 4 reads 128 colour pages, within what an export holds decoded.
+        assert_eq!(levels(rect([0, CANVAS], [0, 1]), Format::Png), 4..=11);
     }
 
     #[test]
@@ -364,5 +383,32 @@ mod tests {
         assert_eq!(delays.iter().map(|&d| u32::from(d)).sum::<u32>(), 33);
         assert_eq!(gif_delay(0, 7, 30), 23);
         assert_eq!(gif_delay(0, 1, 50), 2);
+    }
+
+    /// Settings the page sends mid-edit, as a selection dragged backwards or a range ending
+    /// before it starts, still plan, and the check says why they can't export.
+    #[test]
+    fn settings_mid_edit_plan_and_fail_the_check() {
+        let still = Settings {
+            area: rect([0, 4 * TILE], [0, 4 * TILE]),
+            format: Format::Png,
+            level: 0,
+            scale: 1,
+            time: Time::Moment { at: 0 },
+            timestamp: false,
+        };
+        let backwards = Time::Range { from: 10_000, to: 0, fps: 30, timing: Timing::Speed(10.0) };
+        let cases = [
+            ("a selection dragged backwards", Settings { area: rect([4 * TILE, 0], [4 * TILE, 0]), ..still.clone() }),
+            ("a range ending before it starts", Settings { format: Format::Gif, time: backwards, ..still.clone() }),
+            ("a level past the pyramid", Settings { level: 40, ..still.clone() }),
+            ("a scale past those offered", Settings { scale: u32::MAX, ..still.clone() }),
+        ];
+        for (case, settings) in cases {
+            settings.size();
+            settings.time.frames();
+            settings.estimate();
+            assert!(settings.check().is_err(), "{case}");
+        }
     }
 }

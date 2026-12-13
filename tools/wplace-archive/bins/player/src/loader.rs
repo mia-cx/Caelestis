@@ -14,7 +14,9 @@
 //!   page index and segment, fetched one by one. Local development plays these.
 //!
 //! A pack missing on the server means the manifest was replaced and its packs since deleted:
-//! the loader fetches that destination's manifest again, once, and retries.
+//! the loader fetches that destination's manifest again and retries, as does every request
+//! started under the old manifest that finds its pack gone. A pack that the manifest, fetched
+//! again unchanged, still names is gone for good: what needs it fails.
 //!
 //! The trend dataset (`wpa_codec::trends`) comes the same way: in a directory, a file each;
 //! packed, the root manifest names the trend index and each period's trend chunk, which names
@@ -87,16 +89,17 @@ enum Want {
     Manifest,
     /// A destination's manifest, by its folder.
     Destination(String),
-    Chunk(String, ChunkId, Location),
+    /// An index chunk, under the destination's manifest of that [`Destination::generation`].
+    Chunk(String, u64, ChunkId, Location),
     /// A format-3 page index or segment.
     File(Job),
     /// Segments in the destination: a Range request per run, and every part of each segment
     /// in one of them.
-    Segments { prefix: String, runs: Vec<Run> },
+    Segments { prefix: String, generation: u64, runs: Vec<Run> },
     /// A period's trend chunk, by `<grain>/<period>`.
-    TrendChunk(String, Location),
+    TrendChunk(String, u64, Location),
     /// The trend index (`trends::INDEX`) or a block file, by path, in a pack.
-    Trend(String, Location),
+    Trend(String, u64, Location),
 }
 
 /// A request's outcome, read on whichever thread fetched it.
@@ -105,14 +108,22 @@ enum Done {
     Destination(String, anyhow::Result<Option<PackedManifest>>),
     Chunk(
         String,
+        u64,
         ChunkId,
         anyhow::Result<HashMap<(u16, u16), ChunkPage>>,
     ),
     Fetched(Vec<Fetched>),
-    TrendChunk(String, anyhow::Result<BTreeMap<String, Location>>),
-    /// A pack the destination's manifest named is gone: the chunk or these jobs wait for it
-    /// again.
-    Stale(String, Option<ChunkId>, Vec<Job>),
+    TrendChunk(String, u64, anyhow::Result<BTreeMap<String, Location>>),
+    /// A pack the destination's manifest of that generation named is gone.
+    Stale(String, u64, Held),
+}
+
+/// What a pack gone missing held.
+enum Held {
+    Chunk(ChunkId),
+    /// A period's trend chunk, by `<grain>/<period>`.
+    TrendChunk(String),
+    Jobs(Vec<Job>),
 }
 
 enum Root {
@@ -135,8 +146,14 @@ struct Destination {
     chunks: HashMap<ChunkId, ChunkState>,
     /// Each period's trend chunk, by `<grain>/<period>`.
     trend_chunks: HashMap<String, TrendChunkState>,
-    /// Whether its manifest was fetched again after a pack went missing.
-    reloaded: bool,
+    /// How many times its manifest was fetched again after a pack went missing. A request
+    /// started under an earlier one may name packs since retired; its answer is stale.
+    generation: u64,
+    /// The manifest a missing pack had it fetch again, until the new one lands.
+    replaced: Option<Box<PackedManifest>>,
+    /// Whether the manifest fetched again is the one it replaced: a pack it names that is
+    /// missing is gone for good.
+    unchanged: bool,
 }
 
 #[derive(Default)]
@@ -339,7 +356,7 @@ impl Loader {
                 waiting.push_back(job);
                 continue;
             }
-            let (room, before) = (self.room(urgent), waiting.len());
+            let (room, before) = (self.room(urgent, 1), waiting.len());
             match (&self.layout, job.clone()) {
                 (_, Job::Manifest) if room => self.issue(Want::Manifest),
                 (Layout::Directory, Job::Index(_) | Job::Segment(..) | Job::TrendIndex | Job::Trend(_))
@@ -348,13 +365,15 @@ impl Loader {
                     self.issue(Want::File(job))
                 }
                 (Layout::Packed, Job::TrendIndex) => match self.trend_lookup(trends::INDEX) {
-                    TrendLookup::At(at) if room => self.issue(Want::Trend(trends::INDEX.to_owned(), at)),
+                    TrendLookup::At(at) if room => {
+                        self.issue(Want::Trend(trends::INDEX.to_owned(), self.generation(""), at))
+                    }
                     TrendLookup::At(_) | TrendLookup::Wait => waiting.push_back(job),
                     TrendLookup::Absent => out.push(Fetched::TrendIndex(Ok(None))),
                     TrendLookup::Fail(error) => out.push(Fetched::TrendIndex(Err(anyhow::anyhow!(error)))),
                 },
                 (Layout::Packed, Job::Trend(path)) => match self.trend_lookup(&path) {
-                    TrendLookup::At(at) if room => self.issue(Want::Trend(path, at)),
+                    TrendLookup::At(at) if room => self.issue(Want::Trend(path, self.generation(""), at)),
                     TrendLookup::At(_) | TrendLookup::Wait => waiting.push_back(job),
                     TrendLookup::Absent => out.push(Fetched::Trend(path, Ok(None))),
                     TrendLookup::Fail(error) => out.push(Fetched::Trend(path, Err(anyhow::anyhow!(error)))),
@@ -389,25 +408,36 @@ impl Loader {
         });
         for (prefix, runs) in groups {
             let urgent = segments_of(&runs).any(|(page, n)| self.urgent(&Job::Segment(page, n)));
-            if (urgent || !held) && self.room(urgent) {
-                self.issue(Want::Segments { prefix, runs });
+            if (urgent || !held) && self.room(urgent, runs.len()) {
+                let generation = self.generation(&prefix);
+                self.issue(Want::Segments { prefix, generation, runs });
             } else {
                 held |= urgent;
                 waiting.extend(segments_of(&runs).map(|(page, n)| Job::Segment(page, n)));
             }
         }
         self.queue = waiting;
+        // A failure reaches what asked for it this time; asked again, it is fetched again.
+        for destination in self.destinations.values_mut() {
+            destination.chunks.retain(|_, chunk| !matches!(chunk, ChunkState::Failed(_)));
+            destination.trend_chunks.retain(|_, chunk| !matches!(chunk, TrendChunkState::Failed(_)));
+            if let DestinationState::Failed(_) = destination.state {
+                destination.state = DestinationState::Unrequested;
+            }
+        }
         out
     }
 
-    /// Whether a request for what the view draws (`urgent`), or for what can wait, may start.
-    fn room(&self, urgent: bool) -> bool {
+    /// Whether `requests` more for what the view draws (`urgent`), or for what can wait, may
+    /// start: within the limit, or alone when they are more than it.
+    fn room(&self, urgent: bool, requests: usize) -> bool {
         let limit = if urgent {
             MAX_IN_FLIGHT
         } else {
             LATER_IN_FLIGHT
         };
-        self.shared.lock().expect("loader poisoned").in_flight < limit
+        let in_flight = self.shared.lock().expect("loader poisoned").in_flight;
+        in_flight == 0 || in_flight + requests <= limit
     }
 
     /// Take in one finished request.
@@ -427,54 +457,79 @@ impl Loader {
             Done::Root(Err(error)) => out.push(Fetched::Manifest(Err(error))),
             Done::Destination(prefix, result) => {
                 let destination = self.destinations.entry(prefix).or_default();
-                destination.chunks.clear();
                 destination.state = match result {
                     Ok(Some(manifest)) => DestinationState::Ready(Box::new(manifest)),
                     Ok(None) => DestinationState::Missing,
                     Err(error) => DestinationState::Failed(format!("{error:#}")),
                 };
+                let replaced = destination.replaced.take();
+                destination.unchanged = matches!(
+                    (&replaced, &destination.state),
+                    (Some(old), DestinationState::Ready(new)) if old == new
+                );
             }
-            Done::Chunk(prefix, id, result) => {
+            Done::Chunk(prefix, generation, id, result) => {
+                let destination = self.destinations.entry(prefix).or_default();
+                // Its manifest was replaced since: the chunk is asked for again under the new one.
+                if generation != destination.generation {
+                    return;
+                }
                 let state = match result {
                     Ok(pages) => ChunkState::Ready(pages),
                     Err(error) => ChunkState::Failed(format!("{error:#}")),
                 };
-                self.destinations
-                    .entry(prefix)
-                    .or_default()
-                    .chunks
-                    .insert(id, state);
+                destination.chunks.insert(id, state);
             }
             Done::Fetched(fetched) => out.extend(fetched),
-            Done::TrendChunk(period, files) => {
+            Done::TrendChunk(period, generation, files) => {
+                let destination = self.destinations.entry(String::new()).or_default();
+                if generation != destination.generation {
+                    return;
+                }
                 let state = match files {
                     Ok(files) => TrendChunkState::Ready(files),
                     Err(error) => TrendChunkState::Failed(format!("{error:#}")),
                 };
-                self.destinations.entry(String::new()).or_default().trend_chunks.insert(period, state);
+                destination.trend_chunks.insert(period, state);
             }
-            Done::Stale(prefix, chunk, jobs) => {
+            Done::Stale(prefix, generation, held) => {
                 let destination = self.destinations.entry(prefix.clone()).or_default();
-                if destination.reloaded {
-                    let error = format!("a pack of {}/{prefix} is missing", self.base);
-                    for job in jobs {
-                        if let Job::Segment(page, n) = job {
-                            out.push(Fetched::Segment(page, n, Err(anyhow::anyhow!("{error}"))));
+                if generation == destination.generation {
+                    if destination.unchanged {
+                        let error = format!("a pack of {}/{prefix} is missing", self.base);
+                        match held {
+                            Held::Chunk(id) => {
+                                destination.chunks.insert(id, ChunkState::Failed(error));
+                            }
+                            Held::TrendChunk(period) => {
+                                destination.trend_chunks.insert(period, TrendChunkState::Failed(error));
+                            }
+                            Held::Jobs(jobs) => out.extend(jobs.into_iter().map(|job| failed(job, &error))),
                         }
+                        return;
                     }
-                    if let Some(id) = chunk {
-                        destination.chunks.insert(id, ChunkState::Failed(error));
+                    // Fetch the manifest again; whatever the old one started finds its pack
+                    // gone too, and waits for the new one.
+                    if let DestinationState::Ready(manifest) = std::mem::take(&mut destination.state) {
+                        destination.replaced = Some(manifest);
                     }
-                    return;
+                    destination.generation += 1;
+                    destination.chunks.clear();
+                    destination.trend_chunks.clear();
                 }
-                destination.reloaded = true;
-                destination.chunks.clear();
-                destination.state = DestinationState::Unrequested;
-                for job in jobs.into_iter().rev() {
-                    self.queue.push_front(job);
+                // A chunk is asked for again by the jobs waiting on it; these wait again.
+                if let Held::Jobs(jobs) = held {
+                    for job in jobs.into_iter().rev() {
+                        self.queue.push_front(job);
+                    }
                 }
             }
         }
+    }
+
+    /// The generation of the manifest of the destination at `prefix`.
+    fn generation(&self, prefix: &str) -> u64 {
+        self.destinations.get(prefix).map_or(0, |destination| destination.generation)
     }
 
     /// Where `page`'s chunk stands, requesting what it needs if there is room for a request
@@ -484,7 +539,7 @@ impl Loader {
             return Lookup::Wait;
         };
         let prefix = String::new();
-        let room = self.room(urgent);
+        let room = self.room(urgent, 1);
         let destination = self.destinations.entry(prefix.clone()).or_default();
         let want = match &destination.state {
             DestinationState::Unrequested if room => {
@@ -502,7 +557,7 @@ impl Loader {
                 match destination.chunks.get(&id) {
                     None if room => {
                         destination.chunks.insert(id, ChunkState::Loading);
-                        Want::Chunk(prefix, id, at)
+                        Want::Chunk(prefix, destination.generation, id, at)
                     }
                     None | Some(ChunkState::Loading) => return Lookup::Wait,
                     Some(ChunkState::Failed(error)) => return Lookup::Fail(error.clone()),
@@ -519,7 +574,7 @@ impl Loader {
     /// Where the trend file at `path` is in the root destination's packs, requesting its
     /// period's trend chunk if there is room.
     fn trend_lookup(&mut self, path: &str) -> TrendLookup {
-        let room = self.room(true);
+        let room = self.room(true, 1);
         let destination = self.destinations.entry(String::new()).or_default();
         let manifest = match &destination.state {
             DestinationState::Ready(manifest) => manifest,
@@ -542,7 +597,8 @@ impl Loader {
             Some(TrendChunkState::Loading) => TrendLookup::Wait,
             None if room => {
                 destination.trend_chunks.insert(period.clone(), TrendChunkState::Loading);
-                self.issue(Want::TrendChunk(period, chunk));
+                let generation = destination.generation;
+                self.issue(Want::TrendChunk(period, generation, chunk));
                 TrendLookup::Wait
             }
             None => TrendLookup::Wait,
@@ -555,7 +611,7 @@ impl Loader {
         let fetches = match &want {
             Want::Manifest => one(manifest::MANIFEST.to_owned(), None),
             Want::Destination(prefix) => one(format!("{prefix}{}", manifest::MANIFEST), None),
-            Want::Chunk(prefix, _, at) => {
+            Want::Chunk(prefix, _, _, at) => {
                 one(format!("{prefix}{}", pack_key(at.pack)), Some(at.range()))
             }
             Want::File(Job::Index(page)) => one(manifest::index_path(*page), None),
@@ -563,10 +619,10 @@ impl Loader {
             Want::File(Job::TrendIndex) => one(trends::INDEX.to_owned(), None),
             Want::File(Job::Trend(path)) => one(path.clone(), None),
             Want::File(Job::Manifest) => unreachable!("the manifest is its own want"),
-            Want::TrendChunk(_, at) | Want::Trend(_, at) => {
+            Want::TrendChunk(_, _, at) | Want::Trend(_, _, at) => {
                 one(pack_key(at.pack), Some(at.range()))
             }
-            Want::Segments { prefix, runs } => runs
+            Want::Segments { prefix, runs, .. } => runs
                 .iter()
                 .map(|(range, members)| {
                     let pack = members[0].3.pack;
@@ -696,8 +752,8 @@ fn outcome(
     finish: impl FnOnce(Done) + Send + 'static,
 ) {
     let palette = || shared.lock().expect("loader poisoned").palette.clone();
-    if let Want::Segments { prefix, runs } = want {
-        return segments(prefix, runs, fetched, &palette(), finish);
+    if let Want::Segments { prefix, generation, runs } = want {
+        return segments(prefix, generation, runs, fetched, &palette(), finish);
     }
     let bytes = fetched.pop().expect("one fetch");
     let done = match want {
@@ -717,8 +773,8 @@ fn outcome(
                 bytes.and_then(|bytes| bytes.map(|bytes| packed(&bytes, &prefix)).transpose());
             Done::Destination(prefix, manifest)
         }
-        Want::Chunk(prefix, id, _) => match bytes {
-            Ok(None) => Done::Stale(prefix, Some(id), Vec::new()),
+        Want::Chunk(prefix, generation, id, _) => match bytes {
+            Ok(None) => Done::Stale(prefix, generation, Held::Chunk(id)),
             bytes => {
                 let chunk = bytes.and_then(|bytes| {
                     let chunk: pack::Chunk = decode_chunk(&bytes.unwrap_or_default())?;
@@ -728,7 +784,7 @@ fn outcome(
                         .map(|page| ((page.x, page.y), page))
                         .collect())
                 });
-                Done::Chunk(prefix, id, chunk)
+                Done::Chunk(prefix, generation, id, chunk)
             }
         },
         Want::File(Job::Index(page)) => {
@@ -747,14 +803,21 @@ fn outcome(
         },
         Want::File(Job::Manifest) => unreachable!("the manifest is its own want"),
         Want::File(Job::TrendIndex) => Done::Fetched(vec![trend(trends::INDEX.to_owned(), bytes)]),
-        Want::File(Job::Trend(path)) | Want::Trend(path, _) => Done::Fetched(vec![trend(path, bytes)]),
-        Want::TrendChunk(period, _) => {
-            let files = bytes.and_then(|bytes| {
-                let bytes = bytes.context("a trend chunk's pack is missing")?;
-                Ok(decode_chunk::<TrendChunk>(&bytes)?.files)
-            });
-            Done::TrendChunk(period, files)
-        }
+        Want::File(Job::Trend(path)) => Done::Fetched(vec![trend(path, bytes)]),
+        Want::Trend(path, generation, _) => match bytes {
+            Ok(None) => {
+                let job = if path == trends::INDEX { Job::TrendIndex } else { Job::Trend(path) };
+                Done::Stale(String::new(), generation, Held::Jobs(vec![job]))
+            }
+            bytes => Done::Fetched(vec![trend(path, bytes)]),
+        },
+        Want::TrendChunk(period, generation, _) => match bytes {
+            Ok(None) => Done::Stale(String::new(), generation, Held::TrendChunk(period)),
+            bytes => {
+                let files = bytes.and_then(|bytes| Ok(decode_chunk::<TrendChunk>(&bytes.unwrap_or_default())?.files));
+                Done::TrendChunk(period, generation, files)
+            }
+        },
         Want::Segments { .. } => unreachable!("segments are handled above"),
     };
     finish(done);
@@ -762,9 +825,10 @@ fn outcome(
 
 /// The segments whose parts `runs` fetched (`fetched`, one per run in order), each joined
 /// from its parts and decoded, handed to `finish`. A pack gone means a replaced manifest:
-/// every segment waits for it again. A failed fetch fails every segment.
+/// every segment waits for it again. A failed fetch fails the segments with parts in it.
 fn segments(
     prefix: String,
+    generation: u64,
     runs: Vec<Run>,
     fetched: Vec<Bytes>,
     palette: &[[u8; 4]],
@@ -773,39 +837,42 @@ fn segments(
     let mut packs = Vec::with_capacity(fetched.len());
     for bytes in fetched {
         match bytes {
-            Ok(Some(bytes)) => packs.push(bytes),
+            Ok(Some(bytes)) => packs.push(Ok(bytes)),
             Ok(None) => {
                 let jobs = segments_of(&runs).map(|(page, n)| Job::Segment(page, n));
-                return finish(Done::Stale(prefix, None, jobs.collect()));
+                return finish(Done::Stale(prefix, generation, Held::Jobs(jobs.collect())));
             }
-            Err(error) => {
-                let error = format!("{error:#}");
-                let failed = segments_of(&runs)
-                    .map(|(page, n)| Fetched::Segment(page, n, Err(anyhow::anyhow!("{error}"))));
-                return finish(Done::Fetched(failed.collect()));
-            }
+            Err(error) => packs.push(Err(format!("{error:#}"))),
         }
     }
-    // Each segment's parts, by part number; `None` for one past the bytes fetched.
-    let mut parts: BTreeMap<_, BTreeMap<usize, _>> = BTreeMap::new();
+    // Each segment's parts, by part number.
+    let mut parts: BTreeMap<_, BTreeMap<usize, Part>> = BTreeMap::new();
     for ((range, members), bytes) in runs.iter().zip(&packs) {
         for &(page, n, part, at) in members {
             let start = (at.offset - range.start) as usize;
-            let bytes = bytes.get(start..start + at.len as usize);
+            let bytes = match bytes {
+                Ok(bytes) => Ok(bytes.get(start..start + at.len as usize)),
+                Err(error) => Err(error.as_str()),
+            };
             parts.entry((page, n)).or_default().insert(part, bytes);
         }
     }
     let joined = parts.into_iter().map(|((page, n), parts)| {
-        let parts: Option<Vec<&[u8]>> = parts.into_values().collect();
-        let bytes = match parts.as_deref() {
-            Some([one]) => Ok(Cow::Borrowed(*one)),
-            Some(parts) => Ok(Cow::Owned(parts.concat())),
-            None => Err(anyhow::anyhow!("a segment past the bytes fetched")),
+        let parts = parts.into_values().collect::<Result<Option<Vec<&[u8]>>, &str>>();
+        let bytes = match parts {
+            Ok(Some(parts)) if parts.len() == 1 => Ok(Cow::Borrowed(parts[0])),
+            Ok(Some(parts)) => Ok(Cow::Owned(parts.concat())),
+            Ok(None) => Err(anyhow::anyhow!("a segment past the bytes fetched")),
+            Err(error) => Err(anyhow::anyhow!("{error}")),
         };
         (page, n, bytes)
     });
     decode_all(joined.collect(), palette, finish);
 }
+
+/// A part of a segment fetched: its bytes, `None` for one past the bytes fetched, or why its
+/// run failed.
+type Part<'a> = Result<Option<&'a [u8]>, &'a str>;
 
 /// A segment's page, number, and its bytes or why there are none.
 type Joined<'a> = (PageId, usize, anyhow::Result<Cow<'a, [u8]>>);
@@ -848,6 +915,18 @@ fn decode_all(
             Ok(bytes) => decode(&bytes, palette, land),
             Err(error) => land(Err(error)),
         }
+    }
+}
+
+/// `job` failed with `error`.
+fn failed(job: Job, error: &str) -> Fetched {
+    let error = anyhow::anyhow!("{error}");
+    match job {
+        Job::Manifest => Fetched::Manifest(Err(error)),
+        Job::Index(page) => Fetched::Index(page, Err(error)),
+        Job::Segment(page, n) => Fetched::Segment(page, n, Err(error)),
+        Job::TrendIndex => Fetched::TrendIndex(Err(error)),
+        Job::Trend(path) => Fetched::Trend(path, Err(error)),
     }
 }
 
