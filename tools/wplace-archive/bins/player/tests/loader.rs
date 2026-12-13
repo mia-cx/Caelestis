@@ -519,21 +519,28 @@ fn a_failed_range_fails_only_the_segments_with_parts_in_it() {
     let entries = chunk_entries(&destination);
     let [.., later, _, _] = entries.iter().find(|entry| entry.len() == 8).unwrap()[..] else { unreachable!() };
 
-    let mut loader = Loader::new(destination.to_str().unwrap(), || {});
-    loader.manifest();
-    loader.index(page);
-    assert_eq!(fetch(&mut loader, 2).len(), 2);
-    // The pack holding segment 1's later part unreadable: a directory where it was.
     let pack = destination.join(pack_key(later));
-    fs::remove_file(&pack).unwrap();
-    fs::create_dir(&pack).unwrap();
-    loader.segment(page, 0);
-    loader.segment(page, 1);
-    for fetched in fetch(&mut loader, 2) {
-        match fetched {
-            Fetched::Segment(_, 0, decoder) => assert!(decoder.unwrap().is_some(), "segment 0 is all in"),
-            Fetched::Segment(_, 1, decoder) => assert!(decoder.is_err(), "segment 1's later part failed"),
-            _ => panic!("only segments asked for"),
+    let bytes = fs::read(&pack).unwrap();
+    // The pack holding segment 1's later part unreadable (a directory where it was), or gone.
+    for gone in [false, true] {
+        let mut loader = Loader::new(destination.to_str().unwrap(), || {});
+        loader.manifest();
+        loader.index(page);
+        assert_eq!(fetch(&mut loader, 2).len(), 2);
+        fs::remove_file(&pack).unwrap();
+        if !gone {
+            fs::create_dir(&pack).unwrap();
         }
+        loader.segment(page, 0);
+        loader.segment(page, 1);
+        for fetched in fetch(&mut loader, 2) {
+            match fetched {
+                Fetched::Segment(_, 0, decoder) => assert!(decoder.unwrap().is_some(), "segment 0 is all in"),
+                Fetched::Segment(_, 1, decoder) => assert!(decoder.is_err(), "segment 1's later part failed"),
+                _ => panic!("only segments asked for"),
+            }
+        }
+        let _ = fs::remove_dir(&pack);
+        fs::write(&pack, &bytes).unwrap();
     }
 }
