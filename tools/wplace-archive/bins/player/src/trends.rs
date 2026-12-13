@@ -15,8 +15,7 @@ use wpa_pyramid::{TILE, pages_per_side};
 use crate::heat::{
     Cover, Heat, Layers, Legend, Share, areas_in_view, cover, nice_ceiling, trend_level,
 };
-use crate::loader::{Fetched, Loader};
-use crate::pages::{RETRY, due};
+use crate::loader::{Fetched, Loader, RETRY, due};
 use crate::view::Frame;
 
 /// The least pixel changes an area needs in the window for its overpaint share to be drawn:
@@ -181,6 +180,11 @@ impl Trends {
                 .blocks
                 .values()
                 .any(|block| matches!(block, Block::Loading))
+    }
+
+    /// The heatmap is off: nothing it wanted waits to be fetched again.
+    pub fn hide(&mut self) {
+        self.retrying = false;
     }
 
     /// How soon the heatmap needs another frame though nothing else changes: after [`RETRY`],

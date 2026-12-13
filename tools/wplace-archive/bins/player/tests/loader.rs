@@ -14,7 +14,7 @@ use wpa_codec::pack::{
 };
 use wpa_codec::trends::{Grain, INDEX, Measure, TrendIndex, block_path, encode_rows};
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
-use wpa_player::loader::{Fetched, Loader};
+use wpa_player::loader::{Fetched, Loader, RETRY};
 use wpa_publish::{Bucket, Uploader};
 use wpa_pyramid::PageId;
 
@@ -442,8 +442,8 @@ fn a_trend_only_reader_reads_on_through_a_republish() {
     assert_eq!(bytes.as_ref().unwrap(), &Some(rows));
 }
 
-/// Criterion: after a pack gone for good failed what needed it, a later republish that retires
-/// the reader's packs is read through again.
+/// Criterion: after a pack gone for good failed what needed it, a republish that retires the
+/// reader's packs once the retry delay has passed is read through again.
 #[test]
 fn a_reader_reads_on_through_a_republish_after_a_pack_went_missing() {
     let (encoded, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -459,9 +459,46 @@ fn a_reader_reads_on_through_a_republish_after_a_pack_went_missing() {
     fs::remove_dir(&packs).unwrap();
     fs::rename(&aside, &packs).unwrap();
     retire(&destination);
+    std::thread::sleep(RETRY);
     loader.segment(pages[0], 0);
     let [Fetched::Segment(_, _, result)] = &fetch(&mut loader, 1)[..] else { panic!("a segment asked for") };
     assert!(result.as_ref().unwrap().is_some(), "the republished segment loads");
+}
+
+/// Criterion: when the manifest fetched again still names packs that are gone, every request
+/// waiting on them fails, segments and page indexes in several chunks alike, after one fetch
+/// of the manifest rather than one each.
+#[test]
+fn requests_for_packs_gone_for_good_fail_after_one_manifest_fetch() {
+    let (encoded, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    // Two pages in one chunk, and two more in a chunk each.
+    let pages = [PageId::new(0, 10, 20), PageId::new(0, 11, 20), PageId::new(0, 70, 20), PageId::new(0, 140, 20)];
+    directory(encoded.path(), &pages);
+    Uploader::new(encoded.path().to_owned(), bucket_at(bucket.path())).unwrap().pack_size(600).upload().unwrap();
+    let destination = bucket.path().join("timelapse");
+    let mut loader = Loader::new(destination.to_str().unwrap(), || {});
+    loader.manifest();
+    loader.index(pages[0]);
+    loader.index(pages[1]);
+    assert_eq!(fetch(&mut loader, 3).len(), 3);
+
+    let packs = destination.join(PACKS);
+    fs::remove_dir_all(&packs).unwrap();
+    fs::create_dir(&packs).unwrap();
+    let before = loader.requests();
+    loader.segment(pages[0], 0);
+    loader.segment(pages[1], 0);
+    loader.index(pages[2]);
+    loader.index(pages[3]);
+    for fetched in fetch(&mut loader, 4) {
+        match fetched {
+            Fetched::Segment(_, _, result) => assert!(result.is_err()),
+            Fetched::Index(_, result) => assert!(result.is_err()),
+            _ => panic!("only segments and indexes asked for"),
+        }
+    }
+    // Two segments and two chunks; the manifest; then the three chunks again under it.
+    assert_eq!(loader.requests() - before, 8);
 }
 
 /// Criterion: a page index whose chunk failed to load is fetched again when asked again, so a

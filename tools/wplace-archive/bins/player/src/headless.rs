@@ -11,7 +11,7 @@ use crate::camera::Camera;
 use crate::chain;
 use crate::gpu::MapGpu;
 use crate::heat::Layers;
-use crate::loader::{Fetched, Loader};
+use crate::loader::{Fetched, Loader, RETRY};
 use crate::pages::Pages;
 use crate::heatmap::Heatmap;
 use crate::playback::Lead;
@@ -22,6 +22,9 @@ use crate::view::Frame;
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// How long to wait between checks on loading files.
 const POLL: Duration = Duration::from_millis(2);
+/// How long a render waits for what failed to load to come in on a retry, after the first
+/// failure: three retries.
+const GIVE_UP: Duration = Duration::from_secs(4 * RETRY.as_secs());
 
 /// Which moment of the timelapse to render.
 pub enum At {
@@ -152,6 +155,8 @@ pub fn frame(
 
     let (mut resident, mut heatmap) = (Pages::default(), Heatmap::default());
     let queue = &headless.queue;
+    // When something first failed to load, and the last failure.
+    let mut failing: Option<(web_time::Instant, String)> = None;
     loop {
         for fetched in loader.drain() {
             let error = match fetched {
@@ -160,19 +165,29 @@ pub fn frame(
             };
             if let Some(error) = error {
                 eprintln!("wpa-player: {error}");
+                let since = failing.take().map_or_else(web_time::Instant::now, |(since, _)| since);
+                failing = Some((since, error));
             }
         }
         let table = resident.table(&view, manifest.tiles, t, Lead::Still, &mut loader, &mut |page, slot, rows, bytes| {
             gpu.write(queue, page, slot, rows, bytes)
         });
         heatmap.update(&layers, &view, t, &mut resident, &mut loader, &gpu, queue);
-        if resident.settled() && heatmap.trends.settled() && !loader.busy() {
+        // What failed to load and waits to be fetched again keeps the render waiting.
+        let retrying = resident.next_frame().is_some() || heatmap.trends.next_frame().is_some();
+        if resident.settled() && heatmap.trends.settled() && !retrying && !loader.busy() {
             let (overlay, legend) = heatmap.update(&layers, &view, t, &mut resident, &mut loader, &gpu, queue);
             if let Some(legend) = legend {
                 eprintln!("{}: {} to {}", legend.title(), legend.label(0.0), legend.label(1.0));
             }
             gpu.set_frame(queue, &view, &table, overlay);
             break;
+        }
+        if let Some((since, error)) = &failing
+            && retrying
+            && since.elapsed() >= GIVE_UP
+        {
+            anyhow::bail!("{error}");
         }
         std::thread::sleep(POLL);
     }
