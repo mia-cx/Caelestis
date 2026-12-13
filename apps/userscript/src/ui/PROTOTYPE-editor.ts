@@ -282,7 +282,8 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #
   .seg button { padding: 0 10px; }
   .save { padding: 0 14px; }
   .panel { top: auto; left: 0; width: auto; height: var(--sheet); border-radius: 18px 18px 0 0; transition: height .2s; }
-  .app.open .panel { --sheet: 58vh; height: 58vh; }
+  .app.open .panel.editing { height: 58vh; }
+  .app.open .panel:not(.editing) { height: auto; }
   .handle { display: grid; place-items: center; height: 18px; border: 0; background: none; flex: none; }
   .handle::before { content: ''; width: 40px; height: 5px; border-radius: 999px; background: #d1d5db; }
   .panel-head { padding: 0 12px 10px 16px; }
@@ -345,6 +346,13 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #
 :host([data-caelestis-style='pixel']) .thumb { outline: 2px solid var(--caelestis-pixel-ink); outline-offset: -2px; }
 :host([data-caelestis-style='pixel']) h2 { font-size: 14px; letter-spacing: 0; }
 :host([data-caelestis-style='pixel']) svg { shape-rendering: crispEdges; }
+/* Docked surfaces draw only the edge that meets the canvas; the viewport edge needs none. */
+:host([data-caelestis-style='pixel']) :is(.panel, .rail) { border: 0; background: var(--caelestis-surface); box-shadow: none; }
+:host([data-caelestis-style='pixel']) .panel { border-left: 3px solid var(--caelestis-pixel-ink); }
+:host([data-caelestis-style='pixel']) .rail { border-right: 3px solid var(--caelestis-pixel-ink); }
+@media (max-width: 719px) {
+  :host([data-caelestis-style='pixel']) .panel { border-left: 0; border-top: 3px solid var(--caelestis-pixel-ink); }
+}
 
 `
 
@@ -438,7 +446,7 @@ const render = (): void => {
     }
     ${
       s.open
-        ? `<div class="panel surface">
+        ? `<div class="panel surface ${editing ? "editing" : ""}">
       <button class="handle" data-act="panel" aria-label="Collapse"></button>
       <div class="panel-head"><h1>${editing ? 'Layers' : 'New template'}</h1>${editing ? `<button class="icon-btn" data-act="panel" title="Collapse">${icon('expand-more')}</button>` : ''}</div>
       <div class="body">${editing ? editBody() : startBody()}</div>
