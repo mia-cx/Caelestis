@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use wpa_codec::manifest::{
     Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
 };
+use wpa_codec::pack::{PackedManifest, decode_chunk, pack_key};
 use wpa_codec::trends::{Grain, INDEX, Measure, TrendIndex, block_path, encode_rows};
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_player::loader::{Fetched, Loader};
@@ -182,6 +183,83 @@ fn a_viewport_of_packed_pages_takes_three_requests_and_decodes_as_the_directory(
     assert_eq!(
         packed_requests, 3,
         "the manifest, the chunk and one run of segments"
+    );
+}
+
+/// A `file://` bucket at `root` for the uploader.
+fn bucket_at(root: &Path) -> Bucket {
+    Bucket {
+        endpoint: format!("file://{}", root.display()),
+        name: "timelapse".to_owned(),
+        access_key_id: String::new(),
+        secret_access_key: String::new(),
+    }
+}
+
+/// Every segment entry of every chunk the destination at `root` names, as JSON.
+fn chunk_entries(root: &Path) -> Vec<Vec<u64>> {
+    let manifest: PackedManifest =
+        serde_json::from_slice(&fs::read(root.join(MANIFEST)).unwrap()).unwrap();
+    let mut entries = Vec::new();
+    for at in manifest.chunks.values() {
+        let pack = fs::read(root.join(pack_key(at.pack))).unwrap();
+        let chunk: serde_json::Value =
+            decode_chunk(&pack[at.offset as usize..at.range().end as usize]).unwrap();
+        for page in chunk["pages"].as_array().unwrap() {
+            for segment in page["segments"].as_array().unwrap() {
+                entries.push(serde_json::from_value(segment.clone()).unwrap());
+            }
+        }
+    }
+    entries
+}
+
+/// Criteria: a destination whose segments are each in one place, its chunks' entries five
+/// numbers each, as every destination published before segments went up in parts, loads as
+/// the directory. Once events added to the pages' segments go up as frames in a second pack,
+/// each segment joined from its parts in both packs loads as the directory decodes it too, at
+/// a request per run of each pack.
+#[test]
+fn segments_in_parts_across_packs_load_as_the_directory() {
+    let block: Vec<PageId> = (0..16)
+        .map(|i| PageId::new(0, 10 + i % 4, 20 + i / 4))
+        .collect();
+    let viewport: Vec<PageId> = block.iter().copied().filter(|p| p.x < 13 && p.y < 22).collect();
+    let (encoded, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let destination = bucket.path().join("timelapse");
+    directory(encoded.path(), &block);
+    let uploader = Uploader::new(encoded.path().to_owned(), bucket_at(bucket.path())).unwrap();
+    uploader.upload().unwrap();
+    assert!(chunk_entries(&destination).iter().all(|entry| entry.len() == 5));
+    assert!(load(&destination, &viewport).1 == load(encoded.path(), &viewport).1);
+
+    // The encoder appends an event to each page's last segment, then publishes to a later end.
+    let end_ms = 3_000;
+    for (i, &page) in block.iter().enumerate() {
+        let path = encoded.path().join(segment_path(page, 1));
+        let mut writer = SegmentWriter::resume(&fs::read(&path).unwrap(), &PALETTE).unwrap();
+        writer.push(2_600 + i as u64, &state(i + 7)).unwrap();
+        fs::write(&path, writer.encode().unwrap()).unwrap();
+        let path = encoded.path().join(index_path(page));
+        let mut index: PageIndex = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        index.segments[1][1] = writer.end_ms();
+        fs::write(path, serde_json::to_vec(&index).unwrap()).unwrap();
+    }
+    let path = encoded.path().join(MANIFEST);
+    let mut manifest: Manifest = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    manifest.end_ms = end_ms;
+    fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    uploader.upload().unwrap();
+    let parts: Vec<usize> = chunk_entries(&destination).iter().map(|e| (e.len() - 2) / 3).collect();
+    assert!(parts.contains(&2), "the last segments are in two parts: {parts:?}");
+
+    let (packed_indexes, packed, packed_requests) = load(&destination, &viewport);
+    let (indexes, samples, _) = load(encoded.path(), &viewport);
+    assert_eq!(packed_indexes, indexes);
+    assert!(packed == samples, "the layouts decode differently");
+    assert_eq!(
+        packed_requests, 4,
+        "the manifest, the chunk, and a run of segments in each pack"
     );
 }
 

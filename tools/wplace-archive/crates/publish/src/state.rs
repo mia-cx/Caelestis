@@ -8,6 +8,10 @@
 //! number, writes the remote manifest, then installs them. A crash between the manifest and
 //! the install is settled at the next start by reading the remote manifest back: if it has the
 //! staged upload number, the staged records are installed, otherwise dropped.
+//!
+//! The records staged with a manifest include the packs it stops keeping, to delete once it
+//! is up. The deletes run after the install, and the packs they fail on stay recorded, to be
+//! tried again by the next upload.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -25,14 +29,17 @@ use crate::remote::Remote;
 const MANIFEST: &str = "manifest.json";
 const CHUNKS: &str = "chunks";
 const TRENDS: &str = "trends.json";
+/// The packs no manifest keeps that a delete has yet to remove.
+const DELETES: &str = "deletes.json";
 const PENDING: &str = "pending";
 /// In `pending/`, the upload number the staged records belong to, once all are staged.
 const READY: &str = "ready";
 /// The upload records of format 3, which this state replaces.
 const LEGACY: &str = ".publish-uploaded";
 
-/// A local file as uploaded: its size, modification time (Unix nanoseconds) and checksum, and
-/// for a segment that went up cut at the archive's end, that end.
+/// A local file as uploaded: its size, modification time (Unix nanoseconds) and checksum; for
+/// a segment that went up cut at the archive's end, that end; and for a segment, what the
+/// destination's copy holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Stamp {
     pub len: u64,
@@ -41,6 +48,25 @@ pub(crate) struct Stamp {
     /// The upload kept only the segment's events up to this time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut: Option<u64>,
+    /// `None` for a trend file, and for a segment recorded before segments went up in parts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published: Option<Published>,
+}
+
+/// What the destination's copy of a segment holds, so an upload sends only the events added
+/// to it since.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Published {
+    /// How many of the file's events, the first, it holds.
+    pub events: u64,
+    /// The checksum of the keyframe time and those events as encoded: a file whose first
+    /// events check the same is the segment with events added, however its keyframe was
+    /// re-encoded since.
+    pub hash: String,
+    /// The bytes of its header and keyframe, which its first part starts with; `None` for a
+    /// copy sent before segments went up in parts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<u64>,
 }
 
 impl Stamp {
@@ -77,29 +103,48 @@ pub(crate) struct PageRecord {
 pub(crate) struct SegmentRecord {
     /// Keyframe and last event time.
     pub time: [u64; 2],
+    /// Where its header, keyframe and first events are, and the local file.
     #[serde(flatten)]
     pub file: FileRecord,
+    /// Where the events after those are, in order ([`PackedSegment::frames`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<Location>,
 }
 
 impl ChunkRecord {
-    /// The chunk as published.
-    pub fn remote(&self) -> Chunk {
-        let pages = self.pages.iter().map(|page| ChunkPage {
-            x: page.x,
-            y: page.y,
-            segments: page
-                .segments
-                .iter()
-                .map(|s| PackedSegment {
-                    start_ms: s.time[0],
-                    end_ms: s.time[1],
-                    at: s.file.at,
-                })
-                .collect(),
+    /// The chunk as published, at `level`: without the segments above level 0 playback
+    /// can't reach ([`unreachable`]).
+    pub fn remote(&self, level: u8) -> Chunk {
+        let pages = self.pages.iter().map(|page| {
+            let times: Vec<[u64; 2]> = page.segments.iter().map(|s| s.time).collect();
+            let segments = page.segments.iter().enumerate();
+            let reached = segments.filter(|&(n, _)| !unreachable(level, &times, n));
+            ChunkPage {
+                x: page.x,
+                y: page.y,
+                segments: reached
+                    .map(|(_, s)| PackedSegment {
+                        start_ms: s.time[0],
+                        end_ms: s.time[1],
+                        at: s.file.at,
+                        frames: s.frames.clone(),
+                    })
+                    .collect(),
+            }
         });
         Chunk {
             pages: pages.collect(),
         }
+    }
+
+    /// Whether the destination may still name a segment of it at `level` playback can't
+    /// reach: one whose record points somewhere, as before such segments went unpublished.
+    pub fn names_unreachable(&self, level: u8) -> bool {
+        self.pages.iter().any(|page| {
+            let times: Vec<[u64; 2]> = page.segments.iter().map(|s| s.time).collect();
+            let mut segments = page.segments.iter().enumerate();
+            segments.any(|(n, s)| unreachable(level, &times, n) && s.file.at != NOWHERE)
+        })
     }
 
     /// A record of a published chunk, knowing nothing of local files.
@@ -117,6 +162,7 @@ impl ChunkRecord {
                         at: s.at,
                         file: None,
                     },
+                    frames: s.frames,
                 })
                 .collect(),
         });
@@ -124,6 +170,23 @@ impl ChunkRecord {
             pages: pages.collect(),
         }
     }
+}
+
+/// Where the record of a segment the destination doesn't name ([`unreachable`]) says it is.
+pub(crate) const NOWHERE: Location = Location {
+    pack: 0,
+    offset: 0,
+    len: 0,
+};
+
+/// Whether segment `n` of a page at `level` whose segments have keyframe and last event times
+/// `times` is one playback never shows: a closed segment above level 0 that the next starts
+/// at the same time as. A reader at a time plays the last segment starting at or before it,
+/// so the next always wins. The encoder made such segments when a page took a state per
+/// child change at one time; their bytes are better freed. Level 0 keeps every one: it is the
+/// record the levels above are rebuilt from.
+pub(crate) fn unreachable(level: u8, times: &[[u64; 2]], n: usize) -> bool {
+    level > 0 && times.get(n + 1).is_some_and(|next| next[0] <= times[n][0])
 }
 
 /// Each trend file uploaded, by path under `trends/`.
@@ -190,6 +253,20 @@ impl State {
         Ok(read(&self.root.join(TRENDS))?.unwrap_or_default())
     }
 
+    /// The packs no manifest keeps that are still to be deleted.
+    pub fn deletes(&self) -> anyhow::Result<Vec<u64>> {
+        Ok(read(&self.root.join(DELETES))?.unwrap_or_default())
+    }
+
+    /// Record `packs` as the packs still to be deleted.
+    pub fn set_deletes(&self, packs: &[u64]) -> anyhow::Result<()> {
+        let path = self.root.join(DELETES);
+        let temp = path.with_extension("tmp");
+        fs::write(&temp, serde_json::to_vec(packs)?)
+            .with_context(|| format!("writing {}", temp.display()))?;
+        fs::rename(&temp, &path).with_context(|| format!("writing {}", path.display()))
+    }
+
     /// Start staging the next records, dropping any left staged.
     pub fn stage(&self) -> anyhow::Result<Staging> {
         let dir = self.root.join(PENDING);
@@ -243,6 +320,11 @@ impl Staging {
 
     pub fn trends(&mut self, records: &TrendRecords) -> anyhow::Result<()> {
         self.write(TRENDS.to_owned(), records)
+    }
+
+    /// The packs to delete once the staged manifest is up.
+    pub fn deletes(&mut self, packs: &[u64]) -> anyhow::Result<()> {
+        self.write(DELETES.to_owned(), &packs)
     }
 
     pub fn manifest(&mut self, manifest: &PackedManifest) -> anyhow::Result<()> {

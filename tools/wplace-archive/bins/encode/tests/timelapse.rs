@@ -287,6 +287,47 @@ fn reduced(out: &Path, palette: &[[u8; 4]], tiles: &[TileId], at: u64) -> Vec<(P
     coarse
 }
 
+/// The four tiles under one level-1 page change at one time, twice: every page above level 0
+/// takes one state for each time, never one per child, so it holds no state a reader seeking
+/// by time can't reach, and each state is the reduction of every change at its time.
+#[test]
+fn changes_at_one_time_make_one_state_of_each_page_above() {
+    let store = tempdir().unwrap();
+    let out = tempdir().unwrap();
+    let tiles = [(2, 2), (3, 2), (2, 3), (3, 3)].map(|(x, y)| TileId::new(x, y));
+    let (red, blue) = (RED.map(u32::from), BLUE.map(u32::from));
+    let solid = |[r, g, b]: [u32; 3]| move |_, _| [r, g, b, 255].map(|c| c as u8);
+    let (first, later) = (61_000, 122_000);
+    for (at, color) in [(first, red), (later, blue)] {
+        for &tile in &tiles {
+            let hash = painted(store.path(), solid(color));
+            append(store.path(), &revision(tile, at, None, Some(&hash)));
+        }
+    }
+    encode(store.path(), out.path());
+
+    for level in 1..=TOP {
+        let page = PageId::new(level, 2 >> level, 2 >> level);
+        let index = index(out.path(), page);
+        let starts = index.segments.iter().map(|[start, _]| *start);
+        let mut times: Vec<u64> = starts.collect();
+        for n in 0..index.segments.len() {
+            let bytes = fs::read(out.path().join(segment_path(page, n))).unwrap();
+            times.extend(Decoder::new(&bytes, &PALETTE).unwrap().event_times());
+        }
+        times.sort();
+        assert_eq!(times, [first, later], "level {level}: a state per time");
+    }
+    for at in [first, later] {
+        for (page, samples) in reduced(out.path(), &PALETTE, &tiles, at) {
+            assert!(
+                samples_at(out.path(), page, at) == samples,
+                "{page:?} at {at}"
+            );
+        }
+    }
+}
+
 /// The encoder updates coarse pages a rectangle at a time, event by event, and resumes
 /// across runs. Each run's result must be byte-identical to reducing the canvas from scratch.
 #[test]
@@ -353,14 +394,15 @@ fn encoding_event_by_event_matches_reducing_the_canvas_from_scratch() {
 }
 
 /// Every output file after each of two runs, hashed, so a change to any byte of the format
-/// fails here. Captured from the format 3 encoder with lossy closed mip keyframes (libwebp
-/// method 2), once mips dated each tile's first state at the start; its level 0 pages decode
-/// change for change as the format 2 encoder's did on the same journal.
+/// fails here: format 3, a closed mip's keyframe lossy (libwebp method 2) where that is
+/// smaller, each tile's first state dated at the start above level 0, and one state per time
+/// above level 0. Its level 0 pages decode change for change as the format 2 encoder's did on
+/// the same journal.
 #[test]
 fn output_is_byte_identical_to_the_format_3_encoder() {
     const GOLDEN: [&str; 2] = [
-        "9420cbb5818925e8c72164141dc5721f955e72a98c611502c758d08dc4410254",
-        "dbd6817040546f069c8ad59b2690e097cd2ea94c2de0a4c65c8c1d2a0178db9d",
+        "b821ef5e92194141fbc50094bd411930851dc676a611bf90e8708637cdb82f7e",
+        "e24013372e7eaac419b7c23107d3d187cd6a0448c346ddb4d42332ed4b90f279",
     ];
     // Wplace's first five colours, with transparent.
     const GRAYS: [[u8; 4]; 6] = [
@@ -705,16 +747,13 @@ fn output_hash(out: &Path) -> String {
 
 /// Changes that share a time replay as one global sort orders them: unit by unit in Morton
 /// order, and within a unit in journal order, whatever page they meet in. A late change in a
-/// second run lands, above level 0, after the end the first run reached. The first run's hash
-/// was captured from the first format 3 encoder, whose pages decoded change for change as the
-/// format 2 encoder's did, and that one's from the encoder that replayed the whole journal in
-/// one global order, before it built pages bottom-up; both were captured again when lossy mip
-/// keyframes moved to libwebp method 2, and the second when late changes moved past the end.
+/// second run lands, above level 0, after the end the first run reached. The hashes pin
+/// every output byte of both runs.
 #[test]
 fn ties_and_late_changes_replay_as_one_global_order() {
     const GOLDEN: [&str; 2] = [
-        "8f0025463c2c0988007fa991d22710d060ed69756f4526c53a453758137af27b",
-        "a32e5d8e5a5a61737b5853274a1b9d1daf33f50a657474b3f68ecd702b47cee5",
+        "3125777ef7f6282cdd5c880f80b1b73af335a6ab9692090d9dd89fac4f2f6f9f",
+        "a2bc1edbfe9eaa243813e08b90c832eafbbef67fc6cd3bf475260cd57714b9a4",
     ];
     let store = tempdir().unwrap();
     let out = tempdir().unwrap();

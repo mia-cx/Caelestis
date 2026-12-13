@@ -5,9 +5,10 @@
 //! 60 GB is then about 1,800 packs, which costs nothing, since a reader fetches byte ranges.
 //! Merging keeps two things small:
 //!
-//! - **Garbage**, the copies later packs superseded: mostly the open segments an upload sends
-//!   again each time a page changes. A pack holding less than half its size live is rewritten,
-//!   so the packs a manifest reads hold at most about twice their live bytes.
+//! - **Garbage**, the copies later packs superseded: the index chunks each upload replaces,
+//!   the frames a segment's refill replaces, segments sent again whole, and parts a merge
+//!   copied. A pack holding less than half its size live is rewritten, so the packs a manifest
+//!   reads hold at most about twice their live bytes.
 //! - **Packs over the limit**, as written before the limit was lowered, are rewritten within
 //!   it, oldest first, up to [`OVERSIZED_PER_UPLOAD`] bytes an upload.
 //! - **Small packs**: each upload ends in one. They are size-tiered: walking the packs whose

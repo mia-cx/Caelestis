@@ -228,7 +228,7 @@ impl Cursor {
                 Source::Bytes(bytes) => bytes,
                 Source::File(file) => match fs::read(&file) {
                     Ok(bytes) => bytes,
-                    // A segment read to its end is deleted once uploaded whole: carry on from
+                    // A segment read to its end is deleted once every event is uploaded: carry on from
                     // the next one's keyframe.
                     Err(error)
                         if error.kind() == io::ErrorKind::NotFound

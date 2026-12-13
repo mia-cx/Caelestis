@@ -27,11 +27,13 @@
 //!
 //! The bucket holds the timelapse in format 4 ([`wpa_codec::pack`], `docs/format-4.md`):
 //! each destination is immutable packs of at most [`MAX_PACK`] bytes and a manifest naming
-//! where everything is in them. An upload writes every file that changed since the last upload
-//! and the new version of every index chunk naming one into new packs, one PUT each, then the
-//! manifest. It never lists the bucket: the directory keeps a copy of the destination's
-//! index, with each file's size, modification time and checksum as uploaded (see `state`). A
-//! file whose size and time match isn't read; one whose checksum matches isn't sent again.
+//! where everything is in them. An upload writes what changed since the last upload (a new
+//! segment whole, and of a segment uploaded before only the events added since, as a frame
+//! that follows its copy) and the new version of every index chunk naming a change into new
+//! packs, one PUT each, then the manifest. It never lists the bucket: the directory keeps a
+//! copy of the destination's index, with each file's size, modification time and checksum as
+//! uploaded, and what each segment's copy holds (see `state`). A file whose size and time
+//! match isn't read; a trend file whose checksum matches isn't sent again.
 //! Each upload may merge earlier packs into the ones it writes, to keep the small packs few
 //! and the garbage of superseded copies small (see `compact`), and deletes the packs no
 //! manifest of the last two uploads names. An upload
@@ -41,8 +43,8 @@
 //! transient failures, and takes a custom endpoint, which is all R2 needs.
 //!
 //! A publisher [`freeing`](Publisher::freeing) its directories deletes, after each upload, each
-//! segment uploaded whole as it is now, except every page's last, which the next encode
-//! resumes. A step that fails fails its encode or upload, and the next one runs it again.
+//! segment uploaded with every event as it is now, except every page's last, which the next
+//! encode resumes. A step that fails fails its encode or upload, and the next one runs it again.
 
 mod compact;
 #[cfg(feature = "mock")]
@@ -372,7 +374,7 @@ impl Publisher {
 
     /// Bring the archive up to the shards' common end ([`Publisher::assemble`]) and upload
     /// what changed since the last successful upload, then, if
-    /// [`freeing`](Publisher::freeing), delete the segments uploaded whole that the next
+    /// [`freeing`](Publisher::freeing), delete the segments uploaded with every event that the next
     /// encode doesn't resume. Adds what it did to `report`; uploads nothing while a shard has
     /// yet to encode. Blocks until all are done, so call it outside any async runtime: the
     /// upload runs on its own. After a failure, the next call finishes the job.

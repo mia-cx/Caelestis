@@ -1,7 +1,7 @@
 # Timelapse format 3 and captures
 
 Format 3 stores each segment's keyframe as a WebP image (lossless at level 0, lossy on the
-mips once the segment closes) and its events, at every level, as zstd-compressed deltas. The
+mips once the segment closes, where that is smaller) and its events, at every level, as zstd-compressed deltas. The
 archiver keeps captured tiles as the PNGs Wplace serves, and deletes them once encoded.
 
 Format 2 stays readable only to tell readers to re-encode: the encoder refuses to append to a
@@ -23,11 +23,14 @@ A segment file is:
    - Levels above 0 store RGBA samples (premultiplied, linear, sRGB-encoded bytes). A page's
      last segment, which the encoder resumes and appends to, keeps its keyframe lossless in
      the encoder's directory so it reads back byte for byte. Once a later segment follows it,
-     the encoder re-encodes its keyframe lossy, alpha lossless. The uploader publishes the
-     last segment with its keyframe re-encoded the same way ([format 4](format-4.md)), so
-     readers only ever fetch lossy mip keyframes: with days of history, nearly every page is
-     in its last segment. Mips are area averages of level 0, which stays exact, so
-     they can always be rebuilt from it.
+     the encoder re-encodes its keyframe lossy, alpha lossless, unless lossy coding would
+     store it in more bytes, as it does a sparse page (one painted sample: 98 bytes lossless,
+     2,040 lossy); then the lossless keyframe stays. The choice depends only on the keyframe,
+     so the same segment always comes out the same. The uploader publishes the last segment
+     with its keyframe re-encoded the same way ([format 4](format-4.md)), so readers fetch
+     the smaller of the two for every mip keyframe: with days of history, nearly every page
+     is in its last segment. Mips are area averages of level 0, which stays exact, so they
+     can always be rebuilt from it.
    - Decoding a lossy keyframe clamps each colour channel to what its alpha covers, so lossy
      noise never puts colour on transparent canvas.
    - Events are written against the exact states, so they stay sparse. On a lossy keyframe a
@@ -40,10 +43,17 @@ A segment file is:
      when it came, and readers draw its first keyframe before it. A run places nothing above
      level 0 at or before the end the last run reached, so a change captured late lands there
      just after that end, and those levels up to a directory's end never change again.
+   - A page above level 0 takes one state per time: every change its children made at that
+     time is reduced in first. Readers seek by time, so a state between two changes at one
+     time could never be shown. Level 0 records every capture as it came.
 3. A zstd frame holding the start time, the event count, then the events, encoded as in
    format 2: an event is its time since the previous one, its run count, then per run the
    samples skipped since the previous run, the run length in samples, and that many samples.
    Numbers are LEB128 varints and times Unix milliseconds.
+4. Any number of further zstd frames, each holding an event count and that many more events,
+   encoded the same way; the first event of each counts its time from the last event before
+   it. The encoder writes one frame. A segment published in parts ([format 4](format-4.md))
+   gains a frame per upload that adds events to it, and reads as if one frame held them all.
 
 **Writers** encode keyframes with libwebp, lossless, method 2, which measured 82–83% of the
 PNG's size at 11–58 ms per 1000×1000 image. Mip keyframes are re-encoded lossy at quality
@@ -87,8 +97,13 @@ not kept once encoded.
 3. Every `every` (6 hours) the encoder publishes the archive up to the earliest shard's end:
    it builds the levels above 6 and the archive's manifest and trends in its own directory,
    uploads what changed to R2 (or the configured `file://` directory) as packs
-   ([format 4](format-4.md)), then deletes each segment its upload records show uploaded
-   whole as it is now, except every page's last segment, which the next encode resumes.
+   ([format 4](format-4.md)): a new segment whole, and of a segment uploaded before, only the
+   events added since. It then deletes each segment its upload records show uploaded with
+   every event, as it is now, except every page's last segment, which the next encode
+   resumes. A publish that fails is tried again `encode_every` later, then after twice as
+   long each further time, never more than `every`, while encodes go on. The encoder's
+   directory records when the last publish succeeded (`.published`), so a restarted encoder
+   publishes `every` after it rather than at once.
 
 The hot volume holds minutes of captures, an hour or two of journal, the last 393 days of
 hourly activity counts, and each page's last segment. Learned state and the timelapse's

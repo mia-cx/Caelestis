@@ -12,8 +12,11 @@ use wpa_activity::{CountStore, RETAIN_HOURS, read_trend_index};
 use wpa_codec::manifest::{
     self, Activity, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
 };
-use wpa_codec::pack::{self, PackedManifest, TrendChunk};
+use wpa_codec::pack::{
+    self, Chunk, ChunkId, Location, PackedManifest, PackedSegment, TrendChunk, decode_chunk,
+};
 use wpa_codec::trends::{Grain, INDEX};
+use wpa_codec::{Decoder, PAGE_SAMPLES, SegmentWriter, Split};
 use wpa_contracts::{ETag, TileId, TileStore};
 use wpa_publish::mock::{MockBucket, Op};
 use wpa_publish::{Bucket, Publisher, Remote, Report, Shard, Uploader, unpack};
@@ -258,8 +261,8 @@ fn an_upload_writes_one_pack_of_what_changed_then_the_manifest() {
     assert!(second.sustainable_rate().is_some_and(|rate| rate > 0.0));
 }
 
-/// A timelapse directory written directly: pages with segments of arbitrary bytes, which the
-/// uploader never decodes.
+/// A timelapse directory written directly: pages with segments whose keyframes are blank and
+/// whose events carry noise ([`segment`]), so their sizes are what a test asks.
 struct Synthetic(TempDir);
 
 impl Synthetic {
@@ -301,21 +304,37 @@ impl Synthetic {
         .unwrap();
     }
 
-    /// Give `page` segments of `lens` bytes, filled from `seed`.
+    /// Give `page` a segment per entry of `lens`, each of one event of that many samples,
+    /// filled from `seed`.
     fn page(&self, page: PageId, lens: &[usize], seed: &str) {
-        let segments = (0..lens.len() as u64)
+        let events: Vec<Vec<usize>> = lens.iter().map(|&len| vec![len]).collect();
+        self.page_events(page, &events, seed);
+    }
+
+    /// Give `page` a segment per entry of `events`, each with an event per entry of that, of
+    /// that many samples, filled from `seed`. Segment `n` runs from `1000 n` to `1000 n + 999`.
+    fn page_events(&self, page: PageId, events: &[Vec<usize>], seed: &str) {
+        let segments = (0..events.len() as u64)
             .map(|n| [n * 1000, n * 1000 + 999])
             .collect();
         self.write(
             &index_path(page),
             &serde_json::to_vec(&PageIndex { segments }).unwrap(),
         );
-        for (n, &len) in lens.iter().enumerate() {
-            self.write(
-                &segment_path(page, n),
-                &noise(&format!("{seed} {page:?} {n}"), len),
-            );
+        for (n, events) in events.iter().enumerate() {
+            self.segment(page, n, events, seed);
         }
+    }
+
+    /// Write segment `n` of `page`, as [`Synthetic::page_events`] does.
+    fn segment(&self, page: PageId, n: usize, events: &[usize], seed: &str) {
+        let bytes = segment(
+            page,
+            n as u64 * 1000,
+            events,
+            &format!("{seed} {page:?} {n}"),
+        );
+        self.write(&segment_path(page, n), &bytes);
     }
 
     fn write(&self, key: &str, bytes: &[u8]) {
@@ -323,6 +342,43 @@ impl Synthetic {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();
     }
+}
+
+/// A segment of `page`, as the encoder writes one: a blank keyframe at `start_ms`, then an
+/// event per entry of `events` rewriting that many samples with noise from `seed` and its
+/// number, a millisecond apart. A segment with more events is this one with events added, as
+/// the encoder appends them.
+fn segment(page: PageId, start_ms: u64, events: &[usize], seed: &str) -> Vec<u8> {
+    static HEADS: std::sync::OnceLock<[Vec<u8>; 2]> = std::sync::OnceLock::new();
+    let heads = HEADS.get_or_init(|| {
+        [1, 4].map(|sample| {
+            let blank = SegmentWriter::new(0, &vec![0; PAGE_SAMPLES * sample], &[[0; 4]]);
+            let bytes = blank.unwrap().encode().unwrap();
+            bytes[..wpa_codec::head_len(&bytes).unwrap()].to_vec()
+        })
+    });
+    let sample = wpa_pyramid::sample_bytes(page.level);
+    let mut payload = Vec::new();
+    let varint = |mut value: u64, out: &mut Vec<u8>| {
+        while value >= 0x80 {
+            out.push(value as u8 | 0x80);
+            value >>= 7;
+        }
+        out.push(value as u8);
+    };
+    varint(start_ms, &mut payload);
+    varint(events.len() as u64, &mut payload);
+    for (i, &len) in events.iter().enumerate() {
+        // A millisecond on, one run of `len` samples from the page's start.
+        for value in [1, 1, 0, len as u64] {
+            varint(value, &mut payload);
+        }
+        payload.extend(noise(&format!("{seed} {i}"), len * sample));
+    }
+    let mut bytes = heads[usize::from(sample == 4)].clone();
+    bytes.extend(zstd::bulk::compress(&payload, 1).unwrap());
+    // As the encoder compresses it.
+    Split::new(&bytes).unwrap().in_one_frame().unwrap()
 }
 
 /// `len` bytes no compressor shrinks, from `seed`.
@@ -418,10 +474,7 @@ fn thousands_of_changed_files_cost_a_put_per_full_pack_and_one_for_the_manifest(
     for (i, &page) in pages.iter().enumerate() {
         match i % 3 {
             0 => dir.page(page, &[2000, 1500, 900], "first"),
-            _ => dir.write(
-                &segment_path(page, 1),
-                &noise(&format!("again {page:?}"), 1700),
-            ),
+            _ => dir.segment(page, 1, &[1700], "again"),
         }
     }
     dir.manifest(5_000);
@@ -432,6 +485,435 @@ fn thousands_of_changed_files_cost_a_put_per_full_pack_and_one_for_the_manifest(
     check(before, sent.bytes, &mock.take_requests());
     assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
     assert_capped(&mock, MAX);
+}
+
+/// The bytes at `at` among the bucket's `objects`.
+fn bytes_at(objects: &BTreeMap<String, Vec<u8>>, at: Location) -> &[u8] {
+    let pack = &objects[&format!("packs/{}.pack", at.pack)];
+    &pack[at.offset as usize..at.range().end as usize]
+}
+
+/// Every segment the root destination's manifest names, by page and number.
+fn segments(mock: &MockBucket) -> BTreeMap<(PageId, usize), PackedSegment> {
+    let (manifest, objects) = (mock.manifest("").unwrap(), mock.objects());
+    let mut segments = BTreeMap::new();
+    for (key, &at) in &manifest.chunks {
+        let id = ChunkId::parse(key).unwrap();
+        let chunk: Chunk = decode_chunk(bytes_at(&objects, at)).unwrap();
+        for page in chunk.pages {
+            let id = PageId::new(id.level, page.x, page.y);
+            segments.extend(
+                page.segments
+                    .into_iter()
+                    .enumerate()
+                    .map(|(n, s)| ((id, n), s)),
+            );
+        }
+    }
+    segments
+}
+
+/// Whether `copy`, a segment of `page` joined from its parts, plays as the encoder's `file`
+/// after every event, `file`'s keyframe made lossy as a mip's goes up.
+fn plays_as(page: PageId, copy: &[u8], file: &[u8]) -> bool {
+    let file = match page.level {
+        0 => file.to_vec(),
+        _ => wpa_codec::with_lossy_keyframe(file).unwrap(),
+    };
+    let palette = [[0; 4]];
+    let (mut copy, mut file) = (
+        Decoder::new(copy, &palette).unwrap(),
+        Decoder::new(&file, &palette).unwrap(),
+    );
+    let events = file.event_times().len();
+    copy.event_times().eq(file.event_times())
+        && (0..=events).all(|count| {
+            copy.seek_events(count);
+            file.seek_events(count);
+            copy.state() == file.state()
+        })
+}
+
+/// Criteria: once a page's open segment is up, an upload that only finds events added to it
+/// sends a frame of those events and nothing of its keyframe, a mip's included, even after the
+/// encoder re-encodes that keyframe lossy as it closes the segment. The pack holds exactly the
+/// frames and the chunks naming them, then the manifest goes up. Joined from its parts in
+/// their packs, each segment plays as the encoder's file after every event.
+#[test]
+fn an_upload_of_events_added_to_open_segments_sends_only_their_frames() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let mut pages = spread(40);
+    pages.extend((0..4).map(|i| PageId::new(1, i * 3, 2)));
+    let closing = *pages.last().unwrap();
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone()).unwrap();
+    let mut open = vec![300, 200];
+    for &page in &pages {
+        dir.page_events(page, &[vec![500], open.clone()], "open");
+    }
+    uploader.upload().unwrap();
+    mock.take_requests();
+
+    for (upload, added) in [(1, 150), (2, 90)] {
+        let before = segments(&mock);
+        open.push(added);
+        for &page in &pages {
+            dir.segment(page, 1, &open, "open");
+        }
+        if upload == 2 {
+            let path = dir.path().join(segment_path(closing, 1));
+            let lossy = wpa_codec::with_lossy_keyframe(&fs::read(&path).unwrap()).unwrap();
+            fs::write(&path, lossy).unwrap();
+        }
+        dir.manifest(upload);
+        let sent = uploader.upload().unwrap();
+        assert_eq!(
+            writes(&mock.take_requests()),
+            one_pack_then_the_manifest("", upload + 1)
+        );
+        assert_eq!(sent.files, pages.len());
+
+        let (objects, after) = (mock.objects(), segments(&mock));
+        let mut frames = 0;
+        for &page in &pages {
+            let (old, new) = (&before[&(page, 1)], &after[&(page, 1)]);
+            assert_eq!(
+                after[&(page, 0)],
+                before[&(page, 0)],
+                "a closed segment stays"
+            );
+            assert_eq!(new.at, old.at, "{page:?}: its keyframe stays where it is");
+            assert_eq!(new.frames[..old.frames.len()], old.frames[..]);
+            let [frame] = new.frames[old.frames.len()..] else {
+                panic!("{page:?}: one frame added, not {:?}", new.frames);
+            };
+            let file = fs::read(dir.path().join(segment_path(page, 1))).unwrap();
+            let expected = Split::new(&file).unwrap().frame(open.len() - 1, open.len());
+            assert_eq!(bytes_at(&objects, frame), expected.unwrap(), "{page:?}");
+            frames += frame.len;
+            let copy: Vec<u8> = new
+                .parts()
+                .flat_map(|at| bytes_at(&objects, at).to_vec())
+                .collect();
+            assert!(plays_as(page, &copy, &file), "{page:?}");
+        }
+        let manifest = mock.manifest("").unwrap();
+        let chunks: u64 = manifest
+            .chunks
+            .values()
+            .filter(|at| at.pack == manifest.upload)
+            .map(|at| at.len)
+            .sum();
+        assert_eq!(
+            new_packs(&mock, "", upload)[0].size,
+            frames + chunks,
+            "the frames and the chunks naming them, and nothing else"
+        );
+    }
+    assert_eq!(
+        published(&mock, "", dir.path()),
+        as_published(local_files(dir.path()), TOP)
+    );
+}
+
+/// Records written before segments went up in parts don't say what each copy holds. The next
+/// upload reads each file still as it went up to learn it, sending nothing; a file changed
+/// since goes up whole once. After that, added events go up as frames.
+#[test]
+fn records_from_before_frames_learn_what_each_copy_holds_without_sending_it() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let (still, changed) = (PageId::new(0, 1, 1), PageId::new(1, 2, 1));
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone()).unwrap();
+    for page in [still, changed] {
+        dir.page_events(page, &[vec![300]], "old");
+    }
+    // Keeps the first pack live, so no merge moves what this test follows.
+    dir.page(PageId::new(0, 9, 9), &[20_000], "filler");
+    uploader.upload().unwrap();
+    // The records as the uploader before frames wrote them.
+    let state = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with(".publish-")
+        })
+        .unwrap();
+    for entry in fs::read_dir(state.join("chunks")).unwrap() {
+        let path = entry.unwrap().path();
+        let mut record: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(
+            strip(&mut record, "published"),
+            "the record says what the copy holds"
+        );
+        fs::write(&path, record.to_string()).unwrap();
+    }
+    dir.segment(changed, 0, &[300, 50], "old");
+    dir.manifest(1);
+    let sent = uploader.upload().unwrap();
+    assert_eq!(sent.files, 1, "only the changed file, whole");
+    let whole = segments(&mock)[&(changed, 0)].clone();
+    assert_eq!((whole.at.pack, whole.frames.len()), (2, 0));
+
+    for page in [still, changed] {
+        dir.segment(page, 0, &[300, 50, 20], "old");
+    }
+    dir.manifest(2);
+    let before = segments(&mock);
+    uploader.upload().unwrap();
+    let after = segments(&mock);
+    for page in [still, changed] {
+        let (old, new) = (&before[&(page, 0)], &after[&(page, 0)]);
+        assert_eq!(new.at, old.at, "{page:?}");
+        assert_eq!(new.frames.len(), 1, "{page:?}: a frame added");
+    }
+    assert_eq!(
+        published(&mock, "", dir.path()),
+        as_published(local_files(dir.path()), TOP)
+    );
+}
+
+/// Remove every object member named `key` anywhere in `value`; whether there was one.
+fn strip(value: &mut serde_json::Value, key: &str) -> bool {
+    match value {
+        serde_json::Value::Object(members) => {
+            let removed = members.remove(key).is_some();
+            members
+                .values_mut()
+                .fold(removed, |found, value| strip(value, key) | found)
+        }
+        serde_json::Value::Array(items) => items
+            .iter_mut()
+            .fold(false, |found, value| strip(value, key) | found),
+        _ => false,
+    }
+}
+
+/// An open segment that changes every upload gains a frame each time, up to a limit; the
+/// upload past it keeps the copy's head where it is and sends every event again as one frame,
+/// and the copy still plays as the file.
+#[test]
+fn a_segment_of_many_frames_is_refilled_after_its_head() {
+    const MAX: u64 = 64 << 10;
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let page = PageId::new(1, 5, 5);
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+        .unwrap()
+        .pack_size(MAX);
+    // A new page each upload keeps every pack more than half live, so none merges and the
+    // busy page's frames stay where each upload put them.
+    let filler = |upload: u16| dir.page(PageId::new(0, 40 + upload, 40), &[40_000], "filler");
+    let mut events = vec![400];
+    dir.page_events(page, &[events.clone()], "busy");
+    filler(0);
+    uploader.upload().unwrap();
+    let first = segments(&mock)[&(page, 0)].clone();
+    let (mut most, mut refilled) = (0, false);
+    for upload in 1..=12 {
+        events.push(60);
+        dir.segment(page, 0, &events, "busy");
+        filler(upload);
+        dir.manifest(upload.into());
+        uploader.upload().unwrap();
+        let copy = segments(&mock)[&(page, 0)].clone();
+        most = most.max(copy.frames.len());
+        if copy.at != first.at {
+            assert_eq!(
+                (copy.at.pack, copy.at.offset),
+                (first.at.pack, first.at.offset)
+            );
+            assert!(copy.at.len < first.at.len, "only the head stays");
+            if !refilled {
+                assert_eq!(copy.frames.len(), 1, "every event in one frame");
+            }
+            refilled = true;
+        }
+        let objects = mock.objects();
+        let bytes: Vec<u8> = copy
+            .parts()
+            .flat_map(|at| bytes_at(&objects, at).to_vec())
+            .collect();
+        let file = fs::read(dir.path().join(segment_path(page, 0))).unwrap();
+        assert!(plays_as(page, &bytes, &file), "upload {upload}");
+    }
+    assert!(refilled, "the copy was refilled");
+    assert!((2..=8).contains(&most), "{most} frames at most");
+}
+
+/// Criterion: when an upload merges the packs holding a segment's parts, it writes them back
+/// to back as one range, and the segment plays as before.
+#[test]
+fn a_merge_writes_a_segment_in_parts_back_as_one_range() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let (open, other) = (PageId::new(0, 1, 1), PageId::new(0, 2, 1));
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone()).unwrap();
+    let mut events = vec![300];
+    // The other page, sent again whole each upload, leaves the packs before mostly garbage.
+    for upload in 0..3 {
+        if upload > 0 {
+            events.push(100);
+        }
+        dir.page_events(open, &[events.clone()], "open");
+        dir.page(other, &[20_000], &format!("other {upload}"));
+        dir.manifest(upload);
+        uploader.upload().unwrap();
+    }
+    let manifest = mock.manifest("").unwrap();
+    let merged: Vec<u64> = manifest
+        .retired
+        .iter()
+        .filter(|retired| retired.upload == manifest.upload)
+        .map(|retired| retired.pack)
+        .collect();
+    assert_eq!(merged, [1, 2], "the last upload merged the packs before it");
+    let copy = &segments(&mock)[&(open, 0)];
+    assert_eq!(copy.frames, [], "one range");
+    let objects = mock.objects();
+    let file = fs::read(dir.path().join(segment_path(open, 0))).unwrap();
+    assert!(plays_as(open, bytes_at(&objects, copy.at), &file));
+    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
+}
+
+/// A delete that fails never fails an upload: the manifest goes up first and the upload
+/// succeeds, sending each pack once, and the pack waits in the state until the next upload
+/// deletes it.
+#[test]
+fn a_failed_delete_waits_for_the_next_upload_and_never_fails_one() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let (open, other) = (PageId::new(0, 1, 1), PageId::new(0, 2, 1));
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone()).unwrap();
+    let mut events = vec![300];
+    // As in the merge test: the third upload merges packs 1 and 2, the fourth expires them.
+    for upload in 0..4 {
+        if upload > 0 {
+            events.push(100);
+        }
+        dir.page_events(open, &[events.clone()], "open");
+        dir.page(other, &[20_000], &format!("other {upload}"));
+        dir.manifest(upload);
+        mock.refuse_deletes(upload == 3);
+        mock.take_requests();
+        uploader.upload().unwrap();
+    }
+    let requests = mock.take_requests();
+    assert_eq!(writes(&requests), one_pack_then_the_manifest("", 4));
+    let manifest = mock.manifest("").unwrap();
+    assert!(manifest.retired.iter().all(|retired| retired.pack > 2));
+    let packs = mock.sizes("packs/");
+    assert!(packs.contains_key("packs/1.pack") && packs.contains_key("packs/2.pack"));
+
+    mock.refuse_deletes(false);
+    uploader.upload().unwrap();
+    let deleted: Vec<String> = mock
+        .take_requests()
+        .into_iter()
+        .filter(|(op, _)| *op == Op::Delete)
+        .map(|(_, key)| key)
+        .collect();
+    assert!(deleted.contains(&"packs/1.pack".to_owned()), "{deleted:?}");
+    let packs = mock.sizes("packs/");
+    assert!(!packs.contains_key("packs/1.pack") && !packs.contains_key("packs/2.pack"));
+    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
+}
+
+/// `page`'s samples at `at` in a timelapse's `files`, as a reader seeking by time plays them:
+/// the last segment starting at or before it.
+fn state_at(files: &BTreeMap<String, Vec<u8>>, page: PageId, at: u64) -> Vec<u8> {
+    let index: PageIndex = serde_json::from_slice(&files[&index_path(page)]).unwrap();
+    let n = index.segment_at(at).expect("a segment by then");
+    let mut decoder = Decoder::new(&files[&segment_path(page, n)], &[[0; 4]]).unwrap();
+    decoder.seek(at);
+    decoder.state().to_vec()
+}
+
+/// Criterion: a closed mip segment the next starts at the same time as, which playback never
+/// reaches, drops out of the destination's index at the next upload, which frees its bytes;
+/// the page plays back as before at every time. A directory that lost its records reads the
+/// index back without it and goes on.
+#[test]
+fn a_segment_playback_never_reaches_drops_out_and_frees_its_bytes() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let page = PageId::new(1, 3, 3);
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone()).unwrap();
+    let index = |segments: Vec<[u64; 2]>| {
+        dir.write(
+            &index_path(page),
+            &serde_json::to_vec(&PageIndex { segments }).unwrap(),
+        );
+    };
+    // A keyframe at 5 and nothing more, as the encoder left a state per child change.
+    dir.write(
+        &segment_path(page, 0),
+        &segment(page, 5, &[], "unreachable"),
+    );
+    index(vec![[5, 5]]);
+    uploader.upload().unwrap();
+    assert_eq!(new_packs(&mock, "", 0).len(), 1);
+
+    dir.write(
+        &segment_path(page, 1),
+        &segment(page, 5, &[300, 40], "next"),
+    );
+    index(vec![[5, 5], [5, 7]]);
+    dir.manifest(1);
+    uploader.upload().unwrap();
+    let manifest = mock.manifest("").unwrap();
+    assert_eq!(
+        manifest.packs[0].live, 0,
+        "the first pack named only it and its chunk"
+    );
+    let published = mock.unpack("", &manifest).unwrap();
+    let local = as_published(local_files(dir.path()), TOP);
+    let index: PageIndex = serde_json::from_slice(&published[&index_path(page)]).unwrap();
+    assert_eq!(index.segments, [[5, 7]]);
+    for at in [5, 6, 7, 1_000] {
+        assert!(
+            state_at(&published, page, at) == state_at(&local, page, at),
+            "at {at}"
+        );
+    }
+
+    for entry in fs::read_dir(dir.path()).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with(".publish-")
+        {
+            fs::remove_dir_all(path).unwrap();
+        }
+    }
+    dir.write(
+        &segment_path(page, 1),
+        &segment(page, 5, &[300, 40, 20], "next"),
+    );
+    dir.manifest(2);
+    let sent = uploader.upload().unwrap();
+    assert_eq!(
+        sent.files, 1,
+        "the open segment, once, and not the one never shown"
+    );
+    let published = mock.unpack("", &mock.manifest("").unwrap()).unwrap();
+    let index: PageIndex = serde_json::from_slice(&published[&index_path(page)]).unwrap();
+    assert_eq!(index.segments.len(), 1);
+    let local = as_published(local_files(dir.path()), TOP);
+    for at in [5, 6, 7, 8, 1_000] {
+        assert!(
+            state_at(&published, page, at) == state_at(&local, page, at),
+            "at {at}"
+        );
+    }
 }
 
 /// A pack larger than the limit, as an older publisher wrote, is rewritten into packs within
@@ -450,7 +932,7 @@ fn a_pack_over_the_limit_is_rewritten_within_it() {
     assert!(large.packs[0].size > 4 * MAX, "{:?}", large.packs);
     let before = local_files(dir.path());
 
-    dir.write(&segment_path(spread(1)[0], 1), b"changed");
+    dir.segment(spread(1)[0], 1, &[7], "changed");
     dir.manifest(1);
     uploader().pack_size(MAX).upload().unwrap();
     let manifest = mock.manifest("").unwrap();
@@ -521,7 +1003,7 @@ fn pruned_segments_stay_published_and_a_lost_record_is_read_back() {
     assert!(dir.path().join(segment_path(pages[0], 2)).exists());
     // Rewriting the pruned segments as they were sends nothing; only the new one goes up.
     dir.page(pages[1], &[300, 200, 100, 50], "first");
-    dir.write(&segment_path(pages[1], 3), b"changed");
+    dir.segment(pages[1], 3, &[7], "changed");
     mock.take_requests();
 
     let (sent, _) = upload();
@@ -577,14 +1059,10 @@ fn an_archive_publishes_every_level_into_one_destination() {
     assert_eq!(published, harness.as_published(TOP));
 }
 
-/// Whether a segment's keyframe is lossy: re-encoding keeps only a lossy one as it is.
-fn lossy(segment: &[u8]) -> bool {
-    wpa_codec::with_lossy_keyframe(segment).unwrap() == segment
-}
-
-/// Criterion: open mip segments below the top level go up with the very lossy keyframe the
-/// encoder gives a closed one, so they decode to the same samples, while the directories keep
-/// the lossless copy the next encode appends to; level 0 and the top level go up as they are.
+/// Criterion: open mip segments below the top level go up with the very keyframe the encoder
+/// gives a closed one (lossy, where that is smaller), so they decode to the same samples,
+/// while the directories keep the lossless copy the next encode appends to; level 0 and the
+/// top level go up as they are.
 #[test]
 fn open_mip_segments_go_up_lossy_and_the_encoder_keeps_appending_to_its_lossless_copy() {
     let harness = Harness::new();
@@ -607,15 +1085,11 @@ fn open_mip_segments_go_up_lossy_and_the_encoder_keeps_appending_to_its_lossless
         for (key, bytes) in local.iter().filter(|(key, _)| key.ends_with(".seg")) {
             match level_of(key).unwrap() {
                 0 | TOP => assert_eq!(&published[key], bytes, "{key}"),
-                _ => {
-                    assert!(!lossy(bytes), "{key}: the encoder's copy stays lossless");
-                    assert!(lossy(&published[key]), "{key}");
-                    assert_eq!(
-                        published[key],
-                        wpa_codec::with_lossy_keyframe(bytes).unwrap(),
-                        "{key}: as the encoder closes it"
-                    );
-                }
+                _ => assert_eq!(
+                    published[key],
+                    wpa_codec::with_lossy_keyframe(bytes).unwrap(),
+                    "{key}: as the encoder closes it"
+                ),
             }
         }
         // The next encode resumes every page's last segment from the directory.

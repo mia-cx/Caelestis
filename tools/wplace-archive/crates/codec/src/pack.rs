@@ -12,12 +12,15 @@
 //!   segments they name, each by a byte range of a pack.
 //!
 //! An index chunk ([`Chunk`]) lists, for each page with history among [`CHUNK`]×[`CHUNK`]
-//! pages of one level ([`ChunkId`]), its segments' times and locations. Trend files are
-//! grouped by period into [`TrendChunk`]s. Chunks are zstd-compressed JSON.
+//! pages of one level ([`ChunkId`]), its segments' times and locations. A segment may lie in
+//! several places ([`PackedSegment`]): the upload that first sends it writes its keyframe and
+//! events so far, and each later upload only the events added since. Trend files are grouped
+//! by period into [`TrendChunk`]s. Chunks are zstd-compressed JSON.
 //!
 //! Inside a pack, pages come in [`page_order`]: by level, then Morton order, which sorts by
 //! chunk and then by page within it, so the pages of a viewport sit in a few contiguous runs.
-//! A page's segments follow each other by number.
+//! A page's segments follow each other by number, and a segment's parts in one pack lie
+//! together, in order.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -204,29 +207,54 @@ impl ChunkPage {
     }
 }
 
-/// A segment's keyframe time, last event time, and bytes. Written `[start_ms, end_ms, pack,
-/// offset, len]`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "[u64; 5]", into = "[u64; 5]")]
+/// A segment's keyframe time, last event time, and where its bytes are: `at`, then each of
+/// `frames`. Joined in that order they are the segment (`wpa_codec`'s module docs): `at` holds
+/// its header, keyframe and first events, and each of `frames` one or more zstd frames of the
+/// events after. Written `[start_ms, end_ms, pack, offset, len]`, then `pack, offset, len`
+/// again for each of `frames`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<u64>", into = "Vec<u64>")]
 pub struct PackedSegment {
     pub start_ms: u64,
     pub end_ms: u64,
     pub at: Location,
+    pub frames: Vec<Location>,
 }
 
-impl From<[u64; 5]> for PackedSegment {
-    fn from([start_ms, end_ms, pack, offset, len]: [u64; 5]) -> Self {
-        Self {
-            start_ms,
-            end_ms,
-            at: Location { pack, offset, len },
-        }
+impl PackedSegment {
+    /// Where its bytes are, in order.
+    pub fn parts(&self) -> impl Iterator<Item = Location> + '_ {
+        std::iter::once(self.at).chain(self.frames.iter().copied())
     }
 }
 
-impl From<PackedSegment> for [u64; 5] {
+impl TryFrom<Vec<u64>> for PackedSegment {
+    type Error = String;
+
+    fn try_from(numbers: Vec<u64>) -> Result<Self, String> {
+        let [start_ms, end_ms, rest @ ..] = &numbers[..] else {
+            return Err(format!("a segment is at least 5 numbers, not {numbers:?}"));
+        };
+        let (parts, []) = rest.as_chunks::<3>() else {
+            return Err(format!(
+                "a segment's locations are 3 numbers each: {numbers:?}"
+            ));
+        };
+        let mut parts = parts.iter().map(|&part| Location::from(part));
+        let at = parts.next().ok_or("a segment has a location")?;
+        Ok(Self {
+            start_ms: *start_ms,
+            end_ms: *end_ms,
+            at,
+            frames: parts.collect(),
+        })
+    }
+}
+
+impl From<PackedSegment> for Vec<u64> {
     fn from(s: PackedSegment) -> Self {
-        [s.start_ms, s.end_ms, s.at.pack, s.at.offset, s.at.len]
+        let parts = s.parts().flat_map(<[u64; 3]>::from);
+        [s.start_ms, s.end_ms].into_iter().chain(parts).collect()
     }
 }
 
@@ -286,8 +314,11 @@ mod tests {
         assert_eq!(ChunkId::parse("3/1"), None);
     }
 
+    /// A segment in one place is written as five numbers, as before segments had frames, and
+    /// each frame adds three; anything else is refused.
     #[test]
     fn a_chunk_round_trips_compactly() {
+        // Segment `n` has `n` frames.
         let segment = |n: u64| PackedSegment {
             start_ms: 1_780_272_000_000 + n * 3_600_000,
             end_ms: 1_780_272_000_000 + n * 3_600_000 + 1_000,
@@ -296,7 +327,26 @@ mod tests {
                 offset: n * 100_000,
                 len: 99_000,
             },
+            frames: (0..n)
+                .map(|f| Location {
+                    pack: 8 + f,
+                    offset: n * 700,
+                    len: 650,
+                })
+                .collect(),
         };
+        let page: ChunkPage = serde_json::from_str(
+            r#"{"x":1,"y":2,"segments":[[5,9,7,0,99000],[9,12,7,99000,40,8,0,6]]}"#,
+        )
+        .unwrap();
+        assert_eq!(page.segments[0].frames, []);
+        assert_eq!(
+            page.segments[1].parts().collect::<Vec<_>>(),
+            [Location::from([7, 99_000, 40]), Location::from([8, 0, 6])]
+        );
+        for bad in ["[5,9,7,0]", "[5,9,7,0,99000,8]", "[5,9]"] {
+            assert!(serde_json::from_str::<PackedSegment>(bad).is_err(), "{bad}");
+        }
         let chunk = Chunk {
             pages: (0..4096)
                 .map(|i| ChunkPage {
@@ -312,6 +362,10 @@ mod tests {
         let json = serde_json::to_string(&chunk.pages[1]).unwrap();
         assert!(
             json.contains("[1780272000000,1780272001000,7,0,99000]"),
+            "{json}"
+        );
+        assert!(
+            json.contains("[1780275600000,1780275601000,7,100000,99000,8,700,650]"),
             "{json}"
         );
     }

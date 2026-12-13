@@ -43,17 +43,4 @@ data:
   # The encoder mounts shard k's volume at /shards/k, the shard's /data, and its own at
   # /encoder.
   encoder.toml: |
-    every         = {{ .Values.publish.every | quote }}
-    encode_every  = {{ .Values.publish.encodeEvery | quote }}
-    max_revisions = {{ .Values.publish.maxRevisions | int64 }}
-    timelapse     = "/encoder/timelapse"
-    rebuild       = {{ .Values.encoder.rebuild }}
-    bucket        = {{ .Values.publish.bucket | quote }}
-    endpoint      = {{ required "publish.endpoint is required" .Values.publish.endpoint | quote }}
-    {{- range $k := until $n }}
-
-    [[shards]]
-    index     = {{ $k }}
-    store     = "/shards/{{ $k }}/store"
-    timelapse = "/shards/{{ $k }}/timelapse"
-    {{- end }}
+    {{- include "wpa.encoderToml" . | nindent 4 }}

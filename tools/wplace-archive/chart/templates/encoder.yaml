@@ -35,7 +35,8 @@ spec:
       labels:
         app.kubernetes.io/name: wplace-archive-encoder
       annotations:
-        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        # Its own config only: a change to the shards' restarts the shards, not the encoder.
+        checksum/config: {{ include "wpa.encoderToml" . | sha256sum }}
     spec:
       {{- with .Values.nodeSelector }}
       nodeSelector:

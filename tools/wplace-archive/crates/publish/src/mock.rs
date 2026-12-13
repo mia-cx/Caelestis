@@ -58,10 +58,15 @@ struct Recorder {
     log: Log,
     /// Writes left before refusing them; `None` accepts all.
     accept: Arc<Mutex<Option<usize>>>,
+    /// Whether to refuse deletes.
+    refuse_deletes: Arc<Mutex<bool>>,
 }
 
 impl Recorder {
     fn record(&self, op: Op, key: &str) -> S3Result<()> {
+        if op == Op::Delete && *self.refuse_deletes.lock().unwrap() {
+            return Err(s3_error!(AccessDenied, "the test refuses deletes"));
+        }
         let write = matches!(op, Op::Put | Op::UploadPart | Op::CompleteMultipart);
         if let (true, Some(accept)) = (write, self.accept.lock().unwrap().as_mut()) {
             if *accept == 0 {
@@ -174,6 +179,7 @@ pub struct MockBucket {
     pub client: Arc<dyn ObjectStore>,
     log: Log,
     accept: Arc<Mutex<Option<usize>>>,
+    refuse_deletes: Arc<Mutex<bool>>,
     _root: TempDir,
 }
 
@@ -187,11 +193,12 @@ impl MockBucket {
     pub fn new() -> Self {
         let root = tempdir().unwrap();
         fs::create_dir(root.path().join(NAME)).unwrap();
-        let (log, accept) = (Log::default(), Arc::default());
+        let (log, accept, refuse_deletes) = (Log::default(), Arc::default(), Arc::default());
         let recorder = Recorder {
             fs: s3s_fs::FileSystem::new(root.path()).unwrap(),
             log: Arc::clone(&log),
             accept: Arc::clone(&accept),
+            refuse_deletes: Arc::clone(&refuse_deletes),
         };
         let (access_key_id, secret_access_key) = ("test-key", "test-secret");
         let mut builder = s3s::service::S3ServiceBuilder::new(recorder);
@@ -230,8 +237,14 @@ impl MockBucket {
             client,
             log,
             accept,
+            refuse_deletes,
             _root: root,
         }
+    }
+
+    /// Refuse every delete while `refuse`.
+    pub fn refuse_deletes(&self, refuse: bool) {
+        *self.refuse_deletes.lock().unwrap() = refuse;
     }
 
     /// The requests served since the last call, in order.
