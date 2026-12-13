@@ -90,7 +90,9 @@ pub const DAY: Palette = Palette {
         [0x86, 0x1e, 0x6e, 0xe6],
         [0x34, 0x0b, 0x62, 0xf2],
     ],
-    dim: 0.82,
+    // Less than night's: blended in linear light, a fade towards a light background washes the
+    // art out far faster than one towards near-black darkens it.
+    dim: 0.65,
 };
 
 /// The palette of egui's `theme`: dark is night, light is day.
