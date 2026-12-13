@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { parseSpot, type Spot } from './geo.ts'
   import { createPlaceSearch, type Place, type PlaceKind } from './places/search.ts'
 
   /** What each kind of place is called in a result, so two places of one name tell apart. */
@@ -16,9 +17,12 @@
     index: string
     /** Called with the place the viewer picked. */
     onSelect: (place: Place) => void
+    /** Called with the coordinates the viewer typed or pasted (a map link counts), when they
+     * pick "Go to". */
+    onSpot: (spot: Spot) => void
   }
 
-  let { index, onSelect }: Props = $props()
+  let { index, onSelect, onSpot }: Props = $props()
 
   /** Wait this long after the last keystroke before searching. */
   const DEBOUNCE_MS = 120
@@ -37,19 +41,29 @@
   let timer: ReturnType<typeof setTimeout> | undefined
   let pending: AbortController | undefined
 
+  /** Coordinates in the field, offered first as "Go to". */
+  const spot = $derived(parseSpot(query))
+  /** The rows of the list: the "Go to" row, if any, then the places. */
+  const rows = $derived(places.length + (spot ? 1 : 0))
   // Earlier results stay up while the next search runs, so the list doesn't flicker.
-  const showList = $derived(open && query.trim() !== '' && (places.length > 0 || settled))
+  const showList = $derived(open && query.trim() !== '' && (rows > 0 || settled))
 
   function onInput() {
     open = true
     settled = false
+    active = 0
     clearTimeout(timer)
     pending?.abort()
-    if (!query.trim()) {
+    if (!query.trim() || parseSpot(query)) {
       places = []
       return
     }
     timer = setTimeout(run, DEBOUNCE_MS)
+  }
+
+  function goTo(spot: Spot) {
+    open = false
+    onSpot(spot)
   }
 
   async function run() {
@@ -79,15 +93,23 @@
       else query = ''
       return
     }
-    if (!showList || places.length === 0) return
+    if (!showList || rows === 0) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const step = event.key === 'ArrowDown' ? 1 : -1
-      active = (active + step + places.length) % places.length
+      active = (active + step + rows) % rows
     } else if (event.key === 'Enter') {
       event.preventDefault()
-      pick(places[active])
+      if (spot && active === 0) goTo(spot)
+      else pick(places[active - (spot ? 1 : 0)])
     }
+  }
+
+  /** The row id the field points screen readers at. */
+  function activeId(): string | undefined {
+    if (!showList || rows === 0) return undefined
+    if (spot && active === 0) return 'place-spot'
+    return `place-${places[active - (spot ? 1 : 0)].id}`
   }
 
   /** "Île-de-France, France", from what the place is in. */
@@ -105,7 +127,7 @@
     aria-autocomplete="list"
     aria-expanded={showList}
     aria-controls={listId}
-    aria-activedescendant={showList && places.length ? `place-${places[active].id}` : undefined}
+    aria-activedescendant={activeId()}
     autocomplete="off"
     spellcheck="false"
     bind:value={query}
@@ -116,22 +138,39 @@
   />
   {#if showList}
     <div class="panel">
-      <p class="credit">
-        Results from <a href="https://www.geonames.org" target="_blank" rel="noreferrer">GeoNames</a>
-        (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>)
-      </p>
+      {#if !spot}
+        <p class="credit">
+          Results from <a href="https://www.geonames.org" target="_blank" rel="noreferrer">GeoNames</a>
+          (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>)
+        </p>
+      {/if}
       <ul id={listId} role="listbox" aria-label="Places">
+        {#if spot}
+          <!-- svelte-ignore a11y_click_events_have_key_events -->
+          <li
+            id="place-spot"
+            role="option"
+            aria-selected={active === 0}
+            class:active={active === 0}
+            onpointerdown={(event) => event.preventDefault()}
+            onclick={() => goTo(spot)}
+            onpointermove={() => (active = 0)}
+          >
+            <span class="name">Go to {spot.lat}, {spot.lng}</span>
+          </li>
+        {/if}
         {#each places as place, i (place.id)}
+          {@const row = i + (spot ? 1 : 0)}
           <!-- The search field keeps focus and drives the list from the keyboard (combobox). -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <li
             id={`place-${place.id}`}
             role="option"
-            aria-selected={i === active}
-            class:active={i === active}
+            aria-selected={row === active}
+            class:active={row === active}
             onpointerdown={(event) => event.preventDefault()}
             onclick={() => pick(place)}
-            onpointermove={() => (active = i)}
+            onpointermove={() => (active = row)}
           >
             <span class="name">
               {place.name}
@@ -140,7 +179,9 @@
             <span class="context">{[KIND[place.kind], context(place)].filter(Boolean).join(' · ')}</span>
           </li>
         {:else}
-          <li class="empty">{failed ? "Search isn't answering. Try again." : 'No places found'}</li>
+          {#if !spot}
+            <li class="empty">{failed ? "Search isn't answering. Try again." : 'No places found'}</li>
+          {/if}
         {/each}
       </ul>
     </div>
@@ -152,7 +193,8 @@
     position: fixed;
     top: 12px;
     left: 12px;
-    width: min(340px, calc(100vw - 24px));
+    /* Clear of the Layers button at the top right on narrow screens. */
+    width: min(340px, calc(100vw - 76px));
     font: 14px/1.4 system-ui, sans-serif;
     color: var(--text);
   }

@@ -1,0 +1,92 @@
+/**
+ * The wasm player's bindings (tools/wplace-archive/bins/player/src/web.rs), as the module
+ * `pnpm player` writes to static/player exposes them. The player draws the canvas and the
+ * playback bar; the page draws the rest from the view it reports.
+ */
+
+const PLAYER = '/player/wpa_player.js'
+
+/** A heatmap the player can draw over the timelapse. */
+export type Heat = 'activity' | 'contested'
+/** The time a heatmap counts, ending at the playback time. */
+export type HeatWindow = 'day' | 'week' | 'month' | 'all'
+
+/** What the player draws over the timelapse. */
+export type Layers = {
+  heat: Heat | null
+  window: HeatWindow
+  /** How strongly the heatmap covers the timelapse, 0 to 1. */
+  opacity: number
+  grid: boolean
+}
+
+/** How to read the heatmap on screen. */
+export type Legend = {
+  /** What the ramp measures, such as "Changes per tile, last 7 d". */
+  title: string
+  /** The values at the ramp's ends, as labelled. */
+  low: string
+  high: string
+  top: number
+  perPixel: boolean
+  /** For contested, when counting began (Unix milliseconds). */
+  since: number | null
+}
+
+/** The archive on screen, while it is someone else's. */
+export type Credit = {
+  name: string
+  url: string
+  maintainer: string
+  maintainerUrl: string
+  note: string
+}
+
+/** What the player shows. */
+export type View = {
+  lat: number
+  lng: number
+  zoom: number
+  /** The playback time and the newest moment published, Unix milliseconds. */
+  t: number
+  newest: number
+  playing: boolean
+  /** Archive milliseconds per second of viewing. */
+  speed: number
+  loading: boolean
+  layers: Layers
+  legend: Legend | null
+  credit: Credit | null
+}
+
+export type Player = {
+  default: () => Promise<unknown>
+  start: (
+    canvas: HTMLCanvasElement,
+    sources: string[],
+    onError: (message: string) => void,
+  ) => Promise<void>
+  /** Moves the view along MapLibre's flyTo curve, or at once without `animate`. */
+  flyTo: (lat: number, lng: number, zoom: number, animate: boolean) => void
+  seek: (t: number) => void
+  setPlaying: (playing: boolean) => void
+  setSpeed: (speed: number) => void
+  setLayers: (heat: Heat | undefined, window: HeatWindow, opacity: number, grid: boolean) => void
+  /** Called synchronously in each frame the view changes. */
+  onView: (callback: (view: View) => void) => void
+  view: () => View | undefined
+  /** Shows `element` under the canvas, placed over the map by the player; none hides it. */
+  setBasemap: (element: HTMLElement | undefined) => void
+  /** Level-0 tile (x, y) at the playback time as 1000 × 1000 RGBA. */
+  tile: (x: number, y: number) => Promise<Uint8Array>
+  /** The heat ramp's stops, low to high, as sRGB hex; blend them in linear light. */
+  ramp: () => string[]
+}
+
+/** Loads the player from static/, as wasm-bindgen wrote it, so type checks don't need the
+ * Rust build. */
+export async function loadPlayer(): Promise<Player> {
+  const module: Player = await import(/* @vite-ignore */ PLAYER)
+  await module.default()
+  return module
+}

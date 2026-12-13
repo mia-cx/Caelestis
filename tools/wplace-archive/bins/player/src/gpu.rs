@@ -128,6 +128,8 @@ pub struct MapGpu {
     table: wgpu::Buffer,
     srgb_target: bool,
     background: [f32; 4],
+    /// Unpainted canvas is transparent rather than `background`, for a map under it to show.
+    see_through: bool,
 }
 
 impl MapGpu {
@@ -256,7 +258,14 @@ impl MapGpu {
             table,
             srgb_target: target.is_srgb(),
             background: [r, g, b, 1.0],
+            see_through: false,
         }
+    }
+
+    /// Leave unpainted canvas transparent, so a map under the drawing area shows through it,
+    /// or paint it the background. Takes effect from the next [`MapGpu::set_frame`].
+    pub fn set_see_through(&mut self, see_through: bool) {
+        self.see_through = see_through;
     }
 
     /// Set the palette: index → sRGB RGBA with straight alpha, as in the manifest.
@@ -300,7 +309,7 @@ impl MapGpu {
         let tile_pixels = f64::from(TILE) / frame.scale;
         let fade = ((tile_pixels - GRID_FROM_PIXELS) / (GRID_FULL_PIXELS - GRID_FROM_PIXELS)).clamp(0.0, 1.0);
         let mut view = View {
-            background: self.background,
+            background: if self.see_through { [0.0; 4] } else { self.background },
             origin: frame.origin.map(|v| v as f32),
             size: frame.size.map(|v| v as f32),
             scale: frame.scale as f32,

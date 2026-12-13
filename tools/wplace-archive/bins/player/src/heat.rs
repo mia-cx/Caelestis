@@ -254,7 +254,7 @@ pub fn linear_to_srgb(c: f32) -> f32 {
 }
 
 /// What the app shows beside a heatmap to read it by: the ramp runs from 0 to `top`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Legend {
     pub heat: Heat,
     pub window: Window,

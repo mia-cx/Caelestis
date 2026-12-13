@@ -1,0 +1,479 @@
+//! The control bar's timeline, zoomable like a video editor's so a short stretch of a long
+//! archive is easy to scrub, and simple enough for touch.
+//!
+//! From the top: an overview strip of the whole archive with the visible [`Window`] marked
+//! (only while zoomed in; drag or tap it to move the window), a time ruler with tick labels
+//! that carries the playhead's handle (drag the handle, or tap the ruler, to scrub), and the
+//! activity track (drag it to pan). The wheel or a pinch zooms around the pointer; a
+//! double-click or the fit button shows the whole archive again. While playing zoomed in, the
+//! window follows the playhead past its edge. On the focused timeline, + and − zoom around
+//! the playhead and 0 shows the whole archive.
+//!
+//! The activity re-bins to the window: a pixel column sums the hourly buckets in it, and
+//! zoomed in past a bucket per column each bucket is drawn as one bar, never finer.
+
+use chrono::{DateTime, Datelike, TimeZone, Utc};
+use eframe::egui::{self, CornerRadius, Key, Pos2, Rect, Sense, Stroke, Vec2};
+use wpa_codec::manifest::Manifest;
+
+use crate::app::{
+    ACTIVITY, ARCHIVED_ACTIVITY, ARCHIVED_TRACK, BORDER, HOVER, MUTED, PLAYHEAD, RAISED, SELECTED, TEXT, TRACK, UNWATCHED,
+    format_time,
+};
+use crate::chain;
+
+const MINUTE_MS: f64 = 60_000.0;
+const HOUR_MS: f64 = 60.0 * MINUTE_MS;
+const DAY_MS: f64 = 24.0 * HOUR_MS;
+/// The narrowest window: an hour, the activity's bucket.
+const MIN_SPAN_MS: f64 = HOUR_MS;
+/// Where the window puts the playhead when it follows it past an edge: this share of the
+/// window behind it, so playback runs on across most of the track.
+const FOLLOW_BEHIND: f64 = 0.1;
+/// How far one notch of the wheel zooms, and one press of + or −.
+const WHEEL_ZOOM: f32 = 0.004;
+const KEY_ZOOM: f64 = 2.0;
+/// The least room between tick labels, in points.
+const TICK_GAP: f32 = 72.0;
+
+/// Heights of the timeline's rows, in points, top to bottom; the track takes the rest.
+const OVERVIEW: f32 = 6.0;
+const OVERVIEW_GAP: f32 = 2.0;
+const RULER: f32 = 13.0;
+const HEIGHT: f32 = 40.0;
+/// How far from the playhead's handle a press still takes it, in points.
+const HANDLE_REACH: f32 = 8.0;
+
+/// The stretch of the archive the track shows, in Unix milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Window {
+    pub from: f64,
+    pub to: f64,
+}
+
+impl Window {
+    /// The whole archive, `bounds`.
+    pub fn whole(bounds: [f64; 2]) -> Self {
+        Self { from: bounds[0], to: bounds[1] }
+    }
+
+    pub fn span(&self) -> f64 {
+        self.to - self.from
+    }
+
+    /// Whether it shows all of `bounds`.
+    pub fn is_whole(&self, bounds: [f64; 2]) -> bool {
+        self.span() >= bounds[1] - bounds[0] - 1.0
+    }
+
+    /// Zoomed `factor` times closer (below 1, further out), keeping time `at` where it is on
+    /// the track; no narrower than an hour, and within `bounds`.
+    pub fn zoom(self, factor: f64, at: f64, bounds: [f64; 2]) -> Self {
+        let whole = bounds[1] - bounds[0];
+        let span = (self.span() / factor).clamp(MIN_SPAN_MS.min(whole), whole);
+        let share = (at - self.from) / self.span();
+        let from = at - share * span;
+        Self { from, to: from + span }.within(bounds)
+    }
+
+    /// Moved later by `by` milliseconds (earlier when negative), within `bounds`.
+    pub fn pan(self, by: f64, bounds: [f64; 2]) -> Self {
+        Self { from: self.from + by, to: self.to + by }.within(bounds)
+    }
+
+    /// Moved to keep `t` in view once it passes an edge, with most of the window ahead of it
+    /// the way it ran out.
+    pub fn follow(self, t: f64, bounds: [f64; 2]) -> Self {
+        let span = self.span();
+        if t > self.to {
+            self.pan(t - FOLLOW_BEHIND * span - self.from, bounds)
+        } else if t < self.from {
+            self.pan(t + FOLLOW_BEHIND * span - self.to, bounds)
+        } else {
+            self
+        }
+    }
+
+    /// Shifted, keeping its span, to lie within `bounds`.
+    fn within(self, bounds: [f64; 2]) -> Self {
+        let span = self.span().min(bounds[1] - bounds[0]);
+        let from = self.from.clamp(bounds[0], bounds[1] - span);
+        Self { from, to: from + span }
+    }
+
+    /// The x of time `t` on a track from `left`, `width` points wide.
+    fn x(&self, t: f64, left: f32, width: f32) -> f32 {
+        left + ((t - self.from) / self.span()) as f32 * width
+    }
+
+    /// The time at `x` on a track from `left`, `width` points wide, kept within the window.
+    fn time(&self, x: f32, left: f32, width: f32) -> f64 {
+        self.from + f64::from((x - left) / width).clamp(0.0, 1.0) * self.span()
+    }
+}
+
+/// How tick labels read at a step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unit {
+    /// `14:30`, or the day at midnight.
+    Clock,
+    /// `Dec 11`.
+    Day,
+    /// `Dec`, or the year in January.
+    Month,
+}
+
+/// Tick steps below a month, shortest first, in milliseconds.
+const STEPS: [f64; 13] = [
+    MINUTE_MS,
+    5.0 * MINUTE_MS,
+    15.0 * MINUTE_MS,
+    30.0 * MINUTE_MS,
+    HOUR_MS,
+    3.0 * HOUR_MS,
+    6.0 * HOUR_MS,
+    12.0 * HOUR_MS,
+    DAY_MS,
+    2.0 * DAY_MS,
+    7.0 * DAY_MS,
+    14.0 * DAY_MS,
+    f64::INFINITY,
+];
+/// Months between ticks past two weeks.
+const MONTH_STEPS: [u32; 4] = [1, 3, 6, 12];
+
+/// The ticks of `window` drawn `width` points wide, at least [`TICK_GAP`] apart, aligned to UTC
+/// minutes, hours, days or months, with their labels.
+fn ticks(window: Window, width: f32) -> Vec<(f64, String)> {
+    let least = window.span() * f64::from(TICK_GAP / width.max(1.0));
+    let label = |t: f64, unit: Unit| {
+        let time = DateTime::from_timestamp_millis(t as i64).unwrap_or_default();
+        let midnight = t.rem_euclid(DAY_MS) == 0.0;
+        match unit {
+            Unit::Clock if !midnight => time.format("%H:%M").to_string(),
+            Unit::Clock | Unit::Day => time.format("%b %-d").to_string(),
+            Unit::Month if time.month() == 1 => time.format("%Y").to_string(),
+            Unit::Month => time.format("%b").to_string(),
+        }
+    };
+    let step = STEPS.into_iter().find(|&step| step >= least).unwrap_or(f64::INFINITY);
+    if step.is_finite() {
+        let unit = if step < DAY_MS { Unit::Clock } else { Unit::Day };
+        let first = (window.from / step).ceil() * step;
+        return (0..)
+            .map(|i| first + f64::from(i) * step)
+            .take_while(|&t| t <= window.to)
+            .map(|t| (t, label(t, unit)))
+            .collect();
+    }
+    // Months counted from year 0, so a step of 3, 6 or 12 starts on a quarter, half or year.
+    let step = MONTH_STEPS.into_iter().find(|&m| f64::from(m) * 30.0 * DAY_MS >= least).unwrap_or(12) as i32;
+    let start = DateTime::from_timestamp_millis(window.from as i64).unwrap_or_default();
+    let month = start.year() * 12 + start.month0() as i32;
+    let first = month + (step - month % step) % step;
+    (0..)
+        .map(|i| first + i * step)
+        .map_while(|month| Utc.with_ymd_and_hms(month / 12, (month % 12) as u32 + 1, 1, 0, 0, 0).single())
+        .map(|time| time.timestamp_millis() as f64)
+        .take_while(|&t| t <= window.to)
+        .filter(|&t| t >= window.from)
+        .map(|t| (t, label(t, Unit::Month)))
+        .collect()
+}
+
+/// What a press on the timeline is doing until it lets go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Drag {
+    /// The playhead's handle, or the ruler: moves the playhead.
+    Scrub,
+    /// The track: moves the window.
+    Pan,
+    /// The overview: moves the window to the pointer.
+    Overview,
+}
+
+/// The timeline's state between frames.
+#[derive(Default)]
+pub struct Timeline {
+    window: Option<Window>,
+    drag: Option<Drag>,
+}
+
+impl Timeline {
+    /// Draws the timeline for `chain` with the playhead at `t`, filling the width left, and
+    /// handles its input. Returns the time scrubbed to; playback carries on from there.
+    pub fn show(&mut self, ui: &mut egui::Ui, chain: &[&Manifest], t: f64, playing: bool) -> Option<f64> {
+        let bounds = chain::bounds(chain).map(|ms| ms as f64);
+        let mut window = self.window.unwrap_or(Window::whole(bounds));
+        if playing && !window.is_whole(bounds) {
+            window = window.follow(t, bounds);
+        }
+
+        let fit = !window.is_whole(bounds);
+        let fit_clicked = fit_button(ui, fit);
+        ui.add_space(4.0);
+        let size = Vec2::new(ui.available_width().max(80.0), HEIGHT);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let overview = Rect::from_min_size(rect.min, Vec2::new(rect.width(), OVERVIEW));
+        let ruler = Rect::from_min_size(rect.min + Vec2::new(0.0, OVERVIEW + OVERVIEW_GAP), Vec2::new(rect.width(), RULER));
+        let track = Rect::from_x_y_ranges(rect.x_range(), ruler.bottom()..=rect.bottom());
+        let (left, width) = (rect.left(), rect.width());
+
+        let mut seek = None;
+        // Wheel or pinch zooms around the pointer; a sideways swipe pans.
+        if let Some(pointer) = response.hover_pos() {
+            let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta()));
+            let factor = f64::from(pinch * (scroll.y * WHEEL_ZOOM).exp());
+            if factor != 1.0 {
+                window = window.zoom(factor, window.time(pointer.x, left, width), bounds);
+            }
+            if scroll.x != 0.0 {
+                window = window.pan(-f64::from(scroll.x / width) * window.span(), bounds);
+            }
+        }
+        if response.drag_started()
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            let handle = (at.x - window.x(t, left, width)).abs() <= HANDLE_REACH;
+            self.drag = Some(if fit && at.y < ruler.top() {
+                Drag::Overview
+            } else if at.y < track.top() || handle {
+                Drag::Scrub
+            } else {
+                Drag::Pan
+            });
+        }
+        let pointer = response.interact_pointer_pos();
+        match (self.drag, pointer) {
+            (Some(Drag::Scrub), Some(at)) => seek = Some(window.time(at.x, left, width)),
+            (Some(Drag::Pan), _) => window = window.pan(-f64::from(response.drag_delta().x / width) * window.span(), bounds),
+            (Some(Drag::Overview), Some(at)) => window = centred(window, Window::whole(bounds).time(at.x, left, width), bounds),
+            _ => {}
+        }
+        if response.drag_stopped() {
+            self.drag = None;
+        }
+        if response.clicked()
+            && let Some(at) = pointer
+        {
+            response.request_focus();
+            if fit && at.y < ruler.top() {
+                window = centred(window, Window::whole(bounds).time(at.x, left, width), bounds);
+            } else if at.y < track.top() {
+                seek = Some(window.time(at.x, left, width));
+            }
+        }
+        if response.double_clicked() || fit_clicked {
+            window = Window::whole(bounds);
+        }
+        if response.has_focus() {
+            let (zoom_in, zoom_out, whole) = ui.input(|i| {
+                (
+                    i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals),
+                    i.key_pressed(Key::Minus),
+                    i.key_pressed(Key::Num0),
+                )
+            });
+            let around = t.clamp(window.from, window.to);
+            if zoom_in {
+                window = window.zoom(KEY_ZOOM, around, bounds);
+            }
+            if zoom_out {
+                window = window.zoom(1.0 / KEY_ZOOM, around, bounds);
+            }
+            if whole {
+                window = Window::whole(bounds);
+            }
+        }
+        self.window = Some(window);
+
+        let painter = ui.painter_at(rect);
+        if !window.is_whole(bounds) {
+            draw_overview(&painter, overview, window, bounds, t);
+        }
+        draw_ruler(&painter, ruler, track, window);
+        draw_track(&painter, track, chain, window);
+        let x = window.x(t, left, width);
+        if (left..=rect.right()).contains(&x) {
+            painter.line_segment([Pos2::new(x, ruler.center().y), Pos2::new(x, track.bottom() - 2.0)], Stroke::new(2.0, PLAYHEAD));
+            painter.rect_filled(Rect::from_center_size(Pos2::new(x, ruler.center().y), Vec2::new(8.0, RULER - 2.0)), CornerRadius::same(2), PLAYHEAD);
+        }
+        if response.has_focus() {
+            painter.rect_stroke(track, CornerRadius::same(4), Stroke::new(1.0, ACTIVITY), egui::StrokeKind::Inside);
+        }
+
+        response.on_hover_ui_at_pointer(|ui| {
+            if let Some(pointer) = ui.ctx().pointer_hover_pos() {
+                let at = window.time(pointer.x, left, width);
+                ui.label(format_time(at as u64));
+                if let Some(source) = chain::credit(chain, at as u64) {
+                    ui.label(format!("Snapshots from {}", source.name));
+                }
+            }
+        });
+        seek
+    }
+}
+
+/// `window` moved to centre on `t`.
+fn centred(window: Window, t: f64, bounds: [f64; 2]) -> Window {
+    window.pan(t - (window.from + window.to) / 2.0, bounds)
+}
+
+/// The button that shows the whole archive again, enabled while zoomed in. Returns whether
+/// it was clicked.
+fn fit_button(ui: &mut egui::Ui, enabled: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), if enabled { Sense::click() } else { Sense::hover() });
+    let response = response.on_hover_text("Show the whole archive (0)");
+    let painter = ui.painter();
+    if enabled && response.hovered() {
+        painter.rect_filled(rect, CornerRadius::same(6), HOVER);
+    }
+    // Two arrows pointing apart: the window widening to the whole archive.
+    let colour = if enabled { TEXT } else { BORDER };
+    let stroke = Stroke::new(1.5, colour);
+    let c = rect.center();
+    for side in [-1.0, 1.0] {
+        let tip = Pos2::new(c.x + 7.0 * side, c.y);
+        painter.line_segment([Pos2::new(c.x + 2.0 * side, c.y), tip], stroke);
+        painter.line_segment([tip, Pos2::new(tip.x - 3.0 * side, c.y - 3.0)], stroke);
+        painter.line_segment([tip, Pos2::new(tip.x - 3.0 * side, c.y + 3.0)], stroke);
+    }
+    painter.line_segment([Pos2::new(c.x, c.y - 6.0), Pos2::new(c.x, c.y + 6.0)], Stroke::new(1.0, colour));
+    enabled && response.clicked()
+}
+
+/// The whole archive in `rect`, the visible `window` marked on it, and the playhead.
+fn draw_overview(painter: &egui::Painter, rect: Rect, window: Window, bounds: [f64; 2], t: f64) {
+    let whole = Window::whole(bounds);
+    painter.rect_filled(rect, CornerRadius::same(2), RAISED);
+    let x = |t: f64| whole.x(t, rect.left(), rect.width());
+    let shown = Rect::from_x_y_ranges(x(window.from)..=x(window.to).max(x(window.from) + 2.0), rect.y_range());
+    painter.rect_filled(shown, CornerRadius::same(2), SELECTED);
+    painter.rect_stroke(shown, CornerRadius::same(2), Stroke::new(1.0, MUTED), egui::StrokeKind::Inside);
+    painter.line_segment([Pos2::new(x(t), rect.top()), Pos2::new(x(t), rect.bottom())], Stroke::new(1.0, PLAYHEAD));
+}
+
+/// The ruler's tick labels, and faint tick lines down the track.
+fn draw_ruler(painter: &egui::Painter, ruler: Rect, track: Rect, window: Window) {
+    let font = egui::FontId::proportional(10.0);
+    for (t, label) in ticks(window, ruler.width()) {
+        let x = window.x(t, ruler.left(), ruler.width());
+        painter.line_segment([Pos2::new(x, ruler.bottom() - 3.0), Pos2::new(x, track.bottom())], Stroke::new(1.0, BORDER));
+        painter.text(Pos2::new(x + 3.0, ruler.center().y), egui::Align2::LEFT_CENTER, label, font.clone(), MUTED);
+    }
+}
+
+/// Activity over the window, each timelapse's only over the span it plays, spans from a
+/// credited archive tinted, unwatched spans shaded.
+fn draw_track(painter: &egui::Painter, rect: Rect, chain: &[&Manifest], window: Window) {
+    painter.rect_filled(rect, CornerRadius::same(4), TRACK);
+    let (left, width) = (rect.left(), rect.width());
+    let x = |t: f64| window.x(t, left, width).clamp(left, rect.right());
+    let columns = width.max(1.0) as usize;
+    let mut heights = vec![0u64; columns];
+    let mut colours = vec![ACTIVITY; columns];
+    for (i, manifest) in chain.iter().enumerate() {
+        let [from, to] = chain::span(chain, i).map(|ms| ms as f64);
+        let colour = match manifest.source {
+            Some(_) => {
+                painter.rect_filled(Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range()), CornerRadius::same(4), ARCHIVED_TRACK);
+                ARCHIVED_ACTIVITY
+            }
+            None => ACTIVITY,
+        };
+        for [gap_from, gap_to] in &manifest.unwatched {
+            let (gap_from, gap_to) = ((*gap_from as f64).max(from), (*gap_to as f64).min(to));
+            if gap_from < gap_to {
+                painter.rect_filled(Rect::from_x_y_ranges(x(gap_from)..=x(gap_to), rect.y_range()), CornerRadius::ZERO, UNWATCHED);
+            }
+        }
+        let activity = &manifest.activity;
+        let bucket_ms = activity.bucket_ms as f64;
+        for (bucket, &count) in activity.counts.iter().enumerate() {
+            let start = manifest.start_ms as f64 + bucket as f64 * bucket_ms;
+            let middle = start + bucket_ms / 2.0;
+            // The last timelapse keeps what it records after its end.
+            let outside = middle < from || (middle >= to && i + 1 < chain.len());
+            if count == 0 || outside || start + bucket_ms < window.from || start > window.to {
+                continue;
+            }
+            let [x0, x1] = [start, start + bucket_ms].map(|t| window.x(t, left, width) - left);
+            if x1 - x0 < 2.0 {
+                // Narrower than two columns: summed into the column its middle falls in.
+                let column = ((x0 + x1) / 2.0).clamp(0.0, columns as f32 - 1.0) as usize;
+                heights[column] += count;
+                colours[column] = colour;
+            } else {
+                // Wider: one bar across its columns, a column's gap from the next bucket.
+                let first = x0.max(0.0).ceil() as usize;
+                let last = (x1 - 1.0).min(columns as f32).floor() as usize;
+                for column in first..last.min(columns) {
+                    heights[column] = heights[column].max(count);
+                    colours[column] = colour;
+                }
+            }
+        }
+    }
+    let tallest = heights.iter().copied().max().unwrap_or(0).max(1) as f32;
+    for (column, &h) in heights.iter().enumerate().filter(|(_, h)| **h > 0) {
+        let x = left + column as f32 + 0.5;
+        let bar = (h as f32 / tallest).sqrt() * (rect.height() - 5.0) + 1.0;
+        painter.line_segment([Pos2::new(x, rect.bottom() - 2.0), Pos2::new(x, rect.bottom() - 2.0 - bar)], Stroke::new(1.0, colours[column]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BOUNDS: [f64; 2] = [0.0, 30.0 * DAY_MS];
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
+    #[test]
+    fn zooming_keeps_the_time_under_the_pointer() {
+        let window = Window::whole(BOUNDS);
+        let at = 21.0 * DAY_MS + 5.0 * HOUR_MS;
+        let zoomed = window.zoom(8.0, at, BOUNDS);
+        assert!(close(zoomed.span(), window.span() / 8.0));
+        let share = |w: Window| (at - w.from) / w.span();
+        assert!(close(share(zoomed), share(window)), "{zoomed:?}");
+    }
+
+    #[test]
+    fn the_window_stays_within_the_archive() {
+        // Zoomed in at the very end, then out past the whole archive.
+        let near_end = Window::whole(BOUNDS).zoom(10.0, BOUNDS[1], BOUNDS);
+        assert!(close(near_end.to, BOUNDS[1]));
+        assert_eq!(near_end.zoom(0.01, BOUNDS[1], BOUNDS), Window::whole(BOUNDS));
+        // Panned past either end.
+        assert!(close(near_end.pan(-100.0 * DAY_MS, BOUNDS).from, BOUNDS[0]));
+        assert!(close(near_end.pan(100.0 * DAY_MS, BOUNDS).to, BOUNDS[1]));
+        // Never narrower than an hour.
+        assert!(close(near_end.zoom(1e9, BOUNDS[1], BOUNDS).span(), HOUR_MS));
+    }
+
+    #[test]
+    fn playing_on_past_the_edge_moves_the_window_with_the_playhead() {
+        let window = Window { from: DAY_MS, to: 2.0 * DAY_MS };
+        let ahead = window.follow(2.0 * DAY_MS + HOUR_MS, BOUNDS);
+        assert!(close(ahead.span(), DAY_MS) && ahead.from < 2.0 * DAY_MS + HOUR_MS && ahead.to > 2.5 * DAY_MS);
+        let behind = window.follow(DAY_MS - HOUR_MS, BOUNDS);
+        assert!(behind.to > DAY_MS - HOUR_MS && behind.from < 0.5 * DAY_MS);
+        assert_eq!(window.follow(1.5 * DAY_MS, BOUNDS), window);
+    }
+
+    #[test]
+    fn ticks_step_by_utc_units_that_fit_the_width() {
+        let day = 1_796_860_800_000.0; // 2026-12-10T00:00Z
+        let hours = ticks(Window { from: day - 2.0 * HOUR_MS, to: day + 4.0 * HOUR_MS }, 600.0);
+        let labels: Vec<&str> = hours.iter().map(|(_, label)| label.as_str()).collect();
+        assert_eq!(labels, ["22:00", "23:00", "Dec 10", "01:00", "02:00", "03:00", "04:00"]);
+        let months = ticks(Window { from: day - 400.0 * DAY_MS, to: day }, 600.0);
+        assert!(months.iter().all(|(t, _)| DateTime::from_timestamp_millis(*t as i64).unwrap().day() == 1));
+        assert!(months.iter().any(|(_, label)| label == "2026"), "{months:?}");
+    }
+}
