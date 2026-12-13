@@ -3,6 +3,8 @@
 //! MapLibre's `flyTo` uses, so a flight here looks like one on a web map: it zooms out
 //! enough to see both ends, pans, and zooms back in, at a speed that feels constant.
 
+use wpa_pyramid::CANVAS;
+
 use crate::camera::Camera;
 
 /// The path's curvature: how far it zooms out. MapLibre's default.
@@ -25,23 +27,28 @@ pub struct Flight {
 }
 
 impl Flight {
-    /// A flight from `from` to `to` in a drawing area `size` physical pixels.
+    /// A flight from `from` to `to` in a drawing area `size` physical pixels, the short way
+    /// round the world: across the antimeridian when that is nearer.
     pub fn new(from: Camera, to: Camera, size: [f64; 2]) -> Self {
+        let canvas = f64::from(CANVAS);
+        let laps = ((to.center[0] - from.center[0]) / canvas).round();
+        let to = Camera { center: [to.center[0] - laps * canvas, to.center[1]], ..to };
         let side = size[0].max(size[1]);
         let length = Path::new(&from, &to, side).length;
         Self { from, to, side, length, seconds: (length / SPEED).min(MAX_SECONDS) }
     }
 
-    /// The camera `elapsed` seconds into the flight; `to` once it is over.
+    /// The camera `elapsed` seconds into the flight, centred in the first copy of the world;
+    /// `to` once it is over.
     pub fn at(&self, elapsed: f64) -> Camera {
         if elapsed >= self.seconds || self.length == 0.0 {
-            return self.to;
+            return self.to.wrapped();
         }
         let s = ease(elapsed / self.seconds) * self.length;
         let path = Path::new(&self.from, &self.to, self.side);
         let (along, width) = path.at(s);
         let center = [0, 1].map(|i| self.from.center[i] + (self.to.center[i] - self.from.center[i]) * along);
-        Camera { center, zoom: self.side / width }
+        Camera { center, zoom: self.side / width }.wrapped()
     }
 }
 
@@ -155,6 +162,19 @@ mod tests {
         let far = Flight::new(from, Camera { center: [1_900_000.0, 700_000.0], ..from }, SIZE);
         assert!(near.seconds < far.seconds);
         assert!(far.seconds <= MAX_SECONDS);
+    }
+
+    /// From Alaska to Kamchatka a flight crosses the antimeridian, not the whole world, and
+    /// lands on the place as named.
+    #[test]
+    fn a_flight_takes_the_short_way_across_the_antimeridian() {
+        let canvas = f64::from(CANVAS);
+        let from = Camera { center: [canvas - 50_000.0, 500_000.0], zoom: 0.01 };
+        let to = Camera { center: [40_000.0, 520_000.0], zoom: 0.01 };
+        let flight = Flight::new(from, to, SIZE);
+        let near_the_edge = |camera: Camera| camera.center[0] < 60_000.0 || camera.center[0] > canvas - 60_000.0;
+        assert!((0..=20).all(|i| near_the_edge(flight.at(flight.seconds * f64::from(i) / 20.0))));
+        assert!(close(flight.at(flight.seconds), to));
     }
 
     #[test]

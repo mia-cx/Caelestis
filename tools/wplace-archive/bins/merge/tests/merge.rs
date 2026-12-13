@@ -324,6 +324,8 @@ fn day(n: u64, watched_secs: u64, changes: u64) -> Period {
         end_ms: JUNE_1 + (n + 1) * DAY_MS,
         watched_secs,
         changes,
+        pixels: 0,
+        overpaints: 0,
     }
 }
 

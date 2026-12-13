@@ -5388,6 +5388,7 @@ dependencies = [
  "wpa-contracts",
  "wpa-pyramid",
  "wpa-store",
+ "zstd",
 ]
 
 [[package]]

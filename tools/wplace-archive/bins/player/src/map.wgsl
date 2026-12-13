@@ -2,19 +2,42 @@
 // point under it and filters the pyramid there: trilinear between the two levels around the
 // zoom, or, zoomed in past one screen pixel per canvas pixel, level 0 with anti-aliased pixel
 // edges. Samples come through a page table, so filtering crosses page edges without seams,
-// and a page still loading is read from the ancestor standing in for it.
+// and a page still loading is read from the ancestor standing in for it. Columns run on past
+// either edge of the world into the next copy of it, so the map wraps east to west.
+//
+// Over the map it may draw a heatmap (see `heat.rs`), which dims the map beneath it, and the
+// tile grid.
 //
 // Colours are linear light, premultiplied by alpha.
 
 const PAGE: u32 = 1000u;
+const TILE: f32 = 1000.0;
+const CANVAS_TILES: f32 = 2048.0;
+const HEAT_ACTIVITY: u32 = 1u;
+const HEAT_CONTESTED: u32 = 2u;
+const RAMP_STOPS: u32 = 5u;
+const PIXEL_HEAT: u32 = 0x40000000u; // a table entry whose slot has per-pixel heat
 
 // One level's pages in view, as a grid of entries in `table`.
 struct Grid {
-    page0: vec2<u32>,  // the first column and row, in pages
+    page0: vec2<i32>,  // the first column and row, in pages; columns unwrapped
     size: vec2<u32>,   // columns, rows; 0 when the grid is unused
     offset: vec2<f32>, // where the reference point falls, in samples from the grid's corner
     level: u32,
     base: u32,         // the grid's first entry in `table`
+};
+
+// The heatmap's areas in view, as texels of `heat` (see `HeatGrid` in `heat.rs`).
+struct Heat {
+    offset: vec2<f32>, // where the reference point falls, in areas from the texture's corner
+    size: vec2<u32>,   // texels in use
+    area: f32,         // canvas pixels along an area's side
+    tiles: f32,        // tiles in an area
+    end: f32,          // the weight of the day the window ends in
+    start: f32,        // the weight of the day the window starts in
+    top: f32,          // the value at the top of the ramp
+    support: f32,      // contested: the least pixel changes in an area that earn a share
+    _pad: vec2<f32>,
 };
 
 struct View {
@@ -24,7 +47,16 @@ struct View {
     scale: f32,        // canvas pixels per physical pixel
     lod: f32,          // log2(scale)
     srgb_target: u32,  // 1 when the target encodes sRGB itself
-    _pad: u32,
+    grid_alpha: f32,   // the tile grid's opacity; 0 hides it
+    tile0: vec2<f32>,  // where the reference point falls within its tile, in tiles
+    tile_row0: f32,    // the reference point's tile row
+    heat_mode: u32,    // 0 none, else HEAT_ACTIVITY or HEAT_CONTESTED
+    heat_dim: f32,     // how far the heatmap fades the map towards the background
+    pixel_top: f32,    // the per-pixel count at the top of the ramp; 0 when none is drawn
+    _pad1: f32,
+    _pad2: f32,
+    heat: Heat,
+    ramp: array<vec4<f32>, RAMP_STOPS>, // the heat ramp, low to high; alpha is its opacity
     grids: array<Grid, 2>, // the finer level, then the coarser one
 };
 
@@ -34,6 +66,11 @@ struct View {
 @group(0) @binding(2) var<storage, read> table: array<u32>;
 @group(0) @binding(3) var indexed: texture_2d_array<u32>; // level 0: palette indices
 @group(0) @binding(4) var color: texture_2d_array<f32>;   // levels 1 and up: sRGB-encoded
+// Per area: layer 0 the measure the heat counts, layer 1 the overpaints contested divides by
+// it; each texel the whole periods, the day the window ends in, the day it starts in.
+@group(0) @binding(5) var heat: texture_2d_array<f32>;
+// Per level-0 slot whose table entries carry PIXEL_HEAT: each pixel's count (see `pixels.rs`).
+@group(0) @binding(6) var pixel_heat: texture_2d_array<u32>;
 
 struct Varyings {
     @builtin(position) position: vec4<f32>,
@@ -63,11 +100,14 @@ fn texel(g: Grid, at: vec2<i32>) -> vec4<f32> {
         return vec4<f32>(0.0);
     }
     let slot = entry & 0xffffu;
-    let up = vec2<u32>((entry >> 16u) & 0xffu);
-    // The same canvas spot in the stand-in, `up` levels coarser (the page itself when 0).
-    let sample = (g.page0 * PAGE + vec2<u32>(at)) >> up;
-    let local = sample - ((g.page0 + cell) >> up) * PAGE;
-    if g.level + up.x == 0u {
+    let up = (entry >> 16u) & 0xffu;
+    // The same canvas spot in the stand-in, `up` levels coarser (the page itself when 0):
+    // the page's place among the stand-in's 2^up × 2^up descendants, which a whole copy of
+    // the world leaves unchanged, so unwrapped columns need no wrapping here.
+    let page = g.page0 + vec2<i32>(cell);
+    let within = vec2<u32>(page & vec2<i32>((1 << up) - 1));
+    let local = (within * PAGE + vec2<u32>(at) - cell * PAGE) >> vec2<u32>(up);
+    if g.level + up == 0u {
         return palette[textureLoad(indexed, local, slot, 0).r];
     }
     return textureLoad(color, local, slot, 0);
@@ -93,6 +133,74 @@ fn srgb(c: vec3<f32>) -> vec3<f32> {
     return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3<f32>(0.0031308));
 }
 
+// The ramp at `v` in [0, 1], straight alpha.
+fn ramp(v: f32) -> vec4<f32> {
+    let x = clamp(v, 0.0, 1.0) * f32(RAMP_STOPS - 1u);
+    let i = min(u32(x), RAMP_STOPS - 2u);
+    return mix(view.ramp[i], view.ramp[i + 1u], x - f32(i));
+}
+
+// Where the heatmap sits on the ramp at `canvas`, or below 0 for no heat there.
+fn heat_value(canvas: vec2<f32>) -> f32 {
+    let cell = vec2<i32>(floor(canvas / view.heat.area + view.heat.offset));
+    if any(cell < vec2<i32>(0)) || any(cell >= vec2<i32>(view.heat.size)) {
+        return -1.0;
+    }
+    let weights = vec4<f32>(1.0, view.heat.end, view.heat.start, 0.0);
+    let counted = dot(textureLoad(heat, cell, 0, 0), weights);
+    if view.heat_mode == HEAT_ACTIVITY {
+        if counted <= 0.0 {
+            return -1.0;
+        }
+        return log(1.0 + counted / view.heat.tiles) / log(1.0 + view.heat.top);
+    }
+    if counted < view.heat.support {
+        return -1.0;
+    }
+    let overpaints = dot(textureLoad(heat, cell, 1, 0), weights);
+    return overpaints / counted / view.heat.top;
+}
+
+// Level-0 grid `g`'s per-pixel count at sample `at`, or -1 where its page has none.
+fn pixel_count(g: Grid, at: vec2<i32>) -> i32 {
+    if any(at < vec2<i32>(0)) {
+        return -1;
+    }
+    let cell = vec2<u32>(at) / PAGE;
+    if any(cell >= g.size) {
+        return -1;
+    }
+    let entry = table[g.base + cell.y * g.size.x + cell.x];
+    if (entry & PIXEL_HEAT) == 0u {
+        return -1;
+    }
+    return i32(textureLoad(pixel_heat, vec2<u32>(at) - cell * PAGE, entry & 0xffffu, 0).r);
+}
+
+// The heat at `canvas`: per pixel where level 0's pages have it, the busiest pixel under
+// the screen pixel; else per area.
+fn heat_at(canvas: vec2<f32>) -> f32 {
+    let fine = view.grids[0];
+    if view.pixel_top > 0.0 && fine.level == 0u {
+        let s = at_level(fine, canvas);
+        let low = vec2<i32>(floor(s - 0.5 * view.scale));
+        let high = min(vec2<i32>(floor(s + 0.499 * view.scale)), low + 1);
+        var count = -1;
+        for (var y = low.y; y <= high.y; y++) {
+            for (var x = low.x; x <= high.x; x++) {
+                count = max(count, pixel_count(fine, vec2<i32>(x, y)));
+            }
+        }
+        if count == 0 {
+            return -1.0;
+        }
+        if count > 0 {
+            return log(1.0 + f32(count)) / log(1.0 + view.pixel_top);
+        }
+    }
+    return heat_value(canvas);
+}
+
 @fragment
 fn fs(in: Varyings) -> @location(0) vec4<f32> {
     // Snapped to the pixel's centre: interpolating across the big triangle is off by ~1e-4.
@@ -108,7 +216,29 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
             c = mix(c, filtered(coarse, at_level(coarse, canvas), 1.0), fract(view.lod));
         }
     }
-    let rgb = c.rgb + view.background.rgb * (1.0 - c.a);
+    var rgb = c.rgb + view.background.rgb * (1.0 - c.a);
+
+    if view.heat_mode != 0u {
+        rgb = mix(rgb, view.background.rgb, view.heat_dim);
+        let v = heat_at(canvas);
+        if v >= 0.0 {
+            let h = ramp(v);
+            rgb = mix(rgb, h.rgb, h.a);
+        }
+    }
+
+    if view.grid_alpha > 0.0 {
+        let tiles = canvas / TILE + view.tile0;
+        let edge = abs(tiles - round(tiles)) * TILE / view.scale; // physical pixels to each nearest edge
+        // Columns wrap, so every vertical edge is drawn; horizontal ones stop at the canvas.
+        let row = view.tile_row0 + round(tiles.y);
+        let near = select(edge.x, min(edge.x, edge.y), row >= 0.0 && row <= CANVAS_TILES);
+        let y = view.tile_row0 + tiles.y;
+        let line = (1.0 - smoothstep(0.5, 1.5, near)) * f32(y >= 0.0 && y <= CANVAS_TILES);
+        let ink = select(vec3<f32>(1.0), vec3<f32>(0.0), dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) > 0.25);
+        rgb = mix(rgb, ink, line * view.grid_alpha);
+    }
+
     if view.srgb_target == 1u {
         return vec4<f32>(rgb, 1.0);
     }

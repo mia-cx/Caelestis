@@ -14,15 +14,21 @@
 //!
 //! A pack missing on the server means the manifest was replaced and its packs since deleted:
 //! the loader fetches that destination's manifest again, once, and retries.
+//!
+//! The trend dataset (`wpa_codec::trends`) comes the same way: in a directory, a file each;
+//! packed, the root manifest names the trend index and each period's trend chunk, which names
+//! its block files, each fetched by a Range request. A sharded archive keeps the whole
+//! canvas's trends at its root.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use wpa_codec::Decoder;
 use wpa_codec::manifest::{self, Manifest, PageIndex};
-use wpa_codec::pack::{self, ChunkId, ChunkPage, Location, PackedManifest, decode_chunk, pack_key};
+use wpa_codec::pack::{self, ChunkId, ChunkPage, Location, PackedManifest, TrendChunk, decode_chunk, pack_key};
+use wpa_codec::trends::{self, TrendIndex};
 use wpa_pyramid::{PageId, SHARD_LEVEL, shard_of_page};
 
 /// Requests in flight at once. Enough to keep a connection busy without queueing a whole
@@ -38,14 +44,19 @@ pub enum Fetched {
     Manifest(anyhow::Result<Option<Manifest>>),
     Index(PageId, anyhow::Result<Option<PageIndex>>),
     Segment(PageId, usize, anyhow::Result<Option<Decoder>>),
+    TrendIndex(anyhow::Result<Option<TrendIndex>>),
+    /// A trend block file's bytes, by its path in a timelapse directory.
+    Trend(String, anyhow::Result<Option<Vec<u8>>>),
 }
 
 /// What the player asked for.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Job {
     Manifest,
     Index(PageId),
     Segment(PageId, usize),
+    TrendIndex,
+    Trend(String),
 }
 
 /// One request and what it is for.
@@ -63,6 +74,10 @@ enum Want {
         range: Range<u64>,
         members: Vec<Member>,
     },
+    /// A period's trend chunk, by `<grain>/<period>`.
+    TrendChunk(String, Location),
+    /// The trend index (`trends::INDEX`) or a block file, by path, in a pack.
+    Trend(String, Location),
 }
 
 /// A request's outcome, read on whichever thread fetched it.
@@ -75,6 +90,7 @@ enum Done {
         anyhow::Result<HashMap<(u16, u16), ChunkPage>>,
     ),
     Fetched(Vec<Fetched>),
+    TrendChunk(String, anyhow::Result<BTreeMap<String, Location>>),
     /// A pack the destination's manifest named is gone: the chunk or these jobs wait for it
     /// again.
     Stale(String, Option<ChunkId>, Vec<Job>),
@@ -98,6 +114,8 @@ enum Layout {
 struct Destination {
     state: DestinationState,
     chunks: HashMap<ChunkId, ChunkState>,
+    /// Each period's trend chunk, by `<grain>/<period>`.
+    trend_chunks: HashMap<String, TrendChunkState>,
     /// Whether its manifest was fetched again after a pack went missing.
     reloaded: bool,
 }
@@ -119,6 +137,20 @@ enum ChunkState {
 }
 
 /// Where a page's chunk stands.
+/// A period's trend chunk: its block files' locations, by path within the period.
+enum TrendChunkState {
+    Loading,
+    Ready(BTreeMap<String, Location>),
+    Failed(String),
+}
+
+enum TrendLookup {
+    At(Location),
+    Wait,
+    Absent,
+    Fail(String),
+}
+
 enum Lookup {
     /// Its entry, `None` with no history, and its destination's folder.
     Page(Option<ChunkPage>, String),
@@ -172,6 +204,17 @@ impl Loader {
         self.queue.push_back(Job::Segment(page, n));
     }
 
+    /// Fetch the trend index, which comes back as [`Fetched::TrendIndex`].
+    pub fn trend_index(&mut self) {
+        self.queue.push_back(Job::TrendIndex);
+    }
+
+    /// Fetch the trend file at `path` (as in a timelapse directory, `trends/…`), which comes
+    /// back as [`Fetched::Trend`].
+    pub fn trend(&mut self, path: String) {
+        self.queue.push_back(Job::Trend(path));
+    }
+
     /// Requests made so far.
     pub fn requests(&self) -> usize {
         self.requests
@@ -193,11 +236,25 @@ impl Loader {
         let mut waiting = VecDeque::new();
         let mut batch = Vec::new();
         while let Some(job) = self.queue.pop_front() {
-            match (&self.layout, job) {
+            match (&self.layout, job.clone()) {
                 (_, Job::Manifest) if self.room() => self.issue(Want::Manifest),
-                (Layout::Directory, Job::Index(_) | Job::Segment(..)) if self.room() => {
+                (Layout::Directory, Job::Index(_) | Job::Segment(..) | Job::TrendIndex | Job::Trend(_))
+                    if self.room() =>
+                {
                     self.issue(Want::File(job))
                 }
+                (Layout::Packed { .. }, Job::TrendIndex) => match self.trend_lookup(trends::INDEX) {
+                    TrendLookup::At(at) if self.room() => self.issue(Want::Trend(trends::INDEX.to_owned(), at)),
+                    TrendLookup::At(_) | TrendLookup::Wait => waiting.push_back(job),
+                    TrendLookup::Absent => out.push(Fetched::TrendIndex(Ok(None))),
+                    TrendLookup::Fail(error) => out.push(Fetched::TrendIndex(Err(anyhow::anyhow!(error)))),
+                },
+                (Layout::Packed { .. }, Job::Trend(path)) => match self.trend_lookup(&path) {
+                    TrendLookup::At(at) if self.room() => self.issue(Want::Trend(path, at)),
+                    TrendLookup::At(_) | TrendLookup::Wait => waiting.push_back(job),
+                    TrendLookup::Absent => out.push(Fetched::Trend(path, Ok(None))),
+                    TrendLookup::Fail(error) => out.push(Fetched::Trend(path, Err(anyhow::anyhow!(error)))),
+                },
                 (Layout::Packed { .. }, Job::Index(page)) => match self.lookup(page) {
                     Lookup::Page(entry, _) => {
                         out.push(Fetched::Index(page, Ok(entry.map(|entry| entry.index()))))
@@ -281,6 +338,13 @@ impl Loader {
                     .insert(id, state);
             }
             Done::Fetched(fetched) => out.extend(fetched),
+            Done::TrendChunk(period, files) => {
+                let state = match files {
+                    Ok(files) => TrendChunkState::Ready(files),
+                    Err(error) => TrendChunkState::Failed(format!("{error:#}")),
+                };
+                self.destinations.entry(String::new()).or_default().trend_chunks.insert(period, state);
+            }
             Done::Stale(prefix, chunk, jobs) => {
                 let destination = self.destinations.entry(prefix.clone()).or_default();
                 if destination.reloaded {
@@ -348,6 +412,39 @@ impl Loader {
         Lookup::Wait
     }
 
+    /// Where the trend file at `path` is in the root destination's packs, requesting its
+    /// period's trend chunk if there is room.
+    fn trend_lookup(&mut self, path: &str) -> TrendLookup {
+        let room = self.room();
+        let destination = self.destinations.entry(String::new()).or_default();
+        let manifest = match &destination.state {
+            DestinationState::Ready(manifest) => manifest,
+            DestinationState::Failed(error) => return TrendLookup::Fail(error.clone()),
+            DestinationState::Missing => return TrendLookup::Absent,
+            DestinationState::Unrequested | DestinationState::Loading => return TrendLookup::Wait,
+        };
+        if path == trends::INDEX {
+            return manifest.trend_index.map_or(TrendLookup::Absent, TrendLookup::At);
+        }
+        let Some((period, file)) = trend_period(path) else {
+            return TrendLookup::Fail(format!("{path} isn't a trend file"));
+        };
+        let Some(&chunk) = manifest.trends.get(&period) else {
+            return TrendLookup::Absent;
+        };
+        match destination.trend_chunks.get(&period) {
+            Some(TrendChunkState::Ready(files)) => files.get(file).copied().map_or(TrendLookup::Absent, TrendLookup::At),
+            Some(TrendChunkState::Failed(error)) => TrendLookup::Fail(error.clone()),
+            Some(TrendChunkState::Loading) => TrendLookup::Wait,
+            None if room => {
+                destination.trend_chunks.insert(period.clone(), TrendChunkState::Loading);
+                self.issue(Want::TrendChunk(period, chunk));
+                TrendLookup::Wait
+            }
+            None => TrendLookup::Wait,
+        }
+    }
+
     /// Start `want`'s request.
     fn issue(&mut self, want: Want) {
         let (path, range) = match &want {
@@ -358,7 +455,10 @@ impl Loader {
             }
             Want::File(Job::Index(page)) => (manifest::index_path(*page), None),
             Want::File(Job::Segment(page, n)) => (manifest::segment_path(*page, *n), None),
+            Want::File(Job::TrendIndex) => (trends::INDEX.to_owned(), None),
+            Want::File(Job::Trend(path)) => (path.clone(), None),
             Want::File(Job::Manifest) => unreachable!("the manifest is its own want"),
+            Want::TrendChunk(_, at) | Want::Trend(_, at) => (pack_key(at.pack), Some(at.range())),
             Want::Segments {
                 prefix,
                 range,
@@ -495,6 +595,15 @@ fn outcome(want: Want, bytes: Bytes, shared: &Mutex<Shared>) -> Done {
             Done::Fetched(vec![Fetched::Segment(page, n, decoder)])
         }
         Want::File(Job::Manifest) => unreachable!("the manifest is its own want"),
+        Want::File(Job::TrendIndex) => Done::Fetched(vec![trend(trends::INDEX.to_owned(), bytes)]),
+        Want::File(Job::Trend(path)) | Want::Trend(path, _) => Done::Fetched(vec![trend(path, bytes)]),
+        Want::TrendChunk(period, _) => {
+            let files = bytes.and_then(|bytes| {
+                let bytes = bytes.context("a trend chunk's pack is missing")?;
+                Ok(decode_chunk::<TrendChunk>(&bytes)?.files)
+            });
+            Done::TrendChunk(period, files)
+        }
         Want::Segments {
             prefix,
             range,
@@ -528,6 +637,22 @@ fn outcome(want: Want, bytes: Bytes, shared: &Mutex<Shared>) -> Done {
             }
         },
     }
+}
+
+/// What the trend file at `path` holds: the index, or a block file's bytes.
+fn trend(path: String, bytes: Bytes) -> Fetched {
+    if path != trends::INDEX {
+        return Fetched::Trend(path, bytes);
+    }
+    let index = bytes.and_then(|bytes| bytes.map(|bytes| serde_json::from_slice(&bytes)).transpose().map_err(Into::into));
+    Fetched::TrendIndex(index.context("reading the trend index"))
+}
+
+/// A trend block file's period, `<grain>/<period>`, and its path within the period.
+fn trend_period(path: &str) -> Option<(String, &str)> {
+    let mut parts = path.strip_prefix("trends/")?.splitn(3, '/');
+    let (grain, period, file) = (parts.next()?, parts.next()?, parts.next()?);
+    Some((format!("{grain}/{period}"), file))
 }
 
 /// The root manifest, in either layout.

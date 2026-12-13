@@ -2,17 +2,22 @@
 //! incrementally: each [`encode`] carries on from where the last one stopped.
 
 mod batch;
+mod overpaint;
 mod pyramid;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Cursor};
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, bail, ensure};
 use serde::{Deserialize, de::DeserializeOwned};
 use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, TileBounds};
+use wpa_codec::trends::{PixelCount, encode_pixel_counts, pixel_counts_path};
+
+use crate::overpaint::DayPixels;
 use wpa_contracts::{CANVAS_TILES, TileId};
 use wpa_pyramid::{PageId, TILE, TOP};
 
@@ -183,20 +188,30 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8, max_revisions: usize) -> 
     // Tiles encode in parallel, so they count changed pixels into shared buckets.
     let counts: Vec<AtomicU64> =
         manifest.activity.counts.iter().map(|&count| AtomicU64::new(count)).collect();
+    let pixel_counts = Mutex::new(Vec::new());
     pyramid.build(
         &mut events,
         |event| PageId::of_tile(event.tile),
-        |pyramid, id, events| tiles.encode(pyramid, id, events, &counts),
+        |pyramid, id, events| tiles.encode(pyramid, id, events, &counts, &pixel_counts),
     )?;
     manifest.activity.counts = counts.into_iter().map(AtomicU64::into_inner).collect();
 
     let (batch, written) = pyramid.close()?;
+    let mut pixel_counts = pixel_counts.into_inner().expect("pixel counts poisoned");
+    let latest_day = pixel_counts.iter().map(|count| count.day).max();
+    if !pixel_counts.is_empty() {
+        pixel_counts.sort_by_key(|count| (count.day, count.tile));
+        batch.stage(pixel_counts_path(manifest.journal_offset), &encode_pixel_counts(&pixel_counts))?;
+    }
     manifest.unwatched = unwatched(&store.join(WATCHED), manifest.start_ms, manifest.end_ms)?;
     if whole != 0 {
         batch.stage(TILE_TIMES.into(), &serde_json::to_vec(&tile_times)?)?;
     }
     batch.stage(MANIFEST.into(), &serde_json::to_vec(&manifest)?)?;
     batch.publish()?;
+    if let Some(day) = latest_day {
+        overpaint::prune(out, day)?;
+    }
 
     Ok(Summary {
         revisions: events.len(),
@@ -218,15 +233,19 @@ struct Tiles<'a> {
 
 impl Tiles<'_> {
     /// Push `events`, one tile's in journal order, into its level-0 page `id`, decoding one
-    /// image at a time, and count the pixels each changes into `counts`.
+    /// image at a time; count the pixels each changes into `counts`, and the tile's pixel
+    /// changes and overpaints per day into `pixel_counts`.
     fn encode<'s>(
         &self,
         pyramid: &Pyramid<'_>,
         id: PageId,
         events: &[Event],
         counts: &[AtomicU64],
+        pixel_counts: &Mutex<Vec<PixelCount>>,
     ) -> anyhow::Result<Child<'s>> {
         let mut leaf = pyramid.leaf(id)?;
+        let mut day = DayPixels::new(TileId::new(id.x, id.y).index());
+        let mut counted = Vec::new();
         // The last image decoded: a tile often comes back to the same one.
         let mut decoded: Option<(blake3::Hash, Box<[u8]>)> = None;
         for &Event { tile, at_ms, hash, first, seq } in events {
@@ -245,12 +264,18 @@ impl Tiles<'_> {
                 _ => &self.empty,
             };
 
+            if !first {
+                let old = leaf.state().unwrap_or(&self.empty);
+                day.count(pyramid.batch(), at_ms, old, pixels, &mut counted)?;
+            }
             let differ = leaf.push(pyramid, at_ms, seq, pixels)?;
             if !first {
                 let bucket = (at_ms.saturating_sub(self.start_ms) / BUCKET_MS) as usize;
                 counts[bucket].fetch_add(differ, Ordering::Relaxed);
             }
         }
+        day.finish(pyramid.batch(), &mut counted)?;
+        pixel_counts.lock().expect("pixel counts poisoned").extend(counted);
         leaf.finish(pyramid)
     }
 }

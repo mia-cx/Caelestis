@@ -6,6 +6,7 @@ use std::process::Command;
 
 use tempfile::tempdir;
 use wpa_codec::Decoder;
+use wpa_codec::trends::{PIXEL_COUNTS, decode_pixel_counts};
 use wpa_codec::manifest::{
     FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
 };
@@ -637,14 +638,20 @@ fn retry_finishes_publishing_a_batch_without_counting_its_revisions_twice() {
     );
 }
 
-/// Every file under `out` but the lock, hashed with its path, so two encodes compare byte for
-/// byte. The tile times are a hash map, whose order changes from run to run.
+/// Every file under `out` but the lock and the overpaint counting's files, hashed with its
+/// path, so two encodes compare byte for byte. The tile times are a hash map, whose order
+/// changes from run to run. The golden hashes predate overpaint counting, which leaves the
+/// timelapse itself as it was.
 fn output_hash(out: &Path) -> String {
     let mut files = Vec::new();
     let mut dirs = vec![out.to_path_buf()];
     while let Some(dir) = dirs.pop() {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
+            let name = path.file_name().unwrap();
+            if name == PIXEL_COUNTS || name == ".encode-today" {
+                continue;
+            }
             if path.is_dir() {
                 dirs.push(path);
             } else if !path.ends_with(".encode-lock") {
@@ -720,4 +727,41 @@ fn ties_and_late_changes_replay_as_one_global_order() {
         encode(store.path(), out.path());
         assert_eq!(output_hash(out.path()), GOLDEN[run], "run {run}");
     }
+}
+
+/// A tile's pixel changes count per UTC day, and a change to a pixel already changed that
+/// day is an overpaint, even when the earlier change was in an earlier encode. A new day
+/// starts afresh; the first capture of a tile counts nothing.
+#[test]
+fn overpaints_count_pixels_changed_again_the_same_day_across_encodes() {
+    const DAY_MS: u64 = 86_400_000;
+    let store = tempdir().unwrap();
+    let out = tempdir().unwrap();
+    let tile = TileId::new(40, 50);
+    // Red everywhere but the listed pixels of the top row, which are blue.
+    let image = |blue: &'static [u32]| {
+        painted(store.path(), move |x, y| {
+            let [r, g, b] = if y == 0 && blue.contains(&x) { BLUE } else { RED };
+            [r, g, b, 255]
+        })
+    };
+    let day = 20_435 * DAY_MS;
+    let at = |hours: u64| day + hours * 3_600_000;
+    for (hours, blue) in [(1, &[][..]), (2, &[0][..]), (3, &[][..])] {
+        append(store.path(), &revision(tile, at(hours), None, Some(&image(blue))));
+    }
+    encode(store.path(), out.path());
+    append(store.path(), &revision(tile, at(4), None, Some(&image(&[0]))));
+    append(store.path(), &revision(tile, at(25), None, Some(&image(&[]))));
+    encode(store.path(), out.path());
+
+    let mut per_day = BTreeMap::<u32, (u32, u32)>::new();
+    for entry in fs::read_dir(out.path().join(PIXEL_COUNTS)).unwrap() {
+        for count in decode_pixel_counts(&fs::read(entry.unwrap().path()).unwrap()).unwrap() {
+            assert_eq!(count.tile, tile.index());
+            let total = per_day.entry(count.day).or_default();
+            *total = (total.0 + count.pixels, total.1 + count.overpaints);
+        }
+    }
+    assert_eq!(per_day, BTreeMap::from([(20_435, (3, 2)), (20_436, (1, 0))]));
 }

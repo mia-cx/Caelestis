@@ -4,6 +4,9 @@
 //! The timelapse is static files written by `wpa-encode` (see `wpa_codec::manifest`). The
 //! player fetches only the pages in view, at the pyramid level that matches the zoom, and
 //! keeps each on the GPU in sync with playback by writing only the samples that changed.
+//!
+//! The map wraps east to west like a web map. Over it the player can draw the [`heat::Layers`]
+//! the app sets: an activity or contested heatmap from the trend dataset, and the tile grid.
 
 pub mod app;
 pub mod camera;
@@ -13,9 +16,13 @@ pub mod fly;
 pub mod gpu;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod headless;
+pub mod heat;
+pub mod heatmap;
 pub mod loader;
 pub mod pages;
+pub mod pixels;
 pub mod playback;
+pub mod trends;
 pub mod view;
 #[cfg(target_arch = "wasm32")]
 pub mod web;

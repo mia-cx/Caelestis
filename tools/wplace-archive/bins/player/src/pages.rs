@@ -19,6 +19,8 @@ use crate::view::{Frame, Grid};
 
 /// Frames a page may go unused before its decoders are dropped (its index is kept).
 const IDLE_FRAMES: u64 = 600;
+/// The most segments a level-0 page loads for its per-pixel heat.
+pub const MAX_HISTORY: usize = 16;
 
 /// Where a page stands this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +69,10 @@ struct Entry {
     /// The GPU slot and which segment's decoder it mirrors.
     slot: Option<(u32, usize)>,
     touched: u64,
+    /// Segments kept loaded beyond playback's own, for per-pixel heat, and the frame that
+    /// last asked for them ([`Pages::hold_history`]).
+    held: Range<usize>,
+    held_at: u64,
 }
 
 #[derive(Default)]
@@ -99,7 +105,7 @@ impl Pages {
     /// Take in a finished fetch. Returns a message for a failure worth showing.
     pub fn receive(&mut self, fetched: Fetched) -> Option<String> {
         match fetched {
-            Fetched::Manifest(_) => None,
+            Fetched::Manifest(_) | Fetched::TrendIndex(_) | Fetched::Trend(..) => None,
             Fetched::Index(page, result) => {
                 let entry = self.entries.entry(page).or_default();
                 let (index, error) = match result {
@@ -173,6 +179,53 @@ impl Pages {
         self.resolved.clear();
     }
 
+    /// Keep loaded every segment holding page `page`'s changes from `from` to `to`, fetching
+    /// those missing, for as long as each frame asks. `None` when the page isn't drawn from a
+    /// slot of its own, so it has no history to show; else whether all of them are loaded,
+    /// never when there are more than [`MAX_HISTORY`].
+    pub fn hold_history(&mut self, page: PageId, from: u64, to: u64, loader: &mut Loader) -> Option<bool> {
+        let frame = self.frame;
+        let entry = self.entries.get_mut(&page)?;
+        entry.slot?;
+        let Index::Ready(index) = &entry.index else { return None };
+        let Some(last) = index.segment_at(to) else { return Some(true) };
+        let segments = index.segment_at(from).unwrap_or(0)..last + 1;
+        if segments.len() > MAX_HISTORY {
+            return Some(false);
+        }
+        (entry.held, entry.held_at) = (segments.clone(), frame);
+        let mut loaded = true;
+        for n in segments {
+            match entry.segments.entry(n).or_insert_with(|| {
+                loader.segment(page, n);
+                Segment::Loading
+            }) {
+                Segment::Ready(_) => {}
+                Segment::Loading => loaded = false,
+                Segment::Failed => return Some(false),
+            }
+        }
+        Some(loaded)
+    }
+
+    /// Level-0 `page`'s GPU slot and the decoders, oldest first, of every segment holding its
+    /// changes from `from` to `to`, if it has a slot and all of them are loaded; the
+    /// segments' numbers name which.
+    pub fn history(&self, page: PageId, from: u64, to: u64) -> Option<(u32, Range<usize>, Vec<&Decoder>)> {
+        let entry = self.entries.get(&page)?;
+        let (slot, _) = entry.slot?;
+        let Index::Ready(index) = &entry.index else { return None };
+        let segments = index.segment_at(from).unwrap_or(0)..index.segment_at(to)? + 1;
+        let decoders = segments
+            .clone()
+            .map(|n| match entry.segments.get(&n) {
+                Some(Segment::Ready(decoder)) => Some(&**decoder),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some((slot, segments, decoders))
+    }
+
     /// Whether every page asked for last frame was drawn, empty, or crowded out.
     pub fn settled(&self) -> bool {
         !self.resolved.values().any(|r| *r == Ready::Pending)
@@ -242,7 +295,8 @@ impl Pages {
                 Segment::Loading
             });
         }
-        entry.segments.retain(|&k, _| k + 1 >= n && k <= n + 1);
+        let held = if entry.held_at + 1 >= frame { entry.held.clone() } else { 0..0 };
+        entry.segments.retain(|&k, _| (k + 1 >= n && k <= n + 1) || held.contains(&k));
 
         let decoder_ready = matches!(entry.segments.get(&n), Some(Segment::Ready(_)));
         let slot = match (decoder_ready, entry.slot) {
@@ -299,11 +353,5 @@ impl Pages {
 fn in_grid(grid: &Grid, tiles: TileBounds) -> Vec<Option<PageId>> {
     let x = (tiles.x[0] >> grid.level)..=(tiles.x[1] >> grid.level);
     let y = (tiles.y[0] >> grid.level)..=(tiles.y[1] >> grid.level);
-    grid.rows
-        .clone()
-        .flat_map(|row| grid.columns.clone().map(move |column| (column, row)))
-        .map(|(column, row)| {
-            (x.contains(&column) && y.contains(&row)).then(|| PageId::new(grid.level, column, row))
-        })
-        .collect()
+    grid.pages().map(|page| (x.contains(&page.x) && y.contains(&page.y)).then_some(page)).collect()
 }

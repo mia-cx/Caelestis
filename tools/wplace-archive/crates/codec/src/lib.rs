@@ -299,6 +299,21 @@ impl Decoder {
         self.events.iter().map(|e| e.at_ms)
     }
 
+    /// Each event's time and the samples it changed, oldest first: sample indices whose
+    /// bytes differ from what they held before, whatever the decoder's position.
+    pub fn changes(&self) -> impl Iterator<Item = (u64, impl Iterator<Item = u32> + '_)> + '_ {
+        let sample = self.sample;
+        self.events.iter().map(move |event| {
+            let samples = event.runs.iter().flat_map(move |run| {
+                let olds = run.old.chunks_exact(sample);
+                let news = run.new.chunks_exact(sample);
+                let first = run.start / sample as u32;
+                (first..).zip(olds.zip(news)).filter(|(_, (old, new))| old != new).map(|(i, _)| i)
+            });
+            (event.at_ms, samples)
+        })
+    }
+
     /// Move the page to how it was after its first `count` events (0 is the keyframe), which
     /// tells apart events that share a time. Returns the changed ranges as [`Decoder::seek`]
     /// does.
@@ -611,6 +626,28 @@ mod tests {
                 assert!(decoder.state() == expected(&states, at), "{sample}-byte state at {at}");
                 assert!(mirror == decoder.state(), "the reported ranges missed a change at {at}");
             }
+        }
+    }
+
+    /// Each event's changes are exactly the samples that differ from the state before it,
+    /// though runs may carry unchanged samples between changed ones.
+    #[test]
+    fn changes_name_exactly_the_samples_each_event_changed() {
+        for sample in SAMPLE_SIZES {
+            let states = history(5, 30, sample);
+            let decoder = decode(&write(&states)).unwrap();
+            let changes: Vec<(u64, Vec<u32>)> =
+                decoder.changes().map(|(at, samples)| (at, samples.collect())).collect();
+            let expected: Vec<(u64, Vec<u32>)> = states
+                .windows(2)
+                .filter_map(|pair| {
+                    let [(_, old), (at, new)] = pair else { unreachable!() };
+                    let differ = old.chunks(sample).zip(new.chunks(sample)).enumerate();
+                    let samples: Vec<u32> = differ.filter(|(_, (a, b))| a != b).map(|(i, _)| i as u32).collect();
+                    (!samples.is_empty()).then_some((*at, samples))
+                })
+                .collect();
+            assert_eq!(changes, expected, "{sample}-byte samples");
         }
     }
 

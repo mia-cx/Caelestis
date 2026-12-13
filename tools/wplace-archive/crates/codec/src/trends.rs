@@ -6,9 +6,10 @@
 //!
 //! - `trends/index.json`: a [`TrendIndex`]. Every period the archive watched or saw change
 //!   in, with its watched seconds and the changes across everything the archive watches.
-//! - `trends/<grain>/<period>/<level>/<by>/<bx>.bin`: the changes in each area at `level`
-//!   during one period, for one block of [`BLOCK`]×[`BLOCK`] areas. `<grain>` is
-//!   [`Grain::name`] and `<period>` a [`Period::key`].
+//! - `trends/<grain>/<period>/<level>/<by>/<bx><suffix>`: one [`Measure`] of each area at
+//!   `level` during one period, for one block of [`BLOCK`]×[`BLOCK`] areas. `<grain>` is
+//!   [`Grain::name`], `<period>` a [`Period::key`] and `<suffix>` [`Measure::suffix`]:
+//!   `.bin` for changes, `.pixels.bin` for pixel changes, `.overpaints.bin` for overpaints.
 //!
 //! An area at level `n` is the pyramid page `(n, x, y)` ([`PageId`]): 2ⁿ×2ⁿ tiles, so level
 //! 0 is the tiles themselves and [`TOP`] the whole canvas. Every level is published, so a
@@ -17,14 +18,28 @@
 //! cost well under twice level 0. Area `(x, y)` lives in block `(x / BLOCK, y / BLOCK)`: 64
 //! blocks at level 0, 16 at level 1, 4 at level 2, and one from level 3 up.
 //!
-//! A `.bin` file is 12-byte little-endian rows `(area u32, changes u64)`, ascending by area,
-//! where `area` is [`area_index`]: row-major among the level's areas. Areas without changes
+//! A block file is 12-byte little-endian rows `(area u32, count u64)`, ascending by area,
+//! where `area` is [`area_index`]: row-major among the level's areas. Areas counting zero
 //! are left out, and a block without any has no file, so a missing file reads as zero.
 //!
-//! Changes count captured revisions, as the activity model does: a tile's first sighting is
-//! not a change. Watched time is the archive's own, the same for every tile it watches, so
-//! it is kept once per period; changes over watched seconds is a rate that downtime doesn't
-//! lower.
+//! The measures:
+//!
+//! - **Changes** count captured revisions, as the activity model does: a tile's first
+//!   sighting is not a change. Every period has them.
+//! - **Pixel changes** count the pixels whose colour differs between a tile's consecutive
+//!   captures, as the timelapse encoder sees them.
+//! - **Overpaints** count the pixel changes to a pixel that already changed earlier the same
+//!   UTC day. Overpaints over pixel changes is the share of painting that repaints the day's
+//!   own work: how contested an area is.
+//!
+//! Pixel changes and overpaints come from the encoder, which began counting them after the
+//! dataset began: [`TrendIndex::pixels_from_ms`] says when, and periods before it have none.
+//! Both are lower bounds, since a pixel changed twice between captures counts once. Each
+//! encode leaves its counts in [`PIXEL_COUNTS`]`/<n>.bin` ([`PixelCount`]s) for the rollup
+//! that adds them to the dataset, which never uploads them.
+//!
+//! Watched time is the archive's own, the same for every tile it watches, so it is kept once
+//! per period; changes over watched seconds is a rate that downtime doesn't lower.
 //!
 //! Periods are immutable once over, except that a change captured late (its `Last-Modified`
 //! in an earlier hour) is added to the period it happened in. Each publish rewrites only the
@@ -66,6 +81,27 @@ impl Grain {
     }
 }
 
+/// What a block file counts; see the module docs.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
+pub enum Measure {
+    Changes,
+    Pixels,
+    Overpaints,
+}
+
+impl Measure {
+    pub const ALL: [Self; 3] = [Self::Changes, Self::Pixels, Self::Overpaints];
+
+    /// The end of its block files' names.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Self::Changes => ".bin",
+            Self::Pixels => ".pixels.bin",
+            Self::Overpaints => ".overpaints.bin",
+        }
+    }
+}
+
 /// The dataset's index: every period of each grain, oldest first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrendIndex {
@@ -75,6 +111,14 @@ pub struct TrendIndex {
     /// counted, as a logical byte offset that stays valid when old weeks are dropped; the next
     /// rollup carries on from here.
     pub counts_offset: u64,
+    /// The start of the first UTC day with pixel changes and overpaints; `None` until the
+    /// encoder's first counts are rolled up. Earlier periods have neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixels_from_ms: Option<u64>,
+    /// The last of the encoder's pixel count files rolled up, by number; the next rollup takes
+    /// the files numbered above it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pixels_offset: u64,
     pub day: Vec<Period>,
     pub week: Vec<Period>,
     pub month: Vec<Period>,
@@ -86,6 +130,8 @@ impl Default for TrendIndex {
         Self {
             format: FORMAT,
             counts_offset: 0,
+            pixels_from_ms: None,
+            pixels_offset: 0,
             day: Vec::new(),
             week: Vec::new(),
             month: Vec::new(),
@@ -127,6 +173,27 @@ pub struct Period {
     pub watched_secs: u64,
     /// Changes captured in the period: the sum of any level's areas.
     pub changes: u64,
+    /// Pixel changes and overpaints in the period, likewise; 0 before
+    /// [`TrendIndex::pixels_from_ms`].
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pixels: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub overpaints: u64,
+}
+
+impl Period {
+    /// Its total of `measure`.
+    pub fn total_mut(&mut self, measure: Measure) -> &mut u64 {
+        match measure {
+            Measure::Changes => &mut self.changes,
+            Measure::Pixels => &mut self.pixels,
+            Measure::Overpaints => &mut self.overpaints,
+        }
+    }
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// `area`'s row-major position among the areas of its level, as block files store it.
@@ -145,15 +212,15 @@ pub fn blocks_per_side(level: u8) -> u16 {
     pages_per_side(level).div_ceil(BLOCK)
 }
 
-/// The block file holding block `(bx, by)` of `level` for one period, relative to the
+/// The file of `measure` holding block `(bx, by)` of `level` for one period, relative to the
 /// timelapse directory.
-pub fn block_path(grain: Grain, period: &str, level: u8, bx: u16, by: u16) -> String {
-    format!("trends/{}/{period}/{level}/{by}/{bx}.bin", grain.name())
+pub fn block_path(measure: Measure, grain: Grain, period: &str, level: u8, bx: u16, by: u16) -> String {
+    format!("trends/{}/{period}/{level}/{by}/{bx}{}", grain.name(), measure.suffix())
 }
 
-/// The block file holding `area` for one period.
-pub fn area_path(grain: Grain, period: &str, area: PageId) -> String {
-    block_path(grain, period, area.level, area.x / BLOCK, area.y / BLOCK)
+/// The file of `measure` holding `area` for one period.
+pub fn area_path(measure: Measure, grain: Grain, period: &str, area: PageId) -> String {
+    block_path(measure, grain, period, area.level, area.x / BLOCK, area.y / BLOCK)
 }
 
 /// A block file's rows, `(area index, changes)`.
@@ -181,4 +248,45 @@ pub fn encode_rows(rows: impl IntoIterator<Item = (u32, u64)>) -> Vec<u8> {
             row
         })
         .collect()
+}
+
+/// The directory, in a timelapse directory, of the counts each encode leaves for the rollup:
+/// `<n>.bin`, numbered in the order written, each 16-byte little-endian rows of a
+/// [`PixelCount`]: `(day u32, tile u32, pixels u32, overpaints u32)`.
+pub const PIXEL_COUNTS: &str = ".encode-pixels";
+const PIXEL_ROW: usize = 16;
+
+/// One tile's pixel changes and overpaints during one UTC day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PixelCount {
+    /// Days since the Unix epoch.
+    pub day: u32,
+    /// The tile's row-major index.
+    pub tile: u32,
+    pub pixels: u32,
+    pub overpaints: u32,
+}
+
+/// The pixel count file numbered `n`, relative to the timelapse directory.
+pub fn pixel_counts_path(n: u64) -> String {
+    format!("{PIXEL_COUNTS}/{n}.bin")
+}
+
+pub fn encode_pixel_counts(counts: &[PixelCount]) -> Vec<u8> {
+    counts
+        .iter()
+        .flat_map(|c| [c.day, c.tile, c.pixels, c.overpaints].map(u32::to_le_bytes))
+        .flatten()
+        .collect()
+}
+
+pub fn decode_pixel_counts(bytes: &[u8]) -> anyhow::Result<Vec<PixelCount>> {
+    ensure!(bytes.len().is_multiple_of(PIXEL_ROW), "a pixel count file ends mid-row");
+    Ok(bytes
+        .chunks_exact(PIXEL_ROW)
+        .map(|row| {
+            let word = |i: usize| u32::from_le_bytes(row[i * 4..i * 4 + 4].try_into().unwrap());
+            PixelCount { day: word(0), tile: word(1), pixels: word(2), overpaints: word(3) }
+        })
+        .collect())
 }

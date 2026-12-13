@@ -11,7 +11,7 @@ use std::path::Path;
 
 use anyhow::{Context, bail};
 use wpa_activity::{read_trend_index, read_trend_level, roll_up_trends};
-use wpa_codec::trends::Grain;
+use wpa_codec::trends::{Grain, Measure};
 
 const TOP_AREAS: usize = 10;
 const HOUR_SECS: f64 = 3_600.0;
@@ -65,7 +65,7 @@ fn print(dir: &Path, grain: Grain, level: u8) -> anyhow::Result<()> {
     let Some(latest) = periods.last() else {
         return Ok(());
     };
-    let mut areas: Vec<_> = read_trend_level(dir, grain, &latest.key, level)?.into_iter().collect();
+    let mut areas: Vec<_> = read_trend_level(dir, Measure::Changes, grain, &latest.key, level)?.into_iter().collect();
     areas.sort_by_key(|&(_, changes)| std::cmp::Reverse(changes));
     let side = 1_u32 << level;
     println!("\nbusiest areas of {} at level {level} ({side}×{side} tiles each)", latest.key);
