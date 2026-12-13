@@ -417,6 +417,14 @@ impl Loader {
             }
         }
         self.queue = waiting;
+        // A failure reaches what asked for it this time; asked again, it is fetched again.
+        for destination in self.destinations.values_mut() {
+            destination.chunks.retain(|_, chunk| !matches!(chunk, ChunkState::Failed(_)));
+            destination.trend_chunks.retain(|_, chunk| !matches!(chunk, TrendChunkState::Failed(_)));
+            if let DestinationState::Failed(_) = destination.state {
+                destination.state = DestinationState::Unrequested;
+            }
+        }
         out
     }
 

@@ -423,3 +423,33 @@ fn a_reader_reads_on_through_republishes_that_retire_its_packs() {
     let [Fetched::Segment(_, _, result)] = &fetch(&mut loader, 1)[..] else { panic!("a segment asked for") };
     assert!(result.is_err(), "a pack gone for good fails its segment");
 }
+
+/// Criterion: a page index whose chunk failed to load is fetched again when asked again, so a
+/// passing failure never sticks for the session.
+#[test]
+fn a_failed_chunk_is_fetched_again_when_asked_again() {
+    let (encoded, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let page = PageId::new(0, 10, 20);
+    directory(encoded.path(), &[page]);
+    Uploader::new(encoded.path().to_owned(), bucket_at(bucket.path())).unwrap().upload().unwrap();
+    let destination = bucket.path().join("timelapse");
+    let mut loader = Loader::new(destination.to_str().unwrap(), || {});
+    loader.manifest();
+    assert!(matches!(&fetch(&mut loader, 1)[..], [Fetched::Manifest(Ok(Some(_)))]));
+
+    // Every pack unreadable: a directory where each file was.
+    let packs = destination.join(PACKS);
+    let aside = bucket.path().join("aside");
+    fs::rename(&packs, &aside).unwrap();
+    fs::create_dir(&packs).unwrap();
+    for pack in fs::read_dir(&aside).unwrap() {
+        fs::create_dir(packs.join(pack.unwrap().file_name())).unwrap();
+    }
+    loader.index(page);
+    assert!(matches!(&fetch(&mut loader, 1)[..], [Fetched::Index(_, Err(_))]));
+
+    fs::remove_dir_all(&packs).unwrap();
+    fs::rename(&aside, &packs).unwrap();
+    loader.index(page);
+    assert!(matches!(&fetch(&mut loader, 1)[..], [Fetched::Index(_, Ok(Some(_)))]));
+}
