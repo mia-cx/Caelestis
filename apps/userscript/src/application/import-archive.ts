@@ -251,7 +251,7 @@ const admitServer = async (
     }
     const upload = await result.upload
     placed += upload.uploaded
-    failures.push(...upload.failures)
+    failures.push(...upload.failures, ...upload.unsaved)
     drafts.push(...upload.drafts)
   }
   return { placed, failures, keptLocal: kept.placed, drafts }

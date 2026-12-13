@@ -18,13 +18,14 @@ import { authoringOf } from './template-authoring.js'
 import { refreshEditedSurface } from './tree-server.js'
 
 /**
- * What uploading the templates did. Each failure was kept in Local unless it says otherwise.
- * `drafts` names the uploads that were to be published and could not be, so painters do not see
- * them yet.
+ * What uploading the templates did. `failures` did not upload and were kept in Local; `unsaved`
+ * did not upload and Local refused them too, so the caller still holds their only copy. `drafts`
+ * names the uploads that were to be published and could not be, so painters do not see them yet.
  */
 export interface ServerUpload {
   readonly uploaded: number
   readonly failures: readonly string[]
+  readonly unsaved: readonly string[]
   readonly drafts: readonly string[]
 }
 
@@ -99,6 +100,7 @@ const uploadImported = async (
 ): Promise<ServerUpload> => {
   let uploaded = 0
   const failures: string[] = []
+  const unsaved: string[] = []
   const drafts: string[] = []
   for (const template of imported) {
     let failure: string | null
@@ -118,10 +120,10 @@ const uploadImported = async (
       await addLocalTemplate(template, to.surface, placed)
       failures.push(`${template.name}: ${failure}`)
     } catch (error) {
-      failures.push(`${template.name}: ${failure}. Local could not keep it: ${errorText(error)}`)
+      unsaved.push(`${template.name}: ${failure}. Local refused it too: ${errorText(error)}`)
     }
   }
-  return await settle(to, rerender, { uploaded, failures, drafts })
+  return await settle(to, rerender, { uploaded, failures, unsaved, drafts })
 }
 
 /** Upload the Local drafts staged for placement, then drop the copies that uploaded. */
@@ -170,7 +172,7 @@ const uploadStaged = async (
     // Uploaded copies are gone; whatever remains is kept in Local, where the sidebar lists it.
     for (const templateId of templateIds) await unstageLocalTemplate(templateId)
   }
-  return await settle(to, rerender, { uploaded, failures, drafts })
+  return await settle(to, rerender, { uploaded, failures, unsaved: [], drafts })
 }
 
 /**
