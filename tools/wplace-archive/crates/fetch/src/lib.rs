@@ -82,7 +82,8 @@ impl HttpFetcher {
             Err(err) => return Outcome::Err(format!("client for {}: {err}", lane.source)),
         };
         let mut request = client.request(method.clone(), &url);
-        let known = known.filter(|ETag(tag)| !tag.is_empty());
+        // A validator stored before entity-tags were checked may be `*` or unquoted.
+        let known = known.filter(|ETag(tag)| classify::is_entity_tag(tag));
         let conditional = known.is_some();
         if let Some(ETag(tag)) = known {
             request = request.header(IF_NONE_MATCH, tag);
@@ -103,11 +104,14 @@ impl HttpFetcher {
         };
         let (etag, retry_after, last_modified) =
             (header(ETAG), header(RETRY_AFTER), header(LAST_MODIFIED));
-        let body = match read_body(response).await {
-            Ok(body) => body,
-            // Only a painted tile's body matters; any other is read to keep the connection.
-            Err(_) if status != 200 => Vec::new(),
-            Err(err) => return Outcome::Err(format!("{method} {url}: reading body: {err:#}")),
+        // Only a painted tile's body matters. Any other goes unread, closing the connection,
+        // so a slow one can't hold the lane: a 429's wait starts now.
+        let body = match status {
+            200 => match read_body(response).await {
+                Ok(body) => body,
+                Err(err) => return Outcome::Err(format!("{method} {url}: reading body: {err:#}")),
+            },
+            _ => Vec::new(),
         };
         let headers = classify::Headers {
             etag: etag.as_deref(),
@@ -183,16 +187,15 @@ mod tests {
         png
     }
 
-    /// Tile 1/2 is painted with `TAG`, tile 9/9 is rate limited, 7/7 redirects to 1/2, 8/8
-    /// answers with a web page and 6/6 with more than a tile; every other tile is empty.
+    /// Tile 1/2 is painted with `TAG`, unmodified to any `If-None-Match`; tile 9/9 is rate
+    /// limited, 7/7 redirects to 1/2, 8/8 answers with a web page and 6/6 with more than a
+    /// tile; every other tile is empty.
     async fn tile(
         axum::extract::Path((x, y)): axum::extract::Path<(u16, String)>,
         headers: HeaderMap,
     ) -> impl IntoResponse {
         match (x, y.as_str()) {
-            (1, "2.png") if headers.get(header::IF_NONE_MATCH).is_some_and(|v| v == TAG) => {
-                StatusCode::NOT_MODIFIED.into_response()
-            }
+            (1, "2.png") if headers.contains_key(header::IF_NONE_MATCH) => StatusCode::NOT_MODIFIED.into_response(),
             (1, "2.png") => ([(header::ETAG, TAG), (header::LAST_MODIFIED, MODIFIED)], png()).into_response(),
             (9, "9.png") => {
                 (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "7")]).into_response()
@@ -257,6 +260,36 @@ mod tests {
 
         let missing = fetcher.fetch(TileId::new(3, 4), None, &LANE).await;
         assert!(matches!(missing, Outcome::Empty), "got {missing:?}");
+    }
+
+    /// A stored validator that isn't an entity-tag, such as `*`, which matches anything, is
+    /// never sent: the tile comes back whole.
+    #[tokio::test]
+    async fn only_an_entity_tag_is_sent_as_a_validator() {
+        let fetcher = serve().await;
+        let outcome = fetcher.fetch(TileId::new(1, 2), Some(ETag("*".into())), &LANE).await;
+        assert!(matches!(outcome, Outcome::Painted { .. }), "got {outcome:?}");
+    }
+
+    /// A 429 is answered without reading its body, so a server holding the body back can't
+    /// hold the lane until the request times out.
+    #[tokio::test]
+    async fn a_rate_limit_is_answered_before_its_body() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _request = socket.read(&mut [0; 4096]).await.unwrap();
+            let head = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 7\r\nContent-Length: 100\r\n\r\n";
+            socket.write_all(head.as_bytes()).await.unwrap();
+            std::future::pending::<()>().await;
+        });
+        let fetcher = HttpFetcher::new(base_url, "/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap();
+
+        let fetched = fetcher.fetch(TileId::new(9, 9), None, &LANE);
+        let outcome = tokio::time::timeout(std::time::Duration::from_secs(5), fetched).await;
+        assert!(matches!(outcome, Ok(Outcome::Throttled { .. })), "got {outcome:?}");
     }
 
     /// A HEAD says a tile is painted, with its validator and change time but no body, or

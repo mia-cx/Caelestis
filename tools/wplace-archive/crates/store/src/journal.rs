@@ -104,40 +104,44 @@ pub fn read_journal_lines(
     limit: usize,
     each: impl FnMut(Revision, u64) -> anyhow::Result<()>,
 ) -> anyhow::Result<u64> {
-    read_lines(&root.join(JOURNAL_FILE), from, synced_end(root)?, limit, each)
+    read_lines(&root.join(JOURNAL_FILE), from, || synced_end(root), limit, each)
 }
 
 /// The journal's logical end as of its last sync, from [`SYNCED_FILE`]; `None` when no store
-/// has it open, so every line is synced.
+/// has it open, so every line is synced. An empty file, which an older store could leave,
+/// counts as an end every reader is already past.
 fn synced_end(root: &Path) -> anyhow::Result<Option<u64>> {
     let path = root.join(SYNCED_FILE);
     match std::fs::read_to_string(&path) {
+        Ok(text) if text.trim().is_empty() => Ok(Some(0)),
         Ok(text) => Ok(Some(text.trim().parse().with_context(|| format!("reading {}", path.display()))?)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
     }
 }
 
-/// [`read_journal`] from the file at `path`, stopping at logical offset `to` if given and after
-/// `limit` lines.
+/// [`read_journal`] from the file at `path`, stopping after `limit` lines and at the logical
+/// offset `to` gives, if any. `to` is asked only once the file's length is known, so a line
+/// appended in between, before an end that counts it is noted, is beyond the length read. An
+/// end before `from`, which a crash can leave behind a reader's saved offset, reads nothing.
 pub(crate) fn read_lines(
     path: &Path,
     from: u64,
-    to: Option<u64>,
+    to: impl FnOnce() -> anyhow::Result<Option<u64>>,
     limit: usize,
     mut each: impl FnMut(Revision, u64) -> anyhow::Result<()>,
 ) -> anyhow::Result<u64> {
     let mut file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let layout = Layout::of(&file).with_context(|| format!("reading {}", path.display()))?;
-    let len = file.metadata()?.len().max(layout.head);
+    let len = layout.logical(file.metadata()?.len().max(layout.head));
     ensure!(
         from >= layout.base,
         "{} starts at byte {}, after byte {from}: the lines before it were dropped once encoded and counted",
         path.display(),
         layout.base,
     );
-    let end = to.unwrap_or(u64::MAX).min(layout.logical(len));
-    ensure!(from <= end, "{} is shorter than byte {from}", path.display());
+    ensure!(from <= len, "{} is shorter than byte {from}", path.display());
+    let end = to()?.map_or(len, |to| to.clamp(from, len));
     file.seek(SeekFrom::Start(layout.physical(from)))?;
     let read = for_each_revision(BufReader::new(file.take(end - from)), limit, |revision, at| {
         each(revision, from + at)

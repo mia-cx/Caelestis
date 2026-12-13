@@ -658,17 +658,21 @@ where
         let room = !stopping && in_flight.len() < concurrency;
         tokio::select! {
             Some((tile, visited)) = in_flight.next() => {
-                if let Some((outcome, latency)) = visited {
-                    tally(metrics, &outcome, latency);
-                    if let Outcome::Err(message) = &outcome {
-                        errors.log(tile, message);
-                    }
-                    scheduler.record(tile, &outcome, Instant::now());
-                    if let (Some(waiting), Outcome::Painted { .. } | Outcome::Unchanged | Outcome::Empty) =
-                        (&mut waiting, &outcome)
-                    {
-                        waiting.answer(tile);
-                    }
+                let Some((outcome, latency)) = visited else {
+                    // Stopped before it went out: end its lease, or a scheduler that runs on
+                    // after a capture never offers it again. It was due, so it stays due.
+                    scheduler.record(tile, &Outcome::Throttled { retry_after: Duration::ZERO }, Instant::now());
+                    continue;
+                };
+                tally(metrics, &outcome, latency);
+                if let Outcome::Err(message) = &outcome {
+                    errors.log(tile, message);
+                }
+                scheduler.record(tile, &outcome, Instant::now());
+                if let (Some(waiting), Outcome::Painted { .. } | Outcome::Unchanged | Outcome::Empty) =
+                    (&mut waiting, &outcome)
+                {
+                    waiting.answer(tile);
                 }
             }
             () = tokio::time::sleep(idle), if room => {}
@@ -876,6 +880,46 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(10), ran).await.expect("the capture ends").unwrap();
 
         assert_eq!(scheduler.unanswered_since(began), 0);
+    }
+
+    /// A request still waiting for a lane when the run stops, as when a capture ends, goes
+    /// back to the scheduler due, so the run after it asks the tile.
+    #[tokio::test]
+    async fn a_request_stopped_before_a_lane_stays_due() {
+        /// One lane, then none: every later request waits until stopped.
+        struct OneLane(std::sync::atomic::AtomicBool);
+        impl LanePool for OneLane {
+            async fn acquire(&self) -> Lane {
+                if self.0.swap(true, Ordering::Relaxed) {
+                    std::future::pending::<()>().await;
+                }
+                Lane { source: IpAddr::V4(Ipv4Addr::LOCALHOST) }
+            }
+            fn penalize(&self, _: &Lane, _: Duration) {}
+        }
+        let lanes = OneLane(false.into());
+        let fetcher =
+            HttpFetcher::new(mock().await, "/files/s0/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        let temporal = Arc::new(Mutex::new(TemporalModel::new()));
+        let config = SchedulerConfig {
+            min_interval: Duration::from_secs(5),
+            max_interval: Duration::from_secs(3600),
+            refetch_404: Duration::from_secs(3600),
+            explore_fraction: 0.0,
+            frontier_share: 0.25,
+            epoch_ms: EPOCH * 1000,
+        };
+        let tiles = [TileId::new(1, 1), TileId::new(2, 2)];
+        let mut scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, tiles);
+
+        let (metrics, stop) = (Metrics::new(), stop_after(Duration::from_millis(200)));
+        run(&lanes, &fetcher, &store, &mut scheduler, &temporal, &metrics, PACING, EPOCH, &stop, |_| {})
+            .await
+            .unwrap();
+
+        assert_eq!(scheduler.next_due(Instant::now(), 10).len(), 1, "the tile that never went out");
     }
 
     /// A shard with no tiles in its region has nothing to probe, and its probe ends at once.
