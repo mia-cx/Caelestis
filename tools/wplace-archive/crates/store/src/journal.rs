@@ -18,7 +18,7 @@ use std::path::Path;
 use anyhow::{Context, ensure};
 use serde::{Deserialize, Serialize};
 
-use crate::{JOURNAL_FILE, Revision};
+use crate::{JOURNAL_FILE, Revision, SYNCED_FILE};
 
 /// A trimmed journal's first line.
 #[derive(Serialize, Deserialize)]
@@ -84,9 +84,10 @@ pub fn journal_span(root: &Path) -> anyhow::Result<Option<Range<u64>>> {
 }
 
 /// Stream the whole lines of store `root`'s journal from logical offset `from`, which must
-/// start a line, to its end when this was called, into `each` with each line's offset.
-/// Returns the offset after the last whole line. Fails if `from` is outside the journal: before
-/// its first kept line, which a trim dropped, or past its end.
+/// start a line, to its end as last synced when this was called, into `each` with each line's
+/// offset: a line a crash could still take back is never read. Returns the offset after the
+/// last whole line. Fails if `from` is outside the journal: before its first kept line, which
+/// a trim dropped, or past its end.
 pub fn read_journal(
     root: &Path,
     from: u64,
@@ -103,7 +104,18 @@ pub fn read_journal_lines(
     limit: usize,
     each: impl FnMut(Revision, u64) -> anyhow::Result<()>,
 ) -> anyhow::Result<u64> {
-    read_lines(&root.join(JOURNAL_FILE), from, None, limit, each)
+    read_lines(&root.join(JOURNAL_FILE), from, synced_end(root)?, limit, each)
+}
+
+/// The journal's logical end as of its last sync, from [`SYNCED_FILE`]; `None` when no store
+/// has it open, so every line is synced.
+fn synced_end(root: &Path) -> anyhow::Result<Option<u64>> {
+    let path = root.join(SYNCED_FILE);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Ok(Some(text.trim().parse().with_context(|| format!("reading {}", path.display()))?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
+    }
 }
 
 /// [`read_journal`] from the file at `path`, stopping at logical offset `to` if given and after
