@@ -115,8 +115,9 @@ fn pool(page: PageId) -> usize {
 struct Entry {
     index: Index,
     segments: HashMap<usize, Segment>,
-    /// The GPU slot and which segment's decoder it mirrors.
-    slot: Option<(u32, usize)>,
+    /// The GPU slot and which segment's decoder it mirrors: `None` once that decoder was
+    /// dropped, so the slot fills whole again.
+    slot: Option<(u32, Option<usize>)>,
     touched: u64,
     /// Segments kept loaded beyond playback's own, for per-pixel heat, and the frame that
     /// last asked for them ([`Pages::hold_history`]).
@@ -183,6 +184,13 @@ impl Pages {
             }
             Fetched::Segment(page, n, result) => {
                 let entry = self.entries.entry(page).or_default();
+                // A segment loads again only after its decoder was dropped; the new one stands
+                // wherever it opened, not where the slot was last written from.
+                if let Some((_, mirrored)) = &mut entry.slot
+                    && *mirrored == Some(n)
+                {
+                    *mirrored = None;
+                }
                 let (segment, error) = match result {
                     Ok(Some(decoder)) => (Segment::Ready(Box::new(decoder)), None),
                     Ok(None) => (Segment::Failed(None), Some(format!("{page:?} segment {n} is missing"))),
@@ -454,7 +462,7 @@ impl Pages {
         }
         let slot = match (decoder_ready, entry.slot) {
             // The slot mirrors this decoder: send what changed.
-            (true, Some((slot, segment))) if segment == n => {
+            (true, Some((slot, Some(segment)))) if segment == n => {
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
                 for (rows, bytes) in uploads(&decoder.seek(t), page.level, decoder.state()) {
                     write(page, slot, rows, bytes);
@@ -486,7 +494,7 @@ impl Pages {
                 for (rows, bytes) in uploads(std::slice::from_ref(&whole), page.level, decoder.state()) {
                     write(page, slot, rows, bytes);
                 }
-                entry.slot = Some((slot, n));
+                entry.slot = Some((slot, Some(n)));
                 slot
             }
             // The next segment is still loading: keep showing the last one.
