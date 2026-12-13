@@ -22,8 +22,6 @@
 //! `wpa-encoder` encodes often and publishes rarely, reading each store without its lock while
 //! the archiver captures into it; the archiver deletes the captures its shard's manifest says
 //! are encoded. [`Uploader`] is the upload step alone, for a directory written some other way.
-//! [`Publisher::rebuild`] builds the archive once from the layout before it, where each shard
-//! published a destination of its own.
 //!
 //! The bucket holds the timelapse in format 4 ([`wpa_codec::pack`], `docs/format-4.md`):
 //! each destination is immutable packs of at most [`MAX_PACK`] bytes and a manifest naming
@@ -49,7 +47,6 @@
 mod compact;
 #[cfg(feature = "mock")]
 pub mod mock;
-mod rebuild;
 mod remote;
 mod sink;
 mod state;
@@ -71,7 +68,6 @@ use wpa_codec::manifest::{MANIFEST, Manifest};
 use wpa_encode::{Batch, Pyramid, read_json};
 use wpa_pyramid::{SHARD_LEVEL, TOP, UNITS};
 
-pub use rebuild::Rebuilt;
 pub use remote::{Remote, unpack};
 pub use sink::MAX_PACK;
 pub use upload::{Sent, Uploader};

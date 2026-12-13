@@ -57,16 +57,6 @@ pub(crate) fn build(
             }
         }
     }
-    replay(pyramid, cursors, positions)
-}
-
-/// Build the pages above `cursors`' pages from their changes, and record in `positions` how
-/// far each was read. Returns the changes replayed.
-pub(crate) fn replay(
-    pyramid: &Pyramid<'_>,
-    mut cursors: Vec<Cursor>,
-    positions: &mut Positions,
-) -> anyhow::Result<usize> {
     cursors.sort_by_key(|cursor| cursor.page.morton());
     pyramid.build(
         &mut cursors,
@@ -84,32 +74,23 @@ pub(crate) fn replay(
 }
 
 /// The pages at `level` with an index in `dir`, in pack order.
-pub(crate) fn level_pages(dir: &Path, level: u8) -> anyhow::Result<Vec<PageId>> {
+fn level_pages(dir: &Path, level: u8) -> anyhow::Result<Vec<PageId>> {
     let mut pages = local_pages(dir, |at| at == level)?;
     pages.retain(|&page| dir.join(index_path(page)).exists());
     Ok(pages)
 }
 
-/// Where a segment's bytes are.
-pub(crate) enum Source {
-    File(PathBuf),
-    Bytes(Vec<u8>),
-}
-
 /// One page's history, one change at a time: each segment's keyframe (the page as a whole,
 /// which it became at that time), then each of its events, up to `until_ms`. Its changes fall
 /// in [`Key`] order by their time, its unit, and their place in its history.
-pub(crate) struct Cursor {
+struct Cursor {
     page: PageId,
     unit: u32,
-    /// The time its first keyframe counts from, when it starts at its first segment: the
-    /// timelapse's start, so the levels above show the page from the first frame.
-    first_ms: Option<u64>,
     until_ms: u64,
     /// Where an earlier run stopped, to check against the first segment.
     resume: Option<Position>,
-    /// Segments not yet opened: number and bytes.
-    queued: VecDeque<(usize, Source)>,
+    /// Segments not yet opened: number and file.
+    queued: VecDeque<(usize, PathBuf)>,
     open: Option<Decoder>,
     times: Vec<u64>,
     /// Changes of the open segment applied: its keyframe, then each event.
@@ -121,25 +102,6 @@ pub(crate) struct Cursor {
 }
 
 impl Cursor {
-    /// The history of `segments`, a page's from its first (in order, each from its number),
-    /// with its first keyframe counting from `first_ms`.
-    pub(crate) fn new(page: PageId, segments: Vec<(usize, Source)>, first_ms: u64) -> Self {
-        let first_ms = segments.first().filter(|(n, _)| *n == 0).map(|_| first_ms);
-        Self {
-            page,
-            unit: unit_index(page.ancestor(SHARD_LEVEL)),
-            first_ms,
-            until_ms: u64::MAX,
-            resume: None,
-            queued: segments.into(),
-            open: None,
-            times: Vec::new(),
-            applied: 0,
-            segment: None,
-            changes: 0,
-        }
-    }
-
     /// The changes of the page in `shard`'s directory, listed in `index`, after `resume` and
     /// up to `until_ms`; `None` when it has none.
     fn of_page(
@@ -164,14 +126,19 @@ impl Cursor {
         let dir = shard.join("pages").join(page.path());
         let queued = (from..segments.len())
             .take_while(|&n| segments[n][0] <= until_ms)
-            .map(|n| (n, Source::File(dir.join(format!("{n}.seg")))))
+            .map(|n| (n, dir.join(format!("{n}.seg"))))
             .collect();
         Some(Self {
+            page,
+            unit: unit_index(page.ancestor(SHARD_LEVEL)),
             until_ms,
             resume,
             queued,
-            first_ms: None,
-            ..Self::new(page, Vec::new(), 0)
+            open: None,
+            times: Vec::new(),
+            applied: 0,
+            segment: None,
+            changes: 0,
         })
     }
 
@@ -198,27 +165,24 @@ impl Cursor {
                     _ => {}
                 }
             }
-            let Some((segment, source)) = self.queued.pop_front() else {
+            let Some((segment, file)) = self.queued.pop_front() else {
                 return Ok(None);
             };
             let path = format!("{}/{segment}.seg", self.page.path());
-            let bytes = match source {
-                Source::Bytes(bytes) => bytes,
-                Source::File(file) => match fs::read(&file) {
-                    Ok(bytes) => bytes,
-                    // A segment read to its end is deleted once every event is uploaded: carry on from
-                    // the next one's keyframe.
-                    Err(error)
-                        if error.kind() == io::ErrorKind::NotFound
-                            && self.resume.as_ref().is_some_and(|r| r.segment == segment) =>
-                    {
-                        self.resume = None;
-                        continue;
-                    }
-                    Err(error) => {
-                        return Err(error).with_context(|| format!("reading {}", file.display()));
-                    }
-                },
+            let bytes = match fs::read(&file) {
+                Ok(bytes) => bytes,
+                // A segment read to its end is deleted once every event is uploaded: carry on
+                // from the next one's keyframe.
+                Err(error)
+                    if error.kind() == io::ErrorKind::NotFound
+                        && self.resume.as_ref().is_some_and(|r| r.segment == segment) =>
+                {
+                    self.resume = None;
+                    continue;
+                }
+                Err(error) => {
+                    return Err(error).with_context(|| format!("reading {}", file.display()));
+                }
             };
             let mut decoder =
                 Decoder::new(&bytes, &PALETTE).with_context(|| format!("reading {path}"))?;
@@ -254,15 +218,9 @@ impl Cursor {
 impl History for Cursor {
     fn next(&mut self) -> anyhow::Result<Option<(Key, Rect)>> {
         while let Some(at_ms) = self.peek()?.filter(|&at_ms| at_ms <= self.until_ms) {
-            let keyframe = self.applied == 0;
-            let first = keyframe && self.segment.is_some_and(|(n, _)| n == 0);
             let changed = self.step();
             self.changes += 1;
             if let Some(rect) = changed {
-                let at_ms = match self.first_ms {
-                    Some(first_ms) if first => first_ms.min(at_ms),
-                    _ => at_ms,
-                };
                 let seq = u32::try_from(self.changes).context("too many changes in one run")?;
                 let key = Key {
                     at_ms,

@@ -10,7 +10,7 @@ use futures::TryStreamExt;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto::Builder as ConnBuilder;
 use object_store::path::Path as Key;
-use object_store::{ObjectStore, ObjectStoreExt, PutPayload};
+use object_store::{ObjectStore, ObjectStoreExt};
 use s3s::dto::*;
 use s3s::{S3, S3Request, S3Response, S3Result, s3_error};
 use tempfile::{TempDir, tempdir};
@@ -295,15 +295,6 @@ impl MockBucket {
         });
         self.log.lock().unwrap().truncate(before);
         objects
-    }
-
-    /// Store `bytes` at `key`, unrecorded.
-    pub fn put(&self, key: &str, bytes: Vec<u8>) {
-        let before = self.log.lock().unwrap().len();
-        self.runtime
-            .block_on(self.client.put(&Key::from(key), PutPayload::from(bytes)))
-            .unwrap();
-        self.log.lock().unwrap().truncate(before);
     }
 
     /// The manifest of the destination at `prefix`, unrecorded.

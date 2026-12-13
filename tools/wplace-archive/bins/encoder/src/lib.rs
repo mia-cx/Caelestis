@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
-use wpa_publish::{Bucket, Publisher, Rebuilt, Report, Shard};
+use wpa_publish::{Bucket, Publisher, Report, Shard};
 
 /// In the publisher's directory, when the last publish succeeded, in Unix milliseconds.
 const PUBLISHED: &str = ".published";
@@ -71,12 +71,6 @@ impl Encoder {
             published,
             report: Report::default(),
         })
-    }
-
-    /// Build the archive once from the layout before it ([`Publisher::rebuild`]); `None` if it
-    /// was built already.
-    pub fn rebuild(&self) -> anyhow::Result<Option<Rebuilt>> {
-        self.publisher.rebuild()
     }
 
     /// Encode every shard once, then publish if the upload is due at `now`, printing each

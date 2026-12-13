@@ -230,7 +230,7 @@ fn file_of(contents: &str) -> NamedTempFile {
 
 /// The encoder encodes every 5 minutes, at most `DEFAULT_MAX_REVISIONS` a time, and uploads
 /// from every hour to every day to an http(s) bucket or a directory; it names a power of two
-/// shards, each once, and each directory is its own.
+/// shards, each once, and each directory is its own. A retired `rebuild = false` is accepted.
 #[test]
 fn the_encoder_names_each_shard_once_and_uploads_every_hour_to_day() {
     const ENCODER: &str = r#"
@@ -255,7 +255,6 @@ timelapse = "/shards/0/timelapse"
     assert_eq!(encoder.encode_every, Duration::from_secs(5 * 60));
     assert_eq!(encoder.max_revisions, DEFAULT_MAX_REVISIONS);
     assert_eq!(encoder.timelapse, Path::new("/encoder/timelapse"));
-    assert!(!encoder.rebuild);
     assert_eq!(
         encoder.shards[1],
         EncodedStore {
@@ -269,11 +268,10 @@ timelapse = "/shards/0/timelapse"
     }
     let local = ENCODER.replace("https://account.r2.cloudflarestorage.com", "file:///srv");
     assert!(load(&local).is_ok());
-    assert!(
-        load(&ENCODER.replace("bucket =", "rebuild = true\nbucket ="))
-            .unwrap()
-            .rebuild
-    );
+    // A config rendered before `rebuild` was retired still starts; asking for one doesn't.
+    assert!(load(&ENCODER.replace("bucket =", "rebuild = false\nbucket =")).is_ok());
+    let rebuild = load(&ENCODER.replace("bucket =", "rebuild = true\nbucket ="));
+    assert!(format!("{:#}", rebuild.unwrap_err()).contains("rebuild is retired"));
     let tuned = "every = \"6h\"\nencode_every = \"1m\"\nmax_revisions = 10";
     let tuned = load(&ENCODER.replace("every = \"6h\"", tuned)).unwrap();
     assert_eq!(

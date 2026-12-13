@@ -69,10 +69,6 @@ encoder:
   resources:
     requests: { cpu: '2', memory: 4Gi }
     limits: { memory: 16Gi }
-  # Before encoding, build the archive once from the layout before it (a destination per
-  # shard under shards/ and a merged root): it keeps each shard's level 0 and rebuilds every
-  # level above. Once done, it does nothing more.
-  rebuild: false
   # The publisher's own volume: the pages above the shards' level (341 pages, each page's
   # last segment and those not yet uploaded), the archive's manifest and summed trends, and
   # its upload records. A block device, not NFS.
