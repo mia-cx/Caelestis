@@ -325,7 +325,9 @@ impl Staging {
         Ok(())
     }
 
-    /// Mark everything staged as upload `upload`'s, for [`State::recover`].
+    /// Mark everything staged as upload `upload`'s, for [`State::recover`], durably: the
+    /// remote manifest goes up next, and a marker a crash loses would drop records that name
+    /// its packs, so the retry would write other bytes over them.
     pub fn ready(&self, upload: u64) -> anyhow::Result<()> {
         let pending = self.root.join(PENDING);
         for path in &self.paths {
@@ -334,10 +336,14 @@ impl Staging {
         let temp = pending.join(format!("{READY}.tmp"));
         fs::write(&temp, upload.to_string())?;
         fs::File::open(&temp)?.sync_all()?;
-        fs::rename(&temp, pending.join(READY)).context("marking the upload's records ready")
+        fs::rename(&temp, pending.join(READY)).context("marking the upload's records ready")?;
+        sync_dir(&pending.join(CHUNKS))?;
+        sync_dir(&pending)?;
+        sync_dir(&self.root)
     }
 
-    /// Replace the records with those staged, manifest last.
+    /// Replace the records with those staged, manifest last, durably before the staged
+    /// copies go.
     pub fn install(self) -> anyhow::Result<()> {
         let pending = self.root.join(PENDING);
         for path in &self.paths {
@@ -351,8 +357,17 @@ impl Staging {
                 }
             }
         }
+        sync_dir(&self.root.join(CHUNKS))?;
+        sync_dir(&self.root)?;
         remove_dir(&pending)
     }
+}
+
+/// Make the entries of `dir` durable: the files created, renamed into or out of it.
+fn sync_dir(dir: &Path) -> anyhow::Result<()> {
+    fs::File::open(dir)
+        .and_then(|dir| dir.sync_all())
+        .with_context(|| format!("syncing {}", dir.display()))
 }
 
 fn chunk_path(id: ChunkId) -> String {
