@@ -576,6 +576,12 @@ impl Loader {
     fn trend_lookup(&mut self, path: &str) -> TrendLookup {
         let room = self.room(true, 1);
         let destination = self.destinations.entry(String::new()).or_default();
+        // A missing pack retired its manifest: fetch it again.
+        if room && matches!(destination.state, DestinationState::Unrequested) {
+            destination.state = DestinationState::Loading;
+            self.issue(Want::Destination(String::new()));
+            return TrendLookup::Wait;
+        }
         let manifest = match &destination.state {
             DestinationState::Ready(manifest) => manifest,
             DestinationState::Failed(error) => return TrendLookup::Fail(error.clone()),

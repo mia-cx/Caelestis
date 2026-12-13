@@ -370,28 +370,22 @@ fn fetch(loader: &mut Loader, count: usize) -> Vec<Fetched> {
     landed.into_inner()
 }
 
-/// Criterion: a reader holding a manifest whose packs a republish retired reads on through the
-/// new manifest, for every request that was in flight against the old one, for trend files as
-/// for segments, and again after a second republish. A pack the manifest names that is gone
-/// for good fails the request rather than retrying it forever.
-#[test]
-fn a_reader_reads_on_through_republishes_that_retire_its_packs() {
-    let (encoded, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+/// Two pages and a trend block (its path, and its rows) published to the bucket at `bucket`, in
+/// packs of about a segment each, so each page's segments come in a request of their own; and
+/// a loader of it that has read the manifest, the trend index and both page indexes.
+fn published(encoded: &Path, bucket: &Path) -> ([PageId; 2], String, Vec<u8>, Loader) {
     let pages = [PageId::new(0, 10, 20), PageId::new(0, 11, 20)];
-    directory(encoded.path(), &pages);
+    directory(encoded, &pages);
     let block = block_path(Measure::Overpaints, Grain::Day, "1970-01-02", 3, 0, 0);
     let rows = encode_rows([(7, 42)]);
     for (path, bytes) in [(INDEX.to_owned(), serde_json::to_vec(&TrendIndex::default()).unwrap()), (block.clone(), rows.clone())] {
-        let path = encoded.path().join(path);
+        let path = encoded.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();
     }
-    // Packs of about a segment each, so each page's segments come in a request of their own.
-    let uploader = Uploader::new(encoded.path().to_owned(), bucket_at(bucket.path())).unwrap().pack_size(600);
-    uploader.upload().unwrap();
-    let destination = bucket.path().join("timelapse");
+    Uploader::new(encoded.to_owned(), bucket_at(bucket)).unwrap().pack_size(600).upload().unwrap();
 
-    let mut loader = Loader::new(destination.to_str().unwrap(), || {});
+    let mut loader = Loader::new(bucket.join("timelapse").to_str().unwrap(), || {});
     loader.manifest();
     loader.trend_index();
     pages.iter().for_each(|&page| loader.index(page));
@@ -400,6 +394,18 @@ fn a_reader_reads_on_through_republishes_that_retire_its_packs() {
         Fetched::Index(_, Ok(Some(index))) => index.segments.len() == 2,
         _ => false,
     }));
+    (pages, block, rows, loader)
+}
+
+/// Criterion: a reader holding a manifest whose packs a republish retired reads on through the
+/// new manifest, for every request that was in flight against the old one, for trend files as
+/// for segments, and again after a second republish. A pack the manifest names that is gone
+/// for good fails the request rather than retrying it forever.
+#[test]
+fn a_reader_reads_on_through_republishes_that_retire_its_packs() {
+    let (encoded, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (pages, block, rows, mut loader) = published(encoded.path(), bucket.path());
+    let destination = bucket.path().join("timelapse");
 
     for n in 0..2 {
         retire(&destination);
@@ -422,6 +428,18 @@ fn a_reader_reads_on_through_republishes_that_retire_its_packs() {
     loader.segment(pages[0], 0);
     let [Fetched::Segment(_, _, result)] = &fetch(&mut loader, 1)[..] else { panic!("a segment asked for") };
     assert!(result.is_err(), "a pack gone for good fails its segment");
+}
+
+/// Criterion: a reader asking only for trend files, every page it shows already in, reads on
+/// through a republish that retires their packs.
+#[test]
+fn a_trend_only_reader_reads_on_through_a_republish() {
+    let (encoded, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (_, block, rows, mut loader) = published(encoded.path(), bucket.path());
+    retire(&bucket.path().join("timelapse"));
+    loader.trend(block);
+    let [Fetched::Trend(_, bytes)] = &fetch(&mut loader, 1)[..] else { panic!("a trend file asked for") };
+    assert_eq!(bytes.as_ref().unwrap(), &Some(rows));
 }
 
 /// Criterion: a page index whose chunk failed to load is fetched again when asked again, so a
