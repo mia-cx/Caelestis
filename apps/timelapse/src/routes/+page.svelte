@@ -21,9 +21,9 @@
    * own. One that isn't published yet is left out.
    */
   const SOURCES = [`${CDN}/eralyon`, CDN]
-  /** The player's control bar height in CSS pixels (`exact_size` in its app.rs): the map is
+  /** The player's control bar height in CSS pixels (`BAR_HEIGHT` in its app.rs): the map is
    * the canvas above it. */
-  const BAR = 48
+  const BAR = 56
 
   /** The web-map zoom a search result opens at, by what kind of place it is. */
   const ZOOM: Record<PlaceKind, number> = {
@@ -267,7 +267,7 @@
     --accent: #5fb3a8;
     --radius: 8px;
     /* The player's control bar, as BAR. */
-    --bar: 48px;
+    --bar: 56px;
     color-scheme: dark;
   }
   :global(html, body) {

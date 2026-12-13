@@ -77,9 +77,21 @@ from the edges.
   stack, so they never collide. The heat ramp runs dark violet to pale yellow
   (`heat::RAMP` in the player, blended in linear light) over the timelapse dimmed towards
   `background`, or towards the street map while it shows.
-- **The control bar** runs along the bottom and holds playback only: play backward, play
-  forward, the speed, the timeline filling the rest, and the time at the playhead on the
-  right, shortened to `MM-DD HH:MM` on a phone.
+- **The control bar** (56 px) runs along the bottom and holds playback only: play backward,
+  play forward, the speed, the timeline filling the rest, the fit button, and the time at
+  the playhead on the right, shortened to `MM-DD HH:MM` on a phone.
+- **The timeline** zooms like a video editor's, simple enough for touch. From the top: an
+  overview strip of the whole archive with the visible window marked (only while zoomed in;
+  drag or tap it to move the window), a ruler of UTC ticks (minutes, hours, days or months
+  as the zoom allows) carrying the playhead's handle, and the activity track, the playhead
+  running down through it. Drag the handle or tap the ruler to scrub; drag the track to
+  pan; the wheel or a pinch zooms around the pointer, down to an hour. Double-click the
+  timeline or press the fit button (two arrows pointing apart, enabled while zoomed in) to
+  see the whole archive. On the focused timeline + and − zoom around the playhead and 0
+  fits. While playing zoomed in, the window follows the playhead past its edge. The
+  activity re-bins to the window: zoomed in past one bucket per pixel, each bucket is one
+  bar, never finer. The rows keep their places whether zoomed or not, so nothing shifts
+  under the pointer.
 - **The map menu** opens at the pointer on right-click, a long press, or Shift+F10 / the
   Menu key on the focused map (then at the map's centre): Open in Wplace, Copy link to this
   place, Copy coordinates, Download this tile. A copy confirms in place ("Link copied")

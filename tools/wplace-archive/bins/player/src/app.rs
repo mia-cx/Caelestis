@@ -29,10 +29,14 @@ use crate::heatmap::Heatmap;
 use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
 use crate::playback::{Direction, Playback, SPEEDS};
+use crate::timeline::Timeline;
 use crate::view::Frame;
 
 /// How far one notch of scroll zooms.
 const SCROLL_ZOOM: f32 = 0.0025;
+/// The control bar's height in points; the page keeps clear of it (`BAR` in its
+/// `+page.svelte`).
+const BAR_HEIGHT: f32 = 56.0;
 /// Points left for the timeline and the time below which the time drops its year, seconds
 /// and zone.
 const NARROW_BAR: f32 = 400.0;
@@ -44,23 +48,23 @@ const BACKGROUND: Color32 = Color32::from_rgb(BACKGROUND_RGB[0], BACKGROUND_RGB[
 /// The control bar, menus and popups.
 const SURFACE: Color32 = Color32::from_rgb(0x1b, 0x1c, 0x20);
 /// A control resting on the surface.
-const RAISED: Color32 = Color32::from_rgb(0x24, 0x26, 0x2b);
+pub(crate) const RAISED: Color32 = Color32::from_rgb(0x24, 0x26, 0x2b);
 /// A control under the pointer, or the item picked in a list.
-const HOVER: Color32 = Color32::from_rgb(0x2a, 0x2c, 0x32);
-/// A toggle that is on, or the item picked in a menu.
-const SELECTED: Color32 = Color32::from_rgb(0x3a, 0x3d, 0x46);
-/// Edges between surfaces.
-const BORDER: Color32 = Color32::from_rgb(0x2c, 0x2e, 0x34);
-const TEXT: Color32 = Color32::from_rgb(0xe4, 0xe4, 0xe7);
-/// Secondary text: the time, hints.
-const MUTED: Color32 = Color32::from_rgb(0x8b, 0x8d, 0x94);
-const TRACK: Color32 = RAISED;
-const ACTIVITY: Color32 = Color32::from_rgb(0x5f, 0xb3, 0xa8);
+pub(crate) const HOVER: Color32 = Color32::from_rgb(0x2a, 0x2c, 0x32);
+/// A toggle that is on, the item picked in a menu, the window on the timeline's overview.
+pub(crate) const SELECTED: Color32 = Color32::from_rgb(0x3a, 0x3d, 0x46);
+/// Edges between surfaces; the timeline's ticks.
+pub(crate) const BORDER: Color32 = Color32::from_rgb(0x2c, 0x2e, 0x34);
+pub(crate) const TEXT: Color32 = Color32::from_rgb(0xe4, 0xe4, 0xe7);
+/// Secondary text: the time, hints, tick labels.
+pub(crate) const MUTED: Color32 = Color32::from_rgb(0x8b, 0x8d, 0x94);
+pub(crate) const TRACK: Color32 = RAISED;
+pub(crate) const ACTIVITY: Color32 = Color32::from_rgb(0x5f, 0xb3, 0xa8);
 /// The track and activity where a credited archive plays.
-const ARCHIVED_TRACK: Color32 = Color32::from_rgb(0x2b, 0x28, 0x38);
-const ARCHIVED_ACTIVITY: Color32 = Color32::from_rgb(0xa8, 0x96, 0xe0);
-const UNWATCHED: Color32 = Color32::from_rgba_premultiplied(0x60, 0x48, 0x20, 0x60);
-const PLAYHEAD: Color32 = Color32::from_rgb(0xf2, 0xf2, 0xf2);
+pub(crate) const ARCHIVED_TRACK: Color32 = Color32::from_rgb(0x2b, 0x28, 0x38);
+pub(crate) const ARCHIVED_ACTIVITY: Color32 = Color32::from_rgb(0xa8, 0x96, 0xe0);
+pub(crate) const UNWATCHED: Color32 = Color32::from_rgba_premultiplied(0x60, 0x48, 0x20, 0x60);
+pub(crate) const PLAYHEAD: Color32 = Color32::from_rgb(0xf2, 0xf2, 0xf2);
 
 /// The embedded view the page's basemap shows in.
 fn basemap_id() -> Id {
@@ -96,6 +100,8 @@ pub struct PlayerApp {
     layers: Layers,
     /// How to read the heatmap on screen, if one is.
     legend: Option<Legend>,
+    /// The control bar's timeline: what stretch of the archive it shows.
+    timeline: Timeline,
     /// Level-0 tiles the page asked for ([`Command::Tile`]), waiting for their pages to load.
     tiles: Vec<(PageId, TileDone)>,
 }
@@ -132,6 +138,7 @@ impl PlayerApp {
             playback: None,
             layers: Layers::default(),
             legend: None,
+            timeline: Timeline::default(),
             tiles: Vec::new(),
         }
     }
@@ -254,7 +261,7 @@ impl PlayerApp {
                 let time = if ui.available_width() < NARROW_BAR { time.get(5..16).unwrap_or(&time) } else { &time };
                 ui.label(egui::RichText::new(time).monospace().size(12.0).color(MUTED));
                 ui.add_space(8.0);
-                if let Some(t) = timeline(ui, &chain, p.t) {
+                if let Some(t) = self.timeline.show(ui, &chain, p.t, p.playing) {
                     p.seek(t);
                 }
             });
@@ -388,7 +395,7 @@ impl eframe::App for PlayerApp {
             playback.advance(dt);
         }
         egui::Panel::bottom("controls")
-            .exact_size(48.0)
+            .exact_size(BAR_HEIGHT)
             .frame(egui::Frame::NONE.fill(SURFACE).inner_margin(egui::Margin::symmetric(10, 8)))
             .show(ui, |ui| self.controls(ui));
         egui::CentralPanel::default()
@@ -508,75 +515,6 @@ impl egui_wgpu::CallbackTrait for MapPaint {
 pub fn fit_tiles(tiles: TileBounds, size: [f64; 2]) -> Camera {
     let edge = |tile: u16| f64::from(u32::from(tile) * TILE);
     Camera::fit([edge(tiles.x[0]), edge(tiles.y[0])], [edge(tiles.x[1] + 1), edge(tiles.y[1] + 1)], size)
-}
-
-/// The timeline: activity over the whole chain, each timelapse's only over the span it
-/// plays, spans from a credited archive tinted, unwatched spans shaded, and the playhead at
-/// `t`. Returns the time clicked or dragged to; playback carries on from there.
-fn timeline(ui: &mut egui::Ui, chain: &[&Manifest], t: f64) -> Option<f64> {
-    let size = Vec2::new(ui.available_width().max(80.0), 28.0);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, CornerRadius::same(4), TRACK);
-
-    let [start, end] = chain::bounds(chain).map(|ms| ms as f64);
-    let span = (end - start).max(1.0);
-    let x_of = |ms: f64| rect.left() + ((ms - start) / span).clamp(0.0, 1.0) as f32 * rect.width();
-
-    let columns = rect.width().max(1.0) as usize;
-    let mut heights = vec![0u64; columns];
-    let mut colours = vec![ACTIVITY; columns];
-    for (i, manifest) in chain.iter().enumerate() {
-        let [from, to] = chain::span(chain, i).map(|ms| ms as f64);
-        let colour = match manifest.source {
-            Some(_) => {
-                let band = Rect::from_x_y_ranges(x_of(from)..=x_of(to), rect.y_range());
-                painter.rect_filled(band, CornerRadius::same(4), ARCHIVED_TRACK);
-                ARCHIVED_ACTIVITY
-            }
-            None => ACTIVITY,
-        };
-        for [gap_from, gap_to] in &manifest.unwatched {
-            let (gap_from, gap_to) = ((*gap_from as f64).max(from), (*gap_to as f64).min(to));
-            if gap_from < gap_to {
-                let band = Rect::from_x_y_ranges(x_of(gap_from)..=x_of(gap_to), rect.y_range());
-                painter.rect_filled(band, CornerRadius::ZERO, UNWATCHED);
-            }
-        }
-        let activity = &manifest.activity;
-        for (bucket, &count) in activity.counts.iter().enumerate() {
-            let at = manifest.start_ms as f64 + (bucket as f64 + 0.5) * activity.bucket_ms as f64;
-            // The last timelapse keeps what it records after its end.
-            if count == 0 || at < from || (at >= to && i + 1 < chain.len()) {
-                continue;
-            }
-            let column = ((x_of(at) - rect.left()) as usize).min(columns - 1);
-            heights[column] += count;
-            colours[column] = colour;
-        }
-    }
-    let tallest = heights.iter().copied().max().unwrap_or(0).max(1) as f32;
-    for (column, &h) in heights.iter().enumerate().filter(|(_, h)| **h > 0) {
-        let x = rect.left() + column as f32 + 0.5;
-        let bar = (h as f32 / tallest).sqrt() * (rect.height() - 6.0) + 1.0;
-        painter.line_segment([Pos2::new(x, rect.bottom() - 3.0), Pos2::new(x, rect.bottom() - 3.0 - bar)], Stroke::new(1.0, colours[column]));
-    }
-
-    let x = x_of(t);
-    painter.line_segment([Pos2::new(x, rect.top() + 2.0), Pos2::new(x, rect.bottom() - 2.0)], Stroke::new(2.0, PLAYHEAD));
-
-    let time_at = |pointer: Pos2| start + f64::from((pointer.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * span;
-    let seek = response.interact_pointer_pos().map(time_at);
-    response.on_hover_ui_at_pointer(|ui| {
-        if let Some(pointer) = ui.ctx().pointer_hover_pos() {
-            let at = time_at(pointer);
-            ui.label(format_time(at as u64));
-            if let Some(source) = chain::credit(chain, at as u64) {
-                ui.label(format!("Snapshots from {}", source.name));
-            }
-        }
-    });
-    seek
 }
 
 /// A Unix millisecond time as `YYYY-MM-DD HH:MM:SS UTC`.
