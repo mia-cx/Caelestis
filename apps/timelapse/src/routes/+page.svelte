@@ -2,8 +2,9 @@
   import { onMount } from 'svelte'
 
   const PLAYER = '/player/wpa_player.js'
-  /** The R2 bucket the archive publishes to, behind Cloudflare's cache. */
-  const CDN = 'https://cdn.caelest.is'
+  /** The R2 bucket the archive publishes to, behind Cloudflare's cache; in dev, the dev
+   * server's proxy to it (vite.config.ts). */
+  const CDN = import.meta.env.DEV ? '/cdn' : 'https://cdn.caelest.is'
   /**
    * The published timelapses, oldest first, played as one timeline: the canvas before the
    * archive started, built from Wplace Daily Archives by `wpa-backfill`, then the archive's
