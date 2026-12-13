@@ -11,8 +11,8 @@ use anyhow::{Context, ensure};
 use chrono::{Datelike, Days, Months, NaiveDate};
 use serde::de::DeserializeOwned;
 use wpa_codec::trends::{
-    FORMAT, Grain, INDEX, Period, TrendIndex, area_at, area_index, area_path, block_path,
-    blocks_per_side, decode_rows, encode_rows,
+    FORMAT, Grain, INDEX, Measure, PIXEL_COUNTS, Period, TrendIndex, area_at, area_index, area_path,
+    block_path, blocks_per_side, decode_pixel_counts, decode_rows, encode_rows,
 };
 use wpa_contracts::TileId;
 use wpa_pyramid::{PageId, TOP};
@@ -36,11 +36,12 @@ const PENDING: &str = "trends/.pending";
 const STAGED: &str = ".trends-tmp";
 
 /// Bring `out`'s trend dataset up to date with `store`'s synced activity counts
-/// ([`CountStore::read_blocks`]): add the hourly counts since the last rollup to their
-/// periods, rewriting only the block files that gained changes, then refresh every period's
-/// watched time and rewrite the index if it changed. Writes nothing when the store keeps no
-/// counts. Writes are staged and installed as a batch, index last, so an interrupted rollup
-/// is finished by the next one and never counted twice.
+/// ([`CountStore::read_blocks`]) and the pixel counts the encoder left in `out`
+/// ([`PIXEL_COUNTS`]): add what is new since the last rollup to its periods, rewriting only
+/// the block files that gained counts, then refresh every period's watched time and rewrite
+/// the index if it changed. Writes nothing when there is nothing to count. Writes are staged
+/// and installed as a batch, index last, so an interrupted rollup is finished by the next one
+/// and never counted twice; pixel count files already counted are then deleted.
 pub fn roll_up_trends(store: &Path, out: &Path) -> anyhow::Result<()> {
     finish(out)?;
     let mut index = read_trend_index(out)?.unwrap_or_default();
@@ -51,8 +52,8 @@ pub fn roll_up_trends(store: &Path, out: &Path) -> anyhow::Result<()> {
         index.format
     );
     let watched = Watched::load(store)?;
-    let (mut days, mut held, mut offset) = (DayTiles::new(), 0, index.counts_offset);
-    let keeps_counts = CountStore::read_blocks(store, offset, |block, after| {
+    let (mut days, mut held) = (DayTiles::new(), 0);
+    let keeps_counts = CountStore::read_blocks(store, index.counts_offset, |block, after| {
         for count in block.iter().filter(|count| count.changes > 0) {
             let changes = u64::from(count.changes);
             match days.entry(count.hour / DAY_HOURS).or_default().entry(count.tile.index()) {
@@ -63,17 +64,36 @@ pub fn roll_up_trends(store: &Path, out: &Path) -> anyhow::Result<()> {
                 }
             }
         }
-        offset = after;
+        index.counts_offset = after;
         if held >= FLUSH_DAY_TILES {
-            commit(out, &mut index, &std::mem::take(&mut days), offset, &watched)?;
+            commit(out, &mut index, &[(Measure::Changes, std::mem::take(&mut days))], &watched)?;
             held = 0;
         }
         Ok(())
     })?;
-    if !keeps_counts {
-        return Ok(());
+    let pixel_files = pixel_count_files(out)?;
+    let (mut pixels, mut overpaints) = (DayTiles::new(), DayTiles::new());
+    let counted = index.pixels_offset;
+    for (n, path) in pixel_files.iter().filter(|(n, _)| *n > counted) {
+        let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        for count in decode_pixel_counts(&bytes).with_context(|| format!("reading {}", path.display()))? {
+            *pixels.entry(count.day).or_default().entry(count.tile).or_default() += u64::from(count.pixels);
+            *overpaints.entry(count.day).or_default().entry(count.tile).or_default() += u64::from(count.overpaints);
+        }
+        index.pixels_offset = *n;
     }
-    commit(out, &mut index, &days, offset, &watched)
+    if let Some(&first) = pixels.keys().next() {
+        let from = u64::from(first) * DAY_MS;
+        index.pixels_from_ms = Some(index.pixels_from_ms.map_or(from, |known| known.min(from)));
+    }
+    if keeps_counts || !pixel_files.is_empty() {
+        let measures = [(Measure::Changes, days), (Measure::Pixels, pixels), (Measure::Overpaints, overpaints)];
+        commit(out, &mut index, &measures, &watched)?;
+    }
+    for (_, path) in pixel_files.iter().filter(|(n, _)| *n <= index.pixels_offset) {
+        fs::remove_file(path).with_context(|| format!("deleting {}", path.display()))?;
+    }
+    Ok(())
 }
 
 /// `out`'s trend index, if it has one.
@@ -81,9 +101,11 @@ pub fn read_trend_index(out: &Path) -> anyhow::Result<Option<TrendIndex>> {
     read_json(&out.join(INDEX))
 }
 
-/// Every area with changes at `level` in one period of `out`'s trend dataset.
+/// Every area counting more than zero of `measure` at `level` in one period of `out`'s trend
+/// dataset.
 pub fn read_trend_level(
     out: &Path,
+    measure: Measure,
     grain: Grain,
     period: &str,
     level: u8,
@@ -92,57 +114,71 @@ pub fn read_trend_level(
     let mut areas = BTreeMap::new();
     for by in 0..side {
         for bx in 0..side {
-            let rows = read_rows(&out.join(block_path(grain, period, level, bx, by)))?;
-            areas.extend(rows.into_iter().map(|(area, changes)| (area_at(level, area), changes)));
+            let rows = read_rows(&out.join(block_path(measure, grain, period, level, bx, by)))?;
+            areas.extend(rows.into_iter().map(|(area, count)| (area_at(level, area), count)));
         }
     }
     Ok(areas)
 }
 
-/// Changes per day, then per tile index.
+/// A measure per day, then per tile index.
 type DayTiles = BTreeMap<Day, BTreeMap<u32, u64>>;
 
-/// Add `days` to every period and level they fall in, refresh the watched time, and install
-/// the result with the index recording `offset`.
-fn commit(
-    out: &Path,
-    index: &mut TrendIndex,
-    days: &DayTiles,
-    offset: u64,
-    watched: &Watched,
-) -> anyhow::Result<()> {
-    let mut batch = Batch::default();
-    for grain in Grain::ALL {
-        let mut periods = BTreeMap::<Day, (Span, BTreeMap<u32, u64>)>::new();
-        for (&day, tiles) in days {
-            let span = Span::of(grain, day);
-            let (_, sum) = periods.entry(span.start).or_insert_with(|| (span, BTreeMap::new()));
-            for (&tile, &changes) in tiles {
-                *sum.entry(tile).or_default() += changes;
-            }
+/// The pixel count files in `out`, by number, ascending.
+fn pixel_count_files(out: &Path) -> anyhow::Result<Vec<(u64, PathBuf)>> {
+    let dir = out.join(PIXEL_COUNTS);
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error).with_context(|| format!("listing {}", dir.display())),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        if let Some(n) = path.file_name().and_then(|name| name.to_str()?.strip_suffix(".bin")?.parse().ok()) {
+            files.push((n, path));
         }
-        for (span, tiles) in periods.into_values() {
-            for level in 0..=TOP {
-                let mut blocks = BTreeMap::<String, BTreeMap<u32, u64>>::new();
-                for (&tile, &changes) in &tiles {
-                    let tile = TileId::from_index(tile);
-                    let area = PageId::new(level, tile.x >> level, tile.y >> level);
-                    let block = blocks.entry(area_path(grain, &span.key, area)).or_default();
-                    *block.entry(area_index(area)).or_default() += changes;
-                }
-                for (path, added) in blocks {
-                    let mut rows = read_rows(&out.join(&path))?;
-                    for (area, changes) in added {
-                        *rows.entry(area).or_default() += changes;
-                    }
-                    batch.stage(out, path, &encode_rows(rows))?;
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// Add each measure's days to every period and level they fall in, refresh the watched time,
+/// and install the result with the index as it stands.
+fn commit(out: &Path, index: &mut TrendIndex, measures: &[(Measure, DayTiles)], watched: &Watched) -> anyhow::Result<()> {
+    let mut batch = Batch::default();
+    for (measure, days) in measures {
+        for grain in Grain::ALL {
+            let mut periods = BTreeMap::<Day, (Span, BTreeMap<u32, u64>)>::new();
+            for (&day, tiles) in days {
+                let span = Span::of(grain, day);
+                let (_, sum) = periods.entry(span.start).or_insert_with(|| (span, BTreeMap::new()));
+                for (&tile, &count) in tiles {
+                    *sum.entry(tile).or_default() += count;
                 }
             }
-            span.period(index.periods_mut(grain)).changes += tiles.values().sum::<u64>();
+            for (span, tiles) in periods.into_values() {
+                for level in 0..=TOP {
+                    let mut blocks = BTreeMap::<String, BTreeMap<u32, u64>>::new();
+                    for (&tile, &count) in tiles.iter().filter(|(_, count)| **count > 0) {
+                        let tile = TileId::from_index(tile);
+                        let area = PageId::new(level, tile.x >> level, tile.y >> level);
+                        let block = blocks.entry(area_path(*measure, grain, &span.key, area)).or_default();
+                        *block.entry(area_index(area)).or_default() += count;
+                    }
+                    for (path, added) in blocks {
+                        let mut rows = read_rows(&out.join(&path))?;
+                        for (area, count) in added {
+                            *rows.entry(area).or_default() += count;
+                        }
+                        batch.stage(out, path, &encode_rows(rows))?;
+                    }
+                }
+                *span.period(index.periods_mut(grain)).total_mut(*measure) += tiles.values().sum::<u64>();
+            }
         }
     }
     set_watched(index, watched);
-    index.counts_offset = offset;
     let bytes = serde_json::to_vec(index)?;
     if batch.paths.is_empty() && fs::read(out.join(INDEX)).ok().as_deref() == Some(&bytes[..]) {
         return Ok(());
@@ -216,6 +252,8 @@ impl Span {
                 end_ms: u64::from(self.end) * DAY_MS,
                 watched_secs: 0,
                 changes: 0,
+                pixels: 0,
+                overpaints: 0,
             };
             periods.insert(at, period);
             at

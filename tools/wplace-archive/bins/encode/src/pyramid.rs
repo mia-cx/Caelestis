@@ -201,6 +201,11 @@ impl<'a> Pyramid<'a> {
         Ok(Some(Box::new(self.finish(page, changes)?)))
     }
 
+    /// The batch the pages are staged into, for files a leaf writes beside them.
+    pub fn batch(&self) -> &Batch<'a> {
+        &self.batch
+    }
+
     /// The level-0 page `id` as the directory holds it, to push its states into: the leaf
     /// [`Pyramid::build`] takes for it.
     pub fn leaf(&self, id: PageId) -> anyhow::Result<Leaf> {

@@ -8,7 +8,7 @@ use std::io::Write;
 use chrono::NaiveDate;
 use tempfile::{TempDir, tempdir};
 use wpa_activity::{CountStore, read_trend_index, read_trend_level, roll_up_trends};
-use wpa_codec::trends::{Grain, TrendIndex};
+use wpa_codec::trends::{Grain, Measure, PixelCount, TrendIndex, encode_pixel_counts, pixel_counts_path};
 use wpa_contracts::TileId;
 use wpa_pyramid::{PageId, TOP};
 
@@ -68,7 +68,7 @@ impl Archive {
     }
 
     fn level(&self, grain: Grain, period: &str, level: u8) -> BTreeMap<PageId, u64> {
-        read_trend_level(self.out.path(), grain, period, level).unwrap()
+        read_trend_level(self.out.path(), Measure::Changes, grain, period, level).unwrap()
     }
 }
 
@@ -154,4 +154,36 @@ fn area_totals_are_the_sum_of_their_tiles() {
         }
         assert_eq!(archive.level(Grain::Day, "2026-06-10", level), expected, "level {level}");
     }
+}
+
+/// The encoder's pixel counts roll up beside the changes, from the first day they cover,
+/// each file counted once and then deleted; a store that keeps no activity counts still
+/// gets them.
+#[test]
+fn pixel_counts_from_the_encoder_roll_up_once() {
+    let archive = Archive::new();
+    let day = (at(2026, 12, 13, 0) / (24 * HOUR_MS)) as u32;
+    let (tile, other) = (TileId::new(1000, 700), TileId::new(1001, 700));
+    let write = |n: u64, counts: &[PixelCount]| {
+        let path = archive.out.path().join(pixel_counts_path(n));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, encode_pixel_counts(counts)).unwrap();
+    };
+    let count = |day, tile: TileId, pixels, overpaints| PixelCount { day, tile: tile.index(), pixels, overpaints };
+    write(10, &[count(day, tile, 500, 120), count(day, other, 40, 0)]);
+    write(11, &[count(day, tile, 100, 80), count(day + 1, tile, 7, 1)]);
+
+    let index = archive.roll_up();
+    assert_eq!(index.pixels_from_ms, Some(at(2026, 12, 13, 0)));
+    let totals: Vec<_> = index.day.iter().map(|d| (d.key.as_str(), d.changes, d.pixels, d.overpaints)).collect();
+    assert_eq!(totals, [("2026-12-13", 0, 640, 200), ("2026-12-14", 0, 7, 1)]);
+    let level = |measure| read_trend_level(archive.out.path(), measure, Grain::Month, "2026-12", 1).unwrap();
+    let area = PageId::new(1, 500, 350);
+    assert_eq!(level(Measure::Pixels), BTreeMap::from([(area, 647)]));
+    assert_eq!(level(Measure::Overpaints), BTreeMap::from([(area, 201)]));
+    assert!(level(Measure::Changes).is_empty());
+
+    let again = archive.roll_up();
+    assert_eq!(again, index, "a second rollup counts nothing twice");
+    assert!(!archive.out.path().join(pixel_counts_path(10)).exists());
 }

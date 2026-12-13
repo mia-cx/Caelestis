@@ -108,7 +108,15 @@ pub fn trend_index(shards: &[TrendIndex]) -> anyhow::Result<TrendIndex> {
             trends::FORMAT
         );
     }
-    let mut merged = TrendIndex::default();
+    // Pixel counts cover the whole canvas once every shard counts them.
+    let pixels_from_ms = shards
+        .iter()
+        .map(|shard| shard.pixels_from_ms)
+        .collect::<Option<Vec<_>>>();
+    let mut merged = TrendIndex {
+        pixels_from_ms: pixels_from_ms.and_then(|starts| starts.into_iter().max()),
+        ..TrendIndex::default()
+    };
     for grain in Grain::ALL {
         let mut periods = BTreeMap::<u64, Period>::new();
         for shard in shards {
@@ -116,9 +124,13 @@ pub fn trend_index(shards: &[TrendIndex]) -> anyhow::Result<TrendIndex> {
                 let total = periods.entry(period.start_ms).or_insert_with(|| Period {
                     watched_secs: u64::MAX,
                     changes: 0,
+                    pixels: 0,
+                    overpaints: 0,
                     ..period.clone()
                 });
                 total.changes += period.changes;
+                total.pixels += period.pixels;
+                total.overpaints += period.overpaints;
             }
         }
         for (start_ms, total) in &mut periods {
