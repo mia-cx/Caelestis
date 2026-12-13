@@ -194,22 +194,30 @@ fn commit(
     }
     set_watched(index, watched, horizon);
     let horizon_ms = u64::from(horizon) * HOUR_MS;
-    let expired: Vec<String> =
-        index.hour.iter().filter(|period| period.start_ms < horizon_ms).map(|period| period.key.clone()).collect();
     index.hour.retain(|period| period.start_ms >= horizon_ms);
     let bytes = serde_json::to_vec(index)?;
-    if batch.paths.is_empty() && fs::read(out.join(INDEX)).ok().as_deref() == Some(&bytes[..]) {
-        return Ok(());
+    if !batch.paths.is_empty() || fs::read(out.join(INDEX)).ok().as_deref() != Some(&bytes[..]) {
+        batch.stage(out, INDEX.to_owned(), &bytes)?;
+        batch.install(out)?;
     }
-    batch.stage(out, INDEX.to_owned(), &bytes)?;
-    batch.install(out)?;
-    for key in expired {
-        let dir = out.join("trends").join(Grain::Hour.name()).join(key);
-        match fs::remove_dir_all(&dir) {
-            Err(error) if error.kind() != ErrorKind::NotFound => {
-                return Err(error).with_context(|| format!("deleting {}", dir.display()));
-            }
-            _ => {}
+    delete_hours_before(out, horizon)
+}
+
+/// Delete the hourly periods before `hour`, which the installed index no longer lists. They
+/// are found by listing, so the ones a crash left after an earlier index dropped them go too.
+fn delete_hours_before(out: &Path, hour: Hour) -> anyhow::Result<()> {
+    let dir = out.join("trends").join(Grain::Hour.name());
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error).with_context(|| format!("listing {}", dir.display())),
+    };
+    // Keys are fixed-width UTC times, so they order as the hours do.
+    let horizon = hour_key(hour);
+    for entry in entries {
+        let path = entry?.path();
+        if path.file_name().and_then(|name| name.to_str()).is_some_and(|key| key < horizon.as_str()) {
+            fs::remove_dir_all(&path).with_context(|| format!("deleting {}", path.display()))?;
         }
     }
     Ok(())
