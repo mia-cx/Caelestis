@@ -14,7 +14,7 @@ use wpa_contracts::TileId;
 use wpa_encode::PALETTE;
 use wpa_publish::mock::{MockBucket, Op};
 use wpa_publish::{Publisher, Report};
-use wpa_pyramid::shard_of;
+use wpa_pyramid::{SHARD_LEVEL, TOP, shard_of};
 
 const TILE: u32 = 1000;
 
@@ -112,6 +112,19 @@ fn local_pages(dir: &Path) -> BTreeMap<String, Vec<u8>> {
         }
     }
     contents
+}
+
+/// An unsharded directory's pages as a sharded archive publishes them: every destination
+/// keeps level 0 and its own top level (6 in a shard, the pyramid's top at the root)
+/// lossless, and the mip segments between go up with lossy keyframes.
+fn as_published(mut pages: BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Vec<u8>> {
+    for (key, bytes) in &mut pages {
+        let level: u8 = key.split('/').nth(1).unwrap().parse().unwrap();
+        if key.ends_with(".seg") && ![0, SHARD_LEVEL, TOP].contains(&level) {
+            *bytes = wpa_codec::with_lossy_keyframe(bytes).unwrap();
+        }
+    }
+    pages
 }
 
 /// One sharded archive: a store and timelapse directory per shard, publishing to one
@@ -241,7 +254,7 @@ fn merged_pages_equal_an_unsharded_encode_of_the_same_journal() {
         let expected: Manifest =
             serde_json::from_slice(&fs::read(encoded.path().join(MANIFEST)).unwrap()).unwrap();
 
-        let expected_pages = local_pages(encoded.path());
+        let expected_pages = as_published(local_pages(encoded.path()));
         let check = |archive: &Sharded| {
             archive.publish_shards();
             let published = archive.mock.take_requests();

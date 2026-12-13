@@ -345,13 +345,14 @@ fn encoding_event_by_event_matches_reducing_the_canvas_from_scratch() {
 }
 
 /// Every output file after each of two runs, hashed, so a change to any byte of the format
-/// fails here. Captured from the format 3 encoder with lossy closed mip keyframes; its level
+/// fails here. Captured from the format 3 encoder with lossy closed mip keyframes (libwebp
+/// method 2); its level
 /// 0 pages decode change for change as the format 2 encoder's did on the same journal.
 #[test]
 fn output_is_byte_identical_to_the_format_3_encoder() {
     const GOLDEN: [&str; 2] = [
-        "1271041fefea0d714094ed0494fb48eef90feaf1ffc58b81673067f23f4d774d",
-        "fedebc9323b626c1df1ceaba9eed322305b70fb86491a4355be4615bc39304c1",
+        "fd85f7224a2ec0e13e5ceae6355b3d68f843aa6275d2d097320ca212bd9ce085",
+        "07551d618f37be638669991851c8427d2ce0556e5aaae1a368c54fa8371362c6",
     ];
     // Wplace's first five colours, with transparent.
     const GRAYS: [[u8; 4]; 6] = [
@@ -673,12 +674,13 @@ fn output_hash(out: &Path) -> String {
 /// second run lands after a page's later events. Each run's hash was captured from the first
 /// format 3 encoder, whose pages decoded change for change as the format 2 encoder's did, and
 /// that one's hashes were captured from the encoder that replayed the whole journal in one
-/// global order, before it built pages bottom-up.
+/// global order, before it built pages bottom-up. They were captured again when lossy mip
+/// keyframes moved to libwebp method 2, which changes no other byte.
 #[test]
 fn ties_and_late_changes_replay_as_one_global_order() {
     const GOLDEN: [&str; 2] = [
-        "03d2ef76ee5de365dad1f7bb5b66381ca65bc354b19a2db5e96c70216d9db6a8",
-        "983cf80c64db4401732d5b8f24a45a7585a0c555662e5395cc9031971a7b5c3f",
+        "8f0025463c2c0988007fa991d22710d060ed69756f4526c53a453758137af27b",
+        "2a477a481fdd91a97bdae30d8a35ff45144400c7e35b7d1747145cda7b4d6115",
     ];
     let store = tempdir().unwrap();
     let out = tempdir().unwrap();

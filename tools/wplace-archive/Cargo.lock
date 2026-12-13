@@ -5509,6 +5509,7 @@ dependencies = [
  "hyper-util",
  "object_store",
  "png",
+ "rayon",
  "s3s",
  "s3s-fs",
  "serde",

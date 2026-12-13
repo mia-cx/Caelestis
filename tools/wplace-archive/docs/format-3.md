@@ -21,9 +21,12 @@ A segment file is:
      `manifest.palette[i]`, and index 0 (transparent) is `[0, 0, 0, 0]`. Decoding maps each
      pixel back to its index, and a colour outside the palette is an error.
    - Levels above 0 store RGBA samples (premultiplied, linear, sRGB-encoded bytes). A page's
-     last segment, which the encoder resumes and appends to, keeps its keyframe lossless so
-     it reads back byte for byte. Once a later segment follows it, the encoder re-encodes its
-     keyframe lossy, alpha lossless. Mips are area averages of level 0, which stays exact, so
+     last segment, which the encoder resumes and appends to, keeps its keyframe lossless in
+     the encoder's directory so it reads back byte for byte. Once a later segment follows it,
+     the encoder re-encodes its keyframe lossy, alpha lossless. The uploader publishes the
+     last segment with its keyframe re-encoded the same way ([format 4](format-4.md)), so
+     readers only ever fetch lossy mip keyframes: with days of history, nearly every page is
+     in its last segment. Mips are area averages of level 0, which stays exact, so
      they can always be rebuilt from it.
    - Decoding a lossy keyframe clamps each colour channel to what its alpha covers, so lossy
      noise never puts colour on transparent canvas.
@@ -38,10 +41,11 @@ A segment file is:
    Numbers are LEB128 varints and times Unix milliseconds.
 
 **Writers** encode keyframes with libwebp, lossless, method 2, which measured 82–83% of the
-PNG's size at 11–58 ms per 1000×1000 image. Closed mip keyframes are re-encoded lossy at
-quality 85, method 4: a quarter to a third of lossless at levels 2–3 on busy Paris pages,
-which made closed mip segments 23% smaller (12% at level 1, about 30% above). Quality barely
-moves how close a mip comes back, since lossy WebP halves colour resolution. Writers compress
+PNG's size at 11–58 ms per 1000×1000 image. Mip keyframes are re-encoded lossy at quality
+85, method 2: about a third of lossless on the busiest level 1–4 pages of the live archive,
+in 56 ms a keyframe plus 13 ms to decode the lossless one (method 4 took 95 ms for 34%
+rather than 35%). Quality barely moves how close a mip comes back, since lossy WebP halves
+colour resolution. Writers compress
 the events with C zstd at a level the encoder can afford. **Readers** decode the keyframe with `image-webp` and the events
 with `ruzstd`, both pure Rust, so the player decodes the same way natively and in wasm.
 

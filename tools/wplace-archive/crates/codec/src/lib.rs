@@ -12,8 +12,8 @@
 //! 1. `WPTS`, the version byte `3`, and the sample size in bytes.
 //! 2. The keyframe's length as a little-endian `u32`, then the keyframe as a WebP image (see
 //!    [`keyframe`]): level 0 lossless, as real palette colours; levels above as their RGBA
-//!    bytes, lossless while the segment is its page's last and lossy once it is closed
-//!    ([`with_lossy_keyframe`]).
+//!    bytes, lossless in the writer's copy of a page's last segment, which it resumes, and
+//!    lossy once the segment is closed or published ([`with_lossy_keyframe`]).
 //! 3. A zstd frame holding the start time, the event count, then the events. Times are Unix
 //!    milliseconds; numbers are LEB128 varints. An event is its time since the previous one,
 //!    its run count, then per run the samples skipped since the previous run, the run length
@@ -457,18 +457,21 @@ fn merge(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
     merged
 }
 
-/// A closed mip segment's bytes with its keyframe re-encoded lossy. Its events stay as
-/// written, against the exact states, so a reader sees the lossy keyframe's samples until an
-/// event rewrites them exactly. Only a segment no writer resumes may be made lossy: resuming
-/// takes its state from the keyframe.
+/// A mip segment's bytes with its keyframe re-encoded lossy; a keyframe already lossy is
+/// kept as it is. Its events stay as written, against the exact states, so a reader sees the
+/// lossy keyframe's samples until an event rewrites them exactly. A writer resumes only from
+/// its own lossless copy: resuming takes its state from the keyframe.
 #[cfg(feature = "write")]
 pub fn with_lossy_keyframe(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
     ensure!(bytes.len() > HEADER && bytes.starts_with(MAGIC), "not a timelapse segment");
     ensure!(bytes[MAGIC.len()] == VERSION, "not a format {VERSION} segment");
     ensure!(bytes[MAGIC.len() + 1] == 4, "only RGBA keyframes are made lossy");
     let length = u32::from_le_bytes(bytes[HEADER - 4..HEADER].try_into()?) as usize;
-    let lossless = bytes.get(HEADER..HEADER + length).context("segment ends inside its keyframe")?;
-    let lossy = keyframe::encode_lossy(&keyframe::decode(lossless, 4, &[])?)?;
+    let stored = bytes.get(HEADER..HEADER + length).context("segment ends inside its keyframe")?;
+    if keyframe::is_lossy(stored)? {
+        return Ok(bytes.to_vec());
+    }
+    let lossy = keyframe::encode_lossy(&keyframe::decode(stored, 4, &[])?)?;
     let mut out = Vec::with_capacity(bytes.len() - length + lossy.len());
     out.extend(&bytes[..HEADER - 4]);
     out.extend(u32::try_from(lossy.len())?.to_le_bytes());

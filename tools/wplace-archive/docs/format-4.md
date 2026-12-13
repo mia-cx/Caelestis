@@ -3,7 +3,8 @@
 Format 4 is how a timelapse is published to a bucket (R2, or a `file://` directory standing
 in for one). The encoder's own timelapse directory keeps the layout of
 [format 3](format-3.md), a file per page index and segment; packing happens when it uploads.
-The segments themselves are format-3 segments, byte for byte.
+The segments themselves are format-3 segments, with every mip keyframe below the
+destination's top level lossy (see [Uploading](#uploading)).
 
 A bucket of objects billed per write can't hold a file per segment: live changes touch nearly
 every page of a shard between uploads, and sending each changed file as its own PUT cost about
@@ -121,6 +122,14 @@ into new packs in pack order: a pack fills in memory and goes up in one PUT when
 thing wouldn't fit, while the next fills, so two packs are in memory at most. Once every pack
 is up, the manifest is written. A reader therefore never sees a manifest naming bytes that
 aren't there. An upload with nothing new writes nothing.
+
+A segment sent from levels 1 up to, not including, the destination's top level (6 for a
+shard, the pyramid's top otherwise) goes up with its keyframe re-encoded lossy, as the
+encoder re-encodes a closed one (`wpa_codec::with_lossy_keyframe`); the directory keeps its
+lossless copy of each page's last segment to append to, and its record keeps that copy's
+checksum. Level 0 stays a lossless record, and the top level stays lossless for `wpa-merge`,
+which reads a shard's top pages back from the bucket. The files are read and re-encoded in
+parallel, 32 at a time, and placed in pack order.
 
 The records an upload changes are staged and marked with its upload number before the
 manifest is written, and installed after. If the process dies between the two, the next
