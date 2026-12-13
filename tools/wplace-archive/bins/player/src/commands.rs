@@ -30,11 +30,7 @@ impl FlyTo {
         let x = (self.lng + 180.0) / 360.0 * canvas;
         let y = (1.0 - self.lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * canvas;
         let zoom = ppp * MAP_TILE * (self.zoom - TILE_ZOOM).exp2() / f64::from(PAGE);
-        Camera {
-            center: [x, y.clamp(0.0, canvas)],
-            zoom,
-        }
-        .clamped()
+        Camera { center: [x, y.clamp(0.0, canvas)], zoom }.clamped()
     }
 }
 
@@ -66,26 +62,14 @@ mod tests {
     #[test]
     fn a_place_lands_on_its_wplace_tile() {
         // Paris is in slippy tile 11/1037/704, so in Wplace tile (1037, 704).
-        let camera = FlyTo {
-            lat: 48.8566,
-            lng: 2.3522,
-            zoom: 11.0,
-            animate: false,
-        }
-        .camera(1.0);
+        let camera = FlyTo { lat: 48.8566, lng: 2.3522, zoom: 11.0, animate: false }.camera(1.0);
         let tile = camera.center.map(|v| (v / f64::from(PAGE)).floor());
         assert_eq!(tile, [1037.0, 704.0]);
     }
 
     #[test]
     fn at_zoom_eleven_a_tile_spans_a_web_map_tile() {
-        let camera = FlyTo {
-            lat: 0.0,
-            lng: 0.0,
-            zoom: 11.0,
-            animate: false,
-        }
-        .camera(2.0);
+        let camera = FlyTo { lat: 0.0, lng: 0.0, zoom: 11.0, animate: false }.camera(2.0);
         assert!((camera.zoom * f64::from(PAGE) - 2.0 * MAP_TILE).abs() < 1e-9);
     }
 }

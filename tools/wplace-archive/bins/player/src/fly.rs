@@ -29,13 +29,7 @@ impl Flight {
     pub fn new(from: Camera, to: Camera, size: [f64; 2]) -> Self {
         let side = size[0].max(size[1]);
         let length = Path::new(&from, &to, side).length;
-        Self {
-            from,
-            to,
-            side,
-            length,
-            seconds: (length / SPEED).min(MAX_SECONDS),
-        }
+        Self { from, to, side, length, seconds: (length / SPEED).min(MAX_SECONDS) }
     }
 
     /// The camera `elapsed` seconds into the flight; `to` once it is over.
@@ -46,12 +40,8 @@ impl Flight {
         let s = ease(elapsed / self.seconds) * self.length;
         let path = Path::new(&self.from, &self.to, self.side);
         let (along, width) = path.at(s);
-        let center =
-            [0, 1].map(|i| self.from.center[i] + (self.to.center[i] - self.from.center[i]) * along);
-        Camera {
-            center,
-            zoom: self.side / width,
-        }
+        let center = [0, 1].map(|i| self.from.center[i] + (self.to.center[i] - self.from.center[i]) * along);
+        Camera { center, zoom: self.side / width }
     }
 }
 
@@ -78,22 +68,10 @@ impl Path {
         };
         if u1 < 1e-6 || !r(false).is_finite() || !r(true).is_finite() {
             // Only zooming: a straight exponential zoom.
-            return Self {
-                w0,
-                w1,
-                u1: 0.0,
-                r0: 0.0,
-                length: (w1 / w0).ln().abs() / RHO,
-            };
+            return Self { w0, w1, u1: 0.0, r0: 0.0, length: (w1 / w0).ln().abs() / RHO };
         }
         let r0 = r(false);
-        Self {
-            w0,
-            w1,
-            u1,
-            r0,
-            length: (r(true) - r0) / RHO,
-        }
+        Self { w0, w1, u1, r0, length: (r(true) - r0) / RHO }
     }
 
     /// At `s` along the path: the share of the way between the centres, and the canvas width
@@ -116,18 +94,12 @@ fn ease(t: f64) -> f64 {
     const Y1: f64 = 0.1;
     const X2: f64 = 0.25;
     const Y2: f64 = 1.0;
-    let bezier = |p1: f64, p2: f64, u: f64| {
-        3.0 * p1 * u * (1.0 - u).powi(2) + 3.0 * p2 * u * u * (1.0 - u) + u.powi(3)
-    };
+    let bezier = |p1: f64, p2: f64, u: f64| 3.0 * p1 * u * (1.0 - u).powi(2) + 3.0 * p2 * u * u * (1.0 - u) + u.powi(3);
     // Find the curve parameter whose x is `t` by bisection: x rises monotonically.
     let (mut lo, mut hi) = (0.0, 1.0);
     for _ in 0..40 {
         let mid = (lo + hi) / 2.0;
-        if bezier(X1, X2, mid) < t {
-            lo = mid
-        } else {
-            hi = mid
-        }
+        if bezier(X1, X2, mid) < t { lo = mid } else { hi = mid }
     }
     bezier(Y1, Y2, (lo + hi) / 2.0)
 }
@@ -146,14 +118,8 @@ mod tests {
 
     #[test]
     fn a_flight_starts_and_ends_at_its_cameras() {
-        let from = Camera {
-            center: [1_040_000.0, 700_000.0],
-            zoom: 0.01,
-        };
-        let to = Camera {
-            center: [1_800_000.0, 800_000.0],
-            zoom: 2.0,
-        };
+        let from = Camera { center: [1_040_000.0, 700_000.0], zoom: 0.01 };
+        let to = Camera { center: [1_800_000.0, 800_000.0], zoom: 2.0 };
         let flight = Flight::new(from, to, SIZE);
         assert!(close(flight.at(0.0), from));
         assert!(close(flight.at(flight.seconds), to));
@@ -162,69 +128,31 @@ mod tests {
 
     #[test]
     fn a_long_flight_zooms_out_to_see_both_ends_on_the_way() {
-        let from = Camera {
-            center: [1_000_000.0, 700_000.0],
-            zoom: 2.0,
-        };
-        let to = Camera {
-            center: [1_900_000.0, 900_000.0],
-            zoom: 2.0,
-        };
+        let from = Camera { center: [1_000_000.0, 700_000.0], zoom: 2.0 };
+        let to = Camera { center: [1_900_000.0, 900_000.0], zoom: 2.0 };
         let flight = Flight::new(from, to, SIZE);
-        let widest = (0..=100)
-            .map(|i| flight.at(flight.seconds * f64::from(i) / 100.0).zoom)
-            .fold(f64::MAX, f64::min);
+        let widest = (0..=100).map(|i| flight.at(flight.seconds * f64::from(i) / 100.0).zoom).fold(f64::MAX, f64::min);
         // Both ends, 900,000 canvas pixels apart, fit the 1600 px view at about 0.0018.
         assert!(widest < 0.005, "zoomed out to {widest}");
-        let progress: Vec<f64> = (0..=10)
-            .map(|i| flight.at(flight.seconds * f64::from(i) / 10.0).center[0])
-            .collect();
-        assert!(
-            progress.windows(2).all(|w| w[1] >= w[0]),
-            "pans one way: {progress:?}"
-        );
+        let progress: Vec<f64> = (0..=10).map(|i| flight.at(flight.seconds * f64::from(i) / 10.0).center[0]).collect();
+        assert!(progress.windows(2).all(|w| w[1] >= w[0]), "pans one way: {progress:?}");
     }
 
     #[test]
     fn zooming_in_place_only_zooms() {
-        let from = Camera {
-            center: [1_000_000.0, 700_000.0],
-            zoom: 0.01,
-        };
+        let from = Camera { center: [1_000_000.0, 700_000.0], zoom: 0.01 };
         let to = Camera { zoom: 4.0, ..from };
         let flight = Flight::new(from, to, SIZE);
-        let zooms: Vec<f64> = (0..=10)
-            .map(|i| flight.at(flight.seconds * f64::from(i) / 10.0).zoom)
-            .collect();
-        assert!(
-            zooms.windows(2).all(|w| w[1] >= w[0]),
-            "zooms in steadily: {zooms:?}"
-        );
+        let zooms: Vec<f64> = (0..=10).map(|i| flight.at(flight.seconds * f64::from(i) / 10.0).zoom).collect();
+        assert!(zooms.windows(2).all(|w| w[1] >= w[0]), "zooms in steadily: {zooms:?}");
         assert!(flight.at(flight.seconds / 2.0).center == from.center);
     }
 
     #[test]
     fn flights_take_longer_the_further_they_go_up_to_a_limit() {
-        let from = Camera {
-            center: [1_000_000.0, 700_000.0],
-            zoom: 2.0,
-        };
-        let near = Flight::new(
-            from,
-            Camera {
-                center: [1_002_000.0, 700_000.0],
-                ..from
-            },
-            SIZE,
-        );
-        let far = Flight::new(
-            from,
-            Camera {
-                center: [1_900_000.0, 700_000.0],
-                ..from
-            },
-            SIZE,
-        );
+        let from = Camera { center: [1_000_000.0, 700_000.0], zoom: 2.0 };
+        let near = Flight::new(from, Camera { center: [1_002_000.0, 700_000.0], ..from }, SIZE);
+        let far = Flight::new(from, Camera { center: [1_900_000.0, 700_000.0], ..from }, SIZE);
         assert!(near.seconds < far.seconds);
         assert!(far.seconds <= MAX_SECONDS);
     }

@@ -9,12 +9,7 @@ use crate::commands::{self, FlyTo};
 /// MapLibre's `flyTo` curve when `animate`, else at once. Takes effect once the player draws.
 #[wasm_bindgen(js_name = flyTo)]
 pub fn fly_to(lat: f64, lng: f64, zoom: f64, animate: bool) {
-    commands::fly_to(FlyTo {
-        lat,
-        lng,
-        zoom,
-        animate,
-    });
+    commands::fly_to(FlyTo { lat, lng, zoom, animate });
 }
 
 /// Play the timelapses at `sources` (URL paths such as `/data`), oldest first, as one
@@ -27,10 +22,7 @@ pub async fn start(
     on_error: js_sys::Function,
 ) -> Result<(), JsValue> {
     std::panic::set_hook(Box::new(move |info| {
-        let _ = on_error.call1(
-            &JsValue::NULL,
-            &format!("The player crashed: {info}").into(),
-        );
+        let _ = on_error.call1(&JsValue::NULL, &format!("The player crashed: {info}").into());
     }));
     eframe::WebRunner::new()
         .start(
