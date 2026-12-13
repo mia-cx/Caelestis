@@ -27,7 +27,7 @@ use crate::remote::Remote;
 use crate::sink::{MAX_PACK, PackWriter, Sources};
 use crate::state::{
     ChunkRecord, FileRecord, PageRecord, Published, SegmentRecord, Staging, Stamp, State,
-    TrendRecords, checksum, stat,
+    NOWHERE, TrendRecords, checksum, stat, unreachable,
 };
 use crate::{Bucket, compact};
 
@@ -438,6 +438,33 @@ struct Pending<'a> {
     old: Option<&'a SegmentRecord>,
     /// The end it goes up cut at, if it has events after it.
     cut: Option<u64>,
+    /// Playback never shows it ([`unreachable`]): it isn't published.
+    unreachable: bool,
+}
+
+/// The records `old` of a page's segments read back from the destination, matched to its
+/// segments with keyframe times `times`: by keyframe time, a run of segments sharing one
+/// matched from its end. The destination doesn't name the segments playback can't reach
+/// ([`unreachable`]), which each start when the segment after them does, so the last of a
+/// run is the one it names. Records an upload wrote from the directory match place for place.
+fn aligned<'a>(old: &'a [SegmentRecord], times: &[[u64; 2]]) -> Vec<Option<&'a SegmentRecord>> {
+    let mut matched = vec![None; times.len()];
+    let mut records = old;
+    let mut n = 0;
+    while n < times.len() {
+        let start = times[n][0];
+        let run = n + times[n..].iter().take_while(|time| time[0] == start).count();
+        let before = records.iter().take_while(|r| r.time[0] < start).count();
+        records = &records[before..];
+        let same = records.iter().take_while(|r| r.time[0] == start).count();
+        let take = same.min(run - n);
+        for (slot, record) in matched[run - take..run].iter_mut().zip(&records[same - take..same]) {
+            *slot = Some(record);
+        }
+        records = &records[same..];
+        n = run;
+    }
+    matched
 }
 
 /// A file's location after this upload and the local file it is.
@@ -485,11 +512,11 @@ impl Walk<'_> {
                 continue;
             }
             let key = id.key();
+            let level = id.level;
+            let kept = record.remote(level) == old.remote(level) && !old.names_unreachable(level);
             let at = match old_chunks.get(&key) {
-                Some(&at) if record.remote() == old.remote() && !self.sources.contains(at.pack) => {
-                    at
-                }
-                _ => self.sink.append(&encode_chunk(&record.remote())?).await?,
+                Some(&at) if kept && !self.sources.contains(at.pack) => at,
+                _ => self.sink.append(&encode_chunk(&record.remote(level))?).await?,
             };
             self.count(at);
             if record != old {
@@ -610,15 +637,23 @@ impl Walk<'_> {
             if published == 0 {
                 continue;
             }
-            for (n, &time) in times[..published].iter().enumerate() {
+            let times = &times[..published];
+            let olds = match old {
+                // Read back from the destination, which names no segment playback can't reach.
+                Some(old) if old.index.is_none() => aligned(&old.segments, times),
+                Some(old) => (0..published).map(|n| old.segments.get(n)).collect(),
+                None => vec![None; published],
+            };
+            for (n, (&time, old)) in times.iter().zip(olds).enumerate() {
                 segments.push(Pending {
                     page: next.pages.len(),
                     id: page,
                     n,
                     path: dir.join(format!("{n}.seg")),
                     time,
-                    old: old.and_then(|old| old.segments.get(n)),
+                    old,
                     cut: (time[1] > self.cut_ms).then_some(self.cut_ms),
+                    unreachable: unreachable(page.level, times, n),
                 });
             }
             next.pages.push(PageRecord {
@@ -633,12 +668,28 @@ impl Walk<'_> {
             let read: Vec<anyhow::Result<Local>> = tokio::task::block_in_place(|| {
                 window
                     .par_iter()
-                    .map(|s| read_segment(&s.path, s.old, lossy, s.cut))
+                    .map(|s| match s.unreachable {
+                        true => Ok(Local::Unchanged(None)),
+                        false => read_segment(&s.path, s.old, lossy, s.cut),
+                    })
                     .collect()
             });
             let mut read = read.into_iter().collect::<anyhow::Result<Vec<_>>>()?;
             self.adopt(window, &mut read, lossy).await?;
             for (segment, local) in window.iter().zip(read) {
+                // Not named, so neither sent, copied nor counted live: a merge frees its bytes.
+                // Its record keeps the local file's stamp, for pruning.
+                if segment.unreachable {
+                    next.pages[segment.page].segments.push(SegmentRecord {
+                        time: segment.old.map_or(segment.time, |old| old.time),
+                        file: FileRecord {
+                            at: NOWHERE,
+                            file: segment.old.and_then(|old| old.file.file.clone()),
+                        },
+                        frames: Vec::new(),
+                    });
+                    continue;
+                }
                 let time = match (&local, segment.old) {
                     (Local::Changed(_, _, Some(end)), _) => [segment.time[0], *end],
                     (Local::Unchanged(_), Some(old)) if segment.cut.is_some() => old.time,

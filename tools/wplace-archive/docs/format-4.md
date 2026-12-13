@@ -97,6 +97,10 @@ keyframe and last event times, then the location of each of its parts: three num
 part, so five numbers for a segment in one place. A page missing from its chunk, or a chunk
 missing from the manifest, has no history.
 
+Above level 0, a chunk leaves out each closed segment the next starts at the same time as.
+A reader at a time plays the last segment starting at or before it, so playback never shows
+one; leaving it out frees its bytes at the next merge. Level 0 names every segment.
+
 ### Segments in parts
 
 A segment's parts, read in order and joined, are its bytes. The first part holds its header,
@@ -214,7 +218,8 @@ over the packs no manifest named.
 
 A directory without records for a destination that already has a manifest (a lost volume)
 reads the manifest and its chunks back, then sends each of its own files once, since it can't
-know which the bucket has.
+know which the bucket has. It matches what it reads back to the directory's segments by
+keyframe time, the last of segments sharing one to the one named.
 
 ## Compaction
 

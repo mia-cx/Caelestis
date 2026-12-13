@@ -112,25 +112,39 @@ pub(crate) struct SegmentRecord {
 }
 
 impl ChunkRecord {
-    /// The chunk as published.
-    pub fn remote(&self) -> Chunk {
-        let pages = self.pages.iter().map(|page| ChunkPage {
-            x: page.x,
-            y: page.y,
-            segments: page
-                .segments
-                .iter()
-                .map(|s| PackedSegment {
-                    start_ms: s.time[0],
-                    end_ms: s.time[1],
-                    at: s.file.at,
-                    frames: s.frames.clone(),
-                })
-                .collect(),
+    /// The chunk as published, at `level`: without the segments above level 0 playback
+    /// can't reach ([`unreachable`]).
+    pub fn remote(&self, level: u8) -> Chunk {
+        let pages = self.pages.iter().map(|page| {
+            let times: Vec<[u64; 2]> = page.segments.iter().map(|s| s.time).collect();
+            let segments = page.segments.iter().enumerate();
+            let reached = segments.filter(|&(n, _)| !unreachable(level, &times, n));
+            ChunkPage {
+                x: page.x,
+                y: page.y,
+                segments: reached
+                    .map(|(_, s)| PackedSegment {
+                        start_ms: s.time[0],
+                        end_ms: s.time[1],
+                        at: s.file.at,
+                        frames: s.frames.clone(),
+                    })
+                    .collect(),
+            }
         });
         Chunk {
             pages: pages.collect(),
         }
+    }
+
+    /// Whether the destination may still name a segment of it at `level` playback can't
+    /// reach: one whose record points somewhere, as before such segments went unpublished.
+    pub fn names_unreachable(&self, level: u8) -> bool {
+        self.pages.iter().any(|page| {
+            let times: Vec<[u64; 2]> = page.segments.iter().map(|s| s.time).collect();
+            let mut segments = page.segments.iter().enumerate();
+            segments.any(|(n, s)| unreachable(level, &times, n) && s.file.at != NOWHERE)
+        })
     }
 
     /// A record of a published chunk, knowing nothing of local files.
@@ -156,6 +170,23 @@ impl ChunkRecord {
             pages: pages.collect(),
         }
     }
+}
+
+/// Where the record of a segment the destination doesn't name ([`unreachable`]) says it is.
+pub(crate) const NOWHERE: Location = Location {
+    pack: 0,
+    offset: 0,
+    len: 0,
+};
+
+/// Whether segment `n` of a page at `level` whose segments have keyframe and last event times
+/// `times` is one playback never shows: a closed segment above level 0 that the next starts
+/// at the same time as. A reader at a time plays the last segment starting at or before it,
+/// so the next always wins. The encoder made such segments when a page took a state per
+/// child change at one time; their bytes are better freed. Level 0 keeps every one: it is the
+/// record the levels above are rebuilt from.
+pub(crate) fn unreachable(level: u8, times: &[[u64; 2]], n: usize) -> bool {
+    level > 0 && times.get(n + 1).is_some_and(|next| next[0] <= times[n][0])
 }
 
 /// Each trend file uploaded, by path under `trends/`.
