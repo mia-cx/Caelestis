@@ -224,13 +224,15 @@ fn install(root: &Path, entry: &Entry) -> anyhow::Result<()> {
     }
 }
 
-/// Write `value` to `path` as JSON, whole or not at all: to a temporary file first, then
-/// renamed over it.
+/// Write `value` to `path` as JSON, whole or not at all, and durably: to a temporary file
+/// first, synced, then renamed over it, and its directory synced.
 pub fn write_json(path: &Path, value: &impl Serialize) -> anyhow::Result<()> {
     let temp = path.with_extension("tmp");
-    fs::write(&temp, serde_json::to_vec(value)?)
+    write_synced(&temp, &serde_json::to_vec(value)?)
         .with_context(|| format!("writing {}", temp.display()))?;
-    fs::rename(&temp, path).with_context(|| format!("writing {}", path.display()))
+    fs::rename(&temp, path).with_context(|| format!("writing {}", path.display()))?;
+    let dir = path.parent().filter(|dir| !dir.as_os_str().is_empty());
+    sync_dir(dir.unwrap_or(Path::new(".")))
 }
 
 /// The JSON at `path`; `None` if there is no file.
