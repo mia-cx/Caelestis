@@ -76,7 +76,7 @@ the same for the timelapse (pages, mip levels, trends), which it encodes and upl
 and then on its schedule.
 
 A restart after a kill loses the polls since the last save of learned state (every 5
-minutes). The archiver notes in `polled-until` every 10 seconds that it is polling, and a
+minutes). The archiver notes in `polled-until` every 10 seconds that requests are still being answered, and a
 restart takes each tile due before then as polled when due, so it asks only what came due
 after the killed run stopped.
 
