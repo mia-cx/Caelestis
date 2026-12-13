@@ -372,7 +372,9 @@ impl PlayerApp {
 
         // Another timelapse takes over the GPU's slots.
         if now != self.drawing {
-            self.parts[self.drawing].pages.release_slots();
+            let part = &mut self.parts[self.drawing];
+            part.pages.release_slots();
+            part.heatmap.release_slots();
             self.drawing = now;
             let palette = &self.parts[now].manifest.as_ref().expect("a chained part has a manifest").palette;
             self.gpu.set_palette(&self.queue, palette);
