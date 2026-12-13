@@ -9,6 +9,13 @@ export type Theme = 'day' | 'night'
 /** What the viewer picked: a look, or the system's. */
 export type ThemeChoice = Theme | 'auto'
 
+/**
+ * How long a change of theme fades, in milliseconds: MapLibre's default style transition, so
+ * the page's colours, the player's and the street map's change together. All three ease in
+ * and out along the same cubic curve.
+ */
+export const THEME_FADE_MS = 300
+
 /** The browser storage key for the choice; app.html reads it too, before the page paints. */
 const KEY = 'timelapse-theme'
 

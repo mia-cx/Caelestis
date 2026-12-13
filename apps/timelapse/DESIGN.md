@@ -20,6 +20,12 @@ in this browser. The page's CSS custom properties (`src/routes/+page.svelte`, as
 `light-dark()` pairs picked by `color-scheme`) and the player's palettes
 (`tools/wplace-archive/bins/player/src/theme.rs`) hold the same values.
 
+A change of theme fades everything together over 300 ms (`THEME_FADE_MS`), MapLibre's
+default style transition: the page's colours, the player's and the street map's style all
+ease in and out along the same cubic curve, blended in sRGB as CSS and MapLibre blend, so
+no part leads another. The page's colour tokens transition only during the change, so
+hovers stay instant. With reduced motion the theme switches at once.
+
 | Role | Night | Day | Used for |
 | --- | --- | --- | --- |
 | `background` | `#141518` | `#e6e7ea` | Behind the map and through unpainted canvas; the street map's background |
@@ -79,7 +85,12 @@ from the edges.
   holds the overlays as switches, each with its key: Street map (B) and Tile grid (G). The
   overlays sit apart from the map modes because they apply in every mode: putting them in
   the mode switcher would make them read as part of one mode. "Street map" is the
-  OpenStreetMap basemap, named for what people see rather than "basemap". Beneath a
+  OpenStreetMap basemap, named for what people see rather than "basemap". Under them, Art
+  opacity fades the pixel art itself (a slider with its percentage, 100% by default), so the
+  street map or the background shows through it, to see where a piece sits. It lives with
+  the overlays because it sets how the layers stack in every mode, as they do, and the
+  street map is what it reveals; the heatmap's own Opacity stays with the map modes, since
+  it belongs to a heatmap. The viewer's setting is remembered in this browser. Beneath a
   divider, Theme picks Day, Night or Auto as a segmented control. It lives here because it
   is a setting of how the map looks in every mode, like the overlays, and it changes the
   street map's style with everything else; it gets no button of its own, since it is set

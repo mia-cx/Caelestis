@@ -48,19 +48,28 @@ export type Basemap = {
   element: HTMLElement
   /** Shows `place` now, drawing in this frame. */
   follow: (place: Place) => void
-  /** Draws in `theme`'s style from now on, keeping the view and the tiles loaded. */
-  setTheme: (theme: Theme) => void
+  /** Draws in `theme`'s style from now on, keeping the view and the tiles loaded; its
+   * colours fade over `fadeMs` milliseconds. */
+  setTheme: (theme: Theme, fadeMs: number) => void
 }
 
 /** A street map in `container`, in the style of the theme `theme()` names whenever a style
- * loads. */
-function streetMap(container: HTMLElement, theme: () => Theme, options: Partial<MapOptions> = {}) {
+ * loads, fading in from the one before over `fadeMs()` milliseconds. */
+function streetMap(
+  container: HTMLElement,
+  theme: () => Theme,
+  fadeMs: () => number,
+  options: Partial<MapOptions> = {},
+) {
   setWorkerUrl(workerUrl)
   return new MapLibre({
     container,
     style: STYLES[theme()],
     // Every style, this one and each it switches to, gets the theme's background.
-    transformStyle: (_, next) => withBackground(next, BACKGROUNDS[theme()]),
+    transformStyle: (_, next) => ({
+      ...withBackground(next, BACKGROUNDS[theme()]),
+      transition: { duration: fadeMs(), delay: 0 },
+    }),
     interactive: false,
     attributionControl: false,
     renderWorldCopies: true,
@@ -75,16 +84,18 @@ function streetMap(container: HTMLElement, theme: () => Theme, options: Partial<
 export function createBasemap(theme: Theme): Basemap {
   const element = document.createElement('div')
   let shown = theme
-  const map = streetMap(element, () => shown)
+  let fadeMs = 0
+  const map = streetMap(element, () => shown, () => fadeMs)
   return {
     element,
     follow({ lat, lng, zoom }) {
       map.jumpTo({ center: [lng, lat], zoom })
       map.redraw()
     },
-    setTheme(next) {
+    setTheme(next, fade) {
       if (next === shown) return
       shown = next
+      fadeMs = fade
       // Diffed against the style showing: the sources stay, so the tiles loaded are
       // re-styled rather than fetched again.
       map.setStyle(STYLES[next], { diff: true })
@@ -123,7 +134,7 @@ export async function renderStreetMap(
   )
   // One CSS pixel a sample: a 512-pixel web-map tile spans 2048 canvas pixels at zoom 0.
   const zoom = Math.log2(CANVAS_PIXELS / 512) - level
-  const map = streetMap(container, () => theme, {
+  const map = streetMap(container, () => theme, () => 0, {
     center: [center.lng, center.lat],
     zoom,
     pixelRatio: 1,

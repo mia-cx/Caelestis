@@ -14,7 +14,7 @@
   import type { Place, PlaceKind } from '../lib/places/search.ts'
   import { type Layers, loadPlayer, type Player, type View } from '../lib/player.ts'
   import Selection from '../lib/Selection.svelte'
-  import { storedTheme, storeTheme, type Theme, type ThemeChoice } from '../lib/theme.ts'
+  import { storedTheme, storeTheme, THEME_FADE_MS, type Theme, type ThemeChoice } from '../lib/theme.ts'
 
   /** The R2 bucket the archive publishes to, behind Cloudflare's cache; in dev, the dev
    * server's proxy to it (vite.config.ts). */
@@ -51,6 +51,8 @@
   const CLEAN_KEY = 'u'
   /** Where the clean view is remembered, for this tab's session only. */
   const CLEAN_STORE = 'timelapse-clean'
+  /** Where the art's opacity is remembered in this browser, as 0 to 1. */
+  const ART_STORE = 'timelapse-art'
 
   let canvas: HTMLCanvasElement
   let cleanToggle = $state<HTMLButtonElement>()
@@ -72,11 +74,15 @@
   let innerWidth = $state(0)
   let innerHeight = $state(0)
   const mapSize = $derived({ width: innerWidth, height: innerHeight - bar })
+  /** The art's opacity remembered from an earlier visit, until the player takes it. */
+  let storedArt: number | undefined
 
   onMount(() => {
     themeChoice = storedTheme()
     try {
       clean = sessionStorage.getItem(CLEAN_STORE) === 'on'
+      const art = localStorage.getItem(ART_STORE)
+      if (art !== null && Number(art) >= 0 && Number(art) <= 1) storedArt = Number(art)
     } catch {}
     if (!('gpu' in navigator)) {
       error = isSecureContext
@@ -90,7 +96,7 @@
   async function play() {
     const loaded = await loadPlayer()
     // Set before it starts, so its first frame is already in the page's look.
-    loaded.setTheme(theme)
+    loaded.setTheme(theme, 0)
     loaded.setBar(!clean)
     basemap = createBasemap(theme)
     // A link opens on its view and moment, paused, without a flight.
@@ -129,10 +135,28 @@
     else root.dataset.theme = themeChoice
   })
 
+  // A change of theme fades the page, the player and the street map together, unless the
+  // viewer asks for less motion; the look the page opens in shows at once.
+  let shownTheme: Theme | undefined
+  let fadeTimer: ReturnType<typeof setTimeout> | undefined
   $effect(() => {
-    player?.setTheme(theme)
-    basemap?.setTheme(theme)
+    const fade = shownTheme !== undefined && theme !== shownTheme && !still() ? THEME_FADE_MS : 0
+    shownTheme = theme
+    if (fade) fadePage(fade)
+    player?.setTheme(theme, fade)
+    basemap?.setTheme(theme, fade)
   })
+
+  /** Lets the page's colour tokens transition for `ms`, and only then, so hovers and the
+   * like stay instant. */
+  function fadePage(ms: number) {
+    const root = document.documentElement
+    root.style.setProperty('--theme-fade', `${ms}ms`)
+    root.classList.add('theme-fade')
+    clearTimeout(fadeTimer)
+    // The curve ends flat, so ending the transition on time leaves no visible step.
+    fadeTimer = setTimeout(() => root.classList.remove('theme-fade'), ms)
+  }
 
   $effect(() => {
     document.documentElement.classList.toggle('clean', clean)
@@ -157,6 +181,11 @@
     // In this frame, so the street map moves with the canvas.
     if (basemapOn) basemap?.follow(next)
     view = next
+    // Before any page has loaded, so the art never shows at the default first.
+    if (storedArt !== undefined) {
+      setLayers({ ...next.layers, art: storedArt })
+      storedArt = undefined
+    }
     // The address bar follows the view without adding history; copying it shares the view.
     urlTimer ??= setTimeout(() => {
       urlTimer = undefined
@@ -165,7 +194,14 @@
   }
 
   function setLayers(layers: Layers) {
-    player?.setLayers(layers.heat ?? undefined, layers.window, layers.opacity, layers.grid)
+    player?.setLayers(layers.heat ?? undefined, layers.window, layers.opacity, layers.grid, layers.art)
+  }
+
+  function pickArt(layers: Layers, art: number) {
+    setLayers({ ...layers, art })
+    try {
+      localStorage.setItem(ART_STORE, String(art))
+    } catch {}
   }
 
   function still(): boolean {
@@ -321,6 +357,8 @@
           { name: 'Street map', key: 'B', on: basemapOn, onToggle: () => (basemapOn = !basemapOn) },
           { name: 'Tile grid', key: 'G', on: layers.grid, onToggle: () => setLayers({ ...layers, grid: !layers.grid }) },
         ]}
+        art={layers.art}
+        onArt={(art) => pickArt(layers, art)}
         theme={themeChoice}
         onTheme={pickTheme}
       />
@@ -398,6 +436,25 @@
     /* The player's control bar, as BAR; none in the clean view. */
     --bar: 76px;
     color-scheme: light dark;
+  }
+  /* Registered as colours, so they can transition: during a change of theme (`fadePage`), and
+     only then, they ease to the new look as the street map's style does. */
+  @property --background { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --surface { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --surface-glass { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --raised { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --hover { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --selected { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --border { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --text { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --muted { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --accent { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  :global(:root.theme-fade) {
+    transition-property: --background, --surface, --surface-glass, --raised, --hover, --selected, --border, --text,
+      --muted, --accent;
+    transition-duration: var(--theme-fade);
+    /* MapLibre's easeCubicInOut. */
+    transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
   }
   :global(:root[data-theme='day']) {
     color-scheme: light;
