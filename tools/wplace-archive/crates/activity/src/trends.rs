@@ -1,10 +1,10 @@
 //! Roll the hourly counts up into the trend dataset of a timelapse directory; the format is
 //! [`wpa_codec::trends`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::collections::btree_map::Entry;
-use std::fs;
-use std::io::ErrorKind;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, ensure};
@@ -17,7 +17,7 @@ use wpa_codec::trends::{
 use wpa_contracts::TileId;
 use wpa_pyramid::{PageId, TOP};
 
-use crate::counts::write_atomically;
+use crate::counts::{sync_dir, write_atomically};
 use crate::{CountStore, DAY_HOURS, HOUR_MS, HOUR_SECS, Hour, Watched};
 
 /// Days since the Unix epoch.
@@ -360,13 +360,27 @@ impl Batch {
     fn stage(&mut self, out: &Path, path: String, bytes: &[u8]) -> anyhow::Result<()> {
         let staged = staged(&out.join(&path));
         fs::create_dir_all(staged.parent().expect("trend files sit in a directory"))?;
-        fs::write(&staged, bytes).with_context(|| format!("staging {}", staged.display()))?;
+        let write = || -> std::io::Result<()> {
+            let mut file = File::create(&staged)?;
+            file.write_all(bytes)?;
+            file.sync_data()
+        };
+        write().with_context(|| format!("staging {}", staged.display()))?;
         self.paths.push(path);
         Ok(())
     }
 
-    /// Record what is staged, then install it in staging order.
+    /// Record what is staged, then install it in staging order. The staged files, and every
+    /// directory made for them, are durable first, so the record never names a lost one.
     fn install(self, out: &Path) -> anyhow::Result<()> {
+        let mut dirs = BTreeSet::new();
+        for path in &self.paths {
+            let path = out.join(path);
+            dirs.extend(path.ancestors().skip(1).take_while(|dir| dir.starts_with(out)).map(Path::to_owned));
+        }
+        for dir in &dirs {
+            sync_dir(dir)?;
+        }
         write_atomically(&out.join(PENDING), &serde_json::to_vec(&self.paths)?)?;
         finish(out)
     }
@@ -378,12 +392,14 @@ fn staged(path: &Path) -> PathBuf {
     name.into()
 }
 
-/// Install the batch a rollup recorded, if one was left part-way.
+/// Install the batch a rollup recorded, if one was left part-way. The installs are durable
+/// before the record goes, and with it whatever the caller then deletes as counted.
 fn finish(out: &Path) -> anyhow::Result<()> {
     let pending = out.join(PENDING);
     let Some(paths) = read_json::<Vec<String>>(&pending)? else {
         return Ok(());
     };
+    let mut dirs = BTreeSet::new();
     for path in paths {
         let path = out.join(path);
         match fs::rename(staged(&path), &path) {
@@ -392,6 +408,10 @@ fn finish(out: &Path) -> anyhow::Result<()> {
             Err(error) if error.kind() == ErrorKind::NotFound && path.is_file() => {}
             Err(error) => return Err(error).with_context(|| format!("installing {}", path.display())),
         }
+        dirs.insert(path.parent().expect("trend files sit in a directory").to_owned());
+    }
+    for dir in &dirs {
+        sync_dir(dir)?;
     }
     fs::remove_file(&pending).with_context(|| format!("clearing {}", pending.display()))
 }
