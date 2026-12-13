@@ -11,6 +11,7 @@ use crate::chain;
 use crate::gpu::MapGpu;
 use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
+use crate::playback::Lead;
 use crate::view::Frame;
 
 /// The offscreen target's format: plain 8-bit RGBA, so colours come back as sRGB bytes.
@@ -144,7 +145,7 @@ pub fn frame(sources: &[String], at: At, size: [u32; 2], out: &Path) -> anyhow::
                 eprintln!("wpa-player: {error}");
             }
         }
-        let table = resident.table(&view, manifest.tiles, t, &mut loader, &mut |page, slot, rows, bytes| {
+        let table = resident.table(&view, manifest.tiles, t, Lead::Still, &mut loader, &mut |page, slot, rows, bytes| {
             gpu.write(queue, page, slot, rows, bytes)
         });
         if resident.settled() && !loader.busy() {

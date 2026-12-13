@@ -14,20 +14,33 @@
 //!
 //! A pack missing on the server means the manifest was replaced and its packs since deleted:
 //! the loader fetches that destination's manifest again, once, and retries.
+//!
+//! Each frame the player names what it wants, most urgent first ([`Loader::focus`]): queued
+//! fetches start in that order, and those no longer named are dropped and handed back as
+//! [`Fetched::Dropped`], so panning, zooming past a level or changing speed never leaves
+//! requests for what is gone ahead of what is on screen.
 
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
+use web_time::Instant;
 use wpa_codec::Decoder;
 use wpa_codec::manifest::{self, Manifest, PageIndex};
 use wpa_codec::pack::{self, ChunkId, ChunkPage, Location, PackedManifest, decode_chunk, pack_key};
 use wpa_pyramid::{PageId, SHARD_LEVEL, shard_of_page};
 
-/// Requests in flight at once. Enough to keep a connection busy without queueing a whole
-/// screen of pages behind ones scrolled past.
-const MAX_IN_FLIGHT: usize = 8;
+/// Requests in flight at once. A 1600×1000 view blends two levels: up to about 5×4 pages of
+/// the finer and 3×3 of the coarser, a request per run of them in pack order, plus chunks and
+/// the segments fetched ahead. 32 lets a whole view's requests run together, so a few slow
+/// reads (a cold read into a pack Cloudflare hasn't cached) never hold up the rest. Browsers
+/// multiplex them over one HTTP/2 or HTTP/3 connection, which takes 100 streams or more.
+const MAX_IN_FLIGHT: usize = 32;
+/// The fetch time assumed before any request has finished, in seconds.
+const FIRST_LATENCY: f64 = 1.0;
+/// How much each finished request moves the latency estimate.
+const LATENCY_WEIGHT: f64 = 0.25;
 /// Segments in one pack this close or closer come in one request: fetching the bytes between
 /// them costs less than a request's round trip.
 pub const GAP: u64 = 64 << 10;
@@ -38,11 +51,14 @@ pub enum Fetched {
     Manifest(anyhow::Result<Option<Manifest>>),
     Index(PageId, anyhow::Result<Option<PageIndex>>),
     Segment(PageId, usize, anyhow::Result<Option<Decoder>>),
+    /// A queued fetch the last [`Loader::focus`] no longer named, dropped unstarted: ask
+    /// again if it is wanted again.
+    Dropped(Job),
 }
 
 /// What the player asked for.
-#[derive(Clone, Copy)]
-enum Job {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Job {
     Manifest,
     Index(PageId),
     Segment(PageId, usize),
@@ -135,14 +151,29 @@ pub struct Loader {
     layout: Layout,
     destinations: HashMap<String, Destination>,
     requests: usize,
+    /// Each job the last [`Loader::focus`] named, by urgency (0 first); `None` until the
+    /// player names any, when everything queued is wanted, first come first served.
+    focus: Option<HashMap<Job, usize>>,
 }
 
-#[derive(Default)]
 struct Shared {
     done: Vec<Done>,
     in_flight: usize,
     /// The manifest's palette, which segments are decoded with; set when it loads.
     palette: Arc<[[u8; 4]]>,
+    /// How long a request takes, in seconds: a moving average.
+    latency: f64,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self {
+            done: Vec::new(),
+            in_flight: 0,
+            palette: Arc::default(),
+            latency: FIRST_LATENCY,
+        }
+    }
 }
 
 impl Loader {
@@ -157,7 +188,33 @@ impl Loader {
             layout: Layout::Unknown,
             destinations: HashMap::new(),
             requests: 0,
+            focus: None,
         }
+    }
+
+    /// Name what is wanted now, most urgent first. The next [`drain`](Self::drain) starts
+    /// queued fetches in this order and drops those not named, handing each back as
+    /// [`Fetched::Dropped`]. The manifest is always wanted, first.
+    pub fn focus(&mut self, wanted: impl IntoIterator<Item = Job>) {
+        let mut focus = HashMap::new();
+        for (rank, job) in wanted.into_iter().enumerate() {
+            focus.entry(job).or_insert(rank + 1);
+        }
+        focus.insert(Job::Manifest, 0);
+        self.focus = Some(focus);
+    }
+
+    /// How long a request takes, in seconds: a moving average of those finished, or a
+    /// cautious guess before any has.
+    pub fn latency(&self) -> f64 {
+        self.shared.lock().expect("loader poisoned").latency
+    }
+
+    /// Where `job` stands in the focus: lower is sooner.
+    fn rank(&self, job: Job) -> usize {
+        self.focus
+            .as_ref()
+            .map_or(0, |focus| focus.get(&job).copied().unwrap_or(usize::MAX))
     }
 
     pub fn manifest(&mut self) {
@@ -190,6 +247,16 @@ impl Loader {
         for done in done {
             self.settle(done, &mut out);
         }
+        let mut queue: Vec<Job> = std::mem::take(&mut self.queue).into();
+        queue.retain(|&job| {
+            let wanted = self.rank(job) != usize::MAX;
+            if !wanted {
+                out.push(Fetched::Dropped(job));
+            }
+            wanted
+        });
+        queue.sort_by_key(|&job| self.rank(job));
+        self.queue = queue.into();
         let mut waiting = VecDeque::new();
         let mut batch = Vec::new();
         while let Some(job) = self.queue.pop_front() {
@@ -220,7 +287,14 @@ impl Loader {
                 _ => waiting.push_back(job),
             }
         }
-        for (prefix, range, members) in coalesce(batch) {
+        let mut runs = coalesce(batch);
+        runs.sort_by_key(|(_, _, members)| {
+            let ranks = members
+                .iter()
+                .map(|&(page, n, _)| self.rank(Job::Segment(page, n)));
+            ranks.min()
+        });
+        for (prefix, range, members) in runs {
             if self.room() {
                 self.issue(Want::Segments {
                     prefix,
@@ -371,9 +445,12 @@ impl Loader {
         self.requests += 1;
         self.shared.lock().expect("loader poisoned").in_flight += 1;
         let (shared, wake) = (self.shared.clone(), self.wake.clone());
+        let started = Instant::now();
         let done = move |bytes: Bytes| {
             let done = outcome(want, bytes, &shared);
+            let seconds = started.elapsed().as_secs_f64();
             let mut shared = shared.lock().expect("loader poisoned");
+            shared.latency += LATENCY_WEIGHT * (seconds - shared.latency);
             shared.in_flight -= 1;
             shared.done.push(done);
             drop(shared);

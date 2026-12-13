@@ -182,6 +182,13 @@ pack order: three for a 3×2 viewport inside one chunk. A pack missing on the se
 manifest was replaced and its packs since deleted: the player fetches that destination's
 manifest again, once.
 
+It keeps up to 32 requests in flight, so a few slow cold reads never hold up a whole view.
+Each frame it ranks what it wants: the finer level in view from the centre out, then the
+coarser level it blends towards, then the segments the playhead enters next within a lead of
+two seconds of viewing plus the measured fetch time at the current speed (paused, the
+segments either side of the playhead). Queued fetches no longer wanted, for a page panned out
+of view, a level zoomed past or a lead the speed no longer needs, are dropped unstarted.
+
 The player still plays a format-3 directory, a file per request, for local development.
 
 **The merge** (`wpa-merge`) reads each shard's manifest (the shard count comes from its

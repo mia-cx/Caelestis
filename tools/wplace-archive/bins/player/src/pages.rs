@@ -5,6 +5,11 @@
 //! written to its GPU slot, so a slot always mirrors its decoder. A page still loading, or
 //! with no free slot, is read from its nearest ready ancestor, so nothing goes blank while
 //! zooming. A page with no history at `t` draws nothing.
+//!
+//! Only the pages of the levels in view are fetched, and each frame tells the loader what it
+//! wants, most urgent first: the finer level's pages from the centre out, then the coarser
+//! level's, then the segments each will play next ([`Lead`]), soonest needed first. Fetches
+//! for anything else, such as a level the camera zoomed past, are dropped unstarted.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -14,11 +19,17 @@ use wpa_codec::manifest::{PageIndex, TileBounds};
 use wpa_pyramid::PageId;
 
 use crate::gpu::{COLOR_SLOTS, INDEXED_SLOTS, entry, uploads};
-use crate::loader::{Fetched, Loader};
+use crate::loader::{Fetched, Job, Loader};
+use crate::playback::{Direction, Lead};
 use crate::view::{Frame, Grid};
 
 /// Frames a page may go unused before its decoders are dropped (its index is kept).
 const IDLE_FRAMES: u64 = 600;
+/// Segments of a page fetched ahead of the one playing. Each decoder holds a page's samples,
+/// up to 4 MB at the colour levels, so a view of a few dozen pages keeps this few.
+const MAX_AHEAD: usize = 2;
+/// The urgency tier of what is fetched ahead, after both levels' pages as they are now.
+const AHEAD: u8 = 2;
 
 /// Where a page stands this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +53,13 @@ pub struct Pages {
     pools: [Pool; 2],
     frame: u64,
     resolved: HashMap<PageId, Ready>,
+    /// Where playback is heading this frame.
+    lead: Lead,
+    /// What this frame wants loaded, by urgency: tier (the grid for what is in view now,
+    /// [`AHEAD`] for what plays next), then order within it.
+    wanted: Vec<((u8, u64, usize), Job)>,
+    /// Pages in view last frame whose segment at the playhead was still loading.
+    stalled: usize,
 }
 
 struct Pool {
@@ -91,6 +109,9 @@ impl Default for Pages {
             pools: [Pool::new(INDEXED_SLOTS), Pool::new(COLOR_SLOTS)],
             frame: 0,
             resolved: HashMap::new(),
+            lead: Lead::Still,
+            wanted: Vec::new(),
+            stalled: 0,
         }
     }
 }
@@ -120,21 +141,48 @@ impl Pages {
                 entry.segments.insert(n, segment);
                 error
             }
+            Fetched::Dropped(job) => {
+                match job {
+                    Job::Index(page) => {
+                        if let Some(entry @ Entry { index: Index::Loading, .. }) = self.entries.get_mut(&page) {
+                            entry.index = Index::Unrequested;
+                        }
+                    }
+                    Job::Segment(page, n) => {
+                        if let Some(entry) = self.entries.get_mut(&page)
+                            && matches!(entry.segments.get(&n), Some(Segment::Loading))
+                        {
+                            entry.segments.remove(&n);
+                        }
+                    }
+                    Job::Manifest => {}
+                }
+                None
+            }
         }
     }
 
+    /// Pages in view last frame whose segment at the playhead was still loading: each shows
+    /// an older segment or a coarser level meanwhile, so playback there stalled.
+    pub fn stalled(&self) -> usize {
+        self.stalled
+    }
+
     /// The page table for `frame` at time `t`: each grid's entries in turn, row by row.
-    /// Pages outside `tiles` are empty. Requests what is missing from `loader` and writes
+    /// Pages outside `tiles` are empty. Requests what is missing from `loader`, and what the
+    /// pages in view play next as `lead` says, then focuses the loader on all of it; writes
     /// changed rows through `write`.
     pub fn table(
         &mut self,
         frame: &Frame,
         tiles: TileBounds,
         t: u64,
+        lead: Lead,
         loader: &mut Loader,
         write: &mut Write<'_>,
     ) -> Vec<u32> {
         self.begin_frame();
+        self.lead = lead;
         let grids: Vec<Vec<Option<PageId>>> = frame.grids.iter().map(|grid| in_grid(grid, tiles)).collect();
         // Keep the slots of every page in view, so filling one never evicts another.
         for page in grids.iter().flatten().flatten() {
@@ -157,9 +205,11 @@ impl Pages {
             order.sort_by_key(from_centre);
             for i in order {
                 let page = pages[i].expect("only pages are ordered");
-                tables[g][i] = self.entry_for(page, t, loader, write);
+                tables[g][i] = self.entry_for(page, g as u8, t, loader, write);
             }
         }
+        self.wanted.sort_by_key(|(urgency, _)| *urgency);
+        loader.focus(self.wanted.drain(..).map(|(_, job)| job));
         tables.concat()
     }
 
@@ -182,6 +232,7 @@ impl Pages {
     fn begin_frame(&mut self) {
         self.frame += 1;
         self.resolved.clear();
+        self.stalled = 0;
         if self.frame.is_multiple_of(IDLE_FRAMES) {
             let frame = self.frame;
             for entry in self.entries.values_mut() {
@@ -192,12 +243,15 @@ impl Pages {
         }
     }
 
-    /// The table entry for `page`: its own slot, the nearest ancestor's standing in, or 0.
-    fn entry_for(&mut self, page: PageId, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> u32 {
+    /// The table entry for `page`, in view in grid `grid`: its own slot, the nearest
+    /// ancestor's standing in, or 0. Ancestors above the levels in view stand in only with
+    /// what is already loaded.
+    fn entry_for(&mut self, page: PageId, grid: u8, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> u32 {
         let mut source = page;
         let mut up = 0;
         loop {
-            match self.resolve(source, t, loader, write) {
+            let in_view = (up == 0).then_some(grid);
+            match self.resolve(source, in_view, t, loader, write) {
                 Ready::Slot(slot) => return entry(slot, up),
                 Ready::Empty => return 0,
                 Ready::Pending | Ready::Crowded => match source.parent() {
@@ -208,43 +262,57 @@ impl Pages {
         }
     }
 
-    fn resolve(&mut self, page: PageId, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
+    fn resolve(&mut self, page: PageId, grid: Option<u8>, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
         if let Some(ready) = self.resolved.get(&page) {
             return *ready;
         }
-        let ready = self.resolve_now(page, t, loader, write);
+        let ready = self.resolve_now(page, grid, t, loader, write);
         self.resolved.insert(page, ready);
         ready
     }
 
-    fn resolve_now(&mut self, page: PageId, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
-        let frame = self.frame;
+    /// Where `page` stands at `t`. A page in view in `grid` requests what it lacks and what it
+    /// plays next, and is wanted this frame; one standing in for a finer page (`None`) only
+    /// draws what it has.
+    fn resolve_now(&mut self, page: PageId, grid: Option<u8>, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
+        let (frame, lead, seq) = (self.frame, self.lead, self.wanted.len());
         let entry = self.entries.entry(page).or_default();
         entry.touched = frame;
-        let (n, count) = match &entry.index {
-            Index::Unrequested => {
-                loader.index(page);
-                entry.index = Index::Loading;
+        let n = match (&entry.index, grid) {
+            (Index::Unrequested | Index::Loading, None) => return Ready::Pending,
+            (Index::Unrequested | Index::Loading, Some(grid)) => {
+                if matches!(entry.index, Index::Unrequested) {
+                    loader.index(page);
+                    entry.index = Index::Loading;
+                }
+                self.wanted.push(((grid, 0, seq), Job::Index(page)));
                 return Ready::Pending;
             }
-            Index::Loading => return Ready::Pending,
-            Index::Absent => return Ready::Empty,
-            Index::Ready(index) => match index.segment_at(t) {
-                Some(n) => (n, index.segments.len()),
+            (Index::Absent, _) => return Ready::Empty,
+            (Index::Ready(index), _) => match index.segment_at(t) {
+                Some(n) => n,
                 None => return Ready::Empty,
             },
         };
-        // The segment playing, and its neighbours so playback crosses into either without a
-        // gap, forward or backward.
-        for k in n.saturating_sub(1)..(n + 2).min(count) {
-            entry.segments.entry(k).or_insert_with(|| {
-                loader.segment(page, k);
-                Segment::Loading
-            });
+        if let (Some(grid), Index::Ready(index)) = (grid, &entry.index) {
+            // The segment playing, then those it plays into next, soonest first.
+            let ahead = ahead(&index.segments, n, t, lead);
+            let wanted = std::iter::once(((grid, 0, seq), n))
+                .chain(ahead.iter().map(|&(k, ms)| ((AHEAD, ms, seq), k)));
+            for (urgency, k) in wanted {
+                entry.segments.entry(k).or_insert_with(|| {
+                    loader.segment(page, k);
+                    Segment::Loading
+                });
+                self.wanted.push((urgency, Job::Segment(page, k)));
+            }
+            entry.segments.retain(|&k, _| k == n || ahead.iter().any(|&(a, _)| a == k));
         }
-        entry.segments.retain(|&k, _| k + 1 >= n && k <= n + 1);
 
         let decoder_ready = matches!(entry.segments.get(&n), Some(Segment::Ready(_)));
+        if grid.is_some() && matches!(entry.segments.get(&n), Some(Segment::Loading)) {
+            self.stalled += 1;
+        }
         let slot = match (decoder_ready, entry.slot) {
             // The slot mirrors this decoder: send what changed.
             (true, Some((slot, segment))) if segment == n => {
@@ -295,6 +363,36 @@ impl Pages {
     }
 }
 
+/// The segments of a page (`segments`, each `[start, end]`) to have loaded beside `n`, the
+/// one playing at `t`, each with the archive milliseconds before the playhead enters it.
+/// Still, both neighbours, for a seek or scrub either way. Playing, the next one whatever
+/// the lead, then any more the playhead enters within it, up to [`MAX_AHEAD`].
+fn ahead(segments: &[[u64; 2]], n: usize, t: u64, lead: Lead) -> Vec<(usize, u64)> {
+    let (entered, lead_ms): (Vec<(usize, u64)>, u64) = match lead {
+        Lead::Still => {
+            return [n.checked_sub(1), (n + 1 < segments.len()).then_some(n + 1)]
+                .into_iter()
+                .flatten()
+                .map(|k| (k, 0))
+                .collect();
+        }
+        Lead::Ahead(Direction::Forward, ms) => {
+            ((n + 1..segments.len()).map(|k| (k, segments[k][0].saturating_sub(t))).collect(), ms)
+        }
+        // Going back, the playhead enters a segment where the one after it starts.
+        Lead::Ahead(Direction::Backward, ms) => {
+            ((0..n).rev().map(|k| (k, t.saturating_sub(segments[k + 1][0]))).collect(), ms)
+        }
+    };
+    entered
+        .into_iter()
+        .take(MAX_AHEAD)
+        .enumerate()
+        .take_while(|&(i, (_, ms))| i == 0 || ms <= lead_ms)
+        .map(|(_, ahead)| ahead)
+        .collect()
+}
+
 /// A grid's pages row by row, `None` where a page lies outside the timelapse's tiles.
 fn in_grid(grid: &Grid, tiles: TileBounds) -> Vec<Option<PageId>> {
     let x = (tiles.x[0] >> grid.level)..=(tiles.x[1] >> grid.level);
@@ -306,4 +404,35 @@ fn in_grid(grid: &Grid, tiles: TileBounds) -> Vec<Option<PageId>> {
             (x.contains(&column) && y.contains(&row)).then(|| PageId::new(grid.level, column, row))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Which segments load beside the one playing: both neighbours when still, otherwise
+    /// the next one whatever the lead and any more the playhead enters within it, each with
+    /// how soon, in the direction of play.
+    #[test]
+    fn the_segments_ahead_follow_the_playhead_within_the_lead() {
+        // Five segments of a second each from 1 s; the playhead half a second into segment n.
+        let segments: Vec<[u64; 2]> = (1..=5).map(|s| [s * 1_000, s * 1_000 + 999]).collect();
+        let forward = |ms| Lead::Ahead(Direction::Forward, ms);
+        let backward = |ms| Lead::Ahead(Direction::Backward, ms);
+        // The lead, the segment playing, and each segment ahead with how soon it plays.
+        type Case = (Lead, usize, &'static [(usize, u64)]);
+        let cases: [Case; 7] = [
+            (Lead::Still, 1, &[(0, 0), (2, 0)]),
+            (Lead::Still, 0, &[(1, 0)]),
+            (forward(100), 1, &[(2, 500)]),
+            (forward(1_600), 1, &[(2, 500), (3, 1_500)]),
+            (forward(60_000), 1, &[(2, 500), (3, 1_500)]),
+            (backward(100), 1, &[(0, 500)]),
+            (forward(60_000), 4, &[]),
+        ];
+        for (lead, n, expected) in cases {
+            let t = segments[n][0] + 500;
+            assert_eq!(ahead(&segments, n, t, lead), expected, "{lead:?} from segment {n}");
+        }
+    }
 }

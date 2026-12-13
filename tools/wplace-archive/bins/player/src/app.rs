@@ -271,7 +271,8 @@ impl PlayerApp {
         let Part { loader, pages, manifest, .. } = &mut self.parts[now];
         let tiles = manifest.as_ref().expect("a chained part has a manifest").tiles;
         let (gpu, queue) = (&self.gpu, &self.queue);
-        let table = pages.table(&frame, tiles, t, loader, &mut |page, slot, rows, bytes| gpu.write(queue, page, slot, rows, bytes));
+        let lead = playback.lead(loader.latency());
+        let table = pages.table(&frame, tiles, t, lead, loader, &mut |page, slot, rows, bytes| gpu.write(queue, page, slot, rows, bytes));
         gpu.set_frame(queue, &frame, &table);
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, MapPaint));
         if loader.busy() {
