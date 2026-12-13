@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { goto } from '$app/navigation'
   import { BASEMAP_CREDIT, type Basemap, createBasemap } from '../lib/basemap.ts'
   import { type Spot, spotAt, tileAt, TILE_PIXELS, wplaceLink } from '../lib/geo.ts'
@@ -77,11 +77,14 @@
     await loaded.start(canvas, SOURCES, (message) => (error = message))
   }
 
-  // The basemap is the page's: it hands the player the map's element while it shows.
+  // The basemap is the page's: it hands the player the map's element while it shows. Only
+  // turning it on or off re-runs this; handing it over again on every view change would hide
+  // and re-show the map each frame. `onView` moves it.
   $effect(() => {
     if (!player || !basemap) return
     player.setBasemap(basemapOn ? basemap.element : undefined)
-    if (basemapOn && view) basemap.follow(view)
+    const shown = untrack(() => view)
+    if (basemapOn && shown) basemap.follow(shown)
   })
 
   let urlTimer: ReturnType<typeof setTimeout> | undefined
