@@ -781,6 +781,49 @@ fn a_merge_writes_a_segment_in_parts_back_as_one_range() {
     assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
 }
 
+/// A delete that fails never fails an upload: the manifest goes up first and the upload
+/// succeeds, sending each pack once, and the pack waits in the state until the next upload
+/// deletes it.
+#[test]
+fn a_failed_delete_waits_for_the_next_upload_and_never_fails_one() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let (open, other) = (PageId::new(0, 1, 1), PageId::new(0, 2, 1));
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone()).unwrap();
+    let mut events = vec![300];
+    // As in the merge test: the third upload merges packs 1 and 2, the fourth expires them.
+    for upload in 0..4 {
+        if upload > 0 {
+            events.push(100);
+        }
+        dir.page_events(open, &[events.clone()], "open");
+        dir.page(other, &[20_000], &format!("other {upload}"));
+        dir.manifest(upload);
+        mock.refuse_deletes(upload == 3);
+        mock.take_requests();
+        uploader.upload().unwrap();
+    }
+    let requests = mock.take_requests();
+    assert_eq!(writes(&requests), one_pack_then_the_manifest("", 4));
+    let manifest = mock.manifest("").unwrap();
+    assert!(manifest.retired.iter().all(|retired| retired.pack > 2));
+    let packs = mock.sizes("packs/");
+    assert!(packs.contains_key("packs/1.pack") && packs.contains_key("packs/2.pack"));
+
+    mock.refuse_deletes(false);
+    uploader.upload().unwrap();
+    let deleted: Vec<String> = mock
+        .take_requests()
+        .into_iter()
+        .filter(|(op, _)| *op == Op::Delete)
+        .map(|(_, key)| key)
+        .collect();
+    assert!(deleted.contains(&"packs/1.pack".to_owned()), "{deleted:?}");
+    let packs = mock.sizes("packs/");
+    assert!(!packs.contains_key("packs/1.pack") && !packs.contains_key("packs/2.pack"));
+    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
+}
+
 /// A pack larger than the limit, as an older publisher wrote, is rewritten into packs within
 /// it by the next upload with new history.
 #[test]

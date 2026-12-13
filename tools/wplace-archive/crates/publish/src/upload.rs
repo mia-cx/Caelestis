@@ -292,19 +292,18 @@ impl Uploader {
                 })
         {
             walk.staging.install()?;
+            delete_packs(&remote, &state, state.deletes()?).await?;
             return Ok(Sent::default());
         }
 
         let new_packs = walk.sink.finish().await?;
         let upload = new_packs.last().map_or(last + 1, |pack| pack.pack);
         let (manifest, expired) = manifest(upload, &new_packs);
-        for retired in &expired {
-            let key = remote.key(&pack_key(retired.pack));
-            match client.delete(&key).await {
-                Ok(()) | Err(object_store::Error::NotFound { .. }) => {}
-                Err(error) => return Err(error).with_context(|| format!("deleting {key}")),
-            }
-        }
+        // The packs this manifest stops keeping go once it is up; any a delete fails on wait
+        // in the state for the next upload.
+        let mut deletes = state.deletes()?;
+        deletes.extend(expired.iter().map(|retired| retired.pack));
+        walk.staging.deletes(&deletes)?;
         walk.staging.manifest(&manifest)?;
         walk.staging.ready(upload)?;
         let attributes = match local {
@@ -322,6 +321,7 @@ impl Uploader {
             .await
             .with_context(|| format!("uploading {location}"))?;
         walk.staging.install()?;
+        delete_packs(&remote, &state, deletes).await?;
         Ok(Sent {
             files: walk.files,
             bytes: new_packs.iter().map(|pack| pack.size).sum(),
@@ -357,6 +357,27 @@ impl Uploader {
         }
         Ok(deleted)
     }
+}
+
+/// Delete `packs`, which no manifest still keeps, from the destination, and record in `state`
+/// those a delete failed on, to try again at the next upload. A failed delete never fails an
+/// upload: its manifest is up already, and a pack left over costs only its storage.
+async fn delete_packs(remote: &Remote<'_>, state: &State, packs: Vec<u64>) -> anyhow::Result<()> {
+    if packs.is_empty() {
+        return Ok(());
+    }
+    let mut failed = Vec::new();
+    for pack in packs {
+        let key = remote.key(&pack_key(pack));
+        match remote.client().delete(&key).await {
+            Ok(()) | Err(object_store::Error::NotFound { .. }) => {}
+            Err(error) => {
+                eprintln!("wpa-publish: deleting {key} failed, trying again next upload: {error}");
+                failed.push(pack);
+            }
+        }
+    }
+    state.set_deletes(&failed)
 }
 
 /// Fill an empty local state from the destination's manifest and chunks, for a directory

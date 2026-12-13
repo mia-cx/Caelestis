@@ -38,6 +38,11 @@ impl<'a> Remote<'a> {
         }
     }
 
+    /// The bucket's client.
+    pub(crate) fn client(&self) -> &'a dyn ObjectStore {
+        self.client
+    }
+
     /// The bucket key of the destination's `key`.
     pub fn key(&self, key: &str) -> Key {
         Key::from(format!("{}{key}", self.prefix))

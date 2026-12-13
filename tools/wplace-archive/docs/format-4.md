@@ -246,7 +246,9 @@ segment whose every part is in merged packs comes out in one range. A part in a 
 merged stays where it is: copying it would read and send again what no merge asked for,
 such as a keyframe beside a merged frame. The merged packs are retired: they stay in the
 bucket while a manifest of the last two uploads names them, so a reader holding the previous
-manifest keeps reading, and are deleted by the upload after. Deletes are free on R2.
+manifest keeps reading, and are deleted by the upload after, once its manifest is up. Deletes
+are free on R2. A delete that fails never fails the upload: the pack stays listed in the
+uploader's records and the next upload deletes it, whether or not it has anything new.
 
 ## Reading
 

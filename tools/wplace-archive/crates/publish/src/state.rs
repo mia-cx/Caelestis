@@ -8,6 +8,10 @@
 //! number, writes the remote manifest, then installs them. A crash between the manifest and
 //! the install is settled at the next start by reading the remote manifest back: if it has the
 //! staged upload number, the staged records are installed, otherwise dropped.
+//!
+//! The records staged with a manifest include the packs it stops keeping, to delete once it
+//! is up. The deletes run after the install, and the packs they fail on stay recorded, to be
+//! tried again by the next upload.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -25,6 +29,8 @@ use crate::remote::Remote;
 const MANIFEST: &str = "manifest.json";
 const CHUNKS: &str = "chunks";
 const TRENDS: &str = "trends.json";
+/// The packs no manifest keeps that a delete has yet to remove.
+const DELETES: &str = "deletes.json";
 const PENDING: &str = "pending";
 /// In `pending/`, the upload number the staged records belong to, once all are staged.
 const READY: &str = "ready";
@@ -216,6 +222,20 @@ impl State {
         Ok(read(&self.root.join(TRENDS))?.unwrap_or_default())
     }
 
+    /// The packs no manifest keeps that are still to be deleted.
+    pub fn deletes(&self) -> anyhow::Result<Vec<u64>> {
+        Ok(read(&self.root.join(DELETES))?.unwrap_or_default())
+    }
+
+    /// Record `packs` as the packs still to be deleted.
+    pub fn set_deletes(&self, packs: &[u64]) -> anyhow::Result<()> {
+        let path = self.root.join(DELETES);
+        let temp = path.with_extension("tmp");
+        fs::write(&temp, serde_json::to_vec(packs)?)
+            .with_context(|| format!("writing {}", temp.display()))?;
+        fs::rename(&temp, &path).with_context(|| format!("writing {}", path.display()))
+    }
+
     /// Start staging the next records, dropping any left staged.
     pub fn stage(&self) -> anyhow::Result<Staging> {
         let dir = self.root.join(PENDING);
@@ -269,6 +289,11 @@ impl Staging {
 
     pub fn trends(&mut self, records: &TrendRecords) -> anyhow::Result<()> {
         self.write(TRENDS.to_owned(), records)
+    }
+
+    /// The packs to delete once the staged manifest is up.
+    pub fn deletes(&mut self, packs: &[u64]) -> anyhow::Result<()> {
+        self.write(DELETES.to_owned(), &packs)
     }
 
     pub fn manifest(&mut self, manifest: &PackedManifest) -> anyhow::Result<()> {
