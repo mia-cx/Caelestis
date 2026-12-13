@@ -29,6 +29,9 @@ use wpa_contracts::{ETag, Fetcher, Lane, Outcome, TileId};
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Connect deadline, well under the request timeout so a dead address fails fast.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Budget for finishing an unwanted body to reuse the HTTP/1 connection.
+const DRAIN_LIMIT: usize = 64 * 1024;
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Fetches tiles over HTTP, keeping one keep-alive client per source address.
 pub struct HttpFetcher {
@@ -104,14 +107,20 @@ impl HttpFetcher {
         };
         let (etag, retry_after, last_modified) =
             (header(ETAG), header(RETRY_AFTER), header(LAST_MODIFIED));
-        // Only a painted tile's body matters. Any other goes unread, closing the connection,
-        // so a slow one can't hold the lane: a 429's wait starts now.
         let body = match status {
             200 => match read_body(response).await {
                 Ok(body) => body,
                 Err(err) => return Outcome::Err(format!("{method} {url}: reading body: {err:#}")),
             },
-            _ => Vec::new(),
+            _ => {
+                if status == 429 {
+                    // Start the lane's backoff immediately, even if the body stalls.
+                    tokio::spawn(drain(response));
+                } else {
+                    drain(response).await;
+                }
+                Vec::new()
+            }
         };
         let headers = classify::Headers {
             etag: etag.as_deref(),
@@ -134,6 +143,22 @@ impl HttpFetcher {
             outcome => outcome,
         }
     }
+}
+
+/// A failed or slow drain costs the connection, but the status still answers the request.
+async fn drain(mut response: Response) {
+    if response.content_length().is_some_and(|len| len > DRAIN_LIMIT as u64) {
+        return;
+    }
+    let _ = tokio::time::timeout(DRAIN_TIMEOUT, async {
+        let mut bytes = 0;
+        while let Ok(Some(chunk)) = response.chunk().await {
+            bytes += chunk.len();
+            if bytes > DRAIN_LIMIT {
+                break;
+            }
+        }
+    }).await;
 }
 
 /// The response's body, refused past [`MAX_TILE_BYTES`].
@@ -271,7 +296,29 @@ mod tests {
         assert!(matches!(outcome, Outcome::Painted { .. }), "got {outcome:?}");
     }
 
-    /// A 429 is answered without reading its body, so a server holding the body back can't
+    #[tokio::test]
+    async fn empty_tiles_with_bodies_reuse_the_lane_connection() {
+        use axum::extract::ConnectInfo;
+        use std::net::SocketAddr;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (send, mut peers) = tokio::sync::mpsc::unbounded_channel();
+        let empty = move |ConnectInfo(peer): ConnectInfo<SocketAddr>| async move {
+            send.send(peer).unwrap();
+            (StatusCode::NOT_FOUND, vec![0u8; 32 * 1024])
+        };
+        let app = Router::new().route("/", get(empty)).into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let fetcher = HttpFetcher::new(base, "/".into(), "wpa-test".into()).unwrap();
+        for x in 0..2 {
+            assert!(matches!(fetcher.fetch(TileId::new(x, 0), None, &LANE).await, Outcome::Empty));
+        }
+        assert_eq!(peers.recv().await.unwrap(), peers.recv().await.unwrap());
+    }
+
+    /// A 429 is answered without waiting for its body, so a server holding the body back can't
     /// hold the lane until the request times out.
     #[tokio::test]
     async fn a_rate_limit_is_answered_before_its_body() {
@@ -288,8 +335,8 @@ mod tests {
         let fetcher = HttpFetcher::new(base_url, "/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap();
 
         let fetched = fetcher.fetch(TileId::new(9, 9), None, &LANE);
-        let outcome = tokio::time::timeout(std::time::Duration::from_secs(5), fetched).await;
-        assert!(matches!(outcome, Ok(Outcome::Throttled { .. })), "got {outcome:?}");
+        let outcome = tokio::time::timeout(DRAIN_TIMEOUT, fetched).await;
+        assert!(matches!(outcome, Ok(Outcome::Throttled { retry_after }) if retry_after == Duration::from_secs(7)), "got {outcome:?}");
     }
 
     /// A HEAD says a tile is painted, with its validator and change time but no body, or
