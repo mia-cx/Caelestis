@@ -16,7 +16,8 @@
 //! A pack missing on the server means the manifest was replaced and its packs since deleted:
 //! the loader fetches that destination's manifest again and retries, as does every request
 //! started under the old manifest that finds its pack gone. A pack that the manifest, fetched
-//! again unchanged, still names is gone for good: what needs it fails.
+//! again unchanged, still names is gone for good: for [`RETRY`] after, what needs a pack
+//! missing fails, and only then may a missing pack have the manifest fetched again.
 //!
 //! The trend dataset (`wpa_codec::trends`) comes the same way: in a directory, a file each;
 //! packed, the root manifest names the trend index and each period's trend chunk, which names
@@ -35,6 +36,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::Context;
 use web_time::Instant;
@@ -59,6 +61,14 @@ const LATENCY_WEIGHT: f64 = 0.25;
 /// Segments in one pack this close or closer come in one request: fetching the bytes between
 /// them costs less than a request's round trip.
 pub const GAP: u64 = 64 << 10;
+/// How long what failed to load waits to be fetched again, and a manifest fetched again
+/// unchanged vouches that the packs it names that are missing are gone for good.
+pub const RETRY: Duration = Duration::from_secs(5);
+
+/// Whether what failed to load at `failed` is due to be fetched again.
+pub fn due(failed: Instant) -> bool {
+    failed.elapsed() >= RETRY
+}
 
 /// A finished fetch. `Ok(None)` means the file doesn't exist: the page has no history, or
 /// there is no timelapse at the loader's base.
@@ -153,10 +163,9 @@ struct Destination {
     generation: u64,
     /// The manifest a missing pack had it fetch again, until the new one lands.
     replaced: Option<Box<PackedManifest>>,
-    /// Whether the manifest fetched again is the one it replaced: a pack it names that is
-    /// missing is gone for good. The first thing that fails for it ends that; a pack missing
-    /// after has the manifest fetched again.
-    unchanged: bool,
+    /// When the manifest fetched again came back as the one it replaced: for [`RETRY`] after,
+    /// a pack it names that is missing is gone for good, and everything that needs one fails.
+    unchanged: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -466,10 +475,11 @@ impl Loader {
                     Err(error) => DestinationState::Failed(format!("{error:#}")),
                 };
                 let replaced = destination.replaced.take();
-                destination.unchanged = matches!(
+                let unchanged = matches!(
                     (&replaced, &destination.state),
                     (Some(old), DestinationState::Ready(new)) if old == new
                 );
+                destination.unchanged = unchanged.then(Instant::now);
             }
             Done::Chunk(prefix, generation, id, result) => {
                 let destination = self.destinations.entry(prefix).or_default();
@@ -499,10 +509,7 @@ impl Loader {
             Done::Stale(prefix, generation, held) => {
                 let destination = self.destinations.entry(prefix.clone()).or_default();
                 if generation == destination.generation {
-                    if destination.unchanged {
-                        // That ends this recovery: a pack missing later, after another
-                        // republish, has the manifest fetched again.
-                        destination.unchanged = false;
+                    if destination.unchanged.is_some_and(|at| !due(at)) {
                         let error = format!("a pack of {}/{prefix} is missing", self.base);
                         match held {
                             Held::Chunk(id) => {

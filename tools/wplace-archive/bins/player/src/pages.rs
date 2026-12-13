@@ -30,7 +30,7 @@ use wpa_codec::manifest::{PageIndex, TileBounds};
 use wpa_pyramid::{PAGE_SAMPLES, PageId, TOP, sample_bytes};
 
 use crate::gpu::{COLOR_SLOTS, INDEXED_SLOTS, entry, uploads};
-use crate::loader::{Fetched, Job, Loader};
+use crate::loader::{Fetched, Job, Loader, RETRY, due};
 use crate::playback::{Direction, Lead};
 use crate::view::{Frame, Grid};
 
@@ -50,8 +50,6 @@ const AHEAD: u8 = 2;
 /// costs a copy here and GPU time, so many landing at once spread over frames: at 8 MiB a
 /// zoom into a busy area still dropped 3–5 frames, at 4 MiB none.
 const FILL_BUDGET: usize = 4 << 20;
-/// How long a page in view, or the heatmap, waits to fetch again what failed to load.
-pub(crate) const RETRY: Duration = Duration::from_secs(5);
 
 /// Where a page stands this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,11 +139,6 @@ enum Segment {
     Ready(Box<Decoder>),
     /// Failed to load then, and fetched again [`RETRY`] after; `None` if missing, for good.
     Failed(Option<Instant>),
-}
-
-/// Whether what failed to load at `failed` is due to be fetched again.
-pub(crate) fn due(failed: Instant) -> bool {
-    failed.elapsed() >= RETRY
 }
 
 impl Default for Pages {
