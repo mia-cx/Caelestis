@@ -1011,7 +1011,7 @@ fn publishable_bytes(
 
 /// The pages with a directory under `dir`'s `pages/` at the levels `levels` takes, in pack
 /// order.
-fn local_pages(dir: &Path, levels: impl Fn(u8) -> bool) -> anyhow::Result<Vec<PageId>> {
+pub(crate) fn local_pages(dir: &Path, levels: impl Fn(u8) -> bool) -> anyhow::Result<Vec<PageId>> {
     let mut pages = Vec::new();
     for (level, level_dir) in numbered(&dir.join(PAGES))? {
         let Ok(level) = u8::try_from(level) else {
