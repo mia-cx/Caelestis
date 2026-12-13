@@ -51,6 +51,57 @@ fn shard(index: u32, root: &TempDir) -> wpa_config::EncodedStore {
     }
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn sigterm_stops_the_encoder_within_the_pod_grace_period() {
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::process::Command;
+
+    let dir = tempdir().unwrap();
+    let root = dir.path().display();
+    let config = dir.path().join("encoder.toml");
+    capture(&dir.path().join("store"), TileId::new(0, 0), 60_000);
+    fs::write(
+        &config,
+        format!(
+            r#"
+every = "1h"
+timelapse = "{root}/top"
+bucket = "local"
+endpoint = "file://{root}/bucket"
+[[shards]]
+index = 0
+store = "{root}/store"
+timelapse = "{root}/shard"
+"#
+        ),
+    )
+    .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_wpa-encoder"))
+        .arg(config)
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        lines.next_line().await.unwrap().expect("encoder started");
+        let pid = child.id().unwrap().to_string();
+        assert!(
+            Command::new("kill")
+                .args(["-TERM", &pid])
+                .status()
+                .await
+                .unwrap()
+                .success()
+        );
+        assert!(child.wait().await.unwrap().success());
+    })
+    .await
+    .expect("encoder stopped");
+}
+
 /// A shard whose journal can't be read fails its encode, and the other shard is still
 /// encoded, its backlog a batch a round with no wait between. The archive has one clock, so nothing is published until every shard has
 /// encoded; once the broken one is fixed, the next round publishes both, up to the earlier

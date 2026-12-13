@@ -181,7 +181,7 @@ impl Learned {
         );
         bincode::serialize_into(&mut writer, self)?;
         writer.into_inner().map_err(io::IntoInnerError::into_error)?.sync_all()?;
-        fs::rename(&temp, path).with_context(|| format!("replacing {}", path.display()))
+        install(&temp, path).with_context(|| format!("replacing {}", path.display()))
     }
 }
 
@@ -215,9 +215,16 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         let mut file = File::create(&temp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
-        fs::rename(&temp, path)
+        install(&temp, path)
     };
     write().with_context(|| format!("writing {}", path.display()))
+}
+
+/// Publish a synced file and make its name durable before the next checkpoint step.
+fn install(temp: &Path, path: &Path) -> io::Result<()> {
+    fs::rename(temp, path)?;
+    let parent = path.parent().filter(|dir| !dir.as_os_str().is_empty());
+    File::open(parent.unwrap_or(Path::new(".")))?.sync_all()
 }
 
 /// The journal offset the timelapse in directory `timelapse` is encoded up to, from its

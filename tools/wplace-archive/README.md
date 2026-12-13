@@ -7,7 +7,7 @@ prototypes against a local mock so no test traffic reaches production.
 > Status: **runs against the local mock.** The `archived` orchestrator keeps a
 > fixed number of requests in flight over paced IPv6 lanes, backs a lane off on
 > 429, and reports live throughput. What it learns about each tile's cadence is
-> saved to `storage.path/learned.bin` every 5 minutes and on Ctrl-C, and a
+> saved to `storage.path/learned.bin` every 5 minutes and on Ctrl-C or SIGTERM, and a
 > restart resumes from it. Not yet deployed.
 
 ## Layout
@@ -63,7 +63,7 @@ line shows how many answered requests each captured change cost over that interv
 212 req/s, 4.3 req/change, 1.8 MB/s painted, p50 41.2 ms, p99 180.5 ms | painted 51200, unchanged 160311, empty 2201, throttled 0, errors 3
 ```
 
-The archiver runs until Ctrl-C unless `runtime.stop_after` says otherwise: `"capture"` asks
+The archiver runs until Ctrl-C or SIGTERM unless `runtime.stop_after` says otherwise. `"capture"` asks
 every tile once (on a fresh store, both passes) and stops when all have answered; a duration
 such as `"24h"` stops after that long. Either way it saves what it learned before exiting. A
 capture cut short leaves `capture-started` in the store, and the next start finishes it,
@@ -73,7 +73,8 @@ capture asks the whole canvas again.
 Everything the archiver derives from the store rebuilds itself when missing or behind: the
 activity counts and forecast from the journal, as far back as it reaches. `wpa-encoder` does
 the same for the timelapse (pages, mip levels, trends), which it encodes and uploads at start
-and then on its schedule.
+and then on its schedule. Ctrl-C or SIGTERM stops the encoder immediately. Its next
+run recovers any interrupted encode or upload.
 
 A restart after a kill loses the polls since the last save of learned state (every 5
 minutes). The archiver notes in `polled-until` every 10 seconds that requests are still being answered, and a

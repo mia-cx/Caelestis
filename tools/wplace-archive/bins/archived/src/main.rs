@@ -5,7 +5,7 @@
 //! passes: pass 1 asks every tile with a HEAD and stores nothing, then pass 2, a capture, GETs
 //! only the painted tiles, most recently changed first, so the first keyframe is as close to
 //! one moment as it can be. A restart redoes an unfinished pass 1 and finishes an unfinished
-//! capture. Then it runs the archive loop until Ctrl-C, or until `runtime.stop_after` (one
+//! capture. Then it runs the archive loop until Ctrl-C, SIGTERM or `runtime.stop_after` (one
 //! full capture, resumed if one was cut short, or a duration), printing throughput and
 //! requests per captured change every 10 seconds and saving learned state every 5 minutes and
 //! on exit. It notes in `storage.path/polled-until` every 10 seconds that requests are still
@@ -66,7 +66,7 @@ const LANE_BURST: u32 = 1;
 const IDLE: Duration = Duration::from_millis(200);
 /// How often the live throughput line prints; matches the metrics window.
 const REPORT_EVERY: Duration = Duration::from_secs(10);
-/// How often learned state is saved while running; it is also saved on Ctrl-C.
+/// How often learned state is saved while running; it is also saved on shutdown.
 const CHECKPOINT_EVERY: Duration = Duration::from_secs(5 * 60);
 /// Learned state's file name inside `storage.path`.
 const LEARNED_FILE: &str = "learned.bin";
@@ -78,6 +78,8 @@ const POLLED_UNTIL_FILE: &str = "polled-until";
 const FREE_EVERY: Duration = Duration::from_secs(60);
 /// Exit status after a second Ctrl-C: 128 + SIGINT.
 const INTERRUPTED: i32 = 130;
+/// Leave the shard pod ten seconds of its 120-second grace period if disk I/O stalls.
+const SHUTDOWN_LIMIT: Duration = Duration::from_secs(110);
 
 /// Per-tile hourly rates from the store's activity forecast, falling back to the band prior.
 type Prior = ActivityPrior<BandPrior>;
@@ -241,7 +243,40 @@ fn ipv6_lanes(egress: &Egress, global_max_rate: u64) -> anyhow::Result<RoundRobi
 }
 
 fn main() -> anyhow::Result<()> {
-    tokio::runtime::Runtime::new()?.block_on(run_archiver())
+    let runtime = tokio::runtime::Runtime::new()?;
+    let result = runtime.block_on(run_archiver());
+    // The final save is complete. An activity refit on the blocking pool can be abandoned.
+    runtime.shutdown_background();
+    result
+}
+
+/// Listen before opening the store: replaying a large journal can take time.
+fn shutdown_signal() -> std::io::Result<Stop> {
+    #[cfg(unix)]
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let stop = Stop::new();
+    let signal_stop = stop.clone();
+    tokio::spawn(async move {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = term.recv() => {}
+            Ok(()) = tokio::signal::ctrl_c() => {}
+        }
+        #[cfg(not(unix))]
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            return eprintln!("listening for Ctrl-C failed: {error}");
+        }
+        signal_stop.stop();
+        eprintln!("stopping: finishing requests in flight; Ctrl-C again to quit without saving");
+        tokio::select! {
+            Ok(()) = tokio::signal::ctrl_c() => std::process::exit(INTERRUPTED),
+            () = tokio::time::sleep(SHUTDOWN_LIMIT) => {
+                eprintln!("shutdown timed out before the final save completed");
+                std::process::exit(1);
+            }
+        }
+    });
+    Ok(stop)
 }
 
 async fn run_archiver() -> anyhow::Result<()> {
@@ -270,6 +305,7 @@ async fn run_archiver() -> anyhow::Result<()> {
 /// capture, or `stop_after = "capture"`, starts with a capture. Then the adaptive loop runs,
 /// unless only a capture was asked for.
 async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
+    let stop = shutdown_signal()?;
     let fetcher = HttpFetcher::new(
         config.source.base_url.clone(),
         config.source.path_tmpl.clone(),
@@ -331,20 +367,6 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         scheduler: scheduler.export(Instant::now()),
         temporal: temporal.lock().expect("temporal model poisoned").clone(),
     };
-
-    // The first Ctrl-C stops cleanly and saves; a second quits at once without saving.
-    let stop = Stop::new();
-    let signal_stop = stop.clone();
-    tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_err() {
-            return;
-        }
-        signal_stop.stop();
-        eprintln!("stopping: finishing requests in flight; Ctrl-C again to quit without saving");
-        if tokio::signal::ctrl_c().await.is_ok() {
-            std::process::exit(INTERRUPTED);
-        }
-    });
 
     if let Some(StopAfter::Elapsed(after)) = config.runtime.stop_after {
         let timer_stop = stop.clone();
