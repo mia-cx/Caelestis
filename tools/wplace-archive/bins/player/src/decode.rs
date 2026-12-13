@@ -2,10 +2,12 @@
 //! a second instance of this same wasm module and calls [`decode_parts`]: the WebP keyframe
 //! and the zstd events, the costly half of opening a segment. The decoded buffers come back
 //! transferred, not copied, and the main thread builds the [`Decoder`] from them
-//! ([`Decoder::from_parts`]), which only parses the events.
+//! ([`Decoder::from_parts`]), which only parses the events, a bounded amount a frame
+//! ([`settle`]). A request counts as in flight until its segments are built, so the player
+//! keeps drawing frames, and settling, meanwhile.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use js_sys::{Object, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
@@ -13,6 +15,9 @@ use wpa_codec::{Decoder, Parts};
 
 /// Workers at most: decoding a view's pages in parallel without crowding out the page.
 const MAX_WORKERS: u32 = 4;
+/// Bytes of decoded segments a frame copies in and opens on the page's thread: about two
+/// colour pages, a few milliseconds.
+const SETTLE_BUDGET: usize = 8 << 20;
 
 #[wasm_bindgen(inline_js = r#"
 export function cores() {
@@ -77,6 +82,8 @@ struct Pool {
     next: usize,
     id: u32,
     pending: HashMap<u32, Done>,
+    /// Answers back from the workers, waiting for [`settle`].
+    landed: VecDeque<(Done, JsValue)>,
     _receive: Closure<dyn FnMut(JsValue)>,
 }
 
@@ -101,7 +108,7 @@ pub fn decode(bytes: &[u8], palette: &[[u8; 4]], done: impl FnOnce(anyhow::Resul
         pool.pending.insert(pool.id, Box::new(done.take().expect("not sent yet")));
     });
     if let Some(done) = done {
-        done(Decoder::new(bytes, palette));
+        done(Parts::decode(bytes, palette).and_then(Decoder::from_parts));
     }
 }
 
@@ -111,24 +118,49 @@ impl Pool {
         let workers = (0..cores().saturating_sub(1).clamp(1, MAX_WORKERS))
             .map_while(|_| spawn(&receive).ok())
             .collect();
-        Self { workers, next: 0, id: 0, pending: HashMap::new(), _receive: receive }
+        Self { workers, next: 0, id: 0, pending: HashMap::new(), landed: VecDeque::new(), _receive: receive }
     }
 }
 
-/// A worker's answer: build the decoder here and hand it to whoever waits on it.
+/// A worker's answer: queue it for [`settle`].
 fn receive(message: JsValue) {
-    let field = |key: &str| Reflect::get(&message, &key.into()).unwrap_or(JsValue::UNDEFINED);
-    let id = field("id").as_f64().unwrap_or(-1.0) as u32;
-    let Some(done) = POOL.with_borrow_mut(|pool| pool.as_mut()?.pending.remove(&id)) else {
-        return;
-    };
-    let decoder = match field("error").as_string() {
-        Some(error) => Err(anyhow::anyhow!(error)),
-        None => Decoder::from_parts(Parts {
-            sample: field("sample").as_f64().unwrap_or(0.0) as usize,
-            keyframe: Uint8Array::new(&field("keyframe")).to_vec(),
-            events: Uint8Array::new(&field("events")).to_vec(),
-        }),
-    };
-    done(decoder);
+    let id = field(&message, "id").as_f64().unwrap_or(-1.0) as u32;
+    POOL.with_borrow_mut(|pool| {
+        let pool = pool.as_mut()?;
+        let done = pool.pending.remove(&id)?;
+        pool.landed.push_back((done, message));
+        Some(())
+    });
+}
+
+/// Build the decoders of the segments the workers sent back, oldest first, and hand each to
+/// whoever waits on it: at least one, and then as many as fit in [`SETTLE_BUDGET`] bytes, so
+/// many landing together spread over frames. The loader calls it each frame.
+pub fn settle() {
+    let mut copied = 0;
+    while copied == 0 || copied < SETTLE_BUDGET {
+        let Some((done, message)) = POOL.with_borrow_mut(|pool| pool.as_mut()?.landed.pop_front())
+        else {
+            return;
+        };
+        let decoder = match field(&message, "error").as_string() {
+            Some(error) => Err(anyhow::anyhow!(error)),
+            None => {
+                let (keyframe, events) = (field(&message, "keyframe"), field(&message, "events"));
+                let (keyframe, events) = (Uint8Array::new(&keyframe), Uint8Array::new(&events));
+                copied += (keyframe.length() + events.length()) as usize;
+                Decoder::from_parts(Parts {
+                    sample: field(&message, "sample").as_f64().unwrap_or(0.0) as usize,
+                    keyframe: keyframe.to_vec(),
+                    events: events.to_vec(),
+                })
+            }
+        };
+        copied = copied.max(1);
+        done(decoder);
+    }
+}
+
+fn field(message: &JsValue, key: &str) -> JsValue {
+    Reflect::get(message, &key.into()).unwrap_or(JsValue::UNDEFINED)
 }

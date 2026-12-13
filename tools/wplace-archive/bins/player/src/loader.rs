@@ -267,6 +267,8 @@ impl Loader {
     /// Take in finished requests, start queued ones up to the in-flight limit, and return
     /// every finished fetch.
     pub fn drain(&mut self) -> Vec<Fetched> {
+        #[cfg(target_arch = "wasm32")]
+        crate::decode::settle();
         let done = std::mem::take(&mut self.shared.lock().expect("loader poisoned").done);
         let mut out = Vec::new();
         for done in done {
@@ -504,7 +506,9 @@ impl Loader {
                 wake();
             }
         };
-        self.get(path, range, move |bytes| outcome(want, bytes, &shared, finish));
+        self.get(path, range, move |bytes| {
+            outcome(want, bytes, &shared, finish)
+        });
     }
 
     /// Fetch `path` under the base, or `range` of it, and hand its bytes to `done`, off the
@@ -685,7 +689,9 @@ fn decode_all(
         let gather = gather.clone();
         let land = move |decoder: anyhow::Result<Decoder>| {
             let mut gather = gather.lock().expect("loader poisoned");
-            gather.fetched.push(Fetched::Segment(page, n, decoder.map(Some)));
+            gather
+                .fetched
+                .push(Fetched::Segment(page, n, decoder.map(Some)));
             gather.left -= 1;
             if gather.left == 0 {
                 let finish = gather.finish.take().expect("a request finishes once");
@@ -709,7 +715,7 @@ fn decode(
     palette: &[[u8; 4]],
     done: impl FnOnce(anyhow::Result<Decoder>) + Send + 'static,
 ) {
-    done(Decoder::new(bytes, palette));
+    done(wpa_codec::Parts::decode(bytes, palette).and_then(Decoder::from_parts));
 }
 
 /// On the web, in a worker: see [`crate::decode`].
