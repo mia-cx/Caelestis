@@ -15,7 +15,7 @@ use wpa_codec::trends::{self, Grain, INDEX, Period, TrendIndex, decode_rows, enc
 use wpa_encode::{Batch, History, Key, PALETTE, Pyramid, Rect, read_json};
 use wpa_pyramid::{PAGE, PageId, SHARD_LEVEL, sample_bytes, unit_index};
 
-use crate::upload::trend_files;
+use crate::upload::{local_pages, trend_files};
 
 /// How far the levels above the shards have read a level-[`SHARD_LEVEL`] page: up to
 /// `events` events of segment `segment`, which starts at `start_ms`, every change up to
@@ -83,33 +83,11 @@ pub(crate) fn replay(
     Ok(changes)
 }
 
-/// The pages at `level` with an index in `dir`.
+/// The pages at `level` with an index in `dir`, in pack order.
 pub(crate) fn level_pages(dir: &Path, level: u8) -> anyhow::Result<Vec<PageId>> {
-    let mut pages = Vec::new();
-    for (y, row) in numbered(&dir.join("pages").join(level.to_string()))? {
-        for (x, page) in numbered(&row)? {
-            if page.join("index.json").exists() {
-                pages.push(PageId::new(level, x, y));
-            }
-        }
-    }
+    let mut pages = local_pages(dir, |at| at == level)?;
+    pages.retain(|&page| dir.join(index_path(page)).exists());
     Ok(pages)
-}
-
-fn numbered(dir: &Path) -> anyhow::Result<Vec<(u16, PathBuf)>> {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error).with_context(|| format!("reading {}", dir.display())),
-    };
-    let mut found = Vec::new();
-    for entry in entries {
-        let entry = entry?;
-        if let Some(n) = entry.file_name().to_str().and_then(|name| name.parse().ok()) {
-            found.push((n, entry.path()));
-        }
-    }
-    Ok(found)
 }
 
 /// Where a segment's bytes are.

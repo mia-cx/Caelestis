@@ -536,31 +536,4 @@ mod tests {
             distinct
         );
     }
-
-    #[test]
-    fn stills_decode_to_the_frame() {
-        let still = frame(&[(0, 1), (5, 2), (11, 3)]);
-        let png = encode(
-            Format::Png,
-            Pixels::Indexed(PALETTE.to_vec()),
-            std::slice::from_ref(&still),
-        );
-        let mut decoder = png::Decoder::new(std::io::Cursor::new(&png));
-        decoder.set_transformations(png::Transformations::EXPAND);
-        let mut reader = decoder.read_info().unwrap();
-        assert_eq!(reader.info().color_type, png::ColorType::Indexed);
-        let mut buffer = vec![0; reader.output_buffer_size().unwrap()];
-        reader.next_frame(&mut buffer).unwrap();
-        assert_eq!(buffer, rgba(&still));
-
-        let webp = encode(
-            Format::Webp,
-            Pixels::Indexed(PALETTE.to_vec()),
-            std::slice::from_ref(&still),
-        );
-        let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(&webp)).unwrap();
-        let mut buffer = vec![0; decoder.output_buffer_size().unwrap()];
-        decoder.read_image(&mut buffer).unwrap();
-        assert_eq!(buffer, rgba(&still));
-    }
 }

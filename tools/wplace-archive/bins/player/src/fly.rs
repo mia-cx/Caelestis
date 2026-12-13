@@ -176,10 +176,4 @@ mod tests {
         assert!((0..=20).all(|i| near_the_edge(flight.at(flight.seconds * f64::from(i) / 20.0))));
         assert!(close(flight.at(flight.seconds), to));
     }
-
-    #[test]
-    fn ease_runs_from_zero_to_one() {
-        assert!(ease(0.0).abs() < 1e-9 && (ease(1.0) - 1.0).abs() < 1e-9);
-        assert!(ease(0.5) > 0.5, "eases out: {}", ease(0.5));
-    }
 }

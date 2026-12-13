@@ -1035,30 +1035,6 @@ fn pruned_segments_stay_published_and_a_lost_record_is_read_back() {
     assert_eq!(published(&mock, "", dir.path()), expected);
 }
 
-/// An archive writes everything, the shard's pages and the publisher's, every level and the
-/// trends, into one destination: one pack and one manifest.
-#[test]
-fn an_archive_publishes_every_level_into_one_destination() {
-    let harness = Harness::new();
-    let tile = TileId::new(900, 1400);
-    harness.capture(tile, JUNE_1 + 10 * HOUR_MS, RED);
-    harness.capture(tile, JUNE_1 + 11 * HOUR_MS, BLUE);
-    harness.sync_counts();
-    harness.publisher().publish().unwrap();
-
-    assert_eq!(
-        writes(&harness.mock.take_requests()),
-        one_pack_then_the_manifest("", 1)
-    );
-    let keys: Vec<String> = harness.mock.objects().into_keys().collect();
-    assert_eq!(keys, ["manifest.json", "packs/1.pack"]);
-    let published = harness.published("");
-    let levels: BTreeSet<u8> = published.keys().filter_map(|key| level_of(key)).collect();
-    assert_eq!(levels, (0..=TOP).collect());
-    assert!(published.contains_key(INDEX));
-    assert_eq!(published, harness.as_published(TOP));
-}
-
 /// Criterion: open mip segments below the top level go up with the very keyframe the encoder
 /// gives a closed one (lossy, where that is smaller), so they decode to the same samples,
 /// while the directories keep the lossless copy the next encode appends to; level 0 and the

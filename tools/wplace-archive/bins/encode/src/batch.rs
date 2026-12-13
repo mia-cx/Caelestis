@@ -4,6 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Context, ensure};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 const PENDING: &str = ".encode-pending.json";
@@ -117,6 +118,16 @@ fn finish(root: &Path, paths: &[String]) -> anyhow::Result<()> {
     fs::remove_file(root.join(PENDING)).context("clearing the pending encoder publish")
 }
 
+/// Write `value` to `path` as JSON, whole or not at all: to a temporary file first, then
+/// renamed over it.
+pub fn write_json(path: &Path, value: &impl Serialize) -> anyhow::Result<()> {
+    let temp = path.with_extension("tmp");
+    fs::write(&temp, serde_json::to_vec(value)?)
+        .with_context(|| format!("writing {}", temp.display()))?;
+    fs::rename(&temp, path).with_context(|| format!("writing {}", path.display()))
+}
+
+/// The JSON at `path`; `None` if there is no file.
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Option<T>> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,

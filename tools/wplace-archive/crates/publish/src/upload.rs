@@ -344,14 +344,16 @@ impl Uploader {
                 let dir = self.page_root(page).join(page_dir(page));
                 for (n, segment) in closed.iter().enumerate() {
                     let path = dir.join(format!("{n}.seg"));
+                    // Only a file that went up with every event, and hasn't changed since.
                     let Some(stamp) = &segment.file.file else {
                         continue;
                     };
-                    if stamp.cut.is_none() && stat(&path)? == Some(stamp.stat()) {
-                        fs::remove_file(&path)
-                            .with_context(|| format!("deleting {}", path.display()))?;
-                        deleted += 1;
+                    if stamp.cut.is_some() || stat(&path)? != Some(stamp.stat()) {
+                        continue;
                     }
+                    fs::remove_file(&path)
+                        .with_context(|| format!("deleting {}", path.display()))?;
+                    deleted += 1;
                 }
             }
         }
@@ -1011,7 +1013,7 @@ fn publishable_bytes(
 
 /// The pages with a directory under `dir`'s `pages/` at the levels `levels` takes, in pack
 /// order.
-fn local_pages(dir: &Path, levels: impl Fn(u8) -> bool) -> anyhow::Result<Vec<PageId>> {
+pub(crate) fn local_pages(dir: &Path, levels: impl Fn(u8) -> bool) -> anyhow::Result<Vec<PageId>> {
     let mut pages = Vec::new();
     for (level, level_dir) in numbered(&dir.join(PAGES))? {
         let Ok(level) = u8::try_from(level) else {

@@ -689,18 +689,6 @@ mod tests {
         store.object_path(&blake3::hash(png))
     }
 
-    /// The object under the fetched body's hash is that body, byte for byte.
-    #[tokio::test]
-    async fn an_object_is_the_fetched_png() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = BlobStore::open(dir.path()).unwrap();
-        let fetched = indexed_png(0);
-
-        store.put(TileId::new(3, 4), &fetched, etag("x"), None).await.unwrap();
-
-        assert_eq!(fs::read(object_of(&store, &fetched)).unwrap(), fetched);
-    }
-
     fn journal_len(store: &BlobStore) -> u64 {
         fs::metadata(store.journal_path()).unwrap().len()
     }

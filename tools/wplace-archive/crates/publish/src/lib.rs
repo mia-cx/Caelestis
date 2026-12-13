@@ -278,14 +278,6 @@ impl Publisher {
         }
     }
 
-    /// Write packs of at most `bytes`; see [`Uploader::pack_size`].
-    pub fn pack_size(self, bytes: u64) -> Self {
-        Self {
-            uploader: self.uploader.pack_size(bytes),
-            ..self
-        }
-    }
-
     /// The shards' directories, shard `k`'s at `k`.
     fn shard_dirs(&self) -> Vec<PathBuf> {
         self.shards.iter().map(|shard| shard.dir.clone()).collect()

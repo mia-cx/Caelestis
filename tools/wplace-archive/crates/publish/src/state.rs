@@ -20,9 +20,9 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use anyhow::Context;
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use wpa_codec::pack::{Chunk, ChunkId, ChunkPage, Location, PackedManifest, PackedSegment};
+use wpa_encode::{read_json, write_json};
 
 use crate::remote::Remote;
 
@@ -34,8 +34,6 @@ const DELETES: &str = "deletes.json";
 const PENDING: &str = "pending";
 /// In `pending/`, the upload number the staged records belong to, once all are staged.
 const READY: &str = "ready";
-/// The upload records of format 3, which this state replaces.
-const LEGACY: &str = ".publish-uploaded";
 
 /// A local file as uploaded: its size, modification time (Unix nanoseconds) and checksum; for
 /// a segment that went up cut at the archive's end, that end; and for a segment, what the
@@ -199,27 +197,13 @@ pub(crate) struct State {
 
 impl State {
     /// The state of `dir`'s uploads to the destination `identity` names, created empty if
-    /// there is none. Format 3's upload records in `dir` are deleted then: they name objects
-    /// format 4 no longer reads.
+    /// there is none.
     pub fn open(dir: &Path, identity: &str) -> anyhow::Result<Self> {
         let name = format!(
             ".publish-{}",
             &blake3::hash(identity.as_bytes()).to_hex()[..12]
         );
         let root = dir.join(name);
-        if !root.exists() {
-            for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
-                let path = entry?.path();
-                if path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with(LEGACY))
-                {
-                    fs::remove_file(&path)
-                        .with_context(|| format!("deleting {}", path.display()))?;
-                }
-            }
-        }
         fs::create_dir_all(root.join(CHUNKS))
             .with_context(|| format!("creating {}", root.display()))?;
         Ok(Self { root })
@@ -227,7 +211,7 @@ impl State {
 
     /// The manifest last uploaded; `None` before the first upload.
     pub fn manifest(&self) -> anyhow::Result<Option<PackedManifest>> {
-        read(&self.root.join(MANIFEST))
+        read_json(&self.root.join(MANIFEST))
     }
 
     /// The chunks recorded, in no order.
@@ -246,25 +230,21 @@ impl State {
 
     /// The record of chunk `id`; empty if it has none.
     pub fn chunk(&self, id: ChunkId) -> anyhow::Result<ChunkRecord> {
-        Ok(read(&self.root.join(chunk_path(id)))?.unwrap_or_default())
+        Ok(read_json(&self.root.join(chunk_path(id)))?.unwrap_or_default())
     }
 
     pub fn trends(&self) -> anyhow::Result<TrendRecords> {
-        Ok(read(&self.root.join(TRENDS))?.unwrap_or_default())
+        Ok(read_json(&self.root.join(TRENDS))?.unwrap_or_default())
     }
 
     /// The packs no manifest keeps that are still to be deleted.
     pub fn deletes(&self) -> anyhow::Result<Vec<u64>> {
-        Ok(read(&self.root.join(DELETES))?.unwrap_or_default())
+        Ok(read_json(&self.root.join(DELETES))?.unwrap_or_default())
     }
 
     /// Record `packs` as the packs still to be deleted.
     pub fn set_deletes(&self, packs: &[u64]) -> anyhow::Result<()> {
-        let path = self.root.join(DELETES);
-        let temp = path.with_extension("tmp");
-        fs::write(&temp, serde_json::to_vec(packs)?)
-            .with_context(|| format!("writing {}", temp.display()))?;
-        fs::rename(&temp, &path).with_context(|| format!("writing {}", path.display()))
+        write_json(&self.root.join(DELETES), &packs)
     }
 
     /// Start staging the next records, dropping any left staged.
@@ -283,7 +263,7 @@ impl State {
     /// one they were staged for, otherwise drop them.
     pub async fn recover(&self, remote: &Remote<'_>) -> anyhow::Result<()> {
         let pending = self.root.join(PENDING);
-        let Some(upload) = read::<u64>(&pending.join(READY))? else {
+        let Some(upload) = read_json::<u64>(&pending.join(READY))? else {
             return remove_dir(&pending);
         };
         let uploaded = remote
@@ -371,17 +351,6 @@ impl Staging {
 
 fn chunk_path(id: ChunkId) -> String {
     format!("{CHUNKS}/{}.json", id.key().replace('/', "-"))
-}
-
-fn read<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Option<T>> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(Some(
-            serde_json::from_slice(&bytes)
-                .with_context(|| format!("reading {}", path.display()))?,
-        )),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
-    }
 }
 
 fn remove_dir(dir: &Path) -> anyhow::Result<()> {

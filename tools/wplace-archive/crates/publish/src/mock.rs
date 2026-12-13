@@ -216,6 +216,9 @@ impl MockBucket {
         runtime.spawn(async move {
             loop {
                 let (socket, _) = listener.accept().await.unwrap();
+                // Small responses would otherwise wait out the client's delayed ACK, about
+                // 40 ms a request.
+                socket.set_nodelay(true).unwrap();
                 let service = service.clone();
                 tokio::spawn(async move {
                     let _ = ConnBuilder::new(TokioExecutor::new())

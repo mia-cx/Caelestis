@@ -16,11 +16,10 @@ prototypes against a local mock so no test traffic reaches production.
 | --- | --- | --- |
 | `crates/contracts` | shared types + traits (the seam) | opus-5.5 |
 | `crates/config` | load/validate TOML, incl. `base_url` | gpt-6.2-sol |
-| `crates/classify` | `(status,headers,body) -> Outcome` | gpt-6.2-sol |
 | `crates/ratelimit` | per-lane token bucket, 429 backoff | gpt-6.2-sol |
 | `crates/metrics` | counters / rates / percentiles | gpt-6.2-sol |
 | `crates/lanes` | derive + bind IPv6 source addresses | opus-5.5 |
-| `crates/fetch` | conditional-GET hot path | opus-5.5 |
+| `crates/fetch` | conditional-GET hot path, each response classified as an `Outcome` | opus-5.5 |
 | `crates/store` | content-addressed, deduplicated tile PNGs + timestamped revision journal | opus-5.5 |
 | `crates/schedule` | per-tile change-rate EWMA, tiles ordered by due time | opus-5.5 |
 | `crates/temporal` | per-region activity model (bonus dataset) | opus-5.5 |

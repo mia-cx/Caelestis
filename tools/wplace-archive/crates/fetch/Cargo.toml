@@ -7,9 +7,9 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+httpdate = "1.0"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio.workspace = true
-wpa-classify = { path = "../classify" }
 wpa-contracts.workspace = true
 
 [dev-dependencies]
