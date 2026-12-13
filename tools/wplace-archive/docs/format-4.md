@@ -177,7 +177,9 @@ listing the bucket. Pages up to level 6 are read from their shard's directory, t
 its own.
 
 An upload walks the chunks in pack order, and in each the pages the directories or the record
-hold, up to the manifest's end. A file whose size, time and cut match its record isn't read.
+hold, up to the manifest's end. A file whose size, time and cut match its record isn't read,
+and a page's `index.json` neither, once its record holds every segment the index lists: a
+segment starting after the end waits, and the upload reads the index again until it goes up.
 A trend file whose checksum matches isn't sent, and one gone from the directory goes from the
 destination. A segment file whose keyframe time and first events check as its copy's is that
 segment with events added, the only way the encoder changes one: the upload sends a frame of

@@ -94,6 +94,11 @@ pub(crate) struct PageRecord {
     /// The size and modification time of the `index.json` the times were read from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<(u64, u64)>,
+    /// How many segments that `index.json` lists: more than `segments` while some start after
+    /// the end and wait. `None` in a record read back from the destination, or written before
+    /// it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listed: Option<usize>,
     pub segments: Vec<SegmentRecord>,
 }
 
@@ -151,6 +156,7 @@ impl ChunkRecord {
             x: page.x,
             y: page.y,
             index: None,
+            listed: None,
             segments: page
                 .segments
                 .into_iter()

@@ -573,21 +573,26 @@ impl Walk<'_> {
         for (page, old) in pages.into_values() {
             let dir = self.uploader.page_root(page).join(page_dir(page));
             let index = stat(&dir.join("index.json"))?;
-            // A record names a cut segment by the time it was cut at, not the directory's.
+            // A record holds the index's times when it holds every segment, none of them cut:
+            // it names a cut one by the time it was cut at, and a segment after the end not at
+            // all.
             let whole = |old: &PageRecord| {
                 let cut = |s: &SegmentRecord| s.file.file.as_ref().is_some_and(|f| f.cut.is_some());
-                !old.segments.iter().any(cut)
+                old.listed == Some(old.segments.len()) && !old.segments.iter().any(cut)
             };
-            let times: Vec<[u64; 2]> = match (index, old) {
+            let recorded = |old: &PageRecord| old.segments.iter().map(|s| s.time).collect();
+            let (times, listed): (Vec<[u64; 2]>, _) = match (index, old) {
                 (Some(stat), Some(old)) if old.index == Some(stat) && whole(old) => {
-                    old.segments.iter().map(|s| s.time).collect()
+                    (recorded(old), old.listed)
                 }
                 (Some(_), _) => {
-                    read_json::<PageIndex>(&dir.join("index.json"))?
+                    let times = read_json::<PageIndex>(&dir.join("index.json"))?
                         .unwrap_or_default()
-                        .segments
+                        .segments;
+                    let listed = times.len();
+                    (times, Some(listed))
                 }
-                (None, Some(old)) => old.segments.iter().map(|s| s.time).collect(),
+                (None, Some(old)) => (recorded(old), old.listed),
                 (None, None) => continue,
             };
             // A segment starting after the end waits for a later upload.
@@ -616,6 +621,7 @@ impl Walk<'_> {
                 x: page.x,
                 y: page.y,
                 index: index.or(old.and_then(|o| o.index)),
+                listed,
                 segments: Vec::with_capacity(published),
             });
         }

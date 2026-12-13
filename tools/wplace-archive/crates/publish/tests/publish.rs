@@ -279,7 +279,11 @@ impl Synthetic {
     /// Write the manifest's `version`th edition. It ends after every segment, so the
     /// uploader never cuts one: they aren't real segments.
     fn manifest(&self, version: u64) {
-        let end_ms = 1 << 40 | version;
+        self.ending_at(1 << 40 | version);
+    }
+
+    /// Write a manifest ending at `end_ms`: the uploader publishes nothing after it.
+    fn ending_at(&self, end_ms: u64) {
         let manifest = Manifest {
             format: manifest::FORMAT,
             palette: vec![[0; 4]],
@@ -914,6 +918,27 @@ fn a_segment_playback_never_reaches_drops_out_and_frees_its_bytes() {
             "at {at}"
         );
     }
+}
+
+/// A segment starting after the archive's end, as a shard ahead of the others holds one,
+/// waits, and goes up once the end passes it, though its page hasn't changed since.
+#[test]
+fn a_segment_after_the_end_goes_up_once_the_end_passes_it() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let page = PageId::new(0, 3, 3);
+    // Segments from 0 to 999 and from 1000 to 1999.
+    dir.page(page, &[300, 200], "waiting");
+    dir.ending_at(999);
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone()).unwrap();
+    uploader.upload().unwrap();
+    let first = mock.unpack("", &mock.manifest("").unwrap()).unwrap();
+    let index: PageIndex = serde_json::from_slice(&first[&index_path(page)]).unwrap();
+    assert_eq!(index.segments, [[0, 999]], "the second waits");
+
+    dir.manifest(1);
+    uploader.upload().unwrap();
+    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
 }
 
 /// A pack larger than the limit, as an older publisher wrote, is rewritten into packs within
