@@ -14,7 +14,7 @@
 //! and the heatmap's legend, and may put a basemap under the map, which shows through
 //! unpainted canvas.
 
-use eframe::egui::{self, Color32, CornerRadius, Id, Key, LayerId, Order, Pos2, Rect, Sense, Stroke, UiBuilder, Vec2};
+use eframe::egui::{self, CornerRadius, Id, Key, LayerId, Order, Pos2, Rect, Sense, Stroke, UiBuilder, Vec2};
 use eframe::egui_wgpu;
 use wpa_codec::manifest::{Manifest, TileBounds};
 use wpa_pyramid::{PAGE, PageId, TILE};
@@ -29,6 +29,7 @@ use crate::heatmap::Heatmap;
 use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
 use crate::playback::{Direction, Playback, SPEEDS};
+use crate::theme::{self, Palette};
 use crate::timeline::Timeline;
 use crate::view::Frame;
 
@@ -40,31 +41,6 @@ const BAR_HEIGHT: f32 = 76.0;
 /// Points left for the timeline and the time below which the time drops its year, seconds
 /// and zone.
 const NARROW_BAR: f32 = 400.0;
-
-/// Behind the map and the controls, and showing through unpainted canvas.
-pub const BACKGROUND_RGB: [u8; 3] = [0x14, 0x15, 0x18];
-const BACKGROUND: Color32 = Color32::from_rgb(BACKGROUND_RGB[0], BACKGROUND_RGB[1], BACKGROUND_RGB[2]);
-// The app's colour roles; apps/timelapse/DESIGN.md names the same ones for the page.
-/// The control bar, menus and popups.
-const SURFACE: Color32 = Color32::from_rgb(0x1b, 0x1c, 0x20);
-/// A control resting on the surface.
-pub(crate) const RAISED: Color32 = Color32::from_rgb(0x24, 0x26, 0x2b);
-/// A control under the pointer, or the item picked in a list.
-pub(crate) const HOVER: Color32 = Color32::from_rgb(0x2a, 0x2c, 0x32);
-/// A toggle that is on, the item picked in a menu, the window on the timeline's overview.
-pub(crate) const SELECTED: Color32 = Color32::from_rgb(0x3a, 0x3d, 0x46);
-/// Edges between surfaces; the timeline's ticks.
-pub(crate) const BORDER: Color32 = Color32::from_rgb(0x2c, 0x2e, 0x34);
-pub(crate) const TEXT: Color32 = Color32::from_rgb(0xe4, 0xe4, 0xe7);
-/// Secondary text: the time, hints, tick labels.
-pub(crate) const MUTED: Color32 = Color32::from_rgb(0x8b, 0x8d, 0x94);
-pub(crate) const TRACK: Color32 = RAISED;
-pub(crate) const ACTIVITY: Color32 = Color32::from_rgb(0x5f, 0xb3, 0xa8);
-/// The track and activity where a credited archive plays.
-pub(crate) const ARCHIVED_TRACK: Color32 = Color32::from_rgb(0x2b, 0x28, 0x38);
-pub(crate) const ARCHIVED_ACTIVITY: Color32 = Color32::from_rgb(0xa8, 0x96, 0xe0);
-pub(crate) const UNWATCHED: Color32 = Color32::from_rgba_premultiplied(0x60, 0x48, 0x20, 0x60);
-pub(crate) const PLAYHEAD: Color32 = Color32::from_rgb(0xf2, 0xf2, 0xf2);
 
 /// The embedded view the page's basemap shows in.
 fn basemap_id() -> Id {
@@ -111,11 +87,13 @@ impl PlayerApp {
     /// that holds no timelapse is left out.
     pub fn new(cc: &eframe::CreationContext<'_>, sources: &[String]) -> Self {
         let render = cc.wgpu_render_state.as_ref().expect("the player draws with wgpu");
-        let gpu = MapGpu::new(&render.device, render.target_format, BACKGROUND_RGB);
+        let gpu = MapGpu::new(&render.device, render.target_format, theme::palette(commands::theme()));
         render.renderer.write().callback_resources.insert(gpu.clone());
-        // Dark whatever the system's theme: the canvas reads best against near-black.
-        cc.egui_ctx.set_visuals_of(egui::Theme::Dark, visuals());
-        cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
+        for look in [egui::Theme::Dark, egui::Theme::Light] {
+            cc.egui_ctx.set_visuals_of(look, theme::visuals(look));
+        }
+        // The page's theme, not the system's: night until the page sets one.
+        cc.egui_ctx.set_theme(commands::theme());
         commands::attach(&cc.egui_ctx);
         let parts = sources
             .iter()
@@ -227,19 +205,19 @@ impl PlayerApp {
 
     /// The control bar: play backward and forward (each pausing while it plays), the speed,
     /// the timeline, and the time at the playhead.
-    fn controls(&mut self, ui: &mut egui::Ui) {
+    fn controls(&mut self, ui: &mut egui::Ui, palette: &Palette) {
         let Some(p) = &mut self.playback else { return };
         let chain = manifests(&self.parts);
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let backward = p.playing && p.direction == Direction::Backward;
             let icon = if backward { Icon::Pause } else { Icon::Backward };
-            if icon_button(ui, icon, if backward { "Pause (K)" } else { "Play backward (J)" }) {
+            if icon_button(ui, palette, icon, if backward { "Pause (K)" } else { "Play backward (J)" }) {
                 if backward { p.playing = false } else { p.play(Direction::Backward) }
             }
             let forward = p.playing && p.direction == Direction::Forward;
             let icon = if forward { Icon::Pause } else { Icon::Forward };
-            if icon_button(ui, icon, if forward { "Pause (K)" } else { "Play forward (L)" }) {
+            if icon_button(ui, palette, icon, if forward { "Pause (K)" } else { "Play forward (L)" }) {
                 if forward { p.playing = false } else { p.play(Direction::Forward) }
             }
             ui.add_space(4.0);
@@ -259,16 +237,16 @@ impl PlayerApp {
                 // `MM-DD HH:MM`.
                 let time = format_time(p.t as u64);
                 let time = if ui.available_width() < NARROW_BAR { time.get(5..16).unwrap_or(&time) } else { &time };
-                ui.label(egui::RichText::new(time).monospace().size(12.0).color(MUTED));
+                ui.label(egui::RichText::new(time).monospace().size(12.0).color(palette.muted));
                 ui.add_space(8.0);
-                if let Some(t) = self.timeline.show(ui, &chain, p.t, p.playing) {
+                if let Some(t) = self.timeline.show(ui, palette, &chain, p.t, p.playing) {
                     p.seek(t);
                 }
             });
         });
     }
 
-    fn map(&mut self, ui: &mut egui::Ui) {
+    fn map(&mut self, ui: &mut egui::Ui, palette: &Palette) {
         let rect = ui.max_rect();
         // The map takes the pointer in a layer in front of the basemap's embedded view, so egui
         // keeps the input where the basemap shows through.
@@ -276,7 +254,7 @@ impl PlayerApp {
         let response = ui.scope_builder(input, |ui| ui.allocate_rect(rect, Sense::click_and_drag())).inner;
         let Some(playback) = &mut self.playback else {
             let text = self.error.as_deref().unwrap_or("Loading…");
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(14.0), Color32::GRAY);
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(14.0), palette.muted);
             return;
         };
         let chain = manifests(&self.parts);
@@ -388,19 +366,29 @@ impl PlayerApp {
 
 impl eframe::App for PlayerApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let look = commands::theme();
+        if ui.ctx().theme() != look {
+            ui.ctx().set_theme(look);
+            self.gpu.set_theme(theme::palette(look));
+            // egui's widgets take the new visuals from the next pass.
+            ui.ctx().request_repaint();
+        }
+        let palette = theme::palette(look);
         self.take_fetched();
         self.keys(ui);
         let dt = f64::from(ui.input(|i| i.stable_dt));
         if let Some(playback) = &mut self.playback {
             playback.advance(dt);
         }
-        egui::Panel::bottom("controls")
-            .exact_size(BAR_HEIGHT)
-            .frame(egui::Frame::NONE.fill(SURFACE).inner_margin(egui::Margin::symmetric(10, 8)))
-            .show(ui, |ui| self.controls(ui));
+        if commands::bar() {
+            egui::Panel::bottom("controls")
+                .exact_size(BAR_HEIGHT)
+                .frame(egui::Frame::NONE.fill(palette.surface).inner_margin(egui::Margin::symmetric(10, 8)))
+                .show(ui, |ui| self.controls(ui, palette));
+        }
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(BACKGROUND))
-            .show(ui, |ui| self.map(ui));
+            .frame(egui::Frame::NONE.fill(palette.background))
+            .show(ui, |ui| self.map(ui, palette));
 
         let busy = self.parts.iter().any(|part| part.loader.busy()) || !self.tiles.is_empty();
         if self.playback.as_ref().is_some_and(|p| p.playing) || busy {
@@ -435,17 +423,17 @@ enum Icon {
 }
 
 /// A borderless square button showing `icon`, tinted on hover; true when clicked.
-fn icon_button(ui: &mut egui::Ui, icon: Icon, hint: &str) -> bool {
+fn icon_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, hint: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     let response = response.on_hover_text(hint);
     let painter = ui.painter();
     if response.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(6), HOVER);
+        painter.rect_filled(rect, CornerRadius::same(6), palette.hover);
     }
     let c = rect.center();
     let triangle = |tip: f32| {
         let points = vec![Pos2::new(c.x - 4.5 * tip, c.y - 6.0), Pos2::new(c.x - 4.5 * tip, c.y + 6.0), Pos2::new(c.x + 5.5 * tip, c.y)];
-        egui::Shape::convex_polygon(points, TEXT, Stroke::NONE)
+        egui::Shape::convex_polygon(points, palette.text, Stroke::NONE)
     };
     match icon {
         Icon::Forward => {
@@ -457,36 +445,11 @@ fn icon_button(ui: &mut egui::Ui, icon: Icon, hint: &str) -> bool {
         Icon::Pause => {
             for x in [c.x - 4.5, c.x + 1.5] {
                 let bar = Rect::from_min_size(Pos2::new(x, c.y - 6.0), Vec2::new(3.0, 12.0));
-                painter.rect_filled(bar, CornerRadius::same(1), TEXT);
+                painter.rect_filled(bar, CornerRadius::same(1), palette.text);
             }
         }
     }
     response.clicked()
-}
-
-/// egui's dark look, in the app's colours (apps/timelapse/DESIGN.md).
-fn visuals() -> egui::Visuals {
-    let mut visuals = egui::Visuals::dark();
-    visuals.override_text_color = Some(TEXT);
-    visuals.panel_fill = SURFACE;
-    visuals.window_fill = SURFACE;
-    visuals.window_stroke = Stroke::new(1.0, BORDER);
-    visuals.window_corner_radius = CornerRadius::same(8);
-    visuals.menu_corner_radius = CornerRadius::same(8);
-    visuals.selection.bg_fill = SELECTED;
-    visuals.selection.stroke = Stroke::new(1.0, TEXT);
-    let widgets = &mut visuals.widgets;
-    // Panel edges and separators.
-    widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-    for (state, fill) in [(&mut widgets.inactive, RAISED), (&mut widgets.hovered, HOVER), (&mut widgets.active, HOVER), (&mut widgets.open, HOVER)] {
-        state.bg_fill = fill;
-        state.weak_bg_fill = fill;
-        state.bg_stroke = Stroke::new(1.0, BORDER);
-        state.fg_stroke = Stroke::new(1.0, TEXT);
-        state.corner_radius = CornerRadius::same(6);
-        state.expansion = 0.0;
-    }
-    visuals
 }
 
 /// The chain's manifests, oldest first: every part's, once playback has started.

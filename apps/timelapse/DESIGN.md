@@ -1,8 +1,8 @@
 # Design
 
 The timelapse is the content: a dense, saturated pixel canvas that changes while you watch.
-Everything around it stays dark, neutral and quiet so the canvas carries all the colour, and
-controls read as tools laid over a map, like a web map's.
+Everything around it stays neutral and quiet, dark at night and light by day, so the canvas
+carries all the colour, and controls read as tools laid over a map, like a web map's.
 
 The page draws the interface; the player draws the canvas and the playback bar (decided in
 Caelestis #1288). The player reports what it shows (the view, the layers, the legend, the
@@ -11,27 +11,47 @@ controls never disagree.
 
 ## Colour
 
-One dark appearance; the canvas looks best against near-black. The page's CSS custom
-properties (`src/routes/+page.svelte`) and the player's control bar constants
-(`tools/wplace-archive/bins/player/src/app.rs`) hold the same values.
+Two themes, night and day, with the same roles. Night is near-black, where the canvas looks
+best. Day serves daylight and light-mode systems: a pale cool grey rather than white, so
+white pixels still read against it, with near-white surfaces floating over it. Day is
+derived role by role, not inverted. The viewer picks Day, Night or Auto (the default,
+following the system's light or dark setting) in the Layers menu; the choice is remembered
+in this browser. The page's CSS custom properties (`src/routes/+page.svelte`, as
+`light-dark()` pairs picked by `color-scheme`) and the player's palettes
+(`tools/wplace-archive/bins/player/src/theme.rs`) hold the same values.
 
-| Role | Value | Used for |
-| --- | --- | --- |
-| `background` | `#141518` | Behind the map and through unpainted canvas; the street map's background |
-| `surface` | `#1b1c20` | The control bar, the search field, menus and popups (`surface-glass` adds 5% transparency over the map) |
-| `raised` | `#24262b` | A control resting on the surface; the timeline's track; a switch that is off; a segmented control's track |
-| `hover` | `#2a2c32` | A control under the pointer; the highlighted search result or menu item |
-| `selected` | `#3a3d46` | The picked segment of a segmented control; the item picked in a menu |
-| `border` | `#2c2e34` | Edges between surfaces |
-| `text` | `#e4e4e7` | Primary text and icons; the ring around the picked map mode |
-| `muted` | `#8b8d94` | Secondary text: place context, the time, credits, key hints |
-| `accent` | `#5fb3a8` | The live archive's activity on the timeline; the focused field and focus rings; a switch that is on |
+| Role | Night | Day | Used for |
+| --- | --- | --- | --- |
+| `background` | `#141518` | `#e6e7ea` | Behind the map and through unpainted canvas; the street map's background |
+| `surface` | `#1b1c20` | `#fbfbfc` | The control bar, the search field, menus and popups (`surface-glass` adds 5% transparency over the map) |
+| `raised` | `#24262b` | `#ecedf0` | A control resting on the surface; the timeline's track; a switch that is off; a segmented control's track |
+| `hover` | `#2a2c32` | `#e3e5e9` | A control under the pointer; the highlighted search result or menu item |
+| `selected` | `#3a3d46` | `#d3d6dc` | The picked segment of a segmented control; the item picked in a menu |
+| `border` | `#2c2e34` | `#d7d9de` | Edges between surfaces |
+| `text` | `#e4e4e7` | `#1d1e22` | Primary text and icons; the ring around the picked map mode; the playhead (night's a touch brighter, `#f2f2f2`) |
+| `muted` | `#8b8d94` | `#5f626a` | Secondary text: place context, the time, credits, key hints |
+| `accent` | `#5fb3a8` | `#2b8075` | The live archive's activity on the timeline; the focused field and focus rings; a switch that is on |
 
-A credited archive (Wplace Daily Archives) takes a violet pair on the timeline (`#2b2828`
-track, `#a896e0` activity) so its span reads apart from the live archive's.
+Day's accent is a deeper teal than night's, so focus rings and the timeline's activity keep
+their contrast on light surfaces. A credited archive (Wplace Daily Archives) takes a violet
+pair on the timeline so its span reads apart from the live archive's: `#2b2838` track and
+`#a896e0` activity at night, `#e4dff3` and `#745dc4` by day. Unwatched spans take an amber
+shade over the track in both.
 
-The street map is OpenFreeMap's dark style with its background set to `background`: grey
-roads and labels on near-black, quiet enough that the canvas keeps all the colour.
+The street map is OpenFreeMap's dark style at night and its Positron style by day, each
+with its background set to the theme's `background`: grey roads and labels, quiet enough
+that the canvas keeps all the colour. Positron over Liberty or Bright, whose green parks,
+blue water and yellow roads would compete with the pixel art; and the dark style derives
+from Positron, so the two share their sources, sprite and glyphs, and switching re-styles
+the tiles already loaded instead of fetching them again.
+
+The heat ramp is the theme's too (`heat::Ramp`, blended in linear light). At night it runs
+dark violet to pale yellow, brightening out of the dark; by day the same hues run the other
+way, saturated yellow to deep violet, darkening out of the light. Either way the busiest
+places stand furthest from the background. A heatmap fades the timelapse towards the
+background so the heat reads over it: 88% at night, 65% by day, since in linear light a
+fade towards a light background washes the art out far faster than one towards near-black
+darkens it. The map modes' previews (`static/modes/`) show each theme's look.
 
 ## Type
 
@@ -59,8 +79,20 @@ from the edges.
   holds the overlays as switches, each with its key: Street map (B) and Tile grid (G). The
   overlays sit apart from the map modes because they apply in every mode: putting them in
   the mode switcher would make them read as part of one mode. "Street map" is the
-  OpenStreetMap basemap, named for what people see rather than "basemap". While pages
-  load, a small "Loading…" note sits to the button's left.
+  OpenStreetMap basemap, named for what people see rather than "basemap". Beneath a
+  divider, Theme picks Day, Night or Auto as a segmented control. It lives here because it
+  is a setting of how the map looks in every mode, like the overlays, and it changes the
+  street map's style with everything else; it gets no button of its own, since it is set
+  rarely. While pages load, a small "Loading…" note sits to the button's left.
+- **Top right, beneath Layers: the clean view.** A 40 px button (a viewfinder's corners)
+  hides every control for an unobstructed view: search, Layers, the map mode, the legend
+  and the control bar, whose room the map takes. Only the button stays, faded to 60% until
+  hovered or focused, and the credits the licences require: the street map's while it
+  shows, the archive's while someone else's archive plays. The button or U (on the map or
+  the button) brings everything back. It stacks under Layers, as a web map stacks its
+  buttons down the right edge, so it doesn't narrow the search field on a phone, and it
+  stays put in the clean view, so a second press lands where the first did. The clean view
+  lasts for the tab's session, not across visits.
 - **Bottom left: map mode.** The map's display modes, like a map app's Map / Satellite
   switcher: Timelapse, Activity ("Where the canvas changes most"), Contested ("Pixels
   painted over again and again"). A 64 px tile shows the current mode's look and name.
@@ -74,9 +106,8 @@ from the edges.
   values at both ends, and for Contested the day counting began), then the credits beneath
   it: the archive's ("Snapshots from … by …") while someone else's archive plays, and the
   street map's (OpenFreeMap © OpenMapTiles Data from OpenStreetMap) while it shows. They
-  stack, so they never collide. The heat ramp runs dark violet to pale yellow
-  (`heat::RAMP` in the player, blended in linear light) over the timelapse dimmed towards
-  `background`, or towards the street map while it shows.
+  stack, so they never collide. The heat ramp (see Colour) covers the timelapse dimmed
+  towards `background`, or towards the street map while it shows.
 - **The control bar** (76 px, so the timeline's ruler and track are easy to hit) runs along the bottom and holds playback only: play backward,
   play forward, the speed, the timeline filling the rest, the fit button, and the time at
   the playhead on the right, shortened to `MM-DD HH:MM` on a phone.

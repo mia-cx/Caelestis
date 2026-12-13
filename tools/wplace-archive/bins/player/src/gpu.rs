@@ -14,7 +14,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use bytemuck::{Pod, Zeroable};
 use wpa_pyramid::{PAGE, PageId, TILE, sample_bytes};
 
-use crate::heat::{DIM, HEAT_SIDE, Heat, srgb_to_linear};
+use crate::heat::{HEAT_SIDE, Heat, ramp_stops, srgb_to_linear};
+use crate::theme::Palette;
 use crate::trends::{CONTESTED_SUPPORT, HeatGrid};
 use crate::view::Frame;
 
@@ -127,14 +128,17 @@ pub struct MapGpu {
     view: wgpu::Buffer,
     table: wgpu::Buffer,
     srgb_target: bool,
+    /// The theme's background, heat ramp and dimming, in linear light ([`MapGpu::set_theme`]).
     background: [f32; 4],
+    ramp: [[f32; 4]; 5],
+    dim: f32,
     /// Unpainted canvas is transparent rather than `background`, for a map under it to show.
     see_through: bool,
 }
 
 impl MapGpu {
-    /// The map's resources, drawing into `target` over `background` (sRGB).
-    pub fn new(device: &wgpu::Device, target: wgpu::TextureFormat, background: [u8; 3]) -> Self {
+    /// The map's resources, drawing into `target` in `theme`'s colours.
+    pub fn new(device: &wgpu::Device, target: wgpu::TextureFormat, theme: &Palette) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("map.wgsl"));
         let slots = |label, format, side, layers| {
             device.create_texture(&wgpu::TextureDescriptor {
@@ -244,8 +248,7 @@ impl MapGpu {
             multiview_mask: None,
             cache: None,
         });
-        let [r, g, b] = background.map(|c| srgb_to_linear(f32::from(c) / 255.0));
-        Self {
+        let mut gpu = Self {
             pipeline,
             bind_group,
             indexed,
@@ -257,9 +260,22 @@ impl MapGpu {
             view,
             table,
             srgb_target: target.is_srgb(),
-            background: [r, g, b, 1.0],
+            background: [0.0; 4],
+            ramp: [[0.0; 4]; 5],
+            dim: 0.0,
             see_through: false,
-        }
+        };
+        gpu.set_theme(theme);
+        gpu
+    }
+
+    /// Draw in `palette`'s colours: its background behind the map and through unpainted
+    /// canvas, and its heat ramp. Takes effect from the next [`MapGpu::set_frame`].
+    pub fn set_theme(&mut self, palette: &Palette) {
+        let [r, g, b, _] = palette.background.to_array().map(|c| srgb_to_linear(f32::from(c) / 255.0));
+        self.background = [r, g, b, 1.0];
+        self.ramp = ramp_stops(&palette.ramp);
+        self.dim = palette.dim;
     }
 
     /// Leave unpainted canvas transparent, so a map under the drawing area shows through it,
@@ -320,7 +336,7 @@ impl MapGpu {
             grid_alpha: if overlay.grid { (fade * GRID_OPACITY) as f32 } else { 0.0 },
             tile0: tiles.map(|t| (t - t.floor()) as f32),
             tile_row0: tiles[1].floor() as f32,
-            ramp: crate::heat::ramp_stops(),
+            ramp: self.ramp,
             ..Default::default()
         };
         if let Some(heat) = overlay.heat {
@@ -328,7 +344,7 @@ impl MapGpu {
                 Heat::Activity => 1,
                 Heat::Contested => 2,
             };
-            view.heat_dim = DIM * overlay.heat_opacity;
+            view.heat_dim = self.dim * overlay.heat_opacity;
             view.heat_opacity = overlay.heat_opacity;
         }
         let mut table = table[..table.len().min(MAX_ENTRIES)].to_vec();

@@ -4,10 +4,12 @@
 
 use std::cell::{Cell, RefCell};
 
+use eframe::egui;
 use wasm_bindgen::prelude::*;
 
 use crate::commands::{self, Command, Place, Placement, View};
-use crate::heat::{Heat, Layers, RAMP, Window};
+use crate::heat::{Heat, Layers, Window};
+use crate::theme;
 
 thread_local! {
     /// eframe's element for views below the canvas, which the basemap goes in.
@@ -53,11 +55,30 @@ pub fn set_layers(heat: Option<String>, window: &str, opacity: f32, grid: bool) 
     commands::send(Command::SetLayers(Layers { heat, window, opacity: opacity.clamp(0.0, 1.0), grid }));
 }
 
-/// The heat ramp's stops, low to high, as CSS hex colours in sRGB; the player blends between
-/// them in linear light (CSS `in srgb-linear`).
+/// Draw in the `"day"` or `"night"` theme's colours (another name is night): the map's
+/// background, which the page's street map shares, the heat ramp and the control bar.
+#[wasm_bindgen(js_name = setTheme)]
+pub fn set_theme(theme: &str) {
+    commands::set_theme(look(theme));
+}
+
+/// Show the control bar below the map, or hide it and give the map the whole canvas.
+#[wasm_bindgen(js_name = setBar)]
+pub fn set_bar(shown: bool) {
+    commands::set_bar(shown);
+}
+
+/// The `"day"` or `"night"` theme's heat ramp, low to high, as CSS hex colours in sRGB; the
+/// player blends between them in linear light (CSS `in srgb-linear`).
 #[wasm_bindgen]
-pub fn ramp() -> Vec<String> {
-    RAMP.iter().map(|[r, g, b, _]| format!("#{r:02x}{g:02x}{b:02x}")).collect()
+pub fn ramp(theme: &str) -> Vec<String> {
+    let ramp = theme::palette(look(theme)).ramp;
+    ramp.iter().map(|[r, g, b, _]| format!("#{r:02x}{g:02x}{b:02x}")).collect()
+}
+
+/// egui's theme for a theme as the page names it: day is light, anything else night (dark).
+fn look(theme: &str) -> egui::Theme {
+    if theme == "day" { egui::Theme::Light } else { egui::Theme::Dark }
 }
 
 /// The view as last drawn, `undefined` until playback starts, as [`View`]: `{ lat, lng, zoom,

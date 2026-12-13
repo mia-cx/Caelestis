@@ -1,10 +1,11 @@
 //! The one channel between the player and the page around it, through the wasm bindings
 //! ([`crate::web`]): the page [sends](send) commands, which the app takes each frame once
 //! playback has started; the app [reports](report) the [`View`] to the page's
-//! [watcher](watch); and the page may put a [`Basemap`] under the map. The page draws the
-//! interface around the canvas from the view: layer controls, the legend, credits.
+//! [watcher](watch); and the page may put a [`Basemap`] under the map, [set the
+//! theme](set_theme) and [hide the control bar](set_bar). The page draws the interface around the canvas from the view: layer
+//! controls, the legend, credits.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use eframe::egui;
@@ -108,6 +109,8 @@ thread_local! {
     static WATCHER: RefCell<Option<Watcher>> = const { RefCell::new(None) };
     static LAST: RefCell<Option<View>> = const { RefCell::new(None) };
     static BASEMAP: RefCell<Option<Rc<Basemap>>> = const { RefCell::new(None) };
+    static THEME: Cell<egui::Theme> = const { Cell::new(egui::Theme::Dark) };
+    static BAR: Cell<bool> = const { Cell::new(true) };
 }
 
 /// Ask the player for `command`; commands run in the order sent.
@@ -164,6 +167,30 @@ pub fn set_basemap(basemap: Option<Basemap>) {
 /// The basemap the page gave, if any.
 pub(crate) fn basemap() -> Option<Rc<Basemap>> {
     BASEMAP.with_borrow(Clone::clone)
+}
+
+/// Draw in `theme`'s colours ([`crate::theme`]): dark is night, light is day. Unlike a
+/// [`Command`], it applies before playback starts too.
+pub fn set_theme(theme: egui::Theme) {
+    THEME.set(theme);
+    wake();
+}
+
+/// The theme the page set; night until it sets one.
+pub(crate) fn theme() -> egui::Theme {
+    THEME.get()
+}
+
+/// Show the control bar below the map, or hide it and give the map the whole canvas; its
+/// keys work either way. Like the theme, it applies before playback starts too.
+pub fn set_bar(shown: bool) {
+    BAR.set(shown);
+    wake();
+}
+
+/// Whether the control bar shows; it does until the page hides it.
+pub(crate) fn bar() -> bool {
+    BAR.get()
 }
 
 #[cfg(test)]

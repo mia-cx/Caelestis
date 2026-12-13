@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 
-use crate::app::{BACKGROUND_RGB, fit_tiles};
+use crate::app::fit_tiles;
 use crate::camera::Camera;
 use crate::chain;
 use crate::gpu::MapGpu;
@@ -15,6 +15,7 @@ use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
 use crate::heatmap::Heatmap;
 use crate::playback::Lead;
+use crate::theme;
 use crate::view::Frame;
 
 /// The offscreen target's format: plain 8-bit RGBA, so colours come back as sRGB bytes.
@@ -121,7 +122,7 @@ pub fn frame(
     out: &Path,
 ) -> anyhow::Result<()> {
     let headless = Headless::new()?;
-    let gpu = MapGpu::new(&headless.device, FORMAT, BACKGROUND_RGB);
+    let gpu = MapGpu::new(&headless.device, FORMAT, &theme::NIGHT);
     let mut parts = Vec::new();
     for source in sources {
         let mut loader = Loader::new(source, || {});
@@ -187,6 +188,7 @@ pub fn frame(
 mod tests {
     use super::*;
     use crate::gpu::{Overlay, entry, uploads};
+    use crate::theme::{DAY, NIGHT};
     use crate::view::Grid;
     use wpa_codec::{Decoder, PAGE_SAMPLES, SegmentWriter};
     use wpa_pyramid::{PAGE, PageId, TILE};
@@ -195,7 +197,7 @@ mod tests {
         [[0, 0, 0, 0], [255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [250, 250, 250, 255], [9, 99, 199, 255]];
     const SIZE: [u32; 2] = [PAGE, PAGE];
     const SLOT: u32 = 3;
-    const BACKGROUND: [u8; 4] = [BACKGROUND_RGB[0], BACKGROUND_RGB[1], BACKGROUND_RGB[2], 255];
+    const BACKGROUND: [u8; 4] = NIGHT.background.to_array();
 
     /// One GPU test at a time: devices opened and polled from parallel tests sometimes hang
     /// in the driver (seen with NVIDIA's on Athena).
@@ -207,7 +209,7 @@ mod tests {
             eprintln!("skipped: no GPU adapter");
             return None;
         };
-        let gpu = MapGpu::new(&headless.device, FORMAT, BACKGROUND_RGB);
+        let gpu = MapGpu::new(&headless.device, FORMAT, &NIGHT);
         gpu.set_palette(&headless.queue, &PALETTE);
         Some((turn, headless, gpu))
     }
@@ -360,15 +362,60 @@ mod tests {
         });
     }
 
-    /// The GPU colours each area by the legend's ramp over the dimmed map: changes per tile
-    /// on a log scale to the legend's top; the overpaint share where an area has enough pixel
-    /// changes, nothing where it has too few or none.
+    /// With a street map under it, the canvas hands the browser the colour and alpha whose
+    /// sRGB blend over the map's background looks as the canvas does without the map, in
+    /// either theme: faint coverage, like a mip's one painted pixel in sixteen, stays as
+    /// visible.
+    #[test]
+    fn faint_art_looks_the_same_over_the_street_map() {
+        use crate::heat::linear_to_srgb;
+
+        let Some((_turn, headless, mut gpu)) = gpu() else { return };
+        let queue = &headless.queue;
+        let page = PageId::new(1, 518, 351);
+        // Columns of white, black, red and blue, covering a sixteenth, a quarter or half of
+        // each pixel: premultiplied linear, as the colour slots hold it, sRGB-encoded.
+        let colours = [[1.0, 1.0, 1.0], [0.0, 0.0, 0.0], [0.8, 0.05, 0.05], [0.02, 0.1, 0.9]];
+        let samples: Vec<u8> = (0..PAGE_SAMPLES)
+            .flat_map(|i| {
+                let x = i as u32 % PAGE;
+                let rgb: [f32; 3] = colours[(x % 4) as usize];
+                let a = [1.0 / 16.0, 0.25, 0.5][(x / 4 % 3) as usize];
+                let [r, g, b] = rgb.map(|c| (linear_to_srgb(c * a) * 255.0).round() as u8);
+                [r, g, b, (a * 255.0).round() as u8]
+            })
+            .collect();
+        gpu.write(queue, page, SLOT, 0..PAGE, &samples);
+        for palette in [&NIGHT, &DAY] {
+            gpu.set_theme(palette);
+            gpu.set_see_through(false);
+            frame_of(&gpu, queue, page.origin(), 0.5, page, entry(SLOT, 0));
+            let without = headless.render(&gpu, SIZE);
+            gpu.set_see_through(true);
+            frame_of(&gpu, queue, page.origin(), 0.5, page, entry(SLOT, 0));
+            let over = headless.render(&gpu, SIZE);
+            // The browser's blend over the map's background: premultiplied, in sRGB bytes.
+            let under = palette.background.to_array().map(|c| f32::from(c) / 255.0);
+            for (i, (seen, want)) in over.chunks(4).zip(without.chunks(4)).take(PAGE as usize).enumerate() {
+                let alpha = f32::from(seen[3]) / 255.0;
+                for c in 0..3 {
+                    let blended = f32::from(seen[c]) + under[c] * 255.0 * (1.0 - alpha);
+                    assert!((blended - f32::from(want[c])).abs() <= 1.5, "pixel {i}: {seen:?} over {under:?} vs {want:?}");
+                }
+            }
+        }
+    }
+
+    /// The GPU colours each area by the legend's ramp over the dimmed map, in either theme's
+    /// ramp: changes per tile on a log scale to the legend's top; the overpaint share where
+    /// an area has enough pixel changes, nothing where it has too few or none.
     #[test]
     fn heat_colours_areas_by_the_legends_ramp() {
         use crate::heat::{Heat, Legend, Window, areas_in_view, linear_to_srgb, ramp, srgb_to_linear};
+        use crate::theme::Palette;
         use crate::trends::{CONTESTED_SUPPORT, HeatGrid};
 
-        let Some((_turn, headless, gpu)) = gpu() else { return };
+        let Some((_turn, headless, mut gpu)) = gpu() else { return };
         let queue = &headless.queue;
         // Tiles 8 screen pixels wide; the view's top left at tile (1000, 700).
         let zoom = 8.0 / f64::from(TILE);
@@ -395,9 +442,9 @@ mod tests {
             version: 0,
         };
         let table = vec![0; view.grids.iter().map(Grid::cells).sum()];
-        let background = BACKGROUND_RGB.map(|c| srgb_to_linear(f32::from(c) / 255.0));
-        let expected = |v: f32| {
-            let [r, g, b, a] = ramp(v);
+        let expected = |palette: &Palette, v: f32| {
+            let background = palette.background.to_array().map(|c| srgb_to_linear(f32::from(c) / 255.0));
+            let [r, g, b, a] = ramp(&palette.ramp, v);
             // An empty map is the background, which dimming leaves as it is.
             let rgb = [0, 1, 2].map(|i| background[i] + ([r, g, b][i] - background[i]) * a);
             let [r, g, b] = rgb.map(|c| (linear_to_srgb(c) * 255.0).round() as u8);
@@ -410,14 +457,17 @@ mod tests {
         let near = |actual: [u8; 4], expected: [u8; 4]| actual.iter().zip(expected).all(|(a, e)| a.abs_diff(e) <= 1);
 
         let full = Overlay { heat_opacity: 1.0, ..Overlay::default() };
-        gpu.set_frame(queue, &view, &table, Overlay { heat: Some(Heat::Activity), areas: Some(&grid), ..full });
-        let pixels = headless.render(&gpu, SIZE);
         let counted = 40.0 + 8.0 * end + 16.0 * start;
         let activity = (1.0 + counted).ln() / (1.0f32 + top).ln();
-        let busy = at(&pixels, (1001, 700));
-        assert!(near(busy, expected(activity)), "{busy:?} vs {:?}", expected(activity));
-        assert!(near(at(&pixels, (1003, 700)), expected(1.0)));
-        assert_eq!(at(&pixels, (1002, 700)), BACKGROUND, "no changes, no heat");
+        for palette in [&DAY, &NIGHT] {
+            gpu.set_theme(palette);
+            gpu.set_frame(queue, &view, &table, Overlay { heat: Some(Heat::Activity), areas: Some(&grid), ..full });
+            let pixels = headless.render(&gpu, SIZE);
+            let busy = at(&pixels, (1001, 700));
+            assert!(near(busy, expected(palette, activity)), "{busy:?} vs {:?}", expected(palette, activity));
+            assert!(near(at(&pixels, (1003, 700)), expected(palette, 1.0)));
+            assert_eq!(at(&pixels, (1002, 700)), palette.background.to_array(), "no changes, no heat");
+        }
 
         texels[0][texel((1001, 700))] = [CONTESTED_SUPPORT, 0.0, 0.0, 0.0];
         texels[1][texel((1001, 700))] = [CONTESTED_SUPPORT / 4.0, 0.0, 0.0, 0.0];
@@ -429,7 +479,7 @@ mod tests {
         grid.version = 1;
         gpu.set_frame(queue, &view, &table, Overlay { heat: Some(Heat::Contested), areas: Some(&grid), ..full });
         let pixels = headless.render(&gpu, SIZE);
-        assert!(near(at(&pixels, (1001, 700)), expected(0.25 / 0.5)));
+        assert!(near(at(&pixels, (1001, 700)), expected(&NIGHT, 0.25 / 0.5)));
         assert_eq!(at(&pixels, (1003, 700)), BACKGROUND, "too few pixel changes for a share");
     }
 }
