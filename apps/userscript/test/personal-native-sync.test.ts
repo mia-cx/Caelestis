@@ -328,6 +328,92 @@ it('keeps an image staged for a server out of Wplace until its upload fails', as
   expect(treeFacts(WORLD_TEMPLATE_SURFACE, undefined).localOnly.map((t) => t.id)).toContain(id)
 })
 
+/** An image staged for a server and placed, as an import that waits on its upload leaves it. */
+const stageAndPlace = async (id: string) => {
+  await edits.addLocalTemplate(
+    {
+      id,
+      name: id,
+      source: 'image',
+      originX: 1000,
+      originY: 2000,
+      width: 4,
+      height: 2,
+      indices,
+      moved: 0,
+      opaque: 8,
+    },
+    undefined,
+    false,
+    true,
+  )
+  expect(await edits.placeLocalTemplate(id, 1000, 2000)).toBe(true)
+}
+
+it('leaves a staged draft out of Wplace when another tab syncs during its upload', async () => {
+  const native = wplace()
+  const written = vi.spyOn(native.api.metadata, 'add')
+  connectPersonalStore(native.api)
+  await stageAndPlace('staged-cross-tab')
+
+  // Another tab: its own modules over the same IndexedDB, with nothing staged in its catalog.
+  vi.resetModules()
+  const otherTab = await import('../src/templates/personal-store.js')
+  otherTab.connectPersonalStore(native.api)
+  await otherTab.synchronizePersonalTemplates()
+
+  expect(written).not.toHaveBeenCalled()
+  expect(await edits.removeLocalTemplate('staged-cross-tab')).toBe(true)
+})
+
+it('keeps a staged draft whose importing tab closed as an ordinary Local template', async () => {
+  // Web Locks as the browser grants them: held until the callback settles, released for good after.
+  const held = new Set<string>()
+  const locks = {
+    request: async (name: string, callback: () => Promise<unknown>) => {
+      held.add(name)
+      try {
+        return await callback()
+      } finally {
+        held.delete(name)
+      }
+    },
+    query: async () => ({ held: [...held].map((name) => ({ name })) }),
+  }
+  Object.defineProperty(navigator, 'locks', { value: locks, configurable: true })
+  try {
+    const native = wplace()
+    connectPersonalStore(native.api)
+    const record = {
+      id: 'staged-abandoned',
+      name: 'Abandoned',
+      source: 'image' as const,
+      originX: 1000,
+      originY: 2000,
+      width: 4,
+      height: 2,
+      pixels: cutPixels(4, 2, indices),
+      moved: 0,
+      opaque: 8,
+      surface: WORLD_TEMPLATE_SURFACE,
+      visible: true,
+      everPlaced: true,
+      staged: true as const,
+      revision: 0,
+    }
+    // What an importing tab that closed mid-upload leaves behind, with no tab holding its lock.
+    expect((await disk.saveTemplate(record, null)).status).toBe('saved')
+
+    await focus()
+    await focus()
+
+    expect(catalog.templateById(record.id)).not.toHaveProperty('staged')
+    expect(native.records.map(({ name }) => name)).toEqual(['Abandoned'])
+  } finally {
+    Reflect.deleteProperty(navigator, 'locks')
+  }
+})
+
 describe('server import of placed templates', () => {
   const origin = 'https://server-import.test'
   const imported = (id: string) => ({

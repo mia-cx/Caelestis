@@ -2,7 +2,6 @@ import { WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { warn } from '../debug.js'
 import { getSurfaceAppearance } from '../settings.js'
 import { APPEARANCE_GROUPS } from './appearance.js'
-import { templateById } from './catalog.js'
 import {
   NativeConflict,
   type NativeSnapshot,
@@ -39,13 +38,10 @@ const worldOpacity = (): number =>
 
 /**
  * Whether a Local record belongs in Wplace's own template store: world templates, except a draft
- * this tab staged for a server upload. It joins once it fails to upload and becomes ordinary.
+ * staged for a server upload. It joins once it fails to upload and becomes ordinary.
  */
-const mirrors = (template: TemplateSave): boolean => {
-  if (template.surface.kind !== 'world') return false
-  const entry = templateById(template.id)
-  return entry?.origin !== 'local' || entry.staged === undefined
-}
+const mirrors = (template: TemplateSave): boolean =>
+  template.surface.kind === 'world' && template.staged !== true
 
 /** A loaded record. Its pixels are null when it was loaded as metadata. */
 const loadedTemplate = (loaded: disk.LoadTemplateResult): TemplateSave | null =>
@@ -216,9 +212,6 @@ export const connectPersonalStore = (api: NativeTemplates, observer?: () => void
   })
 }
 
-/** Schedule a sync pass, as a save does, for a change that reaches Wplace without one. */
-export const requestPersonalSync = (): void => onMutation?.()
-
 /** Refresh derived records, preserving individual failures for retry rather than treating them as deletions. */
 export const synchronizePersonalTemplates = (): Promise<void> =>
   exclusive(async () => {
@@ -329,7 +322,9 @@ export const saveTemplate = async (
             : { native: linked.native }),
         }
       }
-      let linked = await migrate(api, previous)
+      // This save mirrors, so a stored draft it unstages is linked as the ordinary template it becomes.
+      const { staged: _staged, ...ordinary } = previous
+      let linked = await migrate(api, ordinary)
       const nativeId = linked.native?.id
       if (nativeId === undefined) throw new Error('Native identity is missing')
       const snapshot = await api.read(nativeId)

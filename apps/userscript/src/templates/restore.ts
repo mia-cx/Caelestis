@@ -27,6 +27,7 @@ import {
   type StoredRecord,
   saveTemplateFolders,
   saveTemplateTileKeys,
+  unstageStoredTemplate,
 } from './persist.js'
 import { loadTemplate, loadTemplateMetadata } from './personal-store.js'
 import { paintedTileKeys } from './placement.js'
@@ -41,6 +42,7 @@ import {
   removeEntry,
 } from './residency.js'
 import { type SparsePixels, storedArea } from './sparse-pixels.js'
+import { isStagingAbandoned } from './staging.js'
 import {
   type LocalRecord,
   parseStoredMetadata,
@@ -219,13 +221,8 @@ const reconcileConflictExclusive = async (id: string, verifyPixels: boolean): Pr
     }
     // Unchanged on disk: keep this artwork, so progress and textures keyed on it survive.
     if (winner.revision === existing.revision) return
-    // Split the pixels off, so the catalog entry holds them only through its artwork. Staging lives
-    // only in this tab's catalog, so the winner keeps it: Local must not list an upload in flight.
-    const { pixels, ...stored } = winner
-    const metadata =
-      existing.origin === 'local' && existing.staged === true
-        ? { ...stored, staged: true as const }
-        : stored
+    // Split the pixels off, so the catalog entry holds them only through its artwork.
+    const { pixels, ...metadata } = winner
     if (pixels === null) {
       const kept = await unchangedArtworkTiles(existing, metadata)
       if (kept === null) {
@@ -398,6 +395,19 @@ const restoreRecord = async (
     }
     template = { ...template, folderId: null, revision }
     seen.set(id, revision)
+  }
+  if (template.staged === true && (await isStagingAbandoned(id))) {
+    // Its importing tab closed mid-upload: keep it in Local, where the next sync mirrors it.
+    const kept = await unstageStoredTemplate(id, template.revision)
+    if (kept.status === 'conflict') {
+      seen.delete(id)
+      return 'retry'
+    }
+    if (kept.status === 'saved') {
+      const { staged: _staged, ...ordinary } = template
+      template = { ...ordinary, revision: kept.revision }
+      seen.set(id, kept.revision)
+    }
   }
   let tiles: ReadonlySet<string> = new Set(tileKeys ?? [])
   if (pixels !== null) {

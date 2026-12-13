@@ -32,7 +32,7 @@ import {
 } from './catalog.js'
 import { type SaveResult, saveTemplateFolders } from './persist.js'
 // Edits a person makes, mirrored to their Wplace templates when linked.
-import { deleteTemplate, requestPersonalSync, saveTemplate } from './personal-store.js'
+import { deleteTemplate, saveTemplate } from './personal-store.js'
 import { paintedTileKeys, validatePlacement } from './placement.js'
 import {
   dropPixels,
@@ -47,6 +47,7 @@ import {
 } from './residency.js'
 import { noteSnapshot, reconcileConflict, restoreRunning } from './restore.js'
 import { cutPixels, joinPixels, storedArea } from './sparse-pixels.js'
+import { holdStaging, releaseStaging } from './staging.js'
 import type { ImportedTemplate } from './template-record.js'
 import {
   MAX_TEMPLATE_ID_LENGTH,
@@ -168,6 +169,7 @@ export const addLocalTemplate = async (
     }
     const admitted = { ...placed, revision }
     installEntry(admitted)
+    if (staged) holdStaging(template.id)
     log(`placed ${template.name}`, { tiles: tiles.size })
     notifyLocalChange()
     return admitted
@@ -448,16 +450,19 @@ const commitEdit = (
 export const markPlaced = async (id: string): Promise<boolean> =>
   await commitEdit(id, 'placement', (existing) => ({ ...touched(existing), everPlaced: true }))
 
-/** Keep a staged template that did not upload as an ordinary Local one, mirrored to Wplace. */
-export const unstageLocalTemplate = async (id: string): Promise<void> =>
-  await writeInOrder(id, async () => {
-    const existing = templateById(id)
-    if (existing?.origin !== 'local' || existing.staged === undefined) return
-    const { staged: _staged, ...kept } = existing
-    installEntry(kept)
-    notifyLocalChange()
-    requestPersonalSync()
+/**
+ * Keep a staged template that did not upload as an ordinary Local one. Saving it so mirrors it to
+ * Wplace. One that cannot be saved stays staged in storage, and the next tab to restore it, its
+ * lock released, keeps it in Local.
+ */
+export const unstageLocalTemplate = async (id: string): Promise<void> => {
+  await commitEdit(id, 'unstaging', (existing) => {
+    if (existing.origin !== 'local' || existing.staged === undefined) return 'unchanged'
+    const { staged: _staged, ...ordinary } = existing
+    return ordinary
   })
+  releaseStaging(id)
+}
 
 /** Persist the final origin and first-placement marker in one durable state transition. */
 export const placeLocalTemplate = async (
@@ -696,6 +701,7 @@ export const removeLocalTemplate = async (id: string): Promise<boolean> => {
       warn(`deletion of ${existing.name} was not saved`)
       return false
     }
+    releaseStaging(id)
     return true
   })()
   deletions.set(id, settled)
