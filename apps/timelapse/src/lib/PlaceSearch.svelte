@@ -154,31 +154,43 @@
     left: 12px;
     width: min(340px, calc(100vw - 24px));
     font: 14px/1.4 system-ui, sans-serif;
-    color: #e4e4e7;
+    color: var(--text);
   }
   input {
     box-sizing: border-box;
     width: 100%;
     height: 40px;
     padding: 0 12px;
-    border: 1px solid #2c2e34;
-    border-radius: 8px;
-    background: #1b1c20f2;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-glass);
     color: inherit;
     font: inherit;
     outline: none;
   }
   input::placeholder {
-    color: #8b8d94;
+    color: var(--muted);
   }
   input:focus-visible {
-    border-color: #5fb3a8;
+    border-color: var(--accent);
+  }
+  /* The clear button, in the app's colours rather than the browser's blue. */
+  input::-webkit-search-cancel-button {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    background: var(--muted);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 3l8 8M11 3l-8 8' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+    cursor: pointer;
+  }
+  input::-webkit-search-cancel-button:hover {
+    background: var(--text);
   }
   .panel {
     margin-top: 4px;
-    border: 1px solid #2c2e34;
-    border-radius: 8px;
-    background: #1b1c20f2;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-glass);
     overflow: hidden;
   }
   .credit {
@@ -186,7 +198,7 @@
     padding: 6px 12px 2px;
     text-align: right;
     font-size: 11px;
-    color: #8b8d94;
+    color: var(--muted);
   }
   .credit a {
     color: inherit;
@@ -203,14 +215,14 @@
     cursor: pointer;
   }
   li.active {
-    background: #2a2c32;
+    background: var(--hover);
   }
   .name {
     font-weight: 500;
   }
   .alias,
   .context {
-    color: #8b8d94;
+    color: var(--muted);
   }
   .alias {
     margin-left: 6px;
@@ -220,7 +232,7 @@
     font-size: 12px;
   }
   .empty {
-    color: #8b8d94;
+    color: var(--muted);
     cursor: default;
   }
 </style>

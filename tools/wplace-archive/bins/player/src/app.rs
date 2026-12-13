@@ -29,7 +29,19 @@ const SCROLL_ZOOM: f32 = 0.0025;
 /// Behind the map and the controls, and showing through unpainted canvas.
 pub const BACKGROUND_RGB: [u8; 3] = [0x14, 0x15, 0x18];
 const BACKGROUND: Color32 = Color32::from_rgb(BACKGROUND_RGB[0], BACKGROUND_RGB[1], BACKGROUND_RGB[2]);
-const TRACK: Color32 = Color32::from_rgb(0x24, 0x26, 0x2b);
+// The app's colour roles; apps/timelapse/DESIGN.md names the same ones for the page.
+/// The control bar, menus and popups.
+const SURFACE: Color32 = Color32::from_rgb(0x1b, 0x1c, 0x20);
+/// A control resting on the surface.
+const RAISED: Color32 = Color32::from_rgb(0x24, 0x26, 0x2b);
+/// A control under the pointer, or the item picked in a list.
+const HOVER: Color32 = Color32::from_rgb(0x2a, 0x2c, 0x32);
+/// Edges between surfaces.
+const BORDER: Color32 = Color32::from_rgb(0x2c, 0x2e, 0x34);
+const TEXT: Color32 = Color32::from_rgb(0xe4, 0xe4, 0xe7);
+/// Secondary text: the time, hints.
+const MUTED: Color32 = Color32::from_rgb(0x8b, 0x8d, 0x94);
+const TRACK: Color32 = RAISED;
 const ACTIVITY: Color32 = Color32::from_rgb(0x5f, 0xb3, 0xa8);
 /// The track and activity where a credited archive plays.
 const ARCHIVED_TRACK: Color32 = Color32::from_rgb(0x2b, 0x28, 0x38);
@@ -72,7 +84,9 @@ impl PlayerApp {
         let render = cc.wgpu_render_state.as_ref().expect("the player draws with wgpu");
         let gpu = MapGpu::new(&render.device, render.target_format, BACKGROUND_RGB);
         render.renderer.write().callback_resources.insert(gpu.clone());
-        cc.egui_ctx.set_visuals(egui::Visuals::dark());
+        // Dark whatever the system's theme: the canvas reads best against near-black.
+        cc.egui_ctx.set_visuals_of(egui::Theme::Dark, visuals());
+        cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
         commands::attach(&cc.egui_ctx);
         let parts = sources
             .iter()
@@ -162,35 +176,38 @@ impl PlayerApp {
         });
     }
 
+    /// The control bar: play backward and forward (each pausing while it plays), the speed,
+    /// the timeline, and the time at the playhead.
     fn controls(&mut self, ui: &mut egui::Ui) {
         let Some(p) = &mut self.playback else { return };
         let chain = manifests(&self.parts);
         ui.horizontal_centered(|ui| {
-            let button = |ui: &mut egui::Ui, playing_this_way: bool, icon: &str, hint: &str| {
-                let icon = if playing_this_way { "⏸" } else { icon };
-                ui.add(egui::Button::new(egui::RichText::new(icon).size(16.0)).frame(false))
-                    .on_hover_text(hint)
-                    .clicked()
-            };
+            ui.spacing_mut().item_spacing.x = 4.0;
             let backward = p.playing && p.direction == Direction::Backward;
-            if button(ui, backward, "◀", "Play backward (J)") {
+            let icon = if backward { Icon::Pause } else { Icon::Backward };
+            if icon_button(ui, icon, if backward { "Pause (K)" } else { "Play backward (J)" }) {
                 if backward { p.playing = false } else { p.play(Direction::Backward) }
             }
             let forward = p.playing && p.direction == Direction::Forward;
-            if button(ui, forward, "▶", "Play forward (L)") {
+            let icon = if forward { Icon::Pause } else { Icon::Forward };
+            if icon_button(ui, icon, if forward { "Pause (K)" } else { "Play forward (L)" }) {
                 if forward { p.playing = false } else { p.play(Direction::Forward) }
             }
+            ui.add_space(4.0);
+            egui::ComboBox::from_id_salt("speed")
+                .width(84.0)
+                .selected_text(SPEEDS[p.speed].1)
+                .show_ui(ui, |ui| {
+                    for (i, (_, name)) in SPEEDS.iter().enumerate().rev() {
+                        ui.selectable_value(&mut p.speed, i, *name);
+                    }
+                })
+                .response
+                .on_hover_text("Playback speed ([ and ])");
+            ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                egui::ComboBox::from_id_salt("speed")
-                    .selected_text(SPEEDS[p.speed].1)
-                    .show_ui(ui, |ui| {
-                        for (i, (_, name)) in SPEEDS.iter().enumerate().rev() {
-                            ui.selectable_value(&mut p.speed, i, *name);
-                        }
-                    })
-                    .response
-                    .on_hover_text("Playback speed ([ and ])");
-                ui.label(egui::RichText::new(format_time(p.t as u64)).monospace());
+                ui.label(egui::RichText::new(format_time(p.t as u64)).monospace().size(12.0).color(MUTED));
+                ui.add_space(8.0);
                 if let Some(t) = timeline(ui, &chain, p.t) {
                     p.seek(t);
                 }
@@ -276,8 +293,8 @@ impl eframe::App for PlayerApp {
             playback.advance(dt);
         }
         egui::Panel::bottom("controls")
-            .exact_size(44.0)
-            .frame(egui::Frame::NONE.fill(BACKGROUND).inner_margin(egui::Margin::symmetric(12, 6)))
+            .exact_size(48.0)
+            .frame(egui::Frame::NONE.fill(SURFACE).inner_margin(egui::Margin::symmetric(10, 8)))
             .show(ui, |ui| self.controls(ui));
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(BACKGROUND))
@@ -288,6 +305,69 @@ impl eframe::App for PlayerApp {
             ui.ctx().request_repaint();
         }
     }
+}
+
+/// The control bar's glyphs, drawn as shapes so they look the same on every system.
+#[derive(Clone, Copy)]
+enum Icon {
+    Forward,
+    Backward,
+    Pause,
+}
+
+/// A borderless square button showing `icon`, tinted on hover; true when clicked.
+fn icon_button(ui: &mut egui::Ui, icon: Icon, hint: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+    let response = response.on_hover_text(hint);
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.rect_filled(rect, CornerRadius::same(6), HOVER);
+    }
+    let c = rect.center();
+    let triangle = |tip: f32| {
+        let points = vec![Pos2::new(c.x - 4.5 * tip, c.y - 6.0), Pos2::new(c.x - 4.5 * tip, c.y + 6.0), Pos2::new(c.x + 5.5 * tip, c.y)];
+        egui::Shape::convex_polygon(points, TEXT, Stroke::NONE)
+    };
+    match icon {
+        Icon::Forward => {
+            painter.add(triangle(1.0));
+        }
+        Icon::Backward => {
+            painter.add(triangle(-1.0));
+        }
+        Icon::Pause => {
+            for x in [c.x - 4.5, c.x + 1.5] {
+                let bar = Rect::from_min_size(Pos2::new(x, c.y - 6.0), Vec2::new(3.0, 12.0));
+                painter.rect_filled(bar, CornerRadius::same(1), TEXT);
+            }
+        }
+    }
+    response.clicked()
+}
+
+/// egui's dark look, in the app's colours (apps/timelapse/DESIGN.md).
+fn visuals() -> egui::Visuals {
+    let mut visuals = egui::Visuals::dark();
+    visuals.override_text_color = Some(TEXT);
+    visuals.panel_fill = SURFACE;
+    visuals.window_fill = SURFACE;
+    visuals.window_stroke = Stroke::new(1.0, BORDER);
+    visuals.window_corner_radius = CornerRadius::same(8);
+    visuals.menu_corner_radius = CornerRadius::same(8);
+    visuals.selection.bg_fill = HOVER;
+    visuals.selection.stroke = Stroke::new(1.0, TEXT);
+    let widgets = &mut visuals.widgets;
+    // Panel edges and separators.
+    widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
+    for (state, fill) in [(&mut widgets.inactive, RAISED), (&mut widgets.hovered, HOVER), (&mut widgets.active, HOVER), (&mut widgets.open, HOVER)] {
+        state.bg_fill = fill;
+        state.weak_bg_fill = fill;
+        state.bg_stroke = Stroke::new(1.0, BORDER);
+        state.fg_stroke = Stroke::new(1.0, TEXT);
+        state.corner_radius = CornerRadius::same(6);
+        state.expansion = 0.0;
+    }
+    visuals
 }
 
 /// The chain's manifests, oldest first: every part's, once playback has started.

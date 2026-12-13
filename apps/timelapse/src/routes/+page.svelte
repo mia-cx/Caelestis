@@ -75,11 +75,24 @@
 {/if}
 
 <style>
+  /* Colour roles (DESIGN.md); the player's control bar uses the same values. */
+  :global(:root) {
+    --background: #141518;
+    --surface: #1b1c20;
+    --surface-glass: #1b1c20f2;
+    --hover: #2a2c32;
+    --border: #2c2e34;
+    --text: #e4e4e7;
+    --muted: #8b8d94;
+    --accent: #5fb3a8;
+    --radius: 8px;
+    color-scheme: dark;
+  }
   :global(html, body) {
     margin: 0;
     height: 100%;
     overflow: hidden;
-    background: #141518;
+    background: var(--background);
   }
   canvas {
     display: block;
@@ -92,8 +105,8 @@
     inset: 0;
     margin: 0;
     padding: 24px;
-    background: #141518;
-    color: #d8d8d8;
+    background: var(--background);
+    color: var(--text);
     font: 14px/1.5 ui-monospace, monospace;
     white-space: pre-wrap;
   }
