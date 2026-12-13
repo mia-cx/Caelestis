@@ -112,6 +112,7 @@ fn an_encoder_keeps_encoding_when_a_shard_fails_and_publishes_once_all_have() {
 /// further failure, and never longer than `every`, while every round still encodes.
 #[test]
 fn a_failed_publish_backs_off_up_to_the_publish_interval() {
+    const SECOND: Duration = Duration::from_secs(1);
     const MINUTE: Duration = Duration::from_secs(60);
     let (root, own, bucket) = (tempdir().unwrap(), tempdir().unwrap(), tempdir().unwrap());
     let config = wpa_config::Encoder {
@@ -144,29 +145,32 @@ fn a_failed_publish_backs_off_up_to_the_publish_interval() {
         let manifest: wpa_codec::pack::PackedManifest = serde_json::from_slice(&bytes).unwrap();
         Some(manifest.upload)
     };
+    // Each wait counts from when the upload before ended, a moment after its round began:
+    // the `n`th round comes `n` seconds after its minute.
     let start = Instant::now();
-    let fail_at = |encoder: &mut Encoder, minutes: u32| {
+    let at = |minutes: u32, n: u32| start + minutes * MINUTE + n * SECOND;
+    let fail_at = |encoder: &mut Encoder, at: Instant| {
         down();
-        encoder.round(start + minutes * MINUTE);
+        encoder.round(at);
         up();
     };
     // Fails at 0 and 5 minutes, so the next try is 10 minutes after.
-    fail_at(&mut encoder, 0);
-    fail_at(&mut encoder, 5);
-    encoder.round(start + 14 * MINUTE);
+    fail_at(&mut encoder, at(0, 0));
+    fail_at(&mut encoder, at(5, 1));
+    encoder.round(at(15, 0));
     assert_eq!(published(), None, "not yet due");
-    encoder.round(start + 15 * MINUTE);
+    encoder.round(at(15, 2));
     let first = published().expect("published once due");
 
     // Next due at 35: failures there and at 40, 50 and 70 wait 5, 10, 20 and then 20, not 40.
     capture(&store, TileId::new(2, 3), 120_000);
     capture(&store, TileId::new(5, 3), 120_000);
-    for minutes in [35, 40, 50, 70] {
-        fail_at(&mut encoder, minutes);
+    for (minutes, n) in [(35, 3), (40, 4), (50, 5), (70, 6)] {
+        fail_at(&mut encoder, at(minutes, n));
     }
-    encoder.round(start + 89 * MINUTE);
+    encoder.round(at(90, 0));
     assert_eq!(published(), Some(first), "not yet due");
-    encoder.round(start + 90 * MINUTE);
+    encoder.round(at(90, 7));
     assert!(
         published() > Some(first),
         "the wait stops growing at the interval"
@@ -205,4 +209,57 @@ fn a_restart_keeps_the_publish_schedule() {
     assert_eq!(published(), first, "the last publish was just now");
     restarted.round(now + HOUR);
     assert!(published() > first, "due an hour after it");
+}
+
+/// An encoder restarted while the bucket is down keeps the failed publishes' wait, and the
+/// next failure waits twice as long as the last, rather than trying again at once.
+#[test]
+fn a_restart_keeps_the_wait_after_failed_publishes() {
+    const MINUTE: Duration = Duration::from_secs(60);
+    const SLACK: Duration = Duration::from_secs(1);
+    let (root, own, bucket) = (tempdir().unwrap(), tempdir().unwrap(), tempdir().unwrap());
+    let config = wpa_config::Encoder {
+        every: 60 * MINUTE,
+        timelapse: own.path().to_owned(),
+        encode_every: 5 * MINUTE,
+        max_revisions: 1000,
+        bucket: "timelapse".to_owned(),
+        endpoint: format!("file://{}", bucket.path().display()),
+        shards: vec![shard(0, &root)],
+    };
+    capture(&root.path().join("store"), TileId::new(2, 3), 60_000);
+    let (destination, parked) = (
+        bucket.path().join("timelapse"),
+        bucket.path().join("parked"),
+    );
+    // A file in the bucket's directory's place: every upload fails until it is back.
+    let down = || {
+        fs::rename(&destination, &parked).unwrap();
+        fs::write(&destination, "").unwrap();
+    };
+    let up = || {
+        fs::remove_file(&destination).unwrap();
+        fs::rename(&parked, &destination).unwrap();
+    };
+    let mut encoder = Encoder::new(&config).unwrap();
+    down();
+    // Fails at 0 and 5 minutes, so the next try is at 15.
+    let start = Instant::now();
+    encoder.round(start);
+    encoder.round(start + 5 * MINUTE + SLACK);
+
+    up();
+    let mut restarted = Encoder::new(&config).unwrap();
+    down();
+    restarted.round(start + 14 * MINUTE);
+    restarted.round(start + 15 * MINUTE + 2 * SLACK);
+    // Three failures: the next try waits 20 minutes.
+    up();
+    restarted.round(start + 35 * MINUTE + SLACK);
+    assert!(
+        !destination.join("manifest.json").exists(),
+        "not due until 35 minutes after the third failure ended"
+    );
+    restarted.round(start + 35 * MINUTE + 3 * SLACK);
+    assert!(destination.join("manifest.json").exists(), "due then");
 }

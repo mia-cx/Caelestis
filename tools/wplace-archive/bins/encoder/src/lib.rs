@@ -22,8 +22,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::Context;
 use wpa_publish::{Bucket, Publisher, Report, Shard};
 
-/// In the publisher's directory, when the last publish succeeded, in Unix milliseconds.
-const PUBLISHED: &str = ".published";
+/// In the publisher's directory, when the next publish is due, in Unix milliseconds, and how
+/// many publishes have failed since the last that succeeded.
+const SCHEDULE: &str = ".publish-due";
 
 /// Encodes an archive's shards and publishes them.
 pub struct Encoder {
@@ -34,17 +35,17 @@ pub struct Encoder {
     upload_at: Instant,
     /// Publishes failed since the last that succeeded.
     failures: u32,
-    /// Where the last successful publish's time is kept.
-    published: PathBuf,
+    /// Where `upload_at` and `failures` are kept.
+    schedule: PathBuf,
     /// What the encodes and upload since the last upload did.
     report: Report,
 }
 
 impl Encoder {
-    /// Publish the archive `config` names to its bucket, `every` after the last publish that
-    /// succeeded, as its directory records it, or at the first round if none has. A restart
-    /// keeps the publish schedule. The bucket's keys come from the environment, as
-    /// [`Bucket::with_env_keys`] reads them.
+    /// Publish the archive `config` names to its bucket when its directory records the next
+    /// publish is due, or at the first round if it records none. A restart keeps the publish
+    /// schedule, a failed publish's wait included. The bucket's keys come from the
+    /// environment, as [`Bucket::with_env_keys`] reads them.
     pub fn new(config: &wpa_config::Encoder) -> anyhow::Result<Self> {
         let bucket = Bucket::with_env_keys(&config.endpoint, &config.bucket)?;
         let shards = config
@@ -58,28 +59,29 @@ impl Encoder {
         let publisher = Publisher::new(config.timelapse.clone(), shards, bucket)?
             .freeing()
             .encoding_at_most(config.max_revisions);
-        let published = config.timelapse.join(PUBLISHED);
-        let since = last_published(&published)?
-            .map(|at| SystemTime::now().duration_since(at).unwrap_or_default());
-        let wait = since.map_or(Duration::ZERO, |since| config.every.saturating_sub(since));
+        let schedule = config.timelapse.join(SCHEDULE);
+        let (due, failures) = read_schedule(&schedule)?.unwrap_or((SystemTime::now(), 0));
+        let wait = due.duration_since(SystemTime::now()).unwrap_or_default();
         Ok(Self {
             publisher,
             encode_every: config.encode_every,
             every: config.every,
             upload_at: Instant::now() + wait,
-            failures: 0,
-            published,
+            failures,
+            schedule,
             report: Report::default(),
         })
     }
 
     /// Encode every shard once, then publish if the upload is due at `now`, printing each
-    /// upload's report and every failure. A failed upload is tried again after `encode_every`,
-    /// then twice as long after each further failure, never longer than `every`; encoding
-    /// goes on every round meanwhile. A retry sends every pack again, so retrying each round
-    /// would resend the archive's new bytes every few minutes while a bucket is down. Returns
-    /// whether any encode stopped at its cap, so a shard has more to encode now.
+    /// upload's report and every failure. The next upload is due `every` after this one ends;
+    /// after a failure, `encode_every` after it, then twice as long after each further
+    /// failure, never longer than `every`. Encoding goes on every round meanwhile. A retry
+    /// sends every pack again, so retrying each round would resend the archive's new bytes
+    /// every few minutes while a bucket is down. Returns whether any encode stopped at its
+    /// cap, so a shard has more to encode now.
     pub fn round(&mut self, now: Instant) -> bool {
+        let began = Instant::now();
         let more = match self.publisher.encode(&mut self.report) {
             Ok(capped) => capped,
             Err(error) => {
@@ -90,22 +92,22 @@ impl Encoder {
         if now < self.upload_at {
             return more;
         }
-        match self.publisher.upload(&mut self.report) {
+        let result = self.publisher.upload(&mut self.report);
+        // Waits count from the upload's end: one can take longer than the wait.
+        let ended = now + began.elapsed();
+        match result {
             // Until every shard has encoded, the upload stays due.
             Ok(()) if self.report.end_ms.is_none() => println!("{}", self.report),
             Ok(()) => {
                 println!("{}", self.report);
                 self.report = Report::default();
-                self.upload_at = now + self.every;
                 self.failures = 0;
-                if let Err(error) = record_published(&self.published, SystemTime::now()) {
-                    eprintln!("recording the publish's time failed: {error:#}");
-                }
+                self.reschedule(ended + self.every);
             }
             Err(error) => {
                 let wait = self.retry_after();
                 self.failures += 1;
-                self.upload_at = now + wait;
+                self.reschedule(ended + wait);
                 eprintln!("upload failed, trying again in {wait:?}: {error:#}");
             }
         }
@@ -117,6 +119,16 @@ impl Encoder {
     fn retry_after(&self) -> Duration {
         let doublings = 1u32.checked_shl(self.failures).unwrap_or(u32::MAX);
         self.encode_every.saturating_mul(doublings).min(self.every)
+    }
+
+    /// Make the next publish due at `at`, and record it with the failures so far, so a
+    /// restart keeps both.
+    fn reschedule(&mut self, at: Instant) {
+        self.upload_at = at;
+        let due = SystemTime::now() + at.saturating_duration_since(Instant::now());
+        if let Err(error) = write_schedule(&self.schedule, due, self.failures) {
+            eprintln!("recording the next publish's time failed: {error:#}");
+        }
     }
 
     /// Run [`round`](Self::round)s for good: the next at once while a shard has more to
@@ -131,24 +143,28 @@ impl Encoder {
     }
 }
 
-/// When the last publish succeeded, as recorded at `path`; `None` if none has.
-fn last_published(path: &Path) -> anyhow::Result<Option<SystemTime>> {
+/// When the next publish is due and the failures since the last success, as recorded at
+/// `path`, `<due ms> <failures>`; `None` if nothing is.
+fn read_schedule(path: &Path) -> anyhow::Result<Option<(SystemTime, u32)>> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
     };
-    let ms: u64 = text
-        .trim()
-        .parse()
-        .with_context(|| format!("reading {}", path.display()))?;
-    Ok(Some(UNIX_EPOCH + Duration::from_millis(ms)))
+    let parse = || -> Option<(u64, u32)> {
+        let (due_ms, failures) = text.trim().split_once(' ')?;
+        Some((due_ms.parse().ok()?, failures.parse().ok()?))
+    };
+    let (due_ms, failures) = parse().with_context(|| format!("reading {}", path.display()))?;
+    Ok(Some((UNIX_EPOCH + Duration::from_millis(due_ms), failures)))
 }
 
-/// Record at `path` that a publish succeeded at `at`.
-fn record_published(path: &Path, at: SystemTime) -> anyhow::Result<()> {
-    let ms = at.duration_since(UNIX_EPOCH)?.as_millis();
+/// Record at `path` that the next publish is due at `due`, after `failures` since the last
+/// success.
+fn write_schedule(path: &Path, due: SystemTime, failures: u32) -> anyhow::Result<()> {
+    let due_ms = due.duration_since(UNIX_EPOCH)?.as_millis();
     let temp = path.with_extension("tmp");
-    fs::write(&temp, ms.to_string()).with_context(|| format!("writing {}", temp.display()))?;
+    fs::write(&temp, format!("{due_ms} {failures}"))
+        .with_context(|| format!("writing {}", temp.display()))?;
     fs::rename(&temp, path).with_context(|| format!("writing {}", path.display()))
 }
