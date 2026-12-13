@@ -142,9 +142,11 @@ fn settings(value: &JsValue) -> Result<Settings, JsError> {
     serde_json::from_str(&String::from(json)).map_err(|e| JsError::new(&format!("the settings don't read: {e}")))
 }
 
-/// What exporting with `settings` (as [`exportArea`](export_area) takes them) gives: `{ levels:
-/// [{ level, width, height }], scales, fps, width, height, frames, bytes, error }`: the levels
-/// and upscales on offer for the area and format, with each level's size; the frame rates on
+/// What exporting with `settings` (as [`exportArea`](export_area) takes them) gives: `{
+/// samples: { x: [from, to], y: [from, to] }, levels: [{ level, width, height }], scales, fps,
+/// width, height, frames, bytes, error }`: the samples exported at the level, its edges
+/// rounded outward; the levels and upscales on offer for the area and format, with each
+/// level's size; the frame rates on
 /// offer; the output's size in pixels; its frame times before identical frames merge; a rough
 /// file size in bytes; and why it can't be exported, or `null`.
 #[wasm_bindgen(js_name = exportPlan)]
@@ -160,7 +162,10 @@ pub fn export_plan(settings: JsValue) -> Result<JsValue, JsError> {
     let scales: js_sys::Array = plan::scales(settings.samples(), settings.format).map(JsValue::from).collect();
     let fps: js_sys::Array = plan::FPS.into_iter().map(JsValue::from).collect();
     let [width, height] = settings.size();
+    let samples = settings.samples();
+    let pair = |[a, b]: [u32; 2]| js_sys::Array::of2(&a.into(), &b.into()).into();
     Ok(object([
+        ("samples", object([("x", pair(samples.x)), ("y", pair(samples.y))])),
         ("levels", levels.into()),
         ("scales", scales.into()),
         ("fps", fps.into()),

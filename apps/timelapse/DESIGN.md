@@ -93,6 +93,10 @@ from the edges.
   buttons down the right edge, so it doesn't narrow the search field on a phone, and it
   stays put in the clean view, so a second press lands where the first did. The clean view
   lasts for the tab's session, not across visits.
+- **Top right, beneath the clean view: Export.** A 40 px button (an arrow into a tray) that
+  enters the selection mode ([Export](#export)). It acts on the map, as Layers does, so it
+  joins that column rather than taking a corner of its own, as a web map stacks its tools;
+  the clean view hides it with the rest.
 - **Bottom left: map mode.** The map's display modes, like a map app's Map / Satellite
   switcher: Timelapse, Activity ("Where the canvas changes most"), Contested ("Pixels
   painted over again and again"). A 64 px tile shows the current mode's look and name.
@@ -125,9 +129,42 @@ from the edges.
   under the pointer.
 - **The map menu** opens at the pointer on right-click, a long press, or Shift+F10 / the
   Menu key on the focused map (then at the map's centre): Open in Wplace, Copy link to this
-  place, Copy coordinates, Download this tile. A copy confirms in place ("Link copied")
+  place, Copy coordinates, Export this area…. A copy confirms in place ("Link copied")
   before the menu closes. Escape, Tab or a click elsewhere closes it and returns the focus
   to the map.
+
+## Export
+
+Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/export`).
+
+- **Selecting.** The Export button enters a selection mode with the middle half of the
+  view selected; "Export this area…" enters it with the tile under the pointer selected.
+  The button again, the panel's close button, or Escape leaves it, cancelling an export
+  under way. A drag on the map draws a new rectangle, snapped to canvas pixels; dragging
+  inside it moves it and its eight handles resize it; its size in pixels sits above its top
+  left. The wheel still zooms the map and the middle button still pans it. Focused, arrow
+  keys move it a screen pixel's worth (Shift: ten) and Ctrl or ⌘ with them moves its right
+  or bottom edge. Outside it the map dims towards `background`.
+- **The panel** is one surface beside the selection: to its right, else its left, else at
+  the window's right edge; on a phone a sheet along the bottom. Its groups are divided by
+  rules: what (Image or Animation, then PNG or WebP, APNG or GIF), when (the time, or From,
+  To, Timing as Length in seconds or Speed as times real time, and Frame rate), how large
+  (Resolution as `1:2ⁿ` with each level's size, Scale 1–8×), and what is burned in
+  (Timestamp, Street map, both off). The footer shows the output's size, its frame count,
+  and a rough file size, then "Export PNG" (the format named); while it runs, a progress
+  bar, "Frame n of m" and Cancel.
+- **Defaults** follow what the player shows: the playhead's moment, the timeline's visible
+  window as the range, the level the player draws at that zoom; 10 seconds at 30 fps.
+- **Choices left open by #1292:** the frame rates are 10, 15, 24, 30 and 50 fps, each a
+  GIF frame of at least 2 hundredths, the shortest browsers play as written. The timing
+  modes are #1292's ("this long" or "this many times faster"); a count of frames is the
+  length times the frame rate. Animations always loop. A GIF of a coarse level or over the
+  street map is quantized to 256 colours a frame; every other export is exact. The file is
+  named for the selection's centre and the moment or range:
+  `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
+- **The stamp** is white on `background` at 75%, a 1-bit pixel font 14 px tall, flush with
+  the bottom left. The street map's credit is drawn small at the bottom right, in `muted`
+  on `surface-glass`.
 
 ## Links
 

@@ -2,6 +2,10 @@
 //! dark band at the bottom left. Drawn after upscaling from a 1-bit pixel font, so it keeps its
 //! size at any upscale, stays crisp, and adds only two colours: an indexed export stays exact.
 
+use eframe::egui::Color32;
+
+use crate::theme::NIGHT;
+
 /// What covers a pixel of the frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cover {
@@ -9,8 +13,12 @@ pub enum Cover {
     Text,
 }
 
-/// The band's colour: `background` from apps/timelapse/DESIGN.md, three quarters opaque.
-pub const BAND: [u8; 4] = [0x14, 0x15, 0x18, 0xc0];
+/// The band's colour: the night `background` role (apps/timelapse/DESIGN.md) in either theme,
+/// so the white text reads, three quarters opaque.
+pub const BAND: [u8; 4] = {
+    const DARK: Color32 = NIGHT.background;
+    [DARK.r(), DARK.g(), DARK.b(), 0xc0]
+};
 pub const TEXT: [u8; 4] = [0xff, 0xff, 0xff, 0xff];
 
 /// Glyph cells are 5 × 7 font pixels; each font pixel is this many image pixels a side, so the
