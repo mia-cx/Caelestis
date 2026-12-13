@@ -924,14 +924,10 @@ fn an_archive_publishes_every_level_into_one_destination() {
     assert_eq!(published, harness.as_published(TOP));
 }
 
-/// Whether a segment's keyframe is lossy: re-encoding keeps only a lossy one as it is.
-fn lossy(segment: &[u8]) -> bool {
-    wpa_codec::with_lossy_keyframe(segment).unwrap() == segment
-}
-
-/// Criterion: open mip segments below the top level go up with the very lossy keyframe the
-/// encoder gives a closed one, so they decode to the same samples, while the directories keep
-/// the lossless copy the next encode appends to; level 0 and the top level go up as they are.
+/// Criterion: open mip segments below the top level go up with the very keyframe the encoder
+/// gives a closed one (lossy, where that is smaller), so they decode to the same samples,
+/// while the directories keep the lossless copy the next encode appends to; level 0 and the
+/// top level go up as they are.
 #[test]
 fn open_mip_segments_go_up_lossy_and_the_encoder_keeps_appending_to_its_lossless_copy() {
     let harness = Harness::new();
@@ -954,15 +950,11 @@ fn open_mip_segments_go_up_lossy_and_the_encoder_keeps_appending_to_its_lossless
         for (key, bytes) in local.iter().filter(|(key, _)| key.ends_with(".seg")) {
             match level_of(key).unwrap() {
                 0 | TOP => assert_eq!(&published[key], bytes, "{key}"),
-                _ => {
-                    assert!(!lossy(bytes), "{key}: the encoder's copy stays lossless");
-                    assert!(lossy(&published[key]), "{key}");
-                    assert_eq!(
-                        published[key],
-                        wpa_codec::with_lossy_keyframe(bytes).unwrap(),
-                        "{key}: as the encoder closes it"
-                    );
-                }
+                _ => assert_eq!(
+                    published[key],
+                    wpa_codec::with_lossy_keyframe(bytes).unwrap(),
+                    "{key}: as the encoder closes it"
+                ),
             }
         }
         // The next encode resumes every page's last segment from the directory.

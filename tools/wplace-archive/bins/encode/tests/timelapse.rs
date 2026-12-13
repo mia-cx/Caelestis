@@ -353,14 +353,14 @@ fn encoding_event_by_event_matches_reducing_the_canvas_from_scratch() {
 }
 
 /// Every output file after each of two runs, hashed, so a change to any byte of the format
-/// fails here. Captured from the format 3 encoder with lossy closed mip keyframes (libwebp
-/// method 2), once mips dated each tile's first state at the start; its level 0 pages decode
-/// change for change as the format 2 encoder's did on the same journal.
+/// fails here: format 3, a closed mip's keyframe lossy (libwebp method 2) where that is
+/// smaller, each tile's first state dated at the start above level 0. Its level 0 pages
+/// decode change for change as the format 2 encoder's did on the same journal.
 #[test]
 fn output_is_byte_identical_to_the_format_3_encoder() {
     const GOLDEN: [&str; 2] = [
-        "9420cbb5818925e8c72164141dc5721f955e72a98c611502c758d08dc4410254",
-        "dbd6817040546f069c8ad59b2690e097cd2ea94c2de0a4c65c8c1d2a0178db9d",
+        "016d44907823249c342b44d90f14efe4920836c88ab66155a7c3593f55b33fac",
+        "494c0172e88eebacb62ea638af91b5370b6c70eceabdef3d8d2b5b5481f08be6",
     ];
     // Wplace's first five colours, with transparent.
     const GRAYS: [[u8; 4]; 6] = [
@@ -705,16 +705,13 @@ fn output_hash(out: &Path) -> String {
 
 /// Changes that share a time replay as one global sort orders them: unit by unit in Morton
 /// order, and within a unit in journal order, whatever page they meet in. A late change in a
-/// second run lands, above level 0, after the end the first run reached. The first run's hash
-/// was captured from the first format 3 encoder, whose pages decoded change for change as the
-/// format 2 encoder's did, and that one's from the encoder that replayed the whole journal in
-/// one global order, before it built pages bottom-up; both were captured again when lossy mip
-/// keyframes moved to libwebp method 2, and the second when late changes moved past the end.
+/// second run lands, above level 0, after the end the first run reached. The hashes pin
+/// every output byte of both runs.
 #[test]
 fn ties_and_late_changes_replay_as_one_global_order() {
     const GOLDEN: [&str; 2] = [
-        "8f0025463c2c0988007fa991d22710d060ed69756f4526c53a453758137af27b",
-        "a32e5d8e5a5a61737b5853274a1b9d1daf33f50a657474b3f68ecd702b47cee5",
+        "daf0b52700a3201010d62cc1d4f5d9496e6e4d8b363a4fa5594d964f0e2b8127",
+        "8c5fcbcf18c07c450ea63eb941f224bf7791f32a080b9259dadc96c93ee3ba55",
     ];
     let store = tempdir().unwrap();
     let out = tempdir().unwrap();

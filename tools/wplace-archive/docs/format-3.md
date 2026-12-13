@@ -1,7 +1,7 @@
 # Timelapse format 3 and captures
 
 Format 3 stores each segment's keyframe as a WebP image (lossless at level 0, lossy on the
-mips once the segment closes) and its events, at every level, as zstd-compressed deltas. The
+mips once the segment closes, where that is smaller) and its events, at every level, as zstd-compressed deltas. The
 archiver keeps captured tiles as the PNGs Wplace serves, and deletes them once encoded.
 
 Format 2 stays readable only to tell readers to re-encode: the encoder refuses to append to a
@@ -23,11 +23,14 @@ A segment file is:
    - Levels above 0 store RGBA samples (premultiplied, linear, sRGB-encoded bytes). A page's
      last segment, which the encoder resumes and appends to, keeps its keyframe lossless in
      the encoder's directory so it reads back byte for byte. Once a later segment follows it,
-     the encoder re-encodes its keyframe lossy, alpha lossless. The uploader publishes the
-     last segment with its keyframe re-encoded the same way ([format 4](format-4.md)), so
-     readers only ever fetch lossy mip keyframes: with days of history, nearly every page is
-     in its last segment. Mips are area averages of level 0, which stays exact, so
-     they can always be rebuilt from it.
+     the encoder re-encodes its keyframe lossy, alpha lossless, unless lossy coding would
+     store it in more bytes, as it does a sparse page (one painted sample: 98 bytes lossless,
+     2,040 lossy); then the lossless keyframe stays. The choice depends only on the keyframe,
+     so the same segment always comes out the same. The uploader publishes the last segment
+     with its keyframe re-encoded the same way ([format 4](format-4.md)), so readers fetch
+     the smaller of the two for every mip keyframe: with days of history, nearly every page
+     is in its last segment. Mips are area averages of level 0, which stays exact, so they
+     can always be rebuilt from it.
    - Decoding a lossy keyframe clamps each colour channel to what its alpha covers, so lossy
      noise never puts colour on transparent canvas.
    - Events are written against the exact states, so they stay sparse. On a lossy keyframe a

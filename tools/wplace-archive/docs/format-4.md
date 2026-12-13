@@ -3,7 +3,7 @@
 Format 4 is how a timelapse is published to a bucket (R2, or a `file://` directory standing
 in for one). The encoder's directories keep the layout of [format 3](format-3.md), a file per
 page index and segment; packing happens when it uploads. The segments themselves are
-format-3 segments, with every mip keyframe below the top level lossy, each published in
+format-3 segments, with every mip keyframe below the top level lossy where that is smaller, each published in
 parts: its keyframe and events once, then the events each later upload adds (see
 [Segments in parts](#segments-in-parts)).
 
@@ -193,7 +193,7 @@ an upload is that growth plus its changed chunks: tens of megabytes an hour, a f
 6-hour publish.
 
 A segment sent from levels 1 up to, not including, the pyramid's top goes up with its
-keyframe re-encoded lossy, as the encoder re-encodes a closed one
+keyframe re-encoded lossy where that is smaller, as the encoder re-encodes a closed one
 (`wpa_codec::with_lossy_keyframe`); the directory keeps its lossless copy of each page's last
 segment to append to, and its record keeps that copy's checksum. Level 0 stays a lossless
 record, and the top level is one small page. The files are read, split into frames and

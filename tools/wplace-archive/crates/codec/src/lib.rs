@@ -13,7 +13,8 @@
 //! 2. The keyframe's length as a little-endian `u32`, then the keyframe as a WebP image (see
 //!    [`keyframe`]): level 0 lossless, as real palette colours; levels above as their RGBA
 //!    bytes, lossless in the writer's copy of a page's last segment, which it resumes, and
-//!    lossy once the segment is closed or published ([`with_lossy_keyframe`]).
+//!    lossy once the segment is closed or published, where that is smaller
+//!    ([`with_lossy_keyframe`]).
 //! 3. A zstd frame holding the start time, the event count, then the events. Times are Unix
 //!    milliseconds; numbers are LEB128 varints. An event is its time since the previous one,
 //!    its run count, then per run the samples skipped since the previous run, the run length
@@ -722,10 +723,13 @@ fn merge(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
     merged
 }
 
-/// A mip segment's bytes with its keyframe re-encoded lossy; a keyframe already lossy is
-/// kept as it is. Its events stay as written, against the exact states, so a reader sees the
-/// lossy keyframe's samples until an event rewrites them exactly. A writer resumes only from
-/// its own lossless copy: resuming takes its state from the keyframe.
+/// A mip segment's bytes with its keyframe re-encoded lossy, when that is smaller; a keyframe
+/// already lossy, or one lossless coding stores in fewer bytes (a sparse page: one painted
+/// sample is 98 bytes lossless, 2,040 lossy), is kept as it is. The same bytes always give
+/// the same result, so a writer and a publisher re-encoding one segment agree. Its events
+/// stay as written, against the exact states, so a reader sees a lossy keyframe's samples
+/// until an event rewrites them exactly. A writer resumes only from its own lossless copy:
+/// resuming takes its state from the keyframe.
 #[cfg(feature = "write")]
 pub fn with_lossy_keyframe(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
     let (sample, head) = header(bytes)?;
@@ -735,6 +739,9 @@ pub fn with_lossy_keyframe(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
         return Ok(bytes.to_vec());
     }
     let lossy = keyframe::encode_lossy(&keyframe::decode(stored, 4, &[])?)?;
+    if lossy.len() >= stored.len() {
+        return Ok(bytes.to_vec());
+    }
     let mut out = Vec::with_capacity(bytes.len() - stored.len() + lossy.len());
     out.extend(&bytes[..HEADER - 4]);
     out.extend(u32::try_from(lossy.len())?.to_le_bytes());
@@ -1179,12 +1186,17 @@ mod tests {
     /// keyframe's ringing around sharp edges never reads back as colour on transparent canvas.
     #[test]
     fn a_lossy_mip_keyframe_keeps_events_exact_and_transparent_canvas_clear() {
-        // Saturated stripes beside transparent columns: the edges lossy coding smears.
+        // Stripes of grainy gradients beside transparent columns: the edges lossy coding
+        // smears, in an image lossy coding stores smaller, as it does a busy mip.
+        let page = wpa_pyramid::PAGE as usize;
         let first: Vec<u8> = (0..PAGE_SAMPLES)
-            .flat_map(|i| match (i % wpa_pyramid::PAGE as usize) / 3 % 4 {
-                0 | 2 => [0, 0, 0, 0],
-                1 => [255, 0, 40, 255],
-                _ => [20, 255, 255, 255],
+            .flat_map(|i| match (i % page) / 3 % 4 {
+                0 => [0, 0, 0, 0],
+                _ => {
+                    let grain = ((i as u32).wrapping_mul(2_654_435_761) >> 24) as usize % 17;
+                    let (x, y) = (i % page * 200 / page, i / page * 200 / page);
+                    [x + grain, y + grain, (x + y) / 2 + grain, 255].map(|c| c as u8)
+                }
             })
             .collect();
         let mut later = first.clone();
@@ -1192,6 +1204,8 @@ mod tests {
         let mut writer = SegmentWriter::new(0, &first, &palette()).unwrap();
         writer.push(1_000, &later).unwrap();
         let lossy = with_lossy_keyframe(&writer.encode().unwrap()).unwrap();
+        let head = head_len(&lossy).unwrap();
+        assert!(keyframe::is_lossy(&lossy[HEADER..head]).unwrap());
 
         let mut decoder = decode(&lossy).unwrap();
         for (got, want) in decoder.state().chunks_exact(4).zip(first.chunks_exact(4)) {
@@ -1204,6 +1218,19 @@ mod tests {
             decoder.state()[..40_000] == later[..40_000],
             "the event's samples"
         );
+    }
+
+    /// A sparse mip page, which lossy coding stores larger than lossless, keeps its lossless
+    /// keyframe, and re-encoding it again gives the same bytes, so a publisher sends it once.
+    #[test]
+    fn a_keyframe_lossy_coding_would_grow_stays_lossless() {
+        let mut sparse = vec![0; PAGE_SAMPLES * 4];
+        sparse[4 * 500_500..4 * 500_501].copy_from_slice(&[180, 40, 90, 255]);
+        let bytes = write(&[(0, sparse.clone())]);
+        let kept = with_lossy_keyframe(&bytes).unwrap();
+        assert_eq!(kept, bytes, "the lossless keyframe is smaller");
+        assert_eq!(with_lossy_keyframe(&kept).unwrap(), kept);
+        assert_eq!(decode(&kept).unwrap().state(), &sparse[..]);
     }
 
     /// Format 2 cut on raw bytes; format 3 cuts once the events, compressed, outweigh the
