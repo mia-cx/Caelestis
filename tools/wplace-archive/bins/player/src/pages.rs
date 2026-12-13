@@ -72,9 +72,6 @@ pub struct Pages {
     /// What this frame wants loaded, by urgency: tier (the grid for what is in view now,
     /// [`AHEAD`] for what plays next), then order within it.
     wanted: Vec<((u8, u64, usize), Job)>,
-    /// Fetches [`Pages::samples`] waits for, named with what the view draws in the next
-    /// frame's focus, so the loader keeps them although the page may be out of view.
-    read: Vec<Job>,
     /// Pages in view last frame whose segment at the playhead was still loading.
     stalled: usize,
     /// Pages of the level the view draws last frame still loading, drawn coarser or not at all.
@@ -139,7 +136,6 @@ impl Default for Pages {
             resolved: HashMap::new(),
             lead: Lead::Still,
             wanted: Vec::new(),
-            read: Vec::new(),
             stalled: 0,
             waiting: 0,
             filled: 0,
@@ -251,8 +247,6 @@ impl Pages {
                 }
             }
         }
-        let seq = self.wanted.len();
-        self.wanted.extend(self.read.drain(..).map(|job| ((0, 0, seq), job)));
         self.wanted.sort_by_key(|(urgency, _)| *urgency);
         // The finer level draws the view; the level it blends towards and what plays next
         // can wait.
@@ -316,51 +310,6 @@ impl Pages {
             })
             .collect::<Option<Vec<_>>>()?;
         Some((slot, segments, decoders))
-    }
-
-    /// Level-0 `page`'s samples, palette indices row by row, at `t`, fetching what is missing
-    /// from `loader`: `None` while they load, `Some(None)` when the page has nothing at `t`.
-    /// Call it after this frame's [`Pages::table`] at the same `t`, so a page in view keeps
-    /// mirroring its slot.
-    pub fn samples(&mut self, page: PageId, t: u64, loader: &mut Loader) -> Option<Option<&[u8]>> {
-        let in_view = self.resolved.contains_key(&page);
-        let entry = self.entries.entry(page).or_default();
-        entry.touched = self.frame;
-        let n = match &entry.index {
-            Index::Unrequested | Index::Loading => {
-                if matches!(entry.index, Index::Unrequested) {
-                    loader.index(page);
-                    entry.index = Index::Loading;
-                }
-                self.read.push(Job::Index(page));
-                return None;
-            }
-            Index::Absent => return Some(None),
-            // Before its history starts, a page reads as its first capture, as it draws.
-            Index::Ready(index) => index.segment_at(t).unwrap_or(0),
-        };
-        let segment = entry.segments.entry(n).or_insert_with(|| {
-            loader.segment(page, n);
-            Segment::Loading
-        });
-        let Segment::Ready(decoder) = segment else {
-            if matches!(segment, Segment::Failed) {
-                return Some(None);
-            }
-            self.read.push(Job::Segment(page, n));
-            return None;
-        };
-        decoder.seek(t);
-        // A slot out of view mirrors this decoder at an older time, which the seek just left
-        // behind: give the slot up, so coming into view fills a slot afresh.
-        if !in_view && let Some((slot, k)) = entry.slot && k == n {
-            entry.slot = None;
-            self.pools[pool(page)].owners[slot as usize] = None;
-        }
-        let Some(Segment::Ready(decoder)) = self.entries.get(&page).and_then(|entry| entry.segments.get(&n)) else {
-            unreachable!("the segment is ready")
-        };
-        Some(Some(decoder.state()))
     }
 
     /// Whether every page asked for last frame was drawn, empty, or crowded out.

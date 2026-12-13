@@ -200,12 +200,17 @@ pub struct Timeline {
 }
 
 impl Timeline {
+    /// The stretch of the timeline `bounds` the track shows: all of it until zoomed.
+    pub fn window(&self, bounds: [f64; 2]) -> Window {
+        self.window.unwrap_or(Window::whole(bounds))
+    }
+
     /// Draws the timeline for `chain` in `palette`'s colours with the playhead at `t`, filling
     /// the width left, and handles its input. Returns the time scrubbed to; playback carries
     /// on from there.
     pub fn show(&mut self, ui: &mut egui::Ui, palette: &Palette, chain: &[&Manifest], t: f64, playing: bool) -> Option<f64> {
         let bounds = chain::bounds(chain).map(|ms| ms as f64);
-        let mut window = self.window.unwrap_or(Window::whole(bounds));
+        let mut window = self.window(bounds);
         if playing && !window.is_whole(bounds) {
             window = window.follow(t, bounds);
         }

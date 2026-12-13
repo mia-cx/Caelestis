@@ -2,6 +2,8 @@
   import { onMount, untrack } from 'svelte'
   import { goto } from '$app/navigation'
   import { BASEMAP_CREDIT, type Basemap, createBasemap } from '../lib/basemap.ts'
+  import { canvasAt, type Rect, screenRect, spanning } from '../lib/export.ts'
+  import ExportPanel from '../lib/ExportPanel.svelte'
   import { type Spot, spotAt, tileAt, TILE_PIXELS, wplaceLink } from '../lib/geo.ts'
   import LayersMenu from '../lib/LayersMenu.svelte'
   import Legend from '../lib/Legend.svelte'
@@ -11,6 +13,7 @@
   import PlaceSearch from '../lib/PlaceSearch.svelte'
   import type { Place, PlaceKind } from '../lib/places/search.ts'
   import { type Layers, loadPlayer, type Player, type View } from '../lib/player.ts'
+  import Selection from '../lib/Selection.svelte'
   import { storedTheme, storeTheme, type Theme, type ThemeChoice } from '../lib/theme.ts'
 
   /** The R2 bucket the archive publishes to, behind Cloudflare's cache; in dev, the dev
@@ -64,6 +67,11 @@
   /** Only the clean view's toggle and the credits show; the map takes the whole window. */
   let clean = $state(false)
   const bar = $derived(clean ? 0 : BAR)
+  /** The area selected for export, in canvas pixels, while selecting. */
+  let selection = $state<Rect>()
+  let innerWidth = $state(0)
+  let innerHeight = $state(0)
+  const mapSize = $derived({ width: innerWidth, height: innerHeight - bar })
 
   onMount(() => {
     themeChoice = storedTheme()
@@ -201,7 +209,8 @@
   let press: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | undefined
 
   function onPointerDown(event: PointerEvent) {
-    if (event.pointerType !== 'touch' || !onMap(event.target, event.clientY)) return
+    // While selecting, a press on the map draws.
+    if (selection || event.pointerType !== 'touch' || !onMap(event.target, event.clientY)) return
     const { clientX: x, clientY: y } = event
     press = { x, y, timer: setTimeout(() => openMenu(x, y), LONG_PRESS_MS) }
   }
@@ -216,6 +225,10 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
+    if (selection && !menu && event.key === 'Escape') {
+      event.preventDefault()
+      return stopSelecting()
+    }
     const focused = document.activeElement
     const key = !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()
     // On the map, or on the toggle, the one control the clean view leaves.
@@ -239,26 +252,27 @@
       { label: 'Open in Wplace', href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
       { label: 'Copy link to this place', run: () => navigator.clipboard.writeText(link), done: 'Link copied' },
       { label: 'Copy coordinates', run: () => navigator.clipboard.writeText(coordinates), done: 'Coordinates copied' },
-      { label: 'Download this tile', run: () => downloadTile(spot, shown.t) },
+      { label: 'Export this area…', run: () => selectTile(spot) },
     ]
   }
 
-  /** Saves the Wplace tile under `spot` as it looks at `t`, as a 1000 × 1000 PNG. */
-  async function downloadTile(spot: Spot, t: number) {
-    if (!player) return
+  /** Selects the Wplace tile under `spot` for export. */
+  function selectTile(spot: Spot) {
     const { x, y } = tileAt(spot.lat, spot.lng)
-    const rgba = await player.tile(x, y)
-    const image = document.createElement('canvas')
-    image.width = image.height = TILE_PIXELS
-    image.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(rgba), TILE_PIXELS), 0, 0)
-    const blob = await new Promise<Blob | null>((resolve) => image.toBlob(resolve, 'image/png'))
-    if (!blob) return
-    const minute = new Date(t).toISOString().slice(0, 16).replace(':', '')
-    const anchor = document.createElement('a')
-    anchor.href = URL.createObjectURL(blob)
-    anchor.download = `wplace-tile-${x}-${y}-${minute}Z.png`
-    anchor.click()
-    URL.revokeObjectURL(anchor.href)
+    selection = { x: [x * TILE_PIXELS, (x + 1) * TILE_PIXELS], y: [y * TILE_PIXELS, (y + 1) * TILE_PIXELS] }
+  }
+
+  /** Starts selecting with the middle of the view selected, or stops. */
+  function toggleSelecting() {
+    if (selection) return stopSelecting()
+    if (!view) return
+    const { width, height } = mapSize
+    selection = spanning(canvasAt(view, width / 4, height / 4, mapSize), canvasAt(view, (3 * width) / 4, (3 * height) / 4, mapSize))
+  }
+
+  function stopSelecting() {
+    selection = undefined
+    canvas.focus()
   }
 
   const layers = $derived(view?.layers)
@@ -270,6 +284,8 @@
 </svelte:head>
 
 <svelte:window
+  bind:innerWidth
+  bind:innerHeight
   oncontextmenucapture={onContextMenu}
   onpointerdowncapture={onPointerDown}
   onpointermovecapture={onPointerMove}
@@ -285,6 +301,18 @@
 </div>
 
 {#if view && layers}
+  {#if selection && player}
+    <Selection place={view} size={mapSize} rect={selection} onChange={(rect) => (selection = rect)} isMap={onMap} />
+    <ExportPanel
+      {player}
+      {view}
+      {theme}
+      rect={selection}
+      anchor={screenRect(view, selection, mapSize)}
+      size={mapSize}
+      onClose={stopSelecting}
+    />
+  {/if}
   <div class="hud" class:hidden={clean}>
     <div class="top-right">
       {#if view.loading}<span class="loading">Loading…</span>{/if}
@@ -297,6 +325,13 @@
         onTheme={pickTheme}
       />
     </div>
+    <!-- Third in the tools' column, beneath the clean view's toggle. -->
+    <button class="export" aria-label="Export" title="Export an area (Esc to stop)" aria-pressed={!!selection} onclick={toggleSelecting}>
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+        <path d="M10 3v9m-3.5-3.5L10 12l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M3.5 12.5v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
     <ModeSwitcher {layers} {theme} onChange={setLayers} />
   </div>
   <button
@@ -401,8 +436,10 @@
     align-items: flex-start;
     gap: 8px;
   }
-  /* Beneath the Layers button, where it stays in the clean view, faded until wanted. */
-  .clean-toggle {
+  /* Beneath the Layers button, where it stays in the clean view, faded until wanted; Export
+     beneath it. */
+  .clean-toggle,
+  .export {
     position: fixed;
     top: calc(12px + 40px + 8px);
     right: 12px;
@@ -418,14 +455,22 @@
     cursor: pointer;
     transition: opacity 120ms ease-out;
   }
-  .clean-toggle:hover {
+  .export {
+    top: calc(12px + 2 * (40px + 8px));
+  }
+  .clean-toggle:hover,
+  .export:hover {
     background: var(--hover);
+  }
+  .export[aria-pressed='true'] {
+    background: var(--selected);
   }
   /* Faded, yet still findable over the busiest art. */
   .clean-toggle[aria-pressed='true']:not(:hover, :focus-visible) {
     opacity: 0.6;
   }
-  .clean-toggle:focus-visible {
+  .clean-toggle:focus-visible,
+  .export:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }

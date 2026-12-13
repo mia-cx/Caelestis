@@ -33,6 +33,25 @@ function unproject(x: number, y: number): { lat: number; lng: number } {
   return { lat, lng }
 }
 
+/** Pixels along each side of Wplace's canvas: the world. */
+export const CANVAS_PIXELS = TILES * TILE_PIXELS
+
+/** The canvas pixel position of `lat`/`lng`: `x` from 0 to `CANVAS_PIXELS` across, `y` down. */
+export function toCanvas(lat: number, lng: number): [number, number] {
+  const [x, y] = project(lat, lng)
+  return [x * CANVAS_PIXELS, y * CANVAS_PIXELS]
+}
+
+/** The latitude and longitude at canvas pixel position `x`, `y`. */
+export function fromCanvas(x: number, y: number): { lat: number; lng: number } {
+  return unproject(x / CANVAS_PIXELS, y / CANVAS_PIXELS)
+}
+
+/** CSS pixels a canvas pixel spans on a map at web-map zoom `zoom`. */
+export function cssPerPixel(zoom: number): number {
+  return (MAP_TILE * 2 ** zoom) / CANVAS_PIXELS
+}
+
 /** The spot `dx`, `dy` CSS pixels from the centre of a map showing `place`. */
 export function spotAt(place: Place, dx: number, dy: number): Spot {
   const world = MAP_TILE * 2 ** place.zoom

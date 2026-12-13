@@ -12,6 +12,8 @@ use eframe::egui;
 use wpa_pyramid::{CANVAS, PAGE};
 
 use crate::camera::Camera;
+use crate::export::Overlay;
+use crate::export::plan::Settings;
 use wpa_codec::manifest::Provenance;
 
 use crate::heat::{Layers, Legend};
@@ -65,13 +67,27 @@ pub enum Command {
     SetSpeed(f64),
     /// Draw these layers over the timelapse.
     SetLayers(Layers),
-    /// Hand level-0 tile (`x`, `y`) at the playback time to `done` as RGBA, 1000 × 1000 rows
-    /// top to bottom, once its pages have loaded; all transparent where nothing is painted.
-    Tile { x: u16, y: u16, done: TileDone },
+    /// Export a selection, cancelling any export under way ([`crate::export`]).
+    Export(Export),
+    /// Stop the export under way; its `done` hears [`CANCELLED`].
+    CancelExport,
 }
 
-/// Takes a level-0 tile's RGBA ([`Command::Tile`]).
-pub type TileDone = Box<dyn FnOnce(Vec<u8>)>;
+/// An export the page asked for, and how it hears back.
+pub struct Export {
+    pub settings: Settings,
+    /// The street map under the selection, straight RGBA, a pixel a sample at the level.
+    pub basemap: Option<Vec<u8>>,
+    /// The street map's credit, laid at the bottom right after upscaling.
+    pub credit: Option<Overlay>,
+    /// Called with the frame times written and how many there are, as they are written.
+    pub progress: Box<dyn Fn(u64, u64)>,
+    /// Called once with the file, or why there is none.
+    pub done: Box<dyn FnOnce(Result<Vec<u8>, String>)>,
+}
+
+/// What a cancelled export's `done` hears.
+pub const CANCELLED: &str = "The export was cancelled.";
 
 /// What the player shows, as the page reads it.
 #[derive(Clone, Debug, PartialEq)]
@@ -80,6 +96,8 @@ pub struct View {
     /// The playback time and the newest moment published, in Unix milliseconds.
     pub t: f64,
     pub newest: f64,
+    /// The stretch of time the timeline shows, Unix milliseconds.
+    pub window: [f64; 2],
     pub playing: bool,
     /// Archive milliseconds per second of viewing.
     pub speed: f64,

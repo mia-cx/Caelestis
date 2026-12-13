@@ -7,7 +7,9 @@ use std::cell::{Cell, RefCell};
 use eframe::egui;
 use wasm_bindgen::prelude::*;
 
-use crate::commands::{self, Command, Place, Placement, View};
+use crate::commands::{self, Command, Export, Place, Placement, View};
+use crate::export::Overlay;
+use crate::export::plan::{self, Settings};
 use crate::heat::{Heat, Layers, Window};
 use crate::theme;
 
@@ -82,7 +84,7 @@ fn look(theme: &str) -> egui::Theme {
 }
 
 /// The view as last drawn, `undefined` until playback starts, as [`View`]: `{ lat, lng, zoom,
-/// t, newest, playing, speed, loading, layers: { heat, window, opacity, grid }, legend, credit
+/// t, newest, window: [from, to], playing, speed, loading, layers: { heat, window, opacity, grid }, legend, credit
 /// }`, with `heat` and `window` named as [`set_layers`] takes them; `legend` `null` or `{
 /// title, low, high, top, perPixel, since }`: what the ramp measures, the values at its ends
 /// as labelled, the top's value, and for contested when counting began (Unix milliseconds) or
@@ -131,16 +133,97 @@ pub fn set_basemap(element: Option<web_sys::HtmlElement>) {
     commands::set_basemap(Some(Box::new(place)));
 }
 
-/// Level-0 tile `x`/`y` at the playback time: resolves to its RGBA, 1000 × 1000 pixels row
-/// by row, once its pages have loaded; all transparent where nothing is painted.
-#[wasm_bindgen]
-pub fn tile(x: u16, y: u16) -> js_sys::Promise {
-    js_sys::Promise::new(&mut |resolve, _reject| {
-        let done = move |rgba: Vec<u8>| {
-            let _ = resolve.call1(&JsValue::NULL, &js_sys::Uint8Array::from(rgba.as_slice()));
+/// Export settings, as the page writes them: `{ area: { x: [from, to], y: [from, to] },
+/// format: "png" | "webp" | "apng" | "gif", level, scale, timestamp, time }`, the area in
+/// canvas pixels and `time` either `{ at }` or `{ from, to, fps, timing: { seconds } | {
+/// speed } }` in Unix milliseconds ([`Settings`]).
+fn settings(value: &JsValue) -> Result<Settings, JsError> {
+    let json = js_sys::JSON::stringify(value).map_err(|_| JsError::new("the settings aren't JSON"))?;
+    serde_json::from_str(&String::from(json)).map_err(|e| JsError::new(&format!("the settings don't read: {e}")))
+}
+
+/// What exporting with `settings` (as [`exportArea`](export_area) takes them) gives: `{
+/// samples: { x: [from, to], y: [from, to] }, levels: [{ level, width, height }], scales, fps,
+/// width, height, frames, bytes, error }`: the samples exported at the level, its edges
+/// rounded outward; the levels and upscales on offer for the area and format, with each
+/// level's size; the frame rates on
+/// offer; the output's size in pixels; its frame times before identical frames merge; a rough
+/// file size in bytes; and why it can't be exported, or `null`.
+#[wasm_bindgen(js_name = exportPlan)]
+pub fn export_plan(settings: JsValue) -> Result<JsValue, JsError> {
+    let settings = self::settings(&settings)?;
+    let area = settings.area.on_canvas();
+    let levels: js_sys::Array = plan::levels(area, settings.format)
+        .map(|level| {
+            let at = area.at_level(level);
+            object([("level", level.into()), ("width", at.width().into()), ("height", at.height().into())])
+        })
+        .collect();
+    let scales: js_sys::Array = plan::scales(settings.samples(), settings.format).map(JsValue::from).collect();
+    let fps: js_sys::Array = plan::FPS.into_iter().map(JsValue::from).collect();
+    let [width, height] = settings.size();
+    let samples = settings.samples();
+    let pair = |[a, b]: [u32; 2]| js_sys::Array::of2(&a.into(), &b.into()).into();
+    Ok(object([
+        ("samples", object([("x", pair(samples.x)), ("y", pair(samples.y))])),
+        ("levels", levels.into()),
+        ("scales", scales.into()),
+        ("fps", fps.into()),
+        ("width", width.into()),
+        ("height", height.into()),
+        ("frames", (settings.time.frames() as f64).into()),
+        ("bytes", (settings.estimate() as f64).into()),
+        ("error", settings.check().err().map_or(JsValue::NULL, JsValue::from)),
+    ]))
+}
+
+/// Export the selection as `settings` describe it (see [`settings`]): resolves to the file's
+/// bytes, or rejects with why there are none, [`CANCELLED`](commands::CANCELLED) if
+/// [`cancel_export`] stopped it. `basemap` is the street map under the selection, straight
+/// RGBA a pixel a sample at the level; `credit` an RGBA image `credit_width` pixels wide laid
+/// at the bottom right. `on_progress` hears the frame times written and how many there are.
+/// Starting another export cancels this one.
+#[wasm_bindgen(js_name = exportArea)]
+pub fn export_area(
+    settings: JsValue,
+    basemap: Option<Vec<u8>>,
+    credit: Option<Vec<u8>>,
+    credit_width: u32,
+    on_progress: js_sys::Function,
+) -> Result<js_sys::Promise, JsError> {
+    let settings = self::settings(&settings)?;
+    let mut basemap = basemap;
+    let mut credit = credit.filter(|_| credit_width > 0).map(|rgba| Overlay {
+        size: [credit_width, (rgba.len() / 4) as u32 / credit_width],
+        rgba,
+    });
+    Ok(js_sys::Promise::new(&mut |resolve, reject| {
+        let progress = {
+            let on_progress = on_progress.clone();
+            move |frame: u64, of: u64| {
+                let _ = on_progress.call2(&JsValue::NULL, &(frame as f64).into(), &(of as f64).into());
+            }
         };
-        commands::send(Command::Tile { x, y, done: Box::new(done) });
-    })
+        let done = move |result: Result<Vec<u8>, String>| {
+            let _ = match result {
+                Ok(file) => resolve.call1(&JsValue::NULL, &js_sys::Uint8Array::from(file.as_slice())),
+                Err(error) => reject.call1(&JsValue::NULL, &js_sys::Error::new(&error)),
+            };
+        };
+        commands::send(Command::Export(Export {
+            settings: settings.clone(),
+            basemap: basemap.take(),
+            credit: credit.take(),
+            progress: Box::new(progress),
+            done: Box::new(done),
+        }));
+    }))
+}
+
+/// Stop the export under way, if any; its promise rejects.
+#[wasm_bindgen(js_name = cancelExport)]
+pub fn cancel_export() {
+    commands::send(Command::CancelExport);
 }
 
 /// `window` as [`set_layers`] names it.
@@ -196,6 +279,7 @@ fn to_js(view: &View) -> JsValue {
         ("zoom", view.place.zoom.into()),
         ("t", view.t.into()),
         ("newest", view.newest.into()),
+        ("window", [view.window[0], view.window[1]].into_iter().map(JsValue::from).collect::<js_sys::Array>().into()),
         ("playing", view.playing.into()),
         ("speed", view.speed.into()),
         ("loading", view.loading.into()),

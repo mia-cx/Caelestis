@@ -4,6 +4,7 @@
  * playback bar; the page draws the rest from the view it reports.
  */
 
+import type { ExportPlan, ExportSettings } from './export.ts'
 import type { Theme } from './theme.ts'
 
 const PLAYER = '/player/wpa_player.js'
@@ -52,6 +53,8 @@ export type View = {
   /** The playback time and the newest moment published, Unix milliseconds. */
   t: number
   newest: number
+  /** The stretch of time the timeline shows, Unix milliseconds. */
+  window: [number, number]
   playing: boolean
   /** Archive milliseconds per second of viewing. */
   speed: number
@@ -79,14 +82,30 @@ export type Player = {
   view: () => View | undefined
   /** Shows `element` under the canvas, placed over the map by the player; none hides it. */
   setBasemap: (element: HTMLElement | undefined) => void
-  /** Level-0 tile (x, y) at the playback time as 1000 × 1000 RGBA. */
-  tile: (x: number, y: number) => Promise<Uint8Array>
   /** `theme`'s heat ramp stops, low to high, as sRGB hex; blend them in linear light. */
   ramp: (theme: Theme) => string[]
   /** Draws the map, its background and the control bar in `theme`'s colours. */
   setTheme: (theme: Theme) => void
   /** Shows the control bar below the map, or hides it and gives the map the whole canvas. */
   setBar: (shown: boolean) => void
+  /** What exporting with `settings` gives: the levels and upscales offered, the output size,
+   * its frame times, a rough file size, and why it can't be exported. */
+  exportPlan: (settings: ExportSettings) => ExportPlan
+  /**
+   * Exports the selection: resolves to the file, or rejects with why not (also when
+   * cancelled). `basemap` is the street map under the selection as RGBA, a pixel an output
+   * sample before upscaling; `credit` an RGBA image `creditWidth` wide laid at the bottom
+   * right. `onProgress` hears the frame times written and how many there are.
+   */
+  exportArea: (
+    settings: ExportSettings,
+    basemap: Uint8Array | undefined,
+    credit: Uint8Array | undefined,
+    creditWidth: number,
+    onProgress: (frame: number, of: number) => void,
+  ) => Promise<Uint8Array>
+  /** Stops the export under way; its promise rejects. */
+  cancelExport: () => void
 }
 
 /** Loads the player from static/, as wasm-bindgen wrote it, so type checks don't need the

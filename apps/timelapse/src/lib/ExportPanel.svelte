@@ -1,0 +1,518 @@
+<script lang="ts">
+  import { onDestroy, untrack } from 'svelte'
+  import { creditImage, MAX_STREET_MAP, renderStreetMap } from './basemap.ts'
+  import {
+    type ExportSettings,
+    type Format,
+    fileName,
+    formatBytes,
+    fromUtcInput,
+    type MapSize,
+    type Rect,
+    shownLevel,
+    type Time,
+    toUtcInput,
+  } from './export.ts'
+  import type { Player, View } from './player.ts'
+  import type { Theme } from './theme.ts'
+
+  type Props = {
+    player: Player
+    view: View
+    /** The street map under an export is drawn in this theme's style. */
+    theme: Theme
+    /** The selection, in canvas pixels, and where it lies on screen. */
+    rect: Rect
+    anchor: { left: number; top: number; width: number; height: number }
+    size: MapSize
+    onClose: () => void
+  }
+
+  let { player, view, theme, rect, anchor, size, onClose }: Props = $props()
+
+  const FORMATS: Record<'still' | 'animation', { value: Format; name: string }[]> = {
+    still: [
+      { value: 'png', name: 'PNG' },
+      { value: 'webp', name: 'WebP' },
+    ],
+    animation: [
+      { value: 'apng', name: 'APNG' },
+      { value: 'gif', name: 'GIF' },
+    ],
+  }
+  const MIME: Record<Format, string> = { png: 'image/png', webp: 'image/webp', apng: 'image/apng', gif: 'image/gif' }
+  const PANEL_WIDTH = 296
+  const GAP = 12
+  /** Below this map width the panel is a sheet along the bottom rather than beside the
+   * selection. */
+  const NARROW = 640
+  /** The panel keeps clear of the search field above it. */
+  const TOP_CLEAR = 64
+
+  // Starts from what the player shows: its moment, the timeline's window, its level.
+  const shown = untrack(() => view)
+  let kind = $state<'still' | 'animation'>('still')
+  let formats = $state({ still: 'png' as Format, animation: 'apng' as Format })
+  let at = $state(shown.t)
+  let from = $state(shown.window[0])
+  let to = $state(shown.window[1])
+  let timing = $state<'seconds' | 'speed'>('seconds')
+  let seconds = $state(10)
+  let speed = $state(3600)
+  let fps = $state(30)
+  let level = $state(shownLevel(shown.zoom, devicePixelRatio))
+  let scale = $state(1)
+  let timestamp = $state(false)
+  let streetMap = $state(false)
+  let progress = $state<{ frame: number; of: number }>()
+  let error = $state<string>()
+  let cancelling = false
+  let height = $state(0)
+
+  const format = $derived(formats[kind])
+  const time = $derived<Time>(
+    kind === 'still'
+      ? { at }
+      : { from, to, fps, timing: timing === 'seconds' ? { seconds } : { speed } },
+  )
+  const base = $derived<ExportSettings>({ area: rect, format, level: 0, scale: 1, time, timestamp })
+  // What's offered depends on the choices before it: the levels on the area and format, the
+  // upscales on the level. A choice no longer offered falls back to the nearest that is.
+  const offered = $derived(player.exportPlan(base))
+  const chosenLevel = $derived(
+    Math.min(Math.max(level, offered.levels[0].level), offered.levels[offered.levels.length - 1].level),
+  )
+  const atLevel = $derived(player.exportPlan({ ...base, level: chosenLevel }))
+  const chosenScale = $derived(Math.min(scale, atLevel.scales[atLevel.scales.length - 1]))
+  const settings = $derived<ExportSettings>({ ...base, level: chosenLevel, scale: chosenScale })
+  const plan = $derived(player.exportPlan(settings))
+  const sampleSize = $derived(offered.levels.find((l) => l.level === chosenLevel) ?? offered.levels[0])
+  const streetMapFits = $derived(Math.max(sampleSize.width, sampleSize.height) <= MAX_STREET_MAP)
+  const formatName = $derived(FORMATS[kind].find((f) => f.value === format)?.name ?? '')
+
+  const placement = $derived.by(() => {
+    if (size.width < NARROW) return undefined
+    const right = anchor.left + anchor.width + GAP
+    const left =
+      right + PANEL_WIDTH + GAP <= size.width
+        ? right
+        : anchor.left - GAP - PANEL_WIDTH >= GAP
+          ? anchor.left - GAP - PANEL_WIDTH
+          : size.width - PANEL_WIDTH - GAP
+    const top = Math.max(TOP_CLEAR, Math.min(anchor.top, size.height - height - GAP))
+    return { left, top }
+  })
+
+  async function run() {
+    error = undefined
+    cancelling = false
+    progress = { frame: 0, of: plan.frames }
+    try {
+      const credit = streetMap ? creditImage() : undefined
+      const basemap = streetMap ? await renderStreetMap(plan.samples, chosenLevel, theme) : undefined
+      const file = await player.exportArea(settings, basemap, credit?.rgba, credit?.width ?? 0, (frame, of) => {
+        progress = { frame, of }
+      })
+      save(file, fileName(rect, time, format), MIME[format])
+    } catch (reason) {
+      if (!cancelling) error = reason instanceof Error ? reason.message : String(reason)
+    } finally {
+      progress = undefined
+    }
+  }
+
+  function cancel() {
+    cancelling = true
+    player.cancelExport()
+  }
+
+  function save(file: Uint8Array, name: string, type: string) {
+    const anchor = document.createElement('a')
+    anchor.href = URL.createObjectURL(new Blob([file as Uint8Array<ArrayBuffer>], { type }))
+    anchor.download = name
+    anchor.click()
+    URL.revokeObjectURL(anchor.href)
+  }
+
+  onDestroy(() => {
+    if (progress) cancel()
+  })
+
+  const number = (n: number) => n.toLocaleString('en')
+</script>
+
+<section
+  class="panel"
+  class:sheet={!placement}
+  aria-label="Export"
+  bind:clientHeight={height}
+  style:left={placement && `${placement.left}px`}
+  style:top={placement && `${placement.top}px`}
+>
+  <header>
+    <h2>Export</h2>
+    <button class="close" aria-label="Close export" title="Close (Esc)" onclick={onClose}>
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+      </svg>
+    </button>
+  </header>
+
+  <fieldset class="group" disabled={!!progress}>
+    <div class="segments" role="radiogroup" aria-label="Kind">
+      <label><input type="radio" bind:group={kind} value="still" />Image</label>
+      <label><input type="radio" bind:group={kind} value="animation" />Animation</label>
+    </div>
+    <div class="segments" role="radiogroup" aria-label="Format">
+      {#each FORMATS[kind] as option (option.value)}
+        <label><input type="radio" bind:group={formats[kind]} value={option.value} />{option.name}</label>
+      {/each}
+    </div>
+  </fieldset>
+
+  <fieldset class="group settings" disabled={!!progress}>
+    {#if kind === 'still'}
+      <label for="export-at">Time (UTC)</label>
+      <input
+        id="export-at"
+        type="datetime-local"
+        value={toUtcInput(at)}
+        onchange={(event) => {
+          const t = fromUtcInput(event.currentTarget.value)
+          if (Number.isFinite(t)) at = t
+        }}
+      />
+    {:else}
+      <label for="export-from">From (UTC)</label>
+      <input
+        id="export-from"
+        type="datetime-local"
+        value={toUtcInput(from)}
+        onchange={(event) => {
+          const t = fromUtcInput(event.currentTarget.value)
+          if (Number.isFinite(t)) from = t
+        }}
+      />
+      <label for="export-to">To (UTC)</label>
+      <input
+        id="export-to"
+        type="datetime-local"
+        value={toUtcInput(to)}
+        onchange={(event) => {
+          const t = fromUtcInput(event.currentTarget.value)
+          if (Number.isFinite(t)) to = t
+        }}
+      />
+      <span class="label" id="export-timing">Timing</span>
+      <div class="segments" role="radiogroup" aria-labelledby="export-timing">
+        <label><input type="radio" bind:group={timing} value="seconds" />Length</label>
+        <label><input type="radio" bind:group={timing} value="speed" />Speed</label>
+      </div>
+      {#if timing === 'seconds'}
+        <label for="export-amount">Length</label>
+        <span class="amount">
+          <input id="export-amount" type="number" min="0.1" step="any" bind:value={seconds} />seconds
+        </span>
+      {:else}
+        <label for="export-amount">Speed</label>
+        <span class="amount">
+          <input id="export-amount" type="number" min="1" step="any" bind:value={speed} />× real time
+        </span>
+      {/if}
+      <label for="export-fps">Frame rate</label>
+      <select id="export-fps" bind:value={fps}>
+        {#each plan.fps as rate (rate)}<option value={rate}>{rate} fps</option>{/each}
+      </select>
+    {/if}
+  </fieldset>
+
+  <fieldset class="group settings" disabled={!!progress}>
+    <label for="export-level">Resolution</label>
+    <select id="export-level" value={chosenLevel} onchange={(event) => (level = Number(event.currentTarget.value))}>
+      {#each offered.levels as option (option.level)}
+        <option value={option.level}>1:{2 ** option.level} · {number(option.width)} × {number(option.height)}</option>
+      {/each}
+    </select>
+    <label for="export-scale">Scale</label>
+    <select id="export-scale" value={chosenScale} onchange={(event) => (scale = Number(event.currentTarget.value))}>
+      {#each atLevel.scales as option (option)}<option value={option}>{option}×</option>{/each}
+    </select>
+  </fieldset>
+
+  <fieldset class="group" disabled={!!progress}>
+    <label class="switch">
+      <span>Timestamp</span>
+      <input type="checkbox" role="switch" bind:checked={timestamp} />
+    </label>
+    <label class="switch" title={streetMapFits ? undefined : 'Too large to draw the street map under'}>
+      <span>Street map</span>
+      <input type="checkbox" role="switch" bind:checked={streetMap} disabled={!streetMapFits} />
+    </label>
+  </fieldset>
+
+  <footer class="group">
+    {#if progress}
+      <progress value={progress.frame} max={progress.of}></progress>
+      <div class="actions">
+        <span class="label" aria-live="polite">
+          {progress.frame === 0 ? 'Loading…' : `Frame ${number(progress.frame)} of ${number(progress.of)}`}
+        </span>
+        <button class="secondary" onclick={cancel}>Cancel</button>
+      </div>
+    {:else}
+      <p class="label">
+        {number(plan.width)} × {number(plan.height)} px
+        {#if kind === 'animation'}· {number(plan.frames)} frames{/if}
+        · {formatBytes(plan.bytes)}
+      </p>
+      {#if error || plan.error}<p class="error" role="alert">{error ?? plan.error}</p>{/if}
+      <button class="primary" disabled={!!plan.error} onclick={run}>Export {formatName}</button>
+    {/if}
+  </footer>
+</section>
+
+<style>
+  .panel {
+    position: fixed;
+    z-index: 2;
+    box-sizing: border-box;
+    width: 296px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-glass);
+    color: var(--text);
+    font: 14px/1.4 system-ui, sans-serif;
+  }
+  /* On a phone: along the bottom, above the control bar. */
+  .sheet {
+    left: 12px;
+    right: 12px;
+    bottom: calc(var(--bar) + 12px);
+    width: auto;
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 8px 0 12px;
+  }
+  h2 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .close {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .close:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  /* Groups divide with a rule, not boxes: the panel is the one surface. */
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 12px;
+    border: 0;
+    border-top: 1px solid var(--border);
+    min-width: 0;
+  }
+  header + .group {
+    border-top: 0;
+  }
+  .settings {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  .settings > label,
+  .label {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .label {
+    margin: 0;
+  }
+  input[type='datetime-local'],
+  input[type='number'],
+  select {
+    box-sizing: border-box;
+    min-width: 0;
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--raised);
+    color: var(--text);
+    font: 13px system-ui, sans-serif;
+  }
+  input[type='number'] {
+    width: 72px;
+  }
+  .amount {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  /* Segmented controls: native radios, styled as one track with the picked segment raised. */
+  .segments {
+    display: flex;
+    padding: 2px;
+    border-radius: 6px;
+    background: var(--raised);
+  }
+  .segments label {
+    position: relative;
+    flex: 1;
+    padding: 4px 8px;
+    border-radius: 4px;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+    cursor: pointer;
+  }
+  .segments label:hover {
+    color: var(--text);
+  }
+  .segments label:has(:checked) {
+    background: var(--selected);
+    color: var(--text);
+  }
+  .segments input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .segments label:has(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+  /* A switch, as in the Layers menu: a track with a knob that slides right when on. */
+  input[role='switch'] {
+    appearance: none;
+    position: relative;
+    width: 32px;
+    height: 18px;
+    margin: 0;
+    border-radius: 9px;
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--border);
+    cursor: pointer;
+    transition: background 120ms ease-out;
+  }
+  input[role='switch']::before {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: transform 120ms ease-out;
+  }
+  input[role='switch']:checked {
+    background: var(--accent);
+    box-shadow: none;
+  }
+  input[role='switch']:checked::before {
+    background: var(--background);
+    transform: translateX(14px);
+  }
+  input[role='switch']:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .error {
+    margin: 0;
+    color: var(--text);
+    font-size: 12px;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  progress {
+    width: 100%;
+    height: 4px;
+    appearance: none;
+    border: 0;
+    border-radius: 2px;
+    background: var(--raised);
+  }
+  progress::-webkit-progress-bar {
+    border-radius: 2px;
+    background: var(--raised);
+  }
+  progress::-webkit-progress-value {
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  progress::-moz-progress-bar {
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  button.primary,
+  button.secondary {
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 6px;
+    font: 500 14px system-ui, sans-serif;
+    cursor: pointer;
+  }
+  button.primary {
+    border: 0;
+    background: var(--accent);
+    color: var(--background);
+  }
+  button.primary:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  button.secondary {
+    border: 1px solid var(--border);
+    background: var(--raised);
+    color: var(--text);
+  }
+  button.secondary:hover {
+    background: var(--hover);
+  }
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  fieldset:disabled {
+    opacity: 0.6;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    input[role='switch'],
+    input[role='switch']::before {
+      transition: none;
+    }
+  }
+</style>

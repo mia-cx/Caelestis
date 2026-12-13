@@ -7,6 +7,7 @@
 //!
 //! The map wraps east to west like a web map. Over it the player can draw the [`heat::Layers`]
 //! the app sets: an activity or contested heatmap from the trend dataset, and the tile grid.
+//! It also [exports](export) a selection of the map as a PNG, WebP, APNG or GIF.
 
 pub mod app;
 pub mod camera;
@@ -14,6 +15,7 @@ pub mod chain;
 pub mod commands;
 #[cfg(target_arch = "wasm32")]
 pub mod decode;
+pub mod export;
 pub mod fly;
 pub mod gpu;
 #[cfg(not(target_arch = "wasm32"))]
