@@ -9,6 +9,11 @@ use wpa_pyramid::TILE;
 /// uncompressed (4,001,000 bytes of scanlines).
 pub const MAX_TILE_BYTES: usize = 4 << 20;
 
+/// What the decoder may allocate beside the pixel buffer it is handed: just above one decoded
+/// `TILE`×`TILE` RGBA tile (4,000,000 bytes). With colour profiles and text skipped, its own
+/// needs are a row and small chunks.
+const DECODER_BYTES: usize = 4 << 20;
+
 /// Wplace's palette in Wplace's own array order, as `wpa_encode::PALETTE` holds it: index 0 is
 /// transparent, the rest are opaque.
 pub const PALETTE: [[u8; 4]; 64] = {
@@ -32,9 +37,14 @@ pub const PALETTE: [[u8; 4]; 64] = {
 };
 
 /// `Ok` when `bytes` is a PNG of `TILE`×`TILE` pixels, each fully transparent or exactly a
-/// colour of [`PALETTE`]: what the encoder accepts. Otherwise why not.
+/// colour of [`PALETTE`]: what the encoder accepts. Otherwise why not. Its decoding checks are
+/// the encoder's own, so a tile this passes is one the encoder reads.
 pub fn check(bytes: &[u8]) -> Result<(), String> {
-    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    let limits = png::Limits { bytes: DECODER_BYTES };
+    let mut decoder = png::Decoder::new_with_limits(Cursor::new(bytes), limits);
+    // Neither colours a pixel, and either can inflate far past the tile.
+    decoder.set_ignore_iccp_chunk(true);
+    decoder.set_ignore_text_chunk(true);
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(|error| format!("not a PNG: {error}"))?;
     let (width, height) = reader.info().size();
@@ -44,6 +54,11 @@ pub fn check(bytes: &[u8]) -> Result<(), String> {
     let size = reader.output_buffer_size().ok_or("PNG buffer is too large")?;
     let mut pixels = vec![0; size];
     let frame = reader.next_frame(&mut pixels).map_err(|error| format!("a broken PNG: {error}"))?;
+    // The encoder's own check; png 0.18 already gives a first frame of the header's size.
+    if (frame.width, frame.height) != (TILE, TILE) || frame.bit_depth != png::BitDepth::Eight {
+        let (width, height, depth) = (frame.width, frame.height, frame.bit_depth as u8);
+        return Err(format!("a first frame of {width}×{height} in {depth}-bit channels"));
+    }
     let rgba: fn(&[u8]) -> [u8; 4] = match frame.color_type {
         png::ColorType::Rgba => |p| [p[0], p[1], p[2], p[3]],
         png::ColorType::Rgb => |p| [p[0], p[1], p[2], 255],
@@ -81,11 +96,25 @@ mod tests {
         png
     }
 
+    /// An animated PNG whose `TILE`×`TILE` header opens on a 1×1 frame.
+    fn small_first_frame() -> Vec<u8> {
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, TILE, TILE);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_animated(1, 0).unwrap();
+        let mut writer = encoder.write_header().unwrap();
+        writer.set_frame_dimension(1, 1).unwrap();
+        writer.write_image_data(&PALETTE[7]).unwrap();
+        writer.finish().unwrap();
+        png
+    }
+
     #[test]
     fn accepts_only_tiles_the_encoder_reads() {
         let red = PALETTE[7];
         let whole = rgba(TILE, TILE, red);
-        let cases: [(&str, &[u8], Result<(), &str>); 6] = [
+        let cases: [(&str, &[u8], Result<(), &str>); 7] = [
+            ("an animated tile opening on a small frame", &small_first_frame(), Err("not a PNG")),
             ("a palette tile", &whole, Ok(())),
             ("transparent of any colour", &rgba(TILE, TILE, [1, 2, 3, 0]), Ok(())),
             ("an HTML page", b"<html>rate limited</html>", Err("not a PNG")),
