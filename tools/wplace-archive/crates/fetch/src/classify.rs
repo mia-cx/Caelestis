@@ -58,10 +58,13 @@ fn retry_after(value: &str, now: SystemTime) -> Option<Duration> {
     Some(at.duration_since(now).unwrap_or_default().max(DEFAULT_RETRY_AFTER))
 }
 
-/// Whether `tag` is an RFC 9110 entity-tag: `[W/]"…"` of visible characters other than `"`.
+/// Whether `tag` is an RFC 9110 entity-tag within the archive's byte limit.
 /// `*` and unquoted values match any or no representation when sent back, so they are no
 /// validator.
 pub(crate) fn is_entity_tag(tag: &str) -> bool {
+    if tag.len() > ETag::MAX_BYTES {
+        return false;
+    }
     let opaque = tag.strip_prefix("W/").unwrap_or(tag).as_bytes();
     match opaque {
         [b'"', inner @ .., b'"'] => inner.iter().all(|&c| c == 0x21 || (0x23..=0x7E).contains(&c) || c >= 0x80),
@@ -83,6 +86,8 @@ mod tests {
     #[test]
     fn classifies_tile_responses() {
         let etag = r#"W/"rev-1""#;
+        let longest = format!("\"{}\"", "a".repeat(254));
+        let oversized = format!("\"{}\"", "a".repeat(255));
         let body = vec![0, 255];
         let throttled = |secs| Outcome::Throttled {
             retry_after: Duration::from_secs(secs),
@@ -100,6 +105,8 @@ mod tests {
         let cases = [
             (200, with(Some(etag), None, Some(modified)), true, painted(etag, Some(1_796_675_480_000))),
             (200, with(Some(etag), None, None), true, painted(etag, None)),
+            (200, with(Some(&longest), None, None), true, painted(&longest, None)),
+            (200, with(Some(&oversized), None, None), true, painted("", None)),
             (200, with(Some(etag), None, Some("yesterday")), true, painted(etag, None)),
             (200, none, true, painted("", None)),
             (200, with(Some(""), None, None), true, painted("", None)),
