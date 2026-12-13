@@ -328,7 +328,12 @@ impl Synthetic {
 
     /// Write segment `n` of `page`, as [`Synthetic::page_events`] does.
     fn segment(&self, page: PageId, n: usize, events: &[usize], seed: &str) {
-        let bytes = segment(page, n as u64 * 1000, events, &format!("{seed} {page:?} {n}"));
+        let bytes = segment(
+            page,
+            n as u64 * 1000,
+            events,
+            &format!("{seed} {page:?} {n}"),
+        );
         self.write(&segment_path(page, n), &bytes);
     }
 
@@ -497,7 +502,12 @@ fn segments(mock: &MockBucket) -> BTreeMap<(PageId, usize), PackedSegment> {
         let chunk: Chunk = decode_chunk(bytes_at(&objects, at)).unwrap();
         for page in chunk.pages {
             let id = PageId::new(id.level, page.x, page.y);
-            segments.extend(page.segments.into_iter().enumerate().map(|(n, s)| ((id, n), s)));
+            segments.extend(
+                page.segments
+                    .into_iter()
+                    .enumerate()
+                    .map(|(n, s)| ((id, n), s)),
+            );
         }
     }
     segments
@@ -567,7 +577,11 @@ fn an_upload_of_events_added_to_open_segments_sends_only_their_frames() {
         let mut frames = 0;
         for &page in &pages {
             let (old, new) = (&before[&(page, 1)], &after[&(page, 1)]);
-            assert_eq!(after[&(page, 0)], before[&(page, 0)], "a closed segment stays");
+            assert_eq!(
+                after[&(page, 0)],
+                before[&(page, 0)],
+                "a closed segment stays"
+            );
             assert_eq!(new.at, old.at, "{page:?}: its keyframe stays where it is");
             assert_eq!(new.frames[..old.frames.len()], old.frames[..]);
             let [frame] = new.frames[old.frames.len()..] else {
@@ -577,7 +591,10 @@ fn an_upload_of_events_added_to_open_segments_sends_only_their_frames() {
             let expected = Split::new(&file).unwrap().frame(open.len() - 1, open.len());
             assert_eq!(bytes_at(&objects, frame), expected.unwrap(), "{page:?}");
             frames += frame.len;
-            let copy: Vec<u8> = new.parts().flat_map(|at| bytes_at(&objects, at).to_vec()).collect();
+            let copy: Vec<u8> = new
+                .parts()
+                .flat_map(|at| bytes_at(&objects, at).to_vec())
+                .collect();
             assert!(plays_as(page, &copy, &file), "{page:?}");
         }
         let manifest = mock.manifest("").unwrap();
@@ -618,12 +635,22 @@ fn records_from_before_frames_learn_what_each_copy_holds_without_sending_it() {
     let state = fs::read_dir(dir.path())
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .find(|path| path.file_name().unwrap().to_str().unwrap().starts_with(".publish-"))
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with(".publish-")
+        })
         .unwrap();
     for entry in fs::read_dir(state.join("chunks")).unwrap() {
         let path = entry.unwrap().path();
-        let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        assert!(strip(&mut record, "published"), "the record says what the copy holds");
+        let mut record: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(
+            strip(&mut record, "published"),
+            "the record says what the copy holds"
+        );
         fs::write(&path, record.to_string()).unwrap();
     }
     dir.segment(changed, 0, &[300, 50], "old");
@@ -656,11 +683,13 @@ fn strip(value: &mut serde_json::Value, key: &str) -> bool {
     match value {
         serde_json::Value::Object(members) => {
             let removed = members.remove(key).is_some();
-            members.values_mut().fold(removed, |found, value| strip(value, key) | found)
+            members
+                .values_mut()
+                .fold(removed, |found, value| strip(value, key) | found)
         }
-        serde_json::Value::Array(items) => {
-            items.iter_mut().fold(false, |found, value| strip(value, key) | found)
-        }
+        serde_json::Value::Array(items) => items
+            .iter_mut()
+            .fold(false, |found, value| strip(value, key) | found),
         _ => false,
     }
 }
@@ -695,7 +724,10 @@ fn a_segment_of_many_frames_is_refilled_after_its_head() {
         let copy = segments(&mock)[&(page, 0)].clone();
         most = most.max(copy.frames.len());
         if copy.at != first.at {
-            assert_eq!((copy.at.pack, copy.at.offset), (first.at.pack, first.at.offset));
+            assert_eq!(
+                (copy.at.pack, copy.at.offset),
+                (first.at.pack, first.at.offset)
+            );
             assert!(copy.at.len < first.at.len, "only the head stays");
             if !refilled {
                 assert_eq!(copy.frames.len(), 1, "every event in one frame");
@@ -703,7 +735,10 @@ fn a_segment_of_many_frames_is_refilled_after_its_head() {
             refilled = true;
         }
         let objects = mock.objects();
-        let bytes: Vec<u8> = copy.parts().flat_map(|at| bytes_at(&objects, at).to_vec()).collect();
+        let bytes: Vec<u8> = copy
+            .parts()
+            .flat_map(|at| bytes_at(&objects, at).to_vec())
+            .collect();
         let file = fs::read(dir.path().join(segment_path(page, 0))).unwrap();
         assert!(plays_as(page, &bytes, &file), "upload {upload}");
     }

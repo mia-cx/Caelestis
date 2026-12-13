@@ -802,7 +802,9 @@ impl<'a> Split<'a> {
 
     /// The time of the last of its first `count` events, or the keyframe's for none.
     pub fn end_ms(&self, count: usize) -> u64 {
-        count.checked_sub(1).map_or(self.start_ms, |last| self.times[last])
+        count
+            .checked_sub(1)
+            .map_or(self.start_ms, |last| self.times[last])
     }
 
     /// Its first `count` events as encoded, which tell two versions of a segment apart: one

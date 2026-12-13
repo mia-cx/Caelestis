@@ -19,8 +19,8 @@
 //!
 //! Inside a pack, pages come in [`page_order`]: by level, then Morton order, which sorts by
 //! chunk and then by page within it, so the pages of a viewport sit in a few contiguous runs.
-//! A page's segments follow each other by number, and a segment's parts in one pack follow
-//! each other as one range.
+//! A page's segments follow each other by number, and a segment's parts in one pack lie
+//! together, in order.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -236,7 +236,9 @@ impl TryFrom<Vec<u64>> for PackedSegment {
             return Err(format!("a segment is at least 5 numbers, not {numbers:?}"));
         };
         let (parts, []) = rest.as_chunks::<3>() else {
-            return Err(format!("a segment's locations are 3 numbers each: {numbers:?}"));
+            return Err(format!(
+                "a segment's locations are 3 numbers each: {numbers:?}"
+            ));
         };
         let mut parts = parts.iter().map(|&part| Location::from(part));
         let at = parts.next().ok_or("a segment has a location")?;
@@ -333,9 +335,10 @@ mod tests {
                 })
                 .collect(),
         };
-        let page: ChunkPage =
-            serde_json::from_str(r#"{"x":1,"y":2,"segments":[[5,9,7,0,99000],[9,12,7,99000,40,8,0,6]]}"#)
-                .unwrap();
+        let page: ChunkPage = serde_json::from_str(
+            r#"{"x":1,"y":2,"segments":[[5,9,7,0,99000],[9,12,7,99000,40,8,0,6]]}"#,
+        )
+        .unwrap();
         assert_eq!(page.segments[0].frames, []);
         assert_eq!(
             page.segments[1].parts().collect::<Vec<_>>(),
