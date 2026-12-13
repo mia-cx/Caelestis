@@ -14,7 +14,13 @@ import { WPLACE_OWNER_URL } from '../templates/wplace-owned.js'
 import { eventTemplateKey, nativeTemplateKey, nodeScopeKey, serverScopeKey } from '../tree-keys.js'
 import type { TreeContext } from './tree-context.js'
 import { goToLocalTemplate } from './tree-navigation.js'
-import { isTreeExpanded, previewArt, renderLevel, reportTreeError } from './tree-rows.js'
+import {
+  flyToAction,
+  isTreeExpanded,
+  previewArt,
+  renderLevel,
+  reportTreeError,
+} from './tree-rows.js'
 import {
   groupedTreeSource,
   type RowAction,
@@ -147,13 +153,9 @@ export const renderEventRows = (ctx: TreeContext): boolean => {
               : setLocalVisible(mirror.id, on),
           canReparent: false,
           leadingActions: [
-            {
-              icon: 'search',
-              label: 'Go to',
-              returnToCanvas: true,
-              run: () =>
-                navigateTo(centreOf({ ...fragment, originX: fragment.x, originY: fragment.y })),
-            },
+            flyToAction(() =>
+              navigateTo(centreOf({ ...fragment, originX: fragment.x, originY: fragment.y })),
+            ),
           ],
           ...(mirror === undefined ? {} : { actions: [copyAction(ctx, mirror.id)] }),
         } satisfies TreeItem,
@@ -199,14 +201,7 @@ export const renderNativeRows = (ctx: TreeContext): boolean => {
         visible: template.visible,
         setVisible: (on: boolean) => setLocalVisible(template.id, on),
         canReparent: false,
-        leadingActions: [
-          {
-            icon: 'search',
-            label: 'Go to',
-            returnToCanvas: true,
-            run: () => goToLocalTemplate(template.id),
-          },
-        ],
+        leadingActions: [flyToAction(() => goToLocalTemplate(template.id))],
         actions: [copyAction(ctx, template.id)],
       } satisfies TreeItem,
     })),

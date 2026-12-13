@@ -35,11 +35,11 @@ import {
   categoryRoot,
   claimFacts,
   createActions,
+  flyToAction,
   isTreeExpanded,
   previewArt,
   renameTarget,
   renderCategoryRows,
-  tagAction,
 } from './tree-rows.js'
 import { groupedTreeSource, type TreeItem, type TreeSource } from './tree-source.js'
 
@@ -164,7 +164,7 @@ const serverSource = (
         ...(canRearrange
           ? {
               onRename: (value: string) => void renameTarget(target, value, rerender),
-              actions: [tagAction(target, rerender), ...createActions(ctx, target)],
+              actions: createActions(ctx, target),
             }
           : {}),
       },
@@ -199,7 +199,6 @@ const serverSource = (
         key: templateKey,
         name: template.name,
         tagNames: template.tags?.map((tag) => tag.name) ?? [],
-        actions: canRearrange ? [tagAction(target, rerender)] : undefined,
         kind: 'image',
         childrenOf: null,
         preview: {
@@ -253,14 +252,7 @@ const serverSource = (
               colourProgress: () =>
                 serverTemplateColourProgress(facts, surface, server, template) ?? colourProgress,
             }),
-        leadingActions: [
-          {
-            icon: 'search',
-            label: 'Go to',
-            returnToCanvas: true,
-            run: () => goToServerTemplate(template.bbox, surface),
-          },
-        ],
+        leadingActions: [flyToAction(() => goToServerTemplate(template.bbox, surface))],
         visible: drawn?.visible ?? isScopeVisible(visibilityKey),
         // A drawn server row owns the dual commit: live bitmaps and the durable scope either both
         // move or neither does. Before its pixels arrive there is only the scope.

@@ -150,6 +150,56 @@ describe('template tree keyboard and rename intents', () => {
     expect(await dropOnFolder(false)).toMatchObject({ targetKey: 'folder', position: 'after' })
   })
 
+  it('opens the row menu from its menu button as right-click does, and a menu action’s own menu', async () => {
+    const intents: TemplateTreeIntent[] = []
+    const model = {
+      query: '',
+      sort: { field: 'custom', direction: 'asc' },
+      entries: [
+        {
+          type: 'row',
+          key: 'folder',
+          name: 'Folder',
+          icon: 'folder',
+          depth: 0,
+          parentKey: null,
+          container: true,
+          expanded: true,
+          visible: true,
+          contextMenu: true,
+          actions: [{ id: 'new', label: 'New template', icon: 'newTemplate', menu: true }],
+        },
+      ],
+    } satisfies TemplateTreeModel
+    const target = document.body.appendChild(document.createElement('div'))
+    mounted.push(
+      mount(TemplateTree, {
+        target,
+        props: { model, onIntent: (intent: TemplateTreeIntent) => intents.push(intent) },
+      }),
+    )
+    await tick()
+    const row = target.querySelector('[data-caelestis-tree-key="folder"]') as HTMLElement
+    const button = (label: string) =>
+      target.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement
+    expect(button('Actions for Folder').getAttribute('aria-haspopup')).toBe('menu')
+    expect(button('New template').getAttribute('aria-haspopup')).toBe('menu')
+
+    row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    button('Actions for Folder').click()
+    button('New template').click()
+    // Right-click and the menu button send the one intent the host answers with the row's menu.
+    expect(intents.map((intent) => intent.type)).toEqual(Array(3).fill('context-menu'))
+    expect(intents.map((intent) => ('key' in intent ? intent.key : undefined))).toEqual(
+      Array(3).fill('folder'),
+    )
+    expect(intents.map((intent) => ('actionId' in intent ? intent.actionId : 'row'))).toEqual([
+      'row',
+      'row',
+      'new',
+    ])
+  })
+
   it('moves through context-menu actions by keyboard and emits the chosen action', async () => {
     const intents: TemplateTreeIntent[] = []
     const model = {

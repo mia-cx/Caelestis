@@ -141,10 +141,19 @@
 
   const runAction = (key: string, item: Pick<TreeActionModel, 'id' | 'returnToCanvas'>): void =>
     emit({ type: 'action', key, actionId: item.id, returnToCanvas: item.returnToCanvas === true })
-  const action = (row: TreeRowModel, item: TreeActionModel, event: MouseEvent): void => {
+  /** Run a row action; one with a `menu` opens it, like the row's own menu, under its button. */
+  const action = (row: TreeRowModel, item: TreeActionModel, event: MouseEvent & { currentTarget: Element }): void => {
     event.stopPropagation()
-    runAction(row.key, item)
+    if (item.menu === true) openMenu(row, event, item.id)
+    else runAction(row.key, item)
   }
+  const openMenu = (row: TreeRowModel, event: MouseEvent & { currentTarget: Element }, actionId?: string): void => {
+    event.stopPropagation()
+    const box = event.currentTarget.getBoundingClientRect()
+    emit({ type: 'context-menu', key: row.key, x: box.left, y: box.bottom, ...(actionId === undefined ? {} : { actionId }) })
+  }
+  const menuOpen = (row: TreeRowModel, actionId?: string): boolean =>
+    model.contextMenu?.rowKey === row.key && model.contextMenu.actionId === actionId
 
   const clickRow = (event: MouseEvent, row: TreeRowModel): void => {
     if (event.target instanceof Element && event.target.closest('.visibility') !== null) return
@@ -322,6 +331,19 @@
 
 {#if model.operation !== undefined}<TreeOperation operation={model.operation} {emit} />{/if}
 
+{#snippet rowButtons(entry: TreeRowModel, actions: readonly TreeActionModel[])}
+  {#each actions as item (item.id)}
+    <button class="icon-action" type="button" title={item.label} aria-label={item.label} aria-haspopup={item.menu === true ? 'menu' : undefined} aria-expanded={item.menu === true ? menuOpen(entry, item.id) : undefined} onclick={(event) => action(entry, item, event)}>
+      <Icon name={item.icon} />
+    </button>
+  {/each}
+  {#if entry.contextMenu}
+    <button class="icon-action" type="button" title={`Actions for ${entry.name}`} aria-label={`Actions for ${entry.name}`} aria-haspopup="menu" aria-expanded={menuOpen(entry)} onclick={(event) => openMenu(entry, event)}>
+      <Icon name="kebab" />
+    </button>
+  {/if}
+{/snippet}
+
 <ContextMenu
   menu={model.contextMenu}
   onChoose={(menuId, item) => emit({ type: 'context-menu-action', menuId, actionId: item.id, returnToCanvas: item.returnToCanvas === true })}
@@ -336,7 +358,7 @@
         {@const requestedDisclosure = disclosures.get(entry.key)}
         {@const canShowExpandedProgress = entry.progress !== undefined && (!entry.container || entry.expanded)}
         {@const disclosure = grid || !canShowExpandedProgress || requestedDisclosure === undefined ? undefined : requestedDisclosure === 'colours' && (entry.colourProgress?.length ?? 0) === 0 ? 'expanded' : requestedDisclosure}
-        {@const tallHeading = entry.progress !== undefined || (entry.actions?.length ?? 0) > 0 || entry.navigate !== undefined}
+        {@const tallHeading = entry.progress !== undefined || (entry.actions?.length ?? 0) > 0 || entry.navigate !== undefined || entry.contextMenu === true}
         {@const place = setPositions.get(entry.key)}
         {@const actions = rowActions(entry)}
         {@const connectorWidth = entry.depth === 0 ? 0 : (entry.branches?.length ?? 0) * branchIndent + (entry.container ? 0 : leafHeadingIndent)}
@@ -435,35 +457,22 @@
                 <!-- These actions overlay the name, so a row being renamed leaves them out: hidden ones would cover the field or take its Tab. -->
                 {#if model.renamingKey !== entry.key}
                 <span class="actions">
-                  {#each actions as item (item.id)}
-                    <button class="icon-action" type="button" title={item.label} aria-label={item.label} onclick={(event) => action(entry, item, event)}>
-                      <Icon name={item.icon} />
-                    </button>
-                  {/each}
+                  {@render rowButtons(entry, actions)}
                   <button class="icon-action" type="button" data-action={grid ? 'view-progress' : 'expand-progress'} title={grid ? `View progress for ${entry.name}` : 'Expand progress'} aria-label={grid ? `View progress for ${entry.name}` : 'Expand progress'} aria-expanded={grid ? progressKey === entry.key : undefined} onclick={(event) => { event.stopPropagation(); if (grid) { void showProgress(entry); return }; if (entry.container && !entry.expanded) toggleExpanded(entry.key); disclosures.set(entry.key, 'expanded'); void focusRowAction(entry.key, 'collapse-progress') }}>
                     <Icon name="expandMore" />
                   </button>
                 </span>
                 {/if}
               </span>
-            {:else if actions.length > 0 || (entry.progress !== undefined && disclosure !== undefined) || card}
+            {:else if actions.length > 0 || entry.contextMenu || (entry.progress !== undefined && disclosure !== undefined) || card}
               <span class="actions">
-                {#each actions as item (item.id)}
-                  <button class="icon-action" type="button" title={item.label} aria-label={item.label} onclick={(event) => action(entry, item, event)}>
-                    <Icon name={item.icon} />
-                  </button>
-                {/each}
+                {@render rowButtons(entry, actions)}
                 {#if entry.progress !== undefined && disclosure !== undefined}
                   <button class="icon-action" type="button" data-action="collapse-progress" title="Collapse progress" aria-label="Collapse progress" onclick={(event) => { event.stopPropagation(); disclosures.delete(entry.key); void focusRowAction(entry.key, 'expand-progress') }}>
                     <Icon name="expandLess" />
                   </button>
                 {/if}
               </span>
-            {/if}
-            {#if grid && entry.contextMenu}
-              <button class="icon-action" type="button" title={`Actions for ${entry.name}`} aria-label={`Actions for ${entry.name}`} aria-haspopup="menu" aria-expanded={model.contextMenu?.rowKey === entry.key} onclick={(event) => { event.stopPropagation(); const box = event.currentTarget.getBoundingClientRect(); emit({ type: 'context-menu', key: entry.key, x: box.left, y: box.bottom }) }}>
-                <Icon name="kebab" />
-              </button>
             {/if}
             <label class="visibility" title={entry.visible ? `Hide ${entry.name}` : `Show ${entry.name}`}>
               <input type="checkbox" checked={entry.visible} aria-label={`Show ${entry.name}`} onclick={(event) => event.stopPropagation()} onchange={(event) => emit({ type: 'toggle-visible', key: entry.key, visible: event.currentTarget.checked })} />

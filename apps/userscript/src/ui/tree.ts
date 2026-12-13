@@ -10,6 +10,7 @@ import type {
   TreeEntryModel,
   TreeRowModel,
 } from '@caelestis/ui/elements'
+import { type MenuGroups, showContextMenu } from '../application/tree-presentation.js'
 import { isSameServerPlacement } from '../application/tree-server-state.js'
 import { measureProfileDetail } from '../profile.js'
 import { manifestRows } from '../server-manifests.js'
@@ -156,22 +157,6 @@ const treeIcon = (name: TreeRowOptions['kind']): TreeRowModel['icon'] =>
 const canReorderRow = (row: TreeRowOptions): boolean =>
   row.key !== 'local' && (row.kind === 'server' || getState().sort.field === 'custom')
 
-const actionIcon = (name: string): TreeActionModel['icon'] => {
-  switch (name) {
-    case 'tag':
-    case 'search':
-    case 'createFolder':
-    case 'uploadFile':
-    case 'extension':
-    case 'palette':
-    case 'download':
-    case 'tune':
-      return name
-    default:
-      return 'kebab'
-  }
-}
-
 /** Translate the userscript's domain tree into the one model consumed by both Svelte hosts. */
 export const templateTreeAdapter = (
   callbacks: TreeCallbacks,
@@ -182,14 +167,17 @@ export const templateTreeAdapter = (
   const entries: TreeEntryModel[] = []
   const rows = new Map<string, TreeRowOptions>()
   const actions = new Map<string, () => void>()
+  const actionMenus = new Map<string, MenuGroups>()
   let generatedKey = 0
   const actionModel = (key: string, id: string, action: RowAction): TreeActionModel => {
-    actions.set(`${key}:${id}`, action.run)
+    if ('menu' in action) actionMenus.set(`${key}:${id}`, action.menu)
+    else actions.set(`${key}:${id}`, action.run)
     return {
       id,
       label: action.label,
-      icon: actionIcon(action.icon),
+      icon: action.icon,
       ...(action.returnToCanvas === undefined ? {} : { returnToCanvas: action.returnToCanvas }),
+      ...('menu' in action ? { menu: true } : {}),
     }
   }
 
@@ -444,11 +432,16 @@ export const templateTreeAdapter = (
         case 'toggle-visible':
           if (row?.onToggleChecked !== undefined) row.onToggleChecked(intent.visible)
           break
-        case 'context-menu':
-          row?.onContextMenu?.(
-            new MouseEvent('contextmenu', { clientX: intent.x, clientY: intent.y }),
-          )
+        case 'context-menu': {
+          const { key, x, y, actionId } = intent
+          if (actionId === undefined) {
+            row?.onContextMenu?.(new MouseEvent('contextmenu', { clientX: x, clientY: y }))
+            break
+          }
+          const menu = actionMenus.get(`${key}:${actionId}`)
+          if (menu !== undefined) showContextMenu({ rowKey: key, x, y, actionId }, menu, rerender)
           break
+        }
         case 'rename':
           finishRenaming()
           row?.onRename?.(intent.name)

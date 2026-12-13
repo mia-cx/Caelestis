@@ -15,7 +15,6 @@ import {
   nativeTemplateKey,
   serverTemplateTreeKey,
 } from '../tree-keys.js'
-import type { CanvasCapture } from './tree-import.js'
 import type { DropAt, RowAction } from './tree-source.js'
 
 /** The tree's vocabulary: what a row targets, what a build is asked for, and its context. */
@@ -45,10 +44,9 @@ export interface TreeCallbacks {
   readonly onAddServer: () => void
   readonly onCreateFolder: (target: TreeTarget) => void
   readonly onImportTemplate: (target: TreeTarget) => void
-  /** Select committed art on the map and add it as a template here, or download it as a PNG. */
-  readonly onCaptureTemplate: (target: TreeTarget, purpose?: CanvasCapture) => void
+  /** Select committed art on the map and add it as a template here. */
+  readonly onCaptureTemplate: (target: TreeTarget) => void
   readonly onContextMenu: (target: TreeTarget, event: MouseEvent) => void
-  readonly onCopyToServer: (templateId: string) => void
   /** Move one server-owned row into a Local folder. Local reparenting stays inside the tree. */
   readonly onDropInLocal: (draggedKey: string, folderId: string | null) => Promise<string | null>
   /**

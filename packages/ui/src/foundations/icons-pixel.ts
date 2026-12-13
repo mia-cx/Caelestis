@@ -9,6 +9,7 @@ import bug from '@iconify-icons/pixelarticons/bug'
 import bullseye from '@iconify-icons/pixelarticons/bullseye'
 import calendarMonth from '@iconify-icons/pixelarticons/calendar-month'
 import calendarPlus from '@iconify-icons/pixelarticons/calendar-plus'
+import camera from '@iconify-icons/pixelarticons/camera'
 import cancel from '@iconify-icons/pixelarticons/cancel'
 import check from '@iconify-icons/pixelarticons/check'
 import checkboxOn from '@iconify-icons/pixelarticons/checkbox-on'
@@ -44,6 +45,7 @@ import grid from '@iconify-icons/pixelarticons/grid'
 import grid3x3 from '@iconify-icons/pixelarticons/grid-3x3'
 import hand from '@iconify-icons/pixelarticons/hand'
 import image from '@iconify-icons/pixelarticons/image'
+import imagePlus from '@iconify-icons/pixelarticons/image-plus'
 import infoBox from '@iconify-icons/pixelarticons/info-box'
 import keyboard from '@iconify-icons/pixelarticons/keyboard'
 import label from '@iconify-icons/pixelarticons/label'
@@ -77,6 +79,7 @@ import sortAlphabetic from '@iconify-icons/pixelarticons/sort-alphabetic'
 import speedFast from '@iconify-icons/pixelarticons/speed-fast'
 import square from '@iconify-icons/pixelarticons/square'
 import squareCursor from '@iconify-icons/pixelarticons/square-cursor'
+import squareDashedCursor from '@iconify-icons/pixelarticons/square-dashed-cursor'
 import star from '@iconify-icons/pixelarticons/star'
 import sun from '@iconify-icons/pixelarticons/sun'
 import tangent from '@iconify-icons/pixelarticons/tangent'
@@ -100,6 +103,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   calendarAdd: calendarPlus,
   calendar: calendarMonth,
   bell: notification,
+  capture: squareDashedCursor,
   caret: arrowRight,
   check,
   chevronLeft,
@@ -137,6 +141,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   lightMode: sun,
   measure: scale,
   move,
+  newTemplate: imagePlus,
   overflowMarkers: frameDelete,
   shapes,
   toolSelect: pointer,
@@ -167,6 +172,7 @@ export const PIXEL_ICONS: Readonly<Record<IconName, IconData>> = define({
   settings: gear,
   share,
   shield,
+  snapshot: camera,
   snowflake,
   sort: sortAlphabetic,
   speed: speedFast,
