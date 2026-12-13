@@ -746,6 +746,14 @@ export const saveTemplateTileKeys = async (
   )
 }
 
+/** Keep a staged record as an ordinary Local one, for a draft its importing tab left behind. */
+export const unstageStoredTemplate = async (id: string, revision: number): Promise<SaveResult> =>
+  await writeVersioned(id, revision, (templates, nextRevision, current) => {
+    if (typeof current !== 'object' || current === null) return
+    const { staged: _staged, ...ordinary } = current as Record<string, unknown>
+    templates.put({ ...ordinary, revision: nextRevision })
+  })
+
 /** Every stored template's id, for walking the store one record at a time. */
 export const loadTemplateIds = async (): Promise<readonly string[]> => {
   try {

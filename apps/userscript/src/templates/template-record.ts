@@ -85,6 +85,11 @@ export interface StoredTemplate extends TemplateRecord {
   /** Last mirrored tag assignments; owned by the tag transaction, not artwork edits. */
   readonly nativeTags?: readonly TemplateTag[]
   readonly native?: NativeLink
+  /**
+   * A placed image held only until it uploads to a server. Stored, so no tab mirrors it to Wplace;
+   * its importing tab holds it with a staging lock (see `staging.ts`).
+   */
+  readonly staged?: true
   readonly updatedAt?: number
   /** Exact drawing surface. Records written before alliance support are read as world-scoped. */
   readonly surface: TemplateSurface
@@ -271,6 +276,7 @@ export const parseStoredMetadata = (value: unknown): LocalRecord => {
   return {
     origin: 'local',
     ...(native === undefined ? {} : { native }),
+    ...(value.staged === true ? { staged: true as const } : {}),
     ...core,
     folderId: typeof folderId === 'string' ? folderId : null,
     ...(typeof updatedAt === 'number' && Number.isFinite(updatedAt) && updatedAt >= 0

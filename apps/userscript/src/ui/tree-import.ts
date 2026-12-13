@@ -218,7 +218,11 @@ const importTemplateFile = async (
   }
 }
 
-const announceUpload = (server: ServerConnection, { uploaded, failures }: ServerUpload): void => {
+/** Report what an upload did. True when every template landed on the server or in Local. */
+const announceUpload = (
+  server: ServerConnection,
+  { uploaded, failures, unsaved }: ServerUpload,
+): boolean => {
   const serverName = server.info?.name ?? server.url
   if (uploaded > 0) {
     showToast(
@@ -230,6 +234,10 @@ const announceUpload = (server: ServerConnection, { uploaded, failures }: Server
   if (failures.length > 0) {
     showToast(`Kept in Local: ${failures.join('. ')}`, 'error')
   }
+  if (unsaved.length > 0) {
+    showToast(`Not saved: ${unsaved.join('. ')}`, 'error')
+  }
+  return unsaved.length === 0
 }
 
 /**
@@ -265,10 +273,8 @@ const importTemplateData = async (
       return false
     }
     const announced = result.upload.then((upload) => announceUpload(server, upload))
-    if (!result.placementStarted) {
-      await announced
-      return true
-    }
+    // The template studio stays open on false, so a template saved nowhere is not lost.
+    if (!result.placementStarted) return await announced
     showToast(`Place “${first.name}”, then Apply to upload it.`, 'warning')
     void announced
     return true

@@ -98,9 +98,9 @@ export interface LocalTemplate extends PlacedBase {
   /** Last content or placement edit; absent on legacy records. */
   readonly updatedAt?: number
   /**
-   * Held in Local only until it uploads to a server. A staged template is in no group: the sidebar
-   * does not list it and no switch hides it, since its outline and Apply or Cancel are the only way
-   * out of its placement.
+   * An image held in Local only to be placed and uploaded to a server. A staged template is in no
+   * group: the sidebar does not list it, no switch hides it, and it is not written to Wplace's own
+   * template store, since its outline and Apply or Cancel are the only way out of its placement.
    */
   readonly staged?: true
   /** Which Local folder this sits in, or null for the top level of Local. */
