@@ -563,8 +563,13 @@ impl Walk<'_> {
         for (page, old) in pages.into_values() {
             let dir = self.uploader.page_root(page).join(page_dir(page));
             let index = stat(&dir.join("index.json"))?;
+            // A record names a cut segment by the time it was cut at, not the directory's.
+            let whole = |old: &PageRecord| {
+                let cut = |s: &SegmentRecord| s.file.file.as_ref().is_some_and(|f| f.cut.is_some());
+                !old.segments.iter().any(cut)
+            };
             let times: Vec<[u64; 2]> = match (index, old) {
-                (Some(stat), Some(old)) if old.index == Some(stat) => {
+                (Some(stat), Some(old)) if old.index == Some(stat) && whole(old) => {
                     old.segments.iter().map(|s| s.time).collect()
                 }
                 (Some(_), _) => {

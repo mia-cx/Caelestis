@@ -5400,6 +5400,7 @@ dependencies = [
  "png",
  "serde_json",
  "tempfile",
+ "wpa-codec",
  "wpa-config",
  "wpa-contracts",
  "wpa-publish",

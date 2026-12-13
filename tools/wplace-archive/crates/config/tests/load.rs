@@ -269,7 +269,11 @@ timelapse = "/shards/0/timelapse"
     }
     let local = ENCODER.replace("https://account.r2.cloudflarestorage.com", "file:///srv");
     assert!(load(&local).is_ok());
-    assert!(load(&ENCODER.replace("bucket =", "rebuild = true\nbucket =")).unwrap().rebuild);
+    assert!(
+        load(&ENCODER.replace("bucket =", "rebuild = true\nbucket ="))
+            .unwrap()
+            .rebuild
+    );
     let tuned = "every = \"6h\"\nencode_every = \"1m\"\nmax_revisions = 10";
     let tuned = load(&ENCODER.replace("every = \"6h\"", tuned)).unwrap();
     assert_eq!(
@@ -324,8 +328,11 @@ timelapse = "/shards/0/timelapse"
     }
     let (head, _) = ENCODER.split_once("[[shards]]").unwrap();
     assert!(format!("{:#}", load(head).unwrap_err()).contains("shards"));
-    let third = "\n[[shards]]\nindex = 2\nstore = \"/shards/2/store\"\ntimelapse = \"/shards/2/t\"\n";
-    assert!(format!("{:#}", load(&format!("{ENCODER}{third}")).unwrap_err()).contains("power of two"));
+    let third =
+        "\n[[shards]]\nindex = 2\nstore = \"/shards/2/store\"\ntimelapse = \"/shards/2/t\"\n";
+    assert!(
+        format!("{:#}", load(&format!("{ENCODER}{third}")).unwrap_err()).contains("power of two")
+    );
 }
 
 #[test]

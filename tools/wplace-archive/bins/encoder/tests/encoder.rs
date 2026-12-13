@@ -27,7 +27,8 @@ fn capture(store: &Path, tile: TileId, at_ms: u64) {
     let objects = store.join("objects").join(&hash[..2]);
     fs::create_dir_all(&objects).unwrap();
     fs::write(objects.join(&hash), png).unwrap();
-    let line = serde_json::json!({ "tile": tile.index(), "seen_ms": at_ms, "hash": hash, "etag": "e" });
+    let line =
+        serde_json::json!({ "tile": tile.index(), "seen_ms": at_ms, "hash": hash, "etag": "e" });
     append(store, &format!("{line}\n"));
 }
 
@@ -44,20 +45,28 @@ fn append(store: &Path, text: &str) {
 /// A shard's store and timelapse directory.
 fn shard(index: u32, root: &TempDir) -> wpa_config::EncodedStore {
     wpa_config::EncodedStore {
-        index: Some(index),
+        index,
         store: root.path().join("store"),
         timelapse: root.path().join("timelapse"),
     }
 }
 
 /// A shard whose journal can't be read fails its encode, and the other shard is still
-/// encoded and uploaded in the same round. Once the broken one is fixed, its next upload
-/// publishes it too.
+/// encoded. The archive has one clock, so nothing is published until every shard has
+/// encoded; once the broken one is fixed, the next round publishes both, up to the earlier
+/// of their ends.
 #[test]
-fn an_encoder_with_two_shards_keeps_going_when_one_fails() {
-    let (broken, healthy, bucket) = (tempdir().unwrap(), tempdir().unwrap(), tempdir().unwrap());
+fn an_encoder_keeps_encoding_when_a_shard_fails_and_publishes_once_all_have() {
+    let (broken, healthy, own, bucket) = (
+        tempdir().unwrap(),
+        tempdir().unwrap(),
+        tempdir().unwrap(),
+        tempdir().unwrap(),
+    );
     let config = wpa_config::Encoder {
         every: Duration::from_secs(3600),
+        timelapse: own.path().to_owned(),
+        rebuild: false,
         encode_every: Duration::from_secs(300),
         max_revisions: 1000,
         bucket: "timelapse".to_owned(),
@@ -66,21 +75,36 @@ fn an_encoder_with_two_shards_keeps_going_when_one_fails() {
     };
     fs::create_dir_all(broken.path().join("store")).unwrap();
     append(&broken.path().join("store"), "not a revision\n");
-    capture(&healthy.path().join("store"), TileId::new(900, 1400), 60_000);
-    let published = |index: u32| {
-        bucket
-            .path()
-            .join(format!("timelapse/shards/{index}/manifest.json"))
+    // Shard 1 is in the canvas's lower half.
+    capture(
+        &healthy.path().join("store"),
+        TileId::new(900, 1400),
+        60_000,
+    );
+    capture(
+        &healthy.path().join("store"),
+        TileId::new(900, 1400),
+        90_000,
+    );
+    let manifest = || -> Option<wpa_codec::pack::PackedManifest> {
+        let path = bucket.path().join("timelapse/manifest.json");
+        Some(serde_json::from_slice(&fs::read(path).ok()?).unwrap())
     };
     let mut encoder = Encoder::new(&config).unwrap();
 
     let now = Instant::now();
     assert!(!encoder.round(now), "nothing left to encode");
-    assert!(published(1).exists());
-    assert!(!published(0).exists());
+    assert!(healthy.path().join("timelapse/manifest.json").exists());
+    assert!(manifest().is_none(), "the archive waits for every shard");
 
     fs::remove_file(broken.path().join("store/revisions.jsonl")).unwrap();
     capture(&broken.path().join("store"), TileId::new(2, 3), 60_000);
-    encoder.round(now + config.every);
-    assert!(published(0).exists());
+    encoder.round(now);
+    let published = manifest().expect("published once every shard has encoded");
+    assert_eq!(published.timelapse.end_ms, 60_000, "the earlier end");
+    let keys: Vec<_> = fs::read_dir(bucket.path().join("timelapse"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(keys.len(), 2, "one manifest and its packs: {keys:?}");
 }

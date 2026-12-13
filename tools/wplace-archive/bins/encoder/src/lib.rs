@@ -72,6 +72,8 @@ impl Encoder {
             return more;
         }
         match self.publisher.upload(&mut self.report) {
+            // Until every shard has encoded, the upload stays due.
+            Ok(()) if self.report.end_ms.is_none() => println!("{}", self.report),
             Ok(()) => {
                 println!("{}", self.report);
                 self.report = Report::default();
