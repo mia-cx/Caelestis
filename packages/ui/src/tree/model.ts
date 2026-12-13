@@ -31,6 +31,10 @@ export type TreeIcon = Extract<
   | 'snowflake'
   | 'taskAlt'
   | 'tune'
+  | 'flyTo'
+  | 'capture'
+  | 'snapshot'
+  | 'newTemplate'
 >
 
 export interface TreeActionModel {
@@ -39,6 +43,8 @@ export interface TreeActionModel {
   readonly icon: TreeIcon
   /** Return from the popout before opening the canvas or native file picker. */
   readonly returnToCanvas?: boolean
+  /** The button opens a menu of its own, through a `context-menu` intent carrying this action's id. */
+  readonly menu?: boolean
 }
 
 /** Palette indices for a template preview, at whatever resolution the caller has. */
@@ -159,6 +165,8 @@ export interface TreeContextMenuItemModel extends ContextMenuItem {
 export interface TreeContextMenuModel extends ContextMenuModel<TreeContextMenuItemModel> {
   /** The row whose actions this menu presents. */
   readonly rowKey: string
+  /** The row action whose own menu this is; absent for the row's menu. */
+  readonly actionId?: string
 }
 
 export interface TreeOperationOptionModel {
@@ -198,7 +206,14 @@ export type TemplateTreeIntent =
       readonly actionId: string
       readonly returnToCanvas: boolean
     }
-  | { readonly type: 'context-menu'; readonly key: string; readonly x: number; readonly y: number }
+  /** Open the row's menu at a point, or with `actionId` that `menu` action's own menu. */
+  | {
+      readonly type: 'context-menu'
+      readonly key: string
+      readonly x: number
+      readonly y: number
+      readonly actionId?: string
+    }
   | { readonly type: 'rename'; readonly key: string; readonly name: string }
   | { readonly type: 'cancel-rename'; readonly key: string }
   | { readonly type: 'drag-state'; readonly active: boolean }

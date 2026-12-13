@@ -49,6 +49,7 @@ import {
 } from './tree-import.js'
 import { goToLocalTemplate, goToServerTemplate } from './tree-navigation.js'
 import { editProgressWindow } from './tree-progress-window.js'
+import { openServerDetails, openTagManager } from './tree-rows.js'
 import {
   folderTemplatesFor,
   moveServerTemplate,
@@ -130,7 +131,8 @@ const exportFolderAs = async (target: TreeTarget, format: ExportFormat): Promise
 }
 
 /**
- * A right-click menu carrying the row's actions plus the ones deliberately kept off it.
+ * The row's menu, opened by right-click, press-and-hold, or the row's menu button: every action on
+ * the row plus the ones deliberately kept off it.
  *
  * Move and Delete are here rather than on the row because a row action sits under the cursor
  * during an ordinary hover: Move takes over the canvas and Delete destroys the template, and
@@ -176,6 +178,25 @@ export const openContextMenu = (
       rerender()
     },
   }
+  // An environment's root manages its tag catalog, backs up everything in it, and restores into it
+  // where it can take templates: Local always, a server with an admin code.
+  const isRoot =
+    target.key === LOCAL_ROOT_KEY ||
+    (target.server !== null && target.key === serverScopeKey(target.server.url))
+  const tags: MenuEntry = {
+    icon: 'tag',
+    label: isRoot ? 'Manage tags' : 'Edit tags',
+    run: () => openTagManager(target, rerender),
+  }
+  const server = target.server
+  const serverDetails: MenuEntry | null =
+    isRoot && server !== null
+      ? {
+          icon: 'tune',
+          label: 'Edit server details',
+          run: () => openServerDetails(server, rerender),
+        }
+      : null
   const remove: MenuEntry = {
     icon: 'trash',
     label: 'Delete',
@@ -321,7 +342,7 @@ export const openContextMenu = (
                   }
                 : null,
             ],
-            edit: [rename],
+            edit: [rename, tags],
             danger: [remove],
           }
       : templateId === null
@@ -346,7 +367,7 @@ export const openContextMenu = (
               },
               surface.kind === 'world'
                 ? {
-                    icon: 'fitScreen',
+                    icon: 'capture',
                     label: 'Capture from canvas',
                     returnToCanvas: true,
                     run: () => captureTemplate(target, rerender),
@@ -354,7 +375,7 @@ export const openContextMenu = (
                 : null,
               surface.kind === 'world'
                 ? {
-                    icon: 'download',
+                    icon: 'snapshot',
                     label: 'Snapshot from canvas',
                     returnToCanvas: true,
                     run: () => captureTemplate(target, rerender, 'snapshot'),
@@ -364,14 +385,14 @@ export const openContextMenu = (
             publish: [folderPublication],
             state: [progressDates],
             artwork: [folderBackfill],
-            edit: [rename],
+            edit: [rename, tags, serverDetails],
             danger: [remove],
           }
         : {
             navigate: [
               {
-                icon: 'search',
-                label: 'Go to',
+                icon: 'flyTo',
+                label: 'Fly to',
                 returnToCanvas: true,
                 run: () => goToLocalTemplate(templateId),
               },
@@ -404,7 +425,7 @@ export const openContextMenu = (
               { icon: 'reset', label: 'Use canvas artwork', run: updateArtwork },
               updateArea,
             ],
-            edit: [rename],
+            edit: [rename, tags],
             danger: [remove],
           }
   const claimed = hasOwnTemplateClaim(target)
@@ -412,11 +433,6 @@ export const openContextMenu = (
     target.server === null || target.server.isAdmin || target.templateId !== undefined
       ? existingGroups
       : {}
-  // An environment's root backs up everything in it, and restores into it where it can take
-  // templates: Local always, a server with an admin code.
-  const isRoot =
-    target.key === LOCAL_ROOT_KEY ||
-    (target.server !== null && target.key === serverScopeKey(target.server.url))
   const backupEntries: ReadonlyArray<MenuEntry | null> = isRoot
     ? [
         { icon: 'download', label: 'Back up', run: () => void backUp(target) },
@@ -448,8 +464,8 @@ export const openContextMenu = (
       lifecycle === null
         ? null
         : {
-            icon: 'search',
-            label: 'Go to',
+            icon: 'flyTo',
+            label: 'Fly to',
             returnToCanvas: true,
             run: () => goToServerTemplate(lifecycle.bbox, surface),
           },

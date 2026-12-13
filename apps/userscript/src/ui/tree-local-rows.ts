@@ -17,12 +17,12 @@ import {
   categoryRoot,
   claimFacts,
   createActions,
+  flyToAction,
   isTreeExpanded,
   previewArt,
   renameTarget,
   renderCategoryRows,
   reportTreeError,
-  tagAction,
 } from './tree-rows.js'
 import { type DropAt, groupedTreeSource, type TreeItem } from './tree-source.js'
 
@@ -111,7 +111,7 @@ export const renderLocalCategory = (ctx: TreeContext): boolean => {
         onDropAt,
         onContextMenu: (event) => callbacks.onContextMenu(target, event),
         onRename: (value) => void renameTarget(target, value, rerender),
-        actions: [tagAction(target, rerender), ...createActions(ctx, target)],
+        actions: createActions(ctx, target),
       },
     })
   }
@@ -160,22 +160,7 @@ export const renderLocalCategory = (ctx: TreeContext): boolean => {
         onDropAt,
         onContextMenu: (event: MouseEvent) => callbacks.onContextMenu(target, event),
         onRename: (value: string) => void renameTarget(target, value, rerender),
-        leadingActions: [
-          {
-            icon: 'search',
-            label: 'Go to',
-            returnToCanvas: true,
-            run: () => goToLocalTemplate(template.id),
-          },
-        ],
-        actions: [
-          tagAction(target, rerender),
-          {
-            icon: 'uploadFile',
-            label: 'Copy to a server',
-            run: () => callbacks.onCopyToServer(template.id),
-          },
-        ],
+        leadingActions: [flyToAction(() => goToLocalTemplate(template.id))],
       },
     })
   }

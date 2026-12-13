@@ -9,6 +9,7 @@
 import acUnit from '@iconify-icons/material-symbols/ac-unit'
 import accountTree from '@iconify-icons/material-symbols/account-tree'
 import add from '@iconify-icons/material-symbols/add'
+import addPhotoAlternate from '@iconify-icons/material-symbols/add-photo-alternate'
 import arrowBack from '@iconify-icons/material-symbols/arrow-back'
 import arrowRight from '@iconify-icons/material-symbols/arrow-right'
 import arrowSelectorTool from '@iconify-icons/material-symbols/arrow-selector-tool'
@@ -63,12 +64,14 @@ import pause from '@iconify-icons/material-symbols/pause'
 import pentagonGlyph from '@iconify-icons/material-symbols/pentagon'
 import personAdd from '@iconify-icons/material-symbols/person-add'
 import personPinCircle from '@iconify-icons/material-symbols/person-pin-circle'
+import photoCamera from '@iconify-icons/material-symbols/photo-camera'
 import playArrow from '@iconify-icons/material-symbols/play-arrow'
 import rectangleGlyph from '@iconify-icons/material-symbols/rectangle'
 import redo from '@iconify-icons/material-symbols/redo'
 import refresh from '@iconify-icons/material-symbols/refresh'
 import remove from '@iconify-icons/material-symbols/remove'
 import search from '@iconify-icons/material-symbols/search'
+import select from '@iconify-icons/material-symbols/select'
 import settings from '@iconify-icons/material-symbols/settings'
 import shapesGlyph from '@iconify-icons/material-symbols/shapes'
 import share from '@iconify-icons/material-symbols/share'
@@ -112,6 +115,7 @@ export const ICONS = define({
   calendarAdd: calendarAddOn,
   calendar: calendarMonth,
   bell: notifications,
+  capture: select,
   caret: arrowRight,
   check,
   chevronLeft,
@@ -149,6 +153,7 @@ export const ICONS = define({
   lightMode,
   measure: straighten,
   move: openWith,
+  newTemplate: addPhotoAlternate,
   overflowMarkers: disabledByDefault,
   shapes: shapesGlyph,
   toolSelect: arrowSelectorTool,
@@ -179,6 +184,7 @@ export const ICONS = define({
   settings,
   share,
   shield,
+  snapshot: photoCamera,
   snowflake: acUnit,
   sort: sortByAlphaRounded,
   speed,

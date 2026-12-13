@@ -6,16 +6,17 @@ import {
   templateFilterCount,
 } from '@caelestis/shared'
 import type { TreeIcon, TreeRowModel } from '@caelestis/ui/elements'
+import type { MenuGroups } from '../application/tree-presentation.js'
 import { pixelAccounting } from '../templates/mismatch.js'
 import type { TemplateColourProgress, TemplateProgress } from '../templates/progress-types.js'
 import { sumColourProgress, sumProgress } from './progress.js'
 
-export interface RowAction {
+/** A row button: it runs at once, or opens a small menu of its own under itself. */
+export type RowAction = {
   readonly icon: TreeIcon
   readonly label: string
-  readonly run: () => void
   readonly returnToCanvas?: boolean
-}
+} & ({ readonly run: () => void } | { readonly menu: MenuGroups })
 
 /** Land a dragged row at a place in this row's level; resolves to the key it landed as, or null. */
 export type DropAt = (

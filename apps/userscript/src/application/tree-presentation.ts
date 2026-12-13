@@ -73,7 +73,7 @@ const closeContextMenu = (rerender = true): void => {
 
 /** Replace any open menu with `groups` for the row `rowKey`, at the pointer. */
 export const showContextMenu = (
-  menu: { readonly rowKey: string; readonly x: number; readonly y: number },
+  menu: Pick<TreeContextMenuModel, 'rowKey' | 'actionId' | 'x' | 'y'>,
   groups: MenuGroups,
   rerender: () => void,
 ): void => {

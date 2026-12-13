@@ -43,48 +43,49 @@ export const claimFacts = (ctx: TreeContext, key: string) => {
     : { mine: claim.mine, claimed: claim.people.length > 0 }
 }
 
-/** Capture and snapshot select with the claim editor, which only works over the world canvas. */
-const captureActions = (ctx: TreeContext, target: TreeTarget): RowAction[] =>
-  ctx.surface.kind === 'world'
-    ? [
-        {
-          icon: 'fitScreen',
-          label: 'Capture from canvas',
-          returnToCanvas: true,
-          run: () => ctx.callbacks.onCaptureTemplate(target),
-        },
-        {
-          icon: 'download',
-          label: 'Snapshot from canvas',
-          returnToCanvas: true,
-          run: () => ctx.callbacks.onCaptureTemplate(target, 'snapshot'),
-        },
-      ]
-    : []
-
-/** A folder's or category's create actions: new folder, import, and capture. */
+/**
+ * A folder's or category's create buttons. Everything else it can do lives in its menu.
+ * Capture selects with the claim editor, which only works over the world canvas.
+ */
 export const createActions = (ctx: TreeContext, target: TreeTarget): RowAction[] => [
-  { icon: 'createFolder', label: 'New folder', run: () => ctx.callbacks.onCreateFolder(target) },
   {
-    icon: 'uploadFile',
-    label: 'Import template',
-    returnToCanvas: true,
-    run: () => ctx.callbacks.onImportTemplate(target),
+    icon: 'newTemplate',
+    label: 'New template',
+    menu: {
+      organise: [
+        {
+          icon: 'uploadFile',
+          label: 'Import template',
+          returnToCanvas: true,
+          run: () => ctx.callbacks.onImportTemplate(target),
+        },
+        ctx.surface.kind === 'world'
+          ? {
+              icon: 'capture',
+              label: 'Capture from canvas',
+              returnToCanvas: true,
+              run: () => ctx.callbacks.onCaptureTemplate(target),
+            }
+          : null,
+      ],
+    },
   },
-  ...captureActions(ctx, target),
+  { icon: 'createFolder', label: 'New folder', run: () => ctx.callbacks.onCreateFolder(target) },
 ]
+
+/** A template row's one button besides its menu. */
+export const flyToAction = (run: () => void): RowAction => ({
+  icon: 'flyTo',
+  label: 'Fly to',
+  returnToCanvas: true,
+  run,
+})
 
 export const openTagManager = (target: TreeTarget, rerender: () => void): void => {
   void import('./tags.js')
     .then((editor) => editor.openTagManager(target, rerender))
     .catch((error) => reportTreeError(`Could not open tags: ${String(error)}`))
 }
-
-export const tagAction = (target: TreeTarget, rerender: () => void): RowAction => ({
-  icon: 'tag',
-  label: 'Edit tags',
-  run: () => openTagManager(target, rerender),
-})
 
 /** Rename whatever the row is: a Local template or folder, a server, folder or template. */
 export const renameTarget = async (
@@ -239,7 +240,7 @@ export interface CategoryRoot {
   readonly render: () => void
 }
 
-const openServerDetails = (server: ServerConnection, rerender: () => void): void => {
+export const openServerDetails = (server: ServerConnection, rerender: () => void): void => {
   void import('./server-details.js')
     .then((editor) => editor.openServerDetails(server, rerender))
     .catch((error: unknown) => reportTreeError(String(error)))
@@ -326,27 +327,7 @@ export const categoryRoot = (
         ? (event) => ctx.callbacks.onContextMenu(target, event)
         : undefined,
     onRename: canCreate ? (value) => void renameTarget(target, value, ctx.rerender) : undefined,
-    actions: canCreate
-      ? [
-          // Beside rename, because rename is the one server-level edit that already exists and
-          // this is where the rest of the public presentation lives.
-          ...(server === undefined
-            ? []
-            : [
-                {
-                  icon: 'tune' as const,
-                  label: 'Edit server details',
-                  run: () => openServerDetails(server, ctx.rerender),
-                },
-              ]),
-          {
-            icon: 'tag',
-            label: 'Manage tags',
-            run: () => openTagManager(target, ctx.rerender),
-          },
-          ...createActions(ctx, target),
-        ]
-      : undefined,
+    actions: canCreate ? createActions(ctx, target) : undefined,
   }
   return {
     key,
