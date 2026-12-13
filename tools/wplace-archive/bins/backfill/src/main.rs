@@ -28,6 +28,10 @@ fn main() -> anyhow::Result<()> {
             "usage: wpa-backfill <archive dir> <work dir> --bucket <name> --endpoint <url> [--prefix eralyon]"
         );
     };
+    // The bucket's root is the live archive's destination.
+    if prefix.trim_matches('/').is_empty() {
+        bail!("--prefix must name a folder of the bucket, not its root");
+    }
     let uploader =
         Uploader::new(work.clone(), Bucket::with_env_keys(&endpoint, &bucket)?)?.under(&prefix);
     let mut started = Instant::now();
