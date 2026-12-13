@@ -450,7 +450,9 @@ impl eframe::App for PlayerApp {
         if self.playback.as_ref().is_some_and(|p| p.playing) || busy {
             ui.ctx().request_repaint();
         }
-        if let Some(after) = self.parts.get(self.drawing).and_then(|part| part.pages.next_frame()) {
+        // The pages' next frame is never later than the heatmap's.
+        let next = self.parts.get(self.drawing).and_then(|part| part.pages.next_frame().or(part.heatmap.trends.next_frame()));
+        if let Some(after) = next {
             ui.ctx().request_repaint_after(after);
         }
     }
