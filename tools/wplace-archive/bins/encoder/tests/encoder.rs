@@ -112,8 +112,9 @@ fn an_encoder_keeps_encoding_when_a_shard_fails_and_publishes_once_all_have() {
 /// further failure, and never longer than `every`, while every round still encodes.
 #[test]
 fn a_failed_publish_backs_off_up_to_the_publish_interval() {
-    const SECOND: Duration = Duration::from_secs(1);
     const MINUTE: Duration = Duration::from_secs(60);
+    /// Longer than any round takes.
+    const STEP: Duration = Duration::from_secs(30);
     let (root, own, bucket) = (tempdir().unwrap(), tempdir().unwrap(), tempdir().unwrap());
     let config = wpa_config::Encoder {
         every: 20 * MINUTE,
@@ -146,9 +147,9 @@ fn a_failed_publish_backs_off_up_to_the_publish_interval() {
         Some(manifest.upload)
     };
     // Each wait counts from when the upload before ended, a moment after its round began:
-    // the `n`th round comes `n` seconds after its minute.
+    // the `n`th round comes `n` steps after its minute.
     let start = Instant::now();
-    let at = |minutes: u32, n: u32| start + minutes * MINUTE + n * SECOND;
+    let at = |minutes: u32, n: u32| start + minutes * MINUTE + n * STEP;
     let fail_at = |encoder: &mut Encoder, at: Instant| {
         down();
         encoder.round(at);
@@ -216,7 +217,8 @@ fn a_restart_keeps_the_publish_schedule() {
 #[test]
 fn a_restart_keeps_the_wait_after_failed_publishes() {
     const MINUTE: Duration = Duration::from_secs(60);
-    const SLACK: Duration = Duration::from_secs(1);
+    /// Longer than any round takes.
+    const SLACK: Duration = Duration::from_secs(30);
     let (root, own, bucket) = (tempdir().unwrap(), tempdir().unwrap(), tempdir().unwrap());
     let config = wpa_config::Encoder {
         every: 60 * MINUTE,
