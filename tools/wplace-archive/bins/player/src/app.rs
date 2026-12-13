@@ -275,7 +275,8 @@ impl PlayerApp {
         let table = pages.table(&frame, tiles, t, lead, loader, &mut |page, slot, rows, bytes| gpu.write(queue, page, slot, rows, bytes));
         gpu.set_frame(queue, &frame, &table);
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, MapPaint));
-        if loader.busy() {
+        // Not the loader's own busyness: while playing it is always fetching ahead.
+        if pages.waiting() > 0 || pages.stalled() > 0 {
             let corner = rect.right_top() + Vec2::new(-12.0, 12.0);
             ui.painter().text(corner, egui::Align2::RIGHT_TOP, "Loading…", egui::FontId::proportional(12.0), Color32::GRAY);
         }

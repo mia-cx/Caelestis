@@ -15,10 +15,13 @@
 //! A pack missing on the server means the manifest was replaced and its packs since deleted:
 //! the loader fetches that destination's manifest again, once, and retries.
 //!
-//! Each frame the player names what it wants, most urgent first ([`Loader::focus`]): queued
-//! fetches start in that order, and those no longer named are dropped and handed back as
-//! [`Fetched::Dropped`], so panning, zooming past a level or changing speed never leaves
-//! requests for what is gone ahead of what is on screen.
+//! Each frame the player names what it wants, most urgent first ([`Loader::focus`]): what
+//! the view draws now, then what can wait (the level it blends towards, segments that play
+//! next). Queued fetches start in that order, and one that can wait starts only once every
+//! fetch for what is drawn has, and only into half the slots, so it never delays one. Those
+//! no longer named are dropped and handed back as [`Fetched::Dropped`], so panning, zooming
+//! past a level or changing speed never leaves requests for what is gone ahead of what is on
+//! screen.
 
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
@@ -37,6 +40,8 @@ use wpa_pyramid::{PageId, SHARD_LEVEL, shard_of_page};
 /// reads (a cold read into a pack Cloudflare hasn't cached) never hold up the rest. Browsers
 /// multiplex them over one HTTP/2 or HTTP/3 connection, which takes 100 streams or more.
 const MAX_IN_FLIGHT: usize = 32;
+/// Requests in flight at once for what can wait, so what the view draws always finds room.
+const LATER_IN_FLIGHT: usize = MAX_IN_FLIGHT / 2;
 /// The fetch time assumed before any request has finished, in seconds.
 const FIRST_LATENCY: f64 = 1.0;
 /// How much each finished request moves the latency estimate.
@@ -154,6 +159,8 @@ pub struct Loader {
     /// Each job the last [`Loader::focus`] named, by urgency (0 first); `None` until the
     /// player names any, when everything queued is wanted, first come first served.
     focus: Option<HashMap<Job, usize>>,
+    /// The last rank of what the view draws; ranks after it can wait.
+    drawn: usize,
 }
 
 struct Shared {
@@ -189,19 +196,37 @@ impl Loader {
             destinations: HashMap::new(),
             requests: 0,
             focus: None,
+            drawn: 0,
         }
     }
 
-    /// Name what is wanted now, most urgent first. The next [`drain`](Self::drain) starts
-    /// queued fetches in this order and drops those not named, handing each back as
-    /// [`Fetched::Dropped`]. The manifest is always wanted, first.
-    pub fn focus(&mut self, wanted: impl IntoIterator<Item = Job>) {
-        let mut focus = HashMap::new();
-        for (rank, job) in wanted.into_iter().enumerate() {
-            focus.entry(job).or_insert(rank + 1);
+    /// Name what is wanted now, each list most urgent first: what the view draws, then what
+    /// can wait. The next [`drain`](Self::drain) starts queued fetches in this order, starts
+    /// one that can wait only once everything drawn has started and into at most half the
+    /// slots, and drops those not named, handing each back as [`Fetched::Dropped`]. The
+    /// manifest is always wanted, first.
+    pub fn focus(
+        &mut self,
+        drawn: impl IntoIterator<Item = Job>,
+        later: impl IntoIterator<Item = Job>,
+    ) {
+        let mut focus = HashMap::from([(Job::Manifest, 0)]);
+        for job in drawn {
+            let rank = focus.len();
+            focus.entry(job).or_insert(rank);
         }
-        focus.insert(Job::Manifest, 0);
+        self.drawn = focus.len() - 1;
+        for job in later {
+            let rank = focus.len();
+            focus.entry(job).or_insert(rank);
+        }
         self.focus = Some(focus);
+    }
+
+    /// Whether `job` is for what the view draws now, or the manifest; everything is until
+    /// the player names a focus.
+    fn urgent(&self, job: Job) -> bool {
+        self.rank(job) <= self.drawn
     }
 
     /// How long a request takes, in seconds: a moving average of those finished, or a
@@ -259,13 +284,21 @@ impl Loader {
         self.queue = queue.into();
         let mut waiting = VecDeque::new();
         let mut batch = Vec::new();
+        // Whether something the view draws couldn't start yet: what can wait waits too.
+        let mut held = false;
         while let Some(job) = self.queue.pop_front() {
+            let urgent = self.urgent(job);
+            if held && !urgent {
+                waiting.push_back(job);
+                continue;
+            }
+            let (room, before) = (self.room(urgent), waiting.len());
             match (&self.layout, job) {
-                (_, Job::Manifest) if self.room() => self.issue(Want::Manifest),
-                (Layout::Directory, Job::Index(_) | Job::Segment(..)) if self.room() => {
+                (_, Job::Manifest) if room => self.issue(Want::Manifest),
+                (Layout::Directory, Job::Index(_) | Job::Segment(..)) if room => {
                     self.issue(Want::File(job))
                 }
-                (Layout::Packed { .. }, Job::Index(page)) => match self.lookup(page) {
+                (Layout::Packed { .. }, Job::Index(page)) => match self.lookup(page, urgent) {
                     Lookup::Page(entry, _) => {
                         out.push(Fetched::Index(page, Ok(entry.map(|entry| entry.index()))))
                     }
@@ -274,7 +307,7 @@ impl Loader {
                         out.push(Fetched::Index(page, Err(anyhow::anyhow!(error))))
                     }
                 },
-                (Layout::Packed { .. }, Job::Segment(page, n)) => match self.lookup(page) {
+                (Layout::Packed { .. }, Job::Segment(page, n)) => match self.lookup(page, urgent) {
                     Lookup::Page(Some(entry), prefix) if n < entry.segments.len() => {
                         batch.push((prefix, page, n, entry.segments[n].at));
                     }
@@ -286,6 +319,7 @@ impl Loader {
                 },
                 _ => waiting.push_back(job),
             }
+            held |= urgent && waiting.len() > before;
         }
         let mut runs = coalesce(batch);
         runs.sort_by_key(|(_, _, members)| {
@@ -295,13 +329,17 @@ impl Loader {
             ranks.min()
         });
         for (prefix, range, members) in runs {
-            if self.room() {
+            let urgent = members
+                .iter()
+                .any(|&(page, n, _)| self.urgent(Job::Segment(page, n)));
+            if (urgent || !held) && self.room(urgent) {
                 self.issue(Want::Segments {
                     prefix,
                     range,
                     members,
                 });
             } else {
+                held |= urgent;
                 waiting.extend(
                     members
                         .into_iter()
@@ -313,8 +351,14 @@ impl Loader {
         out
     }
 
-    fn room(&self) -> bool {
-        self.shared.lock().expect("loader poisoned").in_flight < MAX_IN_FLIGHT
+    /// Whether a request for what the view draws (`urgent`), or for what can wait, may start.
+    fn room(&self, urgent: bool) -> bool {
+        let limit = if urgent {
+            MAX_IN_FLIGHT
+        } else {
+            LATER_IN_FLIGHT
+        };
+        self.shared.lock().expect("loader poisoned").in_flight < limit
     }
 
     /// Take in one finished request.
@@ -379,8 +423,9 @@ impl Loader {
         }
     }
 
-    /// Where `page`'s chunk stands, requesting what it needs if there is room.
-    fn lookup(&mut self, page: PageId) -> Lookup {
+    /// Where `page`'s chunk stands, requesting what it needs if there is room for a request
+    /// as `urgent` as the job asking.
+    fn lookup(&mut self, page: PageId, urgent: bool) -> Lookup {
         let Layout::Packed { shards } = self.layout else {
             return Lookup::Wait;
         };
@@ -390,7 +435,7 @@ impl Loader {
             }
             _ => String::new(),
         };
-        let room = self.room();
+        let room = self.room(urgent);
         let destination = self.destinations.entry(prefix.clone()).or_default();
         let want = match &destination.state {
             DestinationState::Unrequested if room => {

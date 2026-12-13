@@ -195,6 +195,8 @@ mod tests {
     #[test]
     fn the_lead_covers_a_few_seconds_of_viewing_plus_a_fetch_at_the_current_speed() {
         let mut p = day();
+        assert_eq!(p.lead(0.5), Lead::Still, "it opens paused");
+        p.toggle();
         p.speed = 3; // 1 h/s
         assert_eq!(p.lead(0.5), Lead::Ahead(Direction::Forward, (2.5 * HOUR) as u64));
         assert_eq!(p.lead(2.0), Lead::Ahead(Direction::Forward, (4.0 * HOUR) as u64));

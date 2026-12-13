@@ -8,8 +8,10 @@
 //!
 //! Only the pages of the levels in view are fetched, and each frame tells the loader what it
 //! wants, most urgent first: the finer level's pages from the centre out, then the coarser
-//! level's, then the segments each will play next ([`Lead`]), soonest needed first. Fetches
-//! for anything else, such as a level the camera zoomed past, are dropped unstarted.
+//! level's, then the segments each will play next ([`Lead`]), soonest needed first. Only the
+//! finer level is drawn-now; the rest waits until all of it has started. Fetches for anything
+//! else, such as a level the camera zoomed past, are dropped unstarted, and coarser levels
+//! stand in only with what is already loaded.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -60,6 +62,8 @@ pub struct Pages {
     wanted: Vec<((u8, u64, usize), Job)>,
     /// Pages in view last frame whose segment at the playhead was still loading.
     stalled: usize,
+    /// Pages of the level the view draws last frame still loading, drawn coarser or not at all.
+    waiting: usize,
 }
 
 struct Pool {
@@ -112,6 +116,7 @@ impl Default for Pages {
             lead: Lead::Still,
             wanted: Vec::new(),
             stalled: 0,
+            waiting: 0,
         }
     }
 }
@@ -168,6 +173,12 @@ impl Pages {
         self.stalled
     }
 
+    /// Pages of the level the view draws (the finer of the two it blends) that were still
+    /// loading last frame, each drawn from a coarser level or not at all meanwhile.
+    pub fn waiting(&self) -> usize {
+        self.waiting
+    }
+
     /// The page table for `frame` at time `t`: each grid's entries in turn, row by row.
     /// Pages outside `tiles` are empty. Requests what is missing from `loader`, and what the
     /// pages in view play next as `lead` says, then focuses the loader on all of it; writes
@@ -206,10 +217,16 @@ impl Pages {
             for i in order {
                 let page = pages[i].expect("only pages are ordered");
                 tables[g][i] = self.entry_for(page, g as u8, t, loader, write);
+                if g == 0 && self.resolved.get(&page) == Some(&Ready::Pending) {
+                    self.waiting += 1;
+                }
             }
         }
         self.wanted.sort_by_key(|(urgency, _)| *urgency);
-        loader.focus(self.wanted.drain(..).map(|(_, job)| job));
+        // The finer level draws the view; the level it blends towards and what plays next
+        // can wait.
+        let (drawn, later): (Vec<_>, Vec<_>) = self.wanted.drain(..).partition(|((tier, ..), _)| *tier == 0);
+        loader.focus(drawn.into_iter().map(|(_, job)| job), later.into_iter().map(|(_, job)| job));
         tables.concat()
     }
 
@@ -233,6 +250,7 @@ impl Pages {
         self.frame += 1;
         self.resolved.clear();
         self.stalled = 0;
+        self.waiting = 0;
         if self.frame.is_multiple_of(IDLE_FRAMES) {
             let frame = self.frame;
             for entry in self.entries.values_mut() {
