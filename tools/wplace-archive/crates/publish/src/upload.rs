@@ -489,25 +489,30 @@ impl Walk<'_> {
         // horizon: a file gone from it goes from the destination.
         let mut paths: BTreeSet<String> = trend_files(dir)?.into_iter().collect();
         paths.remove(TREND_INDEX);
+        // A period that lost a file names fewer, though every file left is as it was.
+        let shrunk: BTreeSet<String> = old
+            .keys()
+            .filter(|path| *path != TREND_INDEX && !paths.contains(*path))
+            .filter_map(|path| period_of(path))
+            .collect();
         let mut records = TrendRecords::new();
         let mut trends = BTreeMap::new();
         let mut period: Option<(String, TrendChunk, bool)> = None;
         for path in paths {
-            let Some((grain, rest)) = path.split_once('/') else {
+            let Some(key) = period_of(&path) else {
                 continue;
             };
-            let Some((name, file)) = rest.split_once('/') else {
-                continue;
-            };
-            let key = format!("{grain}/{name}");
+            let file = &path[key.len() + 1..];
             if period.as_ref().is_some_and(|(current, ..)| *current != key) {
                 let (key, chunk, moved) = period.take().expect("checked");
                 self.trend_chunk(key, chunk, moved, old_trends, &mut trends)
                     .await?;
             }
             let placed = self.file(&dir.join(TRENDS).join(&path), old.get(&path)).await?;
-            let (_, chunk, moved) =
-                period.get_or_insert_with(|| (key, TrendChunk::default(), false));
+            let (_, chunk, moved) = period.get_or_insert_with(|| {
+                let shrunk = shrunk.contains(&key);
+                (key, TrendChunk::default(), shrunk)
+            });
             chunk.files.insert(file.to_owned(), placed.record.at);
             *moved |= placed.moved;
             records.insert(path, placed.record);
@@ -962,6 +967,13 @@ fn numbered(dir: &Path) -> anyhow::Result<Vec<(u32, PathBuf)>> {
         }
     }
     Ok(found)
+}
+
+/// The trend period a trend file's path under `trends/` is in, `<grain>/<period>`.
+fn period_of(path: &str) -> Option<String> {
+    let (grain, rest) = path.split_once('/')?;
+    let (name, _) = rest.split_once('/')?;
+    Some(format!("{grain}/{name}"))
 }
 
 /// The trend dataset's files under `dir`'s `trends/`, as paths under it: each block, and the

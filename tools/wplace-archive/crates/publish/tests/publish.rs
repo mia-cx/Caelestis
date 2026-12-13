@@ -990,6 +990,23 @@ fn a_segment_playback_never_reaches_is_pruned_once_the_next_is_up() {
     assert!(dir.path().join(segment_path(page, 1)).exists(), "the page's last");
 }
 
+/// A trend file gone from its period while the rest stay as they were, as when deleting an
+/// expired hour stops part-way, goes from the period's chunk.
+#[test]
+fn a_trend_file_gone_from_a_period_goes_from_its_chunk() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let hour = "trends/hour/2026-12-10T14";
+    dir.write(&format!("{hour}/0/0/0.bin"), &noise("kept", 64));
+    dir.write(&format!("{hour}/0/0/1.bin"), &noise("gone", 64));
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone()).unwrap();
+    uploader.upload().unwrap();
+
+    fs::remove_file(dir.path().join(format!("{hour}/0/0/1.bin"))).unwrap();
+    uploader.upload().unwrap();
+    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
+}
+
 /// Uploads that change only the trends, as while a shard holds the archive's end still, merge
 /// as any other: the trend files and chunks they replace stay a bounded share of the packs.
 #[test]
