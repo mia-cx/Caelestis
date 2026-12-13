@@ -214,7 +214,10 @@ fn an_upload_writes_one_pack_of_what_changed_then_the_manifest() {
         one_pack_then_the_manifest("", 2)
     );
     // The changed segments, and the trend files the change's pixel counts rolled up into.
-    assert_eq!(second.files, changed_files(|key| key.ends_with(".seg") || key.starts_with("trends/")));
+    assert_eq!(
+        second.files,
+        changed_files(|key| key.ends_with(".seg") || key.starts_with("trends/"))
+    );
     assert!(
         changed < segments,
         "only {a:?}'s pages changed, not {b:?}'s"
