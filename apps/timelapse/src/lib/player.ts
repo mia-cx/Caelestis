@@ -21,6 +21,8 @@ export type Layers = {
   /** How strongly the heatmap covers the timelapse, 0 to 1. */
   opacity: number
   grid: boolean
+  /** How opaque the timelapse's art is, 0 to 1; below 1 the street map shows through it. */
+  art: number
 }
 
 /** How to read the heatmap on screen. */
@@ -76,7 +78,7 @@ export type Player = {
   seek: (t: number) => void
   setPlaying: (playing: boolean) => void
   setSpeed: (speed: number) => void
-  setLayers: (heat: Heat | undefined, window: HeatWindow, opacity: number, grid: boolean) => void
+  setLayers: (heat: Heat | undefined, window: HeatWindow, opacity: number, grid: boolean, art: number) => void
   /** Called synchronously in each frame the view changes. */
   onView: (callback: (view: View) => void) => void
   view: () => View | undefined
@@ -84,8 +86,9 @@ export type Player = {
   setBasemap: (element: HTMLElement | undefined) => void
   /** `theme`'s heat ramp stops, low to high, as sRGB hex; blend them in linear light. */
   ramp: (theme: Theme) => string[]
-  /** Draws the map, its background and the control bar in `theme`'s colours. */
-  setTheme: (theme: Theme) => void
+  /** Draws the map, its background and the control bar in `theme`'s colours, fading to them
+   * over `fadeMs` milliseconds (0 switches at once). */
+  setTheme: (theme: Theme, fadeMs: number) => void
   /** Shows the control bar below the map, or hides it and gives the map the whole canvas. */
   setBar: (shown: boolean) => void
   /** What exporting with `settings` gives: the levels and upscales offered, the output size,

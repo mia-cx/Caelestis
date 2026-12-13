@@ -39,6 +39,9 @@ pub struct Layers {
     pub opacity: f32,
     /// Lines on tile boundaries, when zoomed in far enough to tell tiles apart.
     pub grid: bool,
+    /// How opaque the timelapse's art is, 0 to 1: below 1 the background, or the street map,
+    /// shows through it. The heatmap and the grid draw over it as they would at 1.
+    pub art: f32,
 }
 
 impl Default for Layers {
@@ -48,6 +51,7 @@ impl Default for Layers {
             window: Window::Week,
             opacity: 1.0,
             grid: false,
+            art: 1.0,
         }
     }
 }

@@ -45,23 +45,26 @@ pub fn set_speed(speed: f64) {
 
 /// Draw these layers over the timelapse: `heat` `"activity"`, `"contested"` or anything else
 /// for none; `window` `"day"`, `"week"`, `"month"` or `"all"` (another leaves the layers as
-/// they are); `opacity` from 0 to 1; and the tile grid.
+/// they are); `opacity` from 0 to 1; the tile grid; and `art`, the timelapse's own opacity
+/// from 0 to 1.
 #[wasm_bindgen(js_name = setLayers)]
-pub fn set_layers(heat: Option<String>, window: &str, opacity: f32, grid: bool) {
+pub fn set_layers(heat: Option<String>, window: &str, opacity: f32, grid: bool, art: f32) {
     let heat = match heat.as_deref() {
         Some("activity") => Some(Heat::Activity),
         Some("contested") => Some(Heat::Contested),
         _ => None,
     };
     let Some(window) = Window::ALL.into_iter().find(|w| window_name(*w) == window) else { return };
-    commands::send(Command::SetLayers(Layers { heat, window, opacity: opacity.clamp(0.0, 1.0), grid }));
+    let [opacity, art] = [opacity, art].map(|v| v.clamp(0.0, 1.0));
+    commands::send(Command::SetLayers(Layers { heat, window, opacity, grid, art }));
 }
 
 /// Draw in the `"day"` or `"night"` theme's colours (another name is night): the map's
-/// background, which the page's street map shares, the heat ramp and the control bar.
+/// background, which the page's street map shares, the heat ramp and the control bar;
+/// fading to them over `fade_ms` milliseconds, or at once for 0.
 #[wasm_bindgen(js_name = setTheme)]
-pub fn set_theme(theme: &str) {
-    commands::set_theme(look(theme));
+pub fn set_theme(theme: &str, fade_ms: f64) {
+    commands::set_theme(look(theme), fade_ms.max(0.0) / 1000.0);
 }
 
 /// Show the control bar below the map, or hide it and give the map the whole canvas.
@@ -84,7 +87,7 @@ fn look(theme: &str) -> egui::Theme {
 }
 
 /// The view as last drawn, `undefined` until playback starts, as [`View`]: `{ lat, lng, zoom,
-/// t, newest, window: [from, to], playing, speed, loading, layers: { heat, window, opacity, grid }, legend, credit
+/// t, newest, window: [from, to], playing, speed, loading, layers: { heat, window, opacity, grid, art }, legend, credit
 /// }`, with `heat` and `window` named as [`set_layers`] takes them; `legend` `null` or `{
 /// title, low, high, top, perPixel, since }`: what the ramp measures, the values at its ends
 /// as labelled, the top's value, and for contested when counting began (Unix milliseconds) or
@@ -247,13 +250,19 @@ fn object<const N: usize>(fields: [(&str, JsValue); N]) -> JsValue {
 
 /// `view` as a plain object, as [`view`] describes it.
 fn to_js(view: &View) -> JsValue {
-    let Layers { heat, window, opacity, grid } = view.layers;
+    let Layers { heat, window, opacity, grid, art } = view.layers;
     let heat = match heat {
         Some(Heat::Activity) => "activity".into(),
         Some(Heat::Contested) => "contested".into(),
         None => JsValue::NULL,
     };
-    let layers = object([("heat", heat), ("window", window_name(window).into()), ("opacity", opacity.into()), ("grid", grid.into())]);
+    let layers = object([
+        ("heat", heat),
+        ("window", window_name(window).into()),
+        ("opacity", opacity.into()),
+        ("grid", grid.into()),
+        ("art", art.into()),
+    ]);
     let legend = view.legend.map_or(JsValue::NULL, |legend| {
         object([
             ("title", legend.title().into()),

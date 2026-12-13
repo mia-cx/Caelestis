@@ -9,12 +9,16 @@
 
   type Props = {
     overlays: Overlay[]
+    /** How opaque the timelapse's art is, 0 to 1, and where a new value goes. */
+    art: number
+    onArt: (art: number) => void
     /** The look picked, and where a new pick goes. */
     theme: ThemeChoice
     onTheme: (theme: ThemeChoice) => void
   }
 
-  let { overlays, theme, onTheme }: Props = $props()
+  let { overlays, art, onArt, theme, onTheme }: Props = $props()
+  const percent = $derived(Math.round(art * 100))
 
   const THEMES: { value: ThemeChoice; name: string; title: string }[] = [
     { value: 'day', name: 'Day', title: 'Light, with a light street map' },
@@ -64,6 +68,18 @@
           <input type="checkbox" role="switch" checked={overlay.on} onchange={overlay.onToggle} />
         </label>
       {/each}
+      <div class="art" title="Fade the pixel art to see the map under it">
+        <label class="name" for="layers-art">Art opacity</label>
+        <input
+          id="layers-art"
+          type="range"
+          min="0"
+          max="100"
+          value={percent}
+          oninput={(event) => onArt(event.currentTarget.valueAsNumber / 100)}
+        />
+        <output for="layers-art">{percent}%</output>
+      </div>
       <div class="theme">
         <span class="name" id="layers-theme">Theme</span>
         <Segments options={THEMES} value={theme} labelledby="layers-theme" onChange={onTheme} />
@@ -110,11 +126,15 @@
     border-radius: var(--radius);
     background: var(--surface-glass);
   }
-  .row {
+  .row,
+  .art {
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
+  }
+  /* A switch's whole row toggles it; the slider's row is only its label. */
+  .row {
     cursor: pointer;
   }
   .row:hover {
@@ -122,6 +142,17 @@
   }
   .name {
     flex: 1;
+    white-space: nowrap;
+  }
+  input[type='range'] {
+    width: 96px;
+    margin: 0;
+    accent-color: var(--text);
+  }
+  output {
+    min-width: 4ch;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
   }
   /* Apart from the overlays, beneath a divider: it changes how everything looks. */
   .theme {

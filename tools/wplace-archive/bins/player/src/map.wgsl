@@ -5,8 +5,9 @@
 // and a page still loading is read from the ancestor standing in for it. Columns run on past
 // either edge of the world into the next copy of it, so the map wraps east to west.
 //
-// Over the map it may draw a heatmap (see `heat.rs`), which dims the map beneath it, and the
-// tile grid.
+// The art may be faded, letting the background or a map under the canvas show through it.
+// Over it the shader may draw a heatmap (see `heat.rs`), which dims the art beneath it, and
+// the tile grid.
 //
 // Colours are linear light, premultiplied by alpha.
 
@@ -54,7 +55,7 @@ struct View {
     heat_dim: f32,     // how far the heatmap fades the map towards the background
     pixel_top: f32,    // the per-pixel count at the top of the ramp; 0 when none is drawn
     heat_opacity: f32, // how strongly the heat ramp covers the map, 0 to 1
-    _pad: f32,
+    art: f32,          // how opaque the art is, 0 to 1
     heat: Heat,
     ramp: array<vec4<f32>, RAMP_STOPS>, // the heat ramp, low to high; alpha is its opacity
     grids: array<Grid, 2>, // the finer level, then the coarser one
@@ -235,6 +236,8 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
             c = mix(c, filtered(coarse, at_level(coarse, canvas), 1.0), fract(view.lod));
         }
     }
+    // Faded art covers less of the pixel; premultiplied, so its colour scales with it.
+    c *= view.art;
     // Over the background, which is transparent (alpha 0) while a map under the canvas shows
     // through: then `rgb` is premultiplied by the canvas's coverage `a`.
     let bg = view.background.rgb * view.background.a;

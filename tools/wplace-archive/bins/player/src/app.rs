@@ -31,7 +31,7 @@ use crate::heatmap::Heatmap;
 use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
 use crate::playback::{Direction, Playback, SPEEDS};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Fade, Palette};
 use crate::timeline::Timeline;
 use crate::view::Frame;
 
@@ -89,6 +89,9 @@ pub struct PlayerApp {
     timeline: Timeline,
     /// The export the page asked for, while it runs.
     export: Option<Job>,
+    /// The colours drawn in: the theme's, or partway to it while a change fades.
+    shown: Palette,
+    fade: Option<Fade>,
 }
 
 impl PlayerApp {
@@ -99,7 +102,7 @@ impl PlayerApp {
         let gpu = MapGpu::new(&render.device, render.target_format, theme::palette(commands::theme()));
         render.renderer.write().callback_resources.insert(gpu.clone());
         for look in [egui::Theme::Dark, egui::Theme::Light] {
-            cc.egui_ctx.set_visuals_of(look, theme::visuals(look));
+            cc.egui_ctx.set_visuals_of(look, theme::visuals(look, theme::palette(look)));
         }
         // The page's theme, not the system's: night until the page sets one.
         cc.egui_ctx.set_theme(commands::theme());
@@ -135,6 +138,8 @@ impl PlayerApp {
             legend: None,
             timeline: Timeline::default(),
             export: None,
+            shown: *theme::palette(commands::theme()),
+            fade: None,
         }
     }
 
@@ -406,13 +411,23 @@ impl PlayerApp {
 impl eframe::App for PlayerApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let look = commands::theme();
+        let now = ui.input(|i| i.time);
         if ui.ctx().theme() != look {
             ui.ctx().set_theme(look);
-            self.gpu.set_theme(theme::palette(look));
+            self.fade = Some(Fade { from: self.shown, to: theme::palette(look), began: now, seconds: commands::fade() });
+        }
+        if let Some(fade) = &self.fade {
+            let (shown, done) = fade.at(now);
+            self.shown = shown;
+            self.gpu.set_theme(&shown);
+            ui.ctx().set_visuals_of(look, theme::visuals(look, &shown));
+            if done {
+                self.fade = None;
+            }
             // egui's widgets take the new visuals from the next pass.
             ui.ctx().request_repaint();
         }
-        let palette = theme::palette(look);
+        let palette = self.shown;
         self.take_fetched();
         self.keys(ui);
         let dt = f64::from(ui.input(|i| i.stable_dt));
@@ -423,11 +438,11 @@ impl eframe::App for PlayerApp {
             egui::Panel::bottom("controls")
                 .exact_size(BAR_HEIGHT)
                 .frame(egui::Frame::NONE.fill(palette.surface).inner_margin(egui::Margin::symmetric(10, 8)))
-                .show(ui, |ui| self.controls(ui, palette));
+                .show(ui, |ui| self.controls(ui, &palette));
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.background))
-            .show(ui, |ui| self.map(ui, palette));
+            .show(ui, |ui| self.map(ui, &palette));
 
         let busy = self.parts.iter().any(|part| part.loader.busy()) || self.export.is_some();
         if self.playback.as_ref().is_some_and(|p| p.playing) || busy {
