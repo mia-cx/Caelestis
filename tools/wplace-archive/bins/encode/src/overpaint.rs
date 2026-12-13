@@ -19,9 +19,12 @@ use crate::batch::Batch;
 const TODAY: &str = ".encode-today";
 const DAY_MS: u64 = 86_400_000;
 const WORDS: usize = (wpa_pyramid::PAGE_SAMPLES).div_ceil(64);
-/// Days a directory of day bitmaps is kept after the latest day an encode saw: a tile's late
-/// change can still land in the day before.
-const KEEP_DAYS: u32 = 1;
+/// Days a directory of day bitmaps is kept after the latest day an encode saw. A tile's change
+/// lands no earlier than its last check, at most `max_poll_interval` (hours) ago, but after
+/// an archiver outage its first capture can carry a change from days back (`Last-Modified`).
+/// Three days cover outages of up to about two; after a longer one, an overpaint on a day
+/// already pruned counts as a first change.
+const KEEP_DAYS: u32 = 3;
 const ZSTD_LEVEL: i32 = 3;
 
 /// One tile's counts for the day of its latest change.
