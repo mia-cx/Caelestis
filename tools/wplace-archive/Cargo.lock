@@ -5429,37 +5429,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "wpa-merge"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "blake3",
- "futures",
- "object_store",
- "png",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "wpa-codec",
- "wpa-config",
- "wpa-contracts",
- "wpa-encode",
- "wpa-publish",
- "wpa-pyramid",
-]
-
-[[package]]
 name = "wpa-metrics"
 version = "0.0.0"
-
-[[package]]
-name = "wpa-migrate"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "wpa-publish",
-]
 
 [[package]]
 name = "wpa-mock"

@@ -21,7 +21,7 @@ use crate::overpaint::DayPixels;
 use wpa_contracts::{CANVAS_TILES, TileId};
 use wpa_pyramid::{PageId, TILE, TOP};
 
-pub use crate::batch::{Batch, read_json};
+pub use crate::batch::{Batch, LOCK, read_json};
 pub use crate::pyramid::{Child, History, Key, Leaf, Pyramid, Rect, Written};
 
 const WATCHED: &str = "watched.jsonl";

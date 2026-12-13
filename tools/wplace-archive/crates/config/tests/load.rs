@@ -3,7 +3,7 @@ use std::{io::Write, path::Path, time::Duration};
 use tempfile::NamedTempFile;
 use wpa_config::{
     Config, DEFAULT_MAX_REVISIONS, EGRESS_PREFIX, EncodedStore, SHARD_INDEX, Shard, Spread,
-    StopAfter, load_encoder, load_publish, load_with_env,
+    StopAfter, load_encoder, load_with_env,
 };
 
 const TOML: &str = r#"
@@ -228,83 +228,48 @@ fn file_of(contents: &str) -> NamedTempFile {
     file
 }
 
-/// `wpa-merge` reads only `[publish]`, run from every hour to every day.
-#[test]
-fn the_merge_runs_every_hour_to_day_to_an_http_bucket() {
-    const PUBLISH: &str = r#"
-[publish]
-every = "6h"
-dir = "/var/lib/timelapse"
-shards = 4
-bucket = "timelapse"
-endpoint = "https://account.r2.cloudflarestorage.com"
-"#;
-    let load = |contents: &str| load_publish(file_of(contents).path());
-    let publish = load(PUBLISH).unwrap();
-    assert_eq!(publish.every, Duration::from_secs(6 * 3600));
-    assert_eq!(publish.dir, Path::new("/var/lib/timelapse"));
-    assert_eq!(publish.shards, 4);
-    assert_eq!(publish.bucket, "timelapse");
-    assert_eq!(publish.endpoint, "https://account.r2.cloudflarestorage.com");
-    for every in ["1h", "24h"] {
-        assert!(load(&PUBLISH.replace("6h", every)).is_ok(), "{every}");
-    }
-
-    for (valid, invalid, expected) in [
-        ("\"6h\"", "\"59m\"", "every"),
-        ("\"6h\"", "\"1day 1s\"", "every"),
-        ("\"6h\"", "\"soon\"", "every"),
-        ("bucket = \"timelapse\"", "bucket = \"\"", "bucket"),
-        ("https://account", "ftp://account", "endpoint"),
-        ("https://account", "file://relative", "endpoint"),
-        ("shards = 4", "shards = 3", "shards"),
-        (
-            "bucket = \"timelapse\"",
-            "bucket = \"timelapse\"\naccess_key = \"x\"",
-            "access_key",
-        ),
-    ] {
-        let error = load(&PUBLISH.replace(valid, invalid)).unwrap_err();
-        assert!(
-            format!("{error:#}").contains(expected),
-            "{invalid}: {error:#}"
-        );
-    }
-    assert!(format!("{:#}", load(TOML).unwrap_err()).contains("[publish]"));
-}
-
 /// The encoder encodes every 5 minutes, at most `DEFAULT_MAX_REVISIONS` a time, and uploads
-/// from every hour to every day; each store it names is its own.
+/// from every hour to every day to an http(s) bucket or a directory; it names a power of two
+/// shards, each once, and each directory is its own.
 #[test]
-fn the_encoder_names_each_store_once_and_uploads_every_hour_to_day() {
+fn the_encoder_names_each_shard_once_and_uploads_every_hour_to_day() {
     const ENCODER: &str = r#"
 every = "6h"
+timelapse = "/encoder/timelapse"
 bucket = "timelapse"
 endpoint = "https://account.r2.cloudflarestorage.com"
-
-[[shards]]
-index = 0
-store = "/shards/0/store"
-timelapse = "/shards/0/timelapse"
 
 [[shards]]
 index = 1
 store = "/shards/1/store"
 timelapse = "/shards/1/timelapse"
+
+[[shards]]
+index = 0
+store = "/shards/0/store"
+timelapse = "/shards/0/timelapse"
 "#;
     let load = |contents: &str| load_encoder(file_of(contents).path());
     let encoder = load(ENCODER).unwrap();
     assert_eq!(encoder.every, Duration::from_secs(6 * 3600));
     assert_eq!(encoder.encode_every, Duration::from_secs(5 * 60));
     assert_eq!(encoder.max_revisions, DEFAULT_MAX_REVISIONS);
+    assert_eq!(encoder.timelapse, Path::new("/encoder/timelapse"));
+    assert!(!encoder.rebuild);
     assert_eq!(
         encoder.shards[1],
         EncodedStore {
-            index: Some(1),
+            index: 1,
             store: "/shards/1/store".into(),
             timelapse: "/shards/1/timelapse".into(),
         }
     );
+    for every in ["1h", "24h"] {
+        assert!(load(&ENCODER.replace("6h", every)).is_ok(), "{every}");
+    }
+    let local = ENCODER.replace("https://account.r2.cloudflarestorage.com", "file:///srv");
+    assert!(load(&local).is_ok());
+    assert!(load(&ENCODER.replace("bucket =", "rebuild = true\nbucket =")).unwrap().rebuild);
     let tuned = "every = \"6h\"\nencode_every = \"1m\"\nmax_revisions = 10";
     let tuned = load(&ENCODER.replace("every = \"6h\"", tuned)).unwrap();
     assert_eq!(
@@ -331,11 +296,24 @@ timelapse = "/shards/1/timelapse"
             "every = \"6h\"\nmax_revisions = 0",
             "max_revisions",
         ),
-        ("index = 1", "index = 0", "index"),
+        ("\"6h\"", "\"1day 1s\"", "every"),
+        ("https://account", "file://relative", "endpoint"),
+        ("index = 1", "index = 0", "indices"),
+        ("index = 1", "index = 2", "indices"),
         (
             "/shards/1/timelapse",
             "/shards/0/timelapse",
             "/shards/0/timelapse",
+        ),
+        (
+            "/shards/1/timelapse",
+            "/encoder/timelapse",
+            "/encoder/timelapse",
+        ),
+        (
+            "bucket = \"timelapse\"",
+            "bucket = \"timelapse\"\naccess_key = \"x\"",
+            "access_key",
         ),
     ] {
         let error = load(&ENCODER.replace(valid, invalid)).unwrap_err();
@@ -346,6 +324,8 @@ timelapse = "/shards/1/timelapse"
     }
     let (head, _) = ENCODER.split_once("[[shards]]").unwrap();
     assert!(format!("{:#}", load(head).unwrap_err()).contains("shards"));
+    let third = "\n[[shards]]\nindex = 2\nstore = \"/shards/2/store\"\ntimelapse = \"/shards/2/t\"\n";
+    assert!(format!("{:#}", load(&format!("{ENCODER}{third}")).unwrap_err()).contains("power of two"));
 }
 
 #[test]

@@ -1,4 +1,6 @@
-//! Uploading a timelapse directory to its destination as format 4 ([`wpa_codec::pack`]).
+//! Uploading a timelapse to its destination as format 4 ([`wpa_codec::pack`]): from one
+//! directory, or from an archive's own directory and its shards' directories, which hold the
+//! pages up to [`SHARD_LEVEL`].
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -7,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, bail};
+use futures::future::try_join_all;
 use object_store::{Attribute, Attributes, ObjectStore, ObjectStoreExt, PutOptions, PutPayload};
 use rayon::prelude::*;
 use wpa_codec::manifest::{MANIFEST, Manifest, PageIndex, page_dir};
@@ -16,15 +19,16 @@ use wpa_codec::pack::{
 };
 use wpa_codec::trends::INDEX;
 use wpa_encode::read_json;
-use wpa_pyramid::{PageId, SHARD_LEVEL, TOP};
+use wpa_pyramid::{PageId, SHARD_LEVEL, TOP, shard_of_page};
 
+use crate::rebuild::OldShards;
 use crate::remote::Remote;
 use crate::sink::{MAX_PACK, PackWriter, Sources};
 use crate::state::{
     ChunkRecord, FileRecord, PageRecord, SegmentRecord, Staging, Stamp, State, TrendRecords,
     checksum, stat,
 };
-use crate::{Bucket, SHARDS, compact};
+use crate::{Bucket, compact};
 
 const PAGES: &str = "pages";
 const TRENDS: &str = "trends";
@@ -49,19 +53,31 @@ pub struct Sent {
     pub merged: usize,
 }
 
-/// Uploads what changed in a timelapse directory to its destination as new packs, then the
-/// manifest: the publisher's last step, and `wpa-merge`'s. See the crate docs.
+/// Uploads what changed in a timelapse to its destination as new packs, then the manifest:
+/// the publisher's last step. See the crate docs.
+///
+/// Nothing after the manifest's end goes up: a segment with later events goes up cut at the
+/// end ([`wpa_codec::with_events_until`]), and one starting after it waits. A sharded
+/// archive's shards encode on their own clocks, and its end is the earliest of them.
+#[derive(Clone)]
 pub struct Uploader {
+    /// The timelapse's own directory: its manifest, trends, upload records, and every page
+    /// the shards don't hold.
     pub(crate) dir: PathBuf,
+    /// Each shard's directory, shard `k`'s at `k`, holding its pages up to [`SHARD_LEVEL`];
+    /// empty when `dir` holds every level.
+    shards: Vec<PathBuf>,
     bucket: Bucket,
-    /// The shard this directory is, if it is one of several.
-    pub(crate) shard: Option<u32>,
     /// Prepended to every bucket key: empty, or a folder ending in `/`.
     prefix: String,
-    /// For the root of a sharded archive, the shard count its manifest names.
-    shards: Option<u32>,
     /// The most bytes a pack it writes holds.
     max_pack: u64,
+    /// On a first upload, take over the destination from another archive: number on from its
+    /// manifest without reading the rest of it back.
+    replacing: bool,
+    /// Copy a segment the directories no longer hold, and that was never uploaded here, from
+    /// the shard destinations of the archive this one replaces ([`OldShards`]).
+    adopting: bool,
 }
 
 impl Uploader {
@@ -71,12 +87,57 @@ impl Uploader {
         bucket.client()?;
         Ok(Self {
             dir,
+            shards: Vec::new(),
             bucket,
-            shard: None,
             prefix: String::new(),
-            shards: None,
             max_pack: MAX_PACK,
+            replacing: false,
+            adopting: false,
         })
+    }
+
+    /// Upload the pages up to [`SHARD_LEVEL`] from the shards' directories, shard `k`'s at
+    /// `k`, rather than from the timelapse's own.
+    pub fn with_shards(self, shards: Vec<PathBuf>) -> Self {
+        Self { shards, ..self }
+    }
+
+    /// See [`Uploader::replacing`](Self#structfield.replacing).
+    pub(crate) fn replacing(self) -> Self {
+        Self {
+            replacing: true,
+            ..self
+        }
+    }
+
+    /// See [`Uploader::adopting`](Self#structfield.adopting).
+    pub(crate) fn adopting(self) -> Self {
+        Self {
+            adopting: true,
+            ..self
+        }
+    }
+
+    /// The directory holding `page`.
+    fn page_root(&self, page: PageId) -> &Path {
+        match self.shards.len() {
+            0 => &self.dir,
+            _ if page.level > SHARD_LEVEL => &self.dir,
+            count => &self.shards[shard_of_page(page, count as u32) as usize],
+        }
+    }
+
+    /// The pages with history in the directories, in pack order.
+    fn local_pages(&self) -> anyhow::Result<Vec<PageId>> {
+        if self.shards.is_empty() {
+            return local_pages(&self.dir, |_| true);
+        }
+        let mut pages = local_pages(&self.dir, |level| level > SHARD_LEVEL)?;
+        for shard in &self.shards {
+            pages.extend(local_pages(shard, |level| level <= SHARD_LEVEL)?);
+        }
+        pages.sort_by_key(|&page| page_order(page));
+        Ok(pages)
     }
 
     /// Upload into the bucket's folder `prefix` (e.g. `eralyon`) rather than its root, for a
@@ -91,24 +152,6 @@ impl Uploader {
         Self { prefix, ..self }
     }
 
-    /// Upload shard `index`'s directory to its destination, `shards/<index>/`.
-    pub(crate) fn for_shard(self, index: u32) -> Self {
-        Self {
-            shard: Some(index),
-            ..self
-        }
-    }
-
-    /// Upload the root of an archive of `count` shards, whose pages up to
-    /// [`SHARD_LEVEL`](wpa_pyramid::SHARD_LEVEL) are in the shards' destinations: the manifest
-    /// says so, for readers.
-    pub fn sharded(self, count: u32) -> Self {
-        Self {
-            shards: Some(count),
-            ..self
-        }
-    }
-
     /// Write packs of at most `bytes`, rather than [`MAX_PACK`]: smaller, never larger.
     pub fn pack_size(self, bytes: u64) -> Self {
         assert!(bytes <= MAX_PACK, "packs hold at most {MAX_PACK} bytes");
@@ -118,22 +161,14 @@ impl Uploader {
         }
     }
 
-    /// The highest level the directory holds: [`SHARD_LEVEL`] for a shard, otherwise the
-    /// pyramid's top.
-    fn top(&self) -> u8 {
-        match self.shard {
-            Some(_) => SHARD_LEVEL,
-            None => TOP,
-        }
+    /// The destination's folder in the bucket: the prefix.
+    pub fn destination(&self) -> String {
+        self.prefix.clone()
     }
 
-    /// The destination's folder in the bucket: `<prefix>shards/<k>/` for a shard, otherwise
-    /// the prefix.
-    pub fn destination(&self) -> String {
-        match self.shard {
-            Some(k) => format!("{}{SHARDS}/{k}/", self.prefix),
-            None => self.prefix.clone(),
-        }
+    /// A client for the bucket; see [`Bucket::client`].
+    pub(crate) fn client(&self) -> anyhow::Result<Arc<dyn ObjectStore>> {
+        self.bucket.client()
     }
 
     fn state(&self) -> anyhow::Result<State> {
@@ -168,14 +203,18 @@ impl Uploader {
         let remote = Remote::new(&*client, &destination);
         let state = self.state()?;
         state.recover(&remote).await?;
-        // A merge before any shard has published has no manifest yet.
+        // An archive before every shard has encoded has no manifest yet.
         let Some(mut timelapse) = read_json::<Manifest>(&self.dir.join(MANIFEST))? else {
             return Ok(Sent::default());
         };
         timelapse.format = pack::FORMAT;
-        let previous = match state.manifest()? {
-            Some(manifest) => Some(manifest),
-            None => bootstrap(&state, &remote).await?,
+        let (previous, replaced) = match state.manifest()? {
+            Some(manifest) => (Some(manifest), 0),
+            None if self.replacing => {
+                let replaced = remote.manifest().await?;
+                (None, replaced.map_or(0, |manifest| manifest.upload))
+            }
+            None => (bootstrap(&state, &remote).await?, 0),
         };
         let (last, packs, retired) = match &previous {
             Some(previous) => (
@@ -183,7 +222,7 @@ impl Uploader {
                 previous.packs.clone(),
                 previous.retired.clone(),
             ),
-            None => (0, Vec::new(), Vec::new()),
+            None => (replaced, Vec::new(), Vec::new()),
         };
         // Merge only along with new history, so an upload with nothing new costs nothing.
         let new = previous
@@ -198,9 +237,14 @@ impl Uploader {
         // never names other bytes: the CDN keeps a pack's bytes for good. A failed upload's
         // packs, which no manifest named, the retry writes over.
         let local = self.bucket.directory().is_some();
+        let adopted = match self.adopting {
+            true => Some(OldShards::open(client.clone(), &self.prefix, self.shards.len()).await?),
+            false => None,
+        };
         let mut walk = Walk {
-            dir: &self.dir,
-            top: self.top(),
+            uploader: self,
+            cut_ms: timelapse.end_ms,
+            adopted,
             sink: PackWriter::new(client.clone(), &destination, last + 1, self.max_pack, local),
             sources: Sources::new(client.clone(), &destination, merged.iter().copied()),
             staging: state.stage()?,
@@ -228,7 +272,6 @@ impl Uploader {
             let manifest = PackedManifest {
                 timelapse: timelapse.clone(),
                 upload,
-                shards: self.shards,
                 packs: kept_packs.iter().chain(new_packs).copied().collect(),
                 retired: kept,
                 chunks: chunks.clone(),
@@ -284,8 +327,8 @@ impl Uploader {
         })
     }
 
-    /// Delete each segment uploaded as it is now, but every page's last, which the next encode
-    /// resumes. Returns how many it deleted.
+    /// Delete each segment uploaded whole as it is now, but every page's last, which the next
+    /// encode resumes. Returns how many it deleted.
     pub fn prune_segments(&self) -> anyhow::Result<usize> {
         let state = self.state()?;
         let mut deleted = 0;
@@ -294,15 +337,14 @@ impl Uploader {
                 let Some((_, closed)) = page.segments.split_last() else {
                     continue;
                 };
-                let dir = self
-                    .dir
-                    .join(page_dir(PageId::new(id.level, page.x, page.y)));
+                let page = PageId::new(id.level, page.x, page.y);
+                let dir = self.page_root(page).join(page_dir(page));
                 for (n, segment) in closed.iter().enumerate() {
                     let path = dir.join(format!("{n}.seg"));
                     let Some(stamp) = &segment.file.file else {
                         continue;
                     };
-                    if stat(&path)? == Some(stamp.stat()) {
+                    if stamp.cut.is_none() && stat(&path)? == Some(stamp.stat()) {
                         fs::remove_file(&path)
                             .with_context(|| format!("deleting {}", path.display()))?;
                         deleted += 1;
@@ -345,17 +387,33 @@ async fn bootstrap(state: &State, remote: &Remote<'_>) -> anyhow::Result<Option<
     Ok(Some(manifest))
 }
 
-/// One upload's pass over the directory and its records, in pack order.
+/// One upload's pass over the directories and their records, in pack order.
 struct Walk<'a> {
-    dir: &'a Path,
-    /// The directory's top level, whose pages go up lossless; see [`publishable`].
-    top: u8,
+    uploader: &'a Uploader,
+    /// The manifest's end: nothing later goes up.
+    cut_ms: u64,
+    /// Where segments missing locally and never uploaded here come from, when adopting.
+    adopted: Option<OldShards>,
     sink: PackWriter,
     sources: Sources,
     staging: Staging,
     /// Live bytes per pack, of what the next manifest names.
     live: HashMap<u64, u64>,
     files: usize,
+}
+
+/// A segment an upload places, as listed before its window is read.
+struct Pending<'a> {
+    /// Its page's place in the chunk record being built.
+    page: usize,
+    id: PageId,
+    n: usize,
+    path: PathBuf,
+    /// Its keyframe and last event time, as the directory or the record lists them.
+    time: [u64; 2],
+    old: Option<&'a SegmentRecord>,
+    /// The end it goes up cut at, if it has events after it.
+    cut: Option<u64>,
 }
 
 /// A file's location after this upload and the local file it is.
@@ -385,7 +443,7 @@ impl Walk<'_> {
         };
         let mut chunks = BTreeMap::new();
         let mut ordered: BTreeMap<(u8, u32), (ChunkId, Vec<PageId>)> = BTreeMap::new();
-        for page in local_pages(self.dir)? {
+        for page in self.uploader.local_pages()? {
             let id = ChunkId::of(page);
             ordered
                 .entry(id.order())
@@ -417,7 +475,9 @@ impl Walk<'_> {
         }
 
         let old = state.trends()?;
-        let mut paths: BTreeSet<String> = trend_files(self.dir)?.into_iter().collect();
+        let uploader = self.uploader;
+        let dir = &uploader.dir;
+        let mut paths: BTreeSet<String> = trend_files(dir)?.into_iter().collect();
         paths.extend(old.keys().cloned());
         paths.remove(TREND_INDEX);
         let mut records = TrendRecords::new();
@@ -436,9 +496,7 @@ impl Walk<'_> {
                 self.trend_chunk(key, chunk, moved, old_trends, &mut trends)
                     .await?;
             }
-            let placed = self
-                .file(&self.dir.join(TRENDS).join(&path), old.get(&path))
-                .await?;
+            let placed = self.file(&dir.join(TRENDS).join(&path), old.get(&path)).await?;
             let (_, chunk, moved) =
                 period.get_or_insert_with(|| (key, TrendChunk::default(), false));
             chunk.files.insert(file.to_owned(), placed.record.at);
@@ -449,7 +507,7 @@ impl Walk<'_> {
             self.trend_chunk(key, chunk, moved, old_trends, &mut trends)
                 .await?;
         }
-        let path = self.dir.join(INDEX);
+        let path = dir.join(INDEX);
         let trend_index = match (path.exists(), old.get(TREND_INDEX)) {
             (false, None) => None,
             (_, old) => {
@@ -500,10 +558,10 @@ impl Walk<'_> {
             pages.entry(page.morton()).or_insert((page, None)).1 = Some(record);
         }
         let mut next = ChunkRecord::default();
-        // Each page with history, and every segment of each in pack order.
+        // Each page with history up to the end, and every segment of each in pack order.
         let mut segments = Vec::new();
         for (page, old) in pages.into_values() {
-            let dir = self.dir.join(page_dir(page));
+            let dir = self.uploader.page_root(page).join(page_dir(page));
             let index = stat(&dir.join("index.json"))?;
             let times: Vec<[u64; 2]> = match (index, old) {
                 (Some(stat), Some(old)) if old.index == Some(stat) => {
@@ -517,32 +575,48 @@ impl Walk<'_> {
                 (None, Some(old)) => old.segments.iter().map(|s| s.time).collect(),
                 (None, None) => continue,
             };
-            if times.is_empty() {
+            // A segment starting after the end waits for a later upload.
+            let published = times.partition_point(|&[start, _]| start <= self.cut_ms);
+            if published == 0 {
                 continue;
             }
-            for (n, &time) in times.iter().enumerate() {
-                let file = old.and_then(|old| old.segments.get(n)).map(|s| &s.file);
-                segments.push((next.pages.len(), dir.join(format!("{n}.seg")), time, file));
+            for (n, &time) in times[..published].iter().enumerate() {
+                segments.push(Pending {
+                    page: next.pages.len(),
+                    id: page,
+                    n,
+                    path: dir.join(format!("{n}.seg")),
+                    time,
+                    old: old.and_then(|old| old.segments.get(n)),
+                    cut: (time[1] > self.cut_ms).then_some(self.cut_ms),
+                });
             }
             next.pages.push(PageRecord {
                 x: page.x,
                 y: page.y,
                 index: index.or(old.and_then(|o| o.index)),
-                segments: Vec::with_capacity(times.len()),
+                segments: Vec::with_capacity(published),
             });
         }
-        let lossy = publishable(id.level, self.top);
+        let lossy = publishable(id.level);
         for window in segments.chunks(WINDOW) {
             let read: Vec<anyhow::Result<Local>> = tokio::task::block_in_place(|| {
                 window
                     .par_iter()
-                    .map(|(_, path, _, old)| read(path, *old, lossy))
+                    .map(|s| read(&s.path, s.old.map(|old| &old.file), lossy, s.cut))
                     .collect()
             });
-            for ((page, _, time, old), local) in window.iter().zip(read) {
-                let placed = self.place(local?, *old).await?;
-                next.pages[*page].segments.push(SegmentRecord {
-                    time: *time,
+            let mut read = read.into_iter().collect::<anyhow::Result<Vec<_>>>()?;
+            self.adopt(window, &mut read, lossy).await?;
+            for (segment, local) in window.iter().zip(read) {
+                let time = match (&local, segment.old) {
+                    (Local::Changed(_, _, Some(end)), _) => [segment.time[0], *end],
+                    (Local::Unchanged(_), Some(old)) if segment.cut.is_some() => old.time,
+                    _ => segment.time,
+                };
+                let placed = self.place(local, segment.old.map(|old| &old.file)).await?;
+                next.pages[segment.page].segments.push(SegmentRecord {
+                    time,
                     file: placed.record,
                 });
             }
@@ -550,28 +624,62 @@ impl Walk<'_> {
         Ok(next)
     }
 
+    /// Fetch each segment of `window` that is `Missing` from the archive this one replaces,
+    /// all at once, or fail naming the first if there is none to adopt from.
+    async fn adopt(
+        &mut self,
+        window: &[Pending<'_>],
+        read: &mut [Local],
+        lossy: bool,
+    ) -> anyhow::Result<()> {
+        let missing: Vec<usize> = (0..window.len())
+            .filter(|&i| matches!(read[i], Local::Missing))
+            .collect();
+        let Some(&first) = missing.first() else {
+            return Ok(());
+        };
+        let Some(adopted) = &mut self.adopted else {
+            bail!("{} is gone, and was never uploaded", window[first].path.display());
+        };
+        let mut locations = Vec::with_capacity(missing.len());
+        for &i in &missing {
+            let s = &window[i];
+            locations.push(adopted.segment(s.id, s.n, s.time[0]).await?);
+        }
+        let adopted = &*adopted;
+        let fetched = try_join_all(locations.into_iter().map(|at| adopted.read(at))).await?;
+        for (&i, bytes) in missing.iter().zip(fetched) {
+            let (bytes, end) = publishable_bytes(bytes.to_vec(), lossy, window[i].cut)
+                .with_context(|| format!("preparing {}", window[i].path.display()))?;
+            read[i] = Local::Changed(None, bytes, end);
+        }
+        Ok(())
+    }
+
     /// Place the file at `path`, last uploaded as `old`; see [`Walk::place`].
     async fn file(&mut self, path: &Path, old: Option<&FileRecord>) -> anyhow::Result<Placed> {
-        self.place(read(path, old, false)?, old).await
+        let local = read(path, old, false, None)?;
+        if let Local::Missing = local {
+            bail!("{} is gone, and was never uploaded", path.display());
+        }
+        self.place(local, old).await
     }
 
     /// Place a local file, last uploaded as `old`: send it if it changed, otherwise keep it
     /// where it is (copying it into the new pack if its pack is merged).
     async fn place(&mut self, local: Local, old: Option<&FileRecord>) -> anyhow::Result<Placed> {
         let stamp = match local {
-            Local::Changed(stamp, bytes) => {
+            Local::Changed(stamp, bytes, _) => {
                 let at = self.sink.append(&bytes).await?;
                 self.files += 1;
                 self.count(at);
                 return Ok(Placed {
-                    record: FileRecord {
-                        at,
-                        file: Some(stamp),
-                    },
+                    record: FileRecord { at, file: stamp },
                     moved: true,
                 });
             }
             Local::Unchanged(stamp) => stamp,
+            Local::Missing => unreachable!("a missing file is adopted or refused before"),
         };
         let old = old.expect("an unchanged file was uploaded before");
         let (at, moved) = match self.sources.contains(old.at.pack) {
@@ -597,26 +705,35 @@ impl Walk<'_> {
 enum Local {
     /// As last uploaded, with its stamp now: `None` if it was never read from here.
     Unchanged(Option<Stamp>),
-    /// Changed: its stamp, and the bytes to send.
-    Changed(Stamp, Vec<u8>),
+    /// Changed: its stamp (`None` for a segment adopted from elsewhere), the bytes to send,
+    /// and for a segment cut at the end, its last event time kept.
+    Changed(Option<Stamp>, Vec<u8>, Option<u64>),
+    /// Neither here nor ever uploaded.
+    Missing,
 }
 
-/// Whether segments at `level`, in a directory whose top level is `top`, go up with their
-/// keyframes lossy. Level 0 is the lossless record of every change, and the top level stays
-/// lossless for `wpa-merge`, which reads a shard's top pages back as its inputs; the mips
-/// between are read through lossy keyframes once closed, so their open segments go up that
-/// way too: they are what a reader with days of history fetches for nearly every page.
-fn publishable(level: u8, top: u8) -> bool {
-    (1..top).contains(&level)
+/// Whether segments at `level` go up with their keyframes lossy. Level 0 is the lossless
+/// record of every change, and the top level is one small page; the mips between are read
+/// through lossy keyframes once closed, so their open segments go up that way too: they are
+/// what a reader with days of history fetches for nearly every page.
+fn publishable(level: u8) -> bool {
+    (1..TOP).contains(&level)
 }
 
-/// The file at `path`, last uploaded as `old`, re-encoding its keyframe lossy if `lossy` and
-/// it changed. A file whose size and time match its record isn't read, and one whose checksum
-/// matches isn't sent; both checks are against the local file, never what went up.
-fn read(path: &Path, old: Option<&FileRecord>, lossy: bool) -> anyhow::Result<Local> {
+/// The file at `path`, last uploaded as `old`, cut at `cut` and re-encoding its keyframe lossy
+/// if `lossy` when it changed. A file whose size and time match its record isn't read, and one
+/// whose checksum matches isn't sent; both checks are against the local file, never what went
+/// up, and a segment cut at another time than last time goes up again.
+fn read(
+    path: &Path,
+    old: Option<&FileRecord>,
+    lossy: bool,
+    cut: Option<u64>,
+) -> anyhow::Result<Local> {
     let old_stamp = old.and_then(|old| old.file.as_ref());
+    let same = |stamp: &Stamp| stamp.cut == cut;
     match (stat(path)?, old) {
-        (Some(stat), Some(_)) if old_stamp.is_some_and(|stamp| stamp.stat() == stat) => {
+        (Some(stat), Some(_)) if old_stamp.is_some_and(|s| s.stat() == stat && same(s)) => {
             Ok(Local::Unchanged(old_stamp.cloned()))
         }
         (Some((len, modified_ns)), _) => {
@@ -625,31 +742,55 @@ fn read(path: &Path, old: Option<&FileRecord>, lossy: bool) -> anyhow::Result<Lo
                 len,
                 modified_ns,
                 hash: checksum(&bytes),
+                cut,
             };
-            if old_stamp.is_some_and(|old| old.hash == stamp.hash) {
+            if old_stamp.is_some_and(|old| old.hash == stamp.hash && same(old)) {
                 return Ok(Local::Unchanged(Some(stamp)));
             }
-            let bytes = match lossy {
-                true => wpa_codec::with_lossy_keyframe(&bytes)
-                    .with_context(|| format!("making {}'s keyframe lossy", path.display()))?,
-                false => bytes,
-            };
-            Ok(Local::Changed(stamp, bytes))
+            let (bytes, end) = publishable_bytes(bytes, lossy, cut)
+                .with_context(|| format!("preparing {}", path.display()))?;
+            Ok(Local::Changed(Some(stamp), bytes, end))
         }
         (None, Some(old)) => Ok(Local::Unchanged(old.file.clone())),
-        (None, None) => bail!("{} is gone, and was never uploaded", path.display()),
+        (None, None) => Ok(Local::Missing),
     }
 }
 
-/// The pages with a directory under `dir`'s `pages/`, in pack order.
-fn local_pages(dir: &Path) -> anyhow::Result<Vec<PageId>> {
+/// A segment's bytes as they go up: cut at `cut`, then with their keyframe lossy if `lossy`,
+/// and the last event time kept when cut.
+fn publishable_bytes(
+    bytes: Vec<u8>,
+    lossy: bool,
+    cut: Option<u64>,
+) -> anyhow::Result<(Vec<u8>, Option<u64>)> {
+    let (bytes, end) = match cut {
+        Some(until_ms) => {
+            let (bytes, end) = wpa_codec::with_events_until(&bytes, until_ms)?;
+            (bytes, Some(end))
+        }
+        None => (bytes, None),
+    };
+    let bytes = match lossy {
+        true => wpa_codec::with_lossy_keyframe(&bytes).context("making the keyframe lossy")?,
+        false => bytes,
+    };
+    Ok((bytes, end))
+}
+
+/// The pages with a directory under `dir`'s `pages/` at the levels `levels` takes, in pack
+/// order.
+fn local_pages(dir: &Path, levels: impl Fn(u8) -> bool) -> anyhow::Result<Vec<PageId>> {
     let mut pages = Vec::new();
     for (level, level_dir) in numbered(&dir.join(PAGES))? {
+        let Ok(level) = u8::try_from(level) else {
+            continue;
+        };
+        if !levels(level) {
+            continue;
+        }
         for (y, row) in numbered(&level_dir)? {
             for (x, _) in numbered(&row)? {
-                let (Ok(level), Ok(y), Ok(x)) =
-                    (u8::try_from(level), u16::try_from(y), u16::try_from(x))
-                else {
+                let (Ok(y), Ok(x)) = (u16::try_from(y), u16::try_from(x)) else {
                     continue;
                 };
                 pages.push(PageId::new(level, x, y));
@@ -684,7 +825,7 @@ fn numbered(dir: &Path) -> anyhow::Result<Vec<(u32, PathBuf)>> {
 
 /// The trend dataset's files under `dir`'s `trends/`, as paths under it: each block, and the
 /// index. Staged and bookkeeping files are left out.
-fn trend_files(dir: &Path) -> anyhow::Result<Vec<String>> {
+pub(crate) fn trend_files(dir: &Path) -> anyhow::Result<Vec<String>> {
     let mut files = Vec::new();
     let mut dirs = vec![String::new()];
     let root = dir.join(TRENDS);

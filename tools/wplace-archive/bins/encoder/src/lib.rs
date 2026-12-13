@@ -1,95 +1,88 @@
-//! **wpa-encoder** — encode and upload the timelapse of every store of an archive, so the
+//! **wpa-encoder** — encode an archive's shards and publish them as one timelapse, so the
 //! archivers only capture.
 //!
-//! For each store its config names, it encodes every `encode_every` and uploads every `every`
-//! ([`Publisher`]), deleting each segment once uploaded but every page's last. It reads each
-//! store without its lock while the archiver captures into it: only whole journal lines, and
-//! the captures they name, which the archiver deletes only once this encoder's manifest has
-//! moved past them. An encode reads at most `max_revisions` lines, so a backlog encodes in
-//! batches, each installed before the next, and a store with more to encode goes again at
-//! once instead of waiting. Stores take turns, one encode or upload at a time, so memory peaks
-//! at one encode's. A store that fails is reported and tried again next round; the others go
-//! on.
+//! Every `encode_every` it encodes every shard's new captures at once, each into its own
+//! directory ([`Publisher::encode`]); every `every` it publishes the archive: the levels above
+//! the shards, one manifest with one end (the earliest of the shards'), and one upload of the
+//! whole destination ([`Publisher::upload`]), deleting each segment once uploaded but every
+//! page's last. It reads each store without its lock while the archiver captures into it:
+//! only whole journal lines, and the captures they name, which the archiver deletes only once
+//! its shard's manifest has moved past them. An encode reads at most `max_revisions` lines of
+//! each journal, so a backlog encodes in batches, each installed before the next, and a shard
+//! with more to encode goes again at once instead of waiting. A shard that fails is reported
+//! and tried again next round; the others go on, and the archive's end waits for it.
 
 use std::time::{Duration, Instant};
 
-use wpa_publish::{Bucket, Publisher, Report};
+use wpa_publish::{Bucket, Publisher, Rebuilt, Report, Shard};
 
-/// Encodes and uploads the timelapse of each store of an archive.
+/// Encodes an archive's shards and publishes them.
 pub struct Encoder {
-    stores: Vec<Store>,
+    publisher: Publisher,
     encode_every: Duration,
     every: Duration,
-}
-
-/// One store's publisher and the upload cycle it is in.
-struct Store {
-    /// How log lines name it: `shard <k>`, or its path.
-    name: String,
-    publisher: Publisher,
     upload_at: Instant,
     /// What the encodes and upload since the last upload did.
     report: Report,
 }
 
 impl Encoder {
-    /// Publish each store in `config` to its bucket, the first upload at the first round.
+    /// Publish the archive `config` names to its bucket, the first upload at the first round.
     /// The bucket's keys come from the environment, as [`Bucket::with_env_keys`] reads them.
     pub fn new(config: &wpa_config::Encoder) -> anyhow::Result<Self> {
         let bucket = Bucket::with_env_keys(&config.endpoint, &config.bucket)?;
-        let now = Instant::now();
-        let stores = config
+        let shards = config
             .shards
             .iter()
-            .map(|shard| {
-                let publisher = Publisher::new(shard.store.clone(), shard.timelapse.clone(), bucket.clone())?
-                    .freeing()
-                    .encoding_at_most(config.max_revisions);
-                let (name, publisher) = match shard.index {
-                    Some(index) => (format!("shard {index}"), publisher.for_shard(index)),
-                    None => (shard.store.display().to_string(), publisher),
-                };
-                Ok(Store {
-                    name,
-                    publisher,
-                    upload_at: now,
-                    report: Report::default(),
-                })
+            .map(|shard| Shard {
+                store: shard.store.clone(),
+                dir: shard.timelapse.clone(),
             })
-            .collect::<anyhow::Result<_>>()?;
+            .collect();
+        let publisher = Publisher::new(config.timelapse.clone(), shards, bucket)?
+            .freeing()
+            .encoding_at_most(config.max_revisions);
         Ok(Self {
-            stores,
+            publisher,
             encode_every: config.encode_every,
             every: config.every,
+            upload_at: Instant::now(),
+            report: Report::default(),
         })
     }
 
-    /// Encode each store once, then upload it if its upload is due at `now`, printing each
+    /// Build the archive once from the layout before it ([`Publisher::rebuild`]); `None` if it
+    /// was built already.
+    pub fn rebuild(&self) -> anyhow::Result<Option<Rebuilt>> {
+        self.publisher.rebuild()
+    }
+
+    /// Encode every shard once, then publish if the upload is due at `now`, printing each
     /// upload's report and every failure. A failed upload is tried again next round. Returns
-    /// whether any encode stopped at its cap, so a store has more to encode now.
+    /// whether any encode stopped at its cap, so a shard has more to encode now.
     pub fn round(&mut self, now: Instant) -> bool {
-        let mut more = false;
-        for store in &mut self.stores {
-            match store.publisher.encode(&mut store.report) {
-                Ok(capped) => more |= capped,
-                Err(error) => eprintln!("{}: encode failed: {error:#}", store.name),
+        let more = match self.publisher.encode(&mut self.report) {
+            Ok(capped) => capped,
+            Err(error) => {
+                eprintln!("encode failed: {error:#}");
+                false
             }
-            if now < store.upload_at {
-                continue;
+        };
+        if now < self.upload_at {
+            return more;
+        }
+        match self.publisher.upload(&mut self.report) {
+            Ok(()) => {
+                println!("{}", self.report);
+                self.report = Report::default();
+                self.upload_at = now + self.every;
             }
-            match store.publisher.upload(&mut store.report) {
-                Ok(()) => {
-                    println!("{}: {}", store.name, store.report);
-                    store.report = Report::default();
-                    store.upload_at = now + self.every;
-                }
-                Err(error) => eprintln!("{}: upload failed: {error:#}", store.name),
-            }
+            Err(error) => eprintln!("upload failed: {error:#}"),
         }
         more
     }
 
-    /// Run [`round`](Self::round)s for good: the next at once while a store has more to
+    /// Run [`round`](Self::round)s for good: the next at once while a shard has more to
     /// encode, otherwise `encode_every` after the last began.
     pub fn run(mut self) -> ! {
         loop {
