@@ -987,7 +987,10 @@ fn a_segment_playback_never_reaches_is_pruned_once_the_next_is_up() {
     uploader.upload().unwrap();
     assert_eq!(uploader.prune_segments().unwrap(), 1);
     assert!(!dir.path().join(segment_path(page, 0)).exists());
-    assert!(dir.path().join(segment_path(page, 1)).exists(), "the page's last");
+    assert!(
+        dir.path().join(segment_path(page, 1)).exists(),
+        "the page's last"
+    );
 }
 
 /// A trend file gone from its period while the rest stay as they were, as when deleting an
@@ -1025,7 +1028,10 @@ fn uploads_of_trends_alone_keep_their_garbage_bounded() {
     let manifest = mock.manifest("").unwrap();
     let size: u64 = manifest.packs.iter().map(|pack| pack.size).sum();
     let live: u64 = manifest.packs.iter().map(|pack| pack.live).sum();
-    assert!(size <= 2 * live + MAX, "{size} bytes of packs for {live} live");
+    assert!(
+        size <= 2 * live + MAX,
+        "{size} bytes of packs for {live} live"
+    );
     assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
 }
 
@@ -1517,5 +1523,9 @@ fn compaction_bounds_garbage_and_small_packs_and_keeps_the_last_manifest_readabl
             writes(&mock.take_requests()).len()
         })
         .collect();
-    assert_eq!(idle.last(), Some(&0), "writes of each idle upload: {idle:?}");
+    assert_eq!(
+        idle.last(),
+        Some(&0),
+        "writes of each idle upload: {idle:?}"
+    );
 }

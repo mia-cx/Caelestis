@@ -283,10 +283,20 @@ pub(crate) fn manifest(shards: &[Manifest], until_ms: u64) -> anyhow::Result<Man
     let first = shards.first().context("an archive has a shard")?;
     let bucket_ms = first.activity.bucket_ms;
     for shard in shards {
-        ensure!(shard.palette == first.palette, "the shards' palettes differ");
-        ensure!(shard.activity.bucket_ms == bucket_ms, "the shards' activity buckets differ");
+        ensure!(
+            shard.palette == first.palette,
+            "the shards' palettes differ"
+        );
+        ensure!(
+            shard.activity.bucket_ms == bucket_ms,
+            "the shards' activity buckets differ"
+        );
     }
-    let start_ms = shards.iter().map(|shard| shard.start_ms).max().expect("a shard");
+    let start_ms = shards
+        .iter()
+        .map(|shard| shard.start_ms)
+        .max()
+        .expect("a shard");
     let union = |a: [u16; 2], b: [u16; 2]| [a[0].min(b[0]), a[1].max(b[1])];
     let tiles = shards.iter().fold(first.tiles, |tiles, shard| TileBounds {
         x: union(tiles.x, shard.tiles.x),
@@ -298,7 +308,10 @@ pub(crate) fn manifest(shards: &[Manifest], until_ms: u64) -> anyhow::Result<Man
     for shard in shards {
         // A shard's buckets count from its own start, at or before the archive's.
         let skip = ((start_ms - shard.start_ms) / bucket_ms) as usize;
-        for (total, count) in counts.iter_mut().zip(shard.activity.counts.iter().skip(skip)) {
+        for (total, count) in counts
+            .iter_mut()
+            .zip(shard.activity.counts.iter().skip(skip))
+        {
             *total += count;
         }
     }

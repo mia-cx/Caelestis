@@ -11,12 +11,12 @@ use std::sync::Arc;
 use anyhow::{Context, bail};
 use object_store::{Attribute, Attributes, ObjectStore, ObjectStoreExt, PutOptions, PutPayload};
 use rayon::prelude::*;
+use wpa_codec::Split;
 use wpa_codec::manifest::{MANIFEST, Manifest, PageIndex, page_dir};
 use wpa_codec::pack::{
     self, Chunk, ChunkId, Location, Pack, PackedManifest, Retired, TrendChunk, encode_chunk,
     pack_key, page_order,
 };
-use wpa_codec::Split;
 use wpa_codec::trends::INDEX;
 use wpa_encode::read_json;
 use wpa_pyramid::{PageId, SHARD_LEVEL, TOP, shard_of_page};
@@ -24,8 +24,8 @@ use wpa_pyramid::{PageId, SHARD_LEVEL, TOP, shard_of_page};
 use crate::remote::Remote;
 use crate::sink::{MAX_PACK, PackWriter, Sources};
 use crate::state::{
-    ChunkRecord, FileRecord, PageRecord, Published, SegmentRecord, Staging, Stamp, State,
-    NOWHERE, TrendRecords, checksum, stat, unreachable,
+    ChunkRecord, FileRecord, NOWHERE, PageRecord, Published, SegmentRecord, Staging, Stamp, State,
+    TrendRecords, checksum, stat, unreachable,
 };
 use crate::{Bucket, compact};
 
@@ -410,12 +410,18 @@ fn aligned<'a>(old: &'a [SegmentRecord], times: &[[u64; 2]]) -> Vec<Option<&'a S
     let mut n = 0;
     while n < times.len() {
         let start = times[n][0];
-        let run = n + times[n..].iter().take_while(|time| time[0] == start).count();
+        let run = n + times[n..]
+            .iter()
+            .take_while(|time| time[0] == start)
+            .count();
         let before = records.iter().take_while(|r| r.time[0] < start).count();
         records = &records[before..];
         let same = records.iter().take_while(|r| r.time[0] == start).count();
         let take = same.min(run - n);
-        for (slot, record) in matched[run - take..run].iter_mut().zip(&records[same - take..same]) {
+        for (slot, record) in matched[run - take..run]
+            .iter_mut()
+            .zip(&records[same - take..same])
+        {
             *slot = Some(record);
         }
         records = &records[same..];
@@ -473,7 +479,11 @@ impl Walk<'_> {
             let kept = record.remote(level) == old.remote(level) && !old.names_unreachable(level);
             let at = match old_chunks.get(&key) {
                 Some(&at) if kept && !self.sources.contains(at.pack) => at,
-                _ => self.sink.append(&encode_chunk(&record.remote(level))?).await?,
+                _ => {
+                    self.sink
+                        .append(&encode_chunk(&record.remote(level))?)
+                        .await?
+                }
             };
             self.count(at);
             if record != old {
@@ -508,7 +518,9 @@ impl Walk<'_> {
                 self.trend_chunk(key, chunk, moved, old_trends, &mut trends)
                     .await?;
             }
-            let placed = self.file(&dir.join(TRENDS).join(&path), old.get(&path)).await?;
+            let placed = self
+                .file(&dir.join(TRENDS).join(&path), old.get(&path))
+                .await?;
             let (_, chunk, moved) = period.get_or_insert_with(|| {
                 let shrunk = shrunk.contains(&key);
                 (key, TrendChunk::default(), shrunk)
@@ -641,8 +653,14 @@ impl Walk<'_> {
                     .collect()
             });
             let read = read.into_iter().collect::<anyhow::Result<Vec<_>>>()?;
-            if let Some(i) = read.iter().position(|local| matches!(local, Local::Missing)) {
-                bail!("{} is gone, and was never uploaded", window[i].path.display());
+            if let Some(i) = read
+                .iter()
+                .position(|local| matches!(local, Local::Missing))
+            {
+                bail!(
+                    "{} is gone, and was never uploaded",
+                    window[i].path.display()
+                );
             }
             for (segment, local) in window.iter().zip(read) {
                 // Not named, so neither sent, copied nor counted live: a merge frees its bytes.
@@ -664,11 +682,9 @@ impl Walk<'_> {
                     _ => segment.time,
                 };
                 let (file, frames) = self.place_segment(local, segment.old).await?;
-                next.pages[segment.page].segments.push(SegmentRecord {
-                    time,
-                    file,
-                    frames,
-                });
+                next.pages[segment.page]
+                    .segments
+                    .push(SegmentRecord { time, file, frames });
             }
         }
         Ok(next)
@@ -690,7 +706,9 @@ impl Walk<'_> {
         };
         let (stamp, kept, new): (_, Vec<Location>, _) = match local {
             Local::Changed(stamp, Payload::Whole(bytes), _) => (stamp, Vec::new(), bytes),
-            Local::Changed(stamp, Payload::Frame(bytes), _) => (stamp, old_parts().collect(), bytes),
+            Local::Changed(stamp, Payload::Frame(bytes), _) => {
+                (stamp, old_parts().collect(), bytes)
+            }
             Local::Changed(stamp, Payload::Refill(bytes), _) => {
                 let head = stamp.as_ref().and_then(|s| s.published.as_ref()?.head);
                 let head = head.expect("a refilled copy's head is known");
@@ -874,9 +892,11 @@ fn read_segment(
             (events <= kept && events_checksum(&split, events) == sent.hash)
                 .then_some((events, sent.head))
         }
-        None if old.hash == stamp.hash => {
-            Some((old.cut.map_or(split.len(), |until_ms| split.until(until_ms)), None))
-        }
+        None if old.hash == stamp.hash => Some((
+            old.cut
+                .map_or(split.len(), |until_ms| split.until(until_ms)),
+            None,
+        )),
         None => None,
     });
     if let Some((from, head)) = sent.filter(|&(from, _)| from <= kept) {

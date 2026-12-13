@@ -92,7 +92,10 @@ fn an_encoder_keeps_encoding_when_a_shard_fails_and_publishes_once_all_have() {
     let mut encoder = Encoder::new(&config).unwrap();
 
     let now = Instant::now();
-    assert!(encoder.round(now), "the healthy shard has more, whatever the other did");
+    assert!(
+        encoder.round(now),
+        "the healthy shard has more, whatever the other did"
+    );
     while encoder.round(now) {}
     assert!(healthy.path().join("timelapse/manifest.json").exists());
     assert!(manifest().is_none(), "the archive waits for every shard");
