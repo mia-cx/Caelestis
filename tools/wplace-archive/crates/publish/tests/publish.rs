@@ -941,6 +941,28 @@ fn a_segment_after_the_end_goes_up_once_the_end_passes_it() {
     assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
 }
 
+/// An encode a failure left installing part-way is finished before the publisher reads the
+/// shard, so it publishes one generation of it: here, the end the pending manifest moved on.
+#[test]
+fn an_upload_finishes_a_shards_install_a_failure_left_part_way() {
+    let harness = Harness::new();
+    harness.capture(TileId::new(2, 3), 60_000, RED);
+    let publisher = harness.publisher();
+    publisher.encode(&mut Report::default()).unwrap();
+    let shard = harness.shard.path();
+    let mut manifest: Manifest =
+        serde_json::from_slice(&fs::read(shard.join(MANIFEST)).unwrap()).unwrap();
+    manifest.end_ms += 1_000;
+    let staged = shard.join(format!("{MANIFEST}.encode-tmp"));
+    fs::write(&staged, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    fs::write(shard.join(".encode-pending.json"), r#"["manifest.json"]"#).unwrap();
+
+    let mut report = Report::default();
+    publisher.upload(&mut report).unwrap();
+    assert_eq!(report.end_ms, Some(61_000));
+    assert_eq!(harness.mock.manifest("").unwrap().timelapse.end_ms, 61_000);
+}
+
 /// A segment playback never reaches is deleted from its directory once the segment after it
 /// is up, though no upload ever sent it.
 #[test]

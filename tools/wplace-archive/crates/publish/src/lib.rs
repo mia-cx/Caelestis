@@ -54,7 +54,7 @@ mod top;
 mod upload;
 
 use std::fmt;
-use std::fs::{self, File};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -344,19 +344,13 @@ impl Publisher {
     }
 
     /// Hold every shard directory's encode lock, so no shard encodes into one while the
-    /// publisher reads and frees it. A shard encode in another process meanwhile fails to
-    /// lock, and runs again at its next turn.
-    fn lock_shards(&self) -> anyhow::Result<Vec<File>> {
+    /// publisher reads and frees it, and finish installing any encode a failure left
+    /// part-way, so the publisher reads one generation of each. A shard encode in another
+    /// process meanwhile fails to lock, and runs again at its next turn.
+    fn lock_shards(&self) -> anyhow::Result<Vec<Batch<'_>>> {
         self.shards
             .iter()
-            .map(|shard| {
-                fs::create_dir_all(&shard.dir)?;
-                let path = shard.dir.join(wpa_encode::LOCK);
-                let lock = File::options().write(true).create(true).truncate(false).open(&path)?;
-                lock.lock()
-                    .with_context(|| format!("locking {}", path.display()))?;
-                Ok(lock)
-            })
+            .map(|shard| Batch::open(&shard.dir))
             .collect()
     }
 
