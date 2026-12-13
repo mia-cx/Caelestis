@@ -3,9 +3,11 @@
 //! Delegate model: opus-5.5
 //!
 //! One conditional GET, or one HEAD, per call, bound to the lane's source address, mapped to
-//! an [`Outcome`] by `wpa_classify`. Pacing and retries are the caller's job.
+//! an [`Outcome`] by the `classify` module. Pacing and retries are the caller's job.
 //! Implements `wpa_contracts::Fetcher`.
 #![allow(async_fn_in_trait)]
+
+mod classify;
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -99,12 +101,12 @@ impl HttpFetcher {
                 ));
             }
         };
-        let headers = wpa_classify::Headers {
+        let headers = classify::Headers {
             etag: etag.as_deref(),
             retry_after: retry_after.as_deref(),
             last_modified: last_modified.as_deref(),
         };
-        wpa_classify::classify(status, headers, body)
+        classify::classify(status, headers, body)
     }
 }
 
