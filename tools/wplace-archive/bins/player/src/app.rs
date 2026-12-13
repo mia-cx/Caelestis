@@ -33,6 +33,9 @@ use crate::view::Frame;
 
 /// How far one notch of scroll zooms.
 const SCROLL_ZOOM: f32 = 0.0025;
+/// Points left for the timeline and the time below which the time drops its year, seconds
+/// and zone.
+const NARROW_BAR: f32 = 400.0;
 
 /// Behind the map and the controls, and showing through unpainted canvas.
 pub const BACKGROUND_RGB: [u8; 3] = [0x14, 0x15, 0x18];
@@ -245,7 +248,11 @@ impl PlayerApp {
                 .on_hover_text("Playback speed ([ and ])");
             ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(egui::RichText::new(format_time(p.t as u64)).monospace().size(12.0).color(MUTED));
+                // A phone's bar keeps room for the timeline with the time shortened to
+                // `MM-DD HH:MM`.
+                let time = format_time(p.t as u64);
+                let time = if ui.available_width() < NARROW_BAR { time.get(5..16).unwrap_or(&time) } else { &time };
+                ui.label(egui::RichText::new(time).monospace().size(12.0).color(MUTED));
                 ui.add_space(8.0);
                 if let Some(t) = timeline(ui, &chain, p.t) {
                     p.seek(t);
