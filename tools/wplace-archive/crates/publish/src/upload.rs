@@ -771,8 +771,9 @@ fn publishable_bytes(
 ) -> anyhow::Result<(Vec<u8>, Option<u64>)> {
     let (bytes, end) = match cut {
         Some(until_ms) => {
-            let (bytes, end) = wpa_codec::with_events_until(&bytes, until_ms)?;
-            (bytes, Some(end))
+            let split = wpa_codec::Split::new(&bytes)?;
+            let kept = split.until(until_ms);
+            (split.whole(kept)?, Some(split.end_ms(kept)))
         }
         None => (bytes, None),
     };

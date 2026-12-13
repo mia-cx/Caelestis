@@ -18,6 +18,13 @@
 //!    milliseconds; numbers are LEB128 varints. An event is its time since the previous one,
 //!    its run count, then per run the samples skipped since the previous run, the run length
 //!    in samples, and that many samples.
+//! 4. Any number of further zstd frames, each holding an event count, then that many more
+//!    events, encoded the same way. A segment reads as if one frame held all its events: the
+//!    first event of a later frame counts its time from the last event before it.
+//!
+//! The encoder writes one frame. A publisher appends a frame per upload instead of sending
+//! the segment again ([`Split`]), so a published segment's bytes may lie in several places
+//! (`docs/format-4.md`); joined in order, they are a segment.
 //!
 //! A segment is full once its events, compressed, weigh as much as its keyframe as stored,
 //! which bounds a seek to about twice the keyframe's bytes and one keyframe decode.
@@ -223,16 +230,25 @@ impl SegmentWriter {
 
     /// The zstd frame of the start time, event count and events.
     fn compress_events(&self) -> anyhow::Result<Vec<u8>> {
-        use std::io::Write;
-        let mut head = Vec::new();
-        write_varint(&mut head, self.start_ms);
-        write_varint(&mut head, self.count);
-        let mut encoder = zstd::Encoder::new(Vec::new(), EVENT_LEVEL)?;
-        encoder.set_pledged_src_size(Some((head.len() + self.events.len()) as u64))?;
-        encoder.write_all(&head)?;
-        encoder.write_all(&self.events)?;
-        Ok(encoder.finish()?)
+        compress_frame(Some(self.start_ms), self.count, &self.events)
     }
+}
+
+/// A zstd frame of events: the start time for a segment's first frame (`None` for a later
+/// one), the event count, then the encoded events.
+#[cfg(feature = "write")]
+fn compress_frame(start_ms: Option<u64>, count: u64, events: &[u8]) -> anyhow::Result<Vec<u8>> {
+    use std::io::Write;
+    let mut head = Vec::new();
+    if let Some(start_ms) = start_ms {
+        write_varint(&mut head, start_ms);
+    }
+    write_varint(&mut head, count);
+    let mut encoder = zstd::Encoder::new(Vec::new(), EVENT_LEVEL)?;
+    encoder.set_pledged_src_size(Some((head.len() + events.len()) as u64))?;
+    encoder.write_all(&head)?;
+    encoder.write_all(events)?;
+    Ok(encoder.finish()?)
 }
 
 /// Plays one segment back: [`Decoder::seek`] moves the page to any time, forward or
@@ -462,49 +478,99 @@ impl Parts {
 
     /// The parts, and the keyframe as stored.
     fn unpack<'a>(bytes: &'a [u8], palette: &[[u8; 4]]) -> anyhow::Result<(Self, &'a [u8])> {
-        ensure!(
-            bytes.len() > HEADER && bytes.starts_with(MAGIC),
-            "not a timelapse segment"
-        );
-        let version = bytes[MAGIC.len()];
-        ensure!(
-            version == VERSION,
-            "segment format {version} is not {VERSION}; re-encode the timelapse"
-        );
-        let sample = usize::from(bytes[MAGIC.len() + 1]);
-        ensure!(
-            SAMPLE_SIZES.contains(&sample),
-            "segment samples are {sample} bytes, not 1 or 4"
-        );
-        let length = u32::from_le_bytes(bytes[HEADER - 4..HEADER].try_into()?) as usize;
-        let keyframe_bytes = bytes
-            .get(HEADER..HEADER + length)
-            .context("segment ends inside its keyframe")?;
+        let (sample, head) = header(bytes)?;
+        let keyframe_bytes = &bytes[HEADER..head];
         let keyframe = keyframe::decode(keyframe_bytes, sample, palette)?;
-
-        let page_bytes = PAGE_SAMPLES * sample;
-        // The writer's budget, one last event that may rewrite the whole page with headers,
-        // and the start time and count. Anything larger is corrupt.
-        let max_payload = ((MAX_EVENT_PAGES + 2) * page_bytes + 20) as u64;
-        let mut payload = Vec::new();
-        ruzstd::decoding::StreamingDecoder::new(&bytes[HEADER + length..])
-            .context("opening the segment's zstd frame")?
-            .take(max_payload + 1)
-            .read_to_end(&mut payload)
-            .context("decompressing the segment's events")?;
-        ensure!(
-            payload.len() as u64 <= max_payload,
-            "segment decompresses past its limit"
-        );
+        let events = decompress_events(&bytes[head..], sample)?;
         Ok((
             Self {
                 sample,
                 keyframe: keyframe.into_vec(),
-                events: payload,
+                events,
             },
             keyframe_bytes,
         ))
     }
+}
+
+/// A segment's sample size and where its events begin (its header's and keyframe's bytes),
+/// checking its header.
+fn header(bytes: &[u8]) -> anyhow::Result<(usize, usize)> {
+    ensure!(
+        bytes.len() > HEADER && bytes.starts_with(MAGIC),
+        "not a timelapse segment"
+    );
+    let version = bytes[MAGIC.len()];
+    ensure!(
+        version == VERSION,
+        "segment format {version} is not {VERSION}; re-encode the timelapse"
+    );
+    let sample = usize::from(bytes[MAGIC.len() + 1]);
+    ensure!(
+        SAMPLE_SIZES.contains(&sample),
+        "segment samples are {sample} bytes, not 1 or 4"
+    );
+    let length = u32::from_le_bytes(bytes[HEADER - 4..HEADER].try_into()?) as usize;
+    let head = HEADER + length;
+    ensure!(bytes.len() >= head, "segment ends inside its keyframe");
+    Ok((sample, head))
+}
+
+/// The bytes of a segment's header and keyframe, which its events follow.
+pub fn head_len(bytes: &[u8]) -> anyhow::Result<usize> {
+    Ok(header(bytes)?.1)
+}
+
+/// Decompress a segment's event frames (`sample`-byte samples) into one payload: the start
+/// time, the event count over every frame, then every frame's events in order, as one frame
+/// holding them all would decompress to.
+fn decompress_events(mut frames: &[u8], sample: usize) -> anyhow::Result<Vec<u8>> {
+    // The writer's budget, one last event that may rewrite the whole page with headers, and
+    // the start time and count. Anything larger is corrupt.
+    let limit = ((MAX_EVENT_PAGES + 2) * PAGE_SAMPLES * sample + 20) as u64;
+    let first = decompress_frame(&mut frames, limit)?;
+    if frames.is_empty() {
+        return Ok(first);
+    }
+    let mut reader = Reader {
+        bytes: &first,
+        at: 0,
+    };
+    let start_ms = reader.varint()?;
+    let mut count = reader.varint()?;
+    let mut events = first[reader.at..].to_vec();
+    while !frames.is_empty() {
+        let frame = decompress_frame(&mut frames, limit - events.len() as u64)?;
+        let mut reader = Reader {
+            bytes: &frame,
+            at: 0,
+        };
+        count = count
+            .checked_add(reader.varint()?)
+            .context("the event count overflows")?;
+        events.extend_from_slice(&frame[reader.at..]);
+    }
+    let mut payload = Vec::with_capacity(events.len() + 20);
+    write_varint(&mut payload, start_ms);
+    write_varint(&mut payload, count);
+    payload.extend(events);
+    Ok(payload)
+}
+
+/// Decompress the zstd frame at the start of `frames`, moving past it; more than `limit`
+/// bytes is an error.
+fn decompress_frame(frames: &mut &[u8], limit: u64) -> anyhow::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    ruzstd::decoding::StreamingDecoder::new(&mut *frames)
+        .context("opening the segment's zstd frame")?
+        .take(limit + 1)
+        .read_to_end(&mut out)
+        .context("decompressing the segment's events")?;
+    ensure!(
+        out.len() as u64 <= limit,
+        "segment decompresses past its limit"
+    );
+    Ok(out)
 }
 
 /// A segment's events, parsed.
@@ -662,91 +728,118 @@ fn merge(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
 /// its own lossless copy: resuming takes its state from the keyframe.
 #[cfg(feature = "write")]
 pub fn with_lossy_keyframe(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
-    ensure!(
-        bytes.len() > HEADER && bytes.starts_with(MAGIC),
-        "not a timelapse segment"
-    );
-    ensure!(
-        bytes[MAGIC.len()] == VERSION,
-        "not a format {VERSION} segment"
-    );
-    ensure!(
-        bytes[MAGIC.len() + 1] == 4,
-        "only RGBA keyframes are made lossy"
-    );
-    let length = u32::from_le_bytes(bytes[HEADER - 4..HEADER].try_into()?) as usize;
-    let stored = bytes
-        .get(HEADER..HEADER + length)
-        .context("segment ends inside its keyframe")?;
+    let (sample, head) = header(bytes)?;
+    ensure!(sample == 4, "only RGBA keyframes are made lossy");
+    let stored = &bytes[HEADER..head];
     if keyframe::is_lossy(stored)? {
         return Ok(bytes.to_vec());
     }
     let lossy = keyframe::encode_lossy(&keyframe::decode(stored, 4, &[])?)?;
-    let mut out = Vec::with_capacity(bytes.len() - length + lossy.len());
+    let mut out = Vec::with_capacity(bytes.len() - stored.len() + lossy.len());
     out.extend(&bytes[..HEADER - 4]);
     out.extend(u32::try_from(lossy.len())?.to_le_bytes());
     out.extend(&lossy);
-    out.extend(&bytes[HEADER + length..]);
+    out.extend(&bytes[head..]);
     Ok(out)
 }
 
-/// A segment's bytes with only its events up to `until_ms`, and the last kept event's time
-/// (the keyframe's when none is kept). The keyframe stays as stored, so a reader decodes the
-/// segment as the original up to `until_ms`. A publisher cuts a page's open segment at the
-/// archive's end this way, so nothing after it is published.
+/// A written segment split into its head (header and keyframe) and its events, to publish
+/// it in parts: [`Split::whole`] for its first copy, then [`Split::frame`] for each run of
+/// events added since, which a reader joins after what came before (see the module docs).
 #[cfg(feature = "write")]
-pub fn with_events_until(bytes: &[u8], until_ms: u64) -> anyhow::Result<(Vec<u8>, u64)> {
-    use std::io::Write;
-    ensure!(
-        bytes.len() > HEADER && bytes.starts_with(MAGIC),
-        "not a timelapse segment"
-    );
-    ensure!(
-        bytes[MAGIC.len()] == VERSION,
-        "not a format {VERSION} segment"
-    );
-    let sample = usize::from(bytes[MAGIC.len() + 1]);
-    ensure!(
-        SAMPLE_SIZES.contains(&sample),
-        "segment samples are {sample} bytes, not 1 or 4"
-    );
-    let length = u32::from_le_bytes(bytes[HEADER - 4..HEADER].try_into()?) as usize;
-    let head = bytes
-        .get(..HEADER + length)
-        .context("segment ends inside its keyframe")?;
-    let mut payload = Vec::new();
-    ruzstd::decoding::StreamingDecoder::new(&bytes[HEADER + length..])
-        .context("opening the segment's zstd frame")?
-        .read_to_end(&mut payload)
-        .context("decompressing the segment's events")?;
-    let Events {
-        start_ms,
-        list,
-        at,
-        ends,
-        ..
-    } = parse_events(&payload, sample)?;
-    let kept = list.partition_point(|event| event.at_ms <= until_ms);
-    let end_ms = kept
-        .checked_sub(1)
-        .map_or(start_ms, |last| list[last].at_ms);
-    if kept == list.len() {
-        return Ok((bytes.to_vec(), end_ms));
-    }
-    let events = &payload[at..at + kept.checked_sub(1).map_or(0, |last| ends[last])];
-    let mut times = Vec::new();
-    write_varint(&mut times, start_ms);
-    write_varint(&mut times, kept as u64);
-    let mut encoder = zstd::Encoder::new(Vec::new(), EVENT_LEVEL)?;
-    encoder.set_pledged_src_size(Some((times.len() + events.len()) as u64))?;
-    encoder.write_all(&times)?;
-    encoder.write_all(events)?;
-    let mut out = head.to_vec();
-    out.extend(encoder.finish()?);
-    Ok((out, end_ms))
+pub struct Split<'a> {
+    bytes: &'a [u8],
+    head: usize,
+    start_ms: u64,
+    /// The events as encoded, after the start time and count.
+    events: Vec<u8>,
+    /// Where each event ends in `events`.
+    ends: Vec<usize>,
+    /// Each event's time.
+    times: Vec<u64>,
 }
 
 #[cfg(feature = "write")]
+impl<'a> Split<'a> {
+    pub fn new(bytes: &'a [u8]) -> anyhow::Result<Self> {
+        let (sample, head) = header(bytes)?;
+        let payload = decompress_events(&bytes[head..], sample)?;
+        let Events {
+            start_ms,
+            list,
+            at,
+            ends,
+            ..
+        } = parse_events(&payload, sample)?;
+        Ok(Self {
+            bytes,
+            head,
+            start_ms,
+            events: payload[at..].to_vec(),
+            ends,
+            times: list.iter().map(|event| event.at_ms).collect(),
+        })
+    }
+
+    /// The keyframe's time.
+    pub fn start_ms(&self) -> u64 {
+        self.start_ms
+    }
+
+    /// How many events it holds.
+    pub fn len(&self) -> usize {
+        self.times.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.times.is_empty()
+    }
+
+    /// How many of its events are at or before `until_ms`.
+    pub fn until(&self, until_ms: u64) -> usize {
+        self.times.partition_point(|&at| at <= until_ms)
+    }
+
+    /// The time of the last of its first `count` events, or the keyframe's for none.
+    pub fn end_ms(&self, count: usize) -> u64 {
+        count.checked_sub(1).map_or(self.start_ms, |last| self.times[last])
+    }
+
+    /// Its first `count` events as encoded, which tell two versions of a segment apart: one
+    /// whose events start with another's is the other with events added.
+    pub fn raw(&self, count: usize) -> &[u8] {
+        &self.events[..self.offset(count)]
+    }
+
+    /// The segment with only its first `count` events: its own bytes when that is all of them.
+    /// A publisher cuts a page's open segment at the archive's end this way.
+    pub fn whole(&self, count: usize) -> anyhow::Result<Vec<u8>> {
+        if count == self.len() {
+            return Ok(self.bytes.to_vec());
+        }
+        let mut out = self.bytes[..self.head].to_vec();
+        out.extend(self.first_frame(count)?);
+        Ok(out)
+    }
+
+    /// The frame of its first `count` events, as follows its head.
+    pub fn first_frame(&self, count: usize) -> anyhow::Result<Vec<u8>> {
+        compress_frame(Some(self.start_ms), count as u64, self.raw(count))
+    }
+
+    /// The frame of its events from number `from` up to `to`, which follows a copy holding
+    /// its first `from`.
+    pub fn frame(&self, from: usize, to: usize) -> anyhow::Result<Vec<u8>> {
+        let events = &self.events[self.offset(from)..self.offset(to)];
+        compress_frame(None, (to - from) as u64, events)
+    }
+
+    /// Where the first `count` events end in [`Split::events`].
+    fn offset(&self, count: usize) -> usize {
+        count.checked_sub(1).map_or(0, |last| self.ends[last])
+    }
+}
+
 fn write_varint(out: &mut Vec<u8>, mut value: u64) {
     while value >= 0x80 {
         out.push(value as u8 | 0x80);
@@ -909,9 +1002,10 @@ mod tests {
             let original = decode(&bytes).unwrap();
             let times: Vec<u64> = original.event_times().collect();
             let until = times[times.len() / 2];
-            let (cut, end) = with_events_until(&bytes, until).unwrap();
-            let mut decoder = decode(&cut).unwrap();
-            assert_eq!(end, until);
+            let split = Split::new(&bytes).unwrap();
+            let kept = split.until(until);
+            let mut decoder = decode(&split.whole(kept).unwrap()).unwrap();
+            assert_eq!(split.end_ms(kept), until);
             assert_eq!(decoder.end_ms(), until);
             assert!(decoder.event_times().all(|at| at <= until));
             for at in [states[0].0, times[3], until, until + 1, u64::MAX] {
@@ -921,11 +1015,52 @@ mod tests {
                     "at {at}"
                 );
             }
-            let (whole, end) = with_events_until(&bytes, u64::MAX).unwrap();
-            assert_eq!((whole, end), (bytes.clone(), original.end_ms()));
-            let (bare, end) = with_events_until(&bytes, states[0].0 - 1).unwrap();
-            assert_eq!(end, states[0].0);
+            let all = split.until(u64::MAX);
+            assert_eq!(split.whole(all).unwrap(), bytes);
+            assert_eq!(split.end_ms(all), original.end_ms());
+            let none = split.until(states[0].0 - 1);
+            assert_eq!(split.end_ms(none), states[0].0);
+            let bare = split.whole(none).unwrap();
             assert_eq!(decode(&bare).unwrap().event_times().len(), 0);
+        }
+    }
+
+    /// Criterion: a segment published as a first copy and then a frame per run of events added
+    /// since, joined, plays exactly as the segment the writer wrote, after every event, events
+    /// sharing a time across a frame's edge and empty frames included. So does its head
+    /// followed by every event in one frame, as a publisher refills a copy of many frames.
+    #[test]
+    fn a_segment_joined_from_frames_plays_as_the_one_written() {
+        for sample in SAMPLE_SIZES {
+            let states = history(11, 30, sample);
+            let bytes = write(&states);
+            let split = Split::new(&bytes).unwrap();
+            // Between two events at one time, and twice at one place.
+            let shared = (1..split.len())
+                .find(|&n| split.end_ms(n) == split.end_ms(n + 1))
+                .expect("the history has two events at one time");
+            let mut cuts = vec![1, shared, shared, 11, 25, split.len()];
+            cuts.sort();
+            let mut joined = split.whole(cuts[0]).unwrap();
+            for pair in cuts.windows(2) {
+                joined.extend(split.frame(pair[0], pair[1]).unwrap());
+            }
+            let mut refilled = bytes[..head_len(&bytes).unwrap()].to_vec();
+            refilled.extend(split.first_frame(split.len()).unwrap());
+
+            let mut original = decode(&bytes).unwrap();
+            for copy in [joined, refilled] {
+                let mut decoder = decode(&copy).unwrap();
+                assert!(decoder.event_times().eq(original.event_times()));
+                for count in 0..=split.len() {
+                    original.seek_events(count);
+                    decoder.seek_events(count);
+                    assert!(
+                        decoder.state() == original.state(),
+                        "{sample}-byte samples after {count} events"
+                    );
+                }
+            }
         }
     }
 
