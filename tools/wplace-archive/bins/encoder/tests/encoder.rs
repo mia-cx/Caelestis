@@ -168,3 +168,36 @@ fn a_failed_publish_backs_off_up_to_the_publish_interval() {
     encoder.round(start + 90 * MINUTE);
     assert!(published() > Some(first), "the wait stops growing at the interval");
 }
+
+/// A restarted encoder publishes `every` after the last publish that succeeded, not at once.
+#[test]
+fn a_restart_keeps_the_publish_schedule() {
+    const HOUR: Duration = Duration::from_secs(3600);
+    let (root, own, bucket) = (tempdir().unwrap(), tempdir().unwrap(), tempdir().unwrap());
+    let config = wpa_config::Encoder {
+        every: HOUR,
+        timelapse: own.path().to_owned(),
+        rebuild: false,
+        encode_every: Duration::from_secs(300),
+        max_revisions: 1000,
+        bucket: "timelapse".to_owned(),
+        endpoint: format!("file://{}", bucket.path().display()),
+        shards: vec![shard(0, &root)],
+    };
+    let published = || -> u64 {
+        let bytes = fs::read(bucket.path().join("timelapse/manifest.json")).unwrap();
+        serde_json::from_slice::<wpa_codec::pack::PackedManifest>(&bytes).unwrap().upload
+    };
+    let store = root.path().join("store");
+    capture(&store, TileId::new(2, 3), 60_000);
+    Encoder::new(&config).unwrap().round(Instant::now());
+    let first = published();
+
+    capture(&store, TileId::new(5, 3), 120_000);
+    let mut restarted = Encoder::new(&config).unwrap();
+    let now = Instant::now();
+    restarted.round(now);
+    assert_eq!(published(), first, "the last publish was just now");
+    restarted.round(now + HOUR);
+    assert!(published() > first, "due an hour after it");
+}

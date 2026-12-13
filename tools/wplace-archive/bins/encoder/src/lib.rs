@@ -14,9 +14,16 @@
 //! publish that fails is tried again after a wait that doubles with each failure, up to
 //! `every`, while encoding goes on.
 
-use std::time::{Duration, Instant};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use anyhow::Context;
 use wpa_publish::{Bucket, Publisher, Rebuilt, Report, Shard};
+
+/// In the publisher's directory, when the last publish succeeded, in Unix milliseconds.
+const PUBLISHED: &str = ".published";
 
 /// Encodes an archive's shards and publishes them.
 pub struct Encoder {
@@ -27,13 +34,17 @@ pub struct Encoder {
     upload_at: Instant,
     /// Publishes failed since the last that succeeded.
     failures: u32,
+    /// Where the last successful publish's time is kept.
+    published: PathBuf,
     /// What the encodes and upload since the last upload did.
     report: Report,
 }
 
 impl Encoder {
-    /// Publish the archive `config` names to its bucket, the first upload at the first round.
-    /// The bucket's keys come from the environment, as [`Bucket::with_env_keys`] reads them.
+    /// Publish the archive `config` names to its bucket, `every` after the last publish that
+    /// succeeded, as its directory records it, or at the first round if none has. A restart
+    /// keeps the publish schedule. The bucket's keys come from the environment, as
+    /// [`Bucket::with_env_keys`] reads them.
     pub fn new(config: &wpa_config::Encoder) -> anyhow::Result<Self> {
         let bucket = Bucket::with_env_keys(&config.endpoint, &config.bucket)?;
         let shards = config
@@ -47,12 +58,17 @@ impl Encoder {
         let publisher = Publisher::new(config.timelapse.clone(), shards, bucket)?
             .freeing()
             .encoding_at_most(config.max_revisions);
+        let published = config.timelapse.join(PUBLISHED);
+        let since = last_published(&published)?
+            .map(|at| SystemTime::now().duration_since(at).unwrap_or_default());
+        let wait = since.map_or(Duration::ZERO, |since| config.every.saturating_sub(since));
         Ok(Self {
             publisher,
             encode_every: config.encode_every,
             every: config.every,
-            upload_at: Instant::now(),
+            upload_at: Instant::now() + wait,
             failures: 0,
+            published,
             report: Report::default(),
         })
     }
@@ -88,6 +104,9 @@ impl Encoder {
                 self.report = Report::default();
                 self.upload_at = now + self.every;
                 self.failures = 0;
+                if let Err(error) = record_published(&self.published, SystemTime::now()) {
+                    eprintln!("recording the publish's time failed: {error:#}");
+                }
             }
             Err(error) => {
                 let wait = self.retry_after();
@@ -118,4 +137,26 @@ impl Encoder {
             }
         }
     }
+}
+
+/// When the last publish succeeded, as recorded at `path`; `None` if none has.
+fn last_published(path: &Path) -> anyhow::Result<Option<SystemTime>> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
+    };
+    let ms: u64 = text
+        .trim()
+        .parse()
+        .with_context(|| format!("reading {}", path.display()))?;
+    Ok(Some(UNIX_EPOCH + Duration::from_millis(ms)))
+}
+
+/// Record at `path` that a publish succeeded at `at`.
+fn record_published(path: &Path, at: SystemTime) -> anyhow::Result<()> {
+    let ms = at.duration_since(UNIX_EPOCH)?.as_millis();
+    let temp = path.with_extension("tmp");
+    fs::write(&temp, ms.to_string()).with_context(|| format!("writing {}", temp.display()))?;
+    fs::rename(&temp, path).with_context(|| format!("writing {}", path.display()))
 }

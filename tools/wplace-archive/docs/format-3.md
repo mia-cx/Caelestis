@@ -98,7 +98,9 @@ not kept once encoded.
    events added since. It then deletes each segment its upload records show uploaded with
    every event, as it is now, except every page's last segment, which the next encode
    resumes. A publish that fails is tried again `encode_every` later, then after twice as
-   long each further time, never more than `every`, while encodes go on.
+   long each further time, never more than `every`, while encodes go on. The encoder's
+   directory records when the last publish succeeded (`.published`), so a restarted encoder
+   publishes `every` after it rather than at once.
 
 The hot volume holds minutes of captures, an hour or two of journal, the last 393 days of
 hourly activity counts, and each page's last segment. Learned state and the timelapse's
