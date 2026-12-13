@@ -1,5 +1,8 @@
 import { decodePng, encodeIndexedPng, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
-import { expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { importTemplatesToServer } from '../src/application/import-to-server.js'
+import { probeServer, upsertServer } from '../src/server-connections.js'
+import { getState } from '../src/settings.js'
 import * as catalog from '../src/templates/catalog.js'
 import {
   type NativeImageStore,
@@ -20,6 +23,7 @@ import { cutPixels, joinPixels } from '../src/templates/sparse-pixels.js'
 import * as edits from '../src/templates/template-edits.js'
 import type { StoredTemplate } from '../src/templates/template-record.js'
 import { treeFacts } from '../src/ui/tree-facts.js'
+import { adminToken, backendFetch, createTestBackend } from './backend.js'
 
 /** Lets a test land a Wplace edit while tags reconcile, the one await inside a projection. */
 const duringTagSync = vi.hoisted(() => ({ edit: null as (() => Promise<void>) | null }))
@@ -286,9 +290,11 @@ it('keeps the artwork in memory when Wplace hides a template', async () => {
   expect(native.render).not.toHaveBeenCalled()
 })
 
-it('keeps a template staged for a server out of Local when Wplace touches it', async () => {
+it('keeps an image staged for a server out of Wplace until its upload fails', async () => {
   const native = wplace()
-  connectPersonalStore(native.api)
+  const written = vi.spyOn(native.api.metadata, 'add')
+  const synced = vi.fn()
+  connectPersonalStore(native.api, synced)
   const { id } = await edits.addLocalTemplate(
     {
       id: 'staged-for-server',
@@ -303,15 +309,82 @@ it('keeps a template staged for a server out of Local when Wplace touches it', a
       opaque: 8,
     },
     undefined,
-    true,
+    false,
     true,
   )
 
-  native.api.metadata.update(native.records[0]?.id ?? '', { visible: false })
+  expect(await edits.placeLocalTemplate(id, 1000, 2000)).toBe(true)
   await focus()
 
-  expect(catalog.templateById(id)).toMatchObject({ visible: false })
+  expect(written).not.toHaveBeenCalled()
   expect(treeFacts(WORLD_TEMPLATE_SURFACE, undefined).localOnly).toEqual([])
+
+  synced.mockClear()
+  await edits.unstageLocalTemplate(id)
+  expect(synced).toHaveBeenCalled()
+  await focus()
+
+  expect(native.records.map(({ name }) => name)).toEqual(['Staged'])
+  expect(treeFacts(WORLD_TEMPLATE_SURFACE, undefined).localOnly.map((t) => t.id)).toContain(id)
+})
+
+describe('server import of placed templates', () => {
+  const origin = 'https://server-import.test'
+  const imported = (id: string) => ({
+    id,
+    name: id,
+    source: 'image' as const,
+    originX: 1000,
+    originY: 2000,
+    width: 4,
+    height: 2,
+    indices,
+    moved: 0,
+    opaque: 8,
+  })
+  const upload = async (id: string, nodeId: string | null = null) => {
+    const { app } = await createTestBackend()
+    const fetch = backendFetch(app, origin)
+    vi.stubGlobal('fetch', fetch)
+    window.fetch = fetch
+    const probed = await probeServer(origin, adminToken)
+    upsertServer(probed)
+    const server = getState().servers.find((candidate) => candidate.url === origin)
+    if (server === undefined) throw new Error('the server was not connected')
+    const result = await importTemplatesToServer([imported(id)], server, nodeId, {
+      reservation: null,
+      rerender: () => {},
+      placed: true,
+    })
+    if (!result.started) throw new Error('the import did not start')
+    return await result.upload
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('uploads without writing to Local or Wplace', async () => {
+    const native = wplace()
+    const written = vi.spyOn(native.api.metadata, 'add')
+    connectPersonalStore(native.api)
+
+    expect(await upload('placed-uploaded')).toMatchObject({ uploaded: 1, failures: [] })
+
+    expect(catalog.templateById('placed-uploaded')).toBeUndefined()
+    expect(await disk.loadTemplateIds()).not.toContain('placed-uploaded')
+    expect(written).not.toHaveBeenCalled()
+  })
+
+  it('keeps a template the server refused as an ordinary Local one, mirrored to Wplace', async () => {
+    const native = wplace()
+    connectPersonalStore(native.api)
+
+    const result = await upload('placed-refused', 'missing-folder')
+
+    expect(result).toMatchObject({ uploaded: 0 })
+    expect(result.failures).toEqual([expect.stringMatching(/^placed-refused: /)])
+    expect(catalog.templateById('placed-refused')).not.toHaveProperty('staged')
+    expect(native.records.map(({ name }) => name)).toEqual(['placed-refused'])
+  })
 })
 
 it('applies another tab’s rename without reading any artwork', async () => {

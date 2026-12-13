@@ -2,6 +2,7 @@ import { WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
 import { warn } from '../debug.js'
 import { getSurfaceAppearance } from '../settings.js'
 import { APPEARANCE_GROUPS } from './appearance.js'
+import { templateById } from './catalog.js'
 import {
   NativeConflict,
   type NativeSnapshot,
@@ -36,7 +37,15 @@ const exclusive = <T>(operation: () => Promise<T>): Promise<T> => {
 const worldOpacity = (): number =>
   getSurfaceAppearance(WORLD_TEMPLATE_SURFACE).templateMarker.opacity
 
-const isWorld = (template: TemplateSave): boolean => template.surface.kind === 'world'
+/**
+ * Whether a Local record belongs in Wplace's own template store: world templates, except a draft
+ * this tab staged for a server upload. It joins once it fails to upload and becomes ordinary.
+ */
+const mirrors = (template: TemplateSave): boolean => {
+  if (template.surface.kind !== 'world') return false
+  const entry = templateById(template.id)
+  return entry?.origin !== 'local' || entry.staged === undefined
+}
 
 /** A loaded record. Its pixels are null when it was loaded as metadata. */
 const loadedTemplate = (loaded: disk.LoadTemplateResult): TemplateSave | null =>
@@ -149,7 +158,7 @@ const project = async (
 
 /** Journal the native identity before copying pixels, so an interrupted migration never duplicates art. */
 const migrate = async (api: NativeTemplates, template: TemplateSave): Promise<TemplateSave> => {
-  if (!isWorld(template) || template.native?.status === 'linked') return template
+  if (!mirrors(template) || template.native?.status === 'linked') return template
   let pending = template
   if (pending.native === undefined) {
     const id = `caelestis-${await nativeLocalId(template.id)}`
@@ -188,7 +197,7 @@ const synchronizeOne = async (
   api: NativeTemplates,
   template: TemplateSave,
 ): Promise<TemplateSave | null> => {
-  if (!isWorld(template)) return template
+  if (!mirrors(template)) return template
   if (template.native?.status !== 'linked') return await migrate(api, template)
   const snapshot = await api.read(template.native.id)
   if (snapshot !== null) return await project(api, snapshot, template)
@@ -207,6 +216,9 @@ export const connectPersonalStore = (api: NativeTemplates, observer?: () => void
   })
 }
 
+/** Schedule a sync pass, as a save does, for a change that reaches Wplace without one. */
+export const requestPersonalSync = (): void => onMutation?.()
+
 /** Refresh derived records, preserving individual failures for retry rather than treating them as deletions. */
 export const synchronizePersonalTemplates = (): Promise<void> =>
   exclusive(async () => {
@@ -216,7 +228,7 @@ export const synchronizePersonalTemplates = (): Promise<void> =>
     const known = new Set<string>()
     for (const localId of await disk.loadTemplateIds()) {
       const template = loadedTemplate(await disk.loadTemplateMetadata(localId))
-      if (template === null || !isWorld(template)) continue
+      if (template === null || !mirrors(template)) continue
       if (template.native !== undefined) known.add(template.native.id)
       try {
         const current = await synchronizeOne(api, template)
@@ -285,7 +297,7 @@ export const saveTemplate = async (
   if (archiveCurrent && template.pixels === null) {
     throw new RangeError('a new version needs its pixels')
   }
-  if (!isWorld(template) || (native === null && template.native === undefined))
+  if (!mirrors(template) || (native === null && template.native === undefined))
     return archiveCurrent
       ? await disk.saveTemplate(template, expectedRevision, true)
       : await disk.saveTemplate(template, expectedRevision)

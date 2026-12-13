@@ -202,21 +202,16 @@ describe('server file import', () => {
       rerender: () => {},
     })
 
-  it('keeps a template admitted after the first was refused in Local', async () => {
-    vi.spyOn(edits, 'addLocalTemplate').mockRejectedValueOnce(new Error('pixel budget'))
-
-    await expect(importBoth()).resolves.toMatchObject({ started: false })
-    expect(catalog.templateById('second')).toBeDefined()
-    expect(catalog.templateById('second')).not.toHaveProperty('staged')
-  })
-
-  it('keeps the templates in Local when preparing an upload throws', async () => {
-    vi.spyOn(residency, 'templateAsPng').mockRejectedValueOnce(new Error('pixels unavailable'))
-
+  it('keeps each template that did not upload in Local, as an ordinary one', async () => {
+    // The test server is not a current connection, so every upload is refused.
     const result = await importBoth()
     if (!result.started) throw new Error('The import did not start')
-    await expect(result.upload).rejects.toThrow('pixels unavailable')
+
+    expect((await result.upload).failures).toEqual([
+      'first: the server connection changed',
+      'second: the server connection changed',
+    ])
     expect(catalog.localTemplates().filter((template) => 'staged' in template)).toEqual([])
-    expect(catalog.localTemplates()).toHaveLength(2)
+    expect(catalog.localTemplates().map(({ id }) => id)).toEqual(['first', 'second'])
   })
 })

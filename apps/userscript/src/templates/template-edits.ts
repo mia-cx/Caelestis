@@ -32,7 +32,7 @@ import {
 } from './catalog.js'
 import { type SaveResult, saveTemplateFolders } from './persist.js'
 // Edits a person makes, mirrored to their Wplace templates when linked.
-import { deleteTemplate, saveTemplate } from './personal-store.js'
+import { deleteTemplate, requestPersonalSync, saveTemplate } from './personal-store.js'
 import { paintedTileKeys, validatePlacement } from './placement.js'
 import {
   dropPixels,
@@ -448,7 +448,7 @@ const commitEdit = (
 export const markPlaced = async (id: string): Promise<boolean> =>
   await commitEdit(id, 'placement', (existing) => ({ ...touched(existing), everPlaced: true }))
 
-/** Keep a staged template that did not upload as an ordinary Local one. */
+/** Keep a staged template that did not upload as an ordinary Local one, mirrored to Wplace. */
 export const unstageLocalTemplate = async (id: string): Promise<void> =>
   await writeInOrder(id, async () => {
     const existing = templateById(id)
@@ -456,6 +456,7 @@ export const unstageLocalTemplate = async (id: string): Promise<void> =>
     const { staged: _staged, ...kept } = existing
     installEntry(kept)
     notifyLocalChange()
+    requestPersonalSync()
   })
 
 /** Persist the final origin and first-placement marker in one durable state transition. */
