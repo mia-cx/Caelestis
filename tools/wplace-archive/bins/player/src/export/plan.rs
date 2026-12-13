@@ -14,7 +14,7 @@ pub const MIN_LONG_SIDE: u32 = 512;
 pub const MAX_SCALE: u32 = 8;
 
 /// A rectangle of canvas pixels (or, at a level, of its samples): columns `x[0]..x[1]` and
-/// rows `y[0]..y[1]`.
+/// rows `y[0]..y[1]`. One whose ends are the wrong way round is empty.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub struct Rect {
     pub x: [u32; 2],
@@ -25,7 +25,11 @@ impl Rect {
     /// The samples at `level` covering this rectangle of canvas pixels: each edge rounded
     /// outward to the level's 2ⁿ-pixel grid.
     pub fn at_level(self, level: u8) -> Self {
-        let edges = |[from, to]: [u32; 2]| [from >> level, to.div_ceil(1 << level)];
+        let edges = |[from, to]: [u32; 2]| match 1u32.checked_shl(level.into()) {
+            Some(side) => [from >> level, to.div_ceil(side)],
+            // A sample wider than any coordinate.
+            None => [0, u32::from(to > 0)],
+        };
         Self {
             x: edges(self.x),
             y: edges(self.y),
@@ -33,11 +37,11 @@ impl Rect {
     }
 
     pub fn width(self) -> u32 {
-        self.x[1] - self.x[0]
+        self.x[1].saturating_sub(self.x[0])
     }
 
     pub fn height(self) -> u32 {
-        self.y[1] - self.y[0]
+        self.y[1].saturating_sub(self.y[0])
     }
 
     pub fn pixels(self) -> u64 {
@@ -130,7 +134,7 @@ impl Time {
         };
         let seconds = match timing {
             Timing::Seconds(seconds) => seconds,
-            Timing::Speed(times) => (to - from) as f64 / 1000.0 / times,
+            Timing::Speed(times) => to.saturating_sub(from) as f64 / 1000.0 / times,
         };
         ((seconds * f64::from(fps)).round() as u64).max(2)
     }
@@ -196,7 +200,7 @@ impl Settings {
     /// The output's width and height in pixels.
     pub fn size(&self) -> [u32; 2] {
         let samples = self.samples();
-        [samples.width() * self.scale, samples.height() * self.scale]
+        [samples.width(), samples.height()].map(|side| side.saturating_mul(self.scale))
     }
 
     /// Why these settings can't be exported, if they can't.
@@ -364,5 +368,32 @@ mod tests {
         assert_eq!(delays.iter().map(|&d| u32::from(d)).sum::<u32>(), 33);
         assert_eq!(gif_delay(0, 7, 30), 23);
         assert_eq!(gif_delay(0, 1, 50), 2);
+    }
+
+    /// Settings the page sends mid-edit, as a selection dragged backwards or a range ending
+    /// before it starts, still plan, and the check says why they can't export.
+    #[test]
+    fn settings_mid_edit_plan_and_fail_the_check() {
+        let still = Settings {
+            area: rect([0, 4 * TILE], [0, 4 * TILE]),
+            format: Format::Png,
+            level: 0,
+            scale: 1,
+            time: Time::Moment { at: 0 },
+            timestamp: false,
+        };
+        let backwards = Time::Range { from: 10_000, to: 0, fps: 30, timing: Timing::Speed(10.0) };
+        let cases = [
+            ("a selection dragged backwards", Settings { area: rect([4 * TILE, 0], [4 * TILE, 0]), ..still.clone() }),
+            ("a range ending before it starts", Settings { format: Format::Gif, time: backwards, ..still.clone() }),
+            ("a level past the pyramid", Settings { level: 40, ..still.clone() }),
+            ("a scale past those offered", Settings { scale: u32::MAX, ..still.clone() }),
+        ];
+        for (case, settings) in cases {
+            settings.size();
+            settings.time.frames();
+            settings.estimate();
+            assert!(settings.check().is_err(), "{case}");
+        }
     }
 }
