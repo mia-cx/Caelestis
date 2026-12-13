@@ -78,10 +78,12 @@ location. A page missing from its chunk, or a chunk missing from the manifest, h
 A **trend chunk** covers one period of one grain and lists its block files:
 
 ```json
-{"files": {"<level>/<by>/<bx>.bin": [pack, offset, len], …}}
+{"files": {"<level>/<by>/<bx>.bin": [pack, offset, len], "<level>/<by>/<bx>.pixels.bin": …, …}}
 ```
 
-Block files and the trend index keep their format-3 encoding (see `wpa_codec::trends`).
+Block files and the trend index keep their format-3 encoding (see `wpa_codec::trends`). A
+block has a file per measure: `.bin` for changes, and from the day the encoder began counting
+them, `.pixels.bin` for pixel changes and `.overpaints.bin` for overpaints.
 
 Chunks are zstd-compressed JSON. Compressed, a chunk costs about 20 bytes per segment on
 irregular times and offsets (a full level-0 chunk of 4,096 pages and 10,000 segments: 625 KB of

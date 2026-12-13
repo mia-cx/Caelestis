@@ -120,8 +120,11 @@ directory. `wpa-encode <store> <timelapse dir>` still encodes by hand.
 
 Each publish also rolls the activity counts the archiver syncs every hour up into a trend
 dataset under `trends/` in the same directory: changes and watched time per UTC day, ISO week,
-month and year, for every tile and every area of the pyramid up to the whole canvas.
-`wpa_codec::trends` documents the format. Only the periods that gained changes are rewritten.
+month and year, for every tile and every area of the pyramid up to the whole canvas. Beside
+the changes it rolls up the pixel changes and overpaints each encode counts (pixels changed
+again the same UTC day), from the day the encoder began counting them; the player's heatmaps
+read both. `wpa_codec::trends` documents the format. Only the periods that gained counts are
+rewritten.
 `wpa-activity-trends <timelapse or store dir> [day|week|month|year] [level]` prints it.
 
 ### What stays on the hot volume
