@@ -178,7 +178,10 @@ impl<'a> Pyramid<'a> {
         self.reduce(page, children)
     }
 
-    /// Build `parent` from its children's histories, merged in [`Key`] order. `None` when
+    /// Build `parent` from its children's histories, merged in [`Key`] order. Every change at
+    /// one time is reduced in before the parent takes one state for that time: a state
+    /// between two changes at one time is one no reader seeking by time can see, and pushing
+    /// each would fill segments, and start new ones, with states no one plays. `None` when
     /// they have no changes, which leaves it as it was.
     fn reduce<'s>(
         &self,
@@ -204,20 +207,32 @@ impl<'a> Pyramid<'a> {
         // The top page has no parent to read its changes.
         let keep = parent.level < *self.levels.end();
         let mut changes = Vec::new();
-        while let Some(i) = (0..4)
-            .filter(|&i| heads[i].is_some())
-            .min_by_key(|&i| heads[i].as_ref().map(|(key, _)| *key))
-        {
-            let (key, (columns, rows)) = heads[i].take().expect("a head");
-            let child = children[i].as_mut().expect("a child with a change");
-            let rect = self
-                .reducer
-                .reduce(ids[i], child.state(), columns, rows, &mut scratch);
-            let changed = page.push(key.at_ms, &scratch, &self.batch)?;
-            if keep {
-                changes.push(Change::new(key, rect, changed));
+        let next = |heads: &[Option<(Key, Rect)>; 4]| {
+            let keys = heads.iter().enumerate();
+            let keys = keys.filter_map(|(i, head)| head.as_ref().map(|(key, _)| (*key, i)));
+            keys.min()
+        };
+        while let Some((first, _)) = next(&heads) {
+            let mut area: Option<Rect> = None;
+            while let Some((_, i)) = next(&heads).filter(|(key, _)| key.at_ms == first.at_ms) {
+                let (_, (columns, rows)) = heads[i].take().expect("a head");
+                let child = children[i].as_mut().expect("a child with a change");
+                let (c, r) = self
+                    .reducer
+                    .reduce(ids[i], child.state(), columns, rows, &mut scratch);
+                area = Some(match area {
+                    None => (c, r),
+                    Some((ac, ar)) => (
+                        ac.start.min(c.start)..ac.end.max(c.end),
+                        ar.start.min(r.start)..ar.end.max(r.end),
+                    ),
+                });
+                heads[i] = child.next()?;
             }
-            heads[i] = child.next()?;
+            let changed = page.push(first.at_ms, &scratch, &self.batch)?;
+            if keep {
+                changes.push(Change::new(first, area.expect("a change"), changed));
+            }
         }
         Ok(Some(Box::new(self.finish(page, changes)?)))
     }

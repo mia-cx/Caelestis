@@ -43,6 +43,9 @@ A segment file is:
      when it came, and readers draw its first keyframe before it. A run places nothing above
      level 0 at or before the end the last run reached, so a change captured late lands there
      just after that end, and those levels up to a directory's end never change again.
+   - A page above level 0 takes one state per time: every change its children made at that
+     time is reduced in first. Readers seek by time, so a state between two changes at one
+     time could never be shown. Level 0 records every capture as it came.
 3. A zstd frame holding the start time, the event count, then the events, encoded as in
    format 2: an event is its time since the previous one, its run count, then per run the
    samples skipped since the previous run, the run length in samples, and that many samples.
