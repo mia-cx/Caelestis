@@ -192,9 +192,9 @@ panned out of view, a level zoomed past or a lead the speed no longer needs, are
 unstarted, and levels above the view stand in only with what is already loaded.
 
 On the web, segments decode in module workers running the same wasm (WebP and zstd), and
-the page's thread only parses the events and writes pages to the GPU, at most 8 MiB of whole
-pages a frame, so pages landing together spread over frames. Natively they decode on the
-loader's threads.
+the page's thread only parses the events, 8 MiB of segments a frame at most, and writes
+pages to the GPU, 4 MiB of whole pages a frame at most, so pages landing together spread over
+frames. Natively they decode on the loader's threads.
 
 The player still plays a format-3 directory, a file per request, for local development.
 

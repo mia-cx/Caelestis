@@ -32,9 +32,10 @@ const IDLE_FRAMES: u64 = 600;
 const MAX_AHEAD: usize = 2;
 /// The urgency tier of what is fetched ahead, after both levels' pages as they are now.
 const AHEAD: u8 = 2;
-/// Bytes of whole pages written to the GPU a frame: two colour pages or eight of level 0.
-/// Each costs a copy on the page's one thread, so many landing at once spread over frames.
-const FILL_BUDGET: usize = 8 << 20;
+/// Bytes of whole pages written to the GPU a frame: one colour page or four of level 0. Each
+/// costs a copy here and GPU time, so many landing at once spread over frames: at 8 MiB a
+/// zoom into a busy area still dropped 3–5 frames, at 4 MiB none.
+const FILL_BUDGET: usize = 4 << 20;
 
 /// Where a page stands this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
