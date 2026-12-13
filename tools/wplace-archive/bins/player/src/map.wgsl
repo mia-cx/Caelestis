@@ -216,14 +216,18 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
             c = mix(c, filtered(coarse, at_level(coarse, canvas), 1.0), fract(view.lod));
         }
     }
+    // Over the background, which is transparent while a map under the canvas shows through.
     var rgb = c.rgb + view.background.rgb * (1.0 - c.a);
+    var a = c.a + view.background.a * (1.0 - c.a);
 
     if view.heat_mode != 0u {
         rgb = mix(rgb, view.background.rgb, view.heat_dim);
+        a = mix(a, view.background.a, view.heat_dim);
         let v = heat_at(canvas);
         if v >= 0.0 {
             let h = ramp(v);
             rgb = mix(rgb, h.rgb, h.a * view.heat_opacity);
+            a = mix(a, 1.0, h.a * view.heat_opacity);
         }
     }
 
@@ -237,10 +241,12 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
         let line = (1.0 - smoothstep(0.5, 1.5, near)) * f32(y >= 0.0 && y <= CANVAS_TILES);
         let ink = select(vec3<f32>(1.0), vec3<f32>(0.0), dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) > 0.25);
         rgb = mix(rgb, ink, line * view.grid_alpha);
+        a = mix(a, 1.0, line * view.grid_alpha);
     }
 
     if view.srgb_target == 1u {
-        return vec4<f32>(rgb, 1.0);
+        return vec4<f32>(rgb, a);
     }
-    return vec4<f32>(srgb(rgb), 1.0);
+    // Encoded straight, then premultiplied again.
+    return vec4<f32>(srgb(rgb / max(a, 1e-6)) * a, a);
 }
