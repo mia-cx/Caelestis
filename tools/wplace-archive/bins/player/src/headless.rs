@@ -7,10 +7,13 @@ use std::time::Duration;
 use anyhow::Context;
 
 use crate::app::{BACKGROUND_RGB, fit_tiles};
+use crate::camera::Camera;
 use crate::chain;
-use crate::gpu::MapGpu;
+use crate::gpu::{MapGpu, Overlay};
+use crate::heat::Layers;
 use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
+use crate::trends::Trends;
 use crate::view::Frame;
 
 /// The offscreen target's format: plain 8-bit RGBA, so colours come back as sRGB bytes.
@@ -106,8 +109,16 @@ impl Headless {
 }
 
 /// Render the chain of timelapses at `sources` (oldest first, as the player plays them) at
-/// moment `at`, fitted to their tiles, to a `size` PNG.
-pub fn frame(sources: &[String], at: At, size: [u32; 2], out: &Path) -> anyhow::Result<()> {
+/// moment `at`, fitted to their tiles, or seen by `camera`, with `layers` over it, to a
+/// `size` PNG.
+pub fn frame(
+    sources: &[String],
+    at: At,
+    camera: Option<Camera>,
+    layers: Layers,
+    size: [u32; 2],
+    out: &Path,
+) -> anyhow::Result<()> {
     let headless = Headless::new()?;
     let gpu = MapGpu::new(&headless.device, FORMAT, BACKGROUND_RGB);
     let mut parts = Vec::new();
@@ -131,24 +142,34 @@ pub fn frame(sources: &[String], at: At, size: [u32; 2], out: &Path) -> anyhow::
         At::Ms(ms) => ms,
     };
     let area = [f64::from(size[0]), f64::from(size[1])];
-    let view = Frame::new(&fit_tiles(chain::tiles(&chain), area), area);
+    let camera = camera.unwrap_or_else(|| fit_tiles(chain::tiles(&chain), area));
+    let view = Frame::new(&camera, area);
     let playing = chain::playing(&chain, t);
     let (mut loader, manifest) = parts.swap_remove(playing);
     gpu.set_palette(&headless.queue, &manifest.palette);
 
-    let mut resident = Pages::default();
+    let (mut resident, mut trends) = (Pages::default(), Trends::default());
     let queue = &headless.queue;
     loop {
         for fetched in loader.drain() {
-            if let Some(error) = resident.receive(fetched) {
+            let error = match fetched {
+                trend @ (Fetched::TrendIndex(_) | Fetched::Trend(..)) => trends.receive(trend),
+                other => resident.receive(other),
+            };
+            if let Some(error) = error {
                 eprintln!("wpa-player: {error}");
             }
         }
         let table = resident.table(&view, manifest.tiles, t, &mut loader, &mut |page, slot, rows, bytes| {
             gpu.write(queue, page, slot, rows, bytes)
         });
-        if resident.settled() && !loader.busy() {
-            gpu.set_frame(queue, &view, &table);
+        trends.grid(&layers, &view, t, &mut loader);
+        if resident.settled() && trends.settled() && !loader.busy() {
+            let heat = trends.grid(&layers, &view, t, &mut loader);
+            if let Some(legend) = heat.map(|grid| &grid.legend) {
+                eprintln!("{}: {} to {}", legend.title(), legend.label(0.0), legend.label(1.0));
+            }
+            gpu.set_frame(queue, &view, &table, Overlay { grid: layers.grid, heat });
             break;
         }
         std::thread::sleep(POLL);
@@ -164,7 +185,6 @@ pub fn frame(sources: &[String], at: At, size: [u32; 2], out: &Path) -> anyhow::
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::camera::Camera;
     use crate::gpu::{entry, uploads};
     use wpa_codec::{Decoder, PAGE_SAMPLES, SegmentWriter};
     use wpa_pyramid::{PAGE, PageId};
@@ -199,10 +219,10 @@ mod tests {
         let view = Frame::new(&Camera { center, zoom }, size);
         let fine = &view.grids[0];
         assert_eq!(fine.level, page.level);
-        let mut table = vec![0; view.grids.iter().map(|g| g.columns.len() * g.rows.len()).sum()];
-        let i = (page.y - fine.rows.start) as usize * fine.columns.len() + (page.x - fine.columns.start) as usize;
+        let mut table = vec![0; view.grids.iter().map(|g| g.len()).sum()];
+        let i = fine.pages().position(|p| p == page).expect("the page is in view");
         table[i] = entry;
-        gpu.set_frame(queue, &view, &table);
+        gpu.set_frame(queue, &view, &table, Overlay::default());
     }
 
     fn assert_pixels(pixels: &[u8], expected: impl Fn(u32, u32) -> [u8; 4]) {

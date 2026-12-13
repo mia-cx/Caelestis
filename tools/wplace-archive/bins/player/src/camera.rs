@@ -1,6 +1,10 @@
 //! Where the viewer is looking: a canvas point at the centre of the drawing area and a zoom
 //! in physical pixels per canvas pixel. Kept in f64, since canvas coordinates reach two
 //! million and f32 would wobble at deep zoom.
+//!
+//! The canvas is the Web Mercator world, so it wraps east to west like a web map: canvas
+//! points are *unwrapped*, `x` running on past either edge into the next copy of the world,
+//! and the camera keeps its centre in the copy at `0..CANVAS`. Vertically it stays bounded.
 
 use std::ops::Range;
 
@@ -45,9 +49,10 @@ impl Camera {
         [0, 1].map(|i| (s[i] - size[i] / 2.0) / self.zoom + self.center[i])
     }
 
-    /// Move the view with a drag of `delta` physical pixels.
+    /// Move the view with a drag of `delta` physical pixels: past the antimeridian into the
+    /// other side of the world, and vertically no further than the canvas edge.
     pub fn pan(&mut self, delta: [f64; 2]) {
-        self.center = [0, 1].map(|i| (self.center[i] - delta[i] / self.zoom).clamp(0.0, f64::from(CANVAS)));
+        self.move_to([0, 1].map(|i| self.center[i] - delta[i] / self.zoom));
     }
 
     /// Zoom by `factor`, keeping the canvas point under physical pixel `at` where it is.
@@ -55,10 +60,16 @@ impl Camera {
         let before = self.canvas(at, size);
         self.zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
         let after = self.canvas(at, size);
-        self.center = [0, 1].map(|i| self.center[i] + before[i] - after[i]);
+        self.move_to([0, 1].map(|i| self.center[i] + before[i] - after[i]));
     }
 
-    /// The canvas rectangle in view, as column and row ranges.
+    /// Centre on unwrapped point `p`, wrapped into the first copy of the world.
+    fn move_to(&mut self, p: [f64; 2]) {
+        let canvas = f64::from(CANVAS);
+        self.center = [p[0].rem_euclid(canvas), p[1].clamp(0.0, canvas)];
+    }
+
+    /// The canvas rectangle in view, unwrapped, as column and row ranges.
     pub fn visible(&self, size: [f64; 2]) -> (Range<f64>, Range<f64>) {
         let [x0, y0] = self.canvas([0.0, 0.0], size);
         let [x1, y1] = self.canvas(size, size);

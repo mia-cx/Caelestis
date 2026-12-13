@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use wpa_pyramid::{PAGE, TOP, pages_per_side};
+use wpa_pyramid::{PAGE, PageId, TOP, pages_per_side};
 
 use crate::camera::Camera;
 
@@ -18,7 +18,8 @@ pub struct Frame {
     /// log2 of `scale`: below 0 zoomed in past one screen pixel per canvas pixel, otherwise
     /// the level to draw plus how far to blend towards the next.
     pub lod: f64,
-    /// A whole canvas pixel near the view, which the GPU measures from so f32 stays precise.
+    /// A whole canvas pixel near the view, unwrapped, which the GPU measures from so f32
+    /// stays precise.
     pub reference: [f64; 2],
     /// The canvas point at the area's top left, relative to `reference`.
     pub origin: [f64; 2],
@@ -26,12 +27,29 @@ pub struct Frame {
     pub grids: Vec<Grid>,
 }
 
-/// One level's pages in view.
+/// One level's pages in view. Columns are unwrapped: past either edge of the world they
+/// carry on into the next copy of it, so a column names page `column mod pages per side`.
+/// Rows stay within the canvas.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grid {
     pub level: u8,
-    pub columns: Range<u16>,
-    pub rows: Range<u16>,
+    pub columns: Range<i32>,
+    pub rows: Range<i32>,
+}
+
+impl Grid {
+    /// The grid's pages row by row, each column wrapped onto the world.
+    pub fn pages(&self) -> impl Iterator<Item = PageId> + '_ {
+        let side = i32::from(pages_per_side(self.level));
+        self.rows.clone().flat_map(move |row| {
+            self.columns.clone().map(move |column| PageId::new(self.level, column.rem_euclid(side) as u16, row as u16))
+        })
+    }
+
+    /// Cells in the grid.
+    pub fn len(&self) -> usize {
+        self.columns.len() * self.rows.len()
+    }
 }
 
 impl Frame {
@@ -50,14 +68,13 @@ impl Frame {
             .into_iter()
             .map(|level| {
                 let margin = MARGIN * f64::from(1u32 << level);
+                let span = f64::from(PAGE << level);
                 let pages = |r: &Range<f64>| {
-                    let span = f64::from(PAGE << level);
-                    let last = f64::from(pages_per_side(level));
-                    let first = ((r.start - margin) / span).floor().clamp(0.0, last) as u16;
-                    let end = ((r.end + margin) / span).ceil().clamp(0.0, last) as u16;
-                    first..end
+                    (((r.start - margin) / span).floor() as i32)..(((r.end + margin) / span).ceil() as i32)
                 };
-                Grid { level, columns: pages(&x), rows: pages(&y) }
+                let last = i32::from(pages_per_side(level));
+                let rows = pages(&y);
+                Grid { level, columns: pages(&x), rows: rows.start.clamp(0, last)..rows.end.clamp(0, last) }
             })
             .collect();
         Self {
@@ -74,6 +91,7 @@ impl Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wpa_pyramid::CANVAS;
 
     #[test]
     fn zoomed_out_blends_the_two_levels_around_the_zoom() {
@@ -90,5 +108,26 @@ mod tests {
         let frame = Frame::new(&camera, [1600.0, 900.0]);
         assert_eq!(frame.grids, [Grid { level: 0, columns: 1035..1037, rows: 703..705 }]);
         assert!(frame.origin.iter().all(|&o| (0.0..1.0).contains(&o)));
+    }
+
+    /// Looking at the antimeridian, the east edge of the world lies left of the west edge,
+    /// as on a web map.
+    #[test]
+    fn across_the_antimeridian_the_east_edge_sits_left_of_the_west_edge() {
+        let camera = Camera { center: [0.5, 704_000.5], zoom: 1.0 };
+        let frame = Frame::new(&camera, [1600.0, 900.0]);
+        let columns: Vec<u16> = frame.grids[0].pages().take(2).map(|page| page.x).collect();
+        assert_eq!(columns, [2047, 0]);
+    }
+
+    /// Zoomed fully out, the world repeats side by side and every copy names the same pages.
+    #[test]
+    fn zoomed_out_the_world_repeats_side_by_side() {
+        let camera = Camera { center: [f64::from(CANVAS) / 2.0, f64::from(CANVAS) / 2.0], zoom: 256.0 / f64::from(CANVAS) };
+        let frame = Frame::new(&camera, [1600.0, 900.0]);
+        let top = frame.grids.last().unwrap();
+        assert_eq!(top.level, TOP);
+        assert!(top.columns.len() >= 6, "{:?}", top.columns);
+        assert!(top.pages().all(|page| page == PageId::new(TOP, 0, 0)));
     }
 }

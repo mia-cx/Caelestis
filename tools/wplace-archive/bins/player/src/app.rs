@@ -6,7 +6,11 @@
 //! corner, and the timeline tints that span.
 //!
 //! Keys: Space pauses or plays on; J plays backward and L forward (again: faster); K
-//! pauses; ← and → skip a second of viewing; [ and ] change the speed.
+//! pauses; ← and → skip a second of viewing; [ and ] change the speed; H cycles the heatmap
+//! (none, activity, contested); G toggles the tile grid.
+//!
+//! The layer controls beside the speed picker stand in until the web app sets
+//! [`PlayerApp::layers`] itself.
 
 use eframe::egui::{self, Color32, CornerRadius, Key, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu;
@@ -17,10 +21,12 @@ use crate::camera::Camera;
 use crate::chain;
 use crate::commands;
 use crate::fly::Flight;
-use crate::gpu::MapGpu;
+use crate::gpu::{MapGpu, Overlay};
+use crate::heat::{self, Heat, Layers, Legend, Window};
 use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
 use crate::playback::{Direction, Playback, SPEEDS};
+use crate::trends::Trends;
 use crate::view::Frame;
 
 /// How far one notch of scroll zooms.
@@ -55,6 +61,7 @@ const CREDIT_FILL: Color32 = Color32::from_rgba_premultiplied(0x10, 0x11, 0x13, 
 struct Part {
     loader: Loader,
     pages: Pages,
+    trends: Trends,
     manifest: Option<Manifest>,
     /// Its source holds no timelapse, so it drops out of the chain.
     missing: bool,
@@ -75,6 +82,10 @@ pub struct PlayerApp {
     flight: Option<(Flight, f64)>,
     /// The clock, once the manifests say how long the timeline is.
     playback: Option<Playback>,
+    /// What is drawn over the timelapse.
+    pub layers: Layers,
+    /// How to read the heatmap on screen, if one is.
+    legend: Option<Legend>,
 }
 
 impl PlayerApp {
@@ -94,7 +105,7 @@ impl PlayerApp {
                 let ctx = cc.egui_ctx.clone();
                 let mut loader = Loader::new(source, move || ctx.request_repaint());
                 loader.manifest();
-                Part { loader, pages: Pages::default(), manifest: None, missing: false }
+                Part { loader, pages: Pages::default(), trends: Trends::default(), manifest: None, missing: false }
             })
             .collect();
         Self {
@@ -107,6 +118,8 @@ impl PlayerApp {
             camera: None,
             flight: None,
             playback: None,
+            layers: Layers::default(),
+            legend: None,
         }
     }
 
@@ -119,6 +132,11 @@ impl PlayerApp {
                         part.manifest = manifest;
                     }
                     Fetched::Manifest(Err(error)) => self.error = Some(format!("{error:#}")),
+                    trend @ (Fetched::TrendIndex(_) | Fetched::Trend(..)) => {
+                        if let Some(error) = part.trends.receive(trend) {
+                            eprintln!("wpa-player: {error}");
+                        }
+                    }
                     other => {
                         if let Some(error) = part.pages.receive(other) {
                             eprintln!("wpa-player: {error}");
@@ -148,7 +166,18 @@ impl PlayerApp {
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
+        let layers = &mut self.layers;
         ui.input(|i| {
+            if i.key_pressed(Key::H) {
+                layers.heat = match layers.heat {
+                    None => Some(Heat::Activity),
+                    Some(Heat::Activity) => Some(Heat::Contested),
+                    Some(Heat::Contested) => None,
+                };
+            }
+            if i.key_pressed(Key::G) {
+                layers.grid = !layers.grid;
+            }
             if i.key_pressed(Key::Space) {
                 p.toggle();
             }
@@ -180,6 +209,7 @@ impl PlayerApp {
     /// the timeline, and the time at the playhead.
     fn controls(&mut self, ui: &mut egui::Ui) {
         let Some(p) = &mut self.playback else { return };
+        let layers = &mut self.layers;
         let chain = manifests(&self.parts);
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -204,6 +234,7 @@ impl PlayerApp {
                 })
                 .response
                 .on_hover_text("Playback speed ([ and ])");
+            layer_controls(ui, layers);
             ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(egui::RichText::new(format_time(p.t as u64)).monospace().size(12.0).color(MUTED));
@@ -268,12 +299,17 @@ impl PlayerApp {
             self.gpu.set_palette(&self.queue, palette);
         }
         let frame = Frame::new(camera, size);
-        let Part { loader, pages, manifest, .. } = &mut self.parts[now];
+        let Part { loader, pages, trends, manifest, .. } = &mut self.parts[now];
         let tiles = manifest.as_ref().expect("a chained part has a manifest").tiles;
         let (gpu, queue) = (&self.gpu, &self.queue);
         let table = pages.table(&frame, tiles, t, loader, &mut |page, slot, rows, bytes| gpu.write(queue, page, slot, rows, bytes));
-        gpu.set_frame(queue, &frame, &table);
+        let heat = trends.grid(&self.layers, &frame, t, loader);
+        self.legend = heat.map(|grid| grid.legend.clone());
+        gpu.set_frame(queue, &frame, &table, Overlay { grid: self.layers.grid, heat });
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, MapPaint));
+        if let Some(legend) = &self.legend {
+            show_legend(ui.ctx(), rect.right_bottom() + Vec2::new(-12.0, -12.0), legend);
+        }
         if loader.busy() {
             let corner = rect.right_top() + Vec2::new(-12.0, 12.0);
             ui.painter().text(corner, egui::Align2::RIGHT_TOP, "Loading…", egui::FontId::proportional(12.0), Color32::GRAY);
@@ -415,6 +451,78 @@ fn show_credit(ctx: &egui::Context, at: Pos2, source: &Provenance) {
                 })
                 .response
                 .on_hover_text(&source.note);
+        });
+}
+
+/// The heatmap and grid toggles, laid out right to left beside the speed picker.
+fn layer_controls(ui: &mut egui::Ui, layers: &mut Layers) {
+    let name = |heat: Option<Heat>| match heat {
+        None => "No heatmap",
+        Some(Heat::Activity) => "Activity",
+        Some(Heat::Contested) => "Contested",
+    };
+    egui::ComboBox::from_id_salt("heat")
+        .selected_text(name(layers.heat))
+        .show_ui(ui, |ui| {
+            for heat in [None, Some(Heat::Activity), Some(Heat::Contested)] {
+                ui.selectable_value(&mut layers.heat, heat, name(heat));
+            }
+        })
+        .response
+        .on_hover_text("Heatmap (H)");
+    if layers.heat.is_some() {
+        egui::ComboBox::from_id_salt("window")
+            .selected_text(layers.window.label())
+            .show_ui(ui, |ui| {
+                for window in Window::ALL {
+                    ui.selectable_value(&mut layers.window, window, window.label());
+                }
+            })
+            .response
+            .on_hover_text("Time the heatmap counts, up to now");
+    }
+    ui.toggle_value(&mut layers.grid, "Grid").on_hover_text("Tile grid (G)");
+}
+
+/// The heatmap's legend, its bottom right at `at`: what it measures, and the ramp with its
+/// values.
+fn show_legend(ctx: &egui::Context, at: Pos2, legend: &Legend) {
+    const RAMP_SIZE: Vec2 = Vec2::new(180.0, 10.0);
+    const STEPS: usize = 48;
+    egui::Area::new(egui::Id::unique("legend"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(at)
+        .pivot(egui::Align2::RIGHT_BOTTOM)
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::NONE
+                .fill(CREDIT_FILL)
+                .corner_radius(CornerRadius::same(4))
+                .inner_margin(egui::Margin::symmetric(8, 6))
+                .show(ui, |ui| {
+                    ui.label(egui::RichText::new(legend.title()).size(12.0));
+                    let (rect, _) = ui.allocate_exact_size(RAMP_SIZE, Sense::hover());
+                    let step = rect.width() / STEPS as f32;
+                    for i in 0..STEPS {
+                        let [r, g, b, _] = heat::ramp((i as f32 + 0.5) / STEPS as f32).map(heat::linear_to_srgb);
+                        let colour = Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8);
+                        let x = rect.left() + i as f32 * step;
+                        ui.painter().rect_filled(Rect::from_x_y_ranges(x..=x + step + 0.5, rect.y_range()), 0.0, colour);
+                    }
+                    ui.horizontal(|ui| {
+                        ui.set_width(RAMP_SIZE.x);
+                        let small = |text: String| egui::RichText::new(text).size(11.0).color(Color32::GRAY);
+                        ui.label(small(legend.label(0.0)));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(small(legend.label(1.0)));
+                        });
+                    });
+                    if let (Heat::Contested, Some(since)) = (legend.heat, legend.since_ms) {
+                        let day = format_time(since);
+                        let day = day.split(' ').next().unwrap_or_default();
+                        ui.label(egui::RichText::new(format!("Counted since {day}")).size(11.0).color(Color32::GRAY));
+                    }
+                });
         });
 }
 

@@ -99,7 +99,7 @@ impl Pages {
     /// Take in a finished fetch. Returns a message for a failure worth showing.
     pub fn receive(&mut self, fetched: Fetched) -> Option<String> {
         match fetched {
-            Fetched::Manifest(_) => None,
+            Fetched::Manifest(_) | Fetched::TrendIndex(_) | Fetched::Trend(..) => None,
             Fetched::Index(page, result) => {
                 let entry = self.entries.entry(page).or_default();
                 let (index, error) = match result {
@@ -299,11 +299,5 @@ impl Pages {
 fn in_grid(grid: &Grid, tiles: TileBounds) -> Vec<Option<PageId>> {
     let x = (tiles.x[0] >> grid.level)..=(tiles.x[1] >> grid.level);
     let y = (tiles.y[0] >> grid.level)..=(tiles.y[1] >> grid.level);
-    grid.rows
-        .clone()
-        .flat_map(|row| grid.columns.clone().map(move |column| (column, row)))
-        .map(|(column, row)| {
-            (x.contains(&column) && y.contains(&row)).then(|| PageId::new(grid.level, column, row))
-        })
-        .collect()
+    grid.pages().map(|page| (x.contains(&page.x) && y.contains(&page.y)).then_some(page)).collect()
 }
