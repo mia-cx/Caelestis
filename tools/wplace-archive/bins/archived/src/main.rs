@@ -8,9 +8,9 @@
 //! capture. Then it runs the archive loop until Ctrl-C, or until `runtime.stop_after` (one
 //! full capture, resumed if one was cut short, or a duration), printing throughput and
 //! requests per captured change every 10 seconds and saving learned state every 5 minutes and
-//! on exit. It notes in `storage.path/polled-until` every 10 seconds that it is still polling,
-//! so a restart after a kill, whose learned state misses the polls since its last save,
-//! re-polls only what came due once the killed run stopped. After the capture, each tile is
+//! on exit. It notes in `storage.path/polled-until` every 10 seconds that requests are still
+//! being answered, so a restart after a kill, whose learned state misses the polls since its
+//! last save, re-polls only what came due once the killed run stopped polling. After the capture, each tile is
 //! polled once per its expected gap between
 //! changes, so the request rate follows the canvas's activity and stays below what the lanes
 //! allow. With `[egress]`, requests go out over its
@@ -379,12 +379,15 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         let (mut answered_before, mut painted_before) = (0, 0);
         loop {
             every.tick().await;
-            if let Err(error) = tokio::fs::write(&polled_until_path, now_ms().to_string()).await {
-                eprintln!("noting that polling goes on failed: {error}");
-            }
             let now = reporter.snapshot();
             let painted = count(&now, PAINTED);
             let answered = painted + count(&now, UNCHANGED) + count(&now, EMPTY);
+            // Only answers are polls: through an outage, the tiles coming due go unpolled.
+            if answered > answered_before
+                && let Err(error) = tokio::fs::write(&polled_until_path, now_ms().to_string()).await
+            {
+                eprintln!("noting that polling goes on failed: {error}");
+            }
             let per_change = match painted - painted_before {
                 0 => "–".to_owned(),
                 changes => format!("{:.1}", (answered - answered_before) as f64 / changes as f64),
