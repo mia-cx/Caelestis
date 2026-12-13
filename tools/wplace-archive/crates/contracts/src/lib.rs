@@ -54,6 +54,20 @@ impl TileId {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ETag(pub String);
 
+impl ETag {
+    /// One validator stays in memory per painted tile, including after journal replay.
+    pub const MAX_BYTES: usize = 256;
+
+    /// Discard an oversized validator, keeping the tile itself.
+    pub fn bounded(self) -> Self {
+        if self.0.len() > Self::MAX_BYTES {
+            Self(String::new())
+        } else {
+            self
+        }
+    }
+}
+
 /// What one tile request turned out to be.
 #[derive(Clone, Debug)]
 pub enum Outcome {

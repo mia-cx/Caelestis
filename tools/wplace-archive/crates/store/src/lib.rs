@@ -408,6 +408,7 @@ impl TileStore for BlobStore {
         etag: ETag,
         modified_ms: Option<u64>,
     ) -> anyhow::Result<bool> {
+        let etag = etag.bounded();
         let hash = blake3::hash(bytes);
         {
             let mut current = self.current.write().expect("store state poisoned");
@@ -548,7 +549,7 @@ impl Drop for Journal {
 
 /// Create `dir` and any missing ancestors, syncing each new one's parent so the whole path
 /// survives a crash.
-fn create_dir_durably(dir: &Path) -> anyhow::Result<()> {
+pub fn create_dir_durably(dir: &Path) -> anyhow::Result<()> {
     let missing: Vec<&Path> = dir.ancestors().take_while(|ancestor| !ancestor.exists()).collect();
     fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     for created in missing.into_iter().rev() {
@@ -571,7 +572,7 @@ fn apply(current: &mut HashMap<TileId, Current>, revision: Revision) -> anyhow::
     match (revision.hash, revision.etag) {
         (Some(hash), Some(etag)) => {
             let hash = blake3::Hash::from_hex(&hash)?;
-            current.insert(tile, Current { hash, etag: ETag(etag) });
+            current.insert(tile, Current { hash, etag: ETag(etag).bounded() });
         }
         (None, None) => {
             current.remove(&tile);
@@ -637,6 +638,23 @@ mod tests {
 
     fn etag(value: &str) -> ETag {
         ETag(value.to_owned())
+    }
+
+    #[tokio::test]
+    async fn oversized_validators_are_discarded_on_replay_and_refresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let tile = TileId::new(1, 2);
+        let bytes = png("kept");
+        let oversized = format!("\"{}\"", "x".repeat(255));
+        let old = serde_json::json!({
+            "tile": tile.index(), "seen_ms": 1, "hash": blake3::hash(&bytes).to_hex().as_str(),
+            "etag": oversized,
+        });
+        fs::write(dir.path().join(JOURNAL_FILE), format!("{old}\n")).unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("")));
+        assert!(!store.put(tile, &bytes, etag(&oversized), None).await.unwrap());
+        assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("")));
     }
 
     #[tokio::test]

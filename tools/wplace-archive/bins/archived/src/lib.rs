@@ -181,14 +181,14 @@ impl Learned {
         );
         bincode::serialize_into(&mut writer, self)?;
         writer.into_inner().map_err(io::IntoInnerError::into_error)?.sync_all()?;
-        fs::rename(&temp, path).with_context(|| format!("replacing {}", path.display()))
+        install(&temp, path).with_context(|| format!("replacing {}", path.display()))
     }
 }
 
-/// Record how far one archiver run watched the canvas: from `from_ms`, when it began, to
-/// `to_ms`. A later checkpoint of the same run replaces its line, so the file holds a line per
-/// run. The store lock serializes writers; the file is replaced whole ([`write_atomically`]),
-/// so the encoder, reading it without the lock, sees every run's line.
+/// Record one uninterrupted span of watching, from `from_ms` through the last answer at
+/// `to_ms`. A later checkpoint of the same span replaces its line.
+/// The store lock serializes writers; the file is replaced whole ([`write_atomically`]),
+/// so the encoder, reading it without the lock, sees every span.
 pub fn append_watched_span(store: &Path, from_ms: u64, to_ms: u64) -> anyhow::Result<()> {
     let path = store.join("watched.jsonl");
     let mut text = match fs::read(&path) {
@@ -215,9 +215,16 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         let mut file = File::create(&temp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
-        fs::rename(&temp, path)
+        install(&temp, path)
     };
     write().with_context(|| format!("writing {}", path.display()))
+}
+
+/// Publish a synced file and make its name durable before the next checkpoint step.
+fn install(temp: &Path, path: &Path) -> io::Result<()> {
+    fs::rename(temp, path)?;
+    let parent = path.parent().filter(|dir| !dir.as_os_str().is_empty());
+    File::open(parent.unwrap_or(Path::new(".")))?.sync_all()
 }
 
 /// The journal offset the timelapse in directory `timelapse` is encoded up to, from its
@@ -867,7 +874,7 @@ mod tests {
         let mut scheduler = AdaptiveScheduler::new(TemporalPrior(temporal.clone()), config, [held, lacking]);
         let (began, now) = (EPOCH * 1000, Instant::now());
         scheduler.record(held, &Outcome::Empty, now);
-        let pending = scheduler.resume_capture(began, now, now + Duration::from_millis(30));
+        let pending = scheduler.resume_capture(began, now, None);
         assert_eq!(pending, [lacking]);
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(300)).await;

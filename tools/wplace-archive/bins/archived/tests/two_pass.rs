@@ -128,10 +128,10 @@ async fn finished(child: Child) {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
-/// Stop `child` as Ctrl-C does, and wait until it says it is stopping.
-async fn interrupt(child: &mut Child) {
+/// Signal `child` and wait until it says it is stopping.
+async fn interrupt(child: &mut Child, signal: &str) {
     let pid = child.id().unwrap().to_string();
-    let sent = Command::new("kill").args(["-INT", &pid]).status().await.unwrap();
+    let sent = Command::new("kill").args([signal, &pid]).status().await.unwrap();
     assert!(sent.success());
     let mut lines = BufReader::new(child.stderr.as_mut().unwrap()).lines();
     while let Some(line) = lines.next_line().await.unwrap() {
@@ -148,6 +148,15 @@ fn gets(log: &[(Method, Tile)]) -> Vec<Tile> {
 
 #[tokio::test]
 async fn a_fresh_store_probes_with_head_then_gets_painted_tiles_latest_first() {
+    check_interrupted_capture("-INT").await;
+}
+
+#[tokio::test]
+async fn sigterm_finishes_the_request_and_checkpoints_it() {
+    check_interrupted_capture("-TERM").await;
+}
+
+async fn check_interrupted_capture(signal: &str) {
     let (root, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let store = dir.path().join("store");
     // Four of the region's eight tiles are painted, each last changed on a different day.
@@ -160,7 +169,7 @@ async fn a_fresh_store_probes_with_head_then_gets_painted_tiles_latest_first() {
     let first = Arc::new(Requests { hold_get: Some(2), ..Requests::default() });
     let mut run = archiver(&mock(root.path(), first.clone()).await, &store);
     tokio::time::timeout(RUN_TIMEOUT, first.held.notified()).await.expect("pass 2 begins");
-    interrupt(&mut run).await;
+    tokio::time::timeout(RUN_TIMEOUT, interrupt(&mut run, signal)).await.unwrap();
     first.release.notify_one();
     finished(run).await;
 
