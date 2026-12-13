@@ -15,7 +15,7 @@ use wpa_codec::manifest::{
 use wpa_codec::pack::{
     self, Chunk, ChunkId, Location, PackedManifest, PackedSegment, TrendChunk, decode_chunk,
 };
-use wpa_codec::trends::{Grain, INDEX};
+use wpa_codec::trends::{Grain, INDEX, decode_rows};
 use wpa_codec::{Decoder, PAGE_SAMPLES, SegmentWriter, Split};
 use wpa_contracts::{ETag, TileId, TileStore};
 use wpa_publish::mock::{MockBucket, Op};
@@ -1240,6 +1240,69 @@ fn the_trends_go_up_with_the_timelapse_and_only_changed_periods_are_sent_again()
             "year/2026"
         ]
     );
+    let index = read_trend_index(harness.timelapse.path()).unwrap().unwrap();
+    let days: Vec<_> = index
+        .periods(Grain::Day)
+        .iter()
+        .map(|day| (day.key.as_str(), day.changes))
+        .collect();
+    assert_eq!(days, [("2026-06-01", 1), ("2026-06-10", 1)]);
+}
+
+/// A shard whose trend rollup stopped part-way through installing publishes the rollup's
+/// finished files, not a mix of its old and new ones.
+#[test]
+fn a_trend_rollup_left_part_way_publishes_finished() {
+    let harness = Harness::new();
+    let publisher = harness.publisher();
+    let trends = |root: &Path| -> BTreeMap<String, Vec<u8>> {
+        let mut files = local_files(root);
+        files.retain(|key, _| key.starts_with("trends/"));
+        files
+    };
+    let [a, b] = [(2, 3), (900, 1400)].map(|(x, y)| TileId::new(x, y));
+    harness.capture(a, JUNE_1 + 10 * HOUR_MS, RED);
+    harness.capture(a, JUNE_1 + 11 * HOUR_MS, BLUE);
+    harness.sync_counts();
+    publisher.publish().unwrap();
+    let before = trends(harness.shard.path());
+
+    harness.capture(a, JUNE_10 + 9 * HOUR_MS, RED);
+    // A first sighting, not a change, finishes the hour before it.
+    harness.capture(b, JUNE_10 + 10 * HOUR_MS, BLUE);
+    harness.sync_counts();
+    publisher.encode(&mut Report::default()).unwrap();
+    let after = trends(harness.shard.path());
+    // Put back all but the first file the rollup changed, each staged beside its old self.
+    let changed: Vec<&String> = after
+        .iter()
+        .filter(|(path, bytes)| before.get(*path) != Some(*bytes))
+        .map(|(path, _)| path)
+        .collect();
+    assert!(changed.len() > 1, "{changed:?}");
+    let shard = harness.shard.path();
+    for &path in &changed[1..] {
+        fs::write(shard.join(format!("{path}.trends-tmp")), &after[path]).unwrap();
+        match before.get(path) {
+            Some(old) => fs::write(shard.join(path), old).unwrap(),
+            None => fs::remove_file(shard.join(path)).unwrap(),
+        }
+    }
+    fs::write(
+        shard.join("trends/.pending"),
+        serde_json::to_vec(&changed).unwrap(),
+    )
+    .unwrap();
+
+    publisher.upload(&mut Report::default()).unwrap();
+    for (path, bytes) in after.iter().filter(|(path, _)| path.ends_with(".bin")) {
+        let summed = fs::read(harness.timelapse.path().join(path)).unwrap();
+        assert_eq!(
+            decode_rows(&summed).unwrap(),
+            decode_rows(bytes).unwrap(),
+            "{path}"
+        );
+    }
     let index = read_trend_index(harness.timelapse.path()).unwrap().unwrap();
     let days: Vec<_> = index
         .periods(Grain::Day)
