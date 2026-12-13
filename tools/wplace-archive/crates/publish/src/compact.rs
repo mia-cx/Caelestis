@@ -2,13 +2,14 @@
 //!
 //! An upload writes the files that changed and the live bytes of the packs it merges, all in
 //! pack order, cut into packs of at most [`MAX_PACK`](crate::sink::MAX_PACK). A destination of
-//! 60 GB is then over a hundred packs, which costs nothing, since a reader fetches byte ranges.
+//! 60 GB is then about 1,800 packs, which costs nothing, since a reader fetches byte ranges.
 //! Merging keeps two things small:
 //!
 //! - **Garbage**, the copies later packs superseded: mostly the open segments an upload sends
 //!   again each time a page changes. A pack holding less than half its size live is rewritten,
-//!   so the packs a manifest reads hold at most about twice their live bytes. So is a pack
-//!   larger than the limit.
+//!   so the packs a manifest reads hold at most about twice their live bytes.
+//! - **Packs over the limit**, as written before the limit was lowered, are rewritten within
+//!   it, oldest first, up to [`OVERSIZED_PER_UPLOAD`] bytes an upload.
 //! - **Small packs**: each upload ends in one. They are size-tiered: walking the packs whose
 //!   live bytes are under half the limit from the newest, one holding fewer live bytes than
 //!   all of those newer than it is merged with them. Each small pack kept then holds at least
@@ -20,6 +21,13 @@
 //! Each merged pack is read once, front to back ([`Sources`](crate::sink::Sources)).
 
 use wpa_codec::pack::Pack;
+
+/// The most bytes of packs over the limit one upload rewrites, though always at least one
+/// pack. Lowering the limit puts every pack over it at once, and rewriting a shard's 60 GB in
+/// one upload would stall every store's encodes, which take turns with the uploads, for tens
+/// of minutes while captures pile up on the hot volume. 4 GB is about a minute's reading, and
+/// converts a 60 GB shard in 15 uploads.
+const OVERSIZED_PER_UPLOAD: u64 = 4_000_000_000;
 
 /// The pack numbers of `packs` (oldest first) the next upload merges, when packs hold at most
 /// `max` bytes.
@@ -34,12 +42,19 @@ pub(crate) fn plan(packs: &[Pack], max: u64) -> Vec<u64> {
         newer += pack.live;
     }
     let tiered = &small[first..];
+    let mut oversized = 0;
     packs
         .iter()
         .filter(|pack| {
-            pack.size > max
-                || pack.live * 2 < pack.size
-                || tiered.iter().any(|t| t.pack == pack.pack)
+            if pack.live * 2 < pack.size || tiered.iter().any(|t| t.pack == pack.pack) {
+                return true;
+            }
+            let take = pack.size > max
+                && (oversized == 0 || oversized + pack.size <= OVERSIZED_PER_UPLOAD);
+            if take {
+                oversized += pack.size;
+            }
+            take
         })
         .map(|pack| pack.pack)
         .collect()
@@ -96,5 +111,19 @@ mod tests {
             (300, 300),
         ];
         assert_eq!(plan(&packs(&sizes), MAX), [1, 3]);
+    }
+
+    /// Lowering the limit under a 60 GB destination rewrites it a few GB an upload, oldest
+    /// first, so no upload stalls the encodes; a pack larger than the budget still goes.
+    #[test]
+    fn packs_over_the_limit_are_rewritten_a_budget_at_a_time() {
+        const OLD: (u64, u64) = (500_000_000, 500_000_000);
+        let mut sizes = vec![OLD; 120];
+        sizes.push((20 << 20, 20 << 20));
+        assert_eq!(plan(&packs(&sizes), 32 << 20), (1..=8).collect::<Vec<_>>());
+        assert_eq!(
+            plan(&packs(&[(5_000_000_000, 5_000_000_000)]), 32 << 20),
+            [1]
+        );
     }
 }

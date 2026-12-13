@@ -163,9 +163,9 @@ delegated /56 with the pod's subnet ID) routed to the pod's loopback, and writes
 the archiver starts from. When the delegated prefix changes, the sidecar follows it and the
 archiver restarts on the new /64.
 
-The bucket holds format 4 ([docs/format-4.md](docs/format-4.md)): packs of up to 500 MB, the
-most Cloudflare's CDN caches, and a manifest per destination, so an upload costs a write per
-pack and one for the manifest. The encoder
+The bucket holds format 4 ([docs/format-4.md](docs/format-4.md)): packs of up to 32 MiB, small
+enough that a read into one Cloudflare's CDN hasn't cached stays quick, and a manifest per
+destination, so an upload costs a write per pack and one for the manifest. The encoder
 publishes each shard (`index` in its `[[shards]]` entry) into its own destination,
 `shards/<k>/`: its pages up to level 6, its manifest and its trends. In the chart, one
 encoder pod mounts every shard's volume, so the shards and the encoder all run on the node

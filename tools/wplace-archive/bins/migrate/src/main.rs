@@ -2,8 +2,9 @@
 //! [--prefix <folder>] [--pack-size <MiB>] [--delete-format-3]` moves a timelapse published in
 //! format 3 (an object per file) to format 4 (packs and a manifest): every shard's destination
 //! and the root with `--shards`, or the one timelapse under `--prefix` (e.g. `eralyon`). See
-//! `wpa_publish::Migration`. Packs hold at most `wpa_publish::MAX_PACK` bytes, the most the
-//! CDN caches; `--pack-size` makes them smaller, never larger.
+//! `wpa_publish::Migration`. Packs hold at most `wpa_publish::MAX_PACK` bytes (32 MiB), which
+//! bounds how long a read waits on the CDN filling a pack it hasn't cached; `--pack-size`
+//! makes them smaller, never larger.
 //!
 //! The state directory keeps the bucket's listing and each destination's progress: run it
 //! again with the same one to resume. The format-3 objects stay unless `--delete-format-3`
@@ -50,7 +51,7 @@ fn main() -> anyhow::Result<()> {
     if let Some(mib) = pack_mib {
         ensure!(
             (1..=MAX_PACK / MIB).contains(&mib),
-            "--pack-size takes 1 to {} MiB: the CDN caches no larger pack",
+            "--pack-size takes 1 to {} MiB: a cold read into a larger pack waits too long",
             MAX_PACK / MIB
         );
         migration = migration.pack_size(mib * MIB);
