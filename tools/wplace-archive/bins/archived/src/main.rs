@@ -42,7 +42,7 @@ use url::{Host, Url};
 use wpa_activity::{Activity, ActivityPrior, BandPrior, BandTiles, HOUR_SECS, HourlyRates};
 use wpa_archive::{
     EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, UNCHANGED,
-    append_watched_span, encoded_offset, free_encoded, probe, run,
+    append_watched_span, encoded_offset, free_encoded, probe, run, write_atomically,
 };
 use wpa_config::{Config, Egress, Shard, Spread, StopAfter};
 use wpa_contracts::{LanePool, TileId};
@@ -199,7 +199,7 @@ fn capture_began(store: &Path) -> anyhow::Result<u64> {
         Ok(text) => text.trim().parse().with_context(|| format!("reading {}", path.display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             let now = now_ms();
-            std::fs::write(&path, format!("{now}\n")).with_context(|| format!("writing {}", path.display()))?;
+            write_atomically(&path, format!("{now}\n").as_bytes())?;
             Ok(now)
         }
         Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
@@ -415,8 +415,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     // Pass 1 of a fresh start: a HEAD for every tile. It saves nothing until it is complete,
     // so one cut short runs again from the start.
     if fresh {
-        std::fs::write(&capture_path, format!("{}\n", now_ms()))
-            .with_context(|| format!("writing {}", capture_path.display()))?;
+        write_atomically(&capture_path, format!("{}\n", now_ms()).as_bytes())?;
         println!("pass 1: asking {} tiles with HEAD which are painted", scheduler.working_set());
         probe(&lanes, &fetcher, &*store, &mut scheduler, &metrics, pacing, &stop.child()).await?;
         if stop.is_stopped() {

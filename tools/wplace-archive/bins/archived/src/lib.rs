@@ -11,8 +11,8 @@
 //! The functions are generic over the `wpa-contracts` traits, so the binary runs them against the
 //! real HTTP fetcher and IPv6 lanes while tests run them against a local mock over loopback.
 
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::fs::{self, File};
+use std::io::{self, BufReader, BufWriter, Write};
 use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Mutex;
@@ -187,36 +187,38 @@ impl Learned {
 
 /// Record how far one archiver run watched the canvas: from `from_ms`, when it began, to
 /// `to_ms`. A later checkpoint of the same run replaces its line, so the file holds a line per
-/// run. The store lock serializes writers.
+/// run. The store lock serializes writers; the file is replaced whole ([`write_atomically`]),
+/// so the encoder, reading it without the lock, sees every run's line.
 pub fn append_watched_span(store: &Path, from_ms: u64, to_ms: u64) -> anyhow::Result<()> {
     let path = store.join("watched.jsonl");
-    let run_line = format!("{{\"from_ms\":{from_ms},");
-    let append = || -> io::Result<()> {
-        let mut file = OpenOptions::new().create(true).read(true).append(true).open(&path)?;
-        // Only the last line can be this run's, or a partial line a killed run left.
-        let len = file.metadata()?.len();
-        let tail_start = len.saturating_sub(LAST_LINES_BYTES);
-        file.seek(SeekFrom::Start(tail_start))?;
-        let mut tail = Vec::new();
-        file.read_to_end(&mut tail)?;
-        let whole = tail.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-        let last = tail[..whole.saturating_sub(1)].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-        let keep = match tail[last..whole].starts_with(run_line.as_bytes()) {
-            true => last,
-            false => whole,
-        };
-        if tail_start + keep as u64 != len {
-            file.set_len(tail_start + keep as u64)?;
-        }
-        let line = format!("{run_line}\"to_ms\":{to_ms}}}\n");
-        file.write_all(line.as_bytes())?;
-        file.sync_data()
+    let mut text = match fs::read(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
     };
-    append().with_context(|| format!("appending to {}", path.display()))
+    // Drop a partial line an older version left, then this run's line if it is the last.
+    text.truncate(text.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1));
+    let last = text[..text.len().saturating_sub(1)].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+    let run_line = format!("{{\"from_ms\":{from_ms},");
+    if text[last..].starts_with(run_line.as_bytes()) {
+        text.truncate(last);
+    }
+    text.extend_from_slice(format!("{run_line}\"to_ms\":{to_ms}}}\n").as_bytes());
+    write_atomically(&path, &text)
 }
 
-/// How much of `watched.jsonl`'s end [`append_watched_span`] reads: two lines' worth and more.
-const LAST_LINES_BYTES: u64 = 256;
+/// Replace `path` with `bytes` through a synced temp file and a rename, so a reader or a
+/// crash at any point finds the old contents or the new, whole.
+pub fn write_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    let temp = path.with_extension("tmp");
+    let write = || -> io::Result<()> {
+        let mut file = File::create(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&temp, path)
+    };
+    write().with_context(|| format!("writing {}", path.display()))
+}
 
 /// The journal offset the timelapse in directory `timelapse` is encoded up to, from its
 /// manifest, or `None` before its first encode. `wpa-encoder` installs the manifest last, once
@@ -427,8 +429,9 @@ where
                     Outcome::Unchanged
                 }
                 Ok(true) => {
-                    // The server's change time when it gave one, else when we saw it.
-                    let changed_at = modified_ms.map_or(at_unix, |ms| ms / 1_000);
+                    // The server's change time when it gave one, else when we saw it; never
+                    // later, which would move the model's watched clock ahead of the real one.
+                    let changed_at = modified_ms.map_or(at_unix, |ms| (ms / 1_000).min(at_unix));
                     note_answer(temporal, answered, tile, at_unix, Some(changed_at));
                     Outcome::Painted { bytes, etag, modified_ms }
                 }
@@ -673,6 +676,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::OpenOptions;
     use std::net::Ipv4Addr;
     use std::sync::Arc;
 
