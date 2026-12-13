@@ -453,3 +453,47 @@ fn a_failed_chunk_is_fetched_again_when_asked_again() {
     loader.index(page);
     assert!(matches!(&fetch(&mut loader, 1)[..], [Fetched::Index(_, Ok(Some(_)))]));
 }
+
+/// Criterion: a segment whose bytes all came in decodes even when a request for another
+/// segment's later part failed beside it.
+#[test]
+fn a_failed_range_fails_only_the_segments_with_parts_in_it() {
+    let (encoded, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let page = PageId::new(0, 10, 20);
+    directory(encoded.path(), &[page]);
+    let uploader = Uploader::new(encoded.path().to_owned(), bucket_at(bucket.path())).unwrap();
+    uploader.upload().unwrap();
+    // An event appended to the last segment goes up in a second pack.
+    let path = encoded.path().join(segment_path(page, 1));
+    let mut writer = SegmentWriter::resume(&fs::read(&path).unwrap(), &PALETTE).unwrap();
+    writer.push(2_600, &state(7)).unwrap();
+    fs::write(&path, writer.encode().unwrap()).unwrap();
+    let index = PageIndex { segments: vec![[1_000, 1_500], [2_000, writer.end_ms()]] };
+    fs::write(encoded.path().join(index_path(page)), serde_json::to_vec(&index).unwrap()).unwrap();
+    let path = encoded.path().join(MANIFEST);
+    let mut manifest: Manifest = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    manifest.end_ms = 3_000;
+    fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    uploader.upload().unwrap();
+    let destination = bucket.path().join("timelapse");
+    let entries = chunk_entries(&destination);
+    let [.., later, _, _] = entries.iter().find(|entry| entry.len() == 8).unwrap()[..] else { unreachable!() };
+
+    let mut loader = Loader::new(destination.to_str().unwrap(), || {});
+    loader.manifest();
+    loader.index(page);
+    assert_eq!(fetch(&mut loader, 2).len(), 2);
+    // The pack holding segment 1's later part unreadable: a directory where it was.
+    let pack = destination.join(pack_key(later));
+    fs::remove_file(&pack).unwrap();
+    fs::create_dir(&pack).unwrap();
+    loader.segment(page, 0);
+    loader.segment(page, 1);
+    for fetched in fetch(&mut loader, 2) {
+        match fetched {
+            Fetched::Segment(_, 0, decoder) => assert!(decoder.unwrap().is_some(), "segment 0 is all in"),
+            Fetched::Segment(_, 1, decoder) => assert!(decoder.is_err(), "segment 1's later part failed"),
+            _ => panic!("only segments asked for"),
+        }
+    }
+}

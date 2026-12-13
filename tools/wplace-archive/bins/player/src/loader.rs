@@ -356,7 +356,7 @@ impl Loader {
                 waiting.push_back(job);
                 continue;
             }
-            let (room, before) = (self.room(urgent), waiting.len());
+            let (room, before) = (self.room(urgent, 1), waiting.len());
             match (&self.layout, job.clone()) {
                 (_, Job::Manifest) if room => self.issue(Want::Manifest),
                 (Layout::Directory, Job::Index(_) | Job::Segment(..) | Job::TrendIndex | Job::Trend(_))
@@ -408,7 +408,7 @@ impl Loader {
         });
         for (prefix, runs) in groups {
             let urgent = segments_of(&runs).any(|(page, n)| self.urgent(&Job::Segment(page, n)));
-            if (urgent || !held) && self.room(urgent) {
+            if (urgent || !held) && self.room(urgent, runs.len()) {
                 let generation = self.generation(&prefix);
                 self.issue(Want::Segments { prefix, generation, runs });
             } else {
@@ -428,14 +428,16 @@ impl Loader {
         out
     }
 
-    /// Whether a request for what the view draws (`urgent`), or for what can wait, may start.
-    fn room(&self, urgent: bool) -> bool {
+    /// Whether `requests` more for what the view draws (`urgent`), or for what can wait, may
+    /// start: within the limit, or alone when they are more than it.
+    fn room(&self, urgent: bool, requests: usize) -> bool {
         let limit = if urgent {
             MAX_IN_FLIGHT
         } else {
             LATER_IN_FLIGHT
         };
-        self.shared.lock().expect("loader poisoned").in_flight < limit
+        let in_flight = self.shared.lock().expect("loader poisoned").in_flight;
+        in_flight == 0 || in_flight + requests <= limit
     }
 
     /// Take in one finished request.
@@ -537,7 +539,7 @@ impl Loader {
             return Lookup::Wait;
         };
         let prefix = String::new();
-        let room = self.room(urgent);
+        let room = self.room(urgent, 1);
         let destination = self.destinations.entry(prefix.clone()).or_default();
         let want = match &destination.state {
             DestinationState::Unrequested if room => {
@@ -572,7 +574,7 @@ impl Loader {
     /// Where the trend file at `path` is in the root destination's packs, requesting its
     /// period's trend chunk if there is room.
     fn trend_lookup(&mut self, path: &str) -> TrendLookup {
-        let room = self.room(true);
+        let room = self.room(true, 1);
         let destination = self.destinations.entry(String::new()).or_default();
         let manifest = match &destination.state {
             DestinationState::Ready(manifest) => manifest,
@@ -823,7 +825,7 @@ fn outcome(
 
 /// The segments whose parts `runs` fetched (`fetched`, one per run in order), each joined
 /// from its parts and decoded, handed to `finish`. A pack gone means a replaced manifest:
-/// every segment waits for it again. A failed fetch fails every segment.
+/// every segment waits for it again. A failed fetch fails the segments with parts in it.
 fn segments(
     prefix: String,
     generation: u64,
@@ -835,39 +837,42 @@ fn segments(
     let mut packs = Vec::with_capacity(fetched.len());
     for bytes in fetched {
         match bytes {
-            Ok(Some(bytes)) => packs.push(bytes),
+            Ok(Some(bytes)) => packs.push(Ok(bytes)),
             Ok(None) => {
                 let jobs = segments_of(&runs).map(|(page, n)| Job::Segment(page, n));
                 return finish(Done::Stale(prefix, generation, Held::Jobs(jobs.collect())));
             }
-            Err(error) => {
-                let error = format!("{error:#}");
-                let failed = segments_of(&runs)
-                    .map(|(page, n)| Fetched::Segment(page, n, Err(anyhow::anyhow!("{error}"))));
-                return finish(Done::Fetched(failed.collect()));
-            }
+            Err(error) => packs.push(Err(format!("{error:#}"))),
         }
     }
-    // Each segment's parts, by part number; `None` for one past the bytes fetched.
-    let mut parts: BTreeMap<_, BTreeMap<usize, _>> = BTreeMap::new();
+    // Each segment's parts, by part number.
+    let mut parts: BTreeMap<_, BTreeMap<usize, Part>> = BTreeMap::new();
     for ((range, members), bytes) in runs.iter().zip(&packs) {
         for &(page, n, part, at) in members {
             let start = (at.offset - range.start) as usize;
-            let bytes = bytes.get(start..start + at.len as usize);
+            let bytes = match bytes {
+                Ok(bytes) => Ok(bytes.get(start..start + at.len as usize)),
+                Err(error) => Err(error.as_str()),
+            };
             parts.entry((page, n)).or_default().insert(part, bytes);
         }
     }
     let joined = parts.into_iter().map(|((page, n), parts)| {
-        let parts: Option<Vec<&[u8]>> = parts.into_values().collect();
-        let bytes = match parts.as_deref() {
-            Some([one]) => Ok(Cow::Borrowed(*one)),
-            Some(parts) => Ok(Cow::Owned(parts.concat())),
-            None => Err(anyhow::anyhow!("a segment past the bytes fetched")),
+        let parts = parts.into_values().collect::<Result<Option<Vec<&[u8]>>, &str>>();
+        let bytes = match parts {
+            Ok(Some(parts)) if parts.len() == 1 => Ok(Cow::Borrowed(parts[0])),
+            Ok(Some(parts)) => Ok(Cow::Owned(parts.concat())),
+            Ok(None) => Err(anyhow::anyhow!("a segment past the bytes fetched")),
+            Err(error) => Err(anyhow::anyhow!("{error}")),
         };
         (page, n, bytes)
     });
     decode_all(joined.collect(), palette, finish);
 }
+
+/// A part of a segment fetched: its bytes, `None` for one past the bytes fetched, or why its
+/// run failed.
+type Part<'a> = Result<Option<&'a [u8]>, &'a str>;
 
 /// A segment's page, number, and its bytes or why there are none.
 type Joined<'a> = (PageId, usize, anyhow::Result<Cow<'a, [u8]>>);
