@@ -9,7 +9,6 @@
 //! UTC: each tile has its own, so a fixed time zone shift only relabels them.
 
 use std::collections::HashMap;
-use std::ops::AddAssign;
 
 use chrono::{DateTime, Datelike};
 use wpa_contracts::TileId;
@@ -106,31 +105,30 @@ pub static CANDIDATES: [&dyn Predictor; 7] = [
     &WEEK_OF_YEAR,
 ];
 
-/// Counts or watched time per cyclic bucket.
+/// Watched time per cyclic bucket.
 #[derive(Clone)]
-struct Buckets<T> {
-    day: [T; DAY_HOURS as usize],
-    week: [T; WEEK_HOURS as usize],
-    four_weeks: [T; FOUR_WEEKS_HOURS as usize],
-    year: [T; WEEKS_PER_YEAR],
+struct Buckets {
+    day: [f64; DAY_HOURS as usize],
+    week: [f64; WEEK_HOURS as usize],
+    four_weeks: [f64; FOUR_WEEKS_HOURS as usize],
+    year: [f64; WEEKS_PER_YEAR],
 }
 
-impl<T: Copy + Default + AddAssign> Buckets<T> {
+impl Buckets {
     fn new() -> Box<Self> {
-        let zero = T::default();
         Box::new(Self {
-            day: [zero; _],
-            week: [zero; _],
-            four_weeks: [zero; _],
-            year: [zero; _],
+            day: [0.0; _],
+            week: [0.0; _],
+            four_weeks: [0.0; _],
+            year: [0.0; _],
         })
     }
 
-    fn add(&mut self, slots: &Slots, value: T) {
-        self.day[slots.day] += value;
-        self.week[slots.week] += value;
-        self.four_weeks[slots.four_weeks] += value;
-        self.year[slots.year] += value;
+    fn add(&mut self, slots: &Slots, secs: f64) {
+        self.day[slots.day] += secs;
+        self.week[slots.week] += secs;
+        self.four_weeks[slots.four_weeks] += secs;
+        self.year[slots.year] += secs;
     }
 }
 
@@ -153,13 +151,42 @@ impl Slots {
             year: (date.ordinal0() as usize / 7).min(WEEKS_PER_YEAR - 1),
         }
     }
+
+    /// The hour's bucket in each cycle, numbered across all four: day, week, 4 weeks, year.
+    fn keys(&self) -> [u16; 4] {
+        const WEEK: usize = DAY_HOURS as usize;
+        const FOUR_WEEKS: usize = WEEK + WEEK_HOURS as usize;
+        const YEAR: usize = FOUR_WEEKS + FOUR_WEEKS_HOURS as usize;
+        [self.day, WEEK + self.week, FOUR_WEEKS + self.four_weeks, YEAR + self.year].map(|key| key as u16)
+    }
+}
+
+/// A tile's changes per cyclic bucket ([`Slots::keys`]), holding only the buckets with any,
+/// in key order: most tiles change in a few hours, and all 916 buckets would cost 3.7 KB a
+/// tile, gigabytes over a shard's million painted tiles.
+#[derive(Default)]
+struct Changes(Vec<(u16, u32)>);
+
+impl Changes {
+    fn add(&mut self, slots: &Slots, changes: u32) {
+        for key in slots.keys() {
+            match self.0.binary_search_by_key(&key, |&(key, _)| key) {
+                Ok(at) => self.0[at].1 += changes,
+                Err(at) => self.0.insert(at, (key, changes)),
+            }
+        }
+    }
+
+    fn get(&self, key: u16) -> u32 {
+        self.0.binary_search_by_key(&key, |&(key, _)| key).map_or(0, |at| self.0[at].1)
+    }
 }
 
 /// One tile's changes before the cutoff.
 struct TileHistory {
     /// The hour the tile was first seen: it is watched from then on.
     first: Hour,
-    changes: Box<Buckets<u32>>,
+    changes: Changes,
     total: u64,
     /// Changes weighted by `decay`.
     recent: f64,
@@ -167,13 +194,12 @@ struct TileHistory {
 
 /// Every tile's counts before a cutoff hour, from [`fit`](Self::fit).
 ///
-/// Holds about 3.7 KB per tile seen, so fitting the whole canvas takes memory in proportion
-/// to the tiles that have ever been painted.
+/// Holds about 60 bytes per tile seen, and 8 per bucket a tile changed in.
 pub struct History {
     cutoff: Hour,
     /// The first watched hour.
     first: Hour,
-    exposure: Box<Buckets<f64>>,
+    exposure: Box<Buckets>,
     /// For each hour from `first` to the cutoff: the seconds watched from then on, plain and
     /// weighted by `decay`, so a tile seen late is only exposed from its first hour.
     exposure_from: Vec<(f64, f64)>,
@@ -210,7 +236,7 @@ impl History {
         for count in counts.records.iter().filter(|count| count.hour < cutoff) {
             let tile = tiles.entry(count.tile).or_insert_with(|| TileHistory {
                 first: count.hour,
-                changes: Buckets::new(),
+                changes: Changes::default(),
                 total: 0,
                 recent: 0.0,
             });
@@ -224,6 +250,9 @@ impl History {
             for _ in 0..count.changes {
                 prior.record(count.tile, mid_hour_unix(count.hour));
             }
+        }
+        for tile in tiles.values_mut() {
+            tile.changes.0.shrink_to_fit();
         }
         Self { cutoff, first, exposure, exposure_from, tiles, prior, bands: bands.clone() }
     }
@@ -260,29 +289,26 @@ impl History {
         let all_watched = self.exposure_from[0].0;
         // The tile saw this share of every bucket's watched time, assuming even coverage.
         let share = if all_watched > 0.0 { watched / all_watched } else { 0.0 };
-        let (slots, changes, exposure) = (Slots::of(hour), &history.changes, &self.exposure);
+        let (slots, exposure) = (Slots::of(hour), &self.exposure);
+        let [day, week, four_weeks, year] = slots.keys().map(|key| history.changes.get(key));
         let shrink = |count: u32, secs: f64, parent: f64| {
             (f64::from(count) + BUCKET_PSEUDO_SECS * parent) / (share * secs + BUCKET_PSEUDO_SECS)
         };
 
         let mean = (history.total as f64 + MEAN_PSEUDO_SECS * prior) / (watched + MEAN_PSEUDO_SECS);
-        let hour_of_day = shrink(changes.day[slots.day], exposure.day[slots.day], mean);
+        let hour_of_day = shrink(day, exposure.day[slots.day], mean);
         let hour_of_week = match watched >= WEEK_SECS {
-            true => shrink(changes.week[slots.week], exposure.week[slots.week], hour_of_day),
+            true => shrink(week, exposure.week[slots.week], hour_of_day),
             false => hour_of_day,
         };
         let hour_of_4_weeks = match watched >= FOUR_WEEKS_SECS {
-            true => shrink(
-                changes.four_weeks[slots.four_weeks],
-                exposure.four_weeks[slots.four_weeks],
-                hour_of_week,
-            ),
+            true => shrink(four_weeks, exposure.four_weeks[slots.four_weeks], hour_of_week),
             false => hour_of_week,
         };
         let season = match watched >= YEAR_SECS {
             true => {
                 let expected = history.total as f64 * exposure.year[slots.year] / all_watched;
-                (f64::from(changes.year[slots.year]) + SEASON_PSEUDO_CHANGES)
+                (f64::from(year) + SEASON_PSEUDO_CHANGES)
                     / (expected + SEASON_PSEUDO_CHANGES)
             }
             false => 1.0,

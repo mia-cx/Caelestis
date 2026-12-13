@@ -340,4 +340,12 @@ fn changes_roll_up_into_hours_and_a_dataset_without_them_fills_them_in() {
     );
     assert!(!hours.join("2026-12-10T11").exists());
     assert_eq!(archive.level(Grain::Day, "2026-12-10", 0).len(), 2);
+
+    // A rollup that crashed after installing its index, before deleting what it dropped.
+    let orphan = hours.join("2026-12-10T10");
+    std::fs::create_dir_all(orphan.join("changes")).unwrap();
+    archive.changes(b, at(2027, 1, 19, 12), 1);
+    archive.revision(closer, at(2027, 1, 19, 13), at(2027, 1, 19, 13));
+    archive.roll_up();
+    assert!(!orphan.exists(), "the next rollup deletes it");
 }

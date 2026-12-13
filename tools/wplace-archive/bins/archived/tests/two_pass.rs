@@ -58,12 +58,27 @@ async fn mock(root: &Path, requests: Arc<Requests>) -> String {
     base
 }
 
+/// A transparent tile but for one black pixel, the `n`th; each `n` makes a different tile.
+fn tile(n: usize) -> Vec<u8> {
+    const SIDE: u32 = 1000;
+    let mut pixels = vec![0; (SIDE * SIDE / 8) as usize];
+    pixels[n / 8] = 0x80 >> (n % 8);
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, SIDE, SIDE);
+    encoder.set_color(png::ColorType::Indexed);
+    encoder.set_depth(png::BitDepth::One);
+    encoder.set_palette(vec![0; 6]);
+    encoder.set_trns(vec![0, 255]);
+    encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+    png
+}
+
 /// A tile file last modified `age` ago, so the mock serves that as its `Last-Modified`.
 fn paint(root: &Path, (x, y): Tile, age: Duration) {
     let dir = root.join(x.to_string());
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("{y}.png"));
-    fs::write(&path, format!("tile {x}/{y}")).unwrap();
+    fs::write(&path, tile(usize::from(x) * 2048 + usize::from(y))).unwrap();
     let modified = FileTimes::new().set_modified(SystemTime::now() - age);
     fs::File::open(&path).unwrap().set_times(modified).unwrap();
 }

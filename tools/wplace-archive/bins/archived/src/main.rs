@@ -8,9 +8,9 @@
 //! capture. Then it runs the archive loop until Ctrl-C, or until `runtime.stop_after` (one
 //! full capture, resumed if one was cut short, or a duration), printing throughput and
 //! requests per captured change every 10 seconds and saving learned state every 5 minutes and
-//! on exit. It notes in `storage.path/polled-until` every 10 seconds that it is still polling,
-//! so a restart after a kill, whose learned state misses the polls since its last save,
-//! re-polls only what came due once the killed run stopped. After the capture, each tile is
+//! on exit. It notes in `storage.path/polled-until` every 10 seconds that requests are still
+//! being answered, so a restart after a kill, whose learned state misses the polls since its
+//! last save, re-polls only what came due once the killed run stopped polling. After the capture, each tile is
 //! polled once per its expected gap between
 //! changes, so the request rate follows the canvas's activity and stays below what the lanes
 //! allow. With `[egress]`, requests go out over its
@@ -42,7 +42,7 @@ use url::{Host, Url};
 use wpa_activity::{Activity, ActivityPrior, BandPrior, BandTiles, HOUR_SECS, HourlyRates};
 use wpa_archive::{
     EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, UNCHANGED,
-    append_watched_span, encoded_offset, free_encoded, probe, run,
+    append_watched_span, encoded_offset, free_encoded, probe, run, write_atomically,
 };
 use wpa_config::{Config, Egress, Shard, Spread, StopAfter};
 use wpa_contracts::{LanePool, TileId};
@@ -199,7 +199,7 @@ fn capture_began(store: &Path) -> anyhow::Result<u64> {
         Ok(text) => text.trim().parse().with_context(|| format!("reading {}", path.display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             let now = now_ms();
-            std::fs::write(&path, format!("{now}\n")).with_context(|| format!("writing {}", path.display()))?;
+            write_atomically(&path, format!("{now}\n").as_bytes())?;
             Ok(now)
         }
         Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
@@ -379,12 +379,15 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         let (mut answered_before, mut painted_before) = (0, 0);
         loop {
             every.tick().await;
-            if let Err(error) = tokio::fs::write(&polled_until_path, now_ms().to_string()).await {
-                eprintln!("noting that polling goes on failed: {error}");
-            }
             let now = reporter.snapshot();
             let painted = count(&now, PAINTED);
             let answered = painted + count(&now, UNCHANGED) + count(&now, EMPTY);
+            // Only answers are polls: through an outage, the tiles coming due go unpolled.
+            if answered > answered_before
+                && let Err(error) = tokio::fs::write(&polled_until_path, now_ms().to_string()).await
+            {
+                eprintln!("noting that polling goes on failed: {error}");
+            }
             let per_change = match painted - painted_before {
                 0 => "–".to_owned(),
                 changes => format!("{:.1}", (answered - answered_before) as f64 / changes as f64),
@@ -412,8 +415,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     // Pass 1 of a fresh start: a HEAD for every tile. It saves nothing until it is complete,
     // so one cut short runs again from the start.
     if fresh {
-        std::fs::write(&capture_path, format!("{}\n", now_ms()))
-            .with_context(|| format!("writing {}", capture_path.display()))?;
+        write_atomically(&capture_path, format!("{}\n", now_ms()).as_bytes())?;
         println!("pass 1: asking {} tiles with HEAD which are painted", scheduler.working_set());
         probe(&lanes, &fetcher, &*store, &mut scheduler, &metrics, pacing, &stop.child()).await?;
         if stop.is_stopped() {
@@ -434,9 +436,9 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         // Tiles the capture already has wait the longest interval, so it doesn't ask them again.
         let hold_until = now + config.politeness.max_poll_interval;
         let pending = scheduler.resume_capture(began, now, hold_until);
-        if pending > 0 {
-            println!("capture: asking the {pending} tiles it lacks, latest change first");
-            let pacing = Pacing { capture: Some(pending), ..pacing };
+        if !pending.is_empty() {
+            println!("capture: asking the {} tiles it lacks, latest change first", pending.len());
+            let pacing = Pacing { capture: Some(&pending), ..pacing };
             let ran = run(&lanes, &fetcher, &*store, &mut scheduler, &temporal, &metrics, pacing, now_unix(), &stop.child(), |scheduler| {
                 checkpoints.in_background(snapshot(scheduler));
             })

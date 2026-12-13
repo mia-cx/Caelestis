@@ -26,12 +26,13 @@
 //!
 //! One process at a time: `open` takes an exclusive lock on `root/lock` for the store's life.
 //! Another process may still read the store without opening it, as the timelapse encoder does:
-//! [`read_journal`] sees only whole lines, a trim keeps every offset a reader saved, and an
+//! [`read_journal`] sees only whole, synced lines, a trim keeps every offset a reader saved, and an
 //! object stays until a prune from past every line naming it.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -47,6 +48,10 @@ pub use journal::{journal_span, read_journal, read_journal_lines};
 
 const OBJECTS_DIR: &str = "objects";
 const JOURNAL_FILE: &str = "revisions.jsonl";
+/// While the store is open, the journal's logical end as of its last sync, as 20 decimal
+/// digits and a newline. Readers outside the store stop there, so nothing they consume can
+/// vanish in a crash. A store closed cleanly has synced everything and removes it.
+const SYNCED_FILE: &str = "revisions.synced";
 const LOCK_FILE: &str = "lock";
 const TEMP_EXTENSION: &str = "tmp";
 /// The longest a journal line waits in the page cache while revisions keep arriving.
@@ -75,6 +80,9 @@ struct Current {
 /// synced.
 struct Journal {
     file: File,
+    /// [`SYNCED_FILE`], rewritten in place after each sync, and its path.
+    synced_end: File,
+    synced_path: PathBuf,
     layout: Layout,
     len: u64,
     synced: Instant,
@@ -132,6 +140,13 @@ impl BlobStore {
             .append(true)
             .open(&journal_path)
             .with_context(|| format!("opening {}", journal_path.display()))?;
+        let synced_path = root.join(SYNCED_FILE);
+        let synced_end = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&synced_path)
+            .with_context(|| format!("opening {}", synced_path.display()))?;
         // Every shard exists before any object is written, and the shards' and the journal's
         // own directory entries are durable, so a put only ever has to sync its shard.
         for shard in 0..=u8::MAX {
@@ -155,19 +170,25 @@ impl BlobStore {
             .with_context(|| format!("trimming {}", journal_path.display()))?;
 
         let failure = Arc::new(OnceLock::new());
+        let mut journal = Journal {
+            file,
+            synced_end,
+            synced_path,
+            layout,
+            len: whole,
+            synced: Instant::now(),
+            failure: failure.clone(),
+            #[cfg(test)]
+            fail_next_sync: false,
+        };
+        // A restart after a crash of the process alone may find lines that never reached the
+        // disk: sync them before any reader is told they are there.
+        journal.sync().with_context(|| format!("syncing {}", journal_path.display()))?;
         Ok(Self {
             root: root.to_owned(),
             journal_path,
             current: Arc::new(RwLock::new(current)),
-            journal: Arc::new(Mutex::new(Journal {
-                file,
-                layout,
-                len: whole,
-                synced: Instant::now(),
-                failure: failure.clone(),
-                #[cfg(test)]
-                fail_next_sync: false,
-            })),
+            journal: Arc::new(Mutex::new(journal)),
             pruning: Arc::default(),
             failure,
             objects: Arc::new(AtomicUsize::new(count_objects(&objects_dir)?)),
@@ -266,6 +287,7 @@ impl BlobStore {
         journal.layout = Layout::after(&header, header_line.len() as u64);
         journal.len = journal.layout.head + kept;
         journal.synced = Instant::now();
+        journal.note_synced()?;
         Ok(before - base)
     }
 
@@ -293,8 +315,13 @@ impl BlobStore {
             let shard = objects_dir.join(format!("{shard:02x}"));
             for entry in fs::read_dir(&shard).with_context(|| format!("listing {}", shard.display()))? {
                 let path = entry?.path();
+                // Writers stage under the lock shared, which this one keeps out: a temp file
+                // here is a crash's, perhaps a second link to an object, holding its space.
+                if path.extension().is_some_and(|ext| ext == TEMP_EXTENSION) {
+                    fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
+                    continue;
+                }
                 let hash = path.file_name().and_then(|name| name.to_str()).map(blake3::Hash::from_hex);
-                // Temp files belong to writers, which the lock keeps out, or to a crash.
                 let Some(Ok(hash)) = hash else { continue };
                 if !named.contains(&hash) {
                     fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
@@ -484,7 +511,8 @@ impl Journal {
         }
     }
 
-    /// Sync now. A failure fails the journal for good: what reached the disk is unknown.
+    /// Sync now, then note the end in [`SYNCED_FILE`]. A failure fails the journal for good:
+    /// what reached the disk is unknown.
     fn sync(&mut self) -> io::Result<()> {
         self.failed()?;
         #[cfg(test)]
@@ -495,16 +523,26 @@ impl Journal {
             return Err(self.fail("syncing the journal", error));
         }
         self.synced = Instant::now();
-        Ok(())
+        self.note_synced()
+    }
+
+    /// Note the end in [`SYNCED_FILE`] for readers outside the store. It needs no sync: after
+    /// a crash of the node, the journal holds only what was synced anyway.
+    fn note_synced(&self) -> io::Result<()> {
+        let line = format!("{:020}\n", self.end());
+        self.synced_end
+            .write_all_at(line.as_bytes(), 0)
+            .map_err(|error| self.fail("noting the synced journal end", error))
     }
 }
 
 impl Drop for Journal {
     /// A last-chance sync for a store dropped without [`BlobStore::sync`]; its error has
-    /// nowhere to go, which is why shutdown calls `sync` first.
+    /// nowhere to go, which is why shutdown calls `sync` first. With every line synced,
+    /// readers need no end to stop at.
     fn drop(&mut self) {
-        if self.failure.get().is_none() {
-            let _ = self.file.sync_data();
+        if self.failure.get().is_none() && self.file.sync_data().is_ok() {
+            let _ = fs::remove_file(&self.synced_path);
         }
     }
 }
@@ -715,6 +753,23 @@ mod tests {
         assert_eq!(store.object_count(), 2);
         drop(store);
         assert_eq!(BlobStore::open(dir.path()).unwrap().object_count(), 2);
+    }
+
+    /// A write a crash cut short, between staging its object and removing the staged link,
+    /// leaves a temp file holding the object's space; the next prune frees it.
+    #[tokio::test]
+    async fn a_prune_deletes_what_a_crashed_write_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let tile = png("crashed");
+        let object = object_of(&BlobStore::open(dir.path()).unwrap(), &tile);
+        let staged = object.with_extension(format!("7.{TEMP_EXTENSION}"));
+        fs::write(&staged, &tile).unwrap();
+        fs::hard_link(&staged, &object).unwrap();
+
+        let store = BlobStore::open(dir.path()).unwrap();
+        assert_eq!(store.prune(0).unwrap(), 1);
+        assert!(!staged.exists() && !object.exists());
+        assert_eq!(store.object_count(), 0);
     }
 
     /// A capture that finds its object already stored, while a prune that would delete it
@@ -935,5 +990,27 @@ mod tests {
 
         let store = BlobStore::open(dir.path()).unwrap();
         assert_eq!(store.etag_of(tile).await.unwrap(), Some(etag("after")));
+    }
+
+    /// A reader outside the store, such as the encoder, sees a line only once it is synced:
+    /// a node crash could still take back one that isn't, and the reader's offset with it.
+    #[tokio::test]
+    async fn readers_see_only_synced_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        let lines = || {
+            let mut tiles = Vec::<u32>::new();
+            read_journal(dir.path(), 0, |revision, _| {
+                tiles.push(revision.tile);
+                Ok(())
+            })
+            .unwrap();
+            tiles
+        };
+
+        store.put(TileId::new(1, 0), &png("a"), etag("a"), None).await.unwrap();
+        assert_eq!(lines(), [0; 0], "appended, not yet synced");
+        store.sync().unwrap();
+        assert_eq!(lines(), [1]);
     }
 }
