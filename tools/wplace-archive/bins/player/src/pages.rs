@@ -4,27 +4,33 @@
 //! table. A page that is ready has its decoder seeked to `t` and only the rows that changed
 //! written to its GPU slot, so a slot always mirrors its decoder. A page still loading, or
 //! with no free slot, is read from its nearest ready ancestor, so nothing goes blank while
-//! zooming. A page with no history at `t` draws nothing.
+//! zooming. Before its first capture, a page draws that capture's keyframe; a page with no
+//! history at all draws nothing.
 //!
-//! Only the pages of the levels in view are fetched, and each frame tells the loader what it
-//! wants, most urgent first: the finer level's pages from the centre out, then the coarser
-//! level's, then the segments each will play next ([`Lead`]), soonest needed first. Only the
-//! finer level is drawn-now; the rest waits until all of it has started. Fetches for anything
-//! else, such as a level the camera zoomed past, are dropped unstarted, and coarser levels
-//! stand in only with what is already loaded.
+//! Only the pages of the levels in view and the pyramid's top page are fetched. The top page
+//! is always loaded, so any page draws from it until its own level arrives. Each frame tells
+//! the loader what it wants, most urgent first: the top page, the finer level's pages from
+//! the centre out, then the coarser level's, then the segments each will play next
+//! ([`Lead`]), soonest needed first. Only the top page and the finer level are drawn-now; the
+//! rest waits until all of it has started. Fetches for anything else, such as a level the
+//! camera zoomed past, are dropped unstarted, and other coarser levels stand in only with
+//! what is already loaded.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
 use wpa_codec::Decoder;
 use wpa_codec::manifest::{PageIndex, TileBounds};
-use wpa_pyramid::{PAGE_SAMPLES, PageId, sample_bytes};
+use wpa_pyramid::{PAGE_SAMPLES, PageId, TOP, sample_bytes};
 
 use crate::gpu::{COLOR_SLOTS, INDEXED_SLOTS, entry, uploads};
 use crate::loader::{Fetched, Job, Loader};
 use crate::playback::{Direction, Lead};
 use crate::view::{Frame, Grid};
 
+/// The pyramid's one page at its top level, the whole canvas: always loaded, it stands in for
+/// any page whose own level hasn't loaded yet.
+const TOP_PAGE: PageId = PageId { level: TOP, x: 0, y: 0 };
 /// Frames a page may go unused before its decoders are dropped (its index is kept).
 const IDLE_FRAMES: u64 = 600;
 /// The most segments a level-0 page loads for its per-pixel heat.
@@ -211,6 +217,8 @@ impl Pages {
     ) -> Vec<u32> {
         self.begin_frame();
         self.lead = lead;
+        // The top page first, so it always has a slot and every page stands in from it.
+        self.resolve(TOP_PAGE, Some(0), t, loader, write);
         let grids: Vec<Vec<Option<PageId>>> = frame.grids.iter().map(|grid| in_grid(grid, tiles)).collect();
         // Keep the slots of every page in view, so filling one never evicts another.
         for page in grids.iter().flatten().flatten() {
@@ -373,7 +381,9 @@ impl Pages {
                 return Ready::Pending;
             }
             (Index::Absent, _) => return Ready::Empty,
-            (Index::Ready(index), _) => index.segment_at(t),
+            // Before its history starts, a page draws its first segment's keyframe: the
+            // canvas was there before its first capture, which is the best knowledge of it.
+            (Index::Ready(index), _) => index.segment_at(t).unwrap_or(0),
         };
         // The history the per-pixel heat holds this frame stays loaded too.
         let held = if entry.held_at + 1 >= frame { entry.held.clone() } else { 0..0 };
@@ -381,9 +391,7 @@ impl Pages {
             // The segment playing, then those it plays into next, soonest first, then the
             // history held, which waits with them.
             let ahead = ahead(&index.segments, n, t, lead);
-            let wanted = n
-                .map(|n| ((grid, 0, seq), n))
-                .into_iter()
+            let wanted = std::iter::once(((grid, 0, seq), n))
                 .chain(ahead.iter().map(|&(k, ms)| ((AHEAD, ms, seq), k)))
                 .chain(held.clone().map(|k| ((AHEAD, u64::MAX, seq), k)));
             for (urgency, k) in wanted {
@@ -393,10 +401,8 @@ impl Pages {
                 });
                 self.wanted.push((urgency, Job::Segment(page, k)));
             }
-            entry.segments.retain(|&k, _| Some(k) == n || ahead.iter().any(|&(a, _)| a == k) || held.contains(&k));
+            entry.segments.retain(|&k, _| k == n || ahead.iter().any(|&(a, _)| a == k) || held.contains(&k));
         }
-        // Before its history starts, a page draws nothing.
-        let Some(n) = n else { return Ready::Empty };
 
         let decoder_ready = matches!(entry.segments.get(&n), Some(Segment::Ready(_)));
         if grid.is_some() && matches!(entry.segments.get(&n), Some(Segment::Loading)) {
@@ -474,16 +480,15 @@ fn may_fill(filled: usize, drawn_held: bool, grid: Option<u8>, page: PageId) -> 
 }
 
 /// The segments of a page (`segments`, each `[start, end]`) to have loaded beside `n`, the
-/// one playing at `t` (`None` before the first starts), each with the archive milliseconds
+/// one drawn at `t` (the first, before it starts), each with the archive milliseconds
 /// before the playhead enters it. Still, both neighbours, for a seek or scrub either way.
 /// Playing, the next one whatever the lead, then any more the playhead enters within it, up
 /// to [`MAX_AHEAD`].
-fn ahead(segments: &[[u64; 2]], n: Option<usize>, t: u64, lead: Lead) -> Vec<(usize, u64)> {
-    let next = n.map_or(0, |n| n + 1);
-    let before = n.unwrap_or(0);
+fn ahead(segments: &[[u64; 2]], n: usize, t: u64, lead: Lead) -> Vec<(usize, u64)> {
+    let next = n + 1;
     let (entered, lead_ms): (Vec<(usize, u64)>, u64) = match lead {
         Lead::Still => {
-            return [before.checked_sub(1), (next < segments.len()).then_some(next)]
+            return [n.checked_sub(1), (next < segments.len()).then_some(next)]
                 .into_iter()
                 .flatten()
                 .map(|k| (k, 0))
@@ -494,7 +499,7 @@ fn ahead(segments: &[[u64; 2]], n: Option<usize>, t: u64, lead: Lead) -> Vec<(us
         }
         // Going back, the playhead enters a segment where the one after it starts.
         Lead::Ahead(Direction::Backward, ms) => {
-            ((0..before).rev().map(|k| (k, t.saturating_sub(segments[k + 1][0]))).collect(), ms)
+            ((0..n).rev().map(|k| (k, t.saturating_sub(segments[k + 1][0]))).collect(), ms)
         }
     };
     entered
@@ -537,13 +542,14 @@ mod tests {
             (forward(60_000), Some(1), &[(2, 500), (3, 1_500)]),
             (backward(100), Some(1), &[(0, 500)]),
             (forward(60_000), Some(4), &[]),
-            // A page whose history starts after the playhead loads its first segment.
-            (forward(100), None, &[(0, 500)]),
-            (Lead::Still, None, &[(0, 0)]),
+            // A page whose history starts after the playhead draws its first segment, and
+            // loads the one after it ahead.
+            (forward(100), None, &[(1, 1_500)]),
+            (Lead::Still, None, &[(1, 0)]),
         ];
         for (lead, n, expected) in cases {
             let t = n.map_or(500, |n| segments[n][0] + 500);
-            assert_eq!(ahead(&segments, n, t, lead), expected, "{lead:?} from segment {n:?}");
+            assert_eq!(ahead(&segments, n.unwrap_or(0), t, lead), expected, "{lead:?} from segment {n:?}");
         }
     }
 }
