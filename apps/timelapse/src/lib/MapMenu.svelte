@@ -49,7 +49,7 @@
     if (event.key in moves) {
       event.preventDefault()
       focusItem(moves[event.key])
-    } else if (event.key === 'Escape' || event.key === 'Tab') {
+    } else if (event.key === 'Tab') {
       event.preventDefault()
       onClose()
     }
@@ -69,9 +69,17 @@
   }
 </script>
 
+<!-- Capturing, since the player stops the map's pointer and key events from bubbling: a press
+     anywhere outside the menu, or Escape wherever the focus is, closes it. -->
 <svelte:window
-  onpointerdown={(event) => {
+  onpointerdowncapture={(event) => {
     if (!menu.contains(event.target as Node)) onClose()
+  }}
+  onkeydowncapture={(event) => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    onClose()
   }}
   onblur={onClose}
 />
