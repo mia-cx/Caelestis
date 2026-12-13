@@ -205,7 +205,8 @@ segment to append to, and its record keeps that copy's checksum. Level 0 stays a
 record, and the top level is one small page. The files are read, split into frames and
 re-encoded in parallel, 32 at a time, and placed in pack order. Once uploaded, a segment
 whose every event went up that isn't its page's last is deleted from its directory; one with
-events after the end stays until they have gone up too.
+events after the end stays until they have gone up too. A segment playback never reaches,
+which never goes up, is deleted once the segment after it is.
 
 A record written before segments went up in parts doesn't say what the copy holds. The
 upload that meets one reads the file once: if its checksum is the record's, the copy is that

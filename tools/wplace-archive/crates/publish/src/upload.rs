@@ -299,11 +299,15 @@ impl Uploader {
                 let dir = self.page_root(page).join(page_dir(page));
                 for (n, segment) in closed.iter().enumerate() {
                     let path = dir.join(format!("{n}.seg"));
-                    // Only a file that went up with every event, and hasn't changed since.
-                    let Some(stamp) = &segment.file.file else {
-                        continue;
+                    // Only a file that went up with every event, and hasn't changed since, or
+                    // one playback never reaches, which never goes up: the segment after it
+                    // starts no later, at or before the end, so every reader is past it.
+                    let delete = match &segment.file.file {
+                        _ if segment.file.at == NOWHERE => stat(&path)?.is_some(),
+                        Some(stamp) => stamp.cut.is_none() && stat(&path)? == Some(stamp.stat()),
+                        None => false,
                     };
-                    if stamp.cut.is_some() || stat(&path)? != Some(stamp.stat()) {
+                    if !delete {
                         continue;
                     }
                     fs::remove_file(&path)

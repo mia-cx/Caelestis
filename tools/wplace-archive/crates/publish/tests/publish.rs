@@ -941,6 +941,33 @@ fn a_segment_after_the_end_goes_up_once_the_end_passes_it() {
     assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
 }
 
+/// A segment playback never reaches is deleted from its directory once the segment after it
+/// is up, though no upload ever sent it.
+#[test]
+fn a_segment_playback_never_reaches_is_pruned_once_the_next_is_up() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let page = PageId::new(1, 3, 3);
+    // Both new at once: a keyframe at 5 and nothing more, then the page's state at 5 on.
+    dir.write(
+        &segment_path(page, 0),
+        &segment(page, 5, &[], "unreachable"),
+    );
+    dir.write(&segment_path(page, 1), &segment(page, 5, &[300], "next"));
+    dir.write(
+        &index_path(page),
+        &serde_json::to_vec(&PageIndex {
+            segments: vec![[5, 5], [5, 6]],
+        })
+        .unwrap(),
+    );
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone()).unwrap();
+    uploader.upload().unwrap();
+    assert_eq!(uploader.prune_segments().unwrap(), 1);
+    assert!(!dir.path().join(segment_path(page, 0)).exists());
+    assert!(dir.path().join(segment_path(page, 1)).exists(), "the page's last");
+}
+
 /// Uploads that change only the trends, as while a shard holds the archive's end still, merge
 /// as any other: the trend files and chunks they replace stay a bounded share of the packs.
 #[test]
