@@ -180,6 +180,20 @@ impl Cursor {
                     self.resume = None;
                     continue;
                 }
+                // The first segment of a page the publisher has no record of reading: the
+                // uploads deleted it, so the publisher's directory lost how far it read.
+                Err(error)
+                    if error.kind() == io::ErrorKind::NotFound
+                        && self.resume.is_none()
+                        && self.segment.is_none() =>
+                {
+                    return Err(error).with_context(|| {
+                        format!(
+                            "{} is gone, deleted once uploaded, and the publisher's directory                              has no record of reading it: the levels above {SHARD_LEVEL} can't                              be rebuilt from the shards' directories",
+                            file.display()
+                        )
+                    });
+                }
                 Err(error) => {
                     return Err(error).with_context(|| format!("reading {}", file.display()));
                 }
@@ -269,10 +283,20 @@ pub(crate) fn manifest(shards: &[Manifest], until_ms: u64) -> anyhow::Result<Man
     let first = shards.first().context("an archive has a shard")?;
     let bucket_ms = first.activity.bucket_ms;
     for shard in shards {
-        ensure!(shard.palette == first.palette, "the shards' palettes differ");
-        ensure!(shard.activity.bucket_ms == bucket_ms, "the shards' activity buckets differ");
+        ensure!(
+            shard.palette == first.palette,
+            "the shards' palettes differ"
+        );
+        ensure!(
+            shard.activity.bucket_ms == bucket_ms,
+            "the shards' activity buckets differ"
+        );
     }
-    let start_ms = shards.iter().map(|shard| shard.start_ms).max().expect("a shard");
+    let start_ms = shards
+        .iter()
+        .map(|shard| shard.start_ms)
+        .max()
+        .expect("a shard");
     let union = |a: [u16; 2], b: [u16; 2]| [a[0].min(b[0]), a[1].max(b[1])];
     let tiles = shards.iter().fold(first.tiles, |tiles, shard| TileBounds {
         x: union(tiles.x, shard.tiles.x),
@@ -284,7 +308,10 @@ pub(crate) fn manifest(shards: &[Manifest], until_ms: u64) -> anyhow::Result<Man
     for shard in shards {
         // A shard's buckets count from its own start, at or before the archive's.
         let skip = ((start_ms - shard.start_ms) / bucket_ms) as usize;
-        for (total, count) in counts.iter_mut().zip(shard.activity.counts.iter().skip(skip)) {
+        for (total, count) in counts
+            .iter_mut()
+            .zip(shard.activity.counts.iter().skip(skip))
+        {
             *total += count;
         }
     }
@@ -335,14 +362,32 @@ pub(crate) fn sum_trends(
             now.entry(path).or_insert_with(|| vec![None; shards.len()])[k] = stat;
         }
     }
-    // A file every shard deleted (an hour past the horizon) goes from the sums too.
+    // A file every shard deleted (an hour past the horizon) goes from the sums too, and its
+    // directories once empty, so no upload walks them again.
+    let root = batch.root().join("trends");
     for path in stamps.keys().filter(|path| !now.contains_key(*path)) {
-        let file = batch.root().join("trends").join(path);
+        let file = root.join(path);
         match fs::remove_file(&file) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
                 return Err(error).with_context(|| format!("deleting {}", file.display()));
             }
             _ => {}
+        }
+        for dir in file.ancestors().skip(1).take_while(|dir| *dir != root) {
+            match fs::remove_dir(dir) {
+                Ok(()) => {}
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::DirectoryNotEmpty | io::ErrorKind::NotFound
+                    ) =>
+                {
+                    break;
+                }
+                Err(error) => {
+                    return Err(error).with_context(|| format!("deleting {}", dir.display()));
+                }
+            }
         }
     }
     let changed: Vec<&String> = now
@@ -437,5 +482,34 @@ fn read(path: &Path) -> anyhow::Result<Option<Vec<u8>>> {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An hour every shard deleted goes from the archive's trends with its directories, so
+    /// the walk of each upload never meets it again.
+    #[test]
+    fn an_hour_every_shard_deleted_leaves_no_directory_behind() {
+        let (top, shard) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let hour = "trends/hour/2026-12-10T14";
+        let block = shard.path().join(hour).join("0/0");
+        fs::create_dir_all(&block).unwrap();
+        fs::write(block.join("0.bin"), encode_rows(BTreeMap::from([(0, 1)]))).unwrap();
+        let shards = [shard.path().to_owned()];
+        let mut stamps = TrendStamps::new();
+        let mut sum = || {
+            let batch = Batch::open(top.path()).unwrap();
+            sum_trends(&batch, &shards, &mut stamps).unwrap();
+            batch.publish().unwrap();
+        };
+        sum();
+        assert!(top.path().join(hour).join("0/0/0.bin").exists());
+
+        fs::remove_dir_all(shard.path().join(hour)).unwrap();
+        sum();
+        assert!(!top.path().join(hour).exists());
     }
 }

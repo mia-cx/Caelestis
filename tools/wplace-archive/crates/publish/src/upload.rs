@@ -11,12 +11,12 @@ use std::sync::Arc;
 use anyhow::{Context, bail};
 use object_store::{Attribute, Attributes, ObjectStore, ObjectStoreExt, PutOptions, PutPayload};
 use rayon::prelude::*;
+use wpa_codec::Split;
 use wpa_codec::manifest::{MANIFEST, Manifest, PageIndex, page_dir};
 use wpa_codec::pack::{
     self, Chunk, ChunkId, Location, Pack, PackedManifest, Retired, TrendChunk, encode_chunk,
     pack_key, page_order,
 };
-use wpa_codec::Split;
 use wpa_codec::trends::INDEX;
 use wpa_encode::read_json;
 use wpa_pyramid::{PageId, SHARD_LEVEL, TOP, shard_of_page};
@@ -24,8 +24,8 @@ use wpa_pyramid::{PageId, SHARD_LEVEL, TOP, shard_of_page};
 use crate::remote::Remote;
 use crate::sink::{MAX_PACK, PackWriter, Sources};
 use crate::state::{
-    ChunkRecord, FileRecord, PageRecord, Published, SegmentRecord, Staging, Stamp, State,
-    NOWHERE, TrendRecords, checksum, stat, unreachable,
+    ChunkRecord, FileRecord, NOWHERE, PageRecord, Published, SegmentRecord, Staging, Stamp, State,
+    TrendRecords, checksum, stat, unreachable,
 };
 use crate::{Bucket, compact};
 
@@ -192,14 +192,9 @@ impl Uploader {
             ),
             None => (0, Vec::new(), Vec::new()),
         };
-        // Merge only along with new history, so an upload with nothing new costs nothing.
-        let new = previous
-            .as_ref()
-            .is_none_or(|previous| previous.timelapse != timelapse);
-        let merged = match new {
-            true => compact::plan(&packs, self.max_pack),
-            false => Vec::new(),
-        };
+        // Whatever changed, trends alone included. The plan is empty once the last upload's
+        // merges settled, so an upload with nothing new still costs nothing.
+        let merged = compact::plan(&packs, self.max_pack);
 
         // Packs and manifests share one sequence of numbers, so a pack number a manifest named
         // never names other bytes: the CDN keeps a pack's bytes for good. A failed upload's
@@ -304,11 +299,15 @@ impl Uploader {
                 let dir = self.page_root(page).join(page_dir(page));
                 for (n, segment) in closed.iter().enumerate() {
                     let path = dir.join(format!("{n}.seg"));
-                    // Only a file that went up with every event, and hasn't changed since.
-                    let Some(stamp) = &segment.file.file else {
-                        continue;
+                    // Only a file that went up with every event, and hasn't changed since, or
+                    // one playback never reaches, which never goes up: the segment after it
+                    // starts no later, at or before the end, so every reader is past it.
+                    let delete = match &segment.file.file {
+                        _ if segment.file.at == NOWHERE => stat(&path)?.is_some(),
+                        Some(stamp) => stamp.cut.is_none() && stat(&path)? == Some(stamp.stat()),
+                        None => false,
                     };
-                    if stamp.cut.is_some() || stat(&path)? != Some(stamp.stat()) {
+                    if !delete {
                         continue;
                     }
                     fs::remove_file(&path)
@@ -411,12 +410,18 @@ fn aligned<'a>(old: &'a [SegmentRecord], times: &[[u64; 2]]) -> Vec<Option<&'a S
     let mut n = 0;
     while n < times.len() {
         let start = times[n][0];
-        let run = n + times[n..].iter().take_while(|time| time[0] == start).count();
+        let run = n + times[n..]
+            .iter()
+            .take_while(|time| time[0] == start)
+            .count();
         let before = records.iter().take_while(|r| r.time[0] < start).count();
         records = &records[before..];
         let same = records.iter().take_while(|r| r.time[0] == start).count();
         let take = same.min(run - n);
-        for (slot, record) in matched[run - take..run].iter_mut().zip(&records[same - take..same]) {
+        for (slot, record) in matched[run - take..run]
+            .iter_mut()
+            .zip(&records[same - take..same])
+        {
             *slot = Some(record);
         }
         records = &records[same..];
@@ -474,7 +479,11 @@ impl Walk<'_> {
             let kept = record.remote(level) == old.remote(level) && !old.names_unreachable(level);
             let at = match old_chunks.get(&key) {
                 Some(&at) if kept && !self.sources.contains(at.pack) => at,
-                _ => self.sink.append(&encode_chunk(&record.remote(level))?).await?,
+                _ => {
+                    self.sink
+                        .append(&encode_chunk(&record.remote(level))?)
+                        .await?
+                }
             };
             self.count(at);
             if record != old {
@@ -490,25 +499,32 @@ impl Walk<'_> {
         // horizon: a file gone from it goes from the destination.
         let mut paths: BTreeSet<String> = trend_files(dir)?.into_iter().collect();
         paths.remove(TREND_INDEX);
+        // A period that lost a file names fewer, though every file left is as it was.
+        let shrunk: BTreeSet<String> = old
+            .keys()
+            .filter(|path| *path != TREND_INDEX && !paths.contains(*path))
+            .filter_map(|path| period_of(path))
+            .collect();
         let mut records = TrendRecords::new();
         let mut trends = BTreeMap::new();
         let mut period: Option<(String, TrendChunk, bool)> = None;
         for path in paths {
-            let Some((grain, rest)) = path.split_once('/') else {
+            let Some(key) = period_of(&path) else {
                 continue;
             };
-            let Some((name, file)) = rest.split_once('/') else {
-                continue;
-            };
-            let key = format!("{grain}/{name}");
+            let file = &path[key.len() + 1..];
             if period.as_ref().is_some_and(|(current, ..)| *current != key) {
                 let (key, chunk, moved) = period.take().expect("checked");
                 self.trend_chunk(key, chunk, moved, old_trends, &mut trends)
                     .await?;
             }
-            let placed = self.file(&dir.join(TRENDS).join(&path), old.get(&path)).await?;
-            let (_, chunk, moved) =
-                period.get_or_insert_with(|| (key, TrendChunk::default(), false));
+            let placed = self
+                .file(&dir.join(TRENDS).join(&path), old.get(&path))
+                .await?;
+            let (_, chunk, moved) = period.get_or_insert_with(|| {
+                let shrunk = shrunk.contains(&key);
+                (key, TrendChunk::default(), shrunk)
+            });
             chunk.files.insert(file.to_owned(), placed.record.at);
             *moved |= placed.moved;
             records.insert(path, placed.record);
@@ -573,21 +589,26 @@ impl Walk<'_> {
         for (page, old) in pages.into_values() {
             let dir = self.uploader.page_root(page).join(page_dir(page));
             let index = stat(&dir.join("index.json"))?;
-            // A record names a cut segment by the time it was cut at, not the directory's.
+            // A record holds the index's times when it holds every segment, none of them cut:
+            // it names a cut one by the time it was cut at, and a segment after the end not at
+            // all.
             let whole = |old: &PageRecord| {
                 let cut = |s: &SegmentRecord| s.file.file.as_ref().is_some_and(|f| f.cut.is_some());
-                !old.segments.iter().any(cut)
+                old.listed == Some(old.segments.len()) && !old.segments.iter().any(cut)
             };
-            let times: Vec<[u64; 2]> = match (index, old) {
+            let recorded = |old: &PageRecord| old.segments.iter().map(|s| s.time).collect();
+            let (times, listed): (Vec<[u64; 2]>, _) = match (index, old) {
                 (Some(stat), Some(old)) if old.index == Some(stat) && whole(old) => {
-                    old.segments.iter().map(|s| s.time).collect()
+                    (recorded(old), old.listed)
                 }
                 (Some(_), _) => {
-                    read_json::<PageIndex>(&dir.join("index.json"))?
+                    let times = read_json::<PageIndex>(&dir.join("index.json"))?
                         .unwrap_or_default()
-                        .segments
+                        .segments;
+                    let listed = times.len();
+                    (times, Some(listed))
                 }
-                (None, Some(old)) => old.segments.iter().map(|s| s.time).collect(),
+                (None, Some(old)) => (recorded(old), old.listed),
                 (None, None) => continue,
             };
             // A segment starting after the end waits for a later upload.
@@ -616,6 +637,7 @@ impl Walk<'_> {
                 x: page.x,
                 y: page.y,
                 index: index.or(old.and_then(|o| o.index)),
+                listed,
                 segments: Vec::with_capacity(published),
             });
         }
@@ -631,8 +653,14 @@ impl Walk<'_> {
                     .collect()
             });
             let read = read.into_iter().collect::<anyhow::Result<Vec<_>>>()?;
-            if let Some(i) = read.iter().position(|local| matches!(local, Local::Missing)) {
-                bail!("{} is gone, and was never uploaded", window[i].path.display());
+            if let Some(i) = read
+                .iter()
+                .position(|local| matches!(local, Local::Missing))
+            {
+                bail!(
+                    "{} is gone, and was never uploaded",
+                    window[i].path.display()
+                );
             }
             for (segment, local) in window.iter().zip(read) {
                 // Not named, so neither sent, copied nor counted live: a merge frees its bytes.
@@ -654,11 +682,9 @@ impl Walk<'_> {
                     _ => segment.time,
                 };
                 let (file, frames) = self.place_segment(local, segment.old).await?;
-                next.pages[segment.page].segments.push(SegmentRecord {
-                    time,
-                    file,
-                    frames,
-                });
+                next.pages[segment.page]
+                    .segments
+                    .push(SegmentRecord { time, file, frames });
             }
         }
         Ok(next)
@@ -680,7 +706,9 @@ impl Walk<'_> {
         };
         let (stamp, kept, new): (_, Vec<Location>, _) = match local {
             Local::Changed(stamp, Payload::Whole(bytes), _) => (stamp, Vec::new(), bytes),
-            Local::Changed(stamp, Payload::Frame(bytes), _) => (stamp, old_parts().collect(), bytes),
+            Local::Changed(stamp, Payload::Frame(bytes), _) => {
+                (stamp, old_parts().collect(), bytes)
+            }
             Local::Changed(stamp, Payload::Refill(bytes), _) => {
                 let head = stamp.as_ref().and_then(|s| s.published.as_ref()?.head);
                 let head = head.expect("a refilled copy's head is known");
@@ -864,9 +892,11 @@ fn read_segment(
             (events <= kept && events_checksum(&split, events) == sent.hash)
                 .then_some((events, sent.head))
         }
-        None if old.hash == stamp.hash => {
-            Some((old.cut.map_or(split.len(), |until_ms| split.until(until_ms)), None))
-        }
+        None if old.hash == stamp.hash => Some((
+            old.cut
+                .map_or(split.len(), |until_ms| split.until(until_ms)),
+            None,
+        )),
         None => None,
     });
     if let Some((from, head)) = sent.filter(|&(from, _)| from <= kept) {
@@ -957,6 +987,13 @@ fn numbered(dir: &Path) -> anyhow::Result<Vec<(u32, PathBuf)>> {
         }
     }
     Ok(found)
+}
+
+/// The trend period a trend file's path under `trends/` is in, `<grain>/<period>`.
+fn period_of(path: &str) -> Option<String> {
+    let (grain, rest) = path.split_once('/')?;
+    let (name, _) = rest.split_once('/')?;
+    Some(format!("{grain}/{name}"))
 }
 
 /// The trend dataset's files under `dir`'s `trends/`, as paths under it: each block, and the

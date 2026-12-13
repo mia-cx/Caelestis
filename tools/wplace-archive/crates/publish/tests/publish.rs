@@ -279,7 +279,11 @@ impl Synthetic {
     /// Write the manifest's `version`th edition. It ends after every segment, so the
     /// uploader never cuts one: they aren't real segments.
     fn manifest(&self, version: u64) {
-        let end_ms = 1 << 40 | version;
+        self.ending_at(1 << 40 | version);
+    }
+
+    /// Write a manifest ending at `end_ms`: the uploader publishes nothing after it.
+    fn ending_at(&self, end_ms: u64) {
         let manifest = Manifest {
             format: manifest::FORMAT,
             palette: vec![[0; 4]],
@@ -916,6 +920,121 @@ fn a_segment_playback_never_reaches_drops_out_and_frees_its_bytes() {
     }
 }
 
+/// A segment starting after the archive's end, as a shard ahead of the others holds one,
+/// waits, and goes up once the end passes it, though its page hasn't changed since.
+#[test]
+fn a_segment_after_the_end_goes_up_once_the_end_passes_it() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let page = PageId::new(0, 3, 3);
+    // Segments from 0 to 999 and from 1000 to 1999.
+    dir.page(page, &[300, 200], "waiting");
+    dir.ending_at(999);
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone()).unwrap();
+    uploader.upload().unwrap();
+    let first = mock.unpack("", &mock.manifest("").unwrap()).unwrap();
+    let index: PageIndex = serde_json::from_slice(&first[&index_path(page)]).unwrap();
+    assert_eq!(index.segments, [[0, 999]], "the second waits");
+
+    dir.manifest(1);
+    uploader.upload().unwrap();
+    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
+}
+
+/// An encode a failure left installing part-way is finished before the publisher reads the
+/// shard, so it publishes one generation of it: here, the end the pending manifest moved on.
+#[test]
+fn an_upload_finishes_a_shards_install_a_failure_left_part_way() {
+    let harness = Harness::new();
+    harness.capture(TileId::new(2, 3), 60_000, RED);
+    let publisher = harness.publisher();
+    publisher.encode(&mut Report::default()).unwrap();
+    let shard = harness.shard.path();
+    let mut manifest: Manifest =
+        serde_json::from_slice(&fs::read(shard.join(MANIFEST)).unwrap()).unwrap();
+    manifest.end_ms += 1_000;
+    let staged = shard.join(format!("{MANIFEST}.encode-tmp"));
+    fs::write(&staged, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    fs::write(shard.join(".encode-pending.json"), r#"["manifest.json"]"#).unwrap();
+
+    let mut report = Report::default();
+    publisher.upload(&mut report).unwrap();
+    assert_eq!(report.end_ms, Some(61_000));
+    assert_eq!(harness.mock.manifest("").unwrap().timelapse.end_ms, 61_000);
+}
+
+/// A segment playback never reaches is deleted from its directory once the segment after it
+/// is up, though no upload ever sent it.
+#[test]
+fn a_segment_playback_never_reaches_is_pruned_once_the_next_is_up() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let page = PageId::new(1, 3, 3);
+    // Both new at once: a keyframe at 5 and nothing more, then the page's state at 5 on.
+    dir.write(
+        &segment_path(page, 0),
+        &segment(page, 5, &[], "unreachable"),
+    );
+    dir.write(&segment_path(page, 1), &segment(page, 5, &[300], "next"));
+    dir.write(
+        &index_path(page),
+        &serde_json::to_vec(&PageIndex {
+            segments: vec![[5, 5], [5, 6]],
+        })
+        .unwrap(),
+    );
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone()).unwrap();
+    uploader.upload().unwrap();
+    assert_eq!(uploader.prune_segments().unwrap(), 1);
+    assert!(!dir.path().join(segment_path(page, 0)).exists());
+    assert!(
+        dir.path().join(segment_path(page, 1)).exists(),
+        "the page's last"
+    );
+}
+
+/// A trend file gone from its period while the rest stay as they were, as when deleting an
+/// expired hour stops part-way, goes from the period's chunk.
+#[test]
+fn a_trend_file_gone_from_a_period_goes_from_its_chunk() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let hour = "trends/hour/2026-12-10T14";
+    dir.write(&format!("{hour}/0/0/0.bin"), &noise("kept", 64));
+    dir.write(&format!("{hour}/0/0/1.bin"), &noise("gone", 64));
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone()).unwrap();
+    uploader.upload().unwrap();
+
+    fs::remove_file(dir.path().join(format!("{hour}/0/0/1.bin"))).unwrap();
+    uploader.upload().unwrap();
+    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
+}
+
+/// Uploads that change only the trends, as while a shard holds the archive's end still, merge
+/// as any other: the trend files and chunks they replace stay a bounded share of the packs.
+#[test]
+fn uploads_of_trends_alone_keep_their_garbage_bounded() {
+    const MAX: u64 = 64 << 10;
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+        .unwrap()
+        .pack_size(MAX);
+    for n in 0..20 {
+        let block = noise(&format!("day {n}"), 8 << 10);
+        dir.write("trends/day/2026-12-10/0/0/0.bin", &block);
+        uploader.upload().unwrap();
+    }
+    let manifest = mock.manifest("").unwrap();
+    let size: u64 = manifest.packs.iter().map(|pack| pack.size).sum();
+    let live: u64 = manifest.packs.iter().map(|pack| pack.live).sum();
+    assert!(
+        size <= 2 * live + MAX,
+        "{size} bytes of packs for {live} live"
+    );
+    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
+}
+
 /// A pack larger than the limit, as an older publisher wrote, is rewritten into packs within
 /// it by the next upload with new history.
 #[test]
@@ -1394,4 +1513,19 @@ fn compaction_bounds_garbage_and_small_packs_and_keeps_the_last_manifest_readabl
     );
     assert!(most_small <= 6, "{most_small} small packs at most");
     assert!(not_a_suffix, "some merge kept a newer pack");
+
+    // With nothing new, a merge the last upload left due goes, then the manifest that stops
+    // keeping what it retired, and then uploads stop writing.
+    mock.take_requests();
+    let idle: Vec<usize> = (0..3)
+        .map(|_| {
+            uploader.upload().unwrap();
+            writes(&mock.take_requests()).len()
+        })
+        .collect();
+    assert_eq!(
+        idle.last(),
+        Some(&0),
+        "writes of each idle upload: {idle:?}"
+    );
 }
