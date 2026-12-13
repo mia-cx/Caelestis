@@ -96,7 +96,8 @@ struct Event {
 /// The manifest's end is the latest capture time encoded (or the last event, if later): the
 /// timelapse is complete up to there. Above level 0, a tile's first state counts from the
 /// start, and a run places nothing at or before the end the last run reached
-/// ([`Pyramid::dated`]), so those levels up to the end never change again.
+/// ([`Pyramid::dated`]), so those levels up to the end never change again. A run that reads
+/// anything moves the end past the last one's, so its changes above level 0 lie within it.
 pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
     encode_up_to(store, out, TOP, usize::MAX)
 }
@@ -189,7 +190,9 @@ pub fn encode_up_to(
         let at_ms = tile_times.entry(tile).or_insert(manifest.start_ms);
         *at_ms = (*at_ms).max(revision_ms);
         let tile = TileId::from_index(tile);
-        manifest.end_ms = manifest.end_ms.max(*at_ms).max(seen_ms);
+        // The levels above 0 place this change at `floor_ms` or later, so the end covers it
+        // even when every capture this run read predates the end the last run reached.
+        manifest.end_ms = manifest.end_ms.max(*at_ms).max(seen_ms).max(floor_ms);
         extend(&mut manifest.tiles.x, tile.x);
         extend(&mut manifest.tiles.y, tile.y);
         let bucket = usize::try_from(at_ms.saturating_sub(manifest.start_ms) / BUCKET_MS)

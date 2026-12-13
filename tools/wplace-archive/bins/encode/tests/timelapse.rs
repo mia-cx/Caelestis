@@ -880,3 +880,29 @@ fn a_transparent_first_capture_keeps_the_levels_above_in_step() {
         }
     }
 }
+
+/// A run whose captures all predate the end the last run reached (a concurrent write landing
+/// late in the journal) moves the end past the time its coarse changes are placed at, so a
+/// publish cut at the end shows them with level 0.
+#[test]
+fn a_late_capture_moves_the_end_over_its_coarse_changes() {
+    let store = tempdir().unwrap();
+    let out = tempdir().unwrap();
+    let (early, late) = (TileId::new(2, 2), TileId::new(9, 9));
+    let red = object(store.path(), png::BitDepth::Four, &[RED], &[255], [0, 0]);
+    append(store.path(), &revision(early, 5_000, None, Some(&red)));
+    encode(store.path(), out.path());
+    append(store.path(), &revision(late, 4_000, None, Some(&red)));
+    let manifest = encode(store.path(), out.path());
+
+    for level in 1..=TOP {
+        let page = PageId::of_tile(late).ancestor(level);
+        for [_, end] in index(out.path(), page).segments {
+            assert!(
+                end <= manifest.end_ms,
+                "level {level} ends at {end}, after {}",
+                manifest.end_ms
+            );
+        }
+    }
+}
