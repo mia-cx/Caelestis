@@ -332,8 +332,10 @@ Back up and migrate `sources/` with the rest of the blob store. Losing it leaves
 
 ## Kubernetes and CNPG
 
-The chart runs on PostgreSQL and S3-compatible object storage. Start from
+The chart defaults to PostgreSQL and S3-compatible object storage. Start from
 [`deploy/helm/cnpg-s3.example.yaml`](../deploy/helm/cnpg-s3.example.yaml).
+For a single-volume server, set `database.adapter: sqlite`, `storage.adapter: filesystem` and
+`persistence.enabled: true`, with your storage class or an existing claim. Either adapter can use the volume on its own.
 Set `database.host` to your CNPG cluster's `-rw` service.
 Set `database.existingSecret` to its application secret with `username`, `password`, and `dbname` keys.
 Use the application database owner, which needs permission to create and migrate tables. Do not use the PostgreSQL superuser.
@@ -349,7 +351,7 @@ Create `server.existingSecret` with different `ADMIN_TOKEN` and `CAELESTIS_READ_
 Create `storage.s3.existingSecret` with the standard AWS credential variable names.
 Secret contents belong in Kubernetes Secrets or your external secret manager, outside Helm values.
 The chart also supports `extraEnv` entries with `secretKeyRef` for other credentials.
-`/data` is an `emptyDir` that caches rendered images and map tiles; PostgreSQL and S3 hold all persistent state.
+With PostgreSQL and S3, `/data` only caches rendered images and map tiles, so persistence may stay disabled.
 
 ```sh
 helm upgrade --install caelestis deploy/helm/caelestis \
@@ -357,8 +359,8 @@ helm upgrade --install caelestis deploy/helm/caelestis \
   --set image.tag=YOUR_IMAGE_TAG,frontend.image.tag=YOUR_IMAGE_TAG --wait --timeout 10m
 ```
 
-The chart creates a pod containing separate backend and frontend images, a Service, and optional Ingress.
-It does not provision a database or S3.
+The chart creates a pod containing separate backend and frontend images, a Service, optional Ingress, and optional PVC.
+It does not provision a database or S3. The frontend mounts only the volume's object directory.
 Ingress TLS uses an existing TLS Secret. Add ingress-controller annotations for your WebSocket timeout policy.
 Set `server.origin` to the public HTTPS origin in your Helm values.
 Service-account token mounting is disabled. If you use workload identity, adapt the chart's pod configuration to that provider.
@@ -395,7 +397,7 @@ docker run --rm --env-file .env -v caelestis-data:/data IMAGE \
 
 Migrations have no automatic down direction. An older binary may not understand a newer schema.
 Rollback requires restoring the pre-upgrade database and matching object backup, then starting the previous pinned image.
-A Helm rollback alone does not reverse database changes.
+A Helm rollback alone does not reverse database changes. PVCs carry Helm's keep policy and survive uninstall.
 Stop the application before copying SQLite and filesystem data. For PostgreSQL/S3, back up both while writes are stopped.
 Include coordinator tables and tokens when backing up PostgreSQL. A CNPG database backup alone does not include application objects.
 To move a server between Cloudflare, Docker, Kubernetes, databases, or object stores, use a

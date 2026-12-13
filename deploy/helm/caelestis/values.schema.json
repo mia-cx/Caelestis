@@ -6,6 +6,7 @@
     "database": {
       "type": "object",
       "properties": {
+        "adapter": { "enum": ["sqlite", "postgres", "mariadb"] },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "tls": {
           "type": "object",
@@ -13,6 +14,7 @@
         }
       }
     },
+    "storage": { "type": "object", "properties": { "adapter": { "enum": ["filesystem", "s3"] } } },
     "server": {
       "type": "object",
       "properties": {
