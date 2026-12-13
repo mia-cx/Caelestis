@@ -364,12 +364,19 @@ impl Publisher {
 
     /// Hold every shard directory's encode lock, so no shard encodes into one while the
     /// publisher reads and frees it, and finish installing any encode a failure left
-    /// part-way, so the publisher reads one generation of each. A shard encode in another
-    /// process meanwhile fails to lock, and runs again at its next turn.
+    /// part-way, and any trend rollup too, so the publisher reads one generation of each. A
+    /// shard encode in another process meanwhile fails to lock, and runs again at its next
+    /// turn.
     fn lock_shards(&self) -> anyhow::Result<Vec<Batch<'_>>> {
         self.shards
             .iter()
-            .map(|shard| Batch::open(&shard.dir))
+            .map(|shard| {
+                let lock = Batch::open(&shard.dir)?;
+                wpa_activity::finish_trends(&shard.dir).with_context(|| {
+                    format!("finishing the trend rollup in {}", shard.dir.display())
+                })?;
+                Ok(lock)
+            })
             .collect()
     }
 

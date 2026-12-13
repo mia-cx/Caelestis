@@ -376,14 +376,9 @@ pub(crate) fn sum_trends(
         for dir in file.ancestors().skip(1).take_while(|dir| *dir != root) {
             match fs::remove_dir(dir) {
                 Ok(()) => {}
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        io::ErrorKind::DirectoryNotEmpty | io::ErrorKind::NotFound
-                    ) =>
-                {
-                    break;
-                }
+                // Gone already: a cleanup a crash interrupted may have left its parents.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => break,
                 Err(error) => {
                     return Err(error).with_context(|| format!("deleting {}", dir.display()));
                 }
@@ -490,14 +485,17 @@ mod tests {
     use super::*;
 
     /// An hour every shard deleted goes from the archive's trends with its directories, so
-    /// the walk of each upload never meets it again.
+    /// the walk of each upload never meets it again, also when an interrupted cleanup took
+    /// some of them already.
     #[test]
     fn an_hour_every_shard_deleted_leaves_no_directory_behind() {
         let (top, shard) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let hour = "trends/hour/2026-12-10T14";
-        let block = shard.path().join(hour).join("0/0");
-        fs::create_dir_all(&block).unwrap();
-        fs::write(block.join("0.bin"), encode_rows(BTreeMap::from([(0, 1)]))).unwrap();
+        let hours = ["trends/hour/2026-12-10T14", "trends/hour/2026-12-10T15"];
+        for hour in hours {
+            let block = shard.path().join(hour).join("0/0");
+            fs::create_dir_all(&block).unwrap();
+            fs::write(block.join("0.bin"), encode_rows(BTreeMap::from([(0, 1)]))).unwrap();
+        }
         let shards = [shard.path().to_owned()];
         let mut stamps = TrendStamps::new();
         let mut sum = || {
@@ -506,10 +504,14 @@ mod tests {
             batch.publish().unwrap();
         };
         sum();
-        assert!(top.path().join(hour).join("0/0/0.bin").exists());
+        assert!(top.path().join(hours[1]).join("0/0/0.bin").exists());
 
-        fs::remove_dir_all(shard.path().join(hour)).unwrap();
+        for hour in hours {
+            fs::remove_dir_all(shard.path().join(hour)).unwrap();
+        }
+        // The second hour's cleanup stopped after its file and innermost directory.
+        fs::remove_dir_all(top.path().join(hours[1]).join("0/0")).unwrap();
         sum();
-        assert!(!top.path().join(hour).exists());
+        assert!(!top.path().join("trends/hour").exists());
     }
 }
