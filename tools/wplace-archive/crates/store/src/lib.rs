@@ -32,7 +32,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -48,10 +47,13 @@ pub use journal::{journal_span, read_journal, read_journal_lines};
 
 const OBJECTS_DIR: &str = "objects";
 const JOURNAL_FILE: &str = "revisions.jsonl";
-/// While the store is open, the journal's logical end as of its last sync, as 20 decimal
-/// digits and a newline. Readers outside the store stop there, so nothing they consume can
-/// vanish in a crash. A store closed cleanly has synced everything and removes it.
+/// While the store is open, the journal's logical end as of its last sync, in decimal. Readers
+/// outside the store stop there, so nothing they consume can vanish in a crash. It is written
+/// before the store's first append and replaced whole after each sync, and a store closed
+/// cleanly has synced everything and removes it.
 const SYNCED_FILE: &str = "revisions.synced";
+/// Where [`SYNCED_FILE`] is staged before its rename.
+const SYNCED_TEMP_FILE: &str = "revisions.synced.tmp";
 const LOCK_FILE: &str = "lock";
 const TEMP_EXTENSION: &str = "tmp";
 /// The longest a journal line waits in the page cache while revisions keep arriving.
@@ -80,9 +82,8 @@ struct Current {
 /// synced.
 struct Journal {
     file: File,
-    /// [`SYNCED_FILE`], rewritten in place after each sync, and its path.
-    synced_end: File,
-    synced_path: PathBuf,
+    /// The store's root, holding [`SYNCED_FILE`].
+    root: PathBuf,
     layout: Layout,
     len: u64,
     synced: Instant,
@@ -140,13 +141,6 @@ impl BlobStore {
             .append(true)
             .open(&journal_path)
             .with_context(|| format!("opening {}", journal_path.display()))?;
-        let synced_path = root.join(SYNCED_FILE);
-        let synced_end = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&synced_path)
-            .with_context(|| format!("opening {}", synced_path.display()))?;
         // Every shard exists before any object is written, and the shards' and the journal's
         // own directory entries are durable, so a put only ever has to sync its shard.
         for shard in 0..=u8::MAX {
@@ -172,8 +166,7 @@ impl BlobStore {
         let failure = Arc::new(OnceLock::new());
         let mut journal = Journal {
             file,
-            synced_end,
-            synced_path,
+            root: root.to_owned(),
             layout,
             len: whole,
             synced: Instant::now(),
@@ -208,7 +201,7 @@ impl BlobStore {
     pub fn history(&self, tile: TileId) -> anyhow::Result<Vec<Revision>> {
         let mut revisions = Vec::new();
         let start = self.journal.lock().expect("journal poisoned").layout.base;
-        read_lines(&self.journal_path, start, None, usize::MAX, |revision, _| {
+        read_lines(&self.journal_path, start, || Ok(None), usize::MAX, |revision, _| {
             if revision.tile == tile.index() {
                 revisions.push(revision);
             }
@@ -294,7 +287,7 @@ impl BlobStore {
     /// Stream the whole journal lines between logical offsets `from` and `to` into `each`,
     /// returning the offset after the last one. `from` must start a line.
     fn revisions(&self, from: u64, to: u64, mut each: impl FnMut(Revision) -> anyhow::Result<()>) -> anyhow::Result<u64> {
-        read_lines(&self.journal_path, from, Some(to), usize::MAX, |revision, _| each(revision))
+        read_lines(&self.journal_path, from, || Ok(Some(to)), usize::MAX, |revision, _| each(revision))
     }
 
     /// Delete every object no journal line from offset `from` on names: those only the lines
@@ -526,13 +519,19 @@ impl Journal {
         self.note_synced()
     }
 
-    /// Note the end in [`SYNCED_FILE`] for readers outside the store. It needs no sync: after
-    /// a crash of the node, the journal holds only what was synced anyway.
+    /// Note the end in [`SYNCED_FILE`] for readers outside the store, through a synced temp
+    /// file and a rename, so a reader finds it whole. Its directory goes unsynced: a crash may
+    /// undo the rename, leaving an earlier end or none, and an earlier end is one readers
+    /// already passed, while with none every line on disk after the crash is there to stay.
     fn note_synced(&self) -> io::Result<()> {
-        let line = format!("{:020}\n", self.end());
-        self.synced_end
-            .write_all_at(line.as_bytes(), 0)
-            .map_err(|error| self.fail("noting the synced journal end", error))
+        let temp = self.root.join(SYNCED_TEMP_FILE);
+        let note = || -> io::Result<()> {
+            let mut file = File::create(&temp)?;
+            file.write_all(format!("{}\n", self.end()).as_bytes())?;
+            file.sync_data()?;
+            fs::rename(&temp, self.root.join(SYNCED_FILE))
+        };
+        note().map_err(|error| self.fail("noting the synced journal end", error))
     }
 }
 
@@ -542,7 +541,7 @@ impl Drop for Journal {
     /// readers need no end to stop at.
     fn drop(&mut self) {
         if self.failure.get().is_none() && self.file.sync_data().is_ok() {
-            let _ = fs::remove_file(&self.synced_path);
+            let _ = fs::remove_file(self.root.join(SYNCED_FILE));
         }
     }
 }
@@ -1012,5 +1011,21 @@ mod tests {
         assert_eq!(lines(), [0; 0], "appended, not yet synced");
         store.sync().unwrap();
         assert_eq!(lines(), [1]);
+    }
+
+    /// A synced end a crash left behind a reader's offset, or an empty one, reads nothing
+    /// new, without failing.
+    #[tokio::test]
+    async fn a_synced_end_behind_the_reader_reads_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(dir.path()).unwrap();
+        store.put(TileId::new(1, 0), &png("a"), etag("a"), None).await.unwrap();
+        store.sync().unwrap();
+        let end = read_journal(dir.path(), 0, |_, _| Ok(())).unwrap();
+
+        for lagging in ["", "1\n"] {
+            fs::write(dir.path().join(SYNCED_FILE), lagging).unwrap();
+            assert_eq!(read_journal(dir.path(), end, |_, _| Ok(())).unwrap(), end);
+        }
     }
 }
