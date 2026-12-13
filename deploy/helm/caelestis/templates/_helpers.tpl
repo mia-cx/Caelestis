@@ -21,8 +21,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $objects := include "caelestis.objects" . -}}
 {{- $persistent := include "caelestis.persistent" . -}}
 {{- /* Secrets of an unused adapter stay out of the pod, so a missing one can't block startup. */}}
-{{- $s3Secret := ternary .Values.storage.s3.existingSecret "" (eq $objects "s3") -}}
-{{- $caSecret := ternary .Values.database.tls.existingSecret "" (eq $database "postgres") -}}
+{{- $s3Secret := and (eq $objects "s3") .Values.storage.s3.existingSecret -}}
+{{- $caSecret := and (eq $database "postgres") .Values.database.tls.existingSecret -}}
 {{- if and (not $persistent) (or (eq $database "sqlite") (eq $objects "filesystem")) -}}
 {{- fail "SQLite and filesystem storage require persistence.enabled=true" -}}
 {{- end -}}
