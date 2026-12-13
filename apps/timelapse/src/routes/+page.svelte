@@ -2,12 +2,14 @@
   import { onMount } from 'svelte'
 
   const PLAYER = '/player/wpa_player.js'
+  /** The R2 bucket the archive publishes to, behind Cloudflare's cache. */
+  const CDN = 'https://cdn.caelest.is'
   /**
-   * The timelapses the data route serves, oldest first, played as one timeline: the canvas
-   * before the archive started, built from Wplace Daily Archives by `wpa-backfill`, then the
-   * archive's own. One that isn't published yet is left out.
+   * The published timelapses, oldest first, played as one timeline: the canvas before the
+   * archive started, built from Wplace Daily Archives by `wpa-backfill`, then the archive's
+   * own. One that isn't published yet is left out.
    */
-  const SOURCES = ['/data/eralyon', '/data']
+  const SOURCES = [`${CDN}/eralyon`, CDN]
 
   /** The wasm-bindgen module `pnpm player` writes to static/player. */
   type Player = {

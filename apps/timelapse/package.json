@@ -7,7 +7,6 @@
     "dev": "vite dev",
     "player": "sh scripts/build-player.sh",
     "build": "pnpm player && vite build",
-    "upload": "node scripts/upload.ts",
     "preview": "wrangler dev --local",
     "deploy": "pnpm build && wrangler deploy",
     "prepare": "svelte-kit sync || echo ''",
