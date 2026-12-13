@@ -624,6 +624,7 @@ impl Walk<'_> {
                 next.pages[segment.page].segments.push(SegmentRecord {
                     time,
                     file: placed.record,
+                    frames: Vec::new(),
                 });
             }
         }
@@ -653,7 +654,7 @@ impl Walk<'_> {
             locations.push(adopted.segment(s.id, s.n, s.time[0]).await?);
         }
         let adopted = &*adopted;
-        let fetched = try_join_all(locations.into_iter().map(|at| adopted.read(at))).await?;
+        let fetched = try_join_all(locations.iter().map(|at| adopted.read(at))).await?;
         for (&i, bytes) in missing.iter().zip(fetched) {
             let (bytes, end) = publishable_bytes(bytes.to_vec(), lossy, window[i].cut)
                 .with_context(|| format!("preparing {}", window[i].path.display()))?;

@@ -77,8 +77,12 @@ pub(crate) struct PageRecord {
 pub(crate) struct SegmentRecord {
     /// Keyframe and last event time.
     pub time: [u64; 2],
+    /// Where its header, keyframe and first events are, and the local file.
     #[serde(flatten)]
     pub file: FileRecord,
+    /// Where the events after those are, in order ([`PackedSegment::frames`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<Location>,
 }
 
 impl ChunkRecord {
@@ -94,6 +98,7 @@ impl ChunkRecord {
                     start_ms: s.time[0],
                     end_ms: s.time[1],
                     at: s.file.at,
+                    frames: s.frames.clone(),
                 })
                 .collect(),
         });
@@ -117,6 +122,7 @@ impl ChunkRecord {
                         at: s.at,
                         file: None,
                     },
+                    frames: s.frames,
                 })
                 .collect(),
         });

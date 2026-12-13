@@ -11,7 +11,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use wpa_codec::manifest::{MANIFEST, index_path, segment_path};
 use wpa_codec::pack::{
-    self, Chunk, ChunkId, Location, PackedManifest, TrendChunk, decode_chunk, pack_key,
+    self, Chunk, ChunkId, Location, PackedManifest, PackedSegment, TrendChunk, decode_chunk,
+    pack_key,
 };
 use wpa_codec::trends::INDEX;
 use wpa_pyramid::PageId;
@@ -96,6 +97,15 @@ impl<'a> Remote<'a> {
         Ok(bytes)
     }
 
+    /// A segment's bytes: each of its parts, joined.
+    pub async fn segment(&self, segment: &PackedSegment) -> anyhow::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        for at in segment.parts() {
+            bytes.extend(self.read(at).await?);
+        }
+        Ok(bytes)
+    }
+
     /// The chunk at `at`.
     pub async fn chunk<T: DeserializeOwned>(&self, at: Location) -> anyhow::Result<T> {
         let bytes = self.read(at).await?;
@@ -138,7 +148,9 @@ pub async fn unpack(
             let id = PageId::new(id.level, page.x, page.y);
             files.insert(index_path(id), serde_json::to_vec(&page.index())?);
             for (n, segment) in page.segments.iter().enumerate() {
-                files.insert(segment_path(id, n), read(segment.at)?);
+                let parts = segment.parts().map(read);
+                let bytes = parts.collect::<anyhow::Result<Vec<_>>>()?.concat();
+                files.insert(segment_path(id, n), bytes);
             }
         }
     }

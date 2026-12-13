@@ -35,7 +35,7 @@ use futures::{StreamExt, TryStreamExt, stream};
 use object_store::ObjectStore;
 use serde::{Deserialize, Serialize};
 use wpa_codec::manifest::{MANIFEST, Manifest, PageIndex, index_path, segment_path};
-use wpa_codec::pack::{Chunk, ChunkId, Location, PackedManifest, PackedSegment};
+use wpa_codec::pack::{Chunk, ChunkId, PackedManifest, PackedSegment};
 use wpa_encode::{Batch, Pyramid, read_json};
 use wpa_pyramid::{PageId, SHARD_LEVEL, shard_of_page, unit_index};
 
@@ -193,7 +193,7 @@ async fn unit_history(
         listed.push((page, sources));
     }
     let old = &*old;
-    let fetched: Vec<Bytes> = stream::iter(wanted.iter().map(|(.., at)| old.read(*at)))
+    let fetched: Vec<Bytes> = stream::iter(wanted.iter().map(|(.., at)| old.read(at)))
         .buffered(PARALLEL)
         .try_collect()
         .await?;
@@ -256,10 +256,10 @@ pub(crate) struct OldShards {
 type ChunkSegments = HashMap<(u16, u16), Vec<PackedSegment>>;
 
 /// Where a segment is in an old shard destination.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct OldSegment {
     shard: u32,
-    at: Location,
+    at: PackedSegment,
 }
 
 impl OldShards {
@@ -314,12 +314,12 @@ impl OldShards {
         );
         Ok(OldSegment {
             shard,
-            at: segment.at,
+            at: segment.clone(),
         })
     }
 
     /// The bytes of `segment`.
-    pub async fn read(&self, segment: OldSegment) -> anyhow::Result<Bytes> {
-        self.remote(segment.shard).read(segment.at).await
+    pub async fn read(&self, segment: &OldSegment) -> anyhow::Result<Bytes> {
+        Ok(self.remote(segment.shard).segment(&segment.at).await?.into())
     }
 }
