@@ -2,8 +2,7 @@
 //! small enough for the CDN in front of the bucket to cache, and one manifest naming where everything is in them. `docs/format-4.md` describes
 //! the layout for readers; this module holds its types.
 //!
-//! A destination (a bucket folder: the root, `shards/<k>/`, or a prefix such as `eralyon/`)
-//! holds:
+//! A destination (a bucket folder: the root, or a prefix such as `eralyon/`) holds:
 //!
 //! - `packs/<n>.pack`: the bytes of segments, trend files and index chunks, back to back. A
 //!   pack is written once and never changed, and once a manifest names its number, the number
@@ -140,11 +139,6 @@ pub struct PackedManifest {
     /// The manifest's number, from the sequence pack numbers come from too: greater than the
     /// last manifest's, and no less than any pack it names.
     pub upload: u64,
-    /// For the root of a sharded archive, the shard count: pages up to
-    /// [`SHARD_LEVEL`](wpa_pyramid::SHARD_LEVEL) are in shard
-    /// [`shard_of`](wpa_pyramid::shard_of)'s destination, `shards/<k>/`, not here.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shards: Option<u32>,
     /// The packs this manifest reads from.
     pub packs: Vec<Pack>,
     /// Packs earlier manifests read from, kept for readers still holding one.

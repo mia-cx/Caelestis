@@ -77,6 +77,9 @@ pub struct Pyramid<'a> {
     levels: RangeInclusive<u8>,
     /// Resume each page's last segment from the directory, rather than start afresh.
     append: bool,
+    /// How the changes level 0 hands its parents are dated; see [`Pyramid::dated`].
+    first_ms: Option<u64>,
+    floor_ms: u64,
     reducer: Reducer,
     /// Pages whose index changed, and segment files staged.
     pages: AtomicUsize,
@@ -93,10 +96,27 @@ impl<'a> Pyramid<'a> {
             batch,
             levels,
             append,
+            first_ms: None,
+            floor_ms: 0,
             reducer: Reducer::new(&PALETTE),
             pages: AtomicUsize::new(0),
             segments: AtomicUsize::new(0),
             closed: Mutex::default(),
+        }
+    }
+
+    /// Date the changes level 0 hands the levels above it. A tile's first state counts from
+    /// `first_ms`, the timelapse's start, so the coarse levels show every tile from the first
+    /// frame: a tile's first capture often comes hours after the start, while its level-0 page
+    /// stays transparent until then (readers draw that page's first keyframe in its place).
+    /// No change lands before `floor_ms`: a later run never changes the levels above 0 at or
+    /// before what an earlier one encoded up to, so a publisher may read them up to there as
+    /// final. Without it, changes keep their own times.
+    pub fn dated(self, first_ms: u64, floor_ms: u64) -> Self {
+        Self {
+            first_ms: Some(first_ms),
+            floor_ms,
+            ..self
         }
     }
 
@@ -305,13 +325,18 @@ impl Leaf {
         seq: u32,
         state: &[u8],
     ) -> anyhow::Result<u64> {
+        let first = self.page.state().is_none();
         let old = self.page.state().unwrap_or(&EMPTY);
         let differ = old.iter().zip(state).filter(|(a, b)| a != b).count() as u64;
         let rect = changed_rect(old, state);
         let changed = self.page.push(at_ms, state, &pyramid.batch)?;
         if let Some(rect) = rect {
+            let dated = match pyramid.first_ms {
+                Some(first_ms) if first => first_ms,
+                _ => at_ms,
+            };
             let key = Key {
-                at_ms,
+                at_ms: dated.max(pyramid.floor_ms),
                 unit: self.unit,
                 seq,
             };
