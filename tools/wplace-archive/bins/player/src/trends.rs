@@ -225,6 +225,7 @@ impl Trends {
                 heat,
                 window: layers.window,
                 top: 1.0,
+                per_pixel: false,
                 since_ms,
             };
             let mut grid = self.build(&built, &files, legend, version);

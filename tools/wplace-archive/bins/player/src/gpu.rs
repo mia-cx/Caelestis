@@ -6,6 +6,7 @@
 //! Over the map the same draw adds the [`Overlay`]: a heatmap, whose per-area counts sit in
 //! a texture of their own, and the tile grid.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -35,6 +36,11 @@ pub const COLOR_SLOTS: u32 = 80;
 pub const MAX_ENTRIES: usize = 2048;
 /// An entry for a page that has a slot.
 pub const PRESENT: u32 = 1 << 31;
+/// An entry for a level-0 page drawn from its own slot, whose per-pixel heat is in that
+/// slot's layer of the pixel heat texture.
+const PIXEL_HEAT: u32 = 1 << 30;
+/// The bits of an entry naming how many levels up its stand-in is.
+const UP_MASK: u32 = 0xff << 16;
 /// Changed rows this close together are uploaded as one write.
 const JOIN_ROWS: u32 = 4;
 
@@ -83,7 +89,8 @@ struct View {
     tile_row0: f32,
     heat_mode: u32,
     heat_dim: f32,
-    _pad: [f32; 3],
+    pixel_top: f32,
+    _pad: [f32; 2],
     heat: HeatView,
     ramp: [[f32; 4]; 5],
     grids: [Grid; 2],
@@ -94,7 +101,11 @@ struct View {
 pub struct Overlay<'a> {
     /// The tile grid, faded in as tiles grow wide enough to tell apart.
     pub grid: bool,
-    pub heat: Option<&'a HeatGrid>,
+    /// The heatmap, which dims the map; drawn from `pixels` where they cover, else `areas`.
+    pub heat: Option<Heat>,
+    pub areas: Option<&'a HeatGrid>,
+    /// The level-0 pages whose slots hold per-pixel heat, and the count at the ramp's top.
+    pub pixels: Option<(&'a HashSet<PageId>, f32)>,
 }
 
 /// The map's GPU resources. Every handle is shared, so a clone draws into the same slots.
@@ -105,6 +116,8 @@ pub struct MapGpu {
     indexed: wgpu::Texture,
     color: wgpu::Texture,
     heat: wgpu::Texture,
+    /// Per level-0 slot, its page's per-pixel heat.
+    pixel_heat: wgpu::Texture,
     /// The [`HeatGrid::version`] in `heat`.
     heat_version: Arc<AtomicU64>,
     palette: wgpu::Buffer,
@@ -134,6 +147,7 @@ impl MapGpu {
         let color = slots("colour slots", wgpu::TextureFormat::Rgba8UnormSrgb, PAGE, COLOR_SLOTS);
         // A layer per measure the heatmap reads.
         let heat = slots("heat", wgpu::TextureFormat::Rgba32Float, HEAT_SIDE, 2);
+        let pixel_heat = slots("pixel heat", wgpu::TextureFormat::R8Uint, PAGE, INDEXED_SLOTS);
         let buffer = |label, size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -171,6 +185,7 @@ impl MapGpu {
                 entry(3, texture_binding(wgpu::TextureSampleType::Uint)),
                 entry(4, texture_binding(wgpu::TextureSampleType::Float { filterable: false })),
                 entry(5, texture_binding(wgpu::TextureSampleType::Float { filterable: false })),
+                entry(6, texture_binding(wgpu::TextureSampleType::Uint)),
             ],
         });
         let array_view = |texture: &wgpu::Texture| {
@@ -180,6 +195,7 @@ impl MapGpu {
             })
         };
         let (indexed_view, color_view, heat_view) = (array_view(&indexed), array_view(&color), array_view(&heat));
+        let pixel_heat_view = array_view(&pixel_heat);
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("map"),
             layout: &layout,
@@ -190,6 +206,7 @@ impl MapGpu {
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&indexed_view) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&color_view) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&heat_view) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&pixel_heat_view) },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -229,6 +246,7 @@ impl MapGpu {
             indexed,
             color,
             heat,
+            pixel_heat,
             heat_version: Arc::new(AtomicU64::new(NO_HEAT)),
             palette,
             view,
@@ -291,15 +309,27 @@ impl MapGpu {
             ramp: crate::heat::ramp_stops(),
             ..Default::default()
         };
-        if let Some(grid) = overlay.heat {
-            self.upload_heat(queue, grid);
-            let area = grid.area();
-            let first = [grid.columns.start, grid.rows.start];
-            view.heat_mode = match grid.heat {
+        if let Some(heat) = overlay.heat {
+            view.heat_mode = match heat {
                 Heat::Activity => 1,
                 Heat::Contested => 2,
             };
             view.heat_dim = DIM;
+        }
+        let mut table = table[..table.len().min(MAX_ENTRIES)].to_vec();
+        if let (Some(_), Some((pages, top))) = (overlay.heat, overlay.pixels) {
+            view.pixel_top = top;
+            let fine = &frame.grids[0];
+            for (entry, page) in table.iter_mut().zip(fine.pages()) {
+                if pages.contains(&page) && *entry & UP_MASK == 0 && *entry & PRESENT != 0 {
+                    *entry |= PIXEL_HEAT;
+                }
+            }
+        }
+        if let (Some(_), Some(grid)) = (overlay.heat, overlay.areas) {
+            self.upload_heat(queue, grid);
+            let area = grid.area();
+            let first = [grid.columns.start, grid.rows.start];
             view.heat = HeatView {
                 offset: [0, 1].map(|i| (frame.reference[i] / area - f64::from(first[i])) as f32),
                 size: grid.size(),
@@ -327,10 +357,24 @@ impl MapGpu {
             base += size[0] * size[1];
         }
         queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
-        let table = &table[..table.len().min(MAX_ENTRIES)];
         if !table.is_empty() {
-            queue.write_buffer(&self.table, 0, bytemuck::cast_slice(table));
+            queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&table));
         }
+    }
+
+    /// Write a level-0 slot's per-pixel heat ([`crate::pixels`]): a count per sample.
+    pub fn write_pixel_heat(&self, queue: &wgpu::Queue, slot: u32, counts: &[u8]) {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.pixel_heat,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: 0, y: 0, z: slot },
+                aspect: wgpu::TextureAspect::All,
+            },
+            counts,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(PAGE), rows_per_image: None },
+            wgpu::Extent3d { width: PAGE, height: PAGE, depth_or_array_layers: 1 },
+        );
     }
 
     /// Write `grid`'s texels into the heat texture, unless they are there already.

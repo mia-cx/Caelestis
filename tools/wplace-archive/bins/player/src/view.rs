@@ -46,8 +46,8 @@ impl Grid {
         })
     }
 
-    /// Cells in the grid.
-    pub fn len(&self) -> usize {
+    /// Cells in the grid: its entries in the page table.
+    pub fn cells(&self) -> usize {
         self.columns.len() * self.rows.len()
     }
 }

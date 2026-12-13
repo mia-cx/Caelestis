@@ -114,8 +114,8 @@ enum Layout {
 struct Destination {
     state: DestinationState,
     chunks: HashMap<ChunkId, ChunkState>,
-    /// Each period's trend chunk, by `<grain>/<period>`: its files' locations, or why not.
-    trend_chunks: HashMap<String, Option<Result<BTreeMap<String, Location>, String>>>,
+    /// Each period's trend chunk, by `<grain>/<period>`.
+    trend_chunks: HashMap<String, TrendChunkState>,
     /// Whether its manifest was fetched again after a pack went missing.
     reloaded: bool,
 }
@@ -137,6 +137,13 @@ enum ChunkState {
 }
 
 /// Where a page's chunk stands.
+/// A period's trend chunk: its block files' locations, by path within the period.
+enum TrendChunkState {
+    Loading,
+    Ready(BTreeMap<String, Location>),
+    Failed(String),
+}
+
 enum TrendLookup {
     At(Location),
     Wait,
@@ -332,8 +339,11 @@ impl Loader {
             }
             Done::Fetched(fetched) => out.extend(fetched),
             Done::TrendChunk(period, files) => {
-                let files = files.map_err(|error| format!("{error:#}"));
-                self.destinations.entry(String::new()).or_default().trend_chunks.insert(period, Some(files));
+                let state = match files {
+                    Ok(files) => TrendChunkState::Ready(files),
+                    Err(error) => TrendChunkState::Failed(format!("{error:#}")),
+                };
+                self.destinations.entry(String::new()).or_default().trend_chunks.insert(period, state);
             }
             Done::Stale(prefix, chunk, jobs) => {
                 let destination = self.destinations.entry(prefix.clone()).or_default();
@@ -423,11 +433,11 @@ impl Loader {
             return TrendLookup::Absent;
         };
         match destination.trend_chunks.get(&period) {
-            Some(Some(Ok(files))) => files.get(file).copied().map_or(TrendLookup::Absent, TrendLookup::At),
-            Some(Some(Err(error))) => TrendLookup::Fail(error.clone()),
-            Some(None) => TrendLookup::Wait,
+            Some(TrendChunkState::Ready(files)) => files.get(file).copied().map_or(TrendLookup::Absent, TrendLookup::At),
+            Some(TrendChunkState::Failed(error)) => TrendLookup::Fail(error.clone()),
+            Some(TrendChunkState::Loading) => TrendLookup::Wait,
             None if room => {
-                destination.trend_chunks.insert(period.clone(), None);
+                destination.trend_chunks.insert(period.clone(), TrendChunkState::Loading);
                 self.issue(Want::TrendChunk(period, chunk));
                 TrendLookup::Wait
             }

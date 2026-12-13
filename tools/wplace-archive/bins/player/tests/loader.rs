@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use wpa_codec::manifest::{
     Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
 };
+use wpa_codec::trends::{Grain, INDEX, Measure, TrendIndex, block_path, encode_rows};
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_player::loader::{Fetched, Loader};
 use wpa_publish::{Bucket, Uploader};
@@ -182,4 +183,58 @@ fn a_viewport_of_packed_pages_takes_three_requests_and_decodes_as_the_directory(
         packed_requests, 3,
         "the manifest, the chunk and one run of segments"
     );
+}
+
+/// The trend index and a block file of the trend dataset, as `base` loads them: the bytes,
+/// and the requests that took.
+fn load_trends(base: &Path, block: &str) -> (TrendIndex, Vec<u8>, usize) {
+    let mut loader = Loader::new(base.to_str().unwrap(), || {});
+    loader.manifest();
+    loader.trend_index();
+    loader.trend(block.to_owned());
+    let (index, bytes) = (std::cell::RefCell::new(None), std::cell::RefCell::new(None));
+    drain_until(
+        &mut loader,
+        |fetched| match fetched {
+            Fetched::Manifest(manifest) => assert!(manifest.unwrap().is_some()),
+            Fetched::TrendIndex(found) => *index.borrow_mut() = found.unwrap(),
+            Fetched::Trend(path, found) => {
+                assert_eq!(path, block);
+                *bytes.borrow_mut() = found.unwrap();
+            }
+            _ => panic!("only the manifest and trends asked for"),
+        },
+        || index.borrow().is_some() && bytes.borrow().is_some(),
+    );
+    (index.into_inner().unwrap(), bytes.into_inner().unwrap(), loader.requests())
+}
+
+/// The heatmap reads the trend dataset alike from a directory and from the packs it is
+/// published into: the index from where the manifest names it, a block file through its
+/// period's trend chunk.
+#[test]
+fn trend_files_read_the_same_packed_as_in_a_directory() {
+    let (encoded, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    directory(encoded.path(), &[PageId::new(0, 10, 20)]);
+    let index = TrendIndex { pixels_from_ms: Some(86_400_000), ..TrendIndex::default() };
+    let block = block_path(Measure::Overpaints, Grain::Day, "1970-01-02", 3, 0, 0);
+    let rows = encode_rows([(7, 42), (300, 9)]);
+    for (path, bytes) in [(INDEX.to_owned(), serde_json::to_vec(&index).unwrap()), (block.clone(), rows.clone())] {
+        let path = encoded.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+    let destination = Bucket {
+        endpoint: format!("file://{}", bucket.path().display()),
+        name: "timelapse".to_owned(),
+        access_key_id: String::new(),
+        secret_access_key: String::new(),
+    };
+    Uploader::new(encoded.path().to_owned(), destination).unwrap().upload().unwrap();
+
+    let (packed_index, packed_rows, packed_requests) = load_trends(&bucket.path().join("timelapse"), &block);
+    let (dir_index, dir_rows, _) = load_trends(encoded.path(), &block);
+    assert_eq!((&packed_index, &packed_rows), (&index, &rows));
+    assert_eq!((dir_index, dir_rows), (index, rows));
+    assert_eq!(packed_requests, 4, "the manifest, the index, the period's chunk and the block");
 }

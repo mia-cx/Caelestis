@@ -9,11 +9,11 @@ use anyhow::Context;
 use crate::app::{BACKGROUND_RGB, fit_tiles};
 use crate::camera::Camera;
 use crate::chain;
-use crate::gpu::{MapGpu, Overlay};
+use crate::gpu::MapGpu;
 use crate::heat::Layers;
 use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
-use crate::trends::Trends;
+use crate::heatmap::Heatmap;
 use crate::view::Frame;
 
 /// The offscreen target's format: plain 8-bit RGBA, so colours come back as sRGB bytes.
@@ -148,12 +148,12 @@ pub fn frame(
     let (mut loader, manifest) = parts.swap_remove(playing);
     gpu.set_palette(&headless.queue, &manifest.palette);
 
-    let (mut resident, mut trends) = (Pages::default(), Trends::default());
+    let (mut resident, mut heatmap) = (Pages::default(), Heatmap::default());
     let queue = &headless.queue;
     loop {
         for fetched in loader.drain() {
             let error = match fetched {
-                trend @ (Fetched::TrendIndex(_) | Fetched::Trend(..)) => trends.receive(trend),
+                trend @ (Fetched::TrendIndex(_) | Fetched::Trend(..)) => heatmap.trends.receive(trend),
                 other => resident.receive(other),
             };
             if let Some(error) = error {
@@ -163,13 +163,13 @@ pub fn frame(
         let table = resident.table(&view, manifest.tiles, t, &mut loader, &mut |page, slot, rows, bytes| {
             gpu.write(queue, page, slot, rows, bytes)
         });
-        trends.grid(&layers, &view, t, &mut loader);
-        if resident.settled() && trends.settled() && !loader.busy() {
-            let heat = trends.grid(&layers, &view, t, &mut loader);
-            if let Some(legend) = heat.map(|grid| &grid.legend) {
+        heatmap.update(&layers, &view, t, &mut resident, &mut loader, &gpu, queue);
+        if resident.settled() && heatmap.trends.settled() && !loader.busy() {
+            let (overlay, legend) = heatmap.update(&layers, &view, t, &mut resident, &mut loader, &gpu, queue);
+            if let Some(legend) = legend {
                 eprintln!("{}: {} to {}", legend.title(), legend.label(0.0), legend.label(1.0));
             }
-            gpu.set_frame(queue, &view, &table, Overlay { grid: layers.grid, heat });
+            gpu.set_frame(queue, &view, &table, overlay);
             break;
         }
         std::thread::sleep(POLL);
@@ -185,9 +185,10 @@ pub fn frame(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gpu::{entry, uploads};
+    use crate::gpu::{Overlay, entry, uploads};
+    use crate::view::Grid;
     use wpa_codec::{Decoder, PAGE_SAMPLES, SegmentWriter};
-    use wpa_pyramid::{PAGE, PageId};
+    use wpa_pyramid::{PAGE, PageId, TILE};
 
     const PALETTE: [[u8; 4]; 6] =
         [[0, 0, 0, 0], [255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [250, 250, 250, 255], [9, 99, 199, 255]];
@@ -219,7 +220,7 @@ mod tests {
         let view = Frame::new(&Camera { center, zoom }, size);
         let fine = &view.grids[0];
         assert_eq!(fine.level, page.level);
-        let mut table = vec![0; view.grids.iter().map(|g| g.len()).sum()];
+        let mut table = vec![0; view.grids.iter().map(Grid::cells).sum()];
         let i = fine.pages().position(|p| p == page).expect("the page is in view");
         table[i] = entry;
         gpu.set_frame(queue, &view, &table, Overlay::default());
@@ -318,5 +319,115 @@ mod tests {
         frame_of(&gpu, queue, child.origin(), 1.0, child, entry(SLOT, 1));
         let quarter = [(child.x % 2) as u32 * PAGE / 2, (child.y % 2) as u32 * PAGE / 2];
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| sample(&samples, quarter[0] + x / 2, quarter[1] + y / 2));
+    }
+
+    /// Looking across the antimeridian, the world's east edge sits left of its west edge,
+    /// seamlessly: the west edge's page from its slot, the east edge's from its parent's
+    /// right half while it loads, though its column lies left of the world.
+    #[test]
+    fn the_map_wraps_across_the_antimeridian() {
+        let Some((_turn, headless, gpu)) = gpu() else { return };
+        let queue = &headless.queue;
+        let (east, west) = (PageId::new(0, 2047, 703), PageId::new(0, 0, 703));
+        let parent = east.parent().unwrap();
+        let parent_samples = colour_page();
+        gpu.write(queue, parent, SLOT, 0..PAGE, &parent_samples);
+        let indices: Vec<u8> = (0..PAGE_SAMPLES).map(|i| ((i / 7 + i / 1000) % 6) as u8).collect();
+        gpu.write(queue, west, SLOT + 1, 0..PAGE, &indices);
+
+        let view = Frame::new(&Camera { center: [0.0, 703_500.0], zoom: 1.0 }, SIZE.map(f64::from));
+        let table: Vec<u32> = view.grids[0]
+            .pages()
+            .map(|page| match page {
+                p if p == east => entry(SLOT, 1),
+                p if p == west => entry(SLOT + 1, 0),
+                _ => 0,
+            })
+            .collect();
+        gpu.set_frame(queue, &view, &table, Overlay::default());
+
+        let half = PAGE / 2;
+        assert_pixels(&headless.render(&gpu, SIZE), |x, y| {
+            if x < half {
+                sample(&parent_samples, half + (x + half) / 2, half + y / 2)
+            } else {
+                match indices[(y * PAGE + x - half) as usize] {
+                    0 => BACKGROUND,
+                    index => PALETTE[index as usize],
+                }
+            }
+        });
+    }
+
+    /// The GPU colours each area by the legend's ramp over the dimmed map: changes per tile
+    /// on a log scale to the legend's top; the overpaint share where an area has enough pixel
+    /// changes, nothing where it has too few or none.
+    #[test]
+    fn heat_colours_areas_by_the_legends_ramp() {
+        use crate::heat::{Heat, Legend, Window, areas_in_view, linear_to_srgb, ramp, srgb_to_linear};
+        use crate::trends::{CONTESTED_SUPPORT, HeatGrid};
+
+        let Some((_turn, headless, gpu)) = gpu() else { return };
+        let queue = &headless.queue;
+        // Tiles 8 screen pixels wide; the view's top left at tile (1000, 700).
+        let zoom = 8.0 / f64::from(TILE);
+        let center = [0, 1].map(|i| [1_000.0, 700.0][i] * f64::from(TILE) + f64::from(SIZE[i]) / zoom / 2.0);
+        let view = Frame::new(&Camera { center, zoom }, SIZE.map(f64::from));
+        let (columns, rows) = areas_in_view(0, 1_000_000.0..1_125_000.0, 700_000.0..825_000.0);
+        let width = columns.len();
+        let texel = |tile: (i32, i32)| (tile.1 - rows.start) as usize * width + (tile.0 - columns.start) as usize;
+        let mut texels = [vec![[0.0; 4]; width * rows.len()], vec![[0.0; 4]; width * rows.len()]];
+        let (end, start) = (0.5, 0.25);
+        let top = 100.0;
+        // Tile (1001, 700): 40 changes in whole periods, 8 on the last day, 16 on the first.
+        texels[0][texel((1001, 700))] = [40.0, 8.0, 16.0, 0.0];
+        texels[0][texel((1003, 700))] = [top, 0.0, 0.0, 0.0];
+        let mut grid = HeatGrid {
+            heat: Heat::Activity,
+            level: 0,
+            columns: columns.clone(),
+            rows: rows.clone(),
+            texels: texels.clone(),
+            end,
+            start,
+            legend: Legend { heat: Heat::Activity, window: Window::Week, top, per_pixel: false, since_ms: None },
+            version: 0,
+        };
+        let table = vec![0; view.grids.iter().map(Grid::cells).sum()];
+        let background = BACKGROUND_RGB.map(|c| srgb_to_linear(f32::from(c) / 255.0));
+        let expected = |v: f32| {
+            let [r, g, b, a] = ramp(v);
+            // An empty map is the background, which dimming leaves as it is.
+            let rgb = [0, 1, 2].map(|i| background[i] + ([r, g, b][i] - background[i]) * a);
+            let [r, g, b] = rgb.map(|c| (linear_to_srgb(c) * 255.0).round() as u8);
+            [r, g, b, 255]
+        };
+        let at = |pixels: &[u8], tile: (u32, u32)| {
+            let i = (((tile.1 - 700) * 8 + 4) * SIZE[0] + (tile.0 - 1000) * 8 + 4) as usize * 4;
+            <[u8; 4]>::try_from(&pixels[i..i + 4]).unwrap()
+        };
+        let near = |actual: [u8; 4], expected: [u8; 4]| actual.iter().zip(expected).all(|(a, e)| a.abs_diff(e) <= 1);
+
+        gpu.set_frame(queue, &view, &table, Overlay { heat: Some(Heat::Activity), areas: Some(&grid), ..Overlay::default() });
+        let pixels = headless.render(&gpu, SIZE);
+        let counted = 40.0 + 8.0 * end + 16.0 * start;
+        let activity = (1.0 + counted).ln() / (1.0f32 + top).ln();
+        let busy = at(&pixels, (1001, 700));
+        assert!(near(busy, expected(activity)), "{busy:?} vs {:?}", expected(activity));
+        assert!(near(at(&pixels, (1003, 700)), expected(1.0)));
+        assert_eq!(at(&pixels, (1002, 700)), BACKGROUND, "no changes, no heat");
+
+        texels[0][texel((1001, 700))] = [CONTESTED_SUPPORT, 0.0, 0.0, 0.0];
+        texels[1][texel((1001, 700))] = [CONTESTED_SUPPORT / 4.0, 0.0, 0.0, 0.0];
+        texels[0][texel((1003, 700))] = [CONTESTED_SUPPORT - 1.0, 0.0, 0.0, 0.0];
+        texels[1][texel((1003, 700))] = [CONTESTED_SUPPORT - 1.0, 0.0, 0.0, 0.0];
+        grid.heat = Heat::Contested;
+        grid.texels = texels;
+        grid.legend.top = 0.5;
+        grid.version = 1;
+        gpu.set_frame(queue, &view, &table, Overlay { heat: Some(Heat::Contested), areas: Some(&grid), ..Overlay::default() });
+        let pixels = headless.render(&gpu, SIZE);
+        assert!(near(at(&pixels, (1001, 700)), expected(0.25 / 0.5)));
+        assert_eq!(at(&pixels, (1003, 700)), BACKGROUND, "too few pixel changes for a share");
     }
 }

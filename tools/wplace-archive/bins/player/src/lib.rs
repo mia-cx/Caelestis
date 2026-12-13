@@ -17,8 +17,10 @@ pub mod gpu;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod headless;
 pub mod heat;
+pub mod heatmap;
 pub mod loader;
 pub mod pages;
+pub mod pixels;
 pub mod playback;
 pub mod trends;
 pub mod view;

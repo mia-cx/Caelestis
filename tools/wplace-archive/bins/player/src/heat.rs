@@ -214,7 +214,7 @@ pub const RAMP: [[u8; 4]; 5] = [
     [0xfc, 0xff, 0xa4, 0xf2],
 ];
 /// How far a heatmap fades the timelapse towards the background, so the heat reads over it.
-pub const DIM: f32 = 0.7;
+pub const DIM: f32 = 0.88;
 
 /// The ramp's stops in linear light, straight alpha, as the GPU blends them.
 pub fn ramp_stops() -> [[f32; 4]; 5] {
@@ -254,8 +254,11 @@ pub fn linear_to_srgb(c: f32) -> f32 {
 pub struct Legend {
     pub heat: Heat,
     pub window: Window,
-    /// The value at the top of the ramp: changes per tile, or an overpaint share in `0..=1`.
+    /// The value at the top of the ramp: changes per tile, an overpaint share in `0..=1`, or
+    /// per pixel, its changes or overpaints.
     pub top: f32,
+    /// Counted per pixel, zoomed in: each pixel's changes or overpaints, on a log scale.
+    pub per_pixel: bool,
     /// For [`Heat::Contested`], when the dataset began counting overpaints; earlier time
     /// counts none.
     pub since_ms: Option<u64>,
@@ -264,9 +267,11 @@ pub struct Legend {
 impl Legend {
     /// What the ramp measures, e.g. `Changes per tile, last 7 d`.
     pub fn title(&self) -> String {
-        let measure = match self.heat {
-            Heat::Activity => "Changes per tile",
-            Heat::Contested => "Overpaint share",
+        let measure = match (self.heat, self.per_pixel) {
+            (Heat::Activity, false) => "Changes per tile",
+            (Heat::Contested, false) => "Overpaint share",
+            (Heat::Activity, true) => "Changes per pixel",
+            (Heat::Contested, true) => "Overpaints per pixel",
         };
         match self.window {
             Window::All => format!("{measure}, all time"),
@@ -276,16 +281,14 @@ impl Legend {
 
     /// The value at ramp position `v` in `[0, 1]`, as the legend labels it.
     pub fn label(&self, v: f32) -> String {
-        match self.heat {
-            Heat::Activity => {
-                let value = (1.0 + self.top).powf(v) - 1.0;
-                if value < 10.0 {
-                    format!("{value:.1}")
-                } else {
-                    format!("{value:.0}")
-                }
-            }
-            Heat::Contested => format!("{:.0}%", v * self.top * 100.0),
+        if self.heat == Heat::Contested && !self.per_pixel {
+            return format!("{:.0}%", v * self.top * 100.0);
+        }
+        let value = (1.0 + self.top).powf(v) - 1.0;
+        if value < 10.0 {
+            format!("{value:.1}")
+        } else {
+            format!("{value:.0}")
         }
     }
 }

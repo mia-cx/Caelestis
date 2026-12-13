@@ -16,6 +16,7 @@ const CANVAS_TILES: f32 = 2048.0;
 const HEAT_ACTIVITY: u32 = 1u;
 const HEAT_CONTESTED: u32 = 2u;
 const RAMP_STOPS: u32 = 5u;
+const PIXEL_HEAT: u32 = 0x40000000u; // a table entry whose slot has per-pixel heat
 
 // One level's pages in view, as a grid of entries in `table`.
 struct Grid {
@@ -51,7 +52,7 @@ struct View {
     tile_row0: f32,    // the reference point's tile row
     heat_mode: u32,    // 0 none, else HEAT_ACTIVITY or HEAT_CONTESTED
     heat_dim: f32,     // how far the heatmap fades the map towards the background
-    _pad0: f32,
+    pixel_top: f32,    // the per-pixel count at the top of the ramp; 0 when none is drawn
     _pad1: f32,
     _pad2: f32,
     heat: Heat,
@@ -68,6 +69,8 @@ struct View {
 // Per area: layer 0 the measure the heat counts, layer 1 the overpaints contested divides by
 // it; each texel the whole periods, the day the window ends in, the day it starts in.
 @group(0) @binding(5) var heat: texture_2d_array<f32>;
+// Per level-0 slot whose table entries carry PIXEL_HEAT: each pixel's count (see `pixels.rs`).
+@group(0) @binding(6) var pixel_heat: texture_2d_array<u32>;
 
 struct Varyings {
     @builtin(position) position: vec4<f32>,
@@ -158,6 +161,46 @@ fn heat_value(canvas: vec2<f32>) -> f32 {
     return overpaints / counted / view.heat.top;
 }
 
+// Level-0 grid `g`'s per-pixel count at sample `at`, or -1 where its page has none.
+fn pixel_count(g: Grid, at: vec2<i32>) -> i32 {
+    if any(at < vec2<i32>(0)) {
+        return -1;
+    }
+    let cell = vec2<u32>(at) / PAGE;
+    if any(cell >= g.size) {
+        return -1;
+    }
+    let entry = table[g.base + cell.y * g.size.x + cell.x];
+    if (entry & PIXEL_HEAT) == 0u {
+        return -1;
+    }
+    return i32(textureLoad(pixel_heat, vec2<u32>(at) - cell * PAGE, entry & 0xffffu, 0).r);
+}
+
+// The heat at `canvas`: per pixel where level 0's pages have it, the busiest pixel under
+// the screen pixel; else per area.
+fn heat_at(canvas: vec2<f32>) -> f32 {
+    let fine = view.grids[0];
+    if view.pixel_top > 0.0 && fine.level == 0u {
+        let s = at_level(fine, canvas);
+        let low = vec2<i32>(floor(s - 0.5 * view.scale));
+        let high = min(vec2<i32>(floor(s + 0.499 * view.scale)), low + 1);
+        var count = -1;
+        for (var y = low.y; y <= high.y; y++) {
+            for (var x = low.x; x <= high.x; x++) {
+                count = max(count, pixel_count(fine, vec2<i32>(x, y)));
+            }
+        }
+        if count == 0 {
+            return -1.0;
+        }
+        if count > 0 {
+            return log(1.0 + f32(count)) / log(1.0 + view.pixel_top);
+        }
+    }
+    return heat_value(canvas);
+}
+
 @fragment
 fn fs(in: Varyings) -> @location(0) vec4<f32> {
     // Snapped to the pixel's centre: interpolating across the big triangle is off by ~1e-4.
@@ -177,7 +220,7 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
 
     if view.heat_mode != 0u {
         rgb = mix(rgb, view.background.rgb, view.heat_dim);
-        let v = heat_value(canvas);
+        let v = heat_at(canvas);
         if v >= 0.0 {
             let h = ramp(v);
             rgb = mix(rgb, h.rgb, h.a);

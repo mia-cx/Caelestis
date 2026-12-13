@@ -21,12 +21,12 @@ use crate::camera::Camera;
 use crate::chain;
 use crate::commands;
 use crate::fly::Flight;
-use crate::gpu::{MapGpu, Overlay};
+use crate::gpu::MapGpu;
 use crate::heat::{self, Heat, Layers, Legend, Window};
+use crate::heatmap::Heatmap;
 use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
 use crate::playback::{Direction, Playback, SPEEDS};
-use crate::trends::Trends;
 use crate::view::Frame;
 
 /// How far one notch of scroll zooms.
@@ -61,7 +61,7 @@ const CREDIT_FILL: Color32 = Color32::from_rgba_premultiplied(0x10, 0x11, 0x13, 
 struct Part {
     loader: Loader,
     pages: Pages,
-    trends: Trends,
+    heatmap: Heatmap,
     manifest: Option<Manifest>,
     /// Its source holds no timelapse, so it drops out of the chain.
     missing: bool,
@@ -105,7 +105,7 @@ impl PlayerApp {
                 let ctx = cc.egui_ctx.clone();
                 let mut loader = Loader::new(source, move || ctx.request_repaint());
                 loader.manifest();
-                Part { loader, pages: Pages::default(), trends: Trends::default(), manifest: None, missing: false }
+                Part { loader, pages: Pages::default(), heatmap: Heatmap::default(), manifest: None, missing: false }
             })
             .collect();
         Self {
@@ -133,7 +133,7 @@ impl PlayerApp {
                     }
                     Fetched::Manifest(Err(error)) => self.error = Some(format!("{error:#}")),
                     trend @ (Fetched::TrendIndex(_) | Fetched::Trend(..)) => {
-                        if let Some(error) = part.trends.receive(trend) {
+                        if let Some(error) = part.heatmap.trends.receive(trend) {
                             eprintln!("wpa-player: {error}");
                         }
                     }
@@ -299,13 +299,13 @@ impl PlayerApp {
             self.gpu.set_palette(&self.queue, palette);
         }
         let frame = Frame::new(camera, size);
-        let Part { loader, pages, trends, manifest, .. } = &mut self.parts[now];
+        let Part { loader, pages, heatmap, manifest, .. } = &mut self.parts[now];
         let tiles = manifest.as_ref().expect("a chained part has a manifest").tiles;
         let (gpu, queue) = (&self.gpu, &self.queue);
         let table = pages.table(&frame, tiles, t, loader, &mut |page, slot, rows, bytes| gpu.write(queue, page, slot, rows, bytes));
-        let heat = trends.grid(&self.layers, &frame, t, loader);
-        self.legend = heat.map(|grid| grid.legend.clone());
-        gpu.set_frame(queue, &frame, &table, Overlay { grid: self.layers.grid, heat });
+        let (overlay, legend) = heatmap.update(&self.layers, &frame, t, pages, loader, gpu, queue);
+        self.legend = legend;
+        gpu.set_frame(queue, &frame, &table, overlay);
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, MapPaint));
         if let Some(legend) = &self.legend {
             show_legend(ui.ctx(), rect.right_bottom() + Vec2::new(-12.0, -12.0), legend);
