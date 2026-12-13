@@ -70,6 +70,9 @@ pub struct Pages {
     waiting: usize,
     /// Bytes of whole pages written to the GPU this frame.
     filled: usize,
+    /// Whether a page of the level the view draws waited for room to fill, this frame and
+    /// the last.
+    drawn_held: [bool; 2],
 }
 
 struct Pool {
@@ -124,6 +127,7 @@ impl Default for Pages {
             stalled: 0,
             waiting: 0,
             filled: 0,
+            drawn_held: [false; 2],
         }
     }
 }
@@ -259,6 +263,7 @@ impl Pages {
         self.stalled = 0;
         self.waiting = 0;
         self.filled = 0;
+        self.drawn_held = [false, self.drawn_held[0]];
         if self.frame.is_multiple_of(IDLE_FRAMES) {
             let frame = self.frame;
             for entry in self.entries.values_mut() {
@@ -351,10 +356,11 @@ impl Pages {
             }
             // A new segment, or no slot yet: fill a slot with the whole page, if this frame's
             // uploads leave room; until then keep showing what the slot has, or stand in.
-            (true, current) if !may_fill(self.filled, grid, page) => {
+            (true, current) if !may_fill(self.filled, self.drawn_held[1], grid, page) => {
                 if grid.is_some() {
                     self.stalled += 1;
                 }
+                self.drawn_held[0] |= grid == Some(0);
                 match current {
                     Some((slot, _)) => slot,
                     None => return Ready::Pending,
@@ -402,14 +408,12 @@ impl Pages {
 }
 
 /// Whether `page`, in view in `grid` (or standing in, `None`), may fill a slot this frame,
-/// `filled` bytes having been filled: the level the view draws at least once a frame and
-/// within [`FILL_BUDGET`], the rest only within half of it, so they never hold it up.
-fn may_fill(filled: usize, grid: Option<u8>, page: PageId) -> bool {
-    let bytes = PAGE_SAMPLES * sample_bytes(page.level);
-    match grid {
-        Some(0) => filled == 0 || filled + bytes <= FILL_BUDGET,
-        _ => filled + bytes <= FILL_BUDGET / 2,
-    }
+/// `filled` bytes having been filled: one page whatever its size, then more within
+/// [`FILL_BUDGET`]. The level the view draws always may; the rest only once a frame went by
+/// without a page of it waiting (`drawn_held`), so they never hold it up.
+fn may_fill(filled: usize, drawn_held: bool, grid: Option<u8>, page: PageId) -> bool {
+    let fits = filled == 0 || filled + PAGE_SAMPLES * sample_bytes(page.level) <= FILL_BUDGET;
+    fits && (grid == Some(0) || !drawn_held)
 }
 
 /// The segments of a page (`segments`, each `[start, end]`) to have loaded beside `n`, the
