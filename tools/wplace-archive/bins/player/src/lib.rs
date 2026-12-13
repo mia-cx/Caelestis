@@ -8,6 +8,8 @@
 pub mod app;
 pub mod camera;
 pub mod chain;
+pub mod commands;
+pub mod fly;
 pub mod gpu;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod headless;

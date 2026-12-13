@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import PlaceSearch from '../lib/PlaceSearch.svelte'
+  import type { Place, PlaceKind } from '../lib/places/search.ts'
 
   const PLAYER = '/player/wpa_player.js'
   /** The R2 bucket the archive publishes to, behind Cloudflare's cache; in dev, the dev
@@ -20,10 +22,28 @@
       sources: string[],
       onError: (message: string) => void,
     ) => Promise<void>
+    /** Moves the view along MapLibre's flyTo curve, or at once without `animate`. */
+    flyTo: (lat: number, lng: number, zoom: number, animate: boolean) => void
+  }
+
+  /** The web-map zoom a search result opens at, by what kind of place it is. */
+  const ZOOM: Record<PlaceKind, number> = {
+    country: 5,
+    region: 7,
+    city: 11,
+    town: 12,
+    village: 13,
+    neighbourhood: 14,
   }
 
   let canvas: HTMLCanvasElement
+  let player: Player | undefined
   let error = $state<string>()
+
+  function flyTo(place: Place) {
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    player?.flyTo(place.lat, place.lng, ZOOM[place.kind], !still)
+  }
 
   onMount(() => {
     if (!('gpu' in navigator)) {
@@ -37,9 +57,10 @@
 
   async function play() {
     // Served from static/ as wasm-bindgen wrote it, so type checks don't need the Rust build.
-    const player: Player = await import(/* @vite-ignore */ PLAYER)
-    await player.default()
-    await player.start(canvas, SOURCES, (message) => (error = message))
+    const module: Player = await import(/* @vite-ignore */ PLAYER)
+    await module.default()
+    player = module
+    await module.start(canvas, SOURCES, (message) => (error = message))
   }
 </script>
 
@@ -48,6 +69,7 @@
 </svelte:head>
 
 <canvas bind:this={canvas}></canvas>
+<PlaceSearch index={`${CDN}/places/`} onSelect={flyTo} />
 {#if error}
   <pre>{error}</pre>
 {/if}

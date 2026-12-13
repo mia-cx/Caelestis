@@ -30,6 +30,14 @@ impl Camera {
         }
     }
 
+    /// This camera with its zoom within the player's limits.
+    pub fn clamped(self) -> Self {
+        Self {
+            zoom: self.zoom.clamp(MIN_ZOOM, MAX_ZOOM),
+            ..self
+        }
+    }
+
     /// The physical pixel (from the area's top left) where canvas point `p` lands.
     pub fn screen(&self, p: [f64; 2], size: [f64; 2]) -> [f64; 2] {
         [0, 1].map(|i| (p[i] - self.center[i]) * self.zoom + size[i] / 2.0)
@@ -42,7 +50,8 @@ impl Camera {
 
     /// Move the view with a drag of `delta` physical pixels.
     pub fn pan(&mut self, delta: [f64; 2]) {
-        self.center = [0, 1].map(|i| (self.center[i] - delta[i] / self.zoom).clamp(0.0, f64::from(CANVAS)));
+        self.center =
+            [0, 1].map(|i| (self.center[i] - delta[i] / self.zoom).clamp(0.0, f64::from(CANVAS)));
     }
 
     /// Zoom by `factor`, keeping the canvas point under physical pixel `at` where it is.
