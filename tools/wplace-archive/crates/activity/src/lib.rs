@@ -72,7 +72,7 @@ pub use predict::{
     HOUR_OF_WEEK, HOUR_OF_WEEK_TREND, History, Predictor, WEEK_OF_YEAR,
 };
 pub use runtime::{Activity, ActivityPrior, FORECAST_HOURS, HourlyRates, Refit};
-pub use trends::{read_trend_index, read_trend_level, roll_up_trends};
+pub use trends::{finish_trends, read_trend_index, read_trend_level, roll_up_trends};
 
 use wpa_contracts::CANVAS_TILES;
 

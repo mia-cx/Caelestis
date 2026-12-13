@@ -49,9 +49,10 @@ pub fn classify(status: u16, headers: Headers, body: Vec<u8>, conditional: bool,
 }
 
 /// A `Retry-After` as the wait from `now`: delay-seconds, or the time until an HTTP-date.
+/// Delay-seconds past `u64` wait the longest.
 fn retry_after(value: &str, now: SystemTime) -> Option<Duration> {
-    if let Ok(secs) = value.parse() {
-        return Some(Duration::from_secs(secs));
+    if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+        return Some(Duration::from_secs(value.parse().unwrap_or(u64::MAX)));
     }
     let at = httpdate::parse_http_date(value).ok()?;
     Some(at.duration_since(now).unwrap_or_default().max(DEFAULT_RETRY_AFTER))
@@ -60,7 +61,7 @@ fn retry_after(value: &str, now: SystemTime) -> Option<Duration> {
 /// Whether `tag` is an RFC 9110 entity-tag: `[W/]"…"` of visible characters other than `"`.
 /// `*` and unquoted values match any or no representation when sent back, so they are no
 /// validator.
-fn is_entity_tag(tag: &str) -> bool {
+pub(crate) fn is_entity_tag(tag: &str) -> bool {
     let opaque = tag.strip_prefix("W/").unwrap_or(tag).as_bytes();
     match opaque {
         [b'"', inner @ .., b'"'] => inner.iter().all(|&c| c == 0x21 || (0x23..=0x7E).contains(&c) || c >= 0x80),
@@ -114,6 +115,7 @@ mod tests {
             (429, with(None, Some("Mon, 07 Dec 2026 20:31:00 GMT"), None), false, throttled(1)),
             (429, with(None, Some("soon"), None), false, throttled(1)),
             (429, with(None, Some("18446744073709551615"), None), false, throttled(24 * 60 * 60)),
+            (429, with(None, Some("99999999999999999999999"), None), false, throttled(24 * 60 * 60)),
             (500, none, false, Outcome::Err("unexpected status 500".into())),
         ];
 
