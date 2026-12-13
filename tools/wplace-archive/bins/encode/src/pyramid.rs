@@ -13,7 +13,7 @@ use wpa_contracts::TileId;
 use wpa_pyramid::{PAGE, PAGE_SAMPLES, PageId, Reducer, sample_bytes, unit_index, unit_of};
 
 use crate::PALETTE;
-use crate::batch::{Batch, read_json};
+use crate::batch::{Batch, read_json, write_synced};
 
 /// A rectangle of a page's samples, as column and row ranges.
 pub type Rect = (Range<u32>, Range<u32>);
@@ -299,7 +299,7 @@ impl<'a> Pyramid<'a> {
             let lossy = wpa_codec::with_lossy_keyframe(&bytes)
                 .with_context(|| format!("making {}'s keyframe lossy", from.display()))?;
             if staged {
-                fs::write(&from, lossy).with_context(|| format!("writing {}", from.display()))
+                write_synced(&from, &lossy).with_context(|| format!("writing {}", from.display()))
             } else {
                 restaged.fetch_add(1, Ordering::Relaxed);
                 self.batch.stage(path, &lossy)
