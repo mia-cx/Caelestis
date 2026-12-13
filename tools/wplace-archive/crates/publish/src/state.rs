@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -317,9 +317,15 @@ impl Staging {
         self.write(MANIFEST.to_owned(), manifest)
     }
 
+    /// Stage `value` at `path`, its data durable before any install renames it into place.
     fn write(&mut self, path: String, value: &impl Serialize) -> anyhow::Result<()> {
         let staged = self.root.join(PENDING).join(&path);
-        fs::write(&staged, serde_json::to_vec(value)?)
+        let write = |bytes: &[u8]| -> io::Result<()> {
+            let mut file = fs::File::create(&staged)?;
+            file.write_all(bytes)?;
+            file.sync_all()
+        };
+        write(&serde_json::to_vec(value)?)
             .with_context(|| format!("writing {}", staged.display()))?;
         self.paths.push(path);
         Ok(())
@@ -330,9 +336,6 @@ impl Staging {
     /// its packs, so the retry would write other bytes over them.
     pub fn ready(&self, upload: u64) -> anyhow::Result<()> {
         let pending = self.root.join(PENDING);
-        for path in &self.paths {
-            fs::File::open(pending.join(path))?.sync_all()?;
-        }
         let temp = pending.join(format!("{READY}.tmp"));
         fs::write(&temp, upload.to_string())?;
         fs::File::open(&temp)?.sync_all()?;
