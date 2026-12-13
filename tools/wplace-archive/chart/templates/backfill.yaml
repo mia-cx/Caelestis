@@ -39,6 +39,9 @@ spec:
             - { name: archive, mountPath: /archive, readOnly: true }
             - { name: work, mountPath: /work }
       securityContext:
+        fsGroup: 10001
+        # The work volume holds a file per page: set its group once, not on every start.
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile: { type: RuntimeDefault }
       volumes:
         - name: archive

@@ -1,9 +1,11 @@
+use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Context, ensure};
+use rayon::prelude::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -15,6 +17,11 @@ pub const LOCK: &str = ".encode-lock";
 /// and installed together in staging order, so the manifest goes last. Threads may stage at
 /// once; each thread's files keep their order. Opening a directory locks it and finishes
 /// installing a batch an earlier run left part-way, before anything reads its state.
+///
+/// Installing survives a crash of the machine, not only of the process: every staged file is
+/// on disk before the list of them is, and every file before the last is installed on disk
+/// before the last is, so a manifest never names files a power loss took back (the archiver
+/// frees captures once a manifest has passed them).
 pub struct Batch<'a> {
     root: &'a Path,
     paths: Mutex<Vec<String>>,
@@ -66,6 +73,7 @@ impl<'a> Batch<'a> {
         let paths = std::mem::take(self.paths.get_mut().expect("staged paths poisoned"));
         stage(&pending, &serde_json::to_vec(&paths)?)?;
         fs::rename(temp_path(&pending), &pending)?;
+        sync_dir(self.root)?;
         self.ready = true;
         finish(self.root, &paths)
     }
@@ -93,29 +101,61 @@ fn temp_path(path: &Path) -> PathBuf {
 
 fn stage(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::create_dir_all(path.parent().expect("output files have a parent"))?;
-    fs::write(temp_path(path), bytes)
+    write_synced(&temp_path(path), bytes)
 }
 
+/// Write `bytes` to `path` and wait until they are on disk.
+pub(crate) fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_data()
+}
+
+fn sync_dir(dir: &Path) -> anyhow::Result<()> {
+    File::open(dir)
+        .and_then(|dir| dir.sync_all())
+        .with_context(|| format!("syncing {}", dir.display()))
+}
+
+/// Install `paths` in order, the last only once the others' names are on disk, along with
+/// every directory leading to them.
 fn finish(root: &Path, paths: &[String]) -> anyhow::Result<()> {
-    for relative in paths {
-        ensure!(
-            !relative.is_empty()
-                && Path::new(relative)
-                    .components()
-                    .all(|part| matches!(part, Component::Normal(_))),
-            "invalid pending output path {relative:?}",
-        );
-        let path = root.join(relative);
-        match fs::rename(temp_path(&path), &path) {
-            Ok(()) => {}
-            // A previous attempt already installed this file.
-            Err(error) if error.kind() == io::ErrorKind::NotFound && path.is_file() => {}
-            Err(error) => {
-                return Err(error).with_context(|| format!("installing {}", path.display()));
+    let Some((last, rest)) = paths.split_last() else {
+        return fs::remove_file(root.join(PENDING)).context("clearing the pending encoder publish");
+    };
+    let mut dirs = BTreeSet::new();
+    for relative in rest {
+        let path = install(root, relative)?;
+        let mut dir = path.parent();
+        while let Some(parent) = dir.filter(|parent| parent.starts_with(root)) {
+            if !dirs.insert(parent.to_owned()) {
+                break;
             }
+            dir = parent.parent();
         }
     }
+    dirs.par_iter().try_for_each(|dir| sync_dir(dir))?;
+    let last = install(root, last)?;
+    sync_dir(last.parent().expect("output files have a parent"))?;
     fs::remove_file(root.join(PENDING)).context("clearing the pending encoder publish")
+}
+
+/// Move the staged file for `relative` into place; returns where it went.
+fn install(root: &Path, relative: &str) -> anyhow::Result<PathBuf> {
+    ensure!(
+        !relative.is_empty()
+            && Path::new(relative)
+                .components()
+                .all(|part| matches!(part, Component::Normal(_))),
+        "invalid pending output path {relative:?}",
+    );
+    let path = root.join(relative);
+    match fs::rename(temp_path(&path), &path) {
+        Ok(()) => Ok(path),
+        // A previous attempt already installed this file.
+        Err(error) if error.kind() == io::ErrorKind::NotFound && path.is_file() => Ok(path),
+        Err(error) => Err(error).with_context(|| format!("installing {}", path.display())),
+    }
 }
 
 /// Write `value` to `path` as JSON, whole or not at all: to a temporary file first, then

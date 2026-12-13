@@ -13,7 +13,8 @@
 //!
 //! A run resumes after the last week it finished: the work directory's `.backfill.json`
 //! names it, installed with that week's pages, so a week cut short is encoded again from
-//! the pages as the week before left them.
+//! the pages as the week before left them. A week killed while installing is finished
+//! installing first, before the run reads its progress or uploads.
 
 pub mod eralyon;
 
@@ -72,6 +73,9 @@ pub fn convert(
     mut done: impl FnMut(&WeekReport),
 ) -> anyhow::Result<()> {
     let weeks = weeks(archive)?;
+    // Finish installing a week a kill cut short, so its progress and manifest agree before
+    // anything reads or uploads them.
+    drop(Batch::open(work)?);
     if work.join(MANIFEST).exists() {
         // Finish what an earlier run installed but didn't upload.
         uploader.upload()?;
