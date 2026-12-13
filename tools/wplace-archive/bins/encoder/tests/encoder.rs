@@ -216,6 +216,25 @@ fn a_restart_keeps_the_publish_schedule() {
     assert!(published() > first, "due an hour after it");
 }
 
+/// An encoder whose schedule a power loss left empty starts, and publishes at once.
+#[test]
+fn an_empty_schedule_publishes_at_once() {
+    let (root, own, bucket) = (tempdir().unwrap(), tempdir().unwrap(), tempdir().unwrap());
+    let config = wpa_config::Encoder {
+        every: Duration::from_secs(3600),
+        timelapse: own.path().to_owned(),
+        encode_every: Duration::from_secs(300),
+        max_revisions: 1000,
+        bucket: "timelapse".to_owned(),
+        endpoint: format!("file://{}", bucket.path().display()),
+        shards: vec![shard(0, &root)],
+    };
+    capture(&root.path().join("store"), TileId::new(2, 3), 60_000);
+    fs::write(own.path().join(".publish-due"), "").unwrap();
+    Encoder::new(&config).unwrap().round(Instant::now());
+    assert!(bucket.path().join("timelapse/manifest.json").exists());
+}
+
 /// An encoder restarted while the bucket is down keeps the failed publishes' wait, and the
 /// next failure waits twice as long as the last, rather than trying again at once.
 #[test]

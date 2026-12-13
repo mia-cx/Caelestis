@@ -15,7 +15,7 @@
 //! `every`, while encoding goes on.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -147,7 +147,8 @@ impl Encoder {
 }
 
 /// When the next publish is due and the failures since the last success, as recorded at
-/// `path`, `<due ms> <failures>`; `None` if nothing is.
+/// `path`, `<due ms> <failures>`; `None` if nothing is, or what is there doesn't parse, so a
+/// damaged record publishes at once rather than stopping the encoder.
 fn read_schedule(path: &Path) -> anyhow::Result<Option<(SystemTime, u32)>> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
@@ -158,16 +159,24 @@ fn read_schedule(path: &Path) -> anyhow::Result<Option<(SystemTime, u32)>> {
         let (due_ms, failures) = text.trim().split_once(' ')?;
         Some((due_ms.parse().ok()?, failures.parse().ok()?))
     };
-    let (due_ms, failures) = parse().with_context(|| format!("reading {}", path.display()))?;
+    let Some((due_ms, failures)) = parse() else {
+        eprintln!("{} holds {text:?}, publishing at once", path.display());
+        return Ok(None);
+    };
     Ok(Some((UNIX_EPOCH + Duration::from_millis(due_ms), failures)))
 }
 
-/// Record at `path` that the next publish is due at `due`, after `failures` since the last
-/// success.
+/// Record at `path`, durably, that the next publish is due at `due`, after `failures` since
+/// the last success.
 fn write_schedule(path: &Path, due: SystemTime, failures: u32) -> anyhow::Result<()> {
     let due_ms = due.duration_since(UNIX_EPOCH)?.as_millis();
     let temp = path.with_extension("tmp");
-    fs::write(&temp, format!("{due_ms} {failures}"))
-        .with_context(|| format!("writing {}", temp.display()))?;
-    fs::rename(&temp, path).with_context(|| format!("writing {}", path.display()))
+    let write = || -> io::Result<()> {
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(format!("{due_ms} {failures}").as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&temp, path)?;
+        fs::File::open(path.parent().expect("a file in a directory"))?.sync_all()
+    };
+    write().with_context(|| format!("writing {}", path.display()))
 }
