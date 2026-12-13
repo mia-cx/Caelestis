@@ -124,6 +124,13 @@ pub struct SchedulerState {
     tiles: Vec<SavedTile>,
 }
 
+impl SchedulerState {
+    /// Each tile's last answered poll in Unix milliseconds. Retries don't count.
+    pub fn last_polls_ms(&self) -> impl Iterator<Item = u64> + '_ {
+        self.tiles.iter().filter_map(|tile| tile.last_polled_ms)
+    }
+}
+
 /// A [`TileState`] with its times as wall-clock Unix milliseconds.
 #[derive(Serialize, Deserialize)]
 struct SavedTile {

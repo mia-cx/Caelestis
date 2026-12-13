@@ -185,10 +185,10 @@ impl Learned {
     }
 }
 
-/// Record how far one archiver run watched the canvas: from `from_ms`, when it began, to
-/// `to_ms`. A later checkpoint of the same run replaces its line, so the file holds a line per
-/// run. The store lock serializes writers; the file is replaced whole ([`write_atomically`]),
-/// so the encoder, reading it without the lock, sees every run's line.
+/// Record one uninterrupted span of watching, from `from_ms` through the last answer at
+/// `to_ms`. A later checkpoint of the same span replaces its line.
+/// The store lock serializes writers; the file is replaced whole ([`write_atomically`]),
+/// so the encoder, reading it without the lock, sees every span.
 pub fn append_watched_span(store: &Path, from_ms: u64, to_ms: u64) -> anyhow::Result<()> {
     let path = store.join("watched.jsonl");
     let mut text = match fs::read(&path) {

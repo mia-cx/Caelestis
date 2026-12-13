@@ -148,7 +148,8 @@ once it is encoded, and only as much history as something still reads:
 So `storage.path` holds minutes of captures, an hour or two of journal and a year of hourly
 counts, and `storage.timelapse` each page's last segment plus the indexes, manifest and
 trends, and the segments encoded since the last upload.
-`watched.jsonl` keeps a line per archiver run. The cluster uploads every 6 hours.
+`watched.jsonl` records each run through its last answered poll. A full checkpoint
+interval without answers starts a new span when polling resumes. The cluster uploads every 6 hours.
 
 ## Run as shards
 
