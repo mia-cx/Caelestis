@@ -309,7 +309,9 @@ impl MapGpu {
         let tile_pixels = f64::from(TILE) / frame.scale;
         let fade = ((tile_pixels - GRID_FROM_PIXELS) / (GRID_FULL_PIXELS - GRID_FROM_PIXELS)).clamp(0.0, 1.0);
         let mut view = View {
-            background: if self.see_through { [0.0; 4] } else { self.background },
+            // Seen through, the background's colour stays but its alpha is 0: the shader then
+            // leaves unpainted canvas transparent and matches its look over that colour.
+            background: if self.see_through { [self.background[0], self.background[1], self.background[2], 0.0] } else { self.background },
             origin: frame.origin.map(|v| v as f32),
             size: frame.size.map(|v| v as f32),
             scale: frame.scale as f32,

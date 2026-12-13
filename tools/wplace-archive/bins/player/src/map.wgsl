@@ -133,6 +133,25 @@ fn srgb(c: vec3<f32>) -> vec3<f32> {
     return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3<f32>(0.0031308));
 }
 
+// The canvas's output while a map shows through it: premultiplied linear `rgb` covering `a`
+// of the pixel. The browser blends the canvas over the map in sRGB (out = p + map * (1 - alpha)),
+// not in linear light as the player does, which would turn a mip's faint coverage (one painted
+// pixel of sixteen) near-invisible. So this hands over the colour and alpha whose sRGB blend
+// over the map's background `bg` (linear) gives exactly what blending over `bg` in linear
+// light gives without the map: faint coverage grows a little more opaque instead, and over the
+// map's roads and labels the result stays close.
+fn see_through(rgb: vec3<f32>, a: f32, bg: vec3<f32>) -> vec4<f32> {
+    let want = srgb(rgb + bg * (1.0 - a));
+    let under = srgb(bg);
+    // p = want - under * (1 - alpha) must lie in [0, alpha]: brighter than the background needs
+    // alpha >= (want - under) / (1 - under), darker needs alpha >= 1 - want / under.
+    let brighter = (want - under) / max(1.0 - under, vec3<f32>(1e-6));
+    let darker = 1.0 - want / max(under, vec3<f32>(1e-6));
+    let need = select(darker, brighter, want >= under);
+    let alpha = clamp(max(a, max(need.r, max(need.g, need.b))), 0.0, 1.0);
+    return vec4<f32>(clamp(want - under * (1.0 - alpha), vec3<f32>(0.0), vec3<f32>(alpha)), alpha);
+}
+
 // The ramp at `v` in [0, 1], straight alpha.
 fn ramp(v: f32) -> vec4<f32> {
     let x = clamp(v, 0.0, 1.0) * f32(RAMP_STOPS - 1u);
@@ -216,12 +235,14 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
             c = mix(c, filtered(coarse, at_level(coarse, canvas), 1.0), fract(view.lod));
         }
     }
-    // Over the background, which is transparent while a map under the canvas shows through.
-    var rgb = c.rgb + view.background.rgb * (1.0 - c.a);
+    // Over the background, which is transparent (alpha 0) while a map under the canvas shows
+    // through: then `rgb` is premultiplied by the canvas's coverage `a`.
+    let bg = view.background.rgb * view.background.a;
+    var rgb = c.rgb + bg * (1.0 - c.a);
     var a = c.a + view.background.a * (1.0 - c.a);
 
     if view.heat_mode != 0u {
-        rgb = mix(rgb, view.background.rgb, view.heat_dim);
+        rgb = mix(rgb, bg, view.heat_dim);
         a = mix(a, view.background.a, view.heat_dim);
         let v = heat_at(canvas);
         if v >= 0.0 {
@@ -244,6 +265,9 @@ fn fs(in: Varyings) -> @location(0) vec4<f32> {
         a = mix(a, 1.0, line * view.grid_alpha);
     }
 
+    if view.background.a == 0.0 {
+        return see_through(rgb, a, view.background.rgb);
+    }
     if view.srgb_target == 1u {
         return vec4<f32>(rgb, a);
     }
