@@ -11,8 +11,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use wpa_codec::manifest::{MANIFEST, index_path, segment_path};
 use wpa_codec::pack::{
-    self, Chunk, ChunkId, Location, PackedManifest, TrendChunk, decode_chunk,
-    pack_key,
+    self, Chunk, ChunkId, Location, PackedManifest, TrendChunk, decode_chunk, pack_key,
 };
 use wpa_codec::trends::INDEX;
 use wpa_pyramid::PageId;
