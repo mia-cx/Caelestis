@@ -336,6 +336,9 @@ The chart defaults to PostgreSQL and S3-compatible object storage. Start from
 [`deploy/helm/cnpg-s3.example.yaml`](../deploy/helm/cnpg-s3.example.yaml).
 For a single-volume server, set `database.adapter: sqlite`, `storage.adapter: filesystem` and
 `persistence.enabled: true`, with your storage class or an existing claim. Either adapter can use the volume on its own.
+Charts before 2.0.0 defaulted to SQLite, filesystem storage and an enabled volume. Values from those charts that relied on
+the defaults must set all three explicitly; keep the same `persistence` size and storage class, or set `existingClaim`,
+so the server keeps its volume. The chart includes the S3 credentials Secret and the PostgreSQL CA only for the adapter that uses them.
 Set `database.host` to your CNPG cluster's `-rw` service.
 Set `database.existingSecret` to its application secret with `username`, `password`, and `dbname` keys.
 Use the application database owner, which needs permission to create and migrate tables. Do not use the PostgreSQL superuser.

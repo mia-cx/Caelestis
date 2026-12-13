@@ -12,8 +12,18 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{ .Values.image.repository }}:{{ default .Chart.AppVersion .Values.image.tag }}
 {{- end -}}
 {{- end -}}
+{{- /* Values carried over by `helm upgrade --reuse-values` from a chart without these keys mean PostgreSQL and S3 without a volume. */}}
+{{- define "caelestis.database" -}}{{ default "postgres" .Values.database.adapter }}{{- end -}}
+{{- define "caelestis.objects" -}}{{ default "s3" .Values.storage.adapter }}{{- end -}}
+{{- define "caelestis.persistent" -}}{{ if (default dict .Values.persistence).enabled }}true{{ end }}{{- end -}}
 {{- define "caelestis.pod" -}}
-{{- if and (not .Values.persistence.enabled) (or (eq .Values.database.adapter "sqlite") (eq .Values.storage.adapter "filesystem")) -}}
+{{- $database := include "caelestis.database" . -}}
+{{- $objects := include "caelestis.objects" . -}}
+{{- $persistent := include "caelestis.persistent" . -}}
+{{- /* Secrets of an unused adapter stay out of the pod, so a missing one can't block startup. */}}
+{{- $s3Secret := ternary .Values.storage.s3.existingSecret "" (eq $objects "s3") -}}
+{{- $caSecret := ternary .Values.database.tls.existingSecret "" (eq $database "postgres") -}}
+{{- if and (not $persistent) (or (eq $database "sqlite") (eq $objects "filesystem")) -}}
 {{- fail "SQLite and filesystem storage require persistence.enabled=true" -}}
 {{- end -}}
 automountServiceAccountToken: false
@@ -63,20 +73,20 @@ containers:
       readOnlyRootFilesystem: true
       capabilities: { drop: [ALL] }
     resources: {{ toYaml .Values.resources | nindent 6 }}
-    {{- if or .Values.server.existingSecret .Values.storage.s3.existingSecret }}
+    {{- if or .Values.server.existingSecret $s3Secret }}
     envFrom:
       {{- with .Values.server.existingSecret }}
       - secretRef: { name: {{ . | quote }} }
       {{- end }}
-      {{- with .Values.storage.s3.existingSecret }}
+      {{- with $s3Secret }}
       - secretRef: { name: {{ . | quote }} }
       {{- end }}
     {{- end }}
     env:
       - { name: PORT, value: '3001' }
       - { name: REPLICAS, value: '1' }
-      - { name: DB_ADAPTER, value: {{ .Values.database.adapter | quote }} }
-      - { name: OBJECT_STORAGE, value: {{ .Values.storage.adapter | quote }} }
+      - { name: DB_ADAPTER, value: {{ $database | quote }} }
+      - { name: OBJECT_STORAGE, value: {{ $objects | quote }} }
       - { name: SERVER_NAME, value: {{ .Values.server.name | quote }} }
       - { name: SEASON, value: {{ .Values.server.season | quote }} }
       - { name: OPEN_ACCESS, value: {{ .Values.server.openAccess | quote }} }
@@ -91,7 +101,7 @@ containers:
       {{- with .Values.server.description }}
       - { name: SERVER_DESCRIPTION, value: {{ . | quote }} }
       {{- end }}
-      {{- if eq .Values.database.adapter "postgres" }}
+      {{- if eq $database "postgres" }}
       - { name: PGHOST, value: {{ required "database.host must name the PostgreSQL primary service" .Values.database.host | quote }} }
       - { name: PGPORT, value: {{ .Values.database.port | quote }} }
       - { name: PG_TLS_MODE, value: {{ .Values.database.tls.mode | quote }} }
@@ -102,11 +112,11 @@ containers:
             name: {{ required "database.existingSecret must contain application credentials" $.Values.database.existingSecret | quote }}
             key: {{ $key | quote }}
       {{- end }}
-      {{- if .Values.database.tls.existingSecret }}
+      {{- if $caSecret }}
       - { name: PG_TLS_CA_FILE, value: /etc/caelestis/database/ca.crt }
       {{- end }}
       {{- end }}
-      {{- if eq .Values.storage.adapter "s3" }}
+      {{- if eq $objects "s3" }}
       - { name: S3_BUCKET, value: {{ required "storage.s3.bucket is required" .Values.storage.s3.bucket | quote }} }
       - { name: S3_REGION, value: {{ .Values.storage.s3.region | quote }} }
       - { name: S3_FORCE_PATH_STYLE, value: {{ .Values.storage.s3.forcePathStyle | quote }} }
@@ -120,7 +130,7 @@ containers:
     volumeMounts:
       - { name: data, mountPath: /data }
       - { name: tmp, mountPath: /tmp }
-      {{- if .Values.database.tls.existingSecret }}
+      {{- if $caSecret }}
       - { name: database-ca, mountPath: /etc/caelestis/database, readOnly: true }
       {{- end }}
   {{- if not .Values.migration.enabled }}
@@ -144,7 +154,7 @@ containers:
       readOnlyRootFilesystem: true
       capabilities: { drop: [ALL] }
     resources: {{ toYaml .Values.frontend.resources | nindent 6 }}
-    {{- with .Values.storage.s3.existingSecret }}
+    {{- with $s3Secret }}
     envFrom:
       - secretRef: { name: {{ . | quote }} }
     {{- end }}
@@ -155,11 +165,11 @@ containers:
           secretKeyRef:
             name: {{ required "server.existingSecret must contain ADMIN_TOKEN and CAELESTIS_READ_TOKEN" .Values.server.existingSecret | quote }}
             key: CAELESTIS_READ_TOKEN
-      - { name: OBJECT_STORAGE, value: {{ .Values.storage.adapter | quote }} }
+      - { name: OBJECT_STORAGE, value: {{ $objects | quote }} }
       {{- with .Values.server.origin }}
       - { name: ORIGIN, value: {{ . | quote }} }
       {{- end }}
-      {{- if eq .Values.storage.adapter "s3" }}
+      {{- if eq $objects "s3" }}
       - { name: S3_BUCKET, value: {{ .Values.storage.s3.bucket | quote }} }
       - { name: S3_REGION, value: {{ .Values.storage.s3.region | quote }} }
       - { name: S3_FORCE_PATH_STYLE, value: {{ .Values.storage.s3.forcePathStyle | quote }} }
@@ -175,7 +185,7 @@ volumes:
   # SQLite and filesystem objects need the volume. With PostgreSQL and S3 it only caches
   # rendered images and map tiles.
   - name: data
-    {{- if .Values.persistence.enabled }}
+    {{- if $persistent }}
     persistentVolumeClaim:
       claimName: {{ default (include "caelestis.name" .) .Values.persistence.existingClaim }}
     {{- else }}
@@ -185,7 +195,7 @@ volumes:
     emptyDir: {}
   - name: frontend-tmp
     emptyDir: {}
-  {{- if .Values.database.tls.existingSecret }}
+  {{- if $caSecret }}
   - name: database-ca
     secret:
       secretName: {{ .Values.database.tls.existingSecret | quote }}

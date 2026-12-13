@@ -1,5 +1,5 @@
 {{- /* MariaDB values would start a server that can't reach its data. Refuse them before the old pod stops. */}}
-{{- if eq .Values.database.adapter "mariadb" }}{{ fail "database.adapter=mariadb is no longer supported. Move the server to SQLite or PostgreSQL with a server archive first: https://github.com/mia-cx/Caelestis/blob/main/docs/server-archives.md" }}{{ end }}
+{{- if eq (include "caelestis.database" .) "mariadb" }}{{ fail "database.adapter=mariadb is no longer supported. Move the server to SQLite or PostgreSQL with a server archive first: https://github.com/mia-cx/Caelestis/blob/main/docs/server-archives.md" }}{{ end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
