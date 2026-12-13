@@ -6,10 +6,10 @@ use std::process::Command;
 
 use tempfile::tempdir;
 use wpa_codec::Decoder;
-use wpa_codec::trends::{PIXEL_COUNTS, decode_pixel_counts};
 use wpa_codec::manifest::{
     FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
 };
+use wpa_codec::trends::{PIXEL_COUNTS, decode_pixel_counts};
 use wpa_contracts::TileId;
 use wpa_encode::PALETTE;
 use wpa_pyramid::{PAGE, PAGE_SAMPLES, PageId, Reducer, TILE, TOP, sample_bytes};
@@ -246,10 +246,17 @@ fn appending_to_an_encode_with_another_palette_is_refused() {
     append(store.path(), &line);
     let mut manifest = encode(store.path(), out.path());
     manifest.palette = vec![[0; 4], [RED[0], RED[1], RED[2], 255]];
-    fs::write(out.path().join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    fs::write(
+        out.path().join(MANIFEST),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
     append(store.path(), &revision(TileId::new(2, 3), 200, None, None));
 
-    let error = format!("{:#}", wpa_encode::encode(store.path(), out.path()).unwrap_err());
+    let error = format!(
+        "{:#}",
+        wpa_encode::encode(store.path(), out.path()).unwrap_err()
+    );
     assert!(error.contains("another palette"), "{error}");
 }
 
@@ -347,13 +354,13 @@ fn encoding_event_by_event_matches_reducing_the_canvas_from_scratch() {
 
 /// Every output file after each of two runs, hashed, so a change to any byte of the format
 /// fails here. Captured from the format 3 encoder with lossy closed mip keyframes (libwebp
-/// method 2); its level
-/// 0 pages decode change for change as the format 2 encoder's did on the same journal.
+/// method 2), once mips dated each tile's first state at the start; its level 0 pages decode
+/// change for change as the format 2 encoder's did on the same journal.
 #[test]
 fn output_is_byte_identical_to_the_format_3_encoder() {
     const GOLDEN: [&str; 2] = [
-        "fd85f7224a2ec0e13e5ceae6355b3d68f843aa6275d2d097320ca212bd9ce085",
-        "07551d618f37be638669991851c8427d2ce0556e5aaae1a368c54fa8371362c6",
+        "9420cbb5818925e8c72164141dc5721f955e72a98c611502c758d08dc4410254",
+        "dbd6817040546f069c8ad59b2690e097cd2ea94c2de0a4c65c8c1d2a0178db9d",
     ];
     // Wplace's first five colours, with transparent.
     const GRAYS: [[u8; 4]; 6] = [
@@ -378,10 +385,21 @@ fn output_is_byte_identical_to_the_format_3_encoder() {
     let store = tempdir().unwrap();
     let out = tempdir().unwrap();
     let [a, b, c] = [TileId::new(2, 3), TileId::new(3, 3), TileId::new(9, 3)];
-    let (a1, a2) = (painted(store.path(), noise(1)), painted(store.path(), noise(3)));
+    let (a1, a2) = (
+        painted(store.path(), noise(1)),
+        painted(store.path(), noise(3)),
+    );
     let runs = [
-        vec![(a, Some(a1.clone())), (b, Some(painted(store.path(), noise(2)))), (a, Some(a2))],
-        vec![(c, Some(painted(store.path(), noise(4)))), (b, None), (a, Some(a1))],
+        vec![
+            (a, Some(a1.clone())),
+            (b, Some(painted(store.path(), noise(2)))),
+            (a, Some(a2)),
+        ],
+        vec![
+            (c, Some(painted(store.path(), noise(4)))),
+            (b, None),
+            (a, Some(a1)),
+        ],
     ];
     let mut at = 0;
     for (run, events) in runs.into_iter().enumerate() {
@@ -414,7 +432,10 @@ fn a_timelapse_in_an_older_format_is_refused() {
             .unwrap();
         assert!(!result.status.success());
         let error = String::from_utf8_lossy(&result.stderr);
-        assert!(error.contains(&format!("format {format} timelapse")), "{error}");
+        assert!(
+            error.contains(&format!("format {format} timelapse")),
+            "{error}"
+        );
     }
 }
 
@@ -473,12 +494,18 @@ fn appending_matches_a_full_encode_and_preserves_closed_segments() {
         );
     }
 
+    // Above level 0, the second run's late change (at 200,000) lands after the end the first
+    // reached (241,000), so those levels agree with a full encode everywhere but between.
+    let late = 200_000..=241_000;
     for tile in [tile, neighbor] {
         for level in [0, 1, TOP] {
             let page = PageId::new(level, tile.x >> level, tile.y >> level);
             for at in [
                 0, 1_000, 6_000, 61_000, 121_000, 181_000, 200_000, 241_000, 301_000,
             ] {
+                if level > 0 && late.contains(&at) {
+                    continue;
+                }
                 assert!(
                     samples_at(incremental.path(), page, at) == samples_at(full.path(), page, at),
                     "page {page:?} at {at}"
@@ -678,16 +705,16 @@ fn output_hash(out: &Path) -> String {
 
 /// Changes that share a time replay as one global sort orders them: unit by unit in Morton
 /// order, and within a unit in journal order, whatever page they meet in. A late change in a
-/// second run lands after a page's later events. Each run's hash was captured from the first
-/// format 3 encoder, whose pages decoded change for change as the format 2 encoder's did, and
-/// that one's hashes were captured from the encoder that replayed the whole journal in one
-/// global order, before it built pages bottom-up. They were captured again when lossy mip
-/// keyframes moved to libwebp method 2, which changes no other byte.
+/// second run lands, above level 0, after the end the first run reached. The first run's hash
+/// was captured from the first format 3 encoder, whose pages decoded change for change as the
+/// format 2 encoder's did, and that one's from the encoder that replayed the whole journal in
+/// one global order, before it built pages bottom-up; both were captured again when lossy mip
+/// keyframes moved to libwebp method 2, and the second when late changes moved past the end.
 #[test]
 fn ties_and_late_changes_replay_as_one_global_order() {
     const GOLDEN: [&str; 2] = [
         "8f0025463c2c0988007fa991d22710d060ed69756f4526c53a453758137af27b",
-        "2a477a481fdd91a97bdae30d8a35ff45144400c7e35b7d1747145cda7b4d6115",
+        "a32e5d8e5a5a61737b5853274a1b9d1daf33f50a657474b3f68ecd702b47cee5",
     ];
     let store = tempdir().unwrap();
     let out = tempdir().unwrap();
@@ -724,7 +751,10 @@ fn ties_and_late_changes_replay_as_one_global_order() {
     ];
     for (run, events) in runs.into_iter().enumerate() {
         for (tile, seen_ms, modified_ms, hash) in events {
-            append(store.path(), &revision(tile, seen_ms, modified_ms, hash.as_deref()));
+            append(
+                store.path(),
+                &revision(tile, seen_ms, modified_ms, hash.as_deref()),
+            );
         }
         encode(store.path(), out.path());
         assert_eq!(output_hash(out.path()), GOLDEN[run], "run {run}");
@@ -743,18 +773,31 @@ fn overpaints_count_pixels_changed_again_the_same_day_across_encodes() {
     // Red everywhere but the listed pixels of the top row, which are blue.
     let image = |blue: &'static [u32]| {
         painted(store.path(), move |x, y| {
-            let [r, g, b] = if y == 0 && blue.contains(&x) { BLUE } else { RED };
+            let [r, g, b] = if y == 0 && blue.contains(&x) {
+                BLUE
+            } else {
+                RED
+            };
             [r, g, b, 255]
         })
     };
     let day = 20_435 * DAY_MS;
     let at = |hours: u64| day + hours * 3_600_000;
     for (hours, blue) in [(1, &[][..]), (2, &[0][..]), (3, &[][..])] {
-        append(store.path(), &revision(tile, at(hours), None, Some(&image(blue))));
+        append(
+            store.path(),
+            &revision(tile, at(hours), None, Some(&image(blue))),
+        );
     }
     encode(store.path(), out.path());
-    append(store.path(), &revision(tile, at(4), None, Some(&image(&[0]))));
-    append(store.path(), &revision(tile, at(25), None, Some(&image(&[]))));
+    append(
+        store.path(),
+        &revision(tile, at(4), None, Some(&image(&[0]))),
+    );
+    append(
+        store.path(),
+        &revision(tile, at(25), None, Some(&image(&[]))),
+    );
     encode(store.path(), out.path());
 
     let mut per_day = BTreeMap::<u32, (u32, u32)>::new();
@@ -765,5 +808,8 @@ fn overpaints_count_pixels_changed_again_the_same_day_across_encodes() {
             *total = (total.0 + count.pixels, total.1 + count.overpaints);
         }
     }
-    assert_eq!(per_day, BTreeMap::from([(20_435, (3, 2)), (20_436, (1, 0))]));
+    assert_eq!(
+        per_day,
+        BTreeMap::from([(20_435, (3, 2)), (20_436, (1, 0))])
+    );
 }

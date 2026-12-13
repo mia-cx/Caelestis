@@ -166,22 +166,21 @@ delegated /56 with the pod's subnet ID) routed to the pod's loopback, and writes
 the archiver starts from. When the delegated prefix changes, the sidecar follows it and the
 archiver restarts on the new /64.
 
-The bucket holds format 4 ([docs/format-4.md](docs/format-4.md)): packs of up to 32 MiB, small
-enough that a read into one Cloudflare's CDN hasn't cached stays quick, and a manifest per
-destination, so an upload costs a write per pack and one for the manifest. The encoder
-publishes each shard (`index` in its `[[shards]]` entry) into its own destination,
-`shards/<k>/`: its pages up to level 6, its manifest and its trends. In the chart, one
-encoder pod mounts every shard's volume, so the shards and the encoder all run on the node
-holding the volumes (`nodeSelector`). `wpa-merge <config.toml>` builds the levels above and
-the root manifest and trends, then exits; run it every `publish.every`. It reads only the
-config's `[publish]` section, whose `shards` is the shard count, keeps its own state in
-`publish.dir` (give it a directory no encoder uses), and downloads only what the shards
-changed since its last run, through their manifests.
+Shards only spread the downloading: the archive is one timelapse in one destination, the
+bucket's root, in format 4 ([docs/format-4.md](docs/format-4.md)): packs of up to 32 MiB,
+small enough that a read into one Cloudflare's CDN hasn't cached stays quick, and one
+manifest, so an upload costs a write per pack and one for the manifest. `wpa-encoder`
+encodes every shard (`index` in its `[[shards]]` entry) at once, each into its own
+directory, pages up to level 6; every `every` it publishes the archive from its own
+directory (`timelapse`): the levels above, built from the shards' level-6 pages, one
+manifest whose end is the earliest shard's, the summed trends, and every shard's pages, cut
+at that end. In the chart, the encoder pod mounts every shard's volume and its own, so the
+shards and the encoder all run on the node holding the volumes (`nodeSelector`).
 
-A bucket published in format 3, an object per file, moves over with `wpa-migrate <state dir>
---bucket <name> --endpoint <url> --shards <count>` (or `--prefix eralyon` for the Eralyon
-timelapse); run it again with the same state directory to resume. It keeps the format-3
-objects unless given `--delete-format-3`.
+`rebuild = true` builds the archive once, on the encoder's next start, from the layout before
+it, where each shard published its own destination under `shards/` and a merge built the
+root: it keeps each shard's level 0 and rebuilds every level above, then publishes the archive
+to the root past the old packs. The old objects stay until deleted by hand.
 
 The canvas from before the archive started comes from Wplace Daily Archives: `wpa-backfill`
 converts Hugi-R's weekly snapshots into a timelapse under `eralyon/` in the same bucket,

@@ -31,12 +31,16 @@ const READY: &str = "ready";
 /// The upload records of format 3, which this state replaces.
 const LEGACY: &str = ".publish-uploaded";
 
-/// A local file as uploaded: its size, modification time (Unix nanoseconds) and checksum.
+/// A local file as uploaded: its size, modification time (Unix nanoseconds) and checksum, and
+/// for a segment that went up cut at the archive's end, that end.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Stamp {
     pub len: u64,
     pub modified_ns: u64,
     pub hash: String,
+    /// The upload kept only the segment's events up to this time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<u64>,
 }
 
 impl Stamp {

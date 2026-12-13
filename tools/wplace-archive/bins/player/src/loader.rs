@@ -4,9 +4,8 @@
 //! A timelapse is either of two layouts, which its `manifest.json` tells apart:
 //!
 //! - **Format 4**, as published to a bucket (`wpa_codec::pack`): a page's segments are byte
-//!   ranges of packs, which its index chunk names. The loader fetches a destination's
-//!   manifest (each shard's too, for the levels a sharded archive keeps there), then each
-//!   chunk the pages asked for, then their segments. Segments asked for in the same frame and
+//!   ranges of packs, which its index chunk names. The loader fetches the destination's
+//!   manifest, then each chunk the pages asked for, then their segments. Segments asked for in the same frame and
 //!   lying in the same pack less than [`GAP`] apart come in one Range request, so a viewport
 //!   of neighbouring pages, which pack order keeps together, costs a few requests.
 //! - **Format 3**, a directory as the encoder writes it (`wpa_codec::manifest`): a file per
@@ -17,8 +16,7 @@
 //!
 //! The trend dataset (`wpa_codec::trends`) comes the same way: in a directory, a file each;
 //! packed, the root manifest names the trend index and each period's trend chunk, which names
-//! its block files, each fetched by a Range request. A sharded archive keeps the whole
-//! canvas's trends at its root.
+//! its block files, each fetched by a Range request.
 //!
 //! Each frame the player names what it wants, most urgent first ([`Loader::focus`]): what
 //! the view draws now, then what can wait (the level it blends towards, segments that play
@@ -39,7 +37,7 @@ use wpa_codec::Decoder;
 use wpa_codec::manifest::{self, Manifest, PageIndex};
 use wpa_codec::pack::{self, ChunkId, ChunkPage, Location, PackedManifest, TrendChunk, decode_chunk, pack_key};
 use wpa_codec::trends::{self, TrendIndex};
-use wpa_pyramid::{PageId, SHARD_LEVEL, shard_of_page};
+use wpa_pyramid::PageId;
 
 /// Requests in flight at once. A 1600×1000 view blends two levels: up to about 5×4 pages of
 /// the finer and 3×3 of the coarser, a request per run of them in pack order, plus chunks and
@@ -129,7 +127,7 @@ type Bytes = anyhow::Result<Option<Vec<u8>>>;
 enum Layout {
     Unknown,
     Directory,
-    Packed { shards: Option<u32> },
+    Packed,
 }
 
 #[derive(Default)]
@@ -350,19 +348,19 @@ impl Loader {
                 {
                     self.issue(Want::File(job))
                 }
-                (Layout::Packed { .. }, Job::TrendIndex) => match self.trend_lookup(trends::INDEX) {
+                (Layout::Packed, Job::TrendIndex) => match self.trend_lookup(trends::INDEX) {
                     TrendLookup::At(at) if room => self.issue(Want::Trend(trends::INDEX.to_owned(), at)),
                     TrendLookup::At(_) | TrendLookup::Wait => waiting.push_back(job),
                     TrendLookup::Absent => out.push(Fetched::TrendIndex(Ok(None))),
                     TrendLookup::Fail(error) => out.push(Fetched::TrendIndex(Err(anyhow::anyhow!(error)))),
                 },
-                (Layout::Packed { .. }, Job::Trend(path)) => match self.trend_lookup(&path) {
+                (Layout::Packed, Job::Trend(path)) => match self.trend_lookup(&path) {
                     TrendLookup::At(at) if room => self.issue(Want::Trend(path, at)),
                     TrendLookup::At(_) | TrendLookup::Wait => waiting.push_back(job),
                     TrendLookup::Absent => out.push(Fetched::Trend(path, Ok(None))),
                     TrendLookup::Fail(error) => out.push(Fetched::Trend(path, Err(anyhow::anyhow!(error)))),
                 },
-                (Layout::Packed { .. }, Job::Index(page)) => match self.lookup(page, urgent) {
+                (Layout::Packed, Job::Index(page)) => match self.lookup(page, urgent) {
                     Lookup::Page(entry, _) => {
                         out.push(Fetched::Index(page, Ok(entry.map(|entry| entry.index()))))
                     }
@@ -371,7 +369,7 @@ impl Loader {
                         out.push(Fetched::Index(page, Err(anyhow::anyhow!(error))))
                     }
                 },
-                (Layout::Packed { .. }, Job::Segment(page, n)) => match self.lookup(page, urgent) {
+                (Layout::Packed, Job::Segment(page, n)) => match self.lookup(page, urgent) {
                     Lookup::Page(Some(entry), prefix) if n < entry.segments.len() => {
                         batch.push((prefix, page, n, entry.segments[n].at));
                     }
@@ -429,9 +427,7 @@ impl Loader {
     fn settle(&mut self, done: Done, out: &mut Vec<Fetched>) {
         match done {
             Done::Root(Ok(Some(Root::Packed(manifest)))) => {
-                self.layout = Layout::Packed {
-                    shards: manifest.shards,
-                };
+                self.layout = Layout::Packed;
                 out.push(Fetched::Manifest(Ok(Some(manifest.timelapse.clone()))));
                 self.destinations.entry(String::new()).or_default().state =
                     DestinationState::Ready(Box::new(manifest));
@@ -497,15 +493,10 @@ impl Loader {
     /// Where `page`'s chunk stands, requesting what it needs if there is room for a request
     /// as `urgent` as the job asking.
     fn lookup(&mut self, page: PageId, urgent: bool) -> Lookup {
-        let Layout::Packed { shards } = self.layout else {
+        let Layout::Packed = self.layout else {
             return Lookup::Wait;
         };
-        let prefix = match shards {
-            Some(count) if page.level <= SHARD_LEVEL => {
-                format!("shards/{}/", shard_of_page(page, count))
-            }
-            _ => String::new(),
-        };
+        let prefix = String::new();
         let room = self.room(urgent);
         let destination = self.destinations.entry(prefix.clone()).or_default();
         let want = match &destination.state {

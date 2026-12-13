@@ -21,7 +21,7 @@ use crate::overpaint::DayPixels;
 use wpa_contracts::{CANVAS_TILES, TileId};
 use wpa_pyramid::{PageId, TILE, TOP};
 
-pub use crate::batch::{Batch, read_json};
+pub use crate::batch::{Batch, LOCK, read_json};
 pub use crate::pyramid::{Child, History, Key, Leaf, Pyramid, Rect, Written};
 
 const WATCHED: &str = "watched.jsonl";
@@ -35,14 +35,13 @@ const BUCKET_MS: u64 = 60_000;
 /// file puts transparent last, so its index `i` is index `i + 1` here).
 pub const PALETTE: [[u8; 4]; 64] = {
     const RGB: [u32; 63] = [
-        0x000000, 0x3C3C3C, 0x787878, 0xD2D2D2, 0xFFFFFF, 0x600018, 0xED1C24, 0xFF7F27,
-        0xF6AA09, 0xF9DD3B, 0xFFFABC, 0x0EB968, 0x13E67B, 0x87FF5E, 0x0C816E, 0x10AEA6,
-        0x13E1BE, 0x28509E, 0x4093E4, 0x60F7F2, 0x6B50F6, 0x99B1FB, 0x780C99, 0xAA38B9,
-        0xE09FF9, 0xCB007A, 0xEC1F80, 0xF38DA9, 0x684634, 0x95682A, 0xF8B277, 0xAAAAAA,
-        0xA50E1E, 0xFA8072, 0xE45C1A, 0xD6B594, 0x9C8431, 0xC5AD31, 0xE8D45F, 0x4A6B3A,
-        0x5A944A, 0x84C573, 0x0F799F, 0xBBFAF2, 0x7DC7FF, 0x4D31B8, 0x4A4284, 0x7A71C4,
-        0xB5AEF1, 0xDBA463, 0xD18051, 0xFFC5A5, 0x9B5249, 0xD18078, 0xFAB6A4, 0x7B6352,
-        0x9C846B, 0x333941, 0x6D758D, 0xB3B9D1, 0x6D643F, 0x948C6B, 0xCDC59E,
+        0x000000, 0x3C3C3C, 0x787878, 0xD2D2D2, 0xFFFFFF, 0x600018, 0xED1C24, 0xFF7F27, 0xF6AA09,
+        0xF9DD3B, 0xFFFABC, 0x0EB968, 0x13E67B, 0x87FF5E, 0x0C816E, 0x10AEA6, 0x13E1BE, 0x28509E,
+        0x4093E4, 0x60F7F2, 0x6B50F6, 0x99B1FB, 0x780C99, 0xAA38B9, 0xE09FF9, 0xCB007A, 0xEC1F80,
+        0xF38DA9, 0x684634, 0x95682A, 0xF8B277, 0xAAAAAA, 0xA50E1E, 0xFA8072, 0xE45C1A, 0xD6B594,
+        0x9C8431, 0xC5AD31, 0xE8D45F, 0x4A6B3A, 0x5A944A, 0x84C573, 0x0F799F, 0xBBFAF2, 0x7DC7FF,
+        0x4D31B8, 0x4A4284, 0x7A71C4, 0xB5AEF1, 0xDBA463, 0xD18051, 0xFFC5A5, 0x9B5249, 0xD18078,
+        0xFAB6A4, 0x7B6352, 0x9C846B, 0x333941, 0x6D758D, 0xB3B9D1, 0x6D643F, 0x948C6B, 0xCDC59E,
     ];
     let mut palette = [[0; 4]; 64];
     let mut i = 0;
@@ -91,7 +90,13 @@ struct Event {
 /// The timelapse starts when the archive first looked: the earliest `seen_ms` of the first
 /// encode. A tile's first capture names when it last changed (`Last-Modified`), often days
 /// earlier, but nothing else about the canvas is known before the archive started watching,
-/// so every event is placed at the start or later.
+/// so every event is placed at the start or later. An event is never later than its capture:
+/// a `Last-Modified` after it (a clock off) is taken as the capture time.
+///
+/// The manifest's end is the latest capture time encoded (or the last event, if later): the
+/// timelapse is complete up to there. Above level 0, a tile's first state counts from the
+/// start, and a run places nothing at or before the end the last run reached
+/// ([`Pyramid::dated`]), so those levels up to the end never change again.
 pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
     encode_up_to(store, out, TOP, usize::MAX)
 }
@@ -100,7 +105,12 @@ pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
 /// `max_revisions` journal lines. A shard stops at `wpa_pyramid::SHARD_LEVEL`, since the pages
 /// above it straddle shards. A capped run installs what it read and records where it stopped,
 /// so the next run carries on from there and a backlog encodes in bounded batches.
-pub fn encode_up_to(store: &Path, out: &Path, top: u8, max_revisions: usize) -> anyhow::Result<Summary> {
+pub fn encode_up_to(
+    store: &Path,
+    out: &Path,
+    top: u8,
+    max_revisions: usize,
+) -> anyhow::Result<Summary> {
     let batch = Batch::open(out)?;
     let mut manifest = read_json::<Manifest>(&out.join(MANIFEST))?.unwrap_or_else(empty_manifest);
     ensure!(
@@ -130,24 +140,36 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8, max_revisions: usize) -> 
     let mut revisions = Vec::new();
     // Reads to the journal's end as it is now, or to the cap, so a busy archiver can't extend
     // this encode indefinitely.
-    let read = wpa_store::read_journal_lines(store, previous_offset, max_revisions, |revision, _| {
-        ensure!(
-            revision.tile < u32::from(CANVAS_TILES).pow(2),
-            "tile index {} is outside the canvas",
-            revision.tile
-        );
-        let hash = revision.hash.as_deref().map(blake3::Hash::from_hex).transpose()?;
-        let at_ms = revision.modified_ms.unwrap_or(revision.seen_ms);
-        revisions.push((revision.tile, revision.seen_ms, at_ms, hash));
-        Ok(())
-    })
-    .context("reading the revision journal")?;
+    let read =
+        wpa_store::read_journal_lines(store, previous_offset, max_revisions, |revision, _| {
+            ensure!(
+                revision.tile < u32::from(CANVAS_TILES).pow(2),
+                "tile index {} is outside the canvas",
+                revision.tile
+            );
+            let hash = revision
+                .hash
+                .as_deref()
+                .map(blake3::Hash::from_hex)
+                .transpose()?;
+            let at_ms = revision
+                .modified_ms
+                .unwrap_or(revision.seen_ms)
+                .min(revision.seen_ms);
+            revisions.push((revision.tile, revision.seen_ms, at_ms, hash));
+            Ok(())
+        })
+        .context("reading the revision journal")?;
     manifest.journal_offset = read;
     let capped = revisions.len() == max_revisions;
     let whole = manifest.journal_offset - previous_offset;
 
     if previous_offset == 0 {
-        manifest.start_ms = revisions.iter().map(|&(_, seen_ms, ..)| seen_ms).min().unwrap_or(0);
+        manifest.start_ms = revisions
+            .iter()
+            .map(|&(_, seen_ms, ..)| seen_ms)
+            .min()
+            .unwrap_or(0);
         if let Some(&(tile, ..)) = revisions.first() {
             let tile = TileId::from_index(tile);
             manifest.tiles = TileBounds {
@@ -156,13 +178,18 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8, max_revisions: usize) -> 
             };
         }
     }
+    // The levels above 0 are final up to the end the last run reached.
+    let floor_ms = match previous_offset {
+        0 => 0,
+        _ => manifest.end_ms + 1,
+    };
     let mut events = Vec::with_capacity(revisions.len());
-    for (seq, (tile, _, revision_ms, hash)) in revisions.into_iter().enumerate() {
+    for (seq, (tile, seen_ms, revision_ms, hash)) in revisions.into_iter().enumerate() {
         let first = !tile_times.contains_key(&tile);
         let at_ms = tile_times.entry(tile).or_insert(manifest.start_ms);
         *at_ms = (*at_ms).max(revision_ms);
         let tile = TileId::from_index(tile);
-        manifest.end_ms = manifest.end_ms.max(*at_ms);
+        manifest.end_ms = manifest.end_ms.max(*at_ms).max(seen_ms);
         extend(&mut manifest.tiles.x, tile.x);
         extend(&mut manifest.tiles.y, tile.y);
         let bucket = usize::try_from(at_ms.saturating_sub(manifest.start_ms) / BUCKET_MS)
@@ -172,13 +199,20 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8, max_revisions: usize) -> 
             counts.resize(bucket + 1, 0);
         }
         let seq = u32::try_from(seq).context("too many revisions for one encode")?;
-        events.push(Event { tile, at_ms: *at_ms, hash, first, seq });
+        events.push(Event {
+            tile,
+            at_ms: *at_ms,
+            hash,
+            first,
+            seq,
+        });
     }
 
     // Each tile's events in journal order, tiles in Morton order, as `Pyramid::build` takes
     // them. A tile's clamped times rise in journal order, so it replays them in order.
     events.sort_by_key(|event| PageId::of_tile(event.tile).morton());
-    let pyramid = Pyramid::new(batch, 0..=top, previous_offset != 0);
+    let pyramid =
+        Pyramid::new(batch, 0..=top, previous_offset != 0).dated(manifest.start_ms, floor_ms);
     let tiles = Tiles {
         store,
         palette,
@@ -186,8 +220,12 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8, max_revisions: usize) -> 
         empty: vec![0; TILE_PIXELS].into(),
     };
     // Tiles encode in parallel, so they count changed pixels into shared buckets.
-    let counts: Vec<AtomicU64> =
-        manifest.activity.counts.iter().map(|&count| AtomicU64::new(count)).collect();
+    let counts: Vec<AtomicU64> = manifest
+        .activity
+        .counts
+        .iter()
+        .map(|&count| AtomicU64::new(count))
+        .collect();
     let pixel_counts = Mutex::new(Vec::new());
     pyramid.build(
         &mut events,
@@ -201,7 +239,10 @@ pub fn encode_up_to(store: &Path, out: &Path, top: u8, max_revisions: usize) -> 
     let latest_day = pixel_counts.iter().map(|count| count.day).max();
     if !pixel_counts.is_empty() {
         pixel_counts.sort_by_key(|count| (count.day, count.tile));
-        batch.stage(pixel_counts_path(manifest.journal_offset), &encode_pixel_counts(&pixel_counts))?;
+        batch.stage(
+            pixel_counts_path(manifest.journal_offset),
+            &encode_pixel_counts(&pixel_counts),
+        )?;
     }
     manifest.unwatched = unwatched(&store.join(WATCHED), manifest.start_ms, manifest.end_ms)?;
     if whole != 0 {
@@ -248,14 +289,30 @@ impl Tiles<'_> {
         let mut counted = Vec::new();
         // The last image decoded: a tile often comes back to the same one.
         let mut decoded: Option<(blake3::Hash, Box<[u8]>)> = None;
-        for &Event { tile, at_ms, hash, first, seq } in events {
+        for &Event {
+            tile,
+            at_ms,
+            hash,
+            first,
+            seq,
+        } in events
+        {
             if let Some(hash) = hash
                 && decoded.as_ref().is_none_or(|(last, _)| *last != hash)
             {
                 let hex = hash.to_hex();
-                let path = self.store.join("objects").join(&hex[..2]).join(hex.as_str());
+                let path = self
+                    .store
+                    .join("objects")
+                    .join(&hex[..2])
+                    .join(hex.as_str());
                 let pixels = decode_tile(&path, &self.palette).with_context(|| {
-                    format!("decoding tile {},{} from {}", tile.x, tile.y, path.display())
+                    format!(
+                        "decoding tile {},{} from {}",
+                        tile.x,
+                        tile.y,
+                        path.display()
+                    )
                 })?;
                 decoded = Some((hash, pixels));
             }
@@ -275,7 +332,10 @@ impl Tiles<'_> {
             }
         }
         day.finish(pyramid.batch(), &mut counted)?;
-        pixel_counts.lock().expect("pixel counts poisoned").extend(counted);
+        pixel_counts
+            .lock()
+            .expect("pixel counts poisoned")
+            .extend(counted);
         leaf.finish(pyramid)
     }
 }

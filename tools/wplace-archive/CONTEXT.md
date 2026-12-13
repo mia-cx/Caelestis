@@ -5,6 +5,20 @@ counts where and how the canvas changes.
 
 ## Language
 
+### The archive
+
+**Archive**:
+The one timelapse of the whole canvas, published to one destination, whatever number of shards capture it.
+_Avoid_: root, merged timelapse
+
+**Shard**:
+One of the archivers the canvas is split between, to spread the downloading; it encodes its own tiles' levels 0 to 6.
+_Avoid_: partition, region
+
+**Archive end**:
+The newest moment the archive shows: the earliest of the shards' ends, the same for every level and every tile.
+_Avoid_: latest, now
+
 ### Counting change
 
 **Change**:
@@ -29,7 +43,11 @@ _Avoid_: region, cell
 
 **Window**:
 The span of time a heatmap counts, ending at the playback time.
-_Avoid_: range, period (a period is a fixed UTC day, ISO week, month or year of the trend dataset)
+_Avoid_: range, period (a period is a fixed UTC hour, day, ISO week, month or year of the trend dataset)
+
+**Hourly period**:
+A UTC hour of the trend dataset: changes only, per area, kept for the last 31 days, so a timeline can count the areas in view hour by hour.
+_Avoid_: bucket (the manifest's activity buckets are per minute and cover the whole canvas)
 
 ### Heatmaps
 

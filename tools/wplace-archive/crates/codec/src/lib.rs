@@ -142,7 +142,11 @@ impl SegmentWriter {
     /// unchanged state adds nothing. A time before the last event is taken as the last
     /// event's time, so events stay in order.
     pub fn push(&mut self, at_ms: u64, state: &[u8]) -> anyhow::Result<bool> {
-        assert_eq!(state.len(), self.state.len(), "a page keeps its sample size");
+        assert_eq!(
+            state.len(),
+            self.state.len(),
+            "a page keeps its sample size"
+        );
         let runs = changed_runs(&self.state, state, self.sample);
         if runs.is_empty() {
             return Ok(false);
@@ -261,10 +265,25 @@ impl Decoder {
     /// events to learn what each overwrites, so it ends there; a player opening the newest
     /// moment then needs no further seek.
     pub fn from_parts(parts: Parts) -> anyhow::Result<Self> {
-        let Parts { sample, keyframe, events: payload } = parts;
-        ensure!(SAMPLE_SIZES.contains(&sample), "segment samples are {sample} bytes, not 1 or 4");
-        ensure!(keyframe.len() == PAGE_SAMPLES * sample, "the keyframe isn't one page");
-        let Events { start_ms, list, runs, .. } = parse_events(&payload, sample)?;
+        let Parts {
+            sample,
+            keyframe,
+            events: payload,
+        } = parts;
+        ensure!(
+            SAMPLE_SIZES.contains(&sample),
+            "segment samples are {sample} bytes, not 1 or 4"
+        );
+        ensure!(
+            keyframe.len() == PAGE_SAMPLES * sample,
+            "the keyframe isn't one page"
+        );
+        let Events {
+            start_ms,
+            list,
+            runs,
+            ..
+        } = parse_events(&payload, sample)?;
         // Record what each run overwrites, so seeking backward is a replay in reverse
         // rather than a decode from the keyframe.
         let mut state = keyframe.into_boxed_slice();
@@ -274,7 +293,16 @@ impl Decoder {
             state[run.range()].copy_from_slice(&payload[run.new_bytes()]);
         }
         let applied = list.len();
-        Ok(Self { start_ms, sample, events: list, runs, payload, old, state, applied })
+        Ok(Self {
+            start_ms,
+            sample,
+            events: list,
+            runs,
+            payload,
+            old,
+            state,
+            applied,
+        })
     }
 
     /// The keyframe's time.
@@ -320,7 +348,10 @@ impl Decoder {
                 let olds = self.old[run.old_bytes()].chunks_exact(sample);
                 let news = self.payload[run.new_bytes()].chunks_exact(sample);
                 let first = run.start / sample as u32;
-                (first..).zip(olds.zip(news)).filter(|(_, (old, new))| old != new).map(|(i, _)| i)
+                (first..)
+                    .zip(olds.zip(news))
+                    .filter(|(_, (old, new))| old != new)
+                    .map(|(i, _)| i)
             });
             (self.events[n].at_ms, samples)
         })
@@ -351,7 +382,9 @@ impl Decoder {
 
     /// Event `n`'s runs, in [`Decoder::runs`].
     fn span(&self, n: usize) -> Range<usize> {
-        let start = n.checked_sub(1).map_or(0, |prev| self.events[prev].runs_end);
+        let start = n
+            .checked_sub(1)
+            .map_or(0, |prev| self.events[prev].runs_end);
         start..self.events[n].runs_end
     }
 }
@@ -429,17 +462,24 @@ impl Parts {
 
     /// The parts, and the keyframe as stored.
     fn unpack<'a>(bytes: &'a [u8], palette: &[[u8; 4]]) -> anyhow::Result<(Self, &'a [u8])> {
-        ensure!(bytes.len() > HEADER && bytes.starts_with(MAGIC), "not a timelapse segment");
+        ensure!(
+            bytes.len() > HEADER && bytes.starts_with(MAGIC),
+            "not a timelapse segment"
+        );
         let version = bytes[MAGIC.len()];
         ensure!(
             version == VERSION,
             "segment format {version} is not {VERSION}; re-encode the timelapse"
         );
         let sample = usize::from(bytes[MAGIC.len() + 1]);
-        ensure!(SAMPLE_SIZES.contains(&sample), "segment samples are {sample} bytes, not 1 or 4");
+        ensure!(
+            SAMPLE_SIZES.contains(&sample),
+            "segment samples are {sample} bytes, not 1 or 4"
+        );
         let length = u32::from_le_bytes(bytes[HEADER - 4..HEADER].try_into()?) as usize;
-        let keyframe_bytes =
-            bytes.get(HEADER..HEADER + length).context("segment ends inside its keyframe")?;
+        let keyframe_bytes = bytes
+            .get(HEADER..HEADER + length)
+            .context("segment ends inside its keyframe")?;
         let keyframe = keyframe::decode(keyframe_bytes, sample, palette)?;
 
         let page_bytes = PAGE_SAMPLES * sample;
@@ -452,8 +492,18 @@ impl Parts {
             .take(max_payload + 1)
             .read_to_end(&mut payload)
             .context("decompressing the segment's events")?;
-        ensure!(payload.len() as u64 <= max_payload, "segment decompresses past its limit");
-        Ok((Self { sample, keyframe: keyframe.into_vec(), events: payload }, keyframe_bytes))
+        ensure!(
+            payload.len() as u64 <= max_payload,
+            "segment decompresses past its limit"
+        );
+        Ok((
+            Self {
+                sample,
+                keyframe: keyframe.into_vec(),
+                events: payload,
+            },
+            keyframe_bytes,
+        ))
     }
 }
 
@@ -472,7 +522,10 @@ struct Events {
 
 /// Parse decompressed events (see [`Parts::events`]) of samples of `sample` bytes.
 fn parse_events(payload: &[u8], sample: usize) -> anyhow::Result<Events> {
-    let mut reader = Reader { bytes: payload, at: 0 };
+    let mut reader = Reader {
+        bytes: payload,
+        at: 0,
+    };
     let start_ms = reader.varint()?;
     let count = reader.varint()?;
     let events_at = reader.at;
@@ -482,41 +535,89 @@ fn parse_events(payload: &[u8], sample: usize) -> anyhow::Result<Events> {
     let mut at_ms = start_ms;
     let mut old = 0u32;
     for _ in 0..count {
-        at_ms = at_ms.checked_add(reader.varint()?).context("event time overflows")?;
+        at_ms = at_ms
+            .checked_add(reader.varint()?)
+            .context("event time overflows")?;
         let count = reader.varint()?;
         let mut end = 0usize;
         for _ in 0..count {
-            let start = end.checked_add(reader.varint()? as usize).context("run overflows")?;
+            let start = end
+                .checked_add(reader.varint()? as usize)
+                .context("run overflows")?;
             let len = reader.varint()? as usize;
             end = start.checked_add(len).context("run overflows")?;
-            ensure!(len > 0 && end <= PAGE_SAMPLES, "run {start}..{end} is outside the page");
+            ensure!(
+                len > 0 && end <= PAGE_SAMPLES,
+                "run {start}..{end} is outside the page"
+            );
             let new = reader.at as u32;
             let len = reader.take(len * sample)?.len() as u32;
-            runs.push(Run { start: (start * sample) as u32, len, new, old });
-            old = old.checked_add(len).context("the runs outgrow the segment")?;
+            runs.push(Run {
+                start: (start * sample) as u32,
+                len,
+                new,
+                old,
+            });
+            old = old
+                .checked_add(len)
+                .context("the runs outgrow the segment")?;
         }
-        events.push(Event { at_ms, runs_end: runs.len() });
+        events.push(Event {
+            at_ms,
+            runs_end: runs.len(),
+        });
         event_ends.push(reader.at - events_at);
     }
     if reader.at != payload.len() {
-        bail!("{} trailing bytes after the last event", payload.len() - reader.at);
+        bail!(
+            "{} trailing bytes after the last event",
+            payload.len() - reader.at
+        );
     }
-    Ok(Events { start_ms, list: events, runs, at: events_at, ends: event_ends })
+    Ok(Events {
+        start_ms,
+        list: events,
+        runs,
+        at: events_at,
+        ends: event_ends,
+    })
 }
 
 #[cfg(feature = "write")]
 impl<'a> Segment<'a> {
     fn parse(bytes: &'a [u8], palette: &[[u8; 4]]) -> anyhow::Result<Self> {
-        let (Parts { sample, keyframe, events: payload }, stored) =
-            Parts::unpack(bytes, palette)?;
-        let Events { start_ms, list, runs, at, ends } = parse_events(&payload, sample)?;
+        let (
+            Parts {
+                sample,
+                keyframe,
+                events: payload,
+            },
+            stored,
+        ) = Parts::unpack(bytes, palette)?;
+        let Events {
+            start_ms,
+            list,
+            runs,
+            at,
+            ends,
+        } = parse_events(&payload, sample)?;
         let mut state = keyframe.into_boxed_slice();
         for run in &runs {
             state[run.range()].copy_from_slice(&payload[run.new_bytes()]);
         }
         let end_ms = list.last().map_or(start_ms, |event| event.at_ms);
-        let stored = Stored { keyframe: stored, events: payload[at..].to_vec(), ends };
-        Ok(Self { start_ms, sample, state, end_ms, stored })
+        let stored = Stored {
+            keyframe: stored,
+            events: payload[at..].to_vec(),
+            ends,
+        };
+        Ok(Self {
+            start_ms,
+            sample,
+            state,
+            end_ms,
+            stored,
+        })
     }
 }
 
@@ -561,11 +662,22 @@ fn merge(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
 /// its own lossless copy: resuming takes its state from the keyframe.
 #[cfg(feature = "write")]
 pub fn with_lossy_keyframe(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
-    ensure!(bytes.len() > HEADER && bytes.starts_with(MAGIC), "not a timelapse segment");
-    ensure!(bytes[MAGIC.len()] == VERSION, "not a format {VERSION} segment");
-    ensure!(bytes[MAGIC.len() + 1] == 4, "only RGBA keyframes are made lossy");
+    ensure!(
+        bytes.len() > HEADER && bytes.starts_with(MAGIC),
+        "not a timelapse segment"
+    );
+    ensure!(
+        bytes[MAGIC.len()] == VERSION,
+        "not a format {VERSION} segment"
+    );
+    ensure!(
+        bytes[MAGIC.len() + 1] == 4,
+        "only RGBA keyframes are made lossy"
+    );
     let length = u32::from_le_bytes(bytes[HEADER - 4..HEADER].try_into()?) as usize;
-    let stored = bytes.get(HEADER..HEADER + length).context("segment ends inside its keyframe")?;
+    let stored = bytes
+        .get(HEADER..HEADER + length)
+        .context("segment ends inside its keyframe")?;
     if keyframe::is_lossy(stored)? {
         return Ok(bytes.to_vec());
     }
@@ -576,6 +688,62 @@ pub fn with_lossy_keyframe(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
     out.extend(&lossy);
     out.extend(&bytes[HEADER + length..]);
     Ok(out)
+}
+
+/// A segment's bytes with only its events up to `until_ms`, and the last kept event's time
+/// (the keyframe's when none is kept). The keyframe stays as stored, so a reader decodes the
+/// segment as the original up to `until_ms`. A publisher cuts a page's open segment at the
+/// archive's end this way, so nothing after it is published.
+#[cfg(feature = "write")]
+pub fn with_events_until(bytes: &[u8], until_ms: u64) -> anyhow::Result<(Vec<u8>, u64)> {
+    use std::io::Write;
+    ensure!(
+        bytes.len() > HEADER && bytes.starts_with(MAGIC),
+        "not a timelapse segment"
+    );
+    ensure!(
+        bytes[MAGIC.len()] == VERSION,
+        "not a format {VERSION} segment"
+    );
+    let sample = usize::from(bytes[MAGIC.len() + 1]);
+    ensure!(
+        SAMPLE_SIZES.contains(&sample),
+        "segment samples are {sample} bytes, not 1 or 4"
+    );
+    let length = u32::from_le_bytes(bytes[HEADER - 4..HEADER].try_into()?) as usize;
+    let head = bytes
+        .get(..HEADER + length)
+        .context("segment ends inside its keyframe")?;
+    let mut payload = Vec::new();
+    ruzstd::decoding::StreamingDecoder::new(&bytes[HEADER + length..])
+        .context("opening the segment's zstd frame")?
+        .read_to_end(&mut payload)
+        .context("decompressing the segment's events")?;
+    let Events {
+        start_ms,
+        list,
+        at,
+        ends,
+        ..
+    } = parse_events(&payload, sample)?;
+    let kept = list.partition_point(|event| event.at_ms <= until_ms);
+    let end_ms = kept
+        .checked_sub(1)
+        .map_or(start_ms, |last| list[last].at_ms);
+    if kept == list.len() {
+        return Ok((bytes.to_vec(), end_ms));
+    }
+    let events = &payload[at..at + kept.checked_sub(1).map_or(0, |last| ends[last])];
+    let mut times = Vec::new();
+    write_varint(&mut times, start_ms);
+    write_varint(&mut times, kept as u64);
+    let mut encoder = zstd::Encoder::new(Vec::new(), EVENT_LEVEL)?;
+    encoder.set_pledged_src_size(Some((times.len() + events.len()) as u64))?;
+    encoder.write_all(&times)?;
+    encoder.write_all(events)?;
+    let mut out = head.to_vec();
+    out.extend(encoder.finish()?);
+    Ok((out, end_ms))
 }
 
 #[cfg(feature = "write")]
@@ -596,7 +764,10 @@ impl<'a> Reader<'a> {
     fn varint(&mut self) -> anyhow::Result<u64> {
         let mut value = 0u64;
         for shift in (0..64).step_by(7) {
-            let byte = *self.bytes.get(self.at).context("segment ends inside a number")?;
+            let byte = *self
+                .bytes
+                .get(self.at)
+                .context("segment ends inside a number")?;
             self.at += 1;
             value |= u64::from(byte & 0x7f) << shift;
             if byte & 0x80 == 0 {
@@ -607,7 +778,10 @@ impl<'a> Reader<'a> {
     }
 
     fn take(&mut self, len: usize) -> anyhow::Result<&'a [u8]> {
-        let end = self.at.checked_add(len).filter(|&end| end <= self.bytes.len());
+        let end = self
+            .at
+            .checked_add(len)
+            .filter(|&end| end <= self.bytes.len());
         let end = end.context("segment ends inside a run")?;
         let slice = &self.bytes[self.at..end];
         self.at = end;
@@ -621,7 +795,9 @@ mod tests {
 
     /// A palette of 64 colours, as level 0's samples index; index 0's entry is ignored.
     fn palette() -> Vec<[u8; 4]> {
-        (0..64u8).map(|i| [i * 4, 255 - i * 4, i ^ 0x2a, 255]).collect()
+        (0..64u8)
+            .map(|i| [i * 4, 255 - i * 4, i ^ 0x2a, 255])
+            .collect()
     }
 
     /// A deterministic sequence of page states with `sample`-byte samples: a scribbled first
@@ -697,7 +873,9 @@ mod tests {
             let (first, last) = (states[0].0, states.last().unwrap().0);
             let mut rng = 99u64;
             for step in 0..300 {
-                rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                rng = rng
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 let at = match step % 4 {
                     0 => first - 1,
                     1 => last + 1,
@@ -709,9 +887,45 @@ mod tests {
                     assert!(range.start % sample == 0 && range.end % sample == 0);
                     mirror[range.clone()].copy_from_slice(&decoder.state()[range]);
                 }
-                assert!(decoder.state() == expected(&states, at), "{sample}-byte state at {at}");
-                assert!(mirror == decoder.state(), "the reported ranges missed a change at {at}");
+                assert!(
+                    decoder.state() == expected(&states, at),
+                    "{sample}-byte state at {at}"
+                );
+                assert!(
+                    mirror == decoder.state(),
+                    "the reported ranges missed a change at {at}"
+                );
             }
+        }
+    }
+
+    /// A segment cut at a time plays exactly as the original up to it, and holds nothing
+    /// after it: a publisher cuts an open segment at the archive's end.
+    #[test]
+    fn a_segment_cut_at_a_time_plays_as_the_original_up_to_it_and_no_further() {
+        for sample in SAMPLE_SIZES {
+            let states = history(11, 30, sample);
+            let bytes = write(&states);
+            let original = decode(&bytes).unwrap();
+            let times: Vec<u64> = original.event_times().collect();
+            let until = times[times.len() / 2];
+            let (cut, end) = with_events_until(&bytes, until).unwrap();
+            let mut decoder = decode(&cut).unwrap();
+            assert_eq!(end, until);
+            assert_eq!(decoder.end_ms(), until);
+            assert!(decoder.event_times().all(|at| at <= until));
+            for at in [states[0].0, times[3], until, until + 1, u64::MAX] {
+                decoder.seek(at);
+                assert!(
+                    decoder.state() == expected(&states, at.min(until)),
+                    "at {at}"
+                );
+            }
+            let (whole, end) = with_events_until(&bytes, u64::MAX).unwrap();
+            assert_eq!((whole, end), (bytes.clone(), original.end_ms()));
+            let (bare, end) = with_events_until(&bytes, states[0].0 - 1).unwrap();
+            assert_eq!(end, states[0].0);
+            assert_eq!(decode(&bare).unwrap().event_times().len(), 0);
         }
     }
 
@@ -722,14 +936,21 @@ mod tests {
         for sample in SAMPLE_SIZES {
             let states = history(5, 30, sample);
             let decoder = decode(&write(&states)).unwrap();
-            let changes: Vec<(u64, Vec<u32>)> =
-                decoder.changes().map(|(at, samples)| (at, samples.collect())).collect();
+            let changes: Vec<(u64, Vec<u32>)> = decoder
+                .changes()
+                .map(|(at, samples)| (at, samples.collect()))
+                .collect();
             let expected: Vec<(u64, Vec<u32>)> = states
                 .windows(2)
                 .filter_map(|pair| {
-                    let [(_, old), (at, new)] = pair else { unreachable!() };
+                    let [(_, old), (at, new)] = pair else {
+                        unreachable!()
+                    };
                     let differ = old.chunks(sample).zip(new.chunks(sample)).enumerate();
-                    let samples: Vec<u32> = differ.filter(|(_, (a, b))| a != b).map(|(i, _)| i as u32).collect();
+                    let samples: Vec<u32> = differ
+                        .filter(|(_, (a, b))| a != b)
+                        .map(|(i, _)| i as u32)
+                        .collect();
                     (!samples.is_empty()).then_some((*at, samples))
                 })
                 .collect();
@@ -749,12 +970,19 @@ mod tests {
                 let mut resumed =
                     SegmentWriter::resume(&write(&states[..cut]), &palette()).unwrap();
                 assert_eq!(resumed.state(), &states[cut - 1].1[..]);
-                assert_eq!(resumed.is_full(), writer(&states[..cut]).is_full(), "cut at {cut}");
+                assert_eq!(
+                    resumed.is_full(),
+                    writer(&states[..cut]).is_full(),
+                    "cut at {cut}"
+                );
                 fills += usize::from(resumed.is_full());
                 for (at, state) in &states[cut..] {
                     resumed.push(*at, state).unwrap();
                 }
-                assert!(resumed.encode().unwrap() == whole, "{sample}-byte samples, cut at {cut}");
+                assert!(
+                    resumed.encode().unwrap() == whole,
+                    "{sample}-byte samples, cut at {cut}"
+                );
             }
             assert!(fills > 0, "the history should fill a segment");
         }
@@ -766,7 +994,10 @@ mod tests {
         let mut writer = writer(&states[..1]);
         assert!(!writer.push(states[0].0 + 1000, &states[0].1).unwrap());
         assert_eq!(writer.end_ms(), states[0].0);
-        assert_eq!(decode(&writer.encode().unwrap()).unwrap().end_ms(), states[0].0);
+        assert_eq!(
+            decode(&writer.encode().unwrap()).unwrap().end_ms(),
+            states[0].0
+        );
     }
 
     /// Level 0's keyframe holds the palette's colours, with transparent as `[0, 0, 0, 0]`,
@@ -783,13 +1014,20 @@ mod tests {
         webp.read_image(&mut rgba).unwrap();
         let palette = palette();
         for (&index, colour) in states[0].1.iter().zip(rgba.chunks_exact(4)) {
-            let expected = if index == 0 { [0; 4] } else { palette[usize::from(index)] };
+            let expected = if index == 0 {
+                [0; 4]
+            } else {
+                palette[usize::from(index)]
+            };
             assert_eq!(colour, expected);
         }
         assert_eq!(decode(&bytes).unwrap().state(), &states[0].1[..]);
 
         let error = Decoder::new(&bytes, &palette[..32]).err().unwrap();
-        assert!(error.to_string().contains("isn't on the palette"), "{error}");
+        assert!(
+            error.to_string().contains("isn't on the palette"),
+            "{error}"
+        );
     }
 
     /// A closed mip segment with a lossy keyframe still plays its events exactly, and the
@@ -817,7 +1055,10 @@ mod tests {
             }
         }
         decoder.seek(1_000);
-        assert!(decoder.state()[..40_000] == later[..40_000], "the event's samples");
+        assert!(
+            decoder.state()[..40_000] == later[..40_000],
+            "the event's samples"
+        );
     }
 
     /// Format 2 cut on raw bytes; format 3 cuts once the events, compressed, outweigh the
@@ -833,7 +1074,10 @@ mod tests {
                 state.fill(at as u8);
                 writer.push(at, &state).unwrap();
             }
-            assert!(!writer.is_full(), "{sample}-byte samples: compressible fills");
+            assert!(
+                !writer.is_full(),
+                "{sample}-byte samples: compressible fills"
+            );
 
             // A blank keyframe, then scattered changes: incompressible, so the first push
             // past the keyframe's size fills the segment.
@@ -842,14 +1086,19 @@ mod tests {
             let mut rng = 1u64;
             for at in 1.. {
                 for _ in 0..20 {
-                    rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    rng = rng
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
                     let i = (rng >> 33) as usize % PAGE_SAMPLES * sample;
                     state[i..i + sample].fill((rng >> 20) as u8 % 63 + 1);
                 }
                 writer.push(at, &state).unwrap();
                 let compressed = writer.compress_events().unwrap().len();
                 if writer.events.len() < writer.keyframe.len() {
-                    assert!(!writer.is_full(), "measured before the events reached the keyframe");
+                    assert!(
+                        !writer.is_full(),
+                        "measured before the events reached the keyframe"
+                    );
                 } else {
                     assert!(compressed >= writer.keyframe.len());
                     assert!(writer.is_full(), "{sample}-byte samples: scattered changes");

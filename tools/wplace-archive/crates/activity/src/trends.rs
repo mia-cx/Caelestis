@@ -11,14 +11,14 @@ use anyhow::{Context, ensure};
 use chrono::{Datelike, Days, Months, NaiveDate};
 use serde::de::DeserializeOwned;
 use wpa_codec::trends::{
-    FORMAT, Grain, INDEX, Measure, PIXEL_COUNTS, Period, TrendIndex, area_at, area_index, area_path,
-    block_path, blocks_per_side, decode_pixel_counts, decode_rows, encode_rows,
+    FORMAT, Grain, HOURLY_HOURS, INDEX, Measure, PIXEL_COUNTS, Period, TrendIndex, area_at, area_index,
+    area_path, block_path, blocks_per_side, decode_pixel_counts, decode_rows, encode_rows,
 };
 use wpa_contracts::TileId;
 use wpa_pyramid::{PageId, TOP};
 
 use crate::counts::write_atomically;
-use crate::{CountStore, DAY_HOURS, HOUR_SECS, Watched};
+use crate::{CountStore, DAY_HOURS, HOUR_MS, HOUR_SECS, Hour, Watched};
 
 /// Days since the Unix epoch.
 type Day = u32;
@@ -52,21 +52,33 @@ pub fn roll_up_trends(store: &Path, out: &Path) -> anyhow::Result<()> {
         index.format
     );
     let watched = Watched::load(store)?;
-    let (mut days, mut held) = (DayTiles::new(), 0);
-    let keeps_counts = CountStore::read_blocks(store, index.counts_offset, |block, after| {
+    let (mut days, mut hours, mut held) = (DayTiles::new(), HourTiles::new(), 0);
+    // The hourly periods may lag the rest (a dataset from before they existed): the counts
+    // between go to them alone.
+    let from = index.counts_offset.min(index.hours_offset);
+    let keeps_counts = CountStore::read_blocks(store, from, |block, after| {
+        let (to_days, to_hours) = (after > index.counts_offset, after > index.hours_offset);
         for count in block.iter().filter(|count| count.changes > 0) {
             let changes = u64::from(count.changes);
-            match days.entry(count.hour / DAY_HOURS).or_default().entry(count.tile.index()) {
+            let mut add = |tiles: &mut BTreeMap<u32, u64>| match tiles.entry(count.tile.index()) {
                 Entry::Occupied(mut total) => *total.get_mut() += changes,
                 Entry::Vacant(total) => {
                     total.insert(changes);
                     held += 1;
                 }
+            };
+            if to_days {
+                add(days.entry(count.hour / DAY_HOURS).or_default());
+            }
+            if to_hours {
+                add(hours.entry(count.hour).or_default());
             }
         }
-        index.counts_offset = after;
+        index.counts_offset = index.counts_offset.max(after);
+        index.hours_offset = index.hours_offset.max(after);
         if held >= FLUSH_DAY_TILES {
-            commit(out, &mut index, &[(Measure::Changes, std::mem::take(&mut days))], &watched)?;
+            let days = [(Measure::Changes, std::mem::take(&mut days))];
+            commit(out, &mut index, &days, &std::mem::take(&mut hours), &watched)?;
             held = 0;
         }
         Ok(())
@@ -88,7 +100,7 @@ pub fn roll_up_trends(store: &Path, out: &Path) -> anyhow::Result<()> {
     }
     if keeps_counts || !pixel_files.is_empty() {
         let measures = [(Measure::Changes, days), (Measure::Pixels, pixels), (Measure::Overpaints, overpaints)];
-        commit(out, &mut index, &measures, &watched)?;
+        commit(out, &mut index, &measures, &hours, &watched)?;
     }
     for (_, path) in pixel_files.iter().filter(|(n, _)| *n <= index.pixels_offset) {
         fs::remove_file(path).with_context(|| format!("deleting {}", path.display()))?;
@@ -123,6 +135,8 @@ pub fn read_trend_level(
 
 /// A measure per day, then per tile index.
 type DayTiles = BTreeMap<Day, BTreeMap<u32, u64>>;
+/// Changes per hour, then per tile index.
+type HourTiles = BTreeMap<Hour, BTreeMap<u32, u64>>;
 
 /// The pixel count files in `out`, by number, ascending.
 fn pixel_count_files(out: &Path) -> anyhow::Result<Vec<(u64, PathBuf)>> {
@@ -143,12 +157,19 @@ fn pixel_count_files(out: &Path) -> anyhow::Result<Vec<(u64, PathBuf)>> {
     Ok(files)
 }
 
-/// Add each measure's days to every period and level they fall in, refresh the watched time,
-/// and install the result with the index as it stands.
-fn commit(out: &Path, index: &mut TrendIndex, measures: &[(Measure, DayTiles)], watched: &Watched) -> anyhow::Result<()> {
+/// Add each measure's days, and the changes of each hour, to every period and level they fall
+/// in, refresh the watched time, drop the hours past the horizon ([`HOURLY_HOURS`]), and
+/// install the result with the index as it stands.
+fn commit(
+    out: &Path,
+    index: &mut TrendIndex,
+    measures: &[(Measure, DayTiles)],
+    hours: &HourTiles,
+    watched: &Watched,
+) -> anyhow::Result<()> {
     let mut batch = Batch::default();
     for (measure, days) in measures {
-        for grain in Grain::ALL {
+        for grain in Grain::DAYS {
             let mut periods = BTreeMap::<Day, (Span, BTreeMap<u32, u64>)>::new();
             for (&day, tiles) in days {
                 let span = Span::of(grain, day);
@@ -158,42 +179,112 @@ fn commit(out: &Path, index: &mut TrendIndex, measures: &[(Measure, DayTiles)], 
                 }
             }
             for (span, tiles) in periods.into_values() {
-                for level in 0..=TOP {
-                    let mut blocks = BTreeMap::<String, BTreeMap<u32, u64>>::new();
-                    for (&tile, &count) in tiles.iter().filter(|(_, count)| **count > 0) {
-                        let tile = TileId::from_index(tile);
-                        let area = PageId::new(level, tile.x >> level, tile.y >> level);
-                        let block = blocks.entry(area_path(*measure, grain, &span.key, area)).or_default();
-                        *block.entry(area_index(area)).or_default() += count;
-                    }
-                    for (path, added) in blocks {
-                        let mut rows = read_rows(&out.join(&path))?;
-                        for (area, count) in added {
-                            *rows.entry(area).or_default() += count;
-                        }
-                        batch.stage(out, path, &encode_rows(rows))?;
-                    }
-                }
+                stage_period(out, &mut batch, *measure, grain, &span.key, &tiles)?;
                 *span.period(index.periods_mut(grain)).total_mut(*measure) += tiles.values().sum::<u64>();
             }
         }
     }
-    set_watched(index, watched);
+    let latest = hours.keys().last().copied().into_iter().chain(watched.hours().last()).max();
+    let horizon = latest.map_or(0, |latest| (latest + 1).saturating_sub(HOURLY_HOURS));
+    for (&hour, tiles) in hours.range(horizon..) {
+        let key = hour_key(hour);
+        stage_period(out, &mut batch, Measure::Changes, Grain::Hour, &key, tiles)?;
+        let start_ms = u64::from(hour) * HOUR_MS;
+        period_at(&mut index.hour, &key, start_ms, start_ms + HOUR_MS).changes += tiles.values().sum::<u64>();
+    }
+    set_watched(index, watched, horizon);
+    let horizon_ms = u64::from(horizon) * HOUR_MS;
+    let expired: Vec<String> =
+        index.hour.iter().filter(|period| period.start_ms < horizon_ms).map(|period| period.key.clone()).collect();
+    index.hour.retain(|period| period.start_ms >= horizon_ms);
     let bytes = serde_json::to_vec(index)?;
     if batch.paths.is_empty() && fs::read(out.join(INDEX)).ok().as_deref() == Some(&bytes[..]) {
         return Ok(());
     }
     batch.stage(out, INDEX.to_owned(), &bytes)?;
-    batch.install(out)
+    batch.install(out)?;
+    for key in expired {
+        let dir = out.join("trends").join(Grain::Hour.name()).join(key);
+        match fs::remove_dir_all(&dir) {
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                return Err(error).with_context(|| format!("deleting {}", dir.display()));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
-/// Set every period's watched seconds from `watched`, adding the periods it covers.
-fn set_watched(index: &mut TrendIndex, watched: &Watched) {
+/// Stage `measure`'s `tiles` added to every level's blocks of one period.
+fn stage_period(
+    out: &Path,
+    batch: &mut Batch,
+    measure: Measure,
+    grain: Grain,
+    key: &str,
+    tiles: &BTreeMap<u32, u64>,
+) -> anyhow::Result<()> {
+    for level in 0..=TOP {
+        let mut blocks = BTreeMap::<String, BTreeMap<u32, u64>>::new();
+        for (&tile, &count) in tiles.iter().filter(|(_, count)| **count > 0) {
+            let tile = TileId::from_index(tile);
+            let area = PageId::new(level, tile.x >> level, tile.y >> level);
+            let block = blocks.entry(area_path(measure, grain, key, area)).or_default();
+            *block.entry(area_index(area)).or_default() += count;
+        }
+        for (path, added) in blocks {
+            let mut rows = read_rows(&out.join(&path))?;
+            for (area, count) in added {
+                *rows.entry(area).or_default() += count;
+            }
+            batch.stage(out, path, &encode_rows(rows))?;
+        }
+    }
+    Ok(())
+}
+
+/// An hour's period key: `2026-12-09T14`, in UTC.
+fn hour_key(hour: Hour) -> String {
+    let day = Span::of(Grain::Day, hour / DAY_HOURS).key;
+    format!("{day}T{:02}", hour % DAY_HOURS)
+}
+
+/// The period of `periods` (ascending by start) starting at `start_ms`, added if missing.
+fn period_at<'a>(periods: &'a mut Vec<Period>, key: &str, start_ms: u64, end_ms: u64) -> &'a mut Period {
+    let at = periods.binary_search_by_key(&start_ms, |period| period.start_ms).unwrap_or_else(|at| {
+        let period = Period {
+            key: key.to_owned(),
+            start_ms,
+            end_ms,
+            watched_secs: 0,
+            changes: 0,
+            pixels: 0,
+            overpaints: 0,
+        };
+        periods.insert(at, period);
+        at
+    });
+    &mut periods[at]
+}
+
+/// Set every period's watched seconds from `watched`, adding the periods it covers: hours from
+/// `horizon` on.
+fn set_watched(index: &mut TrendIndex, watched: &Watched, horizon: Hour) {
+    for period in &mut index.hour {
+        period.watched_secs = 0;
+    }
+    for hour in watched.hours().filter(|&hour| hour >= horizon) {
+        let secs = u64::from(watched.secs(hour));
+        if secs > 0 {
+            let start_ms = u64::from(hour) * HOUR_MS;
+            period_at(&mut index.hour, &hour_key(hour), start_ms, start_ms + HOUR_MS).watched_secs = secs;
+        }
+    }
     let mut daily = BTreeMap::<Day, u64>::new();
     for hour in watched.hours() {
         *daily.entry(hour / DAY_HOURS).or_default() += u64::from(watched.secs(hour));
     }
-    for grain in Grain::ALL {
+    for grain in Grain::DAYS {
         let mut spans = BTreeMap::<Day, (Span, u64)>::new();
         for (&day, &secs) in daily.iter().filter(|(_, secs)| **secs > 0) {
             let span = Span::of(grain, day);
@@ -217,13 +308,15 @@ struct Span {
 }
 
 impl Span {
-    /// The period of `grain` holding `day`, in UTC; weeks are ISO weeks.
+    /// The period of `grain`, one of [`Grain::DAYS`], holding `day`, in UTC; weeks are ISO
+    /// weeks.
     fn of(grain: Grain, day: Day) -> Self {
         let date = NaiveDate::from_num_days_from_ce_opt(EPOCH_CE + day as i32)
             .expect("days since the epoch within chrono's range");
         let (year, month) = (date.year(), date.month());
         let (start, end, key) = match grain {
-            Grain::Day => (date, date + Days::new(1), format!("{year:04}-{month:02}-{:02}", date.day())),
+            Grain::Hour => unreachable!("hours aren't whole days"),
+            Grain::Day =>(date, date + Days::new(1), format!("{year:04}-{month:02}-{:02}", date.day())),
             Grain::Week => {
                 let monday = date - Days::new(date.weekday().num_days_from_monday().into());
                 let week = date.iso_week();
@@ -244,21 +337,8 @@ impl Span {
 
     /// This period's entry in `periods` (ascending by start), added if missing.
     fn period<'a>(&self, periods: &'a mut Vec<Period>) -> &'a mut Period {
-        let start_ms = u64::from(self.start) * DAY_MS;
-        let at = periods.binary_search_by_key(&start_ms, |period| period.start_ms).unwrap_or_else(|at| {
-            let period = Period {
-                key: self.key.clone(),
-                start_ms,
-                end_ms: u64::from(self.end) * DAY_MS,
-                watched_secs: 0,
-                changes: 0,
-                pixels: 0,
-                overpaints: 0,
-            };
-            periods.insert(at, period);
-            at
-        });
-        &mut periods[at]
+        let (start_ms, end_ms) = (u64::from(self.start) * DAY_MS, u64::from(self.end) * DAY_MS);
+        period_at(periods, &self.key, start_ms, end_ms)
     }
 }
 

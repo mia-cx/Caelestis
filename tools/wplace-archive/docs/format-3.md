@@ -33,8 +33,13 @@ A segment file is:
    - Events are written against the exact states, so they stay sparse. On a lossy keyframe a
      sample reads back near its value until an event rewrites it exactly; error never
      accumulates.
-   - A pyramid's top level stays lossless throughout: `wpa-merge` reads a shard's top pages
-     back as its inputs.
+   - The top level a directory is encoded to stays lossless throughout: a shard's level 6,
+     which the publisher reads back to build the levels above, and the pyramid's top.
+   - A mip counts each tile from the timelapse's start, with its first capture as it was
+     then, so the coarse levels are whole from the first frame; level 0 records the capture
+     when it came, and readers draw its first keyframe before it. A run places nothing above
+     level 0 at or before the end the last run reached, so a change captured late lands there
+     just after that end, and those levels up to a directory's end never change again.
 3. A zstd frame holding the start time, the event count, then the events, encoded as in
    format 2: an event is its time since the previous one, its run count, then per run the
    samples skipped since the previous run, the run length in samples, and that many samples.
@@ -69,19 +74,21 @@ smaller format would cost CPU for no lasting saving.
 Level 0 is a lossless record of every change, so the timelapse is the archive: captures are
 not kept once encoded.
 
-1. Every `encode_every` (5 minutes) `wpa-encoder` encodes the journal since the last encode,
-   at most `max_revisions` lines of it, into the timelapse directory, reading the store
-   without its lock. A store with more left encodes again at once.
-2. Every minute the archiver reads the manifest's `journal_offset` and, once it has moved,
+1. Every `encode_every` (5 minutes) `wpa-encoder` encodes each shard's journal since its last
+   encode, at most `max_revisions` lines of it, into the shard's timelapse directory, the
+   shards at once, reading each store without its lock. A store with more left encodes again
+   at once. The shard's manifest's end is the latest capture encoded.
+2. Every minute each archiver reads its shard's manifest's `journal_offset` and, once it has moved,
    deletes each capture that no journal line from that offset on names. The deletion runs
    inside the archiver's store, under the lock its writes take, so a capture can't reuse an
    object the prune is deleting. It also drops the journal lines the activity counts have
    consumed too (`wpa_store::journal` describes the layout); the offset is logical, so the
    next encode resumes on the shortened journal.
-3. Every `every` (6 hours) the encoder uploads what changed to R2 (or the configured
-   `file://` directory) as one pack ([format 4](format-4.md)), then deletes each timelapse
-   segment its upload records show uploaded as it is now, except every page's last segment,
-   which the next encode resumes.
+3. Every `every` (6 hours) the encoder publishes the archive up to the earliest shard's end:
+   it builds the levels above 6 and the archive's manifest and trends in its own directory,
+   uploads what changed to R2 (or the configured `file://` directory) as packs
+   ([format 4](format-4.md)), then deletes each segment its upload records show uploaded
+   whole as it is now, except every page's last segment, which the next encode resumes.
 
 The hot volume holds minutes of captures, an hour or two of journal, the last 393 days of
 hourly activity counts, and each page's last segment. Learned state and the timelapse's

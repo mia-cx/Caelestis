@@ -1,12 +1,29 @@
-//! Publish the timelapse in two steps. [`Publisher::encode`] encodes the archive's journal
-//! since the last encode, at most [`Publisher::encoding_at_most`] revisions of it, into a local
-//! timelapse directory and rolls the archive's activity counts up into its trend dataset
-//! ([`wpa_activity::roll_up_trends`]); [`Publisher::upload`] uploads what changed to an
-//! S3-compatible bucket such as R2. `wpa-encoder` encodes often and uploads rarely, reading
-//! each store without its lock while the archiver captures into it; the archiver deletes the
-//! captures the timelapse's manifest says are encoded. One shard of a sharded archive publishes
-//! its own part ([`Publisher::for_shard`]). [`Uploader`] is the upload step alone, for a
-//! directory written some other way.
+//! Publish an archive's timelapse: one archive, one destination, one clock, whatever number of
+//! shards capture it.
+//!
+//! An archive is split into shards ([`wpa_pyramid::shard_of`]) only to spread the
+//! downloading: each shard's archiver captures its tiles into its own store. Publishing goes in
+//! two steps:
+//!
+//! - **Encode** ([`Publisher::encode`]): each shard encodes its journal since its last encode,
+//!   at most [`Publisher::encoding_at_most`] revisions of it, into its own timelapse directory,
+//!   pages at levels 0 to [`SHARD_LEVEL`], and rolls its activity counts up into its trend
+//!   dataset ([`wpa_activity::roll_up_trends`]). The shards share nothing, so they encode at
+//!   once, each on its own clock; running them in separate processes would only change who
+//!   calls [`Shard::encode`]. Each shard's directory is complete up to its manifest's end, and
+//!   a later encode never changes the levels above 0 at or before it.
+//! - **Publish** ([`Publisher::upload`]): one step sets the archive's end, the earliest of the
+//!   shards' ends, then builds in its own directory the pages above [`SHARD_LEVEL`] from the
+//!   shards' level-6 pages up to that end (never from what was uploaded), the archive's
+//!   manifest (one start, one end, every shard's unwatched spans) and its trends, then uploads
+//!   the one destination: its own directory and every shard's pages, nothing after the end.
+//!   Whatever order the shards encoded in, the destination at a given end is the same.
+//!
+//! `wpa-encoder` encodes often and publishes rarely, reading each store without its lock while
+//! the archiver captures into it; the archiver deletes the captures its shard's manifest says
+//! are encoded. [`Uploader`] is the upload step alone, for a directory written some other way.
+//! [`Publisher::rebuild`] builds the archive once from the layout before it, where each shard
+//! published a destination of its own.
 //!
 //! The bucket holds the timelapse in format 4 ([`wpa_codec::pack`], `docs/format-4.md`):
 //! each destination is immutable packs of at most [`MAX_PACK`] bytes and a manifest naming
@@ -23,33 +40,36 @@
 //! The S3 client is `object_store`'s: maintained by Apache Arrow, it signs requests, retries
 //! transient failures, and takes a custom endpoint, which is all R2 needs.
 //!
-//! A publisher [`freeing`](Publisher::freeing) its timelapse directory deletes, after each
-//! upload, each segment uploaded as it is now, except every page's last, which the next
-//! encode resumes. A step that fails fails its encode or upload, and the next one runs it
-//! again.
+//! A publisher [`freeing`](Publisher::freeing) its directories deletes, after each upload, each
+//! segment uploaded whole as it is now, except every page's last, which the next encode
+//! resumes. A step that fails fails its encode or upload, and the next one runs it again.
 
 mod compact;
-mod migrate;
 #[cfg(feature = "mock")]
 pub mod mock;
+mod rebuild;
 mod remote;
 mod sink;
 mod state;
+mod top;
 mod upload;
 
 use std::fmt;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::Context;
+use anyhow::{Context, ensure};
 use object_store::ObjectStore;
 use object_store::aws::AmazonS3Builder;
 use object_store::local::LocalFileSystem;
-use wpa_pyramid::{SHARD_LEVEL, TOP};
+use serde::{Deserialize, Serialize};
+use wpa_codec::manifest::{MANIFEST, Manifest};
+use wpa_encode::{Batch, Pyramid, read_json};
+use wpa_pyramid::{SHARD_LEVEL, TOP, UNITS};
 
-pub use migrate::{Migrated, Migration};
+pub use rebuild::Rebuilt;
 pub use remote::{Remote, unpack};
 pub use sink::MAX_PACK;
 pub use upload::{Sent, Uploader};
@@ -61,8 +81,8 @@ pub const SECRET_ACCESS_KEY: &str = "R2_SECRET_ACCESS_KEY";
 pub const FILE_SCHEME: &str = "file://";
 /// The share of its interval a publish may take, leaving the rest as headroom.
 pub const SAFETY_SHARE: f64 = 0.5;
-/// Where each shard's destination is in the bucket: `shards/<index>/`.
-pub const SHARDS: &str = "shards";
+/// In the publisher's directory, how far it has read each shard's pages and trends.
+const STATE: &str = ".publish-top.json";
 
 /// An S3-compatible bucket and the keys to it, or with a `file://` endpoint a local directory
 /// standing in for one: `<endpoint path>/<name>`, needing no keys. No `Debug`, so the secret
@@ -76,12 +96,6 @@ pub struct Bucket {
 }
 
 impl Bucket {
-    /// The configured bucket, with its keys from [`ACCESS_KEY_ID`] and [`SECRET_ACCESS_KEY`]
-    /// unless it is a directory.
-    pub fn from_env(publish: &wpa_config::Publish) -> anyhow::Result<Self> {
-        Self::with_env_keys(&publish.endpoint, &publish.bucket)
-    }
-
     /// The bucket `name` at `endpoint`, with its keys from [`ACCESS_KEY_ID`] and
     /// [`SECRET_ACCESS_KEY`] unless it is a directory.
     pub fn with_env_keys(endpoint: &str, name: &str) -> anyhow::Result<Self> {
@@ -141,8 +155,10 @@ pub struct Report {
     /// Files that changed and went up, and the bytes of the packs written.
     pub files: usize,
     pub bytes: u64,
-    /// Segments deleted from the timelapse directory once uploaded.
+    /// Segments deleted from the timelapse directories once uploaded.
     pub segments: usize,
+    /// The archive's end as published; `None` while a shard has yet to encode.
+    pub end_ms: Option<u64>,
 }
 
 impl Report {
@@ -169,6 +185,10 @@ impl fmt::Display for Report {
             self.bytes as f64 / 1e6,
             self.upload.as_secs_f64(),
         )?;
+        match self.end_ms {
+            Some(end_ms) => write!(f, " up to {end_ms}")?,
+            None => write!(f, "; waiting for every shard's first encode")?,
+        }
         if self.segments > 0 {
             write!(f, "; freed {} segments", self.segments)?;
         }
@@ -179,9 +199,40 @@ impl fmt::Display for Report {
     }
 }
 
-/// Encodes an archive store into a timelapse directory and uploads it to a bucket.
+/// One shard of an archive: the store its archiver captures into, and the timelapse
+/// directory its pages up to [`SHARD_LEVEL`] are encoded into.
+#[derive(Clone, Debug)]
+pub struct Shard {
+    pub store: PathBuf,
+    pub dir: PathBuf,
+}
+
+impl Shard {
+    /// Encode what the journal gained since the last encode, at most `max_revisions` lines of
+    /// it, into pages up to [`SHARD_LEVEL`], and roll up the activity counts the archiver has
+    /// synced since. Blocks. After a failure, the next call finishes the job.
+    pub fn encode(&self, max_revisions: usize) -> anyhow::Result<wpa_encode::Summary> {
+        let summary = wpa_encode::encode_up_to(&self.store, &self.dir, SHARD_LEVEL, max_revisions)
+            .context("encoding the timelapse")?;
+        wpa_activity::roll_up_trends(&self.store, &self.dir)
+            .context("rolling up the activity trends")?;
+        Ok(summary)
+    }
+}
+
+/// What the publisher has read of its shards, in its directory.
+#[derive(Default, Serialize, Deserialize)]
+struct TopState {
+    pages: top::Positions,
+    #[serde(default)]
+    trends: top::TrendStamps,
+}
+
+/// Encodes an archive's shards and publishes them as one timelapse to a bucket; see the crate
+/// docs.
 pub struct Publisher {
-    store: PathBuf,
+    shards: Vec<Shard>,
+    /// Uploads the publisher's directory and the shards'.
     uploader: Uploader,
     /// Journal revisions one encode reads at most.
     max_revisions: usize,
@@ -190,12 +241,19 @@ pub struct Publisher {
 }
 
 impl Publisher {
-    /// Publish `store`'s journal through the timelapse directory `dir` to `bucket`. Checks
-    /// the bucket's settings now, rather than at the first publish.
-    pub fn new(store: PathBuf, dir: PathBuf, bucket: Bucket) -> anyhow::Result<Self> {
-        let uploader = Uploader::new(dir, bucket)?;
+    /// Publish `shards`, shard `k` at `k`, through the directory `dir` to `bucket`. Their count
+    /// must be a power of two, as `wpa_pyramid::shard_of` splits the canvas. Checks the
+    /// bucket's settings now, rather than at the first publish.
+    pub fn new(dir: PathBuf, shards: Vec<Shard>, bucket: Bucket) -> anyhow::Result<Self> {
+        let count = shards.len() as u32;
+        ensure!(
+            count.is_power_of_two() && count <= UNITS,
+            "an archive has a power of two shards from 1 to {UNITS}, not {count}"
+        );
+        let dirs = shards.iter().map(|shard| shard.dir.clone()).collect();
+        let uploader = Uploader::new(dir, bucket)?.with_shards(dirs);
         Ok(Self {
-            store,
+            shards,
             uploader,
             max_revisions: usize::MAX,
             freeing: false,
@@ -218,17 +276,6 @@ impl Publisher {
         }
     }
 
-    /// Publish as shard `index` of a sharded archive, into its own destination
-    /// `shards/<index>/`: pages at levels 0 to [`SHARD_LEVEL`], its manifest and its trends,
-    /// for `wpa-merge` to combine. Pages above [`SHARD_LEVEL`] straddle shards, so a shard
-    /// never encodes them.
-    pub fn for_shard(self, index: u32) -> Self {
-        Self {
-            uploader: self.uploader.for_shard(index),
-            ..self
-        }
-    }
-
     /// Write packs of at most `bytes`; see [`Uploader::pack_size`].
     pub fn pack_size(self, bytes: u64) -> Self {
         Self {
@@ -237,33 +284,105 @@ impl Publisher {
         }
     }
 
-    /// Encode what the journal gained since the last encode, up to the cap, and roll up the
-    /// activity counts the archiver has synced since. Adds what it did to `report`, and returns
-    /// whether it stopped at the cap, so the journal may hold more to encode now. Blocks. After
-    /// a failure, the next call finishes the job.
-    pub fn encode(&self, report: &mut Report) -> anyhow::Result<bool> {
-        let started = Instant::now();
-        let dir = &self.uploader.dir;
-        let top = if self.uploader.shard.is_some() {
-            SHARD_LEVEL
-        } else {
-            TOP
-        };
-        let summary = wpa_encode::encode_up_to(&self.store, dir, top, self.max_revisions)
-            .context("encoding the timelapse")?;
-        report.changes += summary.revisions;
-        wpa_activity::roll_up_trends(&self.store, dir).context("rolling up the activity trends")?;
-        report.encode += started.elapsed();
-        Ok(summary.capped)
+    /// The shards' directories, shard `k`'s at `k`.
+    fn shard_dirs(&self) -> Vec<PathBuf> {
+        self.shards.iter().map(|shard| shard.dir.clone()).collect()
     }
 
-    /// Upload what changed since the last successful upload, then, if
-    /// [`freeing`](Publisher::freeing), delete the segments uploaded that the next encode
-    /// doesn't resume. Adds what it did to `report`. Blocks until all are done, so call it
-    /// outside any async runtime: the upload runs on its own. After a failure, the next call
-    /// finishes the job.
+    /// Encode every shard at once ([`Shard::encode`]), sharing the thread pool. Adds what they
+    /// did to `report`, and returns whether any stopped at the cap, so a journal may hold more
+    /// to encode now. A shard that fails holds up none of the others: the error names each
+    /// that failed, once all are done. Blocks.
+    pub fn encode(&self, report: &mut Report) -> anyhow::Result<bool> {
+        let started = Instant::now();
+        let results: Vec<_> = std::thread::scope(|scope| {
+            let encodes: Vec<_> = self
+                .shards
+                .iter()
+                .map(|shard| scope.spawn(|| shard.encode(self.max_revisions)))
+                .collect();
+            encodes
+                .into_iter()
+                .map(|encode| encode.join().expect("a shard's encode panicked"))
+                .collect()
+        });
+        report.encode += started.elapsed();
+        let (mut capped, mut failed) = (false, Vec::new());
+        for (k, result) in results.into_iter().enumerate() {
+            match result {
+                Ok(summary) => {
+                    report.changes += summary.revisions;
+                    capped |= summary.capped;
+                }
+                Err(error) => failed.push(format!("shard {k}: {error:#}")),
+            }
+        }
+        ensure!(failed.is_empty(), "{}", failed.join("; "));
+        Ok(capped)
+    }
+
+    /// Bring the archive up to the earliest of the shards' ends, in the publisher's directory:
+    /// the pages above [`SHARD_LEVEL`], the trends and the manifest, installed together. Returns
+    /// that end; `None` while a shard has yet to encode, or until every shard's start.
+    fn assemble(&self) -> anyhow::Result<Option<u64>> {
+        let mut manifests = Vec::with_capacity(self.shards.len());
+        for shard in &self.shards {
+            match read_json::<Manifest>(&shard.dir.join(MANIFEST))? {
+                Some(manifest) if manifest.journal_offset > 0 => manifests.push(manifest),
+                _ => return Ok(None),
+            }
+        }
+        let until_ms = manifests.iter().map(|m| m.end_ms).min().expect("a shard");
+        if manifests.iter().any(|m| m.start_ms > until_ms) {
+            return Ok(None);
+        }
+        let dir = &self.uploader.dir;
+        let batch = Batch::open(dir)?;
+        let previous = read_json::<TopState>(&dir.join(STATE))?;
+        let append = previous.is_some();
+        let mut state = previous.unwrap_or_default();
+        let pyramid = Pyramid::new(batch, SHARD_LEVEL + 1..=TOP, append);
+        let dirs = self.shard_dirs();
+        top::build(&pyramid, &dirs, until_ms, &mut state.pages)?;
+        let (batch, _) = pyramid.close()?;
+        top::sum_trends(&batch, &dirs, &mut state.trends)?;
+        let manifest = top::manifest(&manifests, until_ms)?;
+        batch.stage(STATE.into(), &serde_json::to_vec(&state)?)?;
+        batch.stage(MANIFEST.into(), &serde_json::to_vec(&manifest)?)?;
+        batch.publish()?;
+        Ok(Some(until_ms))
+    }
+
+    /// Hold every shard directory's encode lock, so no shard encodes into one while the
+    /// publisher reads and frees it. A shard encode in another process meanwhile fails to
+    /// lock, and runs again at its next turn.
+    fn lock_shards(&self) -> anyhow::Result<Vec<File>> {
+        self.shards
+            .iter()
+            .map(|shard| {
+                fs::create_dir_all(&shard.dir)?;
+                let path = shard.dir.join(wpa_encode::LOCK);
+                let lock = File::options().write(true).create(true).truncate(false).open(&path)?;
+                lock.lock()
+                    .with_context(|| format!("locking {}", path.display()))?;
+                Ok(lock)
+            })
+            .collect()
+    }
+
+    /// Bring the archive up to the shards' common end ([`Publisher::assemble`]) and upload
+    /// what changed since the last successful upload, then, if
+    /// [`freeing`](Publisher::freeing), delete the segments uploaded whole that the next
+    /// encode doesn't resume. Adds what it did to `report`; uploads nothing while a shard has
+    /// yet to encode. Blocks until all are done, so call it outside any async runtime: the
+    /// upload runs on its own. After a failure, the next call finishes the job.
     pub fn upload(&self, report: &mut Report) -> anyhow::Result<()> {
         let started = Instant::now();
+        let _locks = self.lock_shards()?;
+        report.end_ms = self.assemble().context("assembling the archive")?;
+        if report.end_ms.is_none() {
+            return Ok(());
+        }
         let sent = self.uploader.upload()?;
         (report.files, report.bytes) = (report.files + sent.files, report.bytes + sent.bytes);
         if self.freeing {
@@ -299,14 +418,15 @@ mod tests {
             upload: Duration::from_secs(3),
             files: 40,
             bytes: 3_200_000,
+            end_ms: Some(1_797_000_000_000),
             ..Report::default()
         };
         // 5 ms a change, and half of every second to spend on it.
         assert_eq!(report.sustainable_rate(), Some(100.0));
         assert_eq!(
             report.to_string(),
-            "published 1000 changes: encoded in 2.0s, uploaded 40 files (3.2 MB) in 3.0s; \
-             sustains 100 changes/s"
+            "published 1000 changes: encoded in 2.0s, uploaded 40 files (3.2 MB) in 3.0s up to \
+             1797000000000; sustains 100 changes/s"
         );
     }
 }

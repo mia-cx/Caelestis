@@ -7,6 +7,8 @@ use anyhow::{Context, ensure};
 use serde::de::DeserializeOwned;
 
 const PENDING: &str = ".encode-pending.json";
+/// The file a timelapse directory's writer holds locked while it runs.
+pub const LOCK: &str = ".encode-lock";
 
 /// The files of one run of a timelapse directory's writer, staged beside their destinations
 /// and installed together in staging order, so the manifest goes last. Threads may stage at
@@ -26,7 +28,7 @@ impl<'a> Batch<'a> {
             .write(true)
             .create(true)
             .truncate(false)
-            .open(root.join(".encode-lock"))?;
+            .open(root.join(LOCK))?;
         lock.try_lock()
             .with_context(|| format!("locking the encoder output at {}", root.display()))?;
         if let Some(paths) = read_json::<Vec<String>>(&root.join(PENDING))? {

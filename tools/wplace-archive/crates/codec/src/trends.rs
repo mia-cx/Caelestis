@@ -1,6 +1,10 @@
 //! The trend dataset beside a timelapse: how many changes the archive captured in each UTC
-//! day, ISO week (Monday to Sunday), calendar month and year, per tile and per area, and how
-//! long it watched in each.
+//! hour, day, ISO week (Monday to Sunday), calendar month and year, per tile and per area, and
+//! how long it watched in each.
+//!
+//! Hours count changes only (pixel changes and overpaints are counted per day), and only for
+//! the last [`HOURLY_HOURS`]: a viewport's timeline sums the areas in view hour by hour, and
+//! further back reads days. An hour has block files only for the areas that changed in it.
 //!
 //! A timelapse directory holds, beside its [`manifest`](crate::manifest):
 //!
@@ -61,6 +65,7 @@ const ROW: usize = 12;
 /// How long a period lasts.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub enum Grain {
+    Hour,
     Day,
     Week,
     Month,
@@ -68,11 +73,14 @@ pub enum Grain {
 }
 
 impl Grain {
-    pub const ALL: [Self; 4] = [Self::Day, Self::Week, Self::Month, Self::Year];
+    pub const ALL: [Self; 5] = [Self::Hour, Self::Day, Self::Week, Self::Month, Self::Year];
+    /// The grains of whole UTC days.
+    pub const DAYS: [Self; 4] = [Self::Day, Self::Week, Self::Month, Self::Year];
 
     /// The grain's directory under `trends/`.
     pub fn name(self) -> &'static str {
         match self {
+            Self::Hour => "hour",
             Self::Day => "day",
             Self::Week => "week",
             Self::Month => "month",
@@ -119,6 +127,13 @@ pub struct TrendIndex {
     /// the files numbered above it.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub pixels_offset: u64,
+    /// How far into the hourly counts the hourly periods have counted, as `counts_offset`.
+    /// Behind it, the next rollup adds the counts between to the hourly periods alone.
+    #[serde(default)]
+    pub hours_offset: u64,
+    /// The hourly periods of the last [`HOURLY_HOURS`], oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hour: Vec<Period>,
     pub day: Vec<Period>,
     pub week: Vec<Period>,
     pub month: Vec<Period>,
@@ -132,6 +147,8 @@ impl Default for TrendIndex {
             counts_offset: 0,
             pixels_from_ms: None,
             pixels_offset: 0,
+            hours_offset: 0,
+            hour: Vec::new(),
             day: Vec::new(),
             week: Vec::new(),
             month: Vec::new(),
@@ -143,6 +160,7 @@ impl Default for TrendIndex {
 impl TrendIndex {
     pub fn periods(&self, grain: Grain) -> &[Period] {
         match grain {
+            Grain::Hour => &self.hour,
             Grain::Day => &self.day,
             Grain::Week => &self.week,
             Grain::Month => &self.month,
@@ -152,6 +170,7 @@ impl TrendIndex {
 
     pub fn periods_mut(&mut self, grain: Grain) -> &mut Vec<Period> {
         match grain {
+            Grain::Hour => &mut self.hour,
             Grain::Day => &mut self.day,
             Grain::Week => &mut self.week,
             Grain::Month => &mut self.month,
@@ -160,11 +179,15 @@ impl TrendIndex {
     }
 }
 
+/// Hours of hourly periods a dataset keeps, back from the latest hour it counted or watched:
+/// 31 days. Older hours are deleted; the days hold them.
+pub const HOURLY_HOURS: u32 = 31 * 24;
+
 /// One period's summary across everything the archive watches.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Period {
-    /// `2026-12-09`, `2026-W50` (the ISO week-numbering year, which may differ from the
-    /// calendar year around New Year), `2026-12` or `2026`.
+    /// `2026-12-09T14` (a UTC hour), `2026-12-09`, `2026-W50` (the ISO week-numbering year,
+    /// which may differ from the calendar year around New Year), `2026-12` or `2026`.
     pub key: String,
     /// The period, Unix milliseconds `[start, end)`.
     pub start_ms: u64,
