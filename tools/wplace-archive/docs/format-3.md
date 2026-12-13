@@ -44,6 +44,10 @@ A segment file is:
    format 2: an event is its time since the previous one, its run count, then per run the
    samples skipped since the previous run, the run length in samples, and that many samples.
    Numbers are LEB128 varints and times Unix milliseconds.
+4. Any number of further zstd frames, each holding an event count and that many more events,
+   encoded the same way; the first event of each counts its time from the last event before
+   it. The encoder writes one frame. A segment published in parts ([format 4](format-4.md))
+   gains a frame per upload that adds events to it, and reads as if one frame held them all.
 
 **Writers** encode keyframes with libwebp, lossless, method 2, which measured 82–83% of the
 PNG's size at 11–58 ms per 1000×1000 image. Mip keyframes are re-encoded lossy at quality
@@ -87,8 +91,10 @@ not kept once encoded.
 3. Every `every` (6 hours) the encoder publishes the archive up to the earliest shard's end:
    it builds the levels above 6 and the archive's manifest and trends in its own directory,
    uploads what changed to R2 (or the configured `file://` directory) as packs
-   ([format 4](format-4.md)), then deletes each segment its upload records show uploaded
-   whole as it is now, except every page's last segment, which the next encode resumes.
+   ([format 4](format-4.md)): a new segment whole, and of a segment uploaded before, only the
+   events added since. It then deletes each segment its upload records show uploaded with
+   every event, as it is now, except every page's last segment, which the next encode
+   resumes.
 
 The hot volume holds minutes of captures, an hour or two of journal, the last 393 days of
 hourly activity counts, and each page's last segment. Learned state and the timelapse's

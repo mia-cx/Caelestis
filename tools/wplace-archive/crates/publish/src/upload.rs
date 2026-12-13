@@ -330,8 +330,8 @@ impl Uploader {
         })
     }
 
-    /// Delete each segment uploaded whole as it is now, but every page's last, which the next
-    /// encode resumes. Returns how many it deleted.
+    /// Delete each segment uploaded with every event as it is now, but every page's last, which
+    /// the next encode resumes. Returns how many it deleted.
     pub fn prune_segments(&self) -> anyhow::Result<usize> {
         let state = self.state()?;
         let mut deleted = 0;
