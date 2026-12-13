@@ -109,8 +109,11 @@ pub fn convert(
     Ok(())
 }
 
-/// The archive's week files, oldest first: `<dir>/<name>/<name>.db` as Eralyon lays them
-/// out, or `<dir>/<name>.db`.
+/// The archive's readable week files, oldest first: `<dir>/<name>/<name>.db` as Eralyon lays
+/// them out, or `<dir>/<name>.db`. Weeks are ordered by the start hour in their name
+/// (`w<NN>_<hours>`), and the list stops before the first one that doesn't open: a week
+/// still downloading is preallocated full of zeros. Stopping there, rather than skipping
+/// it, keeps the timelapse free of gaps; a later run continues from it once it's whole.
 fn weeks(archive: &Path) -> anyhow::Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(archive).with_context(|| format!("listing {}", archive.display()))? {
@@ -122,11 +125,33 @@ fn weeks(archive: &Path) -> anyhow::Result<Vec<PathBuf>> {
             false => path,
         };
         if file.extension().is_some_and(|extension| extension == "db") && file.is_file() {
-            found.push((Week::open(&file)?.first(), file));
+            found.push((start_hour(&file)?, file));
         }
     }
     found.sort();
-    Ok(found.into_iter().map(|(_, path)| path).collect())
+    let mut readable = Vec::new();
+    for (_, file) in found {
+        if let Err(error) = Week::open(&file) {
+            eprintln!(
+                "stopping before {}, which doesn't open yet: {error:#}",
+                file.display()
+            );
+            break;
+        }
+        readable.push(file);
+    }
+    Ok(readable)
+}
+
+/// The start hour in a week file's name, `w<NN>_<hours>.db`.
+fn start_hour(file: &Path) -> anyhow::Result<u32> {
+    let stem = file
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or_default();
+    stem.split_once('_')
+        .and_then(|(_, hours)| hours.parse().ok())
+        .with_context(|| format!("{} isn't named w<NN>_<hours>.db", file.display()))
 }
 
 /// Encode `week` onto the timelapse in `work` and install it, with the state naming it
