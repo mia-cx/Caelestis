@@ -23,6 +23,12 @@ pub struct Heatmap {
 }
 
 impl Heatmap {
+    /// Forget the per-pixel heat written into the GPU's slots, for another timelapse to draw
+    /// into them: coming back counts it again.
+    pub fn release_slots(&mut self) {
+        self.pixels = PixelHeat::default();
+    }
+
     /// Bring the heatmap `layers` asks for up to date for `frame` at time `t`: request what
     /// it lacks from `loader`, and write recounted pixels into `gpu`'s slots. Returns what
     /// the frame draws over the map, and how to read the heatmap.
@@ -39,6 +45,7 @@ impl Heatmap {
     ) -> (Overlay<'_>, Option<Legend>) {
         let Some(heat) = layers.heat else {
             self.shown.clear();
+            self.trends.hide();
             return (
                 Overlay {
                     art: layers.art,

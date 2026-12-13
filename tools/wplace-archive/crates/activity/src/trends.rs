@@ -1,10 +1,10 @@
 //! Roll the hourly counts up into the trend dataset of a timelapse directory; the format is
 //! [`wpa_codec::trends`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::collections::btree_map::Entry;
-use std::fs;
-use std::io::ErrorKind;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, ensure};
@@ -17,7 +17,7 @@ use wpa_codec::trends::{
 use wpa_contracts::TileId;
 use wpa_pyramid::{PageId, TOP};
 
-use crate::counts::write_atomically;
+use crate::counts::{sync_dir, write_atomically};
 use crate::{CountStore, DAY_HOURS, HOUR_MS, HOUR_SECS, Hour, Watched};
 
 /// Days since the Unix epoch.
@@ -43,7 +43,7 @@ const STAGED: &str = ".trends-tmp";
 /// and installed as a batch, index last, so an interrupted rollup is finished by the next one
 /// and never counted twice; pixel count files already counted are then deleted.
 pub fn roll_up_trends(store: &Path, out: &Path) -> anyhow::Result<()> {
-    finish(out)?;
+    finish_trends(out)?;
     let mut index = read_trend_index(out)?.unwrap_or_default();
     ensure!(
         index.format == FORMAT,
@@ -194,22 +194,30 @@ fn commit(
     }
     set_watched(index, watched, horizon);
     let horizon_ms = u64::from(horizon) * HOUR_MS;
-    let expired: Vec<String> =
-        index.hour.iter().filter(|period| period.start_ms < horizon_ms).map(|period| period.key.clone()).collect();
     index.hour.retain(|period| period.start_ms >= horizon_ms);
     let bytes = serde_json::to_vec(index)?;
-    if batch.paths.is_empty() && fs::read(out.join(INDEX)).ok().as_deref() == Some(&bytes[..]) {
-        return Ok(());
+    if !batch.paths.is_empty() || fs::read(out.join(INDEX)).ok().as_deref() != Some(&bytes[..]) {
+        batch.stage(out, INDEX.to_owned(), &bytes)?;
+        batch.install(out)?;
     }
-    batch.stage(out, INDEX.to_owned(), &bytes)?;
-    batch.install(out)?;
-    for key in expired {
-        let dir = out.join("trends").join(Grain::Hour.name()).join(key);
-        match fs::remove_dir_all(&dir) {
-            Err(error) if error.kind() != ErrorKind::NotFound => {
-                return Err(error).with_context(|| format!("deleting {}", dir.display()));
-            }
-            _ => {}
+    delete_hours_before(out, horizon)
+}
+
+/// Delete the hourly periods before `hour`, which the installed index no longer lists. They
+/// are found by listing, so the ones a crash left after an earlier index dropped them go too.
+fn delete_hours_before(out: &Path, hour: Hour) -> anyhow::Result<()> {
+    let dir = out.join("trends").join(Grain::Hour.name());
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error).with_context(|| format!("listing {}", dir.display())),
+    };
+    // Keys are fixed-width UTC times, so they order as the hours do.
+    let horizon = hour_key(hour);
+    for entry in entries {
+        let path = entry?.path();
+        if path.file_name().and_then(|name| name.to_str()).is_some_and(|key| key < horizon.as_str()) {
+            fs::remove_dir_all(&path).with_context(|| format!("deleting {}", path.display()))?;
         }
     }
     Ok(())
@@ -352,15 +360,29 @@ impl Batch {
     fn stage(&mut self, out: &Path, path: String, bytes: &[u8]) -> anyhow::Result<()> {
         let staged = staged(&out.join(&path));
         fs::create_dir_all(staged.parent().expect("trend files sit in a directory"))?;
-        fs::write(&staged, bytes).with_context(|| format!("staging {}", staged.display()))?;
+        let write = || -> std::io::Result<()> {
+            let mut file = File::create(&staged)?;
+            file.write_all(bytes)?;
+            file.sync_data()
+        };
+        write().with_context(|| format!("staging {}", staged.display()))?;
         self.paths.push(path);
         Ok(())
     }
 
-    /// Record what is staged, then install it in staging order.
+    /// Record what is staged, then install it in staging order. The staged files, and every
+    /// directory made for them, are durable first, so the record never names a lost one.
     fn install(self, out: &Path) -> anyhow::Result<()> {
+        let mut dirs = BTreeSet::new();
+        for path in &self.paths {
+            let path = out.join(path);
+            dirs.extend(path.ancestors().skip(1).take_while(|dir| dir.starts_with(out)).map(Path::to_owned));
+        }
+        for dir in &dirs {
+            sync_dir(dir)?;
+        }
         write_atomically(&out.join(PENDING), &serde_json::to_vec(&self.paths)?)?;
-        finish(out)
+        finish_trends(out)
     }
 }
 
@@ -370,12 +392,16 @@ fn staged(path: &Path) -> PathBuf {
     name.into()
 }
 
-/// Install the batch a rollup recorded, if one was left part-way.
-fn finish(out: &Path) -> anyhow::Result<()> {
+/// Install the batch of trend files a rollup into `out` recorded, if one was left part-way,
+/// exactly as the next rollup would; with none pending it does nothing. Call it before reading
+/// the trend dataset, so a rollup cut short is never read half-installed. The installs are
+/// durable before the record goes, and with it whatever the caller then deletes as counted.
+pub fn finish_trends(out: &Path) -> anyhow::Result<()> {
     let pending = out.join(PENDING);
     let Some(paths) = read_json::<Vec<String>>(&pending)? else {
         return Ok(());
     };
+    let mut dirs = BTreeSet::new();
     for path in paths {
         let path = out.join(path);
         match fs::rename(staged(&path), &path) {
@@ -384,8 +410,14 @@ fn finish(out: &Path) -> anyhow::Result<()> {
             Err(error) if error.kind() == ErrorKind::NotFound && path.is_file() => {}
             Err(error) => return Err(error).with_context(|| format!("installing {}", path.display())),
         }
+        dirs.insert(path.parent().expect("trend files sit in a directory").to_owned());
     }
-    fs::remove_file(&pending).with_context(|| format!("clearing {}", pending.display()))
+    for dir in &dirs {
+        sync_dir(dir)?;
+    }
+    fs::remove_file(&pending).with_context(|| format!("clearing {}", pending.display()))?;
+    // The next rollup reuses the staged names. Its files must never meet this list.
+    sync_dir(pending.parent().expect("the pending list is in trends/"))
 }
 
 /// A block file's rows by area index; none if it doesn't exist.
@@ -404,5 +436,30 @@ fn read_json<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Option<T>> {
             .with_context(|| format!("reading {}", path.display())),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A batch left part-way, one file installed and one still staged, is finished: both end
+    /// up installed and the record cleared. Finishing again, with nothing pending, does nothing.
+    #[test]
+    fn finishing_installs_a_batch_left_part_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path();
+        let [installed, staged_only] = ["trends/a.bin", "trends/b.bin"].map(|path| out.join(path));
+        fs::create_dir_all(out.join("trends")).unwrap();
+        fs::write(&installed, "a").unwrap();
+        fs::write(staged(&staged_only), "b").unwrap();
+        fs::write(out.join(PENDING), r#"["trends/a.bin","trends/b.bin"]"#).unwrap();
+
+        finish_trends(out).unwrap();
+        assert_eq!([fs::read(&installed).unwrap(), fs::read(&staged_only).unwrap()], [b"a", b"b"]);
+        assert!(!out.join(PENDING).exists() && !staged(&staged_only).exists());
+
+        finish_trends(out).unwrap();
+        assert_eq!(fs::read(&staged_only).unwrap(), b"b");
     }
 }

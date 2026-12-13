@@ -1,17 +1,21 @@
 //! The trend dataset as the heatmap reads it: the index, and the block files of the periods a
 //! window covers at the trend level in view, fetched as the view asks for them and kept.
 //! [`Trends::grid`] turns them into a [`HeatGrid`], the per-area counts the GPU colours.
+//! A file that failed to load is fetched again after [`RETRY`] while the heatmap wants it.
 
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
+use web_time::Instant;
 use wpa_codec::trends::{BLOCK, Measure, TrendIndex, area_at, block_path, decode_rows};
 use wpa_pyramid::{TILE, pages_per_side};
 
 use crate::heat::{
     Cover, Heat, Layers, Legend, Share, areas_in_view, cover, nice_ceiling, trend_level,
 };
-use crate::loader::{Fetched, Loader};
+use crate::loader::{Fetched, Loader, RETRY, due};
 use crate::view::Frame;
 
 /// The least pixel changes an area needs in the window for its overpaint share to be drawn:
@@ -20,6 +24,9 @@ pub const CONTESTED_SUPPORT: f32 = 200.0;
 /// The share of areas in view the legend's top sits above, so one outlier doesn't wash the
 /// rest out.
 const TOP_QUANTILE: f64 = 0.99;
+
+/// The next [`HeatGrid::version`].
+static VERSIONS: AtomicU64 = AtomicU64::new(0);
 
 /// The counts of one heatmap's areas in view, ready for the GPU.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,7 +45,8 @@ pub struct HeatGrid {
     pub end: f32,
     pub start: f32,
     pub legend: Legend,
-    /// Rises with every rebuild of the texels, so they are uploaded only when they change.
+    /// Each build of the texels gets its own, across every timelapse's heatmap, so they are
+    /// uploaded only when they change, and never left over from another timelapse's.
     pub version: u64,
 }
 
@@ -102,12 +110,16 @@ enum Index {
     Loading,
     Ready(TrendIndex),
     Absent,
+    /// Failed to load then, and fetched again [`RETRY`] after.
+    Failed(Instant),
 }
 
 enum Block {
     Loading,
     /// `(area index, count)`; empty when the file doesn't exist.
     Ready(Vec<(u32, u64)>),
+    /// Failed to load then, and fetched again [`RETRY`] after.
+    Failed(Instant),
 }
 
 /// What the texels were built from; a change rebuilds them.
@@ -127,6 +139,8 @@ pub struct Trends {
     blocks: HashMap<String, Block>,
     built: Option<Built>,
     grid: Option<HeatGrid>,
+    /// Whether the last grid waits to fetch again what failed to load.
+    retrying: bool,
 }
 
 impl Trends {
@@ -143,16 +157,16 @@ impl Trends {
                 None
             }
             Fetched::TrendIndex(Err(error)) => {
-                self.index = Index::Absent;
+                self.index = Index::Failed(Instant::now());
                 Some(format!("{error:#}"))
             }
             Fetched::Trend(path, result) => {
-                let (rows, error) =
+                let (block, error) =
                     match result.and_then(|bytes| bytes.map(|b| decode_rows(&b)).transpose()) {
-                        Ok(rows) => (rows.unwrap_or_default(), None),
-                        Err(error) => (Vec::new(), Some(format!("{path}: {error:#}"))),
+                        Ok(rows) => (Block::Ready(rows.unwrap_or_default()), None),
+                        Err(error) => (Block::Failed(Instant::now()), Some(format!("{path}: {error:#}"))),
                     };
-                self.blocks.insert(path, Block::Ready(rows));
+                self.blocks.insert(path, block);
                 error
             }
             _ => None,
@@ -168,6 +182,17 @@ impl Trends {
                 .any(|block| matches!(block, Block::Loading))
     }
 
+    /// The heatmap is off: nothing it wanted waits to be fetched again.
+    pub fn hide(&mut self) {
+        self.retrying = false;
+    }
+
+    /// How soon the heatmap needs another frame though nothing else changes: after [`RETRY`],
+    /// to fetch again what failed to load; or not at all.
+    pub fn next_frame(&self) -> Option<Duration> {
+        self.retrying.then_some(RETRY)
+    }
+
     /// The heatmap `layers` asks for over `frame` at time `t`, once the trend index is in;
     /// areas whose files are still loading count nothing until they arrive. Requests what is
     /// missing from `loader`. `None` without a heatmap, or a dataset to draw one from.
@@ -178,9 +203,14 @@ impl Trends {
         t: u64,
         loader: &mut Loader,
     ) -> Option<&HeatGrid> {
+        self.retrying = false;
         let heat = layers.heat?;
         let index = match &self.index {
-            Index::Unrequested => {
+            Index::Failed(at) if !due(*at) => {
+                self.retrying = true;
+                return None;
+            }
+            Index::Unrequested | Index::Failed(_) => {
                 loader.trend_index();
                 self.index = Index::Loading;
                 return None;
@@ -205,7 +235,8 @@ impl Trends {
             match self.blocks.get(path) {
                 Some(Block::Ready(_)) => ready += 1,
                 Some(Block::Loading) => {}
-                None => {
+                Some(Block::Failed(at)) if !due(*at) => self.retrying = true,
+                None | Some(Block::Failed(_)) => {
                     loader.trend(path.clone());
                     self.blocks.insert(path.clone(), Block::Loading);
                 }
@@ -220,7 +251,7 @@ impl Trends {
             ready,
         };
         if self.built.as_ref() != Some(&built) {
-            let version = self.grid.as_ref().map_or(0, |grid| grid.version + 1);
+            let version = VERSIONS.fetch_add(1, Ordering::Relaxed);
             let legend = Legend {
                 heat,
                 window: layers.window,

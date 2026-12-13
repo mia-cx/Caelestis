@@ -5,12 +5,12 @@
 //! passes: pass 1 asks every tile with a HEAD and stores nothing, then pass 2, a capture, GETs
 //! only the painted tiles, most recently changed first, so the first keyframe is as close to
 //! one moment as it can be. A restart redoes an unfinished pass 1 and finishes an unfinished
-//! capture. Then it runs the archive loop until Ctrl-C, or until `runtime.stop_after` (one
+//! capture. Then it runs the archive loop until Ctrl-C, SIGTERM or `runtime.stop_after` (one
 //! full capture, resumed if one was cut short, or a duration), printing throughput and
 //! requests per captured change every 10 seconds and saving learned state every 5 minutes and
-//! on exit. It notes in `storage.path/polled-until` every 10 seconds that it is still polling,
-//! so a restart after a kill, whose learned state misses the polls since its last save,
-//! re-polls only what came due once the killed run stopped. After the capture, each tile is
+//! on exit. It notes in `storage.path/polled-until` every 10 seconds that requests are still
+//! being answered, so a restart after a kill, whose learned state misses the polls since its
+//! last save, re-polls only what came due once the killed run stopped polling. After the capture, each tile is
 //! polled once per its expected gap between
 //! changes, so the request rate follows the canvas's activity and stays below what the lanes
 //! allow. With `[egress]`, requests go out over its
@@ -42,7 +42,7 @@ use url::{Host, Url};
 use wpa_activity::{Activity, ActivityPrior, BandPrior, BandTiles, HOUR_SECS, HourlyRates};
 use wpa_archive::{
     EMPTY, ERRORS, FixedLanePool, Learned, PAINTED, Pacing, Stop, THROTTLED, UNCHANGED,
-    append_watched_span, encoded_offset, free_encoded, probe, run,
+    append_watched_span, encoded_offset, free_encoded, probe, run, write_atomically,
 };
 use wpa_config::{Config, Egress, Shard, Spread, StopAfter};
 use wpa_contracts::{LanePool, TileId};
@@ -66,7 +66,7 @@ const LANE_BURST: u32 = 1;
 const IDLE: Duration = Duration::from_millis(200);
 /// How often the live throughput line prints; matches the metrics window.
 const REPORT_EVERY: Duration = Duration::from_secs(10);
-/// How often learned state is saved while running; it is also saved on Ctrl-C.
+/// How often learned state is saved while running; it is also saved on shutdown.
 const CHECKPOINT_EVERY: Duration = Duration::from_secs(5 * 60);
 /// Learned state's file name inside `storage.path`.
 const LEARNED_FILE: &str = "learned.bin";
@@ -78,6 +78,8 @@ const POLLED_UNTIL_FILE: &str = "polled-until";
 const FREE_EVERY: Duration = Duration::from_secs(60);
 /// Exit status after a second Ctrl-C: 128 + SIGINT.
 const INTERRUPTED: i32 = 130;
+/// Leave the shard pod ten seconds of its 120-second grace period if disk I/O stalls.
+const SHUTDOWN_LIMIT: Duration = Duration::from_secs(110);
 
 /// Per-tile hourly rates from the store's activity forecast, falling back to the band prior.
 type Prior = ActivityPrior<BandPrior>;
@@ -135,12 +137,14 @@ fn save_checkpoint(
     store: &BlobStore,
     path: &Path,
     learned: &Learned,
-    from_ms: u64,
-    to_ms: u64,
+    watched: Option<(u64, u64)>,
 ) -> anyhow::Result<()> {
     store.sync().context("syncing the revision journal")?;
     learned.save(path)?;
-    append_watched_span(path.parent().expect("learned state is inside the store"), from_ms, to_ms)
+    if let Some((from_ms, to_ms)) = watched {
+        append_watched_span(store.root(), from_ms, to_ms)?;
+    }
+    Ok(())
 }
 
 /// The `name` counter's total since start.
@@ -199,7 +203,7 @@ fn capture_began(store: &Path) -> anyhow::Result<u64> {
         Ok(text) => text.trim().parse().with_context(|| format!("reading {}", path.display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             let now = now_ms();
-            std::fs::write(&path, format!("{now}\n")).with_context(|| format!("writing {}", path.display()))?;
+            write_atomically(&path, format!("{now}\n").as_bytes())?;
             Ok(now)
         }
         Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
@@ -241,7 +245,40 @@ fn ipv6_lanes(egress: &Egress, global_max_rate: u64) -> anyhow::Result<RoundRobi
 }
 
 fn main() -> anyhow::Result<()> {
-    tokio::runtime::Runtime::new()?.block_on(run_archiver())
+    let runtime = tokio::runtime::Runtime::new()?;
+    let result = runtime.block_on(run_archiver());
+    // The final save is complete. An activity refit on the blocking pool can be abandoned.
+    runtime.shutdown_background();
+    result
+}
+
+/// Listen before opening the store: replaying a large journal can take time.
+fn shutdown_signal() -> std::io::Result<Stop> {
+    #[cfg(unix)]
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let stop = Stop::new();
+    let signal_stop = stop.clone();
+    tokio::spawn(async move {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = term.recv() => {}
+            Ok(()) = tokio::signal::ctrl_c() => {}
+        }
+        #[cfg(not(unix))]
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            return eprintln!("listening for Ctrl-C failed: {error}");
+        }
+        signal_stop.stop();
+        eprintln!("stopping: finishing requests in flight; Ctrl-C again to quit without saving");
+        tokio::select! {
+            Ok(()) = tokio::signal::ctrl_c() => std::process::exit(INTERRUPTED),
+            () = tokio::time::sleep(SHUTDOWN_LIMIT) => {
+                eprintln!("shutdown timed out before the final save completed");
+                std::process::exit(1);
+            }
+        }
+    });
+    Ok(stop)
 }
 
 async fn run_archiver() -> anyhow::Result<()> {
@@ -270,6 +307,7 @@ async fn run_archiver() -> anyhow::Result<()> {
 /// capture, or `stop_after = "capture"`, starts with a capture. Then the adaptive loop runs,
 /// unless only a capture was asked for.
 async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
+    let stop = shutdown_signal()?;
     let fetcher = HttpFetcher::new(
         config.source.base_url.clone(),
         config.source.path_tmpl.clone(),
@@ -283,14 +321,6 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     // Nothing learned yet: a fresh store, or one whose first probe never finished.
     let fresh = learned.is_none();
 
-    let scheduler_config = SchedulerConfig {
-        min_interval: config.politeness.min_poll_interval,
-        max_interval: config.politeness.max_poll_interval,
-        refetch_404: config.baseline.refetch_404_every,
-        explore_fraction: EXPLORE_FRACTION,
-        frontier_share: FRONTIER_SHARE,
-        epoch_ms: now_ms(),
-    };
     // Seed the configured region, or the whole canvas, keeping only this shard's tiles; the
     // scheduler's 404 frontier cadence keeps empty ocean cheap.
     let mut seeds: Vec<TileId> = match config.source.region {
@@ -307,6 +337,14 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     let prior = |temporal: &Arc<Mutex<TemporalModel>>| Prior {
         rates: rates.clone(),
         fallback: BandPrior { model: temporal.clone(), bands: bands.clone() },
+    };
+    let scheduler_config = SchedulerConfig {
+        min_interval: config.politeness.min_poll_interval,
+        max_interval: config.politeness.max_poll_interval,
+        refetch_404: config.baseline.refetch_404_every,
+        explore_fraction: EXPLORE_FRACTION,
+        frontier_share: FRONTIER_SHARE,
+        epoch_ms: now_ms(),
     };
     let (temporal, mut scheduler) = match learned {
         Some(Learned { scheduler: state, temporal }) => {
@@ -331,20 +369,6 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         scheduler: scheduler.export(Instant::now()),
         temporal: temporal.lock().expect("temporal model poisoned").clone(),
     };
-
-    // The first Ctrl-C stops cleanly and saves; a second quits at once without saving.
-    let stop = Stop::new();
-    let signal_stop = stop.clone();
-    tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_err() {
-            return;
-        }
-        signal_stop.stop();
-        eprintln!("stopping: finishing requests in flight; Ctrl-C again to quit without saving");
-        if tokio::signal::ctrl_c().await.is_ok() {
-            std::process::exit(INTERRUPTED);
-        }
-    });
 
     if let Some(StopAfter::Elapsed(after)) = config.runtime.stop_after {
         let timer_stop = stop.clone();
@@ -379,12 +403,15 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         let (mut answered_before, mut painted_before) = (0, 0);
         loop {
             every.tick().await;
-            if let Err(error) = tokio::fs::write(&polled_until_path, now_ms().to_string()).await {
-                eprintln!("noting that polling goes on failed: {error}");
-            }
             let now = reporter.snapshot();
             let painted = count(&now, PAINTED);
             let answered = painted + count(&now, UNCHANGED) + count(&now, EMPTY);
+            // Only answers are polls: through an outage, the tiles coming due go unpolled.
+            if answered > answered_before
+                && let Err(error) = tokio::fs::write(&polled_until_path, now_ms().to_string()).await
+            {
+                eprintln!("noting that polling goes on failed: {error}");
+            }
             let per_change = match painted - painted_before {
                 0 => "–".to_owned(),
                 changes => format!("{:.1}", (answered - answered_before) as f64 / changes as f64),
@@ -412,8 +439,7 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     // Pass 1 of a fresh start: a HEAD for every tile. It saves nothing until it is complete,
     // so one cut short runs again from the start.
     if fresh {
-        std::fs::write(&capture_path, format!("{}\n", now_ms()))
-            .with_context(|| format!("writing {}", capture_path.display()))?;
+        write_atomically(&capture_path, format!("{}\n", now_ms()).as_bytes())?;
         println!("pass 1: asking {} tiles with HEAD which are painted", scheduler.working_set());
         probe(&lanes, &fetcher, &*store, &mut scheduler, &metrics, pacing, &stop.child()).await?;
         if stop.is_stopped() {
@@ -424,19 +450,23 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     }
 
     // Watching starts with the first capture's GETs: pass 2 of a fresh start.
-    let mut checkpoints =
-        Checkpoints { store: store.clone(), path: learned_path.clone(), from_ms: now_ms(), writing: None };
+    let mut checkpoints = Checkpoints {
+        store: store.clone(),
+        path: learned_path.clone(),
+        from_ms: now_ms(),
+        after_gap: false,
+        writing: None,
+    };
     // A capture asks every tile that hasn't answered since it began, and ends once each has,
     // so one cut short resumes where it stopped instead of asking the whole canvas again.
     if fresh || only_capture || capture_path.exists() {
         let began = capture_began(&config.storage.path)?;
         let now = Instant::now();
-        // Tiles the capture already has wait the longest interval, so it doesn't ask them again.
-        let hold_until = now + config.politeness.max_poll_interval;
+        let hold_until = only_capture.then(|| now + config.politeness.max_poll_interval);
         let pending = scheduler.resume_capture(began, now, hold_until);
-        if pending > 0 {
-            println!("capture: asking the {pending} tiles it lacks, latest change first");
-            let pacing = Pacing { capture: Some(pending), ..pacing };
+        if !pending.is_empty() {
+            println!("capture: asking the {} tiles it lacks, latest change first", pending.len());
+            let pacing = Pacing { capture: Some(&pending), ..pacing };
             let ran = run(&lanes, &fetcher, &*store, &mut scheduler, &temporal, &metrics, pacing, now_unix(), &stop.child(), |scheduler| {
                 checkpoints.in_background(snapshot(scheduler));
             })
@@ -463,16 +493,34 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Saves learned state with [`save_checkpoint`], from `from_ms`, when the run began watching.
+/// Saves learned state and the current uninterrupted span of watching.
 struct Checkpoints {
     store: Arc<BlobStore>,
     path: PathBuf,
     from_ms: u64,
+    after_gap: bool,
     /// The checkpoint still writing, if any.
     writing: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl Checkpoints {
+    /// End the span at an answer, even when the checkpoint fires during a long backoff.
+    /// Once a whole checkpoint interval passed without answers, resume in a new span.
+    fn watched(&mut self, learned: &Learned, now: u64) -> Option<(u64, u64)> {
+        let to = learned.scheduler.last_polls_ms().max().unwrap_or(0);
+        if self.after_gap {
+            // Only a new answer can start watching again.
+            self.from_ms = learned.scheduler.last_polls_ms().filter(|&at| at > self.from_ms).min()?;
+            self.after_gap = false;
+        }
+        let from = self.from_ms;
+        if now.saturating_sub(to.max(from)) >= CHECKPOINT_EVERY.as_millis() as u64 {
+            self.from_ms = now;
+            self.after_gap = true;
+        }
+        (to >= from).then_some((from, to))
+    }
+
     /// Save `learned` on the blocking pool, off the capture loop, unless the last checkpoint
     /// is still writing. The revisions go to disk first, so a checkpoint never saves a cadence
     /// ahead of them; if they can't, the checkpoint is skipped and the run stops on the
@@ -481,9 +529,9 @@ impl Checkpoints {
         if self.writing.as_ref().is_some_and(|write| !write.is_finished()) {
             return;
         }
-        let (store, path, from_ms, to_ms) = (self.store.clone(), self.path.clone(), self.from_ms, now_ms());
+        let (store, path, watched) = (self.store.clone(), self.path.clone(), self.watched(&learned, now_ms()));
         self.writing = Some(tokio::task::spawn_blocking(move || {
-            if let Err(error) = save_checkpoint(&store, &path, &learned, from_ms, to_ms) {
+            if let Err(error) = save_checkpoint(&store, &path, &learned, watched) {
                 eprintln!("checkpoint failed: {error:#}");
             }
         }));
@@ -494,6 +542,61 @@ impl Checkpoints {
         if let Some(write) = self.writing.take() {
             write.await?;
         }
-        save_checkpoint(&self.store, &self.path, learned, self.from_ms, now_ms())
+        let watched = self.watched(learned, now_ms());
+        save_checkpoint(&self.store, &self.path, learned, watched)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wpa_archive::TemporalPrior;
+    use wpa_contracts::{Outcome, Scheduler};
+
+    #[test]
+    fn checkpoints_stop_watched_time_at_the_last_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let epoch = 1_000;
+        let mut checkpoints = Checkpoints {
+            store: Arc::new(BlobStore::open(dir.path()).unwrap()),
+            path: dir.path().join(LEARNED_FILE),
+            from_ms: epoch,
+            after_gap: false,
+            writing: None,
+        };
+        let tile = TileId::new(1, 2);
+        let config = SchedulerConfig {
+            min_interval: Duration::from_secs(1),
+            max_interval: Duration::from_secs(60),
+            refetch_404: Duration::from_secs(60),
+            explore_fraction: 0.0,
+            frontier_share: FRONTIER_SHARE,
+            epoch_ms: epoch,
+        };
+        let mut scheduler = AdaptiveScheduler::new(TemporalPrior(Arc::default()), config, [tile]);
+        let start = scheduler.due_at(tile).unwrap();
+        let watched = dir.path().join("watched.jsonl");
+        let limited = Outcome::Throttled { retry_after: Duration::from_secs(86_400) };
+        for (seconds, outcome) in [
+            (1, &limited),
+            (2, &Outcome::Empty),
+            (302, &limited),
+            (602, &limited),
+            (603, &Outcome::Empty),
+            (604, &Outcome::Unchanged),
+        ] {
+            let at = start + Duration::from_secs(seconds);
+            scheduler.record(tile, outcome, at);
+            let learned = Learned { scheduler: scheduler.export(at), temporal: TemporalModel::new() };
+            let span = checkpoints.watched(&learned, epoch + seconds * 1000);
+            save_checkpoint(&checkpoints.store, &checkpoints.path, &learned, span).unwrap();
+            if seconds == 1 {
+                assert!(!watched.exists());
+            }
+        }
+        assert_eq!(
+            std::fs::read_to_string(watched).unwrap(),
+            "{\"from_ms\":1000,\"to_ms\":3000}\n{\"from_ms\":604000,\"to_ms\":605000}\n"
+        );
     }
 }

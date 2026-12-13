@@ -54,7 +54,7 @@ mod top;
 mod upload;
 
 use std::fmt;
-use std::fs::{self, File};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -197,6 +197,22 @@ impl fmt::Display for Report {
     }
 }
 
+/// Some shards' encodes failed ([`Publisher::encode`]): each, as `shard <k>: <error>`, and
+/// whether any of the others stopped at its cap, so it has more to encode now.
+#[derive(Debug)]
+pub struct EncodeFailed {
+    pub failed: Vec<String>,
+    pub capped: bool,
+}
+
+impl fmt::Display for EncodeFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.failed.join("; "))
+    }
+}
+
+impl std::error::Error for EncodeFailed {}
+
 /// One shard of an archive: the store its archiver captures into, and the timelapse
 /// directory its pages up to [`SHARD_LEVEL`] are encoded into.
 #[derive(Clone, Debug)]
@@ -281,8 +297,9 @@ impl Publisher {
 
     /// Encode every shard at once ([`Shard::encode`]), sharing the thread pool. Adds what they
     /// did to `report`, and returns whether any stopped at the cap, so a journal may hold more
-    /// to encode now. A shard that fails holds up none of the others: the error names each
-    /// that failed, once all are done. Blocks.
+    /// to encode now. A shard that fails holds up none of the others: once all are done, the
+    /// error is an [`EncodeFailed`] naming each that failed and saying whether any other
+    /// stopped at the cap. Blocks.
     pub fn encode(&self, report: &mut Report) -> anyhow::Result<bool> {
         let started = Instant::now();
         let results: Vec<_> = std::thread::scope(|scope| {
@@ -307,8 +324,10 @@ impl Publisher {
                 Err(error) => failed.push(format!("shard {k}: {error:#}")),
             }
         }
-        ensure!(failed.is_empty(), "{}", failed.join("; "));
-        Ok(capped)
+        match failed.is_empty() {
+            true => Ok(capped),
+            false => Err(EncodeFailed { failed, capped }.into()),
+        }
     }
 
     /// Bring the archive up to the earliest of the shards' ends, in the publisher's directory:
@@ -344,17 +363,18 @@ impl Publisher {
     }
 
     /// Hold every shard directory's encode lock, so no shard encodes into one while the
-    /// publisher reads and frees it. A shard encode in another process meanwhile fails to
-    /// lock, and runs again at its next turn.
-    fn lock_shards(&self) -> anyhow::Result<Vec<File>> {
+    /// publisher reads and frees it, and finish installing any encode a failure left
+    /// part-way, and any trend rollup too, so the publisher reads one generation of each. A
+    /// shard encode in another process meanwhile fails to lock, and runs again at its next
+    /// turn.
+    fn lock_shards(&self) -> anyhow::Result<Vec<Batch<'_>>> {
         self.shards
             .iter()
             .map(|shard| {
-                fs::create_dir_all(&shard.dir)?;
-                let path = shard.dir.join(wpa_encode::LOCK);
-                let lock = File::options().write(true).create(true).truncate(false).open(&path)?;
-                lock.lock()
-                    .with_context(|| format!("locking {}", path.display()))?;
+                let lock = Batch::open(&shard.dir)?;
+                wpa_activity::finish_trends(&shard.dir).with_context(|| {
+                    format!("finishing the trend rollup in {}", shard.dir.display())
+                })?;
                 Ok(lock)
             })
             .collect()

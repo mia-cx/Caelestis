@@ -298,12 +298,10 @@ impl<'a> Pyramid<'a> {
             let bytes = fs::read(&from).with_context(|| format!("reading {}", from.display()))?;
             let lossy = wpa_codec::with_lossy_keyframe(&bytes)
                 .with_context(|| format!("making {}'s keyframe lossy", from.display()))?;
-            if staged {
-                fs::write(&from, lossy).with_context(|| format!("writing {}", from.display()))
-            } else {
+            if !staged {
                 restaged.fetch_add(1, Ordering::Relaxed);
-                self.batch.stage(path, &lossy)
             }
+            self.batch.stage(path, &lossy)
         })?;
         let written = Written {
             pages: self.pages.into_inner(),
@@ -346,6 +344,11 @@ impl Leaf {
         let differ = old.iter().zip(state).filter(|(a, b)| a != b).count() as u64;
         let rect = changed_rect(old, state);
         let changed = self.page.push(at_ms, state, &pyramid.batch)?;
+        if first && rect.is_none() {
+            // A transparent first state is a keyframe its parent has already seen: the page
+            // was transparent before it. The parent's first change reads the event after it.
+            self.page.resumed = Some(0);
+        }
         if let Some(rect) = rect {
             let dated = match pyramid.first_ms {
                 Some(first_ms) if first => first_ms,
@@ -465,7 +468,8 @@ pub(crate) struct Page {
     index: PageIndex,
     open: Option<SegmentWriter>,
     dirty: bool,
-    /// The events the last segment held when this run resumed it.
+    /// The events of the open segment its parent has already seen: those it held when this
+    /// run resumed it, or 0 when its keyframe is a transparent first state ([`Leaf::push`]).
     resumed: Option<usize>,
     /// The segments closed this run, as [`Built`] reads them back.
     segments: VecDeque<(PathBuf, Option<usize>)>,

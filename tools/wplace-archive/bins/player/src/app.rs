@@ -372,7 +372,9 @@ impl PlayerApp {
 
         // Another timelapse takes over the GPU's slots.
         if now != self.drawing {
-            self.parts[self.drawing].pages.release_slots();
+            let part = &mut self.parts[self.drawing];
+            part.pages.release_slots();
+            part.heatmap.release_slots();
             self.drawing = now;
             let palette = &self.parts[now].manifest.as_ref().expect("a chained part has a manifest").palette;
             self.gpu.set_palette(&self.queue, palette);
@@ -447,6 +449,11 @@ impl eframe::App for PlayerApp {
         let busy = self.parts.iter().any(|part| part.loader.busy()) || self.export.is_some();
         if self.playback.as_ref().is_some_and(|p| p.playing) || busy {
             ui.ctx().request_repaint();
+        }
+        // The pages' next frame is never later than the heatmap's.
+        let next = self.parts.get(self.drawing).and_then(|part| part.pages.next_frame().or(part.heatmap.trends.next_frame()));
+        if let Some(after) = next {
+            ui.ctx().request_repaint_after(after);
         }
     }
 

@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -94,6 +94,11 @@ pub(crate) struct PageRecord {
     /// The size and modification time of the `index.json` the times were read from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<(u64, u64)>,
+    /// How many segments that `index.json` lists: more than `segments` while some start after
+    /// the end and wait. `None` in a record read back from the destination, or written before
+    /// it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listed: Option<usize>,
     pub segments: Vec<SegmentRecord>,
 }
 
@@ -151,6 +156,7 @@ impl ChunkRecord {
             x: page.x,
             y: page.y,
             index: None,
+            listed: None,
             segments: page
                 .segments
                 .into_iter()
@@ -311,27 +317,36 @@ impl Staging {
         self.write(MANIFEST.to_owned(), manifest)
     }
 
+    /// Stage `value` at `path`, its data durable before any install renames it into place.
     fn write(&mut self, path: String, value: &impl Serialize) -> anyhow::Result<()> {
         let staged = self.root.join(PENDING).join(&path);
-        fs::write(&staged, serde_json::to_vec(value)?)
+        let write = |bytes: &[u8]| -> io::Result<()> {
+            let mut file = fs::File::create(&staged)?;
+            file.write_all(bytes)?;
+            file.sync_all()
+        };
+        write(&serde_json::to_vec(value)?)
             .with_context(|| format!("writing {}", staged.display()))?;
         self.paths.push(path);
         Ok(())
     }
 
-    /// Mark everything staged as upload `upload`'s, for [`State::recover`].
+    /// Mark everything staged as upload `upload`'s, for [`State::recover`], durably: the
+    /// remote manifest goes up next, and a marker a crash loses would drop records that name
+    /// its packs, so the retry would write other bytes over them.
     pub fn ready(&self, upload: u64) -> anyhow::Result<()> {
         let pending = self.root.join(PENDING);
-        for path in &self.paths {
-            fs::File::open(pending.join(path))?.sync_all()?;
-        }
         let temp = pending.join(format!("{READY}.tmp"));
         fs::write(&temp, upload.to_string())?;
         fs::File::open(&temp)?.sync_all()?;
-        fs::rename(&temp, pending.join(READY)).context("marking the upload's records ready")
+        fs::rename(&temp, pending.join(READY)).context("marking the upload's records ready")?;
+        sync_dir(&pending.join(CHUNKS))?;
+        sync_dir(&pending)?;
+        sync_dir(&self.root)
     }
 
-    /// Replace the records with those staged, manifest last.
+    /// Replace the records with those staged, manifest last, durably before the staged
+    /// copies go.
     pub fn install(self) -> anyhow::Result<()> {
         let pending = self.root.join(PENDING);
         for path in &self.paths {
@@ -345,8 +360,17 @@ impl Staging {
                 }
             }
         }
+        sync_dir(&self.root.join(CHUNKS))?;
+        sync_dir(&self.root)?;
         remove_dir(&pending)
     }
+}
+
+/// Make the entries of `dir` durable: the files created, renamed into or out of it.
+fn sync_dir(dir: &Path) -> anyhow::Result<()> {
+    fs::File::open(dir)
+        .and_then(|dir| dir.sync_all())
+        .with_context(|| format!("syncing {}", dir.display()))
 }
 
 fn chunk_path(id: ChunkId) -> String {

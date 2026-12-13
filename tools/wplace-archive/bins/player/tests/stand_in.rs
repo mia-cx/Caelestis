@@ -1,6 +1,6 @@
 //! What a page draws when its own history can't: the pyramid's top page while its level
-//! loads, and its first keyframe before its first capture. Against a format-3 directory read
-//! from disk.
+//! loads, and its first keyframe before its first capture; and what it draws once its history
+//! loads again. Against a format-3 directory read from disk.
 
 use std::collections::HashMap;
 use std::fs;
@@ -156,4 +156,30 @@ fn before_its_history_a_page_draws_its_first_keyframe() {
     assert_eq!(screen.up(&view, page), Some(0));
     assert_eq!(screen.pages[&page][0], 2);
     assert!(screen.pages[&page][1..].iter().all(|&b| b == 1));
+}
+
+/// Criterion: a page whose decoders were dropped while it was out of view, coming back,
+/// draws its state at the playhead, not what its slot held when it left.
+#[test]
+fn a_page_back_in_view_draws_the_playhead_once_its_history_loads_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 5, 5);
+    write_page(dir.path(), TOP_PAGE, 1_000);
+    write_page(dir.path(), page, 1_000);
+    write_manifest(dir.path(), 1_000);
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let (mut pages, mut screen) = (Pages::default(), Screen::default());
+    let view = view_of(page);
+    screen.settle(&mut pages, &mut loader, &view, 1_000);
+    assert_eq!(screen.pages[&page][0], 1, "its keyframe");
+
+    // Away long enough for its decoders to be dropped, then back after its event.
+    let away = view_of(PageId::new(0, 1_500, 1_500));
+    for _ in 0..1_500 {
+        screen.draw(&mut pages, &mut loader, &away, 1_000);
+    }
+    screen.settle(&mut pages, &mut loader, &view, 2_000);
+    assert_eq!(screen.up(&view, page), Some(0));
+    assert_eq!(screen.pages[&page][0], 2, "its state after the event");
 }

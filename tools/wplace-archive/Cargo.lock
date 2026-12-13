@@ -5414,6 +5414,7 @@ dependencies = [
  "png",
  "serde_json",
  "tempfile",
+ "tokio",
  "wpa-codec",
  "wpa-config",
  "wpa-contracts",
@@ -5427,9 +5428,12 @@ dependencies = [
  "anyhow",
  "axum",
  "httpdate",
+ "png",
  "reqwest 0.12.28",
  "tokio",
  "wpa-contracts",
+ "wpa-encode",
+ "wpa-pyramid",
 ]
 
 [[package]]

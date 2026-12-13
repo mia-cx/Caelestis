@@ -28,6 +28,9 @@ const WATCHED: &str = "watched.jsonl";
 const TILE_TIMES: &str = ".encode-tile-times.json";
 const TILE_PIXELS: usize = (TILE * TILE) as usize;
 const BUCKET_MS: u64 = 60_000;
+/// What the PNG decoder may allocate for one tile beyond its pixels: just above a decoded
+/// RGBA tile, rather than png's default 64 MiB, which a small chunk can inflate to.
+const PNG_LIMIT_BYTES: usize = TILE_PIXELS * 4 + (1 << 20);
 
 /// Wplace's palette in Wplace's own array order, which every timelapse uses, so shards
 /// encoded apart write the same index for the same colour. Index 0 is transparent; the rest
@@ -96,7 +99,8 @@ struct Event {
 /// The manifest's end is the latest capture time encoded (or the last event, if later): the
 /// timelapse is complete up to there. Above level 0, a tile's first state counts from the
 /// start, and a run places nothing at or before the end the last run reached
-/// ([`Pyramid::dated`]), so those levels up to the end never change again.
+/// ([`Pyramid::dated`]), so those levels up to the end never change again. A run that reads
+/// anything moves the end past the last one's, so its changes above level 0 lie within it.
 pub fn encode(store: &Path, out: &Path) -> anyhow::Result<Summary> {
     encode_up_to(store, out, TOP, usize::MAX)
 }
@@ -189,7 +193,9 @@ pub fn encode_up_to(
         let at_ms = tile_times.entry(tile).or_insert(manifest.start_ms);
         *at_ms = (*at_ms).max(revision_ms);
         let tile = TileId::from_index(tile);
-        manifest.end_ms = manifest.end_ms.max(*at_ms).max(seen_ms);
+        // The levels above 0 place this change at `floor_ms` or later, so the end covers it
+        // even when every capture this run read predates the end the last run reached.
+        manifest.end_ms = manifest.end_ms.max(*at_ms).max(seen_ms).max(floor_ms);
         extend(&mut manifest.tiles.x, tile.x);
         extend(&mut manifest.tiles.y, tile.y);
         let bucket = usize::try_from(at_ms.saturating_sub(manifest.start_ms) / BUCKET_MS)
@@ -393,7 +399,13 @@ fn decode_tile(path: &Path, palette: &HashMap<[u8; 4], u8>) -> anyhow::Result<Bo
 }
 
 fn decode_png(bytes: &[u8]) -> anyhow::Result<Pixels> {
-    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    let limits = png::Limits {
+        bytes: PNG_LIMIT_BYTES,
+    };
+    let mut decoder = png::Decoder::new_with_limits(Cursor::new(bytes), limits);
+    // Only the pixels matter; colour profiles and text are compressed chunks left unread.
+    decoder.set_ignore_iccp_chunk(true);
+    decoder.set_ignore_text_chunk(true);
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info()?;
     ensure!(

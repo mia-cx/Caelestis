@@ -189,6 +189,8 @@ impl CountStore {
         let dir = store.join(ACTIVITY_DIR);
         let hours = dir.join(HOURS_DIR);
         fs::create_dir_all(&hours).with_context(|| format!("creating {}", hours.display()))?;
+        // `activity/` itself, which the consumed offset's write below doesn't sync.
+        sync_dir(store)?;
         let mut segments = list_segments(&hours)?;
 
         let (mut blocks, mut len, mut offset) = (Blocks::new(), segments.first().map_or(0, |s| s.start), 0);
@@ -274,7 +276,12 @@ impl CountStore {
         let rotate = self.segments.last().is_none_or(|last| last.newest.is_some() && week(last.newest) < week(newest));
         if rotate {
             let path = self.dir.join(HOURS_DIR).join(format!("{:020}.{SEGMENT_EXTENSION}", self.len));
-            self.file = Some(File::create(&path).with_context(|| format!("creating {}", path.display()))?);
+            // Appending, like a segment reopened: after a failed append is trimmed off, the
+            // next write must land at the new end, not at a cursor past it.
+            let file = OpenOptions::new().create(true).append(true).open(&path);
+            self.file = Some(file.with_context(|| format!("creating {}", path.display()))?);
+            // Before the consumed offset moves past its counts and the journal drops them.
+            sync_dir(&self.dir.join(HOURS_DIR))?;
             self.segments.push(Segment { start: self.len, path, newest: None });
         }
         let (file, segment) = (self.file.as_mut().expect("a segment is open"), self.segments.last_mut().expect("a segment exists"));
@@ -532,7 +539,8 @@ fn open_if_exists(path: &Path) -> anyhow::Result<Option<File>> {
     }
 }
 
-/// Replace `path` through a synced temp file and a rename, so readers see the old or the new.
+/// Replace `path` through a synced temp file and a rename, so readers see the old or the new,
+/// then sync its directory, so the new is there to stay before anything relies on it.
 pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     let temp = path.with_extension("tmp");
     let write = || -> io::Result<()> {
@@ -541,5 +549,11 @@ pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> 
         file.sync_all()?;
         fs::rename(&temp, path)
     };
-    write().with_context(|| format!("writing {}", path.display()))
+    write().with_context(|| format!("writing {}", path.display()))?;
+    sync_dir(path.parent().expect("a file sits in a directory"))
+}
+
+/// Sync `dir`, so the entries made in it, by creating, renaming or deleting, survive a crash.
+pub(crate) fn sync_dir(dir: &Path) -> anyhow::Result<()> {
+    File::open(dir).and_then(|dir| dir.sync_all()).with_context(|| format!("syncing {}", dir.display()))
 }

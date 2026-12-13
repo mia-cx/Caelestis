@@ -3,20 +3,25 @@
 //! Delegate model: opus-5.5
 //!
 //! One conditional GET, or one HEAD, per call, bound to the lane's source address, mapped to
-//! an [`Outcome`] by the `classify` module. Pacing and retries are the caller's job.
+//! an [`Outcome`] by the `classify` module. It follows no redirect, reads no body past
+//! [`MAX_TILE_BYTES`], and archives only a body the encoder can read: a tile-sized PNG on
+//! Wplace's [`PALETTE`]. Pacing and retries are the caller's job.
 //! Implements `wpa_contracts::Fetcher`.
 #![allow(async_fn_in_trait)]
 
 mod classify;
+mod tile;
+
+pub use tile::{MAX_TILE_BYTES, PALETTE};
 
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use anyhow::Context;
 use reqwest::header::{ETAG, IF_NONE_MATCH, LAST_MODIFIED, RETRY_AFTER};
-use reqwest::{Client, Method, Url};
+use reqwest::{Client, Method, Response, Url, redirect};
 use wpa_contracts::{ETag, Fetcher, Lane, Outcome, TileId};
 
 /// Whole-request deadline: a tile that hasn't answered by here comes back as `Outcome::Err`
@@ -24,6 +29,9 @@ use wpa_contracts::{ETag, Fetcher, Lane, Outcome, TileId};
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Connect deadline, well under the request timeout so a dead address fails fast.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Budget for finishing an unwanted body to reuse the HTTP/1 connection.
+const DRAIN_LIMIT: usize = 64 * 1024;
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Fetches tiles over HTTP, keeping one keep-alive client per source address.
 pub struct HttpFetcher {
@@ -57,6 +65,8 @@ impl HttpFetcher {
             .user_agent(&self.user_agent)
             .timeout(REQUEST_TIMEOUT)
             .connect_timeout(CONNECT_TIMEOUT)
+            // A redirect isn't the tile: following one would archive whatever it points at.
+            .redirect(redirect::Policy::none())
             .build()?;
         clients.insert(source, client.clone());
         Ok(client)
@@ -64,8 +74,9 @@ impl HttpFetcher {
 }
 
 impl HttpFetcher {
-    /// Send `method` for `tile` over `lane`, with `known` as `If-None-Match`, and classify
-    /// the response.
+    /// Send `method` for `tile` over `lane`, with `known` as `If-None-Match` unless it is
+    /// empty, and classify the response. A painted GET must carry a tile the encoder can read
+    /// ([`tile::check`]).
     async fn request(&self, method: Method, tile: TileId, known: Option<ETag>, lane: &Lane) -> Outcome {
         let path = tile.render_path(&self.path_tmpl);
         let url = format!("{}/{}", self.base_url, path.trim_start_matches('/'));
@@ -74,9 +85,13 @@ impl HttpFetcher {
             Err(err) => return Outcome::Err(format!("client for {}: {err}", lane.source)),
         };
         let mut request = client.request(method.clone(), &url);
+        // A validator stored before entity-tags were checked may be `*` or unquoted.
+        let known = known.filter(|ETag(tag)| classify::is_entity_tag(tag));
+        let conditional = known.is_some();
         if let Some(ETag(tag)) = known {
             request = request.header(IF_NONE_MATCH, tag);
         }
+        let sent = SystemTime::now();
         let response = match request.send().await {
             Ok(response) => response,
             Err(err) => return Outcome::Err(format!("{method} {url}: {:#}", anyhow::Error::from(err))),
@@ -92,13 +107,19 @@ impl HttpFetcher {
         };
         let (etag, retry_after, last_modified) =
             (header(ETAG), header(RETRY_AFTER), header(LAST_MODIFIED));
-        let body = match response.bytes().await {
-            Ok(body) => body.to_vec(),
-            Err(err) => {
-                return Outcome::Err(format!(
-                    "{method} {url}: reading body: {:#}",
-                    anyhow::Error::from(err)
-                ));
+        let body = match status {
+            200 => match read_body(response).await {
+                Ok(body) => body,
+                Err(err) => return Outcome::Err(format!("{method} {url}: reading body: {err:#}")),
+            },
+            _ => {
+                if status == 429 {
+                    // Start the lane's backoff immediately, even if the body stalls.
+                    tokio::spawn(drain(response));
+                } else {
+                    drain(response).await;
+                }
+                Vec::new()
             }
         };
         let headers = classify::Headers {
@@ -106,8 +127,54 @@ impl HttpFetcher {
             retry_after: retry_after.as_deref(),
             last_modified: last_modified.as_deref(),
         };
-        classify::classify(status, headers, body)
+        match classify::classify(status, headers, body, conditional, sent) {
+            Outcome::Painted { bytes, etag, modified_ms } if method == Method::GET => {
+                let (bytes, checked) = tokio::task::spawn_blocking(move || {
+                    let checked = tile::check(&bytes);
+                    (bytes, checked)
+                })
+                .await
+                .expect("checking a tile panicked");
+                match checked {
+                    Ok(()) => Outcome::Painted { bytes, etag, modified_ms },
+                    Err(why) => Outcome::Err(format!("{method} {url}: {why}")),
+                }
+            }
+            outcome => outcome,
+        }
     }
+}
+
+/// A failed or slow drain costs the connection, but the status still answers the request.
+async fn drain(mut response: Response) {
+    if response.content_length().is_some_and(|len| len > DRAIN_LIMIT as u64) {
+        return;
+    }
+    let _ = tokio::time::timeout(DRAIN_TIMEOUT, async {
+        let mut bytes = 0;
+        while let Ok(Some(chunk)) = response.chunk().await {
+            bytes += chunk.len();
+            if bytes > DRAIN_LIMIT {
+                break;
+            }
+        }
+    }).await;
+}
+
+/// The response's body, refused past [`MAX_TILE_BYTES`].
+async fn read_body(mut response: Response) -> anyhow::Result<Vec<u8>> {
+    let too_large = || anyhow::anyhow!("body is over {MAX_TILE_BYTES} bytes");
+    if response.content_length().is_some_and(|len| len > MAX_TILE_BYTES as u64) {
+        return Err(too_large());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if body.len() + chunk.len() > MAX_TILE_BYTES {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 impl Fetcher for HttpFetcher {
@@ -129,23 +196,38 @@ mod tests {
     use axum::routing::get;
 
     const TAG: &str = r#""rev-1""#;
-    const PNG: &[u8] = b"\x89PNG tile";
     const MODIFIED: &str = "Mon, 07 Dec 2026 20:31:20 GMT";
     const MODIFIED_MS: u64 = 1_796_675_480_000;
 
-    /// Tile 1/2 is painted with `TAG`, tile 9/9 is rate limited, every other tile is empty.
+    /// A transparent tile.
+    fn png() -> Vec<u8> {
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, wpa_pyramid::TILE, wpa_pyramid::TILE);
+        encoder.set_color(png::ColorType::Indexed);
+        encoder.set_depth(png::BitDepth::One);
+        encoder.set_palette(vec![0; 3]);
+        encoder.set_trns(vec![0]);
+        let pixels = vec![0; (wpa_pyramid::TILE * wpa_pyramid::TILE / 8) as usize];
+        encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+        png
+    }
+
+    /// Tile 1/2 is painted with `TAG`, unmodified to any `If-None-Match`; tile 9/9 is rate
+    /// limited, 7/7 redirects to 1/2, 8/8 answers with a web page and 6/6 with more than a
+    /// tile; every other tile is empty.
     async fn tile(
         axum::extract::Path((x, y)): axum::extract::Path<(u16, String)>,
         headers: HeaderMap,
     ) -> impl IntoResponse {
         match (x, y.as_str()) {
-            (1, "2.png") if headers.get(header::IF_NONE_MATCH).is_some_and(|v| v == TAG) => {
-                StatusCode::NOT_MODIFIED.into_response()
-            }
-            (1, "2.png") => ([(header::ETAG, TAG), (header::LAST_MODIFIED, MODIFIED)], PNG).into_response(),
+            (1, "2.png") if headers.contains_key(header::IF_NONE_MATCH) => StatusCode::NOT_MODIFIED.into_response(),
+            (1, "2.png") => ([(header::ETAG, TAG), (header::LAST_MODIFIED, MODIFIED)], png()).into_response(),
             (9, "9.png") => {
                 (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "7")]).into_response()
             }
+            (7, "7.png") => (StatusCode::FOUND, [(header::LOCATION, "/tiles/1/2.png")]).into_response(),
+            (8, "8.png") => ([(header::ETAG, TAG)], "<html>try again later</html>").into_response(),
+            (6, "6.png") => ([(header::ETAG, TAG)], vec![0; MAX_TILE_BYTES + 1]).into_response(),
             _ => StatusCode::NOT_FOUND.into_response(),
         }
     }
@@ -191,7 +273,7 @@ mod tests {
 
         let etag = match fetcher.fetch(TileId::new(1, 2), None, &LANE).await {
             Outcome::Painted { bytes, etag, .. } => {
-                assert_eq!(bytes, PNG);
+                assert_eq!(bytes, png());
                 assert_eq!(etag, ETag(TAG.into()));
                 etag
             }
@@ -203,6 +285,58 @@ mod tests {
 
         let missing = fetcher.fetch(TileId::new(3, 4), None, &LANE).await;
         assert!(matches!(missing, Outcome::Empty), "got {missing:?}");
+    }
+
+    /// A stored validator that isn't an entity-tag, such as `*`, which matches anything, is
+    /// never sent: the tile comes back whole.
+    #[tokio::test]
+    async fn only_an_entity_tag_is_sent_as_a_validator() {
+        let fetcher = serve().await;
+        let outcome = fetcher.fetch(TileId::new(1, 2), Some(ETag("*".into())), &LANE).await;
+        assert!(matches!(outcome, Outcome::Painted { .. }), "got {outcome:?}");
+    }
+
+    #[tokio::test]
+    async fn empty_tiles_with_bodies_reuse_the_lane_connection() {
+        use axum::extract::ConnectInfo;
+        use std::net::SocketAddr;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (send, mut peers) = tokio::sync::mpsc::unbounded_channel();
+        let empty = move |ConnectInfo(peer): ConnectInfo<SocketAddr>| async move {
+            send.send(peer).unwrap();
+            (StatusCode::NOT_FOUND, vec![0u8; 32 * 1024])
+        };
+        let app = Router::new().route("/", get(empty)).into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let fetcher = HttpFetcher::new(base, "/".into(), "wpa-test".into()).unwrap();
+        for x in 0..2 {
+            assert!(matches!(fetcher.fetch(TileId::new(x, 0), None, &LANE).await, Outcome::Empty));
+        }
+        assert_eq!(peers.recv().await.unwrap(), peers.recv().await.unwrap());
+    }
+
+    /// A 429 is answered without waiting for its body, so a server holding the body back can't
+    /// hold the lane until the request times out.
+    #[tokio::test]
+    async fn a_rate_limit_is_answered_before_its_body() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _request = socket.read(&mut [0; 4096]).await.unwrap();
+            let head = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 7\r\nContent-Length: 100\r\n\r\n";
+            socket.write_all(head.as_bytes()).await.unwrap();
+            std::future::pending::<()>().await;
+        });
+        let fetcher = HttpFetcher::new(base_url, "/tiles/{x}/{y}.png".into(), "wpa-test".into()).unwrap();
+
+        let fetched = fetcher.fetch(TileId::new(9, 9), None, &LANE);
+        let outcome = tokio::time::timeout(DRAIN_TIMEOUT, fetched).await;
+        assert!(matches!(outcome, Ok(Outcome::Throttled { retry_after }) if retry_after == Duration::from_secs(7)), "got {outcome:?}");
     }
 
     /// A HEAD says a tile is painted, with its validator and change time but no body, or
@@ -229,6 +363,19 @@ mod tests {
                 assert_eq!(retry_after, std::time::Duration::from_secs(7))
             }
             other => panic!("expected Throttled, got {other:?}"),
+        }
+    }
+
+    /// Only a tile the encoder can read is archived: not where a redirect points, not a web
+    /// page, and not a body larger than any tile, which isn't read past the limit.
+    #[tokio::test]
+    async fn only_a_readable_tile_is_painted() {
+        let fetcher = serve().await;
+        for (tile, why) in [((7, 7), "unexpected status 302"), ((8, 8), "not a PNG"), ((6, 6), "body is over")] {
+            match fetcher.fetch(TileId::new(tile.0, tile.1), None, &LANE).await {
+                Outcome::Err(message) => assert!(message.contains(why), "{tile:?}: {message}"),
+                other => panic!("{tile:?}: expected Err, got {other:?}"),
+            }
         }
     }
 }

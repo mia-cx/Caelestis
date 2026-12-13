@@ -19,9 +19,12 @@ use crate::batch::Batch;
 const TODAY: &str = ".encode-today";
 const DAY_MS: u64 = 86_400_000;
 const WORDS: usize = (wpa_pyramid::PAGE_SAMPLES).div_ceil(64);
-/// Days a directory of day bitmaps is kept after the latest day an encode saw: a tile's late
-/// change can still land in the day before.
-const KEEP_DAYS: u32 = 1;
+/// Days a directory of day bitmaps is kept after the latest day an encode saw. A tile's change
+/// lands no earlier than its last check, at most `max_poll_interval` (hours) ago, but after
+/// an archiver outage its first capture can carry a change from days back (`Last-Modified`).
+/// Three days cover outages of up to about two; after a longer one, an overpaint on a day
+/// already pruned counts as a first change.
+const KEEP_DAYS: u32 = 3;
 const ZSTD_LEVEL: i32 = 3;
 
 /// One tile's counts for the day of its latest change.
@@ -62,17 +65,37 @@ impl DayPixels {
             self.finish_day(batch, out)?;
             self.load(batch.root(), day)?;
         }
+        // A tile holds fewer pixels than u32 counts.
+        let (mut pixels, mut overpaints) = (0u32, 0u32);
         for (i, _) in old.iter().zip(new).enumerate().filter(|(_, (a, b))| a != b) {
             let (word, bit) = (i / 64, 1u64 << (i % 64));
-            self.pixels += 1;
+            pixels += 1;
             if self.changed[word] & bit != 0 {
-                self.overpaints += 1;
+                overpaints += 1;
             } else {
                 self.changed[word] |= bit;
                 self.dirty = true;
             }
         }
+        // A day's counts past u32 go out as more than one count, which the rollup sums.
+        if self.pixels.checked_add(pixels).is_none() {
+            self.take_counts(day, out);
+        }
+        self.pixels += pixels;
+        self.overpaints += overpaints;
         Ok(())
+    }
+
+    /// Add the counts so far to `out` and start them again from 0.
+    fn take_counts(&mut self, day: u32, out: &mut Vec<PixelCount>) {
+        if self.pixels > 0 {
+            out.push(PixelCount {
+                day,
+                tile: self.tile,
+                pixels: std::mem::take(&mut self.pixels),
+                overpaints: std::mem::take(&mut self.overpaints),
+            });
+        }
     }
 
     /// Stage what is left and add its counts to `out`.
@@ -93,14 +116,7 @@ impl DayPixels {
                 &zstd::bulk::compress(&bytes, ZSTD_LEVEL)?,
             )?;
         }
-        if self.pixels > 0 {
-            out.push(PixelCount {
-                day,
-                tile: self.tile,
-                pixels: self.pixels,
-                overpaints: self.overpaints,
-            });
-        }
+        self.take_counts(day, out);
         Ok(())
     }
 

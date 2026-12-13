@@ -2,7 +2,7 @@
 //! however long the animation runs.
 //!
 //! Frames arrive one per frame time. A frame identical to the one before lengthens it instead,
-//! so quiet stretches add nothing. Each frame after the first is written cropped to what
+//! so quiet stretches add next to nothing: a frame per the longest its 16-bit delay holds. Each frame after the first is written cropped to what
 //! changed since the last one shown:
 //!
 //! - **APNG** replaces that rectangle outright (`blend_op` source), so pixels may turn
@@ -144,7 +144,7 @@ impl Encoder {
 
     /// Add a frame lasting one frame time: rows of pixels top to bottom.
     pub fn push(&mut self, frame: &[u8]) -> anyhow::Result<()> {
-        if self.lasts > 0 && frame == self.pending.as_slice() {
+        if self.lasts > 0 && self.lasts < self.longest() && frame == self.pending.as_slice() {
             self.lasts += 1;
             return Ok(());
         }
@@ -173,6 +173,15 @@ impl Encoder {
         Ok(file)
     }
 
+    /// The most frame times one frame written can last: its delay is 16 bits, of frame times
+    /// in an APNG and of hundredths of a second in a GIF, where each end rounds.
+    fn longest(&self) -> u64 {
+        match self.format {
+            Format::Gif => (u64::from(u16::MAX) - 1) * u64::from(self.fps) / 100,
+            _ => u16::MAX.into(),
+        }
+    }
+
     /// Write the pending frame; `next` is the frame that follows it, if any.
     fn write_pending(&mut self, next: Option<&[u8]>) -> anyhow::Result<()> {
         let [width, height] = self.size;
@@ -197,7 +206,7 @@ impl Encoder {
                 writer.reset_frame_position()?;
                 writer.set_frame_dimension(rect.width(), rect.height())?;
                 writer.set_frame_position(rect.x[0], rect.y[0])?;
-                writer.set_frame_delay(self.lasts.min(u16::MAX.into()) as u16, self.fps as u16)?;
+                writer.set_frame_delay(self.lasts as u16, self.fps as u16)?;
                 writer.set_blend_op(png::BlendOp::Source)?;
                 writer.set_dispose_op(png::DisposeOp::None)?;
                 writer.write_image_data(&crop(&self.pending, width, bytes, rect))?;
@@ -517,6 +526,19 @@ mod tests {
             played.iter().map(|(_, d)| *d).collect::<Vec<_>>(),
             [10, 3, 4]
         );
+    }
+
+    /// A still stretch longer than one frame's 16-bit delay holds runs over several frames,
+    /// so the animation keeps its running time: 70,000 frame times at 30 fps.
+    #[test]
+    fn a_long_still_stretch_keeps_its_running_time() {
+        let held = vec![frame(&[(5, 1)]); 70_000];
+        let apng = play_apng(&encode(Format::Apng, Pixels::Indexed(PALETTE.to_vec()), &held));
+        let seconds: f64 = apng.iter().map(|(_, seconds)| seconds).sum();
+        assert!((seconds - 70_000.0 / 30.0).abs() < 1e-6, "the APNG runs {seconds} s");
+        let gif = play_gif(&encode(Format::Gif, Pixels::Indexed(PALETTE.to_vec()), &held));
+        let hundredths: u32 = gif.iter().map(|&(_, delay)| u32::from(delay)).sum();
+        assert_eq!(hundredths, 233_333, "the GIF runs 2,333.33 s");
     }
 
     /// RGBA frames (levels above 0, or over the street map) go through the same path; a GIF
