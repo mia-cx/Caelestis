@@ -1,0 +1,134 @@
+//! Decoding segments in web workers, so the page's one thread only draws. Each worker runs
+//! a second instance of this same wasm module and calls [`decode_parts`]: the WebP keyframe
+//! and the zstd events, the costly half of opening a segment. The decoded buffers come back
+//! transferred, not copied, and the main thread builds the [`Decoder`] from them
+//! ([`Decoder::from_parts`]), which only parses the events.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use js_sys::{Object, Reflect, Uint8Array};
+use wasm_bindgen::prelude::*;
+use wpa_codec::{Decoder, Parts};
+
+/// Workers at most: decoding a view's pages in parallel without crowding out the page.
+const MAX_WORKERS: u32 = 4;
+
+#[wasm_bindgen(inline_js = r#"
+export function cores() {
+  return navigator.hardwareConcurrency || 2
+}
+
+// A module worker that loads this same wasm-bindgen module, from the snippet's own URL
+// (snippets/<crate>/inline0.js beside wpa_player.js), and decodes what it is sent.
+export function spawn(receive) {
+  const glue = new URL('../../wpa_player.js', import.meta.url).href
+  const source = `import init, { decode_parts } from ${JSON.stringify(glue)}
+const ready = init()
+onmessage = async ({ data: { id, bytes, palette } }) => {
+  await ready
+  try {
+    const { sample, keyframe, events } = decode_parts(new Uint8Array(bytes), new Uint8Array(palette))
+    postMessage({ id, sample, keyframe: keyframe.buffer, events: events.buffer }, [keyframe.buffer, events.buffer])
+  } catch (error) {
+    postMessage({ id, error: String(error) })
+  }
+}`
+  const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+  const worker = new Worker(url, { type: 'module' })
+  worker.onmessage = ({ data }) => receive(data)
+  return worker
+}
+
+export function post(worker, id, bytes, palette) {
+  worker.postMessage({ id, bytes: bytes.buffer, palette: palette.buffer }, [bytes.buffer, palette.buffer])
+}
+"#)]
+extern "C" {
+    fn cores() -> u32;
+    #[wasm_bindgen(catch)]
+    fn spawn(receive: &Closure<dyn FnMut(JsValue)>) -> Result<JsValue, JsValue>;
+    fn post(worker: &JsValue, id: u32, bytes: Uint8Array, palette: Uint8Array);
+}
+
+/// The worker side: decode a segment's keyframe and events into `{sample, keyframe, events}`,
+/// the last two as byte arrays to transfer back. `palette` is the manifest's, flattened.
+#[wasm_bindgen]
+pub fn decode_parts(bytes: &[u8], palette: &[u8]) -> Result<Object, JsError> {
+    let palette: Vec<[u8; 4]> = palette
+        .chunks_exact(4)
+        .map(|c| [c[0], c[1], c[2], c[3]])
+        .collect();
+    let parts = Parts::decode(bytes, &palette).map_err(|e| JsError::new(&format!("{e:#}")))?;
+    let out = Object::new();
+    let set = |key: &str, value: JsValue| Reflect::set(&out, &key.into(), &value).map(drop);
+    set("sample", (parts.sample as u32).into())
+        .and(set("keyframe", Uint8Array::from(&parts.keyframe[..]).into()))
+        .and(set("events", Uint8Array::from(&parts.events[..]).into()))
+        .map_err(|_| JsError::new("building the decoded parts"))?;
+    Ok(out)
+}
+
+type Done = Box<dyn FnOnce(anyhow::Result<Decoder>)>;
+
+/// The workers, and what waits on each message sent to them.
+struct Pool {
+    workers: Vec<JsValue>,
+    next: usize,
+    id: u32,
+    pending: HashMap<u32, Done>,
+    _receive: Closure<dyn FnMut(JsValue)>,
+}
+
+thread_local! {
+    /// `None` until the first decode; empty of workers if they couldn't start.
+    static POOL: RefCell<Option<Pool>> = const { RefCell::new(None) };
+}
+
+/// Decode a segment in a worker and hand the decoder to `done`, on this thread, once it is
+/// back. Where workers can't start, it decodes here.
+pub fn decode(bytes: &[u8], palette: &[[u8; 4]], done: impl FnOnce(anyhow::Result<Decoder>) + 'static) {
+    let mut done = Some(done);
+    POOL.with_borrow_mut(|pool| {
+        let pool = pool.get_or_insert_with(Pool::start);
+        let Some(worker) = pool.workers.get(pool.next % pool.workers.len().max(1)) else {
+            return;
+        };
+        pool.next += 1;
+        pool.id = pool.id.wrapping_add(1);
+        let flat: Vec<u8> = palette.iter().flatten().copied().collect();
+        post(worker, pool.id, Uint8Array::from(bytes), Uint8Array::from(&flat[..]));
+        pool.pending.insert(pool.id, Box::new(done.take().expect("not sent yet")));
+    });
+    if let Some(done) = done {
+        done(Decoder::new(bytes, palette));
+    }
+}
+
+impl Pool {
+    fn start() -> Self {
+        let receive = Closure::<dyn FnMut(JsValue)>::new(receive);
+        let workers = (0..cores().saturating_sub(1).clamp(1, MAX_WORKERS))
+            .map_while(|_| spawn(&receive).ok())
+            .collect();
+        Self { workers, next: 0, id: 0, pending: HashMap::new(), _receive: receive }
+    }
+}
+
+/// A worker's answer: build the decoder here and hand it to whoever waits on it.
+fn receive(message: JsValue) {
+    let field = |key: &str| Reflect::get(&message, &key.into()).unwrap_or(JsValue::UNDEFINED);
+    let id = field("id").as_f64().unwrap_or(-1.0) as u32;
+    let Some(done) = POOL.with_borrow_mut(|pool| pool.as_mut()?.pending.remove(&id)) else {
+        return;
+    };
+    let decoder = match field("error").as_string() {
+        Some(error) => Err(anyhow::anyhow!(error)),
+        None => Decoder::from_parts(Parts {
+            sample: field("sample").as_f64().unwrap_or(0.0) as usize,
+            keyframe: Uint8Array::new(&field("keyframe")).to_vec(),
+            events: Uint8Array::new(&field("events")).to_vec(),
+        }),
+    };
+    done(decoder);
+}

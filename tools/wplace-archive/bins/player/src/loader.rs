@@ -491,17 +491,20 @@ impl Loader {
         self.shared.lock().expect("loader poisoned").in_flight += 1;
         let (shared, wake) = (self.shared.clone(), self.wake.clone());
         let started = Instant::now();
-        let done = move |bytes: Bytes| {
-            let done = outcome(want, bytes, &shared);
-            let seconds = started.elapsed().as_secs_f64();
-            let mut shared = shared.lock().expect("loader poisoned");
-            shared.latency += LATENCY_WEIGHT * (seconds - shared.latency);
-            shared.in_flight -= 1;
-            shared.done.push(done);
-            drop(shared);
-            wake();
+        // A request is done once its bytes are fetched and decoded.
+        let finish = {
+            let shared = shared.clone();
+            move |done: Done| {
+                let seconds = started.elapsed().as_secs_f64();
+                let mut shared = shared.lock().expect("loader poisoned");
+                shared.latency += LATENCY_WEIGHT * (seconds - shared.latency);
+                shared.in_flight -= 1;
+                shared.done.push(done);
+                drop(shared);
+                wake();
+            }
         };
-        self.get(path, range, done);
+        self.get(path, range, move |bytes| outcome(want, bytes, &shared, finish));
     }
 
     /// Fetch `path` under the base, or `range` of it, and hand its bytes to `done`, off the
@@ -570,10 +573,15 @@ fn read_file(location: &str, range: Option<Range<u64>>) -> Bytes {
     Ok(Some(bytes))
 }
 
-/// What a request's bytes mean.
-fn outcome(want: Want, bytes: Bytes, shared: &Mutex<Shared>) -> Done {
+/// What a request's bytes mean, handed to `finish` once any segments in them are decoded.
+fn outcome(
+    want: Want,
+    bytes: Bytes,
+    shared: &Mutex<Shared>,
+    finish: impl FnOnce(Done) + Send + 'static,
+) {
     let palette = || shared.lock().expect("loader poisoned").palette.clone();
-    match want {
+    let done = match want {
         Want::Manifest => {
             let root = bytes.and_then(|bytes| bytes.map(|bytes| root(&bytes)).transpose());
             if let Ok(Some(root)) = &root {
@@ -612,10 +620,10 @@ fn outcome(want: Want, bytes: Bytes, shared: &Mutex<Shared>) -> Done {
             });
             Done::Fetched(vec![Fetched::Index(page, index)])
         }
-        Want::File(Job::Segment(page, n)) => {
-            let decoder = bytes.and_then(|b| b.map(|b| Decoder::new(&b, &palette())).transpose());
-            Done::Fetched(vec![Fetched::Segment(page, n, decoder)])
-        }
+        Want::File(Job::Segment(page, n)) => match bytes {
+            Ok(Some(bytes)) => return decode_all(vec![(page, n, Ok(&bytes))], &palette(), finish),
+            missing => Done::Fetched(vec![Fetched::Segment(page, n, missing.map(|_| None))]),
+        },
         Want::File(Job::Manifest) => unreachable!("the manifest is its own want"),
         Want::Segments {
             prefix,
@@ -630,16 +638,17 @@ fn outcome(want: Want, bytes: Bytes, shared: &Mutex<Shared>) -> Done {
                 Done::Stale(prefix, None, jobs)
             }
             Ok(Some(bytes)) => {
-                let palette = palette();
-                let decoded = members.into_iter().map(|(page, n, at)| {
-                    let start = (at.offset - range.start) as usize;
-                    let decoder = bytes
-                        .get(start..start + at.len as usize)
-                        .context("a segment past the bytes fetched")
-                        .and_then(|bytes| Decoder::new(bytes, &palette));
-                    Fetched::Segment(page, n, decoder.map(Some))
-                });
-                Done::Fetched(decoded.collect())
+                let segments = members
+                    .into_iter()
+                    .map(|(page, n, at)| {
+                        let start = (at.offset - range.start) as usize;
+                        let bytes = bytes
+                            .get(start..start + at.len as usize)
+                            .context("a segment past the bytes fetched");
+                        (page, n, bytes)
+                    })
+                    .collect();
+                return decode_all(segments, &palette(), finish);
             }
             Err(error) => {
                 let error = format!("{error:#}");
@@ -649,8 +658,63 @@ fn outcome(want: Want, bytes: Bytes, shared: &Mutex<Shared>) -> Done {
                 Done::Fetched(failed.collect())
             }
         },
+    };
+    finish(done);
+}
+
+/// Segments being decoded for one request, until the last lands.
+struct Gather {
+    fetched: Vec<Fetched>,
+    left: usize,
+    finish: Option<Box<dyn FnOnce(Done) + Send>>,
+}
+
+/// Decode each of `segments` (a page, a segment number, and its bytes or why there are none)
+/// with [`decode`], then hand them all to `finish` as one [`Done::Fetched`].
+fn decode_all(
+    segments: Vec<(PageId, usize, anyhow::Result<&[u8]>)>,
+    palette: &[[u8; 4]],
+    finish: impl FnOnce(Done) + Send + 'static,
+) {
+    let gather = Arc::new(Mutex::new(Gather {
+        fetched: Vec::with_capacity(segments.len()),
+        left: segments.len(),
+        finish: Some(Box::new(finish)),
+    }));
+    for (page, n, bytes) in segments {
+        let gather = gather.clone();
+        let land = move |decoder: anyhow::Result<Decoder>| {
+            let mut gather = gather.lock().expect("loader poisoned");
+            gather.fetched.push(Fetched::Segment(page, n, decoder.map(Some)));
+            gather.left -= 1;
+            if gather.left == 0 {
+                let finish = gather.finish.take().expect("a request finishes once");
+                let fetched = std::mem::take(&mut gather.fetched);
+                drop(gather);
+                finish(Done::Fetched(fetched));
+            }
+        };
+        match bytes {
+            Ok(bytes) => decode(bytes, palette, land),
+            Err(error) => land(Err(error)),
+        }
     }
 }
+
+/// Decode a segment and hand the decoder to `done`: here, natively, since the loader already
+/// runs off the render thread.
+#[cfg(not(target_arch = "wasm32"))]
+fn decode(
+    bytes: &[u8],
+    palette: &[[u8; 4]],
+    done: impl FnOnce(anyhow::Result<Decoder>) + Send + 'static,
+) {
+    done(Decoder::new(bytes, palette));
+}
+
+/// On the web, in a worker: see [`crate::decode`].
+#[cfg(target_arch = "wasm32")]
+use crate::decode::decode;
 
 /// The root manifest, in either layout.
 fn root(bytes: &[u8]) -> anyhow::Result<Root> {

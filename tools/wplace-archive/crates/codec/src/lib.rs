@@ -25,7 +25,9 @@
 //! [`SegmentWriter`] (feature `write`: libwebp and C zstd) builds a segment from a page's
 //! successive states, and can resume a written one to append to it. [`Decoder`] (pure Rust:
 //! `image-webp` and `ruzstd`, so it runs in wasm) plays one back in either direction. Both
-//! take the manifest's palette, which level 0's keyframes are stored in.
+//! take the manifest's palette, which level 0's keyframes are stored in. Opening a decoder
+//! splits in two: [`Parts::decode`] does the costly decoding, on any thread, and
+//! [`Decoder::from_parts`] the rest.
 
 mod keyframe;
 pub mod manifest;
@@ -250,19 +252,32 @@ impl Decoder {
     /// Open a segment's bytes, positioned at its keyframe. `palette` is the manifest's,
     /// which level 0's keyframes are stored in.
     pub fn new(bytes: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Self> {
-        let Segment { start_ms, sample, keyframe, mut events, .. } =
-            Segment::parse(bytes, palette)?;
+        Self::from_parts(Parts::decode(bytes, palette)?)
+    }
+
+    /// Open a segment from its decoded [`Parts`], positioned at its keyframe: the cheap
+    /// half of [`Decoder::new`], for parts decoded on another thread.
+    pub fn from_parts(parts: Parts) -> anyhow::Result<Self> {
+        let Parts { sample, keyframe, events } = parts;
+        ensure!(SAMPLE_SIZES.contains(&sample), "segment samples are {sample} bytes, not 1 or 4");
+        ensure!(keyframe.len() == PAGE_SAMPLES * sample, "the keyframe isn't one page");
+        let Events { start_ms, mut list, .. } = parse_events(&events, sample)?;
         // Record what each run overwrites, so seeking backward is a replay in reverse
-        // rather than a decode from the keyframe.
-        let mut scratch = keyframe.clone();
-        for event in &mut events {
+        // rather than a decode from the keyframe: play the events forward, then back.
+        let mut state = keyframe.into_boxed_slice();
+        for event in &mut list {
             for run in &mut event.runs {
                 let range = run.range();
-                run.old = scratch[range.clone()].into();
-                scratch[range].copy_from_slice(&run.new);
+                run.old = state[range.clone()].into();
+                state[range].copy_from_slice(&run.new);
             }
         }
-        Ok(Self { start_ms, sample, events, state: keyframe, applied: 0 })
+        for event in list.iter().rev() {
+            for run in event.runs.iter().rev() {
+                state[run.range()].copy_from_slice(&run.old);
+            }
+        }
+        Ok(Self { start_ms, sample, events: list, state, applied: 0 })
     }
 
     /// The keyframe's time.
@@ -323,18 +338,18 @@ impl Decoder {
     }
 }
 
-/// A decoded segment.
+/// A decoded segment, for resuming a writer.
+#[cfg(feature = "write")]
 struct Segment<'a> {
     start_ms: u64,
     sample: usize,
     keyframe: Box<[u8]>,
     events: Vec<Event>,
-    #[cfg_attr(not(feature = "write"), allow(dead_code))]
     stored: Stored<'a>,
 }
 
 /// A segment as written, for resuming a writer.
-#[cfg_attr(not(feature = "write"), allow(dead_code))]
+#[cfg(feature = "write")]
 struct Stored<'a> {
     keyframe: &'a [u8],
     events: Vec<u8>,
@@ -362,8 +377,27 @@ impl Run {
     }
 }
 
-impl<'a> Segment<'a> {
-    fn parse(bytes: &'a [u8], palette: &[[u8; 4]]) -> anyhow::Result<Self> {
+/// A segment's keyframe and events decoded: the costly half of opening one (WebP and zstd),
+/// which a reader may run on another thread, or in a web worker, then hand to
+/// [`Decoder::from_parts`].
+pub struct Parts {
+    /// Bytes per sample: 1 for palette indices, 4 for RGBA.
+    pub sample: usize,
+    /// The keyframe's samples.
+    pub keyframe: Vec<u8>,
+    /// The events, decompressed: the start time, the event count, then the events.
+    pub events: Vec<u8>,
+}
+
+impl Parts {
+    /// Decode a segment's keyframe and decompress its events. `palette` is the manifest's,
+    /// which level 0's keyframes are stored in.
+    pub fn decode(bytes: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Self> {
+        Ok(Self::unpack(bytes, palette)?.0)
+    }
+
+    /// The parts, and the keyframe as stored.
+    fn unpack<'a>(bytes: &'a [u8], palette: &[[u8; 4]]) -> anyhow::Result<(Self, &'a [u8])> {
         ensure!(bytes.len() > HEADER && bytes.starts_with(MAGIC), "not a timelapse segment");
         let version = bytes[MAGIC.len()];
         ensure!(
@@ -388,37 +422,62 @@ impl<'a> Segment<'a> {
             .read_to_end(&mut payload)
             .context("decompressing the segment's events")?;
         ensure!(payload.len() as u64 <= max_payload, "segment decompresses past its limit");
+        Ok((Self { sample, keyframe: keyframe.into_vec(), events: payload }, keyframe_bytes))
+    }
+}
 
-        let mut reader = Reader { bytes: &payload, at: 0 };
-        let start_ms = reader.varint()?;
-        let count = reader.varint()?;
-        let events_at = reader.at;
-        let mut events = Vec::new();
-        let mut event_ends = Vec::new();
-        let mut at_ms = start_ms;
-        for _ in 0..count {
-            at_ms = at_ms.checked_add(reader.varint()?).context("event time overflows")?;
-            let runs = reader.varint()?;
-            let mut end = 0usize;
-            let mut event = Event { at_ms, runs: Vec::new() };
-            for _ in 0..runs {
-                let start = end.checked_add(reader.varint()? as usize).context("run overflows")?;
-                let len = reader.varint()? as usize;
-                end = start.checked_add(len).context("run overflows")?;
-                ensure!(len > 0 && end <= PAGE_SAMPLES, "run {start}..{end} is outside the page");
-                let new = reader.take(len * sample)?.into();
-                let start = (start * sample) as u32;
-                event.runs.push(Run { start, new, old: Box::default() });
-            }
-            events.push(event);
-            event_ends.push(reader.at - events_at);
+/// A segment's events, parsed.
+struct Events {
+    start_ms: u64,
+    list: Vec<Event>,
+    /// Where the events begin in the decompressed bytes, and where each ends after that.
+    #[cfg_attr(not(feature = "write"), allow(dead_code))]
+    at: usize,
+    #[cfg_attr(not(feature = "write"), allow(dead_code))]
+    ends: Vec<usize>,
+}
+
+/// Parse decompressed events (see [`Parts::events`]) of samples of `sample` bytes.
+fn parse_events(payload: &[u8], sample: usize) -> anyhow::Result<Events> {
+    let mut reader = Reader { bytes: payload, at: 0 };
+    let start_ms = reader.varint()?;
+    let count = reader.varint()?;
+    let events_at = reader.at;
+    let mut events = Vec::new();
+    let mut event_ends = Vec::new();
+    let mut at_ms = start_ms;
+    for _ in 0..count {
+        at_ms = at_ms.checked_add(reader.varint()?).context("event time overflows")?;
+        let runs = reader.varint()?;
+        let mut end = 0usize;
+        let mut event = Event { at_ms, runs: Vec::new() };
+        for _ in 0..runs {
+            let start = end.checked_add(reader.varint()? as usize).context("run overflows")?;
+            let len = reader.varint()? as usize;
+            end = start.checked_add(len).context("run overflows")?;
+            ensure!(len > 0 && end <= PAGE_SAMPLES, "run {start}..{end} is outside the page");
+            let new = reader.take(len * sample)?.into();
+            let start = (start * sample) as u32;
+            event.runs.push(Run { start, new, old: Box::default() });
         }
-        if reader.at != payload.len() {
-            bail!("{} trailing bytes after the last event", payload.len() - reader.at);
-        }
-        payload.drain(..events_at);
-        let stored = Stored { keyframe: keyframe_bytes, events: payload, ends: event_ends };
-        Ok(Self { start_ms, sample, keyframe, events, stored })
+        events.push(event);
+        event_ends.push(reader.at - events_at);
+    }
+    if reader.at != payload.len() {
+        bail!("{} trailing bytes after the last event", payload.len() - reader.at);
+    }
+    Ok(Events { start_ms, list: events, at: events_at, ends: event_ends })
+}
+
+#[cfg(feature = "write")]
+impl<'a> Segment<'a> {
+    fn parse(bytes: &'a [u8], palette: &[[u8; 4]]) -> anyhow::Result<Self> {
+        let (Parts { sample, keyframe, events: mut payload }, stored) =
+            Parts::unpack(bytes, palette)?;
+        let Events { start_ms, list, at, ends } = parse_events(&payload, sample)?;
+        payload.drain(..at);
+        let stored = Stored { keyframe: stored, events: payload, ends };
+        Ok(Self { start_ms, sample, keyframe: keyframe.into_boxed_slice(), events: list, stored })
     }
 }
 

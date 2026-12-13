@@ -18,7 +18,7 @@ use std::ops::Range;
 
 use wpa_codec::Decoder;
 use wpa_codec::manifest::{PageIndex, TileBounds};
-use wpa_pyramid::PageId;
+use wpa_pyramid::{PAGE_SAMPLES, PageId, sample_bytes};
 
 use crate::gpu::{COLOR_SLOTS, INDEXED_SLOTS, entry, uploads};
 use crate::loader::{Fetched, Job, Loader};
@@ -32,6 +32,9 @@ const IDLE_FRAMES: u64 = 600;
 const MAX_AHEAD: usize = 2;
 /// The urgency tier of what is fetched ahead, after both levels' pages as they are now.
 const AHEAD: u8 = 2;
+/// Bytes of whole pages written to the GPU a frame: two colour pages or eight of level 0.
+/// Each costs a copy on the page's one thread, so many landing at once spread over frames.
+const FILL_BUDGET: usize = 8 << 20;
 
 /// Where a page stands this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +67,8 @@ pub struct Pages {
     stalled: usize,
     /// Pages of the level the view draws last frame still loading, drawn coarser or not at all.
     waiting: usize,
+    /// Bytes of whole pages written to the GPU this frame.
+    filled: usize,
 }
 
 struct Pool {
@@ -117,6 +122,7 @@ impl Default for Pages {
             wanted: Vec::new(),
             stalled: 0,
             waiting: 0,
+            filled: 0,
         }
     }
 }
@@ -251,6 +257,7 @@ impl Pages {
         self.resolved.clear();
         self.stalled = 0;
         self.waiting = 0;
+        self.filled = 0;
         if self.frame.is_multiple_of(IDLE_FRAMES) {
             let frame = self.frame;
             for entry in self.entries.values_mut() {
@@ -341,8 +348,19 @@ impl Pages {
                 }
                 slot
             }
-            // A new segment, or no slot yet: fill a slot with the whole page.
+            // A new segment, or no slot yet: fill a slot with the whole page, if this frame's
+            // uploads leave room; until then keep showing what the slot has, or stand in.
+            (true, current) if !may_fill(self.filled, grid, page) => {
+                if grid.is_some() {
+                    self.stalled += 1;
+                }
+                match current {
+                    Some((slot, _)) => slot,
+                    None => return Ready::Pending,
+                }
+            }
             (true, current) => {
+                self.filled += PAGE_SAMPLES * sample_bytes(page.level);
                 let Some(slot) = current.map(|(slot, _)| slot).or_else(|| self.allocate(page)) else {
                     return Ready::Crowded;
                 };
@@ -379,6 +397,17 @@ impl Pages {
             entry.slot = None;
         }
         Some(slot as u32)
+    }
+}
+
+/// Whether `page`, in view in `grid` (or standing in, `None`), may fill a slot this frame,
+/// `filled` bytes having been filled: the level the view draws at least once a frame and
+/// within [`FILL_BUDGET`], the rest only within half of it, so they never hold it up.
+fn may_fill(filled: usize, grid: Option<u8>, page: PageId) -> bool {
+    let bytes = PAGE_SAMPLES * sample_bytes(page.level);
+    match grid {
+        Some(0) => filled == 0 || filled + bytes <= FILL_BUDGET,
+        _ => filled + bytes <= FILL_BUDGET / 2,
     }
 }
 
