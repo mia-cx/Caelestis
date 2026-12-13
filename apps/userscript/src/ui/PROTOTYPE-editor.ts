@@ -2,14 +2,28 @@
  * PROTOTYPE, throwaway (#1184). The layered template editor's layout on real Wplace: a tool rail on
  * the left edge (a tool button that expands into a toolbar on phones), a docked layers panel on the
  * right (a bottom sheet on phones), per-layer settings in a popup, and Map / Editor / Both views.
- * The draft goes through the real template overlay. Tools do not draw; nothing is saved.
+ * The draft goes through the real template overlay. Brush, eraser, fill, eyedropper and text work;
+ * the other tools only take the press. Input follows claim mode: a plain press uses the tool, and
+ * Space, the middle button, two fingers or the wheel pan. Nothing is saved.
  */
-import { PALETTE_RGB, TRANSPARENT_INDEX, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
+import {
+  PALETTE_RGB,
+  TRANSPARENT_INDEX,
+  WORLD_TEMPLATE_SURFACE,
+  WPLACE_PALETTE,
+} from '@caelestis/shared'
+import { getMap } from '../map-handle.js'
 import { canvasPixelAt, isMapInteractionTarget, viewportCentre } from '../map-view.js'
 import { getState } from '../settings.js'
 import { studioPreviewAppearance } from '../templates/appearance.js'
 import { setTemplateDraft } from '../templates/catalog.js'
-import { beginDraftPlacement, endDraftPlacement, isMoving } from '../templates/move.js'
+import {
+  beginDraftPlacement,
+  endDraftPlacement,
+  isMoving,
+  syncDraftPlacement,
+} from '../templates/move.js'
+import { MAP_CANVAS } from '../wplace-dom.js'
 import { PROTO_ICONS, PROTO_PIXEL_ICONS } from './PROTOTYPE-editor-icons.js'
 import { applyWplaceTheme } from './theme.js'
 
@@ -30,6 +44,16 @@ interface Layer {
   size?: number
   smooth?: boolean
   colour?: number
+  /** A drawing layer's pixels, at art resolution. */
+  pixels?: HTMLCanvasElement
+  /** An image layer's drawn size and offset, in art pixels, fixed once it is placed. */
+  iw?: number
+  ih?: number
+  ox?: number
+  oy?: number
+  /** A text layer's top-left corner, in art pixels. */
+  x?: number
+  y?: number
 }
 
 const BLENDS = ['Normal', 'Multiply', 'Screen', 'Overlay', 'Darken', 'Lighten', 'Difference']
@@ -68,6 +92,8 @@ const fresh = () => ({
   layers: [] as Layer[],
   art: { w: 64, h: 40 },
   origin: { x: 0, y: 0 },
+  colour: 0,
+  palette: false,
 })
 let s = fresh()
 let host: HTMLElement | null = null
@@ -87,18 +113,27 @@ const drawLayer = (layer: Layer): HTMLCanvasElement => {
   if (layer.kind === 'image' && layer.source !== undefined) {
     x.imageSmoothingEnabled = layer.pass !== 'As is'
     x.imageSmoothingQuality = 'high'
-    const scale = Math.min(w / layer.source.width, h / layer.source.height)
-    x.drawImage(layer.source, 0, 0, layer.source.width * scale, layer.source.height * scale)
+    const scale =
+      layer.iw === undefined ? Math.min(w / layer.source.width, h / layer.source.height) : 1
+    x.drawImage(
+      layer.source,
+      layer.ox ?? 0,
+      layer.oy ?? 0,
+      layer.iw ?? layer.source.width * scale,
+      layer.ih ?? layer.source.height * scale,
+    )
   } else if (layer.kind === 'text') {
     x.font = `${8 * (layer.size ?? 1)}px ${layer.font === 'FalseType Mono' ? 'FalseType' : (layer.font ?? 'FalseType')}`
     x.textBaseline = 'top'
     x.fillStyle = `rgb(${PALETTE_RGB[layer.colour ?? 0]?.join(',')})`
-    x.fillText(layer.text ?? '', 2, 2)
+    x.fillText(layer.text ?? '', layer.x ?? 2, layer.y ?? 2)
     if (!layer.smooth) {
       const d = x.getImageData(0, 0, w, h)
       for (let i = 3; i < d.data.length; i += 4) d.data[i] = (d.data[i] ?? 0) > 110 ? 255 : 0
       x.putImageData(d, 0, 0)
     }
+  } else if (layer.kind === 'draw' && layer.pixels !== undefined) {
+    x.drawImage(layer.pixels, 0, 0)
   } else if (layer.kind === 'reference') {
     x.strokeStyle = '#000'
     x.setLineDash([2, 2])
@@ -171,6 +206,8 @@ const pushDraft = (art: ReturnType<typeof finalPass>): void => {
     WORLD_TEMPLATE_SURFACE,
     studioPreviewAppearance(getState().studioPreviewOpacity),
   )
+  // Growing the art moves its origin; placement must drag from where the draft is now.
+  syncDraftPlacement()
 }
 
 // ---------- selection on the map: nothing moves until it is selected ----------
@@ -185,25 +222,361 @@ const select = (on: boolean): void => {
   else endDraftPlacement()
 }
 
+// ---------- input, as claim mode has it ----------
+// A plain press on the map or the editor view uses the tool. Space, the middle button, two fingers
+// and the wheel pan; Alt/Option or Ctrl/Cmd with the wheel zooms, which the map does itself.
+
+/** Wheel delta units for `deltaMode` line and page, in CSS pixels. */
+const WHEEL_LINE_PX = 16
+const WHEEL_PAGE_PX = 100
+const STROKE_TOOLS = new Set(['brush', 'eraser'])
+
+let hand = false
 let press: { x: number; y: number } | null = null
-const onDown = (e: PointerEvent): void => {
-  press =
-    s.phase === 'editing' && isMapInteractionTarget(e.target)
-      ? { x: e.clientX, y: e.clientY }
-      : null
+let stroke: number | null = null
+/** The stroke's last point, in canvas pixels. */
+let lastWorld: { x: number; y: number } | null = null
+let middle: { id: number; x: number; y: number } | null = null
+let swallowClick = false
+/** Where the editor view drew the art last: its top-left in client pixels and its zoom. */
+let editorView: { left: number; top: number; z: number } | null = null
+
+const consume = (e: Event): void => {
+  e.preventDefault()
+  e.stopPropagation()
 }
-const onUp = (e: PointerEvent): void => {
-  if (press === null || Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_SLOP) return
-  press = null
-  const p = canvasPixelAt(e.clientX, e.clientY)
+
+/** Whether the event landed on the editor view's canvas inside the prototype's shadow root. */
+const inPane = (e: Event): boolean => {
+  const inner = e.composedPath()[0]
+  return inner instanceof HTMLCanvasElement && inner.closest('.pane') !== null
+}
+
+const insideDraft = (e: MouseEvent): boolean => {
+  const c = canvasPixelAt(e.clientX, e.clientY)
+  return (
+    c !== null &&
+    c.x >= s.origin.x &&
+    c.x < s.origin.x + s.art.w &&
+    c.y >= s.origin.y &&
+    c.y < s.origin.y + s.art.h
+  )
+}
+
+/** The art pixel under the pointer, in the editor view or on the map; null outside the art. */
+const artPixelAt = (e: MouseEvent, pane: boolean): { x: number; y: number } | null => {
+  let p: { x: number; y: number } | null = null
+  if (pane && editorView !== null)
+    p = {
+      x: Math.floor((e.clientX - editorView.left) / editorView.z),
+      y: Math.floor((e.clientY - editorView.top) / editorView.z),
+    }
+  if (!pane) {
+    const c = canvasPixelAt(e.clientX, e.clientY)
+    if (c !== null) p = { x: Math.floor(c.x) - s.origin.x, y: Math.floor(c.y) - s.origin.y }
+  }
+  return p
+}
+
+const insideArt = (p: { x: number; y: number }): boolean =>
+  p.x >= 0 && p.y >= 0 && p.x < s.art.w && p.y < s.art.h
+
+/** Largest art side the prototype grows to, in art pixels. */
+const MAX_ART = 1000
+
+/**
+ * The template is the box around its layers, so painting outside it grows the art: every layer
+ * shifts by the growth on the top and left, and the origin moves the other way. Returns the point
+ * in the grown art, or null past the size limit.
+ */
+const growTo = (p: { x: number; y: number }): { x: number; y: number } | null => {
+  if (insideArt(p)) return p
+  const dx = Math.max(0, -p.x)
+  const dy = Math.max(0, -p.y)
+  const w = Math.max(s.art.w, p.x + 1) + dx
+  const h = Math.max(s.art.h, p.y + 1) + dy
+  if (w > MAX_ART || h > MAX_ART) return null
+  for (const l of s.layers) {
+    if (l.kind === 'image') {
+      const scale =
+        l.source === undefined ? 1 : Math.min(s.art.w / l.source.width, s.art.h / l.source.height)
+      l.iw ??= (l.source?.width ?? 0) * scale
+      l.ih ??= (l.source?.height ?? 0) * scale
+      l.ox = (l.ox ?? 0) + dx
+      l.oy = (l.oy ?? 0) + dy
+    } else if (l.kind === 'text') {
+      l.x = (l.x ?? 2) + dx
+      l.y = (l.y ?? 2) + dy
+    } else if (l.pixels !== undefined) {
+      const grown = canvas(w, h)
+      grown.getContext('2d')?.drawImage(l.pixels, dx, dy)
+      l.pixels = grown
+    }
+  }
+  s.art = { w, h }
+  s.origin = { x: s.origin.x - dx, y: s.origin.y - dy }
+  return { x: p.x + dx, y: p.y + dy }
+}
+
+/** Brush and text may land anywhere and grow the art; the other tools work inside it. */
+const GROWING_TOOLS = new Set(['brush', 'text'])
+const targetPixel = (e: MouseEvent, pane: boolean): { x: number; y: number } | null => {
+  const p = artPixelAt(e, pane)
+  if (p === null) return null
+  if (GROWING_TOOLS.has(s.tool)) return growTo(p)
+  return insideArt(p) ? p : null
+}
+
+/** The layer a brush paints on: the selected drawing layer, else the top one, else a new one. */
+const paintLayer = (): Layer => {
+  const chosen = layerOf(s.layer)
+  if (chosen?.kind === 'draw' && !chosen.locked) return chosen
+  const top = [...s.layers].reverse().find((l) => l.kind === 'draw' && !l.locked)
+  if (top !== undefined) {
+    s.layer = top.id
+    return top
+  }
+  const made = newLayer('draw', 'Drawing')
+  s.layers.push(made)
+  s.layer = made.id
+  return made
+}
+
+const pixelsOf = (l: Layer): CanvasRenderingContext2D | null => {
+  l.pixels ??= canvas(s.art.w, s.art.h)
+  return l.pixels.getContext('2d', { willReadFrequently: true })
+}
+
+const colourRgb = (index: number): readonly [number, number, number] =>
+  PALETTE_RGB[index] ?? [0, 0, 0]
+
+/** Four-way flood fill of the touching pixels that match the one pressed. */
+const floodFill = (l: Layer, start: { x: number; y: number }): void => {
+  const x = pixelsOf(l)
+  if (x === null) return
+  const { w, h } = s.art
+  const d = x.getImageData(0, 0, w, h)
+  const px = new Uint32Array(d.data.buffer)
+  const seed = px[start.y * w + start.x]
+  const [r, g, b] = colourRgb(s.colour)
+  const fill = new Uint32Array(new Uint8ClampedArray([r, g, b, 255]).buffer)[0] ?? 0
+  if (seed === fill) return
+  const stack = [start.y * w + start.x]
+  for (let i = stack.pop(); i !== undefined; i = stack.pop()) {
+    if (px[i] !== seed) continue
+    px[i] = fill
+    const col = i % w
+    if (col > 0) stack.push(i - 1)
+    if (col < w - 1) stack.push(i + 1)
+    if (i >= w) stack.push(i - w)
+    if (i < w * (h - 1)) stack.push(i + w)
+  }
+  x.putImageData(d, 0, 0)
+}
+
+const applyTool = (p: { x: number; y: number }): void => {
+  if (s.tool === 'brush' || s.tool === 'eraser') {
+    const x = pixelsOf(paintLayer())
+    if (x === null) return
+    if (s.tool === 'eraser') x.clearRect(p.x, p.y, 1, 1)
+    else {
+      x.fillStyle = `rgb(${colourRgb(s.colour).join(',')})`
+      x.fillRect(p.x, p.y, 1, 1)
+    }
+  } else if (s.tool === 'fill') floodFill(paintLayer(), p)
+  else if (s.tool === 'pick') {
+    const index = finalPass().indices[p.y * s.art.w + p.x]
+    if (index !== undefined && index !== TRANSPARENT_INDEX) s.colour = index
+  } else if (s.tool === 'text') {
+    const l = newLayer('text', 'Text', {
+      text: 'Text',
+      font: 'FalseType',
+      size: 1,
+      smooth: false,
+      colour: s.colour,
+      x: p.x,
+      y: p.y,
+    })
+    s.layers.push(l)
+    s.layer = l.id
+    s.popover = l.id
+    s.open = true
+  }
+}
+
+/** Redraw the art without rebuilding the panel, for every step of a stroke. */
+const refresh = (): void => {
+  const art = finalPass()
+  pushDraft(art)
+  const pane = root?.querySelector<HTMLCanvasElement>('.pane canvas')
+  if (pane != null) drawEditor(pane, art.rgba)
+}
+
+const setCursor = (): void => {
+  const c = document.querySelector<HTMLElement>(MAP_CANVAS)
+  if (c === null) return
+  c.style.cursor = hand ? 'grab' : s.phase === 'editing' && s.tool !== 'select' ? 'crosshair' : ''
+}
+
+const onDown = (e: PointerEvent): void => {
+  if (s.phase !== 'editing') return
+  const pane = inPane(e)
+  if (!pane && !isMapInteractionTarget(e.target)) return
+  if (e.button === 1 && !pane) {
+    consume(e)
+    middle = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    return
+  }
+  // Space held: the map pans as it always does. A second finger belongs to the map's pinch.
+  if (e.button !== 0 || hand || !e.isPrimary) return
+  if (s.tool === 'select') {
+    press = { x: e.clientX, y: e.clientY }
+    // A drag on the selected draft is a move, which placement owns. Elsewhere a press only taps.
+    if (!pane && !(s.selected && insideDraft(e)) && e.pointerType !== 'touch') {
+      consume(e)
+      swallowClick = true
+    }
+    return
+  }
+  consume(e)
+  swallowClick = !pane
+  if (STROKE_TOOLS.has(s.tool)) stroke = e.pointerId
+  const p = targetPixel(e, pane)
   if (p === null) return
-  const inside =
-    p.x >= s.origin.x &&
-    p.x < s.origin.x + s.art.w &&
-    p.y >= s.origin.y &&
-    p.y < s.origin.y + s.art.h
-  select(inside)
+  applyTool(p)
+  lastWorld = { x: p.x + s.origin.x, y: p.y + s.origin.y }
+  if (stroke === null) render()
+  else refresh()
+}
+
+/** Every pixel on the straight line between two, so a fast stroke leaves no gaps. */
+const line = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+  const points: { x: number; y: number }[] = []
+  const steps = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y), 1)
+  for (let t = 1; t <= steps; t++)
+    points.push({
+      x: Math.round(from.x + ((to.x - from.x) * t) / steps),
+      y: Math.round(from.y + ((to.y - from.y) * t) / steps),
+    })
+  return points
+}
+
+const onMove = (e: PointerEvent): void => {
+  if (middle !== null && e.pointerId === middle.id) {
+    consume(e)
+    getMap()?.panBy([middle.x - e.clientX, middle.y - e.clientY], { animate: false })
+    middle = { id: middle.id, x: e.clientX, y: e.clientY }
+    return
+  }
+  if (stroke === null || e.pointerId !== stroke) return
+  consume(e)
+  const raw = artPixelAt(e, inPane(e))
+  if (raw === null) return
+  // Stroke in canvas pixels: growing the art moves its origin between two points.
+  const to = { x: raw.x + s.origin.x, y: raw.y + s.origin.y }
+  for (const q of line(lastWorld ?? to, to)) {
+    const art = { x: q.x - s.origin.x, y: q.y - s.origin.y }
+    const p = GROWING_TOOLS.has(s.tool) ? growTo(art) : insideArt(art) ? art : null
+    if (p !== null) applyTool(p)
+  }
+  lastWorld = to
+  refresh()
+}
+
+const onUp = (e: PointerEvent): void => {
+  if (middle !== null && e.pointerId === middle.id) {
+    consume(e)
+    middle = null
+    return
+  }
+  if (stroke !== null && e.pointerId === stroke) {
+    consume(e)
+    stroke = null
+    render()
+    return
+  }
+  if (press === null) return
+  const tap = Math.hypot(e.clientX - press.x, e.clientY - press.y) <= TAP_SLOP
+  press = null
+  if (!tap || inPane(e) || !isMapInteractionTarget(e.target)) return
+  select(insideDraft(e))
   render()
+}
+
+/** The click after a press the editor took never reaches Wplace, so no pixel card opens. */
+const onMapClick = (e: MouseEvent): void => {
+  if (!swallowClick) return
+  swallowClick = false
+  if (isMapInteractionTarget(e.target)) consume(e)
+}
+
+/** One finger draws; a second finger cancels the stroke and the map pinches and pans. */
+const onTouch = (e: TouchEvent): void => {
+  if (s.phase !== 'editing' || hand) return
+  if (e.touches.length > 1) {
+    stroke = null
+    return
+  }
+  if (s.tool === 'select' || !isMapInteractionTarget(e.target)) return
+  consume(e)
+}
+
+const typing = (e: KeyboardEvent): boolean =>
+  e
+    .composedPath()
+    .some(
+      (n) =>
+        n instanceof HTMLInputElement ||
+        n instanceof HTMLTextAreaElement ||
+        n instanceof HTMLSelectElement,
+    )
+
+/** Holding Space is a temporary hand, as in every raster editor. */
+const onKey = (e: KeyboardEvent): void => {
+  if (s.phase !== 'editing' || e.key !== ' ' || typing(e)) return
+  consume(e)
+  hand = e.type === 'keydown'
+  setCursor()
+}
+
+/** A plain wheel pans and Shift+wheel pans sideways; a modified wheel zooms the map itself. */
+const onWheel = (e: WheelEvent): void => {
+  if (s.phase !== 'editing' || e.altKey || e.ctrlKey || e.metaKey) return
+  if (!isMapInteractionTarget(e.target)) return
+  consume(e)
+  const scale =
+    e.deltaMode === WheelEvent.DOM_DELTA_LINE
+      ? WHEEL_LINE_PX
+      : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
+        ? WHEEL_PAGE_PX
+        : 1
+  let dx = e.deltaX * scale
+  let dy = e.deltaY * scale
+  if (e.shiftKey && dx === 0) {
+    dx = dy
+    dy = 0
+  }
+  getMap()?.panBy([dx, dy], { animate: false })
+}
+
+const BLOCKING = { capture: true, passive: false } as const
+const LISTENERS = [
+  ['pointerdown', onDown],
+  ['pointermove', onMove],
+  ['pointerup', onUp],
+  ['click', onMapClick],
+  ['keydown', onKey],
+  ['keyup', onKey],
+  ['wheel', onWheel],
+  ['touchstart', onTouch],
+  ['touchmove', onTouch],
+] as const
+
+const listen = (on: boolean): void => {
+  for (const [type, handler] of LISTENERS) {
+    if (on) window.addEventListener(type, handler as EventListener, BLOCKING)
+    else window.removeEventListener(type, handler as EventListener, BLOCKING)
+  }
 }
 
 // ---------- UI ----------
@@ -272,6 +645,11 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #
 .pane { position: fixed; top: 0; bottom: 0; left: var(--rail); right: var(--panel-now); background: #e5e7eb; pointer-events: auto; z-index: 1; }
 .pane.half { right: calc((100vw - var(--rail) + var(--panel-now)) / 2); }
 .pane canvas { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
+.pane canvas { cursor: crosshair; }
+.swatch { display: block; width: 22px; height: 22px; border: 2px solid var(--caelestis-pixel-ink, rgb(0 0 0 / .4)); }
+.palette { position: fixed; left: calc(var(--rail) + 8px); bottom: 10px; display: grid; grid-template-columns: repeat(8, 28px); gap: 4px; padding: 10px; border-radius: 12px; z-index: 4; }
+.palette button { width: 28px; height: 28px; padding: 0; border: 2px solid rgb(0 0 0 / .25); }
+.palette button[aria-pressed='true'] { outline: 3px solid var(--caelestis-primary, #1e90ff); outline-offset: 1px; }
 
 @media (max-width: 719px) {
   .app { --rail: 0px; --panel-now: 0px !important; }
@@ -294,6 +672,8 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #
   .pane { left: 0; right: 0; bottom: var(--sheet-now); }
   .pane.half { right: 0; bottom: calc((100vh + var(--sheet-now)) / 2); }
   .pop { left: 0; right: 0; bottom: 0; width: auto; border-radius: 18px 18px 0 0; padding-bottom: 24px; top: auto !important; }
+  .palette { left: 12px; right: 12px; bottom: calc(var(--sheet-now) + 80px); grid-template-columns: repeat(9, 1fr); }
+  .palette button { width: auto; height: auto; aspect-ratio: 1; }
   .scrim { display: block; position: fixed; inset: 0; background: rgb(0 0 0 / .3); pointer-events: auto; z-index: 4; }
 }
 /* Wplace's pixel look, as the shared PixelStyles draw it: notched frames, bevelled buttons, square fields. */
@@ -414,7 +794,14 @@ const tools = (): string =>
   TOOLS.map(
     ([id, ic, label]) =>
       `<button class="icon-btn" title="${label}" data-tool="${id}" aria-pressed="${s.tool === id}">${icon(ic)}</button>`,
-  ).join('')
+  ).join('') +
+  `<button class="icon-btn" data-act="palette" title="Colour: ${WPLACE_PALETTE[s.colour]?.name ?? ''}" aria-pressed="${s.palette}"><span class="swatch" style="background:rgb(${colourRgb(s.colour).join(',')})"></span></button>`
+
+const palette = (): string =>
+  `<div class="palette surface" role="dialog" aria-label="Colours">${PALETTE_RGB.map(
+    (c, i) =>
+      `<button data-colour="${i}" title="${WPLACE_PALETTE[i]?.name ?? ''}" aria-pressed="${i === s.colour}" style="background:rgb(${c.join(',')})"></button>`,
+  ).join('')}</div>`
 
 const render = (): void => {
   if (root === null) return
@@ -446,7 +833,7 @@ const render = (): void => {
     }
     ${
       s.open
-        ? `<div class="panel surface ${editing ? "editing" : ""}">
+        ? `<div class="panel surface ${editing ? 'editing' : ''}">
       <button class="handle" data-act="panel" aria-label="Collapse"></button>
       <div class="panel-head"><h1>${editing ? 'Layers' : 'New template'}</h1>${editing ? `<button class="icon-btn" data-act="panel" title="Collapse">${icon('expand-more')}</button>` : ''}</div>
       <div class="body">${editing ? editBody() : startBody()}</div>
@@ -458,7 +845,9 @@ const render = (): void => {
     <button class="tab surface" data-act="panel">${icon('layers-outline')}Layers · ${s.layers.length}${icon('chevron-left')}</button>`
     }
     ${popLayer !== undefined ? popover(popLayer) : ''}
+    ${editing && s.palette ? palette() : ''}
   </div>`
+  setCursor()
   const art = finalPass()
   for (const thumb of root.querySelectorAll<HTMLCanvasElement>('canvas[data-thumb]')) {
     const l = layerOf(Number(thumb.dataset.thumb))
@@ -486,6 +875,7 @@ const drawEditor = (c: HTMLCanvasElement, art: HTMLCanvasElement): void => {
   const z = Math.max(1, Math.floor(Math.min((r.width - 40) / w, (r.height - 140) / h)))
   const ox = Math.round((r.width - w * z) / 2)
   const oy = Math.round((r.height - h * z) / 2)
+  editorView = { left: r.left + ox, top: r.top + oy, z }
   for (let y = 0; y < h; y++)
     for (let i = 0; i < w; i++) {
       x.fillStyle = (i + y) % 2 ? '#fff' : '#f0f0f0'
@@ -570,7 +960,12 @@ const onClick = async (e: Event): Promise<void> => {
   if (d.act === 'close') return closeEditorPrototype()
   if (d.act === 'panel') s.open = !s.open
   else if (d.act === 'tools') s.toolsOpen = !s.toolsOpen
-  else if (d.act === 'add') s.addMenu = !s.addMenu
+  else if (d.act === 'palette') s.palette = !s.palette
+  else if (d.colour !== undefined) {
+    s.colour = Number(d.colour)
+    s.palette = false
+    if (s.tool === 'select' || s.tool === 'eraser' || s.tool === 'pick') s.tool = 'brush'
+  } else if (d.act === 'add') s.addMenu = !s.addMenu
   else if (d.act === 'close-pop') s.popover = null
   else if (d.act === 'dup' && pop !== undefined) {
     const copy = { ...pop, id: nextId++, name: `${pop.name} copy` }
@@ -592,8 +987,11 @@ const onClick = async (e: Event): Promise<void> => {
     s.layer = added.at(-1)?.id ?? s.layer
     s.addMenu = false
   } else if (d.view !== undefined) s.view = d.view as typeof s.view
-  else if (d.tool !== undefined) s.tool = d.tool
-  else if (d.eye !== undefined) {
+  else if (d.tool !== undefined) {
+    s.tool = d.tool
+    // Only Select moves the draft; every other tool's press must stay where it lands.
+    if (d.tool !== 'select') select(false)
+  } else if (d.eye !== undefined) {
     const x = layerOf(Number(d.eye))
     if (x !== undefined) x.visible = !x.visible
   } else if (d.more !== undefined) {
@@ -643,8 +1041,7 @@ export const openEditorPrototype = (): void => {
   root.addEventListener('change', onChange)
   root.addEventListener('input', onChange)
   document.body.append(host)
-  window.addEventListener('pointerdown', onDown, true)
-  window.addEventListener('pointerup', onUp, true)
+  listen(true)
   window.addEventListener('resize', render)
   render()
 }
@@ -654,11 +1051,12 @@ export const closeEditorPrototype = (): void => {
   setTemplateDraft(null)
   host?.remove()
   document.getElementById(HIDE_ID)?.remove()
-  window.removeEventListener('pointerdown', onDown, true)
-  window.removeEventListener('pointerup', onUp, true)
+  listen(false)
   window.removeEventListener('resize', render)
   host = null
   root = null
+  hand = false
+  setCursor()
 }
 
 // PROTOTYPE: open from the console or a CDP check.
