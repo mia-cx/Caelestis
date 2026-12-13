@@ -219,8 +219,13 @@ const reconcileConflictExclusive = async (id: string, verifyPixels: boolean): Pr
     }
     // Unchanged on disk: keep this artwork, so progress and textures keyed on it survive.
     if (winner.revision === existing.revision) return
-    // Split the pixels off, so the catalog entry holds them only through its artwork.
-    const { pixels, ...metadata } = winner
+    // Split the pixels off, so the catalog entry holds them only through its artwork. Staging lives
+    // only in this tab's catalog, so the winner keeps it: Local must not list an upload in flight.
+    const { pixels, ...stored } = winner
+    const metadata =
+      existing.origin === 'local' && existing.staged === true
+        ? { ...stored, staged: true as const }
+        : stored
     if (pixels === null) {
       const kept = await unchangedArtworkTiles(existing, metadata)
       if (kept === null) {

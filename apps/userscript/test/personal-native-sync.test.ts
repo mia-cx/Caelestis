@@ -19,6 +19,7 @@ import * as restore from '../src/templates/restore.js'
 import { cutPixels, joinPixels } from '../src/templates/sparse-pixels.js'
 import * as edits from '../src/templates/template-edits.js'
 import type { StoredTemplate } from '../src/templates/template-record.js'
+import { treeFacts } from '../src/ui/tree-facts.js'
 
 /** Lets a test land a Wplace edit while tags reconcile, the one await inside a projection. */
 const duringTagSync = vi.hoisted(() => ({ edit: null as (() => Promise<void>) | null }))
@@ -283,6 +284,34 @@ it('keeps the artwork in memory when Wplace hides a template', async () => {
 
   expect(catalog.templateById(id)).toMatchObject({ visible: false, artwork })
   expect(native.render).not.toHaveBeenCalled()
+})
+
+it('keeps a template staged for a server out of Local when Wplace touches it', async () => {
+  const native = wplace()
+  connectPersonalStore(native.api)
+  const { id } = await edits.addLocalTemplate(
+    {
+      id: 'staged-for-server',
+      name: 'Staged',
+      source: 'image',
+      originX: 1000,
+      originY: 2000,
+      width: 4,
+      height: 2,
+      indices,
+      moved: 0,
+      opaque: 8,
+    },
+    undefined,
+    true,
+    true,
+  )
+
+  native.api.metadata.update(native.records[0]?.id ?? '', { visible: false })
+  await focus()
+
+  expect(catalog.templateById(id)).toMatchObject({ visible: false })
+  expect(treeFacts(WORLD_TEMPLATE_SURFACE, undefined).localOnly).toEqual([])
 })
 
 it('applies another tab’s rename without reading any artwork', async () => {
