@@ -221,8 +221,10 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
 }
 
 /// The journal offset the timelapse in directory `timelapse` is encoded up to, from its
-/// manifest, or `None` before its first encode. `wpa-encoder` installs the manifest last, once
-/// everything before the offset is encoded, and starts its next encode there.
+/// manifest, or `None` before its first encode. `wpa-encoder` installs the manifest last, by a
+/// rename, once everything before the offset is encoded and synced, and starts its next encode
+/// there. The directory is synced after the read, so the manifest read survives a crash
+/// before anything is freed on its word.
 pub fn encoded_offset(timelapse: &Path) -> anyhow::Result<Option<u64>> {
     let path = timelapse.join(MANIFEST);
     let bytes = match fs::read(&path) {
@@ -231,6 +233,9 @@ pub fn encoded_offset(timelapse: &Path) -> anyhow::Result<Option<u64>> {
         Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
     };
     let manifest: Manifest = serde_json::from_slice(&bytes).with_context(|| format!("reading {}", path.display()))?;
+    File::open(timelapse)
+        .and_then(|dir| dir.sync_all())
+        .with_context(|| format!("syncing {}", timelapse.display()))?;
     Ok(Some(manifest.journal_offset))
 }
 
