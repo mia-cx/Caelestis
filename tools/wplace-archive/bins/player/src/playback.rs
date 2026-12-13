@@ -31,13 +31,13 @@ pub struct Playback {
 }
 
 impl Playback {
-    /// Playing forward from `start`.
+    /// Paused at `end`, the newest moment published; playing forward starts over from `start`.
     pub fn new(start: u64, end: u64) -> Self {
         Self {
-            t: start as f64,
+            t: end as f64,
             start: start as f64,
             end: end as f64,
-            playing: true,
+            playing: false,
             direction: Direction::Forward,
             speed: DEFAULT_SPEED,
         }
@@ -124,6 +124,13 @@ mod tests {
     }
 
     #[test]
+    fn it_opens_paused_on_the_newest_moment() {
+        let mut p = day();
+        p.advance(10.0);
+        assert_eq!((p.t, p.playing), (24.0 * HOUR, false));
+    }
+
+    #[test]
     fn playing_backward_runs_the_clock_back_and_stops_at_the_start() {
         let mut p = day();
         p.seek(2.0 * HOUR);
@@ -150,6 +157,8 @@ mod tests {
     fn asking_for_the_same_direction_again_speeds_up_and_switching_keeps_the_speed() {
         let mut p = day();
         p.seek(12.0 * HOUR);
+        p.play(Direction::Forward);
+        assert_eq!(p.rate(), SPEEDS[DEFAULT_SPEED].0);
         p.play(Direction::Forward);
         assert_eq!(p.rate(), SPEEDS[DEFAULT_SPEED + 1].0);
         p.play(Direction::Backward);
