@@ -689,14 +689,18 @@ mod tests {
 
     const TAG: &str = r#""rev-1""#;
 
-    /// A one-pixel PNG of red level `red`.
-    pub(crate) fn png(red: u8) -> Vec<u8> {
+    /// A transparent tile but for one black pixel, the `n`th; each `n` makes a different tile.
+    pub(crate) fn png(n: usize) -> Vec<u8> {
+        const SIDE: u32 = 1000;
+        let mut pixels = vec![0; (SIDE * SIDE / 8) as usize];
+        pixels[n / 8] = 0x80 >> (n % 8);
         let mut png = Vec::new();
-        let mut encoder = png::Encoder::new(&mut png, 1, 1);
-        encoder.set_color(png::ColorType::Rgba);
-        let mut writer = encoder.write_header().unwrap();
-        writer.write_image_data(&[red, 0, 0, 255]).unwrap();
-        writer.finish().unwrap();
+        let mut encoder = png::Encoder::new(&mut png, SIDE, SIDE);
+        encoder.set_color(png::ColorType::Indexed);
+        encoder.set_depth(png::BitDepth::One);
+        encoder.set_palette(vec![0; 6]);
+        encoder.set_trns(vec![0, 255]);
+        encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
         png
     }
 
@@ -800,7 +804,7 @@ mod tests {
         let revision = Arc::new(AtomicUsize::new(0));
         let changing = move || {
             let n = revision.fetch_add(1, Ordering::Relaxed);
-            async move { ([(header::ETAG, format!("\"rev-{n}\""))], png(n as u8)).into_response() }
+            async move { ([(header::ETAG, format!("\"rev-{n}\""))], png(n)).into_response() }
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());

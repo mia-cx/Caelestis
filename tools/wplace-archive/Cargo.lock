@@ -5427,9 +5427,12 @@ dependencies = [
  "anyhow",
  "axum",
  "httpdate",
+ "png",
  "reqwest 0.12.28",
  "tokio",
  "wpa-contracts",
+ "wpa-encode",
+ "wpa-pyramid",
 ]
 
 [[package]]

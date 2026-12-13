@@ -1,10 +1,11 @@
 //! Classify tile responses for the archive.
 
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use wpa_contracts::{ETag, Outcome};
 
-/// The wait assumed when a 429 carries no `Retry-After` in delay-seconds.
+/// The wait assumed when a 429 carries no usable `Retry-After`, and the least an HTTP-date
+/// one waits: a date is only as exact as the two clocks agree.
 pub const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(1);
 /// The longest `Retry-After` honoured. The header is the server's word, and an absurd value
 /// would otherwise hold a lane forever or overflow the deadline computed from it.
@@ -18,31 +19,52 @@ pub struct Headers<'a> {
     pub last_modified: Option<&'a str>,
 }
 
-/// Interpret a tile response, requiring a validator to archive a painted tile.
+/// Interpret a tile response to a request sent at `now`, `conditional` when it carried an
+/// `If-None-Match`.
 ///
 /// A painted tile carries its `Last-Modified` as Unix milliseconds when that is a valid
-/// HTTP-date. A 429 becomes [`Outcome::Throttled`] for its `Retry-After` in delay-seconds,
-/// capped at [`MAX_RETRY_AFTER`]; a missing header or an HTTP-date waits
-/// [`DEFAULT_RETRY_AFTER`].
-pub fn classify(status: u16, headers: Headers, body: Vec<u8>) -> Outcome {
+/// HTTP-date, and its `ETag` when that is a valid entity-tag; without one it carries an empty
+/// validator, which is never sent back. A 304 answers only a conditional request. A 429 becomes
+/// [`Outcome::Throttled`] for its `Retry-After`, in delay-seconds or until an HTTP-date (at
+/// least [`DEFAULT_RETRY_AFTER`]), capped at [`MAX_RETRY_AFTER`]; a missing or unreadable
+/// header waits [`DEFAULT_RETRY_AFTER`].
+pub fn classify(status: u16, headers: Headers, body: Vec<u8>, conditional: bool, now: SystemTime) -> Outcome {
     match status {
-        200 => match headers.etag.filter(|tag| !tag.is_empty()) {
-            Some(tag) => Outcome::Painted {
-                bytes: body,
-                etag: ETag(tag.to_owned()),
-                modified_ms: headers.last_modified.and_then(unix_ms),
-            },
-            None => Outcome::Err("200 response arrived without a validator".into()),
+        200 => Outcome::Painted {
+            bytes: body,
+            etag: ETag(headers.etag.map(str::trim).filter(|tag| is_entity_tag(tag)).unwrap_or_default().to_owned()),
+            modified_ms: headers.last_modified.and_then(unix_ms),
         },
-        304 => Outcome::Unchanged,
+        304 if conditional => Outcome::Unchanged,
+        304 => Outcome::Err("304 to a request without a validator".into()),
         404 => Outcome::Empty,
         429 => Outcome::Throttled {
             retry_after: headers
                 .retry_after
-                .and_then(|value| value.trim().parse().ok())
-                .map_or(DEFAULT_RETRY_AFTER, |secs| Duration::from_secs(secs).min(MAX_RETRY_AFTER)),
+                .and_then(|value| retry_after(value.trim(), now))
+                .map_or(DEFAULT_RETRY_AFTER, |wait| wait.min(MAX_RETRY_AFTER)),
         },
         _ => Outcome::Err(format!("unexpected status {status}")),
+    }
+}
+
+/// A `Retry-After` as the wait from `now`: delay-seconds, or the time until an HTTP-date.
+fn retry_after(value: &str, now: SystemTime) -> Option<Duration> {
+    if let Ok(secs) = value.parse() {
+        return Some(Duration::from_secs(secs));
+    }
+    let at = httpdate::parse_http_date(value).ok()?;
+    Some(at.duration_since(now).unwrap_or_default().max(DEFAULT_RETRY_AFTER))
+}
+
+/// Whether `tag` is an RFC 9110 entity-tag: `[W/]"…"` of visible characters other than `"`.
+/// `*` and unquoted values match any or no representation when sent back, so they are no
+/// validator.
+fn is_entity_tag(tag: &str) -> bool {
+    let opaque = tag.strip_prefix("W/").unwrap_or(tag).as_bytes();
+    match opaque {
+        [b'"', inner @ .., b'"'] => inner.iter().all(|&c| c == 0x21 || (0x23..=0x7E).contains(&c) || c >= 0x80),
+        _ => false,
     }
 }
 
@@ -61,11 +83,10 @@ mod tests {
     fn classifies_tile_responses() {
         let etag = r#"W/"rev-1""#;
         let body = vec![0, 255];
-        let missing_validator = "200 response arrived without a validator";
         let throttled = |secs| Outcome::Throttled {
             retry_after: Duration::from_secs(secs),
         };
-        let painted = |modified_ms| Outcome::Painted {
+        let painted = |etag: &str, modified_ms| Outcome::Painted {
             bytes: body.clone(),
             etag: ETag(etag.into()),
             modified_ms,
@@ -74,23 +95,30 @@ mod tests {
         let none = Headers::default();
         // 2026-12-07T20:31:20Z, the Last-Modified of a live tile.
         let modified = "Mon, 07 Dec 2026 20:31:20 GMT";
+        let now = UNIX_EPOCH + Duration::from_millis(1_796_675_480_000);
         let cases = [
-            (200, with(Some(etag), None, Some(modified)), painted(Some(1_796_675_480_000))),
-            (200, with(Some(etag), None, None), painted(None)),
-            (200, with(Some(etag), None, Some("yesterday")), painted(None)),
-            (200, none, Outcome::Err(missing_validator.into())),
-            (200, with(Some(""), None, None), Outcome::Err(missing_validator.into())),
-            (304, none, Outcome::Unchanged),
-            (404, none, Outcome::Empty),
-            (429, with(None, Some("7"), None), throttled(7)),
-            (429, none, throttled(1)),
-            (429, with(None, Some("Wed, 21 Oct 2026 07:28:00 GMT"), None), throttled(1)),
-            (429, with(None, Some("18446744073709551615"), None), throttled(24 * 60 * 60)),
-            (500, none, Outcome::Err("unexpected status 500".into())),
+            (200, with(Some(etag), None, Some(modified)), true, painted(etag, Some(1_796_675_480_000))),
+            (200, with(Some(etag), None, None), true, painted(etag, None)),
+            (200, with(Some(etag), None, Some("yesterday")), true, painted(etag, None)),
+            (200, none, true, painted("", None)),
+            (200, with(Some(""), None, None), true, painted("", None)),
+            (200, with(Some("*"), None, None), true, painted("", None)),
+            (200, with(Some("rev-1"), None, None), true, painted("", None)),
+            (200, with(Some(r#""a"b""#), None, None), true, painted("", None)),
+            (304, none, true, Outcome::Unchanged),
+            (304, none, false, Outcome::Err("304 to a request without a validator".into())),
+            (404, none, false, Outcome::Empty),
+            (429, with(None, Some("7"), None), false, throttled(7)),
+            (429, none, false, throttled(1)),
+            (429, with(None, Some("Mon, 07 Dec 2026 20:31:50 GMT"), None), false, throttled(30)),
+            (429, with(None, Some("Mon, 07 Dec 2026 20:31:00 GMT"), None), false, throttled(1)),
+            (429, with(None, Some("soon"), None), false, throttled(1)),
+            (429, with(None, Some("18446744073709551615"), None), false, throttled(24 * 60 * 60)),
+            (500, none, false, Outcome::Err("unexpected status 500".into())),
         ];
 
-        for (status, headers, expected) in cases {
-            let actual = classify(status, headers, body.clone());
+        for (status, headers, conditional, expected) in cases {
+            let actual = classify(status, headers, body.clone(), conditional, now);
             match (actual, expected) {
                 (
                     Outcome::Painted { bytes, etag, modified_ms },
