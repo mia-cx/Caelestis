@@ -456,7 +456,9 @@ impl Pages {
         }
 
         let decoder_ready = matches!(entry.segments.get(&n), Some(Segment::Ready(_)));
-        self.retrying |= grid.is_some() && matches!(entry.segments.get(&n), Some(Segment::Failed(Some(_))));
+        // Any segment it keeps, playing, ahead or held, that failed is fetched again.
+        let failed = entry.segments.values().any(|segment| matches!(segment, Segment::Failed(Some(_))));
+        self.retrying |= grid.is_some() && failed;
         if grid.is_some() && matches!(entry.segments.get(&n), Some(Segment::Loading)) {
             self.stalled += 1;
         }
