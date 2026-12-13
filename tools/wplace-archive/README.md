@@ -176,11 +176,6 @@ manifest whose end is the earliest shard's, the summed trends, and every shard's
 at that end. In the chart, the encoder pod mounts every shard's volume and its own, so the
 shards and the encoder all run on the node holding the volumes (`nodeSelector`).
 
-`rebuild = true` builds the archive once, on the encoder's next start, from the layout before
-it, where each shard published its own destination under `shards/` and a merge built the
-root: it keeps each shard's level 0 and rebuilds every level above, then publishes the archive
-to the root past the old packs. The old objects stay until deleted by hand.
-
 The canvas from before the archive started comes from Wplace Daily Archives: `wpa-backfill`
 converts Hugi-R's weekly snapshots into a timelapse under `eralyon/` in the same bucket,
 which the player plays first and credits. See [docs/backfill-eralyon.md](docs/backfill-eralyon.md).

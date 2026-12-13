@@ -13,7 +13,6 @@ every         = {{ .Values.publish.every | quote }}
 encode_every  = {{ .Values.publish.encodeEvery | quote }}
 max_revisions = {{ .Values.publish.maxRevisions | int64 }}
 timelapse     = "/encoder/timelapse"
-rebuild       = {{ .Values.encoder.rebuild }}
 bucket        = {{ .Values.publish.bucket | quote }}
 endpoint      = {{ required "publish.endpoint is required" .Values.publish.endpoint | quote }}
 {{- range $k := until (int .Values.shards) }}

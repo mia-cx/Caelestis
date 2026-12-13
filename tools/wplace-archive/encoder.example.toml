@@ -10,7 +10,6 @@ every         = "6h"               # publishes, from "1h" to "24h"
 encode_every  = "5m"               # encodes, up to `every`; 5m when absent
 max_revisions = 250000             # journal lines one encode reads; a backlog goes in batches
 timelapse     = "/encoder/timelapse" # the publisher's own directory
-# rebuild     = true               # once, from the layout of a destination per shard
 bucket        = "wplace-timelapse"
 endpoint      = "https://<account id>.r2.cloudflarestorage.com"
 

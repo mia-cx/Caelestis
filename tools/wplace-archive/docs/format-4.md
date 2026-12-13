@@ -285,36 +285,6 @@ frames. Natively they decode on the loader's threads.
 
 The player still plays a format-3 directory, a file per request, for local development.
 
-## Rebuilding from a destination per shard
-
-Before the archive was one destination, each shard uploaded its own, `shards/<k>/` (its
-levels 0 to 6, manifest and trends), and a merge built the levels above and a root manifest
-naming the shard count from those uploads. `rebuild = true` in the encoder's config
-(`wpa_publish::Publisher::rebuild`) turns that into the archive once, on the encoder's next
-start, before it encodes:
-
-1. Each shard's level 0, the lossless record of every capture, is kept: its closed segments,
-   which only its old destination holds, are read from there by byte range, its open ones
-   from its directory. Every level above it is built again from level 0, one level-6 unit (one
-   level-0 chunk) at a time, each installed with a note of how far the shard has got: the old
-   mips counted a tile only from its first capture, often hours after the start, and the old
-   merged levels fell out of step with the shards.
-2. Each shard's trends are rolled up once more, which fills the hourly periods from the hourly
-   counts its store keeps (a year of them).
-3. The levels above 6, the manifest and the trends are built as every publish builds them.
-4. The first upload numbers its packs past the old root manifest's number, so nothing it
-   writes lands on an old object, and copies each closed level-0 segment from the old shard
-   destinations into its packs. Its manifest replaces the old root manifest, which switches
-   readers over at once; readers holding the old manifest still read the old packs.
-
-A rebuild cut short carries on: after the last unit it finished, and an upload cut short is
-retried from the same numbers. A rebuild that hasn't begun refuses to start when the root's
-manifest names no shard count, as the one archive's never does: an encoder that lost its
-directory, and with it the note that the rebuild finished, leaves the archive alone. Once done, it notes so in the encoder's directory
-(`.rebuild.json`) and does nothing more. The old objects stay until someone deletes them:
-everything under `shards/`, and the root packs numbered up to the old root manifest's number,
-which the encoder prints.
-
 ## Requests
 
 For an archive of about 1.4M local files whose 6-hourly uploads change about 106,000 files,
@@ -326,7 +296,6 @@ each about 700 bytes of new events:
 | Format 4, one upload | a PUT per 32 MiB sent, about 75 MB of frames plus the chunks naming them: under 10, then the manifest | 0 |
 | Format 4, rewriting all of 60 GB live | about 1,800 more pack PUTs | one GET per merged pack |
 | Format 4, a month of uploads every 6 hours | about 1,000 for the uploads, plus merges of about as many | a few hundred |
-| The rebuild, once | a PUT per 32 MiB of the archive (about 2,000 for 65 GB), the manifest | each closed level-0 segment twice, by range: once to rebuild the levels above, once to copy it |
 
 No upload lists the bucket or sends a pack in parts. Rewriting a whole destination never
 happens in one upload: only packs mostly garbage, small, or over the limit (a budget at a
