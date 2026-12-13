@@ -1,6 +1,6 @@
 //! One archive from two shards, through the real encoder and publisher into a real S3 server
 //! in-process ([`MockBucket`]): what it publishes against an unsharded encode of the same
-//! captures, whatever order the shards encode in, and the rebuild from the layout before it.
+//! captures, whatever order the shards encode in.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
@@ -8,15 +8,13 @@ use std::io::Write;
 use std::path::Path;
 
 use tempfile::{TempDir, tempdir};
-use wpa_activity::CountStore;
 use wpa_codec::Decoder;
 use wpa_codec::manifest::{PageIndex, index_path, segment_path};
-use wpa_codec::trends::{INDEX, TrendIndex};
 use wpa_contracts::TileId;
 use wpa_encode::PALETTE;
 use wpa_publish::mock::MockBucket;
-use wpa_publish::{Publisher, Report, Shard, Uploader};
-use wpa_pyramid::{PAGE, PageId, SHARD_LEVEL, TOP};
+use wpa_publish::{Publisher, Report, Shard};
+use wpa_pyramid::{PAGE, PageId, TOP};
 
 const TILE: u32 = 1000;
 const RED: [u8; 3] = [237, 28, 36];
@@ -339,147 +337,4 @@ fn the_archive_at_an_end_is_the_same_whatever_order_the_shards_encode_in() {
         .filter(|key| interleaved.1.get(*key) != one_go.1.get(*key))
         .collect();
     assert!(differ.is_empty(), "the same files: {differ:?}");
-}
-
-impl Archive {
-    /// Sync shard `k`'s activity counts and encode it, then upload its directory as the layout
-    /// before the archive did, into its own destination `shards/<k>/`, and delete the
-    /// segments it uploaded but each page's last.
-    fn encode_old(&self, k: usize) {
-        CountStore::open(self.stores[k].path())
-            .unwrap()
-            .sync()
-            .unwrap();
-        self.encode(k);
-        let uploader = Uploader::new(self.shards[k].path().to_owned(), self.mock.bucket.clone())
-            .unwrap()
-            .under(&format!("shards/{k}"));
-        uploader.upload().unwrap();
-        uploader.prune_segments().unwrap();
-    }
-}
-
-/// Criterion: an archive in the layout before, closed level-0 segments only in the shards'
-/// old destinations and the open ones in their directories, rebuilds into one destination
-/// whose level 0 and every level above decode as an unsharded encode of the same captures,
-/// dense at the first frame where the old levels counted a tile only from its encode; its
-/// packs land past the old root's and leave every old object as it was; a second run does
-/// nothing, and publishing carries on from it.
-#[test]
-fn a_sharded_archive_in_the_old_layout_rebuilds_into_one() {
-    let archive = Archive::new();
-    // A changes often enough to close level-0 segments; B is first captured in a later encode.
-    for i in 0..20 {
-        let color = [RED, BLUE][i % 2];
-        archive.capture(A, T + 1_000 + i as u64 * 60_000, None, color);
-        if i == 0 {
-            archive.capture(C, T + 1_500, None, RED);
-        }
-        if i == 10 {
-            archive.encode_old(0);
-            archive.encode_old(1);
-            archive.capture(B, T + 700_000, None, GREEN);
-        }
-    }
-    archive.capture(C, T + 1_000 + 19 * 60_000, None, GREEN);
-    // The next hour's sightings close the counts' last hour.
-    archive.capture(TileId::new(5, 5), T + 3_600_000, None, RED);
-    archive.capture(TileId::new(5, 1500), T + 3_600_000, None, RED);
-    archive.encode_old(0);
-    archive.encode_old(1);
-    for shard in &archive.shards {
-        // The layout before rolled up no hours.
-        fs::remove_dir_all(shard.path().join("trends/hour")).unwrap();
-        let path = shard.path().join(INDEX);
-        let index: TrendIndex = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        let old = TrendIndex {
-            hours_offset: 0,
-            hour: Vec::new(),
-            ..index
-        };
-        fs::write(path, serde_json::to_vec(&old).unwrap()).unwrap();
-    }
-    let a = PageId::of_tile(A);
-    let index: PageIndex =
-        serde_json::from_slice(&fs::read(archive.shards[0].path().join(index_path(a))).unwrap())
-            .unwrap();
-    assert!(index.segments.len() > 1);
-    assert!(
-        !archive.shards[0].path().join(segment_path(a, 0)).exists(),
-        "a closed segment lives only in the old destination"
-    );
-    let root = br#"{"format":4,"palette":[[0,0,0,0]],"start_ms":0,"end_ms":0,
-        "tiles":{"x":[0,0],"y":[0,0]},"activity":{"bucket_ms":60000,"counts":[]},
-        "unwatched":[],"journal_offset":0,"upload":9,"shards":2,"packs":[],"chunks":{}}"#;
-    archive.mock.put("manifest.json", root.to_vec());
-    archive
-        .mock
-        .put("packs/9.pack", b"the old merge's levels".to_vec());
-    let old = archive.mock.objects();
-    let start = T + 1_500;
-    let b6 = PageId::of_tile(B).ancestor(SHARD_LEVEL);
-    let old_shard0 = {
-        let manifest = archive.mock.manifest("shards/0/").unwrap();
-        archive.mock.unpack("shards/0/", &manifest).unwrap()
-    };
-    assert!(
-        !shows(&old_shard0, b6, B, start),
-        "the old levels lack B at the start"
-    );
-
-    let publisher = archive.publisher();
-    let rebuilt = publisher.rebuild().unwrap().expect("a first rebuild");
-    assert_eq!(rebuilt.replaced, 9);
-    assert!(
-        rebuilt.segments > 0,
-        "closed segments read from the old destination"
-    );
-    let objects = archive.mock.objects();
-    for (key, bytes) in &old {
-        if key != "manifest.json" {
-            assert_eq!(objects.get(key), Some(bytes), "{key} stays as it was");
-        }
-    }
-    let manifest = archive.mock.manifest("").unwrap();
-    assert!(manifest.upload > 9 && manifest.packs.iter().all(|pack| pack.pack > 9));
-    let published = archive.published();
-    let end = manifest.timelapse.end_ms;
-    let times = [start, T + 61_000, T + 600_000, T + 700_000, end];
-    assert_same_states(&published, &archive.reference(), &times);
-    for level in 1..=TOP {
-        let page = PageId::of_tile(B).ancestor(level);
-        assert!(
-            shows(&published, page, B, start),
-            "level {level} shows B at the start"
-        );
-    }
-    // The hourly periods are filled from the counts the stores keep: every change of A and C
-    // after its first sighting, hour by hour.
-    let trends: TrendIndex = serde_json::from_slice(&published[INDEX]).unwrap();
-    let hourly: u64 = trends.hour.iter().map(|hour| hour.changes).sum();
-    let daily: u64 = trends.day.iter().map(|day| day.changes).sum();
-    assert_eq!((hourly, daily), (19 + 1, 20));
-    assert!(published.keys().any(|key| key.starts_with("trends/hour/")));
-    assert!(publisher.rebuild().unwrap().is_none(), "rebuilt once");
-    // A lost encoder volume forgets the rebuild finished; the root, one archive now, refuses
-    // another before it touches anything.
-    fs::remove_file(archive.own.path().join(".rebuild.json")).unwrap();
-    let before = archive.mock.objects();
-    let error = publisher.rebuild().unwrap_err();
-    assert!(
-        format!("{error:#}").contains("one archive already"),
-        "{error:#}"
-    );
-    assert_eq!(archive.mock.objects(), before);
-
-    archive.capture(A, end + 60_000, None, GREEN);
-    archive.capture(C, end + 60_000, None, BLUE);
-    publisher.publish().unwrap();
-    let after = archive.mock.manifest("").unwrap();
-    assert_eq!(after.timelapse.end_ms, end + 60_000);
-    assert_same_states(
-        &archive.published(),
-        &archive.reference(),
-        &[start, end, end + 60_000],
-    );
 }

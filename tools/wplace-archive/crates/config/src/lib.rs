@@ -173,11 +173,6 @@ pub struct Encoder {
     /// The publisher's own directory: the pages above the shards' level, the archive's
     /// manifest and trends, and its upload records.
     pub timelapse: PathBuf,
-    /// Before encoding, build the archive once from the layout before it, where each shard
-    /// published a destination of its own (`wpa_publish::Publisher::rebuild`). Done once, it
-    /// does nothing more.
-    #[serde(default)]
-    pub rebuild: bool,
     /// Time between encodes, from more than 0 to `every`; 5 minutes by default. The archiver
     /// frees what each encode consumed, so this is about how long captures wait on its volume.
     #[serde(with = "humantime_serde", default = "default_encode_every")]
@@ -327,8 +322,17 @@ pub fn load_with_env(path: &Path, env: impl Fn(&str) -> Option<String>) -> Resul
 pub fn load_encoder(path: &Path) -> Result<Encoder> {
     let contents = fs::read_to_string(path)
         .with_context(|| format!("could not read config {}", path.display()))?;
-    let mut encoder: Encoder = toml::from_str(&contents)
-        .with_context(|| format!("could not parse config {}", path.display()))?;
+    let parse = || format!("could not parse config {}", path.display());
+    let mut table: toml::Table = toml::from_str(&contents).with_context(parse)?;
+    // `rebuild` built the archive once from the layout of a destination per shard, and that
+    // layout is gone; a config still saying `rebuild = false` starts as before.
+    if let Some(rebuild) = table.remove("rebuild") {
+        ensure!(
+            rebuild.as_bool() == Some(false),
+            "rebuild is retired: the archive has no older layout to build from"
+        );
+    }
+    let mut encoder: Encoder = table.try_into().with_context(parse)?;
     check_upload(encoder.every, &encoder.bucket, &encoder.endpoint)?;
     ensure!(
         !encoder.encode_every.is_zero() && encoder.encode_every <= encoder.every,

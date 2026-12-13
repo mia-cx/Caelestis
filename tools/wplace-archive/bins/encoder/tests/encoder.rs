@@ -66,7 +66,6 @@ fn an_encoder_keeps_encoding_when_a_shard_fails_and_publishes_once_all_have() {
     let config = wpa_config::Encoder {
         every: Duration::from_secs(3600),
         timelapse: own.path().to_owned(),
-        rebuild: false,
         encode_every: Duration::from_secs(300),
         max_revisions: 1000,
         bucket: "timelapse".to_owned(),
@@ -118,7 +117,6 @@ fn a_failed_publish_backs_off_up_to_the_publish_interval() {
     let config = wpa_config::Encoder {
         every: 20 * MINUTE,
         timelapse: own.path().to_owned(),
-        rebuild: false,
         encode_every: 5 * MINUTE,
         max_revisions: 1000,
         bucket: "timelapse".to_owned(),
@@ -183,7 +181,6 @@ fn a_restart_keeps_the_publish_schedule() {
     let config = wpa_config::Encoder {
         every: HOUR,
         timelapse: own.path().to_owned(),
-        rebuild: false,
         encode_every: Duration::from_secs(300),
         max_revisions: 1000,
         bucket: "timelapse".to_owned(),

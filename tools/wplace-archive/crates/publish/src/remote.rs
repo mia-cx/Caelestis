@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use wpa_codec::manifest::{MANIFEST, index_path, segment_path};
 use wpa_codec::pack::{
-    self, Chunk, ChunkId, Location, PackedManifest, PackedSegment, TrendChunk, decode_chunk,
+    self, Chunk, ChunkId, Location, PackedManifest, TrendChunk, decode_chunk,
     pack_key,
 };
 use wpa_codec::trends::INDEX;
@@ -99,15 +99,6 @@ impl<'a> Remote<'a> {
             "{key} ends before {}",
             at.range().end
         );
-        Ok(bytes)
-    }
-
-    /// A segment's bytes: each of its parts, joined.
-    pub async fn segment(&self, segment: &PackedSegment) -> anyhow::Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        for at in segment.parts() {
-            bytes.extend(self.read(at).await?);
-        }
         Ok(bytes)
     }
 

@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, bail};
-use futures::future::try_join_all;
 use object_store::{Attribute, Attributes, ObjectStore, ObjectStoreExt, PutOptions, PutPayload};
 use rayon::prelude::*;
 use wpa_codec::manifest::{MANIFEST, Manifest, PageIndex, page_dir};
@@ -22,7 +21,6 @@ use wpa_codec::trends::INDEX;
 use wpa_encode::read_json;
 use wpa_pyramid::{PageId, SHARD_LEVEL, TOP, shard_of_page};
 
-use crate::rebuild::OldShards;
 use crate::remote::Remote;
 use crate::sink::{MAX_PACK, PackWriter, Sources};
 use crate::state::{
@@ -75,12 +73,6 @@ pub struct Uploader {
     prefix: String,
     /// The most bytes a pack it writes holds.
     max_pack: u64,
-    /// On a first upload, take over the destination from another archive: number on from its
-    /// manifest without reading the rest of it back.
-    replacing: bool,
-    /// Copy a segment the directories no longer hold, and that was never uploaded here, from
-    /// the shard destinations of the archive this one replaces ([`OldShards`]).
-    adopting: bool,
 }
 
 impl Uploader {
@@ -94,8 +86,6 @@ impl Uploader {
             bucket,
             prefix: String::new(),
             max_pack: MAX_PACK,
-            replacing: false,
-            adopting: false,
         })
     }
 
@@ -103,22 +93,6 @@ impl Uploader {
     /// `k`, rather than from the timelapse's own.
     pub fn with_shards(self, shards: Vec<PathBuf>) -> Self {
         Self { shards, ..self }
-    }
-
-    /// See [`Uploader::replacing`](Self#structfield.replacing).
-    pub(crate) fn replacing(self) -> Self {
-        Self {
-            replacing: true,
-            ..self
-        }
-    }
-
-    /// See [`Uploader::adopting`](Self#structfield.adopting).
-    pub(crate) fn adopting(self) -> Self {
-        Self {
-            adopting: true,
-            ..self
-        }
     }
 
     /// The directory holding `page`.
@@ -169,11 +143,6 @@ impl Uploader {
         self.prefix.clone()
     }
 
-    /// A client for the bucket; see [`Bucket::client`].
-    pub(crate) fn client(&self) -> anyhow::Result<Arc<dyn ObjectStore>> {
-        self.bucket.client()
-    }
-
     fn state(&self) -> anyhow::Result<State> {
         let identity = format!(
             "{}\n{}\n{}",
@@ -211,13 +180,9 @@ impl Uploader {
             return Ok(Sent::default());
         };
         timelapse.format = pack::FORMAT;
-        let (previous, replaced) = match state.manifest()? {
-            Some(manifest) => (Some(manifest), 0),
-            None if self.replacing => {
-                let replaced = remote.manifest().await?;
-                (None, replaced.map_or(0, |manifest| manifest.upload))
-            }
-            None => (bootstrap(&state, &remote).await?, 0),
+        let previous = match state.manifest()? {
+            Some(manifest) => Some(manifest),
+            None => bootstrap(&state, &remote).await?,
         };
         let (last, packs, retired) = match &previous {
             Some(previous) => (
@@ -225,7 +190,7 @@ impl Uploader {
                 previous.packs.clone(),
                 previous.retired.clone(),
             ),
-            None => (replaced, Vec::new(), Vec::new()),
+            None => (0, Vec::new(), Vec::new()),
         };
         // Merge only along with new history, so an upload with nothing new costs nothing.
         let new = previous
@@ -240,14 +205,9 @@ impl Uploader {
         // never names other bytes: the CDN keeps a pack's bytes for good. A failed upload's
         // packs, which no manifest named, the retry writes over.
         let local = self.bucket.directory().is_some();
-        let adopted = match self.adopting {
-            true => Some(OldShards::open(client.clone(), &self.prefix, self.shards.len()).await?),
-            false => None,
-        };
         let mut walk = Walk {
             uploader: self,
             cut_ms: timelapse.end_ms,
-            adopted,
             sink: PackWriter::new(client.clone(), &destination, last + 1, self.max_pack, local),
             sources: Sources::new(client.clone(), &destination, merged.iter().copied()),
             staging: state.stage()?,
@@ -418,8 +378,6 @@ struct Walk<'a> {
     uploader: &'a Uploader,
     /// The manifest's end: nothing later goes up.
     cut_ms: u64,
-    /// Where segments missing locally and never uploaded here come from, when adopting.
-    adopted: Option<OldShards>,
     sink: PackWriter,
     sources: Sources,
     staging: Staging,
@@ -432,8 +390,6 @@ struct Walk<'a> {
 struct Pending<'a> {
     /// Its page's place in the chunk record being built.
     page: usize,
-    id: PageId,
-    n: usize,
     path: PathBuf,
     /// Its keyframe and last event time, as the directory or the record lists them.
     time: [u64; 2],
@@ -649,8 +605,6 @@ impl Walk<'_> {
             for (n, (&time, old)) in times.iter().zip(olds).enumerate() {
                 segments.push(Pending {
                     page: next.pages.len(),
-                    id: page,
-                    n,
                     path: dir.join(format!("{n}.seg")),
                     time,
                     old,
@@ -676,8 +630,10 @@ impl Walk<'_> {
                     })
                     .collect()
             });
-            let mut read = read.into_iter().collect::<anyhow::Result<Vec<_>>>()?;
-            self.adopt(window, &mut read, lossy).await?;
+            let read = read.into_iter().collect::<anyhow::Result<Vec<_>>>()?;
+            if let Some(i) = read.iter().position(|local| matches!(local, Local::Missing)) {
+                bail!("{} is gone, and was never uploaded", window[i].path.display());
+            }
             for (segment, local) in window.iter().zip(read) {
                 // Not named, so neither sent, copied nor counted live: a merge frees its bytes.
                 // Its record keeps the local file's stamp, for pruning.
@@ -706,38 +662,6 @@ impl Walk<'_> {
             }
         }
         Ok(next)
-    }
-
-    /// Fetch each segment of `window` that is `Missing` from the archive this one replaces,
-    /// all at once, or fail naming the first if there is none to adopt from.
-    async fn adopt(
-        &mut self,
-        window: &[Pending<'_>],
-        read: &mut [Local],
-        lossy: bool,
-    ) -> anyhow::Result<()> {
-        let missing: Vec<usize> = (0..window.len())
-            .filter(|&i| matches!(read[i], Local::Missing))
-            .collect();
-        let Some(&first) = missing.first() else {
-            return Ok(());
-        };
-        let Some(adopted) = &mut self.adopted else {
-            bail!("{} is gone, and was never uploaded", window[first].path.display());
-        };
-        let mut locations = Vec::with_capacity(missing.len());
-        for &i in &missing {
-            let s = &window[i];
-            locations.push(adopted.segment(s.id, s.n, s.time[0]).await?);
-        }
-        let adopted = &*adopted;
-        let fetched = try_join_all(locations.iter().map(|at| adopted.read(at))).await?;
-        for (&i, bytes) in missing.iter().zip(fetched) {
-            let (bytes, end) = publishable_bytes(bytes.to_vec(), lossy, window[i].cut)
-                .with_context(|| format!("preparing {}", window[i].path.display()))?;
-            read[i] = Local::Changed(None, Payload::Whole(bytes), end);
-        }
-        Ok(())
     }
 
     /// Place a segment last uploaded as `old`: send what changed, and copy its parts in merged
@@ -987,28 +911,6 @@ fn events_checksum(split: &Split, count: usize) -> String {
     hasher.update(&split.start_ms().to_le_bytes());
     hasher.update(split.raw(count));
     hasher.finalize().to_hex()[..32].to_owned()
-}
-
-/// A segment's bytes as they go up: cut at `cut`, then with their keyframe lossy if `lossy`,
-/// and the last event time kept when cut.
-fn publishable_bytes(
-    bytes: Vec<u8>,
-    lossy: bool,
-    cut: Option<u64>,
-) -> anyhow::Result<(Vec<u8>, Option<u64>)> {
-    let (bytes, end) = match cut {
-        Some(until_ms) => {
-            let split = wpa_codec::Split::new(&bytes)?;
-            let kept = split.until(until_ms);
-            (split.whole(kept)?, Some(split.end_ms(kept)))
-        }
-        None => (bytes, None),
-    };
-    let bytes = match lossy {
-        true => wpa_codec::with_lossy_keyframe(&bytes).context("making the keyframe lossy")?,
-        false => bytes,
-    };
-    Ok((bytes, end))
 }
 
 /// The pages with a directory under `dir`'s `pages/` at the levels `levels` takes, in pack
