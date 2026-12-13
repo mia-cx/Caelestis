@@ -41,6 +41,7 @@ impl Heatmap {
             self.shown.clear();
             return (
                 Overlay {
+                    art: layers.art,
                     grid: layers.grid,
                     ..Overlay::default()
                 },
@@ -66,6 +67,7 @@ impl Heatmap {
         let pixels = (!self.shown.is_empty()).then_some((&self.shown, self.pixel_top));
         (
             Overlay {
+                art: layers.art,
                 grid: layers.grid,
                 heat: Some(heat),
                 heat_opacity: layers.opacity,

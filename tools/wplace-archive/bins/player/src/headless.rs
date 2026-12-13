@@ -217,6 +217,11 @@ mod tests {
     /// A frame of `SIZE` pixels at `zoom` whose top left is `corner`'s canvas pixel, with
     /// `page` (one of the frame's finest pages) drawn from `entry` and nothing else.
     fn frame_of(gpu: &MapGpu, queue: &wgpu::Queue, corner: (u32, u32), zoom: f64, page: PageId, entry: u32) {
+        frame_with(gpu, queue, corner, zoom, page, entry, Overlay::default());
+    }
+
+    /// [`frame_of`] with `overlay`.
+    fn frame_with(gpu: &MapGpu, queue: &wgpu::Queue, corner: (u32, u32), zoom: f64, page: PageId, entry: u32, overlay: Overlay) {
         let span = [0, 1].map(|i| f64::from(SIZE[i]) / zoom);
         let center = [f64::from(corner.0) + span[0] / 2.0, f64::from(corner.1) + span[1] / 2.0];
         let size = SIZE.map(f64::from);
@@ -226,7 +231,7 @@ mod tests {
         let mut table = vec![0; view.grids.iter().map(Grid::cells).sum()];
         let i = fine.pages().position(|p| p == page).expect("the page is in view");
         table[i] = entry;
-        gpu.set_frame(queue, &view, &table, Overlay::default());
+        gpu.set_frame(queue, &view, &table, overlay);
     }
 
     fn assert_pixels(pixels: &[u8], expected: impl Fn(u32, u32) -> [u8; 4]) {
@@ -395,6 +400,48 @@ mod tests {
             frame_of(&gpu, queue, page.origin(), 0.5, page, entry(SLOT, 0));
             let over = headless.render(&gpu, SIZE);
             // The browser's blend over the map's background: premultiplied, in sRGB bytes.
+            let under = palette.background.to_array().map(|c| f32::from(c) / 255.0);
+            for (i, (seen, want)) in over.chunks(4).zip(without.chunks(4)).take(PAGE as usize).enumerate() {
+                let alpha = f32::from(seen[3]) / 255.0;
+                for c in 0..3 {
+                    let blended = f32::from(seen[c]) + under[c] * 255.0 * (1.0 - alpha);
+                    assert!((blended - f32::from(want[c])).abs() <= 1.5, "pixel {i}: {seen:?} over {under:?} vs {want:?}");
+                }
+            }
+        }
+    }
+
+    /// Art at half opacity is half art, half background, blended in linear light, in either
+    /// theme; and over the street map the browser's blend gives the same look.
+    #[test]
+    fn faded_art_shows_the_background_through_it() {
+        use crate::heat::{linear_to_srgb, srgb_to_linear};
+
+        let Some((_turn, headless, mut gpu)) = gpu() else { return };
+        let queue = &headless.queue;
+        let page = PageId::new(0, 1036, 703);
+        let indices: Vec<u8> = (0..PAGE_SAMPLES).map(|i| (i % PALETTE.len()) as u8).collect();
+        gpu.write(queue, page, SLOT, 0..PAGE, &indices);
+        let half = Overlay { art: 0.5, ..Overlay::default() };
+        let linear = |c: [u8; 4]| c.map(|v| srgb_to_linear(f32::from(v) / 255.0));
+        for palette in [&NIGHT, &DAY] {
+            gpu.set_theme(palette);
+            gpu.set_see_through(false);
+            frame_with(&gpu, queue, page.origin(), 1.0, page, entry(SLOT, 0), half);
+            let without = headless.render(&gpu, SIZE);
+            let background = linear(palette.background.to_array());
+            for (i, seen) in without.chunks(4).take(PAGE as usize).enumerate() {
+                let art = linear(PALETTE[i % PALETTE.len()]);
+                let cover = if i % PALETTE.len() == 0 { 0.0 } else { 0.5 };
+                for c in 0..3 {
+                    let want = linear_to_srgb(art[c] * cover + background[c] * (1.0 - cover)) * 255.0;
+                    assert!((f32::from(seen[c]) - want).abs() <= 1.0, "pixel {i}: {seen:?}, channel {c} wants {want}");
+                }
+            }
+
+            gpu.set_see_through(true);
+            frame_with(&gpu, queue, page.origin(), 1.0, page, entry(SLOT, 0), half);
+            let over = headless.render(&gpu, SIZE);
             let under = palette.background.to_array().map(|c| f32::from(c) / 255.0);
             for (i, (seen, want)) in over.chunks(4).zip(without.chunks(4)).take(PAGE as usize).enumerate() {
                 let alpha = f32::from(seen[3]) / 255.0;

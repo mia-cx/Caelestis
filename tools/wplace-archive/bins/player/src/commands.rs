@@ -128,6 +128,7 @@ thread_local! {
     static LAST: RefCell<Option<View>> = const { RefCell::new(None) };
     static BASEMAP: RefCell<Option<Rc<Basemap>>> = const { RefCell::new(None) };
     static THEME: Cell<egui::Theme> = const { Cell::new(egui::Theme::Dark) };
+    static FADE: Cell<f64> = const { Cell::new(0.0) };
     static BAR: Cell<bool> = const { Cell::new(true) };
 }
 
@@ -187,16 +188,23 @@ pub(crate) fn basemap() -> Option<Rc<Basemap>> {
     BASEMAP.with_borrow(Clone::clone)
 }
 
-/// Draw in `theme`'s colours ([`crate::theme`]): dark is night, light is day. Unlike a
-/// [`Command`], it applies before playback starts too.
-pub fn set_theme(theme: egui::Theme) {
+/// Draw in `theme`'s colours ([`crate::theme`]): dark is night, light is day, fading to them
+/// over `fade` seconds (0 switches at once). Unlike a [`Command`], it applies before
+/// playback starts too.
+pub fn set_theme(theme: egui::Theme, fade: f64) {
     THEME.set(theme);
+    FADE.set(fade);
     wake();
 }
 
 /// The theme the page set; night until it sets one.
 pub(crate) fn theme() -> egui::Theme {
     THEME.get()
+}
+
+/// How long the change to the theme the page last set fades, in seconds.
+pub(crate) fn fade() -> f64 {
+    FADE.get()
 }
 
 /// Show the control bar below the map, or hide it and give the map the whole canvas; its

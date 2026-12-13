@@ -92,15 +92,18 @@ struct View {
     heat_dim: f32,
     pixel_top: f32,
     heat_opacity: f32,
-    _pad: f32,
+    art: f32,
     heat: HeatView,
     ramp: [[f32; 4]; 5],
     grids: [Grid; 2],
 }
 
-/// What a frame draws over the map.
-#[derive(Clone, Copy, Default)]
+/// What a frame draws over the map, and how opaque the map's art is. [`Default`] draws the
+/// art as it is, with nothing over it.
+#[derive(Clone, Copy)]
 pub struct Overlay<'a> {
+    /// How opaque the art is, 0 to 1 ([`crate::heat::Layers::art`]).
+    pub art: f32,
     /// The tile grid, faded in as tiles grow wide enough to tell apart.
     pub grid: bool,
     /// The heatmap, which dims the map; drawn from `pixels` where they cover, else `areas`.
@@ -110,6 +113,12 @@ pub struct Overlay<'a> {
     pub areas: Option<&'a HeatGrid>,
     /// The level-0 pages whose slots hold per-pixel heat, and the count at the ramp's top.
     pub pixels: Option<(&'a HashSet<PageId>, f32)>,
+}
+
+impl Default for Overlay<'_> {
+    fn default() -> Self {
+        Self { art: 1.0, grid: false, heat: None, heat_opacity: 0.0, areas: None, pixels: None }
+    }
 }
 
 /// The map's GPU resources. Every handle is shared, so a clone draws into the same slots.
@@ -336,6 +345,7 @@ impl MapGpu {
             grid_alpha: if overlay.grid { (fade * GRID_OPACITY) as f32 } else { 0.0 },
             tile0: tiles.map(|t| (t - t.floor()) as f32),
             tile_row0: tiles[1].floor() as f32,
+            art: overlay.art,
             ramp: self.ramp,
             ..Default::default()
         };

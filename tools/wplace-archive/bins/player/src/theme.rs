@@ -8,6 +8,7 @@ use eframe::egui::{self, Color32, CornerRadius, Stroke};
 use crate::heat::Ramp;
 
 /// One appearance's colours, by role.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     /// Behind the map, and showing through unpainted canvas.
     pub background: Color32,
@@ -103,9 +104,59 @@ pub fn palette(theme: egui::Theme) -> &'static Palette {
     }
 }
 
-/// egui's look for `theme`, in the app's colours.
-pub fn visuals(theme: egui::Theme) -> egui::Visuals {
-    let p = palette(theme);
+impl Palette {
+    /// The palette `t` (0 to 1) of the way from this one to `to`, every colour blended in
+    /// sRGB: as CSS transitions and MapLibre blend colours, so through a change of theme
+    /// the control bar stays level with the page's surfaces and the street map.
+    pub fn mix(&self, to: &Palette, t: f32) -> Palette {
+        let c = |a: Color32, b: Color32| a.lerp_to_gamma(b, t);
+        let stop = |a: [u8; 4], b: [u8; 4]| std::array::from_fn(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8);
+        Palette {
+            background: c(self.background, to.background),
+            surface: c(self.surface, to.surface),
+            raised: c(self.raised, to.raised),
+            hover: c(self.hover, to.hover),
+            selected: c(self.selected, to.selected),
+            border: c(self.border, to.border),
+            text: c(self.text, to.text),
+            muted: c(self.muted, to.muted),
+            accent: c(self.accent, to.accent),
+            archived_track: c(self.archived_track, to.archived_track),
+            archived_activity: c(self.archived_activity, to.archived_activity),
+            unwatched: c(self.unwatched, to.unwatched),
+            playhead: c(self.playhead, to.playhead),
+            ramp: std::array::from_fn(|i| stop(self.ramp[i], to.ramp[i])),
+            dim: self.dim + (to.dim - self.dim) * t,
+        }
+    }
+}
+
+/// A change of theme under way: the palette eases from the one showing to the new theme's
+/// over `seconds`, along the curve MapLibre eases its style transitions by, so the player
+/// fades with the street map and the page around it.
+pub struct Fade {
+    pub from: Palette,
+    pub to: &'static Palette,
+    /// When it began and how long it lasts, in seconds (egui time).
+    pub began: f64,
+    pub seconds: f64,
+}
+
+impl Fade {
+    /// The palette showing at `now`, and whether the fade has ended there.
+    pub fn at(&self, now: f64) -> (Palette, bool) {
+        let x = if self.seconds > 0.0 { ((now - self.began) / self.seconds).clamp(0.0, 1.0) } else { 1.0 };
+        if x >= 1.0 {
+            return (*self.to, true);
+        }
+        // Cubic ease in and out, as MapLibre's `easeCubicInOut`.
+        let eased = if x < 0.5 { 4.0 * x * x * x } else { 1.0 - (2.0 - 2.0 * x).powi(3) / 2.0 };
+        (self.from.mix(self.to, eased as f32), false)
+    }
+}
+
+/// egui's look for `theme`, in `p`'s colours.
+pub fn visuals(theme: egui::Theme, p: &Palette) -> egui::Visuals {
     let mut visuals = theme.default_visuals();
     visuals.override_text_color = Some(p.text);
     visuals.panel_fill = p.surface;
@@ -132,4 +183,25 @@ pub fn visuals(theme: egui::Theme) -> egui::Visuals {
         state.expansion = 0.0;
     }
     visuals
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Halfway through, a fade shows each colour midway between the themes in sRGB, where
+    /// CSS puts the page's; it ends exactly on the new theme, and a fade of no length
+    /// switches at once.
+    #[test]
+    fn a_fade_blends_as_css_does_and_lands_on_the_new_theme() {
+        let fade = Fade { from: NIGHT, to: &DAY, began: 10.0, seconds: 0.3 };
+        let (halfway, done) = fade.at(10.15);
+        assert!(!done);
+        let [night, day, mid] = [NIGHT.surface, DAY.surface, halfway.surface].map(|c| c.to_array());
+        for i in 0..3 {
+            assert!((f32::from(mid[i]) - (f32::from(night[i]) + f32::from(day[i])) / 2.0).abs() <= 1.0, "{mid:?} between {night:?} and {day:?}");
+        }
+        assert_eq!(fade.at(10.3), (DAY, true));
+        assert_eq!(Fade { seconds: 0.0, ..fade }.at(10.0), (DAY, true));
+    }
 }
