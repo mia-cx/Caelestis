@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use web_time::Instant;
@@ -25,6 +26,9 @@ pub const CONTESTED_SUPPORT: f32 = 200.0;
 /// rest out.
 const TOP_QUANTILE: f64 = 0.99;
 
+/// The next [`HeatGrid::version`].
+static VERSIONS: AtomicU64 = AtomicU64::new(0);
+
 /// The counts of one heatmap's areas in view, ready for the GPU.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeatGrid {
@@ -42,7 +46,8 @@ pub struct HeatGrid {
     pub end: f32,
     pub start: f32,
     pub legend: Legend,
-    /// Rises with every rebuild of the texels, so they are uploaded only when they change.
+    /// Each build of the texels gets its own, across every timelapse's heatmap, so they are
+    /// uploaded only when they change, and never left over from another timelapse's.
     pub version: u64,
 }
 
@@ -242,7 +247,7 @@ impl Trends {
             ready,
         };
         if self.built.as_ref() != Some(&built) {
-            let version = self.grid.as_ref().map_or(0, |grid| grid.version + 1);
+            let version = VERSIONS.fetch_add(1, Ordering::Relaxed);
             let legend = Legend {
                 heat,
                 window: layers.window,
