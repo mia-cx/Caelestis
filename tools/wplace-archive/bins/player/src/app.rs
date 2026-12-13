@@ -2,22 +2,21 @@
 //! play forward, a timeline of activity to scrub, the current time and the playback speed.
 //!
 //! It plays a [`chain`] of timelapses as one timeline. While one built from someone else's
-//! archive is on screen, a credit naming the archive and its maintainer sits in the map's
-//! corner, and the timeline tints that span.
+//! archive is on screen, the timeline tints that span and the view names the archive for the
+//! page to credit.
 //!
 //! Keys: Space pauses or plays on; J plays backward and L forward (again: faster); K
 //! pauses; ← and → skip a second of viewing; [ and ] change the speed; H cycles the heatmap
-//! (none, activity, contested); G toggles the tile grid; B the basemap.
+//! (none, activity, contested); G toggles the tile grid.
 //!
-//! The layer controls beside the speed picker stand in until the web app sets
-//! [`PlayerApp::layers`] itself.
-//!
-//! The page talks to it through [`commands`]: it moves the view and the clock, reads the view
-//! back, and may put a basemap under the map, which shows through unpainted canvas.
+//! The page around it draws the rest of the interface (`apps/timelapse`): it talks to the
+//! player through [`commands`], setting the [`Layers`] and reading back the view, the layers
+//! and the heatmap's legend, and may put a basemap under the map, which shows through
+//! unpainted canvas.
 
 use eframe::egui::{self, Color32, CornerRadius, Id, Key, LayerId, Order, Pos2, Rect, Sense, Stroke, UiBuilder, Vec2};
 use eframe::egui_wgpu;
-use wpa_codec::manifest::{Manifest, Provenance, TileBounds};
+use wpa_codec::manifest::{Manifest, TileBounds};
 use wpa_pyramid::{PAGE, PageId, TILE};
 
 use crate::camera::Camera;
@@ -25,7 +24,7 @@ use crate::chain;
 use crate::commands::{self, Command, Place, TileDone, View};
 use crate::fly::Flight;
 use crate::gpu::MapGpu;
-use crate::heat::{self, Heat, Layers, Legend, Window};
+use crate::heat::{Heat, Layers, Legend};
 use crate::heatmap::Heatmap;
 use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
@@ -59,13 +58,6 @@ const ARCHIVED_TRACK: Color32 = Color32::from_rgb(0x2b, 0x28, 0x38);
 const ARCHIVED_ACTIVITY: Color32 = Color32::from_rgb(0xa8, 0x96, 0xe0);
 const UNWATCHED: Color32 = Color32::from_rgba_premultiplied(0x60, 0x48, 0x20, 0x60);
 const PLAYHEAD: Color32 = Color32::from_rgb(0xf2, 0xf2, 0xf2);
-/// Behind the credit, so it reads over any canvas.
-const CREDIT_FILL: Color32 = Color32::from_rgba_premultiplied(0x10, 0x11, 0x13, 0xd8);
-/// How far the map's corner overlays sit from its edges, and apart when stacked.
-const INSET: f32 = 12.0;
-const STACK_GAP: f32 = 8.0;
-/// Narrower maps than this stack the archive's credit over the basemap's, which would collide.
-const NARROW: f32 = 640.0;
 
 /// The embedded view the page's basemap shows in.
 fn basemap_id() -> Id {
@@ -97,12 +89,10 @@ pub struct PlayerApp {
     flight: Option<(Flight, f64)>,
     /// The clock, once the manifests say how long the timeline is.
     playback: Option<Playback>,
-    /// What is drawn over the timelapse.
-    pub layers: Layers,
+    /// What is drawn over the timelapse: the page sets it, keys change it.
+    layers: Layers,
     /// How to read the heatmap on screen, if one is.
     legend: Option<Legend>,
-    /// Whether the page's basemap, when it gave one, shows under the timelapse.
-    basemap: bool,
     /// Level-0 tiles the page asked for ([`Command::Tile`]), waiting for their pages to load.
     tiles: Vec<(PageId, TileDone)>,
 }
@@ -139,7 +129,6 @@ impl PlayerApp {
             playback: None,
             layers: Layers::default(),
             legend: None,
-            basemap: true,
             tiles: Vec::new(),
         }
     }
@@ -188,13 +177,7 @@ impl PlayerApp {
             return;
         }
         let layers = &mut self.layers;
-        let basemap = commands::basemap().is_some().then_some(&mut self.basemap);
         ui.input(|i| {
-            if let Some(basemap) = basemap
-                && i.key_pressed(Key::B)
-            {
-                *basemap = !*basemap;
-            }
             if i.key_pressed(Key::H) {
                 layers.heat = match layers.heat {
                     None => Some(Heat::Activity),
@@ -236,8 +219,6 @@ impl PlayerApp {
     /// the timeline, and the time at the playhead.
     fn controls(&mut self, ui: &mut egui::Ui) {
         let Some(p) = &mut self.playback else { return };
-        let layers = &mut self.layers;
-        let basemap = commands::basemap().is_some().then_some(&mut self.basemap);
         let chain = manifests(&self.parts);
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -262,7 +243,6 @@ impl PlayerApp {
                 })
                 .response
                 .on_hover_text("Playback speed ([ and ])");
-            layer_controls(ui, layers, basemap);
             ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(egui::RichText::new(format_time(p.t as u64)).monospace().size(12.0).color(MUTED));
@@ -311,6 +291,7 @@ impl PlayerApp {
                         playback.speed = speed;
                     }
                 }
+                Command::SetLayers(layers) => self.layers = layers,
                 Command::Tile { x, y, done } => self.tiles.push((PageId { level: 0, x, y }, done)),
             }
         }
@@ -342,20 +323,12 @@ impl PlayerApp {
         // A resized window can leave the view past the limits.
         *camera = camera.clamped(size);
 
-        let basemap = commands::basemap().filter(|_| self.basemap);
-        if basemap.is_some() {
+        let basemap = commands::basemap().is_some();
+        if basemap {
             // The map below writes every pixel, so egui needn't clear the view's rect.
             egui::EmbeddedView::new(basemap_id()).clear(false).show_in(ui, rect);
         }
-        self.gpu.set_see_through(basemap.is_some());
-        commands::report(View {
-            place: Place::of(camera, ppp),
-            t: playback.t,
-            newest: playback.end,
-            playing: playback.playing,
-            speed: SPEEDS[playback.speed].0,
-            basemap: basemap.is_some(),
-        });
+        self.gpu.set_see_through(basemap);
 
         // Another timelapse takes over the GPU's slots.
         if now != self.drawing {
@@ -384,27 +357,18 @@ impl PlayerApp {
             }
         }
 
-        // Bottom right, the basemap's credit with the legend over it; bottom left, the
-        // archive's credit, over the basemap's where they would collide.
-        let corner = rect.right_bottom() + Vec2::new(-INSET, -INSET);
-        let mut bottom = [corner.y; 2];
-        if let Some(basemap) = &basemap {
-            bottom[1] = show_basemap_credit(ui.ctx(), corner, &basemap.credit).top() - STACK_GAP;
-            if rect.width() < NARROW {
-                bottom[0] = bottom[1];
-            }
-        }
-        if let Some(legend) = &self.legend {
-            show_legend(ui.ctx(), Pos2::new(corner.x, bottom[1]), legend);
-        }
-        // Not the loader's own busyness: while playing it is always fetching ahead.
-        if pages.waiting() > 0 || pages.stalled() > 0 {
-            let corner = rect.right_top() + Vec2::new(-INSET, INSET);
-            ui.painter().text(corner, egui::Align2::RIGHT_TOP, "Loading…", egui::FontId::proportional(12.0), Color32::GRAY);
-        }
-        if let Some(source) = credit {
-            show_credit(ui.ctx(), Pos2::new(rect.left() + INSET, bottom[0]), &source);
-        }
+        commands::report(View {
+            place: Place::of(camera, ppp),
+            t: playback.t,
+            newest: playback.end,
+            playing: playback.playing,
+            speed: SPEEDS[playback.speed].0,
+            // Not the loader's own busyness: while playing it is always fetching ahead.
+            loading: pages.waiting() > 0 || pages.stalled() > 0,
+            layers: self.layers,
+            legend: self.legend,
+            credit,
+        });
     }
 }
 
@@ -435,7 +399,7 @@ impl eframe::App for PlayerApp {
         let Some(basemap) = commands::basemap() else { return };
         let css = ctx.zoom_factor();
         let view = output.platform_output.embedded_views.iter().find(|view| view.id == basemap_id());
-        (basemap.place)(view.map(|view| {
+        basemap(view.map(|view| {
             let r = view.rect;
             ([r.left(), r.top(), r.width(), r.height()].map(|v| v * css), view.z_index)
         }));
@@ -454,21 +418,14 @@ enum Icon {
     Forward,
     Backward,
     Pause,
-    /// A tile grid; `on` shows it as a pressed toggle.
-    Grid { on: bool },
-    /// A folded map, for the basemap; `on` as for the grid.
-    Basemap { on: bool },
 }
 
-/// A borderless square button showing `icon`, tinted on hover; true when clicked. A toggle
-/// that is on rests on `selected`, as the heatmap toggles do.
+/// A borderless square button showing `icon`, tinted on hover; true when clicked.
 fn icon_button(ui: &mut egui::Ui, icon: Icon, hint: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     let response = response.on_hover_text(hint);
     let painter = ui.painter();
-    if let Icon::Grid { on: true } | Icon::Basemap { on: true } = icon {
-        painter.rect_filled(rect, CornerRadius::same(6), SELECTED);
-    } else if response.hovered() {
+    if response.hovered() {
         painter.rect_filled(rect, CornerRadius::same(6), HOVER);
     }
     let c = rect.center();
@@ -487,25 +444,6 @@ fn icon_button(ui: &mut egui::Ui, icon: Icon, hint: &str) -> bool {
             for x in [c.x - 4.5, c.x + 1.5] {
                 let bar = Rect::from_min_size(Pos2::new(x, c.y - 6.0), Vec2::new(3.0, 12.0));
                 painter.rect_filled(bar, CornerRadius::same(1), TEXT);
-            }
-        }
-        Icon::Grid { on } => {
-            let stroke = Stroke::new(1.5, if on { TEXT } else { MUTED });
-            for offset in [-6.0, -2.0, 2.0, 6.0] {
-                painter.line_segment([Pos2::new(c.x + offset, c.y - 6.0), Pos2::new(c.x + offset, c.y + 6.0)], stroke);
-                painter.line_segment([Pos2::new(c.x - 6.0, c.y + offset), Pos2::new(c.x + 6.0, c.y + offset)], stroke);
-            }
-        }
-        Icon::Basemap { on } => {
-            // Three panels folded like a paper map, their tops and bottoms zigzagging.
-            let stroke = Stroke::new(1.5, if on { TEXT } else { MUTED });
-            let fold = 7.0 / 3.0;
-            let top = [(-7.0, -5.0), (-fold, -7.0), (fold, -5.0), (7.0, -7.0)];
-            let at = |(x, y): (f32, f32), down: f32| Pos2::new(c.x + x, c.y + y + down);
-            let outline = top.iter().map(|&p| at(p, 0.0)).chain(top.iter().rev().map(|&p| at(p, 12.0))).collect();
-            painter.add(egui::Shape::closed_line(outline, stroke));
-            for &p in &top[1..3] {
-                painter.line_segment([at(p, 0.0), at(p, 12.0)], stroke);
             }
         }
     }
@@ -558,162 +496,6 @@ impl egui_wgpu::CallbackTrait for MapPaint {
     }
 }
 
-/// The credit for an archive someone else collected, its bottom left at `at`: the archive
-/// and its maintainer, each linking to their page.
-fn show_credit(ctx: &egui::Context, at: Pos2, source: &Provenance) {
-    egui::Area::new(egui::Id::unique("credit"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(at)
-        .pivot(egui::Align2::LEFT_BOTTOM)
-        .show(ctx, |ui| {
-            egui::Frame::NONE
-                .fill(CREDIT_FILL)
-                .corner_radius(CornerRadius::same(4))
-                .inner_margin(egui::Margin::symmetric(8, 4))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        let link = |name: &str, url: &str| egui::Hyperlink::from_label_and_url(name, url).open_in_new_tab(true);
-                        ui.label("Snapshots from");
-                        ui.add(link(&source.name, &source.url));
-                        ui.label("by");
-                        ui.add(link(&source.maintainer, &source.maintainer_url));
-                    });
-                })
-                .response
-                .on_hover_text(&source.note);
-        });
-}
-
-/// The heatmap and grid toggles beside the speed picker: one toggle per heatmap (picking one
-/// turns the other off; picking it again turns it off), and while one shows, its window and
-/// opacity; then the basemap toggle, when the page gave a basemap.
-fn layer_controls(ui: &mut egui::Ui, layers: &mut Layers, basemap: Option<&mut bool>) {
-    ui.add_space(4.0);
-    for (heat, name, hint) in [
-        (Heat::Activity, "Activity", "Heatmap of where the canvas changes most (H)"),
-        (Heat::Contested, "Contested", "Heatmap of pixels painted over again and again (H)"),
-    ] {
-        let on = layers.heat == Some(heat);
-        if ui.add(egui::Button::selectable(on, name)).on_hover_text(hint).clicked() {
-            layers.heat = if on { None } else { Some(heat) };
-        }
-    }
-    if layers.heat.is_some() {
-        ui.spacing_mut().slider_width = 72.0;
-        ui.add(egui::Slider::new(&mut layers.opacity, 0.0..=1.0).show_value(false).trailing_fill(true))
-            .on_hover_text("Heatmap opacity");
-        egui::ComboBox::from_id_salt("window")
-            .width(84.0)
-            .selected_text(layers.window.label())
-            .show_ui(ui, |ui| {
-                for window in Window::ALL {
-                    ui.selectable_value(&mut layers.window, window, window.label());
-                }
-            })
-            .response
-            .on_hover_text("Time the heatmap counts, up to now");
-    }
-    let hint = if layers.grid { "Hide the tile grid (G)" } else { "Show the tile grid (G)" };
-    if icon_button(ui, Icon::Grid { on: layers.grid }, hint) {
-        layers.grid = !layers.grid;
-    }
-    if let Some(on) = basemap {
-        let hint = if *on { "Hide the street map (B)" } else { "Show the street map (B)" };
-        if icon_button(ui, Icon::Basemap { on: *on }, hint) {
-            *on = !*on;
-        }
-    }
-}
-
-/// The basemap's credit, its bottom right at `at`: `credit`'s text, its Markdown links
-/// (`[name](url)`) as links. Returns where it went.
-fn show_basemap_credit(ctx: &egui::Context, at: Pos2, credit: &str) -> Rect {
-    egui::Area::new(Id::unique("basemap credit"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(at)
-        .pivot(egui::Align2::RIGHT_BOTTOM)
-        .show(ctx, |ui| {
-            egui::Frame::NONE.fill(CREDIT_FILL).corner_radius(CornerRadius::same(4)).inner_margin(egui::Margin::symmetric(6, 2)).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 3.0;
-                    let small = |text: &str| egui::RichText::new(text).size(11.0).color(MUTED);
-                    for (text, url) in markdown_links(credit) {
-                        match url {
-                            Some(url) => ui.add(egui::Hyperlink::from_label_and_url(small(text), url).open_in_new_tab(true)),
-                            None => ui.label(small(text)),
-                        };
-                    }
-                });
-            });
-        })
-        .response
-        .rect
-}
-
-/// `text` split into its words and Markdown links (`[name](url)`), in order, each link's name
-/// with its URL.
-fn markdown_links(text: &str) -> Vec<(&str, Option<&str>)> {
-    let mut parts = Vec::new();
-    let mut rest = text;
-    loop {
-        let link = rest.find('[').and_then(|open| {
-            let close = open + rest[open..].find("](")?;
-            let end = close + rest[close..].find(')')?;
-            Some((open, &rest[open + 1..close], &rest[close + 2..end], end + 1))
-        });
-        let Some((open, name, url, end)) = link else {
-            parts.extend(rest.split_whitespace().map(|word| (word, None)));
-            return parts;
-        };
-        parts.extend(rest[..open].split_whitespace().map(|word| (word, None)));
-        parts.push((name, Some(url)));
-        rest = &rest[end..];
-    }
-}
-
-/// The heatmap's legend, its bottom right at `at`: what it measures, and the ramp with its
-/// values.
-fn show_legend(ctx: &egui::Context, at: Pos2, legend: &Legend) {
-    const RAMP_SIZE: Vec2 = Vec2::new(180.0, 10.0);
-    const STEPS: usize = 48;
-    egui::Area::new(egui::Id::unique("legend"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(at)
-        .pivot(egui::Align2::RIGHT_BOTTOM)
-        .interactable(false)
-        .show(ctx, |ui| {
-            egui::Frame::NONE
-                .fill(SURFACE)
-                .stroke(Stroke::new(1.0, BORDER))
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(egui::Margin::symmetric(10, 8))
-                .show(ui, |ui| {
-                    ui.label(egui::RichText::new(legend.title()).size(12.0).color(TEXT));
-                    let (rect, _) = ui.allocate_exact_size(RAMP_SIZE, Sense::hover());
-                    let step = rect.width() / STEPS as f32;
-                    for i in 0..STEPS {
-                        let [r, g, b, _] = heat::ramp((i as f32 + 0.5) / STEPS as f32).map(heat::linear_to_srgb);
-                        let colour = Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8);
-                        let x = rect.left() + i as f32 * step;
-                        ui.painter().rect_filled(Rect::from_x_y_ranges(x..=x + step + 0.5, rect.y_range()), 0.0, colour);
-                    }
-                    ui.horizontal(|ui| {
-                        ui.set_width(RAMP_SIZE.x);
-                        let small = |text: String| egui::RichText::new(text).size(11.0).color(MUTED);
-                        ui.label(small(legend.label(0.0)));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(small(legend.label(1.0)));
-                        });
-                    });
-                    if let (Heat::Contested, Some(since)) = (legend.heat, legend.since_ms) {
-                        let day = format_time(since);
-                        let day = day.split(' ').next().unwrap_or_default();
-                        ui.label(egui::RichText::new(format!("Counted since {day}")).size(11.0).color(MUTED));
-                    }
-                });
-        });
-}
 
 /// A camera showing `tiles`, in a drawing area `size` physical pixels.
 pub fn fit_tiles(tiles: TileBounds, size: [f64; 2]) -> Camera {
@@ -795,32 +577,4 @@ pub fn format_time(ms: u64) -> String {
     chrono::DateTime::from_timestamp_millis(ms as i64)
         .map(|t| t.format("%Y-%m-%d %H:%M:%S UTC").to_string())
         .unwrap_or_default()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The basemap's credit keeps the links its licence asks for, wherever they sit.
-    #[test]
-    fn a_credit_reads_its_links() {
-        let credit = "[OpenFreeMap](https://openfreemap.org) [© OpenMapTiles](https://www.openmaptiles.org/) Data from [OpenStreetMap](https://www.openstreetmap.org/copyright)";
-        assert_eq!(
-            markdown_links(credit),
-            [
-                ("OpenFreeMap", Some("https://openfreemap.org")),
-                ("© OpenMapTiles", Some("https://www.openmaptiles.org/")),
-                ("Data", None),
-                ("from", None),
-                (
-                    "OpenStreetMap",
-                    Some("https://www.openstreetmap.org/copyright")
-                ),
-            ]
-        );
-        assert_eq!(
-            markdown_links("Plain [text"),
-            [("Plain", None), ("[text", None)]
-        );
-    }
 }

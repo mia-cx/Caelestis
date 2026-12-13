@@ -6,7 +6,8 @@ use std::cell::{Cell, RefCell};
 
 use wasm_bindgen::prelude::*;
 
-use crate::commands::{self, Basemap, Command, Place, Placement, View};
+use crate::commands::{self, Command, Place, Placement, View};
+use crate::heat::{Heat, Layers, RAMP, Window};
 
 thread_local! {
     /// eframe's element for views below the canvas, which the basemap goes in.
@@ -38,8 +39,34 @@ pub fn set_speed(speed: f64) {
     commands::send(Command::SetSpeed(speed));
 }
 
-/// The view as last drawn, `undefined` until playback starts: `{ lat, lng, zoom, t, newest,
-/// playing, speed, basemap }`, as [`View`].
+/// Draw these layers over the timelapse: `heat` `"activity"`, `"contested"` or anything else
+/// for none; `window` `"day"`, `"week"`, `"month"` or `"all"` (another leaves the layers as
+/// they are); `opacity` from 0 to 1; and the tile grid.
+#[wasm_bindgen(js_name = setLayers)]
+pub fn set_layers(heat: Option<String>, window: &str, opacity: f32, grid: bool) {
+    let heat = match heat.as_deref() {
+        Some("activity") => Some(Heat::Activity),
+        Some("contested") => Some(Heat::Contested),
+        _ => None,
+    };
+    let Some(window) = Window::ALL.into_iter().find(|w| window_name(*w) == window) else { return };
+    commands::send(Command::SetLayers(Layers { heat, window, opacity: opacity.clamp(0.0, 1.0), grid }));
+}
+
+/// The heat ramp's stops, low to high, as CSS hex colours in sRGB; the player blends between
+/// them in linear light (CSS `in srgb-linear`).
+#[wasm_bindgen]
+pub fn ramp() -> Vec<String> {
+    RAMP.iter().map(|[r, g, b, _]| format!("#{r:02x}{g:02x}{b:02x}")).collect()
+}
+
+/// The view as last drawn, `undefined` until playback starts, as [`View`]: `{ lat, lng, zoom,
+/// t, newest, playing, speed, loading, layers: { heat, window, opacity, grid }, legend, credit
+/// }`, with `heat` and `window` named as [`set_layers`] takes them; `legend` `null` or `{
+/// title, low, high, top, perPixel, since }`: what the ramp measures, the values at its ends
+/// as labelled, the top's value, and for contested when counting began (Unix milliseconds) or
+/// `null`; and `credit` `null` or, while someone else's archive plays, `{ name, url,
+/// maintainer, maintainerUrl, note }`.
 #[wasm_bindgen]
 pub fn view() -> JsValue {
     commands::view().map_or(JsValue::UNDEFINED, |view| to_js(&view))
@@ -55,11 +82,10 @@ pub fn on_view(callback: js_sys::Function) {
 }
 
 /// Put `element`, a web map following the view, under the timelapse, showing through
-/// unpainted canvas, with `credit` (Markdown links in plain text) in the map's corner; or none.
-/// The player sizes and places the element over its drawing area and hides it while the
-/// basemap is toggled off.
+/// unpainted canvas; or, for `undefined`, none, hiding the one before. The player sizes and
+/// places the element over its drawing area.
 #[wasm_bindgen(js_name = setBasemap)]
-pub fn set_basemap(element: Option<web_sys::HtmlElement>, credit: String) {
+pub fn set_basemap(element: Option<web_sys::HtmlElement>) {
     let Some(element) = element else { return commands::set_basemap(None) };
     let placed = Cell::new(None);
     let place = move |at: Option<Placement>| {
@@ -81,7 +107,7 @@ pub fn set_basemap(element: Option<web_sys::HtmlElement>, credit: String) {
             }
         });
     };
-    commands::set_basemap(Some(Basemap { place: Box::new(place), credit }));
+    commands::set_basemap(Some(Box::new(place)));
 }
 
 /// Level-0 tile `x`/`y` at the playback time: resolves to its RGBA, 1000 × 1000 pixels row
@@ -96,10 +122,54 @@ pub fn tile(x: u16, y: u16) -> js_sys::Promise {
     })
 }
 
-/// `view` as a plain object.
-fn to_js(view: &View) -> JsValue {
+/// `window` as [`set_layers`] names it.
+fn window_name(window: Window) -> &'static str {
+    match window {
+        Window::Day => "day",
+        Window::Week => "week",
+        Window::Month => "month",
+        Window::All => "all",
+    }
+}
+
+/// A plain object of `fields`.
+fn object<const N: usize>(fields: [(&str, JsValue); N]) -> JsValue {
     let object = js_sys::Object::new();
-    let fields = [
+    for (key, value) in fields {
+        let _ = js_sys::Reflect::set(&object, &key.into(), &value);
+    }
+    object.into()
+}
+
+/// `view` as a plain object, as [`view`] describes it.
+fn to_js(view: &View) -> JsValue {
+    let Layers { heat, window, opacity, grid } = view.layers;
+    let heat = match heat {
+        Some(Heat::Activity) => "activity".into(),
+        Some(Heat::Contested) => "contested".into(),
+        None => JsValue::NULL,
+    };
+    let layers = object([("heat", heat), ("window", window_name(window).into()), ("opacity", opacity.into()), ("grid", grid.into())]);
+    let legend = view.legend.map_or(JsValue::NULL, |legend| {
+        object([
+            ("title", legend.title().into()),
+            ("low", legend.label(0.0).into()),
+            ("high", legend.label(1.0).into()),
+            ("top", legend.top.into()),
+            ("perPixel", legend.per_pixel.into()),
+            ("since", legend.since_ms.map_or(JsValue::NULL, |ms| (ms as f64).into())),
+        ])
+    });
+    let credit = view.credit.as_ref().map_or(JsValue::NULL, |source| {
+        object([
+            ("name", source.name.as_str().into()),
+            ("url", source.url.as_str().into()),
+            ("maintainer", source.maintainer.as_str().into()),
+            ("maintainerUrl", source.maintainer_url.as_str().into()),
+            ("note", source.note.as_str().into()),
+        ])
+    });
+    object([
         ("lat", view.place.lat.into()),
         ("lng", view.place.lng.into()),
         ("zoom", view.place.zoom.into()),
@@ -107,12 +177,11 @@ fn to_js(view: &View) -> JsValue {
         ("newest", view.newest.into()),
         ("playing", view.playing.into()),
         ("speed", view.speed.into()),
-        ("basemap", view.basemap.into()),
-    ];
-    for (key, value) in fields {
-        let _ = js_sys::Reflect::set(&object, &key.into(), &value);
-    }
-    object.into()
+        ("loading", view.loading.into()),
+        ("layers", layers),
+        ("legend", legend),
+        ("credit", credit),
+    ])
 }
 
 /// Play the timelapses at `sources` (URL paths such as `/data`), oldest first, as one

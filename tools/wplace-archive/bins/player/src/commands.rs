@@ -1,7 +1,8 @@
 //! The one channel between the player and the page around it, through the wasm bindings
 //! ([`crate::web`]): the page [sends](send) commands, which the app takes each frame once
 //! playback has started; the app [reports](report) the [`View`] to the page's
-//! [watcher](watch); and the page may put a [`Basemap`] under the map.
+//! [watcher](watch); and the page may put a [`Basemap`] under the map. The page draws the
+//! interface around the canvas from the view: layer controls, the legend, credits.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -10,6 +11,9 @@ use eframe::egui;
 use wpa_pyramid::{CANVAS, PAGE};
 
 use crate::camera::Camera;
+use wpa_codec::manifest::Provenance;
+
+use crate::heat::{Layers, Legend};
 
 /// A web map's tile side in CSS pixels at its zoom levels. A Wplace tile is slippy tile 11/x/y,
 /// so at web-map zoom 11 one tile (one page, [`PAGE`] canvas pixels) spans this many.
@@ -58,6 +62,8 @@ pub enum Command {
     /// Play at the speed of this many archive milliseconds per second; one the player doesn't
     /// offer is ignored.
     SetSpeed(f64),
+    /// Draw these layers over the timelapse.
+    SetLayers(Layers),
     /// Hand level-0 tile (`x`, `y`) at the playback time to `done` as RGBA, 1000 × 1000 rows
     /// top to bottom, once its pages have loaded; all transparent where nothing is painted.
     Tile { x: u16, y: u16, done: TileDone },
@@ -67,7 +73,7 @@ pub enum Command {
 pub type TileDone = Box<dyn FnOnce(Vec<u8>)>;
 
 /// What the player shows, as the page reads it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct View {
     pub place: Place,
     /// The playback time and the newest moment published, in Unix milliseconds.
@@ -76,18 +82,19 @@ pub struct View {
     pub playing: bool,
     /// Archive milliseconds per second of viewing.
     pub speed: f64,
-    /// Whether the basemap shows under the timelapse.
-    pub basemap: bool,
+    /// Whether pages in view are still loading.
+    pub loading: bool,
+    /// What is drawn over the timelapse, which keys change too.
+    pub layers: Layers,
+    /// How to read the heatmap on screen, if one is.
+    pub legend: Option<Legend>,
+    /// The archive on screen, while it is someone else's, to credit.
+    pub credit: Option<Provenance>,
 }
 
-/// The page's map under the timelapse, which shows through the canvas where nothing is painted.
-pub struct Basemap {
-    /// Shows the page's map at a [`Placement`], or hides it for `None`.
-    pub place: Box<dyn Fn(Option<Placement>)>,
-    /// The map's credit, shown in the map's corner: Markdown links in plain text, such as
-    /// `[OpenStreetMap](https://www.openstreetmap.org/copyright)`.
-    pub credit: String,
-}
+/// Shows the page's map under the timelapse at a [`Placement`], or hides it for `None`; it
+/// shows through the canvas where nothing is painted.
+pub type Basemap = Box<dyn Fn(Option<Placement>)>;
 
 /// Where the basemap goes: `[left, top, width, height]` in CSS pixels from the canvas's top
 /// left, and its `z-index`.
@@ -130,14 +137,15 @@ pub fn watch(watcher: impl Fn(&View) + 'static) {
 
 /// The view the player last reported, once playback has started.
 pub fn view() -> Option<View> {
-    LAST.with_borrow(|last| *last)
+    LAST.with_borrow(Clone::clone)
 }
 
 /// Tell the watcher about `view`, if it changed.
 pub(crate) fn report(view: View) {
-    if LAST.replace(Some(view)) == Some(view) {
+    if LAST.with_borrow(|last| last.as_ref() == Some(&view)) {
         return;
     }
+    LAST.set(Some(view.clone()));
     // Cloned out, so a watcher may call back in, even to replace itself.
     let watcher = WATCHER.with_borrow(Clone::clone);
     if let Some(watcher) = watcher {
@@ -145,9 +153,11 @@ pub(crate) fn report(view: View) {
     }
 }
 
-/// Put `basemap` under the timelapse, or none.
+/// Put `basemap` under the timelapse, or none; the one it replaces is hidden.
 pub fn set_basemap(basemap: Option<Basemap>) {
-    BASEMAP.set(basemap.map(Rc::new));
+    if let Some(previous) = BASEMAP.replace(basemap.map(Rc::new)) {
+        previous(None);
+    }
     wake();
 }
 

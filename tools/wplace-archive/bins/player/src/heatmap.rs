@@ -61,7 +61,7 @@ impl Heatmap {
                 per_pixel: true,
                 since_ms: areas.and_then(|grid| grid.legend.since_ms),
             }),
-            (true, areas) => areas.map(|grid| grid.legend.clone()),
+            (true, areas) => areas.map(|grid| grid.legend),
         };
         let pixels = (!self.shown.is_empty()).then_some((&self.shown, self.pixel_top));
         (
