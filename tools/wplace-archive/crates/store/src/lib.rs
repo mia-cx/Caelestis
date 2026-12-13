@@ -315,8 +315,13 @@ impl BlobStore {
             let shard = objects_dir.join(format!("{shard:02x}"));
             for entry in fs::read_dir(&shard).with_context(|| format!("listing {}", shard.display()))? {
                 let path = entry?.path();
+                // Writers stage under the lock shared, which this one keeps out: a temp file
+                // here is a crash's, perhaps a second link to an object, holding its space.
+                if path.extension().is_some_and(|ext| ext == TEMP_EXTENSION) {
+                    fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
+                    continue;
+                }
                 let hash = path.file_name().and_then(|name| name.to_str()).map(blake3::Hash::from_hex);
-                // Temp files belong to writers, which the lock keeps out, or to a crash.
                 let Some(Ok(hash)) = hash else { continue };
                 if !named.contains(&hash) {
                     fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
@@ -748,6 +753,23 @@ mod tests {
         assert_eq!(store.object_count(), 2);
         drop(store);
         assert_eq!(BlobStore::open(dir.path()).unwrap().object_count(), 2);
+    }
+
+    /// A write a crash cut short, between staging its object and removing the staged link,
+    /// leaves a temp file holding the object's space; the next prune frees it.
+    #[tokio::test]
+    async fn a_prune_deletes_what_a_crashed_write_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let tile = png("crashed");
+        let object = object_of(&BlobStore::open(dir.path()).unwrap(), &tile);
+        let staged = object.with_extension(format!("7.{TEMP_EXTENSION}"));
+        fs::write(&staged, &tile).unwrap();
+        fs::hard_link(&staged, &object).unwrap();
+
+        let store = BlobStore::open(dir.path()).unwrap();
+        assert_eq!(store.prune(0).unwrap(), 1);
+        assert!(!staged.exists() && !object.exists());
+        assert_eq!(store.object_count(), 0);
     }
 
     /// A capture that finds its object already stored, while a prune that would delete it
