@@ -434,9 +434,9 @@ async fn archive(config: &Config, lanes: impl LanePool) -> anyhow::Result<()> {
         // Tiles the capture already has wait the longest interval, so it doesn't ask them again.
         let hold_until = now + config.politeness.max_poll_interval;
         let pending = scheduler.resume_capture(began, now, hold_until);
-        if pending > 0 {
-            println!("capture: asking the {pending} tiles it lacks, latest change first");
-            let pacing = Pacing { capture: Some(pending), ..pacing };
+        if !pending.is_empty() {
+            println!("capture: asking the {} tiles it lacks, latest change first", pending.len());
+            let pacing = Pacing { capture: Some(&pending), ..pacing };
             let ran = run(&lanes, &fetcher, &*store, &mut scheduler, &temporal, &metrics, pacing, now_unix(), &stop.child(), |scheduler| {
                 checkpoints.in_background(snapshot(scheduler));
             })

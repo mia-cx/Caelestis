@@ -196,6 +196,11 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
         self.tiles.len()
     }
 
+    /// Every tile in the working set, in no particular order.
+    pub fn tiles(&self) -> Vec<TileId> {
+        self.tiles.keys().copied().collect()
+    }
+
     /// How many tiles haven't answered since `since_unix_ms`: never, or only before it.
     pub fn unanswered_since(&self, since_unix_ms: u64) -> usize {
         self.tiles.values().filter(|state| !state.answered_since(since_unix_ms)).count()
@@ -206,8 +211,8 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
     /// wait until `hold_until`, so a capture cut short asks only what it still lacks. The due
     /// tiles queue by their last known change, latest first, so the most active go first;
     /// before a tile has answered, only a [`probe`](Self::probed) knows its last change.
-    /// Returns how many tiles are due.
-    pub fn resume_capture(&mut self, since_unix_ms: u64, now: Instant, hold_until: Instant) -> usize {
+    /// Returns the due tiles, in that order.
+    pub fn resume_capture(&mut self, since_unix_ms: u64, now: Instant, hold_until: Instant) -> Vec<TileId> {
         let mut tiles = std::mem::take(&mut self.tiles);
         let mut due = Vec::new();
         for (tile, state) in &mut tiles {
@@ -225,7 +230,7 @@ impl<A: ActivityModel> AdaptiveScheduler<A> {
             state.next_due = now.checked_sub(early).unwrap_or(now);
         }
         self.replace_tiles(tiles);
-        due.len()
+        due.into_iter().map(|(_, index)| TileId::from_index(index)).collect()
     }
 
     /// Notes what a probe (a HEAD) found: `tile` is painted, and last changed at
@@ -1149,7 +1154,7 @@ mod tests {
         assert_eq!(new.unanswered_since(since), 3, "tile 3 never answered");
 
         let hold = now + Duration::from_secs(24 * 60 * 60);
-        assert_eq!(new.resume_capture(since, now, hold), 3);
+        assert_eq!(new.resume_capture(since, now, hold).len(), 3);
         let mut due = new.next_due(now, 10);
         due.sort_by_key(|tile| tile.index());
         assert_eq!(due, [tiles[0], tiles[1], tiles[3]]);
@@ -1158,7 +1163,7 @@ mod tests {
         assert_eq!(new.rate(tiles[1], after, 0), old.rate(tiles[1], before, 0));
 
         let after_all = old.unix_ms(began + Duration::from_secs(1));
-        assert_eq!(new.resume_capture(after_all, now, hold), 4, "a new capture asks for all");
+        assert_eq!(new.resume_capture(after_all, now, hold).len(), 4, "a new capture asks for all");
     }
 
     /// After a probe, a capture asks the painted tiles, the most recently changed first, and
@@ -1177,7 +1182,7 @@ mod tests {
         scheduler.probed(tiles[3], Some(began - 2 * hour), t0);
         assert_eq!(scheduler.next_due(t0, 4), [], "a probe asks no tile twice");
 
-        assert_eq!(scheduler.resume_capture(began, t0, t0 + MAX), 3);
+        assert_eq!(scheduler.resume_capture(began, t0, t0 + MAX), [tiles[2], tiles[3], tiles[0]]);
         // One pick a call, the second an explore pick.
         let order: Vec<_> = (0..4).flat_map(|_| scheduler.next_due(t0, 1)).collect();
         assert_eq!(order, [tiles[2], tiles[3], tiles[0]]);
