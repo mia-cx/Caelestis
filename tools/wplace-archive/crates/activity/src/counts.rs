@@ -274,7 +274,10 @@ impl CountStore {
         let rotate = self.segments.last().is_none_or(|last| last.newest.is_some() && week(last.newest) < week(newest));
         if rotate {
             let path = self.dir.join(HOURS_DIR).join(format!("{:020}.{SEGMENT_EXTENSION}", self.len));
-            self.file = Some(File::create(&path).with_context(|| format!("creating {}", path.display()))?);
+            // Appending, like a segment reopened: after a failed append is trimmed off, the
+            // next write must land at the new end, not at a cursor past it.
+            let file = OpenOptions::new().create(true).append(true).open(&path);
+            self.file = Some(file.with_context(|| format!("creating {}", path.display()))?);
             self.segments.push(Segment { start: self.len, path, newest: None });
         }
         let (file, segment) = (self.file.as_mut().expect("a segment is open"), self.segments.last_mut().expect("a segment exists"));
