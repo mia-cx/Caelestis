@@ -351,7 +351,8 @@ impl Uploader {
                     if stamp.cut.is_some() || stat(&path)? != Some(stamp.stat()) {
                         continue;
                     }
-                    fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
+                    fs::remove_file(&path)
+                        .with_context(|| format!("deleting {}", path.display()))?;
                     deleted += 1;
                 }
             }

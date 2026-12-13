@@ -202,7 +202,10 @@ impl Source {
                 None => anyhow::bail!("{key} ends at {}, before {end}", self.pos),
                 Some(Err(error)) if *reconnects < RECONNECTS => {
                     *reconnects += 1;
-                    eprintln!("wpa-publish: reconnecting to {key} at {}: {error}", self.pos);
+                    eprintln!(
+                        "wpa-publish: reconnecting to {key} at {}: {error}",
+                        self.pos
+                    );
                     self.stream = None;
                 }
                 Some(Err(error)) => {
@@ -253,7 +256,9 @@ impl Sources {
         while (out.len() as u64) < at.len {
             if source.buf.is_empty() {
                 let end = at.range().end;
-                source.refill(&*self.client, &key, end, &mut reconnects).await?;
+                source
+                    .refill(&*self.client, &key, end, &mut reconnects)
+                    .await?;
                 continue;
             }
             let skip = at
