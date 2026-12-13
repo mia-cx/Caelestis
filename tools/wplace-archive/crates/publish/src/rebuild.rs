@@ -249,8 +249,11 @@ pub(crate) struct OldShards {
     /// Each shard's manifest; `None` for a shard that never uploaded.
     manifests: Vec<Option<PackedManifest>>,
     /// The chunk last read from each shard, with its pages' segments.
-    chunks: HashMap<u32, (ChunkId, HashMap<(u16, u16), Vec<PackedSegment>>)>,
+    chunks: HashMap<u32, (ChunkId, ChunkSegments)>,
 }
+
+/// Each page's segments in a chunk, by the page's `(x, y)`.
+type ChunkSegments = HashMap<(u16, u16), Vec<PackedSegment>>;
 
 /// Where a segment is in an old shard destination.
 #[derive(Clone, Copy, Debug)]

@@ -59,7 +59,7 @@ impl<'a> Remote<'a> {
     }
 
     /// The destination's manifest; `None` if it has none yet. A manifest of another format is
-    /// an error: a format-3 destination must be migrated first.
+    /// an error.
     pub async fn manifest(&self) -> anyhow::Result<Option<PackedManifest>> {
         let Some(bytes) = self.get(MANIFEST).await? else {
             return Ok(None);
@@ -69,7 +69,7 @@ impl<'a> Remote<'a> {
             serde_json::from_slice(&bytes).with_context(|| format!("reading {key}"))?;
         ensure!(
             format == pack::FORMAT,
-            "{key} is format {format}, not {}: migrate the bucket with wpa-migrate",
+            "{key} is format {format}, not {}",
             pack::FORMAT
         );
         Ok(Some(

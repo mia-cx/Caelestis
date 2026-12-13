@@ -23,7 +23,7 @@ pub type Child<'s> = Box<dyn History + Send + 's>;
 
 /// Where a change falls in the one order every page replays its changes in: by time, then
 /// by unit ([`wpa_pyramid::unit_index`]), then by `seq`, the change's place in its unit's
-/// input (journal order in the encoder, segment order in `wpa-merge`). Sharded or not, a
+/// input (journal order in the encoder, segment order when the publisher replays a page). Sharded or not, a
 /// page above the units replays the same changes in the same order, so it comes out the same.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Key {
@@ -66,7 +66,8 @@ pub struct Written {
 /// it is built right after them, from their changes merged in [`Key`] order, each reduced
 /// into it over the area it changed. Coarse levels stay exact reductions of the levels below.
 /// Only pages at its `levels` are written: [`crate::encode`] writes from level 0 up, and
-/// `wpa-merge` feeds in the shards' level-6 histories and writes the levels above.
+/// the publisher (`wpa_publish`) feeds in the shards' level-6 histories and writes the levels
+/// above.
 ///
 /// A built page goes straight to the batch and hands its parent only its list of changes;
 /// its parent reads its states back from its segments. Sibling subtrees build in parallel,
@@ -252,7 +253,7 @@ impl<'a> Pyramid<'a> {
                 .push_back((self.batch.root().join(path), Some(events)));
         }
         self.segments.fetch_add(page.staged, Ordering::Relaxed);
-        // The top level stays lossless: `wpa-merge` reads a shard's top pages back as its
+        // The top level stays lossless: the publisher reads a shard's top pages back as its
         // inputs, and they must be the states its own levels were reduced from.
         if page.id.level < *self.levels.end() {
             self.closed

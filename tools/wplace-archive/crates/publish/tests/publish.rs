@@ -659,12 +659,13 @@ fn the_trends_go_up_with_the_timelapse_and_only_changed_periods_are_sent_again()
             sent.push(period.as_str());
         }
     }
-    // June 1's day and week are done; June 10's day and week, the month and the year gained
-    // a change.
+    // June 1's hours, day and week are done; June 10's 09:00 hour, day and week, the month
+    // and the year gained a change.
     assert_eq!(
         sent,
         [
             "day/2026-06-10",
+            "hour/2026-06-10T09",
             "month/2026-06",
             "week/2026-W24",
             "year/2026"

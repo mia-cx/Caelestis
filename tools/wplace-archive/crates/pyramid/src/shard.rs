@@ -32,7 +32,8 @@ pub fn unit_of(tile: TileId) -> PageId {
 }
 
 /// `unit`'s position in Morton order. Besides splitting shards, it orders changes that share
-/// a time in different units, so an unsharded encode and `wpa-merge` agree on that order.
+/// a time in different units, so an unsharded encode and a sharded archive's publisher agree
+/// on that order.
 pub fn unit_index(unit: PageId) -> u32 {
     unit.morton()
 }

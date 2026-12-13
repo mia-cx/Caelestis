@@ -1,13 +1,13 @@
 # Timelapse format 4: packs
 
 Format 4 is how a timelapse is published to a bucket (R2, or a `file://` directory standing
-in for one). The encoder's own timelapse directory keeps the layout of
-[format 3](format-3.md), a file per page index and segment; packing happens when it uploads.
-The segments themselves are format-3 segments, with every mip keyframe below the
-destination's top level lossy (see [Uploading](#uploading)).
+in for one). The encoder's directories keep the layout of [format 3](format-3.md), a file per
+page index and segment; packing happens when it uploads. The segments themselves are
+format-3 segments, with every mip keyframe below the top level lossy (see
+[Uploading](#uploading)).
 
 A bucket of objects billed per write can't hold a file per segment: live changes touch nearly
-every page of a shard between uploads, and sending each changed file as its own PUT cost about
+every level-0 page between uploads, and sending each changed file as its own PUT cost about
 100,000 writes per shard per upload. Format 4 puts a destination's bytes in immutable
 *packs* of up to 32 MiB and keeps one small manifest that says where everything is, so an
 upload costs a write per 32 MiB and one for the manifest, and a reader fetches byte ranges.
@@ -19,14 +19,35 @@ waits while Cloudflare fills the pack from R2 up to that offset, at about 65 MB/
 
 ## Destinations
 
-A destination is one folder of the bucket with its own manifest and packs:
+A destination is one folder of the bucket with its own manifest and packs, holding one whole
+timelapse, every level and its trends:
 
-- `shards/<k>/` for shard `k` of a sharded archive: its pages at levels 0 to 6, its trends,
-  and its manifest. The encoder uploads it.
-- The root, for the merge: the pages above level 6, the root trends, and the root manifest,
-  which names the shard count.
-- A prefix such as `eralyon/`, for a timelapse published beside another; unsharded, it holds
-  every level itself.
+- The root, for the archive.
+- A prefix such as `eralyon/`, for a timelapse published beside another.
+
+### One archive from its shards
+
+The archive splits the canvas into shards ([`wpa_pyramid::shard_of`]) only to spread the
+downloading: each shard's archiver captures its tiles into its own store. `wpa-encoder`
+encodes every shard's journal into that shard's own directory, pages at levels 0 to 6, the
+shards at once and each on its own clock. Every page at level 6 or below belongs to exactly
+one shard, so the shards share nothing. A shard's manifest's end is the latest capture it has
+encoded, and a later encode never changes its levels above 0 at or before that end: a change
+captured late lands there after the end.
+
+One publish step then makes the archive, in the encoder's own directory:
+
+- **One clock.** The archive's end is the earliest of the shards' ends, its start the latest
+  of their starts, so the whole canvas shows one moment from the first frame to the last.
+  Nothing after the end goes up at any level: a segment with later events goes up cut at the
+  end (`wpa_codec::with_events_until`), and one that starts later waits for a later upload.
+  Unwatched spans are every shard's, joined.
+- **The levels above 6**, built from the shards' level-6 pages read from their directories up
+  to the end, in the same order an unsharded encode replays changes in, so whatever order the
+  shards encoded in, the archive at a given end is the same.
+- **The trends**, each block the sum of the shards' blocks.
+
+The upload then sends the one destination: the encoder's directory and every shard's pages.
 
 Each destination holds:
 
@@ -44,10 +65,6 @@ spans; see `wpa_codec::manifest`) with `format: 4`, and beside those fields:
 
 - `upload`: the manifest's number, greater than the last manifest's and no less than any pack
   it names. An upload that writes no pack takes the next number.
-- `shards`: on the root of a sharded archive, the shard count. A page at level 6 or below is
-  then in destination `shards/<k>/`, where `k` is the shard owning it
-  (`wpa_pyramid::shard_of_page`): the level-6 page's Morton index, divided into `shards` equal
-  runs.
 - `packs`: the packs this manifest reads, each `{pack, size, live}`, where `live` counts the
   bytes this manifest still names. The rest of the pack is garbage, copies later packs
   superseded.
@@ -87,6 +104,17 @@ Block files and the trend index keep their format-3 encoding (see `wpa_codec::tr
 block has a file per measure: `.bin` for changes, and from the day the encoder began counting
 them, `.pixels.bin` for pixel changes and `.overpaints.bin` for overpaints.
 
+The grains are `hour` (a UTC hour, keyed `2026-12-10T14`), `day`, `week`, `month` and `year`.
+Hours hold changes only, only for the areas that changed in them, and only for the last 31
+days: older hours are deleted, so they drop out of the manifest, and the days hold them. A
+viewport's timeline reads the hours of the areas in view; further back, days. At the archive's
+activity on 2026-12-11 (115,833 changes in 46,796 tiles, its day's change blocks 1.40 MB at
+every level), an hour's blocks hold at most a row per tile-hour with changes, which is at most
+one per change, so hours add at most about 4 MB a day (115,833 rows at level 0, about 2.5 times
+that over all levels, 12 bytes a row), in the same packs as everything else: no more than one
+more PUT an upload. Kept for 31 days that is at most about 130 MB, and 744 hours add about
+35 KB to the manifest and 70 KB to the trend index.
+
 Chunks are zstd-compressed JSON. Compressed, a chunk costs about 20 bytes per segment on
 irregular times and offsets (a full level-0 chunk of 4,096 pages and 10,000 segments: 625 KB of
 JSON, 208 KB compressed), and well under half that on the regular runs real packs hold. A
@@ -111,27 +139,30 @@ consecutive runs, so any packs merge in one pass over each, front to back.
 
 ## Uploading
 
-The uploader keeps a local copy of the destination's index in the timelapse directory,
+The uploader keeps a local copy of the destination's index in the encoder's own directory,
 `.publish-<destination>/`: the manifest it last wrote, and a record per chunk and for the
-trends holding the remote entries plus, for each file read from the directory, its size,
-modification time and checksum as uploaded. It knows where every segment is, the ones deleted
-locally once uploaded included, without listing the bucket.
+trends holding the remote entries plus, for each file read from the directories, its size,
+modification time and checksum as uploaded, and the end it was cut at if it was. It knows
+where every segment is, the ones deleted locally once uploaded included, without listing the
+bucket. Pages up to level 6 are read from their shard's directory, the rest from its own.
 
-An upload walks the chunks in pack order, and in each the pages the directory or the record
-holds. A file whose size and time match its record isn't read; one whose checksum matches
-isn't sent. Everything that changed, and the new version of each chunk naming a change, goes
+An upload walks the chunks in pack order, and in each the pages the directories or the record
+hold, up to the manifest's end. A file whose size and time match its record isn't read; one
+whose checksum matches isn't sent; one cut at another end than last time is sent again. A
+trend file gone from the directory goes from the destination. Everything that changed, and the new version of each chunk naming a change, goes
 into new packs in pack order: a pack fills in memory and goes up in one PUT when the next
 thing wouldn't fit, while the next fills, so two packs are in memory at most. Once every pack
 is up, the manifest is written. A reader therefore never sees a manifest naming bytes that
 aren't there. An upload with nothing new writes nothing.
 
-A segment sent from levels 1 up to, not including, the destination's top level (6 for a
-shard, the pyramid's top otherwise) goes up with its keyframe re-encoded lossy, as the
-encoder re-encodes a closed one (`wpa_codec::with_lossy_keyframe`); the directory keeps its
-lossless copy of each page's last segment to append to, and its record keeps that copy's
-checksum. Level 0 stays a lossless record, and the top level stays lossless for `wpa-merge`,
-which reads a shard's top pages back from the bucket. The files are read and re-encoded in
-parallel, 32 at a time, and placed in pack order.
+A segment sent from levels 1 up to, not including, the pyramid's top goes up with its
+keyframe re-encoded lossy, as the encoder re-encodes a closed one
+(`wpa_codec::with_lossy_keyframe`); the directory keeps its lossless copy of each page's last
+segment to append to, and its record keeps that copy's checksum. Level 0 stays a lossless
+record, and the top level is one small page. The files are read, cut and re-encoded in
+parallel, 32 at a time, and placed in pack order. Once uploaded, a segment sent whole that
+isn't its page's last is deleted from its directory; one sent cut stays until it goes up
+whole.
 
 The records an upload changes are staged and marked with its upload number before the
 manifest is written, and installed after. If the process dies between the two, the next
@@ -139,9 +170,9 @@ upload reads the remote manifest back: if it has the staged number, the records 
 otherwise they are dropped, and the retry numbers its packs from the same manifest, writing
 over the packs no manifest named.
 
-A directory without records for a destination that already has a manifest (a migrated
-bucket, a lost volume) reads the manifest and its chunks back, then sends each of its own
-files once, since it can't know which the bucket has.
+A directory without records for a destination that already has a manifest (a lost volume)
+reads the manifest and its chunks back, then sends each of its own files once, since it can't
+know which the bucket has.
 
 ## Compaction
 
@@ -173,8 +204,6 @@ are deleted by the upload after. Deletes are free on R2.
 ## Reading
 
 A reader fetches `manifest.json`, then the chunks it needs, then segments, all by byte range.
-On the root of a sharded archive it fetches `shards/<k>/manifest.json` for the shards whose
-pages it needs below level 7.
 
 **The player** (`wpa-player`) asks for the pages in view each frame. It fetches each chunk
 once, then each page's segments; segments asked for in the same frame that lie in the same
@@ -200,31 +229,37 @@ frames. Natively they decode on the loader's threads.
 
 The player still plays a format-3 directory, a file per request, for local development.
 
-**The merge** (`wpa-merge`) reads each shard's manifest (the shard count comes from its
-config), then only the level-6 chunk if it moved, the level-6 segments whose locations
-changed, and the trend chunks and files whose locations changed. A location changes when a
-shard sends a file again or a compaction moves it; a moved segment is replayed from where the
-last merge stopped in it. It uploads the root as any destination.
+## Rebuilding from a destination per shard
 
-## Migrating from format 3
+Before the archive was one destination, each shard uploaded its own, `shards/<k>/` (its
+levels 0 to 6, manifest and trends), and a merge built the levels above and a root manifest
+naming the shard count from those uploads. `rebuild = true` in the encoder's config
+(`wpa_publish::Publisher::rebuild`) turns that into the archive once, on the encoder's next
+start, before it encodes:
 
-`wpa-migrate` moves a format-3 bucket over (`wpa_publish::Migration`): every shard's
-destination and the root with `--shards`, or the timelapse under `--prefix`. The format-3
-objects are the only copy of closed segments, so it reads every one of them. It lists the
-bucket once and keeps the listing, writes each destination in pack order as packs of at most
-32 MiB (`--pack-size` in MiB makes them smaller, never larger), cut between pages,
-reads each pack back and checks every byte against what it read, and keeps its progress in
-its state directory: the packs done, the chunks they complete, and the pages of the chunk the
-last one ends in. A run that stops resumes after the last pack it finished. A destination's manifest goes up once all its packs are, shards before
-the root, so readers see format 3 until then. `--delete-format-3` deletes the format-3 objects
-once every destination is migrated; without it they stay.
+1. Each shard's level 0, the lossless record of every capture, is kept: its closed segments,
+   which only its old destination holds, are read from there by byte range, its open ones
+   from its directory. Every level above it is built again from level 0, one level-6 unit (one
+   level-0 chunk) at a time, each installed with a note of how far the shard has got: the old
+   mips counted a tile only from its first capture, often hours after the start, and the old
+   merged levels fell out of step with the shards.
+2. Each shard's trends are rolled up once more, which fills the hourly periods from the hourly
+   counts its store keeps (a year of them).
+3. The levels above 6, the manifest and the trends are built as every publish builds them.
+4. The first upload numbers its packs past the old root manifest's number, so nothing it
+   writes lands on an old object, and copies each closed level-0 segment from the old shard
+   destinations into its packs. Its manifest replaces the old root manifest, which switches
+   readers over at once; readers holding the old manifest still read the old packs.
 
-After migrating, the encoder and the merge take their destinations over: their first upload
-reads the destination's index back and sends their local files once.
+A rebuild cut short carries on: after the last unit it finished, and an upload cut short is
+retried from the same numbers. Once done, it notes so in the encoder's directory
+(`.rebuild.json`) and does nothing more. The old objects stay until someone deletes them:
+everything under `shards/`, and the root packs numbered up to the old root manifest's number,
+which the encoder prints.
 
 ## Requests
 
-For a shard of about 1.4M local files whose 6-hourly uploads change about 106,000 files
+For an archive of about 1.4M local files whose 6-hourly uploads change about 106,000 files
 (5 GB):
 
 | | Class A (writes, lists) | Class B (reads) |
@@ -233,13 +268,12 @@ For a shard of about 1.4M local files whose 6-hourly uploads change about 106,00
 | Format 4, one upload | 151: 150 packs (149 full, the rest), the manifest | 0 |
 | Format 4, rewriting all of 60 GB live | about 1,800 more pack PUTs | one GET per merged pack |
 | Format 4, a month of uploads every 6 hours | about 18,000 for the uploads, plus merges: about 36,000 | a few thousand |
-| Merge, one run (format 3) | listings of the level-6 pages and every shard file, and a PUT per changed root file | every changed file |
-| Merge, one run (format 4) | a PUT per pack (one for a run's few changes), the manifest | a manifest per shard, then the chunks and files that moved |
+| The rebuild, once | a PUT per 32 MiB of the archive (about 2,000 for 65 GB), the manifest | each closed level-0 segment twice, by range: once to rebuild the levels above, once to copy it |
 
 No upload lists the bucket or sends a pack in parts. Rewriting a whole destination never
 happens in one upload: only packs mostly garbage, small, or over the limit (a budget at a
 time) merge. R2 bills Class A operations at a few dollars per million, so the month's
-uploads and merges cost cents per shard.
+uploads and merges cost cents.
 The month's merges are an estimate, not a measurement: each upload's packs are mostly the open
 segments the next upload supersedes, so their closed segments are copied about once more, and
 small packs a few times while they climb the tiers, about as many bytes again as the uploads

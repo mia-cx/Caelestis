@@ -5492,7 +5492,6 @@ dependencies = [
  "tokio",
  "wpa-activity",
  "wpa-codec",
- "wpa-config",
  "wpa-contracts",
  "wpa-encode",
  "wpa-publish",

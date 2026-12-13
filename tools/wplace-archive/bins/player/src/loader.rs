@@ -348,19 +348,19 @@ impl Loader {
                 {
                     self.issue(Want::File(job))
                 }
-                (Layout::Packed { .. }, Job::TrendIndex) => match self.trend_lookup(trends::INDEX) {
+                (Layout::Packed, Job::TrendIndex) => match self.trend_lookup(trends::INDEX) {
                     TrendLookup::At(at) if room => self.issue(Want::Trend(trends::INDEX.to_owned(), at)),
                     TrendLookup::At(_) | TrendLookup::Wait => waiting.push_back(job),
                     TrendLookup::Absent => out.push(Fetched::TrendIndex(Ok(None))),
                     TrendLookup::Fail(error) => out.push(Fetched::TrendIndex(Err(anyhow::anyhow!(error)))),
                 },
-                (Layout::Packed { .. }, Job::Trend(path)) => match self.trend_lookup(&path) {
+                (Layout::Packed, Job::Trend(path)) => match self.trend_lookup(&path) {
                     TrendLookup::At(at) if room => self.issue(Want::Trend(path, at)),
                     TrendLookup::At(_) | TrendLookup::Wait => waiting.push_back(job),
                     TrendLookup::Absent => out.push(Fetched::Trend(path, Ok(None))),
                     TrendLookup::Fail(error) => out.push(Fetched::Trend(path, Err(anyhow::anyhow!(error)))),
                 },
-                (Layout::Packed { .. }, Job::Index(page)) => match self.lookup(page, urgent) {
+                (Layout::Packed, Job::Index(page)) => match self.lookup(page, urgent) {
                     Lookup::Page(entry, _) => {
                         out.push(Fetched::Index(page, Ok(entry.map(|entry| entry.index()))))
                     }
@@ -369,7 +369,7 @@ impl Loader {
                         out.push(Fetched::Index(page, Err(anyhow::anyhow!(error))))
                     }
                 },
-                (Layout::Packed { .. }, Job::Segment(page, n)) => match self.lookup(page, urgent) {
+                (Layout::Packed, Job::Segment(page, n)) => match self.lookup(page, urgent) {
                     Lookup::Page(Some(entry), prefix) if n < entry.segments.len() => {
                         batch.push((prefix, page, n, entry.segments[n].at));
                     }

@@ -280,7 +280,9 @@ fn two_shards_publish_one_archive_that_decodes_as_an_unsharded_encode() {
 /// the archive published at a given end is the same, a late change included.
 #[test]
 fn the_archive_at_an_end_is_the_same_whatever_order_the_shards_encode_in() {
-    let batches: [[Vec<(TileId, u64, Option<u64>, [u8; 3])>; 3]; 2] = [
+    // Each shard's batches of captures: tile, seen, modified, colour.
+    type Batch = Vec<(TileId, u64, Option<u64>, [u8; 3])>;
+    let batches: [[Batch; 3]; 2] = [
         [
             vec![(A, T + 1_000, None, RED)],
             vec![(A, T + 2_000, None, BLUE), (B, T + 2_500, None, GREEN)],

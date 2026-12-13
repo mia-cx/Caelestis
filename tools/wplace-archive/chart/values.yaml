@@ -35,17 +35,18 @@ archive:
   userAgent: wplace-archive/0.1
 
 publish:
-  # The encoder encodes each shard's new captures into its timelapse this often; the shard
-  # then frees them.
+  # The encoder encodes every shard's new captures into its timelapse this often, all at
+  # once; the shards then free them.
   encodeEvery: 5m
   # Journal revisions one encode reads at most, so a backlog (a fresh snapshot) encodes in
   # batches, each freed before the next, instead of staging all of it at once.
   maxRevisions: 250000
-  # Upload what changed to R2, and merge the shards, this often.
+  # Publish the archive to R2 this often: the levels above the shards, one manifest, up to
+  # the earliest shard's end.
   every: 6h
   bucket: wplace-timelapse
   endpoint: ''
-  # Secret with R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY, for the encoder and the merge.
+  # Secret with R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY, for the encoder.
   existingSecret: wplace-archive-r2
 
 # Each shard only captures: polling, its store and journal, and its activity model.
@@ -60,22 +61,24 @@ shard:
     storageClass: ''
     size: 25Gi
 
-# One pod encoding and uploading every shard's timelapse, one shard at a time.
+# One pod encoding every shard's timelapse, the shards at once sharing its threads, and
+# publishing the archive.
 encoder:
   # Encoder threads; memory grows with them.
   threads: 4
   resources:
     requests: { cpu: '2', memory: 4Gi }
     limits: { memory: 16Gi }
-
-# Builds the levels above the shards, the root manifest and trends from the shards' uploads.
-merge:
-  schedule: '30 */6 * * *'
-  resources:
-    requests: { cpu: 500m, memory: 512Mi }
-    limits: { memory: 4Gi }
-  # A claim for the merge's own timelapse directory, which only grows.
-  existingClaim: ''
+  # Before encoding, build the archive once from the layout before it (a destination per
+  # shard under shards/ and a merged root): it keeps each shard's level 0 and rebuilds every
+  # level above. Once done, it does nothing more.
+  rebuild: false
+  # The publisher's own volume: the pages above the shards' level (341 pages, each page's
+  # last segment and those not yet uploaded), the archive's manifest and summed trends, and
+  # its upload records. A block device, not NFS.
+  storage:
+    storageClass: ''
+    size: 10Gi
 
 # A one-off Job building the older timelapse from Wplace Daily Archives (Eralyon) and
 # uploading it under `prefix` in the publish bucket; see docs/backfill-eralyon.md. Run it
