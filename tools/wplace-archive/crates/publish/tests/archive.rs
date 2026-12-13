@@ -466,7 +466,10 @@ fn a_sharded_archive_in_the_old_layout_rebuilds_into_one() {
     fs::remove_file(archive.own.path().join(".rebuild.json")).unwrap();
     let before = archive.mock.objects();
     let error = publisher.rebuild().unwrap_err();
-    assert!(format!("{error:#}").contains("one archive already"), "{error:#}");
+    assert!(
+        format!("{error:#}").contains("one archive already"),
+        "{error:#}"
+    );
     assert_eq!(archive.mock.objects(), before);
 
     archive.capture(A, end + 60_000, None, GREEN);

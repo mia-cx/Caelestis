@@ -122,9 +122,7 @@ impl Encoder {
     /// doubled for each failure since the last success, at most `every`.
     fn retry_after(&self) -> Duration {
         let doublings = 1u32.checked_shl(self.failures).unwrap_or(u32::MAX);
-        self.encode_every
-            .saturating_mul(doublings)
-            .min(self.every)
+        self.encode_every.saturating_mul(doublings).min(self.every)
     }
 
     /// Run [`round`](Self::round)s for good: the next at once while a shard has more to

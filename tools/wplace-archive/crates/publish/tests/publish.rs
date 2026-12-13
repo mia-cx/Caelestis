@@ -845,44 +845,74 @@ fn a_segment_playback_never_reaches_drops_out_and_frees_its_bytes() {
     let page = PageId::new(1, 3, 3);
     let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone()).unwrap();
     let index = |segments: Vec<[u64; 2]>| {
-        dir.write(&index_path(page), &serde_json::to_vec(&PageIndex { segments }).unwrap());
+        dir.write(
+            &index_path(page),
+            &serde_json::to_vec(&PageIndex { segments }).unwrap(),
+        );
     };
     // A keyframe at 5 and nothing more, as the encoder left a state per child change.
-    dir.write(&segment_path(page, 0), &segment(page, 5, &[], "unreachable"));
+    dir.write(
+        &segment_path(page, 0),
+        &segment(page, 5, &[], "unreachable"),
+    );
     index(vec![[5, 5]]);
     uploader.upload().unwrap();
     assert_eq!(new_packs(&mock, "", 0).len(), 1);
 
-    dir.write(&segment_path(page, 1), &segment(page, 5, &[300, 40], "next"));
+    dir.write(
+        &segment_path(page, 1),
+        &segment(page, 5, &[300, 40], "next"),
+    );
     index(vec![[5, 5], [5, 7]]);
     dir.manifest(1);
     uploader.upload().unwrap();
     let manifest = mock.manifest("").unwrap();
-    assert_eq!(manifest.packs[0].live, 0, "the first pack named only it and its chunk");
+    assert_eq!(
+        manifest.packs[0].live, 0,
+        "the first pack named only it and its chunk"
+    );
     let published = mock.unpack("", &manifest).unwrap();
     let local = as_published(local_files(dir.path()), TOP);
     let index: PageIndex = serde_json::from_slice(&published[&index_path(page)]).unwrap();
     assert_eq!(index.segments, [[5, 7]]);
     for at in [5, 6, 7, 1_000] {
-        assert!(state_at(&published, page, at) == state_at(&local, page, at), "at {at}");
+        assert!(
+            state_at(&published, page, at) == state_at(&local, page, at),
+            "at {at}"
+        );
     }
 
     for entry in fs::read_dir(dir.path()).unwrap() {
         let path = entry.unwrap().path();
-        if path.file_name().unwrap().to_str().unwrap().starts_with(".publish-") {
+        if path
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with(".publish-")
+        {
             fs::remove_dir_all(path).unwrap();
         }
     }
-    dir.write(&segment_path(page, 1), &segment(page, 5, &[300, 40, 20], "next"));
+    dir.write(
+        &segment_path(page, 1),
+        &segment(page, 5, &[300, 40, 20], "next"),
+    );
     dir.manifest(2);
     let sent = uploader.upload().unwrap();
-    assert_eq!(sent.files, 1, "the open segment, once, and not the one never shown");
+    assert_eq!(
+        sent.files, 1,
+        "the open segment, once, and not the one never shown"
+    );
     let published = mock.unpack("", &mock.manifest("").unwrap()).unwrap();
     let index: PageIndex = serde_json::from_slice(&published[&index_path(page)]).unwrap();
     assert_eq!(index.segments.len(), 1);
     let local = as_published(local_files(dir.path()), TOP);
     for at in [5, 6, 7, 8, 1_000] {
-        assert!(state_at(&published, page, at) == state_at(&local, page, at), "at {at}");
+        assert!(
+            state_at(&published, page, at) == state_at(&local, page, at),
+            "at {at}"
+        );
     }
 }
 

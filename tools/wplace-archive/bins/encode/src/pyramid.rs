@@ -217,9 +217,9 @@ impl<'a> Pyramid<'a> {
             while let Some((_, i)) = next(&heads).filter(|(key, _)| key.at_ms == first.at_ms) {
                 let (_, (columns, rows)) = heads[i].take().expect("a head");
                 let child = children[i].as_mut().expect("a child with a change");
-                let (c, r) = self
-                    .reducer
-                    .reduce(ids[i], child.state(), columns, rows, &mut scratch);
+                let (c, r) =
+                    self.reducer
+                        .reduce(ids[i], child.state(), columns, rows, &mut scratch);
                 area = Some(match area {
                     None => (c, r),
                     Some((ac, ar)) => (

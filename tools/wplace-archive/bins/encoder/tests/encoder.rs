@@ -129,7 +129,10 @@ fn a_failed_publish_backs_off_up_to_the_publish_interval() {
     capture(&store, TileId::new(2, 3), 60_000);
     let mut encoder = Encoder::new(&config).unwrap();
     // A file in the bucket's directory's place: every upload fails until it is back.
-    let (destination, parked) = (bucket.path().join("timelapse"), bucket.path().join("parked"));
+    let (destination, parked) = (
+        bucket.path().join("timelapse"),
+        bucket.path().join("parked"),
+    );
     let down = || {
         fs::rename(&destination, &parked).unwrap();
         fs::write(&destination, "").unwrap();
@@ -166,7 +169,10 @@ fn a_failed_publish_backs_off_up_to_the_publish_interval() {
     encoder.round(start + 89 * MINUTE);
     assert_eq!(published(), Some(first), "not yet due");
     encoder.round(start + 90 * MINUTE);
-    assert!(published() > Some(first), "the wait stops growing at the interval");
+    assert!(
+        published() > Some(first),
+        "the wait stops growing at the interval"
+    );
 }
 
 /// A restarted encoder publishes `every` after the last publish that succeeded, not at once.
@@ -186,7 +192,9 @@ fn a_restart_keeps_the_publish_schedule() {
     };
     let published = || -> u64 {
         let bytes = fs::read(bucket.path().join("timelapse/manifest.json")).unwrap();
-        serde_json::from_slice::<wpa_codec::pack::PackedManifest>(&bytes).unwrap().upload
+        serde_json::from_slice::<wpa_codec::pack::PackedManifest>(&bytes)
+            .unwrap()
+            .upload
     };
     let store = root.path().join("store");
     capture(&store, TileId::new(2, 3), 60_000);

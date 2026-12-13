@@ -320,7 +320,10 @@ fn changes_at_one_time_make_one_state_of_each_page_above() {
     }
     for at in [first, later] {
         for (page, samples) in reduced(out.path(), &PALETTE, &tiles, at) {
-            assert!(samples_at(out.path(), page, at) == samples, "{page:?} at {at}");
+            assert!(
+                samples_at(out.path(), page, at) == samples,
+                "{page:?} at {at}"
+            );
         }
     }
 }
