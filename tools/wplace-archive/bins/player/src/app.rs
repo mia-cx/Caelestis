@@ -349,15 +349,20 @@ enum Icon {
     Forward,
     Backward,
     Pause,
+    /// A tile grid; `on` shows it as a pressed toggle.
+    Grid { on: bool },
 }
 
-/// A borderless square button showing `icon`, tinted on hover; true when clicked.
+/// A borderless square button showing `icon`, tinted on hover; true when clicked. A toggle
+/// that is on rests on `raised` with a `border` edge, as a picked control does.
 fn icon_button(ui: &mut egui::Ui, icon: Icon, hint: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     let response = response.on_hover_text(hint);
     let painter = ui.painter();
     if response.hovered() {
         painter.rect_filled(rect, CornerRadius::same(6), HOVER);
+    } else if let Icon::Grid { on: true } = icon {
+        painter.rect(rect, CornerRadius::same(6), RAISED, Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
     }
     let c = rect.center();
     let triangle = |tip: f32| {
@@ -375,6 +380,13 @@ fn icon_button(ui: &mut egui::Ui, icon: Icon, hint: &str) -> bool {
             for x in [c.x - 4.5, c.x + 1.5] {
                 let bar = Rect::from_min_size(Pos2::new(x, c.y - 6.0), Vec2::new(3.0, 12.0));
                 painter.rect_filled(bar, CornerRadius::same(1), TEXT);
+            }
+        }
+        Icon::Grid { on } => {
+            let stroke = Stroke::new(1.5, if on { TEXT } else { MUTED });
+            for offset in [-6.0, -2.0, 2.0, 6.0] {
+                painter.line_segment([Pos2::new(c.x + offset, c.y - 6.0), Pos2::new(c.x + offset, c.y + 6.0)], stroke);
+                painter.line_segment([Pos2::new(c.x - 6.0, c.y + offset), Pos2::new(c.x + 6.0, c.y + offset)], stroke);
             }
         }
     }
@@ -461,7 +473,9 @@ fn layer_controls(ui: &mut egui::Ui, layers: &mut Layers) {
         Some(Heat::Activity) => "Activity",
         Some(Heat::Contested) => "Contested",
     };
+    ui.add_space(4.0);
     egui::ComboBox::from_id_salt("heat")
+        .width(104.0)
         .selected_text(name(layers.heat))
         .show_ui(ui, |ui| {
             for heat in [None, Some(Heat::Activity), Some(Heat::Contested)] {
@@ -472,6 +486,7 @@ fn layer_controls(ui: &mut egui::Ui, layers: &mut Layers) {
         .on_hover_text("Heatmap (H)");
     if layers.heat.is_some() {
         egui::ComboBox::from_id_salt("window")
+            .width(84.0)
             .selected_text(layers.window.label())
             .show_ui(ui, |ui| {
                 for window in Window::ALL {
@@ -481,7 +496,10 @@ fn layer_controls(ui: &mut egui::Ui, layers: &mut Layers) {
             .response
             .on_hover_text("Time the heatmap counts, up to now");
     }
-    ui.toggle_value(&mut layers.grid, "Grid").on_hover_text("Tile grid (G)");
+    let hint = if layers.grid { "Hide the tile grid (G)" } else { "Show the tile grid (G)" };
+    if icon_button(ui, Icon::Grid { on: layers.grid }, hint) {
+        layers.grid = !layers.grid;
+    }
 }
 
 /// The heatmap's legend, its bottom right at `at`: what it measures, and the ramp with its
@@ -496,11 +514,12 @@ fn show_legend(ctx: &egui::Context, at: Pos2, legend: &Legend) {
         .interactable(false)
         .show(ctx, |ui| {
             egui::Frame::NONE
-                .fill(CREDIT_FILL)
-                .corner_radius(CornerRadius::same(4))
-                .inner_margin(egui::Margin::symmetric(8, 6))
+                .fill(SURFACE)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(egui::Margin::symmetric(10, 8))
                 .show(ui, |ui| {
-                    ui.label(egui::RichText::new(legend.title()).size(12.0));
+                    ui.label(egui::RichText::new(legend.title()).size(12.0).color(TEXT));
                     let (rect, _) = ui.allocate_exact_size(RAMP_SIZE, Sense::hover());
                     let step = rect.width() / STEPS as f32;
                     for i in 0..STEPS {
@@ -511,7 +530,7 @@ fn show_legend(ctx: &egui::Context, at: Pos2, legend: &Legend) {
                     }
                     ui.horizontal(|ui| {
                         ui.set_width(RAMP_SIZE.x);
-                        let small = |text: String| egui::RichText::new(text).size(11.0).color(Color32::GRAY);
+                        let small = |text: String| egui::RichText::new(text).size(11.0).color(MUTED);
                         ui.label(small(legend.label(0.0)));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(small(legend.label(1.0)));
@@ -520,7 +539,7 @@ fn show_legend(ctx: &egui::Context, at: Pos2, legend: &Legend) {
                     if let (Heat::Contested, Some(since)) = (legend.heat, legend.since_ms) {
                         let day = format_time(since);
                         let day = day.split(' ').next().unwrap_or_default();
-                        ui.label(egui::RichText::new(format!("Counted since {day}")).size(11.0).color(Color32::GRAY));
+                        ui.label(egui::RichText::new(format!("Counted since {day}")).size(11.0).color(MUTED));
                     }
                 });
         });

@@ -39,5 +39,9 @@ edge separates a surface from the map. Icons are drawn as plain shapes (triangle
 
 - The search field floats at the top left, 12 px from the edges, at most 340 px wide. Its
   results open below it, with the GeoNames credit right-aligned above them.
-- The control bar runs along the bottom: play backward, play forward, the speed, then the
+- The control bar runs along the bottom: play backward, play forward, the speed, the heatmap
+  picker (with its window picker while a heatmap shows) and the tile grid toggle, then the
   timeline filling the rest, and the time at the playhead on the right.
+- A heatmap's legend floats at the map's bottom right, 12 px from the edges: what it counts,
+  the heat ramp, and its values at both ends. The heat ramp runs dark violet to pale yellow
+  (`heat::RAMP` in the player) over the timelapse dimmed towards `background`.

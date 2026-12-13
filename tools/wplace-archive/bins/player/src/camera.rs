@@ -34,6 +34,11 @@ impl Camera {
         }
     }
 
+    /// This camera with its centre in the first copy of the world, `0..CANVAS` across.
+    pub fn wrapped(self) -> Self {
+        Self { center: [self.center[0].rem_euclid(f64::from(CANVAS)), self.center[1]], ..self }
+    }
+
     /// This camera with its zoom within the player's limits.
     pub fn clamped(self) -> Self {
         Self { zoom: self.zoom.clamp(MIN_ZOOM, MAX_ZOOM), ..self }
