@@ -672,7 +672,7 @@
   .preview-card .row-heading { flex-wrap: wrap; row-gap: 0.25rem; }
   .preview-card .name, .preview-card .rename { order: -1; flex: 1 0 100%; min-inline-size: 0; font-weight: 600; }
   .preview-card .rename { inline-size: 100%; }
-  .preview-grid .actions { opacity: 1; pointer-events: auto; }
+  .preview-grid .actions { opacity: 1; filter: none; pointer-events: auto; }
   .preview-card .progress-detail { padding: 0; }
   .card-progress { display: flex; align-items: center; gap: 0.375rem; inline-size: 100%; min-block-size: 1.5rem; padding: 0; border: 0; border-radius: var(--caelestis-radius); background: transparent; color: inherit; cursor: pointer; }
   .card-progress:hover { background: var(--caelestis-raised-surface); }
