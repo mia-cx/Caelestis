@@ -108,3 +108,63 @@ fn an_encoder_keeps_encoding_when_a_shard_fails_and_publishes_once_all_have() {
         .collect();
     assert_eq!(keys.len(), 2, "one manifest and its packs: {keys:?}");
 }
+
+/// A publish that fails waits `encode_every` before trying again, twice as long after each
+/// further failure, and never longer than `every`, while every round still encodes.
+#[test]
+fn a_failed_publish_backs_off_up_to_the_publish_interval() {
+    const MINUTE: Duration = Duration::from_secs(60);
+    let (root, own, bucket) = (tempdir().unwrap(), tempdir().unwrap(), tempdir().unwrap());
+    let config = wpa_config::Encoder {
+        every: 20 * MINUTE,
+        timelapse: own.path().to_owned(),
+        rebuild: false,
+        encode_every: 5 * MINUTE,
+        max_revisions: 1000,
+        bucket: "timelapse".to_owned(),
+        endpoint: format!("file://{}", bucket.path().display()),
+        shards: vec![shard(0, &root)],
+    };
+    let store = root.path().join("store");
+    capture(&store, TileId::new(2, 3), 60_000);
+    let mut encoder = Encoder::new(&config).unwrap();
+    // A file in the bucket's directory's place: every upload fails until it is back.
+    let (destination, parked) = (bucket.path().join("timelapse"), bucket.path().join("parked"));
+    let down = || {
+        fs::rename(&destination, &parked).unwrap();
+        fs::write(&destination, "").unwrap();
+    };
+    let up = || {
+        fs::remove_file(&destination).unwrap();
+        fs::rename(&parked, &destination).unwrap();
+    };
+    let published = || -> Option<u64> {
+        let bytes = fs::read(destination.join("manifest.json")).ok()?;
+        let manifest: wpa_codec::pack::PackedManifest = serde_json::from_slice(&bytes).unwrap();
+        Some(manifest.upload)
+    };
+    let start = Instant::now();
+    let fail_at = |encoder: &mut Encoder, minutes: u32| {
+        down();
+        encoder.round(start + minutes * MINUTE);
+        up();
+    };
+    // Fails at 0 and 5 minutes, so the next try is 10 minutes after.
+    fail_at(&mut encoder, 0);
+    fail_at(&mut encoder, 5);
+    encoder.round(start + 14 * MINUTE);
+    assert_eq!(published(), None, "not yet due");
+    encoder.round(start + 15 * MINUTE);
+    let first = published().expect("published once due");
+
+    // Next due at 35: failures there and at 40, 50 and 70 wait 5, 10, 20 and then 20, not 40.
+    capture(&store, TileId::new(2, 3), 120_000);
+    capture(&store, TileId::new(5, 3), 120_000);
+    for minutes in [35, 40, 50, 70] {
+        fail_at(&mut encoder, minutes);
+    }
+    encoder.round(start + 89 * MINUTE);
+    assert_eq!(published(), Some(first), "not yet due");
+    encoder.round(start + 90 * MINUTE);
+    assert!(published() > Some(first), "the wait stops growing at the interval");
+}

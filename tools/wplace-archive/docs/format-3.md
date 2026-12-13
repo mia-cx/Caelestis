@@ -97,7 +97,8 @@ not kept once encoded.
    ([format 4](format-4.md)): a new segment whole, and of a segment uploaded before, only the
    events added since. It then deletes each segment its upload records show uploaded with
    every event, as it is now, except every page's last segment, which the next encode
-   resumes.
+   resumes. A publish that fails is tried again `encode_every` later, then after twice as
+   long each further time, never more than `every`, while encodes go on.
 
 The hot volume holds minutes of captures, an hour or two of journal, the last 393 days of
 hourly activity counts, and each page's last segment. Learned state and the timelapse's
