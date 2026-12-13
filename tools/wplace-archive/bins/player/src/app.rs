@@ -17,11 +17,12 @@
 use eframe::egui::{self, CornerRadius, Id, Key, LayerId, Order, Pos2, Rect, Sense, Stroke, UiBuilder, Vec2};
 use eframe::egui_wgpu;
 use wpa_codec::manifest::{Manifest, TileBounds};
-use wpa_pyramid::{PAGE, PageId, TILE};
+use wpa_pyramid::TILE;
 
 use crate::camera::Camera;
 use crate::chain;
-use crate::commands::{self, Command, Place, TileDone, View};
+use crate::commands::{self, Command, Place, View};
+use crate::export::{Job, Source};
 use crate::fly::Flight;
 use crate::gpu::MapGpu;
 use crate::heat::{Heat, Layers, Legend};
@@ -41,6 +42,9 @@ const BAR_HEIGHT: f32 = 76.0;
 /// Points left for the timeline and the time below which the time drops its year, seconds
 /// and zone.
 const NARROW_BAR: f32 = 400.0;
+/// Time an export may take of each frame the player draws, so the map stays usable while it
+/// runs; a large frame's encoding can run past it.
+const EXPORT_BUDGET: std::time::Duration = std::time::Duration::from_millis(25);
 
 /// The embedded view the page's basemap shows in.
 fn basemap_id() -> Id {
@@ -49,6 +53,8 @@ fn basemap_id() -> Id {
 
 /// One timelapse of the chain: its files and its pages.
 struct Part {
+    /// Where it is: a directory or a URL.
+    source: String,
     loader: Loader,
     pages: Pages,
     heatmap: Heatmap,
@@ -78,8 +84,8 @@ pub struct PlayerApp {
     legend: Option<Legend>,
     /// The control bar's timeline: what stretch of the archive it shows.
     timeline: Timeline,
-    /// Level-0 tiles the page asked for ([`Command::Tile`]), waiting for their pages to load.
-    tiles: Vec<(PageId, TileDone)>,
+    /// The export the page asked for, while it runs.
+    export: Option<Job>,
 }
 
 impl PlayerApp {
@@ -101,7 +107,14 @@ impl PlayerApp {
                 let ctx = cc.egui_ctx.clone();
                 let mut loader = Loader::new(source, move || ctx.request_repaint());
                 loader.manifest();
-                Part { loader, pages: Pages::default(), heatmap: Heatmap::default(), manifest: None, missing: false }
+                Part {
+                    source: source.clone(),
+                    loader,
+                    pages: Pages::default(),
+                    heatmap: Heatmap::default(),
+                    manifest: None,
+                    missing: false,
+                }
             })
             .collect();
         Self {
@@ -117,7 +130,7 @@ impl PlayerApp {
             layers: Layers::default(),
             legend: None,
             timeline: Timeline::default(),
-            tiles: Vec::new(),
+            export: None,
         }
     }
 
@@ -284,7 +297,22 @@ impl PlayerApp {
                     }
                 }
                 Command::SetLayers(layers) => self.layers = layers,
-                Command::Tile { x, y, done } => self.tiles.push((PageId { level: 0, x, y }, done)),
+                Command::Export(export) => {
+                    if let Some(job) = self.export.take() {
+                        job.cancel();
+                    }
+                    let sources = self.parts.iter().filter_map(|part| {
+                        let manifest = part.manifest.clone()?;
+                        Some(Source { base: part.source.clone(), manifest })
+                    });
+                    let ctx = ui.ctx().clone();
+                    self.export = Job::start(export, sources.collect(), move || ctx.request_repaint());
+                }
+                Command::CancelExport => {
+                    if let Some(job) = self.export.take() {
+                        job.cancel();
+                    }
+                }
             }
         }
         let t = playback.t as u64;
@@ -341,18 +369,14 @@ impl PlayerApp {
         gpu.set_frame(queue, &frame, &table, overlay);
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, MapPaint));
 
-        for (page, done) in std::mem::take(&mut self.tiles) {
-            let inside = (tiles.x[0]..=tiles.x[1]).contains(&page.x) && (tiles.y[0]..=tiles.y[1]).contains(&page.y);
-            match if inside { pages.samples(page, t, loader) } else { Some(None) } {
-                Some(samples) => done(rgba(samples, &manifest.palette)),
-                None => self.tiles.push((page, done)),
-            }
-        }
+        self.export = self.export.take().and_then(|job| job.work(EXPORT_BUDGET));
 
+        let window = self.timeline.window([playback.start, playback.end]);
         commands::report(View {
             place: Place::of(camera, ppp),
             t: playback.t,
             newest: playback.end,
+            window: [window.from, window.to],
             playing: playback.playing,
             speed: SPEEDS[playback.speed].0,
             // Not the loader's own busyness: while playing it is always fetching ahead.
@@ -390,7 +414,7 @@ impl eframe::App for PlayerApp {
             .frame(egui::Frame::NONE.fill(palette.background))
             .show(ui, |ui| self.map(ui, palette));
 
-        let busy = self.parts.iter().any(|part| part.loader.busy()) || !self.tiles.is_empty();
+        let busy = self.parts.iter().any(|part| part.loader.busy()) || self.export.is_some();
         if self.playback.as_ref().is_some_and(|p| p.playing) || busy {
             ui.ctx().request_repaint();
         }
@@ -406,12 +430,6 @@ impl eframe::App for PlayerApp {
             ([r.left(), r.top(), r.width(), r.height()].map(|v| v * css), view.z_index)
         }));
     }
-}
-
-/// Level-0 `samples` (palette indices) as RGBA through `palette`; all transparent for none.
-fn rgba(samples: Option<&[u8]>, palette: &[[u8; 4]]) -> Vec<u8> {
-    let Some(samples) = samples else { return vec![0; (PAGE * PAGE * 4) as usize] };
-    samples.iter().flat_map(|&i| palette.get(usize::from(i)).copied().unwrap_or_default()).collect()
 }
 
 /// The control bar's glyphs, drawn as shapes so they look the same on every system.
