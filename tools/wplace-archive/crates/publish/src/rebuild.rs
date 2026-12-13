@@ -39,7 +39,7 @@ use object_store::ObjectStore;
 use serde::{Deserialize, Serialize};
 use wpa_codec::manifest::{MANIFEST, Manifest, PageIndex, index_path, segment_path};
 use wpa_codec::pack::{Chunk, ChunkId, PackedManifest, PackedSegment};
-use wpa_encode::{Batch, Pyramid, read_json};
+use wpa_encode::{Batch, Pyramid, read_json, write_json};
 use wpa_pyramid::{PageId, SHARD_LEVEL, shard_of_page, unit_index};
 
 use crate::remote::Remote;
@@ -258,13 +258,6 @@ fn delete_mips(dir: &Path, unit: PageId) -> anyhow::Result<()> {
         }
     }
     Ok(())
-}
-
-fn write_json(path: &Path, value: &impl Serialize) -> anyhow::Result<()> {
-    let temp = path.with_extension("tmp");
-    fs::write(&temp, serde_json::to_vec(value)?)
-        .with_context(|| format!("writing {}", temp.display()))?;
-    fs::rename(&temp, path).with_context(|| format!("writing {}", path.display()))
 }
 
 /// The shard destinations of the layout an archive replaces, `<prefix>shards/<k>/`, read for
