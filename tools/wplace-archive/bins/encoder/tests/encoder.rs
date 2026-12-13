@@ -52,7 +52,7 @@ fn shard(index: u32, root: &TempDir) -> wpa_config::EncodedStore {
 }
 
 /// A shard whose journal can't be read fails its encode, and the other shard is still
-/// encoded. The archive has one clock, so nothing is published until every shard has
+/// encoded, its backlog a batch a round with no wait between. The archive has one clock, so nothing is published until every shard has
 /// encoded; once the broken one is fixed, the next round publishes both, up to the earlier
 /// of their ends.
 #[test]
@@ -67,7 +67,7 @@ fn an_encoder_keeps_encoding_when_a_shard_fails_and_publishes_once_all_have() {
         every: Duration::from_secs(3600),
         timelapse: own.path().to_owned(),
         encode_every: Duration::from_secs(300),
-        max_revisions: 1000,
+        max_revisions: 1,
         bucket: "timelapse".to_owned(),
         endpoint: format!("file://{}", bucket.path().display()),
         shards: vec![shard(0, &broken), shard(1, &healthy)],
@@ -92,7 +92,8 @@ fn an_encoder_keeps_encoding_when_a_shard_fails_and_publishes_once_all_have() {
     let mut encoder = Encoder::new(&config).unwrap();
 
     let now = Instant::now();
-    assert!(!encoder.round(now), "nothing left to encode");
+    assert!(encoder.round(now), "the healthy shard has more, whatever the other did");
+    while encoder.round(now) {}
     assert!(healthy.path().join("timelapse/manifest.json").exists());
     assert!(manifest().is_none(), "the archive waits for every shard");
 

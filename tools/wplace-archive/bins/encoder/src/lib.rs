@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
-use wpa_publish::{Bucket, Publisher, Report, Shard};
+use wpa_publish::{Bucket, EncodeFailed, Publisher, Report, Shard};
 
 /// In the publisher's directory, when the next publish is due, in Unix milliseconds, and how
 /// many publishes have failed since the last that succeeded.
@@ -86,7 +86,10 @@ impl Encoder {
             Ok(capped) => capped,
             Err(error) => {
                 eprintln!("encode failed: {error:#}");
-                false
+                // A shard that failed leaves the others' backlogs draining at once.
+                error
+                    .downcast_ref::<EncodeFailed>()
+                    .is_some_and(|failed| failed.capped)
             }
         };
         if now < self.upload_at {
