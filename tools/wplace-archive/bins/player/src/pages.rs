@@ -289,15 +289,14 @@ impl Pages {
                 return Ready::Pending;
             }
             (Index::Absent, _) => return Ready::Empty,
-            (Index::Ready(index), _) => match index.segment_at(t) {
-                Some(n) => n,
-                None => return Ready::Empty,
-            },
+            (Index::Ready(index), _) => index.segment_at(t),
         };
         if let (Some(grid), Index::Ready(index)) = (grid, &entry.index) {
             // The segment playing, then those it plays into next, soonest first.
             let ahead = ahead(&index.segments, n, t, lead);
-            let wanted = std::iter::once(((grid, 0, seq), n))
+            let wanted = n
+                .map(|n| ((grid, 0, seq), n))
+                .into_iter()
                 .chain(ahead.iter().map(|&(k, ms)| ((AHEAD, ms, seq), k)));
             for (urgency, k) in wanted {
                 entry.segments.entry(k).or_insert_with(|| {
@@ -306,8 +305,10 @@ impl Pages {
                 });
                 self.wanted.push((urgency, Job::Segment(page, k)));
             }
-            entry.segments.retain(|&k, _| k == n || ahead.iter().any(|&(a, _)| a == k));
+            entry.segments.retain(|&k, _| Some(k) == n || ahead.iter().any(|&(a, _)| a == k));
         }
+        // Before its history starts, a page draws nothing.
+        let Some(n) = n else { return Ready::Empty };
 
         let decoder_ready = matches!(entry.segments.get(&n), Some(Segment::Ready(_)));
         if grid.is_some() && matches!(entry.segments.get(&n), Some(Segment::Loading)) {
@@ -364,24 +365,27 @@ impl Pages {
 }
 
 /// The segments of a page (`segments`, each `[start, end]`) to have loaded beside `n`, the
-/// one playing at `t`, each with the archive milliseconds before the playhead enters it.
-/// Still, both neighbours, for a seek or scrub either way. Playing, the next one whatever
-/// the lead, then any more the playhead enters within it, up to [`MAX_AHEAD`].
-fn ahead(segments: &[[u64; 2]], n: usize, t: u64, lead: Lead) -> Vec<(usize, u64)> {
+/// one playing at `t` (`None` before the first starts), each with the archive milliseconds
+/// before the playhead enters it. Still, both neighbours, for a seek or scrub either way.
+/// Playing, the next one whatever the lead, then any more the playhead enters within it, up
+/// to [`MAX_AHEAD`].
+fn ahead(segments: &[[u64; 2]], n: Option<usize>, t: u64, lead: Lead) -> Vec<(usize, u64)> {
+    let next = n.map_or(0, |n| n + 1);
+    let before = n.unwrap_or(0);
     let (entered, lead_ms): (Vec<(usize, u64)>, u64) = match lead {
         Lead::Still => {
-            return [n.checked_sub(1), (n + 1 < segments.len()).then_some(n + 1)]
+            return [before.checked_sub(1), (next < segments.len()).then_some(next)]
                 .into_iter()
                 .flatten()
                 .map(|k| (k, 0))
                 .collect();
         }
         Lead::Ahead(Direction::Forward, ms) => {
-            ((n + 1..segments.len()).map(|k| (k, segments[k][0].saturating_sub(t))).collect(), ms)
+            ((next..segments.len()).map(|k| (k, segments[k][0].saturating_sub(t))).collect(), ms)
         }
         // Going back, the playhead enters a segment where the one after it starts.
         Lead::Ahead(Direction::Backward, ms) => {
-            ((0..n).rev().map(|k| (k, t.saturating_sub(segments[k + 1][0]))).collect(), ms)
+            ((0..before).rev().map(|k| (k, t.saturating_sub(segments[k + 1][0]))).collect(), ms)
         }
     };
     entered
@@ -415,24 +419,28 @@ mod tests {
     /// how soon, in the direction of play.
     #[test]
     fn the_segments_ahead_follow_the_playhead_within_the_lead() {
-        // Five segments of a second each from 1 s; the playhead half a second into segment n.
+        // Five segments of a second each from 1 s; the playhead half a second into segment n,
+        // or half a second before the first.
         let segments: Vec<[u64; 2]> = (1..=5).map(|s| [s * 1_000, s * 1_000 + 999]).collect();
         let forward = |ms| Lead::Ahead(Direction::Forward, ms);
         let backward = |ms| Lead::Ahead(Direction::Backward, ms);
         // The lead, the segment playing, and each segment ahead with how soon it plays.
-        type Case = (Lead, usize, &'static [(usize, u64)]);
-        let cases: [Case; 7] = [
-            (Lead::Still, 1, &[(0, 0), (2, 0)]),
-            (Lead::Still, 0, &[(1, 0)]),
-            (forward(100), 1, &[(2, 500)]),
-            (forward(1_600), 1, &[(2, 500), (3, 1_500)]),
-            (forward(60_000), 1, &[(2, 500), (3, 1_500)]),
-            (backward(100), 1, &[(0, 500)]),
-            (forward(60_000), 4, &[]),
+        type Case = (Lead, Option<usize>, &'static [(usize, u64)]);
+        let cases: [Case; 9] = [
+            (Lead::Still, Some(1), &[(0, 0), (2, 0)]),
+            (Lead::Still, Some(0), &[(1, 0)]),
+            (forward(100), Some(1), &[(2, 500)]),
+            (forward(1_600), Some(1), &[(2, 500), (3, 1_500)]),
+            (forward(60_000), Some(1), &[(2, 500), (3, 1_500)]),
+            (backward(100), Some(1), &[(0, 500)]),
+            (forward(60_000), Some(4), &[]),
+            // A page whose history starts after the playhead loads its first segment.
+            (forward(100), None, &[(0, 500)]),
+            (Lead::Still, None, &[(0, 0)]),
         ];
         for (lead, n, expected) in cases {
-            let t = segments[n][0] + 500;
-            assert_eq!(ahead(&segments, n, t, lead), expected, "{lead:?} from segment {n}");
+            let t = n.map_or(500, |n| segments[n][0] + 500);
+            assert_eq!(ahead(&segments, n, t, lead), expected, "{lead:?} from segment {n:?}");
         }
     }
 }
