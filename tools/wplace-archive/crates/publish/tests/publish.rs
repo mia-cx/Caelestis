@@ -202,15 +202,19 @@ fn an_upload_writes_one_pack_of_what_changed_then_the_manifest() {
     harness.capture(a, 120_000, BLUE);
     let second = publisher.publish().unwrap();
     let after = harness.local_contents();
-    let changed = after
-        .iter()
-        .filter(|(key, bytes)| key.ends_with(".seg") && before.get(*key) != Some(bytes))
-        .count();
+    let changed_files = |keep: fn(&str) -> bool| {
+        after
+            .iter()
+            .filter(|(key, bytes)| keep(key) && before.get(*key) != Some(bytes))
+            .count()
+    };
+    let changed = changed_files(|key| key.ends_with(".seg"));
     assert_eq!(
         writes(&harness.mock.take_requests()),
         one_pack_then_the_manifest("", 2)
     );
-    assert_eq!(second.files, changed);
+    // The changed segments, and the trend files the change's pixel counts rolled up into.
+    assert_eq!(second.files, changed_files(|key| key.ends_with(".seg") || key.starts_with("trends/")));
     assert!(
         changed < segments,
         "only {a:?}'s pages changed, not {b:?}'s"
