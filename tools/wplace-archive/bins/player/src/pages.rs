@@ -483,10 +483,10 @@ impl Pages {
                 }
             }
             (true, current) => {
-                self.filled += PAGE_SAMPLES * sample_bytes(page.level);
                 let Some(slot) = current.map(|(slot, _)| slot).or_else(|| self.allocate(page)) else {
                     return Ready::Crowded;
                 };
+                self.filled += PAGE_SAMPLES * sample_bytes(page.level);
                 let entry = self.entries.get_mut(&page).expect("entry exists");
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
                 decoder.seek(t);
