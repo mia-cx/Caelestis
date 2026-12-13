@@ -24,6 +24,7 @@ pub mod loader;
 pub mod pages;
 pub mod pixels;
 pub mod playback;
+pub mod theme;
 pub mod timeline;
 pub mod trends;
 pub mod view;

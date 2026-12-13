@@ -34,7 +34,8 @@ pub struct Layers {
     /// The time the heatmap counts, ending at the playback time.
     pub window: Window,
     /// How strongly the heatmap covers the timelapse, 0 to 1: at 0 the timelapse shows as
-    /// without it, at 1 it is dimmed to [`DIM`] under the full ramp.
+    /// without it, at 1 it is dimmed by the theme's [`crate::theme::Palette::dim`] under
+    /// the full ramp.
     pub opacity: f32,
     /// Lines on tile boundaries, when zoomed in far enough to tell tiles apart.
     pub grid: bool,
@@ -209,28 +210,21 @@ pub fn areas_in_view(level: u8, x: Range<f64>, y: Range<f64>) -> (Range<i32>, Ra
     (span(x), rows.start.clamp(0, side)..rows.end.clamp(0, side))
 }
 
-/// The heat ramp, low to high: sRGB colour and opacity. Low heat lets the map show through.
-pub const RAMP: [[u8; 4]; 5] = [
-    [0x2c, 0x0b, 0x5c, 0xa0],
-    [0x7a, 0x1d, 0x6d, 0xbc],
-    [0xc4, 0x3c, 0x4e, 0xd4],
-    [0xf3, 0x7b, 0x1c, 0xe6],
-    [0xfc, 0xff, 0xa4, 0xf2],
-];
-/// How far a heatmap fades the timelapse towards the background, so the heat reads over it.
-pub const DIM: f32 = 0.88;
+/// A heat ramp's stops, low to high: sRGB colour and opacity. Each theme has its own
+/// ([`crate::theme::Palette::ramp`]).
+pub type Ramp = [[u8; 4]; 5];
 
-/// The ramp's stops in linear light, straight alpha, as the GPU blends them.
-pub fn ramp_stops() -> [[f32; 4]; 5] {
-    RAMP.map(|[r, g, b, a]| {
+/// `ramp`'s stops in linear light, straight alpha, as the GPU blends them.
+pub fn ramp_stops(ramp: &Ramp) -> [[f32; 4]; 5] {
+    ramp.map(|[r, g, b, a]| {
         let [r, g, b] = [r, g, b].map(|c| srgb_to_linear(f32::from(c) / 255.0));
         [r, g, b, f32::from(a) / 255.0]
     })
 }
 
-/// The ramp at `v` in `[0, 1]`: linear light, straight alpha, interpolated as the GPU does.
-pub fn ramp(v: f32) -> [f32; 4] {
-    let stops = ramp_stops();
+/// `ramp` at `v` in `[0, 1]`: linear light, straight alpha, interpolated as the GPU does.
+pub fn ramp(ramp: &Ramp, v: f32) -> [f32; 4] {
+    let stops = ramp_stops(ramp);
     let x = v.clamp(0.0, 1.0) * (stops.len() - 1) as f32;
     let i = (x as usize).min(stops.len() - 2);
     let f = x - i as f32;

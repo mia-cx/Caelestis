@@ -16,11 +16,9 @@ use chrono::{DateTime, Datelike, TimeZone, Utc};
 use eframe::egui::{self, CornerRadius, Key, Pos2, Rect, Sense, Stroke, Vec2};
 use wpa_codec::manifest::Manifest;
 
-use crate::app::{
-    ACTIVITY, ARCHIVED_ACTIVITY, ARCHIVED_TRACK, BORDER, HOVER, MUTED, PLAYHEAD, RAISED, SELECTED, TEXT, TRACK, UNWATCHED,
-    format_time,
-};
+use crate::app::format_time;
 use crate::chain;
+use crate::theme::Palette;
 
 const MINUTE_MS: f64 = 60_000.0;
 const HOUR_MS: f64 = 60.0 * MINUTE_MS;
@@ -202,9 +200,10 @@ pub struct Timeline {
 }
 
 impl Timeline {
-    /// Draws the timeline for `chain` with the playhead at `t`, filling the width left, and
-    /// handles its input. Returns the time scrubbed to; playback carries on from there.
-    pub fn show(&mut self, ui: &mut egui::Ui, chain: &[&Manifest], t: f64, playing: bool) -> Option<f64> {
+    /// Draws the timeline for `chain` in `palette`'s colours with the playhead at `t`, filling
+    /// the width left, and handles its input. Returns the time scrubbed to; playback carries
+    /// on from there.
+    pub fn show(&mut self, ui: &mut egui::Ui, palette: &Palette, chain: &[&Manifest], t: f64, playing: bool) -> Option<f64> {
         let bounds = chain::bounds(chain).map(|ms| ms as f64);
         let mut window = self.window.unwrap_or(Window::whole(bounds));
         if playing && !window.is_whole(bounds) {
@@ -212,7 +211,7 @@ impl Timeline {
         }
 
         let fit = !window.is_whole(bounds);
-        let fit_clicked = fit_button(ui, fit);
+        let fit_clicked = fit_button(ui, palette, fit);
         ui.add_space(4.0);
         let size = Vec2::new(ui.available_width().max(80.0), HEIGHT);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
@@ -291,17 +290,18 @@ impl Timeline {
 
         let painter = ui.painter_at(rect);
         if !window.is_whole(bounds) {
-            draw_overview(&painter, overview, window, bounds, t);
+            draw_overview(&painter, palette, overview, window, bounds, t);
         }
-        draw_ruler(&painter, ruler, track, window);
-        draw_track(&painter, track, chain, window);
+        draw_ruler(&painter, palette, ruler, track, window);
+        draw_track(&painter, palette, track, chain, window);
         let x = window.x(t, left, width);
         if (left..=rect.right()).contains(&x) {
-            painter.line_segment([Pos2::new(x, ruler.center().y), Pos2::new(x, track.bottom() - 2.0)], Stroke::new(2.0, PLAYHEAD));
-            painter.rect_filled(Rect::from_center_size(Pos2::new(x, ruler.center().y), Vec2::new(HANDLE_WIDTH, RULER - 2.0)), CornerRadius::same(3), PLAYHEAD);
+            let playhead = palette.playhead;
+            painter.line_segment([Pos2::new(x, ruler.center().y), Pos2::new(x, track.bottom() - 2.0)], Stroke::new(2.0, playhead));
+            painter.rect_filled(Rect::from_center_size(Pos2::new(x, ruler.center().y), Vec2::new(HANDLE_WIDTH, RULER - 2.0)), CornerRadius::same(3), playhead);
         }
         if response.has_focus() {
-            painter.rect_stroke(track, CornerRadius::same(4), Stroke::new(1.0, ACTIVITY), egui::StrokeKind::Inside);
+            painter.rect_stroke(track, CornerRadius::same(4), Stroke::new(1.0, palette.accent), egui::StrokeKind::Inside);
         }
 
         response.on_hover_ui_at_pointer(|ui| {
@@ -324,15 +324,15 @@ fn centred(window: Window, t: f64, bounds: [f64; 2]) -> Window {
 
 /// The button that shows the whole archive again, enabled while zoomed in. Returns whether
 /// it was clicked.
-fn fit_button(ui: &mut egui::Ui, enabled: bool) -> bool {
+fn fit_button(ui: &mut egui::Ui, palette: &Palette, enabled: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), if enabled { Sense::click() } else { Sense::hover() });
     let response = response.on_hover_text("Show the whole archive (0)");
     let painter = ui.painter();
     if enabled && response.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(6), HOVER);
+        painter.rect_filled(rect, CornerRadius::same(6), palette.hover);
     }
     // Two arrows pointing apart: the window widening to the whole archive.
-    let colour = if enabled { TEXT } else { BORDER };
+    let colour = if enabled { palette.text } else { palette.border };
     let stroke = Stroke::new(1.5, colour);
     let c = rect.center();
     for side in [-1.0, 1.0] {
@@ -346,48 +346,48 @@ fn fit_button(ui: &mut egui::Ui, enabled: bool) -> bool {
 }
 
 /// The whole archive in `rect`, the visible `window` marked on it, and the playhead.
-fn draw_overview(painter: &egui::Painter, rect: Rect, window: Window, bounds: [f64; 2], t: f64) {
+fn draw_overview(painter: &egui::Painter, palette: &Palette, rect: Rect, window: Window, bounds: [f64; 2], t: f64) {
     let whole = Window::whole(bounds);
-    painter.rect_filled(rect, CornerRadius::same(2), RAISED);
+    painter.rect_filled(rect, CornerRadius::same(2), palette.raised);
     let x = |t: f64| whole.x(t, rect.left(), rect.width());
     let shown = Rect::from_x_y_ranges(x(window.from)..=x(window.to).max(x(window.from) + 2.0), rect.y_range());
-    painter.rect_filled(shown, CornerRadius::same(2), SELECTED);
-    painter.rect_stroke(shown, CornerRadius::same(2), Stroke::new(1.0, MUTED), egui::StrokeKind::Inside);
-    painter.line_segment([Pos2::new(x(t), rect.top()), Pos2::new(x(t), rect.bottom())], Stroke::new(1.0, PLAYHEAD));
+    painter.rect_filled(shown, CornerRadius::same(2), palette.selected);
+    painter.rect_stroke(shown, CornerRadius::same(2), Stroke::new(1.0, palette.muted), egui::StrokeKind::Inside);
+    painter.line_segment([Pos2::new(x(t), rect.top()), Pos2::new(x(t), rect.bottom())], Stroke::new(1.0, palette.playhead));
 }
 
 /// The ruler's tick labels, and faint tick lines down the track.
-fn draw_ruler(painter: &egui::Painter, ruler: Rect, track: Rect, window: Window) {
+fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, track: Rect, window: Window) {
     let font = egui::FontId::proportional(10.0);
     for (t, label) in ticks(window, ruler.width()) {
         let x = window.x(t, ruler.left(), ruler.width());
-        painter.line_segment([Pos2::new(x, ruler.bottom() - 3.0), Pos2::new(x, track.bottom())], Stroke::new(1.0, BORDER));
-        painter.text(Pos2::new(x + 3.0, ruler.center().y), egui::Align2::LEFT_CENTER, label, font.clone(), MUTED);
+        painter.line_segment([Pos2::new(x, ruler.bottom() - 3.0), Pos2::new(x, track.bottom())], Stroke::new(1.0, palette.border));
+        painter.text(Pos2::new(x + 3.0, ruler.center().y), egui::Align2::LEFT_CENTER, label, font.clone(), palette.muted);
     }
 }
 
 /// Activity over the window, each timelapse's only over the span it plays, spans from a
 /// credited archive tinted, unwatched spans shaded.
-fn draw_track(painter: &egui::Painter, rect: Rect, chain: &[&Manifest], window: Window) {
-    painter.rect_filled(rect, CornerRadius::same(4), TRACK);
+fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&Manifest], window: Window) {
+    painter.rect_filled(rect, CornerRadius::same(4), palette.raised);
     let (left, width) = (rect.left(), rect.width());
     let x = |t: f64| window.x(t, left, width).clamp(left, rect.right());
     let columns = width.max(1.0) as usize;
     let mut heights = vec![0u64; columns];
-    let mut colours = vec![ACTIVITY; columns];
+    let mut colours = vec![palette.accent; columns];
     for (i, manifest) in chain.iter().enumerate() {
         let [from, to] = chain::span(chain, i).map(|ms| ms as f64);
         let colour = match manifest.source {
             Some(_) => {
-                painter.rect_filled(Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range()), CornerRadius::same(4), ARCHIVED_TRACK);
-                ARCHIVED_ACTIVITY
+                painter.rect_filled(Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range()), CornerRadius::same(4), palette.archived_track);
+                palette.archived_activity
             }
-            None => ACTIVITY,
+            None => palette.accent,
         };
         for [gap_from, gap_to] in &manifest.unwatched {
             let (gap_from, gap_to) = ((*gap_from as f64).max(from), (*gap_to as f64).min(to));
             if gap_from < gap_to {
-                painter.rect_filled(Rect::from_x_y_ranges(x(gap_from)..=x(gap_to), rect.y_range()), CornerRadius::ZERO, UNWATCHED);
+                painter.rect_filled(Rect::from_x_y_ranges(x(gap_from)..=x(gap_to), rect.y_range()), CornerRadius::ZERO, palette.unwatched);
             }
         }
         let activity = &manifest.activity;
