@@ -14,6 +14,7 @@ use crate::heat::Layers;
 use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
 use crate::heatmap::Heatmap;
+use crate::playback::Lead;
 use crate::view::Frame;
 
 /// The offscreen target's format: plain 8-bit RGBA, so colours come back as sRGB bytes.
@@ -160,7 +161,7 @@ pub fn frame(
                 eprintln!("wpa-player: {error}");
             }
         }
-        let table = resident.table(&view, manifest.tiles, t, &mut loader, &mut |page, slot, rows, bytes| {
+        let table = resident.table(&view, manifest.tiles, t, Lead::Still, &mut loader, &mut |page, slot, rows, bytes| {
             gpu.write(queue, page, slot, rows, bytes)
         });
         heatmap.update(&layers, &view, t, &mut resident, &mut loader, &gpu, queue);

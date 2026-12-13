@@ -306,7 +306,8 @@ impl PlayerApp {
         let Part { loader, pages, heatmap, manifest, .. } = &mut self.parts[now];
         let tiles = manifest.as_ref().expect("a chained part has a manifest").tiles;
         let (gpu, queue) = (&self.gpu, &self.queue);
-        let table = pages.table(&frame, tiles, t, loader, &mut |page, slot, rows, bytes| gpu.write(queue, page, slot, rows, bytes));
+        let lead = playback.lead(loader.latency());
+        let table = pages.table(&frame, tiles, t, lead, loader, &mut |page, slot, rows, bytes| gpu.write(queue, page, slot, rows, bytes));
         let (overlay, legend) = heatmap.update(&self.layers, &frame, t, pages, loader, gpu, queue);
         self.legend = legend;
         gpu.set_frame(queue, &frame, &table, overlay);
@@ -314,7 +315,8 @@ impl PlayerApp {
         if let Some(legend) = &self.legend {
             show_legend(ui.ctx(), rect.right_bottom() + Vec2::new(-12.0, -12.0), legend);
         }
-        if loader.busy() {
+        // Not the loader's own busyness: while playing it is always fetching ahead.
+        if pages.waiting() > 0 || pages.stalled() > 0 {
             let corner = rect.right_top() + Vec2::new(-12.0, 12.0);
             ui.painter().text(corner, egui::Align2::RIGHT_TOP, "Loading…", egui::FontId::proportional(12.0), Color32::GRAY);
         }

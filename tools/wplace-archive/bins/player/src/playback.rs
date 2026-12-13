@@ -11,11 +11,23 @@ pub const SPEEDS: [(f64, &str); 6] = [
     (86_400_000.0, "1 day/s"),
 ];
 const DEFAULT_SPEED: usize = 3;
+/// Seconds of viewing whose segments are fetched ahead of the playhead, on top of how long a
+/// fetch takes: room for a slow read or two without the playhead catching up.
+const LEAD_SECONDS: f64 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
     Forward,
     Backward,
+}
+
+/// Which way the playhead moves and how much archive time ahead of it should be loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lead {
+    /// Paused, scrubbing or seeking: the segments just before and after the playhead.
+    Still,
+    /// Playing: the segments the playhead enters within this many archive milliseconds.
+    Ahead(Direction, u64),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +59,15 @@ impl Playback {
     pub fn rate(&self) -> f64 {
         let rate = SPEEDS[self.speed].0;
         if self.direction == Direction::Forward { rate } else { -rate }
+    }
+
+    /// What to load ahead of the playhead when a fetch takes `latency` seconds: while playing,
+    /// the archive time it covers in [`LEAD_SECONDS`] plus `latency` of viewing at this speed.
+    pub fn lead(&self, latency: f64) -> Lead {
+        match self.playing {
+            false => Lead::Still,
+            true => Lead::Ahead(self.direction, (SPEEDS[self.speed].0 * (LEAD_SECONDS + latency)) as u64),
+        }
     }
 
     /// Move the clock on by `seconds` of viewing. Playback stops at either end.
@@ -167,6 +188,24 @@ mod tests {
             p.play(Direction::Backward);
         }
         assert_eq!(p.speed, SPEEDS.len() - 1);
+    }
+
+    /// The loader keeps ahead of the playhead by a fixed stretch of viewing plus a fetch, so a
+    /// faster speed or a slower network loads further ahead, in the direction of play.
+    #[test]
+    fn the_lead_covers_a_few_seconds_of_viewing_plus_a_fetch_at_the_current_speed() {
+        let mut p = day();
+        assert_eq!(p.lead(0.5), Lead::Still, "it opens paused");
+        p.toggle();
+        p.speed = 3; // 1 h/s
+        assert_eq!(p.lead(0.5), Lead::Ahead(Direction::Forward, (2.5 * HOUR) as u64));
+        assert_eq!(p.lead(2.0), Lead::Ahead(Direction::Forward, (4.0 * HOUR) as u64));
+        p.speed = SPEEDS.len() - 1; // 1 day/s
+        assert_eq!(p.lead(0.5), Lead::Ahead(Direction::Forward, (60.0 * HOUR) as u64));
+        p.play(Direction::Backward);
+        assert_eq!(p.lead(0.5), Lead::Ahead(Direction::Backward, (60.0 * HOUR) as u64));
+        p.toggle();
+        assert_eq!(p.lead(0.5), Lead::Still);
     }
 
     #[test]

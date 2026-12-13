@@ -42,17 +42,27 @@ pub(crate) fn encode(state: &[u8], sample: usize, palette: &[[u8; 4]]) -> anyhow
     Ok(image.to_vec())
 }
 
-/// Encode RGBA samples as a lossy WebP image, alpha lossless: libwebp, method 4.
+/// Encode RGBA samples as a lossy WebP image, alpha lossless: libwebp, method 2. On busy
+/// level 1–4 pages method 2 took 56 ms a keyframe for 35% of the lossless size, method 4
+/// 95 ms for 34%; every upload re-encodes each changed open mip segment, so speed wins.
 #[cfg(feature = "write")]
 pub(crate) fn encode_lossy(rgba: &[u8]) -> anyhow::Result<Vec<u8>> {
     let mut config = webp::WebPConfig::new().map_err(|()| anyhow::anyhow!("libwebp's config"))?;
     config.quality = LOSSY_QUALITY;
-    config.method = 4;
+    config.method = 2;
     config.alpha_quality = 100;
     let image = webp::Encoder::from_rgba(rgba, PAGE, PAGE)
         .encode_advanced(&config)
         .map_err(|error| anyhow::anyhow!("libwebp failed to encode a keyframe: {error:?}"))?;
     Ok(image.to_vec())
+}
+
+/// Whether a keyframe was written by [`encode_lossy`], from its header alone.
+#[cfg(feature = "write")]
+pub(crate) fn is_lossy(bytes: &[u8]) -> anyhow::Result<bool> {
+    let mut decoder =
+        image_webp::WebPDecoder::new(Cursor::new(bytes)).context("reading the keyframe")?;
+    Ok(decoder.is_lossy())
 }
 
 /// Read a keyframe written by [`encode`] or [`encode_lossy`] back into samples of `sample`

@@ -17,7 +17,7 @@ use wpa_codec::trends::{Grain, INDEX};
 use wpa_contracts::{ETag, TileId, TileStore};
 use wpa_publish::mock::{MockBucket, Op};
 use wpa_publish::{Bucket, Migration, Publisher, Remote, Report, unpack};
-use wpa_pyramid::PageId;
+use wpa_pyramid::{PageId, SHARD_LEVEL, TOP};
 use wpa_store::BlobStore;
 
 const TILE: u32 = 1000;
@@ -82,6 +82,11 @@ impl Harness {
         local_files(self.timelapse.path())
     }
 
+    /// The pages and trend files as a destination whose top level is `top` publishes them.
+    fn as_published(&self, top: u8) -> BTreeMap<String, Vec<u8>> {
+        as_published(self.local_contents(), top)
+    }
+
     /// The destination at `prefix` as files, checking its manifest is the directory's.
     fn published(&self, prefix: &str) -> BTreeMap<String, Vec<u8>> {
         published(&self.mock, prefix, self.timelapse.path())
@@ -138,6 +143,22 @@ fn local_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
     contents
 }
 
+/// The level of the page a file `pages/<level>/…` belongs to.
+fn level_of(key: &str) -> Option<u8> {
+    key.strip_prefix("pages/")?.split('/').next()?.parse().ok()
+}
+
+/// Local `files` as a destination whose top level is `top` holds them: segments of the
+/// levels between 0 and the top with their keyframes lossy, the rest byte for byte.
+fn as_published(mut files: BTreeMap<String, Vec<u8>>, top: u8) -> BTreeMap<String, Vec<u8>> {
+    for (key, bytes) in &mut files {
+        if key.ends_with(".seg") && level_of(key).is_some_and(|level| (1..top).contains(&level)) {
+            *bytes = wpa_codec::with_lossy_keyframe(bytes).unwrap();
+        }
+    }
+    files
+}
+
 /// The destination at `prefix` as files; its manifest must be `dir`'s, in format 4.
 fn published(mock: &MockBucket, prefix: &str, dir: &Path) -> BTreeMap<String, Vec<u8>> {
     let manifest = mock.manifest(prefix).expect("a manifest");
@@ -184,7 +205,7 @@ fn an_upload_writes_one_pack_of_what_changed_then_the_manifest() {
     let first = publisher.publish().unwrap();
     let requests = harness.mock.take_requests();
     assert_eq!(writes(&requests), one_pack_then_the_manifest("", 1));
-    assert_eq!(harness.published(""), harness.local_contents());
+    assert_eq!(harness.published(""), harness.as_published(TOP));
     let segments = harness
         .local_contents()
         .keys()
@@ -222,7 +243,7 @@ fn an_upload_writes_one_pack_of_what_changed_then_the_manifest() {
         changed < segments,
         "only {a:?}'s pages changed, not {b:?}'s"
     );
-    assert_eq!(harness.published(""), after);
+    assert_eq!(harness.published(""), as_published(after, TOP));
     assert!(second.sustainable_rate().is_some_and(|rate| rate > 0.0));
 }
 
@@ -499,7 +520,7 @@ fn an_interrupted_upload_leaves_the_last_manifest_whole_and_the_next_finishes() 
         writes(&harness.mock.take_requests()),
         one_pack_then_the_manifest("", 2)
     );
-    assert_eq!(harness.published(""), harness.local_contents());
+    assert_eq!(harness.published(""), harness.as_published(TOP));
 }
 
 /// Segments deleted locally once uploaded stay published, and their records stay too: a
@@ -590,7 +611,54 @@ fn a_shard_publishes_everything_under_its_own_destination() {
         .collect();
     assert_eq!(levels, ["0", "1", "2", "3", "4", "5", "6"].into());
     assert!(published.contains_key(INDEX));
-    assert_eq!(published, harness.local_contents());
+    assert_eq!(published, harness.as_published(SHARD_LEVEL));
+}
+
+/// Whether a segment's keyframe is lossy: re-encoding keeps only a lossy one as it is.
+fn lossy(segment: &[u8]) -> bool {
+    wpa_codec::with_lossy_keyframe(segment).unwrap() == segment
+}
+
+/// Criterion: a shard's open mip segments below its top level go up with the very lossy
+/// keyframe the encoder gives a closed one, so they decode to the same samples, while the
+/// directory keeps the lossless copy the next encode appends to; level 0 and the top level go
+/// up as they are.
+#[test]
+fn open_mip_segments_go_up_lossy_and_the_encoder_keeps_appending_to_its_lossless_copy() {
+    let harness = Harness::new();
+    let publisher = harness.publisher().for_shard(0);
+    let tile = TileId::new(2, 3);
+    harness.capture(tile, 60_000, RED);
+    publisher.encode(&mut Report::default()).unwrap();
+    for round in 0..2 {
+        let local = harness.local_contents();
+        publisher.upload(&mut Report::default()).unwrap();
+        assert_eq!(
+            harness.local_contents(),
+            local,
+            "the upload leaves the directory"
+        );
+        let published = harness.published("shards/0/");
+        let levels: BTreeSet<u8> = local.keys().filter_map(|key| level_of(key)).collect();
+        assert_eq!(levels, (0..=SHARD_LEVEL).collect(), "round {round}");
+        for (key, bytes) in local.iter().filter(|(key, _)| key.ends_with(".seg")) {
+            match level_of(key).unwrap() {
+                0 | SHARD_LEVEL => assert_eq!(&published[key], bytes, "{key}"),
+                _ => {
+                    assert!(!lossy(bytes), "{key}: the encoder's copy stays lossless");
+                    assert!(lossy(&published[key]), "{key}");
+                    assert_eq!(
+                        published[key],
+                        wpa_codec::with_lossy_keyframe(bytes).unwrap(),
+                        "{key}: as the encoder closes it"
+                    );
+                }
+            }
+        }
+        // The next encode resumes every page's last segment from the directory.
+        harness.capture(tile, 120_000, BLUE);
+        publisher.encode(&mut Report::default()).unwrap();
+    }
 }
 
 /// 2026-06-01T00:00Z, a Monday in 2026-W23, and 2026-06-10, a Wednesday in 2026-W24.
@@ -611,13 +679,13 @@ fn the_trends_go_up_with_the_timelapse_and_only_changed_periods_are_sent_again()
     harness.sync_counts();
     publisher.publish().unwrap();
     assert!(harness.published("").contains_key(INDEX));
-    assert_eq!(harness.published(""), harness.local_contents());
+    assert_eq!(harness.published(""), harness.as_published(TOP));
 
     harness.capture(a, JUNE_10 + 9 * HOUR_MS, RED);
     harness.capture(d, JUNE_10 + 10 * HOUR_MS, BLUE);
     harness.sync_counts();
     publisher.publish().unwrap();
-    assert_eq!(harness.published(""), harness.local_contents());
+    assert_eq!(harness.published(""), harness.as_published(TOP));
     // The periods whose blocks went into the second pack.
     let manifest = harness.mock.manifest("").unwrap();
     let remote = Remote::new(&*harness.mock.client, "");
@@ -676,7 +744,7 @@ fn a_directory_stands_in_for_the_bucket_and_a_new_destination_gets_everything() 
     let manifest = runtime.block_on(remote.manifest()).unwrap().unwrap();
     assert_eq!(
         runtime.block_on(unpack(&remote, &manifest)).unwrap(),
-        harness.local_contents()
+        harness.as_published(TOP)
     );
     assert!(local.path().join("timelapse/packs/1.pack").exists());
 
@@ -686,7 +754,7 @@ fn a_directory_stands_in_for_the_bucket_and_a_new_destination_gets_everything() 
         (report.files, report.bytes),
         "the bucket gets every file"
     );
-    assert_eq!(harness.published(""), harness.local_contents());
+    assert_eq!(harness.published(""), harness.as_published(TOP));
 }
 
 /// The archiver frees only what the encoder's manifest says is encoded: a capture made after
@@ -724,7 +792,7 @@ fn the_archiver_frees_captures_only_up_to_the_encoders_manifest() {
     );
     assert_eq!(objects(), 0);
     publisher.upload(&mut Report::default()).unwrap();
-    assert_eq!(harness.published(""), harness.local_contents());
+    assert_eq!(harness.published(""), harness.as_published(TOP));
 }
 
 /// Freeing the hot volume changes nothing in the timelapse. Over sixty weeks of encodes, one
@@ -1130,12 +1198,14 @@ fn a_format_3_bucket_migrates_resumably_and_the_uploaders_take_over() {
     assert_eq!(deleted.deleted, format3.objects.len() - 3);
     check(&mock);
 
-    // Shard 0's encoder keeps each page's last segment; it changes one and uploads.
+    // Shard 0's encoder keeps each page's last segment; it changes one and uploads. Only
+    // levels 0 and 6 go up as they are, so only they can hold noise; the mips between stay
+    // as migrated.
     let dir = Synthetic::new();
     let shard0: Vec<PageId> = pages
         .iter()
         .copied()
-        .filter(|&page| owner(page) == Some(0))
+        .filter(|&page| owner(page) == Some(0) && [0, SHARD_LEVEL].contains(&page.level))
         .collect();
     for &page in &shard0 {
         let index = &format3.objects[&index_path(page)];

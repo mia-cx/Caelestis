@@ -15,12 +15,12 @@ use object_store::{
 use tokio::task::JoinHandle;
 use wpa_codec::pack::{Location, Pack, pack_key};
 
-/// The most bytes a pack holds. The bucket is read through Cloudflare's CDN, which below
-/// Enterprise caches files of at most 512 MB, so a larger pack is never cached and every Range
-/// read into it reaches R2. Cloudflare doesn't say whether it means MB or MiB; this is under
-/// both. A pack this size also fits one PUT (R2 takes up to 5 GiB), so packs are never sent in
-/// parts.
-pub const MAX_PACK: u64 = 500_000_000;
+/// The most bytes a pack holds: 32 MiB. Readers reach the bucket through Cloudflare's CDN, and
+/// a Range read into a pack it hasn't cached waits while Cloudflare fills the pack from R2 up
+/// to that offset, at about 65 MB/s: a read 460 MB into a 500 MB pack took 7–8 s, one near its
+/// start 0.2 s. At 32 MiB a cold read waits half a second at most. Smaller packs cost a PUT
+/// each, about 150 for a 5 GB upload, which R2 bills at a few dollars per million.
+pub const MAX_PACK: u64 = 32 << 20;
 /// A pack's bytes never change, so a reader may cache them for good.
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 /// The buffer a pack fills grows by blocks of this size, never copying what it holds.

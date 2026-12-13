@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, bail};
 use object_store::{Attribute, Attributes, ObjectStore, ObjectStoreExt, PutOptions, PutPayload};
+use rayon::prelude::*;
 use wpa_codec::manifest::{MANIFEST, Manifest, PageIndex, page_dir};
 use wpa_codec::pack::{
     self, Chunk, ChunkId, Location, Pack, PackedManifest, Retired, TrendChunk, encode_chunk,
@@ -15,7 +16,7 @@ use wpa_codec::pack::{
 };
 use wpa_codec::trends::INDEX;
 use wpa_encode::read_json;
-use wpa_pyramid::PageId;
+use wpa_pyramid::{PageId, SHARD_LEVEL, TOP};
 
 use crate::remote::Remote;
 use crate::sink::{MAX_PACK, PackWriter, Sources};
@@ -29,6 +30,10 @@ const PAGES: &str = "pages";
 const TRENDS: &str = "trends";
 /// The trend index, under `trends/`.
 const TREND_INDEX: &str = "index.json";
+/// Segment files read, and re-encoded where [`publishable`] says, in parallel at a time:
+/// enough to keep every core busy re-encoding, few enough that a window of level-1 segments
+/// (a few MB each) stays in the hundreds of MB.
+const WINDOW: usize = 32;
 
 /// What one [`Uploader::upload`] sent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -113,6 +118,15 @@ impl Uploader {
         }
     }
 
+    /// The highest level the directory holds: [`SHARD_LEVEL`] for a shard, otherwise the
+    /// pyramid's top.
+    fn top(&self) -> u8 {
+        match self.shard {
+            Some(_) => SHARD_LEVEL,
+            None => TOP,
+        }
+    }
+
     /// The destination's folder in the bucket: `<prefix>shards/<k>/` for a shard, otherwise
     /// the prefix.
     pub fn destination(&self) -> String {
@@ -186,6 +200,7 @@ impl Uploader {
         let local = self.bucket.directory().is_some();
         let mut walk = Walk {
             dir: &self.dir,
+            top: self.top(),
             sink: PackWriter::new(client.clone(), &destination, last + 1, self.max_pack, local),
             sources: Sources::new(client.clone(), &destination, merged.iter().copied()),
             staging: state.stage()?,
@@ -333,6 +348,8 @@ async fn bootstrap(state: &State, remote: &Remote<'_>) -> anyhow::Result<Option<
 /// One upload's pass over the directory and its records, in pack order.
 struct Walk<'a> {
     dir: &'a Path,
+    /// The directory's top level, whose pages go up lossless; see [`publishable`].
+    top: u8,
     sink: PackWriter,
     sources: Sources,
     staging: Staging,
@@ -483,6 +500,8 @@ impl Walk<'_> {
             pages.entry(page.morton()).or_insert((page, None)).1 = Some(record);
         }
         let mut next = ChunkRecord::default();
+        // Each page with history, and every segment of each in pack order.
+        let mut segments = Vec::new();
         for (page, old) in pages.into_values() {
             let dir = self.dir.join(page_dir(page));
             let index = stat(&dir.join("index.json"))?;
@@ -498,61 +517,61 @@ impl Walk<'_> {
                 (None, Some(old)) => old.segments.iter().map(|s| s.time).collect(),
                 (None, None) => continue,
             };
-            let mut segments = Vec::with_capacity(times.len());
-            for (n, time) in times.into_iter().enumerate() {
-                let old = old.and_then(|old| old.segments.get(n)).map(|s| &s.file);
-                let path = dir.join(format!("{n}.seg"));
-                let placed = self.file(&path, old).await?;
-                segments.push(SegmentRecord {
-                    time,
-                    file: placed.record,
-                });
+            if times.is_empty() {
+                continue;
             }
-            if !segments.is_empty() {
-                next.pages.push(PageRecord {
-                    x: page.x,
-                    y: page.y,
-                    index: index.or(old.and_then(|o| o.index)),
-                    segments,
+            for (n, &time) in times.iter().enumerate() {
+                let file = old.and_then(|old| old.segments.get(n)).map(|s| &s.file);
+                segments.push((next.pages.len(), dir.join(format!("{n}.seg")), time, file));
+            }
+            next.pages.push(PageRecord {
+                x: page.x,
+                y: page.y,
+                index: index.or(old.and_then(|o| o.index)),
+                segments: Vec::with_capacity(times.len()),
+            });
+        }
+        let lossy = publishable(id.level, self.top);
+        for window in segments.chunks(WINDOW) {
+            let read: Vec<anyhow::Result<Local>> = tokio::task::block_in_place(|| {
+                window
+                    .par_iter()
+                    .map(|(_, path, _, old)| read(path, *old, lossy))
+                    .collect()
+            });
+            for ((page, _, time, old), local) in window.iter().zip(read) {
+                let placed = self.place(local?, *old).await?;
+                next.pages[*page].segments.push(SegmentRecord {
+                    time: *time,
+                    file: placed.record,
                 });
             }
         }
         Ok(next)
     }
 
-    /// Place the file at `path`, last uploaded as `old`: keep it where it is if unchanged
-    /// (copying it into the new pack if its pack is merged), or send it.
+    /// Place the file at `path`, last uploaded as `old`; see [`Walk::place`].
     async fn file(&mut self, path: &Path, old: Option<&FileRecord>) -> anyhow::Result<Placed> {
-        let stamp = match (stat(path)?, old) {
-            (Some(stat), Some(old))
-                if old.file.as_ref().is_some_and(|stamp| stamp.stat() == stat) =>
-            {
-                old.file.clone()
+        self.place(read(path, old, false)?, old).await
+    }
+
+    /// Place a local file, last uploaded as `old`: send it if it changed, otherwise keep it
+    /// where it is (copying it into the new pack if its pack is merged).
+    async fn place(&mut self, local: Local, old: Option<&FileRecord>) -> anyhow::Result<Placed> {
+        let stamp = match local {
+            Local::Changed(stamp, bytes) => {
+                let at = self.sink.append(&bytes).await?;
+                self.files += 1;
+                self.count(at);
+                return Ok(Placed {
+                    record: FileRecord {
+                        at,
+                        file: Some(stamp),
+                    },
+                    moved: true,
+                });
             }
-            (Some((len, modified_ns)), old) => {
-                let bytes =
-                    fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-                let stamp = Stamp {
-                    len,
-                    modified_ns,
-                    hash: checksum(&bytes),
-                };
-                if !old.is_some_and(|old| old.file.as_ref().is_some_and(|s| s.hash == stamp.hash)) {
-                    let at = self.sink.append(&bytes).await?;
-                    self.files += 1;
-                    self.count(at);
-                    return Ok(Placed {
-                        record: FileRecord {
-                            at,
-                            file: Some(stamp),
-                        },
-                        moved: true,
-                    });
-                }
-                Some(stamp)
-            }
-            (None, Some(old)) => old.file.clone(),
-            (None, None) => bail!("{} is gone, and was never uploaded", path.display()),
+            Local::Unchanged(stamp) => stamp,
         };
         let old = old.expect("an unchanged file was uploaded before");
         let (at, moved) = match self.sources.contains(old.at.pack) {
@@ -571,6 +590,54 @@ impl Walk<'_> {
 
     fn count(&mut self, at: Location) {
         *self.live.entry(at.pack).or_default() += at.len;
+    }
+}
+
+/// A local file as an upload finds it, read ahead of placing it.
+enum Local {
+    /// As last uploaded, with its stamp now: `None` if it was never read from here.
+    Unchanged(Option<Stamp>),
+    /// Changed: its stamp, and the bytes to send.
+    Changed(Stamp, Vec<u8>),
+}
+
+/// Whether segments at `level`, in a directory whose top level is `top`, go up with their
+/// keyframes lossy. Level 0 is the lossless record of every change, and the top level stays
+/// lossless for `wpa-merge`, which reads a shard's top pages back as its inputs; the mips
+/// between are read through lossy keyframes once closed, so their open segments go up that
+/// way too: they are what a reader with days of history fetches for nearly every page.
+fn publishable(level: u8, top: u8) -> bool {
+    (1..top).contains(&level)
+}
+
+/// The file at `path`, last uploaded as `old`, re-encoding its keyframe lossy if `lossy` and
+/// it changed. A file whose size and time match its record isn't read, and one whose checksum
+/// matches isn't sent; both checks are against the local file, never what went up.
+fn read(path: &Path, old: Option<&FileRecord>, lossy: bool) -> anyhow::Result<Local> {
+    let old_stamp = old.and_then(|old| old.file.as_ref());
+    match (stat(path)?, old) {
+        (Some(stat), Some(_)) if old_stamp.is_some_and(|stamp| stamp.stat() == stat) => {
+            Ok(Local::Unchanged(old_stamp.cloned()))
+        }
+        (Some((len, modified_ns)), _) => {
+            let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+            let stamp = Stamp {
+                len,
+                modified_ns,
+                hash: checksum(&bytes),
+            };
+            if old_stamp.is_some_and(|old| old.hash == stamp.hash) {
+                return Ok(Local::Unchanged(Some(stamp)));
+            }
+            let bytes = match lossy {
+                true => wpa_codec::with_lossy_keyframe(&bytes)
+                    .with_context(|| format!("making {}'s keyframe lossy", path.display()))?,
+                false => bytes,
+            };
+            Ok(Local::Changed(stamp, bytes))
+        }
+        (None, Some(old)) => Ok(Local::Unchanged(old.file.clone())),
+        (None, None) => bail!("{} is gone, and was never uploaded", path.display()),
     }
 }
 

@@ -19,21 +19,40 @@
 //! packed, the root manifest names the trend index and each period's trend chunk, which names
 //! its block files, each fetched by a Range request. A sharded archive keeps the whole
 //! canvas's trends at its root.
+//!
+//! Each frame the player names what it wants, most urgent first ([`Loader::focus`]): what
+//! the view draws now, then what can wait (the level it blends towards, segments that play
+//! next). Queued fetches start in that order, and one that can wait starts only once every
+//! fetch for what is drawn has, and only into half the slots, so it never delays one. Those
+//! no longer named are dropped and handed back as [`Fetched::Dropped`], so panning, zooming
+//! past a level or changing speed never leaves requests for what is gone ahead of what is on
+//! screen. The manifest and trend files are asked for once, small, and always urgent: the
+//! focus never drops them.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
+use web_time::Instant;
 use wpa_codec::Decoder;
 use wpa_codec::manifest::{self, Manifest, PageIndex};
 use wpa_codec::pack::{self, ChunkId, ChunkPage, Location, PackedManifest, TrendChunk, decode_chunk, pack_key};
 use wpa_codec::trends::{self, TrendIndex};
 use wpa_pyramid::{PageId, SHARD_LEVEL, shard_of_page};
 
-/// Requests in flight at once. Enough to keep a connection busy without queueing a whole
-/// screen of pages behind ones scrolled past.
-const MAX_IN_FLIGHT: usize = 8;
+/// Requests in flight at once. A 1600×1000 view blends two levels: up to about 5×4 pages of
+/// the finer and 3×3 of the coarser, a request per run of them in pack order, plus chunks and
+/// the segments fetched ahead. 32 lets a whole view's requests run together, so a few slow
+/// reads (a cold read into a pack Cloudflare hasn't cached) never hold up the rest. Browsers
+/// multiplex them over one HTTP/2 or HTTP/3 connection, which takes 100 streams or more.
+const MAX_IN_FLIGHT: usize = 32;
+/// Requests in flight at once for what can wait, so what the view draws always finds room.
+const LATER_IN_FLIGHT: usize = MAX_IN_FLIGHT / 2;
+/// The fetch time assumed before any request has finished, in seconds.
+const FIRST_LATENCY: f64 = 1.0;
+/// How much each finished request moves the latency estimate.
+const LATENCY_WEIGHT: f64 = 0.25;
 /// Segments in one pack this close or closer come in one request: fetching the bytes between
 /// them costs less than a request's round trip.
 pub const GAP: u64 = 64 << 10;
@@ -47,11 +66,14 @@ pub enum Fetched {
     TrendIndex(anyhow::Result<Option<TrendIndex>>),
     /// A trend block file's bytes, by its path in a timelapse directory.
     Trend(String, anyhow::Result<Option<Vec<u8>>>),
+    /// A queued fetch the last [`Loader::focus`] no longer named, dropped unstarted: ask
+    /// again if it is wanted again.
+    Dropped(Job),
 }
 
 /// What the player asked for.
-#[derive(Clone)]
-enum Job {
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Job {
     Manifest,
     Index(PageId),
     Segment(PageId, usize),
@@ -167,14 +189,31 @@ pub struct Loader {
     layout: Layout,
     destinations: HashMap<String, Destination>,
     requests: usize,
+    /// Each job the last [`Loader::focus`] named, by urgency (0 first); `None` until the
+    /// player names any, when everything queued is wanted, first come first served.
+    focus: Option<HashMap<Job, usize>>,
+    /// The last rank of what the view draws; ranks after it can wait.
+    drawn: usize,
 }
 
-#[derive(Default)]
 struct Shared {
     done: Vec<Done>,
     in_flight: usize,
     /// The manifest's palette, which segments are decoded with; set when it loads.
     palette: Arc<[[u8; 4]]>,
+    /// How long a request takes, in seconds: a moving average.
+    latency: f64,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self {
+            done: Vec::new(),
+            in_flight: 0,
+            palette: Arc::default(),
+            latency: FIRST_LATENCY,
+        }
+    }
 }
 
 impl Loader {
@@ -189,7 +228,55 @@ impl Loader {
             layout: Layout::Unknown,
             destinations: HashMap::new(),
             requests: 0,
+            focus: None,
+            drawn: 0,
         }
+    }
+
+    /// Name what is wanted now, each list most urgent first: what the view draws, then what
+    /// can wait. The next [`drain`](Self::drain) starts queued fetches in this order, starts
+    /// one that can wait only once everything drawn has started and into at most half the
+    /// slots, and drops those not named, handing each back as [`Fetched::Dropped`]. The
+    /// manifest is always wanted, first.
+    pub fn focus(
+        &mut self,
+        drawn: impl IntoIterator<Item = Job>,
+        later: impl IntoIterator<Item = Job>,
+    ) {
+        let mut focus = HashMap::from([(Job::Manifest, 0)]);
+        for job in drawn {
+            let rank = focus.len();
+            focus.entry(job).or_insert(rank);
+        }
+        self.drawn = focus.len() - 1;
+        for job in later {
+            let rank = focus.len();
+            focus.entry(job).or_insert(rank);
+        }
+        self.focus = Some(focus);
+    }
+
+    /// Whether `job` is for what the view draws now, the manifest or a trend file; everything
+    /// is until the player names a focus.
+    fn urgent(&self, job: &Job) -> bool {
+        self.rank(job) <= self.drawn
+    }
+
+    /// How long a request takes, in seconds: a moving average of those finished, or a
+    /// cautious guess before any has.
+    pub fn latency(&self) -> f64 {
+        self.shared.lock().expect("loader poisoned").latency
+    }
+
+    /// Where `job` stands in the focus: lower is sooner. Trend files, asked for once and never
+    /// named in a focus, come first with the manifest.
+    fn rank(&self, job: &Job) -> usize {
+        if matches!(job, Job::TrendIndex | Job::Trend(_)) {
+            return 0;
+        }
+        self.focus
+            .as_ref()
+            .map_or(0, |focus| focus.get(job).copied().unwrap_or(usize::MAX))
     }
 
     pub fn manifest(&mut self) {
@@ -228,34 +315,54 @@ impl Loader {
     /// Take in finished requests, start queued ones up to the in-flight limit, and return
     /// every finished fetch.
     pub fn drain(&mut self) -> Vec<Fetched> {
+        #[cfg(target_arch = "wasm32")]
+        crate::decode::settle();
         let done = std::mem::take(&mut self.shared.lock().expect("loader poisoned").done);
         let mut out = Vec::new();
         for done in done {
             self.settle(done, &mut out);
         }
+        let mut queue: Vec<Job> = std::mem::take(&mut self.queue).into();
+        queue.retain(|job| {
+            let wanted = self.rank(job) != usize::MAX;
+            if !wanted {
+                out.push(Fetched::Dropped(job.clone()));
+            }
+            wanted
+        });
+        queue.sort_by_key(|job| self.rank(job));
+        self.queue = queue.into();
         let mut waiting = VecDeque::new();
         let mut batch = Vec::new();
+        // Whether something the view draws couldn't start yet: what can wait waits too.
+        let mut held = false;
         while let Some(job) = self.queue.pop_front() {
+            let urgent = self.urgent(&job);
+            if held && !urgent {
+                waiting.push_back(job);
+                continue;
+            }
+            let (room, before) = (self.room(urgent), waiting.len());
             match (&self.layout, job.clone()) {
-                (_, Job::Manifest) if self.room() => self.issue(Want::Manifest),
+                (_, Job::Manifest) if room => self.issue(Want::Manifest),
                 (Layout::Directory, Job::Index(_) | Job::Segment(..) | Job::TrendIndex | Job::Trend(_))
-                    if self.room() =>
+                    if room =>
                 {
                     self.issue(Want::File(job))
                 }
                 (Layout::Packed { .. }, Job::TrendIndex) => match self.trend_lookup(trends::INDEX) {
-                    TrendLookup::At(at) if self.room() => self.issue(Want::Trend(trends::INDEX.to_owned(), at)),
+                    TrendLookup::At(at) if room => self.issue(Want::Trend(trends::INDEX.to_owned(), at)),
                     TrendLookup::At(_) | TrendLookup::Wait => waiting.push_back(job),
                     TrendLookup::Absent => out.push(Fetched::TrendIndex(Ok(None))),
                     TrendLookup::Fail(error) => out.push(Fetched::TrendIndex(Err(anyhow::anyhow!(error)))),
                 },
                 (Layout::Packed { .. }, Job::Trend(path)) => match self.trend_lookup(&path) {
-                    TrendLookup::At(at) if self.room() => self.issue(Want::Trend(path, at)),
+                    TrendLookup::At(at) if room => self.issue(Want::Trend(path, at)),
                     TrendLookup::At(_) | TrendLookup::Wait => waiting.push_back(job),
                     TrendLookup::Absent => out.push(Fetched::Trend(path, Ok(None))),
                     TrendLookup::Fail(error) => out.push(Fetched::Trend(path, Err(anyhow::anyhow!(error)))),
                 },
-                (Layout::Packed { .. }, Job::Index(page)) => match self.lookup(page) {
+                (Layout::Packed { .. }, Job::Index(page)) => match self.lookup(page, urgent) {
                     Lookup::Page(entry, _) => {
                         out.push(Fetched::Index(page, Ok(entry.map(|entry| entry.index()))))
                     }
@@ -264,7 +371,7 @@ impl Loader {
                         out.push(Fetched::Index(page, Err(anyhow::anyhow!(error))))
                     }
                 },
-                (Layout::Packed { .. }, Job::Segment(page, n)) => match self.lookup(page) {
+                (Layout::Packed { .. }, Job::Segment(page, n)) => match self.lookup(page, urgent) {
                     Lookup::Page(Some(entry), prefix) if n < entry.segments.len() => {
                         batch.push((prefix, page, n, entry.segments[n].at));
                     }
@@ -276,15 +383,27 @@ impl Loader {
                 },
                 _ => waiting.push_back(job),
             }
+            held |= urgent && waiting.len() > before;
         }
-        for (prefix, range, members) in coalesce(batch) {
-            if self.room() {
+        let mut runs = coalesce(batch);
+        runs.sort_by_key(|(_, _, members)| {
+            let ranks = members
+                .iter()
+                .map(|&(page, n, _)| self.rank(&Job::Segment(page, n)));
+            ranks.min()
+        });
+        for (prefix, range, members) in runs {
+            let urgent = members
+                .iter()
+                .any(|&(page, n, _)| self.urgent(&Job::Segment(page, n)));
+            if (urgent || !held) && self.room(urgent) {
                 self.issue(Want::Segments {
                     prefix,
                     range,
                     members,
                 });
             } else {
+                held |= urgent;
                 waiting.extend(
                     members
                         .into_iter()
@@ -296,8 +415,14 @@ impl Loader {
         out
     }
 
-    fn room(&self) -> bool {
-        self.shared.lock().expect("loader poisoned").in_flight < MAX_IN_FLIGHT
+    /// Whether a request for what the view draws (`urgent`), or for what can wait, may start.
+    fn room(&self, urgent: bool) -> bool {
+        let limit = if urgent {
+            MAX_IN_FLIGHT
+        } else {
+            LATER_IN_FLIGHT
+        };
+        self.shared.lock().expect("loader poisoned").in_flight < limit
     }
 
     /// Take in one finished request.
@@ -369,8 +494,9 @@ impl Loader {
         }
     }
 
-    /// Where `page`'s chunk stands, requesting what it needs if there is room.
-    fn lookup(&mut self, page: PageId) -> Lookup {
+    /// Where `page`'s chunk stands, requesting what it needs if there is room for a request
+    /// as `urgent` as the job asking.
+    fn lookup(&mut self, page: PageId, urgent: bool) -> Lookup {
         let Layout::Packed { shards } = self.layout else {
             return Lookup::Wait;
         };
@@ -380,7 +506,7 @@ impl Loader {
             }
             _ => String::new(),
         };
-        let room = self.room();
+        let room = self.room(urgent);
         let destination = self.destinations.entry(prefix.clone()).or_default();
         let want = match &destination.state {
             DestinationState::Unrequested if room => {
@@ -415,7 +541,7 @@ impl Loader {
     /// Where the trend file at `path` is in the root destination's packs, requesting its
     /// period's trend chunk if there is room.
     fn trend_lookup(&mut self, path: &str) -> TrendLookup {
-        let room = self.room();
+        let room = self.room(true);
         let destination = self.destinations.entry(String::new()).or_default();
         let manifest = match &destination.state {
             DestinationState::Ready(manifest) => manifest,
@@ -471,15 +597,23 @@ impl Loader {
         self.requests += 1;
         self.shared.lock().expect("loader poisoned").in_flight += 1;
         let (shared, wake) = (self.shared.clone(), self.wake.clone());
-        let done = move |bytes: Bytes| {
-            let done = outcome(want, bytes, &shared);
-            let mut shared = shared.lock().expect("loader poisoned");
-            shared.in_flight -= 1;
-            shared.done.push(done);
-            drop(shared);
-            wake();
+        let started = Instant::now();
+        // A request is done once its bytes are fetched and decoded.
+        let finish = {
+            let shared = shared.clone();
+            move |done: Done| {
+                let seconds = started.elapsed().as_secs_f64();
+                let mut shared = shared.lock().expect("loader poisoned");
+                shared.latency += LATENCY_WEIGHT * (seconds - shared.latency);
+                shared.in_flight -= 1;
+                shared.done.push(done);
+                drop(shared);
+                wake();
+            }
         };
-        self.get(path, range, done);
+        self.get(path, range, move |bytes| {
+            outcome(want, bytes, &shared, finish)
+        });
     }
 
     /// Fetch `path` under the base, or `range` of it, and hand its bytes to `done`, off the
@@ -548,10 +682,15 @@ fn read_file(location: &str, range: Option<Range<u64>>) -> Bytes {
     Ok(Some(bytes))
 }
 
-/// What a request's bytes mean.
-fn outcome(want: Want, bytes: Bytes, shared: &Mutex<Shared>) -> Done {
+/// What a request's bytes mean, handed to `finish` once any segments in them are decoded.
+fn outcome(
+    want: Want,
+    bytes: Bytes,
+    shared: &Mutex<Shared>,
+    finish: impl FnOnce(Done) + Send + 'static,
+) {
     let palette = || shared.lock().expect("loader poisoned").palette.clone();
-    match want {
+    let done = match want {
         Want::Manifest => {
             let root = bytes.and_then(|bytes| bytes.map(|bytes| root(&bytes)).transpose());
             if let Ok(Some(root)) = &root {
@@ -590,10 +729,10 @@ fn outcome(want: Want, bytes: Bytes, shared: &Mutex<Shared>) -> Done {
             });
             Done::Fetched(vec![Fetched::Index(page, index)])
         }
-        Want::File(Job::Segment(page, n)) => {
-            let decoder = bytes.and_then(|b| b.map(|b| Decoder::new(&b, &palette())).transpose());
-            Done::Fetched(vec![Fetched::Segment(page, n, decoder)])
-        }
+        Want::File(Job::Segment(page, n)) => match bytes {
+            Ok(Some(bytes)) => return decode_all(vec![(page, n, Ok(&bytes))], &palette(), finish),
+            missing => Done::Fetched(vec![Fetched::Segment(page, n, missing.map(|_| None))]),
+        },
         Want::File(Job::Manifest) => unreachable!("the manifest is its own want"),
         Want::File(Job::TrendIndex) => Done::Fetched(vec![trend(trends::INDEX.to_owned(), bytes)]),
         Want::File(Job::Trend(path)) | Want::Trend(path, _) => Done::Fetched(vec![trend(path, bytes)]),
@@ -617,16 +756,17 @@ fn outcome(want: Want, bytes: Bytes, shared: &Mutex<Shared>) -> Done {
                 Done::Stale(prefix, None, jobs)
             }
             Ok(Some(bytes)) => {
-                let palette = palette();
-                let decoded = members.into_iter().map(|(page, n, at)| {
-                    let start = (at.offset - range.start) as usize;
-                    let decoder = bytes
-                        .get(start..start + at.len as usize)
-                        .context("a segment past the bytes fetched")
-                        .and_then(|bytes| Decoder::new(bytes, &palette));
-                    Fetched::Segment(page, n, decoder.map(Some))
-                });
-                Done::Fetched(decoded.collect())
+                let segments = members
+                    .into_iter()
+                    .map(|(page, n, at)| {
+                        let start = (at.offset - range.start) as usize;
+                        let bytes = bytes
+                            .get(start..start + at.len as usize)
+                            .context("a segment past the bytes fetched");
+                        (page, n, bytes)
+                    })
+                    .collect();
+                return decode_all(segments, &palette(), finish);
             }
             Err(error) => {
                 let error = format!("{error:#}");
@@ -636,6 +776,48 @@ fn outcome(want: Want, bytes: Bytes, shared: &Mutex<Shared>) -> Done {
                 Done::Fetched(failed.collect())
             }
         },
+    };
+    finish(done);
+}
+
+/// Segments being decoded for one request, until the last lands.
+struct Gather {
+    fetched: Vec<Fetched>,
+    left: usize,
+    finish: Option<Box<dyn FnOnce(Done) + Send>>,
+}
+
+/// Decode each of `segments` (a page, a segment number, and its bytes or why there are none)
+/// with [`decode`], then hand them all to `finish` as one [`Done::Fetched`].
+fn decode_all(
+    segments: Vec<(PageId, usize, anyhow::Result<&[u8]>)>,
+    palette: &[[u8; 4]],
+    finish: impl FnOnce(Done) + Send + 'static,
+) {
+    let gather = Arc::new(Mutex::new(Gather {
+        fetched: Vec::with_capacity(segments.len()),
+        left: segments.len(),
+        finish: Some(Box::new(finish)),
+    }));
+    for (page, n, bytes) in segments {
+        let gather = gather.clone();
+        let land = move |decoder: anyhow::Result<Decoder>| {
+            let mut gather = gather.lock().expect("loader poisoned");
+            gather
+                .fetched
+                .push(Fetched::Segment(page, n, decoder.map(Some)));
+            gather.left -= 1;
+            if gather.left == 0 {
+                let finish = gather.finish.take().expect("a request finishes once");
+                let fetched = std::mem::take(&mut gather.fetched);
+                drop(gather);
+                finish(Done::Fetched(fetched));
+            }
+        };
+        match bytes {
+            Ok(bytes) => decode(bytes, palette, land),
+            Err(error) => land(Err(error)),
+        }
     }
 }
 
@@ -654,6 +836,21 @@ fn trend_period(path: &str) -> Option<(String, &str)> {
     let (grain, period, file) = (parts.next()?, parts.next()?, parts.next()?);
     Some((format!("{grain}/{period}"), file))
 }
+
+/// Decode a segment and hand the decoder to `done`: here, natively, since the loader already
+/// runs off the render thread.
+#[cfg(not(target_arch = "wasm32"))]
+fn decode(
+    bytes: &[u8],
+    palette: &[[u8; 4]],
+    done: impl FnOnce(anyhow::Result<Decoder>) + Send + 'static,
+) {
+    done(wpa_codec::Parts::decode(bytes, palette).and_then(Decoder::from_parts));
+}
+
+/// On the web, in a worker: see [`crate::decode`].
+#[cfg(target_arch = "wasm32")]
+use crate::decode::decode;
 
 /// The root manifest, in either layout.
 fn root(bytes: &[u8]) -> anyhow::Result<Root> {
