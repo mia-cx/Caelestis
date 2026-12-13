@@ -3,6 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- The viewer's theme before the first paint, as src/lib/theme.ts stores it. -->
+    <script>
+      try {
+        const theme = localStorage.getItem('timelapse-theme')
+        if (theme === 'day' || theme === 'night') document.documentElement.dataset.theme = theme
+      } catch {}
+    </script>
     %sveltekit.head%
   </head>
   <body>

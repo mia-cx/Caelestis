@@ -4,6 +4,8 @@
  * playback bar; the page draws the rest from the view it reports.
  */
 
+import type { Theme } from './theme.ts'
+
 const PLAYER = '/player/wpa_player.js'
 
 /** A heatmap the player can draw over the timelapse. */
@@ -79,8 +81,12 @@ export type Player = {
   setBasemap: (element: HTMLElement | undefined) => void
   /** Level-0 tile (x, y) at the playback time as 1000 × 1000 RGBA. */
   tile: (x: number, y: number) => Promise<Uint8Array>
-  /** The heat ramp's stops, low to high, as sRGB hex; blend them in linear light. */
-  ramp: () => string[]
+  /** `theme`'s heat ramp stops, low to high, as sRGB hex; blend them in linear light. */
+  ramp: (theme: Theme) => string[]
+  /** Draws the map, its background and the control bar in `theme`'s colours. */
+  setTheme: (theme: Theme) => void
+  /** Shows the control bar below the map, or hides it and gives the map the whole canvas. */
+  setBar: (shown: boolean) => void
 }
 
 /** Loads the player from static/, as wasm-bindgen wrote it, so type checks don't need the

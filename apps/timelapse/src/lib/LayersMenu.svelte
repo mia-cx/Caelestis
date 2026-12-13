@@ -4,9 +4,23 @@
 </script>
 
 <script lang="ts">
-  type Props = { overlays: Overlay[] }
+  import Segments from './Segments.svelte'
+  import type { ThemeChoice } from './theme.ts'
 
-  let { overlays }: Props = $props()
+  type Props = {
+    overlays: Overlay[]
+    /** The look picked, and where a new pick goes. */
+    theme: ThemeChoice
+    onTheme: (theme: ThemeChoice) => void
+  }
+
+  let { overlays, theme, onTheme }: Props = $props()
+
+  const THEMES: { value: ThemeChoice; name: string; title: string }[] = [
+    { value: 'day', name: 'Day', title: 'Light, with a light street map' },
+    { value: 'night', name: 'Night', title: 'Dark, with a dark street map' },
+    { value: 'auto', name: 'Auto', title: "Follow this device's light or dark setting" },
+  ]
 
   let open = $state(false)
   let root: HTMLElement
@@ -50,6 +64,10 @@
           <input type="checkbox" role="switch" checked={overlay.on} onchange={overlay.onToggle} />
         </label>
       {/each}
+      <div class="theme">
+        <span class="name" id="layers-theme">Theme</span>
+        <Segments options={THEMES} value={theme} labelledby="layers-theme" onChange={onTheme} />
+      </div>
     </div>
   {/if}
 </div>
@@ -104,6 +122,15 @@
   }
   .name {
     flex: 1;
+  }
+  /* Apart from the overlays, beneath a divider: it changes how everything looks. */
+  .theme {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 4px;
+    padding: 8px 12px 4px;
+    border-top: 1px solid var(--border);
   }
   kbd {
     min-width: 1.5em;

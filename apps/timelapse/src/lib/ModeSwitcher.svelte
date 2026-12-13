@@ -1,28 +1,50 @@
 <script lang="ts" module>
   import type { Heat, HeatWindow, Layers } from './player.ts'
+  import type { Theme } from './theme.ts'
 
-  /** The map's display modes: the timelapse as painted, or one of its heatmaps over it. */
-  export const MODES: { heat: Heat | null; name: string; hint: string; image: string }[] = [
-    { heat: null, name: 'Timelapse', hint: 'The canvas as painted', image: '/modes/timelapse.webp' },
-    { heat: 'activity', name: 'Activity', hint: 'Where the canvas changes most', image: '/modes/activity.webp' },
-    { heat: 'contested', name: 'Contested', hint: 'Pixels painted over again and again', image: '/modes/contested.webp' },
+  /** The map's display modes: the timelapse as painted, or one of its heatmaps over it, with
+   * a preview of each in either theme. The timelapse's is all paint, so it serves both. */
+  export const MODES: { heat: Heat | null; name: string; hint: string; images: Record<Theme, string> }[] = [
+    {
+      heat: null,
+      name: 'Timelapse',
+      hint: 'The canvas as painted',
+      images: { day: '/modes/timelapse.webp', night: '/modes/timelapse.webp' },
+    },
+    {
+      heat: 'activity',
+      name: 'Activity',
+      hint: 'Where the canvas changes most',
+      images: { day: '/modes/activity-day.webp', night: '/modes/activity.webp' },
+    },
+    {
+      heat: 'contested',
+      name: 'Contested',
+      hint: 'Pixels painted over again and again',
+      images: { day: '/modes/contested-day.webp', night: '/modes/contested.webp' },
+    },
   ]
 
-  const WINDOWS: { window: HeatWindow; name: string }[] = [
-    { window: 'day', name: '24 h' },
-    { window: 'week', name: '7 d' },
-    { window: 'month', name: '30 d' },
-    { window: 'all', name: 'All' },
+  const WINDOW_HINT = 'Time the heatmap counts, up to the moment shown'
+  const WINDOWS: { value: HeatWindow; name: string; title: string }[] = [
+    { value: 'day', name: '24 h', title: WINDOW_HINT },
+    { value: 'week', name: '7 d', title: WINDOW_HINT },
+    { value: 'month', name: '30 d', title: WINDOW_HINT },
+    { value: 'all', name: 'All', title: WINDOW_HINT },
   ]
 </script>
 
 <script lang="ts">
+  import Segments, { arrows } from './Segments.svelte'
+
   type Props = {
     layers: Layers
+    /** Which look the previews show. */
+    theme: Theme
     onChange: (layers: Layers) => void
   }
 
-  let { layers, onChange }: Props = $props()
+  let { layers, theme, onChange }: Props = $props()
 
   /** How long the pointer may leave before the tiles fold away. */
   const LEAVE_MS = 300
@@ -50,17 +72,6 @@
     clearTimeout(leaving)
     hovered = pinned = focused = false
     trigger.focus()
-  }
-
-  /** Arrow keys move the choice through a radio group, wrapping, as native radios do. */
-  function arrows<T>(event: KeyboardEvent, items: T[], index: number, pick: (item: T) => void) {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
-    if (!step) return
-    event.preventDefault()
-    const next = (index + step + items.length) % items.length
-    pick(items[next])
-    const group = (event.currentTarget as HTMLElement).parentElement
-    ;(group?.children[next] as HTMLElement | undefined)?.focus()
   }
 
   function openWithKeys(event: KeyboardEvent) {
@@ -97,7 +108,7 @@
     onclick={() => (pinned = !pinned)}
     onkeydown={openWithKeys}
   >
-    <img src={current.image} alt="" />
+    <img src={current.images[theme]} alt="" />
     <span>{current.name}</span>
   </button>
 
@@ -120,7 +131,7 @@
             onclick={() => onChange({ ...layers, heat: mode.heat })}
             onkeydown={(event) => arrows(event, MODES, i, (next) => onChange({ ...layers, heat: next.heat }))}
           >
-            <img src={mode.image} alt="" />
+            <img src={mode.images[theme]} alt="" />
             <span>{mode.name}</span>
           </button>
         {/each}
@@ -129,21 +140,12 @@
       {#if layers.heat}
         <div class="settings">
           <span class="label" id="heat-window">Window</span>
-          <div class="segments" role="radiogroup" aria-labelledby="heat-window">
-            {#each WINDOWS as option, i (option.window)}
-              {@const checked = option.window === layers.window}
-              <button
-                role="radio"
-                aria-checked={checked}
-                tabindex={checked ? 0 : -1}
-                title="Time the heatmap counts, up to the moment shown"
-                onclick={() => onChange({ ...layers, window: option.window })}
-                onkeydown={(event) => arrows(event, WINDOWS, i, (next) => onChange({ ...layers, window: next.window }))}
-              >
-                {option.name}
-              </button>
-            {/each}
-          </div>
+          <Segments
+            options={WINDOWS}
+            value={layers.window}
+            labelledby="heat-window"
+            onChange={(window) => onChange({ ...layers, window })}
+          />
           <label class="label" for="heat-opacity">Opacity</label>
           <div class="opacity">
             <input
@@ -196,12 +198,13 @@
     height: 100%;
     object-fit: cover;
   }
-  /* The name over the bottom of the preview, on a shade so it reads over any colour. */
+  /* The name over the bottom of the preview, on a shade of the surface so it reads over any
+     colour in either theme. */
   .tile span {
     position: absolute;
     inset: auto 0 0;
     padding: 12px 4px 4px;
-    background: linear-gradient(transparent, #000c);
+    background: linear-gradient(transparent, color-mix(in srgb, var(--surface) 85%, transparent));
     font-size: 11px;
     font-weight: 500;
     text-align: center;
@@ -210,7 +213,6 @@
     border-color: var(--muted);
   }
   .tile:focus-visible,
-  .segments button:focus-visible,
   input:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -242,30 +244,6 @@
   }
   .label {
     color: var(--muted);
-  }
-  .segments {
-    display: flex;
-    padding: 2px;
-    border-radius: 6px;
-    background: var(--raised);
-  }
-  .segments button {
-    min-width: 40px;
-    height: 26px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: 4px;
-    background: none;
-    color: var(--muted);
-    font: inherit;
-    cursor: pointer;
-  }
-  .segments button:hover {
-    color: var(--text);
-  }
-  .segments [aria-checked='true'] {
-    background: var(--selected);
-    color: var(--text);
   }
   .opacity {
     display: flex;
