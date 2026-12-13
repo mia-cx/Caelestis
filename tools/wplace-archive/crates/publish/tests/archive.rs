@@ -461,6 +461,13 @@ fn a_sharded_archive_in_the_old_layout_rebuilds_into_one() {
     assert_eq!((hourly, daily), (19 + 1, 20));
     assert!(published.keys().any(|key| key.starts_with("trends/hour/")));
     assert!(publisher.rebuild().unwrap().is_none(), "rebuilt once");
+    // A lost encoder volume forgets the rebuild finished; the root, one archive now, refuses
+    // another before it touches anything.
+    fs::remove_file(archive.own.path().join(".rebuild.json")).unwrap();
+    let before = archive.mock.objects();
+    let error = publisher.rebuild().unwrap_err();
+    assert!(format!("{error:#}").contains("one archive already"), "{error:#}");
+    assert_eq!(archive.mock.objects(), before);
 
     archive.capture(A, end + 60_000, None, GREEN);
     archive.capture(C, end + 60_000, None, BLUE);

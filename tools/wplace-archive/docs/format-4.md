@@ -303,7 +303,9 @@ start, before it encodes:
    readers over at once; readers holding the old manifest still read the old packs.
 
 A rebuild cut short carries on: after the last unit it finished, and an upload cut short is
-retried from the same numbers. Once done, it notes so in the encoder's directory
+retried from the same numbers. A rebuild that hasn't begun refuses to start when the root's
+manifest names no shard count, as the one archive's never does: an encoder that lost its
+directory, and with it the note that the rebuild finished, leaves the archive alone. Once done, it notes so in the encoder's directory
 (`.rebuild.json`) and does nothing more. The old objects stay until someone deletes them:
 everything under `shards/`, and the root packs numbered up to the old root manifest's number,
 which the encoder prints.

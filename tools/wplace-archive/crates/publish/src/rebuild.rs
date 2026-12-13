@@ -22,6 +22,9 @@
 //!
 //! The old objects stay until someone deletes them: everything under `shards/`, and the root
 //! packs the old manifest named, numbered up to [`Rebuilt::replaced`].
+//!
+//! A rebuild only starts over the layout before: a root manifest naming no shard count is one
+//! archive already, and a rebuild that hasn't begun refuses it.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -80,8 +83,9 @@ struct ShardProgress {
 
 impl Publisher {
     /// Build the archive from the layout before it, once: see the module docs. Returns `None`
-    /// if it was built already. Every shard must have encoded. Blocks until done; call it
-    /// outside any async runtime, before the shards encode again.
+    /// if it was built already, and an error, before changing anything, if the destination is
+    /// one archive already. Every shard must have encoded. Blocks until done; call it outside
+    /// any async runtime, before the shards encode again.
     pub fn rebuild(&self) -> anyhow::Result<Option<Rebuilt>> {
         let dir = &self.uploader.dir;
         fs::create_dir_all(dir)?;
@@ -95,6 +99,9 @@ impl Publisher {
             .enable_all()
             .build()?;
         let prefix = self.uploader.destination();
+        if progress.replaced.is_none() {
+            runtime.block_on(refuse_one_archive(&Remote::new(&*client, &prefix)))?;
+        }
         let mut old = runtime.block_on(OldShards::open(client.clone(), &prefix, self.shards.len()))?;
         let mut report = Rebuilt::default();
         for (k, shard) in self.shards.iter().enumerate() {
@@ -128,6 +135,25 @@ impl Publisher {
         write_json(&dir.join(PROGRESS), &progress)?;
         Ok(Some(report))
     }
+}
+
+/// Refuse to start a rebuild over a destination that is one archive already: its manifest
+/// names no shard count, as only the layout before wrote one. A rebuild then would replace
+/// its levels above 0 and read old shard destinations that no longer hold its history; it
+/// happens when the encoder's directory, which notes a finished rebuild, is lost while the
+/// config still asks for one.
+async fn refuse_one_archive(remote: &Remote<'_>) -> anyhow::Result<()> {
+    let Some(bytes) = remote.get(MANIFEST).await? else {
+        return Ok(());
+    };
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&bytes).with_context(|| format!("reading {}", remote.key(MANIFEST)))?;
+    ensure!(
+        manifest.get("shards").is_some(),
+        "{} is one archive already, with no shards to rebuild from; set rebuild = false",
+        remote.key(MANIFEST)
+    );
+    Ok(())
 }
 
 /// Rebuild `shard`'s pages above level 0 from its level 0, unit by unit, after the last unit
