@@ -548,7 +548,7 @@ impl Drop for Journal {
 
 /// Create `dir` and any missing ancestors, syncing each new one's parent so the whole path
 /// survives a crash.
-fn create_dir_durably(dir: &Path) -> anyhow::Result<()> {
+pub fn create_dir_durably(dir: &Path) -> anyhow::Result<()> {
     let missing: Vec<&Path> = dir.ancestors().take_while(|ancestor| !ancestor.exists()).collect();
     fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     for created in missing.into_iter().rev() {

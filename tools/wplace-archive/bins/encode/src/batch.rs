@@ -57,7 +57,7 @@ impl Entry {
 
 impl<'a> Batch<'a> {
     pub fn open(root: &'a Path) -> anyhow::Result<Self> {
-        fs::create_dir_all(root)?;
+        wpa_store::create_dir_durably(root)?;
         let lock = File::options()
             .write(true)
             .create(true)
