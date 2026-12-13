@@ -852,3 +852,31 @@ fn overpaints_count_pixels_changed_again_the_same_day_across_encodes() {
         BTreeMap::from([(20_435, (3, 2)), (20_436, (1, 0))])
     );
 }
+
+/// A tile first captured fully transparent and painted later in the same encode: every
+/// level above replays its paint at the paint's own time, not one state behind.
+#[test]
+fn a_transparent_first_capture_keeps_the_levels_above_in_step() {
+    let store = tempdir().unwrap();
+    let out = tempdir().unwrap();
+    let tile = TileId::new(2, 2);
+    let solid = |[r, g, b]: [u8; 3], a: u8| move |_, _| [r, g, b, a];
+    let states = [
+        (1_000, painted(store.path(), solid(HIDDEN, 0))),
+        (2_000, painted(store.path(), solid(RED, 255))),
+        (3_000, painted(store.path(), solid(BLUE, 255))),
+    ];
+    for (at, hash) in &states {
+        append(store.path(), &revision(tile, *at, None, Some(hash)));
+    }
+    encode(store.path(), out.path());
+
+    for (at, _) in states {
+        for (page, samples) in reduced(out.path(), &PALETTE, &[tile], at) {
+            assert!(
+                samples_at(out.path(), page, at) == samples,
+                "{page:?} at {at}"
+            );
+        }
+    }
+}
