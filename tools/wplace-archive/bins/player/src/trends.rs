@@ -182,6 +182,11 @@ impl Trends {
                 .any(|block| matches!(block, Block::Loading))
     }
 
+    /// The heatmap is off: nothing it wanted waits to be fetched again.
+    pub fn hide(&mut self) {
+        self.retrying = false;
+    }
+
     /// How soon the heatmap needs another frame though nothing else changes: after [`RETRY`],
     /// to fetch again what failed to load; or not at all.
     pub fn next_frame(&self) -> Option<Duration> {

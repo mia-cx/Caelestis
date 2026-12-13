@@ -45,6 +45,7 @@ impl Heatmap {
     ) -> (Overlay<'_>, Option<Legend>) {
         let Some(heat) = layers.heat else {
             self.shown.clear();
+            self.trends.hide();
             return (
                 Overlay {
                     art: layers.art,
