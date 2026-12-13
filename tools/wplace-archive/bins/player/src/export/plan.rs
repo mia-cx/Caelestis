@@ -176,17 +176,18 @@ pub struct Settings {
     pub timestamp: bool,
 }
 
-/// The levels `area` exports at in `format`: from the finest whose output fits
-/// [`MAX_PIXELS`] (and the format's sides), and whose pages' decoders fit [`MAX_DECODED`], to
-/// the coarsest whose long side is still [`MIN_LONG_SIDE`], or the finest alone when even it
-/// is shorter.
+/// The levels `area` exports at in `format`: from the finest from which every level's output
+/// fits [`MAX_PIXELS`] (and the format's sides), and its pages' decoders fit [`MAX_DECODED`],
+/// to the coarsest whose long side is still [`MIN_LONG_SIDE`], or the finest alone when even
+/// it is shorter. Level 0's samples are a quarter the size of the levels above, so a thin strip
+/// can fit at level 0 and not at level 1.
 pub fn levels(area: Rect, format: Format) -> std::ops::RangeInclusive<u8> {
     let fits = |level: u8| {
         let at = area.at_level(level);
         let decoded = at.pages() * 2 * (PAGE_SAMPLES * sample_bytes(level)) as u64;
         at.pixels() <= MAX_PIXELS && at.long_side() <= format.max_side() && decoded <= MAX_DECODED
     };
-    let finest = (0..=TOP).find(|&level| fits(level)).unwrap_or(TOP);
+    let finest = (0..=TOP).find(|&level| (level..=TOP).all(fits)).unwrap_or(TOP);
     let coarsest = (finest..=TOP)
         .take_while(|&level| area.at_level(level).long_side() >= MIN_LONG_SIDE)
         .last();
@@ -323,6 +324,9 @@ mod tests {
         // A pixel-high strip across the canvas fits in 64 MiP at level 0, but reads 2,048 of its
         // pages; level 4 reads 128 colour pages, within what an export holds decoded.
         assert_eq!(levels(rect([0, CANVAS], [0, 1]), Format::Png), 4..=11);
+        // 400 tiles of it read 763 MiB decoded at level 0, but 1.5 GiB at level 1 and 763 MiB
+        // again at level 2.
+        assert_eq!(levels(rect([0, 400 * TILE], [0, 1]), Format::Png), 2..=9);
     }
 
     #[test]
