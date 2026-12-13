@@ -180,6 +180,20 @@ impl Cursor {
                     self.resume = None;
                     continue;
                 }
+                // The first segment of a page the publisher has no record of reading: the
+                // uploads deleted it, so the publisher's directory lost how far it read.
+                Err(error)
+                    if error.kind() == io::ErrorKind::NotFound
+                        && self.resume.is_none()
+                        && self.segment.is_none() =>
+                {
+                    return Err(error).with_context(|| {
+                        format!(
+                            "{} is gone, deleted once uploaded, and the publisher's directory                              has no record of reading it: the levels above {SHARD_LEVEL} can't                              be rebuilt from the shards' directories",
+                            file.display()
+                        )
+                    });
+                }
                 Err(error) => {
                     return Err(error).with_context(|| format!("reading {}", file.display()));
                 }

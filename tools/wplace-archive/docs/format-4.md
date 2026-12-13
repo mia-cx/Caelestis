@@ -224,6 +224,12 @@ reads the manifest and its chunks back, then sends each of its own files once, s
 know which the bucket has. It matches what it reads back to the directory's segments by
 keyframe time, the last of segments sharing one to the one named.
 
+That recovers an uploader's directory, not the archive publisher's own: the publisher builds
+the levels above 6 by replaying the shards' level-6 segments from where it last read them, and
+the uploads delete those segments once up. With its directory lost, the replay starts again at
+segments that are gone, and the publisher stops with an error naming the first. The bucket
+can't stand in for them, since it holds their keyframes lossy.
+
 ## Compaction
 
 A destination holds as many packs as its bytes need: 60 GB is about 1,800, which costs a
