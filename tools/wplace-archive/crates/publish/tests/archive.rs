@@ -8,8 +8,10 @@ use std::io::Write;
 use std::path::Path;
 
 use tempfile::{TempDir, tempdir};
+use wpa_activity::CountStore;
 use wpa_codec::Decoder;
 use wpa_codec::manifest::{PageIndex, index_path, segment_path};
+use wpa_codec::trends::{INDEX, TrendIndex};
 use wpa_contracts::TileId;
 use wpa_encode::PALETTE;
 use wpa_publish::mock::MockBucket;
@@ -337,17 +339,22 @@ fn the_archive_at_an_end_is_the_same_whatever_order_the_shards_encode_in() {
     assert!(differ.is_empty(), "the same files: {differ:?}");
 }
 
-/// Upload shard `k`'s directory as the layout before the archive did, into its own
-/// destination `shards/<k>/`, then delete the segments it uploaded but each page's last.
-fn upload_old_shard(archive: &Archive, k: usize) {
-    let uploader = Uploader::new(
-        archive.shards[k].path().to_owned(),
-        archive.mock.bucket.clone(),
-    )
-    .unwrap()
-    .under(&format!("shards/{k}"));
-    uploader.upload().unwrap();
-    uploader.prune_segments().unwrap();
+impl Archive {
+    /// Sync shard `k`'s activity counts and encode it, then upload its directory as the layout
+    /// before the archive did, into its own destination `shards/<k>/`, and delete the
+    /// segments it uploaded but each page's last.
+    fn encode_old(&self, k: usize) {
+        CountStore::open(self.stores[k].path())
+            .unwrap()
+            .sync()
+            .unwrap();
+        self.encode(k);
+        let uploader = Uploader::new(self.shards[k].path().to_owned(), self.mock.bucket.clone())
+            .unwrap()
+            .under(&format!("shards/{k}"));
+        uploader.upload().unwrap();
+        uploader.prune_segments().unwrap();
+    }
 }
 
 /// Criterion: an archive in the layout before, closed level-0 segments only in the shards'
@@ -367,18 +374,29 @@ fn a_sharded_archive_in_the_old_layout_rebuilds_into_one() {
             archive.capture(C, T + 1_500, None, RED);
         }
         if i == 10 {
-            archive.encode(0);
-            archive.encode(1);
-            upload_old_shard(&archive, 0);
-            upload_old_shard(&archive, 1);
+            archive.encode_old(0);
+            archive.encode_old(1);
             archive.capture(B, T + 700_000, None, GREEN);
         }
     }
     archive.capture(C, T + 1_000 + 19 * 60_000, None, GREEN);
-    archive.encode(0);
-    archive.encode(1);
-    upload_old_shard(&archive, 0);
-    upload_old_shard(&archive, 1);
+    // The next hour's sightings close the counts' last hour.
+    archive.capture(TileId::new(5, 5), T + 3_600_000, None, RED);
+    archive.capture(TileId::new(5, 1500), T + 3_600_000, None, RED);
+    archive.encode_old(0);
+    archive.encode_old(1);
+    for shard in &archive.shards {
+        // The layout before rolled up no hours.
+        fs::remove_dir_all(shard.path().join("trends/hour")).unwrap();
+        let path = shard.path().join(INDEX);
+        let index: TrendIndex = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let old = TrendIndex {
+            hours_offset: 0,
+            hour: Vec::new(),
+            ..index
+        };
+        fs::write(path, serde_json::to_vec(&old).unwrap()).unwrap();
+    }
     let a = PageId::of_tile(A);
     let index: PageIndex =
         serde_json::from_slice(&fs::read(archive.shards[0].path().join(index_path(a))).unwrap())
@@ -433,6 +451,13 @@ fn a_sharded_archive_in_the_old_layout_rebuilds_into_one() {
             "level {level} shows B at the start"
         );
     }
+    // The hourly periods are filled from the counts the stores keep: every change of A and C
+    // after its first sighting, hour by hour.
+    let trends: TrendIndex = serde_json::from_slice(&published[INDEX]).unwrap();
+    let hourly: u64 = trends.hour.iter().map(|hour| hour.changes).sum();
+    let daily: u64 = trends.day.iter().map(|day| day.changes).sum();
+    assert_eq!((hourly, daily), (19 + 1, 20));
+    assert!(published.keys().any(|key| key.starts_with("trends/hour/")));
     assert!(publisher.rebuild().unwrap().is_none(), "rebuilt once");
 
     archive.capture(A, end + 60_000, None, GREEN);

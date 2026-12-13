@@ -102,6 +102,9 @@ impl Publisher {
                 .with_context(|| format!("shard {k} has never encoded"))?;
             rebuild_shard(&runtime, &mut old, shard, manifest.start_ms, &mut report)
                 .with_context(|| format!("rebuilding shard {k}"))?;
+            // Fills the hourly periods from the hourly counts the store keeps.
+            wpa_activity::roll_up_trends(&shard.store, &shard.dir)
+                .with_context(|| format!("rolling up shard {k}'s trends"))?;
         }
         let replaced = match progress.replaced {
             Some(replaced) => replaced,

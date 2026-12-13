@@ -399,6 +399,16 @@ pub(crate) fn sum_trends(
             now.entry(path).or_insert_with(|| vec![None; shards.len()])[k] = stat;
         }
     }
+    // A file every shard deleted (an hour past the horizon) goes from the sums too.
+    for path in stamps.keys().filter(|path| !now.contains_key(*path)) {
+        let file = batch.root().join("trends").join(path);
+        match fs::remove_file(&file) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                return Err(error).with_context(|| format!("deleting {}", file.display()));
+            }
+            _ => {}
+        }
+    }
     let changed: Vec<&String> = now
         .iter()
         .filter(|(path, stat)| stamps.get(*path) != Some(stat))

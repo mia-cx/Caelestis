@@ -477,8 +477,9 @@ impl Walk<'_> {
         let old = state.trends()?;
         let uploader = self.uploader;
         let dir = &uploader.dir;
+        // The directory holds the whole trend dataset, which deletes the hours past its
+        // horizon: a file gone from it goes from the destination.
         let mut paths: BTreeSet<String> = trend_files(dir)?.into_iter().collect();
-        paths.extend(old.keys().cloned());
         paths.remove(TREND_INDEX);
         let mut records = TrendRecords::new();
         let mut trends = BTreeMap::new();
