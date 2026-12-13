@@ -4,6 +4,11 @@ The timelapse is the content: a dense, saturated pixel canvas that changes while
 Everything around it stays dark, neutral and quiet so the canvas carries all the colour, and
 controls read as tools laid over a map, like a web map's.
 
+The page draws the interface; the player draws the canvas and the playback bar (decided in
+Caelestis #1288). The player reports what it shows (the view, the layers, the legend, the
+credit) and the page draws its controls from that, so keys pressed on the map and the page's
+controls never disagree.
+
 ## Colour
 
 One dark appearance; the canvas looks best against near-black. The page's CSS custom
@@ -12,38 +17,77 @@ properties (`src/routes/+page.svelte`) and the player's control bar constants
 
 | Role | Value | Used for |
 | --- | --- | --- |
-| `background` | `#141518` | Behind the map and through unpainted canvas |
+| `background` | `#141518` | Behind the map and through unpainted canvas; the street map's background |
 | `surface` | `#1b1c20` | The control bar, the search field, menus and popups (`surface-glass` adds 5% transparency over the map) |
-| `raised` | `#24262b` | A control resting on the surface; the timeline's track |
-| `hover` | `#2a2c32` | A control under the pointer; the highlighted search result |
-| `selected` | `#3a3d46` | A toggle that is on (a heatmap, the grid); the item picked in a menu |
+| `raised` | `#24262b` | A control resting on the surface; the timeline's track; a switch that is off; a segmented control's track |
+| `hover` | `#2a2c32` | A control under the pointer; the highlighted search result or menu item |
+| `selected` | `#3a3d46` | The picked segment of a segmented control; the item picked in a menu |
 | `border` | `#2c2e34` | Edges between surfaces |
-| `text` | `#e4e4e7` | Primary text and icons |
-| `muted` | `#8b8d94` | Secondary text: place context, the time, credits |
-| `accent` | `#5fb3a8` | The live archive's activity on the timeline; the focused field |
+| `text` | `#e4e4e7` | Primary text and icons; the ring around the picked map mode |
+| `muted` | `#8b8d94` | Secondary text: place context, the time, credits, key hints |
+| `accent` | `#5fb3a8` | The live archive's activity on the timeline; the focused field and focus rings; a switch that is on |
 
 A credited archive (Wplace Daily Archives) takes a violet pair on the timeline (`#2b2828`
 track, `#a896e0` activity) so its span reads apart from the live archive's.
 
+The street map is OpenFreeMap's dark style with its background set to `background`: grey
+roads and labels on near-black, quiet enough that the canvas keeps all the colour.
+
 ## Type
 
 The system UI font at 14 px for controls and results, 12 px for secondary lines, 11 px for
-credits. The time at the playhead is monospace so its digits don't jitter as it runs.
+credits and the map modes' names. The time at the playhead is monospace so its digits don't
+jitter as it runs.
 
 ## Shape and depth
 
 8 px corners on floating surfaces, 6 px on controls inside them. No shadows: a 1 px `border`
-edge separates a surface from the map. Icons are drawn as plain shapes (triangles, bars) in
-`text`, so they look the same on every system; no emoji.
+edge separates a surface from the map. A surface never holds another surface: inside one,
+groups are separated by a 1 px `border` divider. Icons are drawn as plain shapes (triangles,
+bars, outlined layers) in `text`, so they look the same on every system; no emoji.
 
 ## Layout
 
-- The search field floats at the top left, 12 px from the edges, at most 340 px wide. Its
-  results open below it, with the GeoNames credit right-aligned above them.
-- The control bar runs along the bottom: play backward, play forward, the speed, a toggle per
-  heatmap (Activity, Contested; at most one on, its opacity slider and window picker beside
-  it while it shows) and the tile grid toggle, then the
-  timeline filling the rest, and the time at the playhead on the right.
-- A heatmap's legend floats at the map's bottom right, 12 px from the edges: what it counts,
-  the heat ramp, and its values at both ends. The heat ramp runs dark violet to pale yellow
-  (`heat::RAMP` in the player) over the timelapse dimmed towards `background`.
+The map fills the window above the control bar. Its four corners each hold one thing, 12 px
+from the edges.
+
+- **Top left: search.** The search field, at most 340 px wide and clear of the Layers button
+  on a phone. Its results open below it, with the GeoNames credit right-aligned above them.
+  Coordinates or a pasted map link (Wplace, OpenStreetMap, Google Maps, this app) offer
+  "Go to …" as the first result.
+- **Top right: Layers.** A 40 px icon button; its menu opens beneath it, right-aligned, and
+  holds the overlays as switches, each with its key: Street map (B) and Tile grid (G). The
+  overlays sit apart from the map modes because they apply in every mode: putting them in
+  the mode switcher would make them read as part of one mode. "Street map" is the
+  OpenStreetMap basemap, named for what people see rather than "basemap". While pages
+  load, a small "Loading…" note sits to the button's left.
+- **Bottom left: map mode.** The map's display modes, like a map app's Map / Satellite
+  switcher: Timelapse, Activity ("Where the canvas changes most"), Contested ("Pixels
+  painted over again and again"). A 64 px tile shows the current mode's look and name.
+  Hovering it, clicking it, or pressing → or ↑ on it opens one surface beside it: the
+  three modes as preview tiles in a radio group (arrow keys move the choice; the picked one
+  has a `text` ring), and while a heatmap shows, a divider and its settings: Window as a
+  segmented control (24 h · 7 d · 30 d · All) and Opacity as a slider with its percentage.
+  On a phone the settings sit under the tiles. The previews are static crops of each mode
+  (`static/modes/`), rendered from the app. H cycles the mode.
+- **Bottom right: reading the map.** A heatmap's legend (what it counts, the heat ramp, its
+  values at both ends, and for Contested the day counting began), then the credits beneath
+  it: the archive's ("Snapshots from … by …") while someone else's archive plays, and the
+  street map's (OpenFreeMap © OpenMapTiles Data from OpenStreetMap) while it shows. They
+  stack, so they never collide. The heat ramp runs dark violet to pale yellow
+  (`heat::RAMP` in the player, blended in linear light) over the timelapse dimmed towards
+  `background`, or towards the street map while it shows.
+- **The control bar** runs along the bottom and holds playback only: play backward, play
+  forward, the speed, the timeline filling the rest, and the time at the playhead on the
+  right, shortened to `MM-DD HH:MM` on a phone.
+- **The map menu** opens at the pointer on right-click, a long press, or Shift+F10 / the
+  Menu key on the focused map (then at the map's centre): Open in Wplace, Copy link to this
+  place, Copy coordinates, Download this tile. A copy confirms in place ("Link copied")
+  before the menu closes. Escape, Tab or a click elsewhere closes it and returns the focus
+  to the map.
+
+## Links
+
+The address bar follows the view, as a link to it: `?lat=…&lng=…&zoom=…&t=…`, with `t` left
+out at the newest moment and `speed` only when it isn't the default (`src/lib/permalink.ts`).
+A link opens paused, on its view and moment, without a flight.
