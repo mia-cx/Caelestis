@@ -53,12 +53,13 @@ const add = async (
   x: number,
   y: number,
   everPlaced = true,
+  source: 'wplace' | 'image' = 'wplace',
 ): Promise<void> => {
   const placed = await addLocalTemplate(
     {
       id: `local-${crypto.randomUUID()}`,
       name,
-      source: 'wplace',
+      source,
       originX: x,
       originY: y,
       width: 2,
@@ -169,6 +170,26 @@ describe('a Local folder', () => {
       'Parks/Rose.wplace',
       'Top.wplace',
     ])
+  })
+
+  it('keeps a template apart from a subfolder its file name would take', async () => {
+    const parks = folder(null, 'Parks')
+    folder(parks, 'Rose.png')
+    await add('Rose', parks, 100, 200)
+    expect(await paths((await exportFolder(null, surface, parks, 'png')).file)).toEqual([
+      'Rose (2).png',
+      'Rose.png/',
+    ])
+  })
+
+  it('names an image still waiting for its first placement', async () => {
+    const parks = folder(null, 'Parks')
+    await add('Photo', parks, 100, 200, false, 'image')
+    expect(await exportFolder(null, surface, parks, 'wplace')).toEqual({
+      file: null,
+      templates: 0,
+      skipped: ['“Photo” was never placed'],
+    })
   })
 
   it.each<ExportFormat>(['wplace', 'png'])(

@@ -1,6 +1,7 @@
 import type { TemplateSurface } from '@caelestis/shared'
 import type { ServerConnection } from '../settings.js'
 import { BACKUP_MANIFEST, backupManifest } from '../templates/backup.js'
+import { isPendingImage } from '../templates/catalog.js'
 import { MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_PIXELS } from '../templates/import.js'
 import { MAX_IMAGE_BYTES } from '../templates/template-record.js'
 import { templateAsWplace } from '../templates/wplace-export.js'
@@ -52,7 +53,14 @@ export const backUpEnvironment = async (
   server: ServerConnection | null,
   surface: TemplateSurface,
 ): Promise<EnvironmentBackup> => {
-  const contents = await environmentContents(server, surface)
+  const environment = await environmentContents(server, surface)
+  // An image mid-way through its first placement is not kept across a reload yet.
+  const contents = {
+    ...environment,
+    items: environment.items.filter(
+      ({ template }) => typeof template === 'string' || !isPendingImage(template),
+    ),
+  }
   checkBounds(contents)
   const written = await writeContents(contents, '.wplace', async (template) => {
     const file = await templateAsWplace(template, await authoringOf(template))

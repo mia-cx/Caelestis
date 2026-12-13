@@ -2,12 +2,7 @@ import { sameTemplateSurface, type TemplateSurface } from '@caelestis/shared'
 import { errorText } from '../error-text.js'
 import { manifestRows } from '../server-manifests.js'
 import { getState, isScopeVisible, type ServerConnection } from '../settings.js'
-import {
-  isPendingImage,
-  localTemplates,
-  type PlacedTemplate,
-  templateById,
-} from '../templates/catalog.js'
+import { localTemplates, type PlacedTemplate, templateById } from '../templates/catalog.js'
 import { serverTemplatesSettled } from '../templates/server-sync.js'
 import type { ZipFile } from '../templates/zip.js'
 import { nodeScopeKey, serverTemplateKey } from '../tree-keys.js'
@@ -39,14 +34,13 @@ export interface EnvironmentContents {
   readonly items: readonly ArchiveItem[]
 }
 
-// Every template Local keeps across a reload: an image mid-way through its first placement is not
-// kept yet, and neither is a copy staged for upload to a server.
+// Every template in Local but a copy staged for upload to a server. An image mid-way through its
+// first placement is listed too, for each caller to keep or skip.
 const localContents = (surface: TemplateSurface): EnvironmentContents => ({
   folders: getState().localFolders.filter((folder) => sameTemplateSurface(folder.surface, surface)),
   items: localTemplates().flatMap((template) =>
     template.origin === 'local' &&
     template.staged === undefined &&
-    !isPendingImage(template) &&
     sameTemplateSurface(template.surface, surface)
       ? [{ folderId: template.folderId, template, name: template.name }]
       : [],
@@ -146,11 +140,17 @@ const uniqueNames = () => {
   }
 }
 
+type NameAllocator = ReturnType<typeof uniqueNames>
+
 /**
  * Each folder's directory in the archive, parents before children. A folder whose parent is
- * missing sits at the top, as the tree shows it.
+ * missing sits at the top, as the tree shows it. `namesIn` hands out names within a directory, so
+ * the files written there later never take a subdirectory's name.
  */
-const directories = (folders: readonly ArchiveFolder[]): Map<string | null, string> => {
+const directories = (
+  folders: readonly ArchiveFolder[],
+  namesIn: (directory: string) => NameAllocator,
+): Map<string | null, string> => {
   const ids = new Set(folders.map((folder) => folder.id))
   const children = new Map<string | null, ArchiveFolder[]>()
   for (const folder of folders) {
@@ -160,10 +160,11 @@ const directories = (folders: readonly ArchiveFolder[]): Map<string | null, stri
   const paths = new Map<string | null, string>([[null, '']])
   const queue: Array<string | null> = [null]
   for (let parent = queue.shift(); parent !== undefined; parent = queue.shift()) {
-    const name = uniqueNames()
+    const directory = paths.get(parent) ?? ''
+    const name = namesIn(directory)
     for (const folder of children.get(parent) ?? []) {
       if (paths.has(folder.id)) continue
-      paths.set(folder.id, `${paths.get(parent)}${name(safeSegment(folder.name))}/`)
+      paths.set(folder.id, `${directory}${name(safeSegment(folder.name))}/`)
       queue.push(folder.id)
     }
   }
@@ -195,7 +196,13 @@ export const writeContents = async (
   extension: string,
   write: (template: PlacedTemplate) => Promise<Blob | string>,
 ): Promise<WrittenContents> => {
-  const paths = directories(folders)
+  const names = new Map<string, NameAllocator>()
+  const namesIn = (directory: string): NameAllocator => {
+    const allocator = names.get(directory) ?? uniqueNames()
+    names.set(directory, allocator)
+    return allocator
+  }
+  const paths = directories(folders, namesIn)
   const files: ZipFile[] = []
   const written: Array<{ path: string; folder: ArchiveFolder }> = []
   for (const folder of folders) {
@@ -205,7 +212,6 @@ export const writeContents = async (
     written.push({ path, folder })
   }
 
-  const names = new Map<string, ReturnType<typeof uniqueNames>>()
   const templates: WrittenTemplate[] = []
   const problems: string[] = []
   for (const item of items) {
@@ -222,9 +228,7 @@ export const writeContents = async (
         continue
       }
       const directory = paths.get(folderId) ?? ''
-      const unique = names.get(directory) ?? uniqueNames()
-      names.set(directory, unique)
-      const path = `${directory}${unique(safeSegment(name), extension)}`
+      const path = `${directory}${namesIn(directory)(safeSegment(name), extension)}`
       files.push({ path, data: file })
       templates.push({ path, item, template })
     } catch (error) {
