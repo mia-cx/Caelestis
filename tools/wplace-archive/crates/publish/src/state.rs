@@ -31,8 +31,9 @@ const READY: &str = "ready";
 /// The upload records of format 3, which this state replaces.
 const LEGACY: &str = ".publish-uploaded";
 
-/// A local file as uploaded: its size, modification time (Unix nanoseconds) and checksum, and
-/// for a segment that went up cut at the archive's end, that end.
+/// A local file as uploaded: its size, modification time (Unix nanoseconds) and checksum; for
+/// a segment that went up cut at the archive's end, that end; and for a segment, what the
+/// destination's copy holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Stamp {
     pub len: u64,
@@ -41,6 +42,25 @@ pub(crate) struct Stamp {
     /// The upload kept only the segment's events up to this time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut: Option<u64>,
+    /// `None` for a trend file, and for a segment recorded before segments went up in parts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published: Option<Published>,
+}
+
+/// What the destination's copy of a segment holds, so an upload sends only the events added
+/// to it since.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Published {
+    /// How many of the file's events, the first, it holds.
+    pub events: u64,
+    /// The checksum of the keyframe time and those events as encoded: a file whose first
+    /// events check the same is the segment with events added, however its keyframe was
+    /// re-encoded since.
+    pub hash: String,
+    /// The bytes of its header and keyframe, which its first part starts with; `None` for a
+    /// copy sent before segments went up in parts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<u64>,
 }
 
 impl Stamp {

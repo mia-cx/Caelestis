@@ -834,6 +834,14 @@ impl<'a> Split<'a> {
         compress_frame(None, (to - from) as u64, events)
     }
 
+    /// The segment with its events in one frame, as the encoder writes it: a segment
+    /// published in parts, joined, reads back as the file it was published from.
+    pub fn in_one_frame(&self) -> anyhow::Result<Vec<u8>> {
+        let mut out = self.bytes[..self.head].to_vec();
+        out.extend(self.first_frame(self.len())?);
+        Ok(out)
+    }
+
     /// Where the first `count` events end in [`Split::events`].
     fn offset(&self, count: usize) -> usize {
         count.checked_sub(1).map_or(0, |last| self.ends[last])
@@ -1039,7 +1047,7 @@ mod tests {
             let shared = (1..split.len())
                 .find(|&n| split.end_ms(n) == split.end_ms(n + 1))
                 .expect("the history has two events at one time");
-            let mut cuts = vec![1, shared, shared, 11, 25, split.len()];
+            let mut cuts = [1, shared, shared, 11, 25, split.len()];
             cuts.sort();
             let mut joined = split.whole(cuts[0]).unwrap();
             for pair in cuts.windows(2) {

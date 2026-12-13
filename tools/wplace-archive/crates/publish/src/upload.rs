@@ -17,6 +17,7 @@ use wpa_codec::pack::{
     self, Chunk, ChunkId, Location, Pack, PackedManifest, Retired, TrendChunk, encode_chunk,
     pack_key, page_order,
 };
+use wpa_codec::Split;
 use wpa_codec::trends::INDEX;
 use wpa_encode::read_json;
 use wpa_pyramid::{PageId, SHARD_LEVEL, TOP, shard_of_page};
@@ -25,8 +26,8 @@ use crate::rebuild::OldShards;
 use crate::remote::Remote;
 use crate::sink::{MAX_PACK, PackWriter, Sources};
 use crate::state::{
-    ChunkRecord, FileRecord, PageRecord, SegmentRecord, Staging, Stamp, State, TrendRecords,
-    checksum, stat,
+    ChunkRecord, FileRecord, PageRecord, Published, SegmentRecord, Staging, Stamp, State,
+    TrendRecords, checksum, stat,
 };
 use crate::{Bucket, compact};
 
@@ -56,9 +57,11 @@ pub struct Sent {
 /// Uploads what changed in a timelapse to its destination as new packs, then the manifest:
 /// the publisher's last step. See the crate docs.
 ///
-/// Nothing after the manifest's end goes up: a segment with later events goes up cut at the
-/// end ([`wpa_codec::with_events_until`]), and one starting after it waits. A sharded
-/// archive's shards encode on their own clocks, and its end is the earliest of them.
+/// A segment goes up whole once, then each upload sends only the events added to it since,
+/// as a frame that follows what went up before ([`wpa_codec::Split`]). Nothing after the
+/// manifest's end goes up: a segment's events after it wait, and a segment starting after it
+/// waits whole. A sharded archive's shards encode on their own clocks, and its end is the
+/// earliest of them.
 #[derive(Clone)]
 pub struct Uploader {
     /// The timelapse's own directory: its manifest, trends, upload records, and every page
@@ -609,7 +612,7 @@ impl Walk<'_> {
             let read: Vec<anyhow::Result<Local>> = tokio::task::block_in_place(|| {
                 window
                     .par_iter()
-                    .map(|s| read(&s.path, s.old.map(|old| &old.file), lossy, s.cut))
+                    .map(|s| read_segment(&s.path, s.old, lossy, s.cut))
                     .collect()
             });
             let mut read = read.into_iter().collect::<anyhow::Result<Vec<_>>>()?;
@@ -620,11 +623,11 @@ impl Walk<'_> {
                     (Local::Unchanged(_), Some(old)) if segment.cut.is_some() => old.time,
                     _ => segment.time,
                 };
-                let placed = self.place(local, segment.old.map(|old| &old.file)).await?;
+                let (file, frames) = self.place_segment(local, segment.old).await?;
                 next.pages[segment.page].segments.push(SegmentRecord {
                     time,
-                    file: placed.record,
-                    frames: Vec::new(),
+                    file,
+                    frames,
                 });
             }
         }
@@ -658,25 +661,68 @@ impl Walk<'_> {
         for (&i, bytes) in missing.iter().zip(fetched) {
             let (bytes, end) = publishable_bytes(bytes.to_vec(), lossy, window[i].cut)
                 .with_context(|| format!("preparing {}", window[i].path.display()))?;
-            read[i] = Local::Changed(None, bytes, end);
+            read[i] = Local::Changed(None, Payload::Whole(bytes), end);
         }
         Ok(())
     }
 
-    /// Place the file at `path`, last uploaded as `old`; see [`Walk::place`].
-    async fn file(&mut self, path: &Path, old: Option<&FileRecord>) -> anyhow::Result<Placed> {
-        let local = read(path, old, false, None)?;
-        if let Local::Missing = local {
-            bail!("{} is gone, and was never uploaded", path.display());
+    /// Place a segment last uploaded as `old`: send what changed, and copy its parts in merged
+    /// packs into the new ones. The parts this upload writes, copied or new, go up back to back
+    /// as one range wherever they follow each other, so a merge leaves a segment in as few
+    /// places as it can. Returns where its first part is, with the local file, and where its
+    /// frames are.
+    async fn place_segment(
+        &mut self,
+        local: Local,
+        old: Option<&SegmentRecord>,
+    ) -> anyhow::Result<(FileRecord, Vec<Location>)> {
+        let old_parts = || {
+            let old = old.expect("only a segment uploaded before is appended to or kept");
+            std::iter::once(old.file.at).chain(old.frames.iter().copied())
+        };
+        let (stamp, kept, new): (_, Vec<Location>, _) = match local {
+            Local::Changed(stamp, Payload::Whole(bytes), _) => (stamp, Vec::new(), bytes),
+            Local::Changed(stamp, Payload::Frame(bytes), _) => (stamp, old_parts().collect(), bytes),
+            Local::Changed(stamp, Payload::Refill(bytes), _) => {
+                let head = stamp.as_ref().and_then(|s| s.published.as_ref()?.head);
+                let head = head.expect("a refilled copy's head is known");
+                let at = old_parts().next().expect("a segment has a first part");
+                (stamp, vec![Location { len: head, ..at }], bytes)
+            }
+            Local::Unchanged(stamp) => (stamp, old_parts().collect(), Vec::new()),
+            Local::Missing => unreachable!("a missing file is adopted or refused before"),
+        };
+        if !new.is_empty() {
+            self.files += 1;
         }
-        self.place(local, old).await
+        let mut parts = Vec::with_capacity(kept.len() + 1);
+        let mut run = Vec::new();
+        for at in kept {
+            if self.sources.contains(at.pack) {
+                run.extend(self.sources.read(at).await?);
+                continue;
+            }
+            if !run.is_empty() {
+                parts.push(self.sink.append(&std::mem::take(&mut run)).await?);
+            }
+            parts.push(at);
+        }
+        run.extend(new);
+        if !run.is_empty() {
+            parts.push(self.sink.append(&run).await?);
+        }
+        for &at in &parts {
+            self.count(at);
+        }
+        let at = parts.remove(0);
+        Ok((FileRecord { at, file: stamp }, parts))
     }
 
-    /// Place a local file, last uploaded as `old`: send it if it changed, otherwise keep it
-    /// where it is (copying it into the new pack if its pack is merged).
-    async fn place(&mut self, local: Local, old: Option<&FileRecord>) -> anyhow::Result<Placed> {
-        let stamp = match local {
-            Local::Changed(stamp, bytes, _) => {
+    /// Place the trend file at `path`, last uploaded as `old`: send it if it changed,
+    /// otherwise keep it where it is (copying it into the new pack if its pack is merged).
+    async fn file(&mut self, path: &Path, old: Option<&FileRecord>) -> anyhow::Result<Placed> {
+        let stamp = match read(path, old)? {
+            Local::Changed(stamp, Payload::Whole(bytes), _) => {
                 let at = self.sink.append(&bytes).await?;
                 self.files += 1;
                 self.count(at);
@@ -685,8 +731,9 @@ impl Walk<'_> {
                     moved: true,
                 });
             }
+            Local::Changed(..) => unreachable!("only segments go up in parts"),
             Local::Unchanged(stamp) => stamp,
-            Local::Missing => unreachable!("a missing file is adopted or refused before"),
+            Local::Missing => bail!("{} is gone, and was never uploaded", path.display()),
         };
         let old = old.expect("an unchanged file was uploaded before");
         let (at, moved) = match self.sources.contains(old.at.pack) {
@@ -712,12 +759,33 @@ impl Walk<'_> {
 enum Local {
     /// As last uploaded, with its stamp now: `None` if it was never read from here.
     Unchanged(Option<Stamp>),
-    /// Changed: its stamp (`None` for a segment adopted from elsewhere), the bytes to send,
-    /// and for a segment cut at the end, its last event time kept.
-    Changed(Option<Stamp>, Vec<u8>, Option<u64>),
+    /// Changed: its stamp (`None` for a segment adopted from elsewhere), what to send, and for
+    /// a segment cut at the end, its last event time kept.
+    Changed(Option<Stamp>, Payload, Option<u64>),
     /// Neither here nor ever uploaded.
     Missing,
 }
+
+/// What an upload sends of a changed file.
+enum Payload {
+    /// The file, or the segment as far as it goes up.
+    Whole(Vec<u8>),
+    /// A frame of the events added to a segment since its copy was sent, to follow it.
+    Frame(Vec<u8>),
+    /// A segment's events as one frame, to follow its copy's head in place of its frames.
+    Refill(Vec<u8>),
+}
+
+/// The most frames a segment's copy has after its first part. Each upload that adds events
+/// to a page's open segment sends a frame of them, in that upload's pack, and a reader fetches
+/// a segment in a range per part (coalesced with neighbouring pages' parts in the same pack).
+/// The upload that would add a frame past this many refills the copy instead: its head stays
+/// where it is, and all its events go up again as one frame. That resends at most the
+/// keyframe's bytes, since a segment fills once its events weigh as much, and usually far
+/// less: on the live archive an upload's frames average under a kilobyte. At 8, a view of
+/// busy pages costs at most 8 more requests than a view of pages each in one place, and a page
+/// changing every hourly upload resends its events once in 8 hours.
+const MAX_FRAMES: usize = 8;
 
 /// Whether segments at `level` go up with their keyframes lossy. Level 0 is the lossless
 /// record of every change, and the top level is one small page; the mips between are read
@@ -727,20 +795,12 @@ fn publishable(level: u8) -> bool {
     (1..TOP).contains(&level)
 }
 
-/// The file at `path`, last uploaded as `old`, cut at `cut` and re-encoding its keyframe lossy
-/// if `lossy` when it changed. A file whose size and time match its record isn't read, and one
-/// whose checksum matches isn't sent; both checks are against the local file, never what went
-/// up, and a segment cut at another time than last time goes up again.
-fn read(
-    path: &Path,
-    old: Option<&FileRecord>,
-    lossy: bool,
-    cut: Option<u64>,
-) -> anyhow::Result<Local> {
+/// The trend file at `path`, last uploaded as `old`. A file whose size and time match its
+/// record isn't read, and one whose checksum matches isn't sent.
+fn read(path: &Path, old: Option<&FileRecord>) -> anyhow::Result<Local> {
     let old_stamp = old.and_then(|old| old.file.as_ref());
-    let same = |stamp: &Stamp| stamp.cut == cut;
     match (stat(path)?, old) {
-        (Some(stat), Some(_)) if old_stamp.is_some_and(|s| s.stat() == stat && same(s)) => {
+        (Some(stat), Some(_)) if old_stamp.is_some_and(|s| s.stat() == stat) => {
             Ok(Local::Unchanged(old_stamp.cloned()))
         }
         (Some((len, modified_ns)), _) => {
@@ -749,18 +809,110 @@ fn read(
                 len,
                 modified_ns,
                 hash: checksum(&bytes),
-                cut,
+                cut: None,
+                published: None,
             };
-            if old_stamp.is_some_and(|old| old.hash == stamp.hash && same(old)) {
+            if old_stamp.is_some_and(|old| old.hash == stamp.hash) {
                 return Ok(Local::Unchanged(Some(stamp)));
             }
-            let (bytes, end) = publishable_bytes(bytes, lossy, cut)
-                .with_context(|| format!("preparing {}", path.display()))?;
-            Ok(Local::Changed(Some(stamp), bytes, end))
+            Ok(Local::Changed(Some(stamp), Payload::Whole(bytes), None))
         }
         (None, Some(old)) => Ok(Local::Unchanged(old.file.clone())),
         (None, None) => Ok(Local::Missing),
     }
+}
+
+/// The segment file at `path`, last uploaded as `old`, kept up to `cut` (the manifest's end,
+/// when it has events after it), its keyframe lossy if `lossy` when it goes up whole.
+///
+/// A file whose size, time and cut match its record isn't read. One whose keyframe time and
+/// first events are those of the copy sent is that segment with events added: it sends only
+/// those, as a frame ([`MAX_FRAMES`] at most, then a refill), so a keyframe goes up once,
+/// whatever re-encoding its file's keyframe went through since. Anything else goes up whole.
+/// A copy recorded before segments went up in parts is the file as it was then, if its
+/// checksum still matches: the first upload reads such a file once to record what it holds.
+fn read_segment(
+    path: &Path,
+    old: Option<&SegmentRecord>,
+    lossy: bool,
+    cut: Option<u64>,
+) -> anyhow::Result<Local> {
+    let old_stamp = old.and_then(|old| old.file.file.as_ref());
+    let Some((len, modified_ns)) = stat(path)? else {
+        return Ok(match old {
+            Some(old) => Local::Unchanged(old.file.file.clone()),
+            None => Local::Missing,
+        });
+    };
+    let recorded = |s: &Stamp| s.stat() == (len, modified_ns) && s.cut == cut;
+    if let Some(stamp) = old_stamp.filter(|s| recorded(s) && s.published.is_some()) {
+        return Ok(Local::Unchanged(Some(stamp.clone())));
+    }
+    let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let split = Split::new(&bytes).with_context(|| format!("reading {}", path.display()))?;
+    let kept = cut.map_or(split.len(), |until_ms| split.until(until_ms));
+    let end = cut.map(|_| split.end_ms(kept));
+    let mut stamp = Stamp {
+        len,
+        modified_ns,
+        hash: checksum(&bytes),
+        cut,
+        published: None,
+    };
+    // How many events the copy holds, and its head, if this file is it with events added.
+    let sent = old_stamp.and_then(|old| match &old.published {
+        Some(sent) => {
+            let events = usize::try_from(sent.events).ok()?;
+            (events <= kept && events_checksum(&split, events) == sent.hash)
+                .then_some((events, sent.head))
+        }
+        None if old.hash == stamp.hash => {
+            Some((old.cut.map_or(split.len(), |until_ms| split.until(until_ms)), None))
+        }
+        None => None,
+    });
+    if let Some((from, head)) = sent.filter(|&(from, _)| from <= kept) {
+        stamp.published = Some(Published {
+            events: kept as u64,
+            hash: events_checksum(&split, kept),
+            head,
+        });
+        let frames = old.map_or(0, |old| old.frames.len());
+        let payload = match head {
+            _ if from == kept => return Ok(Local::Unchanged(Some(stamp))),
+            _ if frames < MAX_FRAMES => Payload::Frame(split.frame(from, kept)?),
+            Some(_) => Payload::Refill(split.first_frame(kept)?),
+            // A copy sent before segments went up in parts has no head to keep.
+            None => whole(&split, kept, lossy, &mut stamp)?,
+        };
+        return Ok(Local::Changed(Some(stamp), payload, end));
+    }
+    let payload = whole(&split, kept, lossy, &mut stamp)?;
+    Ok(Local::Changed(Some(stamp), payload, end))
+}
+
+/// The segment `split` with its first `kept` events, its keyframe lossy if `lossy`, as it goes
+/// up whole, recorded in `stamp`.
+fn whole(split: &Split, kept: usize, lossy: bool, stamp: &mut Stamp) -> anyhow::Result<Payload> {
+    let bytes = split.whole(kept)?;
+    let bytes = match lossy {
+        true => wpa_codec::with_lossy_keyframe(&bytes).context("making the keyframe lossy")?,
+        false => bytes,
+    };
+    stamp.published = Some(Published {
+        events: kept as u64,
+        hash: events_checksum(split, kept),
+        head: Some(wpa_codec::head_len(&bytes)? as u64),
+    });
+    Ok(Payload::Whole(bytes))
+}
+
+/// The checksum a [`Published`] keeps of a segment's keyframe time and first `count` events.
+fn events_checksum(split: &Split, count: usize) -> String {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&split.start_ms().to_le_bytes());
+    hasher.update(split.raw(count));
+    hasher.finalize().to_hex()[..32].to_owned()
 }
 
 /// A segment's bytes as they go up: cut at `cut`, then with their keyframe lossy if `lossy`,

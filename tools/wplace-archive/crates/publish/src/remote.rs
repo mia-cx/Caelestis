@@ -115,9 +115,9 @@ impl<'a> Remote<'a> {
 }
 
 /// Every page and trend file `manifest` names in its destination, as the timelapse directory
-/// it was uploaded from holds them: `pages/<level>/<y>/<x>/index.json` and `<n>.seg`, and
-/// `trends/…`, by path. Downloads each pack the manifest reads whole, once, and holds them all
-/// in memory; for tests and checks.
+/// it was uploaded from holds them: `pages/<level>/<y>/<x>/index.json` and `<n>.seg` (a
+/// segment published in parts joined into one frame), and `trends/…`, by path. Downloads each
+/// pack the manifest reads whole, once, and holds them all in memory; for tests and checks.
 pub async fn unpack(
     remote: &Remote<'_>,
     manifest: &PackedManifest,
@@ -150,6 +150,7 @@ pub async fn unpack(
             for (n, segment) in page.segments.iter().enumerate() {
                 let parts = segment.parts().map(read);
                 let bytes = parts.collect::<anyhow::Result<Vec<_>>>()?.concat();
+                let bytes = wpa_codec::Split::new(&bytes)?.in_one_frame()?;
                 files.insert(segment_path(id, n), bytes);
             }
         }
