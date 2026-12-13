@@ -28,6 +28,9 @@ const WATCHED: &str = "watched.jsonl";
 const TILE_TIMES: &str = ".encode-tile-times.json";
 const TILE_PIXELS: usize = (TILE * TILE) as usize;
 const BUCKET_MS: u64 = 60_000;
+/// What the PNG decoder may allocate for one tile beyond its pixels: just above a decoded
+/// RGBA tile, rather than png's default 64 MiB, which a small chunk can inflate to.
+const PNG_LIMIT_BYTES: usize = TILE_PIXELS * 4 + (1 << 20);
 
 /// Wplace's palette in Wplace's own array order, which every timelapse uses, so shards
 /// encoded apart write the same index for the same colour. Index 0 is transparent; the rest
@@ -396,7 +399,13 @@ fn decode_tile(path: &Path, palette: &HashMap<[u8; 4], u8>) -> anyhow::Result<Bo
 }
 
 fn decode_png(bytes: &[u8]) -> anyhow::Result<Pixels> {
-    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    let limits = png::Limits {
+        bytes: PNG_LIMIT_BYTES,
+    };
+    let mut decoder = png::Decoder::new_with_limits(Cursor::new(bytes), limits);
+    // Only the pixels matter; colour profiles and text are compressed chunks left unread.
+    decoder.set_ignore_iccp_chunk(true);
+    decoder.set_ignore_text_chunk(true);
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info()?;
     ensure!(
