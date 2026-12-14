@@ -1,0 +1,146 @@
+//! A segment's keyframe as a WebP image of the page's `PAGE × PAGE` samples.
+//!
+//! Level 0 stores real colours: palette index `i` is `palette[i]`, and index 0 (transparent)
+//! is `[0, 0, 0, 0]`, whatever the palette says. Reading maps each pixel back to its index,
+//! and a colour outside the palette is an error. RGBA samples are stored lossless, which
+//! reads back byte for byte, or lossy ([`encode_lossy`]), which reads back near, clamped to
+//! premultiplied colour.
+
+use std::io::Cursor;
+
+use anyhow::{Context, bail, ensure};
+use wpa_pyramid::{PAGE, PAGE_SAMPLES, clamp_premultiplied};
+
+/// The quality of lossy keyframes. Higher barely helps: lossy WebP halves colour resolution,
+/// which bounds how close a mip comes back.
+#[cfg(feature = "write")]
+const LOSSY_QUALITY: f32 = 85.0;
+
+/// What index 0 is stored as.
+const TRANSPARENT: [u8; 4] = [0; 4];
+
+/// Encode `state`, samples of `sample` bytes, as a lossless WebP image: libwebp, method 2.
+#[cfg(feature = "write")]
+pub(crate) fn encode(state: &[u8], sample: usize, palette: &[[u8; 4]]) -> anyhow::Result<Vec<u8>> {
+    let colours;
+    let rgba = match sample {
+        4 => state,
+        _ => {
+            colours = to_colours(state, palette)?;
+            colours.as_slice()
+        }
+    };
+    let mut config = webp::WebPConfig::new().map_err(|()| anyhow::anyhow!("libwebp's config"))?;
+    config.lossless = 1;
+    config.method = 2;
+    // Keep the colour of transparent pixels, so samples read back byte for byte.
+    config.exact = 1;
+    let image = webp::Encoder::from_rgba(rgba, PAGE, PAGE)
+        .encode_advanced(&config)
+        .map_err(|error| anyhow::anyhow!("libwebp failed to encode a keyframe: {error:?}"))?;
+    Ok(image.to_vec())
+}
+
+/// Encode RGBA samples as a lossy WebP image, alpha lossless: libwebp, method 2. On busy
+/// level 1–4 pages method 2 took 56 ms a keyframe for 35% of the lossless size, method 4
+/// 95 ms for 34%; every upload re-encodes each changed open mip segment, so speed wins.
+#[cfg(feature = "write")]
+pub(crate) fn encode_lossy(rgba: &[u8]) -> anyhow::Result<Vec<u8>> {
+    let mut config = webp::WebPConfig::new().map_err(|()| anyhow::anyhow!("libwebp's config"))?;
+    config.quality = LOSSY_QUALITY;
+    config.method = 2;
+    config.alpha_quality = 100;
+    let image = webp::Encoder::from_rgba(rgba, PAGE, PAGE)
+        .encode_advanced(&config)
+        .map_err(|error| anyhow::anyhow!("libwebp failed to encode a keyframe: {error:?}"))?;
+    Ok(image.to_vec())
+}
+
+/// Whether a keyframe was written by [`encode_lossy`], from its header alone.
+#[cfg(feature = "write")]
+pub(crate) fn is_lossy(bytes: &[u8]) -> anyhow::Result<bool> {
+    let mut decoder =
+        image_webp::WebPDecoder::new(Cursor::new(bytes)).context("reading the keyframe")?;
+    Ok(decoder.is_lossy())
+}
+
+/// Read a keyframe written by [`encode`] or [`encode_lossy`] back into samples of `sample`
+/// bytes.
+pub(crate) fn decode(
+    bytes: &[u8],
+    sample: usize,
+    palette: &[[u8; 4]],
+) -> anyhow::Result<Box<[u8]>> {
+    let mut decoder =
+        image_webp::WebPDecoder::new(Cursor::new(bytes)).context("reading the keyframe")?;
+    ensure!(
+        decoder.dimensions() == (PAGE, PAGE) && !decoder.is_animated(),
+        "the keyframe isn't one {PAGE}×{PAGE} image"
+    );
+    let channels = if decoder.has_alpha() { 4 } else { 3 };
+    let mut pixels = vec![0; PAGE_SAMPLES * channels];
+    decoder
+        .read_image(&mut pixels)
+        .context("decoding the keyframe")?;
+    if sample != 4 {
+        return to_indices(&pixels, channels, palette);
+    }
+    if channels == 3 {
+        // libwebp leaves out an alpha channel that is opaque throughout.
+        pixels = pixels
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect();
+    }
+    if decoder.is_lossy() {
+        clamp_premultiplied(&mut pixels);
+    }
+    Ok(pixels.into())
+}
+
+/// Palette indices → RGBA.
+#[cfg(feature = "write")]
+fn to_colours(indices: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Vec<u8>> {
+    let mut rgba = Vec::with_capacity(indices.len() * 4);
+    for &index in indices {
+        let colour = match index {
+            0 => TRANSPARENT,
+            _ => *palette.get(usize::from(index)).with_context(|| {
+                format!(
+                    "sample {index} is outside the palette's {} colours",
+                    palette.len()
+                )
+            })?,
+        };
+        rgba.extend(colour);
+    }
+    Ok(rgba)
+}
+
+/// Pixels of `channels` bytes (RGBA, or RGB when opaque throughout) → palette indices; a
+/// colour not on the palette is an error. Runs once per level-0 keyframe, a million pixels,
+/// so colours are looked up as numbers in a sorted list rather than hashed.
+fn to_indices(pixels: &[u8], channels: usize, palette: &[[u8; 4]]) -> anyhow::Result<Box<[u8]>> {
+    let mut lookup: Vec<(u32, u8)> = (1..=u8::MAX)
+        .zip(palette.iter().skip(1))
+        .map(|(i, &c)| (u32::from_le_bytes(c), i))
+        .chain([(u32::from_le_bytes(TRANSPARENT), 0)])
+        .collect();
+    lookup.sort_unstable();
+    let mut indices = Vec::with_capacity(PAGE_SAMPLES);
+    // Neighbouring pixels are mostly the same colour.
+    let (mut last, mut index) = (u32::from_le_bytes(TRANSPARENT), 0);
+    for pixel in pixels.chunks_exact(channels) {
+        let alpha = if channels == 4 { pixel[3] } else { u8::MAX };
+        let colour = u32::from_le_bytes([pixel[0], pixel[1], pixel[2], alpha]);
+        if colour != last {
+            let Ok(found) = lookup.binary_search_by_key(&colour, |&(c, _)| c) else {
+                let [r, g, b, a] = colour.to_le_bytes();
+                bail!("the keyframe has rgba({r}, {g}, {b}, {a}), which isn't on the palette");
+            };
+            (last, index) = (colour, lookup[found].1);
+        }
+        indices.push(index);
+    }
+    Ok(indices.into())
+}

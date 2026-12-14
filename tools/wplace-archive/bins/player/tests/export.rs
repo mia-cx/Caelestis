@@ -1,0 +1,382 @@
+//! Exports read through the loader from a timelapse directory, decoded back: exact palette
+//! colours at level 0, the moments a range steps through with identical frames merged, a
+//! coarse level's colours, the stamp, and cancelling.
+
+use std::cell::RefCell;
+use std::fs;
+use std::path::Path;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use wpa_codec::manifest::{
+    Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
+};
+use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
+use wpa_player::commands::{CANCELLED, Export};
+use wpa_player::export::plan::{Format, Rect, Settings, Time, Timing};
+use wpa_player::export::{Exporter, Job, Source, Step, stamp};
+use wpa_pyramid::{PAGE, PageId, Reducer};
+
+const PALETTE: [[u8; 4]; 4] = [
+    [0, 0, 0, 0],
+    [237, 28, 36, 255],
+    [0, 0, 0, 255],
+    [255, 255, 255, 255],
+];
+
+/// The canvas at version `v`: diagonal stripes of 2 × 2 blocks in the three colours, shifted by
+/// `v`; each block is one colour, so a level-1 sample is exactly that colour.
+fn index(v: u32, x: u32, y: u32) -> u8 {
+    ((x / 2 + y / 2 + v) % 3 + 1) as u8
+}
+
+fn colour(v: u32, x: u32, y: u32) -> [u8; 4] {
+    PALETTE[usize::from(index(v, x, y))]
+}
+
+/// Versions 0 from 1 s, 1 from 2 s (an event), 2 from 5 s (a new segment).
+const VERSIONS: [(u64, u32, bool); 3] = [(1_000, 0, true), (2_000, 1, false), (5_000, 2, true)];
+
+/// Tile (0, 0) at level 0 and the level-1 page over it; tile (1, 0) has no history.
+fn timelapse(dir: &Path) -> Source {
+    let level0 = PageId::new(0, 0, 0);
+    let level1 = PageId::new(1, 0, 0);
+    let reducer = Reducer::new(&PALETTE);
+    let state = |v: u32| {
+        (0..PAGE * PAGE)
+            .map(|s| index(v, s % PAGE, s / PAGE))
+            .collect::<Vec<u8>>()
+    };
+    let reduced = |v: u32| {
+        let mut parent = vec![0; PAGE_SAMPLES * 4];
+        let children = level1.children().unwrap();
+        for child in children {
+            let samples = (child == level0).then(|| state(v));
+            reducer.reduce(child, samples.as_deref(), 0..PAGE, 0..PAGE, &mut parent);
+        }
+        parent
+    };
+    for (page, page_state) in [
+        (level0, &state as &dyn Fn(u32) -> Vec<u8>),
+        (level1, &reduced),
+    ] {
+        let mut segments: Vec<(u64, SegmentWriter)> = Vec::new();
+        for (at, v, new_segment) in VERSIONS {
+            if new_segment {
+                segments.push((
+                    at,
+                    SegmentWriter::new(at, &page_state(v), &PALETTE).unwrap(),
+                ));
+            } else {
+                segments
+                    .last_mut()
+                    .unwrap()
+                    .1
+                    .push(at, &page_state(v))
+                    .unwrap();
+            }
+        }
+        let mut index = PageIndex::default();
+        for (n, (start, writer)) in segments.iter().enumerate() {
+            let path = dir.join(segment_path(page, n));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, writer.encode().unwrap()).unwrap();
+            index.segments.push([*start, writer.end_ms()]);
+        }
+        fs::write(
+            dir.join(index_path(page)),
+            serde_json::to_vec(&index).unwrap(),
+        )
+        .unwrap();
+    }
+    let manifest = Manifest {
+        format: FORMAT,
+        palette: PALETTE.to_vec(),
+        start_ms: 1_000,
+        end_ms: 5_000,
+        tiles: TileBounds {
+            x: [0, 1],
+            y: [0, 0],
+        },
+        activity: Activity {
+            bucket_ms: 60_000,
+            counts: Vec::new(),
+        },
+        unwatched: Vec::new(),
+        journal_offset: 1,
+        source: None,
+    };
+    fs::write(dir.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    Source {
+        base: dir.to_str().unwrap().to_owned(),
+        manifest,
+    }
+}
+
+fn export(settings: Settings) -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut exporter =
+        Exporter::new(settings, vec![timelapse(dir.path())], None, None, || {}).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match exporter.step(Duration::from_millis(50)) {
+            Step::Working { .. } => std::thread::sleep(Duration::from_millis(1)),
+            Step::Done(file) => return file,
+            Step::Failed(error) => panic!("{error}"),
+        }
+        assert!(Instant::now() < deadline, "the export never finished");
+    }
+}
+
+/// An image of `area` at `scale` where each canvas pixel is `pixel(x, y)`.
+fn expected(area: Rect, scale: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
+    let (w, h) = (area.width() * scale, area.height() * scale);
+    (0..w * h)
+        .flat_map(|i| pixel(area.x[0] + i % w / scale, area.y[0] + i / w / scale))
+        .collect()
+}
+
+/// Every frame of an APNG as composed, with its delay in seconds.
+fn play_apng(file: &[u8]) -> Vec<(Vec<u8>, f64)> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(file));
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().unwrap();
+    let width = reader.info().width as usize;
+    let mut canvas = vec![0u8; width * reader.info().height as usize * 4];
+    let mut frames = Vec::new();
+    for _ in 0..reader.info().animation_control().unwrap().num_frames {
+        let mut buffer = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut buffer).unwrap();
+        let fc = *reader.info().frame_control().unwrap();
+        for y in 0..fc.height as usize {
+            let to = ((y + fc.y_offset as usize) * width + fc.x_offset as usize) * 4;
+            let row = &buffer[y * fc.width as usize * 4..(y + 1) * fc.width as usize * 4];
+            canvas[to..to + row.len()].copy_from_slice(row);
+        }
+        frames.push((
+            canvas.clone(),
+            f64::from(fc.delay_num) / f64::from(fc.delay_den),
+        ));
+    }
+    frames
+}
+
+/// Every frame of a GIF as composed, with its delay in hundredths of a second.
+fn play_gif(file: &[u8]) -> Vec<(Vec<u8>, u16)> {
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut decoder = options.read_info(std::io::Cursor::new(file)).unwrap();
+    let width = usize::from(decoder.width());
+    let mut canvas = vec![0u8; width * usize::from(decoder.height()) * 4];
+    let mut frames = Vec::new();
+    while let Some(frame) = decoder.read_next_frame().unwrap() {
+        for (i, pixel) in frame.buffer.chunks_exact(4).enumerate() {
+            if pixel[3] == 0 {
+                continue;
+            }
+            let (x, y) = (i % usize::from(frame.width), i / usize::from(frame.width));
+            let to = ((y + usize::from(frame.top)) * width + x + usize::from(frame.left)) * 4;
+            canvas[to..to + 4].copy_from_slice(pixel);
+        }
+        frames.push((canvas.clone(), frame.delay));
+        if frame.dispose == gif::DisposalMethod::Background {
+            canvas.fill(0);
+        }
+    }
+    frames
+}
+
+/// An area across the edge of tile (0, 0) into tile (1, 0), which has no history.
+const EDGE: Rect = Rect {
+    x: [990, 1010],
+    y: [0, 4],
+};
+
+fn version_at(t: u64) -> u32 {
+    VERSIONS
+        .iter()
+        .rev()
+        .find(|(at, ..)| *at <= t)
+        .map_or(0, |(_, v, _)| *v)
+}
+
+fn canvas(v: u32) -> impl Fn(u32, u32) -> [u8; 4] {
+    move |x, y| if x < 1000 { colour(v, x, y) } else { [0; 4] }
+}
+
+/// A still at level 0 holds the palette's own colours, cropped to the selection exactly,
+/// upscaled, and transparent where nothing was painted.
+#[test]
+fn a_png_at_level_0_holds_the_exact_colours_of_the_moment() {
+    let t = 2_500;
+    let settings = Settings {
+        area: EDGE,
+        format: Format::Png,
+        level: 0,
+        scale: 2,
+        time: Time::Moment { at: t },
+        timestamp: false,
+    };
+    let file = export(settings);
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(&file));
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().unwrap();
+    assert_eq!(reader.info().color_type, png::ColorType::Indexed);
+    assert_eq!((reader.info().width, reader.info().height), (40, 8));
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    reader.next_frame(&mut pixels).unwrap();
+    assert_eq!(pixels, expected(EDGE, 2, canvas(version_at(t))));
+}
+
+/// From before the timelapse starts to after it ends at 1 s a frame: seven frame times, three
+/// distinct moments. Each animation format plays them in order, every held moment one frame
+/// as long as its frame times, in exact colours.
+#[test]
+fn an_animation_steps_through_the_range_merging_identical_frames() {
+    let time = Time::Range {
+        from: 0,
+        to: 6_000,
+        fps: 10,
+        timing: Timing::Seconds(0.7),
+    };
+    let settings = |format| Settings {
+        area: EDGE,
+        format,
+        level: 0,
+        scale: 1,
+        time,
+        timestamp: false,
+    };
+    let moments: Vec<Vec<u8>> = [0, 1, 2].map(|v| expected(EDGE, 1, canvas(v))).into();
+
+    let apng = play_apng(&export(settings(Format::Apng)));
+    assert_eq!(
+        apng.iter().map(|(c, _)| c.clone()).collect::<Vec<_>>(),
+        moments
+    );
+    assert_eq!(
+        apng.iter().map(|(_, s)| *s).collect::<Vec<_>>(),
+        [0.2, 0.3, 0.2]
+    );
+
+    let gif = play_gif(&export(settings(Format::Gif)));
+    assert_eq!(
+        gif.iter().map(|(c, _)| c.clone()).collect::<Vec<_>>(),
+        moments
+    );
+    assert_eq!(
+        gif.iter().map(|(_, d)| *d).collect::<Vec<_>>(),
+        [20, 30, 20]
+    );
+}
+
+/// A lossless WebP of level 1 holds each 2 × 2 block's colour, its edges rounded outward to
+/// whole samples.
+#[test]
+fn a_webp_at_level_1_holds_each_blocks_colour() {
+    // Canvas columns 3..1027 and rows 1..6 are level-1 samples 1..514 and 0..3: long enough
+    // for level 1 to be offered. Past sample 500 lies tile (1, 0), with no history.
+    let area = Rect {
+        x: [3, 1_027],
+        y: [1, 6],
+    };
+    let settings = Settings {
+        area,
+        format: Format::Webp,
+        level: 1,
+        scale: 1,
+        time: Time::Moment { at: 6_000 },
+        timestamp: false,
+    };
+    let file = export(settings);
+    let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(&file)).unwrap();
+    assert_eq!(decoder.dimensions(), (513, 3));
+    let mut pixels = vec![0; decoder.output_buffer_size().unwrap()];
+    decoder.read_image(&mut pixels).unwrap();
+    let samples = Rect {
+        x: [1, 514],
+        y: [0, 3],
+    };
+    assert_eq!(
+        pixels,
+        expected(samples, 1, |x, y| if x < 500 {
+            colour(2, 2 * x, 2 * y)
+        } else {
+            [0; 4]
+        })
+    );
+}
+
+/// The stamp burns the moment in at the bottom left in its own colours; the rest of the frame
+/// keeps the palette's.
+#[test]
+fn the_stamp_keeps_the_export_indexed() {
+    let area = Rect {
+        x: [0, 300],
+        y: [0, 40],
+    };
+    let t = 1_796_913_059_000;
+    let settings = Settings {
+        area,
+        format: Format::Png,
+        level: 0,
+        scale: 1,
+        time: Time::Moment { at: t },
+        timestamp: true,
+    };
+    let file = export(settings);
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(&file));
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().unwrap();
+    assert_eq!(reader.info().color_type, png::ColorType::Indexed);
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    reader.next_frame(&mut pixels).unwrap();
+    let at = |x: usize, y: usize| <[u8; 4]>::try_from(&pixels[(y * 300 + x) * 4..][..4]).unwrap();
+    assert_eq!(at(299, 0), colour(2, 299, 0));
+    assert_eq!(at(0, 39), stamp::blend(colour(2, 0, 39), stamp::BAND));
+    // The top of the first glyph, a 2, starts one font pixel in: (3 + 1) × 2 across, 3 × 2
+    // down from the band's top at 40 - 26.
+    assert_eq!(at(8, 20), stamp::TEXT);
+}
+
+/// Cancelling stops an export and tells the page so, once.
+#[test]
+fn a_cancelled_export_reports_it_and_stops() {
+    let dir = tempfile::tempdir().unwrap();
+    let progress = Rc::new(RefCell::new(0));
+    let done = Rc::new(RefCell::new(Vec::new()));
+    let time = Time::Range {
+        from: 0,
+        to: 6_000,
+        fps: 10,
+        timing: Timing::Seconds(60.0),
+    };
+    let export = Export {
+        settings: Settings {
+            area: EDGE,
+            format: Format::Gif,
+            level: 0,
+            scale: 1,
+            time,
+            timestamp: false,
+        },
+        basemap: None,
+        credit: None,
+        progress: Box::new({
+            let progress = progress.clone();
+            move |_, _| *progress.borrow_mut() += 1
+        }),
+        done: Box::new({
+            let done = done.clone();
+            move |result| done.borrow_mut().push(result)
+        }),
+    };
+    let job = Job::start(export, vec![timelapse(dir.path())], || {}).unwrap();
+    let job = job
+        .work(Duration::ZERO)
+        .expect("its pages are still loading");
+    let reported = *progress.borrow();
+    job.cancel();
+    assert_eq!(*done.borrow(), [Err(CANCELLED.to_owned())]);
+    assert_eq!(*progress.borrow(), reported);
+}

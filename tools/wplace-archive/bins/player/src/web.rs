@@ -1,0 +1,374 @@
+//! The browser entry point. `apps/timelapse` builds this crate with wasm-bindgen and calls
+//! [`start`] from its page; the other bindings carry [`commands`] between the page and the
+//! player.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::ops::Range;
+
+use eframe::egui;
+use wasm_bindgen::prelude::*;
+
+use crate::commands::{self, Command, Export, Place, Placement, View};
+use crate::export::Overlay;
+use crate::export::plan::{self, Settings};
+use crate::heat::{Heat, Layers, Window};
+use crate::theme;
+
+thread_local! {
+    /// eframe's element for views below the canvas, which the basemap goes in.
+    static CONTAINER: RefCell<Option<web_sys::HtmlElement>> = const { RefCell::new(None) };
+    /// Requests the page made ahead of the player ([`prime`]).
+    static PRIMED: RefCell<HashMap<Request, js_sys::Promise>> = RefCell::default();
+}
+
+/// A request by URL and byte range.
+type Request = (String, Option<Range<u64>>);
+
+/// Move the view to `lat`/`lng` (degrees) at web-map zoom `zoom`, as in Wplace's links: along
+/// MapLibre's `flyTo` curve when `animate`, else at once. Takes effect once the player draws.
+#[wasm_bindgen(js_name = flyTo)]
+pub fn fly_to(lat: f64, lng: f64, zoom: f64, animate: bool) {
+    commands::send(Command::FlyTo { place: Place { lat, lng, zoom }, animate });
+}
+
+/// Jump to time `t`, in Unix milliseconds, kept within the timeline.
+#[wasm_bindgen]
+pub fn seek(t: f64) {
+    commands::send(Command::Seek(t));
+}
+
+/// Play on, in the direction it last played, or pause.
+#[wasm_bindgen(js_name = setPlaying)]
+pub fn set_playing(playing: bool) {
+    commands::send(Command::SetPlaying(playing));
+}
+
+/// Play at `speed` archive milliseconds per second of viewing, from real time to a year a second.
+#[wasm_bindgen(js_name = setSpeed)]
+pub fn set_speed(speed: f64) {
+    commands::send(Command::SetSpeed(speed));
+}
+
+/// Play the timelapses built from someone else's archive before the archive's own, or leave
+/// them out of the timeline. They're in until this leaves them out, but for those [`start`]
+/// was given as `later`, which are out until this shows them.
+#[wasm_bindgen(js_name = setArchives)]
+pub fn set_archives(shown: bool) {
+    commands::send(Command::SetArchives(shown));
+}
+
+/// Draw these layers over the timelapse: `heat` `"activity"`, `"contested"` or anything else
+/// for none; `window` `"day"`, `"week"`, `"month"` or `"all"` (another leaves the layers as
+/// they are); `opacity` from 0 to 1; the tile grid; and `art`, the timelapse's own opacity
+/// from 0 to 1.
+#[wasm_bindgen(js_name = setLayers)]
+pub fn set_layers(heat: Option<String>, window: &str, opacity: f32, grid: bool, art: f32) {
+    let heat = match heat.as_deref() {
+        Some("activity") => Some(Heat::Activity),
+        Some("contested") => Some(Heat::Contested),
+        _ => None,
+    };
+    let Some(window) = Window::ALL.into_iter().find(|w| window_name(*w) == window) else { return };
+    let [opacity, art] = [opacity, art].map(|v| v.clamp(0.0, 1.0));
+    commands::send(Command::SetLayers(Layers { heat, window, opacity, grid, art }));
+}
+
+/// Draw in the `"day"` or `"night"` theme's colours (another name is night): the map's
+/// background, which the page's street map shares, the heat ramp and the control bar;
+/// fading to them over `fade_ms` milliseconds, or at once for 0.
+#[wasm_bindgen(js_name = setTheme)]
+pub fn set_theme(theme: &str, fade_ms: f64) {
+    commands::set_theme(look(theme), fade_ms.max(0.0) / 1000.0);
+}
+
+/// Show the control bar below the map, or hide it and give the map the whole canvas.
+#[wasm_bindgen(js_name = setBar)]
+pub fn set_bar(shown: bool) {
+    commands::set_bar(shown);
+}
+
+/// The `"day"` or `"night"` theme's heat ramp, low to high, as CSS hex colours in sRGB; the
+/// player blends between them in linear light (CSS `in srgb-linear`).
+#[wasm_bindgen]
+pub fn ramp(theme: &str) -> Vec<String> {
+    let ramp = theme::palette(look(theme)).ramp;
+    ramp.iter().map(|[r, g, b, _]| format!("#{r:02x}{g:02x}{b:02x}")).collect()
+}
+
+/// egui's theme for a theme as the page names it: day is light, anything else night (dark).
+fn look(theme: &str) -> egui::Theme {
+    if theme == "day" { egui::Theme::Light } else { egui::Theme::Dark }
+}
+
+/// The view as last drawn, `undefined` until playback starts, as [`View`]: `{ lat, lng, zoom,
+/// t, newest, window: [from, to], playing, speed, loading, layers: { heat, window, opacity, grid, art }, legend, credit
+/// }`, with `heat` and `window` named as [`set_layers`] takes them; `legend` `null` or `{
+/// title, low, high, top, perPixel, since }`: what the ramp measures, the values at its ends
+/// as labelled, the top's value, and for contested when counting began (Unix milliseconds) or
+/// `null`; and `credit` `null` or, while someone else's archive plays, `{ name, url,
+/// maintainer, maintainerUrl, note }`.
+#[wasm_bindgen]
+pub fn view() -> JsValue {
+    commands::view().map_or(JsValue::UNDEFINED, |view| to_js(&view))
+}
+
+/// Call `callback` with the view, as [`view`] returns it, each frame it changes; synchronously,
+/// so a map following it draws in the same frame.
+#[wasm_bindgen(js_name = onView)]
+pub fn on_view(callback: js_sys::Function) {
+    commands::watch(move |view| {
+        let _ = callback.call1(&JsValue::NULL, &to_js(view));
+    });
+}
+
+/// Put `element`, a web map following the view, under the timelapse, showing through
+/// unpainted canvas; or, for `undefined`, none, hiding the one before. The player sizes and
+/// places the element over its drawing area.
+#[wasm_bindgen(js_name = setBasemap)]
+pub fn set_basemap(element: Option<web_sys::HtmlElement>) {
+    let Some(element) = element else { return commands::set_basemap(None) };
+    let placed = Cell::new(None);
+    let place = move |at: Option<Placement>| {
+        if placed.replace(Some(at)) == Some(at) {
+            return;
+        }
+        let style = match at {
+            None => "display: none".to_owned(),
+            Some(([left, top, width, height], z)) => format!(
+                "position: absolute; left: {left}px; top: {top}px; width: {width}px; height: {height}px; z-index: {z}; pointer-events: none"
+            ),
+        };
+        let _ = element.set_attribute("style", &style);
+        CONTAINER.with_borrow(|container| {
+            if let Some(container) = container
+                && element.parent_element().as_ref() != Some(container)
+            {
+                let _ = container.append_child(&element);
+            }
+        });
+    };
+    commands::set_basemap(Some(Box::new(place)));
+}
+
+/// Export settings, as the page writes them: `{ area: { x: [from, to], y: [from, to] },
+/// format: "png" | "webp" | "apng" | "gif", level, scale, timestamp, time }`, the area in
+/// canvas pixels and `time` either `{ at }` or `{ from, to, fps, timing: { seconds } | {
+/// speed } }` in Unix milliseconds ([`Settings`]).
+fn settings(value: &JsValue) -> Result<Settings, JsError> {
+    let json = js_sys::JSON::stringify(value).map_err(|_| JsError::new("the settings aren't JSON"))?;
+    serde_json::from_str(&String::from(json)).map_err(|e| JsError::new(&format!("the settings don't read: {e}")))
+}
+
+/// What exporting with `settings` (as [`exportArea`](export_area) takes them) gives: `{
+/// samples: { x: [from, to], y: [from, to] }, levels: [{ level, width, height }], scales, fps,
+/// width, height, frames, bytes, error }`: the samples exported at the level, its edges
+/// rounded outward; the levels and upscales on offer for the area and format, with each
+/// level's size; the frame rates on
+/// offer; the output's size in pixels; its frame times before identical frames merge; a rough
+/// file size in bytes; and why it can't be exported, or `null`.
+#[wasm_bindgen(js_name = exportPlan)]
+pub fn export_plan(settings: JsValue) -> Result<JsValue, JsError> {
+    let settings = self::settings(&settings)?;
+    let area = settings.area.on_canvas();
+    let levels: js_sys::Array = plan::levels(area, settings.format)
+        .map(|level| {
+            let at = area.at_level(level);
+            object([("level", level.into()), ("width", at.width().into()), ("height", at.height().into())])
+        })
+        .collect();
+    let scales: js_sys::Array = plan::scales(settings.samples(), settings.format).map(JsValue::from).collect();
+    let fps: js_sys::Array = plan::FPS.into_iter().map(JsValue::from).collect();
+    let [width, height] = settings.size();
+    let samples = settings.samples();
+    let pair = |[a, b]: [u32; 2]| js_sys::Array::of2(&a.into(), &b.into()).into();
+    Ok(object([
+        ("samples", object([("x", pair(samples.x)), ("y", pair(samples.y))])),
+        ("levels", levels.into()),
+        ("scales", scales.into()),
+        ("fps", fps.into()),
+        ("width", width.into()),
+        ("height", height.into()),
+        ("frames", (settings.time.frames() as f64).into()),
+        ("bytes", (settings.estimate() as f64).into()),
+        ("error", settings.check().err().map_or(JsValue::NULL, JsValue::from)),
+    ]))
+}
+
+/// Export the selection as `settings` describe it (see [`settings`]): resolves to the file's
+/// bytes, or rejects with why there are none, [`CANCELLED`](commands::CANCELLED) if
+/// [`cancel_export`] stopped it. `basemap` is the street map under the selection, straight
+/// RGBA a pixel a sample at the level; `credit` an RGBA image `credit_width` pixels wide laid
+/// at the bottom right. `on_progress` hears the frame times written and how many there are.
+/// Starting another export cancels this one.
+#[wasm_bindgen(js_name = exportArea)]
+pub fn export_area(
+    settings: JsValue,
+    basemap: Option<Vec<u8>>,
+    credit: Option<Vec<u8>>,
+    credit_width: u32,
+    on_progress: js_sys::Function,
+) -> Result<js_sys::Promise, JsError> {
+    let settings = self::settings(&settings)?;
+    let mut basemap = basemap;
+    let mut credit = credit.filter(|_| credit_width > 0).map(|rgba| Overlay {
+        size: [credit_width, (rgba.len() / 4) as u32 / credit_width],
+        rgba,
+    });
+    Ok(js_sys::Promise::new(&mut |resolve, reject| {
+        let progress = {
+            let on_progress = on_progress.clone();
+            move |frame: u64, of: u64| {
+                let _ = on_progress.call2(&JsValue::NULL, &(frame as f64).into(), &(of as f64).into());
+            }
+        };
+        let done = move |result: Result<Vec<u8>, String>| {
+            let _ = match result {
+                Ok(file) => resolve.call1(&JsValue::NULL, &js_sys::Uint8Array::from(file.as_slice())),
+                Err(error) => reject.call1(&JsValue::NULL, &js_sys::Error::new(&error)),
+            };
+        };
+        commands::send(Command::Export(Export {
+            settings: settings.clone(),
+            basemap: basemap.take(),
+            credit: credit.take(),
+            progress: Box::new(progress),
+            done: Box::new(done),
+        }));
+    }))
+}
+
+/// Stop the export under way, if any; its promise rejects.
+#[wasm_bindgen(js_name = cancelExport)]
+pub fn cancel_export() {
+    commands::send(Command::CancelExport);
+}
+
+/// `window` as [`set_layers`] names it.
+fn window_name(window: Window) -> &'static str {
+    match window {
+        Window::Day => "day",
+        Window::Week => "week",
+        Window::Month => "month",
+        Window::All => "all",
+    }
+}
+
+/// A plain object of `fields`.
+fn object<const N: usize>(fields: [(&str, JsValue); N]) -> JsValue {
+    let object = js_sys::Object::new();
+    for (key, value) in fields {
+        let _ = js_sys::Reflect::set(&object, &key.into(), &value);
+    }
+    object.into()
+}
+
+/// `view` as a plain object, as [`view`] describes it.
+fn to_js(view: &View) -> JsValue {
+    let Layers { heat, window, opacity, grid, art } = view.layers;
+    let heat = match heat {
+        Some(Heat::Activity) => "activity".into(),
+        Some(Heat::Contested) => "contested".into(),
+        None => JsValue::NULL,
+    };
+    let layers = object([
+        ("heat", heat),
+        ("window", window_name(window).into()),
+        ("opacity", opacity.into()),
+        ("grid", grid.into()),
+        ("art", art.into()),
+    ]);
+    let legend = view.legend.map_or(JsValue::NULL, |legend| {
+        object([
+            ("title", legend.title().into()),
+            ("low", legend.label(0.0).into()),
+            ("high", legend.label(1.0).into()),
+            ("top", legend.top.into()),
+            ("perPixel", legend.per_pixel.into()),
+            ("since", legend.since_ms.map_or(JsValue::NULL, |ms| (ms as f64).into())),
+        ])
+    });
+    let credit = view.credit.as_ref().map_or(JsValue::NULL, |source| {
+        object([
+            ("name", source.name.as_str().into()),
+            ("url", source.url.as_str().into()),
+            ("maintainer", source.maintainer.as_str().into()),
+            ("maintainerUrl", source.maintainer_url.as_str().into()),
+            ("note", source.note.as_str().into()),
+        ])
+    });
+    object([
+        ("lat", view.place.lat.into()),
+        ("lng", view.place.lng.into()),
+        ("zoom", view.place.zoom.into()),
+        ("t", view.t.into()),
+        ("newest", view.newest.into()),
+        ("window", [view.window[0], view.window[1]].into_iter().map(JsValue::from).collect::<js_sys::Array>().into()),
+        ("playing", view.playing.into()),
+        ("speed", view.speed.into()),
+        ("loading", view.loading.into()),
+        ("layers", layers),
+        ("legend", legend),
+        ("credit", credit),
+        ("archived", view.archived.map_or(JsValue::NULL, |[from, to]| [from, to].into_iter().map(JsValue::from).collect::<js_sys::Array>().into())),
+    ])
+}
+
+/// Hand the player a request the page made ahead of it: `bytes` resolves to the body of
+/// `url`, or of its bytes `start` to `end` (exclusive), as a `Uint8Array`, or to `null` when
+/// there is none, and rejects with why it failed. The player's first request for the same
+/// takes it instead of fetching.
+#[wasm_bindgen]
+pub fn prime(url: String, start: Option<f64>, end: Option<f64>, bytes: js_sys::Promise) {
+    let range = start.zip(end).map(|(start, end)| start as u64..end as u64);
+    PRIMED.with_borrow_mut(|primed| primed.insert((url, range), bytes));
+}
+
+/// What the page fetched ahead for `url`, or `range` of it ([`prime`]), taken: the bytes,
+/// `None` when there are none.
+pub(crate) fn primed(
+    url: &str,
+    range: &Option<Range<u64>>,
+) -> Option<impl Future<Output = anyhow::Result<Option<Vec<u8>>>> + use<>> {
+    let promise = PRIMED.with_borrow_mut(|primed| primed.remove(&(url.to_owned(), range.clone())))?;
+    Some(async move {
+        let value = wasm_bindgen_futures::JsFuture::from(promise).await.map_err(|error| {
+            let message = error.dyn_into::<js_sys::Error>().map_or_else(|e| format!("{e:?}"), |e| e.message().into());
+            anyhow::anyhow!("{message}")
+        })?;
+        Ok((!value.is_null()).then(|| value.unchecked_into::<js_sys::Uint8Array>().to_vec()))
+    })
+}
+
+/// Play the timelapses at `sources` (URL paths such as `/data`), oldest first, as one
+/// timeline on `canvas`; one that holds no timelapse is left out. `later` are timelapses
+/// built from someone else's archive, fetched only once [`set_archives`] shows them. A crash,
+/// or no timelapse to play (as when no manifest loads), is reported to `on_error` with its
+/// message; a failure to start the page's canvas rejects.
+#[wasm_bindgen]
+pub async fn start(
+    canvas: web_sys::HtmlCanvasElement,
+    sources: Vec<String>,
+    later: Vec<String>,
+    on_error: js_sys::Function,
+) -> Result<(), JsValue> {
+    let failed = on_error.clone();
+    crate::commands::on_failure(move |message| {
+        let _ = failed.call1(&JsValue::NULL, &message.into());
+    });
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = on_error.call1(&JsValue::NULL, &format!("The player crashed: {info}").into());
+    }));
+    // The decode workers load their module while the manifests and indexes come in.
+    crate::decode::start();
+    eframe::WebRunner::new()
+        .start(
+            canvas,
+            eframe::WebOptions::default(),
+            Box::new(move |cc| {
+                CONTAINER.set(cc.embedded_views().container().ok());
+                Ok(Box::new(crate::app::PlayerApp::new(cc, &sources, &later)))
+            }),
+        )
+        .await
+}

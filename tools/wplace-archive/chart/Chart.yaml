@@ -1,0 +1,7 @@
+apiVersion: v2
+name: wplace-archive
+description: Archives every Wplace tile in shards and publishes the timelapse to R2
+type: application
+version: 0.1.0
+appVersion: development
+kubeVersion: '>=1.29.0-0'

@@ -1,0 +1,253 @@
+//! What a page draws when its own history can't: the pyramid's top page while its level
+//! loads, and its first keyframe before its first capture; and what it draws once its history
+//! loads again. Against a format-3 directory read from disk.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path};
+use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
+use wpa_player::camera::Camera;
+use wpa_player::loader::Loader;
+use wpa_player::pages::Pages;
+use wpa_player::playback::Lead;
+use wpa_player::view::Frame;
+use wpa_pyramid::{PageId, TOP, sample_bytes};
+
+const PALETTE: [[u8; 4]; 3] = [[0, 0, 0, 0], [255, 0, 0, 255], [0, 0, 255, 255]];
+const TILES: TileBounds = TileBounds { x: [0, 2047], y: [0, 2047] };
+const TOP_PAGE: PageId = PageId { level: TOP, x: 0, y: 0 };
+
+/// Writes `page` with one segment from `start`: a keyframe of samples `1`, then an event at
+/// `start + 500` that turns the first sample to `2`.
+fn write_page(dir: &Path, page: PageId, start: u64) {
+    let sample = sample_bytes(page.level);
+    let keyframe = vec![1; PAGE_SAMPLES * sample];
+    let mut segment = SegmentWriter::new(start, &keyframe, &PALETTE).unwrap();
+    let mut changed = keyframe.clone();
+    changed[..sample].fill(2);
+    segment.push(start + 500, &changed).unwrap();
+    let path = dir.join(segment_path(page, 0));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, segment.encode().unwrap()).unwrap();
+    let index = PageIndex { segments: vec![[start, start + 500]] };
+    fs::write(dir.join(index_path(page)), serde_json::to_vec(&index).unwrap()).unwrap();
+}
+
+fn write_manifest(dir: &Path, start_ms: u64) {
+    let manifest = Manifest {
+        format: FORMAT,
+        palette: PALETTE.to_vec(),
+        start_ms,
+        end_ms: 10_000,
+        tiles: TILES,
+        activity: Activity { bucket_ms: 60_000, counts: Vec::new() },
+        unwatched: Vec::new(),
+        journal_offset: 1,
+        source: None,
+    };
+    fs::write(dir.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+}
+
+/// A view of level 0 alone, around `page`.
+fn view_of(page: PageId) -> Frame {
+    let center = [f64::from(page.x) * 1_000.0 + 500.0, f64::from(page.y) * 1_000.0 + 500.0];
+    let frame = Frame::new(&Camera { center, zoom: 1.0 }, [1_000.0, 1_000.0]);
+    assert_eq!(frame.grids.iter().map(|g| g.level).collect::<Vec<_>>(), [0]);
+    frame
+}
+
+/// The player's side of the GPU: each page's slot contents as written, and the page table.
+#[derive(Default)]
+struct Screen {
+    pages: HashMap<PageId, Vec<u8>>,
+    table: Vec<u32>,
+}
+
+impl Screen {
+    /// One frame at `t`: take in what finished, then draw `frame`.
+    fn draw(&mut self, pages: &mut Pages, loader: &mut Loader, frame: &Frame, t: u64) {
+        for fetched in loader.drain() {
+            assert_eq!(pages.receive(fetched), None);
+        }
+        let slots = &mut self.pages;
+        self.table = pages.table(frame, None, TILES, t, Lead::Still, loader, &mut |page, _, rows, bytes| {
+            let state = slots.entry(page).or_insert_with(|| vec![0; PAGE_SAMPLES * sample_bytes(page.level)]);
+            let row = bytes.len() / rows.len();
+            state[rows.start as usize * row..][..bytes.len()].copy_from_slice(bytes);
+        });
+    }
+
+    /// Draw frames at `t` until nothing is left to load.
+    fn settle(&mut self, pages: &mut Pages, loader: &mut Loader, frame: &Frame, t: u64) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            self.draw(pages, loader, frame, t);
+            if pages.settled() && !loader.busy() {
+                return;
+            }
+            assert!(Instant::now() < deadline, "the view never loads");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// The table entry for `page` in `frame`: how many levels up its stand-in is, or `None`
+    /// when it draws nothing (see `gpu::entry`).
+    fn up(&self, frame: &Frame, page: PageId) -> Option<u32> {
+        let at = frame.grids.iter().flat_map(|g| g.pages()).position(|p| p == page).unwrap();
+        let entry = self.table[at];
+        (entry != 0).then_some(entry >> 16 & 0xff)
+    }
+}
+
+/// Criterion: the pyramid's top page loads whatever the view, and a page in view whose own
+/// level hasn't loaded yet draws from it rather than nothing, until its own arrives.
+#[test]
+fn a_page_still_loading_draws_from_the_top_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 5, 5);
+    write_page(dir.path(), TOP_PAGE, 1_000);
+    write_page(dir.path(), page, 1_000);
+    write_manifest(dir.path(), 1_000);
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let (mut pages, mut screen) = (Pages::default(), Screen::default());
+
+    // Somewhere with no pages of its own: only the top page loads.
+    let empty = view_of(PageId::new(0, 1_500, 1_500));
+    screen.settle(&mut pages, &mut loader, &empty, 2_000);
+    assert!(screen.pages.contains_key(&TOP_PAGE), "the top page is on the GPU");
+
+    // Arriving at the page, its first frame draws it from the top page, TOP levels up.
+    let view = view_of(page);
+    screen.draw(&mut pages, &mut loader, &view, 2_000);
+    assert_eq!(screen.up(&view, page), Some(u32::from(TOP)));
+
+    // Once its own level loads, it draws itself.
+    screen.settle(&mut pages, &mut loader, &view, 2_000);
+    assert_eq!(screen.up(&view, page), Some(0));
+}
+
+/// Criterion: the top page is brought to the playhead only in a frame where a page stands in
+/// from it, so seeking a loaded view writes nothing of it.
+#[test]
+fn the_top_page_follows_the_playhead_only_while_it_stands_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let (here, there) = (PageId::new(0, 5, 5), PageId::new(0, 9, 9));
+    for page in [TOP_PAGE, here, there] {
+        write_page(dir.path(), page, 1_000);
+    }
+    write_manifest(dir.path(), 1_000);
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let (mut pages, mut screen) = (Pages::default(), Screen::default());
+    let top_first = |screen: &Screen| screen.pages[&TOP_PAGE][0];
+
+    // Loaded before the top page's event at 1.5 s, then past it: nothing stands in.
+    let view = view_of(here);
+    screen.settle(&mut pages, &mut loader, &view, 1_200);
+    screen.draw(&mut pages, &mut loader, &view, 1_800);
+    assert_eq!(screen.up(&view, here), Some(0));
+    assert_eq!(top_first(&screen), 1, "the top page waits, unseen");
+
+    // A page still loading stands in from it: then it shows the playhead's time.
+    let away = view_of(there);
+    screen.draw(&mut pages, &mut loader, &away, 1_800);
+    assert_eq!(screen.up(&away, there), Some(u32::from(TOP)));
+    assert_eq!(top_first(&screen), 2);
+}
+
+/// Criterion: a seek that changes more than a frame should write spreads over frames, and
+/// each page then goes straight to the playhead.
+#[test]
+fn a_big_seek_spreads_its_writes_over_frames() {
+    let dir = tempfile::tempdir().unwrap();
+    let view = Frame::new(&Camera { center: [5_000.0, 5_000.0], zoom: 1.0 }, [5_000.0, 5_000.0]);
+    assert_eq!(view.grids.iter().map(|g| g.level).collect::<Vec<_>>(), [0]);
+    let in_view: Vec<PageId> = view.grids[0].pages().collect();
+    // Every page turns over whole at 1.5 s: a megabyte each, more than a frame writes.
+    for &page in in_view.iter().chain([&TOP_PAGE]) {
+        let sample = sample_bytes(page.level);
+        let mut segment = SegmentWriter::new(1_000, &vec![1; PAGE_SAMPLES * sample], &PALETTE).unwrap();
+        segment.push(1_500, &vec![2; PAGE_SAMPLES * sample]).unwrap();
+        let path = dir.path().join(segment_path(page, 0));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, segment.encode().unwrap()).unwrap();
+        let index = PageIndex { segments: vec![[1_000, 1_500]] };
+        fs::write(dir.path().join(index_path(page)), serde_json::to_vec(&index).unwrap()).unwrap();
+    }
+    write_manifest(dir.path(), 1_000);
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let (mut pages, mut screen) = (Pages::default(), Screen::default());
+    screen.settle(&mut pages, &mut loader, &view, 1_200);
+    assert!(in_view.len() > 20, "{} pages: more than one frame's 16 MiB", in_view.len());
+
+    // 16 pages of a megabyte a frame, and one more: the first page always goes.
+    let turned = |screen: &Screen| in_view.iter().filter(|page| screen.pages[page][0] == 2).count();
+    let mut frames = Vec::new();
+    while turned(&screen) < in_view.len() {
+        let before = turned(&screen);
+        screen.draw(&mut pages, &mut loader, &view, 1_800);
+        frames.push(turned(&screen) - before);
+        assert!(frames.len() <= in_view.len(), "never catches up: {frames:?}");
+    }
+    assert!(frames.iter().all(|&n| (1..=17).contains(&n)), "pages per frame: {frames:?}");
+    assert!(frames.len() > 1, "spread over frames: {frames:?}");
+}
+
+/// Criterion: before a page's first capture it draws that capture's keyframe, at every
+/// level; from the capture on, it plays its events as before.
+#[test]
+fn before_its_history_a_page_draws_its_first_keyframe() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 5, 5);
+    // The timelapse starts at 1 s; this page's history, and the top page's, at 3 s.
+    write_page(dir.path(), TOP_PAGE, 3_000);
+    write_page(dir.path(), page, 3_000);
+    write_manifest(dir.path(), 1_000);
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let (mut pages, mut screen) = (Pages::default(), Screen::default());
+    let view = view_of(page);
+
+    screen.settle(&mut pages, &mut loader, &view, 1_000);
+    assert_eq!(screen.up(&view, page), Some(0), "the page draws itself before its history");
+    for shown in [page, TOP_PAGE] {
+        assert!(screen.pages[&shown].iter().all(|&b| b == 1), "{shown:?} shows its keyframe");
+    }
+
+    // After its event, the first sample changed.
+    screen.settle(&mut pages, &mut loader, &view, 3_600);
+    assert_eq!(screen.up(&view, page), Some(0));
+    assert_eq!(screen.pages[&page][0], 2);
+    assert!(screen.pages[&page][1..].iter().all(|&b| b == 1));
+}
+
+/// Criterion: a page whose decoders were dropped while it was out of view, coming back,
+/// draws its state at the playhead, not what its slot held when it left.
+#[test]
+fn a_page_back_in_view_draws_the_playhead_once_its_history_loads_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 5, 5);
+    write_page(dir.path(), TOP_PAGE, 1_000);
+    write_page(dir.path(), page, 1_000);
+    write_manifest(dir.path(), 1_000);
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let (mut pages, mut screen) = (Pages::default(), Screen::default());
+    let view = view_of(page);
+    screen.settle(&mut pages, &mut loader, &view, 1_000);
+    assert_eq!(screen.pages[&page][0], 1, "its keyframe");
+
+    // Away long enough for its decoders to be dropped, then back after its event.
+    let away = view_of(PageId::new(0, 1_500, 1_500));
+    for _ in 0..1_500 {
+        screen.draw(&mut pages, &mut loader, &away, 1_000);
+    }
+    screen.settle(&mut pages, &mut loader, &view, 2_000);
+    assert_eq!(screen.up(&view, page), Some(0));
+    assert_eq!(screen.pages[&page][0], 2, "its state after the event");
+}

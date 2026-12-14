@@ -1,0 +1,4 @@
+# The player's folder is named by its content (scripts/build-player.sh).
+/player/*
+  ! Cache-Control
+  Cache-Control: public, immutable, max-age=31536000

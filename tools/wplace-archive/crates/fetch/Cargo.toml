@@ -1,0 +1,19 @@
+[package]
+name = "wpa-fetch"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+httpdate = "1.0"
+png = "0.18"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+tokio.workspace = true
+wpa-contracts.workspace = true
+wpa-pyramid = { path = "../pyramid" }
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+wpa-encode = { path = "../../bins/encode" }

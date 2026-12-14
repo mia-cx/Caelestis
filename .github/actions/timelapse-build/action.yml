@@ -1,0 +1,40 @@
+name: Build the Wplace timelapse
+description: >-
+  Builds apps/timelapse, with its wasm player compiled from tools/wplace-archive, into
+  apps/timelapse/.svelte-kit/cloudflare. Run it after pnpm install.
+
+runs:
+  using: composite
+  steps:
+    # The player builds for wasm with the archive's pinned toolchain (rust-toolchain.toml), then
+    # wasm-bindgen at the version in Cargo.lock (scripts/build-player.sh).
+    - name: Set up the wasm toolchain
+      shell: bash
+      working-directory: tools/wplace-archive
+      run: |
+        rustup target add wasm32-unknown-unknown
+        version="$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')"
+        name="wasm-bindgen-$version-x86_64-unknown-linux-musl"
+        cd "$RUNNER_TEMP"
+        curl -fsSLO "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$version/$name.tar.gz"
+        curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$version/$name.tar.gz.sha256sum" \
+          | sed "s|[^ ]*/||" | sha256sum --check
+        tar xzf "$name.tar.gz"
+        echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+
+    # Dependencies change only with Cargo.lock or the toolchain, so each key builds them once and
+    # later runs recompile just the workspace's own crates.
+    - name: Cache the player's dependencies
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          tools/wplace-archive/target
+        key: timelapse-player-${{ runner.os }}-${{ hashFiles('tools/wplace-archive/Cargo.lock', 'tools/wplace-archive/rust-toolchain.toml') }}
+        restore-keys: timelapse-player-${{ runner.os }}-
+
+    - name: Build the timelapse
+      shell: bash
+      run: pnpm --filter @caelestis/timelapse build

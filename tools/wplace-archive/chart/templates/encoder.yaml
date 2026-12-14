@@ -1,0 +1,78 @@
+## Encodes every shard's captures into the shard's timelapse and publishes the archive to R2:
+## the levels above the shards, one manifest, one upload. The shards only capture, and free
+## what the encoder has encoded. It mounts every shard's volume at /shards/<k> and its own at
+## /encoder, so it must run on the shards' node (nodeSelector), and one pod at a time.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: encoder
+  annotations:
+    # The publisher's directory holds the archive's upload records: keep it through an
+    # uninstall, as the shards' claims are kept.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.encoder.storage.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.encoder.storage.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: encoder
+spec:
+  replicas: 1
+  # A second encoder would find each timelapse directory locked.
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wplace-archive-encoder
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wplace-archive-encoder
+      annotations:
+        # Its own config only: a change to the shards' restarts the shards, not the encoder.
+        checksum/config: {{ include "wpa.encoderToml" . | sha256sum }}
+    spec:
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: encoder
+          image: {{ include "wpa.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [wpa-encoder, /config/encoder.toml]
+          env:
+            - name: RAYON_NUM_THREADS
+              value: {{ .Values.encoder.threads | quote }}
+            {{- include "wpa.r2env" . | nindent 12 }}
+          securityContext:
+            {{- include "wpa.restricted" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.encoder.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: encoder, mountPath: /encoder }
+            {{- range $k := until (int .Values.shards) }}
+            - { name: shard-{{ $k }}, mountPath: /shards/{{ $k }} }
+            {{- end }}
+      securityContext:
+        fsGroup: 10001
+        # The volumes hold millions of files: set their group once, not on every start.
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      volumes:
+        - name: config
+          configMap: { name: {{ .Release.Name }} }
+        - name: encoder
+          persistentVolumeClaim: { claimName: encoder }
+        # Each shard StatefulSet's claim.
+        {{- range $k := until (int .Values.shards) }}
+        - name: shard-{{ $k }}
+          persistentVolumeClaim: { claimName: data-shard-{{ $k }}-0 }
+        {{- end }}

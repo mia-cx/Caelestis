@@ -1,0 +1,94 @@
+image:
+  repository: ghcr.io/mia-cx/wplace-archive
+  # Pin by digest; tag is used only without one.
+  digest: ''
+  tag: ''
+  pullPolicy: IfNotPresent
+
+# Node labels the shards and the encoder must run on, e.g. `kubernetes.io/hostname: <node>`.
+# The encoder mounts every shard's volume, and a ReadWriteOnce volume mounts only on the node
+# it is attached to, so with more than one node, pin them all to the node holding the volumes.
+nodeSelector: {}
+
+# Shards split the canvas between pods. A power of two, at most 16: shard k sends from the
+# /64 with ID 0x10 + k in the delegated /56, which the router must route to the pod's
+# link-local address fe80::ff:fe00:1k (from its MAC 02:00:00:00:00:1k).
+shards: 2
+
+egress:
+  # The node NIC the pods' macvlan interface (net1) attaches to.
+  master: ens18
+  # Source addresses per shard, and requests per second from each.
+  addresses: 350
+  perLaneRate: 20
+
+archive:
+  # Requests per second per shard, at most addresses × perLaneRate.
+  globalMaxRate: 7000
+  fetchConcurrency: 1024
+  minPollInterval: 5s
+  # The longest a painted tile goes unchecked, however quiet it has been. Each shard spends
+  # about its painted tiles divided by this on the quiet ones (1.3M / 6h ≈ 60 req/s).
+  maxPollInterval: 6h
+  # How often a tile last seen empty (404) is checked again.
+  refetch404Every: 6h
+  userAgent: wplace-archive/0.1
+
+publish:
+  # The encoder encodes every shard's new captures into its timelapse this often, all at
+  # once; the shards then free them.
+  encodeEvery: 5m
+  # Journal revisions one encode reads at most, so a backlog (a fresh snapshot) encodes in
+  # batches, each freed before the next, instead of staging all of it at once.
+  maxRevisions: 250000
+  # Publish the archive to R2 this often: the levels above the shards, one manifest, up to
+  # the earliest shard's end.
+  every: 6h
+  bucket: wplace-timelapse
+  endpoint: ''
+  # Secret with R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY, for the encoder.
+  existingSecret: wplace-archive-r2
+
+# Each shard only captures: polling, its store and journal, and its activity model.
+shard:
+  resources:
+    requests: { cpu: '1', memory: 1Gi }
+    limits: { memory: 4Gi }
+  # The hot volume: recent captures, the journal and learned state, and the encoder's
+  # timelapse of them until uploaded, then each page's last segment. Many small files, so a
+  # block device, not NFS.
+  storage:
+    storageClass: ''
+    size: 25Gi
+
+# One pod encoding every shard's timelapse, the shards at once sharing its threads, and
+# publishing the archive.
+encoder:
+  # Encoder threads; memory grows with them.
+  threads: 4
+  resources:
+    requests: { cpu: '2', memory: 4Gi }
+    limits: { memory: 16Gi }
+  # The publisher's own volume: the pages above the shards' level (341 pages, each page's
+  # last segment and those not yet uploaded), the archive's manifest and summed trends, and
+  # its upload records. A block device, not NFS.
+  storage:
+    storageClass: ''
+    size: 10Gi
+
+# A one-off Job building the older timelapse from Wplace Daily Archives (Eralyon) and
+# uploading it under `prefix` in the publish bucket; see docs/backfill-eralyon.md. Run it
+# again (delete the finished Job, upgrade) to resume after the last week it finished.
+backfill:
+  enabled: false
+  prefix: eralyon
+  # Encoder threads; memory grows with them.
+  threads: 8
+  resources:
+    requests: { cpu: '2', memory: 2Gi }
+    limits: { memory: 8Gi }
+  # A claim holding Eralyon's week folders, mounted read-only.
+  archiveClaim: ''
+  # A claim for the converter's own timelapse directory: each page's last segment, kept to
+  # resume. A block device, not NFS.
+  workClaim: ''

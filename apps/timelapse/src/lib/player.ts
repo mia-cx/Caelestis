@@ -1,0 +1,143 @@
+/**
+ * The wasm player's bindings (tools/wplace-archive/bins/player/src/web.rs), as the module
+ * `pnpm player` writes to static/player exposes them. The player draws the canvas and the
+ * playback bar; the page draws the rest from the view it reports.
+ */
+
+import type { ExportPlan, ExportSettings } from './export.ts'
+import type { Theme } from './theme.ts'
+
+const PLAYER = `${__PLAYER__}/wpa_player.js`
+
+/** A heatmap the player can draw over the timelapse. */
+export type Heat = 'activity' | 'contested'
+/** The time a heatmap counts, ending at the playback time. */
+export type HeatWindow = 'day' | 'week' | 'month' | 'all'
+
+/** What the player draws over the timelapse. */
+export type Layers = {
+  heat: Heat | null
+  window: HeatWindow
+  /** How strongly the heatmap covers the timelapse, 0 to 1. */
+  opacity: number
+  grid: boolean
+  /** How opaque the timelapse's art is, 0 to 1; below 1 the street map shows through it. */
+  art: number
+}
+
+/** How to read the heatmap on screen. */
+export type Legend = {
+  /** What the ramp measures, such as "Changes per tile, last 7 d". */
+  title: string
+  /** The values at the ramp's ends, as labelled. */
+  low: string
+  high: string
+  top: number
+  perPixel: boolean
+  /** For contested, when counting began (Unix milliseconds). */
+  since: number | null
+}
+
+/** The archive on screen, while it is someone else's. */
+export type Credit = {
+  name: string
+  url: string
+  maintainer: string
+  maintainerUrl: string
+  note: string
+}
+
+/** What the player shows. */
+export type View = {
+  lat: number
+  lng: number
+  zoom: number
+  /** The playback time and the newest moment published, Unix milliseconds. */
+  t: number
+  newest: number
+  /** The stretch of time the timeline shows, Unix milliseconds. */
+  window: [number, number]
+  playing: boolean
+  /** Archive milliseconds per second of viewing. */
+  speed: number
+  loading: boolean
+  layers: Layers
+  legend: Legend | null
+  credit: Credit | null
+  /** The span played from someone else's archive, Unix milliseconds, while it's shown. */
+  archived: [number, number] | null
+}
+
+export type Player = {
+  default: () => Promise<unknown>
+  /** Plays `sources`, oldest first, as one timeline; `later`, built from someone else's
+   * archive, are fetched only once `setArchives` shows them. */
+  start: (
+    canvas: HTMLCanvasElement,
+    sources: string[],
+    later: string[],
+    onError: (message: string) => void,
+  ) => Promise<void>
+  /** Hands over a request the page made ahead of the player, for `url` or its bytes `start`
+   * to `end` (exclusive): its first request for the same takes `bytes` instead of fetching.
+   * `null` means there are none (a 404). */
+  prime: (
+    url: string,
+    start: number | undefined,
+    end: number | undefined,
+    bytes: Promise<Uint8Array | null>,
+  ) => void
+  /** Moves the view along MapLibre's flyTo curve, or at once without `animate`. */
+  flyTo: (lat: number, lng: number, zoom: number, animate: boolean) => void
+  seek: (t: number) => void
+  setPlaying: (playing: boolean) => void
+  setSpeed: (speed: number) => void
+  setLayers: (
+    heat: Heat | undefined,
+    window: HeatWindow,
+    opacity: number,
+    grid: boolean,
+    art: number,
+  ) => void
+  /** Plays the timelapses built from someone else's archive before the archive's own, or
+   * leaves them out of the timeline. */
+  setArchives: (shown: boolean) => void
+  /** Called synchronously in each frame the view changes. */
+  onView: (callback: (view: View) => void) => void
+  view: () => View | undefined
+  /** Shows `element` under the canvas, placed over the map by the player; none hides it. */
+  setBasemap: (element: HTMLElement | undefined) => void
+  /** `theme`'s heat ramp stops, low to high, as sRGB hex; blend them in linear light. */
+  ramp: (theme: Theme) => string[]
+  /** Draws the map, its background and the control bar in `theme`'s colours, fading to them
+   * over `fadeMs` milliseconds (0 switches at once). */
+  setTheme: (theme: Theme, fadeMs: number) => void
+  /** Shows the control bar below the map, or hides it and gives the map the whole canvas. */
+  setBar: (shown: boolean) => void
+  /** What exporting with `settings` gives: the levels and upscales offered, the output size,
+   * its frame times, a rough file size, and why it can't be exported. */
+  exportPlan: (settings: ExportSettings) => ExportPlan
+  /**
+   * Exports the selection: resolves to the file, or rejects with why not (also when
+   * cancelled). `basemap` is the street map under the selection as RGBA, a pixel an output
+   * sample before upscaling; `credit` an RGBA image `creditWidth` wide laid at the bottom
+   * right. `onProgress` hears the frame times written and how many there are.
+   */
+  exportArea: (
+    settings: ExportSettings,
+    basemap: Uint8Array | undefined,
+    credit: Uint8Array | undefined,
+    creditWidth: number,
+    onProgress: (frame: number, of: number) => void,
+  ) => Promise<Uint8Array>
+  /** Stops the export under way; its promise rejects. */
+  cancelExport: () => void
+}
+
+/** Loads the player from static/, as wasm-bindgen wrote it, so type checks don't need the
+ * Rust build. */
+export async function loadPlayer(): Promise<Player> {
+  const module: Player = await import(/* @vite-ignore */ PLAYER)
+  await module.default()
+  return module
+}

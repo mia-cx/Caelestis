@@ -1,0 +1,237 @@
+# Design
+
+The timelapse is the content: a dense, saturated pixel canvas that changes while you watch.
+Everything around it stays neutral and quiet, dark at night and light by day, so the canvas
+carries all the colour, and controls read as tools laid over a map, like a web map's.
+
+The page draws the interface; the player draws the canvas and the playback bar (decided in
+Caelestis #1288). The player reports what it shows (the view, the layers, the legend, the
+credit) and the page draws its controls from that, so keys pressed on the map and the page's
+controls never disagree.
+
+## Colour
+
+Two themes, night and day, with the same roles. Night is near-black, where the canvas looks
+best. Day serves daylight and light-mode systems: a pale cool grey rather than white, so
+white pixels still read against it, with near-white surfaces floating over it. Day is
+derived role by role, not inverted. The viewer picks Day, Night or Auto (the default,
+following the system's light or dark setting) in the Layers menu; the choice is remembered
+in this browser. The page's CSS custom properties (`src/routes/+page.svelte`, as
+`light-dark()` pairs picked by `color-scheme`) and the player's palettes
+(`tools/wplace-archive/bins/player/src/theme.rs`) hold the same values.
+
+A change of theme fades everything together over 300 ms (`THEME_FADE_MS`), MapLibre's
+default style transition: the page's colours, the player's and the street map's style all
+ease in and out along the same cubic curve, blended in sRGB as CSS and MapLibre blend, so
+no part leads another. The page's colour tokens transition only during the change, so
+hovers stay instant. With reduced motion the theme switches at once.
+
+| Role | Night | Day | Used for |
+| --- | --- | --- | --- |
+| `background` | `#141518` | `#e6e7ea` | Behind the map and through unpainted canvas; the street map's background |
+| `surface` | `#1b1c20` | `#fbfbfc` | The control bar, the search field, menus and popups (`surface-glass` adds 5% transparency over the map) |
+| `raised` | `#24262b` | `#ecedf0` | A control resting on the surface; the timeline's track; a switch that is off; a segmented control's track |
+| `hover` | `#2a2c32` | `#e3e5e9` | A control under the pointer; the highlighted search result or menu item |
+| `selected` | `#3a3d46` | `#d3d6dc` | The picked segment of a segmented control; the item picked in a menu |
+| `border` | `#2c2e34` | `#d7d9de` | Edges between surfaces |
+| `text` | `#e4e4e7` | `#1d1e22` | Primary text and icons; the ring around the picked map mode; the playhead (night's a touch brighter, `#f2f2f2`) |
+| `muted` | `#8b8d94` | `#5f626a` | Secondary text: place context, the time, credits, key hints |
+| `accent` | `#5fb3a8` | `#2b8075` | The live archive's activity on the timeline; the focused field and focus rings; a switch that is on |
+
+Day's accent is a deeper teal than night's, so focus rings and the timeline's activity keep
+their contrast on light surfaces. A credited archive (Wplace Daily Archives) takes a violet
+pair on the timeline so its span reads apart from the live archive's: `#2b2838` track and
+`#a896e0` activity at night, `#e4dff3` and `#745dc4` by day. Unwatched spans take amber
+hatching over the track in both, or a plain amber shade when too narrow to hatch.
+
+The street map is in colour: OpenFreeMap's Liberty, with green parks, blue water and
+coloured roads on its own land colour, so a viewer can read where a piece sits. Liberty has
+no dark version, so at night the map derives one as the style loads (`night.ts`): each
+colour keeps its hue and takes a lightness by its role. Areas darken in the day's order, so
+land sits at the night background's lightness with water and parks just below it; roads
+and other lines stay lighter than the land inside their darker casings; text turns light on
+dark halos. Pattern fills, which are images, dim instead.
+
+Greyscale map is the accessibility setting for a viewer the colour distracts: OpenFreeMap's
+Positron by day and its dark style at night, each with its background set to the theme's
+`background`, grey roads and labels quiet enough that only the art has colour. Every one of
+these styles shares its sources, sprite and glyphs, so switching theme or greyscale
+re-styles the tiles already loaded instead of fetching them again, fading as a change of
+theme does.
+
+The heat ramp is the theme's too (`heat::Ramp`, blended in linear light). At night it runs
+dark violet to pale yellow, brightening out of the dark; by day the same hues run the other
+way, saturated yellow to deep violet, darkening out of the light. Either way the busiest
+places stand furthest from the background. A heatmap fades the timelapse towards the
+background so the heat reads over it: 88% at night, 65% by day, since in linear light a
+fade towards a light background washes the art out far faster than one towards near-black
+darkens it. The map modes' previews (`static/modes/`) show each theme's look.
+
+## Type
+
+The system UI font at 14 px for controls and results, 12 px for secondary lines, 11 px for
+credits and the map modes' names. The time at the playhead is monospace so its digits don't
+jitter as it runs.
+
+## Shape and depth
+
+8 px corners on floating surfaces, 6 px on controls inside them. No shadows: a 1 px `border`
+edge separates a surface from the map. A surface never holds another surface: inside one,
+groups are separated by a 1 px `border` divider. Icons are drawn as plain shapes (triangles,
+bars, outlined layers) in `text`, so they look the same on every system; no emoji.
+
+## Layout
+
+The map fills the window above the control bar. Its four corners each hold one thing, 12 px
+from the edges.
+
+- **Top left: search.** The search field, at most 340 px wide and clear of the Layers button
+  on a phone. Its results open below it, with the GeoNames credit right-aligned above them.
+  Coordinates or a pasted map link (Wplace, OpenStreetMap, Google Maps, this app) offer
+  "Go to …" as the first result.
+- **Top right: Layers.** A 40 px icon button; its menu opens beneath it, right-aligned, and
+  holds the overlays as switches, each with its key: Street map (B) and Tile grid (G). The
+  overlays sit apart from the map modes because they apply in every mode: putting them in
+  the mode switcher would make them read as part of one mode. "Street map" is the
+  OpenStreetMap basemap, named for what people see rather than "basemap". Under them,
+  Greyscale map switches the street map to greys, remembered in this browser and used by
+  exports too. Under that, "Historic daily snapshots from Eralyon" (off by default,
+  remembered in this browser) plays the older daily snapshots before this archive's own,
+  up to where its capture begins; off, the timeline starts with the archive. Its credit sits
+  under it whether or not they play: "Wplace Daily Archives by Hugi-R", each linking to its
+  page. Under that, Art
+  opacity fades the pixel art itself (a slider with its percentage, 100% by default), so the
+  street map or the background shows through it, to see where a piece sits. It lives with
+  the overlays because it sets how the layers stack in every mode, as they do, and the
+  street map is what it reveals; the heatmap's own Opacity stays with the map modes, since
+  it belongs to a heatmap. The viewer's setting is remembered in this browser. Beneath a
+  divider, Theme picks Day, Night or Auto as a segmented control. It lives here because it
+  is a setting of how the map looks in every mode, like the overlays, and it changes the
+  street map's style with everything else; it gets no button of its own, since it is set
+  rarely.
+- **Top right, beneath Layers: the clean view.** A 40 px button (a viewfinder's corners)
+  hides every control for an unobstructed view: search, Layers, the map mode, the legend
+  and the control bar, whose room the map takes. Only the button stays, faded to 60% until
+  hovered or focused, and the credits the licences require: the street map's while it
+  shows, the archive's while someone else's archive plays. The button or U (on the map or
+  the button) brings everything back. It stacks under Layers, as a web map stacks its
+  buttons down the right edge, so it doesn't narrow the search field on a phone, and it
+  stays put in the clean view, so a second press lands where the first did. The clean view
+  lasts for the tab's session, not across visits.
+- **Top right, beneath the clean view: Export.** A 40 px button (an arrow into a tray) that
+  enters the selection mode ([Export](#export)). It acts on the map, as Layers does, so it
+  joins that column rather than taking a corner of its own, as a web map stacks its tools;
+  the clean view hides it with the rest.
+- **Top right, last in the column: loading.** While pages load, the throbber
+  ([Loading](#loading)) on a small `surface-glass` chip, centred under Export, where it never
+  meets the search field or covers the map's centre.
+- **Bottom left: map mode.** The map's display modes, like a map app's Map / Satellite
+  switcher: Timelapse, Activity ("Where the canvas changes most"), Contested ("Pixels
+  painted over again and again"). A 64 px tile shows the current mode's look and name.
+  Hovering it, clicking it, or pressing → or ↑ on it opens one surface beside it: the
+  three modes as preview tiles in a radio group (arrow keys move the choice; the picked one
+  has a `text` ring), and while a heatmap shows, a divider and its settings: Window as a
+  segmented control (24 h · 7 d · 30 d · All) and Opacity as a slider with its percentage.
+  On a phone the settings sit under the tiles. The previews are static crops of each mode
+  (`static/modes/`), rendered from the app. H cycles the mode.
+- **Bottom right: reading the map.** A heatmap's legend (what it counts, the heat ramp, its
+  values at both ends, and for Contested the day counting began), then the credits beneath
+  it: the archive's ("Snapshots from … by …") while someone else's archive plays, and the
+  street map's (OpenFreeMap © OpenMapTiles Data from OpenStreetMap) while it shows. They
+  stack, so they never collide. The heat ramp (see Colour) covers the timelapse dimmed
+  towards `background`, or towards the street map while it shows.
+- **The control bar** (76 px, so the timeline's ruler and track are easy to hit) runs along the bottom and holds playback only: play backward,
+  play forward, the speed, the timeline filling the rest, the fit button, and the time at
+  the playhead on the right, shortened to `MM-DD HH:MM` on a phone. Its buttons are 40 px,
+  the page's icon buttons' size. Play backward and forward are round: forward, the main
+  action, is filled in `text` with its icon in `surface`; backward is tinted only on hover.
+  The speed is a `raised` square showing its short name, archive time per second in the
+  largest unit it fills (`1s`, `10m`, `1.5h`, `1d`), as links write it. It opens the
+  offered speeds by full name above it, fastest first, and under them a field for any other
+  speed from real time to a year a second: a number and a unit, like `2h`, `45m` or `30×`.
+  [ and ] step to the next offered speed either way.
+- **The timeline** zooms like a video editor's, simple enough for touch. From the top: a
+  ruler of UTC ticks (minutes, hours, days or months as the zoom allows), each a short mark
+  with its label centred over it; the activity track, centred on the bar in line with the
+  buttons and the time; and, only while zoomed in, an overview strip of the whole archive
+  below it like a scrollbar, with the visible window marked (drag or tap it to move the
+  window). Zooming in moves nothing else. The activity is an area, its edge smoothed over a
+  few pixels and fading towards the track's foot: full behind the playhead, fainter ahead
+  of it, so what has played reads at a glance. The playhead is a 2 px line down the track
+  with a round knob on its top edge, a little larger under the pointer or held; a thin
+  `muted` line follows the pointer over the track. Drag the playhead or tap the ruler to scrub; drag the track to
+  pan; the wheel or a pinch zooms around the pointer, down to an hour. Double-click the
+  timeline or press the fit button (two arrows pointing apart, enabled while zoomed in) to
+  see the whole archive. On the focused timeline + and − zoom around the playhead and 0
+  fits. While playing zoomed in, the window follows the playhead past its edge. The
+  activity re-bins to the window: zoomed in past one bucket per pixel, each bucket is one
+  bar, never finer. The rows keep their places whether zoomed or not, so nothing shifts
+  under the pointer. While daily snapshots play, the map changes only at them, so the
+  playhead and the time sit on the snapshot shown, a scrub lands on the nearest one, and the
+  arrow keys step from one to the next.
+- **The map menu** opens at the pointer on right-click, a one-finger long press (never a
+  pinch or a two-finger drag), or Shift+F10 / the
+  Menu key on the focused map (then at the map's centre): Open in Wplace, Copy link to this
+  place, Copy coordinates, Export this area…. A copy confirms in place ("Link copied")
+  before the menu closes. Escape, Tab or a click elsewhere closes it and returns the focus
+  to the map.
+
+## Loading
+
+Loading shows a throbber in the canvas's own idiom (`src/lib/Throbber.svelte`): a 3×3 grid
+of pixels where pixels get placed one by one clockwise around the ring, each cleared three
+turns later, so a short trail chases round. The eight colours are from Wplace's palette, red
+through pink; an empty cell is `border`, so the grid reads in both themes. Pixels change
+instantly, as a placed pixel does, never easing. It is SVG rects at whole CSS pixels per
+grid unit: 14 px on its chip over the map, 56 px in the middle of the map while the player
+starts, in place of any text.
+
+It shows only after 200 ms of loading and stays at least 400 ms, so quick loads don't
+flash. It is a `role="status"` region named for what loads ("Loading the map", "Loading the
+player"), never focusable, and lets the pointer through. With reduced motion it steps every
+two-thirds of a second instead of every 110 ms: colours changing in place, nothing moving.
+
+## Export
+
+Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/export`).
+
+- **Selecting.** The Export button enters a selection mode with the middle half of the
+  view selected; "Export this area…" enters it with the tile under the pointer selected.
+  The button again, the panel's close button, or Escape leaves it, cancelling an export
+  under way. A drag on the map draws a new rectangle, snapped to canvas pixels; dragging
+  inside it moves it and its eight handles resize it; its size in pixels sits above its top
+  left. The wheel still zooms the map and the middle button still pans it. Focused, arrow
+  keys move it a screen pixel's worth (Shift: ten) and Ctrl or ⌘ with them moves its right
+  or bottom edge. Outside it the map dims towards `background`.
+- **The panel** is one surface beside the selection: to its right, else its left, else at
+  the window's right edge; on a phone a sheet along the bottom. Its groups are divided by
+  rules: what (Image or Animation, then PNG or WebP, APNG or GIF), when (the time, or From,
+  To, Timing as Length in seconds or Speed as times real time, and Frame rate), how large
+  (Resolution as `1:2ⁿ` with each level's size, Scale 1–8×), and what is burned in
+  (Timestamp, Street map, both off). The footer shows the output's size, its frame count,
+  and a rough file size, then "Export PNG" (the format named); while it runs, a progress
+  bar, "Frame n of m" and Cancel.
+- **Defaults** follow what the player shows: the playhead's moment, the timeline's visible
+  window as the range, the level the player draws at that zoom; 10 seconds at 30 fps.
+- **Choices left open by #1292:** the frame rates are 10, 15, 24, 30 and 50 fps, each a
+  GIF frame of at least 2 hundredths, the shortest browsers play as written. The timing
+  modes are #1292's ("this long" or "this many times faster"); a count of frames is the
+  length times the frame rate. Animations always loop. A GIF of a coarse level or over the
+  street map is quantized to 256 colours a frame; every other export is exact. The file is
+  named for the selection's centre and the moment or range:
+  `wplace-48.8566N-2.3522E-2026-12-10T1430Z.png`.
+- **The stamp** is white on `background` at 75%, a 1-bit pixel font 14 px tall, flush with
+  the bottom left. The street map's credit is drawn small at the bottom right, in `muted`
+  on `surface-glass`.
+
+## Links
+
+The address bar follows the view, as a link to it: `?lat=…&lng=…&zoom=…&t=…`, with `t` left
+out at the newest moment and `speed` only when it isn't the default (`src/lib/permalink.ts`).
+A link opens paused, on its view and moment, without a flight.
+
+Without a view in the link, the map opens on the visitor's country, framed whole, so the art
+is visible from the first frame. The Worker's `/start` answers the country's area from
+Cloudflare's placement of the IP address (`scripts/build-countries.ts` builds the table from
+Natural Earth); nothing finer than the country is used. When it can't tell, the map opens on
+the whole world.

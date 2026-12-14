@@ -1,0 +1,710 @@
+//! The player window: the map filling the window, and a control bar with play backward,
+//! play forward, a timeline of activity to scrub, the current time and the playback speed.
+//!
+//! It plays a [`chain`] of timelapses as one timeline. While one built from someone else's
+//! archive is on screen, the timeline tints that span and the view names the archive for the
+//! page to credit.
+//!
+//! Keys: Space pauses or plays on; J plays backward and L forward (again: faster); K
+//! pauses; ← and → skip a second of viewing; [ and ] change the speed; H cycles the heatmap
+//! (none, activity, contested); G toggles the tile grid.
+//!
+//! The page around it draws the rest of the interface (`apps/timelapse`): it talks to the
+//! player through [`commands`], setting the [`Layers`] and reading back the view, the layers
+//! and the heatmap's legend, and may put a basemap under the map, which shows through
+//! unpainted canvas.
+
+use eframe::egui::{self, CornerRadius, Id, Key, LayerId, Order, Pos2, Rect, Sense, Stroke, UiBuilder, Vec2};
+use eframe::egui_wgpu;
+use wpa_codec::manifest::{Manifest, TileBounds};
+use wpa_pyramid::TILE;
+
+use crate::camera::Camera;
+use crate::chain;
+use crate::commands::{self, Command, Place, View};
+use crate::export::{Job, Source};
+use crate::fly::Flight;
+use crate::inertia::Inertia;
+use crate::gpu::MapGpu;
+use crate::heat::{Heat, Layers, Legend};
+use crate::heatmap::Heatmap;
+use crate::loader::{Fetched, Loader};
+use crate::pages::Pages;
+use crate::playback::{self, Direction, Playback, SPEEDS};
+use crate::theme::{self, Fade, Palette};
+use crate::timeline::Timeline;
+use crate::view::Frame;
+
+/// How far one notch of scroll zooms.
+const SCROLL_ZOOM: f32 = 0.0025;
+/// The control bar's height in points; the page keeps clear of it (`BAR` in its
+/// `+page.svelte`).
+const BAR_HEIGHT: f32 = 76.0;
+/// Points left for the timeline and the time below which the time drops its year, seconds
+/// and zone.
+const NARROW_BAR: f32 = 400.0;
+/// Time an export may take of each frame the player draws, so the map stays usable while it
+/// runs; a large frame's encoding can run past it.
+const EXPORT_BUDGET: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// The embedded view the page's basemap shows in.
+fn basemap_id() -> Id {
+    Id::unique("basemap")
+}
+
+/// One timelapse of the chain: its files and its pages.
+struct Part {
+    /// Where it is: a directory or a URL.
+    source: String,
+    loader: Loader,
+    pages: Pages,
+    heatmap: Heatmap,
+    manifest: Option<Manifest>,
+    /// Its source holds no timelapse, so it drops out of the chain.
+    missing: bool,
+}
+
+impl Part {
+    /// The timelapse at `source`, its manifest asked for.
+    fn new(source: &str, ctx: &egui::Context) -> Self {
+        let ctx = ctx.clone();
+        let mut loader = Loader::new(source, move || ctx.request_repaint());
+        loader.manifest();
+        Self {
+            source: source.to_owned(),
+            loader,
+            pages: Pages::default(),
+            heatmap: Heatmap::default(),
+            manifest: None,
+            missing: false,
+        }
+    }
+}
+
+pub struct PlayerApp {
+    /// Oldest first. Once every manifest has loaded or turned out missing, only the loaded
+    /// remain, and playback starts.
+    parts: Vec<Part>,
+    /// Timelapses built from someone else's archive, out of the chain while `archives` is
+    /// off. It's on until the page turns it off, so the desktop player plays every source.
+    set_aside: Vec<Part>,
+    /// Sources of timelapses built from someone else's archive, fetched only once `archives`
+    /// turns on, which starts off while there are any.
+    later: Vec<String>,
+    archives: bool,
+    /// What the page last asked of `archives`, applied before the next frame draws.
+    asked_archives: Option<bool>,
+    sources: String,
+    /// The part whose pages are in the GPU's slots.
+    drawing: usize,
+    gpu: MapGpu,
+    queue: eframe::wgpu::Queue,
+    error: Option<String>,
+    camera: Option<Camera>,
+    /// The camera's flight to a place the page asked for, and when it began (egui time).
+    flight: Option<(Flight, f64)>,
+    /// The map carrying on after a drag let go of it while moving.
+    inertia: Inertia,
+    /// The clock, once the manifests say how long the timeline is.
+    playback: Option<Playback>,
+    /// What is drawn over the timelapse: the page sets it, keys change it.
+    layers: Layers,
+    /// How to read the heatmap on screen, if one is.
+    legend: Option<Legend>,
+    /// The control bar's timeline: what stretch of the archive it shows.
+    timeline: Timeline,
+    /// The export the page asked for, while it runs.
+    export: Option<Job>,
+    /// The colours drawn in: the theme's, or partway to it while a change fades.
+    shown: Palette,
+    fade: Option<Fade>,
+}
+
+impl PlayerApp {
+    /// A player for the timelapses at `sources`, oldest first: directories, or URLs. One
+    /// that holds no timelapse is left out. Those at `later`, built from someone else's
+    /// archive, are fetched once the page shows them.
+    pub fn new(cc: &eframe::CreationContext<'_>, sources: &[String], later: &[String]) -> Self {
+        let render = cc.wgpu_render_state.as_ref().expect("the player draws with wgpu");
+        let gpu = MapGpu::new(&render.device, render.target_format, theme::palette(commands::theme()));
+        render.renderer.write().callback_resources.insert(gpu.clone());
+        for look in [egui::Theme::Dark, egui::Theme::Light] {
+            cc.egui_ctx.set_visuals_of(look, theme::visuals(look, theme::palette(look)));
+        }
+        // The page's theme, not the system's: night until the page sets one.
+        cc.egui_ctx.set_theme(commands::theme());
+        commands::attach(&cc.egui_ctx);
+        Self {
+            parts: sources.iter().map(|source| Part::new(source, &cc.egui_ctx)).collect(),
+            set_aside: Vec::new(),
+            later: later.to_vec(),
+            archives: later.is_empty(),
+            asked_archives: None,
+            sources: sources.join(", "),
+            drawing: 0,
+            gpu,
+            queue: render.queue.clone(),
+            error: None,
+            camera: None,
+            flight: None,
+            inertia: Inertia::default(),
+            playback: None,
+            layers: Layers::default(),
+            legend: None,
+            timeline: Timeline::default(),
+            export: None,
+            shown: *theme::palette(commands::theme()),
+            fade: None,
+        }
+    }
+
+    fn take_fetched(&mut self) {
+        let mut landed = false;
+        for part in &mut self.parts {
+            for fetched in part.loader.drain() {
+                match fetched {
+                    Fetched::Manifest(Ok(manifest)) => {
+                        part.missing = manifest.is_none();
+                        part.manifest = manifest;
+                        landed = true;
+                    }
+                    Fetched::Manifest(Err(error)) => {
+                        let message = format!("{error:#}");
+                        // Before playback it can't start; after, the timeline plays on without it.
+                        if self.playback.is_none() {
+                            commands::fail(&message);
+                        }
+                        self.error = Some(message);
+                    }
+                    trend @ (Fetched::TrendIndex(_) | Fetched::Trend(..)) => {
+                        if let Some(error) = part.heatmap.trends.receive(trend) {
+                            eprintln!("wpa-player: {error}");
+                        }
+                    }
+                    other => {
+                        if let Some(error) = part.pages.receive(other) {
+                            eprintln!("wpa-player: {error}");
+                        }
+                    }
+                }
+            }
+        }
+        // A timelapse asked for once playing joins the chain as its manifest lands.
+        if self.playback.is_some() && landed {
+            self.parts.retain(|part| !part.missing);
+            self.rechain();
+        }
+        if self.playback.is_some() || !self.parts.iter().all(|part| part.manifest.is_some() || part.missing) {
+            return;
+        }
+        self.parts.retain(|part| part.manifest.is_some());
+        if self.parts.is_empty() {
+            let message = format!("There's no timelapse at {}.", self.sources);
+            commands::fail(&message);
+            self.error = Some(message);
+            return;
+        }
+        self.arrange();
+        let chain = manifests(&self.parts);
+        let [start, end] = chain::bounds(&chain);
+        self.drawing = chain::playing(&chain, start);
+        self.gpu.set_palette(&self.queue, &chain[self.drawing].palette);
+        self.playback = Some(Playback::new(start, end));
+    }
+
+    /// Chains the timelapses built from someone else's archive before the archive's own when
+    /// `archives` is on, and sets them aside when it's off, unless they're all there is. Those
+    /// whose manifest is still loading go last, out of the chain's way.
+    fn arrange(&mut self) {
+        let mut all: Vec<Part> = self.set_aside.drain(..).chain(self.parts.drain(..)).collect();
+        all.sort_by_key(|part| part.manifest.as_ref().map_or(u64::MAX, |manifest| manifest.start_ms));
+        let credited = |part: &Part| part.manifest.as_ref().is_some_and(|manifest| manifest.source.is_some());
+        if !self.archives && !all.iter().all(credited) {
+            let (aside, kept) = all.into_iter().partition(credited);
+            (self.set_aside, all) = (aside, kept);
+        }
+        self.parts = all;
+    }
+
+    /// Shows or sets aside the timelapses built from someone else's archive, fetching those
+    /// not fetched yet.
+    fn show_archives(&mut self, shown: bool, ctx: &egui::Context) {
+        if shown == self.archives {
+            return;
+        }
+        self.archives = shown;
+        if shown {
+            let later = std::mem::take(&mut self.later);
+            self.parts.extend(later.iter().map(|source| Part::new(source, ctx)));
+        }
+        if self.playback.is_some() {
+            self.rechain();
+        }
+    }
+
+    /// Chains the timelapses anew. The playhead stays where it was, within the timeline
+    /// that's left.
+    fn rechain(&mut self) {
+        if let Some(part) = self.parts.get_mut(self.drawing) {
+            part.pages.release_slots();
+            part.heatmap.release_slots();
+        }
+        self.arrange();
+        let chain = manifests(&self.parts);
+        let [start, end] = chain::bounds(&chain).map(|ms| ms as f64);
+        let playback = self.playback.as_mut().expect("checked above");
+        (playback.start, playback.end) = (start, end);
+        playback.seek(playback.t);
+        self.drawing = chain::playing(&chain, playback.t as u64);
+        self.gpu.set_palette(&self.queue, &chain[self.drawing].palette);
+    }
+
+    /// Keyboard control of playback. While snapshots play, the arrows step from one to the
+    /// next.
+    fn keys(&mut self, ui: &egui::Ui) {
+        let Some(p) = &mut self.playback else { return };
+        let chain = manifests(&self.parts);
+        if ui.ctx().egui_wants_keyboard_input() {
+            return;
+        }
+        let layers = &mut self.layers;
+        ui.input(|i| {
+            if i.key_pressed(Key::H) {
+                layers.heat = match layers.heat {
+                    None => Some(Heat::Activity),
+                    Some(Heat::Activity) => Some(Heat::Contested),
+                    Some(Heat::Contested) => None,
+                };
+            }
+            if i.key_pressed(Key::G) {
+                layers.grid = !layers.grid;
+            }
+            if i.key_pressed(Key::Space) {
+                p.toggle();
+            }
+            if i.key_pressed(Key::J) {
+                p.play(Direction::Backward);
+            }
+            if i.key_pressed(Key::K) {
+                p.playing = false;
+            }
+            if i.key_pressed(Key::L) {
+                p.play(Direction::Forward);
+            }
+            if i.key_pressed(Key::ArrowLeft) {
+                match chain::step(&chain, p.t, false) {
+                    Some(t) => p.seek(t),
+                    None => p.skip(-1.0),
+                }
+            }
+            if i.key_pressed(Key::ArrowRight) {
+                match chain::step(&chain, p.t, true) {
+                    Some(t) => p.seek(t),
+                    None => p.skip(1.0),
+                }
+            }
+            if i.key_pressed(Key::OpenBracket) {
+                p.slower();
+            }
+            if i.key_pressed(Key::CloseBracket) {
+                p.faster();
+            }
+        });
+    }
+
+    /// The control bar: play backward and forward (each pausing while it plays), the speed,
+    /// the timeline, and the time at the playhead.
+    fn controls(&mut self, ui: &mut egui::Ui, palette: &Palette) {
+        let Some(p) = &mut self.playback else { return };
+        let chain = manifests(&self.parts);
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let backward = p.playing && p.direction == Direction::Backward;
+            let icon = if backward { Icon::Pause } else { Icon::Backward };
+            if transport_button(ui, palette, icon, false, if backward { "Pause (K)" } else { "Play backward (J)" }) {
+                if backward { p.playing = false } else { p.play(Direction::Backward) }
+            }
+            let forward = p.playing && p.direction == Direction::Forward;
+            let icon = if forward { Icon::Pause } else { Icon::Forward };
+            if transport_button(ui, palette, icon, true, if forward { "Pause (K)" } else { "Play forward (L)" }) {
+                if forward { p.playing = false } else { p.play(Direction::Forward) }
+            }
+            ui.add_space(4.0);
+            speed_button(ui, palette, &mut p.speed);
+            ui.add_space(12.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // A phone's bar keeps room for the timeline with the time shortened to
+                // `MM-DD HH:MM`.
+                // While snapshots play, the playhead sits on the one the map shows.
+                let shown = chain::shown(&chain, p.t);
+                let time = format_time(shown as u64);
+                let time = if ui.available_width() < NARROW_BAR { time.get(5..16).unwrap_or(&time) } else { &time };
+                ui.label(egui::RichText::new(time).monospace().size(12.0).color(palette.muted));
+                ui.add_space(8.0);
+                if let Some(t) = self.timeline.show(ui, palette, &chain, shown, p.playing) {
+                    p.seek(chain::snap(&chain, t));
+                }
+            });
+        });
+    }
+
+    fn map(&mut self, ui: &mut egui::Ui, palette: &Palette) {
+        let rect = ui.max_rect();
+        // The map takes the pointer in a layer in front of the basemap's embedded view, so egui
+        // keeps the input where the basemap shows through.
+        let input = UiBuilder::new().layer_id(LayerId::new(Order::Middle, Id::unique("map input"))).max_rect(rect);
+        let response = ui.scope_builder(input, |ui| ui.allocate_rect(rect, Sense::click_and_drag())).inner;
+        let Some(playback) = &mut self.playback else {
+            // While it loads the page shows its throbber here.
+            if let Some(text) = &self.error {
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(14.0), palette.muted);
+            }
+            return;
+        };
+        let chain = manifests(&self.parts);
+        let ppp = f64::from(ui.ctx().pixels_per_point());
+        let size = [f64::from(rect.width()) * ppp, f64::from(rect.height()) * ppp];
+        let camera = self.camera.get_or_insert_with(|| fit_tiles(chain::tiles(&chain), size));
+
+        let now_s = ui.input(|i| i.time);
+        for command in commands::drain() {
+            match command {
+                Command::FlyTo { place, animate } => {
+                    self.inertia.stop();
+                    let to = place.camera(ppp).clamped(size);
+                    self.flight = animate.then(|| (Flight::new(*camera, to, size), now_s));
+                    if !animate {
+                        *camera = to;
+                    }
+                }
+                Command::Seek(t) => playback.seek(chain::snap(&chain, t)),
+                Command::SetPlaying(playing) => {
+                    if playing != playback.playing {
+                        playback.toggle();
+                    }
+                }
+                Command::SetSpeed(speed) => playback.set_speed(speed),
+                Command::SetLayers(layers) => self.layers = layers,
+                // The chain changes before the next frame, so ask for one.
+                Command::SetArchives(shown) => {
+                    self.asked_archives = Some(shown);
+                    ui.ctx().request_repaint();
+                }
+                Command::Export(export) => {
+                    if let Some(job) = self.export.take() {
+                        job.cancel();
+                    }
+                    let sources = self.parts.iter().filter_map(|part| {
+                        let manifest = part.manifest.clone()?;
+                        Some(Source { base: part.source.clone(), manifest })
+                    });
+                    let ctx = ui.ctx().clone();
+                    self.export = Job::start(export, sources.collect(), move || ctx.request_repaint());
+                }
+                Command::CancelExport => {
+                    if let Some(job) = self.export.take() {
+                        job.cancel();
+                    }
+                }
+            }
+        }
+        let t = playback.t as u64;
+        let (now, credit) = (chain::playing(&chain, t), chain::credit(&chain, t).cloned());
+        let archived = chain
+            .iter()
+            .position(|manifest| manifest.source.is_some())
+            .map(|i| chain::span(&chain, i).map(|ms| ms as f64));
+        let shown = chain::shown(&chain, playback.t);
+        if let Some((flight, began)) = &self.flight {
+            *camera = flight.at(now_s - began).clamped(size);
+            ui.ctx().request_repaint();
+        }
+        if self.flight.as_ref().is_some_and(|(flight, began)| now_s - began >= flight.seconds) {
+            self.flight = None;
+        }
+
+        // Dragging or zooming takes the camera back from a flight or a throw. Letting go of a
+        // moving map throws it on.
+        let dt = f64::from(ui.input(|i| i.stable_dt));
+        if response.dragged() {
+            self.flight = None;
+            let d = response.drag_delta();
+            let delta = [f64::from(d.x) * ppp, f64::from(d.y) * ppp];
+            self.inertia.drag(now_s, dt, delta);
+            camera.pan(delta, size);
+        } else if response.drag_stopped() {
+            self.inertia.release(now_s);
+        } else if let Some(delta) = self.inertia.step(dt) {
+            camera.pan(delta, size);
+            ui.ctx().request_repaint();
+        }
+        if let Some(pointer) = response.hover_pos() {
+            let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+            let factor = f64::from(pinch * (scroll * SCROLL_ZOOM).exp());
+            if factor != 1.0 {
+                self.flight = None;
+                self.inertia.stop();
+                let at = [f64::from(pointer.x - rect.left()) * ppp, f64::from(pointer.y - rect.top()) * ppp];
+                camera.zoom_at(factor, at, size);
+            }
+        }
+        // A resized window can leave the view past the limits.
+        *camera = camera.clamped(size);
+
+        let basemap = commands::basemap().is_some();
+        if basemap {
+            // The map below writes every pixel, so egui needn't clear the view's rect.
+            egui::EmbeddedView::new(basemap_id()).clear(false).show_in(ui, rect);
+        }
+        self.gpu.set_see_through(basemap);
+
+        // Another timelapse takes over the GPU's slots.
+        if now != self.drawing {
+            let part = &mut self.parts[self.drawing];
+            part.pages.release_slots();
+            part.heatmap.release_slots();
+            self.drawing = now;
+            let palette = &self.parts[now].manifest.as_ref().expect("a chained part has a manifest").palette;
+            self.gpu.set_palette(&self.queue, palette);
+        }
+        let frame = Frame::new(camera, size);
+        let landing = self.flight.as_ref().map(|(flight, _)| Frame::new(&flight.destination().clamped(size), size));
+        let Part { loader, pages, heatmap, manifest, .. } = &mut self.parts[now];
+        let manifest = manifest.as_ref().expect("a chained part has a manifest");
+        let tiles = manifest.tiles;
+        let (gpu, queue) = (&self.gpu, &self.queue);
+        let lead = playback.lead(loader.latency());
+        let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(queue, page, slot, rows, bytes);
+        let table = pages.table(&frame, landing.as_ref(), tiles, t, lead, loader, &mut write);
+        let (overlay, legend) = heatmap.update(&self.layers, &frame, t, pages, loader, gpu, queue);
+        self.legend = legend;
+        gpu.set_frame(queue, &frame, &table, overlay);
+        ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, MapPaint));
+
+        self.export = self.export.take().and_then(|job| job.work(EXPORT_BUDGET));
+
+        let window = self.timeline.window([playback.start, playback.end]);
+        commands::report(View {
+            place: Place::of(camera, ppp),
+            t: shown,
+            newest: playback.end,
+            window: [window.from, window.to],
+            playing: playback.playing,
+            speed: playback.speed,
+            // Not the loader's own busyness: while playing it is always fetching ahead.
+            loading: pages.waiting() > 0 || pages.stalled() > 0,
+            layers: self.layers,
+            legend: self.legend,
+            credit,
+            archived,
+        });
+    }
+}
+
+impl eframe::App for PlayerApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let look = commands::theme();
+        let now = ui.input(|i| i.time);
+        if ui.ctx().theme() != look {
+            ui.ctx().set_theme(look);
+            self.fade = Some(Fade { from: self.shown, to: theme::palette(look), began: now, seconds: commands::fade() });
+        }
+        if let Some(fade) = &self.fade {
+            let (shown, done) = fade.at(now);
+            self.shown = shown;
+            self.gpu.set_theme(&shown);
+            ui.ctx().set_visuals_of(look, theme::visuals(look, &shown));
+            if done {
+                self.fade = None;
+            }
+            // egui's widgets take the new visuals from the next pass.
+            ui.ctx().request_repaint();
+        }
+        let palette = self.shown;
+        self.take_fetched();
+        if let Some(shown) = self.asked_archives.take() {
+            self.show_archives(shown, ui.ctx());
+        }
+        self.keys(ui);
+        let dt = f64::from(ui.input(|i| i.stable_dt));
+        if let Some(playback) = &mut self.playback {
+            playback.advance(dt);
+        }
+        if commands::bar() {
+            egui::Panel::bottom("controls")
+                .exact_size(BAR_HEIGHT)
+                .frame(egui::Frame::NONE.fill(palette.surface).inner_margin(egui::Margin::symmetric(10, 8)))
+                .show(ui, |ui| self.controls(ui, &palette));
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(palette.background))
+            .show(ui, |ui| self.map(ui, &palette));
+
+        let busy = self.parts.iter().any(|part| part.loader.busy()) || self.export.is_some();
+        if self.playback.as_ref().is_some_and(|p| p.playing) || busy {
+            ui.ctx().request_repaint();
+        }
+        // The pages' next frame is never later than the heatmap's.
+        let next = self.parts.get(self.drawing).and_then(|part| part.pages.next_frame().or(part.heatmap.trends.next_frame()));
+        if let Some(after) = next {
+            ui.ctx().request_repaint_after(after);
+        }
+    }
+
+    /// Shows the page's basemap where egui put its embedded view, or hides it.
+    fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
+        let Some(basemap) = commands::basemap() else { return };
+        let css = ctx.zoom_factor();
+        let view = output.platform_output.embedded_views.iter().find(|view| view.id == basemap_id());
+        basemap(view.map(|view| {
+            let r = view.rect;
+            ([r.left(), r.top(), r.width(), r.height()].map(|v| v * css), view.z_index)
+        }));
+    }
+}
+
+/// The control bar's glyphs, drawn as shapes so they look the same on every system.
+#[derive(Clone, Copy)]
+enum Icon {
+    Forward,
+    Backward,
+    Pause,
+}
+
+/// The side of the bar's buttons in points: the page's icon buttons' size.
+const BUTTON: f32 = 40.0;
+
+/// Rings a focused control in the accent, as the page rings its own.
+fn focus_ring(ui: &egui::Ui, palette: &Palette, response: &egui::Response, corner: CornerRadius) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(response.rect.expand(2.0), corner, Stroke::new(2.0, palette.accent), egui::StrokeKind::Outside);
+    }
+}
+
+/// A round button showing `icon`; true when clicked. The primary one, playing forward, is
+/// filled in the text colour so it leads the bar; the other is tinted only on hover.
+fn transport_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, primary: bool, hint: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
+    let response = response.on_hover_text(hint);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hint));
+    let painter = ui.painter();
+    let c = rect.center();
+    let (fill, ink) = match (primary, response.hovered()) {
+        (true, false) => (Some(palette.text), palette.surface),
+        (true, true) => (Some(palette.text.lerp_to_gamma(palette.muted, 0.2)), palette.surface),
+        (false, true) => (Some(palette.hover), palette.text),
+        (false, false) => (None, palette.text),
+    };
+    if let Some(fill) = fill {
+        painter.circle_filled(c, BUTTON / 2.0, fill);
+    }
+    focus_ring(ui, palette, &response, CornerRadius::same(u8::MAX));
+    // A triangle's weight sits towards its base, so it is nudged towards its tip to look centred.
+    let triangle = |tip: f32| {
+        let (base, point) = (c.x - 5.0 * tip, c.x + 7.0 * tip);
+        let points = vec![Pos2::new(base, c.y - 7.0), Pos2::new(base, c.y + 7.0), Pos2::new(point, c.y)];
+        egui::Shape::convex_polygon(points, ink, Stroke::NONE)
+    };
+    match icon {
+        Icon::Forward => {
+            painter.add(triangle(1.0));
+        }
+        Icon::Backward => {
+            painter.add(triangle(-1.0));
+        }
+        Icon::Pause => {
+            for x in [c.x - 5.0, c.x + 1.5] {
+                let bar = Rect::from_min_size(Pos2::new(x, c.y - 7.0), Vec2::new(3.5, 14.0));
+                painter.rect_filled(bar, CornerRadius::same(1), ink);
+            }
+        }
+    }
+    response.clicked()
+}
+
+/// A square button showing the playback speed's short name. It opens the offered speeds above
+/// it, and a field for any other: a number and a unit, such as `2h` or `45m`.
+fn speed_button(ui: &mut egui::Ui, palette: &Palette, speed: &mut f64) {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
+    let label = format!("Playback speed: {}", playback::name(*speed));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let fill = if open || response.hovered() { palette.hover } else { palette.raised };
+    let corner = CornerRadius::same(6);
+    ui.painter().rect_filled(rect, corner, fill);
+    focus_ring(ui, palette, &response, corner);
+    let short = playback::short_name(*speed);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, short, egui::FontId::proportional(13.0), palette.text);
+    let response = if open { response } else { response.on_hover_text(format!("{label} ([ and ])")) };
+    // What's typed in the field, and whether Enter found no speed in it.
+    let typed = response.id.with("typed");
+    egui::Popup::menu(&response)
+        .align(egui::RectAlign::TOP_START)
+        .gap(6.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(152.0);
+            for offered in SPEEDS.iter().rev().copied() {
+                if ui.selectable_label(*speed == offered, playback::name(offered)).clicked() {
+                    *speed = offered;
+                    ui.close();
+                }
+            }
+            ui.separator();
+            let (mut text, mut wrong) = ui.data_mut(|d| d.get_temp::<(String, bool)>(typed)).unwrap_or_default();
+            let field = ui.add(egui::TextEdit::singleline(&mut text).hint_text("Other, like 2h or 45m").desired_width(f32::INFINITY));
+            if field.changed() {
+                wrong = false;
+            }
+            if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                match playback::parse_speed(&text) {
+                    Some(chosen) => {
+                        *speed = chosen;
+                        text.clear();
+                        ui.close();
+                    }
+                    None => wrong = !text.trim().is_empty(),
+                }
+            }
+            if wrong {
+                let range = format!("A number and a unit, from {} to {}", playback::short_name(playback::SLOWEST), playback::short_name(playback::FASTEST));
+                ui.label(egui::RichText::new(range).size(12.0).color(palette.muted));
+            }
+            ui.data_mut(|d| d.insert_temp(typed, (text, wrong)));
+        });
+}
+
+/// The chain's manifests, oldest first: every part's, once playback has started.
+fn manifests(parts: &[Part]) -> Vec<&Manifest> {
+    parts.iter().filter_map(|part| part.manifest.as_ref()).collect()
+}
+
+/// Draws the map into egui's render pass.
+struct MapPaint;
+
+impl egui_wgpu::CallbackTrait for MapPaint {
+    fn paint(
+        &self,
+        _info: egui::PaintCallbackInfo,
+        pass: &mut eframe::wgpu::RenderPass<'static>,
+        resources: &egui_wgpu::CallbackResources,
+    ) {
+        if let Some(gpu) = resources.get::<MapGpu>() {
+            gpu.draw(pass);
+        }
+    }
+}
+
+
+/// A camera showing `tiles`, in a drawing area `size` physical pixels.
+pub fn fit_tiles(tiles: TileBounds, size: [f64; 2]) -> Camera {
+    let edge = |tile: u16| f64::from(u32::from(tile) * TILE);
+    Camera::fit([edge(tiles.x[0]), edge(tiles.y[0])], [edge(tiles.x[1] + 1), edge(tiles.y[1] + 1)], size)
+}
+
+/// A Unix millisecond time as `YYYY-MM-DD HH:MM:SS UTC`.
+pub fn format_time(ms: u64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms as i64)
+        .map(|t| t.format("%Y-%m-%d %H:%M:%S UTC").to_string())
+        .unwrap_or_default()
+}

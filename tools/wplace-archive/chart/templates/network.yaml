@@ -1,0 +1,29 @@
+## The shards' second interface, net1: a macvlan on the node's LAN NIC with its own MAC, so the
+## router can route a /64 to each pod's link-local address. No IPAM: the pod hears the router's
+## adverts (default route and LAN prefix), and its egress sidecar routes the pod's /64 to
+## loopback. ip_nonlocal_bind lets the archiver bind any address in that /64.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: {{ .Release.Name }}-lan
+spec:
+  config: |
+    {
+      "cniVersion": "1.0.0",
+      "name": "{{ .Release.Name }}-lan",
+      "plugins": [
+        {
+          "type": "macvlan",
+          "master": "{{ .Values.egress.master }}",
+          "mode": "bridge",
+          "capabilities": { "mac": true }
+        },
+        {
+          "type": "tuning",
+          "sysctl": {
+            "net.ipv6.ip_nonlocal_bind": "1",
+            "net.ipv6.conf.IFNAME.accept_ra": "2"
+          }
+        }
+      ]
+    }

@@ -4,19 +4,25 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/** The head branches of the release PRs: the apps' (changesets/action) and the archiver's. */
+export const RELEASE_BRANCHES = {
+  apps: 'changeset-release/main',
+  archiver: 'changeset-release/archiver',
+}
+
 /** Only a merged release PR from this repository authorizes publication of this exact commit. */
-export const isReleaseMerge = (pullRequests, context) =>
-  Boolean(releasePullRequest(pullRequests, context))
+export const isReleaseMerge = (pullRequests, context, release = 'apps') =>
+  Boolean(releasePullRequest(pullRequests, context, release))
 
 /** Identify the merged Changesets PR whose head can authorize reuse of release checks. */
-export const releasePullRequest = (pullRequests, { sha, repository }) =>
+export const releasePullRequest = (pullRequests, { sha, repository }, release = 'apps') =>
   pullRequests.find(
     (pr) =>
       typeof pr.merged_at === 'string' &&
       pr.merge_commit_sha === sha &&
       pr.base?.ref === 'main' &&
       pr.base?.repo?.full_name === repository &&
-      pr.head?.ref === 'changeset-release/main' &&
+      pr.head?.ref === RELEASE_BRANCHES[release] &&
       pr.head?.repo?.full_name === repository,
   )
 
@@ -123,8 +129,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.stdout.write(output)
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, output)
   } else {
-    if (mode) throw new Error(`Unknown release-merge mode: ${mode}`)
+    // No mode checks the apps' release PR; `archiver` checks the archiver's.
+    const release = mode ?? 'apps'
+    if (!(release in RELEASE_BRANCHES)) throw new Error(`Unknown release-merge mode: ${mode}`)
     const pages = JSON.parse(readFileSync(0, 'utf8'))
-    process.stdout.write(`${isReleaseMerge(pages.flat(), { sha, repository })}\n`)
+    process.stdout.write(`${isReleaseMerge(pages.flat(), { sha, repository }, release)}\n`)
   }
 }

@@ -1,0 +1,748 @@
+//! Which pages are on the GPU, and at what time.
+//!
+//! Every frame the player asks for the pages in view at a time `t` and gets back the page
+//! table. A page that is ready has its decoder seeked to `t` and only the rows that changed
+//! written to its GPU slot, so a slot always mirrors its decoder. A page still loading, or
+//! with no free slot, is read from its nearest ready ancestor, so nothing goes blank while
+//! zooming. Before its first capture, a page draws that capture's keyframe; a page with no
+//! history at all draws nothing.
+//!
+//! Only the pages of the levels in view and the pyramid's top page are fetched. The top page
+//! is always loaded, so any page draws from it until its own level arrives. Each frame tells
+//! the loader what it wants, most urgent first: the top page, the finer level's pages from
+//! the centre out, then the coarser level's, then the segments each will play next
+//! ([`Lead`]), soonest needed first. Only the top page and the finer level are drawn-now; the
+//! rest waits until all of it has started. Fetches for anything else, such as a level the
+//! camera zoomed past, are dropped unstarted, and other coarser levels stand in only with
+//! what is already loaded.
+//!
+//! A page whose index or segment failed to load fetches it again after [`RETRY`] while it is
+//! in view, so a passing failure never leaves it blank or behind.
+
+use std::collections::HashMap;
+use std::ops::Range;
+use std::time::Duration;
+
+use web_time::Instant;
+
+use wpa_codec::Decoder;
+use wpa_codec::manifest::{PageIndex, TileBounds};
+use wpa_pyramid::{PAGE_SAMPLES, PageId, TOP, sample_bytes};
+
+use crate::gpu::{COLOR_SLOTS, INDEXED_SLOTS, entry, uploads};
+use crate::loader::{Fetched, Job, Loader, RETRY, due};
+use crate::playback::{Direction, Lead};
+use crate::view::{Frame, Grid};
+
+/// The pyramid's one page at its top level, the whole canvas: always loaded, it stands in for
+/// any page whose own level hasn't loaded yet.
+const TOP_PAGE: PageId = PageId { level: TOP, x: 0, y: 0 };
+/// Frames a page may go unused before its decoders are dropped (its index is kept).
+const IDLE_FRAMES: u64 = 600;
+/// The most segments a level-0 page loads for its per-pixel heat.
+pub const MAX_HISTORY: usize = 16;
+/// Segments of a page fetched ahead of the one playing. Each decoder holds a page's samples,
+/// up to 4 MB at the colour levels, so a view of a few dozen pages keeps this few.
+const MAX_AHEAD: usize = 2;
+/// Bytes the decoders of pages out of view may hold before the least recently drawn go:
+/// without a bound a few minutes of browsing grew the wasm heap past 2.5 GB. Each archive
+/// has its own, so the live one and Eralyon's together hold at most twice this.
+const DECODER_BUDGET: usize = 256 << 20;
+/// The urgency tier of what is fetched ahead, after both levels' pages as they are now.
+const AHEAD: u8 = 2;
+/// The urgency tier of the views a flight passes: last, with nothing fetched ahead.
+const PASSING: u8 = 3;
+/// Bytes of whole pages written to the GPU a frame: one colour page or four of level 0. Each
+/// costs a copy here and GPU time, so many landing at once spread over frames: at 8 MiB a
+/// zoom into a busy area still dropped 3–5 frames, at 4 MiB none.
+const FILL_BUDGET: usize = 4 << 20;
+/// Bytes of rows a page's playhead changed written to the GPU a frame, past the first page.
+/// Live playback writes up to 6 MB a frame; a seek through Eralyon's daily snapshots up to
+/// 55 MB, which blocked the main thread 100–200 ms a frame.
+const CHANGE_BUDGET: usize = 16 << 20;
+
+/// Where a page stands this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ready {
+    /// Nothing to draw: no history at this time.
+    Empty,
+    /// Drawn from this GPU slot.
+    Slot(u32),
+    /// Still loading.
+    Pending,
+    /// Ready, but every slot is drawing something nearer the centre of the view.
+    Crowded,
+}
+
+/// Writes whole rows of a page into its GPU slot.
+pub type Write<'a> = dyn FnMut(PageId, u32, Range<u32>, &[u8]) + 'a;
+
+pub struct Pages {
+    entries: HashMap<PageId, Entry>,
+    /// Level 0's slots, then the colour slots.
+    pools: [Pool; 2],
+    frame: u64,
+    resolved: HashMap<PageId, Ready>,
+    /// Where playback is heading this frame.
+    lead: Lead,
+    /// What this frame wants loaded, by urgency: tier (0 for the level drawing most of the
+    /// view, 1 for the other, [`AHEAD`] for what plays next), then order within it.
+    wanted: Vec<((u8, u64, usize), Job)>,
+    /// Pages in view last frame whose segment at the playhead was still loading.
+    stalled: usize,
+    /// Pages of the level the view draws last frame still loading, drawn coarser or not at all.
+    waiting: usize,
+    /// Bytes of whole pages written to the GPU this frame.
+    filled: usize,
+    /// Bytes of changed rows written to the GPU this frame.
+    changed: usize,
+    /// Whether a page of the level the view draws waited for room to fill, this frame and
+    /// the last.
+    drawn_held: [bool; 2],
+    /// Whether any page waited for room to fill this frame.
+    deferred: bool,
+    /// Whether a page in view this frame waits to fetch again what failed to load.
+    retrying: bool,
+}
+
+struct Pool {
+    owners: Vec<Option<PageId>>,
+    /// The frame each slot was last drawn in.
+    used: Vec<u64>,
+}
+
+impl Pool {
+    fn new(slots: u32) -> Self {
+        Self { owners: vec![None; slots as usize], used: vec![0; slots as usize] }
+    }
+}
+
+fn pool(page: PageId) -> usize {
+    usize::from(page.level > 0)
+}
+
+#[derive(Default)]
+struct Entry {
+    index: Index,
+    segments: HashMap<usize, Segment>,
+    /// The GPU slot and which segment's decoder it mirrors: `None` once that decoder was
+    /// dropped, so the slot fills whole again.
+    slot: Option<(u32, Option<usize>)>,
+    touched: u64,
+    /// Segments kept loaded beyond playback's own, for per-pixel heat, and the frame that
+    /// last asked for them ([`Pages::hold_history`]).
+    held: Range<usize>,
+    held_at: u64,
+}
+
+#[derive(Default)]
+enum Index {
+    #[default]
+    Unrequested,
+    Loading,
+    Ready(PageIndex),
+    Absent,
+    /// Failed to load then: drawn empty, and fetched again [`RETRY`] after.
+    Failed(Instant),
+}
+
+enum Segment {
+    Loading,
+    Ready(Box<Decoder>),
+    /// Failed to load then, and fetched again [`RETRY`] after; `None` if missing, for good.
+    Failed(Option<Instant>),
+}
+
+impl Default for Pages {
+    fn default() -> Self {
+        Self {
+            entries: HashMap::new(),
+            pools: [Pool::new(INDEXED_SLOTS), Pool::new(COLOR_SLOTS)],
+            frame: 0,
+            resolved: HashMap::new(),
+            lead: Lead::Still,
+            wanted: Vec::new(),
+            stalled: 0,
+            waiting: 0,
+            filled: 0,
+            changed: 0,
+            drawn_held: [false; 2],
+            deferred: false,
+            retrying: false,
+        }
+    }
+}
+
+impl Pages {
+    /// Take in a finished fetch. Returns a message for a failure worth showing.
+    pub fn receive(&mut self, fetched: Fetched) -> Option<String> {
+        match fetched {
+            Fetched::Manifest(_) | Fetched::TrendIndex(_) | Fetched::Trend(..) => None,
+            Fetched::Index(page, result) => {
+                let entry = self.entries.entry(page).or_default();
+                let (index, error) = match result {
+                    Ok(Some(index)) if !index.segments.is_empty() => (Index::Ready(index), None),
+                    Ok(_) => (Index::Absent, None),
+                    Err(error) => (Index::Failed(Instant::now()), Some(format!("{error:#}"))),
+                };
+                entry.index = index;
+                error
+            }
+            Fetched::Segment(page, n, result) => {
+                let entry = self.entries.entry(page).or_default();
+                // A segment loads again only after its decoder was dropped; the new one stands
+                // wherever it opened, not where the slot was last written from.
+                if let Some((_, mirrored)) = &mut entry.slot
+                    && *mirrored == Some(n)
+                {
+                    *mirrored = None;
+                }
+                let (segment, error) = match result {
+                    Ok(Some(decoder)) => (Segment::Ready(Box::new(decoder)), None),
+                    Ok(None) => (Segment::Failed(None), Some(format!("{page:?} segment {n} is missing"))),
+                    Err(error) => (Segment::Failed(Some(Instant::now())), Some(format!("{error:#}"))),
+                };
+                entry.segments.insert(n, segment);
+                error
+            }
+            Fetched::Dropped(job) => {
+                match job {
+                    Job::Index(page) => {
+                        if let Some(entry @ Entry { index: Index::Loading, .. }) = self.entries.get_mut(&page) {
+                            entry.index = Index::Unrequested;
+                        }
+                    }
+                    Job::Segment(page, n) => {
+                        if let Some(entry) = self.entries.get_mut(&page)
+                            && matches!(entry.segments.get(&n), Some(Segment::Loading))
+                        {
+                            entry.segments.remove(&n);
+                        }
+                    }
+                    Job::Manifest | Job::TrendIndex | Job::Trend(_) => {}
+                }
+                None
+            }
+        }
+    }
+
+    /// Pages in view last frame whose segment at the playhead was still loading: each shows
+    /// an older segment or a coarser level meanwhile, so playback there stalled.
+    pub fn stalled(&self) -> usize {
+        self.stalled
+    }
+
+    /// Pages of the level drawing most of the view (of the two it blends) that were still
+    /// loading last frame, each drawn from a coarser level or not at all meanwhile.
+    pub fn waiting(&self) -> usize {
+        self.waiting
+    }
+
+    /// How soon the pages need another frame though nothing else changes: at once, to fill
+    /// pages that waited for room this frame; after [`RETRY`], to fetch again what failed to
+    /// load; or not at all.
+    pub fn next_frame(&self) -> Option<Duration> {
+        if self.deferred {
+            Some(Duration::ZERO)
+        } else {
+            self.retrying.then_some(RETRY)
+        }
+    }
+
+    /// The page table for `frame` at time `t`: each grid's entries in turn, row by row.
+    /// Pages outside `tiles` are empty. Requests what is missing from `loader`, and what the
+    /// pages in view play next as `lead` says, then focuses the loader on all of it; writes
+    /// changed rows through `write`.
+    ///
+    /// In flight to `destination`, its pages come first and the views passed on the way
+    /// load only with what is left over, so the place lands ready rather than after it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn table(
+        &mut self,
+        frame: &Frame,
+        destination: Option<&Frame>,
+        tiles: TileBounds,
+        t: u64,
+        lead: Lead,
+        loader: &mut Loader,
+        write: &mut Write<'_>,
+    ) -> Vec<u32> {
+        self.begin_frame();
+        self.lead = lead;
+        // The top page first, so it always has a slot and every page stands in from it. Once
+        // its slot holds the segment playing it only stands in, so it is brought to `t` only
+        // in a frame that draws it: scrubbing re-uploaded it each frame unseen, three
+        // quarters of all bytes written.
+        if self.mirrors(TOP_PAGE, t) {
+            let entry = self.entries.get_mut(&TOP_PAGE).expect("mirrored, so it has an entry");
+            entry.touched = self.frame;
+            if let Some((slot, _)) = entry.slot {
+                self.pools[pool(TOP_PAGE)].used[slot as usize] = self.frame;
+            }
+        } else {
+            self.resolve(TOP_PAGE, Some(0), t, loader, write);
+            // Standing in, it holds up no page in view; in view, the grids count it.
+            self.stalled = 0;
+        }
+        let grids = |frame: &Frame| -> Vec<Vec<Option<PageId>>> {
+            frame.grids.iter().map(|grid| in_grid(grid, tiles)).collect()
+        };
+        let (shown, landing) = (grids(frame), destination.map(grids));
+        // Keep the slots of every page in view, so filling one never evicts another.
+        for page in shown.iter().chain(landing.iter().flatten()).flatten().flatten() {
+            if let Some(Entry { slot: Some((slot, _)), .. }) = self.entries.get(page) {
+                self.pools[pool(*page)].used[*slot as usize] = self.frame;
+            }
+        }
+        if let (Some(destination), Some(landing)) = (destination, &landing) {
+            self.resolve_grids(destination, landing, None, t, loader, write);
+        }
+        let tables = self.resolve_grids(frame, &shown, destination.map(|_| PASSING), t, loader, write);
+        self.wanted.sort_by_key(|(urgency, _)| *urgency);
+        // The level drawing most of the view first; the other and what plays next can wait.
+        let (drawn, later): (Vec<_>, Vec<_>) = self.wanted.drain(..).partition(|((tier, ..), _)| *tier == 0);
+        loader.focus(drawn.into_iter().map(|(_, job)| job), later.into_iter().map(|(_, job)| job));
+        tables.concat()
+    }
+
+    /// The table entries of `frame`'s `grids` of pages, each page requested at urgency
+    /// `tier`, or if `None` at 0 for the level drawing most of the view and 1 for the other.
+    fn resolve_grids(
+        &mut self,
+        frame: &Frame,
+        grids: &[Vec<Option<PageId>>],
+        tier: Option<u8>,
+        t: u64,
+        loader: &mut Loader,
+        write: &mut Write<'_>,
+    ) -> Vec<Vec<u32>> {
+        // The view draws mostly the level it blends towards once past halfway: that one comes
+        // first, the other can wait.
+        let drawn = usize::from(grids.len() > 1 && frame.lod.fract() > 0.5);
+        // The coarse level first, then each level from the centre out: when slots run
+        // short, the edges of the finer level fall back to the coarser one.
+        let mut tables: Vec<Vec<u32>> = grids.iter().map(|pages| vec![0; pages.len()]).collect();
+        for (g, pages) in grids.iter().enumerate().rev() {
+            let tier = tier.unwrap_or(u8::from(g != drawn));
+            let columns = frame.grids[g].columns.len();
+            let rows = frame.grids[g].rows.len();
+            // Twice each cell's centre's distance from the grid's, so an even grid's middle
+            // cells tie rather than the one right of and below the middle going first.
+            let from_centre = |&i: &usize| {
+                let dx = 2 * (i % columns) as i64 + 1 - columns as i64;
+                let dy = 2 * (i / columns) as i64 + 1 - rows as i64;
+                dx * dx + dy * dy
+            };
+            let mut order: Vec<usize> = (0..pages.len()).filter(|&i| pages[i].is_some()).collect();
+            order.sort_by_key(from_centre);
+            for i in order {
+                let page = pages[i].expect("only pages are ordered");
+                tables[g][i] = self.entry_for(page, tier, t, loader, write);
+                if tier == 0 && self.resolved.get(&page) == Some(&Ready::Pending) {
+                    self.waiting += 1;
+                }
+            }
+        }
+        tables
+    }
+
+    /// Give up every GPU slot, for another timelapse to draw into; indexes and decoders stay,
+    /// so coming back only uploads the pages again.
+    pub fn release_slots(&mut self) {
+        for entry in self.entries.values_mut() {
+            entry.slot = None;
+        }
+        self.pools = [Pool::new(INDEXED_SLOTS), Pool::new(COLOR_SLOTS)];
+        self.resolved.clear();
+    }
+
+    /// Keep loaded every segment holding page `page`'s changes from `from` to `to`, fetching
+    /// those missing, for as long as each frame asks. `None` when the page isn't drawn from a
+    /// slot of its own, so it has no history to show; else whether all of them are loaded,
+    /// never when there are more than [`MAX_HISTORY`].
+    pub fn hold_history(&mut self, page: PageId, from: u64, to: u64, loader: &mut Loader) -> Option<bool> {
+        let frame = self.frame;
+        let entry = self.entries.get_mut(&page)?;
+        entry.slot?;
+        let Index::Ready(index) = &entry.index else { return None };
+        let Some(last) = index.segment_at(to) else { return Some(true) };
+        let segments = index.segment_at(from).unwrap_or(0)..last + 1;
+        if segments.len() > MAX_HISTORY {
+            return Some(false);
+        }
+        (entry.held, entry.held_at) = (segments.clone(), frame);
+        let mut loaded = true;
+        for n in segments {
+            match entry.segments.entry(n).or_insert_with(|| {
+                loader.segment(page, n);
+                Segment::Loading
+            }) {
+                Segment::Ready(_) => {}
+                Segment::Loading => loaded = false,
+                Segment::Failed(_) => return Some(false),
+            }
+        }
+        Some(loaded)
+    }
+
+    /// Level-0 `page`'s GPU slot and the decoders, oldest first, of every segment holding its
+    /// changes from `from` to `to`, if it has a slot and all of them are loaded; the
+    /// segments' numbers name which.
+    pub fn history(&self, page: PageId, from: u64, to: u64) -> Option<(u32, Range<usize>, Vec<&Decoder>)> {
+        let entry = self.entries.get(&page)?;
+        let (slot, _) = entry.slot?;
+        let Index::Ready(index) = &entry.index else { return None };
+        let segments = index.segment_at(from).unwrap_or(0)..index.segment_at(to)? + 1;
+        let decoders = segments
+            .clone()
+            .map(|n| match entry.segments.get(&n) {
+                Some(Segment::Ready(decoder)) => Some(&**decoder),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some((slot, segments, decoders))
+    }
+
+    /// Whether every page asked for last frame was drawn, empty, or crowded out.
+    pub fn settled(&self) -> bool {
+        !self.resolved.values().any(|r| *r == Ready::Pending)
+    }
+
+    /// Forget last frame's answers, and drop decoders nobody has looked at for a while.
+    fn begin_frame(&mut self) {
+        self.frame += 1;
+        self.resolved.clear();
+        self.stalled = 0;
+        self.waiting = 0;
+        self.filled = 0;
+        self.changed = 0;
+        self.drawn_held = [false, self.drawn_held[0]];
+        self.deferred = false;
+        self.retrying = false;
+        if self.frame.is_multiple_of(IDLE_FRAMES) {
+            let frame = self.frame;
+            for entry in self.entries.values_mut() {
+                if entry.touched + IDLE_FRAMES < frame {
+                    entry.segments.clear();
+                }
+            }
+        }
+        self.keep_decoders_within(DECODER_BUDGET);
+    }
+
+    /// Drop the decoders of pages that left the view, least recently drawn first, until
+    /// all of them hold at most `budget` bytes. wasm memory never shrinks, so this bounds
+    /// its peak; what is in view stays whatever it holds.
+    fn keep_decoders_within(&mut self, budget: usize) {
+        let memory = |entry: &Entry| -> usize {
+            let ready = entry.segments.values().filter_map(|segment| match segment {
+                Segment::Ready(decoder) => Some(decoder.memory()),
+                _ => None,
+            });
+            ready.sum()
+        };
+        let mut total: usize = self.entries.values().map(memory).sum();
+        if total <= budget {
+            return;
+        }
+        let last_frame = self.frame - 1;
+        let mut gone: Vec<(u64, PageId)> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.touched < last_frame && memory(entry) > 0)
+            .map(|(&page, entry)| (entry.touched, page))
+            .collect();
+        gone.sort_unstable();
+        for (_, page) in gone {
+            if total <= budget {
+                break;
+            }
+            let entry = self.entries.get_mut(&page).expect("listed from the entries");
+            total -= memory(entry);
+            entry.segments.clear();
+        }
+    }
+
+    /// The table entry for `page`, in view at urgency `tier` (0 for the level drawing most of
+    /// the view, 1 for the other): its own slot, the nearest ancestor's standing in, or 0.
+    /// Ancestors above the levels in view stand in only with what is already loaded.
+    fn entry_for(&mut self, page: PageId, tier: u8, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> u32 {
+        let mut source = page;
+        let mut up = 0;
+        loop {
+            let in_view = (up == 0).then_some(tier);
+            match self.resolve(source, in_view, t, loader, write) {
+                Ready::Slot(slot) => return entry(slot, up),
+                Ready::Empty => return 0,
+                Ready::Pending | Ready::Crowded => match source.parent() {
+                    Some(parent) => (source, up) = (parent, up + 1),
+                    None => return 0,
+                },
+            }
+        }
+    }
+
+    fn resolve(&mut self, page: PageId, grid: Option<u8>, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
+        if let Some(ready) = self.resolved.get(&page) {
+            return *ready;
+        }
+        let ready = self.resolve_now(page, grid, t, loader, write);
+        self.resolved.insert(page, ready);
+        ready
+    }
+
+    /// Where `page` stands at `t`. A page in view at urgency `grid` (see [`Self::entry_for`])
+    /// requests what it lacks and what it plays next, and is wanted this frame; one standing
+    /// in for a finer page (`None`) only draws what it has.
+    fn resolve_now(&mut self, page: PageId, grid: Option<u8>, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
+        let (frame, lead, seq) = (self.frame, self.lead, self.wanted.len());
+        let entry = self.entries.entry(page).or_default();
+        entry.touched = frame;
+        if grid.is_some() && matches!(entry.index, Index::Failed(at) if due(at)) {
+            entry.index = Index::Unrequested;
+        }
+        let n = match (&entry.index, grid) {
+            (Index::Unrequested | Index::Loading, None) => return Ready::Pending,
+            (Index::Unrequested | Index::Loading, Some(grid)) => {
+                if matches!(entry.index, Index::Unrequested) {
+                    loader.index(page);
+                    entry.index = Index::Loading;
+                }
+                self.wanted.push(((grid, 0, seq), Job::Index(page)));
+                return Ready::Pending;
+            }
+            (Index::Absent, _) => return Ready::Empty,
+            (Index::Failed(_), grid) => {
+                self.retrying |= grid.is_some();
+                return Ready::Empty;
+            }
+            // Before its history starts, a page draws its first segment's keyframe: the
+            // canvas was there before its first capture, which is the best knowledge of it.
+            (Index::Ready(index), _) => index.segment_at(t).unwrap_or(0),
+        };
+        // The history the per-pixel heat holds this frame stays loaded too.
+        let held = if entry.held_at + 1 >= frame { entry.held.clone() } else { 0..0 };
+        if let (Some(grid), Index::Ready(index)) = (grid, &entry.index) {
+            // The segment playing, then those it plays into next, soonest first, then the
+            // history held, which waits with them.
+            let ahead = if grid == PASSING { Vec::new() } else { ahead(&index.segments, n, t, lead) };
+            entry.segments.retain(|_, segment| !matches!(segment, Segment::Failed(Some(at)) if due(*at)));
+            let wanted = std::iter::once(((grid, 0, seq), n))
+                .chain(ahead.iter().map(|&(k, ms)| ((AHEAD, ms, seq), k)))
+                .chain(held.clone().map(|k| ((AHEAD, u64::MAX, seq), k)));
+            for (urgency, k) in wanted {
+                entry.segments.entry(k).or_insert_with(|| {
+                    loader.segment(page, k);
+                    Segment::Loading
+                });
+                self.wanted.push((urgency, Job::Segment(page, k)));
+            }
+            entry.segments.retain(|&k, _| k == n || ahead.iter().any(|&(a, _)| a == k) || held.contains(&k));
+        }
+
+        let decoder_ready = matches!(entry.segments.get(&n), Some(Segment::Ready(_)));
+        // Any segment it keeps, playing, ahead or held, that failed is fetched again.
+        let failed = entry.segments.values().any(|segment| matches!(segment, Segment::Failed(Some(_))));
+        self.retrying |= grid.is_some() && failed;
+        if grid.is_some() && matches!(entry.segments.get(&n), Some(Segment::Loading)) {
+            self.stalled += 1;
+        }
+        let slot = match (decoder_ready, entry.slot) {
+            // The slot mirrors this decoder: send what changed, if this frame's changes leave
+            // room; otherwise put the page back, and a later frame goes straight to its
+            // playhead, skipping the times between.
+            (true, Some((slot, Some(segment)))) if segment == n => {
+                let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
+                let before = decoder.applied();
+                let changed = decoder.seek(t);
+                let bytes: usize = uploads(&changed, page.level, decoder.state()).map(|(_, bytes)| bytes.len()).sum();
+                if self.changed > 0 && self.changed + bytes > CHANGE_BUDGET {
+                    decoder.seek_events(before);
+                    self.deferred = true;
+                    if grid.is_some() {
+                        self.stalled += 1;
+                    }
+                } else {
+                    self.changed += bytes;
+                    for (rows, bytes) in uploads(&changed, page.level, decoder.state()) {
+                        write(page, slot, rows, bytes);
+                    }
+                }
+                slot
+            }
+            // A new segment, or no slot yet: fill a slot with the whole page, if this frame's
+            // uploads leave room; until then keep showing what the slot has, or stand in.
+            (true, current) if !may_fill(self.filled, self.drawn_held[1], grid, page) => {
+                if grid.is_some() {
+                    self.stalled += 1;
+                }
+                self.deferred = true;
+                self.drawn_held[0] |= grid == Some(0);
+                match current {
+                    Some((slot, _)) => slot,
+                    None => return Ready::Pending,
+                }
+            }
+            (true, current) => {
+                let Some(slot) = current.map(|(slot, _)| slot).or_else(|| self.allocate(page)) else {
+                    return Ready::Crowded;
+                };
+                self.filled += PAGE_SAMPLES * sample_bytes(page.level);
+                let entry = self.entries.get_mut(&page).expect("entry exists");
+                let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
+                decoder.seek(t);
+                let whole = 0..decoder.state().len() as u32;
+                for (rows, bytes) in uploads(std::slice::from_ref(&whole), page.level, decoder.state()) {
+                    write(page, slot, rows, bytes);
+                }
+                entry.slot = Some((slot, Some(n)));
+                slot
+            }
+            // The next segment is still loading: keep showing the last one.
+            (false, Some((slot, _))) => slot,
+            // A segment that failed to load shows nothing rather than waiting forever.
+            (false, None) if matches!(entry.segments.get(&n), Some(Segment::Failed(_))) => return Ready::Empty,
+            (false, None) => return Ready::Pending,
+        };
+        self.pools[pool(page)].used[slot as usize] = frame;
+        Ready::Slot(slot)
+    }
+
+    /// Whether `page`'s slot holds the segment playing at `t`, its decoder loaded.
+    fn mirrors(&self, page: PageId, t: u64) -> bool {
+        let Some(entry) = self.entries.get(&page) else { return false };
+        let Index::Ready(index) = &entry.index else { return false };
+        let n = index.segment_at(t).unwrap_or(0);
+        matches!(entry.segments.get(&n), Some(Segment::Ready(_))) && entry.slot.is_some_and(|(_, s)| s == Some(n))
+    }
+
+    /// A slot for `page`: a free one, or the least recently drawn one not drawn this frame.
+    fn allocate(&mut self, page: PageId) -> Option<u32> {
+        let frame = self.frame;
+        let pool = &mut self.pools[pool(page)];
+        let slot = pool.owners.iter().position(Option::is_none).or_else(|| {
+            (0..pool.owners.len()).filter(|&s| pool.used[s] < frame).min_by_key(|&s| pool.used[s])
+        })?;
+        if let Some(previous) = pool.owners[slot].replace(page)
+            && let Some(entry) = self.entries.get_mut(&previous)
+        {
+            entry.slot = None;
+        }
+        Some(slot as u32)
+    }
+}
+
+/// Whether `page`, in view at urgency `grid` (or standing in, `None`), may fill a slot this frame,
+/// `filled` bytes having been filled: one page whatever its size, then more within
+/// [`FILL_BUDGET`]. The level the view draws always may; the rest only once a frame went by
+/// without a page of it waiting (`drawn_held`), so they never hold it up.
+fn may_fill(filled: usize, drawn_held: bool, grid: Option<u8>, page: PageId) -> bool {
+    let fits = filled == 0 || filled + PAGE_SAMPLES * sample_bytes(page.level) <= FILL_BUDGET;
+    fits && (grid == Some(0) || !drawn_held)
+}
+
+/// The segments of a page (`segments`, each `[start, end]`) to have loaded beside `n`, the
+/// one drawn at `t` (the first, before it starts), each with the archive milliseconds
+/// before the playhead enters it. Still, both neighbours, for a seek or scrub either way.
+/// Playing, the next one whatever the lead, then any more the playhead enters within it, up
+/// to [`MAX_AHEAD`].
+fn ahead(segments: &[[u64; 2]], n: usize, t: u64, lead: Lead) -> Vec<(usize, u64)> {
+    let next = n + 1;
+    // Only the first MAX_AHEAD of a long history are ever looked at.
+    let (entered, lead_ms): (Box<dyn Iterator<Item = (usize, u64)>>, u64) = match lead {
+        Lead::Still => {
+            return [n.checked_sub(1), (next < segments.len()).then_some(next)]
+                .into_iter()
+                .flatten()
+                .map(|k| (k, 0))
+                .collect();
+        }
+        Lead::Ahead(Direction::Forward, ms) => {
+            (Box::new((next..segments.len()).map(|k| (k, segments[k][0].saturating_sub(t)))), ms)
+        }
+        // Going back, the playhead enters a segment where the one after it starts.
+        Lead::Ahead(Direction::Backward, ms) => {
+            (Box::new((0..n).rev().map(|k| (k, t.saturating_sub(segments[k + 1][0])))), ms)
+        }
+    };
+    entered
+        .take(MAX_AHEAD)
+        .enumerate()
+        .take_while(|&(i, (_, ms))| i == 0 || ms <= lead_ms)
+        .map(|(_, ahead)| ahead)
+        .collect()
+}
+
+/// A grid's pages row by row, `None` where a page lies outside the timelapse's tiles.
+fn in_grid(grid: &Grid, tiles: TileBounds) -> Vec<Option<PageId>> {
+    let x = (tiles.x[0] >> grid.level)..=(tiles.x[1] >> grid.level);
+    let y = (tiles.y[0] >> grid.level)..=(tiles.y[1] >> grid.level);
+    grid.pages().map(|page| (x.contains(&page.x) && y.contains(&page.y)).then_some(page)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Criterion: over the budget, the decoders of the pages drawn longest ago go first, and
+    /// a page drawn last frame keeps its decoder whatever it holds.
+    #[test]
+    fn decoders_out_of_view_go_least_recently_drawn_first() {
+        let palette = [[0, 0, 0, 0], [255, 0, 0, 255]];
+        let bytes = wpa_codec::SegmentWriter::new(0, &vec![1; PAGE_SAMPLES], &palette).unwrap().encode().unwrap();
+        let decoder = || Segment::Ready(Box::new(Decoder::new(&bytes, &palette).unwrap()));
+        let one = match decoder() {
+            Segment::Ready(decoder) => decoder.memory(),
+            _ => unreachable!(),
+        };
+        let mut pages = Pages { frame: 10, ..Pages::default() };
+        // Drawn in frames 3, 5, 7 and 9, the last frame.
+        let drawn = [3, 5, 7, 9].map(|frame| (PageId::new(0, frame as u16, 0), frame));
+        for (page, touched) in drawn {
+            let entry = Entry { touched, segments: HashMap::from([(0, decoder())]), ..Entry::default() };
+            pages.entries.insert(page, entry);
+        }
+        let kept = |pages: &Pages| -> Vec<u64> {
+            let mut kept: Vec<u64> =
+                pages.entries.values().filter(|e| !e.segments.is_empty()).map(|e| e.touched).collect();
+            kept.sort_unstable();
+            kept
+        };
+
+        pages.keep_decoders_within(3 * one);
+        assert_eq!(kept(&pages), [5, 7, 9]);
+        pages.keep_decoders_within(0);
+        assert_eq!(kept(&pages), [9], "the page drawn last frame stays");
+    }
+
+    /// Which segments load beside the one playing: both neighbours when still, otherwise
+    /// the next one whatever the lead and any more the playhead enters within it, each with
+    /// how soon, in the direction of play.
+    #[test]
+    fn the_segments_ahead_follow_the_playhead_within_the_lead() {
+        // Five segments of a second each from 1 s; the playhead half a second into segment n,
+        // or half a second before the first.
+        let segments: Vec<[u64; 2]> = (1..=5).map(|s| [s * 1_000, s * 1_000 + 999]).collect();
+        let forward = |ms| Lead::Ahead(Direction::Forward, ms);
+        let backward = |ms| Lead::Ahead(Direction::Backward, ms);
+        // The lead, the segment playing, and each segment ahead with how soon it plays.
+        type Case = (Lead, Option<usize>, &'static [(usize, u64)]);
+        let cases: [Case; 9] = [
+            (Lead::Still, Some(1), &[(0, 0), (2, 0)]),
+            (Lead::Still, Some(0), &[(1, 0)]),
+            (forward(100), Some(1), &[(2, 500)]),
+            (forward(1_600), Some(1), &[(2, 500), (3, 1_500)]),
+            (forward(60_000), Some(1), &[(2, 500), (3, 1_500)]),
+            (backward(100), Some(1), &[(0, 500)]),
+            (forward(60_000), Some(4), &[]),
+            // A page whose history starts after the playhead draws its first segment, and
+            // loads the one after it ahead.
+            (forward(100), None, &[(1, 1_500)]),
+            (Lead::Still, None, &[(1, 0)]),
+        ];
+        for (lead, n, expected) in cases {
+            let t = n.map_or(500, |n| segments[n][0] + 500);
+            assert_eq!(ahead(&segments, n.unwrap_or(0), t, lead), expected, "{lead:?} from segment {n:?}");
+        }
+    }
+}

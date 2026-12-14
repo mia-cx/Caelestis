@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 /**
@@ -8,10 +8,12 @@ import { fileURLToPath } from 'node:url'
  *
  * A pull request that adds a Changeset names its issue with `Ships #N` instead of `Closes #N`, so
  * the issue stays open until the change reaches users. Versioning deletes the pending Changesets,
- * so the workflow reads them first and edits the release PR after changesets/action rewrites it:
+ * so the workflow reads them first and edits the release PR after versioning rewrites it. The
+ * status file (`changeset status --output`) names the Changesets this release versions, so the app
+ * and archiver releases each list only their own issues:
  *
- *   release-issues.mjs pending <owner/repo>              prints the open issues pending Changesets ship
- *   release-issues.mjs close <PR> <owner/repo> [N ...]   lists those issues in the release PR
+ *   release-issues.mjs pending <owner/repo> <status.json>  prints the open issues they ship
+ *   release-issues.mjs close <PR> <owner/repo> [N ...]     lists those issues in the release PR
  */
 
 const MARKER = '<!-- release-issues -->'
@@ -44,17 +46,16 @@ export const releaseBody = (body, issues) => {
 
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8' })
 
-/** Open issues shipped by the pull requests that added each pending Changeset. */
-const pendingIssues = (repository) => {
-  const changesets = readdirSync('.changeset').filter(
-    (file) => file.endsWith('.md') && file !== 'README.md',
-  )
+/** Open issues shipped by the pull requests that added each Changeset the release versions. */
+const pendingIssues = (repository, statusPath) => {
+  const { releases } = JSON.parse(readFileSync(statusPath, 'utf8'))
+  const changesets = new Set(releases.flatMap((release) => release.changesets))
   const commits = new Set(
-    changesets
-      .map((file) =>
+    [...changesets]
+      .map((id) =>
         execFileSync(
           'git',
-          ['log', '--diff-filter=A', '--format=%H', '-1', '--', `.changeset/${file}`],
+          ['log', '--diff-filter=A', '--format=%H', '-1', '--', `.changeset/${id}.md`],
           { encoding: 'utf8' },
         ).trim(),
       )
@@ -93,8 +94,8 @@ const closeIssues = (pr, repository, issues) => {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [command, ...args] = process.argv.slice(2)
-  if (command === 'pending' && args.length === 1) {
-    console.log(pendingIssues(args[0]).join(' '))
+  if (command === 'pending' && args.length === 2) {
+    console.log(pendingIssues(args[0], args[1]).join(' '))
   } else if (command === 'close' && /^\d+$/.test(args[0] ?? '') && args[1]) {
     const issues = args
       .slice(2)
@@ -104,7 +105,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     closeIssues(args[0], args[1], issues.map(Number))
   } else {
     throw new Error(
-      'Usage: release-issues.mjs pending <owner/repo> | close <PR> <owner/repo> [issue ...]',
+      'Usage: release-issues.mjs pending <owner/repo> <status.json> | close <PR> <owner/repo> [issue ...]',
     )
   }
 }

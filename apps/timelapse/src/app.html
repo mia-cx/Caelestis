@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Here rather than in the page's head: the page renders only in the browser, and link
+         previews and search engines read the shell. -->
+    <title>Wplace timelapse</title>
+    <meta
+      name="description"
+      content="Watch the whole Wplace canvas change, up to a few minutes ago. Fly anywhere, scrub through time, and export a clip."
+    />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- The player and the live manifest download while the page's code loads; the page and
+         the player take these responses rather than fetching again (src/lib/startup.ts).
+         src/hooks.server.ts fills in the URLs. -->
+    <link rel="preconnect" href="%cdn%" crossorigin />
+    <link rel="preload" href="%cdn%/manifest.json" as="fetch" crossorigin />
+    <link rel="modulepreload" href="%player%/wpa_player.js" />
+    <link rel="preload" href="%player%/wpa_player_bg.wasm" as="fetch" type="application/wasm" crossorigin />
+    <!-- The viewer's theme before the first paint, as src/lib/theme.ts stores it. -->
+    <script>
+      try {
+        const theme = localStorage.getItem('timelapse-theme')
+        if (theme === 'day' || theme === 'night') document.documentElement.dataset.theme = theme
+      } catch {}
+    </script>
+    %sveltekit.head%
+  </head>
+  <body>
+    <div style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>

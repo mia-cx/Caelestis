@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -555,6 +563,100 @@ test('a pending note stays immutable and describes one atomic app change', () =>
   )
 })
 
+test('the app and archiver releases each version only their own pending Changesets', (t) => {
+  const changesetCli = fileURLToPath(
+    new URL('../../node_modules/@changesets/cli/bin.js', import.meta.url),
+  )
+  const config = JSON.parse(
+    readFileSync(new URL('../../.changeset/config.json', import.meta.url), 'utf8'),
+  )
+  const workspace = () => {
+    const root = mkdtempSync(join(tmpdir(), 'caelestis-release-split-'))
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    writeFileSync(join(root, 'package.json'), '{ "name": "root", "private": true }\n')
+    writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n')
+    for (const [app, version] of [
+      ['frontend', '1.0.0'],
+      ['timelapse', '0.0.0'],
+    ]) {
+      mkdirSync(join(root, 'apps', app), { recursive: true })
+      writeFileSync(
+        join(root, 'apps', app, 'package.json'),
+        JSON.stringify({ name: `@caelestis/${app}`, version, private: true }),
+      )
+    }
+    mkdirSync(join(root, '.changeset'))
+    // The real changelog module resolves only inside the repository.
+    writeFileSync(
+      join(root, '.changeset', 'config.json'),
+      JSON.stringify({ ...config, changelog: false }),
+    )
+    // Through the documented command: the shared config must offer the timelapse.
+    for (const [bump, name, summary] of [
+      ['--patch', '@caelestis/frontend', 'App.'],
+      ['--minor', '@caelestis/timelapse', 'Archiver.'],
+    ]) {
+      execFileSync(process.execPath, [changesetCli, 'add', bump, name, '-m', summary], {
+        cwd: root,
+        stdio: 'pipe',
+      })
+    }
+    return root
+  }
+  const scope = fileURLToPath(new URL('./release-scope.mjs', import.meta.url))
+  // Versions as the release does, then checks the shared config came back as it was.
+  const version = (root, side) => {
+    const config = join(root, '.changeset', 'config.json')
+    const shared = readFileSync(config, 'utf8')
+    const run = spawnSync(
+      process.execPath,
+      [scope, side, process.execPath, changesetCli, 'version'],
+      {
+        cwd: root,
+        encoding: 'utf8',
+      },
+    )
+    assert.equal(readFileSync(config, 'utf8'), shared)
+    return run.status
+  }
+  const state = (root) => ({
+    frontend: JSON.parse(readFileSync(join(root, 'apps/frontend/package.json'), 'utf8')).version,
+    timelapse: JSON.parse(readFileSync(join(root, 'apps/timelapse/package.json'), 'utf8')).version,
+    pending: readdirSync(join(root, '.changeset'))
+      .filter((file) => file.endsWith('.md'))
+      .map((file) => readFileSync(join(root, '.changeset', file), 'utf8'))
+      .map((content) => (content.includes('@caelestis/timelapse') ? 'archiver' : 'app'))
+      .sort(),
+  })
+
+  // Whichever release runs first must leave the other's Changeset, and its notes, pending.
+  const appFirst = workspace()
+  version(appFirst, 'apps')
+  assert.deepEqual(state(appFirst), {
+    frontend: '1.0.1',
+    timelapse: '0.0.0',
+    pending: ['archiver'],
+  })
+  version(appFirst, 'archiver')
+  assert.deepEqual(state(appFirst), { frontend: '1.0.1', timelapse: '0.1.0', pending: [] })
+
+  const archiverFirst = workspace()
+  version(archiverFirst, 'archiver')
+  assert.deepEqual(state(archiverFirst), {
+    frontend: '1.0.0',
+    timelapse: '0.1.0',
+    pending: ['app'],
+  })
+
+  // Changesets rejects a note mixing both; the config still comes back as it was.
+  const mixed = workspace()
+  writeFileSync(
+    join(mixed, '.changeset', 'mixed.md'),
+    '---\n"@caelestis/frontend": patch\n"@caelestis/timelapse": patch\n---\n\nBoth.\n',
+  )
+  assert.notEqual(version(mixed, 'apps'), 0)
+})
+
 test('only the exact merged release commit from this repository authorizes publication', () => {
   const target = { sha: 'release-sha', repository: 'owner/project' }
   const pr = {
@@ -564,6 +666,11 @@ test('only the exact merged release commit from this repository authorizes publi
     head: { ref: 'changeset-release/main', repo: { full_name: target.repository } },
   }
   assert.equal(isReleaseMerge([pr], target), true)
+  // Each release PR authorizes only its own release.
+  const archiverPr = { ...pr, head: { ...pr.head, ref: 'changeset-release/archiver' } }
+  assert.equal(isReleaseMerge([archiverPr], target, 'archiver'), true)
+  assert.equal(isReleaseMerge([archiverPr], target), false)
+  assert.equal(isReleaseMerge([pr], target, 'archiver'), false)
   for (const invalid of [
     { ...pr, merged_at: null },
     { ...pr, merge_commit_sha: 'other' },

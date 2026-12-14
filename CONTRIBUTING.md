@@ -77,8 +77,12 @@ The [suite map](docs/testing/README.md) records the chosen contracts and exclusi
 ## Release notes
 
 Run `pnpm changeset` for each atomic, user-visible change. Target every affected deployable app:
-userscript, frontend, or backend. Do not target shared, ui, or wire-schema directly. Documentation,
-tests, and internal maintenance do not need a Changeset.
+userscript, frontend, backend, or timelapse. Do not target shared, ui, or wire-schema directly.
+Documentation, tests, and internal maintenance do not need a Changeset.
+
+The timelapse also carries the Wplace archiver (`tools/wplace-archive`). It releases on its own
+pull request, `chore(release): version the archiver`, so give it a Changeset of its own. The other
+apps release together on `chore(release): version apps`.
 
 ## Pull requests
 

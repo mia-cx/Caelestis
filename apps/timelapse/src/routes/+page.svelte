@@ -1,0 +1,678 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte'
+  import { goto } from '$app/navigation'
+  import {
+    BASEMAP_CREDIT,
+    type Basemap,
+    createBasemap,
+    storedGreyscale,
+    storeGreyscale,
+  } from '../lib/basemap.ts'
+  import { canvasAt, type Rect, screenRect, spanning } from '../lib/export.ts'
+  import ExportPanel from '../lib/ExportPanel.svelte'
+  import { type Bounds, framing, type Spot, spotAt, tileAt, TILE_PIXELS, wplaceLink } from '../lib/geo.ts'
+  import LayersMenu from '../lib/LayersMenu.svelte'
+  import Legend from '../lib/Legend.svelte'
+  import MapMenu, { type MenuItem } from '../lib/MapMenu.svelte'
+  import ModeSwitcher, { MODES } from '../lib/ModeSwitcher.svelte'
+  import { formatPermalink, parsePermalink } from '../lib/permalink.ts'
+  import PlaceSearch from '../lib/PlaceSearch.svelte'
+  import type { Place, PlaceKind } from '../lib/places/search.ts'
+  import { type Layers, loadPlayer, type Player, type View } from '../lib/player.ts'
+  import Selection from '../lib/Selection.svelte'
+  import { CDN, warmUp } from '../lib/startup.ts'
+  import { storedTheme, storeTheme, THEME_FADE_MS, type Theme, type ThemeChoice } from '../lib/theme.ts'
+  import Throbber from '../lib/Throbber.svelte'
+
+  /**
+   * The canvas before the archive started, built from Wplace Daily Archives by
+   * `wpa-backfill`: played before the archive's own (`CDN`) as one timeline while shown, and
+   * fetched only then. Left out while it isn't published.
+   */
+  const HISTORY = `${CDN}/eralyon`
+  /** The archive the older timelapse is built from, credited wherever it can be shown. */
+  const ARCHIVE = {
+    name: 'Wplace Daily Archives',
+    url: 'https://wplace.eralyon.net',
+    maintainer: 'Hugi-R',
+    maintainerUrl: 'https://github.com/Hugi-R/wplace-daily-archives',
+    note: '',
+  }
+  /** Where the viewer's choice to show the older snapshots is remembered in this browser. */
+  const ARCHIVES_STORE = 'timelapse-archives'
+  /** The player's control bar height in CSS pixels (`BAR_HEIGHT` in its app.rs): the map is
+   * the canvas above it. */
+  const BAR = 76
+
+  /** The web-map zoom a search result opens at, by what kind of place it is. */
+  const ZOOM: Record<PlaceKind, number> = {
+    country: 5,
+    region: 7,
+    city: 11,
+    town: 12,
+    village: 13,
+    neighbourhood: 14,
+  }
+  /** The zoom typed coordinates without one open at: a few screen pixels per Wplace pixel. */
+  const SPOT_ZOOM = 15
+  /** Wplace shows no tiles below about zoom 10.6, so links into it open at least this deep. */
+  const WPLACE_MIN_ZOOM = 11
+  /** How often the address bar follows the view. */
+  const URL_MS = 250
+  /** A touch held this long without moving opens the map menu. */
+  const LONG_PRESS_MS = 550
+  const LONG_PRESS_SLOP = 10
+  /** The key that hides the controls for a clean view of the map, and brings them back. */
+  const CLEAN_KEY = 'u'
+  /** Where the clean view is remembered, for this tab's session only. */
+  const CLEAN_STORE = 'timelapse-clean'
+  /** Where the art's opacity is remembered in this browser, as 0 to 1. */
+  const ART_STORE = 'timelapse-art'
+
+  let canvas: HTMLCanvasElement
+  let cleanToggle = $state<HTMLButtonElement>()
+  let player = $state<Player>()
+  let basemap: Basemap | undefined
+  let error = $state<string>()
+  let view = $state.raw<View>()
+  let basemapOn = $state(true)
+  let greyscale = $state(false)
+  /** The older timelapse, built from someone else's daily snapshots, is in the timeline. */
+  let archives = $state(false)
+  let menu = $state<{ x: number; y: number; spot: Spot }>()
+  let themeChoice = $state<ThemeChoice>('auto')
+  let systemDark = $state(true)
+  const theme: Theme = $derived(themeChoice === 'auto' ? (systemDark ? 'night' : 'day') : themeChoice)
+  const ramp = $derived(player?.ramp(theme) ?? [])
+  /** Only the clean view's toggle and the credits show; the map takes the whole window. */
+  let clean = $state(false)
+  const bar = $derived(clean ? 0 : BAR)
+  /** The area selected for export, in canvas pixels, while selecting. */
+  let selection = $state<Rect>()
+  let innerWidth = $state(0)
+  let innerHeight = $state(0)
+  const mapSize = $derived({ width: innerWidth, height: innerHeight - bar })
+  /** The art's opacity remembered from an earlier visit, until the player takes it. */
+  let storedArt: number | undefined
+
+  onMount(() => {
+    themeChoice = storedTheme()
+    greyscale = storedGreyscale()
+    try {
+      archives = localStorage.getItem(ARCHIVES_STORE) === 'on'
+    } catch {}
+    try {
+      clean = sessionStorage.getItem(CLEAN_STORE) === 'on'
+      const art = localStorage.getItem(ART_STORE)
+      if (art !== null && Number(art) >= 0 && Number(art) <= 1) storedArt = Number(art)
+    } catch {}
+    if (!('gpu' in navigator)) {
+      error = isSecureContext
+        ? "This player needs WebGPU, which this browser doesn't offer."
+        : 'This player needs WebGPU, which browsers only offer on https and localhost pages.'
+      return
+    }
+    play().catch((reason) => (error = `The player couldn't start: ${reason}`))
+  })
+
+  async function play() {
+    const link = parsePermalink(new URLSearchParams(location.search))
+    const [loaded, home, warm] = await Promise.all([loadPlayer(), link.place ? null : homeArea(), warmUp()])
+    warm.prime(loaded)
+    // A link into the older history shows it, for this visit.
+    if (link.t !== undefined && warm.start !== undefined && link.t < warm.start) archives = true
+    // Set before it starts, so its first frame is already in the page's look.
+    loaded.setTheme(theme, 0)
+    loaded.setBar(!clean)
+    basemap = createBasemap({ theme, greyscale })
+    // A link opens on its view and moment, paused, without a flight; otherwise the visitor's
+    // country, or the whole map.
+    const place = link.place ?? (home && framing(home,mapSize.width, mapSize.height))
+    if (place) loaded.flyTo(place.lat, place.lng, place.zoom, false)
+    if (link.t !== undefined) loaded.seek(link.t)
+    if (link.speed !== undefined) loaded.setSpeed(link.speed)
+    loaded.setArchives(archives)
+    loaded.onView(onView)
+    player = loaded
+    const [sources, later] = archives ? [[HISTORY, CDN], []] : [[CDN], [HISTORY]]
+    await loaded.start(canvas, sources, later, (message) => (error = message))
+  }
+
+  /** The visitor's country from the Worker's `/start`, or null when it can't tell. */
+  async function homeArea(): Promise<Bounds | null> {
+    try {
+      const response = await fetch('/start')
+      return response.ok ? await response.json() : null
+    } catch {
+      return null
+    }
+  }
+
+  // The basemap is the page's: it hands the player the map's element while it shows. Only
+  // turning it on or off re-runs this; handing it over again on every view change would hide
+  // and re-show the map each frame. `onView` moves it.
+  $effect(() => {
+    if (!player || !basemap) return
+    player.setBasemap(basemapOn ? basemap.element : undefined)
+    const shown = untrack(() => view)
+    if (basemapOn && shown) basemap.follow(shown)
+  })
+
+  // Auto follows the system's light or dark setting as it changes.
+  $effect(() => {
+    const scheme = matchMedia('(prefers-color-scheme: dark)')
+    systemDark = scheme.matches
+    const follow = (event: MediaQueryListEvent) => (systemDark = event.matches)
+    scheme.addEventListener('change', follow)
+    return () => scheme.removeEventListener('change', follow)
+  })
+
+  // The page's tokens follow `color-scheme`: both looks under Auto, one when picked.
+  $effect(() => {
+    const root = document.documentElement
+    if (themeChoice === 'auto') delete root.dataset.theme
+    else root.dataset.theme = themeChoice
+  })
+
+  // A change of theme fades the page, the player and the street map together, unless the
+  // viewer asks for less motion; the look the page opens in shows at once.
+  let shownTheme: Theme | undefined
+  let fadeTimer: ReturnType<typeof setTimeout> | undefined
+  $effect(() => {
+    const fade = shownTheme !== undefined && theme !== shownTheme && !still() ? THEME_FADE_MS : 0
+    shownTheme = theme
+    if (fade) fadePage(fade)
+    player?.setTheme(theme, fade)
+    basemap?.setLook({ theme, greyscale: untrack(() => greyscale) }, fade)
+  })
+
+  // Greyscale on or off fades the street map as a new theme does.
+  $effect(() => {
+    const grey = greyscale
+    basemap?.setLook({ theme: untrack(() => theme), greyscale: grey }, still() ? 0 : THEME_FADE_MS)
+  })
+
+  function pickArchives(shown: boolean) {
+    archives = shown
+    player?.setArchives(shown)
+    try {
+      if (shown) localStorage.setItem(ARCHIVES_STORE, 'on')
+      else localStorage.removeItem(ARCHIVES_STORE)
+    } catch {}
+  }
+
+  function pickGreyscale(grey: boolean) {
+    greyscale = grey
+    storeGreyscale(grey)
+  }
+
+  /** Lets the page's colour tokens transition for `ms`, and only then, so hovers and the
+   * like stay instant. */
+  function fadePage(ms: number) {
+    const root = document.documentElement
+    root.style.setProperty('--theme-fade', `${ms}ms`)
+    root.classList.add('theme-fade')
+    clearTimeout(fadeTimer)
+    // The curve ends flat, so ending the transition on time leaves no visible step.
+    fadeTimer = setTimeout(() => root.classList.remove('theme-fade'), ms)
+  }
+
+  $effect(() => {
+    document.documentElement.classList.toggle('clean', clean)
+    player?.setBar(!clean)
+  })
+
+  function pickTheme(choice: ThemeChoice) {
+    themeChoice = choice
+    storeTheme(choice)
+  }
+
+  function toggleClean() {
+    clean = !clean
+    try {
+      sessionStorage.setItem(CLEAN_STORE, clean ? 'on' : 'off')
+    } catch {}
+  }
+
+  let urlTimer: ReturnType<typeof setTimeout> | undefined
+
+  function onView(next: View) {
+    // In this frame, so the street map moves with the canvas.
+    if (basemapOn) basemap?.follow(next)
+    view = next
+    // Before any page has loaded, so the art never shows at the default first.
+    if (storedArt !== undefined) {
+      setLayers({ ...next.layers, art: storedArt })
+      storedArt = undefined
+    }
+    // The address bar follows the view without adding history; copying it shares the view.
+    urlTimer ??= setTimeout(() => {
+      urlTimer = undefined
+      if (view) goto(`?${formatPermalink(view)}`, { shallow: true, replace: true })
+    }, URL_MS)
+  }
+
+  function setLayers(layers: Layers) {
+    player?.setLayers(layers.heat ?? undefined, layers.window, layers.opacity, layers.grid, layers.art)
+  }
+
+  function pickArt(layers: Layers, art: number) {
+    setLayers({ ...layers, art })
+    try {
+      localStorage.setItem(ART_STORE, String(art))
+    } catch {}
+  }
+
+  function still(): boolean {
+    return matchMedia('(prefers-reduced-motion: reduce)').matches
+  }
+
+  function flyToPlace(place: Place) {
+    player?.flyTo(place.lat, place.lng, ZOOM[place.kind], !still())
+  }
+
+  function flyToSpot(spot: Spot) {
+    player?.flyTo(spot.lat, spot.lng, spot.zoom ?? SPOT_ZOOM, !still())
+  }
+
+  /** Whether `target` is the map: the canvas, or eframe's element in front of it, which takes
+   * the canvas's input while the basemap shows (the container right before the canvas). */
+  function onMap(target: EventTarget | null, y: number): boolean {
+    const node = target as Node | null
+    const map = node === canvas || (canvas.previousElementSibling?.contains(node) ?? false)
+    return map && y < innerHeight - bar
+  }
+
+  function openMenu(x: number, y: number) {
+    if (!view) return
+    const spot = spotAt(view, x - innerWidth / 2, y - (innerHeight - bar) / 2)
+    menu = { x, y, spot }
+  }
+
+  function closeMenu() {
+    menu = undefined
+    canvas.focus()
+  }
+
+  // eframe stops the canvas's events from bubbling, so these listen as they capture.
+  function onContextMenu(event: MouseEvent) {
+    if (!onMap(event.target, event.clientY)) return
+    event.preventDefault()
+    // Touch opens the menu by its own long press, which a pinch or a two-finger drag never is.
+    if (event instanceof PointerEvent && event.pointerType === 'touch') return
+    openMenu(event.clientX, event.clientY)
+  }
+
+  /** The fingers on the screen, by pointer id. */
+  const touches = new Set<number>()
+  /** One finger held on the map, until it moves, lifts, or another joins it. */
+  let press: { id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | undefined
+
+  function onPointerDown(event: PointerEvent) {
+    if (event.pointerType !== 'touch') return
+    // The first finger down has the screen to itself, whatever ids were missed lifting.
+    if (event.isPrimary) touches.clear()
+    touches.add(event.pointerId)
+    endPress()
+    // While selecting, a press on the map draws.
+    if (touches.size > 1 || selection || !onMap(event.target, event.clientY)) return
+    const { pointerId: id, clientX: x, clientY: y } = event
+    press = { id, x, y, timer: setTimeout(() => openMenu(x, y), LONG_PRESS_MS) }
+  }
+
+  function onPointerMove(event: PointerEvent) {
+    if (event.pointerId !== press?.id) return
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > LONG_PRESS_SLOP) endPress()
+  }
+
+  function onPointerEnd(event: PointerEvent) {
+    touches.delete(event.pointerId)
+    endPress()
+  }
+
+  function endPress() {
+    clearTimeout(press?.timer)
+    press = undefined
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (selection && !menu && event.key === 'Escape') {
+      event.preventDefault()
+      return stopSelecting()
+    }
+    const focused = document.activeElement
+    const key = !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()
+    // On the map, or on the toggle, the one control the clean view leaves.
+    if (key === CLEAN_KEY && (focused === canvas || focused === cleanToggle)) {
+      event.preventDefault()
+      toggleClean()
+    }
+    if (focused !== canvas) return
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      event.preventDefault()
+      openMenu(innerWidth / 2, (innerHeight - bar) / 2)
+    } else if (key === 'b') {
+      basemapOn = !basemapOn
+    }
+  }
+
+  function menuItems(spot: Spot, shown: View): MenuItem[] {
+    const coordinates = `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`
+    const link = `${location.origin}${location.pathname}?${formatPermalink({ ...shown, lat: spot.lat, lng: spot.lng })}`
+    return [
+      { label: 'Open in Wplace', href: wplaceLink({ ...spot, zoom: Math.max(shown.zoom, WPLACE_MIN_ZOOM) }) },
+      { label: 'Copy link to this place', run: () => navigator.clipboard.writeText(link), done: 'Link copied' },
+      { label: 'Copy coordinates', run: () => navigator.clipboard.writeText(coordinates), done: 'Coordinates copied' },
+      { label: 'Export this area…', run: () => selectTile(spot) },
+    ]
+  }
+
+  /** Selects the Wplace tile under `spot` for export. */
+  function selectTile(spot: Spot) {
+    const { x, y } = tileAt(spot.lat, spot.lng)
+    selection = { x: [x * TILE_PIXELS, (x + 1) * TILE_PIXELS], y: [y * TILE_PIXELS, (y + 1) * TILE_PIXELS] }
+  }
+
+  /** Starts selecting with the middle of the view selected, or stops. */
+  function toggleSelecting() {
+    if (selection) return stopSelecting()
+    if (!view) return
+    const { width, height } = mapSize
+    selection = spanning(canvasAt(view, width / 4, height / 4, mapSize), canvasAt(view, (3 * width) / 4, (3 * height) / 4, mapSize))
+  }
+
+  function stopSelecting() {
+    selection = undefined
+    canvas.focus()
+  }
+
+  const layers = $derived(view?.layers)
+</script>
+
+<svelte:head>
+  {#each MODES as mode (mode.name)}<link rel="preload" as="image" href={mode.images[theme]} />{/each}
+</svelte:head>
+
+<svelte:window
+  bind:innerWidth
+  bind:innerHeight
+  oncontextmenucapture={onContextMenu}
+  onpointerdowncapture={onPointerDown}
+  onpointermovecapture={onPointerMove}
+  onpointerupcapture={onPointerEnd}
+  onpointercancelcapture={onPointerEnd}
+  onkeydowncapture={onKeydown}
+/>
+
+<canvas bind:this={canvas}></canvas>
+<!-- Hidden rather than removed in the clean view, so a search typed keeps its place. -->
+<div class="hud" class:hidden={clean}>
+  <PlaceSearch index={`${CDN}/places/`} onSelect={flyToPlace} onSpot={flyToSpot} />
+</div>
+
+{#if view && layers}
+  {#if selection && player}
+    <Selection place={view} size={mapSize} rect={selection} onChange={(rect) => (selection = rect)} isMap={onMap} />
+    <ExportPanel
+      {player}
+      {view}
+      look={{ theme, greyscale }}
+      archived={view.archived ? { span: view.archived, credit: ARCHIVE } : undefined}
+      rect={selection}
+      anchor={screenRect(view, selection, mapSize)}
+      size={mapSize}
+      onClose={stopSelecting}
+    />
+  {/if}
+  <div class="hud" class:hidden={clean}>
+    <div class="top-right">
+      <LayersMenu
+        overlays={[
+          { name: 'Street map', key: 'B', on: basemapOn, onToggle: () => (basemapOn = !basemapOn) },
+          { name: 'Tile grid', key: 'G', on: layers.grid, onToggle: () => setLayers({ ...layers, grid: !layers.grid }) },
+        ]}
+        {greyscale}
+        onGreyscale={pickGreyscale}
+        {archives}
+        archive={ARCHIVE}
+        onArchives={pickArchives}
+        art={layers.art}
+        onArt={(art) => pickArt(layers, art)}
+        theme={themeChoice}
+        onTheme={pickTheme}
+      />
+    </div>
+    <!-- Third in the tools' column, beneath the clean view's toggle. -->
+    <button class="export" aria-label="Export" title="Export an area (Esc to stop)" aria-pressed={!!selection} onclick={toggleSelecting}>
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+        <path d="M10 3v9m-3.5-3.5L10 12l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M3.5 12.5v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+    <!-- Last in the tools' column, where it never meets the search field. -->
+    <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
+    <ModeSwitcher {layers} {theme} onChange={setLayers} />
+  </div>
+  <button
+    class="clean-toggle"
+    bind:this={cleanToggle}
+    aria-label="Hide controls"
+    aria-pressed={clean}
+    title={`${clean ? 'Show' : 'Hide'} the controls (${CLEAN_KEY.toUpperCase()})`}
+    onclick={toggleClean}
+  >
+    <!-- A viewfinder's corners: just the map. -->
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+      <path
+        d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  </button>
+  <div class="corner">
+    {#if view.legend && ramp.length && !clean}<Legend legend={view.legend} {ramp} />{/if}
+    {#if view.credit}
+      <p class="credit" title={view.credit.note}>
+        Snapshots from <a href={view.credit.url} target="_blank" rel="noreferrer">{view.credit.name}</a>
+        by <a href={view.credit.maintainerUrl} target="_blank" rel="noreferrer">{view.credit.maintainer}</a>
+      </p>
+    {/if}
+    {#if basemapOn}
+      <p class="credit">
+        {#each BASEMAP_CREDIT as credit, i (credit.url)}
+          {#if i > 0}{' '}{/if}<a href={credit.url} target="_blank" rel="noreferrer">{credit.name}</a>
+        {/each}
+      </p>
+    {/if}
+  </div>
+{/if}
+
+<!-- Until the player shows its first frame, in the middle of the map. -->
+<div class="starting"><Throbber active={!view && !error} label="Loading the player" scale={4} /></div>
+
+{#if menu && view}
+  <MapMenu x={menu.x} y={menu.y} items={menuItems(menu.spot, view)} onClose={closeMenu} />
+{/if}
+
+{#if error}
+  <pre>{error}</pre>
+{/if}
+
+<style>
+  /* Colour roles (DESIGN.md), day then night; the player's theme.rs holds the same values.
+     `color-scheme` picks one: both under Auto, which follows the system, one when picked. */
+  :global(:root) {
+    --background: light-dark(#e6e7ea, #141518);
+    --surface: light-dark(#fbfbfc, #1b1c20);
+    --surface-glass: light-dark(#fbfbfcf2, #1b1c20f2);
+    --raised: light-dark(#ecedf0, #24262b);
+    --hover: light-dark(#e3e5e9, #2a2c32);
+    --selected: light-dark(#d3d6dc, #3a3d46);
+    --border: light-dark(#d7d9de, #2c2e34);
+    --text: light-dark(#1d1e22, #e4e4e7);
+    --muted: light-dark(#5f626a, #8b8d94);
+    --accent: light-dark(#2b8075, #5fb3a8);
+    --radius: 8px;
+    /* The player's control bar, as BAR; none in the clean view. */
+    --bar: 76px;
+    color-scheme: light dark;
+  }
+  /* Registered as colours, so they can transition: during a change of theme (`fadePage`), and
+     only then, they ease to the new look as the street map's style does. */
+  @property --background { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --surface { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --surface-glass { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --raised { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --hover { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --selected { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --border { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --text { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --muted { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  @property --accent { syntax: '<color>'; inherits: true; initial-value: transparent; }
+  :global(:root.theme-fade) {
+    transition-property: --background, --surface, --surface-glass, --raised, --hover, --selected, --border, --text,
+      --muted, --accent;
+    transition-duration: var(--theme-fade);
+    /* MapLibre's easeCubicInOut. */
+    transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+  }
+  :global(:root[data-theme='day']) {
+    color-scheme: light;
+  }
+  :global(:root[data-theme='night']) {
+    color-scheme: dark;
+  }
+  :global(:root.clean) {
+    --bar: 0px;
+  }
+  :global(html, body) {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--background);
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    outline: none;
+  }
+  .hud {
+    display: contents;
+  }
+  .hud.hidden {
+    display: none;
+  }
+  .top-right {
+    position: fixed;
+    /* The Layers menu opens over the clean view's toggle beneath it. */
+    z-index: 1;
+    top: 12px;
+    right: 12px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  /* Beneath the Layers button, where it stays in the clean view, faded until wanted; Export
+     beneath it. */
+  .clean-toggle,
+  .export {
+    position: fixed;
+    top: calc(12px + 40px + 8px);
+    right: 12px;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-glass);
+    color: var(--text);
+    cursor: pointer;
+    transition: opacity 120ms ease-out;
+  }
+  .export {
+    top: calc(12px + 2 * (40px + 8px));
+  }
+  .clean-toggle:hover,
+  .export:hover {
+    background: var(--hover);
+  }
+  .export[aria-pressed='true'] {
+    background: var(--selected);
+  }
+  /* Faded, yet still findable over the busiest art. */
+  .clean-toggle[aria-pressed='true']:not(:hover, :focus-visible) {
+    opacity: 0.6;
+  }
+  .clean-toggle:focus-visible,
+  .export:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .clean-toggle {
+      transition: none;
+    }
+  }
+  /* Beneath Export, centred in the 40 px column. */
+  .loading {
+    position: fixed;
+    top: calc(12px + 3 * (40px + 8px));
+    right: 12px;
+    display: grid;
+    place-items: center;
+    width: 40px;
+  }
+  .starting {
+    position: fixed;
+    inset: 0 0 var(--bar);
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+  }
+  .corner {
+    position: fixed;
+    right: 12px;
+    bottom: calc(var(--bar) + 12px);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    max-width: calc(100vw - 24px - 64px - 12px);
+    font: 11px/1.4 system-ui, sans-serif;
+  }
+  .corner :global(.legend) {
+    margin-bottom: 4px;
+  }
+  .credit {
+    margin: 0;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--surface-glass);
+    color: var(--muted);
+    text-align: right;
+  }
+  .credit a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .credit a:hover {
+    color: var(--text);
+  }
+  pre {
+    position: fixed;
+    inset: 0;
+    margin: 0;
+    padding: 24px;
+    background: var(--background);
+    color: var(--text);
+    font: 14px/1.5 ui-monospace, monospace;
+    white-space: pre-wrap;
+  }
+</style>
