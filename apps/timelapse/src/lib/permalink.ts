@@ -12,18 +12,18 @@
 
 import { type Place, placeQuery } from './geo.ts'
 
-/** Playback speeds as links name them, in archive milliseconds per second of viewing; the
- * player's `SPEEDS` (tools/wplace-archive/bins/player/src/playback.rs). */
-const SPEEDS: Record<string, number> = {
-  '1s': 1_000,
-  '1m': 60_000,
-  '10m': 600_000,
-  '1h': 3_600_000,
-  '6h': 21_600_000,
-  '1d': 86_400_000,
-}
+/**
+ * A speed's units as links write it, a number of archive time per second (`30s`, `45m`,
+ * `1.5h`, `3d`), largest first, in milliseconds: the player's `short_name` and `parse_speed`
+ * (tools/wplace-archive/bins/player/src/playback.rs).
+ */
+const SPEED_UNITS = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1_000 }
+/** The speeds the player plays: real time to a year a second. */
+const SLOWEST = SPEED_UNITS.s
+const FASTEST = 365 * SPEED_UNITS.d
 /** The player's speed when a link names none. */
-const DEFAULT_SPEED = SPEEDS['1h']
+const DEFAULT_SPEED = SPEED_UNITS.h
+const SPEED = /^(\d+(?:\.\d+)?)([dhms])$/
 /** The zoom a link with a place but no zoom opens at, as on Wplace. */
 const DEFAULT_ZOOM = 14.5
 const MINUTE_MS = 60_000
@@ -66,8 +66,11 @@ export function parsePermalink(query: URLSearchParams): Permalink {
     // Date.UTC rolls over out-of-range fields (February 31st); a real moment reads back.
     if (new Date(t).getUTCDate() === day && hour < 24 && minute < 60) link.t = t
   }
-  const speed = SPEEDS[query.get('speed') ?? '']
-  if (speed !== undefined) link.speed = speed
+  const speed = SPEED.exec(query.get('speed') ?? '')
+  if (speed) {
+    const value = Number(speed[1]) * SPEED_UNITS[speed[2] as keyof typeof SPEED_UNITS]
+    if (value >= SLOWEST && value <= FASTEST) link.speed = value
+  }
   return link
 }
 
@@ -78,7 +81,13 @@ export function formatPermalink(shown: Shown): string {
     const minute = new Date(Math.round(shown.t / MINUTE_MS) * MINUTE_MS)
     parts.push(`t=${minute.toISOString().slice(0, 16)}Z`)
   }
-  const speed = Object.keys(SPEEDS).find((key) => SPEEDS[key] === shown.speed)
-  if (speed && shown.speed !== DEFAULT_SPEED) parts.push(`speed=${speed}`)
+  if (shown.speed !== DEFAULT_SPEED) parts.push(`speed=${speedName(shown.speed)}`)
   return parts.join('&')
+}
+
+/** `speed` in the largest unit it fills, to two decimals: `1s`, `45m`, `1.5h`, `3d`. */
+function speedName(speed: number): string {
+  const [unit, ms] =
+    Object.entries(SPEED_UNITS).find(([, ms]) => speed >= ms) ?? (['s', SPEED_UNITS.s] as const)
+  return `${Number((speed / ms).toFixed(2))}${unit}`
 }

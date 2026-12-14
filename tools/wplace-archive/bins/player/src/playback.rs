@@ -1,17 +1,58 @@
 //! The playback clock: where in the timelapse the player is, which way it plays, and how
 //! fast. Speed is archive time per second of viewing, so time on screen stays honest.
 
-/// Playback speeds, slowest first: archive milliseconds per second, their names, and the
-/// short names the speed button shows.
-pub const SPEEDS: [(f64, &str, &str); 6] = [
-    (1_000.0, "Real time", "1×"),
-    (60_000.0, "1 min/s", "1m"),
-    (600_000.0, "10 min/s", "10m"),
-    (3_600_000.0, "1 h/s", "1h"),
-    (21_600_000.0, "6 h/s", "6h"),
-    (86_400_000.0, "1 day/s", "1d"),
-];
-const DEFAULT_SPEED: usize = 3;
+/// The speeds offered in the speed menu and stepped through with [ and ], slowest first, in
+/// archive milliseconds per second. Any speed in [`SLOWEST`]..=[`FASTEST`] plays.
+pub const SPEEDS: [f64; 6] = [1_000.0, 60_000.0, 600_000.0, 3_600_000.0, 21_600_000.0, 86_400_000.0];
+const DEFAULT_SPEED: f64 = 3_600_000.0;
+/// Real time: the archive records no finer than a second.
+pub const SLOWEST: f64 = 1_000.0;
+/// A year a second.
+pub const FASTEST: f64 = 365.0 * 86_400_000.0;
+
+/// Units a speed is written in: a short name's suffix, its milliseconds, and the long name's.
+const UNITS: [(&str, f64, &str); 4] = [("d", 86_400_000.0, "day/s"), ("h", 3_600_000.0, "h/s"), ("m", 60_000.0, "min/s"), ("s", 1_000.0, "× real time")];
+
+/// The speed `text` names, as a number and a unit of archive time per second: `30s`, `45m`,
+/// `2h`, `1.5 days`, `1w`, or `30×` for times real time. Within [`SLOWEST`]..=[`FASTEST`];
+/// None when it names none.
+pub fn parse_speed(text: &str) -> Option<f64> {
+    let text = text.trim().trim_end_matches("/s").trim().to_lowercase();
+    let split = text.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(text.len());
+    let (number, unit) = text.split_at(split);
+    let unit_ms = match unit.trim() {
+        "s" | "sec" | "secs" | "second" | "seconds" | "x" | "×" => 1_000.0,
+        "m" | "min" | "mins" | "minute" | "minutes" => 60_000.0,
+        "h" | "hr" | "hrs" | "hour" | "hours" => 3_600_000.0,
+        "d" | "day" | "days" => 86_400_000.0,
+        "w" | "wk" | "week" | "weeks" => 7.0 * 86_400_000.0,
+        _ => return None,
+    };
+    let speed = number.parse::<f64>().ok()? * unit_ms;
+    (SLOWEST..=FASTEST).contains(&speed).then_some(speed)
+}
+
+/// `speed` in the largest unit it fills: the number and its unit's entry in [`UNITS`].
+fn in_units(speed: f64) -> (String, &'static (&'static str, f64, &'static str)) {
+    let unit = UNITS.iter().find(|(_, ms, _)| speed >= *ms).unwrap_or(&UNITS[UNITS.len() - 1]);
+    let number = format!("{:.2}", speed / unit.1);
+    (number.trim_end_matches('0').trim_end_matches('.').to_string(), unit)
+}
+
+/// `speed` as the speed button and links write it: `1s`, `45m`, `1.5h`, `3d`.
+pub fn short_name(speed: f64) -> String {
+    let (number, (suffix, ..)) = in_units(speed);
+    format!("{number}{suffix}")
+}
+
+/// `speed` in words: "Real time", "30× real time", "45 min/s", "1.5 h/s", "3 day/s".
+pub fn name(speed: f64) -> String {
+    if speed == SLOWEST {
+        return "Real time".to_string();
+    }
+    let (number, (.., long)) = in_units(speed);
+    if long.starts_with('×') { format!("{number}{long}") } else { format!("{number} {long}") }
+}
 /// Seconds of viewing whose segments are fetched ahead of the playhead, on top of how long a
 /// fetch takes: room for a slow read or two without the playhead catching up.
 const LEAD_SECONDS: f64 = 2.0;
@@ -39,8 +80,8 @@ pub struct Playback {
     pub end: f64,
     pub playing: bool,
     pub direction: Direction,
-    /// An index into [`SPEEDS`].
-    pub speed: usize,
+    /// Archive milliseconds per second of viewing, within [`SLOWEST`]..=[`FASTEST`].
+    pub speed: f64,
 }
 
 impl Playback {
@@ -58,7 +99,7 @@ impl Playback {
 
     /// Archive milliseconds per second of viewing, negative when playing backward.
     pub fn rate(&self) -> f64 {
-        let rate = SPEEDS[self.speed].0;
+        let rate = self.speed;
         if self.direction == Direction::Forward { rate } else { -rate }
     }
 
@@ -67,7 +108,7 @@ impl Playback {
     pub fn lead(&self, latency: f64) -> Lead {
         match self.playing {
             false => Lead::Still,
-            true => Lead::Ahead(self.direction, (SPEEDS[self.speed].0 * (LEAD_SECONDS + latency)) as u64),
+            true => Lead::Ahead(self.direction, (self.speed * (LEAD_SECONDS + latency)) as u64),
         }
     }
 
@@ -90,14 +131,14 @@ impl Playback {
     /// Jump by `seconds` of viewing at the current speed: backward for negative seconds,
     /// whichever way playback runs.
     pub fn skip(&mut self, seconds: f64) {
-        self.seek(self.t + seconds * SPEEDS[self.speed].0);
+        self.seek(self.t + seconds * self.speed);
     }
 
-    /// Play in `direction`. Asked again while already playing that way, play one speed
-    /// faster, like J and L in a video editor.
+    /// Play in `direction`. Asked again while already playing that way, play at the next
+    /// faster speed in [`SPEEDS`], like J and L in a video editor.
     pub fn play(&mut self, direction: Direction) {
         if self.playing && self.direction == direction {
-            self.speed = (self.speed + 1).min(SPEEDS.len() - 1);
+            self.faster();
             return;
         }
         self.direction = direction;
@@ -113,12 +154,21 @@ impl Playback {
         }
     }
 
+    /// The next slower speed in [`SPEEDS`], from any speed; the slowest stays.
     pub fn slower(&mut self) {
-        self.speed = self.speed.saturating_sub(1);
+        self.speed = SPEEDS.iter().rev().copied().find(|&s| s < self.speed).unwrap_or(self.speed);
     }
 
+    /// The next faster speed in [`SPEEDS`], from any speed; the fastest stays.
     pub fn faster(&mut self) {
-        self.speed = (self.speed + 1).min(SPEEDS.len() - 1);
+        self.speed = SPEEDS.iter().copied().find(|&s| s > self.speed).unwrap_or(self.speed);
+    }
+
+    /// Play at `speed` archive milliseconds per second, kept within [`SLOWEST`]..=[`FASTEST`].
+    pub fn set_speed(&mut self, speed: f64) {
+        if speed.is_finite() {
+            self.speed = speed.clamp(SLOWEST, FASTEST);
+        }
     }
 
     /// Start playing; from the far end when already at the end playback heads for.
@@ -180,15 +230,53 @@ mod tests {
         let mut p = day();
         p.seek(12.0 * HOUR);
         p.play(Direction::Forward);
-        assert_eq!(p.rate(), SPEEDS[DEFAULT_SPEED].0);
+        assert_eq!(p.rate(), HOUR);
         p.play(Direction::Forward);
-        assert_eq!(p.rate(), SPEEDS[DEFAULT_SPEED + 1].0);
+        assert_eq!(p.rate(), 6.0 * HOUR);
         p.play(Direction::Backward);
-        assert_eq!(p.rate(), -SPEEDS[DEFAULT_SPEED + 1].0);
+        assert_eq!(p.rate(), -6.0 * HOUR);
         for _ in 0..10 {
             p.play(Direction::Backward);
         }
-        assert_eq!(p.speed, SPEEDS.len() - 1);
+        assert_eq!(p.speed, 24.0 * HOUR);
+    }
+
+    /// A speed of the viewer's own steps to the nearest offered one either way.
+    #[test]
+    fn any_speed_plays_and_steps_to_the_offered_ones() {
+        let mut p = day();
+        p.set_speed(2.0 * HOUR);
+        p.toggle();
+        p.seek(0.0);
+        p.advance(1.5);
+        assert_eq!(p.t, 3.0 * HOUR);
+        p.faster();
+        assert_eq!(p.speed, 6.0 * HOUR);
+        p.set_speed(2.0 * HOUR);
+        p.slower();
+        assert_eq!(p.speed, HOUR);
+        p.set_speed(f64::INFINITY);
+        assert_eq!(p.speed, HOUR, "a speed that isn't one is ignored");
+        p.set_speed(1.0);
+        assert_eq!(p.speed, SLOWEST);
+    }
+
+    #[test]
+    fn speeds_read_and_write_as_a_number_and_a_unit() {
+        for (text, speed) in [("2h", 2.0 * HOUR), ("45m", 45.0 * 60_000.0), (" 1.5 days ", 36.0 * HOUR), ("30×", 30_000.0), ("30x", 30_000.0), ("1w", 168.0 * HOUR), ("3 h/s", 3.0 * HOUR)] {
+            assert_eq!(parse_speed(text), Some(speed), "{text}");
+        }
+        for text in ["", "2", "h", "2 parsecs", "0h", "-1h", "0.5s", "2y"] {
+            assert_eq!(parse_speed(text), None, "{text}");
+        }
+        assert_eq!(short_name(SLOWEST), "1s");
+        assert_eq!(short_name(90.0 * 60_000.0), "1.5h");
+        assert_eq!(short_name(24.0 * HOUR), "1d");
+        assert_eq!(parse_speed(&short_name(10.0 * 60_000.0)), Some(10.0 * 60_000.0));
+        assert_eq!(name(SLOWEST), "Real time");
+        assert_eq!(name(30_000.0), "30× real time");
+        assert_eq!(name(HOUR), "1 h/s");
+        assert_eq!(name(24.0 * HOUR), "1 day/s");
     }
 
     /// The loader keeps ahead of the playhead by a fixed stretch of viewing plus a fetch, so a
@@ -198,10 +286,10 @@ mod tests {
         let mut p = day();
         assert_eq!(p.lead(0.5), Lead::Still, "it opens paused");
         p.toggle();
-        p.speed = 3; // 1 h/s
+        p.speed = HOUR;
         assert_eq!(p.lead(0.5), Lead::Ahead(Direction::Forward, (2.5 * HOUR) as u64));
         assert_eq!(p.lead(2.0), Lead::Ahead(Direction::Forward, (4.0 * HOUR) as u64));
-        p.speed = SPEEDS.len() - 1; // 1 day/s
+        p.speed = 24.0 * HOUR;
         assert_eq!(p.lead(0.5), Lead::Ahead(Direction::Forward, (60.0 * HOUR) as u64));
         p.play(Direction::Backward);
         assert_eq!(p.lead(0.5), Lead::Ahead(Direction::Backward, (60.0 * HOUR) as u64));

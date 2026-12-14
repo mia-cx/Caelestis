@@ -62,8 +62,8 @@ pub enum Command {
     Seek(f64),
     /// Play on (in the direction it last played) or pause.
     SetPlaying(bool),
-    /// Play at the speed of this many archive milliseconds per second; one the player doesn't
-    /// offer is ignored.
+    /// Play at the speed of this many archive milliseconds per second, kept within the
+    /// speeds the player plays (real time to a year a second).
     SetSpeed(f64),
     /// Draw these layers over the timelapse.
     SetLayers(Layers),

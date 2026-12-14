@@ -62,8 +62,21 @@ describe('permalinks', () => {
     ['a time that is no moment', 't=2026-02-31T10:00Z', {}],
     ['a time in another shape', 't=yesterday', {}],
     ['a time with seconds', 't=2026-12-10T14:30:15Z', { t: Date.UTC(2026, 11, 10, 14, 30, 15) }],
-    ['a speed the player lacks', 'speed=2h', {}],
+    ['a speed slower than real time', 'speed=0.5s', {}],
+    ['a speed past a year a second', 'speed=400d', {}],
+    ['a speed without a unit', 'speed=2', {}],
   ])('ignore what they cannot read: %s', (_, text, expected) => {
     expect(parsePermalink(query(text))).toEqual(expected)
+  })
+
+  it.each([
+    [90 * 60_000, '1.5h'],
+    [45 * 60_000, '45m'],
+    [30_000, '30s'],
+    [3 * 86_400_000, '3d'],
+  ])('carry any speed the player plays: %i ms/s as %s', (speed, name) => {
+    const text = formatPermalink({ lat: 0, lng: 0, zoom: 2, t: NEWEST, newest: NEWEST, speed })
+    expect(text).toContain(`speed=${name}`)
+    expect(parsePermalink(query(text)).speed).toBe(speed)
   })
 })

@@ -30,7 +30,7 @@ use crate::heat::{Heat, Layers, Legend};
 use crate::heatmap::Heatmap;
 use crate::loader::{Fetched, Loader};
 use crate::pages::Pages;
-use crate::playback::{Direction, Playback, SPEEDS};
+use crate::playback::{self, Direction, Playback, SPEEDS};
 use crate::theme::{self, Fade, Palette};
 use crate::timeline::Timeline;
 use crate::view::Frame;
@@ -349,11 +349,7 @@ impl PlayerApp {
                         playback.toggle();
                     }
                 }
-                Command::SetSpeed(rate) => {
-                    if let Some(speed) = SPEEDS.iter().position(|&(r, ..)| r == rate) {
-                        playback.speed = speed;
-                    }
-                }
+                Command::SetSpeed(speed) => playback.set_speed(speed),
                 Command::SetLayers(layers) => self.layers = layers,
                 // The chain changes before the next frame, so ask for one.
                 Command::SetArchives(shown) => {
@@ -458,7 +454,7 @@ impl PlayerApp {
             newest: playback.end,
             window: [window.from, window.to],
             playing: playback.playing,
-            speed: SPEEDS[playback.speed].0,
+            speed: playback.speed,
             // Not the loader's own busyness: while playing it is always fetching ahead.
             loading: pages.waiting() > 0 || pages.stalled() > 0,
             layers: self.layers,
@@ -590,27 +586,55 @@ fn transport_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, primary: b
     response.clicked()
 }
 
-/// A square button showing the playback speed's short name, which opens the speeds above it.
-fn speed_button(ui: &mut egui::Ui, palette: &Palette, speed: &mut usize) {
+/// A square button showing the playback speed's short name. It opens the offered speeds above
+/// it, and a field for any other: a number and a unit, such as `2h` or `45m`.
+fn speed_button(ui: &mut egui::Ui, palette: &Palette, speed: &mut f64) {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
-    let (_, name, short) = SPEEDS[*speed];
-    let label = format!("Playback speed: {name}");
+    let label = format!("Playback speed: {}", playback::name(*speed));
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let fill = if open || response.hovered() { palette.hover } else { palette.raised };
     let corner = CornerRadius::same(6);
     ui.painter().rect_filled(rect, corner, fill);
     focus_ring(ui, palette, &response, corner);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, short, egui::FontId::proportional(14.0), palette.text);
+    let short = playback::short_name(*speed);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, short, egui::FontId::proportional(13.0), palette.text);
     let response = if open { response } else { response.on_hover_text(format!("{label} ([ and ])")) };
+    // What's typed in the field, and whether Enter found no speed in it.
+    let typed = response.id.with("typed");
     egui::Popup::menu(&response)
         .align(egui::RectAlign::TOP_START)
         .gap(6.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
-            ui.set_min_width(112.0);
-            for (i, (_, name, _)) in SPEEDS.iter().enumerate().rev() {
-                ui.selectable_value(speed, i, *name);
+            ui.set_width(152.0);
+            for offered in SPEEDS.iter().rev().copied() {
+                if ui.selectable_label(*speed == offered, playback::name(offered)).clicked() {
+                    *speed = offered;
+                    ui.close();
+                }
             }
+            ui.separator();
+            let (mut text, mut wrong) = ui.data_mut(|d| d.get_temp::<(String, bool)>(typed)).unwrap_or_default();
+            let field = ui.add(egui::TextEdit::singleline(&mut text).hint_text("Other, like 2h or 45m").desired_width(f32::INFINITY));
+            if field.changed() {
+                wrong = false;
+            }
+            if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                match playback::parse_speed(&text) {
+                    Some(chosen) => {
+                        *speed = chosen;
+                        text.clear();
+                        ui.close();
+                    }
+                    None => wrong = !text.trim().is_empty(),
+                }
+            }
+            if wrong {
+                let range = format!("A number and a unit, from {} to {}", playback::short_name(playback::SLOWEST), playback::short_name(playback::FASTEST));
+                ui.label(egui::RichText::new(range).size(12.0).color(palette.muted));
+            }
+            ui.data_mut(|d| d.insert_temp(typed, (text, wrong)));
         });
 }
 

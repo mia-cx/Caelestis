@@ -37,7 +37,7 @@ pub fn set_playing(playing: bool) {
     commands::send(Command::SetPlaying(playing));
 }
 
-/// Play at `speed` archive milliseconds per second of viewing, if the player offers it.
+/// Play at `speed` archive milliseconds per second of viewing, from real time to a year a second.
 #[wasm_bindgen(js_name = setSpeed)]
 pub fn set_speed(speed: f64) {
     commands::send(Command::SetSpeed(speed));
