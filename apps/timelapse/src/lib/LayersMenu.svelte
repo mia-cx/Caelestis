@@ -30,11 +30,12 @@
     $props()
   const percent = $derived(Math.round(art * 100))
 
-  const THEMES: { value: ThemeChoice; name: string; title: string }[] = [
-    { value: 'day', name: 'Day', title: 'Light, with a light street map' },
-    { value: 'night', name: 'Night', title: 'Dark, with a dark street map' },
+  // Without a street map (onGreyscale unset) the titles don't mention one.
+  const THEMES: { value: ThemeChoice; name: string; title: string }[] = $derived([
+    { value: 'day', name: 'Day', title: onGreyscale ? 'Light, with a light street map' : 'Light' },
+    { value: 'night', name: 'Night', title: onGreyscale ? 'Dark, with a dark street map' : 'Dark' },
     { value: 'auto', name: 'Auto', title: "Follow this device's light or dark setting" },
-  ]
+  ])
 
   let open = $state(false)
   let root: HTMLElement
@@ -99,7 +100,7 @@
           by <a href={archive.maintainerUrl} target="_blank" rel="noreferrer">{archive.maintainer}</a>
         </p>
       </div>
-      <div class="art" title="Fade the pixel art to see the map under it">
+      <div class="art" title={onGreyscale ? 'Fade the pixel art to see the map under it' : 'Fade the pixel art'}>
         <label class="name" for="layers-art">Art opacity</label>
         <input
           id="layers-art"

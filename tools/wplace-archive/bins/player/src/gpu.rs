@@ -29,7 +29,8 @@ const GRID_OPACITY: f64 = 0.45;
 /// No heat grid uploaded yet.
 const NO_HEAT: u64 = u64::MAX;
 
-/// Level-0 page slots: 1 MB each.
+/// Level-0 page slots: 1 MB each. Neither slot count may be a multiple of 6: wgpu's GL
+/// back-end takes a square texture with such a layer count for a cube map.
 pub const INDEXED_SLOTS: u32 = 64;
 /// Slots for pages of level 1 and up: 4 MB each. Enough for the two levels a 4K screen
 /// blends; past that the finer level falls back to the coarser one.
@@ -160,7 +161,17 @@ struct HeatTextures {
 
 /// A 2D array of `layers` textures `side` texels square, which the map samples and the CPU
 /// writes.
+///
+/// wgpu zeroes a layer before its first use. On WebGL2 it does that with a buffer copy per
+/// layer unless the texture can be rendered to, which for full slot pools is hundreds of MB
+/// in one frame; a renderable texture is cleared with a render pass instead. `Rgba32Float`
+/// isn't renderable on WebGL2 without an extension, so it keeps the copy.
 fn slots(device: &wgpu::Device, label: &str, format: wgpu::TextureFormat, side: u32, layers: u32) -> wgpu::Texture {
+    let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+    let usage = match format {
+        wgpu::TextureFormat::Rgba32Float => usage,
+        _ => usage | wgpu::TextureUsages::RENDER_ATTACHMENT,
+    };
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: layers },
@@ -168,7 +179,7 @@ fn slots(device: &wgpu::Device, label: &str, format: wgpu::TextureFormat, side: 
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        usage,
         view_formats: &[],
     })
 }

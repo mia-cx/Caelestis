@@ -356,7 +356,18 @@ async fn webgpu(canvas: &web_sys::HtmlCanvasElement, setup: &WgpuSetupCreateNew)
         .await
         .ok()?;
     let (device, queue) = adapter.request_device(&(setup.device_descriptor)(&adapter)).await.ok()?;
-    canvas.get_context("webgpu").ok()??;
+    // A browser that can't make the device still resolves with one, already lost. Its loss
+    // is reported a microtask after asking, so wait one before trusting it.
+    let lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    device.set_device_lost_callback({
+        let lost = lost.clone();
+        move |_, _| lost.store(true, std::sync::atomic::Ordering::Relaxed)
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&JsValue::UNDEFINED)).await;
+    if lost.load(std::sync::atomic::Ordering::Relaxed) || !matches!(canvas.get_context("webgpu"), Ok(Some(_))) {
+        device.destroy();
+        return None;
+    }
     Some(WgpuSetupExisting { instance, adapter, device, queue })
 }
 
@@ -404,4 +415,5 @@ pub async fn start(
             }),
         )
         .await
+        .map_err(|error| format!("no graphics: {}", error.as_string().unwrap_or_else(|| format!("{error:?}"))).into())
 }

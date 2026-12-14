@@ -143,9 +143,10 @@ export async function loadPlayer(): Promise<Player> {
   return module
 }
 
-/** eframe rejects with a surface error when it can't get a context for the canvas. */
+/** The player's `start` rejects with `no graphics:` when neither WebGPU nor WebGL2 can draw
+ * on the canvas. */
 export function startError(reason: unknown): string {
-  if (typeof reason === 'string' && reason.startsWith('failed to create wgpu surface:')) {
+  if (typeof reason === 'string' && reason.startsWith('no graphics:')) {
     return 'This player needs WebGPU or WebGL2. Try a browser with hardware acceleration enabled.'
   }
   return `The player couldn't start: ${reason}`
