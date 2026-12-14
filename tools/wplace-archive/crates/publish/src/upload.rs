@@ -289,8 +289,8 @@ impl Uploader {
     /// the next encode resumes. Returns how many it deleted.
     pub fn prune_segments(&self) -> anyhow::Result<usize> {
         let state = self.state()?;
-        let mut deleted = 0;
-        for id in state.chunk_ids()? {
+        let prune = |id: ChunkId| -> anyhow::Result<usize> {
+            let mut deleted = 0;
             for page in state.chunk(id)?.pages {
                 let Some((_, closed)) = page.segments.split_last() else {
                     continue;
@@ -315,8 +315,9 @@ impl Uploader {
                     deleted += 1;
                 }
             }
-        }
-        Ok(deleted)
+            Ok(deleted)
+        };
+        state.chunk_ids()?.into_par_iter().map(prune).sum()
     }
 }
 
