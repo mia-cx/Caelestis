@@ -318,6 +318,8 @@ pub async fn start(
     std::panic::set_hook(Box::new(move |info| {
         let _ = on_error.call1(&JsValue::NULL, &format!("The player crashed: {info}").into());
     }));
+    // The decode workers load their module while the manifests and indexes come in.
+    crate::decode::start();
     eframe::WebRunner::new()
         .start(
             canvas,
