@@ -262,8 +262,19 @@ impl Pages {
     ) -> Vec<u32> {
         self.begin_frame();
         self.lead = lead;
-        // The top page first, so it always has a slot and every page stands in from it.
-        self.resolve(TOP_PAGE, Some(0), t, loader, write);
+        // The top page first, so it always has a slot and every page stands in from it. Once
+        // its slot holds the segment playing it only stands in, so it is brought to `t` only
+        // in a frame that draws it: scrubbing re-uploaded it each frame unseen, three
+        // quarters of all bytes written.
+        if self.mirrors(TOP_PAGE, t) {
+            let entry = self.entries.get_mut(&TOP_PAGE).expect("mirrored, so it has an entry");
+            entry.touched = self.frame;
+            if let Some((slot, _)) = entry.slot {
+                self.pools[pool(TOP_PAGE)].used[slot as usize] = self.frame;
+            }
+        } else {
+            self.resolve(TOP_PAGE, Some(0), t, loader, write);
+        }
         let grids = |frame: &Frame| -> Vec<Vec<Option<PageId>>> {
             frame.grids.iter().map(|grid| in_grid(grid, tiles)).collect()
         };
@@ -569,6 +580,14 @@ impl Pages {
         };
         self.pools[pool(page)].used[slot as usize] = frame;
         Ready::Slot(slot)
+    }
+
+    /// Whether `page`'s slot holds the segment playing at `t`, its decoder loaded.
+    fn mirrors(&self, page: PageId, t: u64) -> bool {
+        let Some(entry) = self.entries.get(&page) else { return false };
+        let Index::Ready(index) = &entry.index else { return false };
+        let n = index.segment_at(t).unwrap_or(0);
+        matches!(entry.segments.get(&n), Some(Segment::Ready(_))) && entry.slot.is_some_and(|(_, s)| s == Some(n))
     }
 
     /// A slot for `page`: a free one, or the least recently drawn one not drawn this frame.

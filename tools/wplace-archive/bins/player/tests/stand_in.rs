@@ -130,6 +130,35 @@ fn a_page_still_loading_draws_from_the_top_page() {
     assert_eq!(screen.up(&view, page), Some(0));
 }
 
+/// Criterion: the top page is brought to the playhead only in a frame where a page stands in
+/// from it, so seeking a loaded view writes nothing of it.
+#[test]
+fn the_top_page_follows_the_playhead_only_while_it_stands_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let (here, there) = (PageId::new(0, 5, 5), PageId::new(0, 9, 9));
+    for page in [TOP_PAGE, here, there] {
+        write_page(dir.path(), page, 1_000);
+    }
+    write_manifest(dir.path(), 1_000);
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let (mut pages, mut screen) = (Pages::default(), Screen::default());
+    let top_first = |screen: &Screen| screen.pages[&TOP_PAGE][0];
+
+    // Loaded before the top page's event at 1.5 s, then past it: nothing stands in.
+    let view = view_of(here);
+    screen.settle(&mut pages, &mut loader, &view, 1_200);
+    screen.draw(&mut pages, &mut loader, &view, 1_800);
+    assert_eq!(screen.up(&view, here), Some(0));
+    assert_eq!(top_first(&screen), 1, "the top page waits, unseen");
+
+    // A page still loading stands in from it: then it shows the playhead's time.
+    let away = view_of(there);
+    screen.draw(&mut pages, &mut loader, &away, 1_800);
+    assert_eq!(screen.up(&away, there), Some(u32::from(TOP)));
+    assert_eq!(top_first(&screen), 2);
+}
+
 /// Criterion: before a page's first capture it draws that capture's keyframe, at every
 /// level; from the capture on, it plays its events as before.
 #[test]
