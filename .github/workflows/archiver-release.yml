@@ -63,14 +63,13 @@ jobs:
           release="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --paginate --slurp | node .github/scripts/release-merge.mjs "$GITHUB_SHA" "$GITHUB_REPOSITORY" archiver)"
           echo "release=$release" >> "$GITHUB_OUTPUT"
 
-      # From here on, Changesets ignores every package but the archiver's, and leaves the apps'
+      # Scoped to ignore every package but the archiver's, so Changesets leaves the apps'
       # Changesets for the app release.
       - name: Find pending archiver changesets
         id: pending
         run: |
-          node .github/scripts/release-scope.mjs archiver
           status="$RUNNER_TEMP/changeset-status.json"
-          pnpm changeset status --output="$status"
+          node .github/scripts/release-scope.mjs archiver pnpm changeset status --output="$status"
           echo "pending=$(jq '.releases | length > 0' "$status")" >> "$GITHUB_OUTPUT"
 
       # Versioning deletes the pending Changesets, so read the issues they ship first.
@@ -90,8 +89,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUES: ${{ steps.issues.outputs.pending }}
         run: |
-          pnpm changeset version
-          git checkout -- .changeset/config.json
+          node .github/scripts/release-scope.mjs archiver pnpm changeset version
           version="$(jq -r .version apps/timelapse/package.json)"
           node .github/scripts/prepare-app-release.mjs --app timelapse --output-dir "$RUNNER_TEMP/notes"
           body="$RUNNER_TEMP/body.md"

@@ -361,16 +361,21 @@ test('the app and archiver releases each version only their own pending Changese
     }
     return root
   }
+  const scope = fileURLToPath(new URL('./release-scope.mjs', import.meta.url))
+  // Versions as the release does, then checks the shared config came back as it was.
   const version = (root, side) => {
     const config = join(root, '.changeset', 'config.json')
     const shared = readFileSync(config, 'utf8')
-    execFileSync(
+    const run = spawnSync(
       process.execPath,
-      [fileURLToPath(new URL('./release-scope.mjs', import.meta.url)), side],
-      { cwd: root },
+      [scope, side, process.execPath, changesetCli, 'version'],
+      {
+        cwd: root,
+        encoding: 'utf8',
+      },
     )
-    execFileSync(process.execPath, [changesetCli, 'version'], { cwd: root, stdio: 'pipe' })
-    writeFileSync(config, shared)
+    assert.equal(readFileSync(config, 'utf8'), shared)
+    return run.status
   }
   const state = (root) => ({
     frontend: JSON.parse(readFileSync(join(root, 'apps/frontend/package.json'), 'utf8')).version,
@@ -400,6 +405,14 @@ test('the app and archiver releases each version only their own pending Changese
     timelapse: '0.1.0',
     pending: ['app'],
   })
+
+  // Changesets rejects a note mixing both; the config still comes back as it was.
+  const mixed = workspace()
+  writeFileSync(
+    join(mixed, '.changeset', 'mixed.md'),
+    '---\n"@caelestis/frontend": patch\n"@caelestis/timelapse": patch\n---\n\nBoth.\n',
+  )
+  assert.notEqual(version(mixed, 'apps'), 0)
 })
 
 test('only the exact merged release commit from this repository authorizes publication', () => {

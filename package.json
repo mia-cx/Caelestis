@@ -31,7 +31,7 @@
     "inject": "pnpm --filter @caelestis/userscript inject",
     "inject:watch": "pnpm --filter @caelestis/userscript inject:watch",
     "browser": "pnpm --filter @caelestis/userscript browser",
-    "release:version": "node .github/scripts/release-scope.mjs apps && changeset version && git checkout -- .changeset/config.json",
+    "release:version": "node .github/scripts/release-scope.mjs apps changeset version",
     "test:release": "node .github/scripts/check-userscript-release-notes.mjs && node --test .github/scripts/*.test.mjs"
   },
   "devDependencies": {

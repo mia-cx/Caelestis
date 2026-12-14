@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,7 +13,9 @@ import { fileURLToPath } from 'node:url'
  * the app release ignores the archiver's packages, and the archiver release ignores every other.
  * Changesets keeps a Changeset whose packages are all ignored, so each consumes only its own.
  *
- *   release-scope.mjs apps|archiver   rewrites ./.changeset/config.json for that release
+ *   release-scope.mjs apps|archiver                rewrites ./.changeset/config.json for that release
+ *   release-scope.mjs apps|archiver <command...>   runs the command under that release's config,
+ *                                                  then restores the config as it was, even on failure
  */
 export const ARCHIVER_PACKAGES = ['@caelestis/timelapse']
 
@@ -26,7 +29,16 @@ export const scopedConfig = (config, release) => {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [release, ...command] = process.argv.slice(2)
   const path = resolve('.changeset/config.json')
-  const config = scopedConfig(JSON.parse(readFileSync(path, 'utf8')), process.argv[2])
-  writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`)
+  const original = readFileSync(path, 'utf8')
+  writeFileSync(path, `${JSON.stringify(scopedConfig(JSON.parse(original), release), null, 2)}\n`)
+  if (command.length > 0) {
+    try {
+      const { status } = spawnSync(command[0], command.slice(1), { stdio: 'inherit' })
+      process.exitCode = status ?? 1
+    } finally {
+      writeFileSync(path, original)
+    }
+  }
 }
