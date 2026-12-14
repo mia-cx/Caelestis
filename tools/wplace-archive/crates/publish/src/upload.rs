@@ -463,8 +463,7 @@ impl Indexes {
     }
 
     /// Moving the last pack's data changes the compressed length of the indexes naming
-    /// it. Fill its prefix with leading chunks and spill only the rest, so a small
-    /// data pack and a larger index tail don't keep triggering the same tier merge.
+    /// it. Fill its prefix with leading chunks and spill the rest in order.
     async fn write(
         mut self,
         walk: &mut Walk<'_>,

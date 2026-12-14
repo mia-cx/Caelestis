@@ -165,9 +165,8 @@ New packs put the ranges needed to open the map first:
 
 The uploader streams full data packs as it goes. Once it knows the locations, it puts
 as many leading chunks as fit at the front of the last pack and spills the rest into
-index packs. That keeps the size tiers from repeatedly merging a small data pack with
-a larger index tail.
-It adjusts the offsets in that last pack and recompresses the affected chunks until they
+index packs. If the first chunk won't fit, all chunks spill. The uploader adjusts the
+offsets in that last data pack and recompresses the affected chunks until they
 fit the reserved space. Any gap before the data counts as unused bytes. Readers use
 explicit locations, so earlier packs with pages first and levels in reverse order still work.
 
@@ -254,11 +253,12 @@ writes nothing.
   (always at least one). Encodes and uploads take turns, so rewriting a whole 60 GB shard at
   once would stall encoding for tens of minutes while captures pile up; at 4 GB a time it
   converts in 15 uploads.
-- **Small packs.** Every upload ends in a pack smaller than the rest. Among the packs with
-  less than half the limit live, going from the newest back, one holding fewer live bytes
-  than all of those newer than it merges with them. Each small pack kept then holds at least
-  as much as the small packs after it, so they stay few, and a merge that fills a pack takes
-  it out of the tiers.
+- **Small packs.** Estimate which packs can combine in order. Wherever two neighbours'
+  live bytes exceed the limit together, start a new run. Within each run, consider packs
+  with less than half the limit live, newest first. A pack holding fewer live bytes than
+  all the newer small packs in its run merges with them. This can leave small packs on
+  either side of a large index pack. Moving the data would rewrite the index and could
+  recreate the same layout on every upload.
 
 Merging streams each merged pack in page order, skipping garbage. For earlier packs with
 the finest level first, it reopens the stream at each backward seek. The upload copies what

@@ -1144,21 +1144,46 @@ fn a_trend_file_gone_from_a_period_goes_from_its_chunk() {
 
 #[test]
 fn spilling_trend_indexes_leaves_an_unchanged_upload_idle() {
-    const MAX: u64 = 1 << 10;
+    // Include 30 small indexes at 1 KiB and a first index too large to share
+    // the 280-byte data pack with 80 + 30 blocks.
     let mock = MockBucket::new();
-    let dir = Synthetic::new();
-    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
-        .unwrap()
-        .pack_size(MAX);
-    for day in 1..=30 {
-        dir.write(&format!("trends/day/2026-06-{day:02}/0/0/0.bin"), &[day]);
+    let fixtures: &[&[u8]] = &[&[1; 30], &[80, 30], &[6, 48, 4, 17], &[40; 7]];
+    for (case, &periods) in fixtures.iter().enumerate() {
+        let dir = Synthetic::new();
+        for (day, &blocks) in (1..).zip(periods) {
+            for block in 0..blocks {
+                dir.write(
+                    &format!("trends/day/2026-06-{day:02}/0/0/{block}.bin"),
+                    &[block],
+                );
+            }
+        }
+        let expected = local_files(dir.path());
+        for max in [256, 280, 320, 384, 512, 768, 1024] {
+            let prefix = format!("{case}/{max}/");
+            let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+                .unwrap()
+                .under(&prefix)
+                .pack_size(max);
+            let first = uploader.upload().unwrap();
+            if max == 1024 && periods.len() == 30 {
+                assert_eq!(first.packs, 2, "leading indexes share the data pack");
+            }
+            mock.take_requests();
+            for attempt in 1..=2 {
+                let idle = uploader.upload().unwrap();
+                assert_eq!(idle.packs, 0, "{max} bytes, {periods:?}, attempt {attempt}");
+                assert_eq!(
+                    writes(&mock.take_requests()),
+                    [],
+                    "{max} bytes, {periods:?}"
+                );
+            }
+            let manifest = mock.manifest(&prefix).unwrap();
+            assert!(manifest.packs.iter().all(|pack| pack.size <= max));
+            assert_eq!(published(&mock, &prefix, dir.path()), expected);
+        }
     }
-    assert!(uploader.upload().unwrap().packs > 1);
-    assert_capped(&mock, MAX);
-    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
-    mock.take_requests();
-    uploader.upload().unwrap();
-    assert_eq!(writes(&mock.take_requests()), []);
 }
 
 /// Uploads that change only the trends, as while a shard holds the archive's end still, merge

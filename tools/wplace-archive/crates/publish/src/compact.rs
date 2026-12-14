@@ -3,7 +3,7 @@
 //! An upload writes the files that changed and the live bytes of the packs it merges, all in
 //! pack order, cut into packs of at most [`MAX_PACK`](crate::sink::MAX_PACK). A destination of
 //! 60 GB is then about 1,800 packs, which costs nothing, since a reader fetches byte ranges.
-//! Merging keeps two things small:
+//! Three rules select packs for merging:
 //!
 //! - **Garbage**, the copies later packs superseded: the index chunks each upload replaces,
 //!   the frames a segment's refill replaces, segments sent again whole, and parts a merge
@@ -11,11 +11,8 @@
 //!   reads hold at most about twice their live bytes.
 //! - **Packs over the limit**, as written before the limit was lowered, are rewritten within
 //!   it, oldest first, up to [`OVERSIZED_PER_UPLOAD`] bytes an upload.
-//! - **Small packs**: each upload ends in one. They are size-tiered: walking the packs whose
-//!   live bytes are under half the limit from the newest, one holding fewer live bytes than
-//!   all of those newer than it is merged with them. Each small pack kept then holds at least
-//!   as much as the small packs after it, so their count grows with the logarithm of the bytes
-//!   they hold, and a merge that fills a pack takes it out of the tiers.
+//! - **Small packs** are size-tiered within runs that can pack tighter in order. A small
+//!   pack holding fewer live bytes than all the newer small ones in its run merges with them.
 //!
 //! The merged packs may be any of the destination's, not only the newest: the upload copies
 //! what its index names in each, which is the newest copy of everything, and leaves the rest.
@@ -33,32 +30,36 @@ const OVERSIZED_PER_UPLOAD: u64 = 4_000_000_000;
 /// The pack numbers of `packs` (oldest first) the next upload merges, when packs hold at most
 /// `max` bytes.
 pub(crate) fn plan(packs: &[Pack], max: u64) -> Vec<u64> {
-    let small: Vec<&Pack> = packs.iter().filter(|pack| pack.live < max / 2).collect();
-    let mut first = small.len();
-    let mut newer = 0;
-    for (i, pack) in small.iter().enumerate().rev() {
-        if pack.live < newer {
-            first = i;
-        }
-        newer += pack.live;
-    }
-    let tiered = &small[first..];
+    // Estimate packing in order before filtering out full packs. Moving data also
+    // rewrites the indexes naming it. Skipping a large intervening index can make
+    // two small packs look mergeable when the same three packs would come back.
+    let runs = packs.chunk_by(|a, b| a.live + b.live <= max);
     let mut oversized = 0;
-    packs
-        .iter()
-        .filter(|pack| {
-            if pack.live * 2 < pack.size || tiered.iter().any(|t| t.pack == pack.pack) {
-                return true;
+    let mut merged = Vec::new();
+    for run in runs {
+        let mut first = run.len();
+        let mut newer = 0;
+        for (i, pack) in run.iter().enumerate().rev() {
+            if pack.live >= max / 2 {
+                continue;
             }
-            let take = pack.size > max
-                && (oversized == 0 || oversized + pack.size <= OVERSIZED_PER_UPLOAD);
-            if take {
+            if pack.live < newer {
+                first = i;
+            }
+            newer += pack.live;
+        }
+        for (i, pack) in run.iter().enumerate() {
+            if pack.live * 2 < pack.size || (i >= first && pack.live < max / 2) {
+                merged.push(pack.pack);
+            } else if pack.size > max
+                && (oversized == 0 || oversized + pack.size <= OVERSIZED_PER_UPLOAD)
+            {
                 oversized += pack.size;
+                merged.push(pack.pack);
             }
-            take
-        })
-        .map(|pack| pack.pack)
-        .collect()
+        }
+    }
+    merged
 }
 
 #[cfg(test)]
