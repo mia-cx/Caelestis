@@ -30,7 +30,7 @@ export const assertNoMixedPackageKinds = ({ content, ignoredPackages, path }) =>
   const hasVersioned = packages.some((name) => !ignoredPackages.has(name))
   if (hasIgnored && hasVersioned) {
     throw new Error(
-      `${path}: do not mix ignored internal packages with versioned apps; record the change against each affected app`,
+      `${path}: do not mix ignored packages with versioned apps; record the change against each affected app, in a separate Changeset for the timelapse`,
     )
   }
 }

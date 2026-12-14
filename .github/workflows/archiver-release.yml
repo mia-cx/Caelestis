@@ -1,0 +1,211 @@
+name: Archiver release
+
+# The Wplace archiver (tools/wplace-archive) and its timelapse site (apps/timelapse) release apart
+# from the apps. @caelestis/timelapse carries the version and changelog for both
+# (.github/scripts/archiver-changesets.mjs).
+#
+# Each push to main keeps the archiver release pull request up to date with the pending archiver
+# Changesets. Merging it deploys archive.caelest.is, tags the archiver image with the version, and
+# publishes a GitHub release. Re-run a failed release run to retry it; each step is idempotent.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: archiver-release
+  cancel-in-progress: false
+
+env:
+  BRANCH: changeset-release/archiver
+  TITLE: 'chore(release): version the archiver'
+
+jobs:
+  version:
+    name: Version the archiver
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+    outputs:
+      release: ${{ steps.release.outputs.release }}
+    steps:
+      # Full history: the changelog and the issue lookup read each Changeset's commit.
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.2
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Only the release pull request, or a hand edit, changes the version.
+      - name: Identify a merged archiver release
+        id: release
+        run: |
+          before="$(git show HEAD^1:apps/timelapse/package.json | jq -r .version)"
+          after="$(jq -r .version apps/timelapse/package.json)"
+          if [ "$before" != "$after" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # From here on, Changesets ignores every package but the archiver's, and leaves the apps'
+      # Changesets for the app release.
+      - name: Find pending archiver changesets
+        id: pending
+        run: |
+          node .github/scripts/archiver-changesets.mjs scope
+          status="$RUNNER_TEMP/changeset-status.json"
+          pnpm changeset status --output="$status"
+          echo "pending=$(jq '.releases | length > 0' "$status")" >> "$GITHUB_OUTPUT"
+
+      # Versioning deletes the pending Changesets, so read the issues they ship first.
+      - name: Find the issues pending Changesets ship
+        id: issues
+        if: steps.pending.outputs.pending == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # A separate assignment, so a failed lookup fails the step instead of saving an empty list.
+        run: |
+          pending="$(node .github/scripts/release-issues.mjs pending "$GITHUB_REPOSITORY" "$RUNNER_TEMP/changeset-status.json")"
+          echo "pending=$pending" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the archiver release pull request
+        if: steps.pending.outputs.pending == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUES: ${{ steps.issues.outputs.pending }}
+        run: |
+          pnpm changeset version
+          git checkout -- .changeset/config.json
+          version="$(jq -r .version apps/timelapse/package.json)"
+          node .github/scripts/prepare-app-release.mjs --app timelapse --output-dir "$RUNNER_TEMP/notes"
+          body="$RUNNER_TEMP/body.md"
+          {
+            printf 'Merging this deploys archive.caelest.is and tags the archiver image as `v%s`.\n\n' "$version"
+            printf '## @caelestis/timelapse@%s\n\n' "$version"
+            cat "$RUNNER_TEMP/notes/release-notes.md"
+          } > "$body"
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch --force-create "$BRANCH"
+          git add .changeset apps/timelapse
+          git commit --message "$TITLE"
+          git push --force origin "$BRANCH"
+
+          pr="$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number')"
+          if [ -z "$pr" ]; then
+            gh pr create --head "$BRANCH" --base main --title "$TITLE" --body-file "$body"
+            pr="$(gh pr view "$BRANCH" --json number --jq .number)"
+          else
+            gh pr edit "$pr" --title "$TITLE" --body-file "$body"
+          fi
+          node .github/scripts/release-issues.mjs close "$pr" "$GITHUB_REPOSITORY" "$ISSUES"
+
+  release:
+    name: Release the archiver
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: write
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 492214885e7a580ccc1d141dfdb4dc5f
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # The release commit itself, never a later main. Full history finds the archiver's last change.
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.2
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Prepare the release
+        id: prepare
+        run: >-
+          node .github/scripts/prepare-app-release.mjs
+          --app timelapse
+          --output-dir "${{ runner.temp }}/archiver-release"
+          --github-output "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # wplace-archive-image.yml pushed an image for the last commit that changed the archiver.
+      # Retag it, or build it when that push is missing or still running.
+      - name: Tag the archiver image
+        env:
+          VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/wplace-archive"
+          source="$(git log -1 --format=%H -- tools/wplace-archive)"
+          built="$repository:${source::8}"
+          release="$repository:v$VERSION"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          if docker buildx imagetools inspect "$built" >/dev/null 2>&1; then
+            docker buildx imagetools create --tag "$release" "$built"
+          else
+            docker buildx build tools/wplace-archive \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$source" \
+              --cache-from type=gha --cache-to type=gha,mode=max \
+              --tag "$built" --tag "$release" --push
+          fi
+          digest="$(docker buildx imagetools inspect "$release" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          {
+            echo "Pin the archiver in the cluster repository:"
+            echo
+            echo "\`$release@$digest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build the timelapse
+        uses: ./.github/actions/timelapse-build
+
+      - name: Deploy the timelapse
+        run: pnpm --dir apps/timelapse exec wrangler deploy
+
+      # Never the repository's latest release: the userscript's install links point there.
+      - name: Create the GitHub release
+        env:
+          TAG: ${{ steps.prepare.outputs.tag }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+          NOTES: ${{ steps.prepare.outputs.notesPath }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "$TAG already exists."
+            exit 0
+          fi
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "Wplace archiver v$VERSION" \
+            --notes-file "$NOTES" \
+            --latest=false
