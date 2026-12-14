@@ -184,23 +184,37 @@ impl Reducer {
                 continue;
             };
             let y = 2 * (j % HALF);
+            // Flat areas repeat the same 2×2 block along a row. Compare its four
+            // stored samples before doing the conversions to and from linear light.
+            let mut last = None;
             for (i, sample) in columns.clone().zip(out.chunks_exact_mut(RGBA)) {
                 let x = 2 * (i % HALF);
-                let at = |dx, dy| self.read(child.level, samples, (y + dy) * PAGE + x + dx);
+                let at = |dx, dy| {
+                    let index = ((y + dy) * PAGE + x + dx) as usize;
+                    if child.level == 0 {
+                        [samples[index], 0, 0, 0]
+                    } else {
+                        samples.as_chunks::<RGBA>().0[index]
+                    }
+                };
                 let block = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
-                sample.copy_from_slice(&encode(filter(block)));
+                let colour = match last {
+                    Some((previous, colour)) if previous == block => colour,
+                    _ => encode(filter(block.map(|s| self.linear(child.level, s)))),
+                };
+                last = Some((block, colour));
+                sample.copy_from_slice(&colour);
             }
         }
         (columns, rows)
     }
 
-    /// Sample `at` of a page at `level`, in linear light.
-    fn read(&self, level: u8, page: &[u8], at: u32) -> Linear {
+    /// A palette index (in the first byte) or RGBA sample, in linear light.
+    fn linear(&self, level: u8, sample: [u8; RGBA]) -> Linear {
         if level == 0 {
-            return self.palette[usize::from(page[at as usize])];
+            return self.palette[usize::from(sample[0])];
         }
-        let at = at as usize * RGBA;
-        let [r, g, b, a] = [0, 1, 2, 3].map(|c| usize::from(page[at + c]));
+        let [r, g, b, a] = sample.map(usize::from);
         [self.srgb[r], self.srgb[g], self.srgb[b], a as f32 / 255.0]
     }
 }

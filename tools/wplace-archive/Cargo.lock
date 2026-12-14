@@ -5395,6 +5395,7 @@ dependencies = [
  "blake3",
  "png",
  "rayon",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "tempfile",
