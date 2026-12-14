@@ -17,7 +17,7 @@ fn publish(root: &std::path::Path) -> anyhow::Result<()> {
 
 /// Exercise the real Linux writeback boundaries without a faulting block device.
 #[test]
-#[ignore = "requires Linux >= 5.8 and strace with ptrace permission"]
+#[ignore = "requires Linux >= 5.8, a non-OverlayFS tempdir and strace with ptrace permission"]
 fn interrupted_publish() {
     const CHILD: &str = "WPA_PUBLISH_TEST_ROOT";
     if let Some(dir) = std::env::var_os(CHILD) {
@@ -36,6 +36,8 @@ fn interrupted_publish() {
     for (fault, pending, page, committed) in [
         ("syncfs:error=EIO:when=1", false, false, false), // staged files
         ("fdatasync:error=EIO:when=1", false, false, false), // pending bytes
+        ("?rename,renameat:error=EIO:when=1", false, false, false), // list rename fails
+        ("fsync:error=EIO:when=2", true, false, false),   // list renamed, writer returns an error
         ("fsync:error=EIO:signal=SIGKILL:when=2", true, false, false), // list rename
         ("syncfs:error=EIO:when=2", true, true, false),   // page renames
         ("fsync:error=EIO:when=3", true, true, true),     // manifest rename
@@ -63,6 +65,15 @@ fn interrupted_publish() {
         assert_eq!(root.join("pages/nested/page").exists(), page, "{fault}");
         let expected = if committed { b"new" } else { b"old" };
         assert_eq!(fs::read(&manifest).unwrap(), expected, "{fault}");
+        if !pending && !committed {
+            for path in [
+                "pages/nested/page.encode-tmp",
+                "manifest.json.encode-tmp",
+                ".encode-pending.json.encode-tmp",
+            ] {
+                assert!(!root.join(path).exists(), "{fault} leaked {path}");
+            }
+        }
 
         drop(Batch::open(root).unwrap());
         if !pending && !committed {

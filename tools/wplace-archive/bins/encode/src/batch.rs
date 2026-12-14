@@ -127,16 +127,15 @@ impl<'a> Batch<'a> {
 
     /// Install the staged files in parallel, then commit with the last file staged.
     pub fn publish(mut self) -> anyhow::Result<()> {
-        let Staged {
-            order,
-            hashes,
-            sync_dirs: separate,
-        } = std::mem::take(self.staged.get_mut().expect("staged paths poisoned"));
-        let pending: Vec<Entry> = order
-            .into_iter()
+        let staged = self.staged.get_mut().expect("staged paths poisoned");
+        // Move the map's copies of the paths into the list. Drop still needs the
+        // originals if writing or committing the list fails.
+        let pending: Vec<Entry> = staged
+            .order
+            .iter()
             .map(|path| {
-                let hash = hashes[&path].to_hex().to_string();
-                Entry::Hashed(path, hash)
+                let (path, hash) = staged.hashes.remove_entry(path).expect("a staged path");
+                Entry::Hashed(path, hash.to_hex().to_string())
             })
             .collect();
         let flush = |root: &Path, files: &[Entry]| {
@@ -148,15 +147,18 @@ impl<'a> Batch<'a> {
                     .map_err(io::Error::from)
                     .with_context(|| format!("syncing the filesystem of {}", root.display()))?;
             }
-            if separate {
+            if staged.sync_dirs {
                 sync_dirs(root, files)?;
             }
             Ok(())
         };
         flush(self.root, &pending)?;
         let list = self.root.join(PENDING);
+        staged.order.push(PENDING.to_owned());
         write_synced(&temp_path(&list), &serde_json::to_vec(&pending)?)?;
         fs::rename(temp_path(&list), &list)?;
+        // Recovery owns the files from the rename on, even if the directory sync fails.
+        staged.order.clear();
         sync_dir(self.root)?;
         finish(self.root, &pending, flush)
     }
@@ -164,7 +166,6 @@ impl<'a> Batch<'a> {
 
 impl Drop for Batch<'_> {
     fn drop(&mut self) {
-        // publish takes the list out before committing it, leaving recovery its files.
         let staged = self
             .staged
             .get_mut()
