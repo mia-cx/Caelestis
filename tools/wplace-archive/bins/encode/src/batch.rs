@@ -16,8 +16,8 @@ const PENDING: &str = ".encode-pending.json";
 pub const LOCK: &str = ".encode-lock";
 
 /// The files of one run of a timelapse directory's writer, staged beside their destinations
-/// and installed together in staging order, so the manifest goes last. Threads may stage at
-/// once; each thread's files keep their order. Opening a directory locks it and finishes
+/// and installed together. Threads may stage at once. Stage the manifest last, after all
+/// workers finish, so it commits the batch. Opening a directory locks it and finishes
 /// installing a batch an earlier run left part-way, before anything reads its state.
 ///
 /// Installing survives a crash of the machine, not only of the process. Every staged file
@@ -125,7 +125,7 @@ impl<'a> Batch<'a> {
         temp_path(&self.root.join(relative))
     }
 
-    /// Install files in staging order, with the manifest last.
+    /// Install the staged files in parallel, then commit with the last file staged.
     pub fn publish(mut self) -> anyhow::Result<()> {
         let Staged {
             order,
@@ -226,17 +226,14 @@ fn sync_dirs(root: &Path, files: &[Entry]) -> anyhow::Result<()> {
     dirs.par_iter().try_for_each(|dir| sync_dir(dir))
 }
 
-/// Install `pending` in order, the last only once the others' names are on disk, then drop
-/// the pending list for good.
+/// Install the last entry only once all other names are on disk, then drop the list for good.
 fn finish(
     root: &Path,
     pending: &[Entry],
     flush: impl Fn(&Path, &[Entry]) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     if let Some((last, rest)) = pending.split_last() {
-        for file in rest {
-            install(root, file)?;
-        }
+        rest.par_iter().try_for_each(|file| install(root, file))?;
         flush(root, rest)?;
         install(root, last)?;
         sync_dirs(root, std::slice::from_ref(last))?;
