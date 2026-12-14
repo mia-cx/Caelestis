@@ -1,14 +1,15 @@
 //! The playback clock: where in the timelapse the player is, which way it plays, and how
 //! fast. Speed is archive time per second of viewing, so time on screen stays honest.
 
-/// Playback speeds, slowest first: archive milliseconds per second, and their names.
-pub const SPEEDS: [(f64, &str); 6] = [
-    (1_000.0, "Real time"),
-    (60_000.0, "1 min/s"),
-    (600_000.0, "10 min/s"),
-    (3_600_000.0, "1 h/s"),
-    (21_600_000.0, "6 h/s"),
-    (86_400_000.0, "1 day/s"),
+/// Playback speeds, slowest first: archive milliseconds per second, their names, and the
+/// short names the speed button shows.
+pub const SPEEDS: [(f64, &str, &str); 6] = [
+    (1_000.0, "Real time", "1×"),
+    (60_000.0, "1 min/s", "1m"),
+    (600_000.0, "10 min/s", "10m"),
+    (3_600_000.0, "1 h/s", "1h"),
+    (21_600_000.0, "6 h/s", "6h"),
+    (86_400_000.0, "1 day/s", "1d"),
 ];
 const DEFAULT_SPEED: usize = 3;
 /// Seconds of viewing whose segments are fetched ahead of the playhead, on top of how long a

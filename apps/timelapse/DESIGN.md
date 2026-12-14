@@ -139,7 +139,11 @@ from the edges.
   towards `background`, or towards the street map while it shows.
 - **The control bar** (76 px, so the timeline's ruler and track are easy to hit) runs along the bottom and holds playback only: play backward,
   play forward, the speed, the timeline filling the rest, the fit button, and the time at
-  the playhead on the right, shortened to `MM-DD HH:MM` on a phone.
+  the playhead on the right, shortened to `MM-DD HH:MM` on a phone. Its buttons are 40 px,
+  the page's icon buttons' size. Play backward and forward are round: forward, the main
+  action, is filled in `text` with its icon in `surface`; backward is tinted only on hover.
+  The speed is a `raised` square showing its short name (`1×`, `1m`, `10m`, `1h`, `6h`,
+  `1d`); it opens the speeds by full name above it, fastest first.
 - **The timeline** zooms like a video editor's, simple enough for touch. From the top: an
   overview strip of the whole archive with the visible window marked (only while zoomed in;
   drag or tap it to move the window), a ruler of UTC ticks (minutes, hours, days or months

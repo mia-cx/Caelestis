@@ -289,26 +289,17 @@ impl PlayerApp {
             ui.spacing_mut().item_spacing.x = 4.0;
             let backward = p.playing && p.direction == Direction::Backward;
             let icon = if backward { Icon::Pause } else { Icon::Backward };
-            if icon_button(ui, palette, icon, if backward { "Pause (K)" } else { "Play backward (J)" }) {
+            if transport_button(ui, palette, icon, false, if backward { "Pause (K)" } else { "Play backward (J)" }) {
                 if backward { p.playing = false } else { p.play(Direction::Backward) }
             }
             let forward = p.playing && p.direction == Direction::Forward;
             let icon = if forward { Icon::Pause } else { Icon::Forward };
-            if icon_button(ui, palette, icon, if forward { "Pause (K)" } else { "Play forward (L)" }) {
+            if transport_button(ui, palette, icon, true, if forward { "Pause (K)" } else { "Play forward (L)" }) {
                 if forward { p.playing = false } else { p.play(Direction::Forward) }
             }
             ui.add_space(4.0);
-            egui::ComboBox::from_id_salt("speed")
-                .width(84.0)
-                .selected_text(SPEEDS[p.speed].1)
-                .show_ui(ui, |ui| {
-                    for (i, (_, name)) in SPEEDS.iter().enumerate().rev() {
-                        ui.selectable_value(&mut p.speed, i, *name);
-                    }
-                })
-                .response
-                .on_hover_text("Playback speed ([ and ])");
-            ui.add_space(8.0);
+            speed_button(ui, palette, &mut p.speed);
+            ui.add_space(12.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // A phone's bar keeps room for the timeline with the time shortened to
                 // `MM-DD HH:MM`.
@@ -359,7 +350,7 @@ impl PlayerApp {
                     }
                 }
                 Command::SetSpeed(rate) => {
-                    if let Some(speed) = SPEEDS.iter().position(|&(r, _)| r == rate) {
+                    if let Some(speed) = SPEEDS.iter().position(|&(r, ..)| r == rate) {
                         playback.speed = speed;
                     }
                 }
@@ -548,18 +539,39 @@ enum Icon {
     Pause,
 }
 
-/// A borderless square button showing `icon`, tinted on hover; true when clicked.
-fn icon_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, hint: &str) -> bool {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-    let response = response.on_hover_text(hint);
-    let painter = ui.painter();
-    if response.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(6), palette.hover);
+/// The side of the bar's buttons in points: the page's icon buttons' size.
+const BUTTON: f32 = 40.0;
+
+/// Rings a focused control in the accent, as the page rings its own.
+fn focus_ring(ui: &egui::Ui, palette: &Palette, response: &egui::Response, corner: CornerRadius) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(response.rect.expand(2.0), corner, Stroke::new(2.0, palette.accent), egui::StrokeKind::Outside);
     }
+}
+
+/// A round button showing `icon`; true when clicked. The primary one, playing forward, is
+/// filled in the text colour so it leads the bar; the other is tinted only on hover.
+fn transport_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, primary: bool, hint: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
+    let response = response.on_hover_text(hint);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hint));
+    let painter = ui.painter();
     let c = rect.center();
+    let (fill, ink) = match (primary, response.hovered()) {
+        (true, false) => (Some(palette.text), palette.surface),
+        (true, true) => (Some(palette.text.lerp_to_gamma(palette.muted, 0.2)), palette.surface),
+        (false, true) => (Some(palette.hover), palette.text),
+        (false, false) => (None, palette.text),
+    };
+    if let Some(fill) = fill {
+        painter.circle_filled(c, BUTTON / 2.0, fill);
+    }
+    focus_ring(ui, palette, &response, CornerRadius::same(u8::MAX));
+    // A triangle's weight sits towards its base, so it is nudged towards its tip to look centred.
     let triangle = |tip: f32| {
-        let points = vec![Pos2::new(c.x - 4.5 * tip, c.y - 6.0), Pos2::new(c.x - 4.5 * tip, c.y + 6.0), Pos2::new(c.x + 5.5 * tip, c.y)];
-        egui::Shape::convex_polygon(points, palette.text, Stroke::NONE)
+        let (base, point) = (c.x - 5.0 * tip, c.x + 7.0 * tip);
+        let points = vec![Pos2::new(base, c.y - 7.0), Pos2::new(base, c.y + 7.0), Pos2::new(point, c.y)];
+        egui::Shape::convex_polygon(points, ink, Stroke::NONE)
     };
     match icon {
         Icon::Forward => {
@@ -569,13 +581,37 @@ fn icon_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, hint: &str) -> 
             painter.add(triangle(-1.0));
         }
         Icon::Pause => {
-            for x in [c.x - 4.5, c.x + 1.5] {
-                let bar = Rect::from_min_size(Pos2::new(x, c.y - 6.0), Vec2::new(3.0, 12.0));
-                painter.rect_filled(bar, CornerRadius::same(1), palette.text);
+            for x in [c.x - 5.0, c.x + 1.5] {
+                let bar = Rect::from_min_size(Pos2::new(x, c.y - 7.0), Vec2::new(3.5, 14.0));
+                painter.rect_filled(bar, CornerRadius::same(1), ink);
             }
         }
     }
     response.clicked()
+}
+
+/// A square button showing the playback speed's short name, which opens the speeds above it.
+fn speed_button(ui: &mut egui::Ui, palette: &Palette, speed: &mut usize) {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
+    let (_, name, short) = SPEEDS[*speed];
+    let label = format!("Playback speed: {name}");
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let fill = if open || response.hovered() { palette.hover } else { palette.raised };
+    let corner = CornerRadius::same(6);
+    ui.painter().rect_filled(rect, corner, fill);
+    focus_ring(ui, palette, &response, corner);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, short, egui::FontId::proportional(14.0), palette.text);
+    let response = if open { response } else { response.on_hover_text(format!("{label} ([ and ])")) };
+    egui::Popup::menu(&response)
+        .align(egui::RectAlign::TOP_START)
+        .gap(6.0)
+        .show(|ui| {
+            ui.set_min_width(112.0);
+            for (i, (_, name, _)) in SPEEDS.iter().enumerate().rev() {
+                ui.selectable_value(speed, i, *name);
+            }
+        });
 }
 
 /// The chain's manifests, oldest first: every part's, once playback has started.
