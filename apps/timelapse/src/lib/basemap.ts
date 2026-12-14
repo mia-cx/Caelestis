@@ -215,9 +215,12 @@ function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim()
 }
 
-/** The street map's credit as a small image to burn into an export: its RGBA and width. */
-export function creditImage(): { rgba: Uint8Array; width: number } {
-  const text = BASEMAP_CREDIT.map((credit) => credit.name).join(' ')
+/** The street map's credit, as text. */
+export const BASEMAP_CREDIT_TEXT = BASEMAP_CREDIT.map((credit) => credit.name).join(' ')
+
+/** `credits` as a small image to burn into an export, on one line: its RGBA and width. */
+export function creditImage(credits: string[]): { rgba: Uint8Array; width: number } {
+  const text = credits.join(' · ')
   const font = '11px system-ui, sans-serif'
   const [padX, height] = [6, 18]
   const image = document.createElement('canvas')

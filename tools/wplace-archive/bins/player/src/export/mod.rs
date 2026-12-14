@@ -31,8 +31,8 @@ pub struct Source {
     pub manifest: Manifest,
 }
 
-/// An RGBA image laid at the bottom right of each frame after upscaling: the street map's
-/// credit, drawn by the page.
+/// An RGBA image laid at the bottom right of each frame after upscaling: the credits the
+/// export owes, the street map's and an archive's, drawn by the page.
 pub struct Overlay {
     pub size: [u32; 2],
     pub rgba: Vec<u8>,
@@ -103,7 +103,8 @@ impl Exporter {
             palette.extend(band);
             palette.push(stamp::TEXT);
         }
-        let indexed = settings.level == 0 && basemap.is_none() && palette.len() <= 256;
+        // A credit is drawn in its own colours, so an export carrying one is RGBA.
+        let indexed = settings.level == 0 && basemap.is_none() && credit.is_none() && palette.len() <= 256;
         let pixels = if indexed {
             Pixels::Indexed(palette)
         } else {

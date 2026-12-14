@@ -20,6 +20,52 @@ pub fn span(chain: &[&Manifest], i: usize) -> [u64; 2] {
     [chain[i].start_ms, to.max(chain[i].start_ms)]
 }
 
+/// The moments the timelapse playing at `t` can change at, when it's built from someone
+/// else's snapshots: each snapshot (an hour of activity, at its start) and where the next
+/// timelapse takes over. `None` for the archive's own, which changes all the time.
+fn snapshots(chain: &[&Manifest], t: f64) -> Option<Vec<f64>> {
+    let i = playing(chain, t as u64);
+    let manifest = chain[i];
+    manifest.source.as_ref()?;
+    let to = span(chain, i)[1] as f64;
+    let bucket = manifest.activity.bucket_ms as f64;
+    let mut times: Vec<f64> = (manifest.activity.counts.iter().enumerate())
+        .filter(|&(_, &count)| count > 0)
+        .map(|(n, _)| manifest.start_ms as f64 + n as f64 * bucket)
+        .take_while(|&time| time < to)
+        .collect();
+    if i + 1 < chain.len() {
+        times.push(to);
+    }
+    Some(times)
+}
+
+/// Where the playhead shows `t`: on the last snapshot by then while snapshots play, as the
+/// map can't change between them; `t` itself elsewhere.
+pub fn shown(chain: &[&Manifest], t: f64) -> f64 {
+    snapshots(chain, t)
+        .and_then(|times| times.into_iter().take_while(|&time| time <= t).last())
+        .unwrap_or(t)
+}
+
+/// `t` moved onto the nearest snapshot while snapshots play, so a scrub lands on one.
+pub fn snap(chain: &[&Manifest], t: f64) -> f64 {
+    snapshots(chain, t)
+        .and_then(|times| times.into_iter().min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs())))
+        .unwrap_or(t)
+}
+
+/// The snapshot after the one shown at `t`, or before it when not `forward`, while snapshots
+/// play. `None` elsewhere, or past the first one.
+pub fn step(chain: &[&Manifest], t: f64, forward: bool) -> Option<f64> {
+    let times = snapshots(chain, t)?;
+    let shown = shown(chain, t);
+    match forward {
+        true => times.into_iter().find(|&time| time > shown),
+        false => times.into_iter().rev().find(|&time| time < shown),
+    }
+}
+
 /// The whole timeline: the first start to the last end.
 pub fn bounds(chain: &[&Manifest]) -> [u64; 2] {
     let last = chain.last().expect("a chain has a timelapse");
@@ -68,17 +114,51 @@ mod tests {
         }
     }
 
-    /// The older archive plays, credited, until the live timelapse starts, even where the
-    /// two overlap or leave a gap; from then on the live one plays, with no credit.
-    #[test]
-    fn the_older_archive_plays_and_is_credited_until_the_live_timelapse_starts() {
-        let archive = Provenance {
+    fn archive() -> Provenance {
+        Provenance {
             name: "Wplace Daily Archives".into(),
             url: "https://wplace.eralyon.net".into(),
             maintainer: "Hugi-R".into(),
             maintainer_url: "https://github.com/Hugi-R/wplace-daily-archives".into(),
             note: String::new(),
-        };
+        }
+    }
+
+    /// While snapshots play, the playhead sits on the one the map shows, a scrub lands on the
+    /// nearest (or where the live timelapse takes over), and the arrows step between them.
+    /// The live timelapse moves freely.
+    #[test]
+    fn the_playhead_snaps_to_snapshots_while_they_play() {
+        const MINUTE: f64 = 60_000.0;
+        let mut older = manifest(0, 600_000, Some(archive()));
+        // Snapshots at minutes 1 and 4; the live timelapse starts at 5.
+        older.activity.counts = vec![0, 7, 0, 0, 3];
+        let live = manifest(300_000, 1_000_000, None);
+        let chain = [&older, &live];
+        let at = |minutes: f64| minutes * MINUTE;
+
+        assert_eq!(shown(&chain, at(0.5)), at(0.5), "nothing to show before the first");
+        assert_eq!(shown(&chain, at(2.0)), at(1.0));
+        assert_eq!(shown(&chain, at(4.5)), at(4.0));
+        assert_eq!(shown(&chain, at(6.5)), at(6.5));
+
+        assert_eq!(snap(&chain, at(2.0)), at(1.0));
+        assert_eq!(snap(&chain, at(3.0)), at(4.0));
+        assert_eq!(snap(&chain, at(4.8)), at(5.0));
+        assert_eq!(snap(&chain, at(6.5)), at(6.5));
+
+        assert_eq!(step(&chain, at(2.0), true), Some(at(4.0)));
+        assert_eq!(step(&chain, at(4.5), true), Some(at(5.0)));
+        assert_eq!(step(&chain, at(4.5), false), Some(at(1.0)));
+        assert_eq!(step(&chain, at(1.0), false), None);
+        assert_eq!(step(&chain, at(6.5), true), None);
+    }
+
+    /// The older archive plays, credited, until the live timelapse starts, even where the
+    /// two overlap or leave a gap; from then on the live one plays, with no credit.
+    #[test]
+    fn the_older_archive_plays_and_is_credited_until_the_live_timelapse_starts() {
+        let archive = archive();
         let older = manifest(100, 500, Some(archive.clone()));
         for live_start in [400, 700] {
             let live = manifest(live_start, 1_000, None);

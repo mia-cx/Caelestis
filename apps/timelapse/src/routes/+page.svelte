@@ -31,6 +31,16 @@
    * own. One that isn't published yet is left out.
    */
   const SOURCES = [`${CDN}/eralyon`, CDN]
+  /** The archive the older timelapse is built from, credited wherever it can be shown. */
+  const ARCHIVE = {
+    name: 'Wplace Daily Archives',
+    url: 'https://wplace.eralyon.net',
+    maintainer: 'Hugi-R',
+    maintainerUrl: 'https://github.com/Hugi-R/wplace-daily-archives',
+    note: '',
+  }
+  /** Where the viewer's choice to show the older snapshots is remembered in this browser. */
+  const ARCHIVES_STORE = 'timelapse-archives'
   /** The player's control bar height in CSS pixels (`BAR_HEIGHT` in its app.rs): the map is
    * the canvas above it. */
   const BAR = 76
@@ -68,6 +78,8 @@
   let view = $state.raw<View>()
   let basemapOn = $state(true)
   let greyscale = $state(false)
+  /** The older timelapse, built from someone else's daily snapshots, is in the timeline. */
+  let archives = $state(false)
   let menu = $state<{ x: number; y: number; spot: Spot }>()
   let themeChoice = $state<ThemeChoice>('auto')
   let systemDark = $state(true)
@@ -87,6 +99,9 @@
   onMount(() => {
     themeChoice = storedTheme()
     greyscale = storedGreyscale()
+    try {
+      archives = localStorage.getItem(ARCHIVES_STORE) === 'on'
+    } catch {}
     try {
       clean = sessionStorage.getItem(CLEAN_STORE) === 'on'
       const art = localStorage.getItem(ART_STORE)
@@ -112,6 +127,7 @@
     if (link.place) loaded.flyTo(link.place.lat, link.place.lng, link.place.zoom, false)
     if (link.t !== undefined) loaded.seek(link.t)
     if (link.speed !== undefined) loaded.setSpeed(link.speed)
+    loaded.setArchives(archives)
     loaded.onView(onView)
     player = loaded
     await loaded.start(canvas, SOURCES, (message) => (error = message))
@@ -160,6 +176,15 @@
     const grey = greyscale
     basemap?.setLook({ theme: untrack(() => theme), greyscale: grey }, still() ? 0 : THEME_FADE_MS)
   })
+
+  function pickArchives(shown: boolean) {
+    archives = shown
+    player?.setArchives(shown)
+    try {
+      if (shown) localStorage.setItem(ARCHIVES_STORE, 'on')
+      else localStorage.removeItem(ARCHIVES_STORE)
+    } catch {}
+  }
 
   function pickGreyscale(grey: boolean) {
     greyscale = grey
@@ -362,6 +387,7 @@
       {player}
       {view}
       look={{ theme, greyscale }}
+      archived={view.archived ? { span: view.archived, credit: ARCHIVE } : undefined}
       rect={selection}
       anchor={screenRect(view, selection, mapSize)}
       size={mapSize}
@@ -378,6 +404,9 @@
         ]}
         {greyscale}
         onGreyscale={pickGreyscale}
+        {archives}
+        archive={ARCHIVE}
+        onArchives={pickArchives}
         art={layers.art}
         onArt={(art) => pickArt(layers, art)}
         theme={themeChoice}

@@ -200,9 +200,11 @@ pub struct Timeline {
 }
 
 impl Timeline {
-    /// The stretch of the timeline `bounds` the track shows: all of it until zoomed.
+    /// The stretch of the timeline `bounds` the track shows: all of it until zoomed. Bounds
+    /// change as the archive grows or a timelapse is set aside, so the whole timeline is never
+    /// kept, and a zoomed window moves back within them.
     pub fn window(&self, bounds: [f64; 2]) -> Window {
-        self.window.unwrap_or(Window::whole(bounds))
+        self.window.map_or(Window::whole(bounds), |window| window.within(bounds))
     }
 
     /// Draws the timeline for `chain` in `palette`'s colours with the playhead at `t`, filling
@@ -291,7 +293,7 @@ impl Timeline {
                 window = Window::whole(bounds);
             }
         }
-        self.window = Some(window);
+        self.window = (!window.is_whole(bounds)).then_some(window);
 
         let painter = ui.painter_at(rect);
         if !window.is_whole(bounds) {
@@ -461,6 +463,20 @@ mod tests {
         assert!(close(near_end.pan(100.0 * DAY_MS, BOUNDS).to, BOUNDS[1]));
         // Never narrower than an hour.
         assert!(close(near_end.zoom(1e9, BOUNDS[1], BOUNDS).span(), HOUR_MS));
+    }
+
+    #[test]
+    fn the_window_follows_the_archive_when_its_bounds_change() {
+        let mut timeline = Timeline::default();
+        let later = [10.0 * DAY_MS, 40.0 * DAY_MS];
+        // Unzoomed, the track always shows the whole archive, however it grew or shrank.
+        assert_eq!(timeline.window(later), Window::whole(later));
+        // Zoomed, the window keeps its span, moved within the new bounds.
+        timeline.window = Some(Window { from: DAY_MS, to: 2.0 * DAY_MS });
+        assert_eq!(timeline.window(later), Window { from: 10.0 * DAY_MS, to: 11.0 * DAY_MS });
+        // And no wider than they are.
+        timeline.window = Some(Window::whole(BOUNDS));
+        assert_eq!(timeline.window([0.0, DAY_MS]), Window::whole([0.0, DAY_MS]));
     }
 
     #[test]

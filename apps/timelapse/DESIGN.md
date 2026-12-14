@@ -95,7 +95,11 @@ from the edges.
   the mode switcher would make them read as part of one mode. "Street map" is the
   OpenStreetMap basemap, named for what people see rather than "basemap". Under them,
   Greyscale map switches the street map to greys, remembered in this browser and used by
-  exports too. Under that, Art
+  exports too. Under that, "Historic daily snapshots from Eralyon" (off by default,
+  remembered in this browser) plays the older daily snapshots before this archive's own,
+  up to where its capture begins; off, the timeline starts with the archive. Its credit sits
+  under it whether or not they play: "Wplace Daily Archives by Hugi-R", each linking to its
+  page. Under that, Art
   opacity fades the pixel art itself (a slider with its percentage, 100% by default), so the
   street map or the background shows through it, to see where a piece sits. It lives with
   the overlays because it sets how the layers stack in every mode, as they do, and the
@@ -147,7 +151,9 @@ from the edges.
   fits. While playing zoomed in, the window follows the playhead past its edge. The
   activity re-bins to the window: zoomed in past one bucket per pixel, each bucket is one
   bar, never finer. The rows keep their places whether zoomed or not, so nothing shifts
-  under the pointer.
+  under the pointer. While daily snapshots play, the map changes only at them, so the
+  playhead and the time sit on the snapshot shown, a scrub lands on the nearest one, and the
+  arrow keys step from one to the next.
 - **The map menu** opens at the pointer on right-click, a long press, or Shift+F10 / the
   Menu key on the focused map (then at the map's centre): Open in Wplace, Copy link to this
   place, Copy coordinates, Export this area…. A copy confirms in place ("Link copied")

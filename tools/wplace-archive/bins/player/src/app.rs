@@ -68,6 +68,12 @@ pub struct PlayerApp {
     /// Oldest first. Once every manifest has loaded or turned out missing, only the loaded
     /// remain, and playback starts.
     parts: Vec<Part>,
+    /// Timelapses built from someone else's archive, out of the chain while `archives` is
+    /// off. It's on until the page turns it off, so the desktop player plays every source.
+    set_aside: Vec<Part>,
+    archives: bool,
+    /// What the page last asked of `archives`, applied before the next frame draws.
+    asked_archives: Option<bool>,
     sources: String,
     /// The part whose pages are in the GPU's slots.
     drawing: usize,
@@ -125,6 +131,9 @@ impl PlayerApp {
             .collect();
         Self {
             parts,
+            set_aside: Vec::new(),
+            archives: true,
+            asked_archives: None,
             sources: sources.join(", "),
             drawing: 0,
             gpu,
@@ -173,6 +182,7 @@ impl PlayerApp {
             self.error = Some(format!("There's no timelapse at {}.", self.sources));
             return;
         }
+        self.arrange();
         let chain = manifests(&self.parts);
         let [start, end] = chain::bounds(&chain);
         self.drawing = chain::playing(&chain, start);
@@ -180,9 +190,48 @@ impl PlayerApp {
         self.playback = Some(Playback::new(start, end));
     }
 
-    /// Keyboard control of playback.
+    /// Chains the timelapses built from someone else's archive before the archive's own when
+    /// `archives` is on, and sets them aside when it's off, unless they're all there is.
+    fn arrange(&mut self) {
+        let mut all: Vec<Part> = self.set_aside.drain(..).chain(self.parts.drain(..)).collect();
+        all.sort_by_key(|part| part.manifest.as_ref().map_or(0, |manifest| manifest.start_ms));
+        let credited = |part: &Part| part.manifest.as_ref().is_some_and(|manifest| manifest.source.is_some());
+        if !self.archives && !all.iter().all(credited) {
+            let (aside, kept) = all.into_iter().partition(credited);
+            (self.set_aside, all) = (aside, kept);
+        }
+        self.parts = all;
+    }
+
+    /// Shows or sets aside the timelapses built from someone else's archive. The playhead
+    /// stays where it was, within the timeline that's left.
+    fn show_archives(&mut self, shown: bool) {
+        if shown == self.archives {
+            return;
+        }
+        self.archives = shown;
+        if self.playback.is_none() {
+            return;
+        }
+        if let Some(part) = self.parts.get_mut(self.drawing) {
+            part.pages.release_slots();
+            part.heatmap.release_slots();
+        }
+        self.arrange();
+        let chain = manifests(&self.parts);
+        let [start, end] = chain::bounds(&chain).map(|ms| ms as f64);
+        let playback = self.playback.as_mut().expect("checked above");
+        (playback.start, playback.end) = (start, end);
+        playback.seek(playback.t);
+        self.drawing = chain::playing(&chain, playback.t as u64);
+        self.gpu.set_palette(&self.queue, &chain[self.drawing].palette);
+    }
+
+    /// Keyboard control of playback. While snapshots play, the arrows step from one to the
+    /// next.
     fn keys(&mut self, ui: &egui::Ui) {
         let Some(p) = &mut self.playback else { return };
+        let chain = manifests(&self.parts);
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
@@ -211,10 +260,16 @@ impl PlayerApp {
                 p.play(Direction::Forward);
             }
             if i.key_pressed(Key::ArrowLeft) {
-                p.skip(-1.0);
+                match chain::step(&chain, p.t, false) {
+                    Some(t) => p.seek(t),
+                    None => p.skip(-1.0),
+                }
             }
             if i.key_pressed(Key::ArrowRight) {
-                p.skip(1.0);
+                match chain::step(&chain, p.t, true) {
+                    Some(t) => p.seek(t),
+                    None => p.skip(1.0),
+                }
             }
             if i.key_pressed(Key::OpenBracket) {
                 p.slower();
@@ -257,12 +312,14 @@ impl PlayerApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // A phone's bar keeps room for the timeline with the time shortened to
                 // `MM-DD HH:MM`.
-                let time = format_time(p.t as u64);
+                // While snapshots play, the playhead sits on the one the map shows.
+                let shown = chain::shown(&chain, p.t);
+                let time = format_time(shown as u64);
                 let time = if ui.available_width() < NARROW_BAR { time.get(5..16).unwrap_or(&time) } else { &time };
                 ui.label(egui::RichText::new(time).monospace().size(12.0).color(palette.muted));
                 ui.add_space(8.0);
-                if let Some(t) = self.timeline.show(ui, palette, &chain, p.t, p.playing) {
-                    p.seek(t);
+                if let Some(t) = self.timeline.show(ui, palette, &chain, shown, p.playing) {
+                    p.seek(chain::snap(&chain, t));
                 }
             });
         });
@@ -295,7 +352,7 @@ impl PlayerApp {
                         *camera = to;
                     }
                 }
-                Command::Seek(t) => playback.seek(t),
+                Command::Seek(t) => playback.seek(chain::snap(&chain, t)),
                 Command::SetPlaying(playing) => {
                     if playing != playback.playing {
                         playback.toggle();
@@ -307,6 +364,11 @@ impl PlayerApp {
                     }
                 }
                 Command::SetLayers(layers) => self.layers = layers,
+                // The chain changes before the next frame, so ask for one.
+                Command::SetArchives(shown) => {
+                    self.asked_archives = Some(shown);
+                    ui.ctx().request_repaint();
+                }
                 Command::Export(export) => {
                     if let Some(job) = self.export.take() {
                         job.cancel();
@@ -327,6 +389,11 @@ impl PlayerApp {
         }
         let t = playback.t as u64;
         let (now, credit) = (chain::playing(&chain, t), chain::credit(&chain, t).cloned());
+        let archived = chain
+            .iter()
+            .position(|manifest| manifest.source.is_some())
+            .map(|i| chain::span(&chain, i).map(|ms| ms as f64));
+        let shown = chain::shown(&chain, playback.t);
         if let Some((flight, began)) = &self.flight {
             *camera = flight.at(now_s - began).clamped(size);
             ui.ctx().request_repaint();
@@ -396,7 +463,7 @@ impl PlayerApp {
         let window = self.timeline.window([playback.start, playback.end]);
         commands::report(View {
             place: Place::of(camera, ppp),
-            t: playback.t,
+            t: shown,
             newest: playback.end,
             window: [window.from, window.to],
             playing: playback.playing,
@@ -406,6 +473,7 @@ impl PlayerApp {
             layers: self.layers,
             legend: self.legend,
             credit,
+            archived,
         });
     }
 }
@@ -431,6 +499,9 @@ impl eframe::App for PlayerApp {
         }
         let palette = self.shown;
         self.take_fetched();
+        if let Some(shown) = self.asked_archives.take() {
+            self.show_archives(shown);
+        }
         self.keys(ui);
         let dt = f64::from(ui.input(|i| i.stable_dt));
         if let Some(playback) = &mut self.playback {
