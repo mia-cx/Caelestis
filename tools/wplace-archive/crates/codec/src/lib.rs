@@ -1182,6 +1182,18 @@ mod tests {
         );
     }
 
+    /// A level-0 page painted over everywhere stores its keyframe without alpha, and still
+    /// reads back as the same indices.
+    #[test]
+    fn an_opaque_level_0_keyframe_reads_back_as_indices() {
+        let state: Vec<u8> = (0..PAGE_SAMPLES).map(|i| 1 + (i / 997 % 63) as u8).collect();
+        let bytes = write(&[(1_000, state.clone())]);
+        let length = u32::from_le_bytes(bytes[HEADER - 4..HEADER].try_into().unwrap()) as usize;
+        let webp = image_webp::WebPDecoder::new(std::io::Cursor::new(&bytes[HEADER..HEADER + length]));
+        assert!(!webp.unwrap().has_alpha());
+        assert_eq!(decode(&bytes).unwrap().state(), &state[..]);
+    }
+
     /// A closed mip segment with a lossy keyframe still plays its events exactly, and the
     /// keyframe's ringing around sharp edges never reads back as colour on transparent canvas.
     #[test]

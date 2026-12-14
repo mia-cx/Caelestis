@@ -6,7 +6,6 @@
 //! reads back byte for byte, or lossy ([`encode_lossy`]), which reads back near, clamped to
 //! premultiplied colour.
 
-use std::collections::HashMap;
 use std::io::Cursor;
 
 use anyhow::{Context, bail, ensure};
@@ -83,6 +82,9 @@ pub(crate) fn decode(
     decoder
         .read_image(&mut pixels)
         .context("decoding the keyframe")?;
+    if sample != 4 {
+        return to_indices(&pixels, channels, palette);
+    }
     if channels == 3 {
         // libwebp leaves out an alpha channel that is opaque throughout.
         pixels = pixels
@@ -90,15 +92,10 @@ pub(crate) fn decode(
             .flat_map(|p| [p[0], p[1], p[2], 255])
             .collect();
     }
-    match sample {
-        4 => {
-            if decoder.is_lossy() {
-                clamp_premultiplied(&mut pixels);
-            }
-            Ok(pixels.into())
-        }
-        _ => to_indices(&pixels, palette),
+    if decoder.is_lossy() {
+        clamp_premultiplied(&mut pixels);
     }
+    Ok(pixels.into())
 }
 
 /// Palette indices → RGBA.
@@ -120,24 +117,28 @@ fn to_colours(indices: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Vec<u8>> {
     Ok(rgba)
 }
 
-/// RGBA → palette indices; a colour not on the palette is an error.
-fn to_indices(rgba: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Box<[u8]>> {
-    let mut lookup: HashMap<[u8; 4], u8> = (1..=u8::MAX)
-        .zip(palette.iter().skip(1).copied())
-        .map(|(i, c)| (c, i))
+/// Pixels of `channels` bytes (RGBA, or RGB when opaque throughout) → palette indices; a
+/// colour not on the palette is an error. Runs once per level-0 keyframe, a million pixels,
+/// so colours are looked up as numbers in a sorted list rather than hashed.
+fn to_indices(pixels: &[u8], channels: usize, palette: &[[u8; 4]]) -> anyhow::Result<Box<[u8]>> {
+    let mut lookup: Vec<(u32, u8)> = (1..=u8::MAX)
+        .zip(palette.iter().skip(1))
+        .map(|(i, &c)| (u32::from_le_bytes(c), i))
+        .chain([(u32::from_le_bytes(TRANSPARENT), 0)])
         .collect();
-    lookup.insert(TRANSPARENT, 0);
+    lookup.sort_unstable();
     let mut indices = Vec::with_capacity(PAGE_SAMPLES);
     // Neighbouring pixels are mostly the same colour.
-    let (mut last, mut index) = (TRANSPARENT, 0);
-    for pixel in rgba.chunks_exact(4) {
-        let colour = [pixel[0], pixel[1], pixel[2], pixel[3]];
+    let (mut last, mut index) = (u32::from_le_bytes(TRANSPARENT), 0);
+    for pixel in pixels.chunks_exact(channels) {
+        let alpha = if channels == 4 { pixel[3] } else { u8::MAX };
+        let colour = u32::from_le_bytes([pixel[0], pixel[1], pixel[2], alpha]);
         if colour != last {
-            let Some(&found) = lookup.get(&colour) else {
-                let [r, g, b, a] = colour;
+            let Ok(found) = lookup.binary_search_by_key(&colour, |&(c, _)| c) else {
+                let [r, g, b, a] = colour.to_le_bytes();
                 bail!("the keyframe has rgba({r}, {g}, {b}, {a}), which isn't on the palette");
             };
-            (last, index) = (colour, found);
+            (last, index) = (colour, lookup[found].1);
         }
         indices.push(index);
     }
