@@ -13,7 +13,7 @@
 //! zoomed in past a bucket per column each bucket is drawn as one bar, never finer.
 
 use chrono::{DateTime, Datelike, TimeZone, Utc};
-use eframe::egui::{self, CornerRadius, Key, Pos2, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, Key, Pos2, Rect, Sense, Stroke, Vec2};
 use wpa_codec::manifest::Manifest;
 
 use crate::app::format_time;
@@ -42,10 +42,22 @@ const TRACK: f32 = 28.0;
 const RULER: f32 = 16.0;
 const OVERVIEW: f32 = 6.0;
 const OVERVIEW_GAP: f32 = 3.0;
-/// How far from the playhead's handle a press still takes it, in points.
+/// How far from the playhead a press still takes it, in points.
 const HANDLE_REACH: f32 = 12.0;
-/// The playhead's handle on the ruler, in points across.
-const HANDLE_WIDTH: f32 = 12.0;
+/// The radius of the playhead's knob, on the track's top edge, in points; a little larger
+/// under the pointer or held.
+const KNOB: f32 = 5.0;
+const TRACK_CORNER: CornerRadius = CornerRadius::same(6);
+/// How faint the activity still ahead of the playhead is, beside what has played.
+const AHEAD: f32 = 0.45;
+/// How faint the activity's area is at the track's bottom, beside its top.
+const AREA_FOOT: f32 = 0.3;
+/// The spacing of the hatching over spans nobody watched, in points; a span narrower than two
+/// lines of it is shaded instead.
+const HATCH_GAP: f32 = 5.0;
+/// Columns either side a column's activity is averaged with, so the area's edge reads as a
+/// shape rather than per-pixel noise.
+const SMOOTHING: usize = 2;
 
 /// The stretch of the archive the track shows, in Unix milliseconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -303,16 +315,25 @@ impl Timeline {
         if !window.is_whole(bounds) {
             draw_overview(&painter, palette, overview, window, bounds, t);
         }
-        draw_ruler(&painter, palette, ruler, track, window);
-        draw_track(&painter, palette, track, chain, window);
         let x = window.x(t, left, width);
+        draw_ruler(&painter, palette, ruler, window);
+        draw_track(&painter, palette, track, chain, window, x);
+        // Where a press would scrub to, while the pointer rests over the timeline.
+        if self.drag.is_none()
+            && let Some(pointer) = response.hover_pos()
+        {
+            painter.line_segment([Pos2::new(pointer.x, track.top()), Pos2::new(pointer.x, track.bottom())], Stroke::new(1.0, palette.muted));
+        }
         if (left..=rect.right()).contains(&x) {
-            let playhead = palette.playhead;
-            painter.line_segment([Pos2::new(x, ruler.center().y), Pos2::new(x, track.bottom() - 2.0)], Stroke::new(2.0, playhead));
-            painter.rect_filled(Rect::from_center_size(Pos2::new(x, ruler.center().y), Vec2::new(HANDLE_WIDTH, RULER - 2.0)), CornerRadius::same(3), playhead);
+            let near = response.hover_pos().is_some_and(|p| (p.x - x).abs() <= HANDLE_REACH);
+            let held = matches!(self.drag, Some(Drag::Scrub));
+            painter.line_segment([Pos2::new(x, track.top()), Pos2::new(x, track.bottom())], Stroke::new(2.0, palette.playhead));
+            let knob = Pos2::new(x, track.top());
+            let radius = if near || held { KNOB + 1.5 } else { KNOB };
+            painter.circle(knob, radius, palette.playhead, Stroke::new(2.0, palette.surface));
         }
         if response.has_focus() {
-            painter.rect_stroke(track, CornerRadius::same(4), Stroke::new(1.0, palette.accent), egui::StrokeKind::Inside);
+            painter.rect_stroke(track, TRACK_CORNER, Stroke::new(1.5, palette.accent), egui::StrokeKind::Outside);
         }
 
         response.on_hover_ui_at_pointer(|ui| {
@@ -367,20 +388,27 @@ fn draw_overview(painter: &egui::Painter, palette: &Palette, rect: Rect, window:
     painter.line_segment([Pos2::new(x(t), rect.top()), Pos2::new(x(t), rect.bottom())], Stroke::new(1.0, palette.playhead));
 }
 
-/// The ruler's tick labels, and faint tick lines down the track.
-fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, track: Rect, window: Window) {
+/// The ruler: each tick a short mark above the track with its label centred over it, leaving
+/// out a label that would run off either end.
+fn draw_ruler(painter: &egui::Painter, palette: &Palette, ruler: Rect, window: Window) {
     let font = egui::FontId::proportional(10.0);
     for (t, label) in ticks(window, ruler.width()) {
         let x = window.x(t, ruler.left(), ruler.width());
-        painter.line_segment([Pos2::new(x, ruler.bottom() - 3.0), Pos2::new(x, track.bottom())], Stroke::new(1.0, palette.border));
-        painter.text(Pos2::new(x + 3.0, ruler.center().y), egui::Align2::LEFT_CENTER, label, font.clone(), palette.muted);
+        painter.line_segment([Pos2::new(x, ruler.bottom() - 4.0), Pos2::new(x, ruler.bottom() - 1.0)], Stroke::new(1.0, palette.border));
+        let galley = painter.layout_no_wrap(label, font.clone(), palette.muted);
+        let half = galley.size().x / 2.0;
+        if x - half < ruler.left() || x + half > ruler.right() {
+            continue;
+        }
+        painter.galley(Pos2::new(x - half, ruler.bottom() - 5.0 - galley.size().y), galley, palette.muted);
     }
 }
 
-/// Activity over the window, each timelapse's only over the span it plays, spans from a
-/// credited archive tinted, unwatched spans shaded.
-fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&Manifest], window: Window) {
-    painter.rect_filled(rect, CornerRadius::same(4), palette.raised);
+/// Activity over the window as an area, each timelapse's only over the span it plays: full
+/// behind the playhead at `played`, fainter ahead of it. Spans from a credited archive are
+/// tinted and spans nobody watched hatched.
+fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&Manifest], window: Window, played: f32) {
+    painter.rect_filled(rect, TRACK_CORNER, palette.raised);
     let (left, width) = (rect.left(), rect.width());
     let x = |t: f64| window.x(t, left, width).clamp(left, rect.right());
     let columns = width.max(1.0) as usize;
@@ -390,7 +418,7 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
         let [from, to] = chain::span(chain, i).map(|ms| ms as f64);
         let colour = match manifest.source {
             Some(_) => {
-                painter.rect_filled(Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range()), CornerRadius::same(4), palette.archived_track);
+                painter.rect_filled(Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range()), TRACK_CORNER, palette.archived_track);
                 palette.archived_activity
             }
             None => palette.accent,
@@ -398,7 +426,7 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
         for [gap_from, gap_to] in &manifest.unwatched {
             let (gap_from, gap_to) = ((*gap_from as f64).max(from), (*gap_to as f64).min(to));
             if gap_from < gap_to {
-                painter.rect_filled(Rect::from_x_y_ranges(x(gap_from)..=x(gap_to), rect.y_range()), CornerRadius::ZERO, palette.unwatched);
+                hatch(painter, Rect::from_x_y_ranges(x(gap_from)..=x(gap_to), rect.y_range()), palette.unwatched);
             }
         }
         let activity = &manifest.activity;
@@ -428,11 +456,45 @@ fn draw_track(painter: &egui::Painter, palette: &Palette, rect: Rect, chain: &[&
             }
         }
     }
-    let tallest = heights.iter().copied().max().unwrap_or(0).max(1) as f32;
-    for (column, &h) in heights.iter().enumerate().filter(|(_, h)| **h > 0) {
+    // One strip of quads across the columns, each column's top at its share of the busiest
+    // (square-rooted, so quiet hours still show), its edge smoothed over a few columns and
+    // fading towards the foot.
+    let shares: Vec<f32> = heights.iter().map(|&h| (h as f32).sqrt()).collect();
+    let smooth: Vec<f32> = (0..columns)
+        .map(|c| {
+            let near = &shares[c.saturating_sub(SMOOTHING)..(c + SMOOTHING + 1).min(columns)];
+            if shares[c] == 0.0 { 0.0 } else { near.iter().sum::<f32>() / near.len() as f32 }
+        })
+        .collect();
+    let tallest = smooth.iter().copied().fold(0.0, f32::max).max(f32::EPSILON);
+    let (foot, room) = (rect.bottom() - 1.0, rect.height() - 6.0);
+    let mut area = egui::Mesh::default();
+    for (column, &share) in smooth.iter().enumerate() {
         let x = left + column as f32 + 0.5;
-        let bar = (h as f32 / tallest).sqrt() * (rect.height() - 5.0) + 1.0;
-        painter.line_segment([Pos2::new(x, rect.bottom() - 2.0), Pos2::new(x, rect.bottom() - 2.0 - bar)], Stroke::new(1.0, colours[column]));
+        let top = if share == 0.0 { foot } else { foot - 1.0 - share / tallest * room };
+        let colour = if x <= played { colours[column] } else { colours[column].gamma_multiply(AHEAD) };
+        area.colored_vertex(Pos2::new(x, foot), colour.gamma_multiply(AREA_FOOT));
+        area.colored_vertex(Pos2::new(x, top), colour);
+        if column > 0 {
+            let at = 2 * column as u32;
+            area.add_triangle(at - 2, at - 1, at);
+            area.add_triangle(at - 1, at + 1, at);
+        }
+    }
+    painter.add(area);
+}
+
+/// Diagonal lines across `rect`, clipped to it, or a plain shade when it's too narrow for them.
+fn hatch(painter: &egui::Painter, rect: Rect, colour: Color32) {
+    if rect.width() < 2.0 * HATCH_GAP {
+        painter.rect_filled(rect, CornerRadius::ZERO, colour.gamma_multiply(0.5));
+        return;
+    }
+    let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+    let mut x = rect.left() - rect.height();
+    while x < rect.right() {
+        painter.line_segment([Pos2::new(x, rect.bottom()), Pos2::new(x + rect.height(), rect.top())], Stroke::new(1.0, colour));
+        x += HATCH_GAP;
     }
 }
 

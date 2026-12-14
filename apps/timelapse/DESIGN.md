@@ -41,8 +41,8 @@ hovers stay instant. With reduced motion the theme switches at once.
 Day's accent is a deeper teal than night's, so focus rings and the timeline's activity keep
 their contrast on light surfaces. A credited archive (Wplace Daily Archives) takes a violet
 pair on the timeline so its span reads apart from the live archive's: `#2b2838` track and
-`#a896e0` activity at night, `#e4dff3` and `#745dc4` by day. Unwatched spans take an amber
-shade over the track in both.
+`#a896e0` activity at night, `#e4dff3` and `#745dc4` by day. Unwatched spans take amber
+hatching over the track in both, or a plain amber shade when too narrow to hatch.
 
 The street map is in colour: OpenFreeMap's Liberty, with green parks, blue water and
 coloured roads on its own land colour, so a viewer can read where a piece sits. Liberty has
@@ -142,14 +142,21 @@ from the edges.
   the playhead on the right, shortened to `MM-DD HH:MM` on a phone. Its buttons are 40 px,
   the page's icon buttons' size. Play backward and forward are round: forward, the main
   action, is filled in `text` with its icon in `surface`; backward is tinted only on hover.
-  The speed is a `raised` square showing its short name (`1×`, `1m`, `10m`, `1h`, `6h`,
-  `1d`); it opens the speeds by full name above it, fastest first.
+  The speed is a `raised` square showing its short name, archive time per second in the
+  largest unit it fills (`1s`, `10m`, `1.5h`, `1d`), as links write it. It opens the
+  offered speeds by full name above it, fastest first, and under them a field for any other
+  speed from real time to a year a second: a number and a unit, like `2h`, `45m` or `30×`.
+  [ and ] step to the next offered speed either way.
 - **The timeline** zooms like a video editor's, simple enough for touch. From the top: a
-  ruler of UTC ticks (minutes, hours, days or months as the zoom allows) carrying the
-  playhead's handle; the activity track, the playhead running down through it, centred on
-  the bar in line with the buttons and the time; and, only while zoomed in, an overview
-  strip of the whole archive below it like a scrollbar, with the visible window marked (drag
-  or tap it to move the window). Zooming in moves nothing else. Drag the handle or tap the ruler to scrub; drag the track to
+  ruler of UTC ticks (minutes, hours, days or months as the zoom allows), each a short mark
+  with its label centred over it; the activity track, centred on the bar in line with the
+  buttons and the time; and, only while zoomed in, an overview strip of the whole archive
+  below it like a scrollbar, with the visible window marked (drag or tap it to move the
+  window). Zooming in moves nothing else. The activity is an area, its edge smoothed over a
+  few pixels and fading towards the track's foot: full behind the playhead, fainter ahead
+  of it, so what has played reads at a glance. The playhead is a 2 px line down the track
+  with a round knob on its top edge, a little larger under the pointer or held; a thin
+  `muted` line follows the pointer over the track. Drag the playhead or tap the ruler to scrub; drag the track to
   pan; the wheel or a pinch zooms around the pointer, down to an hour. Double-click the
   timeline or press the fit button (two arrows pointing apart, enabled while zoomed in) to
   see the whole archive. On the focused timeline + and − zoom around the playhead and 0
