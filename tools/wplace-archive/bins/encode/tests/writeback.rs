@@ -41,7 +41,12 @@ fn interrupted_publish() {
         ("fsync:error=EIO:signal=SIGKILL:when=2", true, false, false), // list rename
         ("syncfs:error=EIO:when=2", true, true, false),   // page renames
         ("fsync:error=EIO:when=3", true, true, true),     // manifest rename
-        ("unlink:error=EIO:signal=SIGKILL:when=1", true, true, true), // before cleanup
+        (
+            "?unlink,unlinkat:error=EIO:signal=SIGKILL:when=1",
+            true,
+            true,
+            true,
+        ), // before cleanup
         ("fsync:error=EIO:when=4", false, true, true),    // list removal
     ] {
         let dir = tempdir().unwrap();
