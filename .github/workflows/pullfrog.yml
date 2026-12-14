@@ -38,7 +38,7 @@ jobs:
           PULLFROG_PRIMARY_PROJECT_URL: ${{ vars.PULLFROG_PRIMARY_PROJECT_URL }}
       - name: Run agent
         id: agent
-        uses: pullfrog/pullfrog@21fb2cd29391d69adcf3637c59907d4458551eb7 # v0
+        uses: pullfrog/pullfrog@db7757e033ccb314214c62e07d5edf1ab7b89fb9 # v0
         with:
           prompt: ${{ inputs.prompt }}
           output_schema: ${{ steps.route.outputs.schema }}
