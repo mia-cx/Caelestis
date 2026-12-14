@@ -1,9 +1,10 @@
 import type { TemplateSurface } from '@caelestis/shared'
+import { featureOn } from '../feature-switches.js'
 import { onlySelectedColourFor } from '../settings.js'
 import { type Appearance, toRgbUnit } from '../templates/appearance.js'
 import { type BatchableMarkerWork, batchMarkerWork, type MarkerBatch } from './marker-batching.js'
 import { markerSampleRate } from './marker-density.js'
-import type { MarkerStyle } from './marker-renderer.js'
+import type { MarkerDrawStyle } from './marker-renderer.js'
 
 /**
  * One frame of markers, the same way on the world map and an alliance artboard: how a template's
@@ -19,11 +20,10 @@ export const markerStyles = (
   appearance: Appearance,
   surface: TemplateSurface,
   selected: number | null,
-): { readonly mismatch: MarkerStyle; readonly selected: MarkerStyle } => ({
+): { readonly mismatch: MarkerDrawStyle; readonly selected: MarkerDrawStyle } => ({
   mismatch: {
-    size: appearance.markerSize,
-    thickness: appearance.markerThickness,
-    colour: toRgbUnit(appearance.markerColour),
+    marker: appearance.mismatchMarker,
+    colour: toRgbUnit(appearance.mismatchMarker.colour),
     // One switch above both: off means every marker is drawn the same, and the fade and the second
     // colour keep their values for whenever it goes back on.
     otherColour:
@@ -31,12 +31,14 @@ export const markerStyles = (
         ? null
         : toRgbUnit(appearance.otherColour),
     otherOpacity: appearance.dimOthers ? appearance.otherOpacity : 1,
-    selected: onlySelectedColourFor(surface) && selected !== null ? selected : -1,
+    selected:
+      onlySelectedColourFor(surface) && featureOn('selected-colour') && selected !== null
+        ? selected
+        : -1,
   },
   selected: {
-    size: appearance.selectedMarkerSize,
-    thickness: appearance.selectedMarkerThickness,
-    colour: toRgbUnit(appearance.selectedMarkerColour),
+    marker: appearance.targetMarker,
+    colour: toRgbUnit(appearance.targetMarker.colour),
     otherColour: null,
     otherOpacity: 1,
     selected: -1,

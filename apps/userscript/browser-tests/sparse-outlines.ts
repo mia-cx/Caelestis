@@ -1,5 +1,7 @@
 import { PALETTE_SIZE, TRANSPARENT_INDEX } from '@caelestis/shared'
+import { DEFAULT_APPEARANCE } from '@caelestis/ui/elements'
 import { artboardGpuTilePlacement } from '../src/gl/artboard-layer.js'
+import { markerStamps } from '../src/gl/marker-stamps.js'
 import { linkTemplateProgram, writeClipCorner } from '../src/gl/renderer-core.js'
 import { OUTLINE_FRAGMENT_SOURCE } from '../src/gl/shaders.js'
 import { TemplateGpuStore } from '../src/gl/template-gpu-store.js'
@@ -66,11 +68,19 @@ const renderOutline = (pixels: SparsePixels): Uint8Array => {
   gl.bindTexture(gl.TEXTURE_2D, entry.palette)
   gl.uniform1i(uniform('u_palette'), 1)
   gl.uniform1i(uniform('u_darkTheme'), 0)
-  gl.uniform1f(uniform('u_outlineWidth'), 0.25)
-  gl.uniform1f(uniform('u_stampSize'), 1)
-  gl.uniform1f(uniform('u_stampRadius'), 0)
-  gl.uniform2f(uniform('u_stampOffset'), 0, 0)
-  gl.uniform1f(uniform('u_stampRotation'), 0)
+  // A full-cell square with a quarter-cell outline.
+  const stamp = markerStamps(gl).cell(
+    { ...DEFAULT_APPEARANCE.templateMarker, size: 1, width: 1, height: 1, outlineThickness: 0.25 },
+    SCALE,
+    1,
+  )
+  if (stamp === null || stamp.outline === null) throw new Error('the outline stamp did not draw')
+  gl.activeTexture(gl.TEXTURE2)
+  gl.bindTexture(gl.TEXTURE_2D, stamp.fill)
+  gl.uniform1i(uniform('u_stamp'), 2)
+  gl.activeTexture(gl.TEXTURE3)
+  gl.bindTexture(gl.TEXTURE_2D, stamp.outline)
+  gl.uniform1i(uniform('u_stampOutline'), 3)
   gl.uniform1f(uniform('u_fade'), 1)
   gl.enable(gl.BLEND)
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)

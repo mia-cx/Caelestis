@@ -1,7 +1,7 @@
 import { claimPage } from '../page-claim.js'
 import { BRIDGE_HANDOFF, type Build } from '../page-markers.js'
 import { useStoredValues } from '../stored-values.js'
-import type { BridgeMessage, PageMessage } from './protocol.js'
+import type { BridgeMessage, NotificationRequest, PageMessage } from './protocol.js'
 
 let askForResource: ((name: string) => Promise<string>) | null = null
 
@@ -11,6 +11,16 @@ let askForResource: ((name: string) => Promise<string>) | null = null
  */
 export const bridgedResource = (name: string): Promise<string> =>
   askForResource?.(name) ?? Promise.reject(new Error('no storage bridge to read resources over'))
+
+let askToNotify: ((request: NotificationRequest) => Promise<boolean>) | null = null
+
+/**
+ * Pass `request` to the Safari extension's app, which holds the painter's notification. Resolves
+ * whether a notification of that kind is pending: always `false` for the userscript and other
+ * browsers, which have no app to ask.
+ */
+export const bridgedNotification = (request: NotificationRequest): Promise<boolean> =>
+  askToNotify?.(request) ?? Promise.resolve(false)
 
 /**
  * Claim the page for `build`, unless `standby`, and take its stored values over the storage bridge.
@@ -31,7 +41,20 @@ export const connectStorageBridge = (
   const values = new Map<string, string>()
   const channel = new MessageChannel()
   const port = channel.port1
-  const send = (message: PageMessage): void => port.postMessage(JSON.stringify(message))
+  const post = (message: PageMessage): void => port.postMessage(JSON.stringify(message))
+  // Writes made in one run of page code travel as one message, which storage writes at once:
+  // browser sync allows 120 writes a minute, and a friends import changes hundreds of keys. Any
+  // other message sends them first, so messages stay in order.
+  let writes: Record<string, string | null> | null = null
+  const sendWrites = (): void => {
+    if (writes === null) return
+    post({ type: 'write', changes: writes })
+    writes = null
+  }
+  const send = (message: PageMessage): void => {
+    sendWrites()
+    post(message)
+  }
   const syncs = new Map<number, (values: Record<string, string> | null) => void>()
   let lastSync = 0
   const resources = new Map<number, (url: string | null) => void>()
@@ -44,13 +67,28 @@ export const connectStorageBridge = (
       )
       send({ type: 'resource', id, name })
     })
+  const notifications = new Map<number, (pending: boolean) => void>()
+  let lastNotification = 0
+  // Only the copy running Caelestis schedules; a standby copy's bridge belongs to the other build.
+  if (claimed) {
+    askToNotify = (request) =>
+      new Promise((resolve) => {
+        const id = ++lastNotification
+        notifications.set(id, resolve)
+        send({ type: 'notify', id, request })
+      })
+  }
   const watched = new Set<string>()
   /** Keys this page has written, whose `watched` answers are older than what it holds. */
   const written = new Set<string>()
   const adopt = useStoredValues(values, {
     persist(key, value) {
       written.add(key)
-      send({ type: 'write', key, value })
+      if (writes === null) {
+        writes = {}
+        queueMicrotask(sendWrites)
+      }
+      writes[key] = value
     },
     watch(key) {
       if (watched.has(key)) return
@@ -86,6 +124,10 @@ export const connectStorageBridge = (
       case 'resource':
         resources.get(message.id)?.(message.url)
         resources.delete(message.id)
+        break
+      case 'notify':
+        notifications.get(message.id)?.(message.pending)
+        notifications.delete(message.id)
         break
     }
   }

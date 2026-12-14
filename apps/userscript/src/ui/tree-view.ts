@@ -9,10 +9,10 @@ import { focusedTemplate } from '../templates/nearest.js'
 import { parseTreeKey } from '../tree-keys.js'
 import { setTemplateDisplayMode } from './display-mode.js'
 import { showToast } from './notification-host.js'
+import { setPaceWindow } from './pace-window.js'
 import { presenceSummaryModel } from './presence-actions.js'
 import { templateTreeAdapter } from './tree.js'
 import { type TemplateTreeAdapter, type TreeCallbacks, templateTreeKeyFor } from './tree-context.js'
-import { copyToServer } from './tree-copy.js'
 import { copyServerTemplateToLocal, dropOnServerNode, moveBranch } from './tree-drop.js'
 import { createFolder } from './tree-folders.js'
 import { captureTemplate, importTemplate } from './tree-import.js'
@@ -71,7 +71,6 @@ const callbacks = ({ surface, rerender, addServer }: TreeViewHost): TreeCallback
   onImportTemplate: (target) => void importTemplate(target, rerender),
   onCaptureTemplate: (target) => captureTemplate(target, rerender),
   onContextMenu: (target, event) => openContextMenu(target, event, rerender),
-  onCopyToServer: (id) => void copyToServer(id, rerender),
   onDropInServer: (server, nodeId, draggedKey) =>
     dropOnServerNode(server, nodeId, draggedKey, rerender, surface()),
   onDropInLocal: async (draggedKey, folderId) => {
@@ -203,6 +202,10 @@ const applyToolbarIntent = (intent: TemplateTreeIntent, view: TreeViewHost): boo
     case 'display-mode':
       if (!setTemplateDisplayMode(intent.mode))
         showToast('Could not save the template view.', 'error')
+      view.rerender()
+      return true
+    case 'pace-window':
+      if (!setPaceWindow(intent.window)) showToast('Could not save the pace window.', 'error')
       view.rerender()
       return true
     case 'filter':

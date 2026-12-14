@@ -51,10 +51,12 @@ export const managerStore = (): StringStore => {
       }
       return values
     },
-    async write(key, value) {
-      if (value === null) managerValues.delete(key)
-      else managerValues.set(key, value)
-      watch(key)
+    async write(changes) {
+      for (const [key, value] of Object.entries(changes)) {
+        if (value === null) managerValues.delete(key)
+        else managerValues.set(key, value)
+        watch(key)
+      }
     },
     onChange(listener) {
       changed = listener

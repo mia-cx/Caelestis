@@ -10,6 +10,7 @@ export type SettingsBooleanKey =
   | 'fillPresenceViewports'
   | 'showPresenceClaims'
   | 'showPresenceClaimsOnlyWhilePainting'
+  | 'showTileBorders'
   | 'debugLogging'
   | 'performanceProfiling'
   | 'notifyRegressions'
@@ -62,6 +63,20 @@ export interface ProfileMetricModel {
   readonly value: string
 }
 
+/** One Caelestis feature on the Features page, and whether it runs. */
+export interface SettingsFeatureModel {
+  readonly id: string
+  readonly label: string
+  readonly hint?: string
+  readonly on: boolean
+}
+
+/** The features of one group on the Features page, such as Map or Painting. */
+export interface SettingsFeatureGroupModel {
+  readonly label: string
+  readonly features: readonly SettingsFeatureModel[]
+}
+
 /** One of the host's fixes to Wplace's own client, which a painter can switch off. */
 export interface SettingsWplacePatchModel {
   readonly id: string
@@ -83,6 +98,7 @@ export interface GlobalSettingsModel {
   readonly fillPresenceViewports: boolean
   readonly showPresenceClaims: boolean
   readonly showPresenceClaimsOnlyWhilePainting: boolean
+  readonly showTileBorders: boolean
   readonly debugLogging: boolean
   readonly performanceProfiling: boolean
   readonly notifyRegressions: boolean
@@ -134,9 +150,16 @@ export interface SettingsModel extends GlobalSettingsModel {
   /** The other build, while it is installed too, to import settings from or send them to. */
   readonly otherBuild?: 'userscript' | 'extension' | undefined
   readonly servers: readonly SettingsServerModel[]
+  /** Every feature the painter can switch on or off, by group. */
+  readonly features: readonly SettingsFeatureGroupModel[]
   readonly addServerPending?: boolean
   readonly addServerMessage?: string
   readonly colourNavigationOrder: 'unpainted-first' | 'mismatched-first'
+  /** Whether Wplace shows its dark theme, which Accessibility switches. */
+  readonly darkTheme?: boolean
+  /** The visible marker limit, one of `markerBudgetOptions`. */
+  readonly markerBudget: number
+  readonly markerBudgetOptions: readonly number[]
   readonly shortcuts: ShortcutSettingsModel
   readonly profile?: {
     readonly note: string
@@ -175,6 +198,14 @@ export type SettingsIntent =
     }
   | { readonly type: 'set-boolean'; readonly key: SettingsBooleanKey; readonly value: boolean }
   | { readonly type: 'set-wplace-patch'; readonly id: string; readonly enabled: boolean }
+  | {
+      readonly type: 'set-accessibility'
+      readonly key: AccessibilitySettingKey
+      readonly value: boolean
+    }
+  | { readonly type: 'set-dark-theme'; readonly value: boolean }
+  | { readonly type: 'set-feature'; readonly id: string; readonly on: boolean }
+  | { readonly type: 'set-marker-budget'; readonly value: number }
   | { readonly type: 'import-from-other-build' }
   | { readonly type: 'send-to-other-build' }
   | {

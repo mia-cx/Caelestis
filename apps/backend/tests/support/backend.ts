@@ -2,6 +2,7 @@ import { millis } from '@caelestis/shared'
 import type { SqliteConnection } from '../../src/adapters/node/sqlite-connection.js'
 import { createApp } from '../../src/app.js'
 import { hashToken } from '../../src/auth/tokens.js'
+import type { BackfillClients } from '../../src/backfill/port.js'
 import { openMemoryStores } from '../../src/node/memory-stores.js'
 import type { SqlStore } from '../../src/ports/sql-store.js'
 import { makeBackendContext } from '../../src/runtime/backend-runtime.js'
@@ -16,6 +17,7 @@ export const createTestBackend = async (
     bootstrapAdminToken?: string
     statusReadModel?: (sql: SqlStore) => StatusReadModelPort
     sql?: (connection: SqliteConnection) => SqlStore
+    backfill?: BackfillClients
   } = {},
 ) => {
   const stores = await openMemoryStores({ sql: options.sql })
@@ -28,7 +30,14 @@ export const createTestBackend = async (
     createdWithToken: tokenHash,
     createdAt: millis(1),
   })
-  const app = createApp(makeBackendContext(blobs, sql, counters, options.statusReadModel?.(sql)), {
+  const context = makeBackendContext(
+    blobs,
+    sql,
+    counters,
+    options.statusReadModel?.(sql),
+    options.backfill === undefined ? {} : { backfill: options.backfill },
+  )
+  const app = createApp(context, {
     server: {
       id: '00000000-0000-7000-8000-000000000000',
       name: 'Test server',

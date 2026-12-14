@@ -14,6 +14,18 @@ Import artwork, organise it into folders, or export a copy from the template pan
 
 Templates can contain up to 64 megapixels. Caelestis loads artwork into memory as you view it. The tree keeps its progress and previews while other artwork is out of view.
 
+### Import a ZIP
+
+Choose **Import template** on the destination row and select a ZIP, such as a Ditherette batch. Each `.wplace` goes to its saved map position. A PNG with the same name beside it is skipped. A PNG on its own lands at the centre of your view.
+
+The archive’s directories become folders under the destination. Caelestis reuses matching folders and reports any skipped entries when the import finishes.
+
+## Back up your library
+
+Right-click **Local** or a server and choose **Back up**. Caelestis downloads one ZIP with every folder and template on the current canvas, including empty folders, positions and pixels, and templates you have not placed yet. A Local backup also keeps each template's visibility and appearance. A server backup keeps which templates are published, and restoring it to a server publishes them again. If a template cannot be backed up, such as a server template whose artwork has not loaded, Caelestis names it and downloads nothing.
+
+To restore it in another browser, or to send it to another painter, right-click **Local** or a server you administer and choose **Restore backup**. Restored templates arrive as new templates beside anything already there, so nothing you have is replaced. Folders with the same name in the same place are reused.
+
 ## Capture artwork from the world map
 
 1. Right-click **Local** or a writable folder. Choose **Capture from canvas**.
@@ -21,6 +33,8 @@ Templates can contain up to 64 megapixels. Caelestis loads artwork into memory a
 3. To use the selection on the map, choose **Add as template** and confirm its placement.
 
 ![A rectangle selected over artwork in capture mode, with the drawing tools, Download PNG and Add as template.](images/templates/capture-from-canvas.png)
+
+To save an image without adding a template, choose **Snapshot from canvas** instead. Select the area, then choose **Export to PNG**.
 
 ## Organise your library
 
@@ -30,7 +44,7 @@ Hover a row for its controls. Right-click to open its menu, or hold the row on a
 
 - Choose **New folder** to group artwork. Drag a row to move it. Use **Manage tags** to create reusable tags and **Edit tags** to apply them to folders or templates.
 - Search by name. Use the filters for sources, visibility, states, alarms, claims and tags. Sort by remaining work to find unfinished artwork.
-- The eye shows or hides a row. **Show only this** hides the other templates in its folder. Show hidden artwork before changing its position or pixels.
+- The eye shows or hides a row. To focus on one folder or template, right-click it and choose **Show only this**. Its row becomes visible and the other rows in the same folder are hidden. Show hidden artwork before changing its position or pixels.
 - **Pop out menu** gives the library more room. Choose **Preview grid view** to expand folder cards and open a template's progress alongside its preview.
 
 ![The template filters.](images/templates/filters.png)

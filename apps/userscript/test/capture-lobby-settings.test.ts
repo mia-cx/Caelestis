@@ -66,8 +66,8 @@ const load = async (scope: 'report' | 'admin' = 'report') => {
   const now = TERRITORY_EVENT.startsAt + 3_600_000
   const connected = await connectPresence({ capture: 1, scope, canWrite: true, now })
   dispose = connected.dispose
-  const { installCaptureRuns } = await import('../src/capture-runs.js')
-  installCaptureRuns()
+  const { startCaptureRuns } = await import('../src/capture-runs.js')
+  startCaptureRuns()
   return connected.socket
 }
 

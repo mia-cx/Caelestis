@@ -1,6 +1,7 @@
 import {
   millis,
   PRESENCE_TICK_MS,
+  type PresencePeer,
   type PresenceServerEvent,
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
@@ -501,6 +502,115 @@ it('keeps a draft made in a private lobby from everyone else once the lobby clos
     await store.close()
   }
 })
+
+/** The peer `observer` last holds for `session(index)`, or undefined when it holds none. */
+const peerSeen = (observer: Socket, index: number) => {
+  const id = sessionIdOf(index)
+  let seen: PresencePeer | undefined
+  for (const event of observer.events) {
+    if (event.type === 'presence-ready') seen = event.peers.find((peer) => peer.sessionId === id)
+    if (event.type !== 'presence-delta') continue
+    if (event.remove.includes(id)) seen = undefined
+    seen = event.upsert.find((peer) => peer.sessionId === id) ?? seen
+  }
+  return seen
+}
+
+/** Whether `observer` was ever sent a viewport or draft of `session(index)`. */
+const everShown = (observer: Socket, index: number) =>
+  observer.events.some(
+    (event) =>
+      (event.type === 'presence-ready' || event.type === 'presence-delta') &&
+      ('upsert' in event ? event.upsert : event.peers).some(
+        (peer) =>
+          peer.sessionId === sessionIdOf(index) && (peer.viewport !== null || peer.draft !== null),
+      ),
+  )
+
+const lookupViewport = { x: 0, y: 0, w: 800, h: 800 }
+const lookupDraft = { rect: { x: 8, y: 8, w: 1, h: 1 }, pixels: 1 }
+
+it('finds quick claims near a lookup-only viewport, and shows that viewport to nobody', async () => {
+  const looker = session(1, { x: 0, y: 0 }, Date.now())
+  const painter = session(2, { x: 10, y: 0 }, Date.now())
+  const { store, coordinator } = await openRoom([looker, painter])
+  const send = (socket: Socket, event: object) =>
+    coordinator.webSocketMessage(socket, JSON.stringify(event))
+  const claim = (x: number) => [{ x, y: 0, w: 4, h: 4 }]
+  try {
+    send(looker, { type: 'presence-update', lookupOnly: true, viewport: lookupViewport })
+    send(painter, { type: 'presence-update', quickClaims: claim(20) })
+    await coordinator.alarm()
+    expect(peerSeen(looker, 2)?.quickClaims).toEqual(claim(20))
+    expect(peerSeen(painter, 1)).toBeUndefined()
+
+    // Its own quick claims still reach everyone nearby, without the viewport.
+    send(looker, { type: 'presence-update', quickClaims: claim(30) })
+    await coordinator.alarm()
+    expect(peerSeen(painter, 1)).toMatchObject({ viewport: null, quickClaims: claim(30) })
+    expect(everShown(painter, 1)).toBe(false)
+
+    // Other painters back on: the viewport is everyone's to see again.
+    send(looker, { type: 'presence-update', lookupOnly: false })
+    await coordinator.alarm()
+    expect(peerSeen(painter, 1)?.viewport).toEqual(lookupViewport)
+  } finally {
+    await store.close()
+  }
+})
+
+for (const kind of ['open', 'private'] as const)
+  it(`shows a lookup-only viewport and draft only to the ${kind} lobby it was sent for`, async () => {
+    const placed = (index: number, x: number) => {
+      const socket = session(index, { x, y: 0 }, Date.now())
+      socket.serializeAttachment({ ...(socket.deserializeAttachment() as object), team: 0 })
+      return socket
+    }
+    const [host, member, outsider] = [placed(1, 0), placed(2, 10), placed(3, 20)]
+    const { store, coordinator } = await openRoom([host, member, outsider], { eventServer: true })
+    const send = (socket: Socket, event: object) =>
+      coordinator.webSocketMessage(socket, JSON.stringify(event))
+    const lobbies = (socket: Socket) =>
+      socket.events.flatMap((event) => (event.type === 'capture-runs' ? [event.runs] : []))
+    try {
+      send(member, {
+        type: 'presence-update',
+        lookupOnly: true,
+        viewport: lookupViewport,
+        draft: lookupDraft,
+      })
+      await coordinator.alarm()
+      expect(everShown(host, 2)).toBe(false)
+      expect(everShown(outsider, 2)).toBe(false)
+
+      send(host, {
+        type: kind === 'open' ? 'capture-new' : 'capture-new-private',
+        painters: 3,
+        staggerMs: 500,
+      })
+      await vi.waitFor(() => expect(lobbies(host).at(-1)).toHaveLength(1))
+      const run = lobbies(host).at(-1)?.[0]
+      send(
+        member,
+        kind === 'open'
+          ? { type: 'capture-join', run: run?.id }
+          : { type: 'capture-join-code', code: run?.code },
+      )
+      await vi.waitFor(() => expect(lobbies(host).at(-1)?.[0]?.members).toHaveLength(2))
+      await coordinator.alarm()
+      // The lobby groups its members' drafts; nobody outside it sees either.
+      expect(peerSeen(host, 2)).toMatchObject({ viewport: lookupViewport, draft: { pixels: 1 } })
+      expect(everShown(outsider, 2)).toBe(false)
+
+      send(member, { type: 'capture-leave' })
+      await vi.waitFor(() => expect(lobbies(host).at(-1)?.[0]?.members).toHaveLength(1))
+      await coordinator.alarm()
+      expect(peerSeen(host, 2)).toBeUndefined()
+      expect(everShown(outsider, 2)).toBe(false)
+    } finally {
+      await store.close()
+    }
+  })
 
 it("bans a painter's account and browser at an administrator's word, until they lift it", async () => {
   const admin = session(1, { x: 0, y: 0 }, Date.now())

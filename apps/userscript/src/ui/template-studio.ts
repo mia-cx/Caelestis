@@ -20,6 +20,7 @@ import {
   DEFAULT_STUDIO_SETTINGS,
   EditHistory,
   type EffectLayer,
+  parsePreviewOpacity,
   type Samples,
   type ScopeStage,
   type StudioPaletteScope,
@@ -38,7 +39,8 @@ import { notifyListeners } from '../listeners.js'
 import { getMap } from '../map-handle.js'
 import { viewportCentre } from '../map-view.js'
 import { getState, setState } from '../settings.js'
-import { setTemplateDraft } from '../templates/catalog.js'
+import { studioPreviewAppearance } from '../templates/appearance.js'
+import { restyleTemplateDraft, setTemplateDraft } from '../templates/catalog.js'
 import { presetColours } from '../templates/colour-presets.js'
 import type { DitheretteEngine } from '../templates/ditherette.js'
 import { decodeToRgba, marbleDownload, newTemplateId } from '../templates/import.js'
@@ -299,7 +301,11 @@ export const templateStudioModel = (): TemplateStudioModel => ({
   pending,
   ...(message === undefined ? {} : { message }),
   layout: getState().studioLayout,
+  previewOpacity: getState().studioPreviewOpacity,
 })
+
+/** How the draft draws: full pixels at the studio's own opacity, whatever the overlay's appearance. */
+const previewAppearance = () => studioPreviewAppearance(getState().studioPreviewOpacity)
 
 const render = (): void => {
   if (element !== null) element.model = templateStudioModel()
@@ -386,6 +392,7 @@ const showDraft = (result: Processed): void => {
       opaque: result.opaque,
     },
     target.surface,
+    previewAppearance(),
   )
   syncDraftPlacement()
 }
@@ -1002,6 +1009,13 @@ export const handleTemplateStudioIntent = (intent: TemplateStudioIntent): void =
     render()
     return
   }
+  // A way of looking at the draft, not an edit of it: undo skips it, and Save never reads it.
+  if (intent.type === 'preview-opacity') {
+    setState({ studioPreviewOpacity: parsePreviewOpacity(intent.opacity) })
+    restyleTemplateDraft(previewAppearance())
+    render()
+    return
+  }
   if (intent.type === 'scope-stages') {
     scopeStages = intent.stages
     void refreshScopes()
@@ -1313,6 +1327,7 @@ export const openTemplateStudio = (
       opaque: 0,
     },
     next.surface,
+    previewAppearance(),
   )
   if (
     !beginDraftPlacement((x, y) => {

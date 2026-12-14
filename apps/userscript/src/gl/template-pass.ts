@@ -3,6 +3,8 @@ import { recordProfileWorkload } from '../profile.js'
 import { isPlain } from '../templates/appearance.js'
 import type { PlacedTemplate } from '../templates/catalog.js'
 import { isDarkMapTheme } from './contrast-outline.js'
+import { deviceScale } from './marker-renderer.js'
+import { type MarkerStamps, markerStamps } from './marker-stamps.js'
 import type { SceneTemplate } from './render-scene.js'
 import { createQuadVertexArray, linkTemplateProgram, QUAD_FLOATS } from './renderer-core.js'
 import { FRAGMENT_SOURCE, OUTLINE_FRAGMENT_SOURCE } from './shaders.js'
@@ -49,6 +51,8 @@ export interface TemplatePassFrame {
   readonly peekOpacity: number
   /** The overlay's minification tap budget; see `minify-quality.ts`. */
   readonly minifyTapCap: number
+  /** Device pixels per art pixel: how large one cell is on the buffer. */
+  readonly artPixel: number
 }
 
 export interface TemplatePassResult {
@@ -93,6 +97,7 @@ const OUTLINE_MARGIN = 1
 export class TemplatePass {
   private readonly uniforms = new Map<string, WebGLUniformLocation | null>()
   private readonly vertices = new Float32Array(QUAD_FLOATS)
+  private readonly stamps: MarkerStamps
 
   /** How far past a chunk's open edges this pass draws: the outline's halo. */
   private readonly margin: number
@@ -105,6 +110,7 @@ export class TemplatePass {
     private readonly vao: WebGLVertexArrayObject,
   ) {
     this.margin = kind === 'outline' ? OUTLINE_MARGIN : 0
+    this.stamps = markerStamps(gl)
   }
 
   static create(gl: WebGL2RenderingContext, kind: TemplatePassKind): TemplatePass | null {
@@ -162,8 +168,15 @@ export class TemplatePass {
     // Premultiplied source, which is what the fragment shaders write.
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.disable(gl.DEPTH_TEST)
-    if (kind === 'outline') gl.uniform1i(this.uniform('u_darkTheme'), isDarkMapTheme() ? 1 : 0)
-    else gl.uniform1i(this.uniform('u_maxMinifyTaps'), frame.minifyTapCap)
+    // Every sampler gets its own unit, bound to a texture or not: two samplers of different types
+    // left on unit 0 fail the draw, even where the shader never reads one of them.
+    gl.uniform1i(this.uniform('u_indices'), 0)
+    gl.uniform1i(this.uniform('u_palette'), 1)
+    gl.uniform1i(this.uniform('u_stamp'), 2)
+    if (kind === 'outline') {
+      gl.uniform1i(this.uniform('u_stampOutline'), 3)
+      gl.uniform1i(this.uniform('u_darkTheme'), isDarkMapTheme() ? 1 : 0)
+    } else gl.uniform1i(this.uniform('u_maxMinifyTaps'), frame.minifyTapCap)
 
     const { margin } = this
     let uploadsLeft =
@@ -196,32 +209,37 @@ export class TemplatePass {
       }
       if (entry === null || palette === null) continue
       store.uploadPalette(entry, palette)
+      // Held peek: the uploads still run, for the art layer's masks, and nothing draws.
+      if (frame.peekOpacity <= 0) continue
 
+      const style = appearance.templateMarker
+      const plain = kind === 'overlay' && isPlain(style)
+      const stamp = plain ? null : this.stamps.cell(style, frame.artPixel, deviceScale(gl))
+      // A sprite still decoding draws nothing until it can; its load asks for a redraw.
+      if (!plain && stamp === null) continue
+      if (stamp !== null) {
+        gl.activeTexture(gl.TEXTURE2)
+        gl.bindTexture(gl.TEXTURE_2D, stamp.fill)
+        if (kind === 'outline') {
+          gl.activeTexture(gl.TEXTURE3)
+          gl.bindTexture(gl.TEXTURE_2D, stamp.outline)
+        }
+      }
       gl.activeTexture(gl.TEXTURE1)
       gl.bindTexture(gl.TEXTURE_2D, entry.palette)
-      gl.uniform1i(this.uniform('u_palette'), 1)
-      gl.uniform1f(this.uniform('u_stampSize'), appearance.size)
-      gl.uniform1f(this.uniform('u_stampRadius'), appearance.radius)
-      gl.uniform2f(this.uniform('u_stampOffset'), appearance.translateX, appearance.translateY)
-      gl.uniform1f(this.uniform('u_stampRotation'), (appearance.rotation * Math.PI) / 180)
+      // Opacity fades the fill and leaves the outline whole (docs/marker-styles.md).
       if (kind === 'outline') {
-        gl.uniform1f(
-          this.uniform('u_fade'),
-          fade * appearance.opacity * outlineFade * frame.peekOpacity,
-        )
-        // Keep the persisted control scale, but render it as 3.125%..25% of a canvas pixel, so it
-        // grows and shrinks with Wplace's pixels as the map zooms.
-        gl.uniform1f(this.uniform('u_outlineWidth'), appearance.contrastOutlineSize / 8)
+        gl.uniform1f(this.uniform('u_fade'), fade * outlineFade * frame.peekOpacity)
       } else {
+        gl.uniform1i(this.uniform('u_sprite'), stamp?.sprite === true ? 1 : 0)
         gl.uniform1f(this.uniform('u_fade'), fade * frame.peekOpacity)
-        gl.uniform1f(this.uniform('u_opacity'), appearance.opacity)
-        gl.uniform1i(this.uniform('u_plain'), isPlain(appearance) ? 1 : 0)
+        gl.uniform1f(this.uniform('u_opacity'), style.opacity)
+        gl.uniform1i(this.uniform('u_plain'), plain ? 1 : 0)
       }
 
       placement.forEachQuad(template, entry, margin, this.vertices, (source) => {
         gl.activeTexture(gl.TEXTURE0)
         gl.bindTexture(gl.TEXTURE_2D, source.texture)
-        gl.uniform1i(this.uniform('u_indices'), 0)
         gl.uniform2f(this.uniform('u_size'), source.textureWidth, source.textureHeight)
         if (kind === 'outline')
           gl.uniform4iv(this.uniform('u_diagonals'), source.diagonals.map(Number))

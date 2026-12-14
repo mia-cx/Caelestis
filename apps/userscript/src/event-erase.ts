@@ -1,3 +1,4 @@
+import { type Stop, stopAll } from './listeners.js'
 import { eraserKey, forwardEraserKey } from './simulated-input.js'
 import { onWplaceLayoutChange } from './ui/wplace-rail.js'
 import { arenaPaintActions, MAP_CANVAS, worldEraserActive } from './wplace-dom.js'
@@ -81,8 +82,15 @@ const sync = (): void => {
   showPressed()
 }
 
-export const installEventErase = (): void => {
-  onPaintSelectionChange(sync)
-  onWplaceLayoutChange(sync)
+/** Keep the button beside every event panel that opens. Returns how to take it away. */
+export const startEventErase = (): Stop => {
+  const stop = stopAll(onPaintSelectionChange(sync), onWplaceLayoutChange(sync))
   sync()
+  return () => {
+    stop()
+    button?.remove()
+    button = null
+    icon = null
+    watchCursor(null)
+  }
 }

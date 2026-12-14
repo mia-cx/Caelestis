@@ -1,5 +1,6 @@
 import { typingInTextField, WORLD_PIXELS } from '@caelestis/shared'
 import { activeAllianceSurface, currentSurface } from './alliance-surface.js'
+import { listenerScope, type Stop } from './listeners.js'
 import { getMap } from './map-handle.js'
 import { overlayIndexAt, paintIndexAt, pickerPointAt } from './paint-cell.js'
 import {
@@ -276,8 +277,10 @@ const simulateInput = (keys: Keys): Mode => {
 }
 
 /** Paint only unfinished template cells needing the selected colour while Shift is held. */
-export const installShiftPaint = (): void => {
+export const startShiftPaint = (): Stop => {
   installHeldKeyTracker()
+  const page = listenerScope(window)
+  const doc = listenerScope(document)
   const filter = filterInput(heldKeys())
   const simulate = simulateInput(heldKeys())
   let current = filter
@@ -290,7 +293,7 @@ export const installShiftPaint = (): void => {
     return current
   }
 
-  window.addEventListener(
+  page.addEventListener(
     'keydown',
     (event) => {
       if (isForwardedEvent(event) || typingInTextField(event)) return
@@ -298,7 +301,7 @@ export const installShiftPaint = (): void => {
     },
     true,
   )
-  window.addEventListener(
+  page.addEventListener(
     'keyup',
     (event) => {
       if (isForwardedEvent(event)) return
@@ -306,18 +309,18 @@ export const installShiftPaint = (): void => {
     },
     true,
   )
-  window.addEventListener('mousemove', (event) => mode().move(event), true)
-  window.addEventListener('pointermove', (event) => mode().move(event), true)
-  window.addEventListener('pointerleave', (event) => mode().leave(event), true)
+  page.addEventListener('mousemove', (event) => mode().move(event), true)
+  page.addEventListener('pointermove', (event) => mode().move(event), true)
+  page.addEventListener('pointerleave', (event) => mode().leave(event), true)
 
   const reset = (): void => mode().reset()
-  window.addEventListener('blur', reset)
-  window.addEventListener('pointercancel', reset)
-  document.addEventListener('visibilitychange', () => {
+  page.addEventListener('blur', reset)
+  page.addEventListener('pointercancel', reset)
+  doc.addEventListener('visibilitychange', () => {
     if (document.hidden) reset()
   })
 
-  window.addEventListener(
+  page.addEventListener(
     'click',
     (event) => {
       if (!event.shiftKey || event.button !== 0 || !brushActive()) return
@@ -334,7 +337,7 @@ export const installShiftPaint = (): void => {
 
   // HQ's artboard paints a click at its press position on pointerup, before any click event.
   // Stopping the press leaves Wplace nothing to paint.
-  window.addEventListener(
+  page.addEventListener(
     'pointerdown',
     (event) => {
       if (!event.shiftKey || event.button !== 0 || !brushActive()) return
@@ -345,4 +348,9 @@ export const installShiftPaint = (): void => {
     },
     true,
   )
+  return () => {
+    page.stop()
+    doc.stop()
+    reset()
+  }
 }

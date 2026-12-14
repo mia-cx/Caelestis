@@ -1,9 +1,5 @@
 import { DAY_SECONDS, HOUR_SECONDS } from '@caelestis/shared'
-
-export interface TimeWindow {
-  readonly from: number
-  readonly to: number
-}
+import type { TimeWindow } from '@caelestis/ui/progress-history'
 
 /**
  * Keep a window inside `[from, to]` and at least `minimum` wide. A window that is too narrow grows

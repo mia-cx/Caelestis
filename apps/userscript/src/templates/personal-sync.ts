@@ -32,6 +32,8 @@ export const installPersonalTemplates = async (): Promise<void> => {
       server: template.origin === 'server' ? template.server.url : null,
       serverTemplateId: template.origin === 'server' ? template.serverTemplateId : null,
       opaque: template.opaque,
+      /** Where it sits, in world pixels, so a check can go to it. */
+      place: [template.originX, template.originY, template.width, template.height],
     })),
   )
   // Establish the durable-row admission barrier synchronously, before server sync can claim its budget.

@@ -366,6 +366,7 @@
 <dialog
   bind:this={dialog}
   data-caelestis-shortcut-help
+  data-caelestis-top-layer
   aria-labelledby="caelestis-shortcut-help-title"
   onclose={() => emit({ type: 'close' })}
   onclick={(event) => { if (event.target === dialog) emit({ type: 'close' }) }}

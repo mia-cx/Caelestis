@@ -49,6 +49,7 @@ import {
 import {
   applyCaptureEvent,
   type CaptureSeatOwner,
+  captureSessions,
   captureStartLog,
   connectedCaptures,
   leaveCaptures,
@@ -78,11 +79,18 @@ interface Attachment extends Omit<PresenceConnection, 'browserHash'> {
    * sends another. Kept here, not in process memory, so it outlasts hibernation.
    */
   readonly withheld?: readonly [number, number, number, number, number] | undefined
+  /**
+   * The viewport and draft serve only this session's lookups and its capture lobby
+   * (`PresenceUpdate.lookupOnly`): anyone outside the lobby sees only its quick claims.
+   */
+  readonly lookupOnly?: true | undefined
   readonly lastSeenAt: number
   readonly closed?: boolean
   readonly renewedAt?: number
   /** On an event server, the event team the session last reported. */
   readonly team?: TerritoryTeam
+  /** The session's tab has its capture lobby switched off (`PresenceUpdate.captureLobby`). */
+  readonly captureOff?: true | undefined
   /** The session's tab has a capture lobby Ready button, as it said with its team. */
   readonly captureReady?: true
   /** The session's tab reads a spur, as it said with its team. */
@@ -263,6 +271,15 @@ const quantisedDraft = (draft: PresenceDraft): PresenceDraft => {
   return { rect, pixels: draft.pixels, mask: btoa(String.fromCharCode(...bytes)) }
 }
 
+/** The sessions whose lobby differs between `before` and `after`, each keyed by session. */
+const regroupedSessions = (
+  before: ReadonlyMap<string, string>,
+  after: ReadonlyMap<string, string>,
+): string[] =>
+  [...new Set([...before.keys(), ...after.keys()])].filter(
+    (sessionId) => before.get(sessionId) !== after.get(sessionId),
+  )
+
 /** One hibernating room per season and drawing surface. Only region claims live in D1. */
 export interface PresenceHost<Client> extends LiveHost<Client> {
   waitUntil(work: Promise<unknown>): void
@@ -282,7 +299,8 @@ export class PresenceCoordinator<Client> {
   private stopped = false
   /** Per team, lobby changes one at a time, each reading the lobbies the previous one stored. */
   private readonly captureQueues = new Map<TerritoryTeam, Promise<readonly CaptureRun[]>>()
-  /** Each private lobby member's lobby as the last tick selected peers by (`privateCaptures`). */
+  /** Each lobby member's lobby, and each private one's, as the last tick selected peers by. */
+  private lobbySeen = new Map<string, string>()
   private privateSeen = new Map<string, string>()
   /** This room's bans, read once and kept as they are written. */
   private bans: Promise<readonly StoredPresenceBan[]> | null = null
@@ -463,10 +481,13 @@ export class PresenceCoordinator<Client> {
   }
 
   /**
-   * Every open team's private lobby members, each to their lobby's id (`privateCaptureSessions`).
-   * A team whose lobbies can't be read keeps every session of it to itself until they can.
+   * Every open team's lobby members, and its private lobby members, each to their lobby's id
+   * (`captureSessions`). A team whose lobbies can't be read keeps every session of it to itself
+   * until they can.
    */
-  private async privateCaptures(open: readonly LiveSession[]): Promise<Map<string, string>> {
+  private async captureLobbies(
+    open: readonly LiveSession[],
+  ): Promise<{ readonly lobbies: Map<string, string>; readonly coded: Map<string, string> }> {
     const teams = new Set(open.flatMap(({ held }) => (held.team === undefined ? [] : [held.team])))
     const read = await Promise.all(
       [...teams].map((team) =>
@@ -476,12 +497,17 @@ export class PresenceCoordinator<Client> {
         ),
       ),
     )
-    const sessions = privateCaptureSessions(read.flatMap(({ runs }) => runs ?? []))
+    const runs = read.flatMap(({ runs }) => runs ?? [])
+    const lobbies = captureSessions(runs)
+    const coded = privateCaptureSessions(runs)
     for (const { team, runs } of read)
       if (runs === null)
         for (const { held } of open)
-          if (held.team === team) sessions.set(held.sessionId, `unknown:${held.sessionId}`)
-    return sessions
+          if (held.team === team) {
+            lobbies.set(held.sessionId, `unknown:${held.sessionId}`)
+            coded.set(held.sessionId, `unknown:${held.sessionId}`)
+          }
+    return { lobbies, coded }
   }
 
   /**
@@ -497,11 +523,12 @@ export class PresenceCoordinator<Client> {
   ): void {
     const previous = this.captureRuns(team)
     const next = previous.then(async (runs) => {
-      // Only sessions still on this team count: one that switched team is gone from its lobbies.
+      // Only sessions still on this team count: one that switched team is gone from its lobbies,
+      // and so is one whose tab has its capture lobby off.
       const readAt = Date.now()
       const connected = new Map(
         this.sessionsOpen()
-          .filter(({ held }) => held.team === team)
+          .filter(({ held }) => held.team === team && held.captureOff !== true)
           .map(({ held }) => {
             const { wplaceRttMs, wplaceRttAt = Number.NEGATIVE_INFINITY } = held
             // A stale round trip orders nothing, as though never measured.
@@ -526,17 +553,17 @@ export class PresenceCoordinator<Client> {
       else await this.state.storage.put(captureKey(team), updated)
       for (const run of newlyStarted(runs, updated))
         console.info(JSON.stringify(captureStartLog(run)))
-      // Whoever joined or left a private lobby is seen by different sessions from now on.
-      const before = privateCaptureSessions(runs)
-      const after = privateCaptureSessions(updated)
-      const moved = [...new Set([...before.keys(), ...after.keys()])].filter(
-        (sessionId) => before.get(sessionId) !== after.get(sessionId),
-      )
+      // Whoever joined or left a lobby sees and is seen by different sessions from now on.
+      const moved = regroupedSessions(captureSessions(runs), captureSessions(updated))
       for (const sessionId of moved) this.dirty.add(sessionId)
       if (moved.length > 0) this.armTick()
+      const before = privateCaptureSessions(runs)
+      const after = privateCaptureSessions(updated)
       // A draft made inside a private lobby stays there: leaving it drops the draft, which the
       // tab shares again once it changes.
-      const leftPrivate = new Set(moved.filter((sessionId) => before.has(sessionId)))
+      const leftPrivate = new Set(
+        regroupedSessions(before, after).filter((sessionId) => before.has(sessionId)),
+      )
       for (const { socket, held } of this.sessionsOpen())
         if (leftPrivate.has(held.sessionId) && held.draftRect !== null) {
           const { x, y, w, h } = held.draftRect
@@ -618,22 +645,25 @@ export class PresenceCoordinator<Client> {
 
   /**
    * The nearest `MAX_PRESENCE_PEERS` peers in `peers` that a subscriber's interest area reaches,
-   * nearest first, ties by session ID. A bounded insertion keeps the order a full stable sort
-   * would give without sorting every candidate.
+   * nearest first, ties by session ID, each as `sees` shows it to the subscriber (null: not at
+   * all). A bounded insertion keeps the order a full stable sort would give without sorting every
+   * candidate.
    */
   private relevant(
     subscriber: Attachment,
     peers: PeerGrid,
-    sees: (peer: PresencePeer) => boolean = () => true,
+    sees: (peer: PresencePeer) => PresencePeer | null = (peer) => peer,
   ): PresencePeer[] {
     const viewport = subscriber.viewport
     if (viewport === null) return []
     const interest = padRect(viewport, PRESENCE_INTEREST_PADDING)
     const nearest: PresencePeer[] = []
     const distances: number[] = []
-    for (const peer of peers.near(interest)) {
-      // Only peers the subscriber may see count toward the cap.
-      if (peer.sessionId === subscriber.sessionId || !sees(peer)) continue
+    for (const candidate of peers.near(interest)) {
+      if (candidate.sessionId === subscriber.sessionId) continue
+      // Only what the subscriber may see counts, toward reach and the cap alike.
+      const peer = sees(candidate)
+      if (peer === null) continue
       const other = peer.viewport
       const draft = peer.draft?.rect
       const quickClaims = peer.quickClaims ?? []
@@ -822,17 +852,38 @@ export class PresenceCoordinator<Client> {
         }
         // The reads above let updates and closes land; select from the attachments as they are now.
         if (recovering || due.size > 0) open = this.sessionsOpen()
-        // Each private lobby's members, whose viewports and drafts reach only each other.
-        const privateOf = this.eventServer ? await this.privateCaptures(open) : new Map()
+        // Each lobby's members, and each private one's, whose viewports and drafts may reach only
+        // each other.
+        const { lobbies, coded } = this.eventServer
+          ? await this.captureLobbies(open)
+          : { lobbies: new Map<string, string>(), coded: new Map<string, string>() }
         // Whoever moved in or out of one since the last tick, as when a team's lobbies can be
-        // read again, is seen by different sessions now.
-        for (const sessionId of new Set([...privateOf.keys(), ...this.privateSeen.keys()]))
-          if (privateOf.get(sessionId) !== this.privateSeen.get(sessionId))
-            this.dirty.add(sessionId)
-        this.privateSeen = privateOf
+        // read again, sees and is seen by different sessions now.
+        const regrouped = new Set([
+          ...regroupedSessions(this.lobbySeen, lobbies),
+          ...regroupedSessions(this.privateSeen, coded),
+        ])
+        for (const sessionId of regrouped) this.dirty.add(sessionId)
+        this.lobbySeen = lobbies
+        this.privateSeen = coded
+        const lookupOnly = new Set(
+          open.flatMap(({ held }) => (held.lookupOnly === true ? [held.sessionId] : [])),
+        )
+        // A lookup-only peer outside one's lobby shows only its quick claims, or nothing.
+        const claimsOnly = new Map<string, PresencePeer | null>()
+        const claimsOf = (peer: PresencePeer) => {
+          let shown = claimsOnly.get(peer.sessionId)
+          if (shown === undefined) {
+            shown = peer.quickClaims === undefined ? null : { ...peer, viewport: null, draft: null }
+            claimsOnly.set(peer.sessionId, shown)
+          }
+          return shown
+        }
         const seen = (subscriber: Attachment) => (peer: PresencePeer) => {
-          const lobby = privateOf.get(peer.sessionId)
-          return lobby === undefined || lobby === privateOf.get(subscriber.sessionId)
+          const lobby = lobbies.get(peer.sessionId)
+          if (lobby !== undefined && lobby === lobbies.get(subscriber.sessionId)) return peer
+          if (coded.has(peer.sessionId)) return null
+          return lookupOnly.has(peer.sessionId) ? claimsOf(peer) : peer
         }
         const dirty = new Set(this.dirty)
         this.dirty.clear()
@@ -844,13 +895,13 @@ export class PresenceCoordinator<Client> {
           grid ??= new PeerGrid(open.map(({ held }) => this.peer(held)))
           return grid
         }
-        // Each peer is encoded once per tick, however many subscribers its delta reaches.
-        const encoded = new Map<string, string>()
+        // Each view of a peer is encoded once per tick, however many subscribers it reaches.
+        const encoded = new Map<PresencePeer, string>()
         const encode = (peer: PresencePeer) => {
-          let json = encoded.get(peer.sessionId)
+          let json = encoded.get(peer)
           if (json === undefined) {
             json = JSON.stringify(peer)
-            encoded.set(peer.sessionId, json)
+            encoded.set(peer, json)
           }
           return json
         }
@@ -879,8 +930,12 @@ export class PresenceCoordinator<Client> {
             })
             continue
           }
+          // A subscriber that changed lobby may now see more or less of every peer it saw.
           const upsert = relevant.filter(
-            (peer) => dirty.has(peer.sessionId) || !previous.has(peer.sessionId),
+            (peer) =>
+              regrouped.has(subscriber.sessionId) ||
+              dirty.has(peer.sessionId) ||
+              !previous.has(peer.sessionId),
           )
           const remove = [...previous].filter((id) => !next.has(id))
           const onlineChanged = local.onlineSent !== online
@@ -1277,12 +1332,19 @@ export class PresenceCoordinator<Client> {
       draftRect: draft === undefined ? attachment.draftRect : (draft?.rect ?? null),
       draftPixels: draft === undefined ? attachment.draftPixels : (draft?.pixels ?? 0),
       ...(sent !== undefined && !kept ? { withheld: undefined } : {}),
+      ...(event.lookupOnly === undefined
+        ? {}
+        : { lookupOnly: event.lookupOnly ? (true as const) : undefined }),
       ...(quickClaims === undefined
         ? {}
         : { quickClaims: quickClaims.map(({ x, y, w, h }) => [x, y, w, h] as const) }),
       ...(team === undefined ? {} : { team }),
-      // Set before the reseat below, so a place this session takes over knows it has the button
-      // and whether it reads a spur and a countdown's steps.
+      // Set before the reseat below, so a tab with its lobby off takes no place over, and one that
+      // takes a place over knows it has the button and whether it reads a spur and a countdown's
+      // steps.
+      ...(this.eventServer && event.captureLobby !== undefined
+        ? { captureOff: event.captureLobby ? undefined : (true as const) }
+        : {}),
       ...(this.eventServer && event.captureReady === true ? { captureReady: true as const } : {}),
       ...(this.eventServer && event.captureSpur === true ? { captureSpur: true as const } : {}),
       ...(this.eventServer && event.captureSteps === true ? { captureSteps: true as const } : {}),
@@ -1304,7 +1366,9 @@ export class PresenceCoordinator<Client> {
         const runsFor = sentCaptures(runs, held.captureWide === true, held.sessionId)
         this.send({ socket, held }, { type: 'capture-runs', runs: runsFor })
       })
-    }
+    } else if (updated.team !== undefined && updated.captureOff !== attachment.captureOff)
+      // Switched off, its places count as gone; switched back on, it takes them again.
+      this.updateCapture(updated.team, (runs) => runs)
     this.dirty.add(attachment.sessionId)
     this.armTick()
   }

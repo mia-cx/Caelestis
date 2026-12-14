@@ -123,7 +123,8 @@ const lobby = (
 
 it('cuts the locked wall into legs from every lobby update and reuses them between updates', async () => {
   const { socket } = await connect({ capture: 1 })
-  const { captureItems } = await import('../src/capture-runs.js')
+  const { captureItems, startCaptureRuns } = await import('../src/capture-runs.js')
+  startCaptureRuns()
   // Four pixels: this painter takes the two from anchor A, the teammate the two from anchor B.
   const wall = [10, 10, 11, 10, 12, 10, 13, 10]
   const update = (drafted: number) =>
@@ -143,8 +144,8 @@ it('cuts the locked wall into legs from every lobby update and reuses them betwe
 it('shows a guard zone its guard has drafted as drafted, on the map and in the card', async () => {
   const { socket } = await connect({ capture: 1 })
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
-  const { captureItems, installCaptureRuns } = await import('../src/capture-runs.js')
-  installCaptureRuns()
+  const { captureItems, startCaptureRuns } = await import('../src/capture-runs.js')
+  startCaptureRuns()
   // Two painters and a guard, who reports both pixels of their zone drafted.
   const wall = [10, 10, 11, 10, 12, 10, 13, 10]
   const zone = { x: 20, y: 20, w: 2, h: 1 }
@@ -168,8 +169,8 @@ it('shows a guard zone its guard has drafted as drafted, on the map and in the c
 const planning = async () => {
   const { socket } = await connect({ capture: 1, scope: 'report' })
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
-  const { captureItems, installCaptureRuns } = await import('../src/capture-runs.js')
-  installCaptureRuns()
+  const { captureItems, startCaptureRuns } = await import('../src/capture-runs.js')
+  startCaptureRuns()
   const wall = (y: number): PlannedProposal => ({
     label: `Wall at ${y}`,
     gained: 6,
@@ -323,8 +324,8 @@ it('plans again with the plan mode the host picks, kept in their browser and not
 it('lists the team’s lobbies to a painter in none, and joins the one they choose', async () => {
   const { socket } = await connect({ capture: 1, canWrite: true })
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
-  const { installCaptureRuns } = await import('../src/capture-runs.js')
-  installCaptureRuns()
+  const { startCaptureRuns } = await import('../src/capture-runs.js')
+  startCaptureRuns()
   // The host gave the closing leg to a teammate listed first; the lobby keeps the host's name.
   const closer = { sessionId: 'd'.repeat(16), painter: { wplaceUserId: 8, displayName: 'Closer' } }
   const opened = lobby(null, 0)
@@ -357,8 +358,8 @@ it('lists the team’s lobbies to a painter in none, and joins the one they choo
 it('treats the place a painter stepped back from as nobody’s, not theirs', async () => {
   const { socket } = await connect({ capture: 1, canWrite: true })
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
-  const { captureItems, installCaptureRuns } = await import('../src/capture-runs.js')
-  installCaptureRuns()
+  const { captureItems, startCaptureRuns } = await import('../src/capture-runs.js')
+  startCaptureRuns()
   // This painter stepped back to watch after the lock-in: their place stays behind, empty.
   const locked = lobby([10, 10, 11, 10, 12, 10, 13, 10], 2)
   const [seat, teammate] = locked.members
@@ -382,8 +383,8 @@ it('treats the place a painter stepped back from as nobody’s, not theirs', asy
 it('shows a watcher the lobby and every leg as someone else’s, and joins it from watching', async () => {
   const { socket } = await connect({ capture: 1, canWrite: true })
   vi.setSystemTime(TERRITORY_EVENT.startsAt + 3_600_000)
-  const { captureItems, installCaptureRuns } = await import('../src/capture-runs.js')
-  installCaptureRuns()
+  const { captureItems, startCaptureRuns } = await import('../src/capture-runs.js')
+  startCaptureRuns()
   const wall = [10, 10, 11, 10, 12, 10, 13, 10]
   const painted = lobby(wall, 2)
   const teammates = [TEAMMATE, 'e'.repeat(16)].map((sessionId) => ({
@@ -428,8 +429,8 @@ it("counts a leg's pixels the team already holds on Wplace's map as drafted", as
       ? new Response(snapshot.slice())
       : new Response(null, { status: 404 }),
   )
-  const { installCaptureRuns } = await import('../src/capture-runs.js')
-  installCaptureRuns()
+  const { startCaptureRuns } = await import('../src/capture-runs.js')
+  startCaptureRuns()
   const left = TERRITORY_ARENA.tileX * TILE_SIZE
   const top = TERRITORY_ARENA.tileY * TILE_SIZE
   const wall = [0, 1, 2, 3].flatMap((x) => [left + x, top])

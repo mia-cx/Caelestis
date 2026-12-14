@@ -4,47 +4,37 @@ title: Overlay and painting
 
 Change the overlay to see where each colour belongs. These controls adjust the view and preserve the stored artwork.
 
-## Change the pixel style
+## Set up markers
 
-Open **Appearance** in the Caelestis panel header. Choose a pixel preset. Use the sliders to adjust size, rounding, rotation, position within each cell and opacity.
+Open **Appearance** at the foot of the Caelestis panel rail. Expand the group for the pixels you want to see.
 
-These are the overlay pixels' settings. To move the artwork to another place on the map, use the template's **Move** action.
+| Group | What it marks |
+| --- | --- |
+| **Template markers** | Each pixel in a visible template, in its template colour. Use **Presets** to try full, corner or small pixels. |
+| **Mismatch markers** | Painted pixels that differ from the template. To mark blanks too, turn on **Include unpainted pixels** under **Marking**. **Only under** sets the maximum percentage of unpainted pixels for this to apply. |
+| **Target markers** | Unfinished pixels that need the colour selected in Wplace’s paint drawer. |
+| **Overflow markers** | While painting, drafts outside every visible template or on pixels that already match. Transparent parts of a template count as outside. |
 
-![Pixel presets and appearance sliders.](images/overlay/pixel-style.png)
+Use the switches beside the mismatch, target and overflow groups to show those markers. In the [Default layout](Wplace-panel#edit-layout), you can also toggle them from the left edge of the map.
 
-Zoom in while adjusting them. At a distant zoom, small differences in shape are hard to see.
+### Change a marker style
 
-### Full pixels
+1. Under **Measured in**, choose **Art pixels** to make the marker grow as you zoom in. Choose **Screen pixels** to keep it the same size on screen. Compare **Zoomed out** and **Zoomed in** in the preview.
+2. Choose a **Shape** and expand its settings. Set the sides of a **Polygon**, the points of a **Star** or the arms of a **Cross**. Adjust the size and round the corners. For a **Sprite**, choose a PNG or SVG under **Image**. Caelestis tints it with the marker colour.
+3. Open **Fill and outline** to adjust opacity or turn on **Contrast outline**. Choose the outline’s own unit under **Outline measured in**, then set its thickness.
+4. Open **Position** to rotate the marker or offset it from the centre of its pixel. Reset a row to restore its default. Reset the group to restore the whole marker style, including its on/off switch where available.
 
-Full pixels cover most of each map cell.
-
-![Full overlay pixels with a contrast outline, viewed close enough to see individual cells.](images/overlay/full-pixel-outline.png)
-
-### Corner pixels
-
-Corner pixels leave the centre of the map cell visible.
-
-![Corner overlay pixels with the underlying artwork visible between them.](images/overlay/corner-pixel-outline.png)
-
-### Small pixels
-
-Small pixels leave more of the canvas visible around each target colour.
-
-![Small overlay pixels with contrast outlines.](images/overlay/small-pixel-outline.png)
-
-**Contrast outline** adds an outline behind the overlay. It remains visible until Wplace artwork covers it.
+![Corner markers leave the centre of each pixel visible.](images/overlay/corner-pixel-outline.png)
 
 ## Change one template
 
-Open the template display menu on the map rail. Expand **Pixels**, **Markers**, or **Colours** to change that group.
+Open the template’s display menu with its gear on the map. Expand the marker group or **Colours**.
 
 **Use defaults** keeps a group linked to the default appearance. Turn it off to give this template its own settings.
 
-![The template display menu with its Pixels, Markers, and Colours sections.](images/overlay/template-display-menu.png)
-
 ## Show only the colours you need
 
-In **Colours**, toggle palette swatches to show or hide those colours in the overlay. **Highlight the selected colour** follows your selection in Wplace's paint drawer.
+In **Colours**, toggle palette swatches to show or hide those colours in the overlay. **Highlight the selected colour** follows your selection in Wplace's paint drawer. Under **Mismatch markers → Marking**, use **Dim other colours** to make other mismatch markers less prominent.
 
 ![Colour visibility controls beside the resulting overlay.](images/overlay/colour-visibility.png)
 
@@ -56,38 +46,25 @@ In **Colours**, toggle palette swatches to show or hide those colours in the ove
 
 ![Wplace's picker used on a template strawberry, with the template's orange selected in the palette.](images/painting/native-colour-pick.png)
 
-After a flight or jump, Wplace paints where the mouse last moved until you move it again, unless [**Update cursor after flying**](Settings-and-shortcuts#dangerous-settings) is on. The countdown above Wplace's paint button shows when your charges will be full.
-
-![Full in 41:39:54 shown above Wplace's Paint button.](images/painting/charge-countdown.png)
+After a flight or jump, Wplace paints where the mouse last moved until you move it again, unless [**Update cursor after flying**](Settings-and-shortcuts#dangerous-settings) is on.
 
 The middle-click navigation order is in **Settings → Painting**. It searches the template under the viewport centre, or the nearest template if the centre is empty.
 
 ![The selected Wplace colour, remaining-work counts, and markers on the map.](images/painting/colour-work.png)
 
-## Set up markers
+## Hide surrounding art
 
-Open **Appearance → Markers**.
+On the panel rail, choose **Hide art outside templates**. Painted art stays visible wherever a visible template asks for a pixel, so you can still see your progress. Art around the template and in its transparent gaps disappears. Choose **Show art outside templates** to bring it back.
 
-| Control | What it marks |
-| --- | --- |
-| Mark mismatched pixels | Painted pixels whose colour differs from the template. |
-| Include unpainted pixels | Adds blank pixels to the mismatch markers, below the configured remaining-work threshold. |
-| Mark selected colour pixels | Unfinished pixels that need the colour selected in Wplace. |
-| Dim other colours | Makes other colours' markers less prominent while following one colour. |
+## Measure a distance
 
-Each marker kind has colour and size controls. Enable the marker kind before adjusting its controls.
+Choose **Measure a distance** on the right edge of the map in the Default layout. Drag from the first pixel to the last. The label shows pixels across and down, then the straight-line distance in pixels and tiles. Click or tap without dragging to clear the line. Press Escape or choose **Stop measuring (Esc)** to leave the tool.
 
-![Enabled mismatch-marker controls, including their colour and size.](images/overlay/marker-settings.png)
+To see where each 1,000 × 1,000 pixel tile ends, turn on **Tile borders** on the panel rail or in **Settings → Painting**.
 
-![Mismatch markers on artwork whose canvas colours differ from the template.](images/painting/mismatch-markers.png)
+## Set a charges-full reminder
 
-### Markers keep their screen size
-
-Markers keep the same size on screen as you zoom. These two views show the same marker at different zoom levels.
-
-![Selected-colour marker at a close map zoom.](images/painting/markers-close.png)
-
-![The same marker at a wider map zoom, still the same size on screen.](images/painting/markers-wide.png)
+The charge countdown sits above Wplace’s paint button in the Default layout. While it shows a calendar icon, press the countdown and add the downloaded `.ics` event to your calendar. The event uses the full time predicted when you press it. On iPhone and iPad, the [Caelestis app can send a notification](iPhone-and-iPad#charges-full-notifications) that follows your charge balance.
 
 ## Keyboard controls
 

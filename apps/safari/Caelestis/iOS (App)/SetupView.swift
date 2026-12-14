@@ -6,7 +6,7 @@ import SwiftUI
 private let extensionIdentifier = "cx.mia.caelestis.Extension"
 
 /// Wplace, opened in Safari whatever the default browser is, since only Safari runs the extension.
-private let wplaceInSafari = URL(string: "x-safari-https://wplace.live")!
+let wplaceInSafari = URL(string: "x-safari-https://wplace.live")!
 
 /// Whether Safari reports Caelestis's state and opens Settings at it, which it does from iOS 26.2.
 private let safariGuides: Bool = if #available(iOS 26.2, *) { true } else { false }
@@ -31,6 +31,8 @@ struct SetupView: View {
                     .frame(width: 13 * 4, height: 16 * 4)
                     .accessibilityHidden(true)
                 if enabled == true { ready } else { setup }
+                // Notifications need the extension on. Before iOS 26.2, Safari can't say, so they show.
+                if enabled == true || !safariGuides { NotificationSettings() }
             }
             .padding(24)
             .frame(maxWidth: 560, alignment: .leading)

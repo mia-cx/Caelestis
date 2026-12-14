@@ -22,8 +22,16 @@ import {
 } from '@caelestis/shared'
 import { yieldToBrowser } from '../concurrency.js'
 import { log, warn } from '../debug.js'
+import { errorText } from '../error-text.js'
 import { loadAccount, ownedColours } from '../wplace-account.js'
 import type { TemplateAuthoring } from './authoring.js'
+import {
+  BACKUP_MANIFEST,
+  type BackupManifest,
+  type KeptTemplate,
+  MAX_MANIFEST_BYTES,
+  parseBackupManifest,
+} from './backup.js'
 import { type CaelestisBlock, parseCaelestisBlock } from './caelestis-file.js'
 import type { NativeTemplate } from './native-store.js'
 import {
@@ -32,6 +40,7 @@ import {
   MAX_TEMPLATE_NAME_LENGTH,
 } from './template-record.js'
 import { resizeWplaceImage } from './wplace-resize.js'
+import { type ZipEntry, zipEntries } from './zip.js'
 
 /**
  * Bringing a template in from a file.
@@ -43,6 +52,9 @@ import { resizeWplaceImage } from './wplace-resize.js'
  * - **Blue Marble / Skirk** — already sliced into per-tile PNGs, placed by `"tileX, tileY, pxX, pxY"`.
  *   Counterintuitively the easier import, because its coordinates never left our system.
  * - **A plain PNG** — no placement at all, so the caller supplies one.
+ *
+ * A ZIP archive, such as a Ditherette batch, holds `.wplace` files and PNGs; `importArchive` runs
+ * each through the matching front end and keeps the directory it sat in.
  *
  * Wplace files use native decoding and color processing after our exact nearest-neighbor resize.
  * Plain PNG and Marble images use the browser's PNG decoder via `createImageBitmap`.
@@ -896,13 +908,22 @@ const importImage = async (
   ]
 }
 
-export const importFile = async (
-  file: File,
-  centre: { x: number; y: number },
-): Promise<ImportedTemplate[]> => {
+/** Run one import at a time: each holds whole images in memory until it is admitted. */
+const exclusive = async <T>(run: () => Promise<T>): Promise<T> => {
   if (importRunning) throw new Error('another template import is already in progress')
   importRunning = true
   try {
+    return await run()
+  } finally {
+    importRunning = false
+  }
+}
+
+export const importFile = (
+  file: File,
+  centre: { x: number; y: number },
+): Promise<ImportedTemplate[]> =>
+  exclusive(async () => {
     const started = performance.now()
     if (file.size > MAX_IMAGE_BYTES) throw new Error('file is too large to import safely')
     const isJson =
@@ -943,10 +964,135 @@ export const importFile = async (
       })
     }
     return result
-  } finally {
-    importRunning = false
-  }
+  })
+
+/** A template from an archive, with the directories it sat in, outermost first. */
+export interface ArchivedTemplate {
+  readonly template: ImportedTemplate
+  readonly folder: readonly string[]
+  /** What a backup kept beside it; absent from any other archive. */
+  readonly settings?: KeptTemplate
 }
+
+/** A folder a backup lists, by its directories, outermost first, with its own name. */
+export interface ArchivedFolder {
+  readonly path: readonly string[]
+  readonly name: string
+  readonly visible: boolean
+}
+
+/**
+ * What an archive import made, and each entry it left out with the reason. `folders` lists every
+ * folder a backup holds, empty ones too; any other archive's folders are named after directories.
+ */
+export interface ArchiveImport {
+  readonly templates: readonly ArchivedTemplate[]
+  readonly folders: readonly ArchivedFolder[]
+  readonly skipped: readonly { readonly path: string; readonly reason: string }[]
+}
+
+/** How large an archive an import reads, so a backup larger than this is refused when made. */
+export const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
+export const MAX_ARCHIVE_ENTRIES = 2_000
+/** The most pixels, by placement area, one archive import holds in memory before admitting them. */
+export const MAX_ARCHIVE_PIXELS = MAX_IMPORT_PIXELS
+
+/** The backup's contents list, if the archive is a backup. */
+const readBackup = async (entries: readonly ZipEntry[]): Promise<BackupManifest | null> => {
+  const entry = entries.find(({ path }) => path === BACKUP_MANIFEST)
+  if (entry === undefined) return null
+  if (entry.size > MAX_MANIFEST_BYTES) throw new Error('the backup is too large to restore')
+  return parseBackupManifest(await (await entry.read()).text())
+}
+
+/** Archivers' bookkeeping that nobody put there on purpose: macOS resource forks, `.DS_Store`. */
+const isArchiveClutter = (segments: readonly string[]): boolean =>
+  segments.some((segment) => segment === '__MACOSX' || segment.startsWith('.'))
+
+/** Natural path order, so room 2 comes before room 10. */
+const byPath = (left: string, right: string): number =>
+  left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' })
+
+/**
+ * Every template in a ZIP archive, such as a Ditherette batch: each `.wplace` at its saved place,
+ * and each PNG without a `.wplace` beside it as an image at `centre`. A PNG with a `.wplace` beside
+ * it is the same artwork, so only the `.wplace` imports. Templates are named after their file and
+ * carry the directories they sat in. One unreadable entry is skipped; the rest still import.
+ */
+export const importArchive = (
+  file: File,
+  centre: { x: number; y: number },
+): Promise<ArchiveImport> =>
+  exclusive(async () => {
+    if (file.size > MAX_ARCHIVE_BYTES) throw new Error('the archive is too large to import')
+    const entries = (await zipEntries(file, MAX_ARCHIVE_ENTRIES))
+      .filter((entry) => !entry.path.endsWith('/'))
+      .sort((left, right) => byPath(left.path, right.path))
+    const backup = await readBackup(entries)
+    const settings = new Map(backup?.templates.map(({ path, ...kept }) => [path, kept]))
+    const paths = new Set(entries.map((entry) => entry.path.toLowerCase()))
+    const templates: ArchivedTemplate[] = []
+    const skipped: Array<{ path: string; reason: string }> = []
+    let retainedPixels = 0
+
+    for (const entry of entries) {
+      const segments = entry.path.split('/')
+      if (isArchiveClutter(segments) || entry.path === BACKUP_MANIFEST) continue
+      const skip = (reason: string) => {
+        warn(`skipping ${entry.path}: ${reason}`)
+        skipped.push({ path: entry.path, reason })
+      }
+      const fileName = segments.at(-1) ?? ''
+      const extension = /\.(wplace|png)$/i.exec(fileName)?.[1]?.toLowerCase()
+      if (extension === undefined) {
+        skip('not a template')
+        continue
+      }
+      const base = entry.path.slice(0, -extension.length - 1)
+      if (extension === 'png' && paths.has(`${base}.wplace`.toLowerCase())) continue
+      const folder = segments.slice(0, -1)
+      if (folder.some((segment) => segment === '' || segment === '..')) {
+        skip('its path leaves the archive')
+        continue
+      }
+      const kept = settings.get(entry.path)
+      try {
+        if (entry.size > MAX_IMAGE_BYTES) throw new Error('the file is too large to import safely')
+        const name = checkedName(fileName.slice(0, -extension.length - 1), 'Template')
+        const blob = await entry.read()
+        let imported: ImportedTemplate[]
+        if (extension === 'png') {
+          imported = await importImage(blob, name, centre)
+        } else {
+          const parsed: unknown = JSON.parse(await blob.text())
+          if (!isRecord(parsed)) throw new Error('the file is not a .wplace template')
+          // A backup's file names are made safe for disk; the template's own name is in the file.
+          imported = await importWplace({
+            ...parsed,
+            name: kept === undefined ? name : checkedName(parsed.name, name),
+          })
+        }
+        const [template] = imported
+        if (template === undefined) skip('it has no place on the canvas')
+        else if (template.opaque === 0) skip('it has no painted pixels')
+        else if (retainedPixels + template.width * template.height > MAX_IMPORT_PIXELS)
+          skip('the archive holds more pixels than one import can take')
+        else {
+          retainedPixels += template.width * template.height
+          templates.push({ template, folder, ...(kept === undefined ? {} : { settings: kept }) })
+        }
+      } catch (error) {
+        skip(errorText(error))
+      }
+    }
+    const folders = (backup?.folders ?? []).map(({ path, name, visible }) => ({
+      path: path.slice(0, -1).split('/'),
+      name,
+      visible,
+    }))
+    log(`imported ${templates.length} templates from ${file.name}`, { skipped: skipped.length })
+    return { templates, folders, skipped }
+  })
 
 const validMarbleCoords = (parts: readonly number[]): boolean => {
   const [tileX, tileY, pixelX, pixelY] = parts

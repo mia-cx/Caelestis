@@ -59,7 +59,7 @@ const reclaimTileBlob = async (
 }
 
 export const readTileBlob = async (
-  ports: TileBlobStores,
+  ports: { readonly blobs: BlobStore; readonly sql: Pick<TileBlobStore, 'readTileBlob'> },
   hash: string,
 ): Promise<Uint8Array | null> => {
   const object = await ports.sql.readTileBlob(hash)

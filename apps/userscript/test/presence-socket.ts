@@ -73,6 +73,7 @@ export const connectPresence = async ({
   capture,
   capturePainters,
   presenceServerBans,
+  presenceLookup,
   scope,
   canWrite,
   now,
@@ -80,6 +81,7 @@ export const connectPresence = async ({
   readonly capture?: 1
   readonly capturePainters?: number
   readonly presenceServerBans?: 1
+  readonly presenceLookup?: 1
   readonly scope?: 'report' | 'admin'
   readonly canWrite?: boolean | undefined
   readonly now?: number
@@ -103,6 +105,7 @@ export const connectPresence = async ({
       ...(capture === undefined ? {} : { capture }),
       ...(capturePainters === undefined ? {} : { capturePainters }),
       ...(presenceServerBans === undefined ? {} : { presenceServerBans }),
+      ...(presenceLookup === undefined ? {} : { presenceLookup }),
     },
     token: scope === undefined ? null : `${scope}-token`,
     status: 'connected' as const,

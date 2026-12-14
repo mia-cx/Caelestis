@@ -6,13 +6,16 @@ import {
   WORLD_TEMPLATE_SURFACE,
 } from '@caelestis/shared'
 import { allianceSurfaceCentre, currentSurface } from '../alliance-surface.js'
+import { backUpEnvironment, backupFilename } from '../application/environment-backup.js'
+import { type ArchiveDestination, admitArchive } from '../application/import-archive.js'
 import { importTemplatesToServer, type ServerUpload } from '../application/import-to-server.js'
+import { plural } from '../application/plural.js'
 import { startCaptureMode } from '../claim-editor.js'
 import { errorText } from '../error-text.js'
 import { viewportCentre } from '../map-view.js'
 import type { ServerConnection } from '../settings.js'
 import { captureSelectedArtwork } from '../templates/current-artwork.js'
-import { importFile, newTemplateId } from '../templates/import.js'
+import { importArchive, importFile, newTemplateId } from '../templates/import.js'
 import { type MoveReservation, reserveMove } from '../templates/move.js'
 import { centreOf, navigateTo } from '../templates/navigate.js'
 import {
@@ -44,8 +47,8 @@ export const download = (file: Blob, filename: string): void => {
 const importCentre = (surface: TemplateSurface): { x: number; y: number } =>
   surface.kind === 'world' ? (viewportCentre() ?? { x: 0, y: 0 }) : allianceSurfaceCentre(surface)
 
-export const importTemplate = async (target: TreeTarget, rerender: () => void): Promise<void> => {
-  const { surface } = target
+/** Ask for one file for a tree row, unless the map hides that row. `accept` filters the picker. */
+const pickFile = (target: TreeTarget, accept: string, picked: (file: File) => void): void => {
   const notice = hiddenNotice(target)
   if (notice !== null) {
     showToast(notice, 'warning')
@@ -53,18 +56,45 @@ export const importTemplate = async (target: TreeTarget, rerender: () => void): 
   }
   const picker = document.createElement('input')
   picker.type = 'file'
-  // iOS disables custom extensions such as .wplace when an accept filter is present.
-  if (surface.kind !== 'world') picker.accept = 'image/png,image/*'
+  if (accept !== '') picker.accept = accept
   picker.addEventListener('change', () => {
     const file = picker.files?.[0]
-    if (file !== undefined)
-      void importTemplateFile(file, target, rerender, surface, importCentre(surface))
+    if (file !== undefined) picked(file)
   })
   picker.style.display = 'none'
   document.body.appendChild(picker)
   picker.click()
   // File inputs fire no cancel event on every browser, so a dismissed picker is reaped by time.
   setTimeout(() => picker.remove(), 60_000)
+}
+
+export const importTemplate = async (target: TreeTarget, rerender: () => void): Promise<void> => {
+  const { surface } = target
+  // iOS disables custom extensions such as .wplace when an accept filter is present.
+  pickFile(target, surface.kind === 'world' ? '' : 'image/png,image/*', (file) => {
+    void importTemplateFile(file, target, rerender, surface, importCentre(surface))
+  })
+}
+
+/** Restore a backup into a tree row: its folders and templates, beside what is already there. */
+export const restoreBackup = (target: TreeTarget, rerender: () => void): void => {
+  const { surface } = target
+  pickFile(target, '.zip,application/zip', (file) => {
+    void importArchiveFile(file, target, rerender, surface, importCentre(surface))
+  })
+}
+
+/** Back up the environment at a tree root to one file, or say why it cannot be backed up. */
+export const backUp = async (target: TreeTarget): Promise<void> => {
+  showToast(`Backing up ${target.name}…`)
+  try {
+    const { file, templates } = await backUpEnvironment(target.server, target.surface)
+    download(file, backupFilename(target.name))
+    showToast(`Backed up ${plural(templates, 'template')} from ${target.name}.`)
+  } catch (error) {
+    const reason = errorText(error).replace(/\.$/, '')
+    showToast(`Could not back up ${target.name}: ${reason}.`, 'error')
+  }
 }
 
 /**
@@ -99,6 +129,67 @@ export const createFromImage = (
 const isTemplateFile = (file: File): boolean =>
   /\.(wplace|json)$/i.test(file.name) || file.type === 'application/json'
 
+const isArchive = (file: File): boolean =>
+  /\.zip$/i.test(file.name) || file.type === 'application/zip'
+
+/**
+ * Import every template in a ZIP archive into a tree row, in folders that follow the archive's
+ * directories, and report what placed and what did not as one result.
+ */
+const importArchiveFile = async (
+  file: File,
+  target: TreeTarget,
+  rerender: () => void,
+  surface: TemplateSurface,
+  centre: { readonly x: number; readonly y: number },
+): Promise<boolean> => {
+  try {
+    showToast(`Reading ${file.name}…`)
+    const { templates, folders, skipped } = await importArchive(file, centre)
+    const destination: ArchiveDestination =
+      target.server === null
+        ? { kind: 'local', folderId: localFolderIdOf(target.key) }
+        : { kind: 'server', server: target.server, nodeId: target.nodeId ?? null }
+    const {
+      placed,
+      failures,
+      keptLocal = 0,
+      drafts = [],
+    } = templates.length === 0 && folders.length === 0
+      ? { placed: 0, failures: [] }
+      : await admitArchive({ templates, folders }, destination, surface, rerender)
+    rerender()
+    const kept =
+      keptLocal === 0
+        ? ''
+        : ` ${keptLocal.toLocaleString()} without a saved position went to Local, to place first.`
+    const imported =
+      (placed === 1
+        ? `Imported 1 template from ${file.name}.`
+        : `Imported ${placed.toLocaleString()} templates from ${file.name}.`) +
+      kept +
+      (drafts.length === 0
+        ? ''
+        : ` Not published, so only admins see them: ${drafts.map((name) => `“${name}”`).join(', ')}.`)
+    const missed = [...skipped.map(({ path, reason }) => `${path}: ${reason}`), ...failures]
+    const notImported = `Not imported: ${missed.map((line) => line.replace(/\.$/, '')).join('. ')}.`
+    // One toast, so the count of what landed isn't replaced by the list of what didn't.
+    const landed = placed + keptLocal > 0 || folders.length > 0
+    if (missed.length > 0)
+      showToast(landed ? `${imported} ${notImported}` : notImported, landed ? 'warning' : 'error')
+    else if (landed) showToast(imported, drafts.length === 0 ? undefined : 'warning')
+    else showToast('Nothing importable in that file.', 'error')
+    const located = templates.find(({ template }) => template.source !== 'image')?.template
+    if (placed > 0 && located !== undefined && surface.kind === 'world')
+      navigateTo(centreOf(located))
+    return landed
+  } catch (error) {
+    const reason = errorText(error).replace(/\.$/, '')
+    showToast(`Could not import “${file.name}”: ${reason}.`, 'error')
+    return false
+  }
+}
+
 /** Import one file into a tree row. Files that carry a placement go where they belong. */
 const importTemplateFile = async (
   file: File,
@@ -107,6 +198,7 @@ const importTemplateFile = async (
   surface: TemplateSurface,
   centre: { readonly x: number; readonly y: number },
 ): Promise<boolean> => {
+  if (isArchive(file)) return await importArchiveFile(file, target, rerender, surface, centre)
   if (!isTemplateFile(file)) {
     createFromImage(target, rerender, { image: file, name: file.name })
     return true
@@ -126,7 +218,11 @@ const importTemplateFile = async (
   }
 }
 
-const announceUpload = (server: ServerConnection, { uploaded, failures }: ServerUpload): void => {
+/** Report what an upload did. True when every template landed on the server or in Local. */
+const announceUpload = (
+  server: ServerConnection,
+  { uploaded, failures, unsaved }: ServerUpload,
+): boolean => {
   const serverName = server.info?.name ?? server.url
   if (uploaded > 0) {
     showToast(
@@ -138,6 +234,10 @@ const announceUpload = (server: ServerConnection, { uploaded, failures }: Server
   if (failures.length > 0) {
     showToast(`Kept in Local: ${failures.join('. ')}`, 'error')
   }
+  if (unsaved.length > 0) {
+    showToast(`Not saved: ${unsaved.join('. ')}`, 'error')
+  }
+  return unsaved.length === 0
 }
 
 /**
@@ -173,10 +273,8 @@ const importTemplateData = async (
       return false
     }
     const announced = result.upload.then((upload) => announceUpload(server, upload))
-    if (!result.placementStarted) {
-      await announced
-      return true
-    }
+    // The template studio stays open on false, so a template saved nowhere is not lost.
+    if (!result.placementStarted) return await announced
     showToast(`Place “${first.name}”, then Apply to upload it.`, 'warning')
     void announced
     return true
@@ -242,13 +340,20 @@ const importTemplateData = async (
   }
 }
 
+/** Capture from canvas, or Snapshot from canvas, which only exports the selection to PNG. */
+export type CanvasCapture = 'capture' | 'snapshot'
+
 /**
  * Capture committed world art into a new template. The claim editor's tools select the art; the
  * capture downloads as a PNG, or imports into `target` as Import template would, with placement
- * starting over the source so it can be dragged onto the damaged copy.
+ * starting over the source so it can be dragged onto the damaged copy. A snapshot only downloads.
  */
-export const captureTemplate = (target: TreeTarget, rerender: () => void): void => {
-  const notice = hiddenNotice(target)
+export const captureTemplate = (
+  target: TreeTarget,
+  rerender: () => void,
+  purpose: CanvasCapture = 'capture',
+): void => {
+  const notice = purpose === 'capture' ? hiddenNotice(target) : null
   if (notice !== null) {
     showToast(notice, 'warning')
     return
@@ -258,7 +363,7 @@ export const captureTemplate = (target: TreeTarget, rerender: () => void): void 
     return
   }
   const started = startCaptureMode({
-    purpose: 'capture',
+    purpose,
     capture: async (selection, action, signal) => {
       signal.throwIfAborted()
       const reservation = action === 'template' ? reserveMove() : null
@@ -274,7 +379,7 @@ export const captureTemplate = (target: TreeTarget, rerender: () => void): void 
         if (opaque === 0) return 'There is no painted art in this selection.'
         const { x, y, w, h } = selection.rect
         // Blue Marble's coordinates: tile, then pixel within it.
-        const name = `Capture ${Math.floor(x / TILE_SIZE)}-${Math.floor(y / TILE_SIZE)}-${x % TILE_SIZE}-${y % TILE_SIZE}`
+        const name = `${purpose === 'snapshot' ? 'Snapshot' : 'Capture'} ${Math.floor(x / TILE_SIZE)}-${Math.floor(y / TILE_SIZE)}-${x % TILE_SIZE}-${y % TILE_SIZE}`
         if (action === 'download') {
           const png = new Blob([Uint8Array.from(await encodeIndexedPng(w, h, indices))], {
             type: 'image/png',

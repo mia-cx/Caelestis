@@ -44,7 +44,8 @@ const CRC_TABLE = (() => {
   return table
 })()
 
-const crc32 = (bytes: Uint8Array): number => {
+/** The CRC-32 that PNG chunks and ZIP entries both carry. */
+export const crc32 = (bytes: Uint8Array): number => {
   let crc = 0xffffffff
   for (const byte of bytes) {
     // biome-ignore lint/style/noNonNullAssertion: the index is masked to a byte

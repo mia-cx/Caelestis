@@ -1,3 +1,10 @@
+import { namedProblems } from '../application/environment-archive.js'
+import {
+  type ExportFormat,
+  exportFolder,
+  folderExportFilename,
+} from '../application/folder-export.js'
+import { plural } from '../application/plural.js'
 import { authoringOf } from '../application/template-authoring.js'
 import { templateBusy } from '../application/template-busy.js'
 import {
@@ -6,6 +13,7 @@ import {
   showContextMenu,
 } from '../application/tree-presentation.js'
 import { warn } from '../debug.js'
+import { errorText } from '../error-text.js'
 import { serverAlarmFor } from '../server-alarms.js'
 import { dismissTemplateAlarm } from '../server-api.js'
 import { hasServerAdminToken } from '../server-connections.js'
@@ -14,7 +22,13 @@ import { templateById } from '../templates/catalog.js'
 import { beginMove } from '../templates/move.js'
 import { templateAsPng } from '../templates/residency.js'
 import { exportFilename, templateAsWplace } from '../templates/wplace-export.js'
-import { localTemplateIdOf, serverTemplateKey } from '../tree-keys.js'
+import {
+  LOCAL_ROOT_KEY,
+  localFolderIdOf,
+  localTemplateIdOf,
+  serverScopeKey,
+  serverTemplateKey,
+} from '../tree-keys.js'
 import { canBackfill, openBackfill } from './backfill.js'
 import { showToast } from './notification-host.js'
 import {
@@ -25,9 +39,17 @@ import type { TreeTarget } from './tree-context.js'
 import { copyToServer } from './tree-copy.js'
 import { deleteTreeRow } from './tree-delete.js'
 import { createFolder } from './tree-folders.js'
-import { captureTemplate, createFromImage, download, importTemplate } from './tree-import.js'
+import {
+  backUp,
+  captureTemplate,
+  createFromImage,
+  download,
+  importTemplate,
+  restoreBackup,
+} from './tree-import.js'
 import { goToLocalTemplate, goToServerTemplate } from './tree-navigation.js'
 import { editProgressWindow } from './tree-progress-window.js'
+import { openServerDetails, openTagManager } from './tree-rows.js'
 import {
   folderTemplatesFor,
   moveServerTemplate,
@@ -42,7 +64,7 @@ import { startRenaming } from './tree-view-state.js'
 import { canClaimTemplate, claimTemplate, hasOwnTemplateClaim } from './work.js'
 
 /** `.wplace` carries placement and authoring for Wplace and Caelestis; `.png` is the artwork alone. */
-const exportTemplate = async (target: TreeTarget, format: 'wplace' | 'png'): Promise<void> => {
+const exportTemplate = async (target: TreeTarget, format: ExportFormat): Promise<void> => {
   const localId = localTemplateIdOf(target.key)
   const id =
     localId ??
@@ -78,8 +100,39 @@ const exportTemplate = async (target: TreeTarget, format: 'wplace' | 'png'): Pro
   }
 }
 
+/** Download every template in a folder or category as one ZIP, naming any it had to leave out. */
+const exportFolderAs = async (target: TreeTarget, format: ExportFormat): Promise<void> => {
+  const folderId = target.server === null ? localFolderIdOf(target.key) : target.nodeId
+  showToast(`Preparing “${target.name}”…`)
+  try {
+    const { file, templates, skipped } = await exportFolder(
+      target.server,
+      target.surface,
+      folderId,
+      format,
+    )
+    const left = namedProblems(skipped, 'could not be exported')
+    if (file === null) {
+      showToast(
+        skipped.length === 0
+          ? `“${target.name}” has no templates to export.`
+          : `Could not export “${target.name}”: ${left}.`,
+        'warning',
+      )
+      return
+    }
+    download(file, folderExportFilename(target.name))
+    const exported = `Exported ${plural(templates, 'template')} from “${target.name}”.`
+    if (skipped.length === 0) showToast(exported)
+    else showToast(`${exported} ${left}.`, 'warning')
+  } catch (error) {
+    showToast(`Could not export “${target.name}”: ${errorText(error).replace(/\.$/, '')}.`, 'error')
+  }
+}
+
 /**
- * A right-click menu carrying the row's actions plus the ones deliberately kept off it.
+ * The row's menu, opened by right-click, press-and-hold, or the row's menu button: every action on
+ * the row plus the ones deliberately kept off it.
  *
  * Move and Delete are here rather than on the row because a row action sits under the cursor
  * during an ordinary hover: Move takes over the canvas and Delete destroys the template, and
@@ -125,6 +178,25 @@ export const openContextMenu = (
       rerender()
     },
   }
+  // An environment's root manages its tag catalog, backs up everything in it, and restores into it
+  // where it can take templates: Local always, a server with an admin code.
+  const isRoot =
+    target.key === LOCAL_ROOT_KEY ||
+    (target.server !== null && target.key === serverScopeKey(target.server.url))
+  const tags: MenuEntry = {
+    icon: 'tag',
+    label: isRoot ? 'Manage tags' : 'Edit tags',
+    run: () => openTagManager(target, rerender),
+  }
+  const server = target.server
+  const serverDetails: MenuEntry | null =
+    isRoot && server !== null
+      ? {
+          icon: 'tune',
+          label: 'Edit server details',
+          run: () => openServerDetails(server, rerender),
+        }
+      : null
   const remove: MenuEntry = {
     icon: 'trash',
     label: 'Delete',
@@ -270,7 +342,7 @@ export const openContextMenu = (
                   }
                 : null,
             ],
-            edit: [rename],
+            edit: [rename, tags],
             danger: [remove],
           }
       : templateId === null
@@ -295,24 +367,32 @@ export const openContextMenu = (
               },
               surface.kind === 'world'
                 ? {
-                    icon: 'fitScreen',
+                    icon: 'capture',
                     label: 'Capture from canvas',
                     returnToCanvas: true,
                     run: () => captureTemplate(target, rerender),
+                  }
+                : null,
+              surface.kind === 'world'
+                ? {
+                    icon: 'snapshot',
+                    label: 'Snapshot from canvas',
+                    returnToCanvas: true,
+                    run: () => captureTemplate(target, rerender, 'snapshot'),
                   }
                 : null,
             ],
             publish: [folderPublication],
             state: [progressDates],
             artwork: [folderBackfill],
-            edit: [rename],
+            edit: [rename, tags, serverDetails],
             danger: [remove],
           }
         : {
             navigate: [
               {
-                icon: 'search',
-                label: 'Go to',
+                icon: 'flyTo',
+                label: 'Fly to',
                 returnToCanvas: true,
                 run: () => goToLocalTemplate(templateId),
               },
@@ -345,18 +425,47 @@ export const openContextMenu = (
               { icon: 'reset', label: 'Use canvas artwork', run: updateArtwork },
               updateArea,
             ],
-            edit: [rename],
+            edit: [rename, tags],
             danger: [remove],
           }
   const claimed = hasOwnTemplateClaim(target)
+  const shown =
+    target.server === null || target.server.isAdmin || target.templateId !== undefined
+      ? existingGroups
+      : {}
+  const backupEntries: ReadonlyArray<MenuEntry | null> = isRoot
+    ? [
+        { icon: 'download', label: 'Back up', run: () => void backUp(target) },
+        target.server === null || target.server.isAdmin
+          ? {
+              icon: 'uploadFile',
+              label: 'Restore backup',
+              returnToCanvas: true,
+              run: () => restoreBackup(target, rerender),
+            }
+          : null,
+      ]
+    : []
+  // Every folder and category exports what it holds, whoever can see it.
+  const folderExportEntries: MenuEntry[] =
+    target.templateId === undefined && templateId === null
+      ? [
+          {
+            icon: 'download',
+            label: 'Export .wplace',
+            run: () => void exportFolderAs(target, 'wplace'),
+          },
+          { icon: 'download', label: 'Export .png', run: () => void exportFolderAs(target, 'png') },
+        ]
+      : []
   const groups: MenuGroups = {
     // Fly-to leads every template menu: on touch the menu is the only way to reach it.
     navigate: [
       lifecycle === null
         ? null
         : {
-            icon: 'search',
-            label: 'Go to',
+            icon: 'flyTo',
+            label: 'Fly to',
             returnToCanvas: true,
             run: () => goToServerTemplate(lifecycle.bbox, surface),
           },
@@ -372,9 +481,8 @@ export const openContextMenu = (
             },
           ]
         : [],
-    ...(target.server === null || target.server.isAdmin || target.templateId !== undefined
-      ? existingGroups
-      : {}),
+    ...shown,
+    organise: [...(shown.organise ?? []), ...folderExportEntries, ...backupEntries],
   }
   showContextMenu({ rowKey: target.key, x: event.clientX, y: event.clientY }, groups, rerender)
 }

@@ -1,4 +1,5 @@
 import { WPLACE_PALETTE } from '@caelestis/shared'
+import { DEFAULT_APPEARANCE } from '@caelestis/ui/elements'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MarkList } from '../src/templates/mark-list.js'
 
@@ -66,12 +67,22 @@ const OffscreenCanvasStub = class {
 const WHOLE_TILE = { x: 0, y: 0, width: 2_000, height: 2_000, pixelWidth: SIZE, pixelHeight: SIZE }
 
 const STYLE = {
-  size: 4,
-  thickness: 2,
+  marker: DEFAULT_APPEARANCE.mismatchMarker,
   colour: [1, 0, 1] as const,
   otherColour: null,
   otherOpacity: 1,
   selected: -1,
+}
+
+/** The marker's shape, which these lists and uploads never look at. */
+const STAMPS = {
+  point: () => ({
+    fill: {} as WebGLTexture,
+    outline: null,
+    size: 4,
+    sprite: false,
+    bytes: 0,
+  }),
 }
 
 /**
@@ -326,7 +337,7 @@ it('keeps patched marker lists identical to a full rescan through paint, erase a
   const id = await addTemplate()
   const patched = read(id)
   const { gl, drawn, onScreen } = recordingGl()
-  const renderer = new MarkerRenderer(gl)
+  const renderer = new MarkerRenderer(gl, STAMPS)
   const expectMatchesRescan = async (step: string) => {
     const answer = read(id)
     // Patching keeps the same lists; a rescan would have replaced them.
@@ -374,7 +385,7 @@ it('keeps patching the GPU copy of a list drawn every frame, however long the pa
   const { MarkerRenderer } = await import('../src/gl/marker-renderer.js')
   const { MarkList } = await import('../src/templates/mark-list.js')
   const { gl, onScreen, drawn, uploads } = recordingGl()
-  const renderer = new MarkerRenderer(gl)
+  const renderer = new MarkerRenderer(gl, STAMPS)
   const list = MarkList.of(
     Uint32Array.from({ length: 50_000 }, (_, at) => at),
     0,
@@ -422,7 +433,7 @@ describe('the marker budget', () => {
     const { MarkerRenderer, sampleThreshold } = await import('../src/gl/marker-renderer.js')
     const { markHash } = await import('../src/templates/mark-list.js')
     const { gl, onScreen, uploads } = recordingGl({ multiDraw })
-    const submitted = new MarkerRenderer(gl).draw(projection, [list], STYLE, 1, sampleRate)
+    const submitted = new MarkerRenderer(gl, STAMPS).draw(projection, [list], STYLE, 1, sampleRate)
     // What the shader keeps of what was submitted: its hash test, as `markHash` mirrors it.
     const threshold = sampleThreshold(sampleRate)
     const drawn = onScreen().filter((mark) => markHash(mark & 0xf_ffff, list.seed) < threshold)

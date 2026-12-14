@@ -38,7 +38,7 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.23.2
           cache: pnpm
@@ -72,7 +72,7 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.23.2
           cache: pnpm
@@ -161,7 +161,7 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.3
           cache: pnpm
@@ -173,14 +173,15 @@ jobs:
       - name: Build product site, frontend and backend
         env:
           CAELESTIS_BASE_PATH: /frontend
+          CAELESTIS_SITE_URL: https://staging.caelest.is
+          CLOUDFLARE_ENV: staging
         run: pnpm --filter '@caelestis/backend...' --filter '@caelestis/frontend...' --filter '@caelestis/web...' build
 
       - name: Apply backend database migrations
         run: pnpm --dir apps/backend exec wrangler d1 migrations apply DB --remote --env staging
 
-      # Same order as production (deploy.yml): the frontend works against the old backend.
       - name: Deploy frontend
-        run: pnpm --dir apps/frontend exec wrangler deploy --env staging
+        run: pnpm --dir apps/frontend exec wrangler deploy
 
       # After the frontend, which gives up the staging.caelest.is custom domain to the product site.
       - name: Deploy product site
@@ -188,8 +189,6 @@ jobs:
 
       - name: Deploy backend
         run: |
-          userscript_versions_json="$(node .github/scripts/userscript-metric-versions.mjs)"
           pnpm --dir apps/backend exec wrangler deploy --env staging \
             --define "__CAELESTIS_DEPLOYMENT_VERSION__:\"$CAELESTIS_BUILD_ID\"" \
-            --define "__CAELESTIS_BACKEND_VERSION__:\"$(node -p "require('./apps/backend/package.json').version")\"" \
-            --define "__CAELESTIS_USERSCRIPT_VERSIONS__:$userscript_versions_json"
+            --define "__CAELESTIS_BACKEND_VERSION__:\"$(node -p "require('./apps/backend/package.json').version")\""

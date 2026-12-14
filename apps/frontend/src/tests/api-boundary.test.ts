@@ -9,8 +9,13 @@ import {
   TemplateBackfill,
 } from '@caelestis/backend/testing'
 import {
+  combineArchiveSamples,
+  combineProgressSamples,
   encodeIndexedPng,
+  mergeObservedProgress,
   millis,
+  type ProgressWindow,
+  progressHistoryCutoff,
   seconds,
   sha256Hex,
   TRANSPARENT_INDEX,
@@ -30,6 +35,7 @@ import {
   getPainterHistory,
   getPainterTotals,
   getProgressHistory,
+  getScopeProgressHistory,
   getServer,
   getStatus,
   getTemplateProgressHistory,
@@ -38,11 +44,6 @@ import {
   tileImageUrl,
   writeConnection,
 } from '../lib/api/client'
-import { combineArchiveSamples } from '../lib/components/stats/archive-history'
-import {
-  combineProgressSamples,
-  mergeObservedProgress,
-} from '../lib/components/stats/progress-history'
 import { adminToken, authorized, createTestBackend, frontendFetch } from './backend'
 
 const fixtureNow = 1_700_010_000
@@ -176,7 +177,10 @@ const backfillClients = () => {
   return { client, importers }
 }
 
-const seedArchive = async (backend: Awaited<ReturnType<typeof createTestBackend>>) => {
+const seedArchive = async (
+  backend: Awaited<ReturnType<typeof createTestBackend>>,
+  createdAt = fixtureNow,
+) => {
   const chunk = await encodeIndexedPng(1, 1, new Uint8Array([1]))
   const chunkHash = await sha256Hex(chunk)
   await backend.blobs.put('chunks', chunkHash, chunk)
@@ -189,7 +193,7 @@ const seedArchive = async (backend: Awaited<ReturnType<typeof createTestBackend>
     name: 'Archived boundary artwork',
     createdWithToken: 'a'.repeat(64),
     createdByUserId: null,
-    createdAt: millis(fixtureNow * 1_000),
+    createdAt: millis(createdAt * 1_000),
     bbox: { minX: 0, minY: 0, maxX: 1, maxY: 1 },
     totalPixels: 1,
     chunks: [{ tileX: 0, tileY: 0, hash: chunkHash }],
@@ -383,6 +387,117 @@ describe('frontend API client against the built backend', () => {
       [fixtureNow + 300, 0, false],
     ])
   })
+
+  it('sums a 181-template folder in one compact request, as per-template reads on an older server do', async () => {
+    const archive = backfillClients()
+    const noArchive = localBackfillClient({
+      preview: () => Promise.reject(new Error('no archive')),
+      start: () => Promise.reject(new Error('no archive')),
+      job: async () => null,
+      cancel: async () => null,
+      history: async () => ({ source: 'eralyon', basis: null, samples: [], frames: [] }),
+    })
+    const backend = await createTestBackend({
+      backfillClients: (id) => (archive.importers.has(id) ? archive.client(id) : noArchive),
+    })
+    const importer = await seedArchive(backend, fixtureNow - 9_000)
+    archive.importers.set(archiveTemplateId, importer)
+    const job = await importer.start(
+      { kind: 'template', id: archiveTemplateId },
+      [archiveVersionId],
+      archiveSnapshot.id,
+    )
+    for (let step = 0; step < job.total; step += 1) await importer.step()
+
+    const observe = async (versionId: string, x: number, at: number, correct: number) => {
+      const hash = `${at.toString(16)}${x.toString(16).padStart(4, '0')}`.padStart(64, '0')
+      await seedTileObservation(backend.sql, {
+        season: 0,
+        tile: { x, y: 0 },
+        hash,
+        observedAt: millis(at * 1_000),
+        reportedAt: seconds(at),
+        reportedWithToken: 'a'.repeat(64),
+        reportedByUserId: 42,
+      })
+      await backend.sql.writeTileMeasurements(versionId, { x, y: 0 }, [
+        { hash, correct, wrong: 4 - correct, blank: 0 },
+      ])
+    }
+    // The imported template's native line begins after its snapshot, so the archive hands over.
+    await observe(archiveVersionId, 0, fixtureNow - 3_600, 1)
+
+    const uuid = (n: number) => `01890f3e-7b2c-7abc-8def-${String(n).padStart(12, '0')}`
+    const templates: { id: string; version: string; progressWindow?: ProgressWindow }[] = [
+      { id: archiveTemplateId, version: archiveVersionId },
+    ]
+    for (let index = 1; index <= 180; index += 1) {
+      const id = uuid(index)
+      const version = uuid(1_000 + index)
+      await backend.sql.createTemplate({
+        templateId: id,
+        versionId: version,
+        surface: WORLD_TEMPLATE_SURFACE,
+        season: 0,
+        nodeId: null,
+        name: `Strawberry ${index}`,
+        createdWithToken: 'a'.repeat(64),
+        createdByUserId: null,
+        createdAt: millis((fixtureNow - 8_000) * 1_000),
+        bbox: { minX: index * 1_000, minY: 0, maxX: index * 1_000 + 2, maxY: 2 },
+        totalPixels: 4,
+        chunks: [{ tileX: index, tileY: 0, hash: 'b'.repeat(64) }],
+      })
+      await observe(version, index, fixtureNow - 6_000, index % 4)
+      // Staggered, so every observation changes the sum and carries the scope's revision.
+      await observe(version, index, fixtureNow - 1_200 - index, (index % 4) + 1)
+      // Mixed windows: some open late, some close early, some both.
+      const start = index % 3 === 0 ? seconds(fixtureNow - 5_000) : null
+      const end = index % 5 === 0 ? seconds(fixtureNow - 2_000) : null
+      templates.push({
+        id,
+        version,
+        ...(start === null && end === null ? {} : { progressWindow: { start, end } }),
+      })
+    }
+    // One artwork replacement, so a revision boundary joins the sum.
+    const replaced = await backend.sql.readTemplateVersion(uuid(1_007))
+    if (replaced === null) throw new Error('Missing replaced artwork')
+    await backend.sql.addTemplateVersion({
+      ...replaced,
+      versionId: uuid(2_007),
+      createdAt: millis((fixtureNow - 3_000) * 1_000),
+    })
+    await observe(uuid(2_007), 7, fixtureNow - 600, 2)
+
+    const requests: Request[] = []
+    vi.stubGlobal('fetch', frontendFetch(backend.app, requests))
+    const range = { from: 0, to: progressHistoryCutoff(fixtureNow) }
+    const summed = await getScopeProgressHistory(templates, range)
+    expect(requests).toHaveLength(1)
+    const samples = summed.archive.length + summed.observed.length + summed.fullArchive.length
+    expect(summed.observed.length).toBeGreaterThan(100)
+    // A sample's size is independent of how many templates the scope sums.
+    expect(JSON.stringify(summed).length).toBeLessThan(samples * 200)
+
+    // A server that predates the scope route answers 404; the client sums each template's reads.
+    const olderServer = frontendFetch(backend.app, requests)
+    let probes = 0
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method !== 'POST') return olderServer(input, init)
+      probes += 1
+      return new Response(null, { status: 404 })
+    })
+    requests.length = 0
+    expect(await getScopeProgressHistory(templates, range)).toEqual(summed)
+    expect(requests.length).toBeGreaterThan(templates.length * 2)
+    // Another graph on the same server reads per template without asking again.
+    await getScopeProgressHistory(templates.slice(1), range)
+    expect(probes).toBe(1)
+    expect(summed.archive.map(({ at }) => at)).toContain(archiveSnapshot.at)
+    expect(summed.observed.filter(({ correct }) => correct !== null).length).toBeGreaterThan(1)
+    // Seeding 181 templates and replaying every one twice takes seconds, not a flaky wait.
+  }, 30_000)
 
   it('reads populated telemetry from real canvas and paint reports', async () => {
     const { backend, template } = await createPublishedTemplate()

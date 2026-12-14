@@ -522,6 +522,27 @@ it('shows every painter every team, each peer with its team, on an event server'
   expect(green.teamOf(orange.sessionId)).toBe(ORANGE)
 })
 
+it('shows the team of a tab with its capture lobby off, and gives that tab no place', async () => {
+  const server = await start()
+  const host = await server.painter(GREEN)
+  const painter = await server.painter(GREEN)
+  host.send({ type: 'capture-new', ...SETTINGS })
+  await vi.waitFor(() => expect(host.run()).toBeDefined())
+  painter.send({ type: 'capture-join', run: host.run()?.id ?? '' })
+  await vi.waitFor(() => expect(host.run()?.members).toHaveLength(2))
+  // The painter's browser opens a tab with the lobby off as their old one closes.
+  const off = await server.again(painter)
+  const viewport = { x: 636_000, y: 1_028_000, w: 64, h: 64 }
+  for (const session of [host, off]) session.send({ type: 'presence-update', viewport })
+  off.send({ type: 'presence-update', team: GREEN, captureLobby: false })
+  await off.processed()
+  painter.close()
+  await vi.waitFor(() =>
+    expect(host.run()?.members.map((m) => m.sessionId)).toEqual([host.sessionId]),
+  )
+  await vi.waitFor(() => expect(host.teamOf(off.sessionId)).toBe(GREEN), { timeout: 5_000 })
+})
+
 it('sends peers without a team on a server that is not an event server', async () => {
   const server = await start({ eventServer: false })
   const viewport = { x: 636_000, y: 1_028_000, w: 64, h: 64 }

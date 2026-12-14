@@ -28,6 +28,9 @@ test-results/
 # Per-account Cloudflare deployment configuration copied from the tracked examples.
 apps/*/wrangler.self-hosted.toml
 
+# Per-server Compose changes, merged automatically by `docker compose` without `-f`.
+/compose.override.yaml
+
 # Locally rendered share previews
 /.scratch/social-images/
 

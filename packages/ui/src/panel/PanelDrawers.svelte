@@ -67,16 +67,18 @@
     <div class="t-acc-panel" id={paintersId} inert={!paintersOpen} aria-hidden={!paintersOpen}>
       <div class="t-acc-panel-inner">
         <div class="list presence">
-          <div class="claim-actions">
-            <Button
-              label="Claim a region"
-              title={`Draw a rectangle, ellipse, polygon, or star on the map${presence.claimShortcut}`}
-              size="compact"
-              kind="ghost"
-              disabled={!presence.canClaim || presence.pending === true}
-              onclick={() => onIntent({ type: 'region-claim' })}
-            />
-          </div>
+          {#if presence.claims !== undefined}
+            <div class="claim-actions">
+              <Button
+                label="Claim a region"
+                title={`Draw a rectangle, ellipse, polygon, or star on the map${presence.claimShortcut}`}
+                size="compact"
+                kind="ghost"
+                disabled={!presence.canClaim || presence.pending === true}
+                onclick={() => onIntent({ type: 'region-claim' })}
+              />
+            </div>
+          {/if}
           {#if presence.message}
             <p class="notice" role="alert">{presence.message}</p>
           {/if}

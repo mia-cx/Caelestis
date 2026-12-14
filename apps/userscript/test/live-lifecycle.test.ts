@@ -30,8 +30,14 @@ class FakeWebSocket extends EventTarget {
     this.sent.push(data)
   }
 
-  close(): void {
+  closedWith: number | null = null
+
+  close(code = 1000): void {
+    // As a browser does: a client may close only with 1000 or a code from 3000 to 4999.
+    if (code !== 1000 && (code < 3000 || code > 4999))
+      throw new DOMException(`close code ${code}`, 'InvalidAccessError')
     if (this.readyState >= FakeWebSocket.CLOSING) return
+    this.closedWith = code
     this.readyState = FakeWebSocket.CLOSED
     this.dispatchEvent(new Event('close'))
   }
@@ -62,6 +68,42 @@ afterEach(() => {
   vi.useRealTimers()
   vi.resetModules()
   FakeWebSocket.instances = []
+})
+
+it('closes a socket that sends an invalid live event, and opens a new one', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('WebSocket', FakeWebSocket)
+  const state = await import('../src/server-connections.js')
+  const sync = {
+    ...(await import('../src/server-sync-coordinator.js')),
+    ...(await import('../src/live-socket.js')),
+  }
+  const server = {
+    url: 'https://live.test',
+    info: {
+      id: SERVER_ID,
+      name: 'Live test server',
+      auth: 'none' as const,
+      liveSync: 1 as const,
+      liveSyncMax: 2 as const,
+    },
+    token: null,
+    status: 'connected' as const,
+    isAdmin: false,
+    season: 1,
+  }
+  dispose = () => state.removeServer(server.url)
+  state.upsertServer(server)
+  sync.installServerSyncCoordinator()
+
+  const first = FakeWebSocket.instances[0]
+  if (first === undefined) throw new Error('coordinator did not open a live socket')
+  first.open(LIVE_PROTOCOL_V2)
+  first.receive({ type: 'not-a-live-event' })
+  expect(first.closedWith).toBe(4002)
+
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(FakeWebSocket.instances[1]).toBeDefined()
 })
 
 it('resumes live sync without accepting retired frames and reconciles a divergent fallback', async () => {

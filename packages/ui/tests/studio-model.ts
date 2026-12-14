@@ -40,5 +40,6 @@ export const studioModel = (changes: Partial<TemplateStudioModel> = {}): Templat
   history: { undo: false, redo: false },
   pending: false,
   layout: DEFAULT_STUDIO_LAYOUT,
+  previewOpacity: 1,
   ...changes,
 })

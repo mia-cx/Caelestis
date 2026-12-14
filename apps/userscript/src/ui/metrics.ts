@@ -26,11 +26,14 @@ export const CLEAR_OF_RAIL = EDGE + RAIL_BUTTON + GAP
  */
 export const PANEL_LAYER = '1002'
 
-/** The template studio and claim editor, which open from the panel, stack just above it. */
-export const EDITOR_LAYER = '1003'
+/** A map control a layout puts on the panel's rail lifts its owner's dock just above the panel. */
+export const PANEL_CONTROL_LAYER = '1003'
+
+/** The template studio, claim editor and edit layout, which open from the panel, stack above it. */
+export const EDITOR_LAYER = '1004'
 
 /** Toasts stack above every surface of ours, so their actions are never covered. */
-export const TOAST_LAYER = '1004'
+export const TOAST_LAYER = '1005'
 
 /** The context menu's corner radius, shared by every rectangular Caelestis control and surface. */
 export const SURFACE_RADIUS = 'calc(0.7rem + 1px)'

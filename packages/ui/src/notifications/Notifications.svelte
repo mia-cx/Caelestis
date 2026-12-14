@@ -10,7 +10,8 @@
   const KIND_ICON: Record<ToastKind, IconName> = { info: 'info', warning: 'warning', error: 'error' }
 
   let { model, onIntent }: { model: NotificationsModel; onIntent?: (intent: NotificationsIntent) => void } = $props()
-  let cancel = $state<HTMLButtonElement>()
+  // The confirm button takes focus, so Enter confirms and Escape cancels.
+  let confirmButton = $state<HTMLButtonElement>()
   let copySecret = $state<HTMLButtonElement>()
   let secretField = $state<HTMLInputElement>()
   let inviteField = $state<HTMLInputElement>()
@@ -154,15 +155,15 @@
 {/if}
 
 {#if confirm !== null}
-  <Modal open={confirmOpen} labelledby="confirm-title" initialFocus={cancel} onClose={() => answer(false)} onClosed={() => (confirm = null)}>
+  <Modal open={confirmOpen} labelledby="confirm-title" initialFocus={confirmButton} onClose={() => answer(false)} onClosed={() => (confirm = null)}>
     <div class="dialog-box">
       <header><h2 id="confirm-title">{confirm.title}</h2></header>
       <div class="dialog-body">
         <p class="lead">{confirm.body}</p>
         <p class="note">{confirm.note}</p>
         <div class="dialog-actions">
-          <Button bind:element={cancel} label="Cancel" onclick={() => answer(false)} />
-          <Button label={confirm.confirmLabel} kind="danger" onclick={() => answer(true)} />
+          <Button label="Cancel" onclick={() => answer(false)} />
+          <Button bind:element={confirmButton} label={confirm.confirmLabel} kind="danger" onclick={() => answer(true)} />
         </div>
       </div>
     </div>

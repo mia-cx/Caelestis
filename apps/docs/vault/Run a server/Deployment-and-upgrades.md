@@ -70,12 +70,15 @@ Use the same chart version, namespace, values, storage, and Secrets in both comm
 
 Keep your self-hosted configuration and secrets. Build the target release, apply backend D1 migrations, and deploy the backend before the frontend.
 
+For frontend configs created with Cloudflare adapter v8, remove `main` and `assets.directory` from `apps/frontend/wrangler.self-hosted.toml`. The build supplies both paths.
+
 ~~~sh
 pnpm install --frozen-lockfile
-pnpm build
+pnpm --filter @caelestis/backend... build
 pnpm --dir apps/backend exec wrangler d1 migrations apply DB --remote --config wrangler.self-hosted.toml
 pnpm --dir apps/backend exec wrangler deploy --config wrangler.self-hosted.toml
-pnpm --dir apps/frontend exec wrangler deploy --config wrangler.self-hosted.toml
+CAELESTIS_FRONTEND_WRANGLER_CONFIG=wrangler.self-hosted.toml pnpm --filter @caelestis/frontend... build && \
+  pnpm --dir apps/frontend exec wrangler deploy
 ~~~
 
 Review release-specific migration instructions before running these commands. A Worker rollback does not restore D1 or R2 data.

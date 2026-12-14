@@ -44,10 +44,9 @@ export interface TreeCallbacks {
   readonly onAddServer: () => void
   readonly onCreateFolder: (target: TreeTarget) => void
   readonly onImportTemplate: (target: TreeTarget) => void
-  /** Select committed art on the map and add it as a template here, or download it. */
+  /** Select committed art on the map and add it as a template here. */
   readonly onCaptureTemplate: (target: TreeTarget) => void
   readonly onContextMenu: (target: TreeTarget, event: MouseEvent) => void
-  readonly onCopyToServer: (templateId: string) => void
   /** Move one server-owned row into a Local folder. Local reparenting stays inside the tree. */
   readonly onDropInLocal: (draggedKey: string, folderId: string | null) => Promise<string | null>
   /**
@@ -93,6 +92,7 @@ export interface TreeRowOptions {
   readonly progress?: TemplateProgress | undefined
   readonly progressReader?: (() => TemplateProgress) | undefined
   readonly colourProgress?: (() => readonly TemplateColourProgress[] | undefined) | undefined
+  readonly history?: TreeRowModel['history']
   readonly leadingActions?: readonly RowAction[] | undefined
   readonly container: boolean
   readonly parentKey?: string | null | undefined

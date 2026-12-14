@@ -442,7 +442,8 @@ export class TemplateBackfill implements BackfillImporter {
    * artwork it replaced, as native history keeps its earlier counts, and an import that stopped
    * partway (just started, cancelled, or a first one between a tile's frame and its snapshot's
    * sample) only replaces the snapshots it reached. Each import drops what its own version's native
-   * history covers. The basis is the newest import that contributed, or the newest at all.
+   * history covers. The basis is the newest import that contributed, or the newest at all, and the
+   * areas are every import's artwork bounds, so a reader can ask for each tile any of them covers.
    * Version IDs are UUIDv7 and storage lists keys in byte order, so imports arrive oldest first.
    */
   async history(versionId: string, tile?: TileCoord): Promise<ArchiveHistory> {
@@ -480,7 +481,13 @@ export class TemplateBackfill implements BackfillImporter {
     const bySnapshot = <Entry extends { readonly snapshotId: number }>(
       entries: Map<number, Entry>,
     ): Entry[] => [...entries.values()].sort((left, right) => left.snapshotId - right.snapshotId)
-    return { source: 'eralyon', basis, samples: bySnapshot(samples), frames: bySnapshot(frames) }
+    return {
+      source: 'eralyon',
+      basis,
+      areas: bases.map(({ bbox }) => bbox),
+      samples: bySnapshot(samples),
+      frames: bySnapshot(frames),
+    }
   }
 
   /**

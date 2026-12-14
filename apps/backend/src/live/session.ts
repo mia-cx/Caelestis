@@ -21,6 +21,7 @@ export const LIVE_CAPABILITIES = {
   liveTileOffers: 1,
   presence: 1,
   presenceServerBans: 1,
+  presenceLookup: 1,
   livePaintParts: 1,
 } as const satisfies Partial<ServerInfo> & {
   readonly liveSync: LiveSyncProtocol

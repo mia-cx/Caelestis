@@ -72,9 +72,7 @@ Import artwork through an administrator connection in the Wplace panel. Publishe
 
 ## Connect from Wplace
 
-Open **Settings** in Caelestis on Wplace.
-
-![The Settings gear in the Caelestis panel.](images/settings/connection-open-settings.png)
+Open the Caelestis panel on Wplace and choose **Settings** at the foot of its rail.
 
 Enter `http://localhost:3000` and click **Add**. For a server on another machine, use its public HTTPS address instead.
 

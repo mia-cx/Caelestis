@@ -6,16 +6,17 @@ import {
   templateFilterCount,
 } from '@caelestis/shared'
 import type { TreeIcon, TreeRowModel } from '@caelestis/ui/elements'
+import type { MenuGroups } from '../application/tree-presentation.js'
 import { pixelAccounting } from '../templates/mismatch.js'
 import type { TemplateColourProgress, TemplateProgress } from '../templates/progress-types.js'
 import { sumColourProgress, sumProgress } from './progress.js'
 
-export interface RowAction {
+/** A row button: it runs at once, or opens a small menu of its own under itself. */
+export type RowAction = {
   readonly icon: TreeIcon
   readonly label: string
-  readonly run: () => void
   readonly returnToCanvas?: boolean
-}
+} & ({ readonly run: () => void } | { readonly menu: MenuGroups })
 
 /** Land a dragged row at a place in this row's level; resolves to the key it landed as, or null. */
 export type DropAt = (
@@ -52,6 +53,8 @@ export interface TreeItem {
   readonly sortCompletion?: number | undefined
   readonly progressReader?: (() => TemplateProgress) | undefined
   readonly colourProgress?: (() => readonly TemplateColourProgress[]) | undefined
+  /** A template's own history; a folder's is filled in from its descendants. */
+  readonly history?: TreeRowModel['history']
   /** Show the row, but keep an unpublished template out of every ancestor rollup. */
   readonly excludeFromRollup?: true
   readonly muted?: boolean | undefined
@@ -264,12 +267,32 @@ export const groupedTreeSource = (entries: ReadonlyArray<TreeEntry>): TreeSource
     colourTotals.set(parentId, complete)
     return complete
   }
+  const histories = new Map<string | null, NonNullable<TreeItem['history']>>()
+  const historyVisiting = new Set<string | null>()
+  // Every rolled-up template under a folder, once each.
+  const history = (parentId: string | null): NonNullable<TreeItem['history']> => {
+    const cached = histories.get(parentId)
+    if (cached !== undefined) return cached
+    if (historyVisiting.has(parentId)) return []
+    historyVisiting.add(parentId)
+    const sources = (byParent.get(parentId) ?? []).flatMap((item) =>
+      item.excludeFromRollup === true
+        ? []
+        : item.childrenOf === null
+          ? (item.history ?? [])
+          : history(item.childrenOf),
+    )
+    historyVisiting.delete(parentId)
+    histories.set(parentId, sources)
+    return sources
+  }
   return {
     children: (parentId) =>
       (byParent.get(parentId) ?? []).map((item) => {
         if (item.childrenOf === null) return item
         const total = progress(item.childrenOf)
         const hasColours = hasColourProgress(item.childrenOf)
+        const sources = history(item.childrenOf)
         const descendantUpdate = latestUpdate(item.childrenOf)
         const ownUpdate = item.updatedAt ?? item.createdAt
         return {
@@ -289,6 +312,7 @@ export const groupedTreeSource = (entries: ReadonlyArray<TreeEntry>): TreeSource
                 progressReader: () => progress(item.childrenOf) ?? total,
               }),
           ...(hasColours ? { colourProgress: () => colourProgress(item.childrenOf) ?? [] } : {}),
+          ...(sources.length === 0 ? {} : { history: sources }),
         }
       }),
     showOnly,

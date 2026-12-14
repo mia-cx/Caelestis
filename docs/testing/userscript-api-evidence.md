@@ -27,6 +27,7 @@ pnpm --filter @caelestis/userscript test test/api-boundary.test.ts
 | Work coordination | [Userscript telemetry HTTP evidence](userscript-telemetry-evidence.md) connects the shared work client to real backend routes | The userscript UI request wrapper and pagination need separate evidence. |
 | Region claims and presence snapshots | [Userscript telemetry HTTP evidence](userscript-telemetry-evidence.md) covers the actual claim/release client | Actual client socket snapshots remain outside these HTTP contracts. |
 | Telemetry HTTP and live sync | [Userscript telemetry HTTP evidence](userscript-telemetry-evidence.md) records reporting and populated status coverage | Actual client socket deltas remain outside these HTTP contracts. |
+| Scope progress history | `api-boundary.test.ts`: `serverScopeReads` sums two observed templates in one request, and a reader built by a later tree render shares that read | The frontend boundary proves the sum matches per-template reads; the tree's graph itself needs browser coverage. |
 | Backfill and archive reads | Backend archive contracts cover real imports and recovery | Userscript backfill orchestration still needs external archive-service fixtures connected to the real backend. |
 | External Wplace and GitHub reads | None | These are external dependencies and should stay mocked at their network boundary. |
 

@@ -490,6 +490,13 @@ export const PresenceClientEvent = Schema.Union([
     viewport: Schema.optionalKey(Schema.NullOr(PresenceRect)),
     draft: Schema.optionalKey(Schema.NullOr(PresenceDraft)),
     quickClaims: Schema.optionalKey(QuickClaims),
+    // The viewport and draft serve only the session's lookups and capture lobby. Sent only to a
+    // server that advertises `presenceLookup`: one that predates it drops the key.
+    lookupOnly: Schema.optionalKey(Schema.Boolean),
+    // Whether the tab's capture lobby is switched on; it is until the tab says otherwise. A tab
+    // that has it off still reports its team, and holds no place in its team's lobbies. A server
+    // that predates it drops the key.
+    captureLobby: Schema.optionalKey(Schema.Boolean),
     team: Schema.optionalKey(TerritoryTeam),
     // Sent with the team by a tab whose capture lobby card has a Ready button, so Wait for Ready
     // waits for a place this session holds. A server that predates it drops the key.
@@ -722,6 +729,7 @@ export const ServerInfo = Schema.Struct({
   capturePainters: Schema.optionalKey(integerBetween(1, MAX_CAPTURE_PAINTERS)),
   capturePrivate: Schema.optionalKey(Schema.Literal(1)),
   presenceServerBans: Schema.optionalKey(Schema.Literal(1)),
+  presenceLookup: Schema.optionalKey(Schema.Literal(1)),
   livePaintParts: Schema.optionalKey(Schema.Literal(1)),
   discordInviteUrl: Schema.optionalKey(DiscordInviteUrl),
   version: Schema.optionalKey(boundedString(64)),

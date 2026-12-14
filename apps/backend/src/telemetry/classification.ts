@@ -22,7 +22,7 @@ import { PortError } from '../runtime/errors.js'
 import type { TileBlobStore } from './blobs/store.js'
 import { type ClassificationKey, mismatchArtifactKey } from './derived-artifacts.js'
 import { readTileBlob } from './tile-blobs.js'
-import type { TelemetryTarget, TileStore } from './tiles/store.js'
+import type { TelemetryTarget } from './tiles/store.js'
 
 export interface ColourClassification {
   readonly index: number
@@ -190,7 +190,7 @@ export const decodeCanvasBytes = async (hash: string, bytes: Uint8Array): Promis
 }
 
 export const readDecodedCanvas = async (
-  ports: { readonly blobs: BlobStore; readonly sql: TileStore & TileBlobStore },
+  ports: { readonly blobs: BlobStore; readonly sql: Pick<TileBlobStore, 'readTileBlob'> },
   hash: string,
 ): Promise<Uint8Array | null> => {
   try {

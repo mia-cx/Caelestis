@@ -22,8 +22,11 @@ import { closeSync, mkdtempSync, openSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-/** The debugging port every Caelestis dev tool and browser test expects Chromium on. */
-export const CDP_PORT = 9222
+/**
+ * The debugging port every Caelestis dev tool and browser test expects Chromium on. Set `CDP_PORT`
+ * when another browser already holds 9222: Helium, for one, listens there with remote debugging on.
+ */
+export const CDP_PORT = Number(process.env.CDP_PORT ?? 9222)
 export const CDP = `http://127.0.0.1:${CDP_PORT}`
 const PORT_ARG = `--remote-debugging-port=${CDP_PORT}`
 const CHROME_PROFILE_ARG = `--user-data-dir=${join(homedir(), '.caelestis-chrome-debug')}`
@@ -119,7 +122,9 @@ const runningWithoutPort = async () => {
  */
 export const launchersFor = (platform = process.platform) =>
   platform === 'darwin'
-    ? [['open', ['-a', 'Chromium', '--args', PORT_ARG]]]
+    ? // `-n` starts a new instance even when a Chromium on another profile is open, and `-g`
+      // keeps it behind the window you're working in.
+      [['open', ['-g', '-n', '-a', 'Chromium', '--args', PORT_ARG]]]
     : [
         ['chromium', [PORT_ARG]],
         ['chromium-browser', [PORT_ARG]],

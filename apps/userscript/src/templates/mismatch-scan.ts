@@ -29,7 +29,7 @@ interface CommonScanJob {
    */
   readonly bandTop: number
   readonly draft: Uint8Array | null
-  /** Palette indices that assert nothing: the wildcard, the unpainted sentinel, anything filtered. */
+  /** Palette indices that assert nothing: transparent, the unpainted sentinel, anything filtered. */
   readonly ignored: readonly number[]
   /** The palette index that means the template makes no assertion at this pixel. */
   readonly transparent: number

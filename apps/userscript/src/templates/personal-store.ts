@@ -32,7 +32,16 @@ const exclusive = <T>(operation: () => Promise<T>): Promise<T> => {
   return pending
 }
 
-const isWorld = (template: TemplateSave): boolean => template.surface.kind === 'world'
+/** The world's default template marker opacity, which a native copy takes when it owns none. */
+const worldOpacity = (): number =>
+  getSurfaceAppearance(WORLD_TEMPLATE_SURFACE).templateMarker.opacity
+
+/**
+ * Whether a Local record belongs in Wplace's own template store: world templates, except a draft
+ * staged for a server upload. It joins once it fails to upload and becomes ordinary.
+ */
+const mirrors = (template: TemplateSave): boolean =>
+  template.surface.kind === 'world' && template.staged !== true
 
 /** A loaded record. Its pixels are null when it was loaded as metadata. */
 const loadedTemplate = (loaded: disk.LoadTemplateResult): TemplateSave | null =>
@@ -145,7 +154,7 @@ const project = async (
 
 /** Journal the native identity before copying pixels, so an interrupted migration never duplicates art. */
 const migrate = async (api: NativeTemplates, template: TemplateSave): Promise<TemplateSave> => {
-  if (!isWorld(template) || template.native?.status === 'linked') return template
+  if (!mirrors(template) || template.native?.status === 'linked') return template
   let pending = template
   if (pending.native === undefined) {
     const id = `caelestis-${await nativeLocalId(template.id)}`
@@ -170,8 +179,8 @@ const migrate = async (api: NativeTemplates, template: TemplateSave): Promise<Te
         originalHeight: pending.height,
         opacity:
           (pending.owns?.includes('pixels') ?? pending.appearance != null)
-            ? (pending.appearance?.opacity ?? getSurfaceAppearance(WORLD_TEMPLATE_SURFACE).opacity)
-            : getSurfaceAppearance(WORLD_TEMPLATE_SURFACE).opacity,
+            ? (pending.appearance?.templateMarker.opacity ?? worldOpacity())
+            : worldOpacity(),
       },
       null,
       await nativeImage({ ...pending, indices: joinPixels(await pixelsOf(pending)) }),
@@ -184,7 +193,7 @@ const synchronizeOne = async (
   api: NativeTemplates,
   template: TemplateSave,
 ): Promise<TemplateSave | null> => {
-  if (!isWorld(template)) return template
+  if (!mirrors(template)) return template
   if (template.native?.status !== 'linked') return await migrate(api, template)
   const snapshot = await api.read(template.native.id)
   if (snapshot !== null) return await project(api, snapshot, template)
@@ -212,7 +221,7 @@ export const synchronizePersonalTemplates = (): Promise<void> =>
     const known = new Set<string>()
     for (const localId of await disk.loadTemplateIds()) {
       const template = loadedTemplate(await disk.loadTemplateMetadata(localId))
-      if (template === null || !isWorld(template)) continue
+      if (template === null || !mirrors(template)) continue
       if (template.native !== undefined) known.add(template.native.id)
       try {
         const current = await synchronizeOne(api, template)
@@ -281,7 +290,7 @@ export const saveTemplate = async (
   if (archiveCurrent && template.pixels === null) {
     throw new RangeError('a new version needs its pixels')
   }
-  if (!isWorld(template) || (native === null && template.native === undefined))
+  if (!mirrors(template) || (native === null && template.native === undefined))
     return archiveCurrent
       ? await disk.saveTemplate(template, expectedRevision, true)
       : await disk.saveTemplate(template, expectedRevision)
@@ -313,7 +322,9 @@ export const saveTemplate = async (
             : { native: linked.native }),
         }
       }
-      let linked = await migrate(api, previous)
+      // This save mirrors, so a stored draft it unstages is linked as the ordinary template it becomes.
+      const { staged: _staged, ...ordinary } = previous
+      let linked = await migrate(api, ordinary)
       const nativeId = linked.native?.id
       if (nativeId === undefined) throw new Error('Native identity is missing')
       const snapshot = await api.read(nativeId)
@@ -325,11 +336,13 @@ export const saveTemplate = async (
       const ownsPixels = template.owns?.includes('pixels') === true
       const opacityChanged =
         ownsPixels !== (previous.owns?.includes('pixels') === true) ||
-        (ownsPixels && template.appearance?.opacity !== previous.appearance?.opacity)
+        (ownsPixels &&
+          template.appearance?.templateMarker.opacity !==
+            previous.appearance?.templateMarker.opacity)
       const opacity = opacityChanged
         ? ownsPixels && template.appearance != null
-          ? template.appearance.opacity
-          : getSurfaceAppearance(WORLD_TEMPLATE_SURFACE).opacity
+          ? template.appearance.templateMarker.opacity
+          : worldOpacity()
         : snapshot.template.opacity
       const changed =
         JSON.stringify(patch) !== JSON.stringify(nativeMetadata(linked)) ||

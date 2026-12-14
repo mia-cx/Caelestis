@@ -1,7 +1,9 @@
-import { type TemplateSurface, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
-import { uploadTemplate } from '../server-api.js'
+import { encodeIndexedPng, type TemplateSurface, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
+import { errorText } from '../error-text.js'
+import { patchTemplate, uploadTemplate } from '../server-api.js'
 import { isCurrentServerConnection } from '../server-connections.js'
 import type { ServerConnection } from '../settings.js'
+import { currentAuthoring, type TemplateAuthoring } from '../templates/authoring.js'
 import { isCurrentTemplate, templateById } from '../templates/catalog.js'
 import type { MoveReservation } from '../templates/move.js'
 import { movingId } from '../templates/move.js'
@@ -15,16 +17,22 @@ import type { ImportedTemplate } from '../templates/template-record.js'
 import { authoringOf } from './template-authoring.js'
 import { refreshEditedSurface } from './tree-server.js'
 
-/** What uploading the admitted templates did. Each failure was kept in Local. */
+/**
+ * What uploading the templates did. `failures` did not upload and were kept in Local; `unsaved`
+ * did not upload and Local refused them too, so the caller still holds their only copy. `drafts`
+ * names the uploads that were to be published and could not be, so painters do not see them yet.
+ */
 export interface ServerUpload {
   readonly uploaded: number
   readonly failures: readonly string[]
+  readonly unsaved: readonly string[]
+  readonly drafts: readonly string[]
 }
 
 /**
- * What an import to a server did. `failures` are templates Local refused to admit. A started import
- * uploads straight away, or once `placementStarted` finishes; `refusal` says why one did not start,
- * when the user can do something about it.
+ * What an import to a server did. `failures` are templates Local refused to stage for placement. A
+ * started import uploads straight away, or once `placementStarted` finishes; `refusal` says why one
+ * did not start, when the user can do something about it.
  */
 export type ServerImport =
   | {
@@ -39,15 +47,94 @@ export type ServerImport =
       readonly upload: Promise<ServerUpload>
     }
 
-const uploadAdmitted = async (
-  server: ServerConnection,
-  nodeId: string | null,
-  templateIds: readonly string[],
+/** Where an import's uploads go, and which of them to publish. */
+interface UploadTarget {
+  readonly server: ServerConnection
+  readonly nodeId: string | null
+  readonly surface: TemplateSurface
+  readonly publish: ReadonlySet<string>
+}
+
+/** Upload one template, publishing it when asked. Returns why it did not upload, or null. */
+const send = async (
+  to: UploadTarget,
+  template: Pick<ImportedTemplate, 'id' | 'name' | 'originX' | 'originY'>,
+  png: Blob,
+  authoring: TemplateAuthoring | null,
+  drafts: string[],
+): Promise<string | null> => {
+  if (!isCurrentServerConnection(to.server)) return 'the server connection changed'
+  const result = await uploadTemplate(to.server, {
+    nodeId: to.nodeId,
+    name: template.name,
+    originX: template.originX,
+    originY: template.originY,
+    png,
+    surface: to.surface,
+    authoring,
+  })
+  if (!result.ok) return result.message
+  if (to.publish.has(template.id)) {
+    const published = await patchTemplate(to.server, result.id, { published: true })
+    if (!published.ok) drafts.push(template.name)
+  }
+  return null
+}
+
+const settle = async (
+  to: UploadTarget,
   rerender: () => void,
-  surface: TemplateSurface,
+  upload: ServerUpload,
+): Promise<ServerUpload> => {
+  if (upload.uploaded > 0) await refreshEditedSurface(to.server, to.surface, rerender)
+  rerender()
+  return upload
+}
+
+/** Upload templates that already carry a placement straight from the import. */
+const uploadImported = async (
+  to: UploadTarget,
+  imported: readonly ImportedTemplate[],
+  rerender: () => void,
+  placed: boolean,
 ): Promise<ServerUpload> => {
   let uploaded = 0
   const failures: string[] = []
+  const unsaved: string[] = []
+  const drafts: string[] = []
+  for (const template of imported) {
+    let failure: string | null
+    try {
+      const encoded = await encodeIndexedPng(template.width, template.height, template.indices)
+      const png = new Blob([Uint8Array.from(encoded)], { type: 'image/png' })
+      failure = await send(to, template, png, await currentAuthoring(template), drafts)
+    } catch (error) {
+      failure = errorText(error)
+    }
+    if (failure === null) {
+      uploaded++
+      continue
+    }
+    // Only a template the server did not take joins Local, as an ordinary Local template.
+    try {
+      await addLocalTemplate(template, to.surface, placed)
+      failures.push(`${template.name}: ${failure}`)
+    } catch (error) {
+      unsaved.push(`${template.name}: ${failure}. Local refused it too: ${errorText(error)}`)
+    }
+  }
+  return await settle(to, rerender, { uploaded, failures, unsaved, drafts })
+}
+
+/** Upload the Local drafts staged for placement, then drop the copies that uploaded. */
+const uploadStaged = async (
+  to: UploadTarget,
+  templateIds: readonly string[],
+  rerender: () => void,
+): Promise<ServerUpload> => {
+  let uploaded = 0
+  const failures: string[] = []
+  const drafts: string[] = []
 
   try {
     for (const templateId of templateIds) {
@@ -67,22 +154,10 @@ const uploadAdmitted = async (
         failures.push(`${template.name}: changed while it was being encoded`)
         continue
       }
-      if (!isCurrentServerConnection(server)) {
-        failures.push(`${template.name}: the server connection changed`)
-        continue
-      }
 
-      const result = await uploadTemplate(server, {
-        nodeId,
-        name: template.name,
-        originX: template.originX,
-        originY: template.originY,
-        png,
-        surface,
-        authoring: await authoringOf(template),
-      })
-      if (!result.ok) {
-        failures.push(`${template.name}: ${result.message}`)
+      const failure = await send(to, template, png, await authoringOf(template), drafts)
+      if (failure !== null) {
+        failures.push(`${template.name}: ${failure}`)
         continue
       }
 
@@ -97,21 +172,24 @@ const uploadAdmitted = async (
     // Uploaded copies are gone; whatever remains is kept in Local, where the sidebar lists it.
     for (const templateId of templateIds) await unstageLocalTemplate(templateId)
   }
-  if (uploaded > 0) await refreshEditedSurface(server, surface, rerender)
-  rerender()
-  return { uploaded, failures }
+  return await settle(to, rerender, { uploaded, failures, unsaved: [], drafts })
 }
 
-/** Stage file imports locally only long enough to place and upload them to their chosen server. */
+/**
+ * Upload file imports to their chosen server. Templates that carry a placement upload straight
+ * away; an image still to be placed is staged in Local only long enough to place it.
+ */
 export interface ServerImportOptions {
   /** The placement an image import waits for; released whatever happens. */
   readonly reservation: MoveReservation | null
   readonly rerender: () => void
   readonly surface?: TemplateSurface
-  /** Cancels admission and the placement start; an upload that began runs to its end. */
+  /** Cancels staging and the placement start; an upload that began runs to its end. */
   readonly signal?: AbortSignal
   /** Positioned in the template studio: upload straight away, without a placement. */
   readonly placed?: boolean
+  /** The imports to publish once they upload; the rest stay drafts. */
+  readonly publish?: ReadonlySet<string>
 }
 
 export const importTemplatesToServer = async (
@@ -124,6 +202,7 @@ export const importTemplatesToServer = async (
     surface = WORLD_TEMPLATE_SURFACE,
     signal,
     placed = false,
+    publish = new Set(),
   }: ServerImportOptions,
 ): Promise<ServerImport> => {
   if (!server.isAdmin) {
@@ -140,8 +219,14 @@ export const importTemplatesToServer = async (
     reservation?.release()
     return { started: false, failures: [], refusal: null }
   }
-  const needsPlacement = first.source === 'image' && !placed
-  if (needsPlacement && reservation === null) {
+  const to: UploadTarget = { server, nodeId, surface, publish }
+  if (first.source !== 'image' || placed) {
+    reservation?.release()
+    signal?.throwIfAborted()
+    const upload = uploadImported(to, imported, rerender, placed)
+    return { started: true, failures: [], placementStarted: false, upload }
+  }
+  if (reservation === null) {
     return {
       started: false,
       failures: [],
@@ -155,8 +240,7 @@ export const importTemplatesToServer = async (
     for (const template of imported) {
       signal?.throwIfAborted()
       try {
-        // A placed copy is durable, so a failed upload keeps it in Local where it was put.
-        await addLocalTemplate(template, surface, placed, true)
+        await addLocalTemplate(template, surface, false, true)
         admitted.push(template.id)
       } catch (error) {
         failures.push(`${template.name}: ${String(error)}`)
@@ -169,21 +253,15 @@ export const importTemplatesToServer = async (
       return { started: false, failures, refusal: null }
     }
 
-    if (!needsPlacement) {
-      const upload = uploadAdmitted(server, nodeId, admitted, rerender, surface)
-      return { started: true, failures, placementStarted: false, upload }
-    }
-
-    signal?.throwIfAborted()
     let uploadAfterPlacement: (upload: Promise<ServerUpload>) => void = () => {}
     const upload = new Promise<ServerUpload>((resolve) => {
       uploadAfterPlacement = resolve
     })
-    const started = reservation?.start(first.id, () => {
+    const started = reservation.start(first.id, () => {
       rerender()
-      uploadAfterPlacement(uploadAdmitted(server, nodeId, admitted, rerender, surface))
+      uploadAfterPlacement(uploadStaged(to, admitted, rerender))
     })
-    if (started !== true) {
+    if (!started) {
       for (const templateId of admitted) await removeLocalTemplate(templateId)
       rerender()
       return {
@@ -200,6 +278,6 @@ export const importTemplatesToServer = async (
     }
     throw error
   } finally {
-    reservation?.release()
+    reservation.release()
   }
 }

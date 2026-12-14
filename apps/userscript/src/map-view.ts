@@ -10,6 +10,7 @@ import {
   viewportCentreIn,
 } from './coordinates.js'
 import { warn } from './debug.js'
+import { addListener, type Stop } from './listeners.js'
 import { getMap } from './map-handle.js'
 import { measureProfile } from './profile.js'
 import { onTileFrame } from './tile-frame.js'
@@ -44,16 +45,18 @@ const runFollower = ({ run, name }: Follower, frame: TileFrame | null): void => 
   }
 }
 
-/** Run on every world frame that carries tiles, after the frame has been recorded. */
-export const onMapFrame = (hook: (frame: TileFrame) => void, name: string): void => {
-  followers.push({
+/**
+ * Run on every world frame that carries tiles, after the frame has been recorded. Returns how to
+ * stop.
+ */
+export const onMapFrame = (hook: (frame: TileFrame) => void, name: string): Stop =>
+  addListener(followers, {
     run: (frame) => {
       if (frame !== null) hook(frame)
     },
     name,
     followsArtboard: false,
   })
-}
 
 /** Run whenever the visible view moves: every world frame, and every alliance artboard pan. */
 export const onViewChange = (listener: () => void, name: string): void => {

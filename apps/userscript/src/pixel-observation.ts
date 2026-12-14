@@ -1,7 +1,10 @@
 let order = 0
 const observations = new WeakMap<Uint8Array, number>()
 
-/** Order paint response arrivals and pixel requests without relying on clock resolution. */
+/**
+ * The page's event order: paint sends and replies, `/me` arrivals and pixel requests, ordered
+ * without relying on clock resolution.
+ */
 export const nextPixelObservation = (): number => ++order
 
 /** Associate decoded pixels with the request that obtained them, excluding persisted cache reads. */

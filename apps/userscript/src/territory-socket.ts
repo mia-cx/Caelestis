@@ -99,11 +99,13 @@ const tapTerritorySocket = (realm: Window & typeof globalThis): void => {
 
 /**
  * Hear the territory sockets Wplace opens from now on. The first observer taps the page's
- * `WebSocket`; later ones share that tap.
+ * `WebSocket`; later ones share that tap. Returns how to stop hearing them.
  */
-export const observeTerritorySocket = (observer: TerritorySocketObserver): void => {
+export const observeTerritorySocket = (observer: TerritorySocketObserver): (() => void) => {
   observers.add(observer)
-  if (tapped) return
-  tapped = true
-  tapTerritorySocket(pageWindow())
+  if (!tapped) {
+    tapped = true
+    tapTerritorySocket(pageWindow())
+  }
+  return () => observers.delete(observer)
 }

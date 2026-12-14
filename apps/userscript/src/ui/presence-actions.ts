@@ -12,6 +12,7 @@ import { isClaimModeActive } from '../claim-editor.js'
 import { claimRouter } from '../claim-routing.js'
 import { canWriteClaims, claimServers, serverClaims } from '../claim-store.js'
 import { claimAvailability, shapesName } from '../claims.js'
+import { featureOn } from '../feature-switches.js'
 import {
   banPainter,
   banScopes,
@@ -190,20 +191,22 @@ export const clearClaim = async (id: string, changed: () => void): Promise<void>
 /** What the drawer shows: headcount, the painters, and whether the claim tool can open. */
 export const presenceSummaryModel = (): PresenceSummaryModel | undefined => {
   const view = presenceView()
-  // Without the socket there is nobody to list and nothing to claim, so the drawer stays away.
-  if (!view.connected) return undefined
+  // Without the socket there is nobody to list and nothing to claim, so the drawer stays away. It is
+  // the other painters' drawer, so it goes with them when they are switched off.
+  if (!view.connected || !featureOn('other-painters')) return undefined
+  const claiming = featureOn('claims')
   const availability = claimAvailability()
   return {
     online: view.online,
     connected: view.connected,
     players: painterRows(view),
-    claims: claimRows(view),
+    ...(claiming ? { claims: claimRows(view) } : {}),
     ...(presenceBans().length > 0 || view.peers.some(({ sessionId }) => canBanPainter(sessionId))
       ? { banned: bannedRows() }
       : {}),
-    canClaim: availability.ready && !isClaimModeActive(),
+    canClaim: claiming && availability.ready && !isClaimModeActive(),
     claimShortcut: shortcutHint('claim-mode'),
-    ...(availability.ready ? {} : { message: availability.reason }),
+    ...(availability.ready || !claiming ? {} : { message: availability.reason }),
   }
 }
 

@@ -1,4 +1,5 @@
 import { type TemplateSurface, WORLD_TEMPLATE_SURFACE } from '@caelestis/shared'
+import { featureOn } from '../feature-switches.js'
 import { getState, onlySelectedColourFor } from '../settings.js'
 import { selectedColour } from '../wplace-paint.js'
 import { type Appearance, drawableIndices } from './appearance.js'
@@ -29,7 +30,7 @@ const allBut = (keep: number): readonly number[] =>
  * would come out as hiding nothing, switching the user's own hidden colours back on.
  */
 const followedColour = (surface: TemplateSurface): number | null => {
-  return onlySelectedColourFor(surface) ? selectedColour() : null
+  return onlySelectedColourFor(surface) && featureOn('selected-colour') ? selectedColour() : null
 }
 
 /**

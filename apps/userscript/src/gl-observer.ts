@@ -9,10 +9,12 @@ import {
   sideEffectFreeUnsignedLong,
 } from './page-hooks.js'
 import { isPageInstance } from './page-world.js'
+import { hidesArtOutsideTemplates } from './settings.js'
 import { tileOfBitmap } from './tile-attribution.js'
 import {
   discardFrameDraws,
   frameCanvas,
+  placesTileDraw,
   recordDraw,
   recordTileDraw,
   restartFrame,
@@ -662,6 +664,39 @@ export const installMapContextObserver = (
       const refreshDraft = (texture: WebGLTexture): void =>
         refreshDraftCanvas(canvasOfTexture.get(texture), draftStamps)
 
+      /** The MapLibre style layer drawing right now, or null outside a layer's draw. */
+      const drawingLayerId = (): string | null => {
+        const map = getMap()
+        const layerIndex = map?.painter?.currentLayer
+        return layerIndex === undefined ? null : (map?.style?._order?.[layerIndex] ?? null)
+      }
+
+      /**
+       * With art outside templates hidden, a textured draw of Wplace's tiles never reaches the GPU;
+       * the art layer redraws its pixels inside templates from the same texture. The observation
+       * still runs, so tiles keep their place and texture for everything Caelestis draws. Only
+       * raster-program draws skip: the layer's stencil clipping masks still draw for later layers.
+       * A tile the recorder can't place, as on a rotated map, keeps its draw: nothing redraws it.
+       */
+      const hidesDraw = (context: WebGL2RenderingContext): boolean => {
+        if (context !== gl || !hidesArtOutsideTemplates() || activeProgram === null) return false
+        const unit = primarySamplerUnits.get(activeProgram)
+        if (unit === undefined) return false
+        try {
+          if (wplaceRasterRole(drawingLayerId()) !== 'tile') return false
+        } catch {
+          // Instrumentation never stops a draw it cannot classify.
+          return false
+        }
+        const texture = texture2DByUnit.get(unit)
+        const tile =
+          texture === undefined || texture === null ? undefined : tileOfTexture.get(texture)
+        const projection = projectionByProgram.get(activeProgram)
+        return (
+          tile === undefined || projection === undefined || placesTileDraw(projection, tile, this)
+        )
+      }
+
       const recordDrawCall = (drawCount: number): void => {
         // Scheduled on every draw, not only tile draws, so a frame that renders the map with no
         // Wplace tiles in it still reaches the listener. A default-framebuffer colour clear above
@@ -689,9 +724,7 @@ export const installMapContextObserver = (
           count('draw:no-texture-or-matrix')
           return
         }
-        const map = getMap()
-        const layerIndex = map?.painter?.currentLayer
-        const layerId = layerIndex === undefined ? null : (map?.style?._order?.[layerIndex] ?? null)
+        const layerId = drawingLayerId()
         const role = wplaceRasterRole(layerId)
         if (role === 'draft') {
           refreshDraft(drawnTexture)
@@ -708,14 +741,16 @@ export const installMapContextObserver = (
           count('draw:texture-not-a-known-tile')
           return
         }
-        recordTileDraw(drawnProjection, tile, this)
+        recordTileDraw(drawnProjection, tile, this, drawnTexture)
       }
 
       const nativeDrawArrays = gl.drawArrays
       hookedGl.drawArrays = {
         drawArrays(this: WebGL2RenderingContext, mode: GLenum, first: GLint, count: GLsizei) {
           return runObservedCall(
-            () => nativeDrawArrays.call(this, mode, first, count),
+            () => {
+              if (!hidesDraw(this)) nativeDrawArrays.call(this, mode, first, count)
+            },
             () => {
               if (this === gl) recordDrawCall(count)
             },
@@ -732,7 +767,9 @@ export const installMapContextObserver = (
           offset: GLintptr,
         ) {
           return runObservedCall(
-            () => nativeDrawElements.call(this, mode, count, elementType, offset),
+            () => {
+              if (!hidesDraw(this)) nativeDrawElements.call(this, mode, count, elementType, offset)
+            },
             () => {
               if (this === gl) recordDrawCall(count)
             },

@@ -1,8 +1,9 @@
+import type { MarkerStyle } from '../templates/appearance.js'
 import type { MarkList } from '../templates/mark-list.js'
+import { sameMarkerLook } from './marker-stamps.js'
 
 export interface BatchableMarkerStyle {
-  readonly size: number
-  readonly thickness: number
+  readonly marker: MarkerStyle
   readonly colour: readonly [number, number, number]
   readonly otherColour: readonly [number, number, number] | null
   readonly otherOpacity: number
@@ -35,8 +36,7 @@ const sameColour = (
 
 const sameDrawState = (left: BatchableMarkerWork, right: BatchableMarkerWork): boolean =>
   left.fade === right.fade &&
-  left.style.size === right.style.size &&
-  left.style.thickness === right.style.thickness &&
+  sameMarkerLook(left.style.marker, right.style.marker) &&
   sameColour(left.style.colour, right.style.colour) &&
   sameColour(left.style.otherColour, right.style.otherColour) &&
   left.style.otherOpacity === right.style.otherOpacity &&

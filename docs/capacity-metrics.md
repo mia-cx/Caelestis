@@ -64,15 +64,15 @@ while misses, stale rebuilds, and forced repairs retain their actual D1 attribut
 The metrics layer stores no URL query, raw route parameter, authorization value, token digest,
 username, user agent, tile coordinate, hash, or pixel payload. Unknown paths collapse to `other`.
 Client metadata uses a short vendor media type in the CORS-safelisted `Accept` header so anonymous
-cross-origin reads do not gain a preflight. The backend admits only explicitly known userscript
-releases and the frontend build ID shared through deployment CI; the deployed userscript version is
-read from its package after Changesets have applied release bumps, while prior metrics-capable
-releases are retained from the generated changelog. All caller-supplied alternatives collapse to
+cross-origin reads do not gain a preflight. The userscript and the dashboard each report their
+package version, and the backend keeps any version of up to 32 characters that follows semver, so a
+backend never needs to know which client releases exist. Every other version collapses to
 `unknown`.
 
 WebSocket upgrades use `GET /telemetry/live`. Their Durable Object bootstrap reads and cache outcome
-return to the originating Worker metric, and the userscript identifies its exact allowlisted version
-through bounded query parameters because browser WebSocket handshakes cannot set `Accept`.
+return to the originating Worker metric, and the userscript reports its version through bounded
+query parameters, under the same semver rule, because browser WebSocket handshakes cannot set
+`Accept`.
 
 Live tile-cache commands use the bounded route `WS /telemetry/live:tile-offer-cache`. One point is
 written per command with zero D1 columns, the cache outcome, and requested/already-known counts. A

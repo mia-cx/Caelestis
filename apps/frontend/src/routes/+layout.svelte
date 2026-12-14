@@ -25,6 +25,8 @@ import '../app.css'
 import type { LayoutProps } from './$types'
 
 const REPO_URL = 'https://github.com/mia-cx/Caelestis'
+/** Caelestis's own site, which offers the extension for each browser and the userscript. */
+const INSTALL_URL = 'https://caelest.is'
 
 let { children, data }: LayoutProps = $props()
 
@@ -120,14 +122,14 @@ const toggleTheme = (): void => {
       {/if}
 
       <a
-        href={REPO_URL}
+        href={INSTALL_URL}
         target="_blank"
         rel="noreferrer"
         class="btn btn-sm btn-outline gap-1.5 rounded-lg"
-        title="Get the userscript from the Caelestis GitHub repository"
+        title="Get the Caelestis extension or userscript"
       >
-        <Icon name="github" class="size-4.5" />
-        <span class="max-sm:hidden">Install the userscript</span>
+        <Icon name="extension" class="size-4.5" />
+        <span class="max-sm:hidden">Install Caelestis</span>
       </a>
 
       <button class="btn btn-sm btn-ghost btn-circle" onclick={toggleTheme} aria-label="toggle theme">

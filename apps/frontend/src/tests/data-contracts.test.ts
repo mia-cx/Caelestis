@@ -1,25 +1,29 @@
-import { type ArchiveHistory, seconds } from '@caelestis/shared'
-import { mergeArchiveFrames } from '@caelestis/social'
-import { describe, expect, it } from 'vitest'
 import {
+  type ArchiveHistory,
   archiveContributionDays,
   combineArchiveBeforeNative,
   combineArchiveSamples,
-} from '../lib/components/stats/archive-history'
+  combineProgressSamples,
+  firstNativeAt,
+  mergeObservedProgress,
+  revisionKey,
+  seconds,
+} from '@caelestis/shared'
+import { mergeArchiveFrames } from '@caelestis/social'
+import {
+  clipSeries,
+  completionPace,
+  paceAt,
+  progressSegments,
+  rollingIntervalPace,
+} from '@caelestis/ui/progress-history'
+import { describe, expect, it } from 'vitest'
 import { contributionPainters } from '../lib/components/stats/community.svelte'
-import { completionPace } from '../lib/components/stats/completion-pace'
-import { progressSegments } from '../lib/components/stats/pace-model'
 import {
   selectAllPainters,
   togglePainterSelection,
 } from '../lib/components/stats/pace-selection.svelte'
 import { painterColour, rankPainters } from '../lib/components/stats/painter-identity'
-import {
-  combineProgressSamples,
-  firstNativeAt,
-  mergeObservedProgress,
-} from '../lib/components/stats/progress-history'
-import { clipSeries, rollingIntervalPace } from '../lib/components/stats/progress-pace'
 import { clampWindow } from '../lib/components/stats/time-window.svelte'
 import { template } from './fixtures'
 
@@ -229,7 +233,7 @@ describe('observed progress and archive precedence', () => {
       { ...histories[0], samples: [archive(0, 2), archive(3600, 4)] },
     ])
     const native = combineProgressSamples([[{ ...sample(7200, 6), revision: basis.versionId }]])
-    const current = { ...sample(14400, 8), revision: JSON.stringify([basis.versionId]) }
+    const current = { ...sample(14400, 8), revision: revisionKey([basis.versionId]) }
     expect(completionPace(mergeObservedProgress(imported, native, current), 14400, null)).toEqual({
       correct: 1.5,
       hours: 4,
@@ -238,9 +242,7 @@ describe('observed progress and archive precedence', () => {
       correct: 1.5,
       hours: 4,
     })
-    expect(
-      combineArchiveSamples([{ source: 'eralyon', basis: null, samples: [], frames: [] }]),
-    ).toEqual([])
+    expect(combineArchiveSamples([{ basis: null, samples: [] }])).toEqual([])
   })
 
   it('keeps imported observations after creation until an actual native observation begins', () => {
@@ -263,8 +265,8 @@ describe('observed progress and archive precedence', () => {
     }
     const values = combineArchiveSamples(
       [
-        { source: 'eralyon', basis, samples: [archive(10, 2)], frames: [] },
-        { source: 'eralyon', basis, samples: [archive(30, 3)], frames: [] },
+        { basis, samples: [archive(10, 2)] },
+        { basis, samples: [archive(30, 3)] },
       ],
       [
         { start: null, end: seconds(15) },
@@ -291,7 +293,7 @@ describe('observed progress and archive precedence', () => {
       { ...archive(0, 1), mismatched: 0, total: 1, revision: 'smaller' },
       { ...archive(86400, 2), mismatched: 0, total: 2, revision: 'larger' },
     ]
-    const values = combineArchiveSamples([{ source: 'eralyon', basis, samples, frames: [] }])
+    const values = combineArchiveSamples([{ basis, samples }])
     expect(values.map(({ correct, total }) => ({ correct, total }))).toEqual([
       { correct: 1, total: 1 },
       { correct: 2, total: 2 },
@@ -334,20 +336,22 @@ describe('pace and chart windows', () => {
     ).toEqual([
       [
         { t: 3600, v: 10 },
+        { t: 7200, v: 10 },
         { t: 7200, v: 0 },
-        { t: 10800, v: 0 },
+        { t: 14400, v: 0 },
         { t: 14400, v: 20 },
       ],
     ])
   })
 
-  it('spreads an observation longer than the window evenly across it', () => {
-    expect(rollingIntervalPace([{ from: 0, to: 7200, pixels: 20 }], 3600)).toEqual([
-      [
-        { t: 3600, v: 10 },
-        { t: 7200, v: 10 },
-      ],
+  it('books an observation longer than the window at the sample that saw it', () => {
+    const [series = []] = rollingIntervalPace([{ from: 0, to: 7200, pixels: 20 }], 3600)
+    expect(series).toEqual([
+      { t: 3600, v: 0 },
+      { t: 7200, v: 0 },
+      { t: 7200, v: 20 },
     ])
+    expect(paceAt(series, 7200)).toBe(20)
   })
 
   it('constrains keyboard/drag windows and interpolates visible series edges', () => {

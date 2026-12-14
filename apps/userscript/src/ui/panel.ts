@@ -31,6 +31,7 @@ import { ALLIANCE_PANEL_ID, PANEL_ID } from '../chrome-ids.js'
 import { isClaimModeActive, onClaimEditorChange } from '../claim-editor.js'
 import { openClaimTool } from '../claims.js'
 import { log } from '../debug.js'
+import { onFeatureChange } from '../feature-switches.js'
 import { frameQueue } from '../frame-queue.js'
 import {
   canvasWritesTouchArtboard,
@@ -58,7 +59,7 @@ import { ensureLocalTags } from '../templates/tags.js'
 import { reloadTiles } from '../tile-pixels.js'
 import { serverTemplateTreeKey } from '../tree-keys.js'
 import { refreshAccount } from '../wplace-account.js'
-import { onPaintSelectionChange } from '../wplace-paint.js'
+import { isPaintOpen, onPaintSelectionChange } from '../wplace-paint.js'
 import { onWplacePatchChange } from '../wplace-switches.js'
 import {
   handleAppearanceIntent,
@@ -66,6 +67,7 @@ import {
   surfaceAppearanceStore,
 } from './appearance.js'
 import { positionChargeForecast } from './charge-forecast.js'
+import { followPanel, isEditingLayout, onEditLayoutChange, openEditLayout } from './layout.js'
 import { CLEAR_OF_RAIL, EDGE, GAP, PANEL_LAYER } from './metrics.js'
 import { mountNotificationsIn, showToast, syncToastPlacement } from './notification-host.js'
 import { glideOverlayControls, invalidateOverlayControlsEdge } from './overlay-menu.js'
@@ -84,7 +86,9 @@ import {
   positionRail,
   syncPanelButtons,
   unmountAllianceRail,
+  worldPanelButton,
 } from './rail.js'
+import { mountRailButton, type RailControl } from './rail-button.js'
 import {
   handleSettingsIntent,
   onSettingsViewChange,
@@ -127,8 +131,17 @@ import { retryTemplateClaims } from './work.js'
  * template browsing, with grid mode available there. Canvas actions return to the sidebar.
  */
 
+/** Phone widths, where the panel takes the whole screen and claiming closes it. */
+const PHONE = '(max-width: 40rem)'
+
+/** On a phone the world panel fills the screen: there is no room beside a rail for it. */
+const fillsScreen = (): boolean =>
+  panelSessions.scope() === 'world' && window.matchMedia(PHONE).matches
+
 const maximumPanelWidth = (): number =>
-  Math.min(720, Math.max(0, document.documentElement.clientWidth - 96))
+  fillsScreen()
+    ? document.documentElement.clientWidth
+    : Math.min(720, Math.max(0, document.documentElement.clientWidth - 96))
 const minimumPanelWidth = (): number => Math.min(260, maximumPanelWidth())
 const panelWidthForViewport = (wanted: number): number =>
   Math.min(maximumPanelWidth(), Math.max(minimumPanelWidth(), wanted))
@@ -150,6 +163,113 @@ const currentPanel = (): PanelHost | null =>
 /** Settings belong to the whole tab, so only the world panel shows them. */
 const showsSettings = (): boolean => panelSurface.kind === 'world'
 
+/**
+ * The world panel floats just inside the rail its button is in, and carries a rail of its own.
+ * The alliance drawer still floats inside its editor.
+ */
+const hasOwnRail = (): boolean => panelSessions.scope() === 'world'
+
+type PanelSide = NonNullable<PanelModel['side']>
+
+/** The side the world panel opens on: the side its button was on when it opened. */
+let panelSide: PanelSide = 'right'
+const sideOfPanelButton = (): PanelSide => {
+  const button = worldPanelButton().getBoundingClientRect()
+  return button.left + button.width / 2 < document.documentElement.clientWidth / 2
+    ? 'left'
+    : 'right'
+}
+
+/** How far the world panel sits from its screen edge: clear of the rail its button is in. */
+const insetFromScreenEdge = (): number => {
+  const button = worldPanelButton().getBoundingClientRect()
+  if (button.width === 0) return CLEAR_OF_RAIL
+  const viewport = document.documentElement.clientWidth
+  return (panelSide === 'right' ? viewport - button.left : button.right) + GAP
+}
+
+/** Float the world panel beside its rail, or fill the screen on a phone. */
+const placeWorldPanel = (panel: PanelHost): void => {
+  const full = fillsScreen()
+  const inset = full ? 0 : insetFromScreenEdge()
+  const away = panelSide === 'right' ? 'left' : 'right'
+  Object.assign(panel.style, {
+    top: full ? '0' : `${EDGE}px`,
+    bottom: full ? '0' : `${EDGE}px`,
+    [panelSide]: `${inset}px`,
+    [away]: full ? '0' : 'auto',
+  })
+  // The slide must clear the host's offset to leave the viewport entirely.
+  panel.style.setProperty('--pane-inset', `${inset}px`)
+  panel.style.setProperty('--panel-radius', full ? '0' : 'var(--caelestis-radius)')
+}
+
+/** Whether the menu is popped out into a window, where Settings and Appearance open beside the tree. */
+let poppedOut = false
+/** Whether the template tree is on screen, alone or beside Settings or Appearance. */
+const treeShown = (): boolean => currentView() === 'tree' || poppedOut
+
+/** Appearance and Settings, at the foot of the panel's rail. */
+const RAIL_VIEWS = [
+  { view: 'appearance', id: 'caelestis-panel-appearance', icon: 'tune', label: 'Appearance' },
+  { view: 'settings', id: 'caelestis-panel-settings', icon: 'settings', label: 'Settings' },
+] as const
+
+const railViewModel = ({ view, icon, label }: (typeof RAIL_VIEWS)[number]) => ({
+  icon,
+  label,
+  pressed: currentView() === view,
+})
+
+/** Show which of the rail's views is open. */
+const syncRailViews = (): void => {
+  for (const entry of RAIL_VIEWS) {
+    const button = document.getElementById(entry.id) as RailControl | null
+    if (button !== null) button.model = railViewModel(entry)
+  }
+}
+
+const EDIT_LAYOUT_ID = 'caelestis-panel-edit-layout'
+
+/**
+ * Edit layout keeps the panel open, docked, with its rail as one more dock. It sits at the rail's
+ * foot, outside every layout, so it can't be moved or hidden away.
+ */
+const editLayoutButton = (): RailControl =>
+  (document.getElementById(EDIT_LAYOUT_ID) as RailControl | null) ??
+  mountRailButton({
+    id: EDIT_LAYOUT_ID,
+    model: { icon: 'layout', label: 'Edit layout' },
+    activate: () => {
+      if (isPaintOpen()) {
+        showToast('Close the paint drawer to edit the layout.', 'warning')
+        return
+      }
+      openEditLayout()
+    },
+  })
+
+/**
+ * Put the panel's view buttons and Edit layout at its rail's foot, reusing the ones already
+ * mounted. The layout fills the rest of the rail.
+ */
+const mountPanelRail = (panel: PanelHost): void => {
+  const editLayout = editLayoutButton()
+  editLayout.slot = 'rail-end'
+  panel.append(editLayout)
+  for (const entry of RAIL_VIEWS) {
+    const button =
+      (document.getElementById(entry.id) as RailControl | null) ??
+      mountRailButton({
+        id: entry.id,
+        model: railViewModel(entry),
+        activate: () => showView(currentView() === entry.view ? 'tree' : entry.view),
+      })
+    button.slot = 'rail-end'
+    panel.append(button)
+  }
+}
+
 /** The panel's laid-out width; a freshly connected element has no box yet, so its model's. */
 const currentPanelWidth = (panel: PanelHost): number =>
   panel.getBoundingClientRect().width || panel.model.width
@@ -158,10 +278,11 @@ const panelModel = (width = panelWidthForViewport(getState().panelWidth)): Panel
   view: currentView(),
   title: panelTitle(panelSurface),
   showSettings: showsSettings(),
+  ...(hasOwnRail() ? { side: panelSide, rail: true, editingLayout: isEditingLayout() } : {}),
   width,
   minWidth: minimumPanelWidth(),
   maxWidth: maximumPanelWidth(),
-  ...(currentView() === 'tree' ? treeViewModel() : {}),
+  ...(treeShown() ? treeViewModel() : {}),
   ...(currentView() === 'appearance' ? { appearance: surfaceAppearanceModel(panelSurface) } : {}),
   ...(currentView() === 'settings' && showsSettings() ? { settings: settingsModel() } : {}),
 })
@@ -236,7 +357,7 @@ const refreshSettings = (): void => {
 
 /** Rebuild the main tree only, for inputs the claimed list ignores, such as the search query. */
 const renderTree = (): void => {
-  if (!panelOpen() || currentView() !== 'tree') return
+  if (!panelOpen() || !treeShown()) return
   const panel = currentPanel()
   if (panel === null) return
   buildTreeView()
@@ -256,7 +377,7 @@ const queueManifestTreeRefresh = (): void => {
   manifestTreeRefreshQueued = true
   queueMicrotask(() => {
     manifestTreeRefreshQueued = false
-    if (!panelOpen() || currentView() !== 'tree') return
+    if (!panelOpen() || !treeShown()) return
     if (isTreeDragActive()) {
       owedRefresh = true
       return
@@ -279,7 +400,7 @@ const followServerSnapshot = (server: ServerConnection, result: ServerSnapshotRe
 
 /** Follow a presence message by replacing only the Painters drawer; the trees do not read it. */
 const refreshPresenceDrawer = (): void => {
-  if (!panelOpen() || currentView() !== 'tree') return
+  if (!panelOpen() || !treeShown()) return
   const panel = currentPanel()
   const drawers = panel?.model.drawers
   if (panel == null || drawers === undefined) return
@@ -289,7 +410,7 @@ const refreshPresenceDrawer = (): void => {
 
 /** Follow a pixel-progress change by updating row progress in both trees, keeping their rows. */
 const refreshTreeProgress = (): void => {
-  if (!panelOpen() || currentView() !== 'tree' || !hasTreeView()) return
+  if (!panelOpen() || !treeShown() || !hasTreeView()) return
   const panel = currentPanel()
   if (panel === null) return
   if (refreshTreeViewProgress()) panel.model = panelModel(currentPanelWidth(panel))
@@ -297,7 +418,7 @@ const refreshTreeProgress = (): void => {
 
 /** Move the focused-row marker without rebuilding the full template tree. */
 const refreshTreeFocus = (): void => {
-  if (!panelOpen() || currentView() !== 'tree' || !hasTreeView()) return
+  if (!panelOpen() || !treeShown() || !hasTreeView()) return
   const panel = currentPanel()
   if (panel === null) return
   if (panel.model.tree?.focusedKey === focusedTreeKey()) return
@@ -329,13 +450,11 @@ const showView = (view: PanelView): void => {
   if (panel === null) return
 
   if (view === 'settings') openServersAskingForToken()
-  if (view === 'tree') {
-    buildTreeView()
-  } else {
-    clearTreeView()
-    if (view === 'appearance') refreshAccount(refreshView)
-  }
+  if (view === 'appearance') refreshAccount(refreshView)
+  if (treeShown()) buildTreeView()
+  else clearTreeView()
   panel.model = panelModel(currentPanelWidth(panel))
+  syncRailViews()
   syncSettingsVisible()
   notifyWorldTreeVisible()
   log(`panel view: ${view}`)
@@ -396,6 +515,9 @@ const handlePanelIntent = (panel: PanelHost, intent: PanelIntent): void => {
       break
     case 'popout':
       mountNotificationsIn(intent.open ? (panel.shadowRoot?.querySelector('dialog') ?? null) : null)
+      poppedOut = intent.open
+      showView(currentView())
+      followPanel(surfaceCloseDurationMs(panel, '--caelestis-duration-medium'))
       break
     case 'resize-preview':
       insetAllianceDrawer(intent.width)
@@ -425,23 +547,27 @@ const handlePanelIntent = (panel: PanelHost, intent: PanelIntent): void => {
 
 const buildPanel = (): PanelHost => {
   const panel = (panelHost?.ownerDocument ?? document).createElement('caelestis-panel')
-  const alliance = panelSessions.scope() === 'alliance'
   panel.id = currentPanelId()
   panel.setAttribute('aria-label', panelTitle(panelSurface))
+  const alliance = !hasOwnRail()
   Object.assign(panel.style, {
     position: alliance ? 'absolute' : 'fixed',
-    right: alliance ? '0' : `${CLEAR_OF_RAIL}px`,
-    top: alliance ? `${allianceStage?.offsetTop ?? 0}px` : `${EDGE}px`,
-    bottom: alliance ? '0' : `${EDGE}px`,
     zIndex: PANEL_LAYER,
     display: 'block',
     minHeight: '0',
     overflow: 'hidden',
-    borderRadius: 'var(--caelestis-radius)',
+    borderRadius: 'var(--panel-radius, var(--caelestis-radius))',
   } satisfies Partial<CSSStyleDeclaration>)
-  // The drawer slide runs on the inner pane, which must clear the host's right offset to leave
-  // the viewport entirely: CLEAR_OF_RAIL for the world panel, nothing for the alliance drawer.
-  panel.style.setProperty('--pane-inset', alliance ? '0px' : `${CLEAR_OF_RAIL}px`)
+  if (alliance) {
+    Object.assign(panel.style, {
+      right: '0',
+      top: `${allianceStage?.offsetTop ?? 0}px`,
+      bottom: '0',
+    })
+  } else {
+    placeWorldPanel(panel)
+    mountPanelRail(panel)
+  }
   panel.model = panelModel()
   applyWplaceTheme(panel)
   panel.addEventListener('caelestis-panel-intent', (event) =>
@@ -457,7 +583,12 @@ const setOpen = (next: boolean): void => {
   if (!panelOpen()) {
     cancelTreeActionSetup(new Error('panel closed'))
     mountNotificationsIn(null)
-    if (existing !== null) closeSurface(existing, () => existing.remove())
+    if (existing !== null)
+      closeSurface(existing, () => {
+        existing.remove()
+        followPanel(0)
+      })
+    poppedOut = false
     if (panelSessions.scope() === 'alliance') {
       allianceDrawerInset.clear()
       const active = activeAllianceSurface()
@@ -466,6 +597,7 @@ const setOpen = (next: boolean): void => {
     syncSettingsVisible()
     // Map-anchored controls glide into the reclaimed width in lockstep with the drawer.
     glideOverlayControls(existing === null ? 0 : surfaceCloseDurationMs(existing))
+    followPanel(existing === null ? 0 : surfaceCloseDurationMs(existing))
     redraw()
     syncToastPlacement(currentPanelId())
     return
@@ -473,18 +605,21 @@ const setOpen = (next: boolean): void => {
   // A node still running its exit transition is reused so the reopen reverses in place.
   if (existing !== null && !cancelSurfaceClose(existing)) return
   if (existing !== null) existing.dataset.state = 'open'
+  else if (hasOwnRail()) panelSide = sideOfPanelButton()
   insetAllianceDrawer(panelWidthForViewport(getState().panelWidth))
   const host = panelHost ?? document.body
   const panel = existing ?? buildPanel()
-  if (existing === null) {
-    host.appendChild(panel)
-    openSurface(panel)
-  }
-  // The panel's measured left edge is now the map controls' right edge; they glide over to it.
-  // Armed before showView, which already repositions the controls. Read from the theme token
-  // Panel.element's --pane-open-dur points at: a fresh host's shadow styles attach a microtask
-  // after connection, so --pane-open-dur itself still reads empty here.
-  glideOverlayControls(surfaceCloseDurationMs(panel, '--caelestis-duration-medium'))
+  if (existing === null) host.appendChild(panel)
+  // The layout fills the rail on the next frame, then keeps its items with the panel as it slides.
+  followPanel(0)
+  // Map-anchored controls glide out of the panel's way in step with its slide. That starts once the
+  // panel's shadow styles exist, a frame or more after connection, and they define its duration:
+  // read from the theme token Panel.element's --pane-open-dur points at.
+  openSurface(panel, () => {
+    const slide = surfaceCloseDurationMs(panel, '--caelestis-duration-medium')
+    glideOverlayControls(slide)
+    followPanel(slide)
+  })
   // Refreshes skip a closed panel, so whatever the claimed list was built from may have moved.
   markClaimedTreeStale()
   showView(currentView())
@@ -498,8 +633,7 @@ export const togglePanel = (): void => setOpen(!panelOpen())
 
 /** Leave room to draw on phones, including when a desktop editing session is resized. */
 const closePanelForMobileDrawing = (): void => {
-  if (panelOpen() && isClaimModeActive() && window.matchMedia('(max-width: 40rem)').matches)
-    setOpen(false)
+  if (panelOpen() && isClaimModeActive() && window.matchMedia(PHONE).matches) setOpen(false)
 }
 
 const togglePanelFor = (scope: PanelScope): void => {
@@ -601,6 +735,11 @@ export const installPanel = (): void => {
     },
   })
   onClaimEditorChange(closePanelForMobileDrawing)
+  // Edit layout dims the panel around its rail, and docks it if it's popped out.
+  onEditLayoutChange(() => {
+    const panel = currentPanel()
+    if (panel !== null && hasOwnRail()) panel.model = panelModel(currentPanelWidth(panel))
+  })
   // The Painters drawer's claim button follows the editor opening and closing, not every drag step.
   let claimModeWasActive = isClaimModeActive()
   onClaimEditorChange(() => {
@@ -627,6 +766,7 @@ export const installPanel = (): void => {
     if (panel !== null) {
       const width = panelWidthForViewport(getState().panelWidth)
       panel.model = panelModel(width)
+      if (hasOwnRail()) placeWorldPanel(panel)
       if (allianceStage !== null) allianceDrawerInset.apply(allianceStage, width, GAP)
     }
     const active = activeAllianceSurface()
@@ -647,6 +787,11 @@ export const installPanel = (): void => {
   onServerSnapshot(followServerSnapshot)
   onAllianceManifestChange(refreshView)
   onSettingsViewChange(refreshSettings)
+  // A feature switched here or in another tab: its switch, and the Painters drawer's claim button.
+  onFeatureChange(() => {
+    refreshSettings()
+    refreshPresenceDrawer()
+  })
   // A patch switched from the console must not leave an open settings view showing the old state.
   onWplacePatchChange(refreshSettings)
   // The same for any setting changed in the extension's toolbar popup or another tab.
@@ -656,12 +801,12 @@ export const installPanel = (): void => {
   selectAlliancePanelSurface(activeAllianceSurface())
   onLocalChange(
     frameQueue(() => {
-      if (currentView() === 'tree') refreshView()
+      if (treeShown()) refreshView()
     }),
   )
   onOfficialOverlaysChange(
     frameQueue(() => {
-      if (currentView() === 'tree' && panelSurface.kind === 'world') refreshView()
+      if (treeShown() && panelSurface.kind === 'world') refreshView()
     }),
   )
   // A new HQ snapshot and native canvas writes in one frame cost one rebuild between them.
@@ -672,7 +817,7 @@ export const installPanel = (): void => {
     const changed = artboardPixelsChanged
     pendingCanvasWrites = new Set()
     artboardPixelsChanged = false
-    if (currentView() !== 'tree' || panelSurface.kind === 'world') return
+    if (!treeShown() || panelSurface.kind === 'world') return
     if (changed) {
       refreshView()
       return
@@ -694,7 +839,7 @@ export const installPanel = (): void => {
   onHeadquartersTilesChange(artboardPixelsChange)
   pixelAccounting.onChange(
     frameQueue(() => {
-      if (currentView() !== 'tree') return
+      if (!treeShown()) return
       // Sorted by progress, a tick can reorder rows, so only a rebuild is correct.
       const { field } = getState().sort
       if (field === 'progress' || field === 'mismatched') {
@@ -705,10 +850,10 @@ export const installPanel = (): void => {
     }),
   )
   onServerStatusChange(() => {
-    if (currentView() === 'tree') refreshView()
+    if (treeShown()) refreshView()
   })
   onServerAlarmChange(() => {
-    if (currentView() === 'tree') refreshView()
+    if (treeShown()) refreshView()
   })
   for (const ending of ['dragend', 'focusout'])
     document.addEventListener(ending, repayRefresh, true)

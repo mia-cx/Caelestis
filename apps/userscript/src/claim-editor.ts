@@ -34,7 +34,7 @@ import {
 import { CLAIM_OVERLAY_ID, handleOf, overlayMarks, renderOverlay } from './claim-overlay.js'
 import type { ClaimSaveResult } from './claim-routing.js'
 import { errorText } from './error-text.js'
-import { notifyListeners } from './listeners.js'
+import { addListener, notifyListeners, type Stop } from './listeners.js'
 import { getMap } from './map-handle.js'
 import { isMapPress, mapPointAt, swallowNextClick } from './map-pointer.js'
 import { isMapInteractionTarget, screenProjection } from './map-view.js'
@@ -77,10 +77,10 @@ export interface ClaimEditorHost {
 
 export interface ClaimCaptureHost {
   /**
-   * Capture new art, update parts of an existing template, or draw a capture lobby's wall. Enter
-   * runs the matching action.
+   * Capture new art, snapshot it straight to a PNG, update parts of an existing template, or draw a
+   * capture lobby's wall. Enter runs the matching action.
    */
-  readonly purpose: 'capture' | 'update' | 'wall'
+  readonly purpose: 'capture' | 'snapshot' | 'update' | 'wall'
   /**
    * Capture the art under the selection mask, then download it or add it as a template, or take
    * it as the wall. Resolves to null when done, which leaves capture mode, or to a message that
@@ -131,14 +131,19 @@ const notify = (): void => {
   applyCursor()
 }
 
-export const onClaimEditorChange = (listener: () => void): void => {
-  listeners.push(listener)
-}
+export const onClaimEditorChange = (listener: () => void): Stop => addListener(listeners, listener)
 
 /** Whether the editor is open, for claims or for a capture. */
 export const isClaimModeActive = (): boolean => editor !== null
 
 export const isCaptureModeActive = (): boolean => editor !== null && captureHost !== null
+
+/**
+ * Whether leaving now would lose work: unsaved claim shapes, a pen path still being drawn, a save
+ * in flight, or any capture, whose selection belongs to the flow that opened it.
+ */
+export const claimEditorHoldsWork = (): boolean =>
+  editor !== null && (captureHost !== null || editor.dirty || editor.pen !== null || editor.pending)
 
 export const claimEditorTool = (): ClaimTool | null => editor?.tool ?? null
 
@@ -374,6 +379,14 @@ const onWheel = (event: WheelEvent): void => {
   map.panBy([dx, dy], { animate: false })
 }
 
+/** What Enter does with the selection in each capture purpose: the bar's primary button. */
+const ENTER_ACTION: Record<ClaimCaptureHost['purpose'], CaptureAction> = {
+  capture: 'template',
+  snapshot: 'download',
+  update: 'update',
+  wall: 'wall',
+}
+
 /** Hand the selection to the capture host. A failure keeps the selection so it can be retried. */
 const capture = async (action: CaptureAction): Promise<void> => {
   const s = editor
@@ -417,8 +430,7 @@ const capture = async (action: CaptureAction): Promise<void> => {
  * set releases everything. Removed shapes are simply absent from what is written.
  */
 const confirm = async (): Promise<void> => {
-  if (captureHost !== null)
-    return capture(captureHost.purpose === 'capture' ? 'template' : captureHost.purpose)
+  if (captureHost !== null) return capture(ENTER_ACTION[captureHost.purpose])
   const s = editor
   const target = host
   if (s === null || s.pending || target === null) return

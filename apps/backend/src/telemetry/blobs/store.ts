@@ -37,6 +37,9 @@ export interface TileBlobStore {
   /** The preferred readable physical object for a hash, if one is registered and unfenced. */
   readTileBlob(hash: string): Promise<TileBlobObject | null>
 
+  /** `readTileBlob` for many hashes in one database round trip, keyed by hash. */
+  readTileBlobs(hashes: readonly string[]): Promise<ReadonlyMap<string, TileBlobObject>>
+
   /**
    * Reserve existing bytes for an observation. A candidate returns to active before its fence;
    * a deleting hash refuses until its old physical key has been reconciled.

@@ -269,11 +269,20 @@ const onClick = (event: Event): void => {
   void timeNextPaint(localClock()).then(recordPaint)
 }
 
-/** Time Wplace's backend requests and Paint clicks, and report them to event servers. */
-export const observeWplaceTiming = (): void => {
-  observePageRequests(timingRoute)
-  observeTerritorySocket(territoryTiming)
+/**
+ * Time Wplace's backend requests and Paint clicks, and report them to event servers. Returns how to
+ * stop.
+ */
+export const observeWplaceTiming = (): (() => void) => {
+  const stopRequests = observePageRequests(timingRoute)
+  const stopSocket = observeTerritorySocket(territoryTiming)
   // Capture phase, so the click is timed before Wplace's own handler sends anything.
   window.addEventListener('click', onClick, true)
   scheduleReport(REPORT_MS)
+  return () => {
+    stopRequests()
+    stopSocket()
+    window.removeEventListener('click', onClick, true)
+    clearTimeout(reportTimer)
+  }
 }

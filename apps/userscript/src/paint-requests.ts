@@ -24,13 +24,59 @@ export interface AcceptedPaint {
   readonly season: number
   readonly tiles: readonly PaintedTile[]
   readonly painted: number
+  /** When the reply was read, in Unix seconds. */
   readonly observedAt: number
+  /** Where Wplace sending the paint falls in the page's event order (`nextPixelObservation`). */
+  readonly sent: number
 }
+
+/**
+ * A paint as its charges see it: sent with its size, then answered or refused. Each event's `order`
+ * is its place in the page's event order (`nextPixelObservation`), taken as it happened; `at` is
+ * when it was sent, in `Date.now()` milliseconds. `sent` always comes first.
+ */
+export type PaintCharge =
+  | {
+      readonly kind: 'sent'
+      readonly identity: object
+      readonly painted: number
+      readonly order: number
+      readonly at: number
+    }
+  | {
+      readonly kind: 'answered'
+      readonly identity: object
+      readonly order: number
+      /** How many pixels the reply says the server accepted; null when it doesn't say. */
+      readonly painted: number | null
+    }
+  | { readonly kind: 'refused'; readonly identity: object }
 
 type AcceptedPaintListener = (paint: AcceptedPaint) => void
 type PaintSubmissionListener = (submission: PaintSubmission) => void
+type PaintChargeListener = (event: PaintCharge) => void
 const acceptedPaintListeners = new Set<AcceptedPaintListener>()
 const paintSubmissionListeners = new Set<PaintSubmissionListener>()
+const paintChargeListeners = new Set<PaintChargeListener>()
+
+/** Follow every paint's charges from the moment Wplace sends it. */
+export const onPaintCharge = (listener: PaintChargeListener): (() => void) => {
+  paintChargeListeners.add(listener)
+  return () => paintChargeListeners.delete(listener)
+}
+
+const notifyCharge = (event: PaintCharge): void =>
+  notifyListeners(paintChargeListeners, 'paint charge listener failed', event)
+
+/** How many pixels a `/paint` body asks for; zero when it can't be read. */
+const pixelsAskedFor = (body: unknown): number => {
+  if (!isRecord(body) || !Array.isArray(body.tiles)) return 0
+  let pixels = 0
+  for (const tile of body.tiles)
+    if (isRecord(tile) && isRecord(tile.pixels) && Array.isArray(tile.pixels.colors))
+      pixels += tile.pixels.colors.length
+  return pixels
+}
 
 /** Observe the public paint payload only after Wplace reports how many pixels it accepted. */
 export const onAcceptedPaint = (listener: AcceptedPaintListener): (() => void) => {
@@ -44,10 +90,17 @@ export const onPaintSubmission = (listener: PaintSubmissionListener): (() => voi
   return () => paintSubmissionListeners.delete(listener)
 }
 
+/** How many pixels a `/paint` reply says the server accepted; null when it doesn't say. */
+const acceptedCount = (reply: unknown): number | null =>
+  isRecord(reply) && Number.isSafeInteger(reply.painted) && Number(reply.painted) >= 0
+    ? Number(reply.painted)
+    : null
+
 const observedPaintFrom = (
   body: unknown,
   response: unknown,
   submission: PaintSubmission,
+  sendOrder: number,
 ): AcceptedPaint | null => {
   if (!isRecord(body) || !isRecord(response)) return null
   if (!Number.isSafeInteger(body.season) || !Array.isArray(body.tiles)) return null
@@ -83,6 +136,7 @@ const observedPaintFrom = (
     tiles,
     painted: Number(response.painted),
     observedAt: Math.floor(Date.now() / 1_000),
+    sent: sendOrder,
   }
 }
 
@@ -93,19 +147,33 @@ const paintRoute: RequestRoute = (request) => {
     ? (input as Request).clone()
     : new realm.Request(input as RequestInfo, init)
   if (submitted.method.toUpperCase() !== 'POST') return undefined
+  // Routes run before the request is sent.
+  const sendOrder = nextPixelObservation()
+  const sentAt = Date.now()
   const submission: PaintSubmission = { identity: {} }
-  beginSubmission(submission.identity)
+  const { identity } = submission
+  beginSubmission(identity)
   flushDraftWrites()
   notifyListeners(paintSubmissionListeners, 'paint submission listener failed', submission)
   const body = submitted.json().catch(() => null)
-  const finish = (): void => finishSubmission(submission.identity)
+  // Charges hear of the paint once its size is read; its outcome waits on the same read, so the
+  // send always comes first.
+  void body.then((sent) => {
+    const painted = pixelsAskedFor(sent)
+    if (painted > 0) notifyCharge({ kind: 'sent', identity, painted, order: sendOrder, at: sentAt })
+  })
+  const refused = (): void => void body.then(() => notifyCharge({ kind: 'refused', identity }))
+  const finish = (): void => finishSubmission(identity)
   return {
     response: (response) => {
       if (!response.ok) {
+        refused()
         finish()
         return response
       }
       const accepted = nextPixelObservation()
+      const answered = (painted: number | null): void =>
+        notifyCharge({ kind: 'answered', identity, order: accepted, painted })
       try {
         const answer = response
           .clone()
@@ -113,7 +181,8 @@ const paintRoute: RequestRoute = (request) => {
           .catch(() => null)
         void Promise.all([body, answer]).then(([sent, reply]) => {
           try {
-            const paint = observedPaintFrom(sent, reply, submission)
+            answered(acceptedCount(reply))
+            const paint = observedPaintFrom(sent, reply, submission, sendOrder)
             if (paint === null) return
             retainAcceptedPaint(submission.identity, paint.tiles, paint.painted, accepted)
             notifyListeners(acceptedPaintListeners, 'accepted paint listener failed', paint)
@@ -122,12 +191,16 @@ const paintRoute: RequestRoute = (request) => {
           }
         })
       } catch {
+        void body.then(() => answered(null))
         finish()
         count('telemetry:paint-response-unreadable')
       }
       return response
     },
-    failed: finish,
+    failed: () => {
+      refused()
+      finish()
+    },
   }
 }
 

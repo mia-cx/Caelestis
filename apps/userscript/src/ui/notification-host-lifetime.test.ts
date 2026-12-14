@@ -65,6 +65,21 @@ it.each(['confirm', 'cancel', 'escape'] as const)(
   },
 )
 
+it('opens a confirmation with its confirm button focused, so Enter confirms', async () => {
+  vi.useFakeTimers()
+  void requestConfirmation({
+    title: 'Delete',
+    body: 'Delete this template?',
+    note: '',
+    confirmLabel: 'Delete',
+    restoreFocusTo: null,
+  })
+  await vi.advanceTimersByTimeAsync(0)
+  const dialog = host().shadowRoot?.querySelector('dialog') as HTMLDialogElement
+
+  expect(host().shadowRoot?.activeElement).toBe(button(dialog, 'Delete'))
+})
+
 it('keeps the one-time secret acknowledgement immediate and still refuses Escape', async () => {
   vi.useFakeTimers()
   const resolved = vi.fn()

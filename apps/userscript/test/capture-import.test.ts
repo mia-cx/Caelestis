@@ -21,13 +21,25 @@ vi.mock('../src/claim-editor.js', () => ({
   },
 }))
 vi.mock('../src/map-view.js', () => ({ repaint: () => {} }))
+// The template studio, which hands its finished template to the tree's save.
+const studio = vi.hoisted(() => ({
+  save: null as ((template: ImportedTemplate) => Promise<boolean>) | null,
+}))
+vi.mock('../src/ui/template-studio.js', async (original) => ({
+  ...(await original<typeof import('../src/ui/template-studio.js')>()),
+  openTemplateStudio: (target: { save: (template: ImportedTemplate) => Promise<boolean> }) => {
+    studio.save = target.save
+    return true
+  },
+}))
 vi.mock('../src/tile-pixels.js', async (original) => ({
   ...(await original<typeof import('../src/tile-pixels.js')>()),
   loadCommittedTilePixels: vi.fn(),
 }))
 
 import { importTemplatesToServer } from '../src/application/import-to-server.js'
-import { captureTemplate } from '../src/ui/tree-import.js'
+import * as notifications from '../src/ui/notification-host.js'
+import { captureTemplate, createFromImage } from '../src/ui/tree-import.js'
 
 const selection = { rect: { x: 0, y: 0, w: 2, h: 1 }, mask: new Uint8Array([1, 1]), count: 2 }
 const local: TreeTarget = {
@@ -202,21 +214,32 @@ describe('server file import', () => {
       rerender: () => {},
     })
 
-  it('keeps a template admitted after the first was refused in Local', async () => {
-    vi.spyOn(edits, 'addLocalTemplate').mockRejectedValueOnce(new Error('pixel budget'))
-
-    await expect(importBoth()).resolves.toMatchObject({ started: false })
-    expect(catalog.templateById('second')).toBeDefined()
-    expect(catalog.templateById('second')).not.toHaveProperty('staged')
-  })
-
-  it('keeps the templates in Local when preparing an upload throws', async () => {
-    vi.spyOn(residency, 'templateAsPng').mockRejectedValueOnce(new Error('pixels unavailable'))
-
+  it('keeps each template that did not upload in Local, as an ordinary one', async () => {
+    // The test server is not a current connection, so every upload is refused.
     const result = await importBoth()
     if (!result.started) throw new Error('The import did not start')
-    await expect(result.upload).rejects.toThrow('pixels unavailable')
+
+    expect((await result.upload).failures).toEqual([
+      'first: the server connection changed',
+      'second: the server connection changed',
+    ])
     expect(catalog.localTemplates().filter((template) => 'staged' in template)).toEqual([])
-    expect(catalog.localTemplates()).toHaveLength(2)
+    expect(catalog.localTemplates().map(({ id }) => id)).toEqual(['first', 'second'])
+  })
+
+  it('keeps the studio open when neither the server nor Local saved its template', async () => {
+    const toast = vi.spyOn(notifications, 'showToast')
+    vi.spyOn(edits, 'addLocalTemplate').mockRejectedValueOnce(new Error('storage unavailable'))
+    createFromImage(remote, () => {})
+    if (studio.save === null) throw new Error('The studio did not open')
+
+    // The test server is not a current connection, so the upload is refused.
+    expect(await studio.save({ ...marble('studio', 0), source: 'image' })).toBe(false)
+
+    expect(toast).toHaveBeenCalledWith(
+      'Not saved: studio: the server connection changed. Local refused it too: storage unavailable',
+      'error',
+    )
+    expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/^Kept in Local/), 'error')
   })
 })

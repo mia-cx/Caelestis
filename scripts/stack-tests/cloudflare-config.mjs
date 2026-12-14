@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 
 const require = createRequire(new URL('../../apps/backend/package.json', import.meta.url))
 const { unstable_readConfig: readConfig } = require('wrangler')
@@ -16,7 +16,8 @@ export async function cloudflareConfigs({
   databaseId = '00000000-0000-0000-0000-000000000000',
 }) {
   const backend = readConfig({ config: resolve('apps/backend/wrangler.toml') })
-  const frontend = readConfig({ config: resolve('apps/frontend/wrangler.toml') })
+  const frontendConfig = resolve('apps/frontend/.svelte-kit/cloudflare/worker/wrangler.json')
+  const frontend = readConfig({ config: frontendConfig })
   const config = (source, name) => ({
     name,
     main: source.main,
@@ -58,7 +59,10 @@ export async function cloudflareConfigs({
     files.frontend,
     JSON.stringify({
       ...config(frontend, `${prefix}-frontend`),
-      assets: { ...frontend.assets, directory: resolve('apps/frontend/.svelte-kit/cloudflare') },
+      assets: {
+        ...frontend.assets,
+        directory: resolve(dirname(frontendConfig), frontend.assets.directory),
+      },
       services: [{ binding: 'CAELESTIS_BACKEND', service: `${prefix}-backend` }],
       r2_buckets: [{ binding: 'SOCIAL_IMAGES', bucket_name: prefix }],
       vars: { CAELESTIS_READ_TOKEN: readToken },

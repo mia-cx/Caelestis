@@ -44,10 +44,12 @@ const LIVE_COMMAND_TIMEOUT_MS = 5_000
 // WebSocket.OPEN and CLOSING, spelled out because test doubles need not define the statics.
 const SOCKET_OPEN = 1
 const SOCKET_CLOSING = 2
+// A browser closes a socket only with 1000 or a code from 3000 to 4999; any other throws and leaves
+// the socket open. The rest are the protocol's codes moved into the application range: 4000 + code.
 const CLOSE_NORMAL = 1000
-const CLOSE_GOING_AWAY = 1001
-const CLOSE_PROTOCOL_ERROR = 1002
-const CLOSE_INTERNAL_ERROR = 1011
+const CLOSE_GOING_AWAY = 4001
+const CLOSE_PROTOCOL_ERROR = 4002
+const CLOSE_INTERNAL_ERROR = 4011
 
 /** What the scheduler provides to, and learns from, the live sockets. */
 export interface LiveSyncHost {

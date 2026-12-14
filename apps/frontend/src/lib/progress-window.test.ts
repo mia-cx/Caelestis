@@ -1,7 +1,6 @@
-import { millis, type Node, seconds } from '@caelestis/shared'
+import { millis, type Node, resolveProgressWindows, seconds } from '@caelestis/shared'
 import { expect, it } from 'vitest'
 import { manifest, template } from '../tests/fixtures'
-import { resolveProgressWindows } from './progress-window'
 
 it('derives folder defaults from its descendants without changing explicit dates', () => {
   const root: Node = {

@@ -271,22 +271,38 @@ export interface TemplateStore {
   /** A version with its complete tile index, or null if absent. */
   readTemplateVersion(versionId: string): Promise<TemplateVersionRecord | null>
 
+  /** `readTemplateVersion` for many versions in one database round trip, keyed by version id. */
+  readTemplateVersions(
+    versionIds: readonly string[],
+  ): Promise<ReadonlyMap<string, TemplateVersionRecord>>
+
   /**
    * Whether any version of a published template names this chunk or source hash. Blobs are
    * content-addressed and outlive unpublishing, so this is what keeps a draft's pixels admin-only.
    */
   isPublishedArtwork(namespace: 'chunks' | 'sources', hash: string): Promise<boolean>
 
-  /** Artwork revisions in creation order, so a template's observations survive pixel replacements. */
+  /**
+   * These templates' artwork revisions in creation order, in one database round trip, so a
+   * template's observations survive pixel replacements.
+   */
   listTemplateVersions(
-    templateId: string,
-  ): Promise<readonly Pick<TemplateVersionRecord, 'versionId' | 'createdAt'>[]>
+    templateIds: readonly string[],
+  ): Promise<readonly Pick<TemplateVersionRecord, 'templateId' | 'versionId' | 'createdAt'>[]>
 
   /**
    * A template's own row, without a version or a tile index: what "does this exist, and where does
    * it live" needs, without reading the chunk index `readTemplateVersion` returns.
    */
   readTemplate(templateId: string): Promise<TemplateRecord | null>
+
+  /**
+   * Whether each of these templates exists, is published, and which artwork is current, in one
+   * database round trip. A missing id has no head.
+   */
+  readTemplateHeads(
+    templateIds: readonly string[],
+  ): Promise<readonly Pick<TemplateRecord, 'id' | 'currentVersionId' | 'published'>[]>
 
   /**
    * Apply `patch` to a template. Returns false when the id does not exist, when a guarded move

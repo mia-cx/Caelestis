@@ -4,6 +4,7 @@ import {
   TRANSPARENT_INDEX,
   WPLACE_PALETTE,
 } from '@caelestis/shared'
+import { featureOn } from '../feature-switches.js'
 import { getState, getSurfaceAppearance, type State } from '../settings.js'
 import { type Appearance, isColourHidden } from '../templates/appearance.js'
 import {
@@ -11,7 +12,12 @@ import {
   appearanceWithPreview,
   hasAppearancePreview,
 } from '../templates/appearance-preview.js'
-import { appearanceOf, isTemplateVisible, type PlacedTemplate } from '../templates/catalog.js'
+import {
+  appearanceOf,
+  isTemplateDraft,
+  isTemplateVisible,
+  type PlacedTemplate,
+} from '../templates/catalog.js'
 import { hiddenColoursFor } from '../templates/colour-filter.js'
 import { serverNodesRevision } from '../templates/server-nodes.js'
 import { selectedColour } from '../wplace-paint.js'
@@ -55,13 +61,17 @@ interface RetainedTemplate {
 const sameNumbers = (left: readonly number[], right: readonly number[]): boolean =>
   left.length === right.length && left.every((value, index) => value === right[index])
 
+/** Field by field, one level into each marker style, since composing rebuilds them every frame. */
 const sameAppearance = (left: Appearance, right: Appearance): boolean =>
   left === right ||
   Object.entries(left).every(([key, value]) => {
-    const other = right[key as keyof Appearance]
-    return Array.isArray(value) && Array.isArray(other)
-      ? sameNumbers(value, other)
-      : value === other
+    const other: unknown = right[key as keyof Appearance]
+    if (Array.isArray(value) && Array.isArray(other)) return sameNumbers(value, other)
+    if (typeof value === 'object' && value !== null && typeof other === 'object' && other !== null)
+      return Object.entries(value).every(
+        ([field, one]) => one === (other as Record<string, unknown>)[field],
+      )
+    return value === other
   })
 
 const sameBytes = (left: Uint8Array, right: Uint8Array): boolean => {
@@ -76,7 +86,8 @@ const sameBytes = (left: Uint8Array, right: Uint8Array): boolean => {
  * Each value is replaced, or its revision moves, whenever what it covers changes: the state holds
  * folder, scope and server switches, hidden colours and the follow-selection mode; `inherited` is
  * the surface's defaults with any uncommitted slider gesture; `previews` covers per-template
- * previews; `nodes` the servers' folder trees; and the paint drawer feeds follow-selection.
+ * previews; `nodes` the servers' folder trees; and the paint drawer and the Selected colour feature
+ * feed follow-selection.
  */
 interface SceneInputs {
   readonly state: State
@@ -85,6 +96,7 @@ interface SceneInputs {
   readonly nodes: number
   /** Null while the paint drawer is closed. */
   readonly paintColour: number | null
+  readonly followsSelection: boolean
 }
 
 const sceneInputs = (surface: TemplateSurface): SceneInputs => ({
@@ -93,6 +105,7 @@ const sceneInputs = (surface: TemplateSurface): SceneInputs => ({
   previews: appearancePreviewRevision(),
   nodes: serverNodesRevision(),
   paintColour: selectedColour(),
+  followsSelection: featureOn('selected-colour'),
 })
 
 const sameInputs = (left: SceneInputs, right: SceneInputs): boolean =>
@@ -100,7 +113,8 @@ const sameInputs = (left: SceneInputs, right: SceneInputs): boolean =>
   left.inherited === right.inherited &&
   left.previews === right.previews &&
   left.nodes === right.nodes &&
-  left.paintColour === right.paintColour
+  left.paintColour === right.paintColour &&
+  left.followsSelection === right.followsSelection
 
 /**
  * Owns every host-independent transition in one render scene.
@@ -119,6 +133,8 @@ export class RenderScene {
   private preparedMarkers: {
     readonly templates: readonly SceneTemplate[]
     readonly selectedColour: number | null
+    readonly mismatchOn: boolean
+    readonly targetOn: boolean
     readonly result: SceneMarkers
   } | null = null
   private readonly retained = new Map<string, RetainedTemplate>()
@@ -200,7 +216,11 @@ export class RenderScene {
       const visible = isTemplateVisible(template)
       const target = appearanceWithPreview(template.id, appearanceOf(template))
       const interactive = hasAppearancePreview(template.id)
-      const hidden = hiddenColoursFor(target, surface)
+      // The studio's draft shows its own colours: following the paint selection is a way of
+      // looking at saved templates, and would hide most of the artwork being judged.
+      const hidden = isTemplateDraft(template)
+        ? target.hiddenColours
+        : hiddenColoursFor(target, surface)
       const held = this.retained.get(template.id)
       if (
         held?.done &&
@@ -216,7 +236,7 @@ export class RenderScene {
       const transitioned = this.appearances.advance(template.id, target, now, interactive)
       const outline = this.outlineFades.advance(
         template.id,
-        transitioned.appearance.contrastOutline ? 1 : 0,
+        transitioned.appearance.templateMarker.outline ? 1 : 0,
         now,
       )
       const palette =
@@ -250,18 +270,25 @@ export class RenderScene {
     return result
   }
 
-  /** Advance marker fades. Settled templates and an unchanged selection reuse the last result. */
+  /**
+   * Advance marker fades. Settled templates, an unchanged selection and unchanged marker features
+   * reuse the last result.
+   */
   advanceMarkers(
     templates: readonly SceneTemplate[],
     selectedColour: number | null,
     now: number,
   ): SceneMarkers {
     const prepared = this.preparedMarkers
+    const mismatchOn = featureOn('mismatch-markers')
+    const targetOn = featureOn('target-markers')
     if (
       prepared !== null &&
       !prepared.result.animating &&
       prepared.templates === templates &&
-      prepared.selectedColour === selectedColour
+      prepared.selectedColour === selectedColour &&
+      prepared.mismatchOn === mismatchOn &&
+      prepared.targetOn === targetOn
     )
       return prepared.result
     let animating = false
@@ -289,10 +316,15 @@ export class RenderScene {
       const selectedKey = `selected:${template.id}`
       markerKeys.add(mismatchKey)
       markerKeys.add(selectedKey)
-      const mismatch = this.markerFades.advance(mismatchKey, appearance.markMismatch ? 1 : 0, now)
+      const mismatch = this.markerFades.advance(
+        mismatchKey,
+        appearance.markMismatch && mismatchOn ? 1 : 0,
+        now,
+      )
       const selected = this.markerFades.advance(
         selectedKey,
         appearance.markSelectedColour &&
+          targetOn &&
           selectedColour !== null &&
           !isColourHidden(appearance, selectedColour)
           ? 1
@@ -313,7 +345,7 @@ export class RenderScene {
     })
     this.markerFades.prune(markerKeys)
     const result = { templates: rendered, animating }
-    this.preparedMarkers = { templates, selectedColour, result }
+    this.preparedMarkers = { templates, selectedColour, mismatchOn, targetOn, result }
     return result
   }
 

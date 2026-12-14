@@ -3,7 +3,18 @@ title: Caelestis on iPhone and iPad
 order: 2
 ---
 
-Use the free **Userscripts** extension to run Caelestis in Safari.
+On iOS or iPadOS 18 or later, install the Caelestis app through [TestFlight](https://testflight.apple.com/join/7fCg824A). Open the app and follow its steps to turn on the extension in Safari and allow it on Wplace.
+
+## Charges-full notifications
+
+With the Caelestis extension enabled, open the Caelestis app. Under **Notifications**, turn on **Charges full** and allow notifications. If you already declined permission, tap **Allow notifications in Settings**.
+
+The countdown on Wplace shows a bell while a notification is scheduled. Its time follows your latest charge balance, even if you paint in another tab. The notification arrives with Safari closed. Tap it to open Wplace.
+
+## Install with Userscripts
+
+You can also run Caelestis in Safari with the free **Userscripts** extension.
+
 1. Open [Userscripts by Justin Wasack](https://apps.apple.com/app/userscripts/id1463298887) in the App Store. Tap **Get**. Once it’s installed, the button reads **Open**.
 
    ![Userscripts by Justin Wasack in the App Store.](images/ios/ios-userscripts-01-app-store.png)
@@ -34,8 +45,8 @@ Use the free **Userscripts** extension to run Caelestis in Safari.
 
    ![The Caelestis moon, circled, in the Wplace map controls.](images/ios/ios-caelestis-button.png)
 
-## Update Caelestis
+## Update the userscript
 
 Userscripts can check for new versions, but it doesn’t install them automatically by default. Open its Safari popup, tap the **Show updates** icon, then tap **Check Updates**. If Caelestis appears, tap **Update** beside it and reload Wplace.
 
-You can also repeat steps 4 and 5. Replace the old `caelestis.user.js` rather than keeping two copies. See the [Userscripts guide](https://github.com/quoid/userscripts#ios-ipados) for its folder and update settings.
+You can also repeat steps 4 and 5 under **Install with Userscripts**. Replace the old `caelestis.user.js` rather than keeping two copies. See the [Userscripts guide](https://github.com/quoid/userscripts#ios-ipados) for its folder and update settings.

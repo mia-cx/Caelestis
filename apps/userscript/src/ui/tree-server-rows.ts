@@ -7,6 +7,7 @@ import {
   serverSnapshotError,
 } from '../application/tree-server-state.js'
 import { serverAlarmFor, serverAlarmKindFor } from '../server-alarms.js'
+import { type HistoryOf, historyReader } from '../server-history.js'
 import type { ServerTemplate } from '../server-manifest.js'
 import { manifestRows } from '../server-manifests.js'
 import { serverProgressFor } from '../server-status.js'
@@ -34,11 +35,11 @@ import {
   categoryRoot,
   claimFacts,
   createActions,
+  flyToAction,
   isTreeExpanded,
   previewArt,
   renameTarget,
   renderCategoryRows,
-  tagAction,
 } from './tree-rows.js'
 import { groupedTreeSource, type TreeItem, type TreeSource } from './tree-source.js'
 
@@ -108,6 +109,7 @@ const serverSource = (
   rows: ServerRows,
   root: CategoryRoot,
   alarms: ReadonlyMap<string | null, AlarmKind>,
+  historyOf: HistoryOf | undefined,
 ): TreeSource => {
   const { surface, rerender, callbacks, facts } = ctx
   const canRearrange = server.isAdmin
@@ -131,7 +133,14 @@ const serverSource = (
   const entries: Array<{ parentId: string | null; item: TreeItem }> = []
   for (const node of rows.nodes) {
     const nodeKey = nodeTreeKey(server, node.id)
-    const target: TreeTarget = { server, surface, nodeId: node.id, key: nodeKey, name: node.name }
+    const target: TreeTarget = {
+      server,
+      surface,
+      nodeId: node.id,
+      key: nodeKey,
+      name: node.name,
+      showOnly: () => source.showOnly(nodeKey, root.switch),
+    }
     entries.push({
       parentId: renderedParent(nodeKey, node.parentId),
       item: {
@@ -155,7 +164,7 @@ const serverSource = (
         ...(canRearrange
           ? {
               onRename: (value: string) => void renameTarget(target, value, rerender),
-              actions: [tagAction(target, rerender), ...createActions(ctx, target)],
+              actions: createActions(ctx, target),
             }
           : {}),
       },
@@ -190,7 +199,6 @@ const serverSource = (
         key: templateKey,
         name: template.name,
         tagNames: template.tags?.map((tag) => tag.name) ?? [],
-        actions: canRearrange ? [tagAction(target, rerender)] : undefined,
         kind: 'image',
         childrenOf: null,
         preview: {
@@ -215,6 +223,7 @@ const serverSource = (
         ...(template.published ? {} : { excludeFromRollup: true as const }),
         progress,
         progressReader: () => serverTemplateProgress(facts, surface, server, template),
+        ...(historyOf === undefined ? {} : { history: [historyOf(template)] }),
         lifecycle: {
           finished: template.finished,
           frozen: template.timelapseFrozen === true,
@@ -243,14 +252,7 @@ const serverSource = (
               colourProgress: () =>
                 serverTemplateColourProgress(facts, surface, server, template) ?? colourProgress,
             }),
-        leadingActions: [
-          {
-            icon: 'search',
-            label: 'Go to',
-            returnToCanvas: true,
-            run: () => goToServerTemplate(template.bbox, surface),
-          },
-        ],
+        leadingActions: [flyToAction(() => goToServerTemplate(template.bbox, surface))],
         visible: drawn?.visible ?? isScopeVisible(visibilityKey),
         // A drawn server row owns the dual commit: live bitmaps and the durable scope either both
         // move or neither does. Before its pixels arrive there is only the scope.
@@ -287,10 +289,12 @@ export const renderServerCategory = (ctx: TreeContext, server: ServerConnection)
   const coloursOf = (template: ServerTemplate) =>
     serverTemplateColourProgress(facts, surface, server, template)
   const readProgress = () => sumProgress(published.map(progressOf))
+  const historyOf = historyReader(server, surface)
   const root = categoryRoot(ctx, {
     server,
     descendantAlarmKind: alarms.get(null),
     readProgress,
+    ...(historyOf === undefined ? {} : { history: published.map(historyOf) }),
     colourProgress:
       published.length === 0 || !published.every((template) => coloursOf(template) !== undefined)
         ? undefined
@@ -330,7 +334,11 @@ export const renderServerCategory = (ctx: TreeContext, server: ServerConnection)
     return false
   }
 
-  const matched = renderCategoryRows(ctx, root, serverSource(ctx, server, rows, root, alarms))
+  const matched = renderCategoryRows(
+    ctx,
+    root,
+    serverSource(ctx, server, rows, root, alarms, historyOf),
+  )
   if (matched === null) return false
   if (ctx.needle !== '' && !matched) output.notice('No matches.', 1)
   else if (rows.nodes.length === 0 && rows.templates.length === 0)

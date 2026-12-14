@@ -6,15 +6,19 @@ Check which pixels still need paint, find nearby painters and mark your work are
 
 ## Read a template's progress
 
-In the template panel, expand a row's progress. Open **Show colour progress** for the per-colour breakdown.
+In the template panel, choose **Expand progress** on a template or folder row. The counts separate correct, mismatched and unpainted pixels. Choose **Show colour progress** for the per-colour breakdown. You can also inspect totals on a server row.
 
-The counts separate correct, mismatched, and unpainted pixels. You can inspect a template, folder, or server.
+For published server templates, the graph shows correct and mismatched pixels over time. A folder combines its templates on one graph. Choose a **Pace window** to average the pace line over that period. When there is enough progress to estimate a finish, the estimate uses the same period.
 
 ![Expanded userscript progress with its counts and colour breakdown.](images/progress/template-progress.png)
 
 Server progress measures observed canvas pixels. Paint reports identify contributors. A coverage gap means some of the canvas has not been observed yet.
 
 The [dashboard](Dashboard) shows shared progress and history outside Wplace.
+
+## Set progress dates
+
+As a server administrator, right-click a world-map template or folder and choose **Progress dates**. In the dialog, click the start day and then the end day on the calendar. Progress counts through the whole end day in UTC. Clear either date to leave that end open, then choose **Save**. A template inherits its folder’s dates wherever its own dates are empty.
 
 ## Finished, frozen, and warnings
 
@@ -37,11 +41,7 @@ An administrator can use **Dismiss grief alert** when an alert has been dealt wi
 Import older world-map history from the Eralyon archive on a season 0 server you administer.
 
 1. Right-click a server template or folder and choose **Backfill history**. For a folder job, both your client and server must support folder backfill. It includes templates in subfolders. With a template-only version, run the action on each template.
-2. Choose a UTC snapshot under **Backfill from**. Check the template, snapshot and tile counts and any gaps in coverage.
-
-   ![The Backfill history form for one template, with its earliest snapshot, snapshot count and archive gaps.](images/progress/backfill-template.png)
-
-   ![The folder form, counting five templates and five tiles per snapshot.](images/progress/backfill-folder.png)
+2. Under **Backfill from**, choose a dotted day on the calendar. Each dot marks a UTC day with an Eralyon snapshot. The import starts with that day’s first snapshot. Check the snapshot and tile counts and any gaps in coverage.
 
 3. Click **Backfill**. You can close the form or tab and reopen it to check progress. **Cancel** stops remaining work and keeps imported observations. Use **Retry backfill** after a cancellation or failure.
 
