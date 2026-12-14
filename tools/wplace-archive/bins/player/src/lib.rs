@@ -13,7 +13,6 @@ pub mod app;
 pub mod camera;
 pub mod chain;
 pub mod commands;
-#[cfg(target_arch = "wasm32")]
 pub mod decode;
 pub mod export;
 pub mod fly;

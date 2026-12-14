@@ -1,11 +1,15 @@
 //! The loader reading one timelapse in both layouts: the encoder's format-3 directory, and the
-//! format-4 destination the publisher packs it into (in a `file://` bucket).
+//! format-4 destination the publisher packs it into (in a `file://` bucket, or served over
+//! HTTP).
+
+mod common;
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use common::{Server, wait_until};
 use wpa_codec::manifest::{
     Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
 };
@@ -531,31 +535,37 @@ fn a_failed_chunk_is_fetched_again_when_asked_again() {
     assert!(matches!(&fetch(&mut loader, 1)[..], [Fetched::Index(_, Ok(Some(_)))]));
 }
 
+/// A page published to the bucket at `bucket`, then republished with an event appended to its
+/// last segment, which goes up in a second pack: segment 0 lies in the first pack, segment 1
+/// in both. Returns the page, the destination, and the second pack.
+fn in_two_packs(encoded: &Path, bucket: &Path) -> (PageId, PathBuf, u64) {
+    let page = PageId::new(0, 10, 20);
+    directory(encoded, &[page]);
+    let uploader = Uploader::new(encoded.to_owned(), bucket_at(bucket)).unwrap();
+    uploader.upload().unwrap();
+    let path = encoded.join(segment_path(page, 1));
+    let mut writer = SegmentWriter::resume(&fs::read(&path).unwrap(), &PALETTE).unwrap();
+    writer.push(2_600, &state(7)).unwrap();
+    fs::write(&path, writer.encode().unwrap()).unwrap();
+    let index = PageIndex { segments: vec![[1_000, 1_500], [2_000, writer.end_ms()]] };
+    fs::write(encoded.join(index_path(page)), serde_json::to_vec(&index).unwrap()).unwrap();
+    let path = encoded.join(MANIFEST);
+    let mut manifest: Manifest = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    manifest.end_ms = 3_000;
+    fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    uploader.upload().unwrap();
+    let destination = bucket.join("timelapse");
+    let entries = chunk_entries(&destination);
+    let [.., later, _, _] = entries.iter().find(|entry| entry.len() == 8).unwrap()[..] else { unreachable!() };
+    (page, destination, later)
+}
+
 /// Criterion: a segment whose bytes all came in decodes even when a request for another
 /// segment's later part failed beside it.
 #[test]
 fn a_failed_range_fails_only_the_segments_with_parts_in_it() {
     let (encoded, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let page = PageId::new(0, 10, 20);
-    directory(encoded.path(), &[page]);
-    let uploader = Uploader::new(encoded.path().to_owned(), bucket_at(bucket.path())).unwrap();
-    uploader.upload().unwrap();
-    // An event appended to the last segment goes up in a second pack.
-    let path = encoded.path().join(segment_path(page, 1));
-    let mut writer = SegmentWriter::resume(&fs::read(&path).unwrap(), &PALETTE).unwrap();
-    writer.push(2_600, &state(7)).unwrap();
-    fs::write(&path, writer.encode().unwrap()).unwrap();
-    let index = PageIndex { segments: vec![[1_000, 1_500], [2_000, writer.end_ms()]] };
-    fs::write(encoded.path().join(index_path(page)), serde_json::to_vec(&index).unwrap()).unwrap();
-    let path = encoded.path().join(MANIFEST);
-    let mut manifest: Manifest = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    manifest.end_ms = 3_000;
-    fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-    uploader.upload().unwrap();
-    let destination = bucket.path().join("timelapse");
-    let entries = chunk_entries(&destination);
-    let [.., later, _, _] = entries.iter().find(|entry| entry.len() == 8).unwrap()[..] else { unreachable!() };
-
+    let (page, destination, later) = in_two_packs(encoded.path(), bucket.path());
     let pack = destination.join(pack_key(later));
     let bytes = fs::read(&pack).unwrap();
     // The pack holding segment 1's later part unreadable (a directory where it was), or gone.
@@ -580,4 +590,36 @@ fn a_failed_range_fails_only_the_segments_with_parts_in_it() {
         let _ = fs::remove_dir(&pack);
         fs::write(&pack, &bytes).unwrap();
     }
+}
+
+/// Criterion: a segment whose bytes all came in decodes while a request for another
+/// segment's later part is still in flight: one slow read holds back only the segments with
+/// parts in it.
+#[test]
+fn a_slow_range_holds_back_only_the_segments_with_parts_in_it() {
+    let (encoded, bucket) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (page, destination, later) = in_two_packs(encoded.path(), bucket.path());
+    let slow = pack_key(later);
+    let server = Server::new(destination, move |path| path == slow);
+    let mut loader = Loader::new(&server.url, || {});
+    loader.manifest();
+    loader.index(page);
+    assert_eq!(fetch(&mut loader, 2).len(), 2);
+
+    server.holding(true);
+    loader.segment(page, 0);
+    loader.segment(page, 1);
+    let mut landed = Vec::new();
+    wait_until("a segment lands", || {
+        landed.extend(loader.drain());
+        !landed.is_empty()
+    });
+    let [Fetched::Segment(_, 0, decoder)] = &landed[..] else {
+        panic!("segment 0 alone, while segment 1's later part is held")
+    };
+    assert!(decoder.as_ref().unwrap().is_some());
+    assert_eq!(server.held(), [pack_key(later)]);
+    server.holding(false);
+    let [Fetched::Segment(_, 1, decoder)] = &fetch(&mut loader, 1)[..] else { panic!("segment 1") };
+    assert!(decoder.as_ref().unwrap().is_some());
 }

@@ -2,14 +2,15 @@
 //! table against a format-3 directory served over HTTP by a server that can hold its answers,
 //! so what is in flight stays put while the test looks.
 
-use std::collections::BTreeSet;
-use std::fs;
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+mod common;
 
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use common::{Server, wait_until};
 use wpa_codec::manifest::{
     Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path,
 };
@@ -24,87 +25,6 @@ use wpa_pyramid::PageId;
 const PALETTE: [[u8; 4]; 2] = [[0, 0, 0, 0], [255, 0, 0, 255]];
 /// Every page's segments start a second apart.
 const STARTS: [u64; 4] = [1_000, 2_000, 3_000, 4_000];
-
-/// Serves a directory, holding each segment's answer while `hold` is set.
-struct Server {
-    url: String,
-    /// Each segment path asked for while held, in arrival order.
-    held: Arc<Mutex<Vec<String>>>,
-    hold: Arc<(Mutex<bool>, Condvar)>,
-    /// Each page index asked for.
-    indexes: Arc<Mutex<Vec<String>>>,
-}
-
-impl Server {
-    fn new(root: PathBuf) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let (held, indexes) = (
-            Arc::<Mutex<Vec<String>>>::default(),
-            Arc::<Mutex<Vec<String>>>::default(),
-        );
-        let hold = Arc::new((Mutex::new(false), Condvar::new()));
-        let (h, i, gate) = (held.clone(), indexes.clone(), hold.clone());
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let (root, held, indexes, gate) =
-                    (root.clone(), h.clone(), i.clone(), gate.clone());
-                std::thread::spawn(move || {
-                    let mut stream = stream.unwrap();
-                    let mut reader = BufReader::new(stream.try_clone().unwrap());
-                    let mut line = String::new();
-                    reader.read_line(&mut line).unwrap();
-                    let path = line
-                        .split(' ')
-                        .nth(1)
-                        .unwrap()
-                        .trim_start_matches('/')
-                        .to_owned();
-                    while line != "\r\n" {
-                        line.clear();
-                        reader.read_line(&mut line).unwrap();
-                    }
-                    if path.ends_with(".seg") {
-                        let (lock, released) = &*gate;
-                        let mut holding = lock.lock().unwrap();
-                        if *holding {
-                            held.lock().unwrap().push(path.clone());
-                        }
-                        while *holding {
-                            holding = released.wait(holding).unwrap();
-                        }
-                    } else if path.ends_with("index.json") {
-                        indexes.lock().unwrap().push(path.clone());
-                    }
-                    let response = match fs::read(root.join(&path)) {
-                        Ok(body) => {
-                            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-                            [head.into_bytes(), body].concat()
-                        }
-                        Err(_) => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
-                    };
-                    let _ = stream.write_all(&response);
-                });
-            }
-        });
-        Self {
-            url,
-            held,
-            hold,
-            indexes,
-        }
-    }
-
-    fn holding(&self, hold: bool) {
-        let (lock, released) = &*self.hold;
-        *lock.lock().unwrap() = hold;
-        released.notify_all();
-    }
-
-    fn held(&self) -> Vec<String> {
-        self.held.lock().unwrap().clone()
-    }
-}
 
 /// A format-3 directory where every page of `pages` has four segments, one a second.
 fn directory(dir: &Path, pages: &[PageId]) {
@@ -204,7 +124,7 @@ fn a_flight_loads_where_it_lands_first() {
 
     let dir = tempfile::tempdir().unwrap();
     directory(dir.path(), &[passed_pages.clone(), landing_pages.clone()].concat());
-    let server = Server::new(dir.path().to_owned());
+    let server = Server::new(dir.path().to_owned(), |path| path.ends_with(".seg"));
     let mut loader = Loader::new(&server.url, || {});
     let mut pages = Pages::default();
     loader.manifest();
@@ -230,14 +150,6 @@ fn a_flight_loads_where_it_lands_first() {
     let held: BTreeSet<String> = server.held().into_iter().collect();
     assert!(held.is_subset(&landing_now), "only where it lands: {held:?}");
     server.holding(false);
-}
-
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !done() {
-        assert!(Instant::now() < deadline, "never: {what}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
 }
 
 /// Criterion: with more wanted than the loader has room for, the level drawing most of the
@@ -274,7 +186,7 @@ fn the_level_drawing_most_goes_first(size: [f64; 2], scale: f64, drawn: u8) {
 
     let dir = tempfile::tempdir().unwrap();
     directory(dir.path(), &in_view);
-    let server = Server::new(dir.path().to_owned());
+    let server = Server::new(dir.path().to_owned(), |path| path.ends_with(".seg"));
     let mut loader = Loader::new(&server.url, || {});
     let mut pages = Pages::default();
     loader.manifest();
@@ -332,9 +244,113 @@ fn the_level_drawing_most_goes_first(size: [f64; 2], scale: f64, drawn: u8) {
     let away_pages = pages_of(&away);
     wait_until("the new view's indexes go out", || {
         frame(&mut pages, &mut loader, &away, 3_500, playing);
-        let asked = server.indexes.lock().unwrap();
+        let asked = server.asked();
         away_pages
             .iter()
             .all(|&page| asked.contains(&index_path(page)))
     });
+}
+
+/// Decoders at most, natively: one fewer than the cores, up to four.
+const DECODERS: usize = 4;
+
+/// A view, the pages and loader showing it, and the segments it fetched that wait for a
+/// decoder.
+struct Seeked {
+    view: Frame,
+    dir: tempfile::TempDir,
+    pages: Pages,
+    loader: Loader,
+    fetched: HashSet<Job>,
+}
+
+/// A view of level 0 a quarter of the way to level 1, small enough that every page's segment
+/// starts fetching at once, seeked to its third second. Returns once every segment fetched
+/// (2 of each page, and 3 of those that fit beside them) waits for a decoder, the segment 2s
+/// of `last` pages landing after the rest, none yet handed to one.
+fn seeked(last: impl Fn(&PageId) -> bool) -> Seeked {
+    let camera = Camera { center: [5_000.0, 5_000.0], zoom: 1.0 / 1.25 };
+    let view = Frame::new(&camera, [2_400.0, 1_800.0]);
+    let in_view = pages_of(&view);
+    let level = |l| in_view.iter().filter(|page| page.level == l).count();
+    assert!(
+        (DECODERS + 1..=32).contains(&level(0)) && level(1) <= 16,
+        "{} and {} pages: more than the decoders, fewer than the requests in flight",
+        level(0),
+        level(1)
+    );
+    let dir = tempfile::tempdir().unwrap();
+    directory(dir.path(), &in_view);
+    let held: BTreeSet<String> = in_view.iter().filter(|p| last(p)).map(|&p| segment_path(p, 2)).collect();
+    let server = Server::new(dir.path().to_owned(), move |path| held.contains(path));
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let woken = wakes.clone();
+    let mut loader = Loader::new(&server.url, move || {
+        woken.fetch_add(1, Ordering::SeqCst);
+    });
+    let mut pages = Pages::default();
+    loader.manifest();
+    wait_until("the view loads", || {
+        frame(&mut pages, &mut loader, &view, 1_500, Lead::Still);
+        pages.settled() && !loader.busy()
+    });
+
+    // Seek to the third second: one frame asks for the segments playing and next, the next
+    // fetches them. No more frames run, so what lands waits for a decoder. Each request wakes
+    // the player once it lands.
+    server.holding(true);
+    let (woke, requests, asked) = (wakes.load(Ordering::SeqCst), loader.requests(), server.asked().len());
+    for _ in 0..2 {
+        frame(&mut pages, &mut loader, &view, 3_500, Lead::Still);
+    }
+    let (landed, made) = (|| wakes.load(Ordering::SeqCst) - woke, loader.requests() - requests);
+    let held = in_view.iter().filter(|p| last(p)).count();
+    wait_until("the rest land", || server.held().len() == held && landed() == made - held);
+    server.holding(false);
+    wait_until("the last land", || landed() == made);
+    let jobs: HashMap<String, Job> = in_view
+        .iter()
+        .flat_map(|&page| (2..4).map(move |n| (segment_path(page, n), Job::Segment(page, n))))
+        .collect();
+    let fetched = server.asked()[asked..].iter().map(|path| jobs[path].clone()).collect();
+    Seeked { view, dir, pages, loader, fetched }
+}
+
+/// Criterion: segments fetched go to a decoder in the order the view needs them, not the
+/// order they land: the level drawing most of the view decodes first even when its blend
+/// partner's segments landed before.
+#[test]
+fn the_level_drawing_most_decodes_first_whatever_landed_first() {
+    let Seeked { dir: _dir, mut loader, .. } = seeked(|page| page.level == 0);
+    // The first drain hands each free decoder a segment; the first to return any decoded
+    // returns only those, as the drain that does hands out the next.
+    let mut decoded = Vec::new();
+    wait_until("a segment decodes", || {
+        let fetched = loader.drain().into_iter();
+        decoded.extend(fetched.filter_map(|f| match f {
+            Fetched::Segment(page, n, decoder) => Some((page.level, n, decoder.unwrap().is_some())),
+            _ => None,
+        }));
+        !decoded.is_empty()
+    });
+    assert!(decoded.iter().all(|&decoded| decoded == (0, 2, true)), "{decoded:?}");
+}
+
+/// Criterion: a segment fetched for a view panned away from before a decoder was free for it
+/// is dropped, not decoded ahead of the new view.
+#[test]
+fn segments_fetched_for_a_view_panned_away_from_are_not_decoded() {
+    let Seeked { view, dir: _dir, mut pages, mut loader, fetched } = seeked(|_| false);
+    let away = Frame::new(&Camera { center: [900_000.0, 900_000.0], zoom: 1.0 / 1.25 }, [2_400.0, 1_800.0]);
+    assert!(pages_of(&away).iter().all(|page| !pages_of(&view).contains(page)));
+    // This frame's drain hands the free decoders a segment each; its focus is the new view.
+    let mut dropped = frame(&mut pages, &mut loader, &away, 3_500, Lead::Still);
+    dropped.extend(frame(&mut pages, &mut loader, &away, 3_500, Lead::Still));
+    let dropped: HashSet<Job> = dropped.into_iter().filter(|job| fetched.contains(job)).collect();
+    assert!(
+        dropped.len() >= fetched.len() - DECODERS,
+        "{} of the {} fetched dropped",
+        dropped.len(),
+        fetched.len()
+    );
 }
