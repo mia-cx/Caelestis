@@ -184,17 +184,39 @@ fn temp_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Linux 5.8 added writeback error reporting to syncfs. On earlier kernels, and for
-/// files on a different mount, keep syncing each file and directory individually.
+/// Only batch writes on the lock's device when syncfs reports writeback errors.
 #[cfg(target_os = "linux")]
 fn sync_device(lock: &File) -> io::Result<Option<u64>> {
     let kernel = rustix::system::uname();
-    let mut parts = kernel.release().to_bytes().split(|&b| b == b'.');
-    let mut number = || std::str::from_utf8(parts.next()?).ok()?.parse::<u32>().ok();
-    match (number(), number()) {
-        (Some(major), Some(minor)) if (major, minor) >= (5, 8) => Ok(Some(lock.metadata()?.dev())),
-        _ => Ok(None),
+    let filesystem = rustix::fs::fstatfs(lock)?;
+    if !can_syncfs(kernel.release().to_bytes(), filesystem.f_type) {
+        return Ok(None);
     }
+    Ok(Some(lock.metadata()?.dev()))
+}
+
+#[cfg(target_os = "linux")]
+const OVERLAYFS_SUPER_MAGIC: rustix::fs::FsWord = 0x794c_7630;
+
+/// Linux 5.8 added writeback error reporting to syncfs, but OverlayFS can still
+/// report success after a write to its upper layer failed.
+#[cfg(target_os = "linux")]
+fn can_syncfs(release: &[u8], filesystem: rustix::fs::FsWord) -> bool {
+    if filesystem == OVERLAYFS_SUPER_MAGIC {
+        return false;
+    }
+    let mut parts = release.split(|&b| b == b'.');
+    let mut number = || std::str::from_utf8(parts.next()?).ok()?.parse::<u32>().ok();
+    matches!((number(), number()), (Some(major), Some(minor)) if (major, minor) >= (5, 8))
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn overlayfs_needs_per_file_sync_even_on_new_kernels() {
+    const EXT4_SUPER_MAGIC: rustix::fs::FsWord = 0xef53;
+    assert!(can_syncfs(b"5.8.0", EXT4_SUPER_MAGIC));
+    assert!(!can_syncfs(b"5.7.19", EXT4_SUPER_MAGIC));
+    assert!(!can_syncfs(b"6.12.0", OVERLAYFS_SUPER_MAGIC));
 }
 
 /// Write `bytes` to `path` and wait until they are on disk.
