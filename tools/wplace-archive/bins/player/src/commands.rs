@@ -67,6 +67,9 @@ pub enum Command {
     SetSpeed(f64),
     /// Draw these layers over the timelapse.
     SetLayers(Layers),
+    /// Chain the timelapses built from someone else's archive (a manifest with a `source`)
+    /// before the archive's own, or leave them out.
+    SetArchives(bool),
     /// Export a selection, cancelling any export under way ([`crate::export`]).
     Export(Export),
     /// Stop the export under way; its `done` hears [`CANCELLED`].
@@ -109,6 +112,9 @@ pub struct View {
     pub legend: Option<Legend>,
     /// The archive on screen, while it is someone else's, to credit.
     pub credit: Option<Provenance>,
+    /// The span of the timeline played from someone else's archive, Unix milliseconds, while
+    /// one is chained: what an export of any moment in it must credit.
+    pub archived: Option<[f64; 2]>,
 }
 
 /// Shows the page's map under the timelapse at a [`Placement`], or hides it for `None`; it

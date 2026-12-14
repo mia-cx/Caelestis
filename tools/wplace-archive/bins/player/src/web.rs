@@ -43,6 +43,13 @@ pub fn set_speed(speed: f64) {
     commands::send(Command::SetSpeed(speed));
 }
 
+/// Play the timelapses built from someone else's archive before the archive's own, or leave
+/// them out of the timeline. They're in until this leaves them out.
+#[wasm_bindgen(js_name = setArchives)]
+pub fn set_archives(shown: bool) {
+    commands::send(Command::SetArchives(shown));
+}
+
 /// Draw these layers over the timelapse: `heat` `"activity"`, `"contested"` or anything else
 /// for none; `window` `"day"`, `"week"`, `"month"` or `"all"` (another leaves the layers as
 /// they are); `opacity` from 0 to 1; the tile grid; and `art`, the timelapse's own opacity
@@ -295,6 +302,7 @@ fn to_js(view: &View) -> JsValue {
         ("layers", layers),
         ("legend", legend),
         ("credit", credit),
+        ("archived", view.archived.map_or(JsValue::NULL, |[from, to]| [from, to].into_iter().map(JsValue::from).collect::<js_sys::Array>().into())),
     ])
 }
 

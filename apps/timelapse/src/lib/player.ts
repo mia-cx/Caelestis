@@ -64,6 +64,8 @@ export type View = {
   layers: Layers
   legend: Legend | null
   credit: Credit | null
+  /** The span played from someone else's archive, Unix milliseconds, while it's shown. */
+  archived: [number, number] | null
 }
 
 export type Player = {
@@ -78,7 +80,16 @@ export type Player = {
   seek: (t: number) => void
   setPlaying: (playing: boolean) => void
   setSpeed: (speed: number) => void
-  setLayers: (heat: Heat | undefined, window: HeatWindow, opacity: number, grid: boolean, art: number) => void
+  setLayers: (
+    heat: Heat | undefined,
+    window: HeatWindow,
+    opacity: number,
+    grid: boolean,
+    art: number,
+  ) => void
+  /** Plays the timelapses built from someone else's archive before the archive's own, or
+   * leaves them out of the timeline. */
+  setArchives: (shown: boolean) => void
   /** Called synchronously in each frame the view changes. */
   onView: (callback: (view: View) => void) => void
   view: () => View | undefined

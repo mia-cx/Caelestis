@@ -1,6 +1,12 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
-  import { creditImage, type Look, MAX_STREET_MAP, renderStreetMap } from './basemap.ts'
+  import {
+    BASEMAP_CREDIT_TEXT,
+    creditImage,
+    type Look,
+    MAX_STREET_MAP,
+    renderStreetMap,
+  } from './basemap.ts'
   import {
     type ExportSettings,
     type Format,
@@ -13,13 +19,16 @@
     type Time,
     toUtcInput,
   } from './export.ts'
-  import type { Player, View } from './player.ts'
+  import type { Credit, Player, View } from './player.ts'
 
   type Props = {
     player: Player
     view: View
     /** The street map under an export is drawn in this look's style. */
     look: Look
+    /** The archive someone else collected, and the span of the timeline it plays, while it's
+     * shown: an export of any moment in that span credits it. */
+    archived: { span: [number, number]; credit: Credit } | undefined
     /** The selection, in canvas pixels, and where it lies on screen. */
     rect: Rect
     anchor: { left: number; top: number; width: number; height: number }
@@ -27,7 +36,7 @@
     onClose: () => void
   }
 
-  let { player, view, look, rect, anchor, size, onClose }: Props = $props()
+  let { player, view, look, archived, rect, anchor, size, onClose }: Props = $props()
 
   const FORMATS: Record<'still' | 'animation', { value: Format; name: string }[]> = {
     still: [
@@ -74,6 +83,13 @@
       ? { at }
       : { from, to, fps, timing: timing === 'seconds' ? { seconds } : { speed } },
   )
+  /** The archive this export shows moments of, to credit. */
+  const archive = $derived.by(() => {
+    if (!archived) return undefined
+    const [first, last] = 'at' in time ? [time.at, time.at] : [Math.min(time.from, time.to), Math.max(time.from, time.to)]
+    const [from, to] = archived.span
+    return first < to && last >= from ? archived.credit : undefined
+  })
   const base = $derived<ExportSettings>({ area: rect, format, level: 0, scale: 1, time, timestamp })
   // What's offered depends on the choices before it: the levels on the area and format, the
   // upscales on the level. A choice no longer offered falls back to the nearest that is.
@@ -107,7 +123,11 @@
     cancelling = false
     progress = { frame: 0, of: plan.frames }
     try {
-      const credit = streetMap ? creditImage() : undefined
+      const credits = [
+        ...(archive ? [`Snapshots: ${archive.name} by ${archive.maintainer}`] : []),
+        ...(streetMap ? [BASEMAP_CREDIT_TEXT] : []),
+      ]
+      const credit = credits.length ? creditImage(credits) : undefined
       const basemap = streetMap ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
       const file = await player.exportArea(settings, basemap, credit?.rgba, credit?.width ?? 0, (frame, of) => {
         progress = { frame, of }

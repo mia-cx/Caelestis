@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import type { Credit } from './player.ts'
   import Segments from './Segments.svelte'
   import type { ThemeChoice } from './theme.ts'
 
@@ -12,6 +13,11 @@
     /** Whether the street map is drawn in greys rather than colour, and where a change goes. */
     greyscale: boolean
     onGreyscale: (greyscale: boolean) => void
+    /** Whether the older daily snapshots play before the archive's own, who collected them,
+     * and where a change goes. */
+    archives: boolean
+    archive: Credit
+    onArchives: (shown: boolean) => void
     /** How opaque the timelapse's art is, 0 to 1, and where a new value goes. */
     art: number
     onArt: (art: number) => void
@@ -20,7 +26,8 @@
     onTheme: (theme: ThemeChoice) => void
   }
 
-  let { overlays, greyscale, onGreyscale, art, onArt, theme, onTheme }: Props = $props()
+  let { overlays, greyscale, onGreyscale, archives, archive, onArchives, art, onArt, theme, onTheme }: Props =
+    $props()
   const percent = $derived(Math.round(art * 100))
 
   const THEMES: { value: ThemeChoice; name: string; title: string }[] = [
@@ -80,6 +87,16 @@
           onchange={(event) => onGreyscale(event.currentTarget.checked)}
         />
       </label>
+      <div class="archives">
+        <label class="row" title="Play daily snapshots from before this archive began, Aug 2025 to Nov 2026">
+          <span class="name">Historic daily snapshots from Eralyon</span>
+          <input type="checkbox" role="switch" checked={archives} onchange={(event) => onArchives(event.currentTarget.checked)} />
+        </label>
+        <p class="source">
+          <a href={archive.url} target="_blank" rel="noreferrer">{archive.name}</a>
+          by <a href={archive.maintainerUrl} target="_blank" rel="noreferrer">{archive.maintainer}</a>
+        </p>
+      </div>
       <div class="art" title="Fade the pixel art to see the map under it">
         <label class="name" for="layers-art">Art opacity</label>
         <input
@@ -155,6 +172,21 @@
   .name {
     flex: 1;
     white-space: nowrap;
+  }
+  /* Who collected the daily snapshots, under their switch, credited whether or not they play. */
+  .source {
+    margin: -6px 0 0;
+    padding: 0 12px 8px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  /* A name never breaks, not even at Hugi-R's hyphen. */
+  .source a {
+    color: inherit;
+    white-space: nowrap;
+  }
+  .source a:hover {
+    color: var(--text);
   }
   input[type='range'] {
     width: 96px;
