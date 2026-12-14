@@ -39,7 +39,7 @@
     "@changesets/cli": "3.1.0",
     "@vitest/coverage-v8": "5.1.2",
     "sharp": "^0.35.6",
-    "turbo": "^2.11.13",
+    "turbo": "^2.11.14",
     "typescript": "^7.0.2",
     "vitest": "5.1.2"
   }

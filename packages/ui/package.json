@@ -55,9 +55,9 @@
     "@caelestis/shared": "workspace:*",
     "@iconify-icons/material-symbols": "2.0.12",
     "@iconify-icons/pixelarticons": "2.0.0",
-    "@iconify-icons/simple-icons": "^2.0.12",
+    "@iconify-icons/simple-icons": "^2.0.13",
     "@internationalized/date": "^3.12.4",
-    "bits-ui": "^2.22.0"
+    "bits-ui": "^2.24.0"
   },
   "peerDependencies": {
     "ditherette": "1.0.3",
@@ -72,7 +72,7 @@
     "svelte": "^5.60.2",
     "svelte-check": "^4.7.9",
     "typescript": "~6.0.3",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
 }
