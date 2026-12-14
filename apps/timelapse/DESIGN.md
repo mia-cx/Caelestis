@@ -44,18 +44,20 @@ pair on the timeline so its span reads apart from the live archive's: `#2b2838` 
 `#a896e0` activity at night, `#e4dff3` and `#745dc4` by day. Unwatched spans take an amber
 shade over the track in both.
 
-The street map is grey by default: OpenFreeMap's dark style at night and its Positron style
-by day, each with its background set to the theme's `background`, grey roads and labels
-quiet enough that the canvas keeps all the colour. A viewer who wants to read the map
-itself can pick colour: Soft is OpenFreeMap's Liberty, Bright its Bright, with green parks,
-blue water and coloured roads, on their own land colour. Neither has a dark version, so at
-night the map derives one as the style loads (`night.ts`): each colour keeps its hue and
-takes a lightness by its role. Areas darken in the day's order, so land sits at the night
-background's lightness with water and parks just below it; roads and other lines stay
-lighter than the land inside their darker casings; text turns light on dark halos. Pattern
-fills, which are images, dim instead. Every one of these styles shares its sources, sprite
-and glyphs, so switching theme or colours re-styles the tiles already loaded instead of
-fetching them again, fading as a change of theme does.
+The street map is in colour: OpenFreeMap's Liberty, with green parks, blue water and
+coloured roads on its own land colour, so a viewer can read where a piece sits. Liberty has
+no dark version, so at night the map derives one as the style loads (`night.ts`): each
+colour keeps its hue and takes a lightness by its role. Areas darken in the day's order, so
+land sits at the night background's lightness with water and parks just below it; roads
+and other lines stay lighter than the land inside their darker casings; text turns light on
+dark halos. Pattern fills, which are images, dim instead.
+
+Greyscale map is the accessibility setting for a viewer the colour distracts: OpenFreeMap's
+Positron by day and its dark style at night, each with its background set to the theme's
+`background`, grey roads and labels quiet enough that only the art has colour. Every one of
+these styles shares its sources, sprite and glyphs, so switching theme or greyscale
+re-styles the tiles already loaded instead of fetching them again, fading as a change of
+theme does.
 
 The heat ramp is the theme's too (`heat::Ramp`, blended in linear light). At night it runs
 dark violet to pale yellow, brightening out of the dark; by day the same hues run the other
@@ -91,9 +93,9 @@ from the edges.
   holds the overlays as switches, each with its key: Street map (B) and Tile grid (G). The
   overlays sit apart from the map modes because they apply in every mode: putting them in
   the mode switcher would make them read as part of one mode. "Street map" is the
-  OpenStreetMap basemap, named for what people see rather than "basemap". Under them, Map
-  colours picks the street map's style as a segmented control, Grey, Soft or Bright,
-  remembered in this browser and used by exports too. Under that, Art
+  OpenStreetMap basemap, named for what people see rather than "basemap". Under them,
+  Greyscale map switches the street map to greys, remembered in this browser and used by
+  exports too. Under that, Art
   opacity fades the pixel art itself (a slider with its percentage, 100% by default), so the
   street map or the background shows through it, to see where a piece sits. It lives with
   the overlays because it sets how the layers stack in every mode, as they do, and the

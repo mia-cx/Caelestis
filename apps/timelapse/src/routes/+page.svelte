@@ -5,9 +5,8 @@
     BASEMAP_CREDIT,
     type Basemap,
     createBasemap,
-    type MapColours,
-    storeColours,
-    storedColours,
+    storedGreyscale,
+    storeGreyscale,
   } from '../lib/basemap.ts'
   import { canvasAt, type Rect, screenRect, spanning } from '../lib/export.ts'
   import ExportPanel from '../lib/ExportPanel.svelte'
@@ -68,7 +67,7 @@
   let error = $state<string>()
   let view = $state.raw<View>()
   let basemapOn = $state(true)
-  let mapColours = $state<MapColours>('grey')
+  let greyscale = $state(false)
   let menu = $state<{ x: number; y: number; spot: Spot }>()
   let themeChoice = $state<ThemeChoice>('auto')
   let systemDark = $state(true)
@@ -87,7 +86,7 @@
 
   onMount(() => {
     themeChoice = storedTheme()
-    mapColours = storedColours()
+    greyscale = storedGreyscale()
     try {
       clean = sessionStorage.getItem(CLEAN_STORE) === 'on'
       const art = localStorage.getItem(ART_STORE)
@@ -107,7 +106,7 @@
     // Set before it starts, so its first frame is already in the page's look.
     loaded.setTheme(theme, 0)
     loaded.setBar(!clean)
-    basemap = createBasemap({ theme, colours: mapColours })
+    basemap = createBasemap({ theme, greyscale })
     // A link opens on its view and moment, paused, without a flight.
     const link = parsePermalink(new URLSearchParams(location.search))
     if (link.place) loaded.flyTo(link.place.lat, link.place.lng, link.place.zoom, false)
@@ -153,18 +152,18 @@
     shownTheme = theme
     if (fade) fadePage(fade)
     player?.setTheme(theme, fade)
-    basemap?.setLook({ theme, colours: untrack(() => mapColours) }, fade)
+    basemap?.setLook({ theme, greyscale: untrack(() => greyscale) }, fade)
   })
 
-  // New colours fade the street map as a new theme does.
+  // Greyscale on or off fades the street map as a new theme does.
   $effect(() => {
-    const colours = mapColours
-    basemap?.setLook({ theme: untrack(() => theme), colours }, still() ? 0 : THEME_FADE_MS)
+    const grey = greyscale
+    basemap?.setLook({ theme: untrack(() => theme), greyscale: grey }, still() ? 0 : THEME_FADE_MS)
   })
 
-  function pickColours(colours: MapColours) {
-    mapColours = colours
-    storeColours(colours)
+  function pickGreyscale(grey: boolean) {
+    greyscale = grey
+    storeGreyscale(grey)
   }
 
   /** Lets the page's colour tokens transition for `ms`, and only then, so hovers and the
@@ -362,7 +361,7 @@
     <ExportPanel
       {player}
       {view}
-      look={{ theme, colours: mapColours }}
+      look={{ theme, greyscale }}
       rect={selection}
       anchor={screenRect(view, selection, mapSize)}
       size={mapSize}
@@ -377,8 +376,8 @@
           { name: 'Street map', key: 'B', on: basemapOn, onToggle: () => (basemapOn = !basemapOn) },
           { name: 'Tile grid', key: 'G', on: layers.grid, onToggle: () => setLayers({ ...layers, grid: !layers.grid }) },
         ]}
-        colours={mapColours}
-        onColours={pickColours}
+        {greyscale}
+        onGreyscale={pickGreyscale}
         art={layers.art}
         onArt={(art) => pickArt(layers, art)}
         theme={themeChoice}
