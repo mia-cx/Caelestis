@@ -131,9 +131,13 @@ export function createBasemap(look: Look): Basemap {
     () => shown,
     () => fadeMs,
   )
+  // The camera last followed: a view that only moved in time leaves the street map as it is.
+  let at = { lat: Number.NaN, lng: Number.NaN, zoom: Number.NaN }
   return {
     element,
     follow({ lat, lng, zoom }) {
+      if (lat === at.lat && lng === at.lng && zoom === at.zoom) return
+      at = { lat, lng, zoom }
       map.jumpTo({ center: [lng, lat], zoom })
       map.redraw()
     },
