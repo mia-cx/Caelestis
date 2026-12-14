@@ -186,16 +186,28 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-/// Criterion: with more wanted than the loader has room for, the finer level in view goes
-/// before its blend partner and what is on screen before what plays next, at most 32 at a
-/// time; panning away drops every fetch still queued for the old view.
+/// Criterion: with more wanted than the loader has room for, the level drawing most of the
+/// view goes before its blend partner and what is on screen before what plays next, at most
+/// 32 at a time; panning away drops every fetch still queued for the old view.
 #[test]
 fn the_view_now_goes_first_and_what_left_the_view_is_dropped() {
-    // A view blending levels 0 and 1, with dozens of pages of each.
-    let size = [4_800.0, 3_600.0];
+    // A quarter of the way from level 0 to level 1: level 0 draws most of it.
+    the_level_drawing_most_goes_first([4_800.0, 3_600.0], 1.25, 0);
+}
+
+/// Criterion: past halfway between two levels the coarser one draws most of the view, so its
+/// pages go first.
+#[test]
+fn past_halfway_the_coarser_level_goes_first() {
+    the_level_drawing_most_goes_first([9_600.0, 7_200.0], 1.8, 1);
+}
+
+/// Blending levels 0 and 1 at `scale` canvas pixels per screen pixel over `size`, the pages
+/// of `drawn` fill the loader first.
+fn the_level_drawing_most_goes_first(size: [f64; 2], scale: f64, drawn: u8) {
     let camera = Camera {
         center: [5_000.0, 5_000.0],
-        zoom: 1.0 / 1.5,
+        zoom: 1.0 / scale,
     };
     let view = Frame::new(&camera, size);
     assert_eq!(
@@ -203,8 +215,8 @@ fn the_view_now_goes_first_and_what_left_the_view_is_dropped() {
         [0, 1]
     );
     let in_view = pages_of(&view);
-    let finer = in_view.iter().filter(|page| page.level == 0).count();
-    assert!(finer > 32, "{finer} level-0 pages: more than fit in flight");
+    let first = in_view.iter().filter(|page| page.level == drawn).count();
+    assert!(first > 32, "{first} level-{drawn} pages: more than fit in flight");
 
     let dir = tempfile::tempdir().unwrap();
     directory(dir.path(), &in_view);
@@ -235,13 +247,13 @@ fn the_view_now_goes_first_and_what_left_the_view_is_dropped() {
     wait_until("32 requests arrive", || server.held().len() == 32);
     let now: BTreeSet<String> = in_view
         .iter()
-        .filter(|p| p.level == 0)
+        .filter(|p| p.level == drawn)
         .map(|&p| segment_path(p, 2))
         .collect();
     let held: BTreeSet<String> = server.held().into_iter().collect();
     assert!(
         held.is_subset(&now),
-        "only level 0's segments playing now: {held:?}"
+        "only level {drawn}'s segments playing now: {held:?}"
     );
 
     // Pan far away: everything still queued for the old view is dropped.

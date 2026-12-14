@@ -75,8 +75,8 @@ pub struct Pages {
     resolved: HashMap<PageId, Ready>,
     /// Where playback is heading this frame.
     lead: Lead,
-    /// What this frame wants loaded, by urgency: tier (the grid for what is in view now,
-    /// [`AHEAD`] for what plays next), then order within it.
+    /// What this frame wants loaded, by urgency: tier (0 for the level drawing most of the
+    /// view, 1 for the other, [`AHEAD`] for what plays next), then order within it.
     wanted: Vec<((u8, u64, usize), Job)>,
     /// Pages in view last frame whose segment at the playhead was still loading.
     stalled: usize,
@@ -219,7 +219,7 @@ impl Pages {
         self.stalled
     }
 
-    /// Pages of the level the view draws (the finer of the two it blends) that were still
+    /// Pages of the level drawing most of the view (of the two it blends) that were still
     /// loading last frame, each drawn from a coarser level or not at all meanwhile.
     pub fn waiting(&self) -> usize {
         self.waiting
@@ -260,10 +260,14 @@ impl Pages {
                 self.pools[pool(*page)].used[*slot as usize] = self.frame;
             }
         }
+        // The view draws mostly the level it blends towards once past halfway: that one comes
+        // first, the other can wait.
+        let drawn = usize::from(grids.len() > 1 && frame.lod.fract() > 0.5);
         // The coarse level first, then each level from the centre out: when slots run
         // short, the edges of the finer level fall back to the coarser one.
         let mut tables: Vec<Vec<u32>> = grids.iter().map(|pages| vec![0; pages.len()]).collect();
         for (g, pages) in grids.iter().enumerate().rev() {
+            let tier = u8::from(g != drawn);
             let columns = frame.grids[g].columns.len();
             let rows = frame.grids[g].rows.len();
             let from_centre = |&i: &usize| {
@@ -275,15 +279,14 @@ impl Pages {
             order.sort_by_key(from_centre);
             for i in order {
                 let page = pages[i].expect("only pages are ordered");
-                tables[g][i] = self.entry_for(page, g as u8, t, loader, write);
-                if g == 0 && self.resolved.get(&page) == Some(&Ready::Pending) {
+                tables[g][i] = self.entry_for(page, tier, t, loader, write);
+                if tier == 0 && self.resolved.get(&page) == Some(&Ready::Pending) {
                     self.waiting += 1;
                 }
             }
         }
         self.wanted.sort_by_key(|(urgency, _)| *urgency);
-        // The finer level draws the view; the level it blends towards and what plays next
-        // can wait.
+        // The level drawing most of the view first; the other and what plays next can wait.
         let (drawn, later): (Vec<_>, Vec<_>) = self.wanted.drain(..).partition(|((tier, ..), _)| *tier == 0);
         loader.focus(drawn.into_iter().map(|(_, job)| job), later.into_iter().map(|(_, job)| job));
         tables.concat()
@@ -371,14 +374,14 @@ impl Pages {
         }
     }
 
-    /// The table entry for `page`, in view in grid `grid`: its own slot, the nearest
-    /// ancestor's standing in, or 0. Ancestors above the levels in view stand in only with
-    /// what is already loaded.
-    fn entry_for(&mut self, page: PageId, grid: u8, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> u32 {
+    /// The table entry for `page`, in view at urgency `tier` (0 for the level drawing most of
+    /// the view, 1 for the other): its own slot, the nearest ancestor's standing in, or 0.
+    /// Ancestors above the levels in view stand in only with what is already loaded.
+    fn entry_for(&mut self, page: PageId, tier: u8, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> u32 {
         let mut source = page;
         let mut up = 0;
         loop {
-            let in_view = (up == 0).then_some(grid);
+            let in_view = (up == 0).then_some(tier);
             match self.resolve(source, in_view, t, loader, write) {
                 Ready::Slot(slot) => return entry(slot, up),
                 Ready::Empty => return 0,
@@ -399,9 +402,9 @@ impl Pages {
         ready
     }
 
-    /// Where `page` stands at `t`. A page in view in `grid` requests what it lacks and what it
-    /// plays next, and is wanted this frame; one standing in for a finer page (`None`) only
-    /// draws what it has.
+    /// Where `page` stands at `t`. A page in view at urgency `grid` (see [`Self::entry_for`])
+    /// requests what it lacks and what it plays next, and is wanted this frame; one standing
+    /// in for a finer page (`None`) only draws what it has.
     fn resolve_now(&mut self, page: PageId, grid: Option<u8>, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
         let (frame, lead, seq) = (self.frame, self.lead, self.wanted.len());
         let entry = self.entries.entry(page).or_default();
@@ -518,7 +521,7 @@ impl Pages {
     }
 }
 
-/// Whether `page`, in view in `grid` (or standing in, `None`), may fill a slot this frame,
+/// Whether `page`, in view at urgency `grid` (or standing in, `None`), may fill a slot this frame,
 /// `filled` bytes having been filled: one page whatever its size, then more within
 /// [`FILL_BUDGET`]. The level the view draws always may; the rest only once a frame went by
 /// without a page of it waiting (`drawn_held`), so they never hold it up.
