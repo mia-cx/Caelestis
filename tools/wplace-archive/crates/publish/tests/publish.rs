@@ -1374,6 +1374,8 @@ fn the_archiver_frees_captures_only_up_to_the_encoders_manifest() {
     let first = encoded().unwrap();
     assert_eq!(wpa_archive::free_encoded(&store, first).unwrap(), 2);
     assert_eq!(objects(), 1, "the capture after the encode stays");
+    // The encoder reads only through the synced end of the journal.
+    store.sync().unwrap();
     publisher.encode(&mut Report::default()).unwrap();
     assert!(encoded().unwrap() > first);
     assert_eq!(
