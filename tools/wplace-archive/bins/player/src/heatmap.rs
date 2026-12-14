@@ -24,14 +24,14 @@ pub struct Heatmap {
 
 impl Heatmap {
     /// Forget the per-pixel heat written into the GPU's slots, for another timelapse to draw
-    /// into them: coming back counts it again.
+    /// into them: coming back writes it again.
     pub fn release_slots(&mut self) {
-        self.pixels = PixelHeat::default();
+        self.pixels.release_slots();
     }
 
     /// Bring the heatmap `layers` asks for up to date for `frame` at time `t`: request what
-    /// it lacks from `loader`, and write recounted pixels into `gpu`'s slots. Returns what
-    /// the frame draws over the map, and how to read the heatmap.
+    /// it lacks from `loader`, and write the pixels whose counts changed into `gpu`'s slots.
+    /// Returns what the frame draws over the map, and how to read the heatmap.
     #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
@@ -55,11 +55,9 @@ impl Heatmap {
                 None,
             );
         };
-        let from = layers.window.duration_ms().map(|d| t.saturating_sub(d));
-        let write = &mut |slot, counts: &[u8]| gpu.write_pixel_heat(queue, slot, counts);
-        (self.shown, self.pixel_top) = self
-            .pixels
-            .update(heat, frame, pages, loader, from, t, write);
+        let window = layers.window.duration_ms();
+        let write = &mut |slot, rows, counts: &[u8]| gpu.write_pixel_heat(queue, slot, rows, counts);
+        (self.shown, self.pixel_top) = self.pixels.update(heat, window, frame, pages, loader, t, write);
         let areas = self.trends.grid(layers, frame, t, loader);
         let legend = match (self.shown.is_empty(), areas) {
             (false, areas) => Some(Legend {
