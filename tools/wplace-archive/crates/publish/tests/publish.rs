@@ -841,6 +841,7 @@ fn merging_one_fragment_reunites_the_published_bytes_and_retires_the_old_parts()
 
 #[test]
 fn an_oversized_mip_refills_just_its_events_when_they_fit() {
+    const MAX: u64 = 33_683;
     let mock = MockBucket::new();
     let dir = Synthetic::new();
     let page = PageId::new(TOP, 0, 0);
@@ -851,10 +852,9 @@ fn an_oversized_mip_refills_just_its_events_when_they_fit() {
     rgba[..pixels.len()].copy_from_slice(&pixels);
     let mut head = SegmentWriter::new(0, &rgba, &[]).unwrap().encode().unwrap();
     head.truncate(wpa_codec::head_len(&head).unwrap());
-    let max = head.len() as u64 + 2_000;
     let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
         .unwrap()
-        .pack_size(max);
+        .pack_size(MAX);
     let path = segment_path(page, 0);
     for cycle in 0..10 {
         dir.page_events(page, &[vec![256; cycle + 1]], "open");
@@ -863,11 +863,16 @@ fn an_oversized_mip_refills_just_its_events_when_they_fit() {
         dir.write(&path, &[head.as_slice(), events].concat());
         dir.page(PageId::new(0, cycle as u16, 0), &[20_000], "filler");
         uploader.upload().unwrap();
+        if cycle == 8 {
+            assert_eq!(segments(&mock)[&(page, 0)].parts().count(), 9);
+        }
     }
     let copy = segments(&mock)[&(page, 0)].clone();
+    assert_eq!(copy.at.pack, 1, "the original head stays in place");
     assert_eq!(copy.at.len, head.len() as u64);
     assert_eq!(copy.frames.len(), 1);
-    assert_capped(&mock, max);
+    assert_eq!(copy.frames[0].len, 10_302);
+    assert_capped(&mock, MAX);
     assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
 }
 
