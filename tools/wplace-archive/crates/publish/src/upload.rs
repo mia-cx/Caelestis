@@ -55,8 +55,8 @@ pub struct Sent {
 /// Uploads what changed in a timelapse to its destination as new packs, then the manifest:
 /// the publisher's last step. See the crate docs.
 ///
-/// A segment goes up whole once, then each upload sends only the events added to it since,
-/// as a frame that follows what went up before ([`wpa_codec::Split`]). Nothing after the
+/// A segment goes up whole, then as frames of added events until its next refill
+/// ([`wpa_codec::Split`]). Nothing after the
 /// manifest's end goes up: a segment's events after it wait, and a segment starting after it
 /// waits whole. A sharded archive's shards encode on their own clocks, and its end is the
 /// earliest of them.
@@ -739,14 +739,13 @@ impl Walk<'_> {
                 segments: Vec::with_capacity(published),
             });
         }
-        let lossy = publishable(id.level);
         for window in segments.chunks(WINDOW) {
             let read: Vec<anyhow::Result<Local>> = tokio::task::block_in_place(|| {
                 window
                     .par_iter()
                     .map(|s| match s.unreachable {
                         true => Ok(Local::Unchanged(None)),
-                        false => read_segment(&s.path, s.old, lossy, s.cut),
+                        false => read_segment(&s.path, s.old, id.level, s.cut),
                     })
                     .collect()
             });
@@ -779,7 +778,7 @@ impl Walk<'_> {
                     (Local::Unchanged(_), Some(old)) if segment.cut.is_some() => old.time,
                     _ => segment.time,
                 };
-                let (file, frames) = self.place_segment(local, segment.old).await?;
+                let (file, frames) = self.place_segment(local, segment.old, id.level).await?;
                 next.pages[segment.page]
                     .segments
                     .push(SegmentRecord { time, file, frames });
@@ -797,6 +796,7 @@ impl Walk<'_> {
         &mut self,
         local: Local,
         old: Option<&SegmentRecord>,
+        level: u8,
     ) -> anyhow::Result<(FileRecord, Vec<Location>)> {
         let old_parts = || {
             let old = old.expect("only a segment uploaded before is appended to or kept");
@@ -819,10 +819,12 @@ impl Walk<'_> {
         if !new.is_empty() {
             self.files += 1;
         }
+        let reunite =
+            fragmented(level, kept.len()) && kept.iter().any(|at| self.sources.contains(at.pack));
         let mut parts = Vec::with_capacity(kept.len() + 1);
         let mut run = Vec::new();
         for at in kept {
-            if self.sources.contains(at.pack) {
+            if reunite || self.sources.contains(at.pack) {
                 run.extend(self.sources.read(at).await?);
                 continue;
             }
@@ -900,7 +902,7 @@ enum Payload {
     Refill(Vec<u8>),
 }
 
-/// The most frames a segment's copy has after its first part. Each upload that adds events
+/// The most frames a level-zero copy has after its first part. Each upload that adds events
 /// to a page's open segment sends a frame of them, in that upload's pack, and a reader fetches
 /// a segment in a range per part (coalesced with neighbouring pages' parts in the same pack).
 /// The upload that would add a frame past this many refills the copy instead: its head stays
@@ -910,6 +912,15 @@ enum Payload {
 /// busy pages costs at most 8 more requests than a view of pages each in one place, and a page
 /// changing every hourly upload resends its events once in 8 hours.
 const MAX_FRAMES: usize = 8;
+
+/// Above this many parts, the next mip append or merge rewrites the whole segment.
+/// In a simulated eight-page viewport this cut 5.5 parts to 3 per segment. Going
+/// down to three cost another seven PUTs in 24 updates with 256 KiB packs.
+const MIP_PART_THRESHOLD: usize = 4;
+
+fn fragmented(level: u8, parts: usize) -> bool {
+    level > 0 && parts > MIP_PART_THRESHOLD
+}
 
 /// Whether segments at `level` go up with their keyframes lossy. Level 0 is the lossless
 /// record of every change, and the top level is one small page; the mips between are read
@@ -947,20 +958,21 @@ fn read(path: &Path, old: Option<&FileRecord>) -> anyhow::Result<Local> {
 }
 
 /// The segment file at `path`, last uploaded as `old`, kept up to `cut` (the manifest's end,
-/// when it has events after it), its keyframe lossy if `lossy` when it goes up whole.
+/// when it has events after it), its keyframe lossy at [`publishable`] levels.
 ///
 /// A file whose size, time and cut match its record isn't read. One whose keyframe time and
-/// first events are those of the copy sent is that segment with events added: it sends only
-/// those, as a frame ([`MAX_FRAMES`] at most, then a refill), so a keyframe goes up once,
-/// whatever re-encoding its file's keyframe went through since. Anything else goes up whole.
+/// first events are those of the copy sent is that segment with events added. Send those
+/// as a frame until refill. A fragmented mip refills from the local file already in
+/// memory, so no remote read is needed. Anything else goes up whole.
 /// A copy recorded before segments went up in parts is the file as it was then, if its
 /// checksum still matches: the first upload reads such a file once to record what it holds.
 fn read_segment(
     path: &Path,
     old: Option<&SegmentRecord>,
-    lossy: bool,
+    level: u8,
     cut: Option<u64>,
 ) -> anyhow::Result<Local> {
+    let lossy = publishable(level);
     let old_stamp = old.and_then(|old| old.file.file.as_ref());
     let Some((len, modified_ns)) = stat(path)? else {
         return Ok(match old {
@@ -1006,6 +1018,7 @@ fn read_segment(
         let frames = old.map_or(0, |old| old.frames.len());
         let payload = match head {
             _ if from == kept => return Ok(Local::Unchanged(Some(stamp))),
+            _ if fragmented(level, frames + 1) => whole(&split, kept, lossy, &mut stamp)?,
             _ if frames < MAX_FRAMES => Payload::Frame(split.frame(from, kept)?),
             Some(_) => Payload::Refill(split.first_frame(kept)?),
             // A copy sent before segments went up in parts has no head to keep.

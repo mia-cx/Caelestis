@@ -14,7 +14,7 @@
 //! An index chunk ([`Chunk`]) lists, for each page with history among [`CHUNK`]×[`CHUNK`]
 //! pages of one level ([`ChunkId`]), its segments' times and locations. A segment may lie in
 //! several places ([`PackedSegment`]): the upload that first sends it writes its keyframe and
-//! events so far, and each later upload only the events added since. Trend files are grouped
+//! events so far, and uploads between refills add only new events. Trend files are grouped
 //! by period into [`TrendChunk`]s. Chunks are zstd-compressed JSON.
 //!
 //! Inside a pack, pages come in [`page_order`]: coarsest level first, then Morton order, which sorts by

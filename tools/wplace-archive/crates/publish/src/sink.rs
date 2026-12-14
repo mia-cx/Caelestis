@@ -15,6 +15,8 @@ use object_store::{
 use tokio::task::JoinHandle;
 use wpa_codec::pack::{Location, Pack, pack_key};
 
+use crate::remote::Remote;
+
 /// The most bytes a pack holds: 32 MiB. Readers reach the bucket through Cloudflare's CDN, and
 /// a Range read into a pack it hasn't cached waits while Cloudflare fills the pack from R2 up
 /// to that offset. A read 460 MB into a 500 MB pack took 7–8 s, one near its
@@ -262,13 +264,14 @@ impl Sources {
         self.packs.contains_key(&pack)
     }
 
-    /// The bytes at `at`, in a merged pack.
+    /// Stream merged packs. For an isolated part of a fragmented segment in a pack
+    /// we otherwise keep, fetch just that range.
     pub async fn read(&mut self, at: Location) -> anyhow::Result<Vec<u8>> {
+        let Some(source) = self.packs.get_mut(&at.pack) else {
+            let remote = Remote::new(&*self.client, &self.prefix);
+            return Ok(remote.read(at).await?.to_vec());
+        };
         let key = Key::from(format!("{}{}", self.prefix, pack_key(at.pack)));
-        let source = self
-            .packs
-            .get_mut(&at.pack)
-            .context("reading a pack the compaction doesn't merge")?;
         if source.stream.is_none() || at.offset < source.pos {
             *source = Source {
                 pos: at.offset,

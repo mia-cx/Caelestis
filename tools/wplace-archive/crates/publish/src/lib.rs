@@ -26,8 +26,8 @@
 //! The bucket holds the timelapse in format 4 ([`wpa_codec::pack`], `docs/format-4.md`):
 //! each destination is immutable packs of at most [`MAX_PACK`] bytes and a manifest naming
 //! where everything is in them. An upload writes what changed since the last upload (a new
-//! segment whole, and of a segment uploaded before only the events added since, as a frame
-//! that follows its copy) and the new version of every index chunk naming a change into new
+//! segment whole, then frames of added events between refills) and the new version of
+//! every index chunk naming a change into new
 //! packs, one PUT each, then the manifest. It never lists the bucket: the directory keeps a
 //! copy of the destination's index, with each file's size, modification time and checksum as
 //! uploaded, and what each segment's copy holds (see `state`). A file whose size and time

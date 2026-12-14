@@ -4,7 +4,7 @@ Format 4 is how a timelapse is published to a bucket (R2, or a `file://` directo
 in for one). The encoder's directories keep the layout of [format 3](format-3.md), a file per
 page index and segment; packing happens when it uploads. The segments themselves are
 format-3 segments, with every mip keyframe below the top level lossy where that is smaller, each published in
-parts: its keyframe and events once, then the events each later upload adds (see
+parts: its keyframe and events, then frames of new events between refills (see
 [Segments in parts](#segments-in-parts)).
 
 A bucket of objects billed per write can't hold a file per segment: live changes touch nearly
@@ -107,16 +107,16 @@ A segment's parts, read in order and joined, are its bytes. The first part holds
 keyframe and first events frame; each later part holds one or more further zstd frames, each
 an event count and that many more events, which play on from the events before them
 (`wpa_codec`'s module docs). The encoder writes each segment as one frame; the uploader
-publishes it whole once, then each upload that finds events added to it sends a frame of
-those alone, as a part of its own. The keyframe, 30–99% of a segment's bytes and nearly all
-of an open level-0 segment's, goes up once.
+publishes it whole, then sends a frame of added events as a part of its own.
 
-A part costs a reader a range, so a segment has at most 9 parts, its first and 8 frames
-(`MAX_FRAMES` in `wpa_publish`). The upload that would add a ninth frame refills it instead:
-the first part shrinks to the header and keyframe, where it is, and every event goes up again
-as one frame. That resends at most the keyframe's bytes, since a segment fills once its
-events weigh as much, and usually a few kilobytes. A merge writes the parts it copies back to
-back as one range ([Compaction](#compaction)).
+A part costs a reader a range. The publisher limits that cost by level:
+
+- Above level 0, once a segment has more than four parts (`MIP_PART_THRESHOLD`), its
+  next append sends the local segment up to the manifest's end in one range. If a
+  [merge](#compaction) touches any part first, it joins the published bytes instead.
+- Level 0 keeps its keyframe in place across refills. It takes up nearly all of a typical
+  open segment. After eight appended parts (`MAX_FRAMES`), the next append sends all
+  events as one frame and keeps just the header and keyframe from the first part.
 
 A **trend chunk** covers one period of one grain and lists its block files:
 
@@ -185,21 +185,20 @@ and a page's `index.json` neither, once its record holds every segment the index
 segment starting after the end waits, and the upload reads the index again until it goes up.
 A trend file whose checksum matches isn't sent, and one gone from the directory goes from the
 destination. A segment file whose keyframe time and first events check as its copy's is that
-segment with events added, the only way the encoder changes one: the upload sends a frame of
-the events added up to the manifest's end, or nothing if there are none, whatever re-encoding
-the file's keyframe went through. Any other segment goes up whole, its events up to the end.
+segment with events added. The upload sends those events up to the manifest's end as a
+frame or a refill, and nothing if there are none. Any other segment goes up whole, its
+events up to the end.
 Everything sent, and the new version of each chunk naming a change, goes into new packs in
 pack order: a pack fills in memory and goes up in one PUT when the next thing wouldn't fit,
 while the next fills, so two packs are in memory at most. Once every pack is up, the manifest
 is written. A reader therefore never sees a manifest naming bytes that aren't there. An
 upload with nothing new writes nothing.
 
-An upload's bytes are then the history the archive gained since the last: new segments,
-frames of events, and the chunks naming them. Three hourly uploads of the live archive, which
+An upload writes new segments, frames of events, refills, merged parts and the chunks
+naming them. Three hourly uploads of the live archive, which
 sent each changed segment again whole, sent about 15 GB while what the manifest names grew by
 73 MB, or about 700 bytes for each of the 35,000 segments an upload changed. Sending frames,
-an upload is that growth plus its changed chunks: tens of megabytes an hour, a few hundred a
-6-hour publish.
+an upload adds its changed chunks, refills and compaction to that growth.
 
 A segment sent from levels 1 up to, not including, the pyramid's top goes up with its
 keyframe re-encoded lossy where that is smaller, as the encoder re-encodes a closed one
@@ -262,9 +261,10 @@ the finest level first, it reopens the stream at each backward seek. The upload 
 its index names in each merged pack, which is the newest copy of everything, so the merged
 packs need not be the newest. A segment's parts that follow each other in merged packs, and
 the frame the upload adds after them, go into the new pack back to back as one part, so a
-segment whose every part is in merged packs comes out in one range. A part in a pack not
-merged stays where it is: copying it would read and send again what no merge asked for,
-such as a keyframe beside a merged frame. The merged packs are retired: they stay in the
+segment whose every part is in merged packs comes out in one range. For a mip with more
+than four parts, the publisher fetches the remaining parts by range from packs it keeps,
+so even a partial merge leaves one contiguous copy. Those old ranges stop counting as live.
+Other segments keep any parts outside the merge in place. The merged packs stay in the
 bucket while a manifest of the last two uploads names them, so a reader holding the previous
 manifest keeps reading, and are deleted by the upload after, once its manifest is up. Deletes
 are free on R2. A delete that fails never fails the upload: the pack stays listed in the
@@ -308,7 +308,7 @@ each about 700 bytes of new events:
 | | Class A (writes, lists) | Class B (reads) |
 | --- | --- | --- |
 | Format 3, one upload | ~106,000 PUTs | 0 |
-| Format 4, one upload | a PUT per 32 MiB sent, about 75 MB of frames plus the chunks naming them: under 10, then the manifest | 0 |
+| Format 4, one upload | a PUT per pack of up to 32 MiB including frames, refills and indexes, then the manifest | one range per part copied from a retained pack during compaction |
 | Format 4, rewriting all of 60 GB live | about 1,800 more pack PUTs | one GET per merged pack |
 | Format 4, a month of uploads every 6 hours | about 1,000 for the uploads, plus merges of about as many | a few hundred |
 
