@@ -126,7 +126,7 @@ impl Default for Overlay<'_> {
 #[derive(Clone)]
 pub struct MapGpu {
     pipeline: wgpu::RenderPipeline,
-    /// The map's bindings, with one-texel stand-ins for the heatmap's textures.
+    /// The map's bindings, with tiny stand-ins for the heatmap's textures.
     bind_group: wgpu::BindGroup,
     indexed: wgpu::Texture,
     color: wgpu::Texture,
@@ -189,7 +189,7 @@ impl MapGpu {
         };
         let palette = buffer("palette", 256 * 16, wgpu::BufferUsages::UNIFORM);
         let view = buffer("view", size_of::<View>() as u64, wgpu::BufferUsages::UNIFORM);
-        let table = buffer("page table", (MAX_ENTRIES * 4) as u64, wgpu::BufferUsages::STORAGE);
+        let table = buffer("page table", (MAX_ENTRIES * 4) as u64, wgpu::BufferUsages::UNIFORM);
 
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -212,16 +212,17 @@ impl MapGpu {
             entries: &[
                 entry(0, buffer_binding(wgpu::BufferBindingType::Uniform)),
                 entry(1, buffer_binding(wgpu::BufferBindingType::Uniform)),
-                entry(2, buffer_binding(wgpu::BufferBindingType::Storage { read_only: true })),
+                entry(2, buffer_binding(wgpu::BufferBindingType::Uniform)),
                 entry(3, texture_binding(wgpu::TextureSampleType::Uint)),
                 entry(4, texture_binding(wgpu::TextureSampleType::Float { filterable: false })),
                 entry(5, texture_binding(wgpu::TextureSampleType::Float { filterable: false })),
                 entry(6, texture_binding(wgpu::TextureSampleType::Uint)),
             ],
         });
+        // wgpu's GL backend binds a single layer as TEXTURE_2D, even for an array view.
         let stand_ins = [
-            slots(device, "no heat", wgpu::TextureFormat::Rgba32Float, 1, 1),
-            slots(device, "no pixel heat", wgpu::TextureFormat::R8Uint, 1, 1),
+            slots(device, "no heat", wgpu::TextureFormat::Rgba32Float, 1, 2),
+            slots(device, "no pixel heat", wgpu::TextureFormat::R8Uint, 1, 2),
         ];
         let bind_group = bind_group(device, &layout, [&view, &palette, &table], [&indexed, &color, &stand_ins[0], &stand_ins[1]]);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

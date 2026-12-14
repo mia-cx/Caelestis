@@ -12,7 +12,7 @@
     overlays: Overlay[]
     /** Whether the street map is drawn in greys rather than colour, and where a change goes. */
     greyscale: boolean
-    onGreyscale: (greyscale: boolean) => void
+    onGreyscale: ((greyscale: boolean) => void) | undefined
     /** Whether the older daily snapshots play before the archive's own, who collected them,
      * and where a change goes. */
     archives: boolean
@@ -78,15 +78,17 @@
           <input type="checkbox" role="switch" checked={overlay.on} onchange={overlay.onToggle} />
         </label>
       {/each}
-      <label class="row" title="Draw the street map in greys, so only the art has colour">
-        <span class="name">Greyscale map</span>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={greyscale}
-          onchange={(event) => onGreyscale(event.currentTarget.checked)}
-        />
-      </label>
+      {#if onGreyscale}
+        <label class="row" title="Draw the street map in greys, so only the art has colour">
+          <span class="name">Greyscale map</span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={greyscale}
+            onchange={(event) => onGreyscale?.(event.currentTarget.checked)}
+          />
+        </label>
+      {/if}
       <div class="archives">
         <label class="row" title="Play daily snapshots from before this archive began, Aug 2025 to Nov 2026">
           <span class="name">Historic daily snapshots from Eralyon</span>

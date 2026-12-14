@@ -64,7 +64,9 @@ struct View {
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<uniform> palette: array<vec4<f32>, 256>;
 // Per page: 0 for nothing to draw, else 1 << 31 | levels up to the stand-in << 16 | slot.
-@group(0) @binding(2) var<storage, read> table: array<u32>;
+// Uniform arrays have a 16-byte stride. Four entries per vector keep MAX_ENTRIES in 8 KiB
+// on both WebGPU and WebGL2, which has no storage buffers.
+@group(0) @binding(2) var<uniform> table: array<vec4<u32>, 512>;
 @group(0) @binding(3) var indexed: texture_2d_array<u32>; // level 0: palette indices
 @group(0) @binding(4) var color: texture_2d_array<f32>;   // levels 1 and up: sRGB-encoded
 // Per area: layer 0 the measure the heat counts, layer 1 the overpaints contested divides by
@@ -87,6 +89,11 @@ fn vs(@builtin(vertex_index) vertex: u32) -> Varyings {
     return out;
 }
 
+fn page_entry(g: Grid, cell: vec2<u32>) -> u32 {
+    let i = g.base + cell.y * g.size.x + cell.x;
+    return table[i / 4u][i % 4u];
+}
+
 // Sample `at` (grid coordinates) of grid `g`.
 fn texel(g: Grid, at: vec2<i32>) -> vec4<f32> {
     if any(at < vec2<i32>(0)) {
@@ -96,7 +103,7 @@ fn texel(g: Grid, at: vec2<i32>) -> vec4<f32> {
     if any(cell >= g.size) {
         return vec4<f32>(0.0);
     }
-    let entry = table[g.base + cell.y * g.size.x + cell.x];
+    let entry = page_entry(g, cell);
     if entry == 0u {
         return vec4<f32>(0.0);
     }
@@ -190,7 +197,7 @@ fn pixel_count(g: Grid, at: vec2<i32>) -> i32 {
     if any(cell >= g.size) {
         return -1;
     }
-    let entry = table[g.base + cell.y * g.size.x + cell.x];
+    let entry = page_entry(g, cell);
     if (entry & PIXEL_HEAT) == 0u {
         return -1;
     }

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use eframe::egui;
+use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew, WgpuSetupExisting};
 use wasm_bindgen::prelude::*;
 
 use crate::commands::{self, Command, Export, Place, Placement, View};
@@ -340,11 +341,30 @@ pub(crate) fn primed(
     })
 }
 
+/// A canvas can't switch context types. Get the device before claiming the canvas so even
+/// a browser that offers an adapter but refuses the device can still use WebGL2.
+async fn webgpu(canvas: &web_sys::HtmlCanvasElement, setup: &WgpuSetupCreateNew) -> Option<WgpuSetupExisting> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::BROWSER_WEBGPU,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: setup.power_preference,
+            ..Default::default()
+        })
+        .await
+        .ok()?;
+    let (device, queue) = adapter.request_device(&(setup.device_descriptor)(&adapter)).await.ok()?;
+    canvas.get_context("webgpu").ok()??;
+    Some(WgpuSetupExisting { instance, adapter, device, queue })
+}
+
 /// Play the timelapses at `sources` (URL paths such as `/data`), oldest first, as one
 /// timeline on `canvas`; one that holds no timelapse is left out. `later` are timelapses
 /// built from someone else's archive, fetched only once [`set_archives`] shows them. A crash,
 /// or no timelapse to play (as when no manifest loads), is reported to `on_error` with its
-/// message; a failure to start the page's canvas rejects.
+/// message; a failure to start the page's canvas with either WebGPU or WebGL2 rejects.
 #[wasm_bindgen]
 pub async fn start(
     canvas: web_sys::HtmlCanvasElement,
@@ -361,10 +381,23 @@ pub async fn start(
     }));
     // The decode workers load their module while the manifests and indexes come in.
     crate::decode::start();
+    let mut options = eframe::WebOptions::default();
+    let mut setup = WgpuSetupCreateNew::without_display_handle();
+    options.wgpu_options.wgpu_setup = if let Some(gpu) = webgpu(&canvas, &setup).await {
+        WgpuSetup::Existing(gpu)
+    } else {
+        setup.instance_descriptor.backends = wgpu::Backends::GL;
+        // eframe requests 8192 for the canvas even on WebGL2, which only guarantees 2048.
+        setup.device_descriptor = std::sync::Arc::new(|adapter| wgpu::DeviceDescriptor {
+            required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+            ..Default::default()
+        });
+        WgpuSetup::CreateNew(setup)
+    };
     eframe::WebRunner::new()
         .start(
             canvas,
-            eframe::WebOptions::default(),
+            options,
             Box::new(move |cc| {
                 CONTAINER.set(cc.embedded_views().container().ok());
                 Ok(Box::new(crate::app::PlayerApp::new(cc, &sources, &later)))

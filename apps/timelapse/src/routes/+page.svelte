@@ -18,7 +18,7 @@
   import { formatPermalink, parsePermalink } from '../lib/permalink.ts'
   import PlaceSearch from '../lib/PlaceSearch.svelte'
   import type { Place, PlaceKind } from '../lib/places/search.ts'
-  import { type Layers, loadPlayer, type Player, type View } from '../lib/player.ts'
+  import { type Layers, loadPlayer, type Player, startError, type View } from '../lib/player.ts'
   import Selection from '../lib/Selection.svelte'
   import { CDN, warmUp } from '../lib/startup.ts'
   import { storedTheme, storeTheme, THEME_FADE_MS, type Theme, type ThemeChoice } from '../lib/theme.ts'
@@ -72,7 +72,7 @@
   let canvas: HTMLCanvasElement
   let cleanToggle = $state<HTMLButtonElement>()
   let player = $state<Player>()
-  let basemap: Basemap | undefined
+  let basemap = $state.raw<Basemap>()
   let error = $state<string>()
   let view = $state.raw<View>()
   let basemapOn = $state(true)
@@ -106,13 +106,7 @@
       const art = localStorage.getItem(ART_STORE)
       if (art !== null && Number(art) >= 0 && Number(art) <= 1) storedArt = Number(art)
     } catch {}
-    if (!('gpu' in navigator)) {
-      error = isSecureContext
-        ? "This player needs WebGPU, which this browser doesn't offer."
-        : 'This player needs WebGPU, which browsers only offer on https and localhost pages.'
-      return
-    }
-    play().catch((reason) => (error = `The player couldn't start: ${reason}`))
+    play().catch((reason) => (error = startError(reason)))
   })
 
   async function play() {
@@ -125,6 +119,7 @@
     loaded.setTheme(theme, 0)
     loaded.setBar(!clean)
     basemap = createBasemap({ theme, greyscale })
+    basemapOn = !!basemap
     // A link opens on its view and moment, paused, without a flight; otherwise the visitor's
     // country, or the whole map.
     const place = link.place ?? (home && framing(home,mapSize.width, mapSize.height))
@@ -351,7 +346,7 @@
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
       event.preventDefault()
       openMenu(innerWidth / 2, (innerHeight - bar) / 2)
-    } else if (key === 'b') {
+    } else if (key === 'b' && basemap) {
       basemapOn = !basemapOn
     }
   }
@@ -416,7 +411,7 @@
     <ExportPanel
       {player}
       {view}
-      look={{ theme, greyscale }}
+      look={basemap && { theme, greyscale }}
       archived={view.archived ? { span: view.archived, credit: ARCHIVE } : undefined}
       rect={selection}
       anchor={screenRect(view, selection, mapSize)}
@@ -428,11 +423,11 @@
     <div class="top-right">
       <LayersMenu
         overlays={[
-          { name: 'Street map', key: 'B', on: basemapOn, onToggle: () => (basemapOn = !basemapOn) },
+          ...(basemap ? [{ name: 'Street map', key: 'B', on: basemapOn, onToggle: () => (basemapOn = !basemapOn) }] : []),
           { name: 'Tile grid', key: 'G', on: layers.grid, onToggle: () => setLayers({ ...layers, grid: !layers.grid }) },
         ]}
         {greyscale}
-        onGreyscale={pickGreyscale}
+        onGreyscale={basemap && pickGreyscale}
         {archives}
         archive={ARCHIVE}
         onArchives={pickArchives}
