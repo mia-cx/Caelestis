@@ -324,9 +324,11 @@ impl Pages {
             let tier = tier.unwrap_or(u8::from(g != drawn));
             let columns = frame.grids[g].columns.len();
             let rows = frame.grids[g].rows.len();
+            // Twice each cell's centre's distance from the grid's, so an even grid's middle
+            // cells tie rather than the one right of and below the middle going first.
             let from_centre = |&i: &usize| {
-                let dx = 2 * (i % columns) as i64 - columns as i64;
-                let dy = 2 * (i / columns) as i64 - rows as i64;
+                let dx = 2 * (i % columns) as i64 + 1 - columns as i64;
+                let dy = 2 * (i / columns) as i64 + 1 - rows as i64;
                 dx * dx + dy * dy
             };
             let mut order: Vec<usize> = (0..pages.len()).filter(|&i| pages[i].is_some()).collect();
@@ -644,7 +646,8 @@ fn may_fill(filled: usize, drawn_held: bool, grid: Option<u8>, page: PageId) -> 
 /// to [`MAX_AHEAD`].
 fn ahead(segments: &[[u64; 2]], n: usize, t: u64, lead: Lead) -> Vec<(usize, u64)> {
     let next = n + 1;
-    let (entered, lead_ms): (Vec<(usize, u64)>, u64) = match lead {
+    // Only the first MAX_AHEAD of a long history are ever looked at.
+    let (entered, lead_ms): (Box<dyn Iterator<Item = (usize, u64)>>, u64) = match lead {
         Lead::Still => {
             return [n.checked_sub(1), (next < segments.len()).then_some(next)]
                 .into_iter()
@@ -653,15 +656,14 @@ fn ahead(segments: &[[u64; 2]], n: usize, t: u64, lead: Lead) -> Vec<(usize, u64
                 .collect();
         }
         Lead::Ahead(Direction::Forward, ms) => {
-            ((next..segments.len()).map(|k| (k, segments[k][0].saturating_sub(t))).collect(), ms)
+            (Box::new((next..segments.len()).map(|k| (k, segments[k][0].saturating_sub(t)))), ms)
         }
         // Going back, the playhead enters a segment where the one after it starts.
         Lead::Ahead(Direction::Backward, ms) => {
-            ((0..n).rev().map(|k| (k, t.saturating_sub(segments[k + 1][0]))).collect(), ms)
+            (Box::new((0..n).rev().map(|k| (k, t.saturating_sub(segments[k + 1][0])))), ms)
         }
     };
     entered
-        .into_iter()
         .take(MAX_AHEAD)
         .enumerate()
         .take_while(|&(i, (_, ms))| i == 0 || ms <= lead_ms)

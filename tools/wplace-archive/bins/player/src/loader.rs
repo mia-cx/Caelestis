@@ -208,9 +208,9 @@ enum TrendLookup {
     Fail(String),
 }
 
-enum Lookup {
-    /// Its entry, `None` with no history, and its destination's folder.
-    Page(Option<ChunkPage>, String),
+enum Lookup<T> {
+    /// What was read from its entry (`None` with no history), and its destination's folder.
+    Page(T, String),
     Wait,
     Fail(String),
 }
@@ -410,19 +410,17 @@ impl Loader {
                     TrendLookup::Absent => out.push(Fetched::Trend(path, Ok(None))),
                     TrendLookup::Fail(error) => out.push(Fetched::Trend(path, Err(anyhow::anyhow!(error)))),
                 },
-                (Layout::Packed, Job::Index(page)) => match self.lookup(page, urgent) {
-                    Lookup::Page(entry, _) => {
-                        out.push(Fetched::Index(page, Ok(entry.map(|entry| entry.index()))))
-                    }
+                (Layout::Packed, Job::Index(page)) => match self.lookup(page, urgent, |entry| entry.map(ChunkPage::index)) {
+                    Lookup::Page(index, _) => out.push(Fetched::Index(page, Ok(index))),
                     Lookup::Wait => waiting.push_back(job),
                     Lookup::Fail(error) => {
                         out.push(Fetched::Index(page, Err(anyhow::anyhow!(error))))
                     }
                 },
-                (Layout::Packed, Job::Segment(page, n)) => match self.lookup(page, urgent) {
-                    Lookup::Page(Some(entry), prefix) if n < entry.segments.len() => {
-                        batch.push((prefix, page, n, entry.segments[n].parts().collect()));
-                    }
+                (Layout::Packed, Job::Segment(page, n)) => match self.lookup(page, urgent, |entry| {
+                    entry.and_then(|entry| entry.segments.get(n)).map(|segment| segment.parts().collect::<Vec<_>>())
+                }) {
+                    Lookup::Page(Some(parts), prefix) => batch.push((prefix, page, n, parts)),
                     Lookup::Page(..) => out.push(Fetched::Segment(page, n, Ok(None))),
                     Lookup::Wait => waiting.push_back(job),
                     Lookup::Fail(error) => {
@@ -597,7 +595,7 @@ impl Loader {
 
     /// Where `page`'s chunk stands, requesting what it needs if there is room for a request
     /// as `urgent` as the job asking.
-    fn lookup(&mut self, page: PageId, urgent: bool) -> Lookup {
+    fn lookup<T>(&mut self, page: PageId, urgent: bool, read: impl FnOnce(Option<&ChunkPage>) -> T) -> Lookup<T> {
         let Layout::Packed = self.layout else {
             return Lookup::Wait;
         };
@@ -610,12 +608,12 @@ impl Loader {
                 Want::Destination(prefix)
             }
             DestinationState::Unrequested | DestinationState::Loading => return Lookup::Wait,
-            DestinationState::Missing => return Lookup::Page(None, prefix),
+            DestinationState::Missing => return Lookup::Page(read(None), prefix),
             DestinationState::Failed(error) => return Lookup::Fail(error.clone()),
             DestinationState::Ready(manifest) => {
                 let id = ChunkId::of(page);
                 let Some(at) = manifest.chunk(page) else {
-                    return Lookup::Page(None, prefix);
+                    return Lookup::Page(read(None), prefix);
                 };
                 match destination.chunks.get(&id) {
                     None if room => {
@@ -625,7 +623,7 @@ impl Loader {
                     None | Some(ChunkState::Loading) => return Lookup::Wait,
                     Some(ChunkState::Failed(error)) => return Lookup::Fail(error.clone()),
                     Some(ChunkState::Ready(pages)) => {
-                        return Lookup::Page(pages.get(&(page.x, page.y)).cloned(), prefix);
+                        return Lookup::Page(read(pages.get(&(page.x, page.y))), prefix);
                     }
                 }
             }
