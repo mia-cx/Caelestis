@@ -25,7 +25,7 @@
     player: Player
     view: View
     /** The street map under an export is drawn in this look's style. */
-    look: Look
+    look: Look | undefined
     /** The archive someone else collected, and the span of the timeline it plays, while it's
      * shown: an export of any moment in that span credits it. */
     archived: { span: [number, number]; credit: Credit } | undefined
@@ -128,7 +128,7 @@
         ...(streetMap ? [BASEMAP_CREDIT_TEXT] : []),
       ]
       const credit = credits.length ? creditImage(credits) : undefined
-      const basemap = streetMap ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
+      const basemap = streetMap && look ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
       const file = await player.exportArea(settings, basemap, credit?.rgba, credit?.width ?? 0, (frame, of) => {
         progress = { frame, of }
       })
@@ -263,10 +263,12 @@
       <span>Timestamp</span>
       <input type="checkbox" role="switch" bind:checked={timestamp} />
     </label>
-    <label class="switch" title={streetMapFits ? undefined : 'Too large to draw the street map under'}>
-      <span>Street map</span>
-      <input type="checkbox" role="switch" bind:checked={streetMap} disabled={!streetMapFits} />
-    </label>
+    {#if look}
+      <label class="switch" title={streetMapFits ? undefined : 'Too large to draw the street map under'}>
+        <span>Street map</span>
+        <input type="checkbox" role="switch" bind:checked={streetMap} disabled={!streetMapFits} />
+      </label>
+    {/if}
   </fieldset>
 
   <footer class="group">

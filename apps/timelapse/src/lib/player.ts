@@ -70,7 +70,8 @@ export type View = {
 
 export type Player = {
   default: () => Promise<unknown>
-  /** Plays `sources`, oldest first, as one timeline; `later`, built from someone else's
+  /** Uses WebGPU when it can open a device and canvas context, otherwise WebGL2.
+   * Plays `sources`, oldest first, as one timeline; `later`, built from someone else's
    * archive, are fetched only once `setArchives` shows them. */
   start: (
     canvas: HTMLCanvasElement,
@@ -140,4 +141,13 @@ export async function loadPlayer(): Promise<Player> {
   const module: Player = await import(/* @vite-ignore */ PLAYER)
   await module.default()
   return module
+}
+
+/** The player's `start` rejects with `no graphics:` when neither WebGPU nor WebGL2 can draw
+ * on the canvas. */
+export function startError(reason: unknown): string {
+  if (typeof reason === 'string' && reason.startsWith('no graphics:')) {
+    return 'This player needs WebGPU or WebGL2. Try a browser with hardware acceleration enabled.'
+  }
+  return `The player couldn't start: ${reason}`
 }

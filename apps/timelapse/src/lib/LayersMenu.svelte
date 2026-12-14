@@ -12,7 +12,7 @@
     overlays: Overlay[]
     /** Whether the street map is drawn in greys rather than colour, and where a change goes. */
     greyscale: boolean
-    onGreyscale: (greyscale: boolean) => void
+    onGreyscale: ((greyscale: boolean) => void) | undefined
     /** Whether the older daily snapshots play before the archive's own, who collected them,
      * and where a change goes. */
     archives: boolean
@@ -30,11 +30,12 @@
     $props()
   const percent = $derived(Math.round(art * 100))
 
-  const THEMES: { value: ThemeChoice; name: string; title: string }[] = [
-    { value: 'day', name: 'Day', title: 'Light, with a light street map' },
-    { value: 'night', name: 'Night', title: 'Dark, with a dark street map' },
+  // Without a street map (onGreyscale unset) the titles don't mention one.
+  const THEMES: { value: ThemeChoice; name: string; title: string }[] = $derived([
+    { value: 'day', name: 'Day', title: onGreyscale ? 'Light, with a light street map' : 'Light' },
+    { value: 'night', name: 'Night', title: onGreyscale ? 'Dark, with a dark street map' : 'Dark' },
     { value: 'auto', name: 'Auto', title: "Follow this device's light or dark setting" },
-  ]
+  ])
 
   let open = $state(false)
   let root: HTMLElement
@@ -78,15 +79,17 @@
           <input type="checkbox" role="switch" checked={overlay.on} onchange={overlay.onToggle} />
         </label>
       {/each}
-      <label class="row" title="Draw the street map in greys, so only the art has colour">
-        <span class="name">Greyscale map</span>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={greyscale}
-          onchange={(event) => onGreyscale(event.currentTarget.checked)}
-        />
-      </label>
+      {#if onGreyscale}
+        <label class="row" title="Draw the street map in greys, so only the art has colour">
+          <span class="name">Greyscale map</span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={greyscale}
+            onchange={(event) => onGreyscale?.(event.currentTarget.checked)}
+          />
+        </label>
+      {/if}
       <div class="archives">
         <label class="row" title="Play daily snapshots from before this archive began, Aug 2025 to Nov 2026">
           <span class="name">Historic daily snapshots from Eralyon</span>
@@ -97,7 +100,7 @@
           by <a href={archive.maintainerUrl} target="_blank" rel="noreferrer">{archive.maintainer}</a>
         </p>
       </div>
-      <div class="art" title="Fade the pixel art to see the map under it">
+      <div class="art" title={onGreyscale ? 'Fade the pixel art to see the map under it' : 'Fade the pixel art'}>
         <label class="name" for="layers-art">Art opacity</label>
         <input
           id="layers-art"

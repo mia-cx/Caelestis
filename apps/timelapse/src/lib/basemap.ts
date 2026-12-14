@@ -7,6 +7,7 @@
  */
 
 import {
+  GPUInitializationError,
   Map as MapLibre,
   type MapOptions,
   type StyleSpecification,
@@ -121,16 +122,23 @@ function streetMap(
   })
 }
 
-/** A street map in `look`'s style. */
-export function createBasemap(look: Look): Basemap {
+/** A street map in `look`'s style, if MapLibre can get its own WebGL2 context. */
+export function createBasemap(look: Look): Basemap | undefined {
   const element = document.createElement('div')
   let shown = look
   let fadeMs = 0
-  const map = streetMap(
-    element,
-    () => shown,
-    () => fadeMs,
-  )
+  let map: MapLibre
+  try {
+    map = streetMap(
+      element,
+      () => shown,
+      () => fadeMs,
+    )
+  } catch (error) {
+    // The player can still draw the timelapse with WebGPU.
+    if (error instanceof GPUInitializationError) return undefined
+    throw error
+  }
   // The camera last followed: a view that only moved in time leaves the street map as it is.
   let at = { lat: Number.NaN, lng: Number.NaN, zoom: Number.NaN }
   return {

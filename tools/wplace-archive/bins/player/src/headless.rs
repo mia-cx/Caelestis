@@ -293,6 +293,27 @@ mod tests {
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&later, x, y));
     }
 
+    /// Five adjacent pages exercise all four lanes of a page-table vector and the first
+    /// lane of the next. The last vector is only partly written.
+    #[test]
+    fn adjacent_pages_keep_their_own_slots_across_a_table_vector() {
+        let Some((_turn, headless, gpu)) = gpu() else { return };
+        let queue = &headless.queue;
+        let size = [4 * PAGE + 1, 1];
+        let view = Frame::new(&Camera { center: [2500.5, 500.5], zoom: 1.0 }, size.map(f64::from));
+        let table: Vec<_> = view.grids[0].pages().enumerate().map(|(i, page)| {
+            let slot = SLOT + i as u32;
+            gpu.write(queue, page, slot, 500..501, &[i as u8 + 1; PAGE as usize]);
+            entry(slot, 0)
+        }).collect();
+        gpu.set_frame(queue, &view, &table, Overlay::default());
+        let pixels = headless.render(&gpu, size);
+        for (i, colour) in PALETTE[1..].iter().enumerate() {
+            let at = i * PAGE as usize * 4;
+            assert_eq!(&pixels[at..at + 4], colour, "page {i}");
+        }
+    }
+
     /// Opaque RGBA samples of a level-1 page, sRGB-encoded.
     fn colour_page() -> Vec<u8> {
         (0..PAGE_SAMPLES)
