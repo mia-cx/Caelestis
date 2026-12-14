@@ -22,6 +22,7 @@
   import Selection from '../lib/Selection.svelte'
   import { CDN, warmUp } from '../lib/startup.ts'
   import { storedTheme, storeTheme, THEME_FADE_MS, type Theme, type ThemeChoice } from '../lib/theme.ts'
+  import Throbber from '../lib/Throbber.svelte'
 
   /**
    * The canvas before the archive started, built from Wplace Daily Archives by
@@ -425,7 +426,6 @@
   {/if}
   <div class="hud" class:hidden={clean}>
     <div class="top-right">
-      {#if view.loading}<span class="loading">Loading…</span>{/if}
       <LayersMenu
         overlays={[
           { name: 'Street map', key: 'B', on: basemapOn, onToggle: () => (basemapOn = !basemapOn) },
@@ -449,6 +449,8 @@
         <path d="M3.5 12.5v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
     </button>
+    <!-- Last in the tools' column, where it never meets the search field. -->
+    <div class="loading"><Throbber active={view.loading} label="Loading the map" chip /></div>
     <ModeSwitcher {layers} {theme} onChange={setLayers} />
   </div>
   <button
@@ -488,6 +490,9 @@
     {/if}
   </div>
 {/if}
+
+<!-- Until the player shows its first frame, in the middle of the map. -->
+<div class="starting"><Throbber active={!view && !error} label="Loading the player" scale={4} /></div>
 
 {#if menu && view}
   <MapMenu x={menu.x} y={menu.y} items={menuItems(menu.spot, view)} onClose={closeMenu} />
@@ -615,13 +620,21 @@
       transition: none;
     }
   }
+  /* Beneath Export, centred in the 40 px column. */
   .loading {
-    margin-top: 10px;
-    padding: 2px 8px;
-    border-radius: 4px;
-    background: var(--surface-glass);
-    color: var(--muted);
-    font: 12px/1.4 system-ui, sans-serif;
+    position: fixed;
+    top: calc(12px + 3 * (40px + 8px));
+    right: 12px;
+    display: grid;
+    place-items: center;
+    width: 40px;
+  }
+  .starting {
+    position: fixed;
+    inset: 0 0 var(--bar);
+    display: grid;
+    place-items: center;
+    pointer-events: none;
   }
   .corner {
     position: fixed;

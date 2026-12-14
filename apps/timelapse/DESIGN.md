@@ -108,7 +108,7 @@ from the edges.
   divider, Theme picks Day, Night or Auto as a segmented control. It lives here because it
   is a setting of how the map looks in every mode, like the overlays, and it changes the
   street map's style with everything else; it gets no button of its own, since it is set
-  rarely. While pages load, a small "Loading…" note sits to the button's left.
+  rarely.
 - **Top right, beneath Layers: the clean view.** A 40 px button (a viewfinder's corners)
   hides every control for an unobstructed view: search, Layers, the map mode, the legend
   and the control bar, whose room the map takes. Only the button stays, faded to 60% until
@@ -122,6 +122,9 @@ from the edges.
   enters the selection mode ([Export](#export)). It acts on the map, as Layers does, so it
   joins that column rather than taking a corner of its own, as a web map stacks its tools;
   the clean view hides it with the rest.
+- **Top right, last in the column: loading.** While pages load, the throbber
+  ([Loading](#loading)) on a small `surface-glass` chip, centred under Export, where it never
+  meets the search field or covers the map's centre.
 - **Bottom left: map mode.** The map's display modes, like a map app's Map / Satellite
   switcher: Timelapse, Activity ("Where the canvas changes most"), Contested ("Pixels
   painted over again and again"). A 64 px tile shows the current mode's look and name.
@@ -172,6 +175,21 @@ from the edges.
   place, Copy coordinates, Export this area…. A copy confirms in place ("Link copied")
   before the menu closes. Escape, Tab or a click elsewhere closes it and returns the focus
   to the map.
+
+## Loading
+
+Loading shows a throbber in the canvas's own idiom (`src/lib/Throbber.svelte`): a 3×3 grid
+of pixels where pixels get placed one by one clockwise around the ring, each cleared three
+turns later, so a short trail chases round. The eight colours are from Wplace's palette, red
+through pink; an empty cell is `border`, so the grid reads in both themes. Pixels change
+instantly, as a placed pixel does, never easing. It is SVG rects at whole CSS pixels per
+grid unit: 14 px on its chip over the map, 56 px in the middle of the map while the player
+starts, in place of any text.
+
+It shows only after 200 ms of loading and stays at least 400 ms, so quick loads don't
+flash. It is a `role="status"` region named for what loads ("Loading the map", "Loading the
+player"), never focusable, and lets the pointer through. With reduced motion it steps every
+two-thirds of a second instead of every 110 ms: colours changing in place, nothing moving.
 
 ## Export
 

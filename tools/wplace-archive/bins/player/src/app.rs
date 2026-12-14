@@ -346,8 +346,10 @@ impl PlayerApp {
         let input = UiBuilder::new().layer_id(LayerId::new(Order::Middle, Id::unique("map input"))).max_rect(rect);
         let response = ui.scope_builder(input, |ui| ui.allocate_rect(rect, Sense::click_and_drag())).inner;
         let Some(playback) = &mut self.playback else {
-            let text = self.error.as_deref().unwrap_or("Loading…");
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(14.0), palette.muted);
+            // While it loads the page shows its throbber here.
+            if let Some(text) = &self.error {
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(14.0), palette.muted);
+            }
             return;
         };
         let chain = manifests(&self.parts);
