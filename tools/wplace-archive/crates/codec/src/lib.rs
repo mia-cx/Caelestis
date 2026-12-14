@@ -343,6 +343,15 @@ impl Decoder {
         &self.state
     }
 
+    /// The memory it holds, in bytes.
+    pub fn memory(&self) -> usize {
+        self.state.len()
+            + self.payload.capacity()
+            + self.old.capacity()
+            + self.events.capacity() * size_of::<Event>()
+            + self.runs.capacity() * size_of::<Run>()
+    }
+
     /// Move the page to how it was at `at_ms`: every event up to and including `at_ms`
     /// applied, and none after. Before the keyframe that is the keyframe. Returns the byte
     /// ranges of [`Decoder::state`] that may have changed: sorted, disjoint, and whole

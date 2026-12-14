@@ -44,6 +44,10 @@ pub const MAX_HISTORY: usize = 16;
 /// Segments of a page fetched ahead of the one playing. Each decoder holds a page's samples,
 /// up to 4 MB at the colour levels, so a view of a few dozen pages keeps this few.
 const MAX_AHEAD: usize = 2;
+/// Bytes the decoders of pages out of view may hold before the least recently drawn go:
+/// without a bound a few minutes of browsing grew the wasm heap past 2.5 GB. Each archive
+/// has its own, so the live one and Eralyon's together hold at most twice this.
+const DECODER_BUDGET: usize = 256 << 20;
 /// The urgency tier of what is fetched ahead, after both levels' pages as they are now.
 const AHEAD: u8 = 2;
 /// Bytes of whole pages written to the GPU a frame: one colour page or four of level 0. Each
@@ -372,6 +376,40 @@ impl Pages {
                 }
             }
         }
+        self.keep_decoders_within(DECODER_BUDGET);
+    }
+
+    /// Drop the decoders of pages that left the view, least recently drawn first, until
+    /// all of them hold at most `budget` bytes. wasm memory never shrinks, so this bounds
+    /// its peak; what is in view stays whatever it holds.
+    fn keep_decoders_within(&mut self, budget: usize) {
+        let memory = |entry: &Entry| -> usize {
+            let ready = entry.segments.values().filter_map(|segment| match segment {
+                Segment::Ready(decoder) => Some(decoder.memory()),
+                _ => None,
+            });
+            ready.sum()
+        };
+        let mut total: usize = self.entries.values().map(memory).sum();
+        if total <= budget {
+            return;
+        }
+        let last_frame = self.frame - 1;
+        let mut gone: Vec<(u64, PageId)> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.touched < last_frame && memory(entry) > 0)
+            .map(|(&page, entry)| (entry.touched, page))
+            .collect();
+        gone.sort_unstable();
+        for (_, page) in gone {
+            if total <= budget {
+                break;
+            }
+            let entry = self.entries.get_mut(&page).expect("listed from the entries");
+            total -= memory(entry);
+            entry.segments.clear();
+        }
     }
 
     /// The table entry for `page`, in view at urgency `tier` (0 for the level drawing most of
@@ -572,6 +610,37 @@ fn in_grid(grid: &Grid, tiles: TileBounds) -> Vec<Option<PageId>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Criterion: over the budget, the decoders of the pages drawn longest ago go first, and
+    /// a page drawn last frame keeps its decoder whatever it holds.
+    #[test]
+    fn decoders_out_of_view_go_least_recently_drawn_first() {
+        let palette = [[0, 0, 0, 0], [255, 0, 0, 255]];
+        let bytes = wpa_codec::SegmentWriter::new(0, &vec![1; PAGE_SAMPLES], &palette).unwrap().encode().unwrap();
+        let decoder = || Segment::Ready(Box::new(Decoder::new(&bytes, &palette).unwrap()));
+        let one = match decoder() {
+            Segment::Ready(decoder) => decoder.memory(),
+            _ => unreachable!(),
+        };
+        let mut pages = Pages { frame: 10, ..Pages::default() };
+        // Drawn in frames 3, 5, 7 and 9, the last frame.
+        let drawn = [3, 5, 7, 9].map(|frame| (PageId::new(0, frame as u16, 0), frame));
+        for (page, touched) in drawn {
+            let entry = Entry { touched, segments: HashMap::from([(0, decoder())]), ..Entry::default() };
+            pages.entries.insert(page, entry);
+        }
+        let kept = |pages: &Pages| -> Vec<u64> {
+            let mut kept: Vec<u64> =
+                pages.entries.values().filter(|e| !e.segments.is_empty()).map(|e| e.touched).collect();
+            kept.sort_unstable();
+            kept
+        };
+
+        pages.keep_decoders_within(3 * one);
+        assert_eq!(kept(&pages), [5, 7, 9]);
+        pages.keep_decoders_within(0);
+        assert_eq!(kept(&pages), [9], "the page drawn last frame stays");
+    }
 
     /// Which segments load beside the one playing: both neighbours when still, otherwise
     /// the next one whatever the lead and any more the playhead enters within it, each with
