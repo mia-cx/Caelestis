@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { releaseNotesFor } from './release-notes.mjs'
 
-const APPS = new Set(['frontend', 'backend'])
+const APPS = new Set(['frontend', 'backend', 'timelapse'])
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 
 export const prepareAppRelease = ({ root, outputDirectory, app }) => {

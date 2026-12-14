@@ -185,3 +185,9 @@ which the player plays first and credits. See [docs/backfill-eralyon.md](docs/ba
 `scripts/build-image.sh [--push]` builds the container image,
 `ghcr.io/mia-cx/wplace-archive:<short git sha>`, with every binary but the player in
 `/usr/local/bin`. It reads its config from `/config/archive.toml` and keeps its store in `/data`.
+
+The archiver releases with the timelapse site, on its own Changesets pull request
+(`chore(release): version the archiver`). `@caelestis/timelapse` carries the version and
+changelog for both. Merging that pull request deploys archive.caelest.is, tags the image as
+`ghcr.io/mia-cx/wplace-archive:v<version>`, and prints its digest in the run summary for the
+cluster to pin. Each push to `main` deploys the site to staging.archive.caelest.is.

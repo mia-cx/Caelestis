@@ -86,11 +86,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/release-merge.mjs "$GITHUB_SHA" "$GITHUB_REPOSITORY" validated < "$RUNNER_TEMP/release-pulls.json"
 
+      # Scoped to ignore the archiver's packages, which release on their own pull request
+      # (archiver-release.yml), so the status lists only app releases. pnpm release:version
+      # scopes the same way.
       - name: Find pending app changesets
         id: pending
         run: |
           status="$RUNNER_TEMP/changeset-status.json"
-          pnpm changeset status --output="$status"
+          node .github/scripts/release-scope.mjs apps pnpm changeset status --output="$status"
+          echo "apps=$(jq '.releases | length > 0' "$status")" >> "$GITHUB_OUTPUT"
           for app in userscript frontend backend; do
             if jq -e --arg name "@caelestis/$app" '.releases | any(.name == $name)' "$status" >/dev/null; then
               echo "$app=true" >> "$GITHUB_OUTPUT"
@@ -153,11 +157,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         # A separate assignment, so a failed lookup fails the step instead of saving an empty list.
         run: |
-          pending="$(node .github/scripts/release-issues.mjs pending "$GITHUB_REPOSITORY")"
+          pending="$(node .github/scripts/release-issues.mjs pending "$GITHUB_REPOSITORY" "$RUNNER_TEMP/changeset-status.json")"
           echo "pending=$pending" >> "$GITHUB_OUTPUT"
 
+      # changesets/action opens a release PR for any pending changeset, including the archiver's
+      # alone, which would version nothing.
       - name: Open or update the app release pull request
         id: changesets
+        if: steps.pending.outputs.apps == 'true'
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2
         with:
           version-script: pnpm release:version
