@@ -126,11 +126,13 @@ pub type Basemap = Box<dyn Fn(Option<Placement>)>;
 pub type Placement = ([f32; 4], usize);
 
 type Watcher = Rc<dyn Fn(&View)>;
+type Failed = Rc<dyn Fn(&str)>;
 
 thread_local! {
     static QUEUE: RefCell<Vec<Command>> = const { RefCell::new(Vec::new()) };
     static WAKE: RefCell<Option<egui::Context>> = const { RefCell::new(None) };
     static WATCHER: RefCell<Option<Watcher>> = const { RefCell::new(None) };
+    static FAILED: RefCell<Option<Failed>> = const { RefCell::new(None) };
     static LAST: RefCell<Option<View>> = const { RefCell::new(None) };
     static BASEMAP: RefCell<Option<Rc<Basemap>>> = const { RefCell::new(None) };
     static THEME: Cell<egui::Theme> = const { Cell::new(egui::Theme::Dark) };
@@ -161,6 +163,20 @@ fn wake() {
 /// Call `watcher` with the view each frame it changes, replacing any watcher before.
 pub fn watch(watcher: impl Fn(&View) + 'static) {
     WATCHER.set(Some(Rc::new(watcher)));
+}
+
+/// Call `failed` with the message when the player can't start, as when no manifest loads.
+pub fn on_failure(failed: impl Fn(&str) + 'static) {
+    FAILED.set(Some(Rc::new(failed)));
+}
+
+/// Tell the page the player can't start, and why.
+pub(crate) fn fail(message: &str) {
+    let failed = FAILED.with_borrow(Clone::clone);
+    match failed {
+        Some(failed) => failed(message),
+        None => eprintln!("wpa-player: {message}"),
+    }
 }
 
 /// The view the player last reported, once playback has started.

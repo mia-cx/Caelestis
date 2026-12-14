@@ -342,8 +342,9 @@ pub(crate) fn primed(
 
 /// Play the timelapses at `sources` (URL paths such as `/data`), oldest first, as one
 /// timeline on `canvas`; one that holds no timelapse is left out. `later` are timelapses
-/// built from someone else's archive, fetched only once [`set_archives`] shows them. A crash
-/// after starting is reported to `on_error` with its message; a failure to start rejects.
+/// built from someone else's archive, fetched only once [`set_archives`] shows them. A crash,
+/// or no timelapse to play (as when no manifest loads), is reported to `on_error` with its
+/// message; a failure to start the page's canvas rejects.
 #[wasm_bindgen]
 pub async fn start(
     canvas: web_sys::HtmlCanvasElement,
@@ -351,6 +352,10 @@ pub async fn start(
     later: Vec<String>,
     on_error: js_sys::Function,
 ) -> Result<(), JsValue> {
+    let failed = on_error.clone();
+    crate::commands::on_failure(move |message| {
+        let _ = failed.call1(&JsValue::NULL, &message.into());
+    });
     std::panic::set_hook(Box::new(move |info| {
         let _ = on_error.call1(&JsValue::NULL, &format!("The player crashed: {info}").into());
     }));

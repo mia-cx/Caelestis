@@ -168,7 +168,14 @@ impl PlayerApp {
                         part.manifest = manifest;
                         landed = true;
                     }
-                    Fetched::Manifest(Err(error)) => self.error = Some(format!("{error:#}")),
+                    Fetched::Manifest(Err(error)) => {
+                        let message = format!("{error:#}");
+                        // Before playback it can't start; after, the timeline plays on without it.
+                        if self.playback.is_none() {
+                            commands::fail(&message);
+                        }
+                        self.error = Some(message);
+                    }
                     trend @ (Fetched::TrendIndex(_) | Fetched::Trend(..)) => {
                         if let Some(error) = part.heatmap.trends.receive(trend) {
                             eprintln!("wpa-player: {error}");
@@ -192,7 +199,9 @@ impl PlayerApp {
         }
         self.parts.retain(|part| part.manifest.is_some());
         if self.parts.is_empty() {
-            self.error = Some(format!("There's no timelapse at {}.", self.sources));
+            let message = format!("There's no timelapse at {}.", self.sources);
+            commands::fail(&message);
+            self.error = Some(message);
             return;
         }
         self.arrange();
