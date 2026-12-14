@@ -295,20 +295,36 @@
   function onContextMenu(event: MouseEvent) {
     if (!onMap(event.target, event.clientY)) return
     event.preventDefault()
+    // Touch opens the menu by its own long press, which a pinch or a two-finger drag never is.
+    if (event instanceof PointerEvent && event.pointerType === 'touch') return
     openMenu(event.clientX, event.clientY)
   }
 
-  let press: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | undefined
+  /** The fingers on the screen, by pointer id. */
+  const touches = new Set<number>()
+  /** One finger held on the map, until it moves, lifts, or another joins it. */
+  let press: { id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | undefined
 
   function onPointerDown(event: PointerEvent) {
+    if (event.pointerType !== 'touch') return
+    // The first finger down has the screen to itself, whatever ids were missed lifting.
+    if (event.isPrimary) touches.clear()
+    touches.add(event.pointerId)
+    endPress()
     // While selecting, a press on the map draws.
-    if (selection || event.pointerType !== 'touch' || !onMap(event.target, event.clientY)) return
-    const { clientX: x, clientY: y } = event
-    press = { x, y, timer: setTimeout(() => openMenu(x, y), LONG_PRESS_MS) }
+    if (touches.size > 1 || selection || !onMap(event.target, event.clientY)) return
+    const { pointerId: id, clientX: x, clientY: y } = event
+    press = { id, x, y, timer: setTimeout(() => openMenu(x, y), LONG_PRESS_MS) }
   }
 
   function onPointerMove(event: PointerEvent) {
-    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > LONG_PRESS_SLOP) endPress()
+    if (event.pointerId !== press?.id) return
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > LONG_PRESS_SLOP) endPress()
+  }
+
+  function onPointerEnd(event: PointerEvent) {
+    touches.delete(event.pointerId)
+    endPress()
   }
 
   function endPress() {
@@ -380,8 +396,8 @@
   oncontextmenucapture={onContextMenu}
   onpointerdowncapture={onPointerDown}
   onpointermovecapture={onPointerMove}
-  onpointerupcapture={endPress}
-  onpointercancelcapture={endPress}
+  onpointerupcapture={onPointerEnd}
+  onpointercancelcapture={onPointerEnd}
   onkeydowncapture={onKeydown}
 />
 

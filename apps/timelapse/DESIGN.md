@@ -154,7 +154,8 @@ from the edges.
   under the pointer. While daily snapshots play, the map changes only at them, so the
   playhead and the time sit on the snapshot shown, a scrub lands on the nearest one, and the
   arrow keys step from one to the next.
-- **The map menu** opens at the pointer on right-click, a long press, or Shift+F10 / the
+- **The map menu** opens at the pointer on right-click, a one-finger long press (never a
+  pinch or a two-finger drag), or Shift+F10 / the
   Menu key on the focused map (then at the map's centre): Open in Wplace, Copy link to this
   place, Copy coordinates, Export this area…. A copy confirms in place ("Link copied")
   before the menu closes. Escape, Tab or a click elsewhere closes it and returns the focus
