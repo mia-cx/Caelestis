@@ -341,8 +341,7 @@ impl Leaf {
     ) -> anyhow::Result<u64> {
         let first = self.page.state().is_none();
         let old = self.page.state().unwrap_or(&EMPTY);
-        let differ = old.iter().zip(state).filter(|(a, b)| a != b).count() as u64;
-        let rect = changed_rect(old, state);
+        let (differ, rect) = differences(old, state);
         let changed = self.page.push(at_ms, state, &pyramid.batch)?;
         if first && rect.is_none() {
             // A transparent first state is a keyframe its parent has already seen: the page
@@ -370,17 +369,25 @@ impl Leaf {
     }
 }
 
-/// The smallest rectangle of a level-0 page, as column and row ranges, holding every sample
-/// where `old` and `new` differ. `None` when they are equal.
-fn changed_rect(old: &[u8], new: &[u8]) -> Option<Rect> {
+/// Count changed samples and bound them by the smallest rectangle on the level-0 page.
+fn differences(old: &[u8], new: &[u8]) -> (u64, Option<Rect>) {
     let width = PAGE as usize;
+    let mut count = 0;
     let mut rect: Option<Rect> = None;
     for (j, (a, b)) in old.chunks(width).zip(new.chunks(width)).enumerate() {
+        if a == b {
+            continue;
+        }
         let differs = |(x, y): (&u8, &u8)| x != y;
         let Some(first) = a.iter().zip(b).position(differs) else {
             continue;
         };
         let last = a.iter().zip(b).rposition(differs).expect("the row differs");
+        count += a[first..=last]
+            .iter()
+            .zip(&b[first..=last])
+            .filter(|(x, y)| x != y)
+            .count() as u64;
         let (first, end, j) = (first as u32, last as u32 + 1, j as u32);
         rect = Some(match rect {
             None => (first..end, j..j + 1),
@@ -390,7 +397,7 @@ fn changed_rect(old: &[u8], new: &[u8]) -> Option<Rect> {
             ),
         });
     }
-    rect
+    (count, rect)
 }
 
 /// A push into a page that may have changed samples, as its parent replays it.

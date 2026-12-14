@@ -189,13 +189,22 @@ pub fn replay(
             read == IMAGE_BYTES && size(0) == TILE && size(4) == TILE,
             "the record of hour {hour} isn't a {TILE}×{TILE} tile"
         );
-        let base = n == 0;
-        for (pixel, &value) in pixels.iter_mut().zip(&image[8..]) {
-            match value {
-                UNCHANGED if !base => {}
-                value if value < COLOURS => *pixel = value,
-                value => bail!("the record of hour {hour} holds {value}, which isn't a colour"),
+        let data = &image[8..];
+        if n == 0 {
+            pixels.copy_from_slice(data);
+        } else {
+            for (pixel, &value) in pixels.iter_mut().zip(data) {
+                *pixel = if value == UNCHANGED { *pixel } else { value };
             }
+        }
+        // Check the resulting indices in bulk so both loops vectorise. Only an invalid
+        // record needs a second look to name its first bad colour.
+        if pixels.iter().copied().max().is_some_and(|v| v >= COLOURS) {
+            let value = pixels
+                .iter()
+                .find(|&&v| v >= COLOURS)
+                .expect("a bad colour");
+            bail!("the record of hour {hour} holds {value}, which isn't a colour");
         }
         snapshot(hour, &pixels)?;
     }

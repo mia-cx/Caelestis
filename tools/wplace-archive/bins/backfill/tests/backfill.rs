@@ -3,10 +3,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
-use wpa_backfill::eralyon::hour_ms;
+use wpa_backfill::eralyon::{Week, hour_ms, replay};
 use wpa_backfill::{convert, provenance};
 use wpa_codec::Decoder;
 use wpa_codec::manifest::{MANIFEST, Manifest, PageIndex, index_path, segment_path};
+use wpa_contracts::TileId;
 use wpa_encode::PALETTE;
 use wpa_publish::{Bucket, Remote, Uploader, unpack};
 use wpa_pyramid::{PAGE, PageId, TILE, TOP};
@@ -81,6 +82,39 @@ fn write_week(
         // Eralyon's own downsample of the same spot, which the converter ignores.
         db.execute("INSERT INTO tiles VALUES (10, ?1, ?2, x'00')", (x, y))
             .unwrap();
+    }
+}
+
+#[test]
+fn replay_reports_the_first_invalid_colour_before_emitting_the_snapshot() {
+    for (hour, bad) in [(100, UNCHANGED), (124, 64)] {
+        let archive = tempfile::tempdir().unwrap();
+        let mut invalid = vec![0; PIXELS];
+        invalid[1] = bad;
+        invalid[2] = 255;
+        let mut snapshots = vec![(hour, invalid)];
+        if hour == 124 {
+            snapshots.insert(0, (100, vec![0; PIXELS]));
+        }
+        write_week(
+            archive.path(),
+            "w01_100",
+            &[100, 124],
+            &[((0, 0), snapshots)],
+            false,
+        );
+        let week = Week::open(&archive.path().join("w01_100/w01_100.db")).unwrap();
+        let history = week.history(TileId::new(0, 0)).unwrap();
+        let error = replay(&history, |at, _| {
+            assert!(at < hour);
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("hour {hour} holds {bad}"))
+        );
     }
 }
 
