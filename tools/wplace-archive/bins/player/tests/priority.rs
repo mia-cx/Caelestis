@@ -20,7 +20,7 @@ use wpa_player::loader::{Fetched, Job, Loader};
 use wpa_player::pages::Pages;
 use wpa_player::playback::{Direction, Lead};
 use wpa_player::view::Frame;
-use wpa_pyramid::PageId;
+use wpa_pyramid::{PageId, TOP};
 
 const PALETTE: [[u8; 4]; 2] = [[0, 0, 0, 0], [255, 0, 0, 255]];
 /// Every page's segments start a second apart.
@@ -159,6 +159,28 @@ fn a_flight_loads_where_it_lands_first() {
 fn the_view_now_goes_first_and_what_left_the_view_is_dropped() {
     // A quarter of the way from level 0 to level 1: level 0 draws most of it.
     the_level_drawing_most_goes_first([4_800.0, 3_600.0], 1.25, 0);
+}
+
+/// Criterion: the top page only stands in, so once the view's own pages are drawn the view
+/// isn't loading, though the top page's segment still is.
+#[test]
+fn the_top_page_loading_holds_up_no_view() {
+    let view = Frame::new(&Camera { center: [5_000.0, 5_000.0], zoom: 1.0 }, [800.0, 600.0]);
+    let top = PageId { level: TOP, x: 0, y: 0 };
+    let dir = tempfile::tempdir().unwrap();
+    directory(dir.path(), &[pages_of(&view), vec![top]].concat());
+    let top_segment = move |path: &str| (0..STARTS.len()).any(|n| path == segment_path(top, n));
+    let server = Server::new(dir.path().to_owned(), top_segment);
+    server.holding(true);
+    let mut loader = Loader::new(&server.url, || {});
+    let mut pages = Pages::default();
+    loader.manifest();
+    wait_until("the view's own pages draw", || {
+        frame(&mut pages, &mut loader, &view, 1_500, Lead::Still);
+        pages.waiting() == 0 && !server.held().is_empty()
+    });
+    assert_eq!(pages.stalled(), 0, "the top page's segment, held, stalls nothing in view");
+    server.holding(false);
 }
 
 /// Criterion: past halfway between two levels the coarser one draws most of the view, so its

@@ -281,6 +281,8 @@ impl Pages {
             }
         } else {
             self.resolve(TOP_PAGE, Some(0), t, loader, write);
+            // Standing in, it holds up no page in view; in view, the grids count it.
+            self.stalled = 0;
         }
         let grids = |frame: &Frame| -> Vec<Vec<Option<PageId>>> {
             frame.grids.iter().map(|grid| in_grid(grid, tiles)).collect()
