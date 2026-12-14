@@ -434,12 +434,14 @@ impl PlayerApp {
             self.gpu.set_palette(&self.queue, palette);
         }
         let frame = Frame::new(camera, size);
+        let landing = self.flight.as_ref().map(|(flight, _)| Frame::new(&flight.destination().clamped(size), size));
         let Part { loader, pages, heatmap, manifest, .. } = &mut self.parts[now];
         let manifest = manifest.as_ref().expect("a chained part has a manifest");
         let tiles = manifest.tiles;
         let (gpu, queue) = (&self.gpu, &self.queue);
         let lead = playback.lead(loader.latency());
-        let table = pages.table(&frame, tiles, t, lead, loader, &mut |page, slot, rows, bytes| gpu.write(queue, page, slot, rows, bytes));
+        let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(queue, page, slot, rows, bytes);
+        let table = pages.table(&frame, landing.as_ref(), tiles, t, lead, loader, &mut write);
         let (overlay, legend) = heatmap.update(&self.layers, &frame, t, pages, loader, gpu, queue);
         self.legend = legend;
         gpu.set_frame(queue, &frame, &table, overlay);

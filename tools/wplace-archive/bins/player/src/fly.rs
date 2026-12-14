@@ -38,6 +38,11 @@ impl Flight {
         Self { from, to, side, length, seconds: (length / SPEED).min(MAX_SECONDS) }
     }
 
+    /// Where the flight lands, centred in the first copy of the world.
+    pub fn destination(&self) -> Camera {
+        self.to.wrapped()
+    }
+
     /// The camera `elapsed` seconds into the flight, centred in the first copy of the world;
     /// `to` once it is over.
     pub fn at(&self, elapsed: f64) -> Camera {

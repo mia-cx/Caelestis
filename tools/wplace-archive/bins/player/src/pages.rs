@@ -50,6 +50,8 @@ const MAX_AHEAD: usize = 2;
 const DECODER_BUDGET: usize = 256 << 20;
 /// The urgency tier of what is fetched ahead, after both levels' pages as they are now.
 const AHEAD: u8 = 2;
+/// The urgency tier of the views a flight passes: last, with nothing fetched ahead.
+const PASSING: u8 = 3;
 /// Bytes of whole pages written to the GPU a frame: one colour page or four of level 0. Each
 /// costs a copy here and GPU time, so many landing at once spread over frames: at 8 MiB a
 /// zoom into a busy area still dropped 3–5 frames, at 4 MiB none.
@@ -244,9 +246,14 @@ impl Pages {
     /// Pages outside `tiles` are empty. Requests what is missing from `loader`, and what the
     /// pages in view play next as `lead` says, then focuses the loader on all of it; writes
     /// changed rows through `write`.
+    ///
+    /// In flight to `destination`, its pages come first and the views passed on the way
+    /// load only with what is left over, so the place lands ready rather than after it.
+    #[allow(clippy::too_many_arguments)]
     pub fn table(
         &mut self,
         frame: &Frame,
+        destination: Option<&Frame>,
         tiles: TileBounds,
         t: u64,
         lead: Lead,
@@ -257,13 +264,38 @@ impl Pages {
         self.lead = lead;
         // The top page first, so it always has a slot and every page stands in from it.
         self.resolve(TOP_PAGE, Some(0), t, loader, write);
-        let grids: Vec<Vec<Option<PageId>>> = frame.grids.iter().map(|grid| in_grid(grid, tiles)).collect();
+        let grids = |frame: &Frame| -> Vec<Vec<Option<PageId>>> {
+            frame.grids.iter().map(|grid| in_grid(grid, tiles)).collect()
+        };
+        let (shown, landing) = (grids(frame), destination.map(grids));
         // Keep the slots of every page in view, so filling one never evicts another.
-        for page in grids.iter().flatten().flatten() {
+        for page in shown.iter().chain(landing.iter().flatten()).flatten().flatten() {
             if let Some(Entry { slot: Some((slot, _)), .. }) = self.entries.get(page) {
                 self.pools[pool(*page)].used[*slot as usize] = self.frame;
             }
         }
+        if let (Some(destination), Some(landing)) = (destination, &landing) {
+            self.resolve_grids(destination, landing, None, t, loader, write);
+        }
+        let tables = self.resolve_grids(frame, &shown, destination.map(|_| PASSING), t, loader, write);
+        self.wanted.sort_by_key(|(urgency, _)| *urgency);
+        // The level drawing most of the view first; the other and what plays next can wait.
+        let (drawn, later): (Vec<_>, Vec<_>) = self.wanted.drain(..).partition(|((tier, ..), _)| *tier == 0);
+        loader.focus(drawn.into_iter().map(|(_, job)| job), later.into_iter().map(|(_, job)| job));
+        tables.concat()
+    }
+
+    /// The table entries of `frame`'s `grids` of pages, each page requested at urgency
+    /// `tier`, or if `None` at 0 for the level drawing most of the view and 1 for the other.
+    fn resolve_grids(
+        &mut self,
+        frame: &Frame,
+        grids: &[Vec<Option<PageId>>],
+        tier: Option<u8>,
+        t: u64,
+        loader: &mut Loader,
+        write: &mut Write<'_>,
+    ) -> Vec<Vec<u32>> {
         // The view draws mostly the level it blends towards once past halfway: that one comes
         // first, the other can wait.
         let drawn = usize::from(grids.len() > 1 && frame.lod.fract() > 0.5);
@@ -271,7 +303,7 @@ impl Pages {
         // short, the edges of the finer level fall back to the coarser one.
         let mut tables: Vec<Vec<u32>> = grids.iter().map(|pages| vec![0; pages.len()]).collect();
         for (g, pages) in grids.iter().enumerate().rev() {
-            let tier = u8::from(g != drawn);
+            let tier = tier.unwrap_or(u8::from(g != drawn));
             let columns = frame.grids[g].columns.len();
             let rows = frame.grids[g].rows.len();
             let from_centre = |&i: &usize| {
@@ -289,11 +321,7 @@ impl Pages {
                 }
             }
         }
-        self.wanted.sort_by_key(|(urgency, _)| *urgency);
-        // The level drawing most of the view first; the other and what plays next can wait.
-        let (drawn, later): (Vec<_>, Vec<_>) = self.wanted.drain(..).partition(|((tier, ..), _)| *tier == 0);
-        loader.focus(drawn.into_iter().map(|(_, job)| job), later.into_iter().map(|(_, job)| job));
-        tables.concat()
+        tables
     }
 
     /// Give up every GPU slot, for another timelapse to draw into; indexes and decoders stay,
@@ -474,7 +502,7 @@ impl Pages {
         if let (Some(grid), Index::Ready(index)) = (grid, &entry.index) {
             // The segment playing, then those it plays into next, soonest first, then the
             // history held, which waits with them.
-            let ahead = ahead(&index.segments, n, t, lead);
+            let ahead = if grid == PASSING { Vec::new() } else { ahead(&index.segments, n, t, lead) };
             entry.segments.retain(|_, segment| !matches!(segment, Segment::Failed(Some(at)) if due(*at)));
             let wanted = std::iter::once(((grid, 0, seq), n))
                 .chain(ahead.iter().map(|&(k, ms)| ((AHEAD, ms, seq), k)))

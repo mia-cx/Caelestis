@@ -163,6 +163,18 @@ fn pages_of(frame: &Frame) -> Vec<PageId> {
 /// One frame: take in what finished, then ask for the frame's pages. Returns the fetches the
 /// loader dropped.
 fn frame(pages: &mut Pages, loader: &mut Loader, frame: &Frame, t: u64, lead: Lead) -> Vec<Job> {
+    flying(pages, loader, frame, None, t, lead)
+}
+
+/// [`frame`], in flight to `destination`.
+fn flying(
+    pages: &mut Pages,
+    loader: &mut Loader,
+    frame: &Frame,
+    destination: Option<&Frame>,
+    t: u64,
+    lead: Lead,
+) -> Vec<Job> {
     let mut dropped = Vec::new();
     for fetched in loader.drain() {
         if let Fetched::Dropped(job) = &fetched {
@@ -174,8 +186,50 @@ fn frame(pages: &mut Pages, loader: &mut Loader, frame: &Frame, t: u64, lead: Le
         x: [0, 2047],
         y: [0, 2047],
     };
-    pages.table(frame, tiles, t, lead, loader, &mut |_, _, _, _| {});
+    pages.table(frame, destination, tiles, t, lead, loader, &mut |_, _, _, _| {});
     dropped
+}
+
+/// Criterion: in flight, the pages of the place it lands on go before those of the view it
+/// passes.
+#[test]
+fn a_flight_loads_where_it_lands_first() {
+    let size = [4_800.0, 3_600.0];
+    let camera = |center| Camera { center, zoom: 1.0 / 1.25 };
+    let passed = Frame::new(&camera([5_000.0, 5_000.0]), size);
+    let landing = Frame::new(&camera([900_000.0, 900_000.0]), size);
+    let (passed_pages, landing_pages) = (pages_of(&passed), pages_of(&landing));
+    let first = landing_pages.iter().filter(|page| page.level == 0).count();
+    assert!(first > 32, "{first} level-0 pages: more than fit in flight");
+
+    let dir = tempfile::tempdir().unwrap();
+    directory(dir.path(), &[passed_pages.clone(), landing_pages.clone()].concat());
+    let server = Server::new(dir.path().to_owned());
+    let mut loader = Loader::new(&server.url, || {});
+    let mut pages = Pages::default();
+    loader.manifest();
+    // Both views seen once, paused in the first second, so their indexes are in.
+    for view in [&passed, &landing] {
+        wait_until("the view loads", || {
+            frame(&mut pages, &mut loader, view, 1_500, Lead::Still);
+            pages.settled() && !loader.busy()
+        });
+    }
+
+    // Seek to the third second mid-flight: both views want segment 2, more than fit.
+    server.holding(true);
+    for _ in 0..2 {
+        flying(&mut pages, &mut loader, &passed, Some(&landing), 3_500, Lead::Still);
+    }
+    wait_until("32 requests arrive", || server.held().len() == 32);
+    let landing_now: BTreeSet<String> = landing_pages
+        .iter()
+        .filter(|p| p.level == 0)
+        .map(|&p| segment_path(p, 2))
+        .collect();
+    let held: BTreeSet<String> = server.held().into_iter().collect();
+    assert!(held.is_subset(&landing_now), "only where it lands: {held:?}");
+    server.holding(false);
 }
 
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {

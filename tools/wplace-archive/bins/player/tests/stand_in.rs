@@ -73,7 +73,7 @@ impl Screen {
             assert_eq!(pages.receive(fetched), None);
         }
         let slots = &mut self.pages;
-        self.table = pages.table(frame, TILES, t, Lead::Still, loader, &mut |page, _, rows, bytes| {
+        self.table = pages.table(frame, None, TILES, t, Lead::Still, loader, &mut |page, _, rows, bytes| {
             let state = slots.entry(page).or_insert_with(|| vec![0; PAGE_SAMPLES * sample_bytes(page.level)]);
             let row = bytes.len() / rows.len();
             state[rows.start as usize * row..][..bytes.len()].copy_from_slice(bytes);

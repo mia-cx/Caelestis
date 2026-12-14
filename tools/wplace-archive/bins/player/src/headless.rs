@@ -169,7 +169,7 @@ pub fn frame(
                 failing = Some((since, error));
             }
         }
-        let table = resident.table(&view, manifest.tiles, t, Lead::Still, &mut loader, &mut |page, slot, rows, bytes| {
+        let table = resident.table(&view, None, manifest.tiles, t, Lead::Still, &mut loader, &mut |page, slot, rows, bytes| {
             gpu.write(queue, page, slot, rows, bytes)
         });
         heatmap.update(&layers, &view, t, &mut resident, &mut loader, &gpu, queue);
