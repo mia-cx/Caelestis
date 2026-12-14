@@ -16,11 +16,12 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import type { Rect } from './export.ts'
 import { CANVAS_PIXELS, fromCanvas, type Place } from './geo.ts'
+import { darken } from './night.ts'
 import type { Theme } from './theme.ts'
 
 /**
- * How the street map is coloured: grey, light or dark with the theme, so the art keeps all
- * the colour; or one of two colour styles, the same by day and night.
+ * How the street map is coloured, each light by day and dark at night: grey, so the art
+ * keeps all the colour, or one of two colour styles.
  */
 export type MapColours = 'grey' | 'soft' | 'bright'
 
@@ -29,7 +30,8 @@ export type MapColours = 'grey' | 'soft' | 'bright'
  * tile.openstreetmap.org, whose usage policy rules out an app's heavy use. Every one shares
  * the same sources, sprite and glyphs, so switching re-styles the tiles already loaded
  * without fetching them again. Grey is Positron by day and the dark style derived from it
- * at night; Soft is Liberty, Bright is Bright.
+ * at night; Soft is Liberty and Bright is Bright, which have no dark version, so at night
+ * the map darkens them as they load (`darken`).
  */
 const STYLES: Record<MapColours, Record<Theme, string>> = {
   grey: {
@@ -108,10 +110,13 @@ function streetMap(
     // Every grey style, this one and each it switches to, gets the theme's background.
     transformStyle: (_, next) => {
       const shown = look()
-      return {
-        ...(shown.colours === 'grey' ? withBackground(next, BACKGROUNDS[shown.theme]) : next),
-        transition: { duration: fadeMs(), delay: 0 },
-      }
+      const style =
+        shown.colours === 'grey'
+          ? withBackground(next, BACKGROUNDS[shown.theme])
+          : shown.theme === 'night'
+            ? darken(next)
+            : next
+      return { ...style, transition: { duration: fadeMs(), delay: 0 } }
     },
     interactive: false,
     attributionControl: false,

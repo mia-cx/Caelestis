@@ -48,11 +48,14 @@ The street map is grey by default: OpenFreeMap's dark style at night and its Pos
 by day, each with its background set to the theme's `background`, grey roads and labels
 quiet enough that the canvas keeps all the colour. A viewer who wants to read the map
 itself can pick colour: Soft is OpenFreeMap's Liberty, Bright its Bright, with green parks,
-blue water and coloured roads. Neither has a dark version, so both stay light at night and
-keep their own land colour rather than the theme's background; Art opacity is how to quiet
-the art over them. Every one of these styles shares its sources, sprite and glyphs, so
-switching theme or colours re-styles the tiles already loaded instead of fetching them
-again, fading as a change of theme does.
+blue water and coloured roads, on their own land colour. Neither has a dark version, so at
+night the map derives one as the style loads (`night.ts`): each colour keeps its hue and
+takes a lightness by its role. Areas darken in the day's order, so land sits at the night
+background's lightness with water and parks just below it; roads and other lines stay
+lighter than the land inside their darker casings; text turns light on dark halos. Pattern
+fills, which are images, dim instead. Every one of these styles shares its sources, sprite
+and glyphs, so switching theme or colours re-styles the tiles already loaded instead of
+fetching them again, fading as a change of theme does.
 
 The heat ramp is the theme's too (`heat::Ramp`, blended in linear light). At night it runs
 dark violet to pale yellow, brightening out of the dark; by day the same hues run the other
