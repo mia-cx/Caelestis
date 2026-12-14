@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildPlaces } from '../../../scripts/build-places.ts'
 import type { RootIndex } from './format.ts'
@@ -97,9 +97,16 @@ beforeAll(async () => {
     packBytes: PACK_BYTES,
   })
   // Serves the index as the CDN does: whole files, or one byte range with a 206.
+  const out = join(dir, 'out')
   server = createServer((request, response) => {
     requests++
-    const bytes = readFileSync(join(dir, 'out', request.url ?? ''))
+    // Only files of the index: a path that climbs out of it gets a 404.
+    const file = resolve(out, `.${request.url ?? ''}`)
+    if (!file.startsWith(out + sep)) {
+      response.writeHead(404)
+      return response.end()
+    }
+    const bytes = readFileSync(file)
     const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? '')
     if (!range) return response.end(bytes)
     const [start, end] = [Number(range[1]), Number(range[2])]
