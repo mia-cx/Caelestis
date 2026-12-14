@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
-  import { creditImage, MAX_STREET_MAP, renderStreetMap } from './basemap.ts'
+  import { creditImage, type Look, MAX_STREET_MAP, renderStreetMap } from './basemap.ts'
   import {
     type ExportSettings,
     type Format,
@@ -14,13 +14,12 @@
     toUtcInput,
   } from './export.ts'
   import type { Player, View } from './player.ts'
-  import type { Theme } from './theme.ts'
 
   type Props = {
     player: Player
     view: View
-    /** The street map under an export is drawn in this theme's style. */
-    theme: Theme
+    /** The street map under an export is drawn in this look's style. */
+    look: Look
     /** The selection, in canvas pixels, and where it lies on screen. */
     rect: Rect
     anchor: { left: number; top: number; width: number; height: number }
@@ -28,7 +27,7 @@
     onClose: () => void
   }
 
-  let { player, view, theme, rect, anchor, size, onClose }: Props = $props()
+  let { player, view, look, rect, anchor, size, onClose }: Props = $props()
 
   const FORMATS: Record<'still' | 'animation', { value: Format; name: string }[]> = {
     still: [
@@ -109,7 +108,7 @@
     progress = { frame: 0, of: plan.frames }
     try {
       const credit = streetMap ? creditImage() : undefined
-      const basemap = streetMap ? await renderStreetMap(plan.samples, chosenLevel, theme) : undefined
+      const basemap = streetMap ? await renderStreetMap(plan.samples, chosenLevel, look) : undefined
       const file = await player.exportArea(settings, basemap, credit?.rgba, credit?.width ?? 0, (frame, of) => {
         progress = { frame, of }
       })

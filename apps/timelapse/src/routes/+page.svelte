@@ -1,7 +1,14 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
   import { goto } from '$app/navigation'
-  import { BASEMAP_CREDIT, type Basemap, createBasemap } from '../lib/basemap.ts'
+  import {
+    BASEMAP_CREDIT,
+    type Basemap,
+    createBasemap,
+    type MapColours,
+    storeColours,
+    storedColours,
+  } from '../lib/basemap.ts'
   import { canvasAt, type Rect, screenRect, spanning } from '../lib/export.ts'
   import ExportPanel from '../lib/ExportPanel.svelte'
   import { type Spot, spotAt, tileAt, TILE_PIXELS, wplaceLink } from '../lib/geo.ts'
@@ -61,6 +68,7 @@
   let error = $state<string>()
   let view = $state.raw<View>()
   let basemapOn = $state(true)
+  let mapColours = $state<MapColours>('grey')
   let menu = $state<{ x: number; y: number; spot: Spot }>()
   let themeChoice = $state<ThemeChoice>('auto')
   let systemDark = $state(true)
@@ -79,6 +87,7 @@
 
   onMount(() => {
     themeChoice = storedTheme()
+    mapColours = storedColours()
     try {
       clean = sessionStorage.getItem(CLEAN_STORE) === 'on'
       const art = localStorage.getItem(ART_STORE)
@@ -98,7 +107,7 @@
     // Set before it starts, so its first frame is already in the page's look.
     loaded.setTheme(theme, 0)
     loaded.setBar(!clean)
-    basemap = createBasemap(theme)
+    basemap = createBasemap({ theme, colours: mapColours })
     // A link opens on its view and moment, paused, without a flight.
     const link = parsePermalink(new URLSearchParams(location.search))
     if (link.place) loaded.flyTo(link.place.lat, link.place.lng, link.place.zoom, false)
@@ -144,8 +153,19 @@
     shownTheme = theme
     if (fade) fadePage(fade)
     player?.setTheme(theme, fade)
-    basemap?.setTheme(theme, fade)
+    basemap?.setLook({ theme, colours: untrack(() => mapColours) }, fade)
   })
+
+  // New colours fade the street map as a new theme does.
+  $effect(() => {
+    const colours = mapColours
+    basemap?.setLook({ theme: untrack(() => theme), colours }, still() ? 0 : THEME_FADE_MS)
+  })
+
+  function pickColours(colours: MapColours) {
+    mapColours = colours
+    storeColours(colours)
+  }
 
   /** Lets the page's colour tokens transition for `ms`, and only then, so hovers and the
    * like stay instant. */
@@ -342,7 +362,7 @@
     <ExportPanel
       {player}
       {view}
-      {theme}
+      look={{ theme, colours: mapColours }}
       rect={selection}
       anchor={screenRect(view, selection, mapSize)}
       size={mapSize}
@@ -357,6 +377,8 @@
           { name: 'Street map', key: 'B', on: basemapOn, onToggle: () => (basemapOn = !basemapOn) },
           { name: 'Tile grid', key: 'G', on: layers.grid, onToggle: () => setLayers({ ...layers, grid: !layers.grid }) },
         ]}
+        colours={mapColours}
+        onColours={pickColours}
         art={layers.art}
         onArt={(art) => pickArt(layers, art)}
         theme={themeChoice}
