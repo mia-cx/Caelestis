@@ -13,6 +13,11 @@ spec:
         app.kubernetes.io/name: wplace-archive-backfill
     spec:
       restartPolicy: Never
+      # Its work volume is on the shards' node, like the encoder's: run beside it.
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: backfill
           image: {{ include "wpa.image" . | quote }}
