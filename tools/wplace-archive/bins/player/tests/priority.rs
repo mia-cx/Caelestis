@@ -187,7 +187,7 @@ fn the_top_page_loading_holds_up_no_view() {
 /// pages go first.
 #[test]
 fn past_halfway_the_coarser_level_goes_first() {
-    the_level_drawing_most_goes_first([9_600.0, 7_200.0], 1.8, 1);
+    the_level_drawing_most_goes_first([5_800.0, 4_800.0], 1.8, 1);
 }
 
 /// Blending levels 0 and 1 at `scale` canvas pixels per screen pixel over `size`, the pages
@@ -213,10 +213,14 @@ fn the_level_drawing_most_goes_first(size: [f64; 2], scale: f64, drawn: u8) {
     let mut pages = Pages::default();
     loader.manifest();
 
-    // Paused in the first second: every page and its next segment load.
-    wait_until("the view loads", || {
-        frame(&mut pages, &mut loader, &view, 1_500, Lead::Still);
-        pages.settled() && !loader.busy()
+    // One frame asks for the indexes. Drain them without drawing another frame:
+    // the seek needs the segment times, not hundreds of decoded keyframes.
+    frame(&mut pages, &mut loader, &view, 1_500, Lead::Still);
+    wait_until("the view's indexes load", || {
+        for fetched in loader.drain() {
+            assert_eq!(pages.receive(fetched), None);
+        }
+        !loader.busy()
     });
 
     // Seek to the third second, playing: every page wants segment 2 now and 3 next, more

@@ -402,6 +402,37 @@ fn spread(count: u16) -> Vec<PageId> {
         .collect()
 }
 
+#[test]
+fn indexes_precede_pages_and_world_pages_come_first() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let pages = [TOP, 4, 0].map(|level| PageId::new(level, 0, 0));
+    for page in pages {
+        dir.page(page, &[700], "level");
+    }
+    dir.write("trends/day/2026-06-01/0/0/0.bin", &[1, 2]);
+    Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+        .unwrap()
+        .upload()
+        .unwrap();
+    let manifest = mock.manifest("").unwrap();
+    let indexes = pages.map(|page| manifest.chunk(page).unwrap());
+    let copies = segments(&mock);
+    let data = pages.map(|page| copies[&(page, 0)].at);
+    assert_eq!(indexes[0].offset, 0);
+    assert!(
+        indexes
+            .into_iter()
+            .chain(manifest.trends.values().copied())
+            .chain(data)
+            .is_sorted()
+    );
+    assert_eq!(
+        published(&mock, "", dir.path()),
+        as_published(local_files(dir.path()), TOP)
+    );
+}
+
 /// Every pack in the bucket holds at most `max` bytes.
 fn assert_capped(mock: &MockBucket, max: u64) {
     for (key, size) in mock.sizes("") {
@@ -609,9 +640,9 @@ fn an_upload_of_events_added_to_open_segments_sends_only_their_frames() {
             .map(|at| at.len)
             .sum();
         assert_eq!(
-            new_packs(&mock, "", upload)[0].size,
+            new_packs(&mock, "", upload)[0].live,
             frames + chunks,
-            "the frames and the chunks naming them, and nothing else"
+            "only the frames and chunks are live, excluding any index padding"
         );
     }
     assert_eq!(
@@ -698,15 +729,14 @@ fn strip(value: &mut serde_json::Value, key: &str) -> bool {
     }
 }
 
-/// An open segment that changes every upload gains a frame each time, up to a limit; the
-/// upload past it keeps the copy's head where it is and sends every event again as one frame,
-/// and the copy still plays as the file.
+/// A level-zero refill keeps its head in place. A mip refill reunites the whole segment.
 #[test]
-fn a_segment_of_many_frames_is_refilled_after_its_head() {
+fn refills_keep_level_zero_heads_but_reunite_fragmented_mips() {
     const MAX: u64 = 64 << 10;
     let mock = MockBucket::new();
     let dir = Synthetic::new();
-    let page = PageId::new(1, 5, 5);
+    let page = PageId::new(0, 5, 5);
+    let mip = PageId::new(4, 5, 5);
     let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
         .unwrap()
         .pack_size(MAX);
@@ -715,6 +745,7 @@ fn a_segment_of_many_frames_is_refilled_after_its_head() {
     let filler = |upload: u16| dir.page(PageId::new(0, 40 + upload, 40), &[40_000], "filler");
     let mut events = vec![400];
     dir.page_events(page, &[events.clone()], "busy");
+    dir.page_events(mip, &[events.clone()], "busy");
     filler(0);
     uploader.upload().unwrap();
     let first = segments(&mock)[&(page, 0)].clone();
@@ -722,10 +753,21 @@ fn a_segment_of_many_frames_is_refilled_after_its_head() {
     for upload in 1..=12 {
         events.push(60);
         dir.segment(page, 0, &events, "busy");
+        dir.segment(mip, 0, &events, "busy");
         filler(upload);
         dir.manifest(upload.into());
         uploader.upload().unwrap();
-        let copy = segments(&mock)[&(page, 0)].clone();
+        let copies = segments(&mock);
+        let copy = &copies[&(page, 0)];
+        let coarse = &copies[&(mip, 0)];
+        assert_eq!(coarse.parts().count(), 1 + usize::from(upload % 5));
+        if upload == 5 {
+            let file = fs::read(dir.path().join(segment_path(mip, 0))).unwrap();
+            assert_eq!(
+                bytes_at(&mock.objects(), coarse.at),
+                wpa_codec::with_lossy_keyframe(&file).unwrap()
+            );
+        }
         most = most.max(copy.frames.len());
         if copy.at != first.at {
             assert_eq!(
@@ -748,6 +790,135 @@ fn a_segment_of_many_frames_is_refilled_after_its_head() {
     }
     assert!(refilled, "the copy was refilled");
     assert!((2..=8).contains(&most), "{most} frames at most");
+}
+
+#[test]
+fn merging_one_fragment_reunites_the_published_bytes_and_retires_the_old_parts() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let page = PageId::new(4, 0, 0);
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+        .unwrap()
+        .pack_size(64 << 10);
+    // Keep each pack above half full, then supersede just the first pack's filler.
+    for cycle in 0..5 {
+        dir.page_events(page, &[vec![100; cycle + 1]], "open");
+        dir.page(PageId::new(0, cycle as u16, 0), &[40_000], "filler");
+        uploader.upload().unwrap();
+    }
+    dir.page(PageId::new(0, 0, 0), &[41_000], "replacement");
+    uploader.upload().unwrap();
+    let before = mock.manifest("").unwrap();
+    let old = segments(&mock)[&(page, 0)].clone();
+    assert_eq!(old.parts().count(), 5);
+    let objects = mock.objects();
+    let bytes: Vec<_> = old
+        .parts()
+        .flat_map(|at| bytes_at(&objects, at).iter().copied())
+        .collect();
+    fs::remove_file(dir.path().join(segment_path(page, 0))).unwrap();
+    assert_eq!(uploader.upload().unwrap().merged, 1);
+    let after = mock.manifest("").unwrap();
+    let copy = segments(&mock)[&(page, 0)].clone();
+    assert!(copy.frames.is_empty());
+    assert_eq!(bytes_at(&mock.objects(), copy.at), bytes);
+    assert!(after.retired.iter().any(|r| r.pack == old.at.pack));
+    for frame in old.frames {
+        let live = |m: &PackedManifest| m.packs.iter().find(|p| p.pack == frame.pack).unwrap().live;
+        let index = before.chunk(page).filter(|at| at.pack == frame.pack);
+        assert_eq!(
+            live(&before) - live(&after),
+            frame.len + index.map_or(0, |at| at.len)
+        );
+    }
+    assert_eq!(
+        mock.unpack("", &before).unwrap(),
+        mock.unpack("", &after).unwrap()
+    );
+    uploader.upload().unwrap();
+    assert!(!mock.objects().contains_key(&pack::pack_key(old.at.pack)));
+}
+
+#[test]
+fn an_oversized_mip_refills_just_its_events_when_they_fit() {
+    const MAX: u64 = 33_683;
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let page = PageId::new(TOP, 0, 0);
+    // Keep the keyframe lossless at the top level and leave room beside it for
+    // only the first event. All ten events fit together in a fresh pack.
+    let mut rgba = vec![0; PAGE_SAMPLES * 4];
+    let pixels = noise("busy keyframe", 32_000);
+    rgba[..pixels.len()].copy_from_slice(&pixels);
+    let mut head = SegmentWriter::new(0, &rgba, &[]).unwrap().encode().unwrap();
+    head.truncate(wpa_codec::head_len(&head).unwrap());
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+        .unwrap()
+        .pack_size(MAX);
+    let path = segment_path(page, 0);
+    for cycle in 0..10 {
+        dir.page_events(page, &[vec![256; cycle + 1]], "open");
+        let bytes = fs::read(dir.path().join(&path)).unwrap();
+        let events = &bytes[wpa_codec::head_len(&bytes).unwrap()..];
+        dir.write(&path, &[head.as_slice(), events].concat());
+        dir.page(PageId::new(0, cycle as u16, 0), &[20_000], "filler");
+        uploader.upload().unwrap();
+        if cycle == 8 {
+            assert_eq!(segments(&mock)[&(page, 0)].parts().count(), 9);
+        }
+    }
+    let copy = segments(&mock)[&(page, 0)].clone();
+    assert_eq!(copy.at.pack, 1, "the original head stays in place");
+    assert_eq!(copy.at.len, head.len() as u64);
+    assert_eq!(copy.frames.len(), 1, "every event refilled as one frame");
+    assert_capped(&mock, MAX);
+    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
+}
+
+#[test]
+fn a_mip_larger_than_one_pack_survives_a_partial_merge_and_an_append() {
+    const MAX: u64 = 16 << 10;
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let page = PageId::new(4, 0, 0);
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+        .unwrap()
+        .pack_size(MAX);
+    for cycle in 0..5 {
+        dir.page_events(page, &[vec![1_000; cycle + 1]], "open");
+        dir.page(PageId::new(0, cycle as u16, 0), &[10_000], "filler");
+        uploader.upload().unwrap();
+    }
+    let old = segments(&mock)[&(page, 0)].clone();
+    assert_eq!(old.parts().count(), 5);
+    assert!(old.parts().map(|at| at.len).sum::<u64>() > MAX);
+    dir.page(PageId::new(0, 0, 0), &[11_000], "replacement");
+    uploader.upload().unwrap();
+    assert_eq!(uploader.upload().unwrap().merged, 1);
+    let moved = segments(&mock)[&(page, 0)].clone();
+    assert_ne!(old.at.pack, moved.at.pack);
+    assert_eq!(moved.frames, old.frames);
+    // Even the events alone exceed the cap at the refill threshold.
+    for cycle in 5..10 {
+        dir.segment(page, 0, &vec![1_000; cycle + 1], "open");
+        dir.page(PageId::new(0, cycle as u16, 0), &[10_000], "filler");
+        uploader.upload().unwrap();
+    }
+    assert_eq!(segments(&mock)[&(page, 0)].parts().count(), 10);
+
+    // Merge nine consecutive frames while appending another. Each frame fits, but
+    // the run needs three ranges.
+    for x in 1..10 {
+        dir.page(PageId::new(0, x, 0), &[11_000], "replacement");
+    }
+    uploader.upload().unwrap();
+    dir.segment(page, 0, &[1_000; 11], "open");
+    assert!(uploader.upload().unwrap().merged >= 9);
+    assert_capped(&mock, MAX);
+    assert_eq!(
+        published(&mock, "", dir.path()),
+        as_published(local_files(dir.path()), TOP)
+    );
 }
 
 /// Criterion: when an upload merges the packs holding a segment's parts, it writes them back
@@ -1008,6 +1179,50 @@ fn a_trend_file_gone_from_a_period_goes_from_its_chunk() {
     fs::remove_file(dir.path().join(format!("{hour}/0/0/1.bin"))).unwrap();
     uploader.upload().unwrap();
     assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
+}
+
+#[test]
+fn spilling_trend_indexes_leaves_an_unchanged_upload_idle() {
+    // Include 30 small indexes at 1 KiB and a first index too large to share
+    // the 280-byte data pack with 80 + 30 blocks.
+    let mock = MockBucket::new();
+    let fixtures: &[&[u8]] = &[&[1; 30], &[80, 30], &[6, 48, 4, 17], &[40; 7]];
+    for (case, &periods) in fixtures.iter().enumerate() {
+        let dir = Synthetic::new();
+        for (day, &blocks) in (1..).zip(periods) {
+            for block in 0..blocks {
+                dir.write(
+                    &format!("trends/day/2026-06-{day:02}/0/0/{block}.bin"),
+                    &[block],
+                );
+            }
+        }
+        let expected = local_files(dir.path());
+        for max in [256, 280, 320, 384, 512, 768, 1024] {
+            let prefix = format!("{case}/{max}/");
+            let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+                .unwrap()
+                .under(&prefix)
+                .pack_size(max);
+            let first = uploader.upload().unwrap();
+            if max == 1024 && periods.len() == 30 {
+                assert_eq!(first.packs, 2, "leading indexes share the data pack");
+            }
+            mock.take_requests();
+            for attempt in 1..=2 {
+                let idle = uploader.upload().unwrap();
+                assert_eq!(idle.packs, 0, "{max} bytes, {periods:?}, attempt {attempt}");
+                assert_eq!(
+                    writes(&mock.take_requests()),
+                    [],
+                    "{max} bytes, {periods:?}"
+                );
+            }
+            let manifest = mock.manifest(&prefix).unwrap();
+            assert!(manifest.packs.iter().all(|pack| pack.size <= max));
+            assert_eq!(published(&mock, &prefix, dir.path()), expected);
+        }
+    }
 }
 
 /// Uploads that change only the trends, as while a shard holds the archive's end still, merge

@@ -14,10 +14,10 @@
 //! An index chunk ([`Chunk`]) lists, for each page with history among [`CHUNK`]×[`CHUNK`]
 //! pages of one level ([`ChunkId`]), its segments' times and locations. A segment may lie in
 //! several places ([`PackedSegment`]): the upload that first sends it writes its keyframe and
-//! events so far, and each later upload only the events added since. Trend files are grouped
+//! events so far, and uploads between refills add only new events. Trend files are grouped
 //! by period into [`TrendChunk`]s. Chunks are zstd-compressed JSON.
 //!
-//! Inside a pack, pages come in [`page_order`]: by level, then Morton order, which sorts by
+//! Inside a pack, pages come in [`page_order`]: coarsest level first, then Morton order, which sorts by
 //! chunk and then by page within it, so the pages of a viewport sit in a few contiguous runs.
 //! A page's segments follow each other by number, and a segment's parts in one pack lie
 //! together, in order.
@@ -123,14 +123,14 @@ impl ChunkId {
             x: self.x * CHUNK,
             y: self.y * CHUNK,
         };
-        (self.level, first.morton() >> CHUNK_BITS)
+        (!self.level, first.morton() >> CHUNK_BITS)
     }
 }
 
-/// Where `page` falls in pack order: by level, then by Morton index, which orders chunks
+/// Where `page` falls in pack order: coarsest first, then by Morton index, which orders chunks
 /// first ([`ChunkId::order`]) and pages within each.
 pub fn page_order(page: PageId) -> (u8, u32) {
-    (page.level, page.morton())
+    (!page.level, page.morton())
 }
 
 /// A destination's manifest: the timelapse's [`Manifest`] (with `format` [`FORMAT`]), and
@@ -302,7 +302,7 @@ mod tests {
         assert_eq!(runs.len(), 3 * 3 + 1, "each chunk is one run");
         assert!(runs.is_sorted_by_key(|chunk| chunk.order()));
         assert_eq!(
-            runs.last(),
+            runs.first(),
             Some(&ChunkId {
                 level: 1,
                 x: 0,

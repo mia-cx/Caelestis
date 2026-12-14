@@ -55,8 +55,8 @@ pub struct Sent {
 /// Uploads what changed in a timelapse to its destination as new packs, then the manifest:
 /// the publisher's last step. See the crate docs.
 ///
-/// A segment goes up whole once, then each upload sends only the events added to it since,
-/// as a frame that follows what went up before ([`wpa_codec::Split`]). Nothing after the
+/// A segment goes up whole, then as frames of added events until its next refill
+/// ([`wpa_codec::Split`]). Nothing after the
 /// manifest's end goes up: a segment's events after it wait, and a segment starting after it
 /// waits whole. A sharded archive's shards encode on their own clocks, and its end is the
 /// earliest of them.
@@ -444,6 +444,113 @@ type Walked = (
     Option<Location>,
 );
 
+/// The indexes go at offset zero. Only the last pack is still open when all locations
+/// are known. Keep earlier chunks compressed and stage their records as we go.
+#[derive(Default)]
+struct Indexes {
+    fixed: Vec<(ChunkId, Vec<u8>)>,
+    pending: Vec<(ChunkId, ChunkRecord)>,
+    trends: Vec<(String, TrendChunk)>,
+}
+
+impl Indexes {
+    fn seal(&mut self, staging: &mut Staging) -> anyhow::Result<()> {
+        for (id, record) in self.pending.drain(..) {
+            self.fixed
+                .push((id, encode_chunk(&record.remote(id.level))?));
+            staging.chunk(id, &record)?;
+        }
+        Ok(())
+    }
+
+    /// Moving the last pack's data changes the compressed length of the indexes naming
+    /// it. Fill its prefix with leading chunks and spill the rest in order.
+    async fn write(
+        mut self,
+        walk: &mut Walk<'_>,
+        records: &mut TrendRecords,
+        chunks: &mut BTreeMap<String, Location>,
+        trends: &mut BTreeMap<String, Location>,
+    ) -> anyhow::Result<()> {
+        let pack = walk.sink.current();
+        let mut prefix = 0;
+        let mut leading = self.fixed.len() + self.pending.len() + self.trends.len();
+        let (pages, periods) = loop {
+            let pages = self
+                .pending
+                .iter()
+                .map(|(id, record)| encode_chunk(&record.remote(id.level)))
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            let periods = self
+                .trends
+                .iter()
+                .map(|(_, chunk)| encode_chunk(chunk))
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            let fixed = self.fixed.iter().map(|(_, bytes)| bytes);
+            let mut next = 0;
+            let mut count = 0;
+            for bytes in fixed.chain(&pages).chain(&periods).take(leading) {
+                let size = next + bytes.len() as u64;
+                if !walk.sink.fits(size) {
+                    break;
+                }
+                next = size;
+                count += 1;
+            }
+            // Never bring a spilled chunk back on a later pass. For the same set of
+            // chunks only grow the reservation, so compression can't cause a cycle.
+            if count == leading && next <= prefix {
+                break (pages, periods);
+            }
+            leading = count;
+            let shift = |at: &mut Location| {
+                if at.pack == pack {
+                    at.offset = at.offset - prefix + next;
+                }
+            };
+            for (_, record) in &mut self.pending {
+                for segment in record.pages.iter_mut().flat_map(|page| &mut page.segments) {
+                    shift(&mut segment.file.at);
+                    segment.frames.iter_mut().for_each(shift);
+                }
+            }
+            for (_, chunk) in &mut self.trends {
+                chunk.files.values_mut().for_each(shift);
+            }
+            records
+                .values_mut()
+                .for_each(|record| shift(&mut record.at));
+            prefix = next;
+        };
+        let fixed = self.fixed.iter().map(|(_, bytes)| bytes);
+        let mut indexes = fixed.chain(&pages).chain(&periods).peekable();
+        let data = walk.sink.take_data();
+        let mut locations = Vec::new();
+        for bytes in indexes.by_ref().take(leading) {
+            locations.push(walk.sink.append(bytes).await?);
+        }
+        walk.sink.restore_data(data, prefix);
+        if indexes.peek().is_some() {
+            walk.sink.cut().await?;
+        }
+        for bytes in indexes {
+            locations.push(walk.sink.append(bytes).await?);
+        }
+        let mut locations = locations.into_iter();
+        for ((id, _), at) in self.fixed.into_iter().zip(&mut locations) {
+            chunks.insert(id.key(), at);
+        }
+        for ((id, record), at) in self.pending.into_iter().zip(&mut locations) {
+            walk.staging.chunk(id, &record)?;
+            chunks.insert(id.key(), at);
+        }
+        for ((key, _), at) in self.trends.into_iter().zip(locations) {
+            trends.insert(key, at);
+        }
+        Ok(())
+    }
+}
+
 impl Walk<'_> {
     /// Pages, chunk by chunk, then trend files, period by period, then the trend index.
     async fn everything(
@@ -457,6 +564,7 @@ impl Walk<'_> {
             None => (&no_locations, &no_locations),
         };
         let mut chunks = BTreeMap::new();
+        let mut indexes = Indexes::default();
         let mut ordered: BTreeMap<(u8, u32), (ChunkId, Vec<PageId>)> = BTreeMap::new();
         for page in self.uploader.local_pages()? {
             let id = ChunkId::of(page);
@@ -471,26 +579,29 @@ impl Walk<'_> {
         }
         for (id, pages) in ordered.into_values() {
             let old = state.chunk(id)?;
+            let pack = self.sink.current();
             let record = self.chunk(id, &pages, &old).await?;
+            if pack != self.sink.current() {
+                indexes.seal(&mut self.staging)?;
+            }
             if record.pages.is_empty() {
                 continue;
             }
             let key = id.key();
             let level = id.level;
             let kept = record.remote(level) == old.remote(level) && !old.names_unreachable(level);
-            let at = match old_chunks.get(&key) {
-                Some(&at) if kept && !self.sources.contains(at.pack) => at,
-                _ => {
-                    self.sink
-                        .append(&encode_chunk(&record.remote(level))?)
-                        .await?
+            if let Some(&at) = old_chunks.get(&key)
+                && kept
+                && !self.sources.contains(at.pack)
+            {
+                self.count(at);
+                chunks.insert(key, at);
+                if record != old {
+                    self.staging.chunk(id, &record)?;
                 }
-            };
-            self.count(at);
-            if record != old {
-                self.staging.chunk(id, &record)?;
+            } else {
+                indexes.pending.push((id, record));
             }
-            chunks.insert(key, at);
         }
 
         let old = state.trends()?;
@@ -508,64 +619,45 @@ impl Walk<'_> {
             .collect();
         let mut records = TrendRecords::new();
         let mut trends = BTreeMap::new();
-        let mut period: Option<(String, TrendChunk, bool)> = None;
+        let mut periods = BTreeMap::new();
         for path in paths {
             let Some(key) = period_of(&path) else {
                 continue;
             };
             let file = &path[key.len() + 1..];
-            if period.as_ref().is_some_and(|(current, ..)| *current != key) {
-                let (key, chunk, moved) = period.take().expect("checked");
-                self.trend_chunk(key, chunk, moved, old_trends, &mut trends)
-                    .await?;
-            }
             let placed = self
                 .file(&dir.join(TRENDS).join(&path), old.get(&path))
                 .await?;
-            let (_, chunk, moved) = period.get_or_insert_with(|| {
-                let shrunk = shrunk.contains(&key);
-                (key, TrendChunk::default(), shrunk)
-            });
+            let (chunk, moved) = periods.entry(key).or_insert((TrendChunk::default(), false));
             chunk.files.insert(file.to_owned(), placed.record.at);
             *moved |= placed.moved;
             records.insert(path, placed.record);
         }
-        if let Some((key, chunk, moved)) = period {
-            self.trend_chunk(key, chunk, moved, old_trends, &mut trends)
-                .await?;
+        for (key, (chunk, moved)) in periods {
+            if let Some(&at) = old_trends.get(&key)
+                && !moved
+                && !shrunk.contains(&key)
+                && !self.sources.contains(at.pack)
+            {
+                self.count(at);
+                trends.insert(key, at);
+            } else {
+                indexes.trends.push((key, chunk));
+            }
         }
         let path = dir.join(INDEX);
-        let trend_index = match (path.exists(), old.get(TREND_INDEX)) {
-            (false, None) => None,
-            (_, old) => {
-                let placed = self.file(&path, old).await?;
-                let at = placed.record.at;
-                records.insert(TREND_INDEX.to_owned(), placed.record);
-                Some(at)
-            }
-        };
+        if path.exists() || old.contains_key(TREND_INDEX) {
+            let placed = self.file(&path, old.get(TREND_INDEX)).await?;
+            records.insert(TREND_INDEX.to_owned(), placed.record);
+        }
+        indexes
+            .write(self, &mut records, &mut chunks, &mut trends)
+            .await?;
+        let trend_index = records.get(TREND_INDEX).map(|record| record.at);
         if records != old {
             self.staging.trends(&records)?;
         }
         Ok((chunks, trends, trend_index))
-    }
-
-    /// Write `chunk` if any file in it moved or its last version is in a merged pack.
-    async fn trend_chunk(
-        &mut self,
-        key: String,
-        chunk: TrendChunk,
-        moved: bool,
-        old: &BTreeMap<String, Location>,
-        trends: &mut BTreeMap<String, Location>,
-    ) -> anyhow::Result<()> {
-        let at = match old.get(&key) {
-            Some(&at) if !moved && !self.sources.contains(at.pack) => at,
-            _ => self.sink.append(&encode_chunk(&chunk)?).await?,
-        };
-        self.count(at);
-        trends.insert(key, at);
-        Ok(())
     }
 
     /// The record of chunk `id` after this upload, from its record `old` and its `pages` in
@@ -657,14 +749,13 @@ impl Walk<'_> {
                 segments: Vec::with_capacity(published),
             });
         }
-        let lossy = publishable(id.level);
         for window in segments.chunks(WINDOW) {
             let read: Vec<anyhow::Result<Local>> = tokio::task::block_in_place(|| {
                 window
                     .par_iter()
                     .map(|s| match s.unreachable {
                         true => Ok(Local::Unchanged(None)),
-                        false => read_segment(&s.path, s.old, lossy, s.cut),
+                        false => read_segment(&s.path, s.old, id.level, s.cut, uploader.max_pack),
                     })
                     .collect()
             });
@@ -697,7 +788,7 @@ impl Walk<'_> {
                     (Local::Unchanged(_), Some(old)) if segment.cut.is_some() => old.time,
                     _ => segment.time,
                 };
-                let (file, frames) = self.place_segment(local, segment.old).await?;
+                let (file, frames) = self.place_segment(local, segment.old, id.level).await?;
                 next.pages[segment.page]
                     .segments
                     .push(SegmentRecord { time, file, frames });
@@ -715,6 +806,7 @@ impl Walk<'_> {
         &mut self,
         local: Local,
         old: Option<&SegmentRecord>,
+        level: u8,
     ) -> anyhow::Result<(FileRecord, Vec<Location>)> {
         let old_parts = || {
             let old = old.expect("only a segment uploaded before is appended to or kept");
@@ -737,17 +829,27 @@ impl Walk<'_> {
         if !new.is_empty() {
             self.files += 1;
         }
+        let max = self.uploader.max_pack;
+        let reunite = fragmented(level, kept.len())
+            && kept.iter().any(|at| self.sources.contains(at.pack))
+            && kept.iter().map(|at| at.len).sum::<u64>() + new.len() as u64 <= max;
         let mut parts = Vec::with_capacity(kept.len() + 1);
         let mut run = Vec::new();
         for at in kept {
-            if self.sources.contains(at.pack) {
+            let copy = reunite || self.sources.contains(at.pack);
+            if !run.is_empty() && (!copy || run.len() as u64 + at.len > max) {
+                parts.push(self.sink.append(&run).await?);
+                run.clear();
+            }
+            if copy {
                 run.extend(self.sources.read(at).await?);
-                continue;
+            } else {
+                parts.push(at);
             }
-            if !run.is_empty() {
-                parts.push(self.sink.append(&std::mem::take(&mut run)).await?);
-            }
-            parts.push(at);
+        }
+        if !run.is_empty() && (run.len() + new.len()) as u64 > max {
+            parts.push(self.sink.append(&run).await?);
+            run.clear();
         }
         run.extend(new);
         if !run.is_empty() {
@@ -818,16 +920,19 @@ enum Payload {
     Refill(Vec<u8>),
 }
 
-/// The most frames a segment's copy has after its first part. Each upload that adds events
-/// to a page's open segment sends a frame of them, in that upload's pack, and a reader fetches
-/// a segment in a range per part (coalesced with neighbouring pages' parts in the same pack).
-/// The upload that would add a frame past this many refills the copy instead: its head stays
-/// where it is, and all its events go up again as one frame. That resends at most the
-/// keyframe's bytes, since a segment fills once its events weigh as much, and usually far
-/// less: on the live archive an upload's frames average under a kilobyte. At 8, a view of
-/// busy pages costs at most 8 more requests than a view of pages each in one place, and a page
-/// changing every hourly upload resends its events once in 8 hours.
+/// After this many appended parts, refill the events in one frame if they fit.
+/// Level zero and oversized mips can keep their published head in place. At eight,
+/// a page changing every hourly upload resends its events once in eight hours.
 const MAX_FRAMES: usize = 8;
+
+/// Above this many parts, reunite a mip on append or merge if it fits in one pack.
+/// In a simulated eight-page viewport this cut 5.5 parts to 3 per segment. Going
+/// down to three cost another seven PUTs in 24 updates with 256 KiB packs.
+const MIP_PART_THRESHOLD: usize = 4;
+
+fn fragmented(level: u8, parts: usize) -> bool {
+    level > 0 && parts > MIP_PART_THRESHOLD
+}
 
 /// Whether segments at `level` go up with their keyframes lossy. Level 0 is the lossless
 /// record of every change, and the top level is one small page; the mips between are read
@@ -865,20 +970,22 @@ fn read(path: &Path, old: Option<&FileRecord>) -> anyhow::Result<Local> {
 }
 
 /// The segment file at `path`, last uploaded as `old`, kept up to `cut` (the manifest's end,
-/// when it has events after it), its keyframe lossy if `lossy` when it goes up whole.
+/// when it has events after it), its keyframe lossy at [`publishable`] levels.
 ///
 /// A file whose size, time and cut match its record isn't read. One whose keyframe time and
-/// first events are those of the copy sent is that segment with events added: it sends only
-/// those, as a frame ([`MAX_FRAMES`] at most, then a refill), so a keyframe goes up once,
-/// whatever re-encoding its file's keyframe went through since. Anything else goes up whole.
+/// first events are those of the copy sent is that segment with events added. Send those
+/// as a frame until refill. A fragmented mip refills from the local file already in
+/// memory, so no remote read is needed. Anything else goes up whole.
 /// A copy recorded before segments went up in parts is the file as it was then, if its
 /// checksum still matches: the first upload reads such a file once to record what it holds.
 fn read_segment(
     path: &Path,
     old: Option<&SegmentRecord>,
-    lossy: bool,
+    level: u8,
     cut: Option<u64>,
+    max_pack: u64,
 ) -> anyhow::Result<Local> {
+    let lossy = publishable(level);
     let old_stamp = old.and_then(|old| old.file.file.as_ref());
     let Some((len, modified_ns)) = stat(path)? else {
         return Ok(match old {
@@ -915,40 +1022,55 @@ fn read_segment(
         )),
         None => None,
     });
-    if let Some((from, head)) = sent.filter(|&(from, _)| from <= kept) {
-        stamp.published = Some(Published {
-            events: kept as u64,
-            hash: events_checksum(&split, kept),
-            head,
-        });
-        let frames = old.map_or(0, |old| old.frames.len());
-        let payload = match head {
-            _ if from == kept => return Ok(Local::Unchanged(Some(stamp))),
-            _ if frames < MAX_FRAMES => Payload::Frame(split.frame(from, kept)?),
-            Some(_) => Payload::Refill(split.first_frame(kept)?),
-            // A copy sent before segments went up in parts has no head to keep.
-            None => whole(&split, kept, lossy, &mut stamp)?,
-        };
-        return Ok(Local::Changed(Some(stamp), payload, end));
+    let sent = sent.filter(|&(from, _)| from <= kept);
+    let mut published = Published {
+        events: kept as u64,
+        hash: events_checksum(&split, kept),
+        head: sent.and_then(|(_, head)| head),
+    };
+    let frames = old.map_or(0, |old| old.frames.len());
+    // Even when the keyframe and events won't fit together, the events alone
+    // may still fit behind the published head.
+    let append = |from| -> anyhow::Result<Payload> {
+        if frames >= MAX_FRAMES && published.head.is_some() {
+            let events = split.first_frame(kept)?;
+            if events.len() as u64 <= max_pack {
+                return Ok(Payload::Refill(events));
+            }
+        }
+        Ok(Payload::Frame(split.frame(from, kept)?))
+    };
+    let payload = match sent {
+        Some((from, _)) if from == kept => {
+            stamp.published = Some(published);
+            return Ok(Local::Unchanged(Some(stamp)));
+        }
+        Some((from, _)) if fragmented(level, frames + 1) => {
+            let bytes = whole(&split, kept, lossy)?;
+            if bytes.len() as u64 <= max_pack {
+                Payload::Whole(bytes)
+            } else {
+                append(from)?
+            }
+        }
+        Some((from, head)) if head.is_some() || frames < MAX_FRAMES => append(from)?,
+        // A copy sent before segments went up in parts has no head to keep.
+        _ => Payload::Whole(whole(&split, kept, lossy)?),
+    };
+    if let Payload::Whole(bytes) = &payload {
+        published.head = Some(wpa_codec::head_len(bytes)? as u64);
     }
-    let payload = whole(&split, kept, lossy, &mut stamp)?;
+    stamp.published = Some(published);
     Ok(Local::Changed(Some(stamp), payload, end))
 }
 
-/// The segment `split` with its first `kept` events, its keyframe lossy if `lossy`, as it goes
-/// up whole, recorded in `stamp`.
-fn whole(split: &Split, kept: usize, lossy: bool, stamp: &mut Stamp) -> anyhow::Result<Payload> {
+/// The segment with its first `kept` events and the keyframe as it would go up whole.
+fn whole(split: &Split, kept: usize, lossy: bool) -> anyhow::Result<Vec<u8>> {
     let bytes = split.whole(kept)?;
-    let bytes = match lossy {
-        true => wpa_codec::with_lossy_keyframe(&bytes).context("making the keyframe lossy")?,
-        false => bytes,
-    };
-    stamp.published = Some(Published {
-        events: kept as u64,
-        hash: events_checksum(split, kept),
-        head: Some(wpa_codec::head_len(&bytes)? as u64),
-    });
-    Ok(Payload::Whole(bytes))
+    match lossy {
+        true => wpa_codec::with_lossy_keyframe(&bytes).context("making the keyframe lossy"),
+        false => Ok(bytes),
+    }
 }
 
 /// The checksum a [`Published`] keeps of a segment's keyframe time and first `count` events.
