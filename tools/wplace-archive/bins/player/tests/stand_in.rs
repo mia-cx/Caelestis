@@ -159,6 +159,45 @@ fn the_top_page_follows_the_playhead_only_while_it_stands_in() {
     assert_eq!(top_first(&screen), 2);
 }
 
+/// Criterion: a seek that changes more than a frame should write spreads over frames, and
+/// each page then goes straight to the playhead.
+#[test]
+fn a_big_seek_spreads_its_writes_over_frames() {
+    let dir = tempfile::tempdir().unwrap();
+    let view = Frame::new(&Camera { center: [5_000.0, 5_000.0], zoom: 1.0 }, [5_000.0, 5_000.0]);
+    assert_eq!(view.grids.iter().map(|g| g.level).collect::<Vec<_>>(), [0]);
+    let in_view: Vec<PageId> = view.grids[0].pages().collect();
+    // Every page turns over whole at 1.5 s: a megabyte each, more than a frame writes.
+    for &page in in_view.iter().chain([&TOP_PAGE]) {
+        let sample = sample_bytes(page.level);
+        let mut segment = SegmentWriter::new(1_000, &vec![1; PAGE_SAMPLES * sample], &PALETTE).unwrap();
+        segment.push(1_500, &vec![2; PAGE_SAMPLES * sample]).unwrap();
+        let path = dir.path().join(segment_path(page, 0));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, segment.encode().unwrap()).unwrap();
+        let index = PageIndex { segments: vec![[1_000, 1_500]] };
+        fs::write(dir.path().join(index_path(page)), serde_json::to_vec(&index).unwrap()).unwrap();
+    }
+    write_manifest(dir.path(), 1_000);
+    let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+    loader.manifest();
+    let (mut pages, mut screen) = (Pages::default(), Screen::default());
+    screen.settle(&mut pages, &mut loader, &view, 1_200);
+    assert!(in_view.len() > 20, "{} pages: more than one frame's 16 MiB", in_view.len());
+
+    // 16 pages of a megabyte a frame, and one more: the first page always goes.
+    let turned = |screen: &Screen| in_view.iter().filter(|page| screen.pages[page][0] == 2).count();
+    let mut frames = Vec::new();
+    while turned(&screen) < in_view.len() {
+        let before = turned(&screen);
+        screen.draw(&mut pages, &mut loader, &view, 1_800);
+        frames.push(turned(&screen) - before);
+        assert!(frames.len() <= in_view.len(), "never catches up: {frames:?}");
+    }
+    assert!(frames.iter().all(|&n| (1..=17).contains(&n)), "pages per frame: {frames:?}");
+    assert!(frames.len() > 1, "spread over frames: {frames:?}");
+}
+
 /// Criterion: before a page's first capture it draws that capture's keyframe, at every
 /// level; from the capture on, it plays its events as before.
 #[test]

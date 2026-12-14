@@ -343,6 +343,12 @@ impl Decoder {
         &self.state
     }
 
+    /// How many events the page includes since the last seek: [`Decoder::seek_events`] with
+    /// it puts the page back.
+    pub fn applied(&self) -> usize {
+        self.applied
+    }
+
     /// The memory it holds, in bytes.
     pub fn memory(&self) -> usize {
         self.state.len()

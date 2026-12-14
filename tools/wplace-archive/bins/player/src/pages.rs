@@ -56,6 +56,10 @@ const PASSING: u8 = 3;
 /// costs a copy here and GPU time, so many landing at once spread over frames: at 8 MiB a
 /// zoom into a busy area still dropped 3–5 frames, at 4 MiB none.
 const FILL_BUDGET: usize = 4 << 20;
+/// Bytes of rows a page's playhead changed written to the GPU a frame, past the first page.
+/// Live playback writes up to 6 MB a frame; a seek through Eralyon's daily snapshots up to
+/// 55 MB, which blocked the main thread 100–200 ms a frame.
+const CHANGE_BUDGET: usize = 16 << 20;
 
 /// Where a page stands this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +94,8 @@ pub struct Pages {
     waiting: usize,
     /// Bytes of whole pages written to the GPU this frame.
     filled: usize,
+    /// Bytes of changed rows written to the GPU this frame.
+    changed: usize,
     /// Whether a page of the level the view draws waited for room to fill, this frame and
     /// the last.
     drawn_held: [bool; 2],
@@ -159,6 +165,7 @@ impl Default for Pages {
             stalled: 0,
             waiting: 0,
             filled: 0,
+            changed: 0,
             drawn_held: [false; 2],
             deferred: false,
             retrying: false,
@@ -404,6 +411,7 @@ impl Pages {
         self.stalled = 0;
         self.waiting = 0;
         self.filled = 0;
+        self.changed = 0;
         self.drawn_held = [false, self.drawn_held[0]];
         self.deferred = false;
         self.retrying = false;
@@ -536,11 +544,25 @@ impl Pages {
             self.stalled += 1;
         }
         let slot = match (decoder_ready, entry.slot) {
-            // The slot mirrors this decoder: send what changed.
+            // The slot mirrors this decoder: send what changed, if this frame's changes leave
+            // room; otherwise put the page back, and a later frame goes straight to its
+            // playhead, skipping the times between.
             (true, Some((slot, Some(segment)))) if segment == n => {
                 let Some(Segment::Ready(decoder)) = entry.segments.get_mut(&n) else { unreachable!() };
-                for (rows, bytes) in uploads(&decoder.seek(t), page.level, decoder.state()) {
-                    write(page, slot, rows, bytes);
+                let before = decoder.applied();
+                let changed = decoder.seek(t);
+                let bytes: usize = uploads(&changed, page.level, decoder.state()).map(|(_, bytes)| bytes.len()).sum();
+                if self.changed > 0 && self.changed + bytes > CHANGE_BUDGET {
+                    decoder.seek_events(before);
+                    self.deferred = true;
+                    if grid.is_some() {
+                        self.stalled += 1;
+                    }
+                } else {
+                    self.changed += bytes;
+                    for (rows, bytes) in uploads(&changed, page.level, decoder.state()) {
+                        write(page, slot, rows, bytes);
+                    }
                 }
                 slot
             }
