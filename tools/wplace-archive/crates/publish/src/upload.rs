@@ -583,33 +583,48 @@ impl Walk<'_> {
             let page = PageId::new(id.level, record.x, record.y);
             pages.entry(page.morton()).or_insert((page, None)).1 = Some(record);
         }
+        let pages: Vec<(PageId, Option<&PageRecord>)> = pages.into_values().collect();
+        // A record holds the index's times when it holds every segment, none of them cut: it
+        // names a cut one by the time it was cut at, and a segment after the end not at all.
+        let whole = |old: &PageRecord| {
+            let cut = |s: &SegmentRecord| s.file.file.as_ref().is_some_and(|f| f.cut.is_some());
+            old.listed == Some(old.segments.len()) && !old.segments.iter().any(cut)
+        };
+        let recorded = |old: &PageRecord| old.segments.iter().map(|s| s.time).collect();
+        // Each page's index, looked up and read where its record doesn't hold it already. A
+        // lookup is a disk read once the directory is out of the cache, and a chunk has up to
+        // thousands of pages, so they're looked up in parallel like the segments below.
+        let uploader = self.uploader;
+        let indexes = tokio::task::block_in_place(|| {
+            pages
+                .par_iter()
+                .map(|&(page, old)| {
+                    let dir = uploader.page_root(page).join(page_dir(page));
+                    let index = stat(&dir.join("index.json"))?;
+                    let times: Option<(Vec<[u64; 2]>, _)> = match (index, old) {
+                        (Some(stat), Some(old)) if old.index == Some(stat) && whole(old) => {
+                            Some((recorded(old), old.listed))
+                        }
+                        (Some(_), _) => {
+                            let times = read_json::<PageIndex>(&dir.join("index.json"))?
+                                .unwrap_or_default()
+                                .segments;
+                            let listed = times.len();
+                            Some((times, Some(listed)))
+                        }
+                        (None, Some(old)) => Some((recorded(old), old.listed)),
+                        (None, None) => None,
+                    };
+                    anyhow::Ok((dir, index, times))
+                })
+                .collect::<anyhow::Result<Vec<_>>>()
+        })?;
         let mut next = ChunkRecord::default();
         // Each page with history up to the end, and every segment of each in pack order.
         let mut segments = Vec::new();
-        for (page, old) in pages.into_values() {
-            let dir = self.uploader.page_root(page).join(page_dir(page));
-            let index = stat(&dir.join("index.json"))?;
-            // A record holds the index's times when it holds every segment, none of them cut:
-            // it names a cut one by the time it was cut at, and a segment after the end not at
-            // all.
-            let whole = |old: &PageRecord| {
-                let cut = |s: &SegmentRecord| s.file.file.as_ref().is_some_and(|f| f.cut.is_some());
-                old.listed == Some(old.segments.len()) && !old.segments.iter().any(cut)
-            };
-            let recorded = |old: &PageRecord| old.segments.iter().map(|s| s.time).collect();
-            let (times, listed): (Vec<[u64; 2]>, _) = match (index, old) {
-                (Some(stat), Some(old)) if old.index == Some(stat) && whole(old) => {
-                    (recorded(old), old.listed)
-                }
-                (Some(_), _) => {
-                    let times = read_json::<PageIndex>(&dir.join("index.json"))?
-                        .unwrap_or_default()
-                        .segments;
-                    let listed = times.len();
-                    (times, Some(listed))
-                }
-                (None, Some(old)) => (recorded(old), old.listed),
-                (None, None) => continue,
+        for ((page, old), (dir, index, times)) in pages.into_iter().zip(indexes) {
+            let Some((times, listed)) = times else {
+                continue;
             };
             // A segment starting after the end waits for a later upload.
             let published = times.partition_point(|&[start, _]| start <= self.cut_ms);
