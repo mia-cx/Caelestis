@@ -755,7 +755,7 @@ impl Walk<'_> {
                     .par_iter()
                     .map(|s| match s.unreachable {
                         true => Ok(Local::Unchanged(None)),
-                        false => read_segment(&s.path, s.old, id.level, s.cut),
+                        false => read_segment(&s.path, s.old, id.level, s.cut, uploader.max_pack),
                     })
                     .collect()
             });
@@ -829,19 +829,27 @@ impl Walk<'_> {
         if !new.is_empty() {
             self.files += 1;
         }
-        let reunite =
-            fragmented(level, kept.len()) && kept.iter().any(|at| self.sources.contains(at.pack));
+        let max = self.uploader.max_pack;
+        let reunite = fragmented(level, kept.len())
+            && kept.iter().any(|at| self.sources.contains(at.pack))
+            && kept.iter().map(|at| at.len).sum::<u64>() + new.len() as u64 <= max;
         let mut parts = Vec::with_capacity(kept.len() + 1);
         let mut run = Vec::new();
         for at in kept {
-            if reunite || self.sources.contains(at.pack) {
+            let copy = reunite || self.sources.contains(at.pack);
+            if !run.is_empty() && (!copy || run.len() as u64 + at.len > max) {
+                parts.push(self.sink.append(&run).await?);
+                run.clear();
+            }
+            if copy {
                 run.extend(self.sources.read(at).await?);
-                continue;
+            } else {
+                parts.push(at);
             }
-            if !run.is_empty() {
-                parts.push(self.sink.append(&std::mem::take(&mut run)).await?);
-            }
-            parts.push(at);
+        }
+        if !run.is_empty() && (run.len() + new.len()) as u64 > max {
+            parts.push(self.sink.append(&run).await?);
+            run.clear();
         }
         run.extend(new);
         if !run.is_empty() {
@@ -981,6 +989,7 @@ fn read_segment(
     old: Option<&SegmentRecord>,
     level: u8,
     cut: Option<u64>,
+    max_pack: u64,
 ) -> anyhow::Result<Local> {
     let lossy = publishable(level);
     let old_stamp = old.and_then(|old| old.file.file.as_ref());
@@ -1019,41 +1028,45 @@ fn read_segment(
         )),
         None => None,
     });
-    if let Some((from, head)) = sent.filter(|&(from, _)| from <= kept) {
-        stamp.published = Some(Published {
-            events: kept as u64,
-            hash: events_checksum(&split, kept),
-            head,
-        });
-        let frames = old.map_or(0, |old| old.frames.len());
-        let payload = match head {
-            _ if from == kept => return Ok(Local::Unchanged(Some(stamp))),
-            _ if fragmented(level, frames + 1) => whole(&split, kept, lossy, &mut stamp)?,
-            _ if frames < MAX_FRAMES => Payload::Frame(split.frame(from, kept)?),
-            Some(_) => Payload::Refill(split.first_frame(kept)?),
-            // A copy sent before segments went up in parts has no head to keep.
-            None => whole(&split, kept, lossy, &mut stamp)?,
-        };
-        return Ok(Local::Changed(Some(stamp), payload, end));
+    let sent = sent.filter(|&(from, _)| from <= kept);
+    let mut published = Published {
+        events: kept as u64,
+        hash: events_checksum(&split, kept),
+        head: sent.and_then(|(_, head)| head),
+    };
+    let frames = old.map_or(0, |old| old.frames.len());
+    let payload = match sent {
+        Some((from, _)) if from == kept => {
+            stamp.published = Some(published);
+            return Ok(Local::Unchanged(Some(stamp)));
+        }
+        Some((from, _)) if fragmented(level, frames + 1) => {
+            let bytes = whole(&split, kept, lossy)?;
+            if bytes.len() as u64 <= max_pack {
+                Payload::Whole(bytes)
+            } else {
+                Payload::Frame(split.frame(from, kept)?)
+            }
+        }
+        Some((from, _)) if frames < MAX_FRAMES => Payload::Frame(split.frame(from, kept)?),
+        Some((_, Some(_))) => Payload::Refill(split.first_frame(kept)?),
+        // A copy sent before segments went up in parts has no head to keep.
+        _ => Payload::Whole(whole(&split, kept, lossy)?),
+    };
+    if let Payload::Whole(bytes) = &payload {
+        published.head = Some(wpa_codec::head_len(bytes)? as u64);
     }
-    let payload = whole(&split, kept, lossy, &mut stamp)?;
+    stamp.published = Some(published);
     Ok(Local::Changed(Some(stamp), payload, end))
 }
 
-/// The segment `split` with its first `kept` events, its keyframe lossy if `lossy`, as it goes
-/// up whole, recorded in `stamp`.
-fn whole(split: &Split, kept: usize, lossy: bool, stamp: &mut Stamp) -> anyhow::Result<Payload> {
+/// The segment with its first `kept` events and the keyframe as it would go up whole.
+fn whole(split: &Split, kept: usize, lossy: bool) -> anyhow::Result<Vec<u8>> {
     let bytes = split.whole(kept)?;
-    let bytes = match lossy {
-        true => wpa_codec::with_lossy_keyframe(&bytes).context("making the keyframe lossy")?,
-        false => bytes,
-    };
-    stamp.published = Some(Published {
-        events: kept as u64,
-        hash: events_checksum(split, kept),
-        head: Some(wpa_codec::head_len(&bytes)? as u64),
-    });
-    Ok(Payload::Whole(bytes))
+    match lossy {
+        true => wpa_codec::with_lossy_keyframe(&bytes).context("making the keyframe lossy"),
+        false => Ok(bytes),
+    }
 }
 
 /// The checksum a [`Published`] keeps of a segment's keyframe time and first `count` events.

@@ -114,6 +114,8 @@ A part costs a reader a range. The publisher limits that cost by level:
 - Above level 0, once a segment has more than four parts (`MIP_PART_THRESHOLD`), its
   next append sends the local segment up to the manifest's end in one range. If a
   [merge](#compaction) touches any part first, it joins the published bytes instead.
+  If the whole segment exceeds the pack limit, appends keep adding frames and a merge
+  joins only consecutive parts that fit in a pack.
 - Level 0 keeps its keyframe in place across refills. It takes up nearly all of a typical
   open segment. After eight appended parts (`MAX_FRAMES`), the next append sends all
   events as one frame and keeps just the header and keyframe from the first part.
@@ -264,7 +266,7 @@ its index names in each merged pack, which is the newest copy of everything, so 
 packs need not be the newest. A segment's parts that follow each other in merged packs, and
 the frame the upload adds after them, go into the new pack back to back as one part, so a
 segment whose every part is in merged packs comes out in one range. For a mip with more
-than four parts, the publisher fetches the remaining parts by range from packs it keeps,
+than four parts that fits in one pack, the publisher fetches the remaining parts by range from packs it keeps,
 so even a partial merge leaves one contiguous copy. Those old ranges stop counting as live.
 Other segments keep any parts outside the merge in place. The merged packs stay in the
 bucket while a manifest of the last two uploads names them, so a reader holding the previous

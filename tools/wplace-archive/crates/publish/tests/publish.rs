@@ -839,6 +839,49 @@ fn merging_one_fragment_reunites_the_published_bytes_and_retires_the_old_parts()
     assert!(!mock.objects().contains_key(&pack::pack_key(old.at.pack)));
 }
 
+#[test]
+fn a_mip_larger_than_one_pack_survives_a_partial_merge_and_an_append() {
+    const MAX: u64 = 16 << 10;
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let page = PageId::new(4, 0, 0);
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+        .unwrap()
+        .pack_size(MAX);
+    for cycle in 0..5 {
+        dir.page_events(page, &[vec![1_000; cycle + 1]], "open");
+        dir.page(PageId::new(0, cycle as u16, 0), &[10_000], "filler");
+        uploader.upload().unwrap();
+    }
+    let old = segments(&mock)[&(page, 0)].clone();
+    assert_eq!(old.parts().count(), 5);
+    assert!(old.parts().map(|at| at.len).sum::<u64>() > MAX);
+    dir.page(PageId::new(0, 0, 0), &[11_000], "replacement");
+    uploader.upload().unwrap();
+    assert_eq!(uploader.upload().unwrap().merged, 1);
+    let moved = segments(&mock)[&(page, 0)].clone();
+    assert_ne!(old.at.pack, moved.at.pack);
+    assert_eq!(moved.frames, old.frames);
+    dir.segment(page, 0, &[1_000; 6], "open");
+    dir.page(PageId::new(0, 5, 0), &[10_000], "filler");
+    uploader.upload().unwrap();
+    assert_eq!(segments(&mock)[&(page, 0)].parts().count(), 6);
+
+    // Merge five consecutive frames while appending another. Each frame fits, but
+    // the run needs two ranges.
+    for x in 1..6 {
+        dir.page(PageId::new(0, x, 0), &[11_000], "replacement");
+    }
+    uploader.upload().unwrap();
+    dir.segment(page, 0, &[1_000; 7], "open");
+    assert!(uploader.upload().unwrap().merged >= 5);
+    assert_capped(&mock, MAX);
+    assert_eq!(
+        published(&mock, "", dir.path()),
+        as_published(local_files(dir.path()), TOP)
+    );
+}
+
 /// Criterion: when an upload merges the packs holding a segment's parts, it writes them back
 /// to back as one range, and the segment plays as before.
 #[test]
