@@ -2,6 +2,7 @@ name = "wplace-timelapse"
 account_id = "492214885e7a580ccc1d141dfdb4dc5f"
 compatibility_date = "2026-08-25"
 main = ".svelte-kit/cloudflare/_worker.js"
+routes = [{ pattern = "archive.caelest.is", custom_domain = true }]
 
 [assets]
 directory = ".svelte-kit/cloudflare"
