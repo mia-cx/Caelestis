@@ -1,6 +1,6 @@
 /**
- * A night version of a light MapLibre style. OpenFreeMap's colour styles (Liberty, Bright)
- * have no dark version, so the street map derives one when it loads them: every paint
+ * A night version of a light MapLibre style. OpenFreeMap's colour style (Liberty)
+ * has no dark version, so the street map derives one when it loads it: every paint
  * colour keeps its hue and chroma in OKLab and takes a new lightness by its role.
  *
  * - Areas (land, water, parks, buildings) darken but keep their order: land lands on the

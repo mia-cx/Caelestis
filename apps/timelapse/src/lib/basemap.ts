@@ -20,56 +20,51 @@ import { darken } from './night.ts'
 import type { Theme } from './theme.ts'
 
 /**
- * How the street map is coloured, each light by day and dark at night: grey, so the art
- * keeps all the colour, or one of two colour styles.
- */
-export type MapColours = 'grey' | 'soft' | 'bright'
-
-/**
  * OpenFreeMap's styles: free, no key, attribution required (`BASEMAP_CREDIT`). Never
  * tile.openstreetmap.org, whose usage policy rules out an app's heavy use. Every one shares
  * the same sources, sprite and glyphs, so switching re-styles the tiles already loaded
- * without fetching them again. Grey is Positron by day and the dark style derived from it
- * at night; Soft is Liberty and Bright is Bright, which have no dark version, so at night
- * the map darkens them as they load (`darken`).
+ * without fetching them again.
+ *
+ * In colour it's Liberty, which has no dark version, so at night the map darkens it as it
+ * loads (`darken`). In greyscale it's Positron by day and the dark style derived from it at
+ * night.
  */
-const STYLES: Record<MapColours, Record<Theme, string>> = {
-  grey: {
-    day: 'https://tiles.openfreemap.org/styles/positron',
-    night: 'https://tiles.openfreemap.org/styles/dark',
-  },
-  soft: {
+const STYLES = {
+  colour: {
     day: 'https://tiles.openfreemap.org/styles/liberty',
     night: 'https://tiles.openfreemap.org/styles/liberty',
   },
-  bright: {
-    day: 'https://tiles.openfreemap.org/styles/bright',
-    night: 'https://tiles.openfreemap.org/styles/bright',
+  greyscale: {
+    day: 'https://tiles.openfreemap.org/styles/positron',
+    night: 'https://tiles.openfreemap.org/styles/dark',
   },
-}
-/** Behind the grey map, as each theme's `background` in DESIGN.md, so it sits in the app's
- * own light or dark. The colour styles keep their own land colour. */
+} satisfies Record<string, Record<Theme, string>>
+/** Behind the greyscale map, as each theme's `background` in DESIGN.md, so it sits in the
+ * app's own light or dark. The colour map keeps its own land colour. */
 const BACKGROUNDS: Record<Theme, string> = { day: '#e6e7ea', night: '#141518' }
 
-/** What the street map is drawn in: the page's theme and the viewer's colours. */
-export type Look = { theme: Theme; colours: MapColours }
+/** What the street map is drawn in: the page's theme, in colour or greyscale. */
+export type Look = { theme: Theme; greyscale: boolean }
 
-/** Where the viewer's colours are remembered in this browser. */
-const COLOURS_STORE = 'timelapse-map-colours'
+const styleOf = ({ theme, greyscale }: Look) => STYLES[greyscale ? 'greyscale' : 'colour'][theme]
 
-/** The colours remembered from an earlier visit; grey when none, or storage is unavailable. */
-export function storedColours(): MapColours {
+/** Where the viewer's greyscale setting is remembered in this browser. */
+const GREYSCALE_STORE = 'timelapse-greyscale'
+
+/** Whether the viewer turned greyscale on in an earlier visit; off when storage is unavailable. */
+export function storedGreyscale(): boolean {
   try {
-    const stored = localStorage.getItem(COLOURS_STORE)
-    if (stored === 'soft' || stored === 'bright') return stored
-  } catch {}
-  return 'grey'
+    return localStorage.getItem(GREYSCALE_STORE) === 'on'
+  } catch {
+    return false
+  }
 }
 
-/** Remembers `colours` in this browser, if storage allows. */
-export function storeColours(colours: MapColours) {
+/** Remembers `greyscale` in this browser, if storage allows; off forgets it. */
+export function storeGreyscale(greyscale: boolean) {
   try {
-    localStorage.setItem(COLOURS_STORE, colours)
+    if (greyscale) localStorage.setItem(GREYSCALE_STORE, 'on')
+    else localStorage.removeItem(GREYSCALE_STORE)
   } catch {}
 }
 /** The shallowest zoom MapLibre allows; the player's own limit is the view's height. */
@@ -103,19 +98,17 @@ function streetMap(
   options: Partial<MapOptions> = {},
 ) {
   setWorkerUrl(workerUrl)
-  const { theme, colours } = look()
   return new MapLibre({
     container,
-    style: STYLES[colours][theme],
-    // Every grey style, this one and each it switches to, gets the theme's background.
+    style: styleOf(look()),
+    // Every greyscale style, this one and each it switches to, gets the theme's background.
     transformStyle: (_, next) => {
       const shown = look()
-      const style =
-        shown.colours === 'grey'
-          ? withBackground(next, BACKGROUNDS[shown.theme])
-          : shown.theme === 'night'
-            ? darken(next)
-            : next
+      const style = shown.greyscale
+        ? withBackground(next, BACKGROUNDS[shown.theme])
+        : shown.theme === 'night'
+          ? darken(next)
+          : next
       return { ...style, transition: { duration: fadeMs(), delay: 0 } }
     },
     interactive: false,
@@ -145,12 +138,12 @@ export function createBasemap(look: Look): Basemap {
       map.redraw()
     },
     setLook(next, fade) {
-      if (next.theme === shown.theme && next.colours === shown.colours) return
+      if (next.theme === shown.theme && next.greyscale === shown.greyscale) return
       shown = next
       fadeMs = fade
       // Diffed against the style showing: the sources stay, so the tiles loaded are
       // re-styled rather than fetched again.
-      map.setStyle(STYLES[next.colours][next.theme], { diff: true })
+      map.setStyle(styleOf(next), { diff: true })
     },
   }
 }
