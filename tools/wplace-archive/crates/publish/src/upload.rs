@@ -919,18 +919,12 @@ enum Payload {
     Refill(Vec<u8>),
 }
 
-/// The most frames a level-zero copy has after its first part. Each upload that adds events
-/// to a page's open segment sends a frame of them, in that upload's pack, and a reader fetches
-/// a segment in a range per part (coalesced with neighbouring pages' parts in the same pack).
-/// The upload that would add a frame past this many refills the copy instead: its head stays
-/// where it is, and all its events go up again as one frame. That resends at most the
-/// keyframe's bytes, since a segment fills once its events weigh as much, and usually far
-/// less: on the live archive an upload's frames average under a kilobyte. At 8, a view of
-/// busy pages costs at most 8 more requests than a view of pages each in one place, and a page
-/// changing every hourly upload resends its events once in 8 hours.
+/// After this many appended parts, refill the events in one frame if they fit.
+/// Level zero and oversized mips can keep their published head in place. At eight,
+/// a page changing every hourly upload resends its events once in eight hours.
 const MAX_FRAMES: usize = 8;
 
-/// Above this many parts, the next mip append or merge rewrites the whole segment.
+/// Above this many parts, reunite a mip on append or merge if it fits in one pack.
 /// In a simulated eight-page viewport this cut 5.5 parts to 3 per segment. Going
 /// down to three cost another seven PUTs in 24 updates with 256 KiB packs.
 const MIP_PART_THRESHOLD: usize = 4;
@@ -1034,6 +1028,17 @@ fn read_segment(
         head: sent.and_then(|(_, head)| head),
     };
     let frames = old.map_or(0, |old| old.frames.len());
+    // Even when the keyframe and events won't fit together, the events alone
+    // may still fit behind the published head.
+    let append = |from| -> anyhow::Result<Payload> {
+        if frames >= MAX_FRAMES && published.head.is_some() {
+            let events = split.first_frame(kept)?;
+            if events.len() as u64 <= max_pack {
+                return Ok(Payload::Refill(events));
+            }
+        }
+        Ok(Payload::Frame(split.frame(from, kept)?))
+    };
     let payload = match sent {
         Some((from, _)) if from == kept => {
             stamp.published = Some(published);
@@ -1044,11 +1049,10 @@ fn read_segment(
             if bytes.len() as u64 <= max_pack {
                 Payload::Whole(bytes)
             } else {
-                Payload::Frame(split.frame(from, kept)?)
+                append(from)?
             }
         }
-        Some((from, _)) if frames < MAX_FRAMES => Payload::Frame(split.frame(from, kept)?),
-        Some((_, Some(_))) => Payload::Refill(split.first_frame(kept)?),
+        Some((from, head)) if head.is_some() || frames < MAX_FRAMES => append(from)?,
         // A copy sent before segments went up in parts has no head to keep.
         _ => Payload::Whole(whole(&split, kept, lossy)?),
     };

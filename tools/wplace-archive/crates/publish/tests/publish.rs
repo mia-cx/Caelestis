@@ -840,6 +840,38 @@ fn merging_one_fragment_reunites_the_published_bytes_and_retires_the_old_parts()
 }
 
 #[test]
+fn an_oversized_mip_refills_just_its_events_when_they_fit() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let page = PageId::new(TOP, 0, 0);
+    // Keep the keyframe lossless at the top level and leave room beside it for
+    // only the first event. All ten events fit together in a fresh pack.
+    let mut rgba = vec![0; PAGE_SAMPLES * 4];
+    let pixels = noise("busy keyframe", 32_000);
+    rgba[..pixels.len()].copy_from_slice(&pixels);
+    let mut head = SegmentWriter::new(0, &rgba, &[]).unwrap().encode().unwrap();
+    head.truncate(wpa_codec::head_len(&head).unwrap());
+    let max = head.len() as u64 + 2_000;
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+        .unwrap()
+        .pack_size(max);
+    let path = segment_path(page, 0);
+    for cycle in 0..10 {
+        dir.page_events(page, &[vec![256; cycle + 1]], "open");
+        let bytes = fs::read(dir.path().join(&path)).unwrap();
+        let events = &bytes[wpa_codec::head_len(&bytes).unwrap()..];
+        dir.write(&path, &[head.as_slice(), events].concat());
+        dir.page(PageId::new(0, cycle as u16, 0), &[20_000], "filler");
+        uploader.upload().unwrap();
+    }
+    let copy = segments(&mock)[&(page, 0)].clone();
+    assert_eq!(copy.at.len, head.len() as u64);
+    assert_eq!(copy.frames.len(), 1);
+    assert_capped(&mock, max);
+    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
+}
+
+#[test]
 fn a_mip_larger_than_one_pack_survives_a_partial_merge_and_an_append() {
     const MAX: u64 = 16 << 10;
     let mock = MockBucket::new();
@@ -862,19 +894,22 @@ fn a_mip_larger_than_one_pack_survives_a_partial_merge_and_an_append() {
     let moved = segments(&mock)[&(page, 0)].clone();
     assert_ne!(old.at.pack, moved.at.pack);
     assert_eq!(moved.frames, old.frames);
-    dir.segment(page, 0, &[1_000; 6], "open");
-    dir.page(PageId::new(0, 5, 0), &[10_000], "filler");
-    uploader.upload().unwrap();
-    assert_eq!(segments(&mock)[&(page, 0)].parts().count(), 6);
+    // Even the events alone exceed the cap at the refill threshold.
+    for cycle in 5..10 {
+        dir.segment(page, 0, &vec![1_000; cycle + 1], "open");
+        dir.page(PageId::new(0, cycle as u16, 0), &[10_000], "filler");
+        uploader.upload().unwrap();
+    }
+    assert_eq!(segments(&mock)[&(page, 0)].parts().count(), 10);
 
-    // Merge five consecutive frames while appending another. Each frame fits, but
-    // the run needs two ranges.
-    for x in 1..6 {
+    // Merge nine consecutive frames while appending another. Each frame fits, but
+    // the run needs three ranges.
+    for x in 1..10 {
         dir.page(PageId::new(0, x, 0), &[11_000], "replacement");
     }
     uploader.upload().unwrap();
-    dir.segment(page, 0, &[1_000; 7], "open");
-    assert!(uploader.upload().unwrap().merged >= 5);
+    dir.segment(page, 0, &[1_000; 11], "open");
+    assert!(uploader.upload().unwrap().merged >= 9);
     assert_capped(&mock, MAX);
     assert_eq!(
         published(&mock, "", dir.path()),

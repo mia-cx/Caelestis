@@ -114,11 +114,14 @@ A part costs a reader a range. The publisher limits that cost by level:
 - Above level 0, once a segment has more than four parts (`MIP_PART_THRESHOLD`), its
   next append sends the local segment up to the manifest's end in one range. If a
   [merge](#compaction) touches any part first, it joins the published bytes instead.
-  If the whole segment exceeds the pack limit, appends keep adding frames and a merge
-  joins only consecutive parts that fit in a pack.
+  If the whole segment exceeds the pack limit, a merge joins only consecutive parts
+  that fit in a pack. Appends can still refill just the events after eight appended
+  parts when the published head is known and the events fit together.
 - Level 0 keeps its keyframe in place across refills. It takes up nearly all of a typical
   open segment. After eight appended parts (`MAX_FRAMES`), the next append sends all
   events as one frame and keeps just the header and keyframe from the first part.
+
+If even the events exceed the pack limit, the publisher sends only the added frame.
 
 A **trend chunk** covers one period of one grain and lists its block files:
 
@@ -284,7 +287,7 @@ the same pack within 64 KiB of each other come in one Range request, and a segme
 once all its parts are in. A viewport of neighbouring pages costs the manifest, a request per
 chunk in view, and a request per run of pages in pack order in each pack its segments' parts
 are in: three for a 3×2 viewport inside one chunk whose segments are each in one place, and
-one more for each upload whose frames they still hold apart, 8 at most. A pack missing on the
+one more for each upload whose frames they still hold apart. A pack missing on the
 server means the manifest was replaced and its packs since deleted: the player fetches that
 destination's manifest again, once.
 
