@@ -1,6 +1,8 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{self, Write};
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
@@ -27,7 +29,8 @@ pub const LOCK: &str = ".encode-lock";
 pub struct Batch<'a> {
     root: &'a Path,
     staged: Mutex<Staged>,
-    ready: bool,
+    #[cfg(target_os = "linux")]
+    device: Option<u64>,
     _lock: File,
 }
 
@@ -36,6 +39,7 @@ pub struct Batch<'a> {
 struct Staged {
     order: Vec<String>,
     hashes: HashMap<String, blake3::Hash>,
+    sync_dirs: bool,
 }
 
 /// A file in the pending list: its path and the hash of its staged bytes. An encoder from
@@ -56,6 +60,7 @@ impl Entry {
 }
 
 impl<'a> Batch<'a> {
+    /// Lock the output and complete any interrupted install before reading its files.
     pub fn open(root: &'a Path) -> anyhow::Result<Self> {
         wpa_store::create_dir_durably(root)?;
         let lock = File::options()
@@ -65,13 +70,18 @@ impl<'a> Batch<'a> {
             .open(root.join(LOCK))?;
         lock.try_lock()
             .with_context(|| format!("locking the encoder output at {}", root.display()))?;
+        // A killed writer may have just renamed or removed the list. Make that durable
+        // before installing anything or reusing the staged names.
+        sync_dir(root)?;
         if let Some(pending) = read_json::<Vec<Entry>>(&root.join(PENDING))? {
-            finish(root, &pending)?;
+            // An older batch may span mounts. Its staged data is already durable.
+            finish(root, &pending, sync_dirs)?;
         }
         Ok(Self {
             root,
             staged: Mutex::default(),
-            ready: false,
+            #[cfg(target_os = "linux")]
+            device: sync_device(&lock)?,
             _lock: lock,
         })
     }
@@ -85,14 +95,29 @@ impl<'a> Batch<'a> {
     /// again replaces its bytes and keeps its place in the order.
     pub fn stage(&self, relative: String, bytes: &[u8]) -> anyhow::Result<()> {
         let path = self.root.join(&relative);
+        let parent = path.parent().expect("output files have a parent");
+        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+        let mut file = File::create(temp_path(&path))
+            .with_context(|| format!("creating a staged file for {}", path.display()))?;
+        #[cfg(target_os = "linux")]
+        let sync = self.device != Some(file.metadata()?.dev());
+        #[cfg(not(target_os = "linux"))]
+        let sync = true;
         let hash = blake3::hash(bytes);
         {
             let mut staged = self.staged.lock().expect("staged paths poisoned");
+            staged.sync_dirs |= sync;
             if staged.hashes.insert(relative.clone(), hash).is_none() {
                 staged.order.push(relative);
             }
         }
-        stage(&path, bytes).with_context(|| format!("staging {}", path.display()))
+        file.write_all(bytes)
+            .with_context(|| format!("staging {}", path.display()))?;
+        if sync {
+            file.sync_data()
+                .with_context(|| format!("syncing {}", path.display()))?;
+        }
+        Ok(())
     }
 
     /// Where [`Batch::stage`] put the file at `relative` until [`Batch::publish`] installs it.
@@ -102,8 +127,11 @@ impl<'a> Batch<'a> {
 
     /// Install files in staging order, with the manifest last.
     pub fn publish(mut self) -> anyhow::Result<()> {
-        let Staged { order, hashes } =
-            std::mem::take(self.staged.get_mut().expect("staged paths poisoned"));
+        let Staged {
+            order,
+            hashes,
+            sync_dirs: separate,
+        } = std::mem::take(self.staged.get_mut().expect("staged paths poisoned"));
         let pending: Vec<Entry> = order
             .into_iter()
             .map(|path| {
@@ -111,26 +139,38 @@ impl<'a> Batch<'a> {
                 Entry::Hashed(path, hash)
             })
             .collect();
-        sync_dirs(self.root, &pending)?;
+        let flush = |root: &Path, files: &[Entry]| {
+            // Use the descriptor held since before staging. A newly opened descriptor
+            // would miss writeback errors that occurred while the batch was building.
+            #[cfg(target_os = "linux")]
+            if self.device.is_some() {
+                rustix::fs::syncfs(&self._lock)
+                    .map_err(io::Error::from)
+                    .with_context(|| format!("syncing the filesystem of {}", root.display()))?;
+            }
+            if separate {
+                sync_dirs(root, files)?;
+            }
+            Ok(())
+        };
+        flush(self.root, &pending)?;
         let list = self.root.join(PENDING);
-        stage(&list, &serde_json::to_vec(&pending)?)?;
+        write_synced(&temp_path(&list), &serde_json::to_vec(&pending)?)?;
         fs::rename(temp_path(&list), &list)?;
         sync_dir(self.root)?;
-        self.ready = true;
-        finish(self.root, &pending)
+        finish(self.root, &pending, flush)
     }
 }
 
 impl Drop for Batch<'_> {
     fn drop(&mut self) {
-        if !self.ready {
-            let staged = self
-                .staged
-                .get_mut()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            for path in &staged.order {
-                let _ = fs::remove_file(temp_path(&self.root.join(path)));
-            }
+        // publish takes the list out before committing it, leaving recovery its files.
+        let staged = self
+            .staged
+            .get_mut()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for path in &staged.order {
+            let _ = fs::remove_file(temp_path(&self.root.join(path)));
         }
     }
 }
@@ -144,9 +184,17 @@ fn temp_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-fn stage(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    fs::create_dir_all(path.parent().expect("output files have a parent"))?;
-    write_synced(&temp_path(path), bytes)
+/// Linux 5.8 added writeback error reporting to syncfs. On earlier kernels, and for
+/// files on a different mount, keep syncing each file and directory individually.
+#[cfg(target_os = "linux")]
+fn sync_device(lock: &File) -> io::Result<Option<u64>> {
+    let kernel = rustix::system::uname();
+    let mut parts = kernel.release().to_bytes().split(|&b| b == b'.');
+    let mut number = || std::str::from_utf8(parts.next()?).ok()?.parse::<u32>().ok();
+    match (number(), number()) {
+        (Some(major), Some(minor)) if (major, minor) >= (5, 8) => Ok(Some(lock.metadata()?.dev())),
+        _ => Ok(None),
+    }
 }
 
 /// Write `bytes` to `path` and wait until they are on disk.
@@ -180,12 +228,16 @@ fn sync_dirs(root: &Path, files: &[Entry]) -> anyhow::Result<()> {
 
 /// Install `pending` in order, the last only once the others' names are on disk, then drop
 /// the pending list for good.
-fn finish(root: &Path, pending: &[Entry]) -> anyhow::Result<()> {
+fn finish(
+    root: &Path,
+    pending: &[Entry],
+    flush: impl Fn(&Path, &[Entry]) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
     if let Some((last, rest)) = pending.split_last() {
         for file in rest {
             install(root, file)?;
         }
-        sync_dirs(root, rest)?;
+        flush(root, rest)?;
         install(root, last)?;
         sync_dirs(root, std::slice::from_ref(last))?;
     }
