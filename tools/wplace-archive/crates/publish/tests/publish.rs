@@ -1099,6 +1099,25 @@ fn a_trend_file_gone_from_a_period_goes_from_its_chunk() {
     assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
 }
 
+#[test]
+fn spilling_trend_indexes_leaves_an_unchanged_upload_idle() {
+    const MAX: u64 = 1 << 10;
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let uploader = Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+        .unwrap()
+        .pack_size(MAX);
+    for day in 1..=30 {
+        dir.write(&format!("trends/day/2026-06-{day:02}/0/0/0.bin"), &[day]);
+    }
+    assert!(uploader.upload().unwrap().packs > 1);
+    assert_capped(&mock, MAX);
+    assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
+    mock.take_requests();
+    uploader.upload().unwrap();
+    assert_eq!(writes(&mock.take_requests()), []);
+}
+
 /// Uploads that change only the trends, as while a shard holds the archive's end still, merge
 /// as any other: the trend files and chunks they replace stay a bounded share of the packs.
 #[test]

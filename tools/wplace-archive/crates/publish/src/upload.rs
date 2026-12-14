@@ -463,8 +463,8 @@ impl Indexes {
     }
 
     /// Moving the last pack's data changes the compressed length of the indexes naming
-    /// it. Grow the prefix until they fit. If the pack fills, leave its data in place
-    /// and start the indexes in a fresh pack.
+    /// it. Fill its prefix with leading chunks and spill only the rest, so a small
+    /// data pack and a larger index tail don't keep triggering the same tier merge.
     async fn write(
         mut self,
         walk: &mut Walk<'_>,
@@ -473,9 +473,8 @@ impl Indexes {
         trends: &mut BTreeMap<String, Location>,
     ) -> anyhow::Result<()> {
         let pack = walk.sink.current();
-        let fixed: u64 = self.fixed.iter().map(|(_, bytes)| bytes.len() as u64).sum();
         let mut prefix = 0;
-        let mut separate = false;
+        let mut leading = self.fixed.len() + self.pending.len() + self.trends.len();
         let (pages, periods) = loop {
             let pages = self
                 .pending
@@ -487,20 +486,23 @@ impl Indexes {
                 .iter()
                 .map(|(_, chunk)| encode_chunk(chunk))
                 .collect::<anyhow::Result<Vec<_>>>()?;
-            let size = fixed
-                + pages
-                    .iter()
-                    .chain(&periods)
-                    .map(|b| b.len() as u64)
-                    .sum::<u64>();
-            if separate || size <= prefix {
+            let fixed = self.fixed.iter().map(|(_, bytes)| bytes);
+            let mut next = 0;
+            let mut count = 0;
+            for bytes in fixed.chain(&pages).chain(&periods).take(leading) {
+                let size = next + bytes.len() as u64;
+                if !walk.sink.fits(size) {
+                    break;
+                }
+                next = size;
+                count += 1;
+            }
+            // Never bring a spilled chunk back on a later pass. For the same set of
+            // chunks only grow the reservation, so compression can't cause a cycle.
+            if count == leading && next <= prefix {
                 break (pages, periods);
             }
-            separate = !walk.sink.fits(size);
-            if separate && prefix == 0 {
-                break (pages, periods);
-            }
-            let next = if separate { 0 } else { size };
+            leading = count;
             let shift = |at: &mut Location| {
                 if at.pack == pack {
                     at.offset = at.offset - prefix + next;
@@ -520,22 +522,30 @@ impl Indexes {
                 .for_each(|record| shift(&mut record.at));
             prefix = next;
         };
-        if separate {
+        let fixed = self.fixed.iter().map(|(_, bytes)| bytes);
+        let mut indexes = fixed.chain(&pages).chain(&periods).peekable();
+        let data = walk.sink.take_data();
+        let mut locations = Vec::new();
+        for bytes in indexes.by_ref().take(leading) {
+            locations.push(walk.sink.append(bytes).await?);
+        }
+        walk.sink.restore_data(data, prefix);
+        if indexes.peek().is_some() {
             walk.sink.cut().await?;
         }
-        let data = walk.sink.take_data();
-        for (id, bytes) in self.fixed {
-            chunks.insert(id.key(), walk.sink.append(&bytes).await?);
+        for bytes in indexes {
+            locations.push(walk.sink.append(bytes).await?);
         }
-        for ((id, record), bytes) in self.pending.into_iter().zip(pages) {
+        let mut locations = locations.into_iter();
+        for ((id, _), at) in self.fixed.into_iter().zip(&mut locations) {
+            chunks.insert(id.key(), at);
+        }
+        for ((id, record), at) in self.pending.into_iter().zip(&mut locations) {
             walk.staging.chunk(id, &record)?;
-            chunks.insert(id.key(), walk.sink.append(&bytes).await?);
+            chunks.insert(id.key(), at);
         }
-        for ((key, _), bytes) in self.trends.into_iter().zip(periods) {
-            trends.insert(key, walk.sink.append(&bytes).await?);
-        }
-        if !separate {
-            walk.sink.restore_data(data, prefix);
+        for ((key, _), at) in self.trends.into_iter().zip(locations) {
+            trends.insert(key, at);
         }
         Ok(())
     }

@@ -162,7 +162,9 @@ New packs put the ranges needed to open the map first:
 4. The trend index.
 
 The uploader streams full data packs as it goes. Once it knows the locations, it puts
-the new chunks at the front of the last pack, or in packs of their own if they won't fit.
+as many leading chunks as fit at the front of the last pack and spills the rest into
+index packs. That keeps the size tiers from repeatedly merging a small data pack with
+a larger index tail.
 It adjusts the offsets in that last pack and recompresses the affected chunks until they
 fit the reserved space. Any gap before the data counts as unused bytes. Readers use
 explicit locations, so earlier packs with pages first and levels in reverse order still work.
