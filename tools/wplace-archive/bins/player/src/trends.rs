@@ -1,9 +1,11 @@
 //! The trend dataset as the heatmap reads it: the index, and the block files of the periods a
 //! window covers at the trend level in view, fetched as the view asks for them and kept.
-//! [`Trends::grid`] turns them into a [`HeatGrid`], the per-area counts the GPU colours.
-//! A file that failed to load is fetched again after [`RETRY`] while the heatmap wants it.
+//! [`Trends::grid`] turns them into a [`HeatGrid`], the per-area counts the GPU colours,
+//! counting each file in once as it arrives; only another heat, window period, trend level
+//! or a pan past the grid's snapped edge starts the counts again. A file that failed to load
+//! is fetched again after [`RETRY`] while the heatmap wants it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -13,7 +15,7 @@ use wpa_codec::trends::{BLOCK, Measure, TrendIndex, area_at, block_path, decode_
 use wpa_pyramid::{TILE, pages_per_side};
 
 use crate::heat::{
-    Cover, Heat, Layers, Legend, Share, areas_in_view, cover, nice_ceiling, trend_level,
+    Cover, HEAT_SIDE, Heat, Layers, Legend, Share, areas_in_view, cover, nice_ceiling, trend_level,
 };
 use crate::loader::{Fetched, Loader, RETRY, due};
 use crate::view::Frame;
@@ -24,6 +26,12 @@ pub const CONTESTED_SUPPORT: f32 = 200.0;
 /// The share of areas in view the legend's top sits above, so one outlier doesn't wash the
 /// rest out.
 const TOP_QUANTILE: f64 = 0.99;
+/// Trend files loading at once at most. The rest wait their turn, nearest the view's centre
+/// first, so a pan or zoom leaves few fetches behind for a view no longer shown.
+const MAX_LOADING: usize = 8;
+/// The texels hold the areas in view rounded out to multiples of this many, so a pan within
+/// them keeps the texels and only counts in the files it brings into view.
+const SNAP_AREAS: i32 = 16;
 
 /// The next [`HeatGrid::version`].
 static VERSIONS: AtomicU64 = AtomicU64::new(0);
@@ -72,24 +80,48 @@ impl HeatGrid {
         whole + end * self.end + start * self.start
     }
 
-    /// The value at the top of the ramp for the counts in view: the busiest areas'
-    /// changes per tile, or the most contested areas' overpaint share.
-    fn top(&self) -> f32 {
-        let values: Vec<f32> = (0..self.texels[0].len())
-            .filter_map(|i| {
-                let counted = self.weighted(0, i);
-                match self.heat {
-                    Heat::Activity => (counted > 0.0).then(|| counted / self.tiles()),
-                    Heat::Contested => {
-                        (counted >= CONTESTED_SUPPORT).then(|| self.weighted(1, i) / counted)
+    /// The value at the top of the ramp for the counts of the areas in view, `columns` ×
+    /// `rows` (within the grid's): the busiest areas' changes per tile, or the most
+    /// contested areas' overpaint share.
+    fn top(&self, columns: &Range<i32>, rows: &Range<i32>) -> f32 {
+        let width = self.columns.len();
+        let column = |c: i32| (c - self.columns.start) as usize;
+        let values: Vec<f32> = rows
+            .clone()
+            .flat_map(|row| {
+                let first = (row - self.rows.start) as usize * width;
+                (first + column(columns.start)..first + column(columns.end)).filter_map(|i| {
+                    let counted = self.weighted(0, i);
+                    match self.heat {
+                        Heat::Activity => (counted > 0.0).then(|| counted / self.tiles()),
+                        Heat::Contested => (counted >= CONTESTED_SUPPORT).then(|| self.weighted(1, i) / counted),
                     }
-                }
+                })
             })
             .collect();
         let top = quantile(values, TOP_QUANTILE);
         match self.heat {
             Heat::Activity => nice_ceiling(top),
             Heat::Contested => nice_ceiling(top.max(0.01)).min(1.0),
+        }
+    }
+
+    /// Count a block file's `rows` into channel `channel` of layer `layer`, at every copy
+    /// of each area across the world in the grid.
+    fn count(&mut self, rows: &[(u32, u64)], layer: usize, channel: usize) {
+        let width = self.columns.len();
+        let side = i32::from(pages_per_side(self.level));
+        for &(area, count) in rows {
+            let area = area_at(self.level, area);
+            let (x, y) = (i32::from(area.x), i32::from(area.y));
+            if !self.rows.contains(&y) {
+                continue;
+            }
+            let row = (y - self.rows.start) as usize * width;
+            let first = self.columns.start + (x - self.columns.start).rem_euclid(side);
+            for column in (first..self.columns.end).step_by(side as usize) {
+                self.texels[layer][row + (column - self.columns.start) as usize][channel] += count as f32;
+            }
         }
     }
 }
@@ -99,8 +131,8 @@ fn quantile(mut values: Vec<f32>, q: f64) -> f32 {
     if values.is_empty() {
         return 0.0;
     }
-    values.sort_by(f32::total_cmp);
-    values[((values.len() - 1) as f64 * q).round() as usize]
+    let at = ((values.len() - 1) as f64 * q).round() as usize;
+    *values.select_nth_unstable_by(at, f32::total_cmp).1
 }
 
 #[derive(Default)]
@@ -122,7 +154,7 @@ enum Block {
     Failed(Instant),
 }
 
-/// What the texels were built from; a change rebuilds them.
+/// What the texels count; a change starts them again from nothing.
 #[derive(PartialEq)]
 struct Built {
     heat: Heat,
@@ -130,7 +162,6 @@ struct Built {
     columns: Range<i32>,
     rows: Range<i32>,
     parts: Vec<(wpa_codec::trends::Grain, String, Share)>,
-    ready: usize,
 }
 
 #[derive(Default)]
@@ -139,6 +170,10 @@ pub struct Trends {
     blocks: HashMap<String, Block>,
     built: Option<Built>,
     grid: Option<HeatGrid>,
+    /// The block files counted into `grid`'s texels.
+    counted: HashSet<String>,
+    /// The areas in view, as column and row ranges, that `grid`'s legend top was taken over.
+    topped: Option<(Range<i32>, Range<i32>)>,
     /// Whether the last grid waits to fetch again what failed to load.
     retrying: bool,
 }
@@ -228,128 +263,140 @@ impl Trends {
         let corner = [0, 1].map(|i| frame.reference[i] + frame.origin[i]);
         let far = [0, 1].map(|i| corner[i] + frame.size[i] * frame.scale);
         let (columns, rows) = areas_in_view(level, corner[0]..far[0], corner[1]..far[1]);
+        let files = files(heat, level, &columns, &rows, &cover);
+        self.request(&files, loader);
 
-        let files = self.files(heat, level, &columns, &rows, &cover);
-        let mut ready = 0;
-        for (path, ..) in &files {
-            match self.blocks.get(path) {
-                Some(Block::Ready(_)) => ready += 1,
-                Some(Block::Loading) => {}
-                Some(Block::Failed(at)) if !due(*at) => self.retrying = true,
-                None | Some(Block::Failed(_)) => {
-                    loader.trend(path.clone());
-                    self.blocks.insert(path.clone(), Block::Loading);
-                }
-            }
-        }
-        let built = Built {
-            heat,
-            level,
-            columns,
-            rows,
-            parts: cover.parts.clone(),
-            ready,
-        };
-        if self.built.as_ref() != Some(&built) {
-            let version = VERSIONS.fetch_add(1, Ordering::Relaxed);
-            let legend = Legend {
+        let (grid_columns, grid_rows) = snapped(level, &columns, &rows);
+        let built = Built { heat, level, columns: grid_columns, rows: grid_rows, parts: cover.parts.clone() };
+        let mut changed = self.built.as_ref() != Some(&built);
+        if changed {
+            let legend = Legend { heat, window: layers.window, top: 1.0, per_pixel: false, since_ms };
+            let size = built.columns.len() * built.rows.len();
+            self.grid = Some(HeatGrid {
                 heat,
-                window: layers.window,
-                top: 1.0,
-                per_pixel: false,
-                since_ms,
-            };
-            let mut grid = self.build(&built, &files, legend, version);
-            (grid.end, grid.start) = (cover.end, cover.start);
-            grid.legend.top = grid.top();
-            self.grid = Some(grid);
+                level,
+                columns: built.columns.clone(),
+                rows: built.rows.clone(),
+                texels: [vec![[0.0; 4]; size], vec![[0.0; 4]; size]],
+                end: 0.0,
+                start: 0.0,
+                legend,
+                version: 0,
+            });
             self.built = Some(built);
+            self.counted.clear();
         }
         let grid = self.grid.as_mut().expect("built above");
+        for (path, layer, channel) in &files {
+            if let Some(Block::Ready(rows)) = self.blocks.get(path)
+                && self.counted.insert(path.clone())
+            {
+                grid.count(rows, *layer, *channel);
+                changed = true;
+            }
+        }
         (grid.end, grid.start) = (cover.end, cover.start);
         grid.legend.window = layers.window;
+        if changed {
+            grid.version = VERSIONS.fetch_add(1, Ordering::Relaxed);
+        }
+        let view = (columns, rows);
+        if changed || self.topped.as_ref() != Some(&view) {
+            grid.legend.top = grid.top(&view.0, &view.1);
+            self.topped = Some(view);
+        }
         Some(grid)
     }
 
-    /// The block files the heatmap reads: each with the layer and channel it counts into.
-    fn files(
-        &self,
-        heat: Heat,
-        level: u8,
-        columns: &Range<i32>,
-        rows: &Range<i32>,
-        cover: &Cover,
-    ) -> Vec<(String, usize, usize)> {
-        let measures: &[Measure] = match heat {
-            Heat::Activity => &[Measure::Changes],
-            Heat::Contested => &[Measure::Pixels, Measure::Overpaints],
-        };
-        if rows.is_empty() {
-            return Vec::new();
+    /// Fetch the files of `files` not loaded yet, in turn, while fewer than [`MAX_LOADING`]
+    /// are loading.
+    fn request(&mut self, files: &[(String, usize, usize)], loader: &mut Loader) {
+        let mut loading = self.blocks.values().filter(|block| matches!(block, Block::Loading)).count();
+        for (path, ..) in files {
+            match self.blocks.get(path) {
+                Some(Block::Ready(_) | Block::Loading) => {}
+                Some(Block::Failed(at)) if !due(*at) => self.retrying = true,
+                None | Some(Block::Failed(_)) if loading < MAX_LOADING => {
+                    loader.trend(path.clone());
+                    self.blocks.insert(path.clone(), Block::Loading);
+                    loading += 1;
+                }
+                None | Some(Block::Failed(_)) => {}
+            }
         }
-        let side = i32::from(pages_per_side(level));
-        let block = i32::from(BLOCK);
-        let block_columns: BTreeSet<i32> = columns
-            .clone()
-            .map(|c| c.rem_euclid(side) / block)
-            .collect();
-        let block_rows = rows.start / block..=(rows.end - 1) / block;
-        let mut files = Vec::new();
+    }
+}
+
+/// The block files the heatmap reads for the areas `columns` × `rows` of `level`, nearest
+/// the view's centre first: each with the layer and channel it counts into.
+fn files(heat: Heat, level: u8, columns: &Range<i32>, rows: &Range<i32>, cover: &Cover) -> Vec<(String, usize, usize)> {
+    let measures: &[Measure] = match heat {
+        Heat::Activity => &[Measure::Changes],
+        Heat::Contested => &[Measure::Pixels, Measure::Overpaints],
+    };
+    let side = i32::from(pages_per_side(level));
+    let block = i32::from(BLOCK);
+    // Each block along an axis by how far its area nearest the centre of `range` is from it.
+    let nearest = |range: &Range<i32>, block_of: &dyn Fn(i32) -> i32| {
+        let centre = range.start + range.len() as i32 / 2;
+        let mut near: BTreeMap<i32, i32> = BTreeMap::new();
+        for i in range.clone() {
+            let distance = (i - centre).abs();
+            near.entry(block_of(i)).and_modify(|d| *d = (*d).min(distance)).or_insert(distance);
+        }
+        near
+    };
+    let block_columns = nearest(columns, &|c| c.rem_euclid(side) / block);
+    let block_rows = nearest(rows, &|r| r / block);
+    let mut blocks: Vec<(i32, i32, i32)> = block_rows
+        .iter()
+        .flat_map(|(&by, &dy)| block_columns.iter().map(move |(&bx, &dx)| (dx.max(dy), bx, by)))
+        .collect();
+    blocks.sort_unstable();
+    let mut files = Vec::new();
+    for (_, bx, by) in blocks {
         for (grain, key, share) in &cover.parts {
             for (layer, &measure) in measures.iter().enumerate() {
-                for by in block_rows.clone() {
-                    for &bx in &block_columns {
-                        let path = block_path(measure, *grain, key, level, bx as u16, by as u16);
-                        files.push((path, layer, share.channel()));
-                    }
-                }
+                let path = block_path(measure, *grain, key, level, bx as u16, by as u16);
+                files.push((path, layer, share.channel()));
             }
         }
-        files
     }
+    files
+}
 
-    fn build(
-        &self,
-        built: &Built,
-        files: &[(String, usize, usize)],
-        legend: Legend,
-        version: u64,
-    ) -> HeatGrid {
-        let (width, height) = (built.columns.len(), built.rows.len());
-        let mut texels = [
-            vec![[0.0; 4]; width * height],
-            vec![[0.0; 4]; width * height],
-        ];
-        let side = i32::from(pages_per_side(built.level));
-        for (path, layer, channel) in files {
-            let Some(Block::Ready(rows)) = self.blocks.get(path) else {
-                continue;
-            };
-            for &(area, count) in rows {
-                let area = area_at(built.level, area);
-                let (x, y) = (i32::from(area.x), i32::from(area.y));
-                if !built.rows.contains(&y) {
-                    continue;
-                }
-                let row = (y - built.rows.start) as usize * width;
-                // Every copy of the area across the world in view.
-                let first = built.columns.start + (x - built.columns.start).rem_euclid(side);
-                for column in (first..built.columns.end).step_by(side as usize) {
-                    texels[*layer][row + (column - built.columns.start) as usize][*channel] +=
-                        count as f32;
-                }
-            }
-        }
-        HeatGrid {
-            heat: built.heat,
-            level: built.level,
-            columns: built.columns.clone(),
-            rows: built.rows.clone(),
-            texels,
-            end: 0.0,
-            start: 0.0,
-            legend,
-            version,
-        }
+/// The grid of areas the texels hold for the areas in view, `columns` × `rows` of `level`:
+/// those rounded out to [`SNAP_AREAS`], within the canvas's rows and the texture.
+fn snapped(level: u8, columns: &Range<i32>, rows: &Range<i32>) -> (Range<i32>, Range<i32>) {
+    let out = |range: &Range<i32>| {
+        range.start.div_euclid(SNAP_AREAS) * SNAP_AREAS..(range.end + SNAP_AREAS - 1).div_euclid(SNAP_AREAS) * SNAP_AREAS
+    };
+    let side = i32::from(pages_per_side(level));
+    let (snapped_columns, snapped_rows) = (out(columns), out(rows));
+    let snapped_rows = snapped_rows.start.max(0)..snapped_rows.end.min(side);
+    let fits = [&snapped_columns, &snapped_rows].iter().all(|range| range.len() <= HEAT_SIDE as usize);
+    if fits { (snapped_columns, snapped_rows) } else { (columns.clone(), rows.clone()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wpa_codec::trends::Grain;
+
+    /// The files of the blocks nearest the view's centre come first, so they load first.
+    #[test]
+    fn the_files_nearest_the_centre_come_first() {
+        let cover = Cover { parts: vec![(Grain::Day, "2026-12-14".into(), Share::Whole)], end: 0.0, start: 0.0 };
+        // Areas 200..900 across blocks 0 to 3 of 256 areas, centred on area 550 in block 2;
+        // rows 500..600 across blocks 1 and 2.
+        let order: Vec<String> = files(Heat::Activity, 0, &(200..900), &(500..600), &cover)
+            .into_iter()
+            .map(|(path, ..)| path)
+            .collect();
+        let at = |bx, by| block_path(Measure::Changes, Grain::Day, "2026-12-14", 0, bx, by);
+        assert_eq!(order.len(), 8);
+        assert_eq!(order[0], at(2, 2));
+        assert_eq!(order[1..4].iter().collect::<HashSet<_>>(), [at(1, 1), at(1, 2), at(2, 1)].iter().collect());
+        assert_eq!(order[6..].iter().collect::<HashSet<_>>(), [at(0, 1), at(0, 2)].iter().collect());
     }
 }
