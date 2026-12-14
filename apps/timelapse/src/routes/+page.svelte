@@ -359,11 +359,6 @@
 </script>
 
 <svelte:head>
-  <title>Wplace timelapse</title>
-  <meta
-    name="description"
-    content="Watch the whole Wplace canvas change, from its first weeks to a few minutes ago. Fly anywhere, scrub through time, and export a clip."
-  />
   {#each MODES as mode (mode.name)}<link rel="preload" as="image" href={mode.images[theme]} />{/each}
 </svelte:head>
 
