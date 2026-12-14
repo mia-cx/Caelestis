@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseSpot, spotAt, tileAt, wplaceLink } from './geo.ts'
+import { type Bounds, framing, parseSpot, spotAt, tileAt, wplaceLink } from './geo.ts'
 
 describe('typed coordinates and map links', () => {
   it.each([
@@ -58,6 +58,19 @@ describe('map positions', () => {
     const east = spotAt({ lat: 0, lng: 179.9, zoom: 4 }, 100, 0)
     expect(east.lng).toBeLessThan(-170)
     expect(tileAt(0, 180)).toEqual({ x: 0, y: 1024 })
+  })
+
+  it('fit an area to the map', () => {
+    const netherlands: Bounds = [3.4, 50.8, 7.2, 53.4]
+    const view = framing(netherlands, 1000, 600)
+    // The taller side fills the map but for its margin; the other fits inside it.
+    expect(spotAt(view, 0, -250).lat).toBeCloseTo(53.4, 1)
+    expect(spotAt(view, 0, 250).lat).toBeCloseTo(50.8, 1)
+    expect(spotAt(view, -500, 0).lng).toBeLessThan(3.4)
+    expect(spotAt(view, 500, 0).lng).toBeGreaterThan(7.2)
+
+    expect(framing([177, -19, 182, -16], 1000, 600).lng).toBeCloseTo(179.5)
+    expect(framing([7.4, 43.7, 7.4, 43.8], 1000, 600).zoom).toBe(8)
   })
 
   it('link into Wplace at a place', () => {

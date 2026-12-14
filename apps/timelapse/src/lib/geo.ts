@@ -62,6 +62,26 @@ export function spotAt(place: Place, dx: number, dy: number): Spot {
   }
 }
 
+/** An area of the map in degrees. `east` may run past 180 for an area across the antimeridian. */
+export type Bounds = [west: number, south: number, east: number, north: number]
+
+/** Room left around an area fitted to the map, as a share of the map's side. */
+const FIT_MARGIN = 1.2
+/** The deepest a fitted area opens, so a city-state still shows its surroundings. */
+const FIT_MAX_ZOOM = 8
+
+/** The view showing all of `bounds` on a `width` × `height` CSS pixel map. */
+export function framing([west, south, east, north]: Bounds, width: number, height: number): Place {
+  const top = project(north, 0)[1]
+  const bottom = project(south, 0)[1]
+  const zoom = Math.log2(
+    Math.min(width / ((east - west) / 360), height / (bottom - top)) / MAP_TILE / FIT_MARGIN,
+  )
+  const { lat } = unproject(0, (top + bottom) / 2)
+  const { lng } = unproject((west + east) / 2 / 360 + 0.5, 0)
+  return { lat, lng, zoom: Math.min(zoom, FIT_MAX_ZOOM) }
+}
+
 /** The Wplace tile at `lat`/`lng`. */
 export function tileAt(lat: number, lng: number): { x: number; y: number } {
   const [x, y] = project(lat, lng)

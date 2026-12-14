@@ -10,7 +10,7 @@
   } from '../lib/basemap.ts'
   import { canvasAt, type Rect, screenRect, spanning } from '../lib/export.ts'
   import ExportPanel from '../lib/ExportPanel.svelte'
-  import { type Spot, spotAt, tileAt, TILE_PIXELS, wplaceLink } from '../lib/geo.ts'
+  import { type Bounds, framing, type Spot, spotAt, tileAt, TILE_PIXELS, wplaceLink } from '../lib/geo.ts'
   import LayersMenu from '../lib/LayersMenu.svelte'
   import Legend from '../lib/Legend.svelte'
   import MapMenu, { type MenuItem } from '../lib/MapMenu.svelte'
@@ -117,20 +117,32 @@
   })
 
   async function play() {
-    const loaded = await loadPlayer()
+    const link = parsePermalink(new URLSearchParams(location.search))
+    const [loaded, home] = await Promise.all([loadPlayer(), link.place ? null : homeArea()])
     // Set before it starts, so its first frame is already in the page's look.
     loaded.setTheme(theme, 0)
     loaded.setBar(!clean)
     basemap = createBasemap({ theme, greyscale })
-    // A link opens on its view and moment, paused, without a flight.
-    const link = parsePermalink(new URLSearchParams(location.search))
-    if (link.place) loaded.flyTo(link.place.lat, link.place.lng, link.place.zoom, false)
+    // A link opens on its view and moment, paused, without a flight; otherwise the visitor's
+    // country, or the whole map.
+    const place = link.place ?? (home && framing(home,mapSize.width, mapSize.height))
+    if (place) loaded.flyTo(place.lat, place.lng, place.zoom, false)
     if (link.t !== undefined) loaded.seek(link.t)
     if (link.speed !== undefined) loaded.setSpeed(link.speed)
     loaded.setArchives(archives)
     loaded.onView(onView)
     player = loaded
     await loaded.start(canvas, SOURCES, (message) => (error = message))
+  }
+
+  /** The visitor's country from the Worker's `/start`, or null when it can't tell. */
+  async function homeArea(): Promise<Bounds | null> {
+    try {
+      const response = await fetch('/start')
+      return response.ok ? await response.json() : null
+    } catch {
+      return null
+    }
   }
 
   // The basemap is the page's: it hands the player the map's element while it shows. Only

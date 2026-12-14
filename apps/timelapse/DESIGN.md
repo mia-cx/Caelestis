@@ -198,3 +198,9 @@ Decided in Caelestis #1292; the player's wasm does the work (`bins/player/src/ex
 The address bar follows the view, as a link to it: `?lat=…&lng=…&zoom=…&t=…`, with `t` left
 out at the newest moment and `speed` only when it isn't the default (`src/lib/permalink.ts`).
 A link opens paused, on its view and moment, without a flight.
+
+Without a view in the link, the map opens on the visitor's country, framed whole, so the art
+is visible from the first frame. The Worker's `/start` answers the country's area from
+Cloudflare's placement of the IP address (`scripts/build-countries.ts` builds the table from
+Natural Earth); nothing finer than the country is used. When it can't tell, the map opens on
+the whole world.
