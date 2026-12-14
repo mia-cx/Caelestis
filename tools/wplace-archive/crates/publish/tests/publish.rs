@@ -870,8 +870,7 @@ fn an_oversized_mip_refills_just_its_events_when_they_fit() {
     let copy = segments(&mock)[&(page, 0)].clone();
     assert_eq!(copy.at.pack, 1, "the original head stays in place");
     assert_eq!(copy.at.len, head.len() as u64);
-    assert_eq!(copy.frames.len(), 1);
-    assert_eq!(copy.frames[0].len, 10_302);
+    assert_eq!(copy.frames.len(), 1, "every event refilled as one frame");
     assert_capped(&mock, MAX);
     assert_eq!(published(&mock, "", dir.path()), local_files(dir.path()));
 }

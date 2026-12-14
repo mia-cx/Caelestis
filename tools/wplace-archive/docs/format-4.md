@@ -268,7 +268,9 @@ the finest level first, it reopens the stream at each backward seek. The upload 
 its index names in each merged pack, which is the newest copy of everything, so the merged
 packs need not be the newest. A segment's parts that follow each other in merged packs, and
 the frame the upload adds after them, go into the new pack back to back as one part, so a
-segment whose every part is in merged packs comes out in one range. For a mip with more
+segment whose every part is in merged packs comes out in one range, unless its bytes are
+more than a pack holds: then they split into pack-sized ranges, as for any oversized
+segment. For a mip with more
 than four parts that fits in one pack, the publisher fetches the remaining parts by range from packs it keeps,
 so even a partial merge leaves one contiguous copy. Those old ranges stop counting as live.
 Other segments keep any parts outside the merge in place. The merged packs stay in the
