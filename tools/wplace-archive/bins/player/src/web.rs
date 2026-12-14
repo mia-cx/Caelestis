@@ -356,19 +356,45 @@ async fn webgpu(canvas: &web_sys::HtmlCanvasElement, setup: &WgpuSetupCreateNew)
         .await
         .ok()?;
     let (device, queue) = adapter.request_device(&(setup.device_descriptor)(&adapter)).await.ok()?;
-    // A browser that can't make the device still resolves with one, already lost. Its loss
-    // is reported a microtask after asking, so wait one before trusting it.
+    // A browser that can't make the device still resolves with one, already lost, and may
+    // report the loss in a later task.
     let lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     device.set_device_lost_callback({
         let lost = lost.clone();
         move |_, _| lost.store(true, std::sync::atomic::Ordering::Relaxed)
     });
-    let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&JsValue::UNDEFINED)).await;
-    if lost.load(std::sync::atomic::Ordering::Relaxed) || !matches!(canvas.get_context("webgpu"), Ok(Some(_))) {
+    let works = round_trip(&device).await;
+    if !works || lost.load(std::sync::atomic::Ordering::Relaxed) || !matches!(canvas.get_context("webgpu"), Ok(Some(_))) {
         device.destroy();
         return None;
     }
     Some(WgpuSetupExisting { instance, adapter, device, queue })
+}
+
+/// Whether `device` maps a small buffer: a lost device can't, and the mapping completes
+/// only after the GPU process has answered, so a loss it reported first has arrived too.
+async fn round_trip(device: &wgpu::Device) -> bool {
+    /// A JS callback, which wgpu wants `Send`; this wasm build has a single thread.
+    struct Resolve(js_sys::Function);
+    // SAFETY: without wasm atomics nothing runs on another thread.
+    unsafe impl Send for Resolve {}
+    impl Resolve {
+        fn call(self, mapped: bool) {
+            let _ = self.0.call1(&JsValue::NULL, &mapped.into());
+        }
+    }
+
+    let probe = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("device probe"),
+        size: wgpu::MAP_ALIGNMENT,
+        usage: wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mapped = js_sys::Promise::new(&mut |resolve, _| {
+        let resolve = Resolve(resolve);
+        probe.map_async(wgpu::MapMode::Read, .., move |result| resolve.call(result.is_ok()));
+    });
+    wasm_bindgen_futures::JsFuture::from(mapped).await.is_ok_and(|mapped| mapped.is_truthy())
 }
 
 /// Play the timelapses at `sources` (URL paths such as `/data`), oldest first, as one
