@@ -51,24 +51,24 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Only the release pull request, or a hand edit, changes the version.
+      # Only this exact commit being the merge of the archiver release pull request publishes; a
+      # version changed any other way, or the package first reaching main, never does.
       - name: Identify a merged archiver release
         id: release
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          before="$(git show HEAD^1:apps/timelapse/package.json | jq -r .version)"
-          after="$(jq -r .version apps/timelapse/package.json)"
-          if [ "$before" != "$after" ]; then
-            echo "release=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "release=false" >> "$GITHUB_OUTPUT"
-          fi
+          release="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --paginate --slurp | node .github/scripts/release-merge.mjs "$GITHUB_SHA" "$GITHUB_REPOSITORY" archiver)"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
 
       # From here on, Changesets ignores every package but the archiver's, and leaves the apps'
       # Changesets for the app release.
       - name: Find pending archiver changesets
         id: pending
         run: |
-          node .github/scripts/archiver-changesets.mjs scope
+          node .github/scripts/release-scope.mjs archiver
           status="$RUNNER_TEMP/changeset-status.json"
           pnpm changeset status --output="$status"
           echo "pending=$(jq '.releases | length > 0' "$status")" >> "$GITHUB_OUTPUT"

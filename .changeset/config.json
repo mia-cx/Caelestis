@@ -12,7 +12,6 @@
     "@caelestis/shared",
     "@caelestis/social",
     "@caelestis/storage",
-    "@caelestis/timelapse",
     "@caelestis/ui",
     "@caelestis/web",
     "@caelestis/wire-schema"

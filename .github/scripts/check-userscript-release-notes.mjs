@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { scopedConfig } from './release-scope.mjs'
 
 const SUMMARY_LIMIT = 200
 const DETAIL_LIMIT = 240
@@ -129,7 +130,8 @@ export const checkUserscriptReleaseNotes = ({ root, baseRef }) => {
 
   const directory = resolve(root, '.changeset')
   const config = JSON.parse(readFileSync(resolve(directory, 'config.json'), 'utf8'))
-  const ignoredPackages = new Set(config.ignore)
+  // As the app release sees them: a Changeset may not mix the archiver's packages with the apps'.
+  const ignoredPackages = new Set(scopedConfig(config, 'apps').ignore)
   let checked = 0
   for (const name of readdirSync(directory)
     .filter((entry) => entry.endsWith('.md'))
