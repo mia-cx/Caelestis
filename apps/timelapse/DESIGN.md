@@ -144,11 +144,12 @@ from the edges.
   action, is filled in `text` with its icon in `surface`; backward is tinted only on hover.
   The speed is a `raised` square showing its short name (`1×`, `1m`, `10m`, `1h`, `6h`,
   `1d`); it opens the speeds by full name above it, fastest first.
-- **The timeline** zooms like a video editor's, simple enough for touch. From the top: an
-  overview strip of the whole archive with the visible window marked (only while zoomed in;
-  drag or tap it to move the window), a ruler of UTC ticks (minutes, hours, days or months
-  as the zoom allows) carrying the playhead's handle, and the activity track, the playhead
-  running down through it. Drag the handle or tap the ruler to scrub; drag the track to
+- **The timeline** zooms like a video editor's, simple enough for touch. From the top: a
+  ruler of UTC ticks (minutes, hours, days or months as the zoom allows) carrying the
+  playhead's handle; the activity track, the playhead running down through it, centred on
+  the bar in line with the buttons and the time; and, only while zoomed in, an overview
+  strip of the whole archive below it like a scrollbar, with the visible window marked (drag
+  or tap it to move the window). Zooming in moves nothing else. Drag the handle or tap the ruler to scrub; drag the track to
   pan; the wheel or a pinch zooms around the pointer, down to an hour. Double-click the
   timeline or press the fit button (two arrows pointing apart, enabled while zoomed in) to
   see the whole archive. On the focused timeline + and − zoom around the playhead and 0

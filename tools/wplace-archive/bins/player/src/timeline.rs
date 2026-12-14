@@ -1,10 +1,10 @@
 //! The control bar's timeline, zoomable like a video editor's so a short stretch of a long
 //! archive is easy to scrub, and simple enough for touch.
 //!
-//! From the top: an overview strip of the whole archive with the visible [`Window`] marked
-//! (only while zoomed in; drag or tap it to move the window), a time ruler with tick labels
-//! that carries the playhead's handle (drag the handle, or tap the ruler, to scrub), and the
-//! activity track (drag it to pan). The wheel or a pinch zooms around the pointer; a
+//! From the top: a time ruler with tick labels that carries the playhead's handle (drag the
+//! handle, or tap the ruler, to scrub), the activity track (drag it to pan), centred in line
+//! with the bar's buttons, and below it, only while zoomed in, an overview strip of the whole
+//! archive with the visible [`Window`] marked (drag or tap it to move the window). The wheel or a pinch zooms around the pointer; a
 //! double-click or the fit button shows the whole archive again. While playing zoomed in, the
 //! window follows the playhead past its edge. On the focused timeline, + and − zoom around
 //! the playhead and 0 shows the whole archive.
@@ -34,11 +34,14 @@ const KEY_ZOOM: f64 = 2.0;
 /// The least room between tick labels, in points.
 const TICK_GAP: f32 = 72.0;
 
-/// Heights of the timeline's rows, in points, top to bottom; the track takes the rest.
-const OVERVIEW: f32 = 8.0;
-const OVERVIEW_GAP: f32 = 2.0;
-const RULER: f32 = 18.0;
+/// Heights of the timeline and its rows, in points. The track is centred in it, in line with
+/// the bar's buttons, with the ruler above it and, while zoomed in, the overview below it
+/// like a scrollbar, so zooming moves nothing.
 const HEIGHT: f32 = 60.0;
+const TRACK: f32 = 28.0;
+const RULER: f32 = 16.0;
+const OVERVIEW: f32 = 6.0;
+const OVERVIEW_GAP: f32 = 3.0;
 /// How far from the playhead's handle a press still takes it, in points.
 const HANDLE_REACH: f32 = 12.0;
 /// The playhead's handle on the ruler, in points across.
@@ -222,9 +225,10 @@ impl Timeline {
         ui.add_space(4.0);
         let size = Vec2::new(ui.available_width().max(80.0), HEIGHT);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-        let overview = Rect::from_min_size(rect.min, Vec2::new(rect.width(), OVERVIEW));
-        let ruler = Rect::from_min_size(rect.min + Vec2::new(0.0, OVERVIEW + OVERVIEW_GAP), Vec2::new(rect.width(), RULER));
-        let track = Rect::from_x_y_ranges(rect.x_range(), ruler.bottom()..=rect.bottom());
+        let track = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), TRACK));
+        let ruler = Rect::from_x_y_ranges(rect.x_range(), track.top() - RULER..=track.top());
+        let overview_top = track.bottom() + OVERVIEW_GAP;
+        let overview = Rect::from_x_y_ranges(rect.x_range(), overview_top..=overview_top + OVERVIEW);
         let (left, width) = (rect.left(), rect.width());
 
         let mut seek = None;
@@ -243,7 +247,7 @@ impl Timeline {
             && let Some(at) = response.interact_pointer_pos()
         {
             let handle = (at.x - window.x(t, left, width)).abs() <= HANDLE_REACH;
-            self.drag = Some(if fit && at.y < ruler.top() {
+            self.drag = Some(if fit && at.y > track.bottom() {
                 Drag::Overview
             } else if at.y < track.top() || handle {
                 Drag::Scrub
@@ -265,7 +269,7 @@ impl Timeline {
             && let Some(at) = pointer
         {
             response.request_focus();
-            if fit && at.y < ruler.top() {
+            if fit && at.y > track.bottom() {
                 window = centred(window, Window::whole(bounds).time(at.x, left, width), bounds);
             } else if at.y < track.top() {
                 seek = Some(window.time(at.x, left, width));
