@@ -100,7 +100,7 @@ publishes every store it names, reading each without its lock while its archiver
 `encode_every` (5 minutes by default) it encodes each store's journal since the last encode
 into that store's timelapse directory, at most `max_revisions` lines at a time, so a backlog
 such as a fresh snapshot goes in batches and a store with more left encodes again at once.
-Every `every` (1h to 24h) it uploads the files that changed to the bucket at `endpoint`,
+Every `every` (5m to 24h) it uploads the files that changed to the bucket at `endpoint`,
 manifest last. Stores take turns, one encode or upload at a time; one that fails is retried
 next round while the others go on. The bucket's keys come from `R2_ACCESS_KEY_ID` and
 `R2_SECRET_ACCESS_KEY`, never the config file. An encode or upload that fails part-way is
