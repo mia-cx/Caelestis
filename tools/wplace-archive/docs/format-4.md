@@ -16,7 +16,7 @@ upload costs a write per 32 MiB and one for the manifest, and a reader fetches b
 Readers reach the bucket through Cloudflare's CDN. A Range read into a pack it hasn't cached
 waits while Cloudflare fills the pack from R2 up to that offset, at about 65 MB/s: a read
 460 MB into a 500 MB pack took 7–8 s, one near the start 0.2 s, a cached one 0.03–0.6 s. At
-32 MiB (`wpa_publish::MAX_PACK`) a cold read waits half a second at most.
+32 MiB (`wpa_publish::MAX_PACK`) a cold read near the end can still take 1–2 s.
 
 ## Destinations
 
@@ -150,19 +150,22 @@ decoder.
 
 ## Pack order
 
-Everything in a pack comes in one order:
+New packs put the ranges needed to open the map first:
 
-1. Pages by level, then by the Morton index of the page. Morton order sorts by chunk first
+1. Index chunks, coarsest level first, then trend chunks by period.
+2. Pages from the coarsest level to the finest, then by the Morton index of the page. Morton order sorts by chunk first
    (a chunk is a power of two pages a side), so each chunk's pages are one run of the pack,
    and within it a square of neighbouring pages is at most a few runs. A page's segments
    follow each other by number, and the parts of a segment one upload writes into a pack
    (a whole copy, a frame, or parts a merge copied) lie together, in order.
-2. After each chunk's pages, that chunk's new version, when it changed.
-3. Trend files by path, each period's files followed by its chunk.
+3. Trend files by path.
 4. The trend index.
 
-Every pack is in this order, and the packs one upload writes are its output cut into
-consecutive runs, so any packs merge in one pass over each, front to back.
+The uploader streams full data packs as it goes. Once it knows the locations, it puts
+the new chunks at the front of the last pack, or in packs of their own if they won't fit.
+It adjusts the offsets in that last pack and recompresses the affected chunks until they
+fit the reserved space. Any gap before the data counts as unused bytes. Readers use
+explicit locations, so earlier packs with pages first and levels in reverse order still work.
 
 ## Uploading
 
@@ -254,8 +257,8 @@ writes nothing.
   as much as the small packs after it, so they stay few, and a merge that fills a pack takes
   it out of the tiers.
 
-Merging reads each merged pack once, front to back, in one whole-object GET, skipping the
-garbage, and copies its live bytes into the new packs in pack order. The upload copies what
+Merging streams each merged pack in page order, skipping garbage. For earlier packs with
+the finest level first, it reopens the stream at each backward seek. The upload copies what
 its index names in each merged pack, which is the newest copy of everything, so the merged
 packs need not be the newest. A segment's parts that follow each other in merged packs, and
 the frame the upload adds after them, go into the new pack back to back as one part, so a

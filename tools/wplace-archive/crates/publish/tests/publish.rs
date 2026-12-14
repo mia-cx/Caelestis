@@ -402,6 +402,37 @@ fn spread(count: u16) -> Vec<PageId> {
         .collect()
 }
 
+#[test]
+fn indexes_precede_pages_and_world_pages_come_first() {
+    let mock = MockBucket::new();
+    let dir = Synthetic::new();
+    let pages = [TOP, 4, 0].map(|level| PageId::new(level, 0, 0));
+    for page in pages {
+        dir.page(page, &[700], "level");
+    }
+    dir.write("trends/day/2026-06-01/0/0/0.bin", &[1, 2]);
+    Uploader::new(dir.path().to_owned(), mock.bucket.clone())
+        .unwrap()
+        .upload()
+        .unwrap();
+    let manifest = mock.manifest("").unwrap();
+    let indexes = pages.map(|page| manifest.chunk(page).unwrap());
+    let copies = segments(&mock);
+    let data = pages.map(|page| copies[&(page, 0)].at);
+    assert_eq!(indexes[0].offset, 0);
+    assert!(
+        indexes
+            .into_iter()
+            .chain(manifest.trends.values().copied())
+            .chain(data)
+            .is_sorted()
+    );
+    assert_eq!(
+        published(&mock, "", dir.path()),
+        as_published(local_files(dir.path()), TOP)
+    );
+}
+
 /// Every pack in the bucket holds at most `max` bytes.
 fn assert_capped(mock: &MockBucket, max: u64) {
     for (key, size) in mock.sizes("") {
@@ -609,9 +640,9 @@ fn an_upload_of_events_added_to_open_segments_sends_only_their_frames() {
             .map(|at| at.len)
             .sum();
         assert_eq!(
-            new_packs(&mock, "", upload)[0].size,
+            new_packs(&mock, "", upload)[0].live,
             frames + chunks,
-            "the frames and the chunks naming them, and nothing else"
+            "only the frames and chunks are live, excluding any index padding"
         );
     }
     assert_eq!(

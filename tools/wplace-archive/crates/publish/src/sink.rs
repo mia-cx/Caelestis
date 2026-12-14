@@ -1,5 +1,5 @@
 //! Writing packs as they are built, each at most [`MAX_PACK`], and reading the packs a
-//! compaction merges, each as one stream.
+//! compaction merges, streaming consecutive reads.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -10,15 +10,15 @@ use futures::StreamExt;
 use futures::stream::BoxStream;
 use object_store::path::Path as Key;
 use object_store::{
-    Attribute, Attributes, GetOptions, GetRange, ObjectStore, PutOptions, PutPayloadMut,
+    Attribute, Attributes, GetOptions, GetRange, ObjectStore, PutOptions, PutPayload, PutPayloadMut,
 };
 use tokio::task::JoinHandle;
 use wpa_codec::pack::{Location, Pack, pack_key};
 
 /// The most bytes a pack holds: 32 MiB. Readers reach the bucket through Cloudflare's CDN, and
 /// a Range read into a pack it hasn't cached waits while Cloudflare fills the pack from R2 up
-/// to that offset, at about 65 MB/s: a read 460 MB into a 500 MB pack took 7–8 s, one near its
-/// start 0.2 s. At 32 MiB a cold read waits half a second at most. Smaller packs cost a PUT
+/// to that offset. A read 460 MB into a 500 MB pack took 7–8 s, one near its
+/// start 0.2 s. Smaller packs cost a PUT
 /// each, about 150 for a 5 GB upload, which R2 bills at a few dollars per million.
 pub const MAX_PACK: u64 = 32 << 20;
 /// A pack's bytes never change, so a reader may cache them for good.
@@ -41,7 +41,9 @@ pub(crate) struct PackWriter {
     /// The open pack's number and bytes.
     pack: u64,
     buf: PutPayloadMut,
-    /// The packs sent, oldest first, every byte live.
+    /// Space left between the compressed indexes and the data.
+    padding: u64,
+    /// The packs sent, oldest first.
     sent: Vec<Pack>,
     in_flight: Option<JoinHandle<anyhow::Result<()>>>,
 }
@@ -69,6 +71,7 @@ impl PackWriter {
             attributes,
             pack: first,
             buf: PutPayloadMut::new().with_block_size(BLOCK),
+            padding: 0,
             sent: Vec::new(),
             in_flight: None,
         }
@@ -82,6 +85,28 @@ impl PackWriter {
     /// Whether `len` more bytes fit in the open pack.
     pub fn fits(&self, len: u64) -> bool {
         self.buf.content_length() as u64 + len <= self.max
+    }
+
+    /// The only pack whose data can still move to make room for index chunks.
+    pub fn current(&self) -> u64 {
+        self.pack
+    }
+
+    /// Set aside the open pack's data while writing its index prefix.
+    pub fn take_data(&mut self) -> PutPayload {
+        std::mem::replace(&mut self.buf, PutPayloadMut::new().with_block_size(BLOCK)).freeze()
+    }
+
+    /// Restore the data at the offset the chunks name, without copying it. Compression
+    /// may have saved a few bytes when the offsets changed.
+    pub fn restore_data(&mut self, data: PutPayload, offset: u64) {
+        self.padding = offset - self.buf.content_length() as u64;
+        if self.padding > 0 {
+            self.buf.extend_from_slice(&vec![0; self.padding as usize]);
+        }
+        for block in data {
+            self.buf.push(block);
+        }
     }
 
     /// Append `bytes`, starting the next pack first if they don't fit in this one, and return
@@ -111,7 +136,7 @@ impl PackWriter {
             return Ok(None);
         }
         self.flush().await?;
-        let buf = std::mem::replace(&mut self.buf, PutPayloadMut::new().with_block_size(BLOCK));
+        let buf = self.take_data();
         let size = buf.content_length() as u64;
         let key = Key::from(format!("{}{}", self.prefix, pack_key(self.pack)));
         let (client, options) = (
@@ -123,7 +148,7 @@ impl PackWriter {
         );
         self.in_flight = Some(tokio::spawn(async move {
             client
-                .put_opts(&key, buf.freeze(), options)
+                .put_opts(&key, buf, options)
                 .await
                 .with_context(|| format!("uploading {key}"))?;
             Ok(())
@@ -131,7 +156,7 @@ impl PackWriter {
         let pack = Pack {
             pack: self.pack,
             size,
-            live: size,
+            live: size - std::mem::take(&mut self.padding),
         };
         self.sent.push(pack);
         self.pack += 1;
@@ -155,9 +180,8 @@ impl PackWriter {
     }
 }
 
-/// The packs a compaction merges, each read front to back in one whole-object GET. Reads must
-/// come in increasing offset order per pack, as pack order guarantees; the bytes between them
-/// are skipped.
+/// The packs a compaction merges. Stream each pack once in page order, skipping garbage.
+/// Older packs have the levels in reverse order, so reopen those at each level boundary.
 pub(crate) struct Sources {
     client: Arc<dyn ObjectStore>,
     prefix: String,
@@ -245,12 +269,12 @@ impl Sources {
             .packs
             .get_mut(&at.pack)
             .context("reading a pack the compaction doesn't merge")?;
-        ensure!(
-            at.offset >= source.pos,
-            "{key} read out of order: {} after {}",
-            at.offset,
-            source.pos
-        );
+        if source.stream.is_none() || at.offset < source.pos {
+            *source = Source {
+                pos: at.offset,
+                ..Source::default()
+            };
+        }
         let mut out = Vec::with_capacity(at.len as usize);
         let mut reconnects = 0;
         while (out.len() as u64) < at.len {
@@ -271,5 +295,24 @@ impl Sources {
             source.pos += (skip + take) as u64;
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use object_store::local::LocalFileSystem;
+
+    #[tokio::test]
+    async fn compaction_reads_an_older_fine_first_pack_in_coarse_first_order() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("packs")).unwrap();
+        std::fs::write(dir.path().join(pack_key(1)), b"fine..coarse..trends").unwrap();
+        let bucket = LocalFileSystem::new_with_prefix(dir.path()).unwrap();
+        let mut sources = Sources::new(Arc::new(bucket), "", [1]);
+        for (offset, expected) in [(6, "coarse"), (0, "fine"), (14, "trends")] {
+            let at = Location::from([1, offset, expected.len() as u64]);
+            assert_eq!(sources.read(at).await.unwrap(), expected.as_bytes());
+        }
     }
 }

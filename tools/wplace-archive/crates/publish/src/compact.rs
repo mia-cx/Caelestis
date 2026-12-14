@@ -19,7 +19,7 @@
 //!
 //! The merged packs may be any of the destination's, not only the newest: the upload copies
 //! what its index names in each, which is the newest copy of everything, and leaves the rest.
-//! Each merged pack is read once, front to back ([`Sources`](crate::sink::Sources)).
+//! Each merged pack streams in page order ([`Sources`](crate::sink::Sources)).
 
 use wpa_codec::pack::Pack;
 

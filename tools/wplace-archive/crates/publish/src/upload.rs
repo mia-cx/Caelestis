@@ -443,6 +443,104 @@ type Walked = (
     Option<Location>,
 );
 
+/// The indexes go at offset zero. Only the last pack is still open when all locations
+/// are known. Keep earlier chunks compressed and stage their records as we go.
+#[derive(Default)]
+struct Indexes {
+    fixed: Vec<(ChunkId, Vec<u8>)>,
+    pending: Vec<(ChunkId, ChunkRecord)>,
+    trends: Vec<(String, TrendChunk)>,
+}
+
+impl Indexes {
+    fn seal(&mut self, staging: &mut Staging) -> anyhow::Result<()> {
+        for (id, record) in self.pending.drain(..) {
+            self.fixed
+                .push((id, encode_chunk(&record.remote(id.level))?));
+            staging.chunk(id, &record)?;
+        }
+        Ok(())
+    }
+
+    /// Moving the last pack's data changes the compressed length of the indexes naming
+    /// it. Grow the prefix until they fit. If the pack fills, leave its data in place
+    /// and start the indexes in a fresh pack.
+    async fn write(
+        mut self,
+        walk: &mut Walk<'_>,
+        records: &mut TrendRecords,
+        chunks: &mut BTreeMap<String, Location>,
+        trends: &mut BTreeMap<String, Location>,
+    ) -> anyhow::Result<()> {
+        let pack = walk.sink.current();
+        let fixed: u64 = self.fixed.iter().map(|(_, bytes)| bytes.len() as u64).sum();
+        let mut prefix = 0;
+        let mut separate = false;
+        let (pages, periods) = loop {
+            let pages = self
+                .pending
+                .iter()
+                .map(|(id, record)| encode_chunk(&record.remote(id.level)))
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            let periods = self
+                .trends
+                .iter()
+                .map(|(_, chunk)| encode_chunk(chunk))
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            let size = fixed
+                + pages
+                    .iter()
+                    .chain(&periods)
+                    .map(|b| b.len() as u64)
+                    .sum::<u64>();
+            if separate || size <= prefix {
+                break (pages, periods);
+            }
+            separate = !walk.sink.fits(size);
+            if separate && prefix == 0 {
+                break (pages, periods);
+            }
+            let next = if separate { 0 } else { size };
+            let shift = |at: &mut Location| {
+                if at.pack == pack {
+                    at.offset = at.offset - prefix + next;
+                }
+            };
+            for (_, record) in &mut self.pending {
+                for segment in record.pages.iter_mut().flat_map(|page| &mut page.segments) {
+                    shift(&mut segment.file.at);
+                    segment.frames.iter_mut().for_each(shift);
+                }
+            }
+            for (_, chunk) in &mut self.trends {
+                chunk.files.values_mut().for_each(shift);
+            }
+            records
+                .values_mut()
+                .for_each(|record| shift(&mut record.at));
+            prefix = next;
+        };
+        if separate {
+            walk.sink.cut().await?;
+        }
+        let data = walk.sink.take_data();
+        for (id, bytes) in self.fixed {
+            chunks.insert(id.key(), walk.sink.append(&bytes).await?);
+        }
+        for ((id, record), bytes) in self.pending.into_iter().zip(pages) {
+            walk.staging.chunk(id, &record)?;
+            chunks.insert(id.key(), walk.sink.append(&bytes).await?);
+        }
+        for ((key, _), bytes) in self.trends.into_iter().zip(periods) {
+            trends.insert(key, walk.sink.append(&bytes).await?);
+        }
+        if !separate {
+            walk.sink.restore_data(data, prefix);
+        }
+        Ok(())
+    }
+}
+
 impl Walk<'_> {
     /// Pages, chunk by chunk, then trend files, period by period, then the trend index.
     async fn everything(
@@ -456,6 +554,7 @@ impl Walk<'_> {
             None => (&no_locations, &no_locations),
         };
         let mut chunks = BTreeMap::new();
+        let mut indexes = Indexes::default();
         let mut ordered: BTreeMap<(u8, u32), (ChunkId, Vec<PageId>)> = BTreeMap::new();
         for page in self.uploader.local_pages()? {
             let id = ChunkId::of(page);
@@ -470,26 +569,29 @@ impl Walk<'_> {
         }
         for (id, pages) in ordered.into_values() {
             let old = state.chunk(id)?;
+            let pack = self.sink.current();
             let record = self.chunk(id, &pages, &old).await?;
+            if pack != self.sink.current() {
+                indexes.seal(&mut self.staging)?;
+            }
             if record.pages.is_empty() {
                 continue;
             }
             let key = id.key();
             let level = id.level;
             let kept = record.remote(level) == old.remote(level) && !old.names_unreachable(level);
-            let at = match old_chunks.get(&key) {
-                Some(&at) if kept && !self.sources.contains(at.pack) => at,
-                _ => {
-                    self.sink
-                        .append(&encode_chunk(&record.remote(level))?)
-                        .await?
+            if let Some(&at) = old_chunks.get(&key)
+                && kept
+                && !self.sources.contains(at.pack)
+            {
+                self.count(at);
+                chunks.insert(key, at);
+                if record != old {
+                    self.staging.chunk(id, &record)?;
                 }
-            };
-            self.count(at);
-            if record != old {
-                self.staging.chunk(id, &record)?;
+            } else {
+                indexes.pending.push((id, record));
             }
-            chunks.insert(key, at);
         }
 
         let old = state.trends()?;
@@ -507,64 +609,45 @@ impl Walk<'_> {
             .collect();
         let mut records = TrendRecords::new();
         let mut trends = BTreeMap::new();
-        let mut period: Option<(String, TrendChunk, bool)> = None;
+        let mut periods = BTreeMap::new();
         for path in paths {
             let Some(key) = period_of(&path) else {
                 continue;
             };
             let file = &path[key.len() + 1..];
-            if period.as_ref().is_some_and(|(current, ..)| *current != key) {
-                let (key, chunk, moved) = period.take().expect("checked");
-                self.trend_chunk(key, chunk, moved, old_trends, &mut trends)
-                    .await?;
-            }
             let placed = self
                 .file(&dir.join(TRENDS).join(&path), old.get(&path))
                 .await?;
-            let (_, chunk, moved) = period.get_or_insert_with(|| {
-                let shrunk = shrunk.contains(&key);
-                (key, TrendChunk::default(), shrunk)
-            });
+            let (chunk, moved) = periods.entry(key).or_insert((TrendChunk::default(), false));
             chunk.files.insert(file.to_owned(), placed.record.at);
             *moved |= placed.moved;
             records.insert(path, placed.record);
         }
-        if let Some((key, chunk, moved)) = period {
-            self.trend_chunk(key, chunk, moved, old_trends, &mut trends)
-                .await?;
+        for (key, (chunk, moved)) in periods {
+            if let Some(&at) = old_trends.get(&key)
+                && !moved
+                && !shrunk.contains(&key)
+                && !self.sources.contains(at.pack)
+            {
+                self.count(at);
+                trends.insert(key, at);
+            } else {
+                indexes.trends.push((key, chunk));
+            }
         }
         let path = dir.join(INDEX);
-        let trend_index = match (path.exists(), old.get(TREND_INDEX)) {
-            (false, None) => None,
-            (_, old) => {
-                let placed = self.file(&path, old).await?;
-                let at = placed.record.at;
-                records.insert(TREND_INDEX.to_owned(), placed.record);
-                Some(at)
-            }
-        };
+        if path.exists() || old.contains_key(TREND_INDEX) {
+            let placed = self.file(&path, old.get(TREND_INDEX)).await?;
+            records.insert(TREND_INDEX.to_owned(), placed.record);
+        }
+        indexes
+            .write(self, &mut records, &mut chunks, &mut trends)
+            .await?;
+        let trend_index = records.get(TREND_INDEX).map(|record| record.at);
         if records != old {
             self.staging.trends(&records)?;
         }
         Ok((chunks, trends, trend_index))
-    }
-
-    /// Write `chunk` if any file in it moved or its last version is in a merged pack.
-    async fn trend_chunk(
-        &mut self,
-        key: String,
-        chunk: TrendChunk,
-        moved: bool,
-        old: &BTreeMap<String, Location>,
-        trends: &mut BTreeMap<String, Location>,
-    ) -> anyhow::Result<()> {
-        let at = match old.get(&key) {
-            Some(&at) if !moved && !self.sources.contains(at.pack) => at,
-            _ => self.sink.append(&encode_chunk(&chunk)?).await?,
-        };
-        self.count(at);
-        trends.insert(key, at);
-        Ok(())
     }
 
     /// The record of chunk `id` after this upload, from its record `old` and its `pages` in
