@@ -229,10 +229,10 @@ fn file_of(contents: &str) -> NamedTempFile {
 }
 
 /// The encoder encodes every 5 minutes, at most `DEFAULT_MAX_REVISIONS` a time, and uploads
-/// from every hour to every day to an http(s) bucket or a directory; it names a power of two
+/// from every 5 minutes to every day to an http(s) bucket or a directory; it names a power of two
 /// shards, each once, and each directory is its own. A retired `rebuild = false` is accepted.
 #[test]
-fn the_encoder_names_each_shard_once_and_uploads_every_hour_to_day() {
+fn the_encoder_names_each_shard_once_and_uploads_every_5_minutes_to_a_day() {
     const ENCODER: &str = r#"
 every = "6h"
 timelapse = "/encoder/timelapse"
@@ -263,7 +263,7 @@ timelapse = "/shards/0/timelapse"
             timelapse: "/shards/1/timelapse".into(),
         }
     );
-    for every in ["1h", "24h"] {
+    for every in ["5m", "15m", "24h"] {
         assert!(load(&ENCODER.replace("6h", every)).is_ok(), "{every}");
     }
     let local = ENCODER.replace("https://account.r2.cloudflarestorage.com", "file:///srv");
@@ -280,7 +280,7 @@ timelapse = "/shards/0/timelapse"
     );
 
     for (valid, invalid, expected) in [
-        ("\"6h\"", "\"59m\"", "every"),
+        ("\"6h\"", "\"4m\"", "every"),
         ("bucket = \"timelapse\"", "bucket = \"\"", "bucket"),
         ("https://account", "ftp://account", "endpoint"),
         (

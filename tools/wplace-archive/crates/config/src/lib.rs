@@ -206,9 +206,9 @@ pub struct EncodedStore {
 /// Revisions one encode reads when `max_revisions` is absent.
 pub const DEFAULT_MAX_REVISIONS: usize = 250_000;
 
-/// The range `every` must fall in.
+/// The range `every` must fall in: from nearly live, as often as the default encode, to a day.
 const PUBLISH_EVERY: std::ops::RangeInclusive<Duration> =
-    Duration::from_secs(60 * 60)..=Duration::from_secs(24 * 60 * 60);
+    Duration::from_secs(5 * 60)..=Duration::from_secs(24 * 60 * 60);
 
 fn default_encode_every() -> Duration {
     Duration::from_secs(5 * 60)
@@ -367,7 +367,7 @@ pub fn load_encoder(path: &Path) -> Result<Encoder> {
 fn check_upload(every: Duration, bucket: &str, endpoint: &str) -> Result<()> {
     ensure!(
         PUBLISH_EVERY.contains(&every),
-        "every must be from 1h to 24h"
+        "every must be from 5m to 24h"
     );
     ensure!(!bucket.is_empty(), "bucket must not be empty");
     ensure!(
