@@ -1,8 +1,9 @@
 name: Staging
 
 # Every push to main deploys main's product site, dashboard (/frontend), docs (/docs) and backend
-# (/backend) to staging.caelest.is, and the Wplace modding guide to staging.build.wikiplace.live.
-# Production deploys with each release (deploy.yml).
+# (/backend) to staging.caelest.is, the Wplace modding guide to staging.build.wikiplace.live, and
+# the Wplace timelapse to staging.archive.caelest.is. Production deploys with each release
+# (deploy.yml, and archiver-release.yml for the timelapse).
 on:
   push:
     branches:
@@ -95,6 +96,46 @@ jobs:
 
       - name: Deploy the guide to staging
         run: pnpm --dir apps/docs exec wrangler deploy --config .svartz/vaults/wplace/wrangler.staging.json
+
+  timelapse:
+    name: Deploy the Wplace timelapse to staging
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 492214885e7a580ccc1d141dfdb4dc5f
+    steps:
+      # Like the guide, staging takes main's tip, so a re-run never rolls the site back.
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.2
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the timelapse
+        uses: ./.github/actions/timelapse-build
+
+      # Staging is a second Worker on its own domain (wrangler.toml's staging env). Every static
+      # response carries noindex, so search engines index only archive.caelest.is.
+      - name: Keep staging out of search
+        run: |
+          printf '\n/*\n  X-Robots-Tag: noindex\n' >> apps/timelapse/.svelte-kit/cloudflare/_headers
+
+      - name: Deploy the timelapse to staging
+        run: pnpm --dir apps/timelapse exec wrangler deploy --env staging
 
   apps:
     name: Deploy product site, frontend and backend to staging
