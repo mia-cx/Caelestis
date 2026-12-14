@@ -19,18 +19,57 @@ import { CANVAS_PIXELS, fromCanvas, type Place } from './geo.ts'
 import type { Theme } from './theme.ts'
 
 /**
- * OpenFreeMap's styles per theme: free, no key, attribution required (`BASEMAP_CREDIT`).
- * Never tile.openstreetmap.org, whose usage policy forbids this use. Positron is the light
- * style the dark one derives from: the same sources, sprite and glyphs, so switching
- * re-styles the tiles already loaded without fetching them again.
+ * How the street map is coloured: grey, light or dark with the theme, so the art keeps all
+ * the colour; or one of two colour styles, the same by day and night.
  */
-const STYLES: Record<Theme, string> = {
-  day: 'https://tiles.openfreemap.org/styles/positron',
-  night: 'https://tiles.openfreemap.org/styles/dark',
+export type MapColours = 'grey' | 'soft' | 'bright'
+
+/**
+ * OpenFreeMap's styles: free, no key, attribution required (`BASEMAP_CREDIT`). Never
+ * tile.openstreetmap.org, whose usage policy rules out an app's heavy use. Every one shares
+ * the same sources, sprite and glyphs, so switching re-styles the tiles already loaded
+ * without fetching them again. Grey is Positron by day and the dark style derived from it
+ * at night; Soft is Liberty, Bright is Bright.
+ */
+const STYLES: Record<MapColours, Record<Theme, string>> = {
+  grey: {
+    day: 'https://tiles.openfreemap.org/styles/positron',
+    night: 'https://tiles.openfreemap.org/styles/dark',
+  },
+  soft: {
+    day: 'https://tiles.openfreemap.org/styles/liberty',
+    night: 'https://tiles.openfreemap.org/styles/liberty',
+  },
+  bright: {
+    day: 'https://tiles.openfreemap.org/styles/bright',
+    night: 'https://tiles.openfreemap.org/styles/bright',
+  },
 }
-/** Behind the map, as each theme's `background` in DESIGN.md, so the street map sits in the
- * app's own light or dark. */
+/** Behind the grey map, as each theme's `background` in DESIGN.md, so it sits in the app's
+ * own light or dark. The colour styles keep their own land colour. */
 const BACKGROUNDS: Record<Theme, string> = { day: '#e6e7ea', night: '#141518' }
+
+/** What the street map is drawn in: the page's theme and the viewer's colours. */
+export type Look = { theme: Theme; colours: MapColours }
+
+/** Where the viewer's colours are remembered in this browser. */
+const COLOURS_STORE = 'timelapse-map-colours'
+
+/** The colours remembered from an earlier visit; grey when none, or storage is unavailable. */
+export function storedColours(): MapColours {
+  try {
+    const stored = localStorage.getItem(COLOURS_STORE)
+    if (stored === 'soft' || stored === 'bright') return stored
+  } catch {}
+  return 'grey'
+}
+
+/** Remembers `colours` in this browser, if storage allows. */
+export function storeColours(colours: MapColours) {
+  try {
+    localStorage.setItem(COLOURS_STORE, colours)
+  } catch {}
+}
 /** The shallowest zoom MapLibre allows; the player's own limit is the view's height. */
 const MIN_ZOOM = -2
 /** The largest street map an export draws, a side: WebGL's usual texture limit. */
@@ -48,28 +87,32 @@ export type Basemap = {
   element: HTMLElement
   /** Shows `place` now, drawing in this frame. */
   follow: (place: Place) => void
-  /** Draws in `theme`'s style from now on, keeping the view and the tiles loaded; its
-   * colours fade over `fadeMs` milliseconds. */
-  setTheme: (theme: Theme, fadeMs: number) => void
+  /** Draws in `look`'s style from now on, keeping the view and the tiles loaded; its colours
+   * fade over `fadeMs` milliseconds. */
+  setLook: (look: Look, fadeMs: number) => void
 }
 
-/** A street map in `container`, in the style of the theme `theme()` names whenever a style
+/** A street map in `container`, in the style of the look `look()` names whenever a style
  * loads, fading in from the one before over `fadeMs()` milliseconds. */
 function streetMap(
   container: HTMLElement,
-  theme: () => Theme,
+  look: () => Look,
   fadeMs: () => number,
   options: Partial<MapOptions> = {},
 ) {
   setWorkerUrl(workerUrl)
+  const { theme, colours } = look()
   return new MapLibre({
     container,
-    style: STYLES[theme()],
-    // Every style, this one and each it switches to, gets the theme's background.
-    transformStyle: (_, next) => ({
-      ...withBackground(next, BACKGROUNDS[theme()]),
-      transition: { duration: fadeMs(), delay: 0 },
-    }),
+    style: STYLES[colours][theme],
+    // Every grey style, this one and each it switches to, gets the theme's background.
+    transformStyle: (_, next) => {
+      const shown = look()
+      return {
+        ...(shown.colours === 'grey' ? withBackground(next, BACKGROUNDS[shown.theme]) : next),
+        transition: { duration: fadeMs(), delay: 0 },
+      }
+    },
     interactive: false,
     attributionControl: false,
     renderWorldCopies: true,
@@ -80,25 +123,29 @@ function streetMap(
   })
 }
 
-/** A street map in `theme`'s style. */
-export function createBasemap(theme: Theme): Basemap {
+/** A street map in `look`'s style. */
+export function createBasemap(look: Look): Basemap {
   const element = document.createElement('div')
-  let shown = theme
+  let shown = look
   let fadeMs = 0
-  const map = streetMap(element, () => shown, () => fadeMs)
+  const map = streetMap(
+    element,
+    () => shown,
+    () => fadeMs,
+  )
   return {
     element,
     follow({ lat, lng, zoom }) {
       map.jumpTo({ center: [lng, lat], zoom })
       map.redraw()
     },
-    setTheme(next, fade) {
-      if (next === shown) return
+    setLook(next, fade) {
+      if (next.theme === shown.theme && next.colours === shown.colours) return
       shown = next
       fadeMs = fade
       // Diffed against the style showing: the sources stay, so the tiles loaded are
       // re-styled rather than fetched again.
-      map.setStyle(STYLES[next], { diff: true })
+      map.setStyle(STYLES[next.colours][next.theme], { diff: true })
     },
   }
 }
@@ -114,13 +161,13 @@ function withBackground(style: StyleSpecification, colour: string): StyleSpecifi
 }
 
 /**
- * The street map in `theme`'s style under `samples` (a rectangle of level-`level` samples), as
+ * The street map in `look`'s style under `samples` (a rectangle of level-`level` samples), as
  * RGBA a pixel a sample: rendered at that resolution, fetching only what that area needs.
  */
 export async function renderStreetMap(
   samples: Rect,
   level: number,
-  theme: Theme,
+  look: Look,
 ): Promise<Uint8Array> {
   const [width, height] = [samples.x[1] - samples.x[0], samples.y[1] - samples.y[0]]
   const container = document.createElement('div')
@@ -134,14 +181,19 @@ export async function renderStreetMap(
   )
   // One CSS pixel a sample: a 512-pixel web-map tile spans 2048 canvas pixels at zoom 0.
   const zoom = Math.log2(CANVAS_PIXELS / 512) - level
-  const map = streetMap(container, () => theme, () => 0, {
-    center: [center.lng, center.lat],
-    zoom,
-    pixelRatio: 1,
-    maxCanvasSize: [MAX_STREET_MAP, MAX_STREET_MAP],
-    canvasContextAttributes: { preserveDrawingBuffer: true },
-    fadeDuration: 0,
-  })
+  const map = streetMap(
+    container,
+    () => look,
+    () => 0,
+    {
+      center: [center.lng, center.lat],
+      zoom,
+      pixelRatio: 1,
+      maxCanvasSize: [MAX_STREET_MAP, MAX_STREET_MAP],
+      canvasContextAttributes: { preserveDrawingBuffer: true },
+      fadeDuration: 0,
+    },
+  )
   try {
     await new Promise<void>((resolve, reject) => {
       map.once('idle', () => resolve())

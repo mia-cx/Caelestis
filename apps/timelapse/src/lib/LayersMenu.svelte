@@ -4,11 +4,15 @@
 </script>
 
 <script lang="ts">
+  import type { MapColours } from './basemap.ts'
   import Segments from './Segments.svelte'
   import type { ThemeChoice } from './theme.ts'
 
   type Props = {
     overlays: Overlay[]
+    /** How the street map is coloured, and where a new pick goes. */
+    colours: MapColours
+    onColours: (colours: MapColours) => void
     /** How opaque the timelapse's art is, 0 to 1, and where a new value goes. */
     art: number
     onArt: (art: number) => void
@@ -17,8 +21,14 @@
     onTheme: (theme: ThemeChoice) => void
   }
 
-  let { overlays, art, onArt, theme, onTheme }: Props = $props()
+  let { overlays, colours, onColours, art, onArt, theme, onTheme }: Props = $props()
   const percent = $derived(Math.round(art * 100))
+
+  const COLOURS: { value: MapColours; name: string; title: string }[] = [
+    { value: 'grey', name: 'Grey', title: 'Grey streets, so the art keeps all the colour' },
+    { value: 'soft', name: 'Soft', title: 'Soft colours: green parks, blue water, pale roads' },
+    { value: 'bright', name: 'Bright', title: "Strong colours, like OpenStreetMap's own map" },
+  ]
 
   const THEMES: { value: ThemeChoice; name: string; title: string }[] = [
     { value: 'day', name: 'Day', title: 'Light, with a light street map' },
@@ -68,6 +78,10 @@
           <input type="checkbox" role="switch" checked={overlay.on} onchange={overlay.onToggle} />
         </label>
       {/each}
+      <div class="colours">
+        <span class="name" id="layers-colours">Map colours</span>
+        <Segments options={COLOURS} value={colours} labelledby="layers-colours" onChange={onColours} />
+      </div>
       <div class="art" title="Fade the pixel art to see the map under it">
         <label class="name" for="layers-art">Art opacity</label>
         <input
@@ -127,11 +141,15 @@
     background: var(--surface-glass);
   }
   .row,
-  .art {
+  .art,
+  .colours {
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
+  }
+  .colours {
+    gap: 12px;
   }
   /* A switch's whole row toggles it; the slider's row is only its label. */
   .row {
