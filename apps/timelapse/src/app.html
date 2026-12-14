@@ -12,6 +12,13 @@
     />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- The player and the live manifest download while the page's code loads; the page and
+         the player take these responses rather than fetching again (src/lib/startup.ts).
+         src/hooks.server.ts fills in the URLs. -->
+    <link rel="preconnect" href="%cdn%" crossorigin />
+    <link rel="preload" href="%cdn%/manifest.json" as="fetch" crossorigin />
+    <link rel="modulepreload" href="%player%/wpa_player.js" />
+    <link rel="preload" href="%player%/wpa_player_bg.wasm" as="fetch" type="application/wasm" crossorigin />
     <!-- The viewer's theme before the first paint, as src/lib/theme.ts stores it. -->
     <script>
       try {

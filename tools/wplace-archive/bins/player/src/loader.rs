@@ -717,7 +717,8 @@ impl Loader {
     }
 
     /// Fetch `path` under the base, or `range` of it, and hand its bytes to `done`, off the
-    /// calling thread where the platform allows.
+    /// calling thread where the platform allows. On the web, what the page fetched ahead
+    /// ([`crate::web::prime`]) is taken instead.
     fn get(
         &self,
         path: String,
@@ -725,6 +726,11 @@ impl Loader {
         done: impl FnOnce(Bytes) + Send + 'static,
     ) {
         let location = format!("{}/{path}", self.base);
+        #[cfg(target_arch = "wasm32")]
+        if let Some(bytes) = crate::web::primed(&location, &range) {
+            wasm_bindgen_futures::spawn_local(async move { done(bytes.await) });
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if !location.starts_with("http://") && !location.starts_with("https://") {
             std::thread::spawn(move || done(read_file(&location, range)));

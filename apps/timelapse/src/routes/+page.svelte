@@ -20,17 +20,15 @@
   import type { Place, PlaceKind } from '../lib/places/search.ts'
   import { type Layers, loadPlayer, type Player, type View } from '../lib/player.ts'
   import Selection from '../lib/Selection.svelte'
+  import { CDN, warmUp } from '../lib/startup.ts'
   import { storedTheme, storeTheme, THEME_FADE_MS, type Theme, type ThemeChoice } from '../lib/theme.ts'
 
-  /** The R2 bucket the archive publishes to, behind Cloudflare's cache; in dev, the dev
-   * server's proxy to it (vite.config.ts). */
-  const CDN = import.meta.env.DEV ? '/cdn' : 'https://cdn.caelest.is'
   /**
-   * The published timelapses, oldest first, played as one timeline: the canvas before the
-   * archive started, built from Wplace Daily Archives by `wpa-backfill`, then the archive's
-   * own. One that isn't published yet is left out.
+   * The canvas before the archive started, built from Wplace Daily Archives by
+   * `wpa-backfill`: played before the archive's own (`CDN`) as one timeline while shown, and
+   * fetched only then. Left out while it isn't published.
    */
-  const SOURCES = [`${CDN}/eralyon`, CDN]
+  const HISTORY = `${CDN}/eralyon`
   /** The archive the older timelapse is built from, credited wherever it can be shown. */
   const ARCHIVE = {
     name: 'Wplace Daily Archives',
@@ -118,7 +116,10 @@
 
   async function play() {
     const link = parsePermalink(new URLSearchParams(location.search))
-    const [loaded, home] = await Promise.all([loadPlayer(), link.place ? null : homeArea()])
+    const [loaded, home, warm] = await Promise.all([loadPlayer(), link.place ? null : homeArea(), warmUp()])
+    warm.prime(loaded)
+    // A link into the older history shows it, for this visit.
+    if (link.t !== undefined && warm.start !== undefined && link.t < warm.start) archives = true
     // Set before it starts, so its first frame is already in the page's look.
     loaded.setTheme(theme, 0)
     loaded.setBar(!clean)
@@ -132,7 +133,8 @@
     loaded.setArchives(archives)
     loaded.onView(onView)
     player = loaded
-    await loaded.start(canvas, SOURCES, (message) => (error = message))
+    const [sources, later] = archives ? [[HISTORY, CDN], []] : [[CDN], [HISTORY]]
+    await loaded.start(canvas, sources, later, (message) => (error = message))
   }
 
   /** The visitor's country from the Worker's `/start`, or null when it can't tell. */

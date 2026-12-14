@@ -64,6 +64,23 @@ struct Part {
     missing: bool,
 }
 
+impl Part {
+    /// The timelapse at `source`, its manifest asked for.
+    fn new(source: &str, ctx: &egui::Context) -> Self {
+        let ctx = ctx.clone();
+        let mut loader = Loader::new(source, move || ctx.request_repaint());
+        loader.manifest();
+        Self {
+            source: source.to_owned(),
+            loader,
+            pages: Pages::default(),
+            heatmap: Heatmap::default(),
+            manifest: None,
+            missing: false,
+        }
+    }
+}
+
 pub struct PlayerApp {
     /// Oldest first. Once every manifest has loaded or turned out missing, only the loaded
     /// remain, and playback starts.
@@ -71,6 +88,9 @@ pub struct PlayerApp {
     /// Timelapses built from someone else's archive, out of the chain while `archives` is
     /// off. It's on until the page turns it off, so the desktop player plays every source.
     set_aside: Vec<Part>,
+    /// Sources of timelapses built from someone else's archive, fetched only once `archives`
+    /// turns on, which starts off while there are any.
+    later: Vec<String>,
     archives: bool,
     /// What the page last asked of `archives`, applied before the next frame draws.
     asked_archives: Option<bool>,
@@ -102,8 +122,9 @@ pub struct PlayerApp {
 
 impl PlayerApp {
     /// A player for the timelapses at `sources`, oldest first: directories, or URLs. One
-    /// that holds no timelapse is left out.
-    pub fn new(cc: &eframe::CreationContext<'_>, sources: &[String]) -> Self {
+    /// that holds no timelapse is left out. Those at `later`, built from someone else's
+    /// archive, are fetched once the page shows them.
+    pub fn new(cc: &eframe::CreationContext<'_>, sources: &[String], later: &[String]) -> Self {
         let render = cc.wgpu_render_state.as_ref().expect("the player draws with wgpu");
         let gpu = MapGpu::new(&render.device, render.target_format, theme::palette(commands::theme()));
         render.renderer.write().callback_resources.insert(gpu.clone());
@@ -113,26 +134,11 @@ impl PlayerApp {
         // The page's theme, not the system's: night until the page sets one.
         cc.egui_ctx.set_theme(commands::theme());
         commands::attach(&cc.egui_ctx);
-        let parts = sources
-            .iter()
-            .map(|source| {
-                let ctx = cc.egui_ctx.clone();
-                let mut loader = Loader::new(source, move || ctx.request_repaint());
-                loader.manifest();
-                Part {
-                    source: source.clone(),
-                    loader,
-                    pages: Pages::default(),
-                    heatmap: Heatmap::default(),
-                    manifest: None,
-                    missing: false,
-                }
-            })
-            .collect();
         Self {
-            parts,
+            parts: sources.iter().map(|source| Part::new(source, &cc.egui_ctx)).collect(),
             set_aside: Vec::new(),
-            archives: true,
+            later: later.to_vec(),
+            archives: later.is_empty(),
             asked_archives: None,
             sources: sources.join(", "),
             drawing: 0,
@@ -153,12 +159,14 @@ impl PlayerApp {
     }
 
     fn take_fetched(&mut self) {
+        let mut landed = false;
         for part in &mut self.parts {
             for fetched in part.loader.drain() {
                 match fetched {
                     Fetched::Manifest(Ok(manifest)) => {
                         part.missing = manifest.is_none();
                         part.manifest = manifest;
+                        landed = true;
                     }
                     Fetched::Manifest(Err(error)) => self.error = Some(format!("{error:#}")),
                     trend @ (Fetched::TrendIndex(_) | Fetched::Trend(..)) => {
@@ -173,6 +181,11 @@ impl PlayerApp {
                     }
                 }
             }
+        }
+        // A timelapse asked for once playing joins the chain as its manifest lands.
+        if self.playback.is_some() && landed {
+            self.parts.retain(|part| !part.missing);
+            self.rechain();
         }
         if self.playback.is_some() || !self.parts.iter().all(|part| part.manifest.is_some() || part.missing) {
             return;
@@ -191,10 +204,11 @@ impl PlayerApp {
     }
 
     /// Chains the timelapses built from someone else's archive before the archive's own when
-    /// `archives` is on, and sets them aside when it's off, unless they're all there is.
+    /// `archives` is on, and sets them aside when it's off, unless they're all there is. Those
+    /// whose manifest is still loading go last, out of the chain's way.
     fn arrange(&mut self) {
         let mut all: Vec<Part> = self.set_aside.drain(..).chain(self.parts.drain(..)).collect();
-        all.sort_by_key(|part| part.manifest.as_ref().map_or(0, |manifest| manifest.start_ms));
+        all.sort_by_key(|part| part.manifest.as_ref().map_or(u64::MAX, |manifest| manifest.start_ms));
         let credited = |part: &Part| part.manifest.as_ref().is_some_and(|manifest| manifest.source.is_some());
         if !self.archives && !all.iter().all(credited) {
             let (aside, kept) = all.into_iter().partition(credited);
@@ -203,16 +217,25 @@ impl PlayerApp {
         self.parts = all;
     }
 
-    /// Shows or sets aside the timelapses built from someone else's archive. The playhead
-    /// stays where it was, within the timeline that's left.
-    fn show_archives(&mut self, shown: bool) {
+    /// Shows or sets aside the timelapses built from someone else's archive, fetching those
+    /// not fetched yet.
+    fn show_archives(&mut self, shown: bool, ctx: &egui::Context) {
         if shown == self.archives {
             return;
         }
         self.archives = shown;
-        if self.playback.is_none() {
-            return;
+        if shown {
+            let later = std::mem::take(&mut self.later);
+            self.parts.extend(later.iter().map(|source| Part::new(source, ctx)));
         }
+        if self.playback.is_some() {
+            self.rechain();
+        }
+    }
+
+    /// Chains the timelapses anew. The playhead stays where it was, within the timeline
+    /// that's left.
+    fn rechain(&mut self) {
         if let Some(part) = self.parts.get_mut(self.drawing) {
             part.pages.release_slots();
             part.heatmap.release_slots();
@@ -489,7 +512,7 @@ impl eframe::App for PlayerApp {
         let palette = self.shown;
         self.take_fetched();
         if let Some(shown) = self.asked_archives.take() {
-            self.show_archives(shown);
+            self.show_archives(shown, ui.ctx());
         }
         self.keys(ui);
         let dt = f64::from(ui.input(|i| i.stable_dt));

@@ -3,6 +3,8 @@
 //! player.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::ops::Range;
 
 use eframe::egui;
 use wasm_bindgen::prelude::*;
@@ -16,7 +18,12 @@ use crate::theme;
 thread_local! {
     /// eframe's element for views below the canvas, which the basemap goes in.
     static CONTAINER: RefCell<Option<web_sys::HtmlElement>> = const { RefCell::new(None) };
+    /// Requests the page made ahead of the player ([`prime`]).
+    static PRIMED: RefCell<HashMap<Request, js_sys::Promise>> = RefCell::default();
 }
+
+/// A request by URL and byte range.
+type Request = (String, Option<Range<u64>>);
 
 /// Move the view to `lat`/`lng` (degrees) at web-map zoom `zoom`, as in Wplace's links: along
 /// MapLibre's `flyTo` curve when `animate`, else at once. Takes effect once the player draws.
@@ -44,7 +51,8 @@ pub fn set_speed(speed: f64) {
 }
 
 /// Play the timelapses built from someone else's archive before the archive's own, or leave
-/// them out of the timeline. They're in until this leaves them out.
+/// them out of the timeline. They're in until this leaves them out, but for those [`start`]
+/// was given as `later`, which are out until this shows them.
 #[wasm_bindgen(js_name = setArchives)]
 pub fn set_archives(shown: bool) {
     commands::send(Command::SetArchives(shown));
@@ -306,13 +314,41 @@ fn to_js(view: &View) -> JsValue {
     ])
 }
 
+/// Hand the player a request the page made ahead of it: `bytes` resolves to the body of
+/// `url`, or of its bytes `start` to `end` (exclusive), as a `Uint8Array`, or to `null` when
+/// there is none, and rejects with why it failed. The player's first request for the same
+/// takes it instead of fetching.
+#[wasm_bindgen]
+pub fn prime(url: String, start: Option<f64>, end: Option<f64>, bytes: js_sys::Promise) {
+    let range = start.zip(end).map(|(start, end)| start as u64..end as u64);
+    PRIMED.with_borrow_mut(|primed| primed.insert((url, range), bytes));
+}
+
+/// What the page fetched ahead for `url`, or `range` of it ([`prime`]), taken: the bytes,
+/// `None` when there are none.
+pub(crate) fn primed(
+    url: &str,
+    range: &Option<Range<u64>>,
+) -> Option<impl Future<Output = anyhow::Result<Option<Vec<u8>>>> + use<>> {
+    let promise = PRIMED.with_borrow_mut(|primed| primed.remove(&(url.to_owned(), range.clone())))?;
+    Some(async move {
+        let value = wasm_bindgen_futures::JsFuture::from(promise).await.map_err(|error| {
+            let message = error.dyn_into::<js_sys::Error>().map_or_else(|e| format!("{e:?}"), |e| e.message().into());
+            anyhow::anyhow!("{message}")
+        })?;
+        Ok((!value.is_null()).then(|| value.unchecked_into::<js_sys::Uint8Array>().to_vec()))
+    })
+}
+
 /// Play the timelapses at `sources` (URL paths such as `/data`), oldest first, as one
-/// timeline on `canvas`; one that holds no timelapse is left out. A crash after
-/// starting is reported to `on_error` with its message; a failure to start rejects.
+/// timeline on `canvas`; one that holds no timelapse is left out. `later` are timelapses
+/// built from someone else's archive, fetched only once [`set_archives`] shows them. A crash
+/// after starting is reported to `on_error` with its message; a failure to start rejects.
 #[wasm_bindgen]
 pub async fn start(
     canvas: web_sys::HtmlCanvasElement,
     sources: Vec<String>,
+    later: Vec<String>,
     on_error: js_sys::Function,
 ) -> Result<(), JsValue> {
     std::panic::set_hook(Box::new(move |info| {
@@ -326,7 +362,7 @@ pub async fn start(
             eframe::WebOptions::default(),
             Box::new(move |cc| {
                 CONTAINER.set(cc.embedded_views().container().ok());
-                Ok(Box::new(crate::app::PlayerApp::new(cc, &sources)))
+                Ok(Box::new(crate::app::PlayerApp::new(cc, &sources, &later)))
             }),
         )
         .await

@@ -1,0 +1,67 @@
+/**
+ * What the page fetches for the player while its wasm compiles: the live timelapse's
+ * manifest, which the shell already preloads (app.html), and the index chunks of the
+ * coarsest levels, which every first view reads. The player takes each through `prime`
+ * rather than fetching it again.
+ */
+
+import type { Player } from './player.ts'
+
+/** The R2 bucket the archive publishes to, behind Cloudflare's cache; in dev, the dev
+ * server's proxy to it (vite.config.ts). */
+export const CDN = import.meta.env.DEV ? '/cdn' : 'https://cdn.caelest.is'
+/** The finest level fetched ahead. From here up each level is one index chunk, about 130 KB
+ * in all; finer ones depend on the view. */
+const WARM_LEVEL = 5
+
+/** The live manifest, as far as the page reads it: when its timelapse starts (Unix
+ * milliseconds), and each index chunk's `[pack, offset, length]` by `<level>/<y>/<x>`. */
+type Manifest = { start_ms: number; chunks?: Record<string, [number, number, number]> }
+
+/** A request the player makes, started ahead of it: a URL, the byte range read, if any,
+ * and its bytes, `null` when there are none. */
+type Primed = { url: string; range?: [number, number]; bytes: Promise<Uint8Array | null> }
+
+export type WarmUp = {
+  /** When the live timelapse starts, Unix milliseconds; unknown if its manifest failed. */
+  start?: number
+  /** Hands the player what was fetched for it. */
+  prime: (player: Player) => void
+}
+
+/** Starts fetching what the player reads first, resolving once the live manifest is in. If
+ * it fails, the player fetches it itself and reports why. */
+export async function warmUp(): Promise<WarmUp> {
+  const url = `${CDN}/manifest.json`
+  const bytes = fetchBytes(url)
+  const manifest: Manifest | undefined = await bytes
+    .then((body) => (body ? JSON.parse(new TextDecoder().decode(body)) : undefined))
+    .catch(() => undefined)
+  if (!manifest) return { prime: () => {} }
+  const chunks: Primed[] = Object.entries(manifest.chunks ?? {})
+    .filter(([key]) => Number(key.split('/')[0]) >= WARM_LEVEL)
+    .map(([, [pack, offset, length]]) => {
+      const range: [number, number] = [offset, offset + length]
+      const url = `${CDN}/packs/${pack}.pack`
+      return { url, range, bytes: fetchBytes(url, range) }
+    })
+  const primed = [{ url, bytes }, ...chunks]
+  return {
+    start: manifest.start_ms,
+    prime: (player) => {
+      for (const { url, range, bytes } of primed) player.prime(url, range?.[0], range?.[1], bytes)
+    },
+  }
+}
+
+/** The body of `url`, or of its bytes `range` (end exclusive), as the player's loader reads
+ * it: `null` for a 404. */
+async function fetchBytes(url: string, range?: [number, number]): Promise<Uint8Array | null> {
+  const headers = range && { Range: `bytes=${range[0]}-${range[1] - 1}` }
+  const response = await fetch(url, { headers })
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error(`GET ${url}: ${response.status} ${response.statusText}`)
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  // A server that ignores Range sends the whole file.
+  return range && response.status === 200 ? bytes.subarray(...range) : bytes
+}

@@ -7,7 +7,7 @@
 import type { ExportPlan, ExportSettings } from './export.ts'
 import type { Theme } from './theme.ts'
 
-const PLAYER = '/player/wpa_player.js'
+const PLAYER = `${__PLAYER__}/wpa_player.js`
 
 /** A heatmap the player can draw over the timelapse. */
 export type Heat = 'activity' | 'contested'
@@ -70,11 +70,23 @@ export type View = {
 
 export type Player = {
   default: () => Promise<unknown>
+  /** Plays `sources`, oldest first, as one timeline; `later`, built from someone else's
+   * archive, are fetched only once `setArchives` shows them. */
   start: (
     canvas: HTMLCanvasElement,
     sources: string[],
+    later: string[],
     onError: (message: string) => void,
   ) => Promise<void>
+  /** Hands over a request the page made ahead of the player, for `url` or its bytes `start`
+   * to `end` (exclusive): its first request for the same takes `bytes` instead of fetching.
+   * `null` means there are none (a 404). */
+  prime: (
+    url: string,
+    start: number | undefined,
+    end: number | undefined,
+    bytes: Promise<Uint8Array | null>,
+  ) => void
   /** Moves the view along MapLibre's flyTo curve, or at once without `animate`. */
   flyTo: (lat: number, lng: number, zoom: number, animate: boolean) => void
   seek: (t: number) => void
