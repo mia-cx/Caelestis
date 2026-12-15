@@ -35,6 +35,8 @@ One page per user story, grouped by reader. Settings and shortcuts stays as the 
 | **Run a server** | Choose a deployment · Docker · Cloudflare · Kubernetes · Set up your server for a group · Let your group reach it · Update safely (the only page with update commands) · Back up, restore and move · Server troubleshooting · Docker reference |
 | **Reference** | Settings and shortcuts · Glossary (rail, draft, charges, tile, claim) · Troubleshooting (painters) |
 
+**Past events** sits outside the main navigation: `Territory-event-capture-lobbies.md` and `Event-servers.md` move there as archived pages, marked with the event dates, because their features may return in later events. Main pages don't link to them.
+
 ## Phases
 
 1. **Accuracy pass, one PR.** Fix every P0 in place, before restructuring, so the live wiki stops misleading readers now:
@@ -43,7 +45,7 @@ One page per user story, grouped by reader. Settings and shortcuts stays as the 
    - The studio replacement size.
    - The connection and token steps.
    - The three-dot display button.
-   - The Territory mentions.
+   - The Territory pages: move both under **Past events**, outside the navigation, and drop the three cross-references.
    - The server-guide P0s from item 6, each checked against the code first.
    - The paint-report privacy statement (F-SS5) and the linked-accounts "no Wplace ID is stored" claim. Check both against the code. If the code differs from the UI text, that's a bug to fix, not a docs edit.
 2. **Restructure and rewrite.** Build the structure above, folding in the P1 and P2 findings page by page. Opus writes, and an independent review checks it against the same brief. User stories from both reports serve as acceptance criteria: each must read "covered".
@@ -66,5 +68,4 @@ One page per user story, grouped by reader. Settings and shortcuts stays as the 
 
 ## Decisions for the owner
 
-1. **Territory Weekend:** delete both pages, or keep one archived page outside the main navigation?
-2. **iPhone distribution:** the wiki and Safari README say TestFlight, the 1.15.0 changelog says App Store, and caelest.is says it isn't in the App Store yet. Which is true?
+1. **iPhone distribution:** the wiki and Safari README say TestFlight, the 1.15.0 changelog says App Store, and caelest.is says it isn't in the App Store yet. Which is true?
