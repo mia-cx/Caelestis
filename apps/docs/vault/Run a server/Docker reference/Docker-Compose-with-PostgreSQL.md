@@ -2,66 +2,72 @@
 title: PostgreSQL Docker stack
 ---
 
-<!-- story: As a self-hoster, I want to run the Docker stack with PostgreSQL, so that my server uses a database I can manage and back up with standard tools. -->
-<!-- findings: F-DR1, N90, A73 -->
-
-Run the backend, dashboard, and PostgreSQL 17 on one Docker host. Artwork and tile objects stay in the `objects` volume.
+Run the backend, the dashboard and a PostgreSQL 17 database on one Docker host. Artwork and tile history stay in the `objects` volume.
 
 ## Setup
 
-Complete the checkout and common `.env` settings in [Run with Docker](Run-with-Docker#1-download-caelestis). Generate a password for the database before starting it.
+1. Download Caelestis and fill in the common settings, as in [Run with Docker](Run-with-Docker#1-download-caelestis) steps 1 and 2.
+2. Generate a database password:
 
-~~~sh
-openssl rand -hex 32
-~~~
+   ~~~sh
+   openssl rand -hex 32
+   ~~~
 
-Put the generated password in `.env`.
+3. Add the password and the file list to `.env`:
 
-~~~dotenv
-POSTGRES_PASSWORD=replace-with-the-generated-password
-~~~
+   ~~~dotenv
+   POSTGRES_PASSWORD=paste-the-generated-password
+   COMPOSE_FILE=compose.yaml:deploy/compose/postgres.yaml
+   ~~~
 
-Start the containers and check their health.
+   On Windows, use a semicolon instead of the colon. To store artwork in RustFS as well, add `:deploy/compose/s3.yaml` and the [RustFS password](S3-object-storage#local-rustfs).
 
-~~~sh
-docker compose -f compose.yaml -f deploy/compose/postgres.yaml up -d --wait
-docker compose -f compose.yaml -f deploy/compose/postgres.yaml ps
-~~~
+4. Start the server and check that every container is healthy:
 
-Open [http://localhost:3000](http://localhost:3000). The [Docker guide](Run-with-Docker#4-open-the-dashboard) shows the dashboard and Wplace connection steps.
+   ~~~sh
+   docker compose up -d --wait
+   docker compose ps
+   ~~~
+
+5. Open the dashboard and continue from [Run with Docker](Run-with-Docker#4-open-the-dashboard) step 4.
 
 ## Parameters
 
-| Variable | Required | Purpose |
+| Setting | Required | Purpose |
 | --- | --- | --- |
-| `ADMIN_TOKEN` | Yes | Bootstrap administrator token. |
-| `CAELESTIS_READ_TOKEN` | Yes | Separate dashboard read token. |
-| `SEASON` | Set explicitly | The Wplace canvas season. |
-| `POSTGRES_PASSWORD` | Yes | Password for the `caelestis` database user. |
+| `ADMIN_TOKEN` | Yes | The administrator token. |
+| `CAELESTIS_READ_TOKEN` | Yes | The dashboard's read token, different from `ADMIN_TOKEN`. |
+| `SEASON` | No. Defaults to `0`. | The Wplace canvas season. `0` is the season Wplace runs today. |
+| `POSTGRES_PASSWORD` | Yes | The password for the `caelestis` database user. |
 
-The overlay supplies the backend's PostgreSQL host, user, database, and adapter settings. It overrides the example's SQLite selection.
+`postgres.yaml` sets the database host, user, database name and adapter for the backend. It replaces the SQLite setting in `.env.example`.
 
-PostgreSQL listens on port 5432 inside the Compose network. The file does not publish that port to the host.
+PostgreSQL listens on port 5432 inside the Docker network only. The file doesn't publish that port on the host.
 
 ## Volumes
 
-| Volume | Contents |
+| Volume | Holds |
 | --- | --- |
-| `postgres` | PostgreSQL database, including progress, tokens, and coordinator state. |
-| `objects` | Template artwork, tile blobs, and social images. |
-| `data` | Backend local files and cache. |
+| `postgres` | The database: templates, progress, tokens and scheduled work. |
+| `objects` | Artwork, tile history and share images. |
+| `data` | The backend's local cache and state. |
 
-Back up `postgres` and `objects` together. See [Storage and backups](Back-up-restore-and-move).
+Back up `postgres` and `objects` together, as in [Back up Docker with PostgreSQL](Back-up-restore-and-move#back-up-docker-with-postgresql).
 
 ## Operations
 
-Pass the base file and the database overlay when inspecting or stopping the stack.
+With `COMPOSE_FILE` set, the usual commands cover the database too.
+
+Read recent logs:
 
 ~~~sh
-docker compose -f compose.yaml -f deploy/compose/postgres.yaml logs -f
-docker compose -f compose.yaml -f deploy/compose/postgres.yaml down
+docker compose logs --tail=100 backend postgres
 ~~~
 
-`down` keeps the volumes. For updates, follow [Deployment and upgrades](Update-safely).
+Stop the server, keeping all volumes:
 
-To store artwork in RustFS, add `-f deploy/compose/s3.yaml` and configure its password. For an existing database managed by CNPG, use [CNPG Docker stack](Docker-Compose-with-CNPG).
+~~~sh
+docker compose down
+~~~
+
+To update, follow [Update safely](Update-safely#docker). For a PostgreSQL database you already run with CloudNativePG, use the [CNPG Docker stack](Docker-Compose-with-CNPG) instead.
