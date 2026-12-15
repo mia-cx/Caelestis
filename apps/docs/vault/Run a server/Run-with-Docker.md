@@ -68,21 +68,21 @@ Open [http://localhost:3000](http://localhost:3000) on the same machine. An empt
 
 ![An empty Caelestis dashboard showing No templates yet.](images/dashboard/empty-server.png)
 
-Import artwork through an administrator connection in the Wplace panel. Published templates then appear on the dashboard.
+Connect from Wplace with your administrator token (below), then import artwork. A template appears on the dashboard once you [publish it](Templates#manage-shared-artwork).
 
 ## Connect from Wplace
 
-Open the Caelestis panel on Wplace and choose **Settings** at the foot of its rail.
+Open the Caelestis panel on Wplace and choose **Settings** at the foot of its rail, then **Servers**.
 
 Enter `http://localhost:3000` and click **Add**. For a server on another machine, use its public HTTPS address instead.
 
 ![The local server address beside the Add button.](images/settings/connection-add-local-address.png)
 
-Expand the server if needed. Paste a token from this server and click **Connect**. Use your administrator token for setup. Create **Report** tokens for painters.
+Click the server's name. Paste your `ADMIN_TOKEN` and click **Connect**.
 
 ![The token field and Connect button. The masked value is an example.](images/settings/connection-enter-token.png)
 
-See [Authentication and tokens](Authentication-and-tokens) for creating those tokens.
+An invite link carries the address you connected with, so an invite made on `http://localhost:3000` only works on this machine. Before you invite painters, give the server an HTTPS address (see [What you need](Self-hosting#what-you-need)), connect with that address, and create their **Report** tokens and invite links there. See [Authentication and tokens](Authentication-and-tokens).
 
 ## Ports and volumes
 
@@ -97,17 +97,12 @@ The images run as UID/GID `1000`. If you replace named volumes with host directo
 
 ## Stop or update
 
+To stop the server:
+
 ~~~sh
 docker compose down
 ~~~
 
 This keeps the data volumes. Adding `--volumes` deletes them.
 
-To update to the latest images, pull them and recreate the containers.
-
-~~~sh
-docker compose pull
-docker compose up -d --wait
-~~~
-
-Before an update, follow [Deployment and upgrades](Deployment-and-upgrades). For another database or S3 storage, choose a [Docker Compose stack](Docker-Compose-stacks).
+To update, follow [Deployment and upgrades](Deployment-and-upgrades). It takes a backup before it pulls new images. For another database or S3 storage, choose a [Docker Compose stack](Docker-Compose-stacks).

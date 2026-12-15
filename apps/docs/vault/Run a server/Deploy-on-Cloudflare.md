@@ -2,13 +2,13 @@
 title: Deploy on Cloudflare
 ---
 
-Deploy the backend and dashboard as two Workers in your Cloudflare account. The backend uses D1, R2, and Durable Objects.
+Deploy the backend and dashboard as two Workers in your Cloudflare account. The backend uses D1, R2, Durable Objects and a Queue.
 
 Use the self-hosted configuration examples. The normal `wrangler.toml` files contain the project's own deployment settings.
 
 ## Requirements
 
-You need a Cloudflare account with Workers, D1, R2, and Analytics Engine available, plus Git, Node.js, and pnpm. Use the Node version in the repository's `Dockerfile` and the pnpm version in `package.json`.
+You need a Cloudflare account with Workers, D1, R2, Queues and Analytics Engine available, plus Git, Node.js, and pnpm. Use the Node version in the repository's `Dockerfile` and the pnpm version in `package.json`.
 
 A fork is useful if you plan to maintain code changes. It is not required for manual deployment.
 
@@ -32,12 +32,15 @@ pnpm --dir apps/backend exec wrangler login
 
 Complete the authorization in your browser for the account that will own this server.
 
-Choose names for your D1 database and R2 bucket. These commands use `my-caelestis` as the prefix.
+Choose names for your D1 database, R2 bucket and queue. These commands use `my-caelestis` as the prefix.
 
 ~~~sh
 pnpm --dir apps/backend exec wrangler d1 create my-caelestis
 pnpm --dir apps/backend exec wrangler r2 bucket create my-caelestis-blobs
+pnpm --dir apps/backend exec wrangler queues create my-caelestis-social-refresh
 ~~~
+
+The backend uses the queue to refresh published templates' share images.
 
 Save the D1 `database_id` printed by the first command.
 
@@ -60,11 +63,12 @@ Set the backend fields in `apps/backend/wrangler.self-hosted.toml`.
 | D1 `database_name` | `my-caelestis` |
 | D1 `database_id` | The ID returned when you created the database. |
 | Analytics Engine `dataset` | A name for this server, such as `my_caelestis_metrics`. |
+| `queue` under both `queues.producers` and `queues.consumers` | `my-caelestis-social-refresh` |
 | `vars.SERVER_ID` | Your generated UUIDv7. |
 | `vars.SERVER_NAME` | The display name for your server. |
 | `vars.SEASON` | The Wplace canvas season you use. |
 
-Keep the Durable Object bindings and migration declarations from the example.
+Keep the Durable Object bindings, migration declarations, queue binding and cron triggers from the example.
 
 Point `apps/frontend/wrangler.self-hosted.toml` at the same backend and bucket.
 
@@ -103,11 +107,11 @@ Save the backend's `workers.dev` URL.
 
 ## 5. Create the dashboard token
 
-In [Caelestis on Wplace](Install), open **Settings** and add the backend's `workers.dev` address.
+In [Caelestis on Wplace](Install), open **Settings → Servers**, enter the backend's `workers.dev` address and click **Add**.
 
 ![An example backend Worker address beside Add. Use the URL Wrangler printed for your Worker.](images/settings/connection-add-worker-address.png)
 
-Connect with the administrator token you just created. In that server's **Access tokens**, enter `Dashboard`, select **Read**, and click **Create**.
+Click the server's name, paste the administrator token you just created and click **Connect**. Under **Access tokens** on the same page, enter `Dashboard`, select **Read**, and click **Create**.
 
 ![Token creation with Dashboard entered as the label and Read selected.](images/settings/create-read-token.png)
 
@@ -131,7 +135,7 @@ The frontend reads the backend through its Worker service binding. The frontend 
 
 ## Connect painters
 
-Create a **Report** token for each painter through [Access tokens](Authentication-and-tokens#create-a-token). Give them the backend URL and their token.
+Create a **Report** token for each painter through [Access tokens](Authentication-and-tokens#create-a-token). Choose **Copy invite link** and send it to them privately. The link carries the backend address and their token.
 
 They can then follow [Connect to a server](Connect-to-a-server). Keep the administrator token for administration, not everyday painting.
 

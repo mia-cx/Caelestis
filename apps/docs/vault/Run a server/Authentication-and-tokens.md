@@ -17,7 +17,7 @@ Use **Report** for painters. Use **Read** for the dashboard's backend connection
 ## Create a token
 
 1. [Connect Caelestis](Connect-to-a-server) with your administrator token.
-2. In **Settings**, expand the server and find **Access tokens**.
+2. Open **Settings → Servers** and click the server's name. **Access tokens** is on its page.
 3. Enter a label for the person or service, choose a scope and click **Create**.
 
 ![Dashboard entered as the token label, with Read selected and Create visible.](images/settings/create-read-token.png)
@@ -40,7 +40,7 @@ If you lose a token's value, revoke it and create a replacement.
 
 Set `ADMIN_TOKEN` in the backend environment or Worker secrets to administer the server before issuing tokens.
 
-This token is managed through the deployment, not the token list. Change or remove it in the environment when you need to rotate it.
+This token is managed through the deployment, not the token list, so the list shows it without a delete button. The Docker and Helm setups require it. To rotate it, set a new value in `.env`, the Helm Secret or the Worker secret, then restart the backend: on Docker, `docker compose up -d --pull never backend` with any `-f` overlays your stack uses. Reconnect Caelestis on Wplace with the new value.
 
 ## Dashboard read token
 
