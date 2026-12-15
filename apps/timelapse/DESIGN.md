@@ -150,7 +150,8 @@ from the edges.
   `text` with its icon in `surface`; its triangle points the way it plays, and it pauses
   while playing. Reverse, round beside it, shows two arrows passing each other and turns
   that way round, playing or not: tinted only on hover while off, `raised` with its arrows
-  in `accent` while on. J and L play backward and forward, K pauses, Space plays or pauses.
+  in `accent` while on. J and L play backward and forward, K pauses. Space plays forward
+  and Shift+Space backward; pressed again while playing that way, either pauses.
   The speed is a `raised` square showing its short name, archive time per second in the
   largest unit it fills (`1s`, `10m`, `1.5h`, `1d`), as links write it. It opens the
   offered speeds by full name above it, fastest first, and under them a field for any other

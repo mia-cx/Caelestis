@@ -145,6 +145,17 @@ impl Playback {
         self.start_playing();
     }
 
+    /// Pause if playing in `direction`, otherwise play that way at the same speed: Space
+    /// forward and Shift+Space backward.
+    pub fn play_or_pause(&mut self, direction: Direction) {
+        if self.playing && self.direction == direction {
+            self.playing = false;
+        } else {
+            self.direction = direction;
+            self.start_playing();
+        }
+    }
+
     /// Pause, or play on in the same direction.
     pub fn toggle(&mut self) {
         if self.playing {
@@ -239,6 +250,24 @@ mod tests {
             p.play(Direction::Backward);
         }
         assert_eq!(p.speed, 24.0 * HOUR);
+    }
+
+    /// Criterion: Space and Shift+Space each play their way, pause when pressed again while
+    /// playing that way, and turn playback round without changing the speed.
+    #[test]
+    fn space_plays_forward_and_shift_space_backward_and_again_pauses() {
+        let mut p = day();
+        p.seek(12.0 * HOUR);
+        p.play_or_pause(Direction::Forward);
+        assert_eq!((p.playing, p.rate()), (true, HOUR));
+        p.play_or_pause(Direction::Forward);
+        assert!(!p.playing, "pressed again: paused");
+        p.play_or_pause(Direction::Backward);
+        assert_eq!((p.playing, p.rate()), (true, -HOUR));
+        p.play_or_pause(Direction::Forward);
+        assert_eq!((p.playing, p.rate()), (true, HOUR), "turned round, same speed");
+        p.play_or_pause(Direction::Forward);
+        assert!(!p.playing);
     }
 
     /// A speed of the viewer's own steps to the nearest offered one either way.
