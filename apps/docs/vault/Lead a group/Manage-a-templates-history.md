@@ -3,39 +3,58 @@ title: Manage a template's history
 order: 3
 ---
 
-<!-- story: As a group lead, I want to set a template's dates, mark it finished or frozen, import older history and handle its alerts, so that its progress and timelapse tell the true story. -->
-<!-- findings: F-PC7, F-PC8, N45, N47, A33, A34 -->
+Set the dates a template's progress counts over, mark it finished, import its older history, and deal with damage warnings, so its progress graph and timelapse tell the true story. Every action here needs an **Admin** token and works on templates under your server in the Caelestis panel.
 
 ## Set progress dates
 
-As a server administrator, right-click a world-map template or folder and choose **Progress dates**. In the dialog, click the start day and then the end day on the calendar. Progress counts through the whole end day in UTC. Clear either date to leave that end open, then choose **Save**. A template inherits its folder’s dates wherever its own dates are empty.
+Progress dates set the period a template's progress counts over. The history outside it stays on the server.
+
+1. Right-click a world-map template or folder under your server and choose **Progress dates**.
+2. On the calendar, click the start day, then the end day. Progress counts through the whole end day, in UTC.
+3. To leave one end open, clear that date with the × beside it.
+4. Choose **Save**.
+
+A template without dates of its own uses its folder's dates.
+
+<!-- capture: The Progress dates dialog with a start and end day picked on its calendar, the × beside each date, and Save. Crop to the dialog. -->
 
 ## Finished, frozen, and warnings
 
-Server administrators can open a template's actions menu and choose **Mark as…**.
+Right-click a template under your server and choose **Mark as…**, then one of these:
 
-| Mark as | Meaning |
+| Mark as | What happens |
 | --- | --- |
-| Finished | Marks the template as finished and stops ordinary work reporting for it. |
-| Frozen | Stops its timelapse at the moment you mark it, instead of continuing the recording. |
+| **Finished** | The server stops recording paint and map changes for it, and it shows on the [Finish calendar](Follow-progress#see-when-templates-finish) on that day. Its timelapse freezes too. |
+| **Frozen** | Its timelapse stops at the moment you mark it. Everything else carries on. |
 
-![The server template's Mark as menu with Finished and Frozen options.](images/templates/lifecycle.png)
+<!-- capture: A server template's right-click menu as an administrator, with Mark as… open showing Finished and Frozen. Replaces images/templates/lifecycle.png. -->
 
-Marking a template **Finished** also freezes its timelapse. To resume recording, clear **Finished**, then clear **Frozen**. Clearing **Finished** alone does not restart the timelapse.
+To start recording again after **Finished**, clear **Finished**, then clear **Frozen**. Clearing **Finished** alone leaves the timelapse frozen.
 
-**Progress dates** is separate: it changes the period progress counts over, and keeps the history.
+### Warnings
 
-The server also raises warnings on its own. A regression or grief warning reports a loss of correct pixels, and a sustained-grief alert tracks continuing damage. An administrator can use **Dismiss grief alert** when an alert has been dealt with.
+The server watches every template and raises a warning on its own when one loses correct pixels:
+
+- **Regression:** the template lost correct pixels. Its row turns orange.
+- **Sustained griefing:** the damage goes on. Its row turns red.
+
+A row with a warning shows ⚠️. Point at it to see how many pixels were lost. The Caelestis button on the map shows how many warnings are new, and the count clears once you see those rows in the panel.
+
+To get a message on Wplace when a warning appears, open **Settings → Notifications** and switch on **Template regressions** or **Sustained griefing**. Both are off by default. You only get messages for templates you have visible, and none while Wplace's paint drawer is open or the tab is in the background.
+
+Once you've dealt with griefing, right-click the template and choose **Dismiss grief alert**. That clears it for everyone. Any later loss raises a new warning.
 
 ## Backfill a template or folder
 
-Import older world-map history from the Eralyon archive on a season 0 server you administer.
+Import a template's history from before your server started watching it. The history comes from Eralyon, a public archive of daily snapshots of the Wplace map. It works only on a server set to Wplace season 0, the season Eralyon archived.
 
-1. Right-click a server template or folder and choose **Backfill history**. For a folder job, both your client and server must support folder backfill. It includes templates in subfolders. With a template-only version, run the action on each template.
-2. Under **Backfill from**, choose a dotted day on the calendar. Each dot marks a UTC day with an Eralyon snapshot. The import starts with that day’s first snapshot. Check the snapshot and tile counts and any gaps in coverage.
+1. Right-click a template or folder under your server and choose **Backfill history**. A folder includes the templates in its subfolders.
+2. Under **Backfill from**, pick a day with a dot on the calendar. Each dot is a UTC day with an Eralyon snapshot. The import starts from that day's first snapshot.
+3. Check the snapshot and tile counts, and any gaps in coverage.
+4. Click **Backfill**.
 
-3. Click **Backfill**. You can close the form or tab and reopen it to check progress. **Cancel** stops remaining work and keeps imported observations. Use **Retry backfill** after a cancellation or failure.
+<!-- capture: The Backfill dialog with the dotted calendar, one day selected, the snapshot and tile counts and a coverage gap shown, before starting. Then the same dialog running, with its progress bar and Cancel. Replaces images/progress/backfill-running.png. -->
 
-   ![A running backfill at 174 of 421 tile observations, with imported, skipped and failed counts and Cancel.](images/progress/backfill-running.png)
+The import keeps running if you close the dialog or the tab. Open **Backfill history** again to check on it. **Cancel** stops the remaining work and keeps what's already imported. Use **Retry backfill** after a cancellation or a failure.
 
-The server compares snapshots with the current artwork at its current position. Existing observations take precedence. Archive pace measures net progress between snapshots. The archive cannot identify who painted those pixels.
+The server compares each snapshot with the template's current artwork at its current position, and it never overwrites its own observations. Imported history shows the net change between snapshots, so it can't tell who painted.
