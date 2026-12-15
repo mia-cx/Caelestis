@@ -190,7 +190,8 @@ impl MapGl {
 
     /// Makes the heat textures, the first time a heatmap is drawn.
     fn heat(&self) {
-        if self.has_heat.replace(true) {
+        // A lost context may make no textures at all, and draws nothing anyway.
+        if LOST.get() || self.has_heat.replace(true) {
             return;
         }
         let mut bindings = self.bindings.get();

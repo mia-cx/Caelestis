@@ -425,7 +425,7 @@ impl MapGpu {
                 entry(6, texture_binding(wgpu::TextureSampleType::Uint)),
             ],
         });
-        // wgpu's GL backend binds a single layer as TEXTURE_2D, even for an array view.
+        // Two layers each, the smallest a 2D array takes: their only job is to be bound.
         let stand_ins = [
             slots(device, "no heat", wgpu::TextureFormat::Rgba32Float, 1, 2),
             slots(device, "no pixel heat", wgpu::TextureFormat::R8Uint, 1, 2),
