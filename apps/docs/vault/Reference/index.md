@@ -3,5 +3,10 @@ title: Reference
 order: 8
 ---
 
-<!-- story: As a painter, I want to look up a setting, a term or a fix, so that I can answer my own question without reading a whole guide. -->
-<!-- findings: none -->
+Look up one thing without reading a whole guide.
+
+- [Every setting and keyboard shortcut](Settings-and-shortcuts)
+- [What a term means](Glossary)
+- [Fix something that isn't working](Troubleshooting)
+
+Server owners have their own [server troubleshooting](Server-troubleshooting) page.

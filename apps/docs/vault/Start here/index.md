@@ -3,11 +3,11 @@ title: Start here
 order: 1
 ---
 
-<!-- story: As a painter, I want to know the first steps from installing to my first painted pixel, so that I start in the right order. -->
-<!-- findings: F-SI1, N4, A3 -->
+Go from nothing to your first painted pixel. You don't need a server for any of it.
 
-[Install Caelestis or move to the extension](Install), then follow [Getting started](Your-first-template) to place your first template on Wplace. You don't need a server for that.
-
-On an iPhone or iPad, follow [the Safari installation guide](iPhone-and-iPad).
-
-To share templates and progress with a group, [connect to a server](Join-your-groups-server).
+1. [Install Caelestis](Install) in Chrome, Edge, Firefox or another desktop browser. On iPhone or iPad, follow [Caelestis on iPhone and iPad](iPhone-and-iPad).
+2. Place a template:
+   - From an image: follow [Your first template](Your-first-template). It ends with your first painted pixel.
+   - From a `.wplace` file, a Blue Marble export or a ZIP: [bring your templates in](Bring-templates-in). These files already know where they go on the map.
+3. If your group sent you an invite link, open it in the browser where you installed Caelestis. [Join your group's server](Join-your-groups-server) covers the link and connecting by hand.
+4. [Keep Caelestis up to date](Keep-Caelestis-up-to-date) so your tools match your group's server.

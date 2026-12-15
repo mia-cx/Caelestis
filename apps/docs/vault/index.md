@@ -2,36 +2,70 @@
 title: Wplace templates with Caelestis
 ---
 
-<!-- story: As a painter, group member, group lead or self-hoster, I want to see where my task starts, so that I reach the right guide in one click. -->
-<!-- findings: F-X2, F-X5, F-IX1, F-IX2, F-IX3, N1, N2, N3, N97, A1, A2 -->
+Caelestis lays your image over the [Wplace](https://wplace.live) map as a template, so you can see which colour each pixel needs and paint only what's left. It runs as a browser extension or a userscript. You can paint alone, or connect to your group's server to share templates, progress and painting areas.
 
-Place an image template on [Wplace](https://wplace.live) with the Caelestis extension or userscript. Import your artwork, place it on the map, and adjust the overlay to see where each colour belongs.
+<!-- capture: Desktop Wplace at pixel zoom with one template placed and the Caelestis panel open on the Local list, the panel rail visible down its edge and target markers on the unpainted pixels. Current pixel UI. Crop to the panel and the painted area beside it. -->
 
-You can use it on your own without a server. A server lets a group share templates, track progress, and see where others are working. The web dashboard shows those templates and their history outside Wplace.
+## Where to start
 
-![A template placed on Wplace, with the Caelestis template panel open.](images/overview/templates-and-overlay.png)
+- **I have an image I want on Wplace.** [Install Caelestis](Install), then follow [Your first template](Your-first-template).
+- **I already have a template file** (`.wplace`, Blue Marble or a ZIP). [Install Caelestis](Install), then [bring your templates in](Bring-templates-in).
+- **My group sent me an invite link.** [Install Caelestis](Install), then [join your group's server](Join-your-groups-server).
+- **I want to host a server for my group.** Start with [Choose a deployment](Choose-a-deployment).
+- **Something isn't working.** See [Troubleshooting](Troubleshooting).
 
-## Start painting
+## Paint
 
-[Install Caelestis](Install), then follow [Getting started](Your-first-template) to place your first template.
+- [Install Caelestis in my browser](Install)
+- [Paint on iPhone or iPad](iPhone-and-iPad)
+- [Place my first template and paint a pixel](Your-first-template)
+- [See which pixels are left and paint them](Find-whats-left-to-paint)
+- [Make the overlay easier to see](Make-the-overlay-readable)
+- [Crop, resize or limit an image to my colours](Prepare-an-image)
+- [Paint an alliance HQ, avatar or banner](Paint-an-alliance-canvas)
+- [Move, resize or hide the controls on the map](Arrange-your-controls)
+- [Know when my charges are full, or when I reach a level](Charge-and-level-reminders)
+- [Keep Caelestis up to date](Keep-Caelestis-up-to-date)
 
-| I want to… | Read |
-| --- | --- |
-| Arrange map controls and save a layout | [Edit layout](Arrange-your-controls#edit-layout) |
-| Crop, scale and dither an image | [Template studio](Prepare-an-image) |
-| Work on an alliance HQ, avatar or banner | [Alliance canvases](Paint-an-alliance-canvas) |
-| Import, move, or organise artwork | [Templates](Organise-your-library) |
-| Style markers, hide surrounding art or measure a distance | [Overlay and painting](Make-the-overlay-readable) |
-| Join a group's server | [Connect to a server](Join-your-groups-server) |
-| Track progress or paint with others | [Progress and collaboration](Follow-progress) |
-| Change sharing settings or keyboard shortcuts | [Settings and shortcuts](Settings-and-shortcuts) |
-| View templates and timelapses in a browser | [Dashboard](Dashboard) |
+## Your templates
+
+- [Import a template file or capture art from the map](Bring-templates-in)
+- [Sort templates into folders, search them, or choose which one is on top](Organise-your-library)
+- [Export a template or folder, back up my library, or move it to another browser](Export-back-up-or-move)
+
+## Paint with a group
+
+- [Join my group's server](Join-your-groups-server)
+- [See how a shared template is going and when it will finish](Follow-progress)
+- [See who is painting nearby and claim an area](See-other-painters-and-claim-areas)
+- [Keep a friends list](Friends)
+- [Choose what other painters and the server see about me](Control-what-you-share)
+
+## Lead a group
+
+- [Share a template with my group and publish it](Share-and-publish-artwork)
+- [Invite painters](Invite-painters)
+- [Mark a template finished, set its dates, or import older history](Manage-a-templates-history)
+- [Ban a painter or find linked accounts](Moderate-painters)
+
+## Watch
+
+- [Follow my group's templates in a browser, without Wplace](Dashboard)
+- [Watch the whole world map change over time](World-timelapse)
 
 ## Run a server
 
-The backend stores shared artwork and progress. The frontend serves the dashboard. You can run both with [Docker](Run-with-Docker) or on [Cloudflare](Deploy-on-Cloudflare).
+- [Choose between Docker, Cloudflare and Kubernetes](Choose-a-deployment)
+- [Set up my server for a group](Set-up-your-server-for-a-group)
+- [Update my server safely](Update-safely)
+- [Back up, restore or move my server](Back-up-restore-and-move)
+- [Fix a problem on my server](Server-troubleshooting)
 
-[Self-hosting](Choose-a-deployment) compares the deployment options. The Docker guides cover SQLite, PostgreSQL, CNPG, and S3 storage separately.
+## Look something up
+
+- [Every setting and keyboard shortcut](Settings-and-shortcuts)
+- [What a term means](Glossary)
+- [Fix something that isn't working](Troubleshooting)
 
 ## Project links
 
