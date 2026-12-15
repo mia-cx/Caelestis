@@ -5,106 +5,136 @@ aliases:
   - run-a-server/deployment-and-upgrades
 ---
 
-<!-- story: As a self-hoster, I want to update the server without losing data, so that my group gets new features with no risk to its history. -->
-<!-- findings: F-DU1, F-DU2, N86, N87, A61 -->
+Update your server to a new release without risking your group's history. Every update follows the same order: stop the server, back it up, update, check, and only then let painters back in. If something goes wrong, the backup lets you [roll back](#rollback).
 
-Update the backend and frontend together. Compose runs the `latest` images unless `.env` pins one server release's pair or images built from a checkout.
+Update the backend and frontend together, to the same release. A new backend changes the database on first start, and an older backend may not understand the changed database.
 
 ## Before an update
 
-If your server runs on MariaDB, don't update yet. Backend 2.0.0 removed MariaDB support, and the old version is the only one that can export your data. On the version you run now, [export a server archive](Back-up-restore-and-move#move-between-deployments) and import it into a new SQLite or PostgreSQL server. Then update that server.
+Read the release notes on [GitHub releases](https://github.com/mia-cx/Caelestis/releases) for every **Caelestis server** release between yours and the new one. Some ask for an extra step.
 
-Stop application writes and take a matching database-and-object backup. The Docker backup records the images the stack runs in `images.env`, since `latest` moves on, and saves images built on this host.
+If your server runs on MariaDB, don't update yet. Backend 2.0.0 removed MariaDB, and only the version you run now can export your data. On that version, [export a server archive](Back-up-restore-and-move#back-up-with-a-server-archive), [import it](Back-up-restore-and-move#restore-a-server-archive) into a new SQLite or PostgreSQL server, and update that one.
 
-[Storage and backups](Back-up-restore-and-move) explains what each stack needs.
+Don't change the database or storage settings during an update. That points the server at a new, empty store.
 
 ## Docker
 
-In the checkout, stop the applications. Add the `-f` files your stack uses, such as a database or S3 overlay, to every `docker compose` command below. Without them, the applications restart with the default stores.
+Run these from the `Caelestis` folder. If your stack uses extra Compose files, such as a database or S3 overlay, add the same `-f` files to every command, or set `COMPOSE_FILE` once as [Docker Compose stacks](Docker-Compose-stacks#keep-the-same-file-list) shows. Without them, the server starts on the default, empty stores.
 
-~~~sh
-docker compose stop backend frontend
-~~~
+1. Back up. For the default stack or PostgreSQL, follow [Back up, restore and move](Back-up-restore-and-move#choose-a-backup-method) and leave the server stopped at the end. For other stacks, take a [server archive](Back-up-restore-and-move#back-up-with-a-server-archive), then stop the server:
 
-Take the backup, then update the checkout so its Compose files run the published images. A checkout from before this change builds from source and names `:local` images, which a pull cannot fetch.
+   ~~~sh
+   docker compose stop backend frontend
+   ~~~
 
-~~~sh
-git pull
-~~~
+2. Update the Compose files:
 
-If `.env` pins a release, put the target release's image references there; see [Container images](Container-images) for finding them. Then pull the images and start the stack.
+   ~~~sh
+   git pull
+   ~~~
 
-~~~sh
-docker compose pull backend frontend
-docker compose up -d --wait --no-deps backend frontend
-docker compose ps
-docker compose logs --tail=100 backend frontend
-~~~
+   This comes before pulling images because the Compose files in older copies built the server from source, and `docker compose pull` can't fetch those images.
 
-`--no-deps` leaves the database, object store and any tunnel running as they are, even when `git pull` changed their Compose files. A recreated Quick Tunnel would get a new URL. If a release note asks you to update those services too, run `docker compose up -d --wait` without the service names. `docker compose pull` is the update step. Depending on the Compose version, a plain `docker compose up` can also fetch a newer `latest`, so starting the stack may update it. To restart after a configuration change without updating, add `--pull never`, or pin both images in `.env`.
+3. If `.env` pins a release with `CAELESTIS_BACKEND_IMAGE` and `CAELESTIS_FRONTEND_IMAGE`, replace both with the new release's references. [Container images](Container-images#find-a-release-pair) shows where to find them. Without those lines, the server runs the newest release.
+4. Download the new images and start the server on them:
 
-Do not change database or object-storage adapters as part of a normal version update.
+   ~~~sh
+   docker compose pull backend frontend
+   docker compose up -d --wait --no-deps backend frontend
+   docker compose ps
+   ~~~
 
-The backend acquires ownership and applies migrations before accepting traffic.
+   The backend updates the database before it accepts painters. `--no-deps` leaves the database, object store and any tunnel running as they are. A recreated Quick Tunnel would get a new address. If the release notes ask you to update those services too, run `docker compose up -d --wait` without the service names.
+
+5. [Check the result](#check-the-result).
+
+`docker compose pull` is the step that updates. To restart after a settings change without updating, use `docker compose up -d --wait --pull never`.
 
 ## Docker from a checkout
 
-When `.env` names locally built images, rebuild both from the source version you intend to run, then start the stack as above without `docker compose pull`.
+If `.env` names images you built yourself, rebuild both from the source version you want, instead of step 4's `docker compose pull`:
 
 ~~~sh
 docker build --target backend -t miacx/caelestis-backend:local .
 docker build --target frontend -t miacx/caelestis-frontend:local .
 ~~~
 
+Then start them with step 4's `docker compose up` command.
+
 ## Helm
 
-Update `my-values.yaml` with the target image pair. Run the migration Job first, then start the backend with the same chart values.
+1. Download the new release's chart archive, as in [Kubernetes with Helm](Kubernetes-with-Helm#1-download-the-chart), and point `chart` at it:
 
-~~~sh
-helm upgrade caelestis deploy/helm/caelestis \
-  --namespace caelestis -f my-values.yaml \
-  --set replicaCount=0,migration.enabled=true \
-  --wait --wait-for-jobs --timeout 15m
+   ~~~sh
+   chart="$HOME/Downloads/caelestis-<new version>.tgz"
+   ~~~
 
-helm upgrade caelestis deploy/helm/caelestis \
-  --namespace caelestis -f my-values.yaml \
-  --set replicaCount=1,migration.enabled=false \
-  --wait --timeout 10m
-~~~
+2. Stop the server:
 
-Use the same chart version, namespace, values, storage, and Secrets in both commands. For a published chart, replace the local path with its pinned chart reference.
+   ~~~sh
+   kubectl -n caelestis scale deployment/caelestis-caelestis --replicas=0
+   ~~~
+
+3. Back up. On SQLite and a volume, snapshot or copy the volume now. On PostgreSQL and S3, back up the database and bucket with your usual tools, or take a [server archive](Back-up-restore-and-move#back-up-with-a-server-archive) before step 2.
+4. Run the database update as a one-off Job, then start the server:
+
+   ~~~sh
+   helm upgrade caelestis "$chart" \
+     --namespace caelestis -f my-values.yaml \
+     --set replicaCount=0,migration.enabled=true \
+     --wait --wait-for-jobs --timeout 15m
+
+   helm upgrade caelestis "$chart" \
+     --namespace caelestis -f my-values.yaml \
+     --set replicaCount=1,migration.enabled=false \
+     --wait --timeout 10m
+   ~~~
+
+   The chart refuses to run the Job unless `replicaCount` is `0`, because the old backend must let go of the database first. On SQLite, its volume can only attach to one Pod at a time. Use the same values file and Secrets in both commands.
+
+5. [Check the result](#check-the-result).
 
 ## Cloudflare
 
-Keep your self-hosted configuration and secrets. Build the target release, apply backend D1 migrations, and deploy the backend before the frontend.
+1. Back up with a [server archive](Back-up-restore-and-move#back-up-with-a-server-archive), including `finish-export`.
+2. In your `Caelestis` folder, update the source and build it:
 
-For frontend configs created with Cloudflare adapter v8, remove `main` and `assets.directory` from `apps/frontend/wrangler.self-hosted.toml`. The build supplies both paths.
+   ~~~sh
+   git pull
+   pnpm install --frozen-lockfile
+   pnpm --filter @caelestis/backend... build
+   ~~~
 
-~~~sh
-pnpm install --frozen-lockfile
-pnpm --filter @caelestis/backend... build
-pnpm --dir apps/backend exec wrangler d1 migrations apply DB --remote --config wrangler.self-hosted.toml
-pnpm --dir apps/backend exec wrangler deploy --config wrangler.self-hosted.toml
-CAELESTIS_FRONTEND_WRANGLER_CONFIG=wrangler.self-hosted.toml pnpm --filter @caelestis/frontend... build && \
-  pnpm --dir apps/frontend exec wrangler deploy
-~~~
+3. Compare your two `wrangler.self-hosted.toml` files with the updated `wrangler.self-hosted.example.toml` files beside them. Copy over anything new, such as a Durable Object binding with its `migrations` entry, or a queue. Create a new queue first with `wrangler queues create`, as in [Deploy on Cloudflare](Deploy-on-Cloudflare#2-sign-in-and-create-storage). If your frontend config has `main` or `assets.directory` lines, delete them. The build sets both.
+4. Update the database, then deploy the backend before the dashboard:
 
-Review release-specific migration instructions before running these commands. A Worker rollback does not restore D1 or R2 data.
+   ~~~sh
+   pnpm --dir apps/backend exec wrangler d1 migrations apply DB --remote --config wrangler.self-hosted.toml
+   pnpm --dir apps/backend exec wrangler deploy --config wrangler.self-hosted.toml
+   CAELESTIS_FRONTEND_WRANGLER_CONFIG=wrangler.self-hosted.toml pnpm --filter @caelestis/frontend... build && \
+     pnpm --dir apps/frontend exec wrangler deploy
+   ~~~
+
+5. [Check the result](#check-the-result).
 
 ## Check the result
 
-Open the dashboard and a known template. Confirm its artwork and progress load. Open the connected server in the Wplace panel and check that shared updates arrive.
+1. On Docker, check that the dashboard answers. Use your port if you changed it:
 
-On Docker, check the readiness endpoint.
+   ~~~sh
+   curl --fail http://localhost:3000/health/ready
+   ~~~
 
-~~~sh
-curl --fail http://localhost:3000/health/ready
-~~~
+2. Open the dashboard and a template you know. Check that its artwork and progress load.
+3. In Caelestis on Wplace, open **Settings → Servers**. Your server shows the new backend version beside its name.
 
-Use your configured port if it differs.
+If the server doesn't start, see [Server troubleshooting](Server-troubleshooting).
 
 ## Rollback
 
-Restore the matching backup if a migration prevents the previous version from starting.
+An older release may not start on a database the new one changed, and a Helm or Worker rollback doesn't undo those changes. To go back, restore the backup you took before the update:
 
-Stop the application, restore the pre-update database and matching objects, then start the previous version: for Docker, copy the two lines from the backup's `images.env` into `.env` first, loading its `images.tar` if it has one. A Helm rollback alone does not restore the database.
+- **Docker, default stack:** run `docker compose down`, which keeps the updated volumes in case you need them. Then follow [Restore Docker volumes](Back-up-restore-and-move#restore-docker-volumes) with a new project name and your normal port. The two lines from the backup's `images.env` start the release you had.
+- **Docker with PostgreSQL:** stop the server, restore the dump with `pg_restore` into an emptied database, extract `objects.tar`, and pin the old images in `.env`.
+- **Helm:** scale to `0`, restore the volume or the database and bucket, then run the second `helm upgrade` command with the old chart archive.
+- **Server archive, on any deployment:** install the old release with an empty database and object store, then [restore the archive](Back-up-restore-and-move#restore-a-server-archive).
