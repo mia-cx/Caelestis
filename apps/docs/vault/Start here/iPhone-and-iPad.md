@@ -3,17 +3,9 @@ title: Caelestis on iPhone and iPad
 order: 2
 ---
 
-On iOS or iPadOS 18 or later, install the Caelestis app through [TestFlight](https://testflight.apple.com/join/7fCg824A). Open the app and follow its steps to turn on the extension in Safari and allow it on Wplace.
-
-## Charges-full notifications
-
-With the Caelestis extension enabled, open the Caelestis app. Under **Notifications**, turn on **Charges full** and allow notifications. If you already declined permission, tap **Allow notifications in Settings**.
-
-The countdown on Wplace shows a bell while a notification is scheduled. Its time follows your latest charge balance, even if you paint in another tab. The notification arrives with Safari closed. Tap it to open Wplace.
+The Caelestis app for iPhone and iPad is in a private TestFlight beta and isn't public yet. To paint on iPhone or iPad today, run Caelestis in Safari with the free **Userscripts** extension.
 
 ## Install with Userscripts
-
-You can also run Caelestis in Safari with the free **Userscripts** extension.
 
 1. Open [Userscripts by Justin Wasack](https://apps.apple.com/app/userscripts/id1463298887) in the App Store. Tap **Get**. Once it’s installed, the button reads **Open**.
 
@@ -44,6 +36,12 @@ You can also run Caelestis in Safari with the free **Userscripts** extension.
 7. Reload Wplace. Tap the Caelestis moon beside the map controls. If the panel opens with **Local** in the template list, Caelestis is ready. Continue with [Getting started](Getting-started).
 
    ![The Caelestis moon, circled, in the Wplace map controls.](images/ios/ios-caelestis-button.png)
+
+## Charges-full notifications
+
+This needs the Caelestis app, which only TestFlight beta testers have for now. With the Caelestis extension enabled, open the Caelestis app. Under **Notifications**, turn on **Charges full** and allow notifications. If you already declined permission, tap **Allow notifications in Settings**.
+
+The countdown on Wplace shows a bell while a notification is scheduled. Its time follows your latest charge balance, even if you paint in another tab. The notification arrives with Safari closed. Tap it to open Wplace.
 
 ## Update the userscript
 
