@@ -41,11 +41,11 @@
   /** Where the viewer's choice to show the older snapshots is remembered in this browser. */
   const ARCHIVES_STORE = 'timelapse-archives'
   /** The player's control bar height in CSS pixels (`BAR_HEIGHT` in its app.rs): the map is
-   * the canvas above it. Narrower than `STACKED_BELOW`, the bar stacks the timeline above
-   * its buttons and is `STACKED_BAR` tall (the same names in app.rs). */
+   * the canvas above it. Narrower than `STACKED_BELOW`, the bar stacks the time, the
+   * timeline and its buttons and is `STACKED_BAR` tall (the same names in app.rs). */
   const BAR = 76
   const STACKED_BELOW = 600
-  const STACKED_BAR = 122
+  const STACKED_BAR = 140
 
   /** The web-map zoom a search result opens at, by what kind of place it is. */
   const ZOOM: Record<PlaceKind, number> = {
@@ -547,7 +547,7 @@
   /* The stacked bar, as STACKED_BELOW and STACKED_BAR. */
   @media (max-width: 599.98px) {
     :global(:root) {
-      --bar: 122px;
+      --bar: 140px;
     }
   }
   :global(:root.clean) {

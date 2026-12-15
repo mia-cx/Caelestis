@@ -222,6 +222,15 @@ impl Timeline {
         self.window.map_or(Window::whole(bounds), |window| window.within(bounds))
     }
 
+    /// The button that shows the whole archive again, enabled while zoomed in, placed by the
+    /// bar beside the timeline or beneath it.
+    pub fn fit(&mut self, ui: &mut egui::Ui, palette: &Palette, chain: &[&Manifest]) {
+        let bounds = chain::bounds(chain).map(|ms| ms as f64);
+        if fit_button(ui, palette, !self.window(bounds).is_whole(bounds)) {
+            self.window = None;
+        }
+    }
+
     /// Draws the timeline for `chain` in `palette`'s colours with the playhead at `t`, filling
     /// the width left, and handles its input. Returns the time scrubbed to; playback carries
     /// on from there.
@@ -233,8 +242,6 @@ impl Timeline {
         }
 
         let fit = !window.is_whole(bounds);
-        let fit_clicked = fit_button(ui, palette, fit);
-        ui.add_space(4.0);
         let size = Vec2::new(ui.available_width().max(80.0), HEIGHT);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let track = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), TRACK));
@@ -287,7 +294,7 @@ impl Timeline {
                 seek = Some(window.time(at.x, left, width));
             }
         }
-        if response.double_clicked() || fit_clicked {
+        if response.double_clicked() {
             window = Window::whole(bounds);
         }
         if response.has_focus() {

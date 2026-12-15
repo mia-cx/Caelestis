@@ -39,15 +39,16 @@ const SCROLL_ZOOM: f32 = 0.0025;
 /// The control bar's height in points; the page keeps clear of it (`BAR` in its
 /// `+page.svelte`).
 const BAR_HEIGHT: f32 = 76.0;
-/// Below this width in points, as on a phone held upright, the bar stacks: the timeline
-/// across the whole width above the buttons and the time, `STACKED_BAR_HEIGHT` tall. The page
-/// matches both (`STACKED_BELOW` and `STACKED_BAR` in its `+page.svelte`).
+/// Below this width in points, as on a phone held upright, the bar stacks, `STACKED_BAR_HEIGHT`
+/// tall: the time at the right, the timeline across the whole width, then the fit button at
+/// the left and the transport centred. The page matches both (`STACKED_BELOW` and
+/// `STACKED_BAR` in its `+page.svelte`).
 const STACKED_BELOW: f32 = 600.0;
-const STACKED_BAR_HEIGHT: f32 = 122.0;
+const STACKED_BAR_HEIGHT: f32 = 140.0;
 /// Points left for the timeline and the time below which the time drops its year, seconds
 /// and zone.
 const NARROW_BAR: f32 = 400.0;
-/// Points the full time needs beside the buttons of a stacked bar.
+/// Points the full time needs in a stacked bar.
 const FULL_TIME: f32 = 180.0;
 /// Time an export may take of each frame the player draws, so the map stays usable while it
 /// runs; a large frame's encoding can run past it.
@@ -332,8 +333,8 @@ impl PlayerApp {
     }
 
     /// The control bar: play backward and forward (each pausing while it plays), the speed,
-    /// the timeline, and the time at the playhead. Narrower than [`STACKED_BELOW`], the
-    /// timeline gets a row of its own above the rest.
+    /// the timeline and its fit button, and the time at the playhead. Narrower than
+    /// [`STACKED_BELOW`], they stack: the time, the timeline, then the buttons.
     fn controls(&mut self, ui: &mut egui::Ui, palette: &Palette) {
         let Some(p) = &mut self.playback else { return };
         let chain = manifests(&self.parts);
@@ -344,18 +345,19 @@ impl PlayerApp {
         let short = full.get(5..16).unwrap_or(&full);
         let timeline = &mut self.timeline;
         if ui.available_width() < STACKED_BELOW {
-            // In a row, so its fit button sits beside the track rather than above it.
-            ui.horizontal(|ui| {
-                if let Some(t) = timeline.show(ui, palette, &chain, shown, p.playing) {
-                    p.seek(chain::snap(&chain, t));
-                }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                time_label(ui, palette, if ui.available_width() < FULL_TIME { short } else { &full });
             });
-            ui.horizontal(|ui| {
-                transport(ui, palette, p);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    time_label(ui, palette, if ui.available_width() < FULL_TIME { short } else { &full });
-                });
-            });
+            if let Some(t) = timeline.show(ui, palette, &chain, shown, p.playing) {
+                p.seek(chain::snap(&chain, t));
+            }
+            // The fit button at the left and the transport centred, each in its own part of
+            // the row.
+            let (_, row) = ui.allocate_space(Vec2::new(ui.available_width(), BUTTON));
+            let in_row = |rect| UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center));
+            ui.scope_builder(in_row(row), |ui| timeline.fit(ui, palette, &chain));
+            let centre = Rect::from_center_size(row.center(), Vec2::new(TRANSPORT, BUTTON));
+            ui.scope_builder(in_row(centre), |ui| transport(ui, palette, p));
             return;
         }
         ui.horizontal_centered(|ui| {
@@ -364,6 +366,8 @@ impl PlayerApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 time_label(ui, palette, if ui.available_width() < NARROW_BAR { short } else { &full });
                 ui.add_space(8.0);
+                timeline.fit(ui, palette, &chain);
+                ui.add_space(4.0);
                 if let Some(t) = timeline.show(ui, palette, &chain, shown, p.playing) {
                     p.seek(chain::snap(&chain, t));
                 }
@@ -607,6 +611,8 @@ enum Icon {
 
 /// The side of the bar's buttons in points: the page's icon buttons' size.
 const BUTTON: f32 = 40.0;
+/// The width of [`transport`]: its three buttons, 4 points apart, and 4 more before the speed.
+const TRANSPORT: f32 = 3.0 * BUTTON + 12.0;
 
 /// Rings a focused control in the accent, as the page rings its own.
 fn focus_ring(ui: &egui::Ui, palette: &Palette, response: &egui::Response, corner: CornerRadius) {
