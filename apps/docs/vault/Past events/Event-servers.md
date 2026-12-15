@@ -4,6 +4,9 @@ aliases:
   - run-a-server/event-servers
 ---
 
+<!-- story: As a self-hoster, I want to read how event servers were set up for Territory Weekend, so that I can run one if the event returns. -->
+<!-- findings: F-ES1, F-ES3, F-ES4, N80, N81, N82, A62 -->
+
 > [!NOTE]
 > This page describes Wplace's Territory Weekend, which ran from 27 November 2026 at 16:00 UTC to 30 November 2026 at 16:00 UTC. The capture lobbies an event server hosts only appear while that event runs, so you can't use them today. The page stays here in case the features return for a later event.
 
@@ -21,7 +24,7 @@ Run an event server to give each team its own capture lobbies during Wplace’s 
 
    ![Report selected beside the token label and Create button on the local event server.](images/capture/create-report.png)
 
-2. Choose **Copy invite link** and send it privately to the group. One report token works across teams. See [Authentication and tokens](Authentication-and-tokens) to copy or revoke a credential.
+2. Choose **Copy invite link** and send it privately to the group. One report token works across teams. See [Authentication and tokens](Invite-painters) to copy or revoke a credential.
 3. Give painters the [capture lobby guide](Territory-event-capture-lobbies). Anyone with report access can open a lobby.
 
 ## Read the countdown log
@@ -37,7 +40,7 @@ Each `capture-countdown` line gives a lobby's planned order. `startsAt` is the f
 
 ## Read usage
 
-The server counts each painter who connects once, under a hash of their Wplace ID salted with a value only this server holds, so the usage count itself keeps no Wplace ID. The server's [linked-account records](Progress-and-collaboration#find-linked-accounts) do keep each account's Wplace ID. Each time the count changes, it logs the totals:
+The server counts each painter who connects once, under a hash of their Wplace ID salted with a value only this server holds, so the usage count itself keeps no Wplace ID. The server's [linked-account records](Moderate-painters#find-linked-accounts) do keep each account's Wplace ID. Each time the count changes, it logs the totals:
 
 ```sh
 kubectl -n caelestis-event logs -l app.kubernetes.io/name=caelestis,app.kubernetes.io/component=server \

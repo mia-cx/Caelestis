@@ -1,7 +1,12 @@
 ---
-title: Connect to a server
-order: 3
+title: Join your group's server
+order: 4
+aliases:
+  - start-here/connect-to-a-server
 ---
+
+<!-- story: As a group member, I want to connect to my group's server, so that I see our shared templates and the group sees my work. -->
+<!-- findings: F-CS2, F-CS3, F-CS4, F-CS5, N16, N17, A11, A12, A13 -->
 
 Open your group's private invite link in a browser with Caelestis installed. The link opens Wplace and connects using the included token. A message confirms **Connected to** the server's name. Keep the link to yourself, because anyone who opens it connects with your token. If the owner gives you the address and token separately, enter them below.
 
@@ -46,4 +51,4 @@ To replace a token, open **Settings → Servers**, click the server's name, past
 
 **Disconnect** on the same page removes the connection from this browser. It does not remove the server's templates or other people's access.
 
-If the connection fails, see [Troubleshooting](Troubleshooting#a-server-will-not-connect). Server owners can create tokens through [Authentication and tokens](Authentication-and-tokens#create-a-token).
+If the connection fails, see [Troubleshooting](Troubleshooting#a-server-will-not-connect). Server owners can create tokens through [Authentication and tokens](Invite-painters#create-a-token).

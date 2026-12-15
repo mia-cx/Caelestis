@@ -1,6 +1,12 @@
 ---
-title: Template studio
+title: Prepare an image
+order: 3
+aliases:
+  - use-caelestis/template-studio
 ---
+
+<!-- story: As a painter, I want to crop, size and recolour an image for Wplace's palette, so that the template looks good in the colours I can paint. -->
+<!-- findings: F-TS2, F-TS3, N32, N33, N34, A42, A43, A44 -->
 
 Turn an image into a Wplace template. Preview the result on the canvas while you choose its size, colours and position.
 
@@ -59,7 +65,3 @@ In **Colour**, choose **Matching** to set how the studio finds the closest palet
 Open **Panels** to show or hide a window. Drag a window by its header to move it. Drag a tab to dock it beside another panel or stack them together. On a phone, tap a tab to open the bottom sheet. Tap the same tab again to see more of the canvas.
 
 ![The Panels menu with every window ticked except Scopes.](images/studio/panels.png)
-
-## Revise server artwork
-
-As a server administrator, right-click a visible server template and choose **Replace from image**. If the server holds the original image and processing settings, the studio opens them. A new image starts fitted inside the template's current size, and you can resize or crop it freely. Check its outline and size, then choose **Replace template** and confirm the replacement.

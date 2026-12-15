@@ -2,6 +2,9 @@
 title: S3 object storage
 ---
 
+<!-- story: As a self-hoster, I want to store artwork in an S3-compatible bucket, so that objects live in the storage I choose. -->
+<!-- findings: N92, A74 -->
+
 Store template artwork, tile history and social images in a local or external S3-compatible bucket.
 
 You can combine S3 with SQLite, PostgreSQL, or CNPG. Choose the store before importing data. Changing the adapter does not copy existing objects.
@@ -37,7 +40,7 @@ docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose
 
 Both application containers use the same bucket. The overlay keeps the `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` variable names for RustFS.
 
-For an existing MinIO installation, the migration service reads the old `s3` volume and copies its files into `rustfs`. Initialisation checks the migrated objects before the backend starts. Keep a [database and bucket backup](Storage-and-backups) before upgrading.
+For an existing MinIO installation, the migration service reads the old `s3` volume and copies its files into `rustfs`. Initialisation checks the migrated objects before the backend starts. Keep a [database and bucket backup](Back-up-restore-and-move) before upgrading.
 
 ## External S3 provider
 
@@ -67,4 +70,4 @@ Back up the database and bucket while application writes are stopped. Keep match
 
 Use one application bucket per Caelestis database. CNPG database backups belong in a separate backup location.
 
-See [Storage and backups](Storage-and-backups) and [Kubernetes with Helm](Kubernetes-with-Helm) for Kubernetes configuration.
+See [Storage and backups](Back-up-restore-and-move) and [Kubernetes with Helm](Kubernetes-with-Helm) for Kubernetes configuration.

@@ -2,6 +2,9 @@
 title: Docker Compose stacks
 ---
 
+<!-- story: As a self-hoster, I want to pick the Compose files for my database and storage, so that the stack runs the stores I chose. -->
+<!-- findings: N89, A70 -->
+
 Choose a database and object store before starting the stack. Start with `compose.yaml` for the backend and frontend. Additional Compose files replace the database or object-storage settings.
 
 ## Stack files
@@ -50,10 +53,6 @@ You can also pass the same files on each command line.
 docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml up -d --wait
 ~~~
 
-## Test a stack over HTTPS
-
-For a temporary public test address, include `deploy/compose/cloudflared.yaml` in the file list before starting the stack. Read the URL with `docker compose logs cloudflared`. Set `ORIGIN` to that URL in `.env`, then recreate the frontend with `docker compose up -d --force-recreate --pull never frontend`. Anyone with the address can reach the dashboard while the tunnel runs.
-
 ## Common operations
 
 | Task | Command, with your configured file list |
@@ -66,4 +65,4 @@ For a temporary public test address, include `deploy/compose/cloudflared.yaml` i
 
 Do not use `down --volumes` unless you want to delete the stack's data.
 
-See [Container images](Container-images) for release references and [Deployment and upgrades](Deployment-and-upgrades) for updates.
+See [Container images](Container-images) for release references and [Deployment and upgrades](Update-safely) for updates.

@@ -1,6 +1,10 @@
 ---
 title: Run with Docker
+order: 2
 ---
+
+<!-- story: As a self-hoster, I want to run the Caelestis server with Docker, so that my group has a server on a machine I control. -->
+<!-- findings: F-RD3, F-RD4, N70 -->
 
 Run the backend and dashboard on one machine. It uses SQLite for records and Docker volumes for artwork and tile history.
 
@@ -68,21 +72,7 @@ Open [http://localhost:3000](http://localhost:3000) on the same machine. An empt
 
 ![An empty Caelestis dashboard showing No templates yet.](images/dashboard/empty-server.png)
 
-Connect from Wplace with your administrator token (below), then import artwork. A template appears on the dashboard once you [publish it](Templates#manage-shared-artwork).
-
-## Connect from Wplace
-
-Open the Caelestis panel on Wplace and choose **Settings** at the foot of its rail, then **Servers**.
-
-Enter `http://localhost:3000` and click **Add**. For a server on another machine, use its public HTTPS address instead.
-
-![The local server address beside the Add button.](images/settings/connection-add-local-address.png)
-
-Click the server's name. Paste your `ADMIN_TOKEN` and click **Connect**.
-
-![The token field and Connect button. The masked value is an example.](images/settings/connection-enter-token.png)
-
-An invite link carries the address you connected with, so an invite made on `http://localhost:3000` only works on this machine. Before you invite painters, give the server an HTTPS address (see [What you need](Self-hosting#what-you-need)), connect with that address, and create their **Report** tokens and invite links there. See [Authentication and tokens](Authentication-and-tokens).
+Connect from Wplace with your administrator token (below), then import artwork. A template appears on the dashboard once you [publish it](Share-and-publish-artwork#manage-shared-artwork).
 
 ## Ports and volumes
 
@@ -105,4 +95,4 @@ docker compose down
 
 This keeps the data volumes. Adding `--volumes` deletes them.
 
-To update, follow [Deployment and upgrades](Deployment-and-upgrades). It takes a backup before it pulls new images. For another database or S3 storage, choose a [Docker Compose stack](Docker-Compose-stacks).
+To update, follow [Deployment and upgrades](Update-safely). It takes a backup before it pulls new images. For another database or S3 storage, choose a [Docker Compose stack](Docker-Compose-stacks).

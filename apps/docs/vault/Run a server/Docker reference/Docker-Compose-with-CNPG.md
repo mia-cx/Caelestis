@@ -2,6 +2,9 @@
 title: CNPG Docker stack
 ---
 
+<!-- story: As a self-hoster, I want to connect the Docker stack to my CloudNativePG database, so that Caelestis uses the PostgreSQL I already run. -->
+<!-- findings: N91, A71, A72 -->
+
 Connect a Docker installation to the writable primary of an existing CloudNativePG cluster.
 
 If Caelestis will run inside Kubernetes too, use [Kubernetes with Helm](Kubernetes-with-Helm).

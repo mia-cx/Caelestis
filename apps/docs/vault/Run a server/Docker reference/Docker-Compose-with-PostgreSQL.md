@@ -2,6 +2,9 @@
 title: PostgreSQL Docker stack
 ---
 
+<!-- story: As a self-hoster, I want to run the Docker stack with PostgreSQL, so that my server uses a database I can manage and back up with standard tools. -->
+<!-- findings: F-DR1, N90, A73 -->
+
 Run the backend, dashboard, and PostgreSQL 17 on one Docker host. Artwork and tile objects stay in the `objects` volume.
 
 ## Setup
@@ -48,7 +51,7 @@ PostgreSQL listens on port 5432 inside the Compose network. The file does not pu
 | `objects` | Template artwork, tile blobs, and social images. |
 | `data` | Backend local files and cache. |
 
-Back up `postgres` and `objects` together. See [Storage and backups](Storage-and-backups).
+Back up `postgres` and `objects` together. See [Storage and backups](Back-up-restore-and-move).
 
 ## Operations
 
@@ -59,6 +62,6 @@ docker compose -f compose.yaml -f deploy/compose/postgres.yaml logs -f
 docker compose -f compose.yaml -f deploy/compose/postgres.yaml down
 ~~~
 
-`down` keeps the volumes. For updates, follow [Deployment and upgrades](Deployment-and-upgrades).
+`down` keeps the volumes. For updates, follow [Deployment and upgrades](Update-safely).
 
 To store artwork in RustFS, add `-f deploy/compose/s3.yaml` and configure its password. For an existing database managed by CNPG, use [CNPG Docker stack](Docker-Compose-with-CNPG).

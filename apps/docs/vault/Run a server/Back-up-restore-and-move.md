@@ -1,6 +1,12 @@
 ---
-title: Storage and backups
+title: Back up, restore and move
+order: 8
+aliases:
+  - run-a-server/storage-and-backups
 ---
+
+<!-- story: As a self-hoster, I want to back up, restore and move my server, so that I can recover from a failure or change where it runs. -->
+<!-- findings: F-SB1, F-SB2, F-SB3, F-SB4, N84, N85, A66, A67 -->
 
 Back up the database and application objects together on Docker or Kubernetes. The database stores progress and token records. The object store holds artwork and tile history.
 
@@ -68,7 +74,7 @@ Back up the database with the tool for that adapter. Copy the matching object di
 
 Record the app version beside the backup. Store credentials securely, separate from copies shared for debugging.
 
-Keep the applications stopped until the backup for your stack below is complete and checked. If you are backing up before an update, leave them stopped and continue with [Deployment and upgrades](Deployment-and-upgrades).
+Keep the applications stopped until the backup for your stack below is complete and checked. If you are backing up before an update, leave them stopped and continue with [Deployment and upgrades](Update-safely).
 
 For CNPG, database backups do not include the Caelestis object bucket. Back up that bucket separately.
 
@@ -107,7 +113,7 @@ tar -tf "$backup_dir/data.tar"
 tar -tf "$backup_dir/objects.tar"
 ~~~
 
-For a backup on its own, restart the applications. Before an update, skip this and continue with [Deployment and upgrades](Deployment-and-upgrades).
+For a backup on its own, restart the applications. Before an update, skip this and continue with [Deployment and upgrades](Update-safely).
 
 ~~~sh
 docker compose start backend frontend
@@ -166,4 +172,4 @@ Keep each Caelestis database paired with its own object directory or bucket. Let
 
 Changing `DB_ADAPTER` or `OBJECT_STORAGE` selects a different store. It is not a migration command.
 
-For upgrade rollback, see [Deployment and upgrades](Deployment-and-upgrades#rollback).
+For upgrade rollback, see [Deployment and upgrades](Update-safely#rollback).

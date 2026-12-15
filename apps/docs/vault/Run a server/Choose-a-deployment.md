@@ -1,7 +1,12 @@
 ---
-title: Self-hosting
+title: Choose a deployment
 order: 1
+aliases:
+  - run-a-server/self-hosting
 ---
+
+<!-- story: As a self-hoster, I want to compare the ways to run a Caelestis server, so that I pick the one that fits my group and my hardware. -->
+<!-- findings: F-SH1, F-SH3, N65, A56 -->
 
 Run your own Caelestis server to share templates and progress with a group. The backend stores the data. The frontend serves the dashboard and forwards client requests.
 
@@ -24,10 +29,6 @@ Changing a storage setting does not move existing data to another provider.
 
 For Docker, you need Docker Compose and disk space for the database, template images, and retained tile history. The supplied stack runs the published backend and frontend images.
 
-For remote access, you also need an HTTPS address. Put a reverse proxy in front of the frontend, enable WebSocket forwarding, and set `ORIGIN` to its public URL.
-
-The frontend is available to anyone who can reach its URL. Its backend read token is a server credential, not a visitor login. Restrict access at your proxy if the dashboard should be private.
-
 ## Backend replicas
 
 Run one active backend per database. The backend holds an ownership lock and stops if it loses the database connection.
@@ -35,22 +36,5 @@ Run one active backend per database. The backend holds an ownership lock and sto
 PostgreSQL can have replicas and failover, including through CNPG. Caelestis connects to the writable primary. Use a direct connection or session pooling, not transaction pooling.
 
 SQLite needs local or block-backed storage with working POSIX locks. Do not put its database on a network filesystem.
-
-## After installation
-
-[Connect from Wplace](Connect-to-a-server), add artwork, and create report tokens for painters. Keep the bootstrap administrator token private.
-
-## Set up the dashboard for your group
-
-1. In the Wplace panel, connect as an administrator. Open the server row's menu (right-click it, or use its menu button) and choose **Edit server details**.
-
-2. Set **Name**, **Description**, **Home page copy** and **Discord invite**. The invite adds a join button to the dashboard header.
-3. Set **Logo text** or upload a **Logo image**. Use **Link preview image** for the home page's share image. Click **Save details**.
-
-   ![Edit server details with a name, description, home page copy, logo text and the logo and link preview uploads.](images/self-hosting/edit-server-details.png)
-
-   ![The dashboard home page showing the saved name and home page copy above the template folders.](images/self-hosting/dashboard-result.png)
-
-Before upgrading, read [Storage and backups](Storage-and-backups) and [Deployment and upgrades](Deployment-and-upgrades).
 
 The [source configuration reference](https://github.com/mia-cx/Caelestis/blob/main/docs/self-hosting.md) lists all runtime variables.

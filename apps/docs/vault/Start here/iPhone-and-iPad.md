@@ -3,6 +3,9 @@ title: Caelestis on iPhone and iPad
 order: 2
 ---
 
+<!-- story: As a painter on an iPhone or iPad, I want to run Caelestis in Safari, so that I can paint templates on my phone or tablet. -->
+<!-- findings: F-IP1, F-IP2, F-IP3, N9, N10, N11, A9, A10 -->
+
 The Caelestis app for iPhone and iPad is in a private TestFlight beta and isn't public yet. To paint on iPhone or iPad today, run Caelestis in Safari with the free **Userscripts** extension.
 
 ## Install with Userscripts
@@ -33,18 +36,6 @@ The Caelestis app for iPhone and iPad is in a private TestFlight beta and isn't 
 
    ![The Userscripts popup on Wplace lists Caelestis.](images/ios/ios-userscripts-07-scripts.png)
 
-7. Reload Wplace. Tap the Caelestis moon beside the map controls. If the panel opens with **Local** in the template list, Caelestis is ready. Continue with [Getting started](Getting-started).
+7. Reload Wplace. Tap the Caelestis moon beside the map controls. If the panel opens with **Local** in the template list, Caelestis is ready. Continue with [Getting started](Your-first-template).
 
    ![The Caelestis moon, circled, in the Wplace map controls.](images/ios/ios-caelestis-button.png)
-
-## Charges-full notifications
-
-This needs the Caelestis app, which only TestFlight beta testers have for now. With the Caelestis extension enabled, open the Caelestis app. Under **Notifications**, turn on **Charges full** and allow notifications. If you already declined permission, tap **Allow notifications in Settings**.
-
-The countdown on Wplace shows a bell while a notification is scheduled. Its time follows your latest charge balance, even if you paint in another tab. The notification arrives with Safari closed. Tap it to open Wplace.
-
-## Update the userscript
-
-Userscripts can check for new versions, but it doesn’t install them automatically by default. Open its Safari popup, tap the **Show updates** icon, then tap **Check Updates**. If Caelestis appears, tap **Update** beside it and reload Wplace.
-
-You can also repeat steps 4 and 5 under **Install with Userscripts**. Replace the old `caelestis.user.js` rather than keeping two copies. See the [Userscripts guide](https://github.com/quoid/userscripts#ios-ipados) for its folder and update settings.

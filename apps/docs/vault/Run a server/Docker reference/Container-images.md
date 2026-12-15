@@ -2,6 +2,9 @@
 title: Container images
 ---
 
+<!-- story: As a self-hoster, I want to pin both server images to one release, so that updates happen only when I choose. -->
+<!-- findings: N88, A68 -->
+
 Compose runs the `latest` backend and frontend images from Docker Hub. Pin both to one server release when you want updates only on your schedule.
 
 ## Images and architectures
@@ -17,7 +20,7 @@ The release workflow builds `linux/amd64` and `linux/arm64`. Both images run on 
 
 Open [GitHub releases](https://github.com/mia-cx/Caelestis/releases) and look for a release titled **Caelestis server** followed by the version pair.
 
-The `*-dockerhub-image.txt` and `*-ghcr-image.txt` assets contain immutable image references. Use both references from one release and registry. To run your own code instead, [build from a checkout](Deployment-and-upgrades#docker-from-a-checkout).
+The `*-dockerhub-image.txt` and `*-ghcr-image.txt` assets contain immutable image references. Use both references from one release and registry. To run your own code instead, [build from a checkout](Update-safely#docker-from-a-checkout).
 
 Pair tags include both app versions, such as `backend-1.2.3-frontend-4.5.6`. That is a format example, not a version to copy.
 
@@ -49,4 +52,4 @@ Include your database and storage overlays as described in [Docker Compose stack
 | Shared filesystem objects | `/objects` |
 | Health endpoints | `/health/live` and `/health/ready` |
 
-Before changing versions, follow [Deployment and upgrades](Deployment-and-upgrades).
+Before changing versions, follow [Deployment and upgrades](Update-safely).

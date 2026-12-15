@@ -1,6 +1,10 @@
 ---
 title: Deploy on Cloudflare
+order: 3
 ---
+
+<!-- story: As a self-hoster, I want to deploy the Caelestis server on Cloudflare, so that my group has a server without a machine for me to maintain. -->
+<!-- findings: F-CF1, F-CF2, N73, N74, N75 -->
 
 Deploy the backend and dashboard as two Workers in your Cloudflare account. The backend uses D1, R2, Durable Objects and a Queue.
 
@@ -132,11 +136,3 @@ Open the frontend URL printed by Wrangler. An empty server shows **No templates 
 ![The dashboard's initial No templates yet state.](images/dashboard/empty-server.png)
 
 The frontend reads the backend through its Worker service binding. The frontend supplies its private read token when it requests backend data.
-
-## Connect painters
-
-Create a **Report** token for each painter through [Access tokens](Authentication-and-tokens#create-a-token). Choose **Copy invite link** and send it to them privately. The link carries the backend address and their token.
-
-They can then follow [Connect to a server](Connect-to-a-server). Keep the administrator token for administration, not everyday painting.
-
-For a private dashboard, restrict access to the frontend with your own access-control layer.

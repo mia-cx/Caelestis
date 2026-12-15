@@ -4,6 +4,9 @@ aliases:
   - use-caelestis/territory-event-capture-lobbies
 ---
 
+<!-- story: As a group member, I want to read how Territory Weekend capture lobbies worked, so that I can join one if the event returns. -->
+<!-- findings: F-TV2, N55, N56, A50, A51 -->
+
 > [!NOTE]
 > This page describes Wplace's Territory Weekend, which ran from 27 November 2026 at 16:00 UTC to 30 November 2026 at 16:00 UTC. The capture lobbies only appear while that event runs, so you can't use them today. The page stays here in case the features return for a later event.
 
@@ -11,7 +14,7 @@ A capture lobby lets a team close a wall in one timed sequence during Wplace’s
 
 ## Join or watch
 
-1. Join a team in Wplace. In the browser where you play, [connect to your group’s event server](Connect-to-a-server) with a **Report** token.
+1. Join a team in Wplace. In the browser where you play, [connect to your group’s event server](Join-your-groups-server) with a **Report** token.
 2. Move the map over the event arena. **Capture lobbies** appears at the top left while the event is live. The list shows your team’s lobbies, largest first. If you have several event servers, look under the server’s name.
 
    ![Finch’s one-painter lobby with Watch and Join beside it.](images/capture/lobby-list.png)

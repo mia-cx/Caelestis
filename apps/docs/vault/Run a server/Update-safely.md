@@ -1,16 +1,22 @@
 ---
-title: Deployment and upgrades
+title: Update safely
+order: 7
+aliases:
+  - run-a-server/deployment-and-upgrades
 ---
+
+<!-- story: As a self-hoster, I want to update the server without losing data, so that my group gets new features with no risk to its history. -->
+<!-- findings: F-DU1, F-DU2, N86, N87, A61 -->
 
 Update the backend and frontend together. Compose runs the `latest` images unless `.env` pins one server release's pair or images built from a checkout.
 
 ## Before an update
 
-If your server runs on MariaDB, don't update yet. Backend 2.0.0 removed MariaDB support, and the old version is the only one that can export your data. On the version you run now, [export a server archive](Storage-and-backups#move-between-deployments) and import it into a new SQLite or PostgreSQL server. Then update that server.
+If your server runs on MariaDB, don't update yet. Backend 2.0.0 removed MariaDB support, and the old version is the only one that can export your data. On the version you run now, [export a server archive](Back-up-restore-and-move#move-between-deployments) and import it into a new SQLite or PostgreSQL server. Then update that server.
 
 Stop application writes and take a matching database-and-object backup. The Docker backup records the images the stack runs in `images.env`, since `latest` moves on, and saves images built on this host.
 
-[Storage and backups](Storage-and-backups) explains what each stack needs.
+[Storage and backups](Back-up-restore-and-move) explains what each stack needs.
 
 ## Docker
 

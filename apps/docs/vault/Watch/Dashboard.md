@@ -1,6 +1,12 @@
 ---
 title: Dashboard
+order: 1
+aliases:
+  - use-caelestis/dashboard
 ---
+
+<!-- story: As a group member, I want to follow our artwork's progress and timelapse in a browser, so that I can check on it without opening Wplace. -->
+<!-- findings: F-DA1, F-DA2, F-DA4, F-DA5, F-DA6, N52, N53, N54, A19, A20, A21, A22, A23, A24 -->
 
 Browse shared artwork and watch its progress without opening Wplace. Visit your group's dashboard or [the official dashboard](https://caelest.is/frontend/). Opening a saved link on caelestis.mia.cx carries your server, token and view settings to caelest.is/frontend. Anything you already saved on caelest.is takes precedence, and the server and token move only together. Links to the official dashboard from before it moved to /frontend still work. Open `/docs` on any self-hosted dashboard to reach these guides.
 
@@ -22,7 +28,7 @@ To paint with Caelestis, choose **Install Caelestis** in the dashboard header. I
 2. Press play below the map. Choose a playback speed or drag the timeline to a date. Scrubbing the progress chart moves the map to the same point.
 3. Return to the live end to see the latest observation. A frozen template's timeline ends at its freeze point.
 
-If a template moves or shrinks, its timelapse still shows tiles from the earlier [backfill](Progress-and-collaboration#backfill-a-template-or-folder). The progress chart covers those imported frames too.
+If a template moves or shrinks, its timelapse still shows tiles from the earlier [backfill](Manage-a-templates-history#backfill-a-template-or-folder). The progress chart covers those imported frames too.
 
 ![Playback speed, timeline and live indicator below the map.](images/dashboard/timelapse.png)
 
@@ -39,7 +45,7 @@ If a template moves or shrinks, its timelapse still shows tiles from the earlier
 | **range** | Choose how much history to show. Drag the handles below the graph to narrow the dates. Double-click the time window to show everything. |
 | **based on** | Choose the history window for the completion estimate. The default is seven days. |
 
-Hover the graph for counts and rates in pixels per hour. Scroll over a tall hover card to read all its rows. A rolling rate can reach zero between observations. A gap in archive coverage means the server lacks a measurement. Dashed sections use [imported snapshots](Progress-and-collaboration#backfill-a-template-or-folder).
+Hover the graph for counts and rates in pixels per hour. Scroll over a tall hover card to read all its rows. A rolling rate can reach zero between observations. A gap in archive coverage means the server lacks a measurement. Dashed sections use [imported snapshots](Manage-a-templates-history#backfill-a-template-or-folder).
 
 ![Progress and pace with its window selectors and timeline.](images/dashboard/pace.png)
 

@@ -1,6 +1,10 @@
 ---
 title: Kubernetes with Helm
+order: 4
 ---
+
+<!-- story: As a self-hoster, I want to deploy the Caelestis server on Kubernetes with Helm, so that it runs in the cluster I already operate. -->
+<!-- findings: F-KH1, F-KH2, N77, N78, A64, A65 -->
 
 Deploy the backend and frontend in one Pod. The chart creates a Service and can also create an Ingress. Supply a PostgreSQL database, such as a CNPG cluster, and an S3-compatible bucket, or [keep everything on one volume](#use-sqlite-and-a-volume-instead) with SQLite and filesystem storage.
 
@@ -84,7 +88,7 @@ Store that file securely and exclude it from Git. It contains the administrator 
 | `database.tls.mode` | `verify-full` for a remote database |
 | `storage.s3` | Your bucket, endpoint, region, and credentials Secret |
 | `ingress` | Your ingress class, hostname, and existing TLS Secret |
-| `server.clientIpHeader` | `x-forwarded-for` behind Traefik or nginx, so [linked accounts](Progress-and-collaboration#find-linked-accounts) can compare networks |
+| `server.clientIpHeader` | `x-forwarded-for` behind Traefik or nginx, so [linked accounts](Moderate-painters#find-linked-accounts) can compare networks |
 
 ## Install from a checkout
 
@@ -134,4 +138,4 @@ An ingress must forward WebSocket upgrades and permit long-lived connections. Re
 
 To collect per-pod capacity metrics with Prometheus Operator, set `metrics.podMonitor.enabled: true`. The monitor scrapes `/metrics` on the backend port. See the [capacity metrics reference](https://github.com/mia-cx/Caelestis/blob/main/docs/capacity-metrics.md).
 
-For upgrades and rollback, follow [Deployment and upgrades](Deployment-and-upgrades). A Helm rollback does not reverse database migrations.
+For upgrades and rollback, follow [Deployment and upgrades](Update-safely). A Helm rollback does not reverse database migrations.

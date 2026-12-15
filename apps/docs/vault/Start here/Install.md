@@ -5,6 +5,9 @@ aliases:
   - start-here/install-the-userscript
 ---
 
+<!-- story: As a painter, I want to install Caelestis in the browser I paint in, so that its moon appears on Wplace. -->
+<!-- findings: F-IN1, F-IN2, F-IN3, F-IN5, F-IN6, N6, N7, N8, A4, A5 -->
+
 Install Caelestis in the browser you use for Wplace. The extension and the userscript share the same interface at the same version.
 
 For Safari on iPhone or iPad, follow [Caelestis on iPhone and iPad](iPhone-and-iPad).
@@ -17,7 +20,7 @@ The Caelestis app for Safari on Mac, iPhone and iPad is in a private TestFlight 
 
 1. Select your browser's store badge above and add the extension.
 2. Open or reload [Wplace](https://wplace.live). Click the Caelestis moon in the bottom-right corner of the map, beside Wplace's **Favorite places**.
-3. Follow [Getting started](Getting-started) to place your first template.
+3. Follow [Getting started](Your-first-template) to place your first template.
 
 ## Move from the userscript to the extension
 
@@ -38,4 +41,4 @@ If both copies already have settings, open **Settings → About** on Wplace with
 4. Open or reload Wplace and click the Caelestis moon in the bottom-right corner of the map.
 
 
-For shared artwork, [connect to your group's server](Connect-to-a-server).
+For shared artwork, [connect to your group's server](Join-your-groups-server).

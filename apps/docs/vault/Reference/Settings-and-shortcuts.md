@@ -1,6 +1,12 @@
 ---
 title: Settings and shortcuts
+order: 1
+aliases:
+  - use-caelestis/settings-and-shortcuts
 ---
+
+<!-- story: As a painter, I want to look up any setting or keyboard shortcut, so that I can change how Caelestis behaves. -->
+<!-- findings: F-SS2, F-SS3, F-SS4, F-SS6, F-SS7, N49, N50, N51, A40, A41 -->
 
 Open **Settings** at the foot of the Caelestis panel rail. It lists pages: **Servers**, **Features**, **Notifications**, **Other painters**, **Privacy and sharing**, **Painting**, **Keyboard**, **Accessibility**, **Performance** and **About**. Choose one to open it, and use the back button in the header to return. The extension's moon in the browser toolbar also opens global settings. Changes there apply to open Wplace tabs.
 
@@ -10,13 +16,13 @@ Open **Settings → Servers**. Each server has an address and can have its own a
 
 ![Two connected servers listed under the address field, each with its backend version.](images/settings/server-connection.png)
 
-[Connect to a server](Connect-to-a-server) walks through adding an address and token. **Disconnect** on a server's page removes this browser's connection.
+[Connect to a server](Join-your-groups-server) walks through adding an address and token. **Disconnect** on a server's page removes this browser's connection.
 
-On an administrator connection, the server's page also shows [access-token management](Authentication-and-tokens#create-a-token).
+On an administrator connection, the server's page also shows [access-token management](Invite-painters#create-a-token).
 
 ## Features
 
-Open **Settings → Features** on Wplace to switch a map tool, marker, painting aid or charge widget on or off. Changes apply in open Wplace tabs without a reload. Switching a feature off stops it, removes its controls from the screen and the hidden tray, and releases its shortcuts. Switch it back on to restore its controls wherever your [layout](Wplace-panel#edit-layout) puts them.
+Open **Settings → Features** on Wplace to switch a map tool, marker, painting aid or charge widget on or off. Changes apply in open Wplace tabs without a reload. Switching a feature off stops it, removes its controls from the screen and the hidden tray, and releases its shortcuts. Switch it back on to restore its controls wherever your [layout](Arrange-your-controls#edit-layout) puts them.
 
 ## Painting
 
@@ -37,31 +43,11 @@ The switches in **Settings → Notifications** control toast messages inside Wpl
 
 ## Privacy and sharing
 
-These switches in **Settings → Privacy and sharing** control what your browser sends to connected servers.
-
-| Setting | Effect |
-| --- | --- |
-| Share where I am | Shares your viewport and paint drafts while this tab is open. |
-| Report my activity | Sends paint reports to servers with templates on the painted tile. Reports can include pixels outside the artwork. |
-| Share tiles | Sends the whole fetched tile to servers with templates on it. |
-
-Turn off **Share where I am** to stop sharing your own viewport and drafts. For details on what each connection sends, read the [privacy policy](https://caelest.is/legal/privacy/).
+<!-- The switch table moved to Control-what-you-share#privacy-and-sharing. Writer 5: add a one-line reference entry that links there. -->
 
 ## Other painters
 
-These switches in **Settings → Other painters** change only what you see.
-
-| Setting | Effect |
-| --- | --- |
-| Show other painters | Shows or hides painters and claims on your map. |
-| Show painters' viewports | Shows where painters are looking and what they have drafted. |
-| Fill painters' viewports | Tints inside their viewports. Off shows only the edges. Off by default on touch screens. |
-| Show region claims | Shows saved claim regions. Your own claim fill steps aside under the pointer. |
-| Claims only while painting | Shows claims only while Wplace's paint drawer is open. |
-
-![The separate contribution, presence, viewport, and claim switches.](images/settings/sharing.png)
-
-To keep using claims without showing your viewport and drafts to other painters, switch off **Other painters** under **Settings → Features**.
+<!-- The switch table moved to Control-what-you-share#other-painters. Writer 5: add a one-line reference entry that links there. -->
 
 ## Keyboard
 
