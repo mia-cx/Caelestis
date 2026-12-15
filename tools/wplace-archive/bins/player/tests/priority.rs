@@ -16,6 +16,7 @@ use wpa_codec::manifest::{
 };
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_player::camera::Camera;
+use wpa_player::gpu::Slots;
 use wpa_player::loader::{Fetched, Job, Loader};
 use wpa_player::pages::Pages;
 use wpa_player::playback::{Direction, Lead};
@@ -126,7 +127,7 @@ fn a_flight_loads_where_it_lands_first() {
     directory(dir.path(), &[passed_pages.clone(), landing_pages.clone()].concat());
     let server = Server::new(dir.path().to_owned(), |path| path.ends_with(".seg"));
     let mut loader = Loader::new(&server.url, || {});
-    let mut pages = Pages::default();
+    let mut pages = Pages::new(Slots::for_screen(size));
     loader.manifest();
     // Both views seen once, paused in the first second, so their indexes are in.
     for view in [&passed, &landing] {
@@ -173,7 +174,7 @@ fn the_top_page_loading_holds_up_no_view() {
     let server = Server::new(dir.path().to_owned(), top_segment);
     server.holding(true);
     let mut loader = Loader::new(&server.url, || {});
-    let mut pages = Pages::default();
+    let mut pages = Pages::new(Slots::for_screen(view.size));
     loader.manifest();
     wait_until("the view's own pages draw", || {
         frame(&mut pages, &mut loader, &view, 1_500, Lead::Still);
@@ -210,7 +211,7 @@ fn the_level_drawing_most_goes_first(size: [f64; 2], scale: f64, drawn: u8) {
     directory(dir.path(), &in_view);
     let server = Server::new(dir.path().to_owned(), |path| path.ends_with(".seg"));
     let mut loader = Loader::new(&server.url, || {});
-    let mut pages = Pages::default();
+    let mut pages = Pages::new(Slots::for_screen(size));
     loader.manifest();
 
     // One frame asks for the indexes. Drain them without drawing another frame:
@@ -314,7 +315,7 @@ fn seeked(last: impl Fn(&PageId) -> bool) -> Seeked {
     let mut loader = Loader::new(&server.url, move || {
         woken.fetch_add(1, Ordering::SeqCst);
     });
-    let mut pages = Pages::default();
+    let mut pages = Pages::new(Slots::for_screen(view.size));
     loader.manifest();
     wait_until("the view loads", || {
         frame(&mut pages, &mut loader, &view, 1_500, Lead::Still);

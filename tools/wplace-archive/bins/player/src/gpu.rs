@@ -18,7 +18,7 @@ use wpa_pyramid::{PAGE, PageId, TILE, sample_bytes};
 use crate::heat::{HEAT_SIDE, Heat, ramp_stops, srgb_to_linear};
 use crate::theme::Palette;
 use crate::trends::{CONTESTED_SUPPORT, HeatGrid};
-use crate::view::Frame;
+use crate::view::{Frame, MARGIN};
 
 /// Tiles this many physical pixels wide or narrower get no grid.
 const GRID_FROM_PIXELS: f64 = 40.0;
@@ -29,12 +29,43 @@ const GRID_OPACITY: f64 = 0.45;
 /// No heat grid uploaded yet.
 const NO_HEAT: u64 = u64::MAX;
 
-/// Level-0 page slots: 1 MB each. Neither slot count may be a multiple of 6: wgpu's GL
+/// How many pages each of the GPU's slot pools holds: level 0's, 1 MB a slot, and the
+/// colour levels', 4 MB a slot. Chosen once at startup from the screen, and fixed after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slots {
+    pub indexed: u32,
+    pub color: u32,
+}
+
+impl Slots {
+    /// The most either pool holds, 384 MB in all: the two levels a 4K screen blends. On a
+    /// larger drawing area the edges of the finer level fall back to the coarser one.
+    pub const MAX: Self = Self { indexed: 64, color: 80 };
+
+    /// Enough slots for a drawing area up to `size` physical pixels, within [`Slots::MAX`].
+    ///
+    /// A frame blends two levels ([`Frame::new`]): the finer spans up to twice the area's
+    /// pixels in samples, the coarser up to once. `n` samples and the view's margin either
+    /// side touch at most `ceil((n + 2 margin) / PAGE) + 1` pages across, and one more row
+    /// and column keep a pan of a page back and forth from refilling slots. Level 0 is at
+    /// most the finer level; the colour levels hold both, and the top page, which stands in
+    /// for every page. The segments fetched ahead, and a paused page's neighbours, are
+    /// decoders on the CPU: a page has one slot whichever segment it shows.
+    pub fn for_screen([width, height]: [f64; 2]) -> Self {
+        let across = |samples: f64| ((samples + 2.0 * MARGIN) / f64::from(PAGE)).ceil() as u32 + 2;
+        let level = |samples_per_pixel: f64| across(width * samples_per_pixel) * across(height * samples_per_pixel);
+        let (finer, coarser) = (level(2.0), level(1.0));
+        Self { indexed: layers(finer, Self::MAX.indexed), color: layers(finer + coarser + 1, Self::MAX.color) }
+    }
+}
+
+/// `count` layers of a slot pool, at most `max`, and never a multiple of 6: wgpu's GL
 /// back-end takes a square texture with such a layer count for a cube map.
-pub const INDEXED_SLOTS: u32 = 64;
-/// Slots for pages of level 1 and up: 4 MB each. Enough for the two levels a 4K screen
-/// blends; past that the finer level falls back to the coarser one.
-pub const COLOR_SLOTS: u32 = 80;
+fn layers(count: u32, max: u32) -> u32 {
+    let count = if count.is_multiple_of(6) { count + 1 } else { count };
+    count.min(max)
+}
+
 /// Page table entries per frame, over both levels.
 pub const MAX_ENTRIES: usize = 2048;
 /// An entry for a page that has a slot.
@@ -131,6 +162,7 @@ pub struct MapGpu {
     bind_group: wgpu::BindGroup,
     indexed: wgpu::Texture,
     color: wgpu::Texture,
+    slots: Slots,
     /// The heatmap's textures, made the first time one is drawn ([`MapGpu::heat`]).
     heat: Arc<OnceLock<HeatTextures>>,
     /// What making them takes.
@@ -185,11 +217,12 @@ fn slots(device: &wgpu::Device, label: &str, format: wgpu::TextureFormat, side: 
 }
 
 impl MapGpu {
-    /// The map's resources, drawing into `target` in `theme`'s colours.
-    pub fn new(device: &wgpu::Device, target: wgpu::TextureFormat, theme: &Palette) -> Self {
+    /// The map's resources, drawing into `target` in `theme`'s colours, with `pools` of
+    /// page slots.
+    pub fn new(device: &wgpu::Device, target: wgpu::TextureFormat, theme: &Palette, pools: Slots) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("map.wgsl"));
-        let indexed = slots(device, "level 0 slots", wgpu::TextureFormat::R8Uint, PAGE, INDEXED_SLOTS);
-        let color = slots(device, "colour slots", wgpu::TextureFormat::Rgba8UnormSrgb, PAGE, COLOR_SLOTS);
+        let indexed = slots(device, "level 0 slots", wgpu::TextureFormat::R8Uint, PAGE, pools.indexed);
+        let color = slots(device, "colour slots", wgpu::TextureFormat::Rgba8UnormSrgb, PAGE, pools.color);
         let buffer = |label, size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -271,6 +304,7 @@ impl MapGpu {
             bind_group,
             indexed,
             color,
+            slots: pools,
             heat: Arc::default(),
             device: device.clone(),
             layout,
@@ -286,6 +320,11 @@ impl MapGpu {
         };
         gpu.set_theme(theme);
         gpu
+    }
+
+    /// How many page slots each pool holds.
+    pub fn slots(&self) -> Slots {
+        self.slots
     }
 
     /// Draw in `palette`'s colours: its background behind the map and through unpainted
@@ -435,7 +474,7 @@ impl MapGpu {
         self.heat.get_or_init(|| {
             let device = &self.device;
             let heat = slots(device, "heat", wgpu::TextureFormat::Rgba32Float, HEAT_SIDE, 2);
-            let pixel_heat = slots(device, "pixel heat", wgpu::TextureFormat::R8Uint, PAGE, INDEXED_SLOTS);
+            let pixel_heat = slots(device, "pixel heat", wgpu::TextureFormat::R8Uint, PAGE, self.slots.indexed);
             let buffers = [&self.view, &self.palette, &self.table];
             let bind_group = bind_group(device, &self.layout, buffers, [&self.indexed, &self.color, &heat, &pixel_heat]);
             HeatTextures { heat, pixel_heat, bind_group }
@@ -524,4 +563,54 @@ pub fn uploads<'a>(
     joined
         .into_iter()
         .map(move |rows| (rows.clone(), &state[(rows.start * row) as usize..(rows.end * row) as usize]))
+}
+
+#[cfg(test)]
+mod tests {
+    use wpa_pyramid::TOP;
+
+    use super::*;
+    use crate::camera::Camera;
+
+    /// Criterion: at any zoom from level 0 to level 3, wherever the view sits on the pages,
+    /// and panned a page any way and back, what a screen draws fits its slot pools; a phone's
+    /// and a laptop's pools are no larger than that, and a 4K screen keeps the largest.
+    #[test]
+    fn the_slot_pools_hold_what_the_screen_draws_at_worst() {
+        // A phone, 390×844 points at 3×; a laptop, 1440×900 at 2×; a 4K screen at 1×.
+        let screens = [([1170.0, 2532.0], true), ([2880.0, 1800.0], true), ([3840.0, 2160.0], false)];
+        const STEPS: u32 = 16;
+        for (size, below_max) in screens {
+            let slots = Slots::for_screen(size);
+            let mut most = [0, 0];
+            for level in 0..3 {
+                // Up to a hair short of the next level, where the finer level spans the most.
+                let fractions = (0..STEPS).map(|k| f64::from(k) / f64::from(STEPS)).chain([1.0 - 1e-9]);
+                for lod in fractions.map(|f| f64::from(level) + f) {
+                    let span = f64::from(PAGE << level);
+                    for (i, j) in (0..STEPS).flat_map(|i| (0..STEPS).map(move |j| (i, j))) {
+                        let step = |k| span * f64::from(k) / f64::from(STEPS);
+                        let center = [1_000_000.0 + step(i), 700_000.0 + step(j)];
+                        for pan in [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, -1.0]] {
+                            let panned = [center[0] + pan[0] * span, center[1] + pan[1] * span];
+                            let mut pools = [HashSet::new(), HashSet::from([PageId::new(TOP, 0, 0)])];
+                            for center in [center, panned] {
+                                let frame = Frame::new(&Camera { center, zoom: 0.5f64.powf(lod) }, size);
+                                for page in frame.grids.iter().flat_map(|grid| grid.pages()) {
+                                    pools[usize::from(page.level > 0)].insert(page);
+                                }
+                            }
+                            most = [0, 1].map(|p| most[p].max(pools[p].len() as u32));
+                        }
+                    }
+                }
+            }
+            let [indexed, color] = most;
+            assert!(indexed <= slots.indexed || slots.indexed == Slots::MAX.indexed, "{size:?}: {most:?} in {slots:?}");
+            assert!(color <= slots.color || slots.color == Slots::MAX.color, "{size:?}: {most:?} in {slots:?}");
+            assert!(![slots.indexed, slots.color].iter().any(|n| n.is_multiple_of(6)), "{slots:?}: a cube map on WebGL2");
+            assert_eq!(slots.indexed < Slots::MAX.indexed && slots.color < Slots::MAX.color, below_max, "{size:?}: {slots:?}");
+            eprintln!("{size:?}: most {most:?}, slots {slots:?}");
+        }
+    }
 }

@@ -9,7 +9,7 @@ use anyhow::Context;
 use crate::app::fit_tiles;
 use crate::camera::Camera;
 use crate::chain;
-use crate::gpu::MapGpu;
+use crate::gpu::{MapGpu, Slots};
 use crate::heat::Layers;
 use crate::loader::{Fetched, Loader, RETRY};
 use crate::pages::Pages;
@@ -125,7 +125,7 @@ pub fn frame(
     out: &Path,
 ) -> anyhow::Result<()> {
     let headless = Headless::new()?;
-    let gpu = MapGpu::new(&headless.device, FORMAT, &theme::NIGHT);
+    let gpu = MapGpu::new(&headless.device, FORMAT, &theme::NIGHT, Slots::MAX);
     let mut parts = Vec::new();
     for source in sources {
         let mut loader = Loader::new(source, || {});
@@ -224,7 +224,7 @@ mod tests {
             eprintln!("skipped: no GPU adapter");
             return None;
         };
-        let gpu = MapGpu::new(&headless.device, FORMAT, &NIGHT);
+        let gpu = MapGpu::new(&headless.device, FORMAT, &NIGHT, Slots::MAX);
         gpu.set_palette(&headless.queue, &PALETTE);
         Some((turn, headless, gpu))
     }

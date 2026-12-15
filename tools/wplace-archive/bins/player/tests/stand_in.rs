@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use wpa_codec::manifest::{Activity, FORMAT, MANIFEST, Manifest, PageIndex, TileBounds, index_path, segment_path};
 use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_player::camera::Camera;
+use wpa_player::gpu::Slots;
 use wpa_player::loader::Loader;
 use wpa_player::pages::Pages;
 use wpa_player::playback::Lead;
@@ -51,10 +52,18 @@ fn write_manifest(dir: &Path, start_ms: u64) {
     fs::write(dir.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
 }
 
+/// The drawing area of [`view_of`]'s views, in physical pixels.
+const SCREEN: [f64; 2] = [1_000.0, 1_000.0];
+
+/// Pages drawn into the slot pools the player gives a screen of `size`.
+fn pages_for(size: [f64; 2]) -> Pages {
+    Pages::new(Slots::for_screen(size))
+}
+
 /// A view of level 0 alone, around `page`.
 fn view_of(page: PageId) -> Frame {
     let center = [f64::from(page.x) * 1_000.0 + 500.0, f64::from(page.y) * 1_000.0 + 500.0];
-    let frame = Frame::new(&Camera { center, zoom: 1.0 }, [1_000.0, 1_000.0]);
+    let frame = Frame::new(&Camera { center, zoom: 1.0 }, SCREEN);
     assert_eq!(frame.grids.iter().map(|g| g.level).collect::<Vec<_>>(), [0]);
     frame
 }
@@ -113,7 +122,7 @@ fn a_page_still_loading_draws_from_the_top_page() {
     write_manifest(dir.path(), 1_000);
     let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
     loader.manifest();
-    let (mut pages, mut screen) = (Pages::default(), Screen::default());
+    let (mut pages, mut screen) = (pages_for(SCREEN), Screen::default());
 
     // Somewhere with no pages of its own: only the top page loads.
     let empty = view_of(PageId::new(0, 1_500, 1_500));
@@ -142,7 +151,7 @@ fn the_top_page_follows_the_playhead_only_while_it_stands_in() {
     write_manifest(dir.path(), 1_000);
     let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
     loader.manifest();
-    let (mut pages, mut screen) = (Pages::default(), Screen::default());
+    let (mut pages, mut screen) = (pages_for(SCREEN), Screen::default());
     let top_first = |screen: &Screen| screen.pages[&TOP_PAGE][0];
 
     // Loaded before the top page's event at 1.5 s, then past it: nothing stands in.
@@ -181,7 +190,7 @@ fn a_big_seek_spreads_its_writes_over_frames() {
     write_manifest(dir.path(), 1_000);
     let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
     loader.manifest();
-    let (mut pages, mut screen) = (Pages::default(), Screen::default());
+    let (mut pages, mut screen) = (pages_for(view.size), Screen::default());
     screen.settle(&mut pages, &mut loader, &view, 1_200);
     assert!(in_view.len() > 20, "{} pages: more than one frame's 16 MiB", in_view.len());
 
@@ -210,7 +219,7 @@ fn before_its_history_a_page_draws_its_first_keyframe() {
     write_manifest(dir.path(), 1_000);
     let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
     loader.manifest();
-    let (mut pages, mut screen) = (Pages::default(), Screen::default());
+    let (mut pages, mut screen) = (pages_for(SCREEN), Screen::default());
     let view = view_of(page);
 
     screen.settle(&mut pages, &mut loader, &view, 1_000);
@@ -237,7 +246,7 @@ fn a_page_back_in_view_draws_the_playhead_once_its_history_loads_again() {
     write_manifest(dir.path(), 1_000);
     let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
     loader.manifest();
-    let (mut pages, mut screen) = (Pages::default(), Screen::default());
+    let (mut pages, mut screen) = (pages_for(SCREEN), Screen::default());
     let view = view_of(page);
     screen.settle(&mut pages, &mut loader, &view, 1_000);
     assert_eq!(screen.pages[&page][0], 1, "its keyframe");

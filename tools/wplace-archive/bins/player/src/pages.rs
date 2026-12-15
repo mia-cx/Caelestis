@@ -29,7 +29,7 @@ use wpa_codec::Decoder;
 use wpa_codec::manifest::{PageIndex, TileBounds};
 use wpa_pyramid::{PAGE_SAMPLES, PageId, TOP, sample_bytes};
 
-use crate::gpu::{COLOR_SLOTS, INDEXED_SLOTS, entry, uploads};
+use crate::gpu::{Slots, entry, uploads};
 use crate::loader::{Fetched, Job, Loader, RETRY, due};
 use crate::playback::{Direction, Lead};
 use crate::view::{Frame, Grid};
@@ -153,11 +153,19 @@ enum Segment {
     Failed(Option<Instant>),
 }
 
+/// The native player's pools, [`Slots::MAX`].
 impl Default for Pages {
     fn default() -> Self {
+        Self::new(Slots::MAX)
+    }
+}
+
+impl Pages {
+    /// Pages drawn into the GPU's pools of `slots`.
+    pub fn new(slots: Slots) -> Self {
         Self {
             entries: HashMap::new(),
-            pools: [Pool::new(INDEXED_SLOTS), Pool::new(COLOR_SLOTS)],
+            pools: [Pool::new(slots.indexed), Pool::new(slots.color)],
             frame: 0,
             resolved: HashMap::new(),
             lead: Lead::Still,
@@ -171,9 +179,7 @@ impl Default for Pages {
             retrying: false,
         }
     }
-}
 
-impl Pages {
     /// Take in a finished fetch. Returns a message for a failure worth showing.
     pub fn receive(&mut self, fetched: Fetched) -> Option<String> {
         match fetched {
@@ -352,7 +358,7 @@ impl Pages {
         for entry in self.entries.values_mut() {
             entry.slot = None;
         }
-        self.pools = [Pool::new(INDEXED_SLOTS), Pool::new(COLOR_SLOTS)];
+        self.pools = self.pools.each_ref().map(|pool| Pool::new(pool.owners.len() as u32));
         self.resolved.clear();
     }
 
