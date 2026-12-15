@@ -114,7 +114,8 @@ The dashboard needs its own read-only token. Create it in Caelestis on Wplace:
 5. Under **Access tokens**, type `Dashboard` as the label, choose **Read**, and click **Create**.
 6. In the **Access token created** dialog, click **Copy token** before you close it. Caelestis shows a token only once.
 
-<!-- capture: Settings → Servers on a server page, connected as admin: the Access tokens section with Dashboard typed as the label, Read selected and the Create button. Current pixel UI, cropped to the server page. Then a second capture of the Access token created dialog with Copy token. -->
+![The server page connected as admin, with Dashboard typed as the new token's label, Read selected and Create outlined.](images/self-hosting/create-dashboard-token.png)
+![The Access token created dialog for Dashboard, with the masked token, Copy token, the invite link and Done.](images/self-hosting/token-created-dashboard.png)
 
 ## 6. Deploy the dashboard
 

@@ -15,7 +15,7 @@ Painters on other devices need an address they can reach. On Docker or Kubernete
 
 The status line under the token reads **Your token can change this server.**, and the button now reads **Update**. Your server now appears in the panel's template list, beside **Local**. To manage tokens, go back to **Servers** and click the server's name again: **Access tokens** shows below the token field.
 
-<!-- capture: Two crops of Settings → Servers, current pixel UI. First: the server's page before connecting, with a masked token typed into Access token and the Connect button. Second: the same page reopened after connecting, with the Update button, the status "Your token can change this server." and the Access tokens section below it. -->
+![The server page before connecting, with a masked admin token in Access token and Connect outlined.](images/self-hosting/connect-admin.png) ![The same page after connecting: Update, "Your token can change this server." and the Access tokens section.](images/self-hosting/connected-admin.png)
 
 [Join your group's server](Join-your-groups-server) shows the same screens from a painter's side.
 
