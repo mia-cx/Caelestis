@@ -15,6 +15,7 @@ use crate::export::Overlay;
 use crate::export::plan::{self, Settings};
 use crate::gpu::Slots;
 use crate::heat::{Heat, Layers, Window};
+use crate::pages::{MAX_DECODERS, decoder_budget};
 use crate::theme;
 
 thread_local! {
@@ -398,17 +399,19 @@ async fn round_trip(device: &wgpu::Device) -> bool {
     wasm_bindgen_futures::JsFuture::from(mapped).await.is_ok_and(|mapped| mapped.is_truthy())
 }
 
-/// Slot pools for the screen in physical pixels, the largest drawing area the player can
-/// get, and at least `canvas`'s: zooming the page out lowers the pixel ratio but not the
-/// screen's size in CSS pixels. For a screen the browser won't name, the largest pools.
-fn slots(canvas: &web_sys::HtmlCanvasElement) -> Slots {
+/// What the screen leaves the player: slot pools for it in physical pixels, the largest
+/// drawing area the player can get, and the bytes of decoders for its size in points. Both
+/// cover at least `canvas`: zooming the page out lowers the pixel ratio but not the screen's
+/// size in CSS pixels. For a screen the browser won't name, the most of each.
+fn for_screen(canvas: &web_sys::HtmlCanvasElement) -> (Slots, usize) {
     let window = web_sys::window().expect("the player runs in a window");
     let ratio = window.device_pixel_ratio();
     let Ok(screen) = window.screen().and_then(|screen| Ok([screen.width()?, screen.height()?])) else {
-        return Slots::MAX;
+        return (Slots::MAX, MAX_DECODERS);
     };
     let shown = [canvas.client_width(), canvas.client_height()];
-    Slots::for_screen([0, 1].map(|axis| f64::from(screen[axis].max(shown[axis])) * ratio))
+    let points = [0, 1].map(|axis| f64::from(screen[axis].max(shown[axis])));
+    (Slots::for_screen(points.map(|points| points * ratio)), decoder_budget(points))
 }
 
 /// Play the timelapses at `sources` (URL paths such as `/data`), oldest first, as one
@@ -445,14 +448,14 @@ pub async fn start(
         });
         WgpuSetup::CreateNew(setup)
     };
-    let slots = slots(&canvas);
+    let (slots, decoders) = for_screen(&canvas);
     eframe::WebRunner::new()
         .start(
             canvas,
             options,
             Box::new(move |cc| {
                 CONTAINER.set(cc.embedded_views().container().ok());
-                Ok(Box::new(crate::app::PlayerApp::new(cc, &sources, &later, slots)))
+                Ok(Box::new(crate::app::PlayerApp::new(cc, &sources, &later, slots, decoders)))
             }),
         )
         .await

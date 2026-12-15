@@ -80,7 +80,10 @@ fn main() -> anyhow::Result<()> {
     eframe::run_native(
         "wpa-player",
         options,
-        Box::new(move |cc| Ok(Box::new(wpa_player::app::PlayerApp::new(cc, &sources, &[], wpa_player::gpu::Slots::MAX)))),
+        Box::new(move |cc| {
+            let (slots, decoders) = (wpa_player::gpu::Slots::MAX, wpa_player::pages::MAX_DECODERS);
+            Ok(Box::new(wpa_player::app::PlayerApp::new(cc, &sources, &[], slots, decoders)))
+        }),
     )
     .map_err(|e| anyhow::anyhow!("{e}"))
 }

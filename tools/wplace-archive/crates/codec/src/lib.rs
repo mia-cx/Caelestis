@@ -259,10 +259,10 @@ pub struct Decoder {
     sample: usize,
     events: Vec<Event>,
     runs: Vec<Run>,
-    /// The decompressed events, which hold each run's new bytes.
-    payload: Vec<u8>,
-    /// What each run overwrote, run after run.
-    old: Vec<u8>,
+    /// Each run's new bytes XORed with what they overwrote, run after run: one XOR applies
+    /// a run and the same XOR undoes it, so this is all a seek either way needs, half the
+    /// bytes of keeping both the new and the old.
+    delta: Vec<u8>,
     state: Box<[u8]>,
     /// How many events `state` includes.
     applied: usize,
@@ -301,13 +301,15 @@ impl Decoder {
             runs,
             ..
         } = parse_events(&payload, sample)?;
-        // Record what each run overwrites, so seeking backward is a replay in reverse
-        // rather than a decode from the keyframe.
+        // Record what each run changes, so seeking backward is a replay in reverse rather
+        // than a decode from the keyframe.
         let mut state = keyframe.into_boxed_slice();
-        let mut old = vec![0; runs.last().map_or(0, |run| run.old_bytes().end)];
+        let mut delta = vec![0; runs.last().map_or(0, |run| run.delta_bytes().end)];
         for run in &runs {
-            old[run.old_bytes()].copy_from_slice(&state[run.range()]);
-            state[run.range()].copy_from_slice(&payload[run.new_bytes()]);
+            let (old, new) = (&mut state[run.range()], &payload[run.new_bytes()]);
+            for ((delta, old), new) in delta[run.delta_bytes()].iter_mut().zip(old).zip(new) {
+                (*delta, *old) = (*old ^ new, *new);
+            }
         }
         let applied = list.len();
         Ok(Self {
@@ -315,8 +317,7 @@ impl Decoder {
             sample,
             events: list,
             runs,
-            payload,
-            old,
+            delta,
             state,
             applied,
         })
@@ -352,8 +353,7 @@ impl Decoder {
     /// The memory it holds, in bytes.
     pub fn memory(&self) -> usize {
         self.state.len()
-            + self.payload.capacity()
-            + self.old.capacity()
+            + self.delta.capacity()
             + self.events.capacity() * size_of::<Event>()
             + self.runs.capacity() * size_of::<Run>()
     }
@@ -377,12 +377,11 @@ impl Decoder {
         let sample = self.sample;
         (0..self.events.len()).map(move |n| {
             let samples = self.runs[self.span(n)].iter().flat_map(move |run| {
-                let olds = self.old[run.old_bytes()].chunks_exact(sample);
-                let news = self.payload[run.new_bytes()].chunks_exact(sample);
+                let deltas = self.delta[run.delta_bytes()].chunks_exact(sample);
                 let first = run.start / sample as u32;
                 (first..)
-                    .zip(olds.zip(news))
-                    .filter(|(_, (old, new))| old != new)
+                    .zip(deltas)
+                    .filter(|(_, delta)| delta.iter().any(|&byte| byte != 0))
                     .map(|(i, _)| i)
             });
             (self.events[n].at_ms, samples)
@@ -397,7 +396,7 @@ impl Decoder {
         let mut dirty = Vec::new();
         while self.applied < target {
             for run in &self.runs[self.span(self.applied)] {
-                self.state[run.range()].copy_from_slice(&self.payload[run.new_bytes()]);
+                xor(&mut self.state[run.range()], &self.delta[run.delta_bytes()]);
                 dirty.push(run.start..run.start + run.len);
             }
             self.applied += 1;
@@ -405,7 +404,7 @@ impl Decoder {
         while self.applied > target {
             self.applied -= 1;
             for run in self.runs[self.span(self.applied)].iter().rev() {
-                self.state[run.range()].copy_from_slice(&self.old[run.old_bytes()]);
+                xor(&mut self.state[run.range()], &self.delta[run.delta_bytes()]);
                 dirty.push(run.start..run.start + run.len);
             }
         }
@@ -419,6 +418,11 @@ impl Decoder {
             .map_or(0, |prev| self.events[prev].runs_end);
         start..self.events[n].runs_end
     }
+}
+
+/// XOR `delta` into `bytes`, which are as long.
+fn xor(bytes: &mut [u8], delta: &[u8]) {
+    bytes.iter_mut().zip(delta).for_each(|(byte, delta)| *byte ^= delta);
 }
 
 /// A decoded segment, for resuming a writer.
@@ -455,8 +459,8 @@ struct Run {
     len: u32,
     /// Where its new bytes are in the decompressed events.
     new: u32,
-    /// Where what it overwrites goes in [`Decoder::old`]: the runs' lengths summed before it.
-    old: u32,
+    /// Where its bytes are in [`Decoder::delta`]: the runs' lengths summed before it.
+    delta: u32,
 }
 
 impl Run {
@@ -468,8 +472,8 @@ impl Run {
         self.new as usize..(self.new + self.len) as usize
     }
 
-    fn old_bytes(&self) -> Range<usize> {
-        self.old as usize..(self.old + self.len) as usize
+    fn delta_bytes(&self) -> Range<usize> {
+        self.delta as usize..(self.delta + self.len) as usize
     }
 }
 
@@ -615,7 +619,7 @@ fn parse_events(payload: &[u8], sample: usize) -> anyhow::Result<Events> {
     let mut runs = Vec::new();
     let mut event_ends = Vec::new();
     let mut at_ms = start_ms;
-    let mut old = 0u32;
+    let mut delta = 0u32;
     for _ in 0..count {
         at_ms = at_ms
             .checked_add(reader.varint()?)
@@ -638,9 +642,9 @@ fn parse_events(payload: &[u8], sample: usize) -> anyhow::Result<Events> {
                 start: (start * sample) as u32,
                 len,
                 new,
-                old,
+                delta,
             });
-            old = old
+            delta = delta
                 .checked_add(len)
                 .context("the runs outgrow the segment")?;
         }
