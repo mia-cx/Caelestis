@@ -344,9 +344,12 @@ impl PlayerApp {
         let short = full.get(5..16).unwrap_or(&full);
         let timeline = &mut self.timeline;
         if ui.available_width() < STACKED_BELOW {
-            if let Some(t) = timeline.show(ui, palette, &chain, shown, p.playing) {
-                p.seek(chain::snap(&chain, t));
-            }
+            // In a row, so its fit button sits beside the track rather than above it.
+            ui.horizontal(|ui| {
+                if let Some(t) = timeline.show(ui, palette, &chain, shown, p.playing) {
+                    p.seek(chain::snap(&chain, t));
+                }
+            });
             ui.horizontal(|ui| {
                 transport(ui, palette, p);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
