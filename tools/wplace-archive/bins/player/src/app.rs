@@ -454,9 +454,12 @@ impl PlayerApp {
         // Dragging or zooming takes the camera back from a flight or a throw. Letting go of a
         // moving map throws it on.
         let dt = f64::from(ui.input(|i| i.stable_dt));
+        // A pinch moves and zooms the map by its fingers' centre, so the map point under the
+        // centre stays there; the pointer follows only the first finger.
+        let pinch = ui.input(|i| i.multi_touch());
         if response.dragged() {
             self.flight = None;
-            let d = response.drag_delta();
+            let d = pinch.map_or(response.drag_delta(), |touch| touch.translation_delta);
             let delta = [f64::from(d.x) * ppp, f64::from(d.y) * ppp];
             self.inertia.drag(now_s, dt, delta);
             camera.pan(delta, size);
@@ -468,14 +471,13 @@ impl PlayerApp {
         }
         // Where a zoom holds still, in physical pixels of the map: a pinch's centre, else the
         // pointer over the map. The pages loaded ahead gather there too.
-        let pinch = ui.input(|i| i.multi_touch()).map(|touch| touch.center_pos);
         let anchor = response.hover_pos().map(|pointer| {
-            let p = pinch.unwrap_or(pointer);
+            let p = pinch.map_or(pointer, |touch| touch.center_pos);
             [p.x - rect.left(), p.y - rect.top()].map(|v| f64::from(v) * ppp)
         });
         if let Some(at) = anchor {
-            let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
-            let factor = f64::from(pinch * (scroll * SCROLL_ZOOM).exp());
+            let (scroll, spread) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+            let factor = f64::from(spread * (scroll * SCROLL_ZOOM).exp());
             if factor != 1.0 {
                 self.flight = None;
                 self.inertia.stop();
