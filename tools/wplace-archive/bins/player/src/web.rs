@@ -399,12 +399,16 @@ async fn round_trip(device: &wgpu::Device) -> bool {
 }
 
 /// Slot pools for the screen in physical pixels, the largest drawing area the player can
-/// get; for a screen the browser won't name, the largest pools.
-fn slots() -> Slots {
+/// get, and at least `canvas`'s: zooming the page out lowers the pixel ratio but not the
+/// screen's size in CSS pixels. For a screen the browser won't name, the largest pools.
+fn slots(canvas: &web_sys::HtmlCanvasElement) -> Slots {
     let window = web_sys::window().expect("the player runs in a window");
     let ratio = window.device_pixel_ratio();
-    let size = window.screen().and_then(|screen| Ok([screen.width()?, screen.height()?]));
-    size.map_or(Slots::MAX, |size| Slots::for_screen(size.map(|points| f64::from(points) * ratio)))
+    let Ok(screen) = window.screen().and_then(|screen| Ok([screen.width()?, screen.height()?])) else {
+        return Slots::MAX;
+    };
+    let shown = [canvas.client_width(), canvas.client_height()];
+    Slots::for_screen([0, 1].map(|axis| f64::from(screen[axis].max(shown[axis])) * ratio))
 }
 
 /// Play the timelapses at `sources` (URL paths such as `/data`), oldest first, as one
@@ -441,7 +445,7 @@ pub async fn start(
         });
         WgpuSetup::CreateNew(setup)
     };
-    let slots = slots();
+    let slots = slots(&canvas);
     eframe::WebRunner::new()
         .start(
             canvas,
