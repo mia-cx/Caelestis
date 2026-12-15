@@ -17,7 +17,7 @@ Each row in the list has an eye that shows or hides it on the map. With a mouse,
 
 You can also right-click a row to open its menu. On a touchscreen, row buttons stay hidden: press and hold a row for its menu. In a menu, the arrow keys and Enter work too.
 
-<!-- capture: the panel with a folder row and a template row under it, the pointer over the template row so Fly to, Expand progress and the ⋮ button show; the ⋮ button outlined. -->
+![A folder row with two template rows under it; the pointer is on Starry Night, showing Fly to, the outlined ⋮ button and Expand progress.](images/templates/row-actions.png)
 
 ## Group templates into folders
 

@@ -16,7 +16,7 @@ Progress dates set the period a template's progress counts over. The history out
 
 A template without dates of its own uses its folder's dates.
 
-<!-- capture: The Progress dates dialog with a start and end day picked on its calendar, the × beside each date, and Save. Crop to the dialog. -->
+![The Progress dates dialog for Starry Night, with 2 Dec 2026 to 14 Dec 2026 picked on its calendar, a × beside each date, and Save.](images/templates/progress-dates.png)
 
 ## Finished, frozen, and warnings
 
@@ -27,7 +27,7 @@ Right-click a template under your server and choose **Mark as…**, then one of 
 | **Finished** | The server stops recording paint and map changes for it, and it shows on the [Finish calendar](Follow-progress#see-when-templates-finish) on that day. Its timelapse freezes too. |
 | **Frozen** | Its timelapse stops at the moment you mark it. Everything else carries on. |
 
-<!-- capture: A server template's right-click menu as an administrator, with Mark as… open showing Finished and Frozen. Replaces images/templates/lifecycle.png. -->
+![A server template's menu as an administrator, with Mark as… open on Finished and Frozen.](images/templates/lifecycle.png)
 
 To start recording again after **Finished**, clear **Finished**, then clear **Frozen**. Clearing **Finished** alone leaves the timelapse frozen.
 
@@ -55,7 +55,7 @@ Import a template's history from before your server started watching it. The his
 3. Check the snapshot and tile counts, and any gaps in coverage.
 4. Click **Backfill**.
 
-<!-- capture: The Backfill dialog with the dotted calendar, one day selected, the snapshot and tile counts and a coverage gap shown, before starting. Then the same dialog running, with its progress bar and Cancel. Replaces images/progress/backfill-running.png. -->
+![The Backfill dialog for Pearl Earring before starting: dotted days with an Eralyon snapshot, 9 August selected, 458 snapshots at 1 tile each, and 9 gaps longer than 36 hours.](images/progress/backfill-template.png) ![The same dialog backfilling Starry Night, 100 of 458 tile observations processed, with Cancel.](images/progress/backfill-running.png)
 
 The import keeps running if you close the dialog or the tab. Open **Backfill history** again to check on it. **Cancel** stops the remaining work and keeps what's already imported. Use **Retry backfill** after a cancellation or a failure.
 

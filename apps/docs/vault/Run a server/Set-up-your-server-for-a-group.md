@@ -34,7 +34,7 @@ A template you create or copy to the server stays hidden from painters until you
 
 1. Open your server's menu in the template list and choose **Edit server details**.
 
-   <!-- capture: The panel's template list with the server's menu open and Edit server details highlighted, connected as admin. Current pixel UI, cropped to the template list and the menu. -->
+   ![The template list with the Moonlit Pixels menu open and Edit server details outlined.](images/self-hosting/edit-server-details-button.png)
 
 2. Set **Name**, **Description**, **Home page copy** and **Discord invite**. The Discord invite adds a join button to the dashboard header.
 3. Set **Logo text**, or upload a **Logo image**. **Link preview image** is the picture Discord and other apps show for links to the dashboard.
