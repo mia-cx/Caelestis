@@ -9,7 +9,7 @@ This guide uses the default stack: SQLite for records, and Docker volumes for ar
 
 ## Requirements
 
-Install Git and [Docker with the Compose plugin](https://docs.docker.com/compose/install/). On macOS or Windows, start Docker Desktop first.
+Install Git and [Docker with the Compose plugin](https://docs.docker.com/compose/install/). On macOS or Windows, start Docker Desktop first. On Windows, run every command in this guide in Git Bash, which comes with [Git for Windows](https://git-scm.com/download/win) and includes the `openssl` command step 2 uses.
 
 Check that both work:
 

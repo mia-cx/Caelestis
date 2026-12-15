@@ -5,7 +5,9 @@ aliases:
   - run-a-server/deployment-and-upgrades
 ---
 
-Update your server to a new release without risking your group's history. Every update follows the same order: stop the server, back it up, update, check, and only then let painters back in. If something goes wrong, the backup lets you [roll back](#rollback).
+Update your server to a new release without risking your group's history: back it up, update it, then check it. If something goes wrong, the backup lets you [roll back](#rollback).
+
+A rollback brings back the server as it was at the backup, so it loses anything recorded after the backup. Update during a quiet period, and check the result straight away.
 
 Update the backend and frontend together, to the same release. A new backend changes the database on first start, and an older backend may not understand the changed database.
 
@@ -21,7 +23,7 @@ Don't change the database or storage settings during an update. That points the 
 
 Run these from the `Caelestis` folder. If your stack uses extra Compose files, such as a database or S3 overlay, add the same `-f` files to every command, or set `COMPOSE_FILE` once as [Docker Compose stacks](Docker-Compose-stacks#keep-the-same-file-list) shows. Without them, the server starts on the default, empty stores.
 
-1. Back up. For the default stack or PostgreSQL, follow [Back up, restore and move](Back-up-restore-and-move#choose-a-backup-method) and leave the server stopped at the end. For other stacks, take a [server archive](Back-up-restore-and-move#back-up-with-a-server-archive), then stop the server:
+1. Back up with the method [Choose a backup method](Back-up-restore-and-move#choose-a-backup-method) gives for your stack. For the default stack, or PostgreSQL with filesystem objects, leave the server stopped at the end. For a server archive, stop the server straight after `finish-export`:
 
    ~~~sh
    docker compose stop backend frontend
@@ -69,13 +71,16 @@ Then start them with step 4's `docker compose up` command.
    chart="$HOME/Downloads/caelestis-<new version>.tgz"
    ~~~
 
-2. Stop the server:
+2. If you back up with a [server archive](Back-up-restore-and-move#back-up-with-a-server-archive), take it now, including `finish-export`, while the server still runs.
+3. Stop the server and wait for its Pod to stop:
 
    ~~~sh
    kubectl -n caelestis scale deployment/caelestis-caelestis --replicas=0
+   kubectl -n caelestis wait --for=delete pod -l 'app.kubernetes.io/instance=caelestis,!job-name' --timeout=2m
    ~~~
 
-3. Back up. On SQLite and a volume, snapshot or copy the volume now. On PostgreSQL and S3, back up the database and bucket with your usual tools, or take a [server archive](Back-up-restore-and-move#back-up-with-a-server-archive) before step 2.
+   Without a server archive, back up now. On SQLite and a volume, snapshot or copy the volume. On PostgreSQL and S3, back up the database and bucket with your usual tools.
+
 4. Run the database update as a one-off Job, then start the server:
 
    ~~~sh
@@ -132,9 +137,10 @@ If the server doesn't start, see [Server troubleshooting](Server-troubleshooting
 
 ## Rollback
 
-An older release may not start on a database the new one changed, and a Helm or Worker rollback doesn't undo those changes. To go back, restore the backup you took before the update:
+An older release may not start on a database the new one changed, and a Helm or Worker rollback doesn't undo those changes. To go back, restore the backup you took before the update, and check it before painters use it. Pick the line for the backup you took:
 
 - **Docker, default stack:** run `docker compose down`, which keeps the updated volumes in case you need them. Then follow [Restore Docker volumes](Back-up-restore-and-move#restore-docker-volumes) with a new project name and your normal port. The two lines from the backup's `images.env` start the release you had.
-- **Docker with PostgreSQL:** stop the server, restore the dump with `pg_restore` into an emptied database, extract `objects.tar`, and pin the old images in `.env`.
-- **Helm:** scale to `0`, restore the volume or the database and bucket, then run the second `helm upgrade` command with the old chart archive.
-- **Server archive, on any deployment:** install the old release with an empty database and object store, then [restore the archive](Back-up-restore-and-move#restore-a-server-archive).
+- **Docker with PostgreSQL and filesystem objects:** run `docker compose down`, which keeps the updated volumes. Then follow [Restore Docker with PostgreSQL](Back-up-restore-and-move#restore-docker-with-postgresql) with a new project name and your normal port.
+- **Helm with a volume snapshot:** scale to `0`, restore the volume, then run the second `helm upgrade` command with the old chart archive.
+- **Database and bucket backed up with your own tools:** scale to `0`, restore both with the same tools, then run the second `helm upgrade` command with the old chart archive.
+- **Server archive, on any deployment:** install the old release with a new, empty database and object store, then [restore the archive](Back-up-restore-and-move#restore-a-server-archive). On Docker with S3 or an external PostgreSQL such as CNPG, that means a new bucket and database: a new Compose project alone still points at the old ones.

@@ -109,9 +109,10 @@ The dashboard needs its own read-only token. Create it in Caelestis on Wplace:
 
 1. Open the Caelestis panel, choose **Settings**, then **Servers**.
 2. Paste the backend's `workers.dev` address and click **Add**.
-3. Click the server's name to open its page. Paste the administrator token from step 4 and click **Connect**.
-4. Under **Access tokens**, type `Dashboard` as the label, choose **Read**, and click **Create**.
-5. In the **Access token created** dialog, click **Copy token** before you close it. Caelestis shows a token only once.
+3. Click the server's name to open its page. Paste the administrator token from step 4 and click **Connect**. The line below reads **Your token can change this server.**
+4. Go back to **Servers** and click the server's name again. **Access tokens** now shows below the token field.
+5. Under **Access tokens**, type `Dashboard` as the label, choose **Read**, and click **Create**.
+6. In the **Access token created** dialog, click **Copy token** before you close it. Caelestis shows a token only once.
 
 <!-- capture: Settings → Servers on a server page, connected as admin: the Access tokens section with Dashboard typed as the label, Read selected and the Create button. Current pixel UI, cropped to the server page. Then a second capture of the Access token created dialog with Copy token. -->
 
@@ -131,4 +132,4 @@ Open the frontend address Wrangler prints. A new server shows **No templates yet
 
 The dashboard reads from the backend through a direct link between the two Workers, using its read token. Painters never see that token.
 
-Next, [set up your server for a group](Set-up-your-server-for-a-group). Use the backend's `workers.dev` address when you invite painters, and share the frontend's address for the dashboard.
+You're already connected as administrator, so go on from [Share a first template](Set-up-your-server-for-a-group#share-a-first-template) in Set up your server for a group. Use the backend's `workers.dev` address when you invite painters, and share the frontend's address for the dashboard.

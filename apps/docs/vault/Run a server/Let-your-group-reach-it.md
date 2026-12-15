@@ -24,7 +24,31 @@ The address points at the frontend. The frontend serves the dashboard and forwar
    }
    ~~~
 
-   With nginx or another proxy, add its WebSocket settings and raise its read timeout. If the proxy runs on a different machine, set `CAELESTIS_BIND_ADDRESS` in `.env` to an address that machine can reach, and firewall the port from everyone else.
+   With nginx, a file in `/etc/nginx/conf.d/` forwards WebSockets, keeps painters' connections open and passes on their IP addresses. Add your certificate lines:
+
+   ~~~nginx
+   map $http_upgrade $connection_upgrade {
+   	default upgrade;
+   	'' close;
+   }
+
+   server {
+   	listen 443 ssl;
+   	server_name caelestis.example.com;
+
+   	location / {
+   		proxy_pass http://127.0.0.1:3000;
+   		proxy_http_version 1.1;
+   		proxy_set_header Host $host;
+   		proxy_set_header Upgrade $http_upgrade;
+   		proxy_set_header Connection $connection_upgrade;
+   		proxy_set_header X-Forwarded-For $remote_addr;
+   		proxy_read_timeout 1h;
+   	}
+   }
+   ~~~
+
+   With another proxy, add its WebSocket settings and raise its read timeout. If the proxy runs on a different machine, set `CAELESTIS_BIND_ADDRESS` in `.env` to an address that machine can reach, and firewall the port from everyone else.
 
 2. In `.env`, set `ORIGIN` to the public address, without a trailing slash:
 
@@ -52,12 +76,12 @@ Set `server.origin` to the public address and enable the chart's Ingress, or rou
 
 ## Pass on visitor IP addresses
 
-[Linked accounts](Moderate-painters#find-linked-accounts) compares painters' networks, so the backend needs each painter's IP address. Behind a reverse proxy, the backend sees only the proxy, and every network shows as unknown. Tell the backend which header your proxy fills with the visitor's IP address. Caddy, nginx and Traefik use `x-forwarded-for`.
+[Linked accounts](Moderate-painters#find-linked-accounts) compares painters' networks, so the backend needs each painter's IP address. Behind a reverse proxy, the backend sees only the proxy, and every network shows as unknown. Tell the backend which header your proxy fills with the visitor's IP address. Caddy and Traefik fill `x-forwarded-for` on their own. nginx fills it only with a `proxy_set_header X-Forwarded-For` line, as in the example above.
 
 - **Docker:** add `CLIENT_IP_HEADER=x-forwarded-for` to `.env`, then restart the backend: `docker compose up -d --wait --no-deps --pull never backend`, adding any `-f` files your stack uses.
 - **Kubernetes:** set `server.clientIpHeader: x-forwarded-for` in your Helm values, then run the install command from [Kubernetes with Helm](Kubernetes-with-Helm#5-install) again.
 
-Name only a header your proxy overwrites. A header the proxy passes through unchanged lets painters pick their own IP address. A Cloudflare server gets the address on its own and needs neither setting.
+The backend reads the last address in the header, which must be the one your proxy adds. A header the proxy passes through unchanged lets painters pick their own IP address. If another proxy, such as a CDN, sits in front of yours, the last address is that proxy's, and every painter shows the same network. A Cloudflare server gets the address on its own and needs neither setting.
 
 ## Invite links need the public address
 
@@ -69,7 +93,9 @@ Before you invite anyone, connect Caelestis on Wplace with the public address an
 
 Anyone who can reach the address can view what the dashboard shows: published templates and their progress. The dashboard's read token is the frontend's own credential for the backend, not a login for visitors.
 
-For a private dashboard, add access control at your proxy, such as a password or your single sign-on. Painters connecting Caelestis still need their own tokens either way.
+For a private dashboard, add access control at your proxy, such as a password or your single sign-on, on every path except `/backend`. Caelestis on Wplace reaches the server under `/backend` with each painter's own token, and a login there blocks it, live connections included.
+
+Then check from a second device, signed out of the proxy: the dashboard asks for the login, and Caelestis on Wplace still connects with a painter's token.
 
 ## Test a stack over HTTPS
 

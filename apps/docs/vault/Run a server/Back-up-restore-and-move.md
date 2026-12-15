@@ -91,7 +91,7 @@ Use this with the [PostgreSQL Docker stack](Docker-Compose-with-PostgreSQL) and 
    docker compose stop backend frontend
    ~~~
 
-2. Dump the database and copy the objects volume:
+2. Dump the database, copy the objects volume and record the images:
 
    ~~~sh
    umask 077
@@ -100,19 +100,34 @@ Use this with the [PostgreSQL Docker stack](Docker-Compose-with-PostgreSQL) and 
    docker compose exec -T postgres pg_dump -U caelestis -d caelestis -Fc > "$backup_dir/postgres.dump" &&
    docker compose run --rm --no-deps -T --entrypoint tar backend \
      -C /objects -cf - . > "$backup_dir/objects.tar" &&
+   git rev-parse HEAD > "$backup_dir/source-commit.txt" &&
+   backend_image=$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' \
+     "$(docker compose images -q backend)") &&
+   frontend_image=$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' \
+     "$(docker compose images -q frontend)") &&
+   printf 'CAELESTIS_BACKEND_IMAGE=%s\nCAELESTIS_FRONTEND_IMAGE=%s\n' \
+     "$backend_image" "$frontend_image" > "$backup_dir/images.env" &&
+   case "$backend_image $frontend_image" in
+     sha256:*|*" sha256:"*)
+       docker image save -o "$backup_dir/images.tar" "$backend_image" "$frontend_image" ;;
+   esac &&
    echo "Backup complete: $backup_dir"
    ~~~
 
-3. Write down the image versions the server runs, `docker compose images backend frontend`, beside the backup.
-4. If you're [updating](Update-safely), leave the server stopped and go back to the update. Otherwise run `docker compose start backend frontend`.
+   Go on only if it printed **Backup complete**.
 
-To restore the dump, use [PostgreSQL's pg_restore](https://www.postgresql.org/docs/current/app-pgrestore.html) on an empty database, then extract `objects.tar` as in [Restore Docker volumes](#restore-docker-volumes).
+3. If you're [updating](Update-safely), leave the server stopped and go back to the update. Otherwise run `docker compose start backend frontend`.
+4. Copy the `backups` folder off the machine, and keep it with a copy of `.env`.
+
+[Restore Docker with PostgreSQL](#restore-docker-with-postgresql) brings it back.
 
 ## Back up with a server archive
 
-A server archive is one file that holds the whole server: records, progress history and every object. It works the same on every deployment and storage type. It doesn't hold access tokens, so after restoring one you issue new invites.
+A server archive is one file that holds the whole server: records, progress history and every object. It works on every deployment and storage type. It doesn't hold access tokens, so after restoring one you issue new invites.
 
-The archive client runs on your computer. It needs Git and [Node.js 24](https://nodejs.org/), which includes Corepack to install the right pnpm.
+From the start of an export until you finish it, the server is paused: Caelestis on Wplace can't load templates from it or report painting to it. Painters can still paint on Wplace, but the server records none of it, so export during a quiet period.
+
+The archive client runs on your computer. It needs Git and [Node.js 24](https://nodejs.org/), which includes Corepack to install the right pnpm. On Windows, run the commands in Git Bash.
 
 1. Build the client in a copy of the repository. The `Caelestis` folder from a Docker install works.
 
@@ -122,29 +137,48 @@ The archive client runs on your computer. It needs Git and [Node.js 24](https://
    pnpm --filter @caelestis/backend... build
    ~~~
 
-2. Set the server's administrator token in your shell:
+2. Set the server's administrator token and its archive address in your shell. The address is where the backend answers, followed by `/backend/v1`:
 
    ~~~sh
    export ADMIN_TOKEN=paste-the-administrator-token
+   server=https://caelestis.example.com/backend/v1
    ~~~
 
-3. Export. Use the server's address followed by `/backend/v1`: for Docker on the same machine, `http://localhost:3000/backend/v1`. For Cloudflare, use the backend Worker's address.
+   | Your server | Archive address |
+   | --- | --- |
+   | Docker | `http://localhost:3000/backend/v1` on the server machine, with your port if you changed it, or your public address followed by `/backend/v1` |
+   | Kubernetes | `http://127.0.0.1:13001/backend/v1`, through the port forward below |
+   | Cloudflare | The backend Worker's `workers.dev` address followed by `/backend/v1`, such as `https://my-caelestis-backend.example.workers.dev/backend/v1` |
+
+   On Kubernetes, the server reports itself not ready while an archive operation runs, so the cluster stops sending it traffic, including the archive commands. Reach the backend directly instead. In a second terminal, start this and leave it running until you've finished:
 
    ~~~sh
-   node apps/backend/dist/archive/cli.js export https://caelestis.example.com/backend/v1 "server-$(date -u +%Y%m%dT%H%M%SZ).ndjson"
+   kubectl -n caelestis port-forward deployment/caelestis-caelestis 13001:3001
    ~~~
 
-   The server pauses painting and most reads while it exports, and stays paused afterwards.
+3. Export. The file name is set once, so a rerun after an interruption uses the same one:
+
+   ~~~sh
+   archive="server-$(date -u +%Y%m%dT%H%M%SZ).ndjson"
+   node apps/backend/dist/archive/cli.js export "$server" "$archive"
+   ~~~
+
+   It ends with **Archive written to**, followed by the file name. The server stays paused.
 
 4. Reopen the server:
 
    ~~~sh
-   node apps/backend/dist/archive/cli.js finish-export https://caelestis.example.com/backend/v1
+   node apps/backend/dist/archive/cli.js finish-export "$server"
    ~~~
 
-Use a new file name for every export. If an export stops partway, run the same command again with the same file name: it resumes from the `.cursor` file beside it, so keep the two together. `status` instead of `export` shows what the server is doing.
+If an export stops partway, run only the `node` line again. It resumes from the `.cursor` file beside the archive, so keep the two together. In a new shell, set `server` again, and set `archive` to the existing file's name: `ls *.ndjson.cursor` shows it, with `.cursor` added. Every new export gets a new file name. To see what the server is doing, run `node apps/backend/dist/archive/cli.js status "$server"`.
 
-On Kubernetes with SQLite and a volume, you can also copy the volume instead. Scale the server down first, with `kubectl -n caelestis scale deployment/caelestis-caelestis --replicas=0`, then snapshot or copy the volume, then scale back to `1`.
+On Kubernetes with SQLite and a volume, you can also copy the volume instead. Scale the server down and wait for its Pod to stop, then snapshot or copy the volume, then scale back to `1`:
+
+~~~sh
+kubectl -n caelestis scale deployment/caelestis-caelestis --replicas=0
+kubectl -n caelestis wait --for=delete pod -l 'app.kubernetes.io/instance=caelestis,!job-name' --timeout=2m
+~~~
 
 ## Restore
 
@@ -174,14 +208,34 @@ Restore into an empty server, never over a running one. Test a restore somewhere
 
 5. Open the dashboard on the new port and open a known template. Check that its artwork, progress and history load.
 
+### Restore Docker with PostgreSQL
+
+1. Clone Caelestis into a new folder and copy in the backed-up `.env`, as in [Restore Docker volumes](#restore-docker-volumes) step 1. Use the same Compose files as the backed-up server: the same `-f` files on every command, or the same `COMPOSE_FILE` line in `.env`.
+2. Give the copy its own project name and port, and pin the backed-up images, as in [Restore Docker volumes](#restore-docker-volumes) steps 2 and 3.
+3. Start the empty database, restore the dump into it, extract the objects, then start the server:
+
+   ~~~sh
+   docker compose up -d --wait postgres
+   docker compose exec -T postgres pg_restore -U caelestis -d caelestis --exit-on-error < /path/to/backup/postgres.dump
+   docker compose run --rm --no-deps -T --entrypoint tar backend \
+     -C /objects -xf - < /path/to/backup/objects.tar
+   docker compose up -d --wait
+   ~~~
+
+   If `pg_restore` reports an error, the database wasn't empty. Remove this project with `docker compose down -v` and start again from step 3.
+
+4. Open the dashboard on the new port and open a known template. Check that its artwork, progress and history load.
+
 ### Restore a server archive
 
 1. Install a new server of the same or a newer release, with an empty database and object store. On Docker, that's a fresh Compose project.
-2. Set `ADMIN_TOKEN` in your shell to the **new** server's administrator token, and import:
+2. Set `ADMIN_TOKEN` in your shell to the **new** server's administrator token, and `server` to its archive address, as in [Back up with a server archive](#back-up-with-a-server-archive) step 2. On Kubernetes, start the port forward from that step first. Then import:
 
    ~~~sh
-   node apps/backend/dist/archive/cli.js import https://new.example.com/backend/v1 server-20261215T090000Z.ndjson
+   node apps/backend/dist/archive/cli.js import "$server" server-20261215T090000Z.ndjson
    ~~~
+
+   The new server stays paused until the import finishes.
 
 3. Open a known template and check its artwork and history.
 4. Create new **Report** tokens and send painters new invites. The archive holds no tokens.
@@ -191,7 +245,7 @@ Restore into an empty server, never over a running one. Test a restore somewhere
 A server archive moves a server between Docker, Kubernetes and Cloudflare, and between storage types, such as SQLite to PostgreSQL.
 
 1. Install the destination server and leave it empty. [Set it up](Set-up-your-server-for-a-group) only after the import.
-2. Build the archive client and export the old server, as in [Back up with a server archive](#back-up-with-a-server-archive) steps 1 to 3. Don't run `finish-export`: the old server stays paused, so nothing painted after the export goes missing.
+2. Build the archive client and export the old server, as in [Back up with a server archive](#back-up-with-a-server-archive) steps 1 to 3. Don't run `finish-export`: the old server stays paused, so it takes in nothing the archive lacks. Until painters connect to the destination, Caelestis records none of their painting, so move during a quiet period.
 3. Import into the destination, as in [Restore a server archive](#restore-a-server-archive).
 4. Check a template and its history, then issue new tokens and invites on the destination. Painters connect to the new address.
 
