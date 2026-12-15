@@ -5,22 +5,29 @@ aliases:
   - use-caelestis/alliance-canvases
 ---
 
-<!-- story: As a painter, I want to place a template on my alliance's HQ, avatar or banner, so that I can paint it in the alliance editor. -->
-<!-- findings: F-AC1, F-AC2, F-AC3, N41, N42, A17, A18 -->
+Paint a template onto your alliance's headquarters, profile picture or banner with the same help you get on the world map: markers, progress and Shift painting. Caelestis works inside each of Wplace's alliance editors, on that editor's own small canvas.
 
-Place a template inside your alliance headquarters, avatar or banner. Open the editor for the artwork you want to paint. Use the Caelestis controls beside that canvas.
+1. In Wplace, open your alliance and open the editor for the headquarters, the picture or the banner. Caelestis works in any alliance editor Wplace lets you open.
+2. Find the Caelestis [rail](Glossary) beside the editor's canvas. Its moon opens a template panel for this canvas, titled **Headquarters overlays**, **Picture overlays** or **Banner overlays**. Its folders hold only templates for this canvas, separate from your world-map templates.
 
-1. Open the template panel inside the editor. Its local and server folders belong to the active canvas and alliance.
-2. Choose **Create from image** in the destination folder. Drop in an image, then crop, resize and position it with the [template studio](Prepare-an-image). Use image files here. Blue Marble and native world-map files carry world coordinates.
-3. Click **Save**. Select a colour in the alliance paint palette. The markers and progress count the artwork on this canvas, including your unsubmitted draft.
-4. Hold Shift while painting to place only unfinished pixels that need the selected colour. Use the template display controls to change its overlay or peek at the artwork underneath.
+   <!-- capture: The headquarters editor with the Caelestis rail outlined beside the canvas, showing its four buttons (moon, selected colour, mismatch markers, target markers), and the Headquarters overlays panel open. Crop to the editor. -->
 
-![The headquarters editor with the Caelestis rail beside the canvas and Headquarters overlays open.](images/alliance/hq-editor.png)
+3. Right-click **Local** or a folder in that panel and choose **Create from image**. Load your image and fit it to the canvas in the [template studio](Prepare-an-image), then choose **Save**. Start from an image file: a Blue Marble or `.wplace` file is tied to a place on the world map and can't be placed here. To create in a server folder, you need an administrator connection to that server on the world map first.
+4. Select a colour in the editor's palette. Use the buttons on the rail to see where it goes:
+   - **Show only the selected colour** hides the template's other colours.
+   - Mismatch markers mark pixels that differ from the template.
+   - Target markers mark pixels that still need the selected colour.
+5. Hold Shift while you paint, as on the world map. Shift+click and Shift+Space place only pixels that need the selected colour. Hold `G` to peek at the canvas under the template.
+6. Save your drawing with the editor's own button, as you would without Caelestis. Reopen the editor to check that the template now shows your progress.
 
-![The profile picture editor with a server template at 100% progress in Picture overlays.](images/alliance/avatar-editor.png)
+The template's progress counts your unsubmitted draft too, so a template can read 100% before you save. Only saving in the editor puts the pixels on the canvas.
 
-![The banner editor with Banner overlays open beside the artboard.](images/alliance/banner-editor.png)
+## How the editor differs from the world map
 
-The editor keeps navigation and painting shortcuts on the active canvas. It has its own [marker styles and colour settings](Make-the-overlay-readable#set-up-markers). Use the editor rail to toggle mismatch markers or target markers for that canvas. If the canvas is too small for the controls, enlarge the editor.
+- Each editor has its own marker style and colour settings. Change them in the editor panel's **Appearance**, as described in [Make the overlay readable](Make-the-overlay-readable#set-up-markers).
+- There are no overflow markers. They mark drafts on the world map, which the editor's canvas doesn't have.
+- The Danger zone controls work inside the editor without their world-map switches. See [Danger zone](Settings-and-shortcuts#danger-zone).
+- If the canvas is too small for the controls, make the editor larger.
+- Your alliance's own Wplace templates for the world map are a different thing. They appear read-only under **Wplace** in the world panel. See [Bring templates in](Bring-templates-in).
 
-You can [export the artwork](Export-back-up-or-move#export-artwork) from the row menu. For the differences between alliance and world painting controls, see [Danger zone](Settings-and-shortcuts#danger-zone).
+To save the artwork as a file, use the template's menu. See [Export artwork](Export-back-up-or-move#export-artwork).
