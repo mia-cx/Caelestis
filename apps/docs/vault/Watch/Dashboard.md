@@ -5,7 +5,7 @@ aliases:
   - use-caelestis/dashboard
 ---
 
-Follow your group's artwork in a browser, without opening Wplace: its progress, its pace, who painted it and a timelapse of the map. Open your group's dashboard, or [the official dashboard](https://caelest.is/frontend/) and [connect it](#connect-the-dashboard) to your server. To watch any part of the Wplace map rather than your group's templates, use the [world timelapse](World-timelapse).
+Follow your group's artwork in a browser, without opening Wplace: its progress, its [pace](Glossary#pace), who painted it and a timelapse of the map. Open your group's dashboard, or [the official dashboard](https://caelest.is/frontend/) and [connect it](#connect-the-dashboard) to your server. To watch any part of the Wplace map rather than your group's templates, use the [world timelapse](World-timelapse).
 
 ## Find the artwork
 

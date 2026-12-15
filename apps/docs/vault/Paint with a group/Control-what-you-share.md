@@ -17,7 +17,7 @@ Open **Settings → Privacy and sharing**. All three switches are on by default.
 
 <!-- capture: Settings → Privacy and sharing on Wplace, showing the three switches with their hints. Crop to the settings page. Replaces images/settings/sharing.png. -->
 
-**Report my activity** and **Share tiles** go only to a server that has a template on that tile. A tile is 1,000 × 1,000 pixels, larger than most templates, so a server also gets the pixels around its templates on that tile.
+**Report my activity** and **Share tiles** go only to a server that has a template on that tile. A [tile](Glossary#tile) is 1,000 × 1,000 pixels, larger than most templates, so a server also gets the pixels around its templates on that tile.
 
 **Share where I am** sends only while the tab is in front. When you switch to another tab, others stop seeing your view and drafts. Your [quick claims](See-other-painters-and-claim-areas#claim-an-area-for-this-painting-session) stay until you close the paint drawer or the tab.
 
@@ -50,4 +50,6 @@ Open **Settings → Other painters**. These switches change only what you see. N
 
 ## Use claims without being seen
 
-To keep claiming areas without showing your view and drafts to other painters, open **Settings → Features** and switch off **Other painters**. You also stop seeing other painters.
+To keep claiming areas without showing your view and drafts to other painters, open **Settings → Features**, switch off **Other painters** and leave **Claims** on. You also stop seeing other painters. Your claims still show to everyone, and **Share where I am** must stay on for quick claims.
+
+Caelestis still sends the server the area of the map you're looking at, because the server needs it to find the claims near you. Caelestis marks that area lookup-only, and the server shows it to no one. A server too old to keep it hidden gets no view from you at all, so you won't see other painters' quick claims there.

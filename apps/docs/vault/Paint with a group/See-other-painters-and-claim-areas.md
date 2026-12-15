@@ -20,7 +20,7 @@ Pick the tool that fits how long you need the area:
 
 <!-- capture: The Caelestis panel with the Painters drawer open: two painter rows (one "painting 42 px", one "browsing") with their fly buttons, the Claim a region button, and one claim under Your claims. Use demonstration names. Crop to the drawer. -->
 
-Other painters' viewports show on your map as coloured outlines, and their drafted pixels show inside them. Two settings must be on for this, and both are on by default:
+Other painters' [viewports](Glossary#viewport) show on your map as coloured outlines, and their drafted pixels show inside them. Two settings must be on for this, and both are on by default:
 
 - **Settings → Other painters → Show other painters** shows them to you. The **Show other painters and claims** button on the map and `Q` switch it too.
 - **Settings → Privacy and sharing → Share where I am** shows you to them.
@@ -68,7 +68,7 @@ A region claim reserves any shape for days. Before you start:
 - Sign in to Wplace.
 - Connect to a server that shows other painters, with a **Report** or **Admin** token.
 - Be on the world map. Alliance canvases have no claims.
-- If you're connected to several servers, they must all be for the same Wplace season.
+- If you're connected to several servers, they must all be for the same Wplace [season](Glossary#season).
 
 If something is missing, **Claim a region** is greyed out, and pointing at it tells you what to do.
 

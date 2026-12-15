@@ -5,7 +5,7 @@ aliases:
   - start-here/connect-to-a-server
 ---
 
-Connect Caelestis to your group's server, so the group's templates appear in your panel under the server's name. Your group lead gives you either an invite link, or a server address and an access token.
+Connect Caelestis to your group's server, so the group's templates appear in your panel under the server's name. Your group lead gives you either an [invite link](Glossary#invite-link), or a server address and an [access token](Glossary#access-token). Leads make both as [Invite painters](Invite-painters#invite-a-painter) shows.
 
 ## I have an invite link
 
@@ -23,7 +23,7 @@ If no message appears, Caelestis didn't see the link:
 
 ## I have an address and a token
 
-1. Open the Caelestis panel. Click **Settings** at the foot of the [rail](Glossary), the column of buttons along the panel's edge. Choose **Servers**.
+1. Open the Caelestis panel. Click **Settings** at the foot of the [rail](Glossary#rail), the column of buttons along the panel's edge. Choose **Servers**.
 
    <!-- capture: the panel with Settings outlined at the foot of the rail, and the Settings list with Servers outlined. -->
 
@@ -45,7 +45,7 @@ If no message appears, Caelestis didn't see the link:
 
 The server's row works like a folder. Expand it and its folders, turn on the eye of a template you want to see, and use **Fly to** to go to it on the map.
 
-If the server shows no templates, your lead hasn't published any yet: members only see published templates. Ask your lead.
+If the server shows no templates, your lead hasn't [published](Glossary#publish) any yet: members only see published templates. Ask your lead.
 
 If you can see templates but other painters can't see you, your token only lets you read the server. Ask your lead for a **Report** token, which also shares your painting with the group.
 

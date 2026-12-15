@@ -1,6 +1,6 @@
 ---
 title: Let your group reach it
-order: 6
+order: 5
 ---
 
 Give your server one public HTTPS address, such as `https://caelestis.example.com`, so painters can open the dashboard and connect Caelestis from their own devices. A Docker or Kubernetes server needs this. A [Cloudflare server](Deploy-on-Cloudflare) already has HTTPS addresses, so skip to [Invite links need the public address](#invite-links-need-the-public-address).
@@ -34,13 +34,7 @@ The address points at the frontend. The frontend serves the dashboard and forwar
 
    The dashboard builds its links and checks form submissions against this address.
 
-3. Optional: so [linked accounts](Moderate-painters#find-linked-accounts) can compare painters' networks, also set the header your proxy fills with the visitor's IP address. Caddy and nginx use `x-forwarded-for`:
-
-   ~~~dotenv
-   CLIENT_IP_HEADER=x-forwarded-for
-   ~~~
-
-   Name only a header your proxy overwrites. A header the proxy passes through unchanged lets painters pick their own IP address.
+3. Optional: set `CLIENT_IP_HEADER` in `.env`, as [Pass on visitor IP addresses](#pass-on-visitor-ip-addresses) explains.
 
 4. Restart both applications with the new settings. Add any `-f` files your stack uses, such as a database overlay:
 
@@ -55,6 +49,15 @@ The address points at the frontend. The frontend serves the dashboard and forwar
 ## Kubernetes
 
 Set `server.origin` to the public address and enable the chart's Ingress, or route your own. [Kubernetes with Helm](Kubernetes-with-Helm#4-choose-how-people-reach-it) covers both.
+
+## Pass on visitor IP addresses
+
+[Linked accounts](Moderate-painters#find-linked-accounts) compares painters' networks, so the backend needs each painter's IP address. Behind a reverse proxy, the backend sees only the proxy, and every network shows as unknown. Tell the backend which header your proxy fills with the visitor's IP address. Caddy, nginx and Traefik use `x-forwarded-for`.
+
+- **Docker:** add `CLIENT_IP_HEADER=x-forwarded-for` to `.env`, then restart the backend: `docker compose up -d --wait --no-deps --pull never backend`, adding any `-f` files your stack uses.
+- **Kubernetes:** set `server.clientIpHeader: x-forwarded-for` in your Helm values, then run the install command from [Kubernetes with Helm](Kubernetes-with-Helm#5-install) again.
+
+Name only a header your proxy overwrites. A header the proxy passes through unchanged lets painters pick their own IP address. A Cloudflare server gets the address on its own and needs neither setting.
 
 ## Invite links need the public address
 

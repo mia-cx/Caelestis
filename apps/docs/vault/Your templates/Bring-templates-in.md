@@ -3,7 +3,7 @@ title: Bring templates in
 order: 1
 ---
 
-Bring artwork into your template library from a file, a ZIP, Blue Marble or the map itself, so it lands at the right place on the map. To start from a plain image, see [Your first template](Your-first-template).
+Bring artwork into your template library from a file, a ZIP, [Blue Marble](Glossary#blue-marble) or the map itself, so it lands at the right place on the map. To start from a plain image, see [Your first template](Your-first-template).
 
 Templates you keep in **Local** on the world map also appear in Wplace's own template list, and templates you make in Wplace appear in **Local**. Caelestis keeps its folders, appearance and source images alongside them. New to templates? Start with [Wplace templates, built in and with Caelestis](https://caelest.is/templates/).
 
@@ -28,7 +28,7 @@ Templates you keep in **Local** on the world map also appear in Wplace's own tem
 
 A template can hold up to 64 megapixels, for example 8,000 × 8,000 pixels.
 
-A template you import into a server stays unpublished, so only admins see it until you [publish it](Share-and-publish-artwork).
+A template you import into a server stays unpublished, so only administrators see it until you [publish it](Share-and-publish-artwork#share-a-template-with-your-group).
 
 ## Import a ZIP
 

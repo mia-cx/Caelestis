@@ -24,7 +24,7 @@ To run only the dashboard, select the frontend package.
 pnpm --filter @caelestis/frontend dev
 ~~~
 
-See [the contribution guide](https://github.com/mia-cx/Caelestis/blob/main/CONTRIBUTING.md) for current development setup and [Self-hosting](Choose-a-deployment) for the portable server.
+See [the contribution guide](https://github.com/mia-cx/Caelestis/blob/main/CONTRIBUTING.md) for current development setup and [Choose a deployment](Choose-a-deployment) to run a server.
 
 ## Checks
 

@@ -5,18 +5,18 @@ aliases:
   - use-caelestis/overlay-and-painting
 ---
 
-Change how your template draws on the map until you can tell at a glance which pixels need paint. Caelestis draws your template as small squares by default, and it can add markers: small shapes on pixels that need attention. Nothing on this page changes the template itself, only how it looks on your screen.
+Change how your template draws on the map until you can tell at a glance which pixels need paint. Caelestis draws your template as small squares by default, and it can add [markers](Glossary#markers): small shapes on pixels that need attention. Nothing on this page changes the template itself, only how it looks on your screen.
 
 ## Set up markers
 
-Open **Appearance** at the foot of the Caelestis panel's [rail](Glossary), the strip of buttons along its edge. Each group below is one kind of marker. Expand a group to style it, and use the switch in its header to turn it on or off.
+Open **Appearance** at the foot of the Caelestis panel's [rail](Glossary#rail), the strip of buttons along its edge. Each group below is one kind of marker. Expand a group to style it, and use the switch in its header to turn it on or off.
 
 | Group | What you see by default | Marks | Starts |
 | --- | --- | --- | --- |
 | **Template markers** | A small square in the template's colour | Every pixel of a visible template | On |
 | **Mismatch markers** | A magenta + | Painted pixels that differ from the template | Off |
 | **Target markers** | A cyan + | Unfinished pixels that need the colour selected in Wplace's paint drawer | Off |
-| **Overflow markers** | A red × | [Drafts](Glossary), pixels you placed but haven't sent yet, that land outside every visible template, or on a pixel that already matches. Transparent parts of a template count as outside. | On |
+| **Overflow markers** | A red × | [Drafts](Glossary#draft), pixels you placed but haven't sent yet, that land outside every visible template, or on a pixel that already matches. Transparent parts of a template count as outside. | On |
 
 <!-- capture: One patch of map at pixel zoom with a template, annotated: a template marker, a magenta mismatch marker on a wrong pixel, a cyan target marker with a colour selected, and a red overflow × on a stray draft. Label each kind. Crop to about 40 × 25 pixels of map. -->
 
@@ -65,12 +65,12 @@ When other paint around your template makes it hard to read, choose **Hide art o
 
 ## When templates overlap
 
-Where two visible templates cover the same pixel, only the top one draws, gets markers and counts toward progress. The lower template's pixels under it disappear from the map and from its counts. To work on the lower one, hide the top template, or choose **Show only this** in the lower template's menu to hide the rest of its folder.
+Where two visible templates cover the same pixel, only the top one draws, gets markers and counts toward progress. The lower template's pixels under it disappear from the map and from its counts. To work on the lower one, hide the top template, or choose **Show only this** in the lower template's menu to hide the rest of its folder. [Organise your library](Organise-your-library#choose-which-template-is-on-top) explains which template is on top and how to change it.
 
 ## Measure a distance
 
 1. Choose **Measure a distance** on the right edge of the map.
-2. Drag from the first pixel to the last. The label shows the pixels across and down, then the straight-line distance in pixels and [tiles](Glossary).
+2. Drag from the first pixel to the last. The label shows the pixels across and down, then the straight-line distance in pixels and [tiles](Glossary#tile).
 3. Click or tap without dragging to clear the line. Press Escape or choose **Stop measuring (Esc)** to put the tool away.
 
 <!-- capture: A measured line across part of a template with its label showing across, down and distance. Crop to the line and label. -->

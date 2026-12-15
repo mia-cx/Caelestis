@@ -3,7 +3,7 @@ title: Charge and level reminders
 order: 6
 ---
 
-Know when your [charges](Glossary) are full and how long your next Wplace level takes, so you come back to paint at the right time.
+Know when your [charges](Glossary#charges) are full and how long your next Wplace level takes, so you come back to paint at the right time.
 
 ## Set a charges-full reminder
 
@@ -33,5 +33,7 @@ The countdown on Wplace then shows a bell instead of the calendar icon. The noti
 The calculator shows your current level, the pixels you still need to paint, and how long that takes at your charge rate. If you already have the charges for it, it reads **Ready now**. Signed out, it asks you to sign in.
 
 <!-- capture: Wplace's open profile menu with the level calculator at the bottom: current level, Goal field, pixels left and time. Crop to the menu. -->
+
+To see when your group's templates should finish, open the [Finish calendar](Follow-progress#see-when-templates-finish).
 
 If the calculator or the countdown is missing, check that it isn't hidden in [Edit layout](Arrange-your-controls#edit-layout) or switched off in [**Settings → Features**](Settings-and-shortcuts#features).

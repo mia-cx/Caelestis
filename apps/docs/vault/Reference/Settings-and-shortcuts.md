@@ -23,7 +23,7 @@ Click a server's name to open its page:
 
 - The token field and **Connect** save your access token. Once you're connected, the button reads **Update**.
 - The line under the field says what your token allows, such as **Your token can read this server.** or **Your token can change this server.**
-- With an administrator token, **Access tokens** lists the server's tokens and lets you create and delete them. See [Invite painters](Invite-painters).
+- With an administrator token, **Access tokens** lists the server's tokens and lets you create and delete them. See [Invite painters](Invite-painters#create-a-token).
 - **Disconnect** removes this browser's connection to the server.
 
 <!-- capture: Settings → Servers with two servers listed, one connected with its backend version and one with the token badge, and the address field with Add above them. Current pixel UI, demo server addresses. Crop to the panel. -->
@@ -47,7 +47,7 @@ Switching a feature off stops it, removes its controls from the map and from the
 | Markers | **Selected colour** | Markers on pixels that need the colour you selected. |
 | Markers | **Mismatch markers** | Markers on pixels painted the wrong colour. |
 | Markers | **Target markers** | Markers on pixels that still need paint. |
-| Markers | **Overflow markers** | Markers on drafted pixels a template doesn't need. |
+| Markers | **Overflow markers** | Markers on [drafted](Glossary#draft) pixels a template doesn't need. |
 | Painting | **Pick from templates** | Wplace's colour picker and a middle click reading the template's colour. |
 | Painting | **Shift paint** | Holding Shift to paint only the pixels a template still needs. |
 | Painting | **Palette progress** | The count of pixels left in each colour, on Wplace's palette. |
@@ -94,7 +94,7 @@ Switching a feature off stops it, removes its controls from the map and from the
 
 | Switch | What it does | Pawtect flags |
 | --- | --- | --- |
-| **Keep picking while dragging** | Holding the middle mouse button picks each template colour it passes, so `Space` paints the template as you drag. | `UntrustedPalette`, `UntrustedPointer` |
+| **Keep picking while dragging** | Holding the middle mouse button picks each template colour it passes, so `Space` paints the template as you drag. A middle click on a drafted pixel then takes the template colour, not the draft's. | `UntrustedPalette`, `UntrustedPointer` |
 | **Update cursor after flying** | When a flight (`F`), jump or pan ends under a still mouse, Wplace's hover square and `Space` target move to where the mouse points. | `UntrustedPointer` |
 | **Paint past skipped pixels** | `Shift+Space` keeps painting past pixels it skips. Without it, the brush waits at a skipped pixel until the path ahead is clear. | `UntrustedPaintHold`, `UntrustedPointer` |
 | **Cycle unfinished colours** | `A` and `D` select the previous and next unfinished colour by clicking the palette. | `UntrustedPalette` |

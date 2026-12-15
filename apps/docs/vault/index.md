@@ -56,6 +56,8 @@ Caelestis lays your image over the [Wplace](https://wplace.live) map as a templa
 ## Run a server
 
 - [Choose between Docker, Cloudflare and Kubernetes](Choose-a-deployment)
+- Install my server: [with Docker](Run-with-Docker), [on Cloudflare](Deploy-on-Cloudflare) or [on Kubernetes](Kubernetes-with-Helm)
+- [Give my server a public HTTPS address](Let-your-group-reach-it)
 - [Set up my server for a group](Set-up-your-server-for-a-group)
 - [Update my server safely](Update-safely)
 - [Back up, restore or move my server](Back-up-restore-and-move)

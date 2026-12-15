@@ -8,7 +8,7 @@ aliases:
 Paint a template onto your alliance's headquarters, profile picture or banner with the same help you get on the world map: markers, progress and Shift painting. Caelestis works inside each of Wplace's alliance editors, on that editor's own small canvas.
 
 1. In Wplace, open your alliance and open the editor for the headquarters, the picture or the banner. Caelestis works in any alliance editor Wplace lets you open.
-2. Find the Caelestis [rail](Glossary) beside the editor's canvas. Its moon opens a template panel for this canvas, titled **Headquarters overlays**, **Picture overlays** or **Banner overlays**. Its folders hold only templates for this canvas, separate from your world-map templates.
+2. Find the Caelestis [rail](Glossary#rail) beside the editor's canvas. Its moon opens a template panel for this canvas, titled **Headquarters overlays**, **Picture overlays** or **Banner overlays**. Its folders hold only templates for this canvas, separate from your world-map templates.
 
    <!-- capture: The headquarters editor with the Caelestis rail outlined beside the canvas, showing its four buttons (moon, selected colour, mismatch markers, target markers), and the Headquarters overlays panel open. Crop to the editor. -->
 

@@ -15,6 +15,8 @@ Give each painter their own invite link, and take it back when you need to. An i
 4. In **Access token created**, choose **Copy invite link** before you close it. You can't see the token again.
 5. Send the link to that painter in a private message.
 
+Keep each invite link between you and the painter it's for. The link holds their token, so anyone who opens it connects as that painter. Never post it in a shared channel.
+
 <!-- capture: Settings → Servers → a demonstration server's page as an administrator: the token field with Update, the Access tokens list with two tokens, and the new-token row with "Madeline" typed, Report selected and Create. Replaces images/settings/access-tokens.png and images/settings/create-read-token.png. -->
 
 ![Access token created for Madeline, with masked token and invite link values beside Copy token and Copy invite link.](images/settings/token-created.png)
@@ -43,6 +45,8 @@ Use the steps in [Invite a painter](#invite-a-painter) with another scope:
 - For your dashboard, choose **Read** and choose **Copy token**. The dashboard takes the token itself, not a link. [Set up your server for a group](Set-up-your-server-for-a-group#dashboard-read-token) explains where it goes.
 
 ## Revoke a token
+
+To take back a painter's invite, revoke the token you made for it. The invite link stops working with it.
 
 1. Open **Settings → Servers**, click your server, and find the token under **Access tokens** by its label.
 2. Click the × beside it, then confirm **Delete**.

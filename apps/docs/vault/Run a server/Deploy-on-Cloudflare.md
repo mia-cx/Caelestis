@@ -66,7 +66,7 @@ The last command prints a new ID for your server. Open `apps/backend/wrangler.se
 | `queue` under both `queues.producers` and `queues.consumers` | `my-caelestis-social-refresh` |
 | `vars.SERVER_ID` | The ID you just generated. |
 | `vars.SERVER_NAME` | The name painters see, such as your group's name. |
-| `vars.SEASON` | Leave it at `"0"`, the canvas season Wplace runs today. |
+| `vars.SEASON` | Leave it at `"0"`, the canvas [season](Glossary#season) Wplace runs today. |
 
 Leave everything else as it is, including the Durable Object bindings, the `migrations` entries and the cron triggers.
 

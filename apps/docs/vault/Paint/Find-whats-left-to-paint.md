@@ -3,7 +3,7 @@ title: Find what's left to paint
 order: 1
 ---
 
-Pick a colour, jump to the pixels that still need it, and paint only those. Every charge then lands where your template needs it. You need a visible template on the map. If you don't have one yet, start with [Your first template](Your-first-template).
+Pick a colour, jump to the pixels that still need it, and paint only those. Every [charge](Glossary#charges) then lands where your template needs it. You need a visible template on the map. If you don't have one yet, start with [Your first template](Your-first-template).
 
 ## Paint one colour at a time
 
@@ -12,11 +12,11 @@ Pick a colour, jump to the pixels that still need it, and paint only those. Ever
 3. Read the number on each swatch. It counts the pixels of that colour the template still needs. The template is the one under the middle of your screen, or the nearest one.
 4. Press `F` or middle-click the swatch to jump to the next pixel that needs it.
 5. Hold Shift while you paint. Shift+click places a pixel only where the template asks for the selected colour. Hold Shift+Space and move the mouse to paint a run of them. The brush stops at pixels it skips and waits until you move past them.
-6. Submit your [draft](Glossary), the pixels you placed but haven't sent yet, with Wplace's **Paint** button.
+6. Submit your [draft](Glossary#draft), the pixels you placed but haven't sent yet, with Wplace's **Paint** button.
 
 ![Wplace's picker used on a template strawberry, with the template's orange selected in the palette and remaining counts on the swatches.](images/painting/native-colour-pick.png)
 
-To see where the selected colour belongs before you paint, turn on target markers with `X`. [Make the overlay readable](Make-the-overlay-readable) covers markers in full.
+To see where the selected colour belongs before you paint, turn on target [markers](Glossary#markers) with `X`. [Make the overlay readable](Make-the-overlay-readable) covers markers in full.
 
 <!-- capture: A template at pixel zoom with one colour selected in Wplace's paint drawer, cyan target markers on the pixels that still need it, and the remaining count on that swatch. Crop to the template patch and the drawer's swatch row. -->
 
@@ -25,7 +25,7 @@ To see where the selected colour belongs before you paint, turn on target marker
 - No counts on the swatches, Shift does nothing, or the picker ignores the template: check **Palette progress**, **Shift paint** and **Pick from templates** in [**Settings → Features**](Settings-and-shortcuts#features).
 - After Caelestis moves the map for you, Wplace still paints where your mouse last was. Move the mouse before you paint. **Update cursor after flying** in the [Danger zone](Settings-and-shortcuts#danger-zone) does this for you.
 - `F` and middle-click visit unpainted pixels first, then wrong ones. To swap that order, change **Middle-click colour order** in [**Settings → Painting**](Settings-and-shortcuts#painting).
-- Where two visible templates overlap, only the top one draws and counts. The count and the jumps skip the lower template's pixels there. To check the lower one, hide the top template or choose **Show only this** in the lower one's menu.
+- Where two visible templates overlap, only the top one draws and counts. The count and the jumps skip the lower template's pixels there. To check the lower one, hide the top template or choose **Show only this** in the lower one's menu. [Organise your library](Organise-your-library#choose-which-template-is-on-top) explains which template is on top.
 
 ## Keys while you paint
 

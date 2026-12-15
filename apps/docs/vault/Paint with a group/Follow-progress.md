@@ -18,7 +18,7 @@ See how much of a shared template is done, how fast it's moving and when it shou
 
 Where the numbers come from depends on the template:
 
-- **A server template on the world map:** the server counts it from the map tiles that members' browsers load as they browse and paint. A tile is a 1,000 × 1,000 pixel square of the map. If nobody has looked at part of the template lately, the server hasn't seen that part yet, so it can't count it as finished.
+- **A server template on the world map:** the server counts it from the map [tiles](Glossary#tile) that members' browsers load as they browse and paint. If nobody has looked at part of the template lately, the server hasn't [observed](Glossary#observed) that part yet, so it can't count it as finished. The progress graph breaks its line at such a [coverage gap](Glossary#coverage-gap).
 - **A Local template:** your own browser counts what it draws.
 - **A template on an alliance canvas:** your browser counts the copy drawn in the editor.
 
@@ -27,7 +27,7 @@ Where the numbers come from depends on the template:
 A published server template's expanded row also shows a graph of correct and mismatched pixels over time. A folder's row adds up its published templates on one graph.
 
 1. Expand the row, as above.
-2. Choose a **Pace window**, from 30 minutes to 30 days. The pace line averages over that period. A short window shows bursts of work, and a long one smooths them out.
+2. Choose a **Pace window**, from 30 minutes to 30 days. The [pace](Glossary#pace) line averages over that period. A short window shows bursts of work, and a long one smooths them out.
 3. Read the estimate under the graph. When the template is moving forward, Caelestis estimates when it finishes from the pace over the same window.
 
 ## See when templates finish
@@ -35,7 +35,7 @@ A published server template's expanded row also shows a graph of correct and mis
 The **Finish calendar** shows a month of finish dates for every published template on the servers you're connected to.
 
 1. Click **Finish calendar** on the right edge of the map. If you moved it, see [Arrange your controls](Arrange-your-controls).
-2. Look for dots under the days. A filled dot is an estimated finish. A hollow dot is a template a lead marked finished.
+2. Look for dots under the days. A filled dot is an estimated finish. A hollow dot is a template a lead marked [finished](Glossary#finished-and-frozen).
 3. Click a day to list what finishes on it, with the time. Use **Previous month**, **Next month** and **Today** to move around, or the arrow keys.
 4. Click a template in the list to fly to it on the map.
 
@@ -45,7 +45,7 @@ The calendar uses the panel's **Pace window**, so both give the same date. A tem
 
 ## When templates overlap
 
-Where two visible templates overlap, only the top one draws and counts. The lower template's pixels under it don't draw, don't show mismatch markers and don't count toward its progress in your browser. To check the lower template, hide the upper one, or choose **Show only this** on the lower one. [Organise your library](Organise-your-library) explains which template sits on top.
+Where two visible templates overlap, only the top one draws and counts. The lower template's pixels under it don't draw, don't show mismatch markers and don't count toward its progress in your browser. To check the lower template, hide the upper one, or choose **Show only this** on the lower one. [Organise your library](Organise-your-library#choose-which-template-is-on-top) explains which template sits on top.
 
 A server template on the world map takes its progress from the server, so an overlap on your screen doesn't change its numbers.
 

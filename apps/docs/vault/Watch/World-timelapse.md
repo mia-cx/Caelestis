@@ -54,7 +54,7 @@ Open **Layers** to switch:
 
 - **Street map** and **Tile grid**, which show what's under the art and where Wplace's tiles end.
 - **Greyscale map**, so only the art has colour.
-- **Historic daily snapshots from Eralyon**, which adds one picture a day from August 2025 to November 2026, from before this archive began.
+- **Historic daily snapshots from Eralyon**, which adds one picture a day from the [Eralyon archive](Glossary#eralyon-archive), August 2025 to November 2026, from before this archive began.
 - **Art opacity**, to fade the art and see the map under it.
 - **Theme**: **Day**, **Night**, or **Auto** to follow your device.
 

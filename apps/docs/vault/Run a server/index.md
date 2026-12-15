@@ -7,9 +7,8 @@ Host a server so your group can share templates, follow progress and see each ot
 
 1. [Choose a deployment](Choose-a-deployment): Docker, Cloudflare or Kubernetes.
 2. Install it: [Run with Docker](Run-with-Docker), [Deploy on Cloudflare](Deploy-on-Cloudflare) or [Kubernetes with Helm](Kubernetes-with-Helm).
-3. [Let your group reach it](Let-your-group-reach-it) at a public HTTPS address.
-4. [Set up your server for a group](Set-up-your-server-for-a-group): connect from Wplace as an administrator, name and brand the server, and publish a first template.
-5. [Invite painters](Invite-painters) with a **Report** invite link, and check that a member can see the template.
+3. [Let your group reach it](Let-your-group-reach-it) at a public HTTPS address. A Cloudflare server already has one, so skip this step there.
+4. [Set up your server for a group](Set-up-your-server-for-a-group): connect from Wplace as an administrator, publish a first template, brand the dashboard and invite painters.
 
 ## Keep it running
 

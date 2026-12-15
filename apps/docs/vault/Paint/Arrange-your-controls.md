@@ -6,12 +6,12 @@ aliases:
   - use-caelestis/userscript
 ---
 
-Move, resize or hide the buttons on the map, Wplace's and Caelestis's alike, and save the arrangement as a layout. Each device keeps its own layouts, so your phone and your desktop can differ.
+Move, resize or hide the buttons on the map, Wplace's and Caelestis's alike, and save the arrangement as a layout. Controls sit in [docks](Glossary#dock), and controls that show information are [widgets](Glossary#widget). Each device keeps its own layouts, so your phone and your desktop can differ.
 
 ## Edit layout
 
 1. Close Wplace's paint drawer if it's open. Edit layout won't start while it is.
-2. Open the Caelestis panel with the moon and choose **Edit layout** at the foot of its [rail](Glossary). The map dims, and outlined docks appear at each corner and in the middle of each edge.
+2. Open the Caelestis panel with the moon and choose **Edit layout** at the foot of its [rail](Glossary#rail). The map dims, and outlined docks appear at each corner and in the middle of each edge.
 3. Drag a control to a dock. Drop it between two items to put it there, or drop it on the map outside a dock to leave it floating. When a dock is full, its arrow opens a menu with the rest of its items.
 4. To resize a control, right-click it or press and hold it, then choose **S**, **M** or **L**. Some controls offer only one or two sizes.
 5. To hide a control, drag it to **Hidden** in the edit layout bar, or choose **Hide** in the same menu. To bring it back, drag it from **Hidden** onto the map or into a dock. The paint button and the Caelestis moon can't be hidden.
@@ -44,7 +44,7 @@ In the default layout:
 
 - The Caelestis moon sits in the bottom-right corner, beside Wplace's **Favorite places**.
 - Down the left edge: **Show only the selected colour**, then the mismatch, target and overflow marker buttons. See [Make the overlay readable](Make-the-overlay-readable#set-up-markers).
-- Down the right edge: **Measure a distance**, **Claim a region**, **Show other painters and claims**, [**Friends**](Friends) and the [**Finish calendar**](Follow-progress).
+- Down the right edge: **Measure a distance**, **Claim a region**, **Show other painters and claims**, [**Friends**](Friends) and the [**Finish calendar**](Follow-progress#see-when-templates-finish).
 - On the panel's rail: tile borders and art outside templates.
 - Above Wplace's **Paint** button: the [charge countdown](Charge-and-level-reminders).
 - In your profile menu: the [level calculator](Charge-and-level-reminders#estimate-the-time-to-a-level).

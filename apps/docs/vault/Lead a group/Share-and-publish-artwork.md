@@ -39,7 +39,7 @@ Every action below is in the template's right-click menu, under the server.
 Pick the route that matches where the new version is:
 
 - **From an image file:** choose **Replace from image**. The template studio opens with the original image and settings, if the server has them. A new image starts fitted inside the template's current size, and you can resize or crop it freely. Check its outline and size, choose **Replace template**, then confirm.
-- **From a Local template:** place the new version in **Local** first, on the same map and where it belongs. Choose **Replace artwork**, pick the Local template and choose **Replace**. Its position goes with it.
+- **From a Local template:** place the new version in **Local** first, on the same map and where it belongs. Choose **Replace artwork**, pick the Local template and choose **Replace**. Any Local template on the same canvas works, whatever its size. Its position goes with it.
 
 From then on the server compares the map with the new artwork, so the progress line can jump without anyone painting.
 

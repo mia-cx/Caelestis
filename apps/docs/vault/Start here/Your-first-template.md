@@ -10,7 +10,7 @@ Turn an image into a template on the Wplace map, then paint your first pixel of 
 You need:
 
 - [Caelestis installed](Install).
-- A Wplace account you are signed in to, with at least one charge to paint with. A [charge](Glossary) is one pixel's worth of paint; Wplace refills them over time.
+- A Wplace account you are signed in to, with at least one charge to paint with. A [charge](Glossary#charges) is one pixel's worth of paint; Wplace refills them over time.
 - An image. If you already have a `.wplace` file or a Blue Marble export, which carry their own map position, [bring it in](Bring-templates-in) instead and skip to [Paint a pixel](#paint-a-pixel).
 
 ## Make the template
@@ -20,8 +20,8 @@ You need:
 
    <!-- capture: the panel with Local's menu open and Create from image outlined. -->
 
-3. The [template studio](Prepare-an-image) opens over the map. Click **Choose file** and pick your image, or drop or paste it.
-4. Drag the artwork to where you want it on the map. In the **Size** panel, set its width and height in map pixels.
+3. The [template studio](Prepare-an-image) opens over the map. Click **Choose file** and pick your image, or drop or paste it. The image starts in the middle of your view at one map pixel per image pixel.
+4. Drag the artwork to where you want it on the map. To make it larger or smaller, set its width and height in map pixels in the **Size** panel.
 5. Type a name where the bar says **Template name**, and click **Save**.
 
 The template appears under **Local** and on the map. Its eye button shows or hides it.
@@ -30,14 +30,12 @@ The template appears under **Local** and on the map. Its eye button shows or hid
 
 ## Paint a pixel
 
-Wplace keeps the pixels you place as a [draft](Glossary) until you press its **Paint** button, which spends one charge per pixel.
+Wplace keeps the pixels you place as a [draft](Glossary#draft) until you press its **Paint** button, which spends one charge per pixel.
 
 1. Zoom in until you see individual pixels. Caelestis draws the template as a small square of colour inside each map pixel: that square is the colour the pixel should be.
-2. Open Wplace's paint drawer. To pick a colour, use Wplace's colour picker on a template square, or middle-click it. Wplace selects that colour's swatch, and the swatch shows how many pixels still need it.
-3. Click a pixel whose square has that colour. Hold Shift while you paint to only paint pixels that still need the selected colour.
-4. Press **Paint** to submit your draft.
-5. To check the result, hold G to see the map without the template.
+2. Open Wplace's paint drawer and middle-click a template square. Wplace selects that colour.
+3. Click a pixel whose square has that colour, then press **Paint**.
 
 <!-- capture: the template on the map at pixel zoom, one colour selected in Wplace's paint drawer with its remaining count, and a drafted pixel on a matching square. -->
 
-Next, [find what's left to paint](Find-whats-left-to-paint), or [prepare an image](Prepare-an-image) so it uses only the colours you own.
+Next, [find what's left to paint](Find-whats-left-to-paint): it covers remaining counts, jumping to the next pixel and Shift painting. To use only the colours you own, [prepare the image](Prepare-an-image).

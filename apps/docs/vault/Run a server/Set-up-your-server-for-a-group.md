@@ -1,6 +1,6 @@
 ---
 title: Set up your server for a group
-order: 5
+order: 6
 ---
 
 Take a freshly installed server to a group painting on it: connect as administrator, share a first template, give it your group's name and invite painters. You need the server running, and the [administrator token](#bootstrap-administrator-token) you set while installing it.
@@ -43,6 +43,10 @@ A template on the server stays hidden from painters until you publish it.
    ![Edit server details with a name, description, home page copy, logo text and the logo and link preview uploads.](images/self-hosting/edit-server-details.png)
 
 The dashboard home page shows the new name and home page copy above the template folders.
+
+A link to a published template shows an animated preview in Discord and other apps. The server renders each template's preview again once a day.
+
+The dashboard also opens these guides at `/docs`, for example `https://caelestis.example.com/docs`, so you can point painters there.
 
 <!-- capture: The dashboard home page after Save details: the saved name, logo text and Discord button in the current header (with Install Caelestis), the home page copy, and one published template below. No active warning banner. Desktop width. -->
 

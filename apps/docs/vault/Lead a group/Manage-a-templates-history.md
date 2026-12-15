@@ -46,7 +46,7 @@ Once you've dealt with griefing, right-click the template and choose **Dismiss g
 
 ## Backfill a template or folder
 
-Import a template's history from before your server started watching it. The history comes from Eralyon, a public archive of daily snapshots of the Wplace map. It works only on a server set to Wplace season 0, the season Eralyon archived.
+Import a template's history from before your server started watching it. The history comes from the [Eralyon archive](Glossary#eralyon-archive) of daily snapshots of the Wplace map. It works only on a server set to Wplace [season](Glossary#season) 0, the season Eralyon archived.
 
 1. Right-click a template or folder under your server and choose **Backfill history**. A folder includes the templates in its subfolders.
 2. Under **Backfill from**, pick a day with a dot on the calendar. Each dot is a UTC day with an Eralyon snapshot. The import starts from that day's first snapshot.

@@ -29,7 +29,7 @@ Edit layout finds some of Wplace's own controls by their English labels. When Wp
 
 1. Check the eye on the template's row, and on its folder and the **Local** or server row above it. Any of them can hide it.
 2. Choose **Fly to** on its row to go where it is.
-3. Check that no visible template above it in the list covers the same pixels. Where templates overlap, only the top one draws and counts its progress. See [Organise your library](Organise-your-library).
+3. Check that no visible template above it in the list covers the same pixels. Where templates overlap, only the top one draws and counts its progress. See [Organise your library](Organise-your-library#choose-which-template-is-on-top).
 4. Check that you're on the right canvas. World-map templates don't show in an alliance editor, and alliance templates don't show on the world map.
 
 A server template that a member can't find at all is probably unpublished. Ask the group lead to [publish it](Share-and-publish-artwork).
@@ -42,10 +42,11 @@ To see the map without your templates for a moment, hold `G`.
 
 ## An invite link does nothing
 
-When Caelestis reads an invite link, it always shows a message. If you see none, either the page has no Caelestis or the link lost its end when it was copied:
+When Caelestis reads an invite link, it always shows a message. If you see none, Caelestis didn't see the link:
 
-- Open the link in the browser where you installed Caelestis, not in an app's built-in browser. Check for the moon on the map first.
-- Ask for the link again and copy all of it. Caelestis ignores a link that is cut short.
+- Apps such as Discord, especially on phones, open links in their own built-in browser, which has no Caelestis. Copy the link into the address bar of the browser where you installed Caelestis.
+- A link opened before you installed Caelestis does nothing. Check for the moon on the map, then open the link again.
+- A link cut short when it was copied doesn't work. Ask for the link again and copy all of it.
 
 If a message appears:
 
@@ -76,6 +77,12 @@ If templates load but painters and live updates never appear, the server's proxy
 
 Click **Retry**. If the dashboard shows a server or token control at the foot of the page, check that connection. If it still fails, tell the server's owner. They can follow [Server troubleshooting](Server-troubleshooting#the-dashboard-says-it-cannot-reach-the-server).
 
+## My old dashboard link
+
+The official dashboard moved from `caelestis.mia.cx` to [caelest.is/frontend](https://caelest.is/frontend/). Old links still work and open the same page at the new address.
+
+When you open an old link, your browser carries over the server, token and view settings you saved at the old address. Settings already saved at the new address win. The server and its token move together: if the new address already has a server saved, it keeps that server and its own token.
+
 ## Progress looks stale
 
 1. Click **Reload tiles** in the panel header to load the map under your templates again.
@@ -91,7 +98,7 @@ Work through the checks on both sides.
 **The painter you can't see:**
 
 - **Share where I am** is on in **Settings → Privacy and sharing**.
-- Their Wplace tab is in front. A hidden tab stops sharing its viewport and drafts. Its session claims stay until the paint drawer or the tab closes.
+- Their Wplace tab is in front. A hidden tab stops sharing its viewport and drafts. Its quick claims stay until the paint drawer or the tab closes.
 
 **You:**
 

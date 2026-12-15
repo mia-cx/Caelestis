@@ -11,7 +11,7 @@ Keep griefers off your server: ban a painter, and check whether one person paint
 2. Open the Caelestis panel and open the **Painters** drawer at its bottom.
 3. Click **Ban from server** beside the painter.
 
-You can also right-click a painter's viewport on the map. The menu lists every painter whose viewport or draft is under the pointer. Point at one for **Fly to** and **Ban from server**. Right-dragging still rotates the map.
+You can also right-click a painter's [viewport](Glossary#viewport) on the map. The menu lists every painter whose viewport or draft is under the pointer. Point at one for **Fly to** and **Ban from server**. Right-dragging still rotates the map.
 
 <!-- capture: The right-click painter menu on the map over a demonstration painter's viewport, showing their name with Fly to and Ban from server. Then the Painters drawer's Banned list with one painter and Unban. Demonstration server and names only. -->
 
@@ -47,4 +47,4 @@ Each time a painter's browser opens a live connection, the server keeps their Wp
 
 ### Every network shows as unknown
 
-On Cloudflare the server gets each painter's IP address on its own. A server behind your own reverse proxy needs to be told which header holds it: set `CLIENT_IP_HEADER`, or `server.clientIpHeader` in [Helm](Kubernetes-with-Helm), to the header your proxy sets, such as `x-forwarded-for`. Until then, every network shows as unknown.
+A server behind your own reverse proxy needs to be told which header holds each painter's IP address. Until then, every network shows as unknown. [Let your group reach it](Let-your-group-reach-it#pass-on-visitor-ip-addresses) shows the setting for Docker and Kubernetes.

@@ -31,7 +31,7 @@ Wplace's paint budget. Each pixel you submit spends one charge, and charges refi
 
 ## Claim
 
-An area you mark as yours to paint, which other painters on your server see on the map. A **session claim** is a rectangle you Ctrl-drag while Wplace's paint drawer is open, and it disappears when the drawer closes. A **region claim** is a shape you draw in the claim editor and save. It expires after 30 days without renewal from your own connection. See [See other painters and claim areas](See-other-painters-and-claim-areas).
+An area you mark as yours to paint, which other painters on your server see on the map. A **quick claim** is a rectangle you Ctrl-drag while Wplace's paint drawer is open, and it disappears when the drawer closes. A **region claim** is a shape you draw in the claim editor and save. It expires after 30 days without renewal from your own connection. See [See other painters and claim areas](See-other-painters-and-claim-areas).
 
 ## Coverage gap
 
@@ -59,11 +59,11 @@ A public archive of Wplace map snapshots. A server for [season](#season) 0 can [
 
 ## Favourite
 
-A server template you've saved to your work list, so you can find it again under **Favourites**. See [See other painters and claim areas](See-other-painters-and-claim-areas#favourites).
+A server template you've saved to your work list, so you can find it again under **Favourites**. See [See other painters and claim areas](See-other-painters-and-claim-areas#favourite-a-template).
 
 ## Finish calendar
 
-A month calendar of the day each server template should finish, at its current [pace](#pace). See [Follow progress](Follow-progress).
+A month calendar of the day each server template should finish, at its current [pace](#pace). See [Follow progress](Follow-progress#see-when-templates-finish).
 
 ## Finished and frozen
 

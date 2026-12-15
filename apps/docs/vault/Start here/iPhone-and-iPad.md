@@ -58,4 +58,4 @@ The Caelestis app needs iOS or iPadOS 18 or later. You install it through **Test
 
 <!-- capture: three iPhone screens side by side: the Caelestis app's "Turn on Caelestis in Safari" screen with Open Safari Settings, the Caelestis extension's page in Settings with Allow Extension on and wplace.live set to Allow, and Wplace in Safari with the moon outlined. -->
 
-The app can also notify you when your charges are full. See [Charge and level reminders](Charge-and-level-reminders).
+The app can also notify you when your [charges](Glossary#charges) are full. See [Charge and level reminders](Charge-and-level-reminders).

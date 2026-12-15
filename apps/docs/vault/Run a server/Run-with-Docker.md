@@ -44,7 +44,7 @@ Open `.env` in a text editor and fill in these lines:
 | `ADMIN_TOKEN` | The first token. You paste it into Caelestis on Wplace to manage the server. |
 | `CAELESTIS_READ_TOKEN` | The second token. The dashboard uses it to read from the backend. |
 | `SERVER_NAME` | The name painters see, such as your group's name. |
-| `SEASON` | Leave it at `0`, the canvas season Wplace runs today. Change it only if Wplace starts a new season. |
+| `SEASON` | Leave it at `0`, the canvas [season](Glossary#season) Wplace runs today. Change it only if Wplace starts a new season. |
 
 Keep the two tokens different, and keep `.env` private. Anyone with `ADMIN_TOKEN` controls the server.
 
@@ -69,7 +69,7 @@ Open [http://localhost:3000](http://localhost:3000) on the same machine. A new s
 
 <!-- capture: The dashboard of a brand-new Docker server at http://localhost:3000, showing No templates yet and the current header with Install Caelestis. Desktop width, cropped to the header and the empty state. -->
 
-Next, [set up your server for a group](Set-up-your-server-for-a-group): connect as administrator, add a first template and invite painters. The address `localhost` works only on this machine, so painters on other devices also need the server to [have an HTTPS address](Let-your-group-reach-it).
+Next, [set up your server for a group](Set-up-your-server-for-a-group): connect as administrator, [add a first template](Share-and-publish-artwork#share-a-template-with-your-group) and invite painters. The address `localhost` works only on this machine, so painters on other devices also need the server to [have an HTTPS address](Let-your-group-reach-it).
 
 ## Ports and volumes
 
