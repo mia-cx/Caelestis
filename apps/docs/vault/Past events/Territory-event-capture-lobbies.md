@@ -1,8 +1,13 @@
 ---
 title: Territory event capture lobbies
+aliases:
+  - use-caelestis/territory-event-capture-lobbies
 ---
 
-A capture lobby lets a team close a wall in one timed sequence during Wplace’s Territory Weekend. Each painter drafts a section (a *leg*), then submits it at their own slot. The event ends on 30 November 2026 at 16:00 UTC.
+> [!NOTE]
+> This page describes Wplace's Territory Weekend, which ran from 27 November 2026 at 16:00 UTC to 30 November 2026 at 16:00 UTC. The capture lobbies only appear while that event runs, so you can't use them today. The page stays here in case the features return for a later event.
+
+A capture lobby lets a team close a wall in one timed sequence during Wplace’s Territory Weekend. Each painter drafts a section (a *leg*), then submits it at their own slot.
 
 ## Join or watch
 

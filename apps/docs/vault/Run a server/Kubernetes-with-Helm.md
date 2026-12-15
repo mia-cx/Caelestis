@@ -63,7 +63,7 @@ Store that file securely and exclude it from Git. It contains the administrator 
 | `database.tls.mode` | `verify-full` for a remote database |
 | `storage.s3` | Your bucket, endpoint, region, and credentials Secret |
 | `ingress` | Your ingress class, hostname, and existing TLS Secret |
-| `server.clientIpHeader` | `x-forwarded-for` behind Traefik or nginx, so [linked accounts](Event-servers#find-linked-accounts) can compare networks |
+| `server.clientIpHeader` | `x-forwarded-for` behind Traefik or nginx, so [linked accounts](Progress-and-collaboration#find-linked-accounts) can compare networks |
 
 ## Install from a checkout
 
