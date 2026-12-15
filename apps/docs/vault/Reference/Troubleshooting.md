@@ -5,66 +5,114 @@ aliases:
   - use-caelestis/troubleshooting
 ---
 
-<!-- story: As a painter, I want to fix a control, connection or progress count that looks wrong, so that I can keep painting. -->
-<!-- findings: F-TR1, F-TR2, F-TR4, F-TR5, N57, N58, A52, A53 -->
-
-Use these checks when a control, connection or progress count looks wrong.
+Find what you see below, then try its checks in order. If you run the server yourself, see [Server troubleshooting](Server-troubleshooting).
 
 ## The Caelestis button is missing
 
-1. Check your browser's extensions for Caelestis. If you use the userscript, check that your manager and its Caelestis script are both enabled.
-2. Reload [Wplace](https://wplace.live) and look for the moon among the map controls.
+The Caelestis button is a moon in the bottom-right corner of the Wplace map, beside **Favorite places**.
 
-On Chromium browsers, check whether your manager requires **Allow user scripts** or extension developer mode. Follow the manager's browser-specific instructions in [Install Caelestis](Install).
+1. Check that Caelestis is on in your browser's extensions. With the userscript, check that both your userscript manager and its Caelestis script are on.
+2. On a Chromium browser with the userscript, open your manager's extension details and turn on **Allow user scripts**, as [Install Caelestis](Install#install-the-userscript) shows.
+3. With the Caelestis app for iPhone or iPad, open **Settings → Apps → Safari → Extensions → Caelestis**, turn on **Allow Extension**, and set `wplace.live` to **Allow**. On a Mac, turn Caelestis on in Safari's **Settings → Extensions** and allow it on `wplace.live`.
+4. Reload [Wplace](https://wplace.live).
 
-## A menu action is missing
+## A control or menu action is missing
 
-First check that the feature is on in **Settings → Features**, and that [Edit layout](Arrange-your-controls#edit-layout) hasn't moved the control to **Hidden**. Then check your Caelestis version in **Settings → About**. For server actions, open **Settings → Servers** to see the backend version beside the server's name, and check your token scope. Store approval can put the extension and the GitHub userscript on different versions.
+1. Open **Settings → Features** and check that its feature is on. A feature that is off takes its controls and shortcuts with it.
+2. Open [Edit layout](Arrange-your-controls#edit-layout) and look in the **Hidden** tray. A hidden control comes back when you drag it to a dock.
+3. Check your version in **Settings → About**. The extension waits for store approval, so it can be a version behind the userscript on GitHub. See [Keep Caelestis up to date](Keep-Caelestis-up-to-date).
+4. For an action on a server template, check your token. Most of them need an **Admin** token. **Settings → Servers** shows each server's backend version, and an old server can lack newer actions.
+
+Edit layout finds some of Wplace's own controls by their English labels. When Wplace runs in another language, Edit layout can't move those controls, and they stay where Wplace puts them.
+
+## My template doesn't show
+
+1. Check the eye on the template's row, and on its folder and the **Local** or server row above it. Any of them can hide it.
+2. Choose **Fly to** on its row to go where it is.
+3. Check that no visible template above it in the list covers the same pixels. Where templates overlap, only the top one draws and counts its progress. See [Organise your library](Organise-your-library).
+4. Check that you're on the right canvas. World-map templates don't show in an alliance editor, and alliance templates don't show on the world map.
+
+A server template that a member can't find at all is probably unpublished. Ask the group lead to [publish it](Share-and-publish-artwork).
+
+## Wplace's art disappeared
+
+**Hide art outside templates** is on. Choose **Show art outside templates** on the panel rail to bring the art back. See [Make the overlay readable](Make-the-overlay-readable#hide-surrounding-art).
+
+To see the map without your templates for a moment, hold `G`.
 
 ## An invite link does nothing
 
-Every invite link shows a message when Caelestis reads it. With no message, the page that opened has no Caelestis: open the link in the browser where Caelestis is installed, not an app's built-in browser. Check for the moon among the map controls first. See [Connect to a server](Join-your-groups-server).
+When Caelestis reads an invite link, it always shows a message. If you see none, either the page has no Caelestis or the link lost its end when it was copied:
 
-**Didn't accept the invite's token** means the server no longer knows that token. Ask its owner for a new invite.
+- Open the link in the browser where you installed Caelestis, not in an app's built-in browser. Check for the moon on the map first.
+- Ask for the link again and copy all of it. Caelestis ignores a link that is cut short.
+
+If a message appears:
+
+| Message | What to do |
+| --- | --- |
+| **That invite link isn't valid.** | The link is damaged. Ask for a new one. |
+| **… didn't accept the invite's token.** | The server no longer knows that token. Ask its owner for a new invite. |
+| **Could not reach …** | The server is offline or its address is wrong. Try again later, or tell its owner. |
+| **Still connecting to … Open the invite again in a moment.** | Wait a few seconds, then open the link again. |
+| **Already connected to 32 servers. Disconnect one first.** | Open **Settings → Servers**, click a server you don't use and choose **Disconnect**. Then open the link again. |
+| **Already connected to …** | Nothing to do. You're connected. |
+
+To connect without a link, see [Join your group's server](Join-your-groups-server).
 
 ## A server will not connect
 
-Check the address in **Settings → Servers**. A normal site address gets `/backend` added automatically. If the address already ends in a path, such as `/backend`, keep it as given.
+Check the address in **Settings → Servers**. Caelestis adds `/backend` to a plain site address, such as `https://templates.example.org`. If the address you were given already ends in a path, such as `/backend`, enter it exactly as given.
 
-A **token** badge means the server wants an access token. Ask its owner for one, click the server's name, paste the token and click **Connect**.
+A **token** badge on the server's row means the server wants an access token. Ask its owner for one. Click the server's name, paste the token and click **Connect**.
 
-![The token field and Connect button for a server requiring authentication.](images/settings/connection-enter-token.png)
+<!-- capture: A server's page under Settings → Servers, with the token badge on its row in the list behind it, an empty token field and the Connect button, and the status line "This server needs an access token from whoever runs it." Current pixel UI, demo server. Crop to the panel. -->
 
-Use **Report** or **Admin** for painting reports, presence, and claims. **Read** only grants read access.
+To paint with the group, you need a **Report** or **Admin** token. A **Read** token only lets you view.
 
-For a remote server, use HTTPS. The proxy must forward WebSocket upgrades. If HTTP data loads but live updates fail, ask the owner to check that proxy configuration.
+If templates load but painters and live updates never appear, the server's proxy may not forward live connections. Ask the owner to check its HTTPS and WebSocket setup in [Let your group reach it](Let-your-group-reach-it).
 
 ## The dashboard says it cannot reach the server
 
-Click **Retry**. If the dashboard offers a server or token control in the footer, check that connection. For a dashboard using a private backend credential, the owner should check the frontend's backend address or Worker binding and `CAELESTIS_READ_TOKEN`. A missing or revoked read token prevents backend reads.
+Click **Retry**. If the dashboard shows a server or token control at the foot of the page, check that connection. If it still fails, tell the server's owner. They can follow [Server troubleshooting](Server-troubleshooting#the-dashboard-says-it-cannot-reach-the-server).
 
 ## Progress looks stale
 
-Click **Reload tiles** in the panel header to refresh the canvas under your templates. The server measures progress from observed tiles. A change can appear on Wplace before the server records it.
+1. Click **Reload tiles** in the panel header to load the map under your templates again.
+2. Wait. The server counts only what Caelestis browsers have [observed](Glossary#observed), so a pixel can appear on Wplace before the server records it.
+3. Open **Settings → Privacy and sharing**. **Share tiles** sends the map you see to the server, and **Report my activity** credits your own paint. If your contribution is missing, check both, and check that your token is **Report** or **Admin**.
 
-For shared progress, check **Share tiles**. If your contribution is missing, check **Report my activity**. Also check that your token allows reporting.
-
-A coverage gap means some pixels have not been observed. It is not evidence that the artwork is complete.
+A [coverage gap](Glossary#coverage-gap) means part of the template hasn't been observed yet. It doesn't mean that part is finished.
 
 ## Painters or claims are missing
 
-On the sending tab, check **Share where I am**. On the receiving tab, check **Show other painters** and the separate viewport and claim switches.
+Work through the checks on both sides.
+
+**The painter you can't see:**
+
+- **Share where I am** is on in **Settings → Privacy and sharing**.
+- Their Wplace tab is in front. A hidden tab stops sharing its viewport and drafts. Its session claims stay until the paint drawer or the tab closes.
+
+**You:**
+
+- **Show other painters** is on in **Settings → Other painters**, or press `Q`. **Show painters' viewports** and **Show region claims** are on too.
+- **Claims only while painting** is off, or Wplace's paint drawer is open. With it on, claims stay hidden until you open the drawer.
+- **Other painters** and **Claims** are on in **Settings → Features**.
+
+**Both of you:**
+
+- You're connected to the same server. If you connect to several, they're all for the same [season](Glossary#season).
+- You're on the world map. Alliance canvases have no painters or claims.
 
 The Painters drawer lists people near your viewport. Its online total can include people elsewhere on the same server.
 
-Creating claims requires a Wplace login, a server with painter presence, and a report or administrator token. Claims expire after 30 days without renewal from an authenticated owner connection.
+To create a claim, you need to be signed in to Wplace, on the world map, connected to a server that supports painters, with a **Report** or **Admin** token. If something is missing, Caelestis says which. A saved claim expires after 30 days without renewal from its owner's connection. See [See other painters and claim areas](See-other-painters-and-claim-areas).
 
 ## Report a bug
 
-[Open a bug report](https://github.com/mia-cx/Caelestis/issues/new/choose) with the version, browser, steps, expected result, and actual result.
+1. Open **Settings → About → Diagnostics** and turn on **Debug logging**.
+2. Reproduce the problem, then copy the relevant lines from the browser console.
+3. Turn **Debug logging** off again.
+4. [Open a bug report](https://github.com/mia-cx/Caelestis/issues/new/choose) with your Caelestis version from **Settings → About**, your browser, the steps, what you expected and what happened.
 
-For problems on Wplace, enable **Settings → About → Diagnostics → Debug logging**, reproduce the issue, and collect the relevant console output.
-
-![The Debug logging switch.](images/settings/diagnostics.png)
-
-Remove tokens and private data before posting. A focused screenshot or short recording helps when the problem is visual.
+Remove tokens and private data before you post. A focused screenshot or short recording helps when the problem is visual.

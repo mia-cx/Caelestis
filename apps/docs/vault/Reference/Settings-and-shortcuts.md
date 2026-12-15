@@ -5,98 +5,193 @@ aliases:
   - use-caelestis/settings-and-shortcuts
 ---
 
-<!-- story: As a painter, I want to look up any setting or keyboard shortcut, so that I can change how Caelestis behaves. -->
-<!-- findings: F-SS2, F-SS3, F-SS4, F-SS6, F-SS7, N49, N50, N51, A40, A41 -->
+Every Caelestis setting and keyboard shortcut, in the order the **Settings** pages list them.
 
-Open **Settings** at the foot of the Caelestis panel rail. It lists pages: **Servers**, **Features**, **Notifications**, **Other painters**, **Privacy and sharing**, **Painting**, **Keyboard**, **Accessibility**, **Performance** and **About**. Choose one to open it, and use the back button in the header to return. The extension's moon in the browser toolbar also opens global settings. Changes there apply to open Wplace tabs.
+To open Settings on Wplace, click the Caelestis moon beside **Favorite places** to open the panel, then choose **Settings** at the foot of the panel rail. The top level lists these pages: **Servers**, **Features**, **Notifications**, **Other painters**, **Privacy and sharing**, **Painting**, **Keyboard**, **Accessibility**, **Performance** and **About**. Each row shows a short summary, such as how many servers you have or how many features are on. Choose a page to open it, and use the back button in the panel header to return.
+
+<!-- capture: The panel's Settings top level on Wplace, listing all ten pages with their summaries (for example "2 servers", "All on", "7 of 7 fixes" and the version on About). Current pixel UI. Crop to the panel. -->
+
+The extension's button in the browser toolbar opens a popup with the settings that apply to every Wplace tab. It names some groups differently: **Contribution** and **Painters** hold the switches of **Privacy and sharing** and **Other painters**, **Map** holds **Tile borders**, and **Dangerous settings** is the **Danger zone**. A change in the popup applies to open Wplace tabs straight away.
 
 ## Servers
 
-Open **Settings → Servers**. Each server has an address and can have its own access token. Its row shows the backend version, and a badge when it needs a token or is offline. Click a server's name to open its page, where you enter a token or disconnect.
+**Settings → Servers** lists the servers you connect to, up to 32. To add one, type its address in the field and choose **Add**. [Join your group's server](Join-your-groups-server) walks through it.
 
-![Two connected servers listed under the address field, each with its backend version.](images/settings/server-connection.png)
+Each server's row shows its name and backend version. A **token** badge means the server wants an access token. An **offline** badge means Caelestis couldn't reach it. **Older than this userscript expects** means the server needs an update from whoever runs it.
 
-[Connect to a server](Join-your-groups-server) walks through adding an address and token. **Disconnect** on a server's page removes this browser's connection.
+Click a server's name to open its page:
 
-On an administrator connection, the server's page also shows [access-token management](Invite-painters#create-a-token).
+- The token field and **Connect** save your access token. Once you're connected, the button reads **Update**.
+- The line under the field says what your token allows, such as **Your token can read this server.** or **Your token can change this server.**
+- With an administrator token, **Access tokens** lists the server's tokens and lets you create and delete them. See [Invite painters](Invite-painters).
+- **Disconnect** removes this browser's connection to the server.
+
+<!-- capture: Settings → Servers with two servers listed, one connected with its backend version and one with the token badge, and the address field with Add above them. Current pixel UI, demo server addresses. Crop to the panel. -->
 
 ## Features
 
-Open **Settings → Features** on Wplace to switch a map tool, marker, painting aid or charge widget on or off. Changes apply in open Wplace tabs without a reload. Switching a feature off stops it, removes its controls from the screen and the hidden tray, and releases its shortcuts. Switch it back on to restore its controls wherever your [layout](Arrange-your-controls#edit-layout) puts them.
+**Settings → Features** switches whole Caelestis features on or off. Every feature starts on. A change applies in open Wplace tabs without a reload.
 
-## Painting
+Switching a feature off stops it, removes its controls from the map and from the **Hidden** tray in [Edit layout](Arrange-your-controls#edit-layout), and frees its keyboard shortcuts. Switch it back on to bring its controls back where your layout keeps them. Hiding a control in Edit layout is different: the feature keeps running, and its shortcuts still work.
 
-Open **Settings → Painting**. **Tile borders** shows where each 1,000 × 1,000 pixel tile ends. **Middle-click colour order** chooses whether colour navigation visits unpainted or mismatched pixels first. It uses the template under the viewport centre, or the nearest template when the centre is empty.
+| Group | Feature | What switching it off removes |
+| --- | --- | --- |
+| Map | **Tile borders** | The tile borders button and the lines it draws. |
+| Map | **Hide art outside templates** | The button that hides Wplace's art around your templates. |
+| Map | **Other painters** | Other painters' name tags, viewports and drafts on the map. Region claims keep working. |
+| Map | **Claims** | Region claims and the claim editor. |
+| Map | **Capture lobby** | The lobby card for [Territory Weekend](Territory-event-capture-lobbies) captures. |
+| Map | **Measure** | The measuring tool. |
+| Map | **Friends** | Your [friends list](Friends) and friends' notes on Wplace's pixel card. |
+| Map | **Finish calendar** | The calendar of when each server template finishes at its pace. |
+| Markers | **Selected colour** | Markers on pixels that need the colour you selected. |
+| Markers | **Mismatch markers** | Markers on pixels painted the wrong colour. |
+| Markers | **Target markers** | Markers on pixels that still need paint. |
+| Markers | **Overflow markers** | Markers on drafted pixels a template doesn't need. |
+| Painting | **Pick from templates** | Wplace's colour picker and a middle click reading the template's colour. |
+| Painting | **Shift paint** | Holding Shift to paint only the pixels a template still needs. |
+| Painting | **Palette progress** | The count of pixels left in each colour, on Wplace's palette. |
+| Painting | **Event Erase button** | The Erase button in an event's paint panel. |
+| Painting | **Keyboard shortcuts** | Every Caelestis shortcut on this page. |
+| Charges | **Charge countdown** | The "Full in" countdown above Wplace's Paint button. See [Charge and level reminders](Charge-and-level-reminders). |
+| Charges | **Level calculator** | The level calculator in Wplace's profile menu. |
 
-Hold Shift with Space to paint unfinished pixels of the selected colour. By default, the brush waits at a skipped pixel until the path from there is clear. **Paint past skipped pixels** under [Danger zone](#danger-zone) keeps it painting.
+<!-- capture: Settings → Features showing the Map, Markers, Painting and Charges groups with their switches, all on. Current pixel UI. Crop to the panel, scrolled so all four group headings show, or two captures if it doesn't fit. -->
 
 ## Notifications
 
-The switches in **Settings → Notifications** control toast messages inside Wplace.
+**Settings → Notifications** chooses which toast messages appear inside Wplace. Only **Userscript updates** starts on.
 
-| Setting | Messages |
+| Switch | Shows a message when |
 | --- | --- |
-| Template regressions | A template loses progress. |
-| Sustained griefing | Damage continues over time. |
-| Userscript updates | The userscript found an update on GitHub. The extension receives updates through its store. |
-| Action feedback | Routine progress and success messages. Errors and action warnings still appear. |
-
-## Privacy and sharing
-
-<!-- The switch table moved to Control-what-you-share#privacy-and-sharing. Writer 5: add a one-line reference entry that links there. -->
+| **Template regressions** | A template loses progress. |
+| **Sustained griefing** | Damage to a template continues. |
+| **Userscript updates** | A new Caelestis version is on GitHub. Only the userscript has this switch, because the extension updates through its store. |
+| **Action feedback** | An action makes progress or succeeds. Errors and action warnings always appear. |
 
 ## Other painters
 
-<!-- The switch table moved to Control-what-you-share#other-painters. Writer 5: add a one-line reference entry that links there. -->
+**Settings → Other painters** changes what you see of other painters on the map: **Show other painters**, **Show painters' viewports**, **Fill painters' viewports**, **Show region claims** and **Claims only while painting**. None of them changes what others see of you. [Control what you share](Control-what-you-share#other-painters) explains each switch. `Q` switches **Show other painters** too.
+
+## Privacy and sharing
+
+**Settings → Privacy and sharing** controls what your browser sends to the servers you connect to: **Share where I am**, **Report my activity** and **Share tiles**. All three start on. [Control what you share](Control-what-you-share#privacy-and-sharing) explains what each one sends.
+
+## Painting
+
+**Settings → Painting** holds:
+
+- **Tile borders**: lines where each 1,000 × 1,000 pixel tile of the map ends. The tile borders button on the map switches this too.
+- **Middle-click colour order**: which pixels colour navigation visits first, **Unpainted, then mismatched** or **Mismatched, then unpainted**. It uses the template under the centre of the screen, or the nearest template when the centre is empty.
+- **Danger zone**, below.
+
+### Danger zone
+
+**Settings → Painting → Danger zone** has five switches, all off by default. Each one lets Caelestis simulate input on Wplace, such as a click on the palette or a key press.
+
+> [!WARNING]
+> These switches trip flags in Pawtect, Wplace's anticheat, which Wplace sends with every paint. The flags don't get you banned automatically, especially on a high-trust account with no other sign of rule-breaking. Caelestis can't guarantee they never will, so the switches start off. With all of them off, Caelestis trips no Pawtect flags.
+
+| Switch | What it does | Pawtect flags |
+| --- | --- | --- |
+| **Keep picking while dragging** | Holding the middle mouse button picks each template colour it passes, so `Space` paints the template as you drag. | `UntrustedPalette`, `UntrustedPointer` |
+| **Update cursor after flying** | When a flight (`F`), jump or pan ends under a still mouse, Wplace's hover square and `Space` target move to where the mouse points. | `UntrustedPointer` |
+| **Paint past skipped pixels** | `Shift+Space` keeps painting past pixels it skips. Without it, the brush waits at a skipped pixel until the path ahead is clear. | `UntrustedPaintHold`, `UntrustedPointer` |
+| **Cycle unfinished colours** | `A` and `D` select the previous and next unfinished colour by clicking the palette. | `UntrustedPalette` |
+| **Paint key commits drafts** | `B` and `Shift+B` commit an open paint draft or shade swap by clicking Wplace's **Paint** or **Swap shade** button. | `UntrustedPaintSubmit` |
+
+The switch descriptions show your own keys if you changed them. With **Cycle unfinished colours** off, its two keys are greyed out under [Keyboard](#keyboard). With **Paint key commits drafts** off, `B` still opens the paint drawer, and you submit with Wplace's own **Paint** button. Wplace's colour picker and a middle click read the template colour without any switch.
+
+On an alliance HQ, avatar or banner, all five actions work without their switches, because Wplace doesn't check for simulated input there. The one exception: if Wplace's world paint drawer is open underneath the editor, **Paint past skipped pixels** still needs its switch.
+
+<!-- capture: Settings → Painting → Danger zone with the warning text and all five switches off, each showing its key hints and its Pawtect flags. Current pixel UI. Crop to the panel. -->
 
 ## Keyboard
 
-Press `Shift+/` to open the keyboard reference. It lists the bindings currently assigned, including any you changed.
+Press `?` (`Shift+/`) or `` ` `` on Wplace to open the keyboard reference. It lists every action with the keys assigned to it now, including any you changed.
 
-![The current keyboard bindings in the reference window.](images/settings/shortcut-reference.png)
+<!-- capture: The keyboard reference window open over Wplace, showing the Painting and Overlay groups with their current keys, including Shift+B for Open or commit shade swap. Current pixel UI. Crop to the window. -->
 
-To rebind an action, open **Settings → Keyboard** and click its key control. Press the key or combination you want. Press Escape to cancel.
+To change a key, open **Settings → Keyboard** and select the action's key. Press the new key or combination. Press `Escape` to keep the current one.
 
-Assigning a key already in use removes its previous assignment. The **×** beside a key removes that key. **Reset** restores all the default bindings.
+- A key that belongs to another action moves to the one you chose. The page says which action lost it.
+- The **×** beside a key removes it, and the action shows **Not set**.
+- **Reset** restores every default key.
+- Switching off **Keyboard shortcuts** under [Features](#features) turns off every key below.
 
-![Shortcut rows with their key controls, with the previous and next unfinished colour bindings greyed out.](images/settings/rebinding.png)
+<!-- capture: Settings → Keyboard with one action recording ("Press a key…") and the greyed Previous and Next unfinished colour rows. Current pixel UI. Crop to the panel. -->
+
+These are the default keys. On a Mac, `Ctrl` is `Cmd`.
+
+| Group | Action | Default key |
+| --- | --- | --- |
+| Painting | Previous unfinished colour | `A` |
+| Painting | Next unfinished colour | `D` |
+| Painting | Open or commit paint draft | `B` |
+| Painting | Open or commit shade swap | `Shift+B` |
+| Painting | Cancel paint draft | `Escape` |
+| Painting | Jump to selected colour | `F` |
+| Painting | Hold to peek at the map | `G` |
+| Painting | Undo drafted pixels (hold) | `Ctrl+Z` |
+| Painting | Redo drafted pixels (hold) | `Ctrl+Shift+Z` |
+| Overlay | Caelestis panel | `C` |
+| Overlay | Light / dark theme | `N` |
+| Overlay | Claim mode | `M` |
+| Overlay | Other painters and claims | `Q` |
+| Overlay | Toggle contrast rings | `R` |
+| Overlay | Selected colour only | `S` |
+| Overlay | Template display menu | `T` |
+| Overlay | Template visibility | `V` |
+| Overlay | Mismatch markers | `W` |
+| Overlay | Selected-colour markers | `X` |
+| Overlay | Overlay opacity 20%, 40%, 60%, 80%, 100% | `1` to `5` |
+| Overlay | Keyboard shortcuts | `` ` `` or `Shift+/` |
+
+In a Caelestis confirmation, such as **Delete**, `Enter` confirms and `Escape` cancels. These two keys aren't on the Keyboard page.
 
 ## Accessibility
 
-In **Settings → Accessibility**, **Dark theme** switches Wplace's own theme, which Caelestis follows. **FalseType font** changes the font and **Caelestis cursors** changes the pointer artwork. Both switches also appear in the extension popup. Choose your colour-blind filter and strength in Wplace. Caelestis follows them on the map, in the panel and in menus, colour pickers and dialogs.
+**Settings → Accessibility** holds:
+
+- **Dark theme**: switches Wplace's own theme, and Caelestis follows it. `N` switches it too.
+- **FalseType font**: a pixel font for Wplace's text. It starts on.
+- **Caelestis cursors**: Caelestis pointer artwork on Wplace. It starts on.
+
+**FalseType font** and **Caelestis cursors** also appear in Wplace's own **Settings → Accessibility** and in the extension popup. They have no effect while Wplace's **Legacy UI** is on, and **Caelestis cursors** has none while Wplace's **Use native OS cursor** is on.
+
+To use a colour-blind filter, choose it and its strength in Wplace's settings. Caelestis follows it on the map, in the panel, and in its menus, colour pickers and dialogs.
 
 ## Performance
 
-In **Settings → Performance**, **Stop idle redraws** and **Settle event outlines** reduce map redraws. **Download changed tiles only** checks visible tiles for changes between full refreshes. **Reload drafted tiles only** refreshes tiles affected by draft edits. **Pick from loaded tiles** lets Wplace's colour picker read the tile already on screen instead of downloading it again. **Skip identical tile reads** avoids reading the same pixels twice. **Pause hidden marker animations** pauses the event marker animation while it is hidden.
+**Settings → Performance** holds fixes for waste in Wplace's own client. Each fix starts on. Turn one off if Wplace looks or behaves wrong with it.
 
-![The seven Wplace performance switches, all on.](images/settings/wplace-performance.png)
+| Fix | What it does |
+| --- | --- |
+| **Stop idle redraws** | Stops Wplace redrawing the whole map every frame for its hover crosshair when nothing moves. The crosshair still follows the pointer. |
+| **Settle event outlines** | Stops Wplace re-sorting the event outline's layers on every map update. |
+| **Download changed tiles only** | Every few seconds, checks each visible tile and downloads only the ones that changed. Every tile still downloads again about once a minute. |
+| **Reload drafted tiles only** | Placing or erasing a draft pixel reloads only the tiles whose drafts changed. |
+| **Pick from loaded tiles** | Wplace's colour picker reads the tile already on screen instead of downloading it again. |
+| **Skip identical tile reads** | Caelestis doesn't read a tile's pixels again when Wplace downloads an identical copy. |
+| **Pause hidden marker animations** | Stops the event marker's animations while it is hidden, zoomed in. |
 
-## About and diagnostics
+**Visible marker limit** sets how many markers of each kind Caelestis sends to your graphics card for the area on screen. The default is 16,384, and the choices run from 4,096 to 131,072. When more markers than that are in view, Caelestis draws only a sample of them. Lower the limit if the map stutters with many markers on screen. Raise it to see every marker over a wider area, at a higher cost.
 
-**Settings → About** shows your Caelestis version. When the userscript and the extension are both installed, it also has the buttons that move settings between them (see [Install Caelestis](Install#move-from-the-userscript-to-the-extension)).
+<!-- capture: Settings → Performance with all seven fixes on and the Visible marker limit set to 16,384. Current pixel UI. Crop to the panel. -->
 
-Open **Settings → About → Diagnostics** for these switches. **Debug logging** adds console detail for investigating a problem. Enable it before reproducing a bug, then turn it off afterward.
+## About
 
-![The Debug logging switch under Diagnostics.](images/settings/diagnostics.png)
+**Settings → About** shows your Caelestis version, labelled **Extension** or **Userscript**.
 
-**Performance profiling** records Caelestis CPU, GPU, and buffer measurements. While enabled, it adds measurement overhead. Its controls let you reset or copy the profile.
+When the extension and the userscript are both installed in this browser, About also shows **Import from userscript** and **Send to userscript** (or **Import from extension** and **Send to extension**). They move your servers and settings from one copy to the other. See [Install Caelestis](Install#move-from-the-userscript-to-the-extension).
 
-Before sharing logs or profiles, remove tokens and private information. See [Troubleshooting](Troubleshooting#report-a-bug).
+### Diagnostics
 
-## Danger zone
+**Settings → About → Diagnostics** helps when you report a bug.
 
-Open **Settings → Painting → Danger zone**. The extension popup calls the same switches **Dangerous settings**. On the world map, each switch enables an action that sends simulated input to Wplace. All switches start off. Wplace records the listed Pawtect flags with paint submissions.
+- **Debug logging** writes more detail to the browser console. Turn it on, reproduce the problem, then turn it off.
+- **Performance profiling** measures Caelestis's CPU and GPU time and its known buffers, at a small cost while it runs. **Reset** starts the measurements over, and **Copy report** copies them.
 
-| Switch | What it does | Wplace flags |
-| --- | --- | --- |
-| **Keep picking while dragging** | Holding the middle button picks each template colour it passes, so Space paints the template as you drag. | `UntrustedPalette`, `UntrustedPointer` |
-| **Update cursor after flying** | When a flight, jump or pan ends under a still mouse, Wplace's hover square and Space target move to where the mouse points. | `UntrustedPointer` |
-| **Paint past skipped pixels** | Shift+Space keeps painting beyond pixels it skips. | `UntrustedPaintHold`, `UntrustedPointer` |
-| **Cycle unfinished colours** | The previous- and next-colour keys select a colour. | `UntrustedPalette` |
-| **Paint key commits drafts** | The paint key (B) commits an open draft. | `UntrustedPaintSubmit` |
+Remove tokens and private information before you share logs or a profile. See [Report a bug](Troubleshooting#report-a-bug).
 
-Each description shows your assigned keys. Wplace's picker and middle-click pick read the template colour without any switch. The colour cycling bindings appear grey under **Settings → Keyboard**. The paint key opens the drawer. Use Wplace's paint button to submit the draft.
-
-![The five Danger zone switches, all off, each with its Pawtect flags.](images/settings/dangerous-settings.png)
-
-On an alliance HQ, avatar or banner, these controls work inside the editor regardless of the world-map switches. If Wplace's world paint drawer is open underneath, **Paint past skipped pixels** still needs its world-map switch.
+<!-- capture: Settings → About → Diagnostics with Debug logging off and Performance profiling on, showing a few profile metrics and the Reset and Copy report buttons. Current pixel UI. Crop to the panel. -->
