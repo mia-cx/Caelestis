@@ -4,7 +4,9 @@
 //!
 //! On the web each worker is a web worker running a second instance of this same wasm module,
 //! which calls [`decode_parts`]: the WebP keyframe and the zstd events, the costly half of
-//! opening a segment. The decoded buffers come back transferred, not copied, and the main
+//! opening a segment. A lossy keyframe (a mip's) decodes with the browser's own WebP decoder
+//! where it has one (`webp.js`, which states how near it comes), and with image-webp
+//! elsewhere, as every keyframe does natively. The decoded buffers come back transferred, not copied, and the main
 //! thread builds the [`Decoder`] from them ([`Decoder::from_parts`]), which only parses the
 //! events, a bounded amount a frame ([`settle`]). The pool starts with the player ([`start`]),
 //! so the workers have loaded the module by the time the first segment arrives. A worker that
@@ -96,7 +98,7 @@ ready.catch((error) => postMessage({ failed: true, error: String(error) }))
 onmessage = async ({ data: { id, bytes, palette } }) => {
   try {
     await ready
-    const { sample, keyframe, events } = decode_parts(new Uint8Array(bytes), new Uint8Array(palette))
+    const { sample, keyframe, events } = await decode_parts(new Uint8Array(bytes), new Uint8Array(palette))
     postMessage({ id, sample, keyframe: keyframe.buffer, events: events.buffer }, [keyframe.buffer, events.buffer])
   } catch (error) {
     postMessage({ id, error: String(error) })
@@ -125,16 +127,33 @@ export function post(worker, id, bytes, palette) {
         fn terminate(worker: &JsValue);
     }
 
+    #[wasm_bindgen(module = "/src/webp.js")]
+    extern "C" {
+        /// A WebP image's RGBA pixels, straight alpha, from the browser's decoder, or
+        /// `undefined` where it can't decode it.
+        #[wasm_bindgen(js_name = decodeWebp)]
+        async fn browser_webp(bytes: Uint8Array) -> JsValue;
+    }
+
     /// The worker side: decode a segment's keyframe and events into `{sample, keyframe,
     /// events}`, the last two as byte arrays to transfer back. `palette` is the manifest's,
     /// flattened.
     #[wasm_bindgen]
-    pub fn decode_parts(bytes: &[u8], palette: &[u8]) -> Result<Object, JsError> {
-        let palette: Vec<[u8; 4]> = palette
-            .chunks_exact(4)
-            .map(|c| [c[0], c[1], c[2], c[3]])
-            .collect();
-        let parts = Parts::decode(bytes, &palette).map_err(|e| JsError::new(&format!("{e:#}")))?;
+    pub async fn decode_parts(bytes: Vec<u8>, palette: Vec<u8>) -> Result<Object, JsError> {
+        let error = |e: anyhow::Error| JsError::new(&format!("{e:#}"));
+        let rgba = match Parts::lossy_keyframe(&bytes).map_err(error)? {
+            Some(webp) => browser_webp(Uint8Array::from(webp)).await.dyn_into::<Uint8Array>().ok(),
+            None => None,
+        };
+        let parts = match rgba {
+            Some(rgba) => Parts::decode_lossy(&bytes, rgba.to_vec()),
+            None => {
+                let palette: Vec<[u8; 4]> =
+                    palette.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+                Parts::decode(&bytes, &palette)
+            }
+        }
+        .map_err(error)?;
         let out = Object::new();
         let set = |key: &str, value: JsValue| Reflect::set(&out, &key.into(), &value).map(drop);
         set("sample", (parts.sample as u32).into())
