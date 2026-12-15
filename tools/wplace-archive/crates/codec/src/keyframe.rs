@@ -11,6 +11,8 @@ use std::io::Cursor;
 use anyhow::{Context, bail, ensure};
 use wpa_pyramid::{PAGE, PAGE_SAMPLES, clamp_premultiplied};
 
+use crate::vp8l;
+
 /// The quality of lossy keyframes. Higher barely helps: lossy WebP halves colour resolution,
 /// which bounds how close a mip comes back.
 #[cfg(feature = "write")]
@@ -65,8 +67,22 @@ pub(crate) fn is_lossy(bytes: &[u8]) -> anyhow::Result<bool> {
 }
 
 /// Read a keyframe written by [`encode`] or [`encode_lossy`] back into samples of `sample`
-/// bytes.
+/// bytes. Level 0's take [`vp8l::decode_indices`], falling back to [`decode_general`].
 pub(crate) fn decode(
+    bytes: &[u8],
+    sample: usize,
+    palette: &[[u8; 4]],
+) -> anyhow::Result<Box<[u8]>> {
+    if sample == 1
+        && let Some(indices) = vp8l::decode_indices(bytes, palette)
+    {
+        return Ok(indices);
+    }
+    decode_general(bytes, sample, palette)
+}
+
+/// [`decode`] through image-webp, for any keyframe.
+pub(crate) fn decode_general(
     bytes: &[u8],
     sample: usize,
     palette: &[[u8; 4]],
@@ -117,16 +133,32 @@ fn to_colours(indices: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Vec<u8>> {
     Ok(rgba)
 }
 
+/// The palette as a sorted list of colours as numbers (RGBA bytes, little-endian), to look
+/// up a level-0 keyframe's colours: a million pixels a page, so faster than hashing.
+pub(crate) struct Lookup(Vec<(u32, u8)>);
+
+impl Lookup {
+    pub(crate) fn new(palette: &[[u8; 4]]) -> Self {
+        let mut lookup: Vec<(u32, u8)> = (1..=u8::MAX)
+            .zip(palette.iter().skip(1))
+            .map(|(i, &c)| (u32::from_le_bytes(c), i))
+            .chain([(u32::from_le_bytes(TRANSPARENT), 0)])
+            .collect();
+        lookup.sort_unstable();
+        Self(lookup)
+    }
+
+    /// The index of `colour`, if it is on the palette.
+    pub(crate) fn index(&self, colour: u32) -> Option<u8> {
+        let found = self.0.binary_search_by_key(&colour, |&(c, _)| c).ok()?;
+        Some(self.0[found].1)
+    }
+}
+
 /// Pixels of `channels` bytes (RGBA, or RGB when opaque throughout) → palette indices; a
-/// colour not on the palette is an error. Runs once per level-0 keyframe, a million pixels,
-/// so colours are looked up as numbers in a sorted list rather than hashed.
+/// colour not on the palette is an error.
 fn to_indices(pixels: &[u8], channels: usize, palette: &[[u8; 4]]) -> anyhow::Result<Box<[u8]>> {
-    let mut lookup: Vec<(u32, u8)> = (1..=u8::MAX)
-        .zip(palette.iter().skip(1))
-        .map(|(i, &c)| (u32::from_le_bytes(c), i))
-        .chain([(u32::from_le_bytes(TRANSPARENT), 0)])
-        .collect();
-    lookup.sort_unstable();
+    let lookup = Lookup::new(palette);
     let mut indices = Vec::with_capacity(PAGE_SAMPLES);
     // Neighbouring pixels are mostly the same colour.
     let (mut last, mut index) = (u32::from_le_bytes(TRANSPARENT), 0);
@@ -134,11 +166,11 @@ fn to_indices(pixels: &[u8], channels: usize, palette: &[[u8; 4]]) -> anyhow::Re
         let alpha = if channels == 4 { pixel[3] } else { u8::MAX };
         let colour = u32::from_le_bytes([pixel[0], pixel[1], pixel[2], alpha]);
         if colour != last {
-            let Ok(found) = lookup.binary_search_by_key(&colour, |&(c, _)| c) else {
+            let Some(found) = lookup.index(colour) else {
                 let [r, g, b, a] = colour.to_le_bytes();
                 bail!("the keyframe has rgba({r}, {g}, {b}, {a}), which isn't on the palette");
             };
-            (last, index) = (colour, lookup[found].1);
+            (last, index) = (colour, found);
         }
         indices.push(index);
     }

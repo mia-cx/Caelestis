@@ -41,6 +41,19 @@ mod keyframe;
 pub mod manifest;
 pub mod pack;
 pub mod trends;
+mod vp8l;
+
+/// Level 0's two keyframe decoders, for the fuzz target: `fast` must give `None` or what
+/// `general` gives.
+#[doc(hidden)]
+pub mod fuzz {
+    pub use crate::vp8l::decode_indices as fast;
+
+    /// A level-0 keyframe, a WebP file, through image-webp.
+    pub fn general(webp: &[u8], palette: &[[u8; 4]]) -> anyhow::Result<Box<[u8]>> {
+        crate::keyframe::decode_general(webp, 1, palette)
+    }
+}
 
 use std::io::Read;
 use std::ops::Range;
