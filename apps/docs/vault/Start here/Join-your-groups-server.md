@@ -5,50 +5,54 @@ aliases:
   - start-here/connect-to-a-server
 ---
 
-<!-- story: As a group member, I want to connect to my group's server, so that I see our shared templates and the group sees my work. -->
-<!-- findings: F-CS2, F-CS3, F-CS4, F-CS5, N16, N17, A11, A12, A13 -->
+Connect Caelestis to your group's server, so the group's templates appear in your panel under the server's name. Your group lead gives you either an invite link, or a server address and an access token.
 
-Open your group's private invite link in a browser with Caelestis installed. The link opens Wplace and connects using the included token. A message confirms **Connected to** the server's name. Keep the link to yourself, because anyone who opens it connects with your token. If the owner gives you the address and token separately, enter them below.
+## I have an invite link
 
-If no message appears, Caelestis did not run on the page the link opened:
+1. Open the link in the browser where you [installed Caelestis](Install). The link opens Wplace and connects for you.
+2. A message confirms **Connected to** and the server's name.
+3. Click the moon. The server's templates appear in the panel under its name.
 
-- Apps such as Discord, especially on phones, can open links in their own built-in browser, which has no Caelestis. Copy the link and paste it into the address bar of the browser where you installed Caelestis.
-- A link opened before you installed Caelestis does nothing. [Install Caelestis](Install), then open the link again.
+Keep the link to yourself: it contains your token, so anyone who opens it connects as you.
 
-## 1. Open Servers
+If no message appears, Caelestis didn't see the link:
 
-Open the Caelestis panel in Wplace. Choose **Settings** at the foot of the panel rail, then **Servers**.
+- Apps such as Discord, especially on phones, open links in their own built-in browser, which has no Caelestis. Copy the link and paste it into the address bar of the browser where you installed Caelestis.
+- A link opened before you installed Caelestis does nothing. Open it again now.
+- A link cut short when it was copied doesn't work either. Caelestis says **That invite link isn't valid.** Ask your lead for a fresh link.
 
-## 2. Add the address
+## I have an address and a token
 
-Enter the server address and click **Add**. Use the address your server owner gave you.
+1. Open the Caelestis panel. Click **Settings** at the foot of the [rail](Glossary#rail), the column of buttons along the panel's edge. Choose **Servers**.
 
-For a normal site address, Caelestis adds `/backend` automatically. If the address already ends in a path, such as `/backend`, enter it as given.
+   <!-- capture: the panel with Settings outlined at the foot of the rail, and the Settings list with Servers outlined. -->
 
-![The example server address and Add button outlined together.](images/settings/connection-add-address.png)
+2. Paste the server address into the field at the top, exactly as your lead gave it, and click **Add**.
 
-## 3. Open the server's page
+   <!-- capture: the Servers page with https://templates.example.org typed in the address field and Add outlined. -->
 
-The server appears in the list below the address field. A **token** badge means the server needs an access token. Click the server's name to open its page.
+3. The server appears in the list below. A **token** badge means it needs your access token. Click the server's name to open its page.
 
-![The server in the list with its token badge.](images/settings/connection-expand-server.png)
+   <!-- capture: the Servers page listing the example server with its token badge and the chevron at the end of the row. -->
 
-## 4. Enter your token
+4. Paste your token into the **Access token** field and click **Connect**. The line below says what your token allows. Some servers let anyone read them; those connect at step 2 without a token.
 
-Paste the token into **Access token** and click **Connect**. If the server permits anonymous reading, it may connect without this step.
+   <!-- capture: the example server's own page with a masked token in the Access token field and Connect outlined. -->
 
-![A masked example token and the Connect button.](images/settings/connection-enter-token.png)
+5. To get back to your templates, click **Settings** on the rail again. The server's templates appear under its name.
 
-If you can see templates but other painters can't see you, your token is read-only. Ask the owner for a **Report** token.
+## Find your group's templates
 
-To get back to your templates, click **Settings** on the panel rail again, or use the back button in the header until you reach them. The server's templates appear under its name.
+The server's row works like a folder. Expand it and its folders, turn on the eye of a template you want to see, and use **Fly to** to go to it on the map.
 
-![Connected servers listed under the address field, each with its backend version.](images/settings/server-connection.png)
+If the server shows no templates, your lead hasn't published any yet: members only see published templates. Ask your lead.
+
+If you can see templates but other painters can't see you, your token only lets you read the server. Ask your lead for a **Report** token, which also shares your painting with the group.
 
 ## Change or remove a connection
 
-To replace a token, open **Settings → Servers**, click the server's name, paste the new token and click **Update**.
+To use a new token, open **Settings → Servers**, click the server's name, paste the new token and click **Update**.
 
-**Disconnect** on the same page removes the connection from this browser. It does not remove the server's templates or other people's access.
+**Disconnect** on the same page removes the server from this browser. The server and its templates stay as they are for everyone else.
 
-If the connection fails, see [Troubleshooting](Troubleshooting#a-server-will-not-connect). Server owners can create tokens through [Authentication and tokens](Invite-painters#create-a-token).
+If the server won't connect, see [Troubleshooting](Troubleshooting#a-server-will-not-connect).

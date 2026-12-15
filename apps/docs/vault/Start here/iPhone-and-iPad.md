@@ -3,14 +3,13 @@ title: Caelestis on iPhone and iPad
 order: 2
 ---
 
-<!-- story: As a painter on an iPhone or iPad, I want to run Caelestis in Safari, so that I can paint templates on my phone or tablet. -->
-<!-- findings: F-IP1, F-IP2, F-IP3, N9, N10, N11, A9, A10 -->
+Run Caelestis in Safari on your iPhone or iPad, so its moon appears on Wplace and you can paint templates by touch.
 
-The Caelestis app for iPhone and iPad is in a private TestFlight beta and isn't public yet. To paint on iPhone or iPad today, run Caelestis in Safari with the free **Userscripts** extension.
+To paint on iPhone or iPad today, use the free **Userscripts** app, which runs the Caelestis userscript in Safari. A Caelestis app for Safari is in a private TestFlight beta and isn't public yet. If you were invited to the beta, follow [Set up the TestFlight app](#set-up-the-testflight-app) instead.
 
 ## Install with Userscripts
 
-1. Open [Userscripts by Justin Wasack](https://apps.apple.com/app/userscripts/id1463298887) in the App Store. Tap **Get**. Once it’s installed, the button reads **Open**.
+1. Open [Userscripts by Justin Wasack](https://apps.apple.com/app/userscripts/id1463298887) in the App Store. Tap **Get**. Once it's installed, the button reads **Open**.
 
    ![Userscripts by Justin Wasack in the App Store.](images/ios/ios-userscripts-01-app-store.png)
 
@@ -28,14 +27,35 @@ The Caelestis app for iPhone and iPad is in a private TestFlight beta and isn't 
 
    ![Downloads in Files, the Move action on the downloaded script, then the Userscripts folder and the Copy button circled.](images/ios/ios-userscripts-05-move.png)
 
-6. Open [Wplace](https://wplace.live) in Safari. Tap the extensions button at the left of the address bar, then tap **Userscripts**. If Safari asks for website access, allow it on `wplace.live`. You don’t need to grant access to every website.
+6. Open [Wplace](https://wplace.live) in Safari. Tap the extensions button at the left of the address bar, then tap **Userscripts**. If Safari asks for website access, allow it on `wplace.live`. You don't need to grant access to every website.
 
-   ![The extensions button at the left of Safari’s address bar is circled. Its menu lists Userscripts.](images/ios/ios-userscripts-06-open.png)
+   ![The extensions button at the left of Safari's address bar is circled. Its menu lists Userscripts.](images/ios/ios-userscripts-06-open.png)
+
+   <!-- capture: recapture the same step with Userscripts as the only extension in Safari's extensions menu. -->
 
    Userscripts lists **Caelestis**.
 
    ![The Userscripts popup on Wplace lists Caelestis.](images/ios/ios-userscripts-07-scripts.png)
 
-7. Reload Wplace. Tap the Caelestis moon beside the map controls. If the panel opens with **Local** in the template list, Caelestis is ready. Continue with [Getting started](Your-first-template).
+7. Reload Wplace and tap the Caelestis moon among the map buttons, at the bottom right in the default layout. Caelestis is ready when the panel opens with **Local** in the template list.
 
-   ![The Caelestis moon, circled, in the Wplace map controls.](images/ios/ios-caelestis-button.png)
+   <!-- capture: iPhone Safari on Wplace in the default layout, the Caelestis moon outlined among the map buttons, no alarm badge on the moon. -->
+
+Next, [make your first template](Your-first-template). On a touchscreen, press and hold a row in the panel wherever this wiki says right-click.
+
+To update the userscript later, see [Keep Caelestis up to date](Keep-Caelestis-up-to-date#iphone-and-ipad-with-userscripts).
+
+## Set up the TestFlight app
+
+The Caelestis app needs iOS or iPadOS 18 or later. You install it through **TestFlight**, Apple's free app for testing beta apps, from the invite you received.
+
+1. Install **TestFlight** from the App Store, open your Caelestis invite and install Caelestis.
+2. Open the **Caelestis** app. It shows **Turn on Caelestis in Safari** and a short video of the switches to flip.
+3. Tap **Open Safari Settings**. Before iOS 26.2 the app has no such button: open **Settings** → **Apps** → **Safari** → **Extensions** → **Caelestis** yourself.
+4. Turn on **Allow Extension**, and set **wplace.live** to **Allow**.
+5. Return to the app and tap **Open Wplace**. From iOS 26.2, the app first confirms **Caelestis is on in Safari**.
+6. Tap the Caelestis moon among the map buttons. Caelestis is ready when the panel opens with **Local** in the template list.
+
+<!-- capture: three iPhone screens side by side: the Caelestis app's "Turn on Caelestis in Safari" screen with Open Safari Settings, the Caelestis extension's page in Settings with Allow Extension on and wplace.live set to Allow, and Wplace in Safari with the moon outlined. -->
+
+The app can also notify you when your charges are full. See [Charge and level reminders](Charge-and-level-reminders).

@@ -5,23 +5,39 @@ aliases:
   - start-here/getting-started
 ---
 
-<!-- story: As a painter, I want to turn an image into a template and paint my first pixel of it, so that I know Caelestis works for me. -->
-<!-- findings: F-GS1, F-GS2, F-GS3, F-GS4, N12, N13, N14, A6, A7, A8 -->
+Turn an image into a template on the Wplace map, then paint your first pixel of it. A template is your artwork laid over the map as a guide; it stays in this browser and needs no server.
 
-Place an image on the world map and paint your first pixels. You need [Caelestis](Install) and an image. Local templates work without a server.
+You need:
 
-1. Open the Caelestis moon on Wplace. Right-click **Local** and choose **Create from image**.
-2. Select **Choose file** and open the image. The [template studio](Prepare-an-image) previews it over the map.
-3. Drag the artwork into position. Use **Size** to set its dimensions in map pixels.
-4. Enter a name in **Template name** and click **Save**. The template appears under **Local**. Its eye button shows or hides the overlay.
+- [Caelestis installed](Install).
+- A Wplace account you are signed in to, with at least one [charge](Glossary#charges) to paint with.
+- An image. If you already have a `.wplace` file or a Blue Marble export, which carry their own map position, [bring it in](Bring-templates-in) instead and skip to [Paint a pixel](#paint-a-pixel).
 
-![A placed template beside its entry under Local.](images/getting-started/placed-template.png)
+## Make the template
+
+1. Click the Caelestis moon on Wplace to open the panel. **Local** holds the templates kept in this browser.
+2. Open the menu on **Local**: hover it and click its **⋮** button, or right-click it. On a touchscreen, press and hold it. Choose **Create from image**.
+
+   <!-- capture: the panel with Local's menu open and Create from image outlined. -->
+
+3. The [template studio](Prepare-an-image) opens over the map. Click **Choose file** and pick your image, or drop or paste it.
+4. Drag the artwork to where you want it on the map. In the **Size** panel, set its width and height in map pixels.
+5. Type a name where the bar says **Template name**, and click **Save**.
+
+The template appears under **Local** and on the map. Its eye button shows or hides it.
+
+<!-- capture: the current panel with only Local, one new template under it, beside that template on the map. -->
 
 ## Paint a pixel
 
-1. Zoom in until you can see individual pixels. Open Wplace's paint drawer and select a colour.
-2. Place a draft pixel where the template asks for that colour. Submit your draft with Wplace's paint button.
+Wplace keeps the pixels you place as a [draft](Glossary#draft) until you press its **Paint** button, which spends one charge per pixel.
 
-![Strawberry artwork above the paint drawer with Red selected.](images/painting/select-colour.png)
+1. Zoom in until you see individual pixels. Caelestis draws the template as a small square of colour inside each map pixel: that square is the colour the pixel should be.
+2. Open Wplace's paint drawer. To pick a colour, use Wplace's colour picker on a template square, or middle-click it. Wplace selects that colour's swatch, and the swatch shows how many pixels still need it.
+3. Click a pixel whose square has that colour. Hold Shift while you paint to only paint pixels that still need the selected colour.
+4. Press **Paint** to submit your draft.
+5. To check the result, hold G to see the map without the template.
 
-Use [markers](Make-the-overlay-readable) to find unfinished pixels. To import artwork that already has a map position, follow [Templates](Bring-templates-in).
+<!-- capture: the template on the map at pixel zoom, one colour selected in Wplace's paint drawer with its remaining count, and a drafted pixel on a matching square. -->
+
+Next, [find what's left to paint](Find-whats-left-to-paint), or [prepare an image](Prepare-an-image) so it uses only the colours you own.
