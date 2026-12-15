@@ -411,8 +411,8 @@ To move a server between Cloudflare, Docker, Kubernetes, databases, or object st
 Approved app releases publish `linux/amd64` and `linux/arm64` images to Docker Hub and GHCR.
 They use immutable patch and tested app-version pair tags, for example `1.2.3` and `backend-1.2.3-frontend-4.5.6`.
 Latest, major, and minor aliases move when the corresponding app version changes.
-Its Helm version is `1.2.3+frontend.4.5.6`, stored at `oci://ghcr.io/mia-cx/caelestis/charts/caelestis`.
-OCI represents the chart version's `+` as `_`. Pass the original version to Helm.
+Its Helm version is `1.2.3+frontend.4.5.6`. Install from the chart archive, `caelestis-<version>.tgz`,
+attached to the newest **Caelestis server** release on [GitHub releases](https://github.com/mia-cx/Caelestis/releases).
 Published charts pin both image digests. Pin chart versions when upgrading.
 Server GitHub Releases contain the chart, registry-specific backend and frontend digests, runtime and app versions,
 migration checksums, image configurations, SBOMs, commit, and `SHA256SUMS`.

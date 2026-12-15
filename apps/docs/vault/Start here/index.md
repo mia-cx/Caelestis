@@ -3,8 +3,11 @@ title: Start here
 order: 1
 ---
 
-[Install Caelestis or move to the extension](Install), then follow [Getting started](Getting-started) to place your first template on Wplace. You don't need a server for that.
+Go from nothing to your first painted pixel. You don't need a server for any of it.
 
-On an iPhone or iPad, follow [the Safari installation guide](iPhone-and-iPad).
-
-To share templates and progress with a group, [connect to a server](Connect-to-a-server).
+1. [Install Caelestis](Install) in Chrome, Edge, Firefox or another desktop browser. On iPhone or iPad, follow [Caelestis on iPhone and iPad](iPhone-and-iPad).
+2. Place a template:
+   - From an image: follow [Your first template](Your-first-template). It ends with your first painted pixel.
+   - From a `.wplace` file, a Blue Marble export or a ZIP: [bring your templates in](Bring-templates-in). Files that carry a map position land in place. A plain PNG in a ZIP arrives hidden, for you to place.
+3. If your group sent you an invite link, open it in the browser where you installed Caelestis. [Join your group's server](Join-your-groups-server) covers the link and connecting by hand.
+4. [Keep Caelestis up to date](Keep-Caelestis-up-to-date) so your tools match your group's server.

@@ -18,13 +18,31 @@ interface Env {
 const BASE = '/docs'
 
 /**
- * Pages that moved. Old Markdown URLs were shared with agents, and the store listings link the
- * privacy policy, which now lives with the product site's other policies.
+ * Pages that moved, by their Markdown copy. Old URLs were shared with agents, and the store
+ * listings link the privacy policy, which now lives with the product site's other policies. Each
+ * entry also moves the page URL (`/docs/guide/` with `/docs/guide.md`), with an HTTP redirect so
+ * Markdown clients can follow it; a page's `aliases` frontmatter only writes an HTML stub.
  */
 const MOVED: Record<string, string> = {
   [`${BASE}/start-here/install-the-userscript.md`]: `${BASE}/start-here/install.md`,
-  [`${BASE}/use-caelestis/userscript.md`]: `${BASE}/use-caelestis/wplace-panel.md`,
+  [`${BASE}/start-here/getting-started.md`]: `${BASE}/start-here/your-first-template.md`,
+  [`${BASE}/start-here/connect-to-a-server.md`]: `${BASE}/start-here/join-your-groups-server.md`,
+  [`${BASE}/use-caelestis.md`]: `${BASE}/paint.md`,
+  [`${BASE}/use-caelestis/userscript.md`]: `${BASE}/paint/arrange-your-controls.md`,
+  [`${BASE}/use-caelestis/wplace-panel.md`]: `${BASE}/paint/arrange-your-controls.md`,
+  [`${BASE}/use-caelestis/template-studio.md`]: `${BASE}/paint/prepare-an-image.md`,
+  [`${BASE}/use-caelestis/overlay-and-painting.md`]: `${BASE}/paint/make-the-overlay-readable.md`,
+  [`${BASE}/use-caelestis/alliance-canvases.md`]: `${BASE}/paint/paint-an-alliance-canvas.md`,
+  [`${BASE}/use-caelestis/templates.md`]: `${BASE}/your-templates/organise-your-library.md`,
+  [`${BASE}/use-caelestis/progress-and-collaboration.md`]: `${BASE}/paint-with-a-group/follow-progress.md`,
+  [`${BASE}/use-caelestis/dashboard.md`]: `${BASE}/watch/dashboard.md`,
+  [`${BASE}/use-caelestis/settings-and-shortcuts.md`]: `${BASE}/reference/settings-and-shortcuts.md`,
+  [`${BASE}/use-caelestis/troubleshooting.md`]: `${BASE}/reference/troubleshooting.md`,
   [`${BASE}/use-caelestis/territory-event-capture-lobbies.md`]: `${BASE}/past-events/territory-event-capture-lobbies.md`,
+  [`${BASE}/run-a-server/self-hosting.md`]: `${BASE}/run-a-server/choose-a-deployment.md`,
+  [`${BASE}/run-a-server/authentication-and-tokens.md`]: `${BASE}/lead-a-group/invite-painters.md`,
+  [`${BASE}/run-a-server/deployment-and-upgrades.md`]: `${BASE}/run-a-server/update-safely.md`,
+  [`${BASE}/run-a-server/storage-and-backups.md`]: `${BASE}/run-a-server/back-up-restore-and-move.md`,
   [`${BASE}/run-a-server/event-servers.md`]: `${BASE}/past-events/event-servers.md`,
   [`${BASE}/privacy`]: '/legal/privacy/',
   [`${BASE}/privacy/`]: '/legal/privacy/',
@@ -44,6 +62,15 @@ function markdownPath(pathname: string): string | undefined {
   if (pathname === BASE || pathname === `${BASE}/`) return `${BASE}/index.md`
   if (/\.[^/]+$/.test(pathname)) return undefined
   return `${pathname.replace(/\/$/, '')}.md`
+}
+
+/** Where a moved URL now lives: a Markdown copy to its new copy, a page to its new page. */
+function movedTo(pathname: string): string | undefined {
+  const exact = MOVED[pathname]
+  if (exact !== undefined) return exact
+  const markdown = markdownPath(pathname)
+  const target = markdown === undefined ? undefined : MOVED[markdown]
+  return target?.endsWith('.md') ? `${target.slice(0, -'.md'.length)}/` : target
 }
 
 /** A copy of the response with edited headers; asset responses have immutable ones. */
@@ -66,7 +93,7 @@ async function serve(request: Request, env: Env): Promise<Response> {
   if (url.origin !== env.SITE_ORIGIN) {
     return Response.redirect(`${env.SITE_ORIGIN}${BASE}${url.pathname}${url.search}`, 301)
   }
-  const moved = MOVED[url.pathname]
+  const moved = movedTo(url.pathname)
   if (moved !== undefined) return Response.redirect(`${url.origin}${moved}${url.search}`, 301)
   const markdown = markdownPath(url.pathname)
   if (markdown === undefined || (request.method !== 'GET' && request.method !== 'HEAD')) {

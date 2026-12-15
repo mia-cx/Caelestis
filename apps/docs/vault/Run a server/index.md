@@ -1,10 +1,20 @@
 ---
 title: Run a server
-order: 3
+order: 7
 ---
 
-Host a shared template library and dashboard for your group. The backend records artwork and progress. The frontend lets painters browse them outside Wplace.
+Host a server so your group can share templates, follow progress and see each other on the map. The server has two parts: the backend stores artwork and progress, and the frontend serves the dashboard. Follow these in order:
 
-[Self-hosting](Self-hosting) compares the deployment options. Then follow [Run with Docker](Run-with-Docker), [Deploy on Cloudflare](Deploy-on-Cloudflare), or [Kubernetes with Helm](Kubernetes-with-Helm).
+1. [Choose a deployment](Choose-a-deployment): Docker, Cloudflare or Kubernetes.
+2. Install it: [Run with Docker](Run-with-Docker), [Deploy on Cloudflare](Deploy-on-Cloudflare) or [Kubernetes with Helm](Kubernetes-with-Helm).
+3. [Let your group reach it](Let-your-group-reach-it) at a public HTTPS address. A Cloudflare server already has one, so skip this step there.
+4. [Set up your server for a group](Set-up-your-server-for-a-group): connect from Wplace as an administrator, publish a first template, brand the dashboard and invite painters.
 
-Once it runs, see [Authentication and tokens](Authentication-and-tokens), [Deployment and upgrades](Deployment-and-upgrades), and [Storage and backups](Storage-and-backups).
+## Keep it running
+
+- [Update safely](Update-safely)
+- [Back up, restore and move](Back-up-restore-and-move)
+- [Server troubleshooting](Server-troubleshooting)
+- [Docker reference](Docker-Compose-stacks): the Compose stacks, PostgreSQL, CNPG, S3 storage and container images
+
+Day-to-day group work happens in Wplace with an **Admin** token, under **Lead a group**: [Share and publish artwork](Share-and-publish-artwork), [Manage a template's history](Manage-a-templates-history) and [Moderate painters](Moderate-painters).

@@ -1,0 +1,74 @@
+---
+title: World timelapse
+order: 2
+---
+
+Watch any part of the Wplace map change over time, and save a picture or an animation of it. Open [archive.caelest.is](https://archive.caelest.is) in a browser. It needs no account, no extension and no server. To follow your group's own templates instead, use the [dashboard](Dashboard).
+
+## Find a place
+
+1. Type a city or landmark in **Search places** and pick a result. The map flies there.
+2. Drag to move and scroll to zoom, as on Wplace.
+
+To go back to the same place later, right-click the map and choose **Copy link to this place**. The link opens paused at the moment you were watching. **Open in Wplace** opens the same spot on Wplace.
+
+<!-- capture: archive.caelest.is zoomed into a well-known artwork, with Search places at the top, the Layers and map mode buttons, and the control bar with the timeline at the bottom. Night theme. -->
+
+## Play and scrub
+
+The bar at the bottom plays the map through time.
+
+1. Press **Play forward**, or **Play backward** to run time in reverse. Press it again to pause.
+2. Click the speed beside the buttons to choose how much time passes each second.
+3. Drag along the timeline to jump to a moment. Its coloured bars show when the map changed most.
+
+Hatched stretches on the timeline are times the archive has no record of.
+
+Click the map before you use these shortcuts.
+
+| Key | Does |
+| --- | --- |
+| `Space` | Play or pause |
+| `L` / `J` | Play forward / backward. Press again to go faster. |
+| `K` | Pause |
+| `←` / `→` | Skip a second of playback |
+| `[` / `]` | Slower / faster |
+| `H` | Next map mode |
+| `G` | Tile grid |
+| `B` | Street map |
+| `U` | Hide or show the controls |
+
+## See where the map changes
+
+Click the map mode button to switch what the map shows:
+
+- **Timelapse:** the map as painted.
+- **Activity:** where the map changes most.
+- **Contested:** pixels painted over again and again.
+
+For **Activity** and **Contested**, pick a **Window** of **24 h**, **7 d**, **30 d** or **All**, and set their **Opacity**.
+
+<!-- capture: The same area in Contested mode with the map mode menu open, showing the three modes, Window and Opacity. -->
+
+## Change the view
+
+Open **Layers** to switch:
+
+- **Street map** and **Tile grid**, which show what's under the art and where Wplace's tiles end.
+- **Greyscale map**, so only the art has colour.
+- **Historic daily snapshots from Eralyon**, which adds one picture a day from the [Eralyon archive](Glossary#eralyon-archive), August 2025 to November 2026, from before this archive began.
+- **Art opacity**, to fade the art and see the map under it.
+- **Theme**: **Day**, **Night**, or **Auto** to follow your device.
+
+## Export a picture or an animation
+
+1. Click **Export**, the download arrow at the top right. A selection appears in the middle of the view. Or right-click the map and choose **Export this area…** to select one whole tile.
+2. Drag the selection to move it, and drag its edges to resize it. The arrow keys move it, and `Ctrl` or `⌘` with the arrow keys resizes it.
+3. Choose **Image** for one moment or **Animation** for a stretch of time, then a format: **PNG** or **WebP** for an image, **APNG** or **GIF** for an animation.
+4. For an image, set **Time (UTC)**. For an animation, set **From (UTC)** and **To (UTC)**, then its **Length** or **Speed** and its **Frame rate**.
+5. Choose the **Resolution** and **Scale**, and whether to add a **Timestamp** or the **Street map**.
+6. Check the size and file size at the bottom, then click the **Export** button. **Cancel** stops an export partway.
+
+<!-- capture: The export panel beside a selection on the map, with Animation and GIF chosen, From and To set, and the size line above the Export GIF button. -->
+
+Press `Esc` or click **Export** again to stop selecting.

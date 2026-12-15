@@ -7,8 +7,14 @@ target, database, or object store. The archive stays usable after the old provid
 
 1. Provision the destination: a new deployment with an empty database and an empty bucket or
    object directory. Configure its secrets as for any new server.
-2. Build the archive client from this repository with `pnpm --filter @caelestis/backend build`.
-   The portable image already contains it at the same path.
+2. Build the archive client from this repository. The portable image already contains it at the
+   same path.
+
+   ```sh
+   pnpm install --frozen-lockfile
+   pnpm --filter @caelestis/backend... build
+   ```
+
 3. Export the source with the source's admin token:
 
    ```sh

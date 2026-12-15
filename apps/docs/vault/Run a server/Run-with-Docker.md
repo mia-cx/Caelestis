@@ -1,16 +1,17 @@
 ---
 title: Run with Docker
+order: 2
 ---
 
-Run the backend and dashboard on one machine. It uses SQLite for records and Docker volumes for artwork and tile history.
+Run a Caelestis server on one machine with Docker. At the end, the dashboard opens at `http://localhost:3000` on that machine, ready for you to [set up for your group](Set-up-your-server-for-a-group).
 
-The commands below run the latest published images. The repository provides the Compose files and example settings, so you do not need a GitHub fork.
+This guide uses the default stack: SQLite for records, and Docker volumes for artwork and tile history. For PostgreSQL or S3 storage, see [Docker Compose stacks](Docker-Compose-stacks) before step 3.
 
 ## Requirements
 
-Install Git and [Docker with the Compose plugin](https://docs.docker.com/compose/install/). On macOS or Windows, start Docker Desktop before continuing.
+Install Git and [Docker with the Compose plugin](https://docs.docker.com/compose/install/). On macOS or Windows, start Docker Desktop first. On Windows, run every command in this guide in Git Bash, which comes with [Git for Windows](https://git-scm.com/download/win) and includes the `openssl` command step 2 uses.
 
-Check that Git and Docker Compose are installed.
+Check that both work:
 
 ~~~sh
 git --version
@@ -25,84 +26,68 @@ cd Caelestis
 cp .env.example .env
 ~~~
 
-Run the remaining commands from this directory.
+The repository holds the Compose files and an example settings file. Docker downloads the server itself as published images in step 3, so you don't build anything. Run every later command from this `Caelestis` folder.
 
 ## 2. Configure the server
 
-Open `.env` and configure the credentials, display name and season.
-
-| Variable | Value |
-| --- | --- |
-| `ADMIN_TOKEN` | A private token for administrator access. |
-| `CAELESTIS_READ_TOKEN` | A different private token for the dashboard. |
-| `SERVER_NAME` | The name people should see. |
-| `SEASON` | The Wplace season whose canvas you are using. |
-
-Generate a separate value for each token.
+Create two private tokens, one per line of output:
 
 ~~~sh
 openssl rand -hex 32
 openssl rand -hex 32
 ~~~
 
-Copy the first result into `ADMIN_TOKEN` and the second into `CAELESTIS_READ_TOKEN`. Keep `.env` out of Git.
+Open `.env` in a text editor and fill in these lines:
 
-On first startup, the backend registers the dashboard token as read-only. Do not give the frontend your administrator token.
+| Setting | What to enter |
+| --- | --- |
+| `ADMIN_TOKEN` | The first token. You paste it into Caelestis on Wplace to manage the server. |
+| `CAELESTIS_READ_TOKEN` | The second token. The dashboard uses it to read from the backend. |
+| `SERVER_NAME` | The name painters see, such as your group's name. |
+| `SEASON` | Leave it at `0`, the canvas [season](Glossary#season) Wplace runs today. Change it only if Wplace starts a new season. |
 
-## 3. Start the containers
+Keep the two tokens different, and keep `.env` private. Anyone with `ADMIN_TOKEN` controls the server.
+
+## 3. Start the server
 
 ~~~sh
 docker compose up -d --wait
 docker compose ps
 ~~~
 
-Check that both containers are healthy. Inspect the logs if either fails.
+Both `backend` and `frontend` should show **healthy**. If either doesn't, read its log and see [Server troubleshooting](Server-troubleshooting):
 
 ~~~sh
 docker compose logs --tail=100 backend frontend
 ~~~
 
+On first start, the backend registers `CAELESTIS_READ_TOKEN` as a read-only token. The dashboard never receives your administrator token.
+
 ## 4. Open the dashboard
 
-Open [http://localhost:3000](http://localhost:3000) on the same machine. An empty server shows **No templates yet**.
+Open [http://localhost:3000](http://localhost:3000) on the same machine. A new server shows **No templates yet**.
 
-![An empty Caelestis dashboard showing No templates yet.](images/dashboard/empty-server.png)
+<!-- capture: The dashboard of a brand-new Docker server at http://localhost:3000, showing No templates yet and the current header with Install Caelestis. Desktop width, cropped to the header and the empty state. -->
 
-Connect from Wplace with your administrator token (below), then import artwork. A template appears on the dashboard once you [publish it](Templates#manage-shared-artwork).
-
-## Connect from Wplace
-
-Open the Caelestis panel on Wplace and choose **Settings** at the foot of its rail, then **Servers**.
-
-Enter `http://localhost:3000` and click **Add**. For a server on another machine, use its public HTTPS address instead.
-
-![The local server address beside the Add button.](images/settings/connection-add-local-address.png)
-
-Click the server's name. Paste your `ADMIN_TOKEN` and click **Connect**.
-
-![The token field and Connect button. The masked value is an example.](images/settings/connection-enter-token.png)
-
-An invite link carries the address you connected with, so an invite made on `http://localhost:3000` only works on this machine. Before you invite painters, give the server an HTTPS address (see [What you need](Self-hosting#what-you-need)), connect with that address, and create their **Report** tokens and invite links there. See [Authentication and tokens](Authentication-and-tokens).
+Next, [set up your server for a group](Set-up-your-server-for-a-group): connect as administrator, [add a first template](Share-and-publish-artwork#share-a-template-with-your-group) and invite painters. The address `localhost` works only on this machine, so painters on other devices also need the server to [have an HTTPS address](Let-your-group-reach-it).
 
 ## Ports and volumes
 
 | Setting | Default |
 | --- | --- |
-| Host address | `127.0.0.1`, accessible only from this machine |
-| Host port | `3000`, set by `CAELESTIS_HTTP_PORT` |
-| `data` volume | Backend database and local state, mounted at `/data` |
-| `objects` volume | Artwork and tile objects, mounted at `/objects` in both containers |
+| Host address | `127.0.0.1`, reachable only from this machine. Set by `CAELESTIS_BIND_ADDRESS` in `.env`. |
+| Host port | `3000`. Set by `CAELESTIS_HTTP_PORT` in `.env`. |
+| `data` volume | The SQLite database and other backend state, mounted at `/data`. |
+| `objects` volume | Artwork and tile history, mounted at `/objects` in both containers. |
 
-The images run as UID/GID `1000`. If you replace named volumes with host directories, make them writable by that user.
+The containers run as user and group ID `1000`. If you replace a named volume with a folder on the host, make that folder writable by ID `1000`.
 
-## Stop or update
-
-To stop the server:
+## Stop the server
 
 ~~~sh
 docker compose down
 ~~~
 
-This keeps the data volumes. Adding `--volumes` deletes them.
+Your data stays in the volumes, and `docker compose up -d --wait` starts the server again. Never add `--volumes` to `down` unless you mean to delete the server's data.
 
-To update, follow [Deployment and upgrades](Deployment-and-upgrades). It takes a backup before it pulls new images. For another database or S3 storage, choose a [Docker Compose stack](Docker-Compose-stacks).
+To update, follow [Update safely](Update-safely). It backs up the server before anything changes.

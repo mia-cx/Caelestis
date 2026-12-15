@@ -5,13 +5,13 @@ aliases:
 ---
 
 > [!NOTE]
-> This page describes Wplace's Territory Weekend, which ran from 27 November 2026 at 16:00 UTC to 30 November 2026 at 16:00 UTC. The capture lobbies only appear while that event runs, so you can't use them today. The page stays here in case the features return for a later event.
+> This page describes Wplace's Territory Weekend, which ran from 27 November 2026 at 16:00 UTC to 30 November 2026 at 16:00 UTC. The capture lobbies only appear while that event runs, so you can't use them today. The page stays here in case the event returns. [Older versions](#older-versions) at the end lists what earlier Caelestis and server versions couldn't do.
 
 A capture lobby lets a team close a wall in one timed sequence during Wplace’s Territory Weekend. Each painter drafts a section (a *leg*), then submits it at their own slot.
 
 ## Join or watch
 
-1. Join a team in Wplace. In the browser where you play, [connect to your group’s event server](Connect-to-a-server) with a **Report** token.
+1. Join a team in Wplace. In the browser where you play, [connect to your group’s event server](Join-your-groups-server) with a **Report** token.
 2. Move the map over the event arena. **Capture lobbies** appears at the top left while the event is live. The list shows your team’s lobbies, largest first. If you have several event servers, look under the server’s name.
 
    ![Finch’s one-painter lobby with Watch and Join beside it.](images/capture/lobby-list.png)
@@ -30,8 +30,6 @@ A private lobby is hidden from the lobby list. Only the people in it see it, and
 2. Teammates type the code under **New lobby** and choose **Join**. Capitals and spaces don't matter.
 3. To shut out everyone who has the old code, the host chooses **New code**. People already in the lobby stay.
 
-An event server older than backend 1.11 offers no private lobbies.
-
 ## Host and choose a wall
 
 1. Choose **New lobby** under the event server you want. Your row now says **Host**. The host controls this lobby. If they leave, the longest-standing member takes over.
@@ -39,8 +37,6 @@ An event server older than backend 1.11 offers no private lobbies.
    ![Capture lobbies with None open and the New lobby button.](images/capture/lobby-empty.png)
 
 2. Centre the map just outside your team’s border. Compare **Gains** (territory enclosed) with **paints** (wall pixels). Proposals change as you move. **Needs 2 more painters**, for example, means the legs can't cover the whole wall yet. You can still lock it in: the middle the legs leave is anyone's to draft, and **Start countdown** waits until every pixel is drafted.
-
-   ![A one-painter lobby with its host and a wall proposal that needs two more painters.](images/capture/host-plan-small.png)
 
 3. Expand **Settings**. Choose **Max capture** for the most ground, **Balanced** (the default) for a smaller claim that’s harder to take back, or **Safe** for a wall with pillars. Pillars connect the far side back to your territory so a single cut opens one section. Safe proposals keep at least a quarter of the claim after the worst single cut. **Plan** changes only the proposals you see.
 
@@ -56,7 +52,7 @@ An event server older than backend 1.11 offers no private lobbies.
 
    | Control | Effect |
    | --- | --- |
-   | **Painters** | Size proposals for 1–64 painters. This doesn’t cap membership. Above 16, painters on Caelestis 1.9.1 or older can’t see the lobby. |
+   | **Painters** | Size proposals for 1–64 painters. This doesn’t cap membership. |
    | **Anchor guards** | Up to half the members, rounded down. One guard covers both ends; additional guards alternate ends with separate zones. On a drawn wall that touches your territory at one end, every guard holds that end. |
    | **Legs** | **Even** splits the wall among all non-guards. **Reserve** assigns the fewest painters needed and leaves the rest without a leg or slot. |
    | **Stagger** | Leave 100–2,000 ms between steps. Painters working from opposite ends can share a step. |
@@ -82,9 +78,9 @@ An event server older than backend 1.11 offers no private lobbies.
 
    ![The wall editor’s toolbar ends with Cancel and Use wall.](images/capture/wall-editor.png)
 
-**Planning…** means the numbers are being recalculated. A custom wall must enclose ground, fit within 8,192 pixels (960 on an event server older than backend 1.9) and stay in a small enough area. If a pixel won’t touch your territory when its turn comes, reconnect the wall rather than adding more painters.
+**Planning…** means the numbers are being recalculated. A custom wall must enclose ground, fit within 8,192 pixels and stay in a small enough area. If a pixel won’t touch your territory when its turn comes, reconnect the wall rather than adding more painters.
 
-A wall that comes back to your territory is painted from both ends at once, in pairs. One that touches your territory at one end only is painted out from that end, one leg per step, so it takes longer, and it spends one inset rather than two. A wall that touches your territory nowhere reads **Doesn’t touch your territory** and can’t be locked in. A one-ended wall needs an event server on this version of Caelestis or later; an older one ignores its **Lock in**.
+A wall that comes back to your territory is painted from both ends at once, in pairs. One that touches your territory at one end only is painted out from that end, one leg per step, so it takes longer, and it spends one inset rather than two. A wall that touches your territory nowhere reads **Doesn’t touch your territory** and can’t be locked in.
 
 **Remove wall** drops your drawn wall altogether, in the editor or on its row in the proposals. Once it is locked in, choose **Cancel proposed shape** first, then **Remove wall** on its row. To remove only part of it, use the editor’s **Eraser**.
 
@@ -97,7 +93,7 @@ For a move the planner doesn’t make, such as a slide, skip the wall and time w
 
 Caelestis puts painters in steps by how far their drafts are from your territory. Painters whose drafts touch it go first. Painters whose drafts touch those go next, and so on. Painters whose drafts reach neither, and painters who drafted nothing, go last. Only the part of a draft that joins up counts toward the next step. Nobody guards.
 
-The host’s map has to show everyone’s drafts. If it can’t, the card says whose drafts are missing. Painters on an older Caelestis move to watching on the first press, whether or not their drafts showed; press **Start without a shape** again to start.
+The host’s map has to show everyone’s drafts. If it can’t, the card says whose drafts are missing.
 
 ## Order painters and switch places
 
@@ -153,3 +149,10 @@ Administrators can run any lobby they enter, but the list still shows only their
 ## Capture again or leave
 
 After **Capture finished**, the host can choose **Plan next shape** to keep the group and settings. **Leave** exits just your place before or after the countdown; watchers can leave at any time. **Close lobby** ends it for everyone.
+
+## Older versions
+
+- Private lobbies need backend 1.11 or later.
+- A wall that touches your territory at one end only needs backend 1.7.10 or later. An older server ignores its **Lock in**.
+- Drawn walls over 960 pixels and lobbies sized for more than 16 painters need backend 1.9 or later. Painters on Caelestis 1.9.1 or older can't see those lobbies.
+- Painters whose Caelestis predates **Start without a shape** move to watching on its first press, whether or not their drafts showed. Press **Start without a shape** again to start with everyone else.

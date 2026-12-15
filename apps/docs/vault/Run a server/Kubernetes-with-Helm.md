@@ -1,40 +1,49 @@
 ---
 title: Kubernetes with Helm
+order: 4
 ---
 
-Deploy the backend and frontend in one Pod. The chart creates a Service and can also create an Ingress. Supply a PostgreSQL database, such as a CNPG cluster, and an S3-compatible bucket, or [keep everything on one volume](#use-sqlite-and-a-volume-instead) with SQLite and filesystem storage.
+Install a Caelestis server into a Kubernetes cluster you already run. The chart runs the backend and frontend in one Pod behind a Service, and can add an Ingress. These steps don't create a cluster, a database or a bucket.
 
-## Get the chart
+You need `kubectl` and [Helm](https://helm.sh/docs/intro/install/) connected to your cluster.
 
-You need an existing Kubernetes cluster, kubectl, and Helm. These commands do not create a cluster.
+## 1. Download the chart
+
+Open [GitHub releases](https://github.com/mia-cx/Caelestis/releases) and find the newest release titled **Caelestis server**. Under **Assets**, download the chart archive, the file named `caelestis-<version>.tgz`.
+
+The archive pins the backend and frontend images of that release, so you don't set image versions yourself. Keep the file: you install from it, and [updates](Update-safely#helm) swap it for a newer one.
+
+Save its path in a shell variable for the commands below, replacing the placeholder with the real file:
 
 ~~~sh
-git clone https://github.com/mia-cx/Caelestis.git
-cd Caelestis
+chart="$HOME/Downloads/caelestis-<version>.tgz"
+~~~
+
+## 2. Create the namespace and server Secret
+
+Keep the Secrets and the Helm release in the same namespace. This creates the `caelestis` namespace and a Secret with two different private tokens:
+
+~~~sh
 kubectl create namespace caelestis
+umask 077
+printf 'ADMIN_TOKEN=%s\nCAELESTIS_READ_TOKEN=%s\n' \
+  "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > server-secrets.env
+kubectl -n caelestis create secret generic caelestis-server --from-env-file=server-secrets.env
 ~~~
 
-Skip namespace creation if it already exists. Keep Secrets and the Helm release in the same namespace.
+`ADMIN_TOKEN` is the token you paste into Caelestis on Wplace to manage the server. Store `server-secrets.env` somewhere safe and keep it out of Git. If you use an external secret manager, create the same two keys there instead.
 
-## Start from the example
+## 3. Choose storage
 
-Copy the [CNPG and S3 example](https://github.com/mia-cx/Caelestis/blob/main/deploy/helm/cnpg-s3.example.yaml) to `my-values.yaml`. Replace its example hostnames, bucket, Secret names, and public origin.
+Write a values file, `my-values.yaml`, with one of these two setups.
 
-~~~sh
-cp deploy/helm/cnpg-s3.example.yaml my-values.yaml
-~~~
+### SQLite and a volume
 
-For CNPG, use the writable-primary service. Any other PostgreSQL works the same way: point `database.host` at its writable primary.
-
-The example turns on an nginx Ingress with TLS for `caelestis.example.com`. Set your own host and TLS Secret before you install it. To test with port forwarding first, without a public Ingress, set `ingress.enabled: false`.
-
-### Use SQLite and a volume instead
-
-For a single-volume server, start from these values instead of the example. The chart then stores the database and artwork on a persistent volume, and needs no database or S3 Secrets. The volume must support POSIX locks, such as local or block storage, not a network filesystem.
+The simplest setup keeps the database and artwork on one persistent volume and needs no other services:
 
 ~~~yaml
 server:
-  existingSecret: caelestis-server
+  name: My group
   origin: https://caelestis.example.com
 database:
   adapter: sqlite
@@ -45,93 +54,110 @@ persistence:
   size: 10Gi
 ~~~
 
-Set `persistence.storageClass`, or `persistence.existingClaim` for a volume you already have. Either adapter can also use the volume on its own, for example PostgreSQL with filesystem storage.
+The volume must support POSIX file locks, so use local or block storage, not NFS or another network filesystem. Set `persistence.storageClass` to pick a storage class, or `persistence.existingClaim` to use a volume you already have. The volume stays when you uninstall the release.
 
-## Create the Secrets
+### PostgreSQL and S3
 
-Create the Secrets in the Caelestis namespace with your usual secret manager.
-
-| Secret referenced by | Keys |
-| --- | --- |
-| `server.existingSecret` | `ADMIN_TOKEN`, `CAELESTIS_READ_TOKEN`, with different private values |
-| `database.existingSecret` | `username`, `password`, `dbname`, unless you changed `database.secretKeys`; CNPG's `-app` Secret has these keys |
-| `database.tls.existingSecret` | `ca.crt`, unless you changed `database.tls.caKey` |
-| `storage.s3.existingSecret` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optionally `AWS_SESSION_TOKEN` |
-
-The database user needs permission to create and migrate application tables.
-
-Keep secret values out of the values file.
-
-Create the server Secret from a private file.
-
-~~~sh
-umask 077
-printf 'ADMIN_TOKEN=%s\nCAELESTIS_READ_TOKEN=%s\n' \
-  "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > server-secrets.env
-kubectl -n caelestis create secret generic caelestis-server --from-env-file=server-secrets.env
-~~~
-
-Store that file securely and exclude it from Git. It contains the administrator credential you need to connect Caelestis on Wplace.
-
-## Configure the chart
-
-| Value | Set it to |
-| --- | --- |
-| `server.name` | Your server's display name |
-| `server.season` | The Wplace canvas season |
-| `server.origin` | Public dashboard origin, such as `https://caelestis.example.com` |
-| `database.host` | The writable PostgreSQL primary |
-| `database.tls.mode` | `verify-full` for a remote database |
-| `storage.s3` | Your bucket, endpoint, region, and credentials Secret |
-| `ingress` | Your ingress class, hostname, and existing TLS Secret |
-| `server.clientIpHeader` | `x-forwarded-for` behind Traefik or nginx, so [linked accounts](Progress-and-collaboration#find-linked-accounts) can compare networks |
-
-## Install from a checkout
-
-Set `image` and `frontend.image` in your values file to a matching [release pair](Container-images). For a local build, publish both images to a registry your cluster can reach.
-
-For a digest reference such as `miacx/caelestis-backend@sha256:...`, put the part before `@` in `repository` and the rest in `digest`.
+For a PostgreSQL database, such as a [CloudNativePG](https://cloudnative-pg.io/) (CNPG) cluster, and an S3-compatible bucket, start from the [CNPG and S3 example](https://github.com/mia-cx/Caelestis/blob/main/deploy/helm/cnpg-s3.example.yaml):
 
 ~~~yaml
-image:
-  repository: miacx/caelestis-backend
-  digest: sha256:REPLACE_WITH_BACKEND_DIGEST
-frontend:
-  image:
-    repository: miacx/caelestis-frontend
-    digest: sha256:REPLACE_WITH_FRONTEND_DIGEST
+server:
+  name: My group
+  origin: https://caelestis.example.com
+database:
+  host: caelestis-db-rw.caelestis.svc
+  existingSecret: caelestis-db-app
+  tls:
+    mode: verify-full
+    existingSecret: caelestis-db-ca
+storage:
+  s3:
+    bucket: caelestis
+    endpoint: https://s3.example.com
+    region: us-east-1
+    forcePathStyle: true
+    existingSecret: caelestis-s3
 ~~~
 
-Replace both placeholders with values from the same release. For tagged images, set `tag` instead of `digest`.
+PostgreSQL and S3 are the chart's defaults, so this file sets only where they are. `database.host` is the writable primary: for CNPG, the cluster's `-rw` Service. Create the Secrets it names in the `caelestis` namespace:
 
-Start the stack and inspect its status and logs.
+| Secret named by | Keys |
+| --- | --- |
+| `database.existingSecret` | `username`, `password`, `dbname`. CNPG's `<cluster>-app` Secret already has them. |
+| `database.tls.existingSecret` | `ca.crt`. CNPG's `<cluster>-ca` Secret already has it. |
+| `storage.s3.existingSecret` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and optionally `AWS_SESSION_TOKEN` |
+
+The database user must be able to create and migrate tables. Use the application owner, not the PostgreSQL superuser. Keep the Caelestis bucket separate from the bucket CNPG stores its own backups in.
+
+You can also mix the two, for example PostgreSQL with `storage.adapter: filesystem` and `persistence.enabled: true`.
+
+## 4. Choose how people reach it
+
+`server.origin` is the public HTTPS address painters will use. Then pick one:
+
+- **The chart's Ingress.** Add this to `my-values.yaml`, with your ingress class and an existing TLS Secret:
+
+  ~~~yaml
+  ingress:
+    enabled: true
+    className: nginx
+    host: caelestis.example.com
+    tls:
+      - secretName: caelestis-tls
+        hosts: [caelestis.example.com]
+  ~~~
+
+  Your ingress controller must forward WebSocket upgrades and allow long-lived connections. Restrict access there if the dashboard should be private.
+- **Traefik IngressRoute.** Leave the Ingress off and apply the [IngressRoute example](https://github.com/mia-cx/Caelestis/blob/main/deploy/helm/traefik-ingressroute.example.yaml) in the same namespace. Its service name must be `<release name>-caelestis`, which is `caelestis-caelestis` for the release name in step 5.
+- **No public address yet.** Leave the Ingress off and test with port forwarding in step 6.
+
+To let [linked accounts](Moderate-painters#find-linked-accounts) compare painters' networks, also set `server.clientIpHeader: x-forwarded-for` behind Traefik or nginx.
+
+## 5. Install
 
 ~~~sh
-helm lint deploy/helm/caelestis -f my-values.yaml
-helm upgrade --install caelestis deploy/helm/caelestis \
-  --namespace caelestis --create-namespace \
-  -f my-values.yaml --wait --timeout 10m
+helm lint "$chart" -f my-values.yaml
+helm upgrade --install caelestis "$chart" \
+  --namespace caelestis -f my-values.yaml --wait --timeout 10m
 kubectl -n caelestis get pods,services
 ~~~
 
-With `ingress.enabled: false`, forward the Service to test it locally.
+The Pod should show `2/2` containers ready.
+
+## 6. Open the dashboard
+
+Open your public address. Without one, forward the Service and open `http://localhost:3000` while the command runs:
 
 ~~~sh
 kubectl -n caelestis port-forward service/caelestis-caelestis 3000:80
 ~~~
 
-Open `http://localhost:3000` while that command runs. For public access, set `ingress.enabled: true`, configure its host and TLS, and use that HTTPS URL.
+A new server shows **No templates yet**.
 
-Before adding artwork, the dashboard shows an empty library.
+<!-- capture: The dashboard of a brand-new server showing No templates yet and the current header with Install Caelestis. Desktop width, cropped to the header and the empty state. Same capture as Run with Docker step 4. -->
 
-![A dashboard with no templates.](images/dashboard/empty-server.png)
+Next, [set up your server for a group](Set-up-your-server-for-a-group).
 
 ## Operation
 
-Keep `replicaCount: 1`. The chart uses `Recreate` updates so the old backend releases database ownership before its replacement starts.
+Keep `replicaCount: 1`. The chart replaces the Pod with `Recreate` updates, so the old backend releases the database before the new one starts.
 
-An ingress must forward WebSocket upgrades and permit long-lived connections. Restrict access at the ingress for a private dashboard.
+To update, follow [Update safely](Update-safely#helm). A Helm rollback does not undo database migrations.
 
-To collect per-pod capacity metrics with Prometheus Operator, set `metrics.podMonitor.enabled: true`. The monitor scrapes `/metrics` on the backend port. See the [capacity metrics reference](https://github.com/mia-cx/Caelestis/blob/main/docs/capacity-metrics.md).
+To collect per-Pod capacity metrics with the Prometheus Operator, set `metrics.podMonitor.enabled: true`. The monitor scrapes `/metrics` on the backend port. The [capacity metrics reference](https://github.com/mia-cx/Caelestis/blob/main/docs/capacity-metrics.md) explains each series.
 
-For upgrades and rollback, follow [Deployment and upgrades](Deployment-and-upgrades). A Helm rollback does not reverse database migrations.
+### Use other images
+
+To run images from GHCR or your own build, set `image` and `frontend.image` in `my-values.yaml`. For a digest reference such as `ghcr.io/mia-cx/caelestis-backend@sha256:…`, put the part before `@` in `repository` and the rest in `digest`:
+
+~~~yaml
+image:
+  repository: ghcr.io/mia-cx/caelestis-backend
+  digest: sha256:REPLACE_WITH_BACKEND_DIGEST
+frontend:
+  image:
+    repository: ghcr.io/mia-cx/caelestis-frontend
+    digest: sha256:REPLACE_WITH_FRONTEND_DIGEST
+~~~
+
+Take both digests from the same release's `backend-ghcr-image.txt` and `frontend-ghcr-image.txt`. For your own build, push both images to a registry the cluster can reach.

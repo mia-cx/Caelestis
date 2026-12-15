@@ -1,16 +1,18 @@
 ---
 title: Deploy on Cloudflare
+order: 3
 ---
 
-Deploy the backend and dashboard as two Workers in your Cloudflare account. The backend uses D1, R2, Durable Objects and a Queue.
-
-Use the self-hosted configuration examples. The normal `wrangler.toml` files contain the project's own deployment settings.
+Run a Caelestis server on Cloudflare, with no machine of your own to keep running. You deploy two Workers to your account: the backend, which painters connect Caelestis to, and the dashboard. Both get HTTPS addresses on `workers.dev`.
 
 ## Requirements
 
-You need a Cloudflare account with Workers, D1, R2, Queues and Analytics Engine available, plus Git, Node.js, and pnpm. Use the Node version in the repository's `Dockerfile` and the pnpm version in `package.json`.
+- A Cloudflare account on the **Workers Paid** plan. Share images take up to five minutes of processing time to render, longer than the free plan allows. The backend also uses D1, R2, Durable Objects, Queues and Analytics Engine.
+- Git.
+- [Node.js 24](https://nodejs.org/). It includes Corepack, which installs the pnpm version the repository asks for, so you don't install pnpm yourself. It also includes `npx`.
+- `openssl` to generate tokens. macOS and Linux include it. On Windows, run the commands in Git Bash, which comes with Git.
 
-A fork is useful if you plan to maintain code changes. It is not required for manual deployment.
+You don't need a fork of the repository unless you plan to change the code.
 
 ## 1. Download and build
 
@@ -22,7 +24,7 @@ pnpm install --frozen-lockfile
 pnpm --filter @caelestis/backend... build
 ~~~
 
-Run the remaining commands from the repository root. The frontend targets Cloudflare when you leave `CAELESTIS_TARGET` unset.
+Run every later command from this `Caelestis` folder.
 
 ## 2. Sign in and create storage
 
@@ -30,9 +32,9 @@ Run the remaining commands from the repository root. The frontend targets Cloudf
 pnpm --dir apps/backend exec wrangler login
 ~~~
 
-Complete the authorization in your browser for the account that will own this server.
+Approve the sign-in in your browser, with the account that will own the server.
 
-Choose names for your D1 database, R2 bucket and queue. These commands use `my-caelestis` as the prefix.
+Create the database, the bucket and the queue. These commands use `my-caelestis` as a name prefix. Any prefix works, as long as you use the same names in step 3.
 
 ~~~sh
 pnpm --dir apps/backend exec wrangler d1 create my-caelestis
@@ -40,11 +42,11 @@ pnpm --dir apps/backend exec wrangler r2 bucket create my-caelestis-blobs
 pnpm --dir apps/backend exec wrangler queues create my-caelestis-social-refresh
 ~~~
 
-The backend uses the queue to refresh published templates' share images.
-
-Save the D1 `database_id` printed by the first command.
+Copy the `database_id` the first command prints. The queue lets the backend refresh the share images of published templates once a day.
 
 ## 3. Configure both Workers
+
+Copy the two self-hosting example configs. Use these copies, not the plain `wrangler.toml` files: those deploy the official Caelestis site and won't work in your account.
 
 ~~~sh
 cp apps/backend/wrangler.self-hosted.example.toml apps/backend/wrangler.self-hosted.toml
@@ -52,74 +54,71 @@ cp apps/frontend/wrangler.self-hosted.example.toml apps/frontend/wrangler.self-h
 npx --yes uuid@latest v7
 ~~~
 
-Use the generated UUID for `SERVER_ID`.
+The last command prints a new ID for your server. Open `apps/backend/wrangler.self-hosted.toml` and set:
 
-Set the backend fields in `apps/backend/wrangler.self-hosted.toml`.
-
-| Field | Example or value |
+| Field | Value |
 | --- | --- |
 | `name` | `my-caelestis-backend` |
 | R2 `bucket_name` | `my-caelestis-blobs` |
 | D1 `database_name` | `my-caelestis` |
-| D1 `database_id` | The ID returned when you created the database. |
+| D1 `database_id` | The ID from step 2. |
 | Analytics Engine `dataset` | A name for this server, such as `my_caelestis_metrics`. |
 | `queue` under both `queues.producers` and `queues.consumers` | `my-caelestis-social-refresh` |
-| `vars.SERVER_ID` | Your generated UUIDv7. |
-| `vars.SERVER_NAME` | The display name for your server. |
-| `vars.SEASON` | The Wplace canvas season you use. |
+| `vars.SERVER_ID` | The ID you just generated. |
+| `vars.SERVER_NAME` | The name painters see, such as your group's name. |
+| `vars.SEASON` | Leave it at `"0"`, the canvas [season](Glossary#season) Wplace runs today. |
 
-Keep the Durable Object bindings, migration declarations, queue binding and cron triggers from the example.
+Leave everything else as it is, including the Durable Object bindings, the `migrations` entries and the cron triggers.
 
-Point `apps/frontend/wrangler.self-hosted.toml` at the same backend and bucket.
+Then open `apps/frontend/wrangler.self-hosted.toml` and point it at the same backend and bucket:
 
 | Field | Value |
 | --- | --- |
 | `name` | `my-caelestis-frontend` |
-| Service binding `service` | Your backend Worker name, here `my-caelestis-backend`. |
-| R2 `bucket_name` | The same bucket as the backend. |
+| Service binding `service` | The backend Worker's name, `my-caelestis-backend`. |
+| R2 `bucket_name` | `my-caelestis-blobs` |
 
-Keep `workers_dev = true` to use Cloudflare's generated URLs without a custom domain.
+`workers_dev = true` in both files gives each Worker a `workers.dev` address, so you don't need a custom domain.
 
 ## 4. Deploy the backend
 
-Generate an administrator token and save it privately.
+Generate an administrator token and keep it somewhere private. Anyone with it controls the server.
 
 ~~~sh
 openssl rand -hex 32
 ~~~
 
-Store the token as a Worker secret by pasting it at Wrangler's prompt.
+Store it as a Worker secret. Wrangler asks you to paste it.
 
 ~~~sh
 pnpm --dir apps/backend exec wrangler secret put ADMIN_TOKEN --config wrangler.self-hosted.toml
 ~~~
 
-If Wrangler asks to create the Worker, use the name from your self-hosted configuration.
-
-Apply the D1 migrations before deploying the backend.
+If Wrangler offers to create the Worker, accept. Then set up the database and deploy:
 
 ~~~sh
 pnpm --dir apps/backend exec wrangler d1 migrations apply DB --remote --config wrangler.self-hosted.toml
 pnpm --dir apps/backend exec wrangler deploy --config wrangler.self-hosted.toml
 ~~~
 
-Save the backend's `workers.dev` URL.
+Copy the backend's `https://…workers.dev` address from the output. This is the address painters connect Caelestis to.
 
 ## 5. Create the dashboard token
 
-In [Caelestis on Wplace](Install), open **Settings → Servers**, enter the backend's `workers.dev` address and click **Add**.
+The dashboard needs its own read-only token. Create it in Caelestis on Wplace:
 
-![An example backend Worker address beside Add. Use the URL Wrangler printed for your Worker.](images/settings/connection-add-worker-address.png)
+1. Open the Caelestis panel, choose **Settings**, then **Servers**.
+2. Paste the backend's `workers.dev` address and click **Add**.
+3. Click the server's name to open its page. Paste the administrator token from step 4 and click **Connect**. The line below reads **Your token can change this server.**
+4. Go back to **Servers** and click the server's name again. **Access tokens** now shows below the token field.
+5. Under **Access tokens**, type `Dashboard` as the label, choose **Read**, and click **Create**.
+6. In the **Access token created** dialog, click **Copy token** before you close it. Caelestis shows a token only once.
 
-Click the server's name, paste the administrator token you just created and click **Connect**. Under **Access tokens** on the same page, enter `Dashboard`, select **Read**, and click **Create**.
-
-![Token creation with Dashboard entered as the label and Read selected.](images/settings/create-read-token.png)
-
-Choose **Copy token** before closing the dialog. Use that value for the frontend secret.
+<!-- capture: Settings → Servers on a server page, connected as admin: the Access tokens section with Dashboard typed as the label, Read selected and the Create button. Current pixel UI, cropped to the server page. Then a second capture of the Access token created dialog with Copy token. -->
 
 ## 6. Deploy the dashboard
 
-Set the frontend Worker's read token and deploy it.
+Store the copied token as the dashboard's secret, then build and deploy it:
 
 ~~~sh
 pnpm --dir apps/frontend exec wrangler secret put CAELESTIS_READ_TOKEN --config wrangler.self-hosted.toml
@@ -127,16 +126,10 @@ CAELESTIS_FRONTEND_WRANGLER_CONFIG=wrangler.self-hosted.toml pnpm --filter @cael
   pnpm --dir apps/frontend exec wrangler deploy
 ~~~
 
-Open the frontend URL printed by Wrangler. An empty server shows **No templates yet**.
+Open the frontend address Wrangler prints. A new server shows **No templates yet**.
 
-![The dashboard's initial No templates yet state.](images/dashboard/empty-server.png)
+<!-- capture: The dashboard of a brand-new server showing No templates yet and the current header with Install Caelestis, on a workers.dev address. Desktop width, cropped to the header and the empty state. -->
 
-The frontend reads the backend through its Worker service binding. The frontend supplies its private read token when it requests backend data.
+The dashboard reads from the backend through a direct link between the two Workers, using its read token. Painters never see that token.
 
-## Connect painters
-
-Create a **Report** token for each painter through [Access tokens](Authentication-and-tokens#create-a-token). Choose **Copy invite link** and send it to them privately. The link carries the backend address and their token.
-
-They can then follow [Connect to a server](Connect-to-a-server). Keep the administrator token for administration, not everyday painting.
-
-For a private dashboard, restrict access to the frontend with your own access-control layer.
+You're already connected as administrator, so go on from [Share a first template](Set-up-your-server-for-a-group#share-a-first-template) in Set up your server for a group. Use the backend's `workers.dev` address when you invite painters, and share the frontend's address for the dashboard.
