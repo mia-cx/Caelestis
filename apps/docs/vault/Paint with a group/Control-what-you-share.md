@@ -3,35 +3,51 @@ title: Control what you share
 order: 4
 ---
 
-<!-- story: As a group member, I want to choose what my browser shares and what I see of other painters, so that I stay in control of my privacy. -->
-<!-- findings: F-SS5, A38, A39 -->
-
-[Privacy and sharing](#privacy-and-sharing) and [Other painters](#other-painters) let you control viewports and claims separately.
+Choose what your browser sends to the servers you're connected to, and what you see of other painters. Caelestis sends nothing to a server you haven't connected to. Two pages in Settings hold the switches: **Privacy and sharing** for what you send, **Other painters** for what you see.
 
 ## Privacy and sharing
 
-These switches in **Settings → Privacy and sharing** control what your browser sends to connected servers.
+Open **Settings → Privacy and sharing**. All three switches are on by default.
 
-| Setting | Effect |
+| Switch | What a server receives while it's on |
 | --- | --- |
-| Share where I am | Shares your viewport and paint drafts while this tab is open. |
-| Report my activity | Sends paint reports to servers with templates on the painted tile. Reports can include pixels outside the artwork. |
-| Share tiles | Sends the whole fetched tile to servers with templates on it. |
+| **Share where I am** | The area of the map you're looking at and the pixels you've drafted. Other painters on that server see them. |
+| **Report my activity** | Each paint Wplace accepts: the positions and colours, the time, and your Wplace ID and name. |
+| **Share tiles** | The map tiles your browser loads, as images, with your Wplace ID and name. |
 
-Turn off **Share where I am** to stop sharing your own viewport and drafts. For details on what each connection sends, read the [privacy policy](https://caelest.is/legal/privacy/).
+<!-- capture: Settings → Privacy and sharing on Wplace, showing the three switches with their hints. Crop to the settings page. Replaces images/settings/sharing.png. -->
+
+**Report my activity** and **Share tiles** go only to a server that has a template on that tile. A tile is 1,000 × 1,000 pixels, larger than most templates, so a server also gets the pixels around its templates on that tile.
+
+**Share where I am** sends only while the tab is in front. When you switch to another tab, others stop seeing your view and drafts. Your [quick claims](See-other-painters-and-claim-areas#claim-an-area-for-this-painting-session) stay until you close the paint drawer or the tab.
+
+### What a server gets with every switch off
+
+A server still learns some things whenever you're connected to it:
+
+- Your access token, the Caelestis version, and your IP address and browser details, like any website.
+- Your Wplace ID and name, each time Caelestis opens a live connection to it.
+- A random ID for your browser and each tab.
+- The [claims](See-other-painters-and-claim-areas#draw-a-region-claim) you save, and anything you publish or change as an administrator.
+
+For moderation, the server keeps a record of which Wplace accounts connect from which browser and network. It stores a scrambled form of your IP address, never the address itself, and deletes each record 30 days after your last connection. Administrators can see these records, as [Moderate painters](Moderate-painters#find-linked-accounts) explains.
+
+To stop sending anything to a server, open **Settings → Servers**, click the server and choose **Disconnect**. Whoever runs the server decides who sees your data and how long it's kept, so ask them for their privacy policy. The [Caelestis privacy policy](https://caelest.is/legal/privacy/) covers the rest.
 
 ## Other painters
 
-These switches in **Settings → Other painters** change only what you see.
+Open **Settings → Other painters**. These switches change only what you see. Nothing you send changes.
 
-| Setting | Effect |
-| --- | --- |
-| Show other painters | Shows or hides painters and claims on your map. |
-| Show painters' viewports | Shows where painters are looking and what they have drafted. |
-| Fill painters' viewports | Tints inside their viewports. Off shows only the edges. Off by default on touch screens. |
-| Show region claims | Shows saved claim regions. Your own claim fill steps aside under the pointer. |
-| Claims only while painting | Shows claims only while Wplace's paint drawer is open. |
+| Switch | What it does | Default |
+| --- | --- | --- |
+| **Show other painters** | Shows other painters and claims on your map. The **Show other painters and claims** button on the map and `Q` switch it too. | On |
+| **Show painters' viewports** | Shows where they're looking and what they've drafted. | On |
+| **Fill painters' viewports** | Tints the inside of their viewports. Off shows only the edges. | On, off on touch screens |
+| **Show region claims** | Shows saved claims, yours and theirs. Your own claim's fill steps aside while the pointer is inside it. | On |
+| **Claims only while painting** | Hides claims until you open Wplace's paint drawer. | Off |
 
-![The separate contribution, presence, viewport, and claim switches.](images/settings/sharing.png)
+<!-- capture: Settings → Other painters on Wplace, showing all five switches with Fill painters' viewports visible. Crop to the settings page. -->
 
-To keep using claims without showing your viewport and drafts to other painters, switch off **Other painters** under **Settings → Features**.
+## Use claims without being seen
+
+To keep claiming areas without showing your view and drafts to other painters, open **Settings → Features** and switch off **Other painters**. You also stop seeing other painters.

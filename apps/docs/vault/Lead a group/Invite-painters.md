@@ -5,47 +5,58 @@ aliases:
   - run-a-server/authentication-and-tokens
 ---
 
-<!-- story: As a group lead, I want to give each painter their own invite and take it back when needed, so that only the people I choose can join. -->
-<!-- findings: F-AT1, F-AT2, F-CF3, N66, N67, N68, A59 -->
+Give each painter their own invite link, and take it back when you need to. An invite link opens Wplace and connects Caelestis to your server with a token, the password that tells the server what that person may do. You need an **Admin** token to make invites.
 
-Create separate credentials for painters, dashboard readers and administrators. Each token grants access to one server.
+## Invite a painter
 
-## Token scopes
+1. Open the Caelestis panel on Wplace, choose **Settings → Servers**, and click your server's name.
+2. Under **Access tokens**, type who the invite is for in **Who is it for?**, such as their Wplace name.
+3. Leave the scope on **Report** and click **Create**.
+4. In **Access token created**, choose **Copy invite link** before you close it. You can't see the token again.
+5. Send the link to that painter in a private message.
 
-| Scope | Allows |
-| --- | --- |
-| **Read** | Published templates, progress, and other read-only server data. |
-| **Report** | Read access, painting and tile reports, presence, favourites, and the painter's own claims. |
-| **Admin** | Report access, template administration, unpublished data, and token management. |
-
-Use **Report** for painters. Use **Read** for the dashboard's backend connection. Use **Admin** only for people who manage the server.
-
-## Create a token
-
-1. [Connect Caelestis](Join-your-groups-server) with your administrator token.
-2. Open **Settings → Servers** and click the server's name. **Access tokens** is on its page.
-3. Enter a label for the person or service, choose a scope and click **Create**.
-
-![Dashboard entered as the token label, with Read selected and Create visible.](images/settings/create-read-token.png)
-
-![The Access tokens list for a server, with each token's label, scope and creation date, and the form for a new token.](images/settings/access-tokens.png)
-
-In **Access token created**, choose **Copy token** or **Copy invite link** before closing the dialog. Send the value privately. Opening the invite connects Caelestis to the server on Wplace. For the dashboard's backend credential, copy the token itself.
+<!-- capture: Settings → Servers → a demonstration server's page as an administrator: the token field with Update, the Access tokens list with two tokens, and the new-token row with "Madeline" typed, Report selected and Create. Replaces images/settings/access-tokens.png and images/settings/create-read-token.png. -->
 
 ![Access token created for Madeline, with masked token and invite link values beside Copy token and Copy invite link.](images/settings/token-created.png)
 
-## Connect painters
+When the painter opens the link in a browser with Caelestis, Caelestis connects to your server and shows **Connected to** with its name. [Join your group's server](Join-your-groups-server) is the page to send them if it doesn't work.
 
-Create a **Report** token for each painter through [Access tokens](#create-a-token). Choose **Copy invite link** and send it to them privately. The link carries the backend address and their token.
+The link carries the server address you connected with. If you connected through `localhost` or another address only you can reach, the link won't work for anyone else. [Let your group reach it](Let-your-group-reach-it#invite-links-need-the-public-address) fixes that.
 
-They can then follow [Connect to a server](Join-your-groups-server). Keep the administrator token for administration, not everyday painting.
+Keep your own **Admin** token for managing the server, not for everyday painting, and never send it to anyone.
+
+## Token scopes
+
+Each token works on one server. Pick the scope by what the person needs:
+
+| Scope | For | Allows |
+| --- | --- | --- |
+| **Read** | Your dashboard, or someone who only watches | Published templates, progress and other read-only data. |
+| **Report** | Painters | Everything **Read** allows, plus sending paints and tiles, seeing and being seen by other painters, favourites, and their own claims. |
+| **Admin** | People who run the group | Everything **Report** allows, plus uploading and publishing templates, seeing unpublished ones, managing tokens, banning painters and seeing [linked accounts](Moderate-painters#find-linked-accounts). Bans never block an **Admin** token. |
+
+## Create a token
+
+Use the steps in [Invite a painter](#invite-a-painter) with another scope:
+
+- For another administrator, choose **Admin** and send them the invite link.
+- For your dashboard, choose **Read** and choose **Copy token**. The dashboard takes the token itself, not a link. [Set up your server for a group](Set-up-your-server-for-a-group#dashboard-read-token) explains where it goes.
 
 ## Revoke a token
 
-In **Access tokens**, find the token by its label. Use the delete button beside its label, then confirm **Delete**. The token stops granting access. Existing historical reports remain part of the server's records.
+1. Open **Settings → Servers**, click your server, and find the token under **Access tokens** by its label.
+2. Click the × beside it, then confirm **Delete**.
 
-![The delete control beside a token, outlined in orange.](images/settings/revoke-token.png)
+The token stops working at once. Paints it already reported stay in the server's records.
 
-If you lose a token's value, revoke it and create a replacement.
+<!-- capture: The Access tokens list on a demonstration server's page, with the × beside one token and the Delete this token? confirmation open. Replaces images/settings/revoke-token.png. -->
 
-Keep tokens out of Git, screenshots, and logs. Report a suspected leak through the [security policy](https://github.com/mia-cx/Caelestis/security/policy).
+The administrator token set when the server was installed has no ×. Change it on the server itself, as [Set up your server for a group](Set-up-your-server-for-a-group#bootstrap-administrator-token) explains.
+
+## Replace a lost or leaked token
+
+If a token's value is lost or got out, delete it and invite again with a new one. Anyone who used the old invite needs the new one, since several people may share a link.
+
+For your dashboard's **Read** token, do it the other way round: create the new token, switch the dashboard to it, and delete the old one only once the dashboard loads. [Set up your server for a group](Set-up-your-server-for-a-group#dashboard-read-token) has the steps.
+
+Keep tokens out of Git, screenshots and logs. Report a suspected leak through the [security policy](https://github.com/mia-cx/Caelestis/security/policy).
