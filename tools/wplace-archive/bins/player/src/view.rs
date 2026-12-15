@@ -88,11 +88,17 @@ impl Frame {
     }
 
     /// The pages of the level [`STAND_IN`] above the finest in view, if that is above the
-    /// levels in view and below the top page, which is always loaded anyway.
+    /// levels in view and below the top page, which is always loaded anyway. They cover the
+    /// view and half a view beyond each edge, so a pan of up to half a screen across one of
+    /// its page edges still finds art loaded.
     pub fn stand_in(&self) -> Option<Grid> {
         let level = (self.grids.first()?.level + STAND_IN).min(TOP - 1);
         let (x, y) = self.visible();
-        (level > self.grids.last()?.level).then(|| grid(level, &x, &y))
+        let widened = |r: Range<f64>| {
+            let half = (r.end - r.start) / 2.0;
+            r.start - half..r.end + half
+        };
+        (level > self.grids.last()?.level).then(|| grid(level, &widened(x), &widened(y)))
     }
 
     /// The pages a zoom in centred on `at` lands on first, a point of the drawing area in
@@ -178,6 +184,18 @@ mod tests {
         assert_eq!(stand_in(8.5), Some(TOP - 1), "short of the top page");
         assert_eq!(stand_in(f64::from(TOP) - 1.5), None, "the levels in view reach it already");
         assert_eq!(stand_in(f64::from(TOP)), None);
+    }
+
+    /// Criterion: the stand-in reaches half a view past each edge, so a short pan across one
+    /// of its page edges finds the page beyond already loaded rather than the top page.
+    #[test]
+    fn the_stand_in_reaches_past_the_view_for_a_pan() {
+        // 800 px of level 0 from x 7,100 to 7,900, short of level 3's page edge at 8,000.
+        let camera = Camera { center: [7_500.0, 5_500.0], zoom: 1.0 };
+        let stand_in = Frame::new(&camera, [800.0, 800.0]).stand_in().unwrap();
+        assert_eq!(stand_in.level, 3);
+        assert_eq!(stand_in.columns, 0..2, "the page past the edge at 8,000 too");
+        assert_eq!(stand_in.rows, 0..1);
     }
 
     /// Criterion: the look-ahead is the three levels below the finest in view, coarsest
