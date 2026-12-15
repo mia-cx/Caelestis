@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { extname, join } from 'node:path'
+import { extname, join, resolve, sep } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { decodeWebp } from '../../../../tools/wplace-archive/bins/player/src/webp.js'
 
@@ -84,14 +84,21 @@ describe.runIf(build && chromium)('in Chromium', () => {
     })
 
   beforeAll(async () => {
-    const types: Record<string, string> = { '.js': 'text/javascript', '.wasm': 'application/wasm' }
+    const types = new Map([
+      ['.js', 'text/javascript'],
+      ['.wasm', 'application/wasm'],
+    ])
+    const root = resolve(PLAYER, String(build))
     server = createServer(({ url = '/' }, response) => {
       if (url === '/') return response.writeHead(200, { 'Content-Type': 'text/html' }).end()
       if (url === '/segment') return response.end(SEGMENT)
-      const file = join(PLAYER, String(build), url.replace(/^\/player\//, ''))
-      if (!url.startsWith('/player/') || !existsSync(file)) return response.writeHead(404).end()
+      // Only files inside the build: a `..` in the path stays out.
+      const file = resolve(root, `.${url.replace(/^\/player/, '')}`)
+      if (!url.startsWith('/player/') || !file.startsWith(root + sep) || !existsSync(file)) {
+        return response.writeHead(404).end()
+      }
       response.writeHead(200, {
-        'Content-Type': types[extname(file)] ?? 'application/octet-stream',
+        'Content-Type': types.get(extname(file)) ?? 'application/octet-stream',
       })
       response.end(readFileSync(file))
     }).listen(0, '127.0.0.1')
