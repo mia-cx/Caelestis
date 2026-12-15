@@ -36,8 +36,8 @@
   <SettingRow label="Action feedback" hint="Progress and success messages. Errors and action warnings always appear.">{#snippet children()}<Toggle label="Action feedback" checked={model.notifyActivity} onChange={(value) => set('notifyActivity', value)} />{/snippet}</SettingRow>
 {:else if section === 'contribution'}
   {#if heading}<SectionHeader title="Contribution" icon="share" />{/if}
-  <SettingRow label="Report my activity" hint="Shares paint activity only in areas covered by server templates, and only with the servers providing those templates.">{#snippet children()}<Toggle label="Report my activity" checked={model.reportPaints} onChange={(value) => set('reportPaints', value)} />{/snippet}</SettingRow>
-  <SettingRow label="Share tiles" hint="Shares fetched tiles only in areas covered by server templates, and only with the servers providing those templates.">{#snippet children()}<Toggle label="Share tiles" checked={model.shareTiles} onChange={(value) => set('shareTiles', value)} />{/snippet}</SettingRow>
+  <SettingRow label="Report my activity" hint="Shares your paints on map tiles that hold server templates, only with the servers providing those templates. A tile is larger than most templates, so this can include pixels outside them.">{#snippet children()}<Toggle label="Report my activity" checked={model.reportPaints} onChange={(value) => set('reportPaints', value)} />{/snippet}</SettingRow>
+  <SettingRow label="Share tiles" hint="Shares whole fetched map tiles that hold server templates, only with the servers providing those templates.">{#snippet children()}<Toggle label="Share tiles" checked={model.shareTiles} onChange={(value) => set('shareTiles', value)} />{/snippet}</SettingRow>
 {:else if section === 'painters'}
   {#if heading}<SectionHeader title="Painters" icon="share" />{/if}
   <SettingRow label="Share where I am" hint="Other painters on the same server see the area you are looking at and the pixels you have drafted, while this tab is open. Nothing is stored.">{#snippet children()}<Toggle label="Share where I am" checked={model.sharePresence} onChange={(value) => set('sharePresence', value)} />{/snippet}</SettingRow>
@@ -57,8 +57,8 @@
   <SettingRow label="Tile borders" hint="Where each 1,000 × 1,000 pixel tile ends. The tile borders button switches this too.">{#snippet children()}<Toggle label="Tile borders" checked={model.showTileBorders} onChange={(value) => set('showTileBorders', value)} />{/snippet}</SettingRow>
 {:else if section === 'privacy'}
   <SettingRow label="Share where I am" hint="Other painters on the same server see the area you are looking at and the pixels you have drafted, while this tab is open. Nothing is stored.">{#snippet children()}<Toggle label="Share where I am" checked={model.sharePresence} onChange={(value) => set('sharePresence', value)} />{/snippet}</SettingRow>
-  <SettingRow label="Report my activity" hint="Shares paint activity only in areas covered by server templates, and only with the servers providing those templates.">{#snippet children()}<Toggle label="Report my activity" checked={model.reportPaints} onChange={(value) => set('reportPaints', value)} />{/snippet}</SettingRow>
-  <SettingRow label="Share tiles" hint="Shares fetched tiles only in areas covered by server templates, and only with the servers providing those templates.">{#snippet children()}<Toggle label="Share tiles" checked={model.shareTiles} onChange={(value) => set('shareTiles', value)} />{/snippet}</SettingRow>
+  <SettingRow label="Report my activity" hint="Shares your paints on map tiles that hold server templates, only with the servers providing those templates. A tile is larger than most templates, so this can include pixels outside them.">{#snippet children()}<Toggle label="Report my activity" checked={model.reportPaints} onChange={(value) => set('reportPaints', value)} />{/snippet}</SettingRow>
+  <SettingRow label="Share tiles" hint="Shares whole fetched map tiles that hold server templates, only with the servers providing those templates.">{#snippet children()}<Toggle label="Share tiles" checked={model.shareTiles} onChange={(value) => set('shareTiles', value)} />{/snippet}</SettingRow>
 {:else if section === 'wplace-performance'}
   {#if (model.wplacePatches ?? []).length > 0}
     {#if heading}<SectionHeader title="Wplace performance" icon="tune" />{/if}
