@@ -17,6 +17,8 @@ When a new version is out, Caelestis says so on Wplace: **Caelestis v… is avai
 2. Confirm the update in Violentmonkey.
 3. Reload Wplace.
 
+<!-- capture: The "Caelestis v… is available." message on Wplace with its Update userscript button, current pixel UI. Crop to the message. -->
+
 To stop these messages, turn off **Userscript updates** in **Settings → Notifications**. Violentmonkey also checks for updates on its own schedule.
 
 ## iPhone and iPad with Userscripts

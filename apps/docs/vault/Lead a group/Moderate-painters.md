@@ -29,7 +29,7 @@ Banned painters are listed under **Banned** in the **Painters** drawer, each wit
 
 Every server records which Wplace accounts connect from which browser and network, so you can spot one person on several accounts.
 
-1. Open your group's dashboard and connect it with your **Admin** token, as [Connect the dashboard](Dashboard#connect-the-dashboard) explains.
+1. Open your group's dashboard and connect it with your **Admin** token, as [Connect the dashboard](Dashboard#connect-the-dashboard) explains. On a Cloudflare deployment, enter the backend Worker's address as **Server URL**.
 2. Click **linked accounts** at the bottom of the page.
 3. Review the groups under **Shared by several accounts**:
    - **Same browser** is the strongest sign: both accounts reported one browser.

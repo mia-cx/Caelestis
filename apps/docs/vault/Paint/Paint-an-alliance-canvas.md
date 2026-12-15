@@ -24,7 +24,7 @@ The template's progress counts your unsubmitted draft too, so a template can rea
 
 ## How the editor differs from the world map
 
-- Each editor has its own marker style and colour settings. Change them in the editor panel's **Appearance**, as described in [Make the overlay readable](Make-the-overlay-readable#set-up-markers).
+- Each editor has its own marker style and colour settings. The editor's panel has no rail, so its **Appearance** button sits in the panel's header. Open it there, then follow [Make the overlay readable](Make-the-overlay-readable#set-up-markers).
 - There are no overflow markers. They mark drafts on the world map, which the editor's canvas doesn't have.
 - The Danger zone controls work inside the editor without their world-map switches. See [Danger zone](Settings-and-shortcuts#danger-zone).
 - If the canvas is too small for the controls, make the editor larger.

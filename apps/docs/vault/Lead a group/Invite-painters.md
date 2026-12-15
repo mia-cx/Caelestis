@@ -15,7 +15,7 @@ Give each painter their own invite link, and take it back when you need to. An i
 4. In **Access token created**, choose **Copy invite link** before you close it. You can't see the token again.
 5. Send the link to that painter in a private message.
 
-Keep each invite link between you and the painter it's for. The link holds their token, so anyone who opens it connects as that painter. Never post it in a shared channel.
+Keep each invite link between you and the painter it's for. The link holds a token, so anyone who opens it gets that token's permissions on your server. Their paint reports still use their own Wplace account. Never post it in a shared channel.
 
 <!-- capture: Settings → Servers → a demonstration server's page as an administrator: the token field with Update, the Access tokens list with two tokens, and the new-token row with "Madeline" typed, Report selected and Create. Replaces images/settings/access-tokens.png and images/settings/create-read-token.png. -->
 

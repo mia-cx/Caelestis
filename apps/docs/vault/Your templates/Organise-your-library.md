@@ -12,7 +12,7 @@ Group, find, show and move your templates, so the one you're working on is alway
 Each row in the list has an eye that shows or hides it on the map. With a mouse, hover a row to see its other buttons:
 
 - A template row has **Fly to**, which centres the map on it, and **Expand progress**, which opens its progress below the row.
-- **Local**, a server and each folder have **New template**, which offers **Import template** and **Capture from canvas**, and **New folder**.
+- **Local**, a server and each folder have **New template**, which offers **Import template** and **Capture from canvas**, and **New folder**. On a server and its folders, these need an **Admin** token.
 - Every row has a **⋮** button that opens its menu, with everything else you can do to it.
 
 You can also right-click a row to open its menu. On a touchscreen, row buttons stay hidden: press and hold a row for its menu. In a menu, the arrow keys and Enter work too.
@@ -32,16 +32,22 @@ Dragging between places does more than file a template:
 | A **Local** template | A server folder | It uploads a copy to the server. Your **Local** copy stays. |
 | A server template | Another server | After you confirm, it uploads to the new server and is removed from the old one. |
 | A server template | **Local** | After you confirm, it's copied into this browser and removed from the server, so the group stops seeing it. |
+| A folder | **Local**, a server, or a folder in either, in a different place | After you confirm, everything in it is copied there and then removed from where it was. A **Local** folder leaves **Local**. A server folder disappears for the group. |
 
 Changing a server needs an administrator token for it.
 
-**Delete** is in each row's menu. In its confirmation, Enter confirms and Escape cancels.
+To delete a template or folder you can edit, choose **Delete** in its menu. In its confirmation, Enter confirms and Escape cancels. **Local** and server rows can't be deleted.
 
 ## Choose which template is on top
 
 Where two shown templates overlap, only one counts on each pixel: the one lower in the list. Only that template draws there, shows mistakes there and counts those pixels toward its progress. Hide it, and the template beneath counts again.
 
 To put a template on top, drag it below the other one with the list in **Custom order**. The stacking follows **Custom order** even while you sort the list another way.
+
+A server template on the world map keeps the progress the server counts, whichever template is on top. The overlap only changes what draws on your screen.
+
+<!-- capture: Three crops at the same map patch and panel, current pixel UI, Local demo templates. First, two overlapping templates on the map. Second, their two rows in the list with the sort set to Custom order. Third, the same patch after dragging the other template below, so it now draws on top. -->
+
 
 ## Tag templates
 
@@ -81,7 +87,7 @@ Caelestis won't move or change a hidden template. Show it first.
 ## Give the list more room
 
 - **Pop out menu** in the panel's header takes the panel out of the sidebar. **Return to sidebar** puts it back.
-- **Preview grid view** beside the search field shows templates as cards with their previews. A card's progress button opens its progress beside the preview. **Tree view** returns to the list.
+- With the panel popped out, **Preview grid view** beside the search field shows templates as cards with their previews. A card's progress button opens its progress beside the preview. **Tree view** returns to the list.
 
 ## Move or update a Local template on the map
 

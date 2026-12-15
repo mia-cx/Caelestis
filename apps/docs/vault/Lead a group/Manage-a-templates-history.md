@@ -40,6 +40,8 @@ The server watches every template and raises a warning on its own when one loses
 
 A row with a warning shows ⚠️. Point at it to see how many pixels were lost. The Caelestis button on the map shows how many warnings are new, and the count clears once you see those rows in the panel.
 
+<!-- capture: Two crops, current pixel UI, demo server. First, the panel with one template row orange with ⚠️ for a regression and one red for sustained griefing, the pointer on a ⚠️ showing the lost pixel count. Second, the Caelestis moon on the map with its warning count badge. -->
+
 To get a message on Wplace when a warning appears, open **Settings → Notifications** and switch on **Template regressions** or **Sustained griefing**. Both are off by default. You only get messages for templates you have visible, and none while Wplace's paint drawer is open or the tab is in the background.
 
 Once you've dealt with griefing, right-click the template and choose **Dismiss grief alert**. That clears it for everyone. Any later loss raises a new warning.

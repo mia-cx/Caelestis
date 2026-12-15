@@ -27,6 +27,9 @@ To paint on iPhone or iPad today, use the free **Userscripts** app, which runs t
 
    ![Downloads in Files, the Move action on the downloaded script, then the Userscripts folder and the Copy button circled.](images/ios/ios-userscripts-05-move.png)
 
+   <!-- capture: recapture this step with one caelestis.user.js in Downloads, on-device storage so the button reads Move, and Move circled in the Userscripts folder. -->
+
+
 6. Open [Wplace](https://wplace.live) in Safari. Tap the extensions button at the left of the address bar, then tap **Userscripts**. If Safari asks for website access, allow it on `wplace.live`. You don't need to grant access to every website.
 
    ![The extensions button at the left of Safari's address bar is circled. Its menu lists Userscripts.](images/ios/ios-userscripts-06-open.png)

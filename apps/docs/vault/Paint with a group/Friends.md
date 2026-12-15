@@ -46,8 +46,8 @@ If a friend is in your alliance and lets Wplace show their last pixel, a fly but
 Caelestis reads and writes Friends book CSV files, the format Mr. Wplace uses.
 
 - To save your list, click **Export Friends book CSV** at the top of the list. You get `friends.csv`.
-- To load a list, click **Import Friends book CSV** and pick the file. A friend already on your list is updated, and the rest are added. A message tells you how many of each.
+- To load a list, click **Import Friends book CSV** and pick the file. A friend already on your list is updated, and the rest are added. Check the list for them. With **Action feedback** on in **Settings → Notifications**, a message also says how many of each.
 
 ## Keep your list on several devices
 
-The browser extension syncs your friends through your browser account, so they follow you to your other computers. A friend marked **Not synced** is kept only on this device, because your synced list is full. In the userscript, and in Safari, your list stays in this browser. Use export and import to move it.
+The browser extension syncs your friends through your browser account, so they follow you to your other computers. A friend marked **Not synced** has changes kept only on this device, because your synced list is full. Your other devices keep the older version of that friend, or don't have them at all if they never synced. In the userscript, and in Safari, your list stays in this browser. Use export and import to move it.

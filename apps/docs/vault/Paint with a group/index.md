@@ -3,7 +3,7 @@ title: Paint with a group
 order: 4
 ---
 
-Paint your group's shared templates with everyone else. Each task here needs a connection to your group's server.
+Paint your group's shared templates with everyone else. Most tasks here need a connection to your group's server. A friends list and favourites on **Local** templates work without one.
 
 - [Join my group's server](Join-your-groups-server)
 - [See how a shared template is going and when it will finish](Follow-progress)

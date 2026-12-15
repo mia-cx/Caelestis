@@ -9,11 +9,11 @@ Change how your template draws on the map until you can tell at a glance which p
 
 ## Set up markers
 
-Open **Appearance** at the foot of the Caelestis panel's [rail](Glossary#rail), the strip of buttons along its edge. Each group below is one kind of marker. Expand a group to style it, and use the switch in its header to turn it on or off.
+Open **Appearance** at the foot of the Caelestis panel's [rail](Glossary#rail), the strip of buttons along its edge. Each group below is one kind of marker. Expand a group to style it. Mismatch, target and overflow markers have a switch in their group's header to turn them on or off. Template markers are always on.
 
 | Group | What you see by default | Marks | Starts |
 | --- | --- | --- | --- |
-| **Template markers** | A small square in the template's colour | Every pixel of a visible template | On |
+| **Template markers** | A small square in the template's colour | Every pixel of a visible template | Always |
 | **Mismatch markers** | A magenta + | Painted pixels that differ from the template | Off |
 | **Target markers** | A cyan + | Unfinished pixels that need the colour selected in Wplace's paint drawer | Off |
 | **Overflow markers** | A red × | [Drafts](Glossary#draft), pixels you placed but haven't sent yet, that land outside every visible template, or on a pixel that already matches. Transparent parts of a template count as outside. | On |
@@ -36,6 +36,8 @@ To fine-tune a marker of any kind:
 4. Open **Position** to rotate the marker or move it off the centre of its pixel.
 
 Each row has a reset button that restores its default. The reset in the group's header restores the whole group, including its on/off switch.
+
+<!-- capture: The Appearance editor open in the panel, current pixel UI: the four marker groups (Template, Mismatch, Target, Overflow markers) with their header switches, Template markers expanded to show Presets with Diamond selected, Measured in, and the contrast outline control. Crop to the panel. -->
 
 <!-- capture: The same template marker style, Measured in Art pixels, at two map zoom levels side by side, so the marker visibly grows. Crop each half to the same patch of about 12 × 8 pixels. -->
 
@@ -65,7 +67,7 @@ When other paint around your template makes it hard to read, choose **Hide art o
 
 ## When templates overlap
 
-Where two visible templates cover the same pixel, only the top one draws, gets markers and counts toward progress. The lower template's pixels under it disappear from the map and from its counts. To work on the lower one, hide the top template, or choose **Show only this** in the lower template's menu to hide the rest of its folder. [Organise your library](Organise-your-library#choose-which-template-is-on-top) explains which template is on top and how to change it.
+Where two visible templates cover the same pixel, only the top one draws, gets markers and counts toward progress. The lower template's pixels under it disappear from the map and from the progress your browser counts. A server template on the world map takes its progress from the server, so its numbers don't change. To work on the lower one, hide the top template, or choose **Show only this** in the lower template's menu to hide the rest of its folder. [Organise your library](Organise-your-library#choose-which-template-is-on-top) explains which template is on top and how to change it.
 
 ## Measure a distance
 

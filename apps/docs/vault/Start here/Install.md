@@ -13,9 +13,9 @@ Install Caelestis in the browser you paint in. When it works, a moon button appe
 | --- | --- |
 | Chrome, Edge, Brave or another Chromium browser, version 111 or later | [The extension from the Chrome Web Store](#install-the-extension) |
 | Firefox 140 or later | [The extension from Firefox Add-ons](#install-the-extension) |
-| Firefox for Android 142 or later | [The extension from Firefox Add-ons](#install-the-extension) |
+| An Android phone or tablet | Firefox for Android 142 or later, with [the extension from Firefox Add-ons](#install-the-extension). Chrome on Android can't install extensions. |
 | Safari on iPhone or iPad | [Caelestis on iPhone and iPad](iPhone-and-iPad) |
-| Safari on Mac | Not yet. The Caelestis app for Safari is in a private TestFlight beta. Use Firefox or a Chromium browser for now. |
+| Safari on Mac | The Caelestis app for Safari is in a private TestFlight beta. If you have an invitation, see [Safari on Mac](#safari-on-mac). Otherwise, use Firefox or a Chromium browser for now. |
 
 Choose the extension where you can: the store keeps it up to date for you. The [userscript](#install-the-userscript) has the same features. Use it if you already run scripts in Violentmonkey, or your browser can't install the extension.
 
@@ -23,11 +23,22 @@ Choose the extension where you can: the store keeps it up to date for you. The [
 
 ## Install the extension
 
-1. Select your browser's store badge above and add Caelestis.
+1. Select your browser's store badge above and add Caelestis. On Android, open Firefox Add-ons in Firefox for Android.
 2. Open or reload [Wplace](https://wplace.live).
 3. Click the Caelestis moon in the bottom-right corner of the map, beside Wplace's **Favorite places**. The panel opens with **Local** at the top of the template list.
 
    <!-- capture: desktop Wplace in the default layout, cropped to the bottom-right corner of the map: the Caelestis moon outlined beside Favorite places, no alarm badge on the moon. -->
+
+Next, [make your first template](Your-first-template).
+
+## Safari on Mac
+
+The Mac app is for invited beta testers only.
+
+1. Install Caelestis through the TestFlight invitation you received.
+2. In Safari, open **Settings → Extensions** and turn on Caelestis.
+3. Allow Caelestis on `wplace.live`.
+4. Reload [Wplace](https://wplace.live) and click the Caelestis moon in the bottom-right corner of the map.
 
 Next, [make your first template](Your-first-template).
 
@@ -53,10 +64,10 @@ Your templates stay where they are, because the userscript and the extension rea
 
 If the extension already had settings of its own, it doesn't copy anything. Move them by hand, with both still on:
 
-1. In the extension's panel, open **Settings → About**. The transfer buttons appear only while Caelestis finds the other copy.
-2. Choose **Import from userscript** to replace the extension's servers and settings with the userscript's. Choose **Send to userscript** to do the opposite.
+1. Open the Caelestis panel and choose **Settings → About**. Only one copy runs the panel at a time, and About names it: **Extension** or **Userscript**. The transfer buttons appear only while Caelestis finds the other copy.
+2. Choose **Import from userscript** to replace the running copy's servers and settings with the other copy's. Choose **Send to userscript** to replace the other copy's with the running copy's.
 3. Read which copy the dialog says will be replaced, then confirm **Import** or **Send**. An import reloads Wplace.
 
-In the userscript's panel, the same buttons read **Import from extension** and **Send to extension**.
+When the userscript runs the panel, the same buttons read **Import from extension** and **Send to extension**.
 
 For shared artwork, [join your group's server](Join-your-groups-server).

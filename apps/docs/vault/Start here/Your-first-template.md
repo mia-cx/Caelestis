@@ -33,8 +33,10 @@ The template appears under **Local** and on the map. Its eye button shows or hid
 Wplace keeps the pixels you place as a [draft](Glossary#draft) until you press its **Paint** button, which spends one charge per pixel.
 
 1. Zoom in until you see individual pixels. Caelestis draws the template as a small square of colour inside each map pixel: that square is the colour the pixel should be.
-2. Open Wplace's paint drawer and middle-click a template square. Wplace selects that colour.
-3. Click a pixel whose square has that colour, then press **Paint**.
+2. Open Wplace's paint drawer and choose Wplace's colour picker. Click or tap a template square. Wplace selects that square's colour. With a mouse, middle-clicking a template square does the same in one step.
+3. Click or tap a pixel whose square has that colour, then press **Paint**.
+
+<!-- capture: Wplace on a phone, current pixel UI: the paint drawer open with Wplace's colour picker active over a template square at pixel zoom. Then the same view after the tap, with that colour's swatch selected in the drawer. Two crops. -->
 
 <!-- capture: the template on the map at pixel zoom, one colour selected in Wplace's paint drawer with its remaining count, and a drafted pixel on a matching square. -->
 

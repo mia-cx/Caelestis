@@ -29,7 +29,7 @@ Edit layout finds some of Wplace's own controls by their English labels. When Wp
 
 1. Check the eye on the template's row, and on its folder and the **Local** or server row above it. Any of them can hide it.
 2. Choose **Fly to** on its row to go where it is.
-3. Check that no visible template above it in the list covers the same pixels. Where templates overlap, only the top one draws and counts its progress. See [Organise your library](Organise-your-library#choose-which-template-is-on-top).
+3. Check that no visible template below it in the list covers the same pixels. Where templates overlap, the one lower in the list is on top, and only it draws there and counts those pixels. See [Organise your library](Organise-your-library#choose-which-template-is-on-top).
 4. Check that you're on the right canvas. World-map templates don't show in an alliance editor, and alliance templates don't show on the world map.
 
 A server template that a member can't find at all is probably unpublished. Ask the group lead to [publish it](Share-and-publish-artwork).
@@ -67,7 +67,7 @@ Check the address in **Settings → Servers**. Caelestis adds `/backend` to a pl
 
 A **token** badge on the server's row means the server wants an access token. Ask its owner for one. Click the server's name, paste the token and click **Connect**.
 
-<!-- capture: A server's page under Settings → Servers, with the token badge on its row in the list behind it, an empty token field and the Connect button, and the status line "This server needs an access token from whoever runs it." Current pixel UI, demo server. Crop to the panel. -->
+<!-- capture: Two crops of the panel, current pixel UI, demo server. First, Settings → Servers with the token badge on one server's row. Second, that server's page with an empty token field, the Connect button and the status line "This server needs an access token from whoever runs it." -->
 
 To paint with the group, you need a **Report** or **Admin** token. A **Read** token only lets you view.
 
@@ -86,32 +86,29 @@ When you open an old link, your browser carries over the server, token and view 
 ## Progress looks stale
 
 1. Click **Reload tiles** in the panel header to load the map under your templates again.
-2. Wait. The server counts only what Caelestis browsers have [observed](Glossary#observed), so a pixel can appear on Wplace before the server records it.
+2. Wait. The server counts only tiles it has [observed](Glossary#observed), from painters' browsers or its own download every 6 hours, so a pixel can appear on Wplace before the server records it.
 3. Open **Settings → Privacy and sharing**. **Share tiles** sends the map you see to the server, and **Report my activity** credits your own paint. If your contribution is missing, check both, and check that your token is **Report** or **Admin**.
 
 A [coverage gap](Glossary#coverage-gap) means part of the template hasn't been observed yet. It doesn't mean that part is finished.
 
 ## Painters or claims are missing
 
-Work through the checks on both sides.
+Work through the checks on both sides. The server finds painters near each painter's viewport, so you need to share yours to see anyone.
 
-**The painter you can't see:**
+**Both of you:**
 
 - **Share where I am** is on in **Settings → Privacy and sharing**.
-- Their Wplace tab is in front. A hidden tab stops sharing its viewport and drafts. Its quick claims stay until the paint drawer or the tab closes.
+- Your Wplace tab is in front. A hidden tab stops sharing its viewport and drafts. Its quick claims stay until the paint drawer or the tab closes.
+- You're connected to the same server. If you connect to several, they're all for the same [season](Glossary#season).
+- You're on the world map. Alliance canvases have no painters or claims.
 
-**You:**
+**You, to see them:**
 
 - **Show other painters** is on in **Settings → Other painters**, or press `Q`. **Show painters' viewports** and **Show region claims** are on too.
 - **Claims only while painting** is off, or Wplace's paint drawer is open. With it on, claims stay hidden until you open the drawer.
 - **Other painters** and **Claims** are on in **Settings → Features**.
 
-**Both of you:**
-
-- You're connected to the same server. If you connect to several, they're all for the same [season](Glossary#season).
-- You're on the world map. Alliance canvases have no painters or claims.
-
-The Painters drawer lists people near your viewport. Its online total can include people elsewhere on the same server.
+The Painters drawer counts and lists only painters near your viewport. To find a teammate elsewhere, pan towards them.
 
 To create a claim, you need to be signed in to Wplace, on the world map, connected to a server that supports painters, with a **Report** or **Admin** token. If something is missing, Caelestis says which. A saved claim expires after 30 days without renewal from its owner's connection. See [See other painters and claim areas](See-other-painters-and-claim-areas).
 

@@ -24,6 +24,8 @@ The bar at the bottom plays the map through time.
 
 Hatched stretches on the timeline are times the archive has no record of.
 
+Click the map before you use these shortcuts.
+
 | Key | Does |
 | --- | --- |
 | `Space` | Play or pause |

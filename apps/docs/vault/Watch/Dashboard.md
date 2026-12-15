@@ -90,6 +90,8 @@ Your group's own dashboard usually connects to its server by itself. Use the lin
 
 The server and token stay in this browser only. To stop using a token, for example after connecting with your **Admin** token, open the same dialog, empty **Access token** and click **Connect**.
 
+With a token, your browser talks to the server directly. On a server deployed to Cloudflare, the dashboard and the server have different addresses, so enter the backend Worker's address as **Server URL**, not the dashboard's. To go back to the normal connection, open the dialog, enter the dashboard's own address as **Server URL**, empty **Access token** and click **Connect**.
+
 With an **Admin** token, a **linked accounts** link appears at the bottom too. [Moderate painters](Moderate-painters#find-linked-accounts) explains it.
 
 The button beside **Install Caelestis** at the top switches between light and dark. To paint the artwork you're watching, choose **Install Caelestis**.

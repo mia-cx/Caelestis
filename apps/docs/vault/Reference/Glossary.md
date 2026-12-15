@@ -35,7 +35,7 @@ An area you mark as yours to paint, which other painters on your server see on t
 
 ## Coverage gap
 
-Part of a template that no Caelestis browser has [observed](#observed) yet, so the server doesn't know its state. A gap doesn't mean that part is finished. See [Follow progress](Follow-progress).
+Part of a template that the server hasn't [observed](#observed) yet, so the server doesn't know its state. A gap doesn't mean that part is finished. See [Follow progress](Follow-progress).
 
 ## Dashboard
 
@@ -43,7 +43,7 @@ A website that shows a server's published templates, progress and timelapses, wi
 
 ## Dock
 
-A place where Caelestis and Wplace controls can sit: the edges of the map, the [panel rail](#rail) and the foot of Wplace's [profile menu](#profile-menu). You move controls between docks in [Edit layout](#edit-layout).
+A place where Caelestis and Wplace controls can sit: the edges of the map, the [panel rail](#rail) and several spots in Wplace's [profile menu](#profile-menu). You move controls between docks in [Edit layout](#edit-layout).
 
 ## Draft
 
@@ -59,7 +59,7 @@ A public archive of Wplace map snapshots. A server for [season](#season) 0 can [
 
 ## Favourite
 
-A server template you've saved to your work list, so you can find it again under **Favourites**. See [See other painters and claim areas](See-other-painters-and-claim-areas#favourite-a-template).
+A template you've saved to your work list, so you can find it again under **Favourites**. See [See other painters and claim areas](See-other-painters-and-claim-areas#favourite-a-template).
 
 ## Finish calendar
 
@@ -81,16 +81,16 @@ The group of templates in the Caelestis panel that live only in this browser. No
 
 Small shapes Caelestis draws on single pixels so you can see work at a glance:
 
-- **Target markers** sit on pixels that still need paint.
+- **Template markers** show the template's colour on each of its pixels. They're always on.
 - **Mismatch markers** sit on pixels painted the wrong colour.
-- **Selected colour** markers sit on pixels that need the colour you've selected.
+- **Target markers** sit on unfinished pixels that need the colour selected in Wplace's paint drawer.
 - **Overflow markers** sit on drafted pixels that a template doesn't need, because they fall outside it or the pixel is already correct.
 
-See [Make the overlay readable](Make-the-overlay-readable).
+**Show only the selected colour** (`S`) is not a marker. It hides every colour in the overlay except the one selected in Wplace's paint drawer. See [Make the overlay readable](Make-the-overlay-readable).
 
 ## Observed
 
-Seen on the map by a Caelestis browser. A server counts progress from what its painters' browsers observed, so a change appears there only after someone with Caelestis loads that part of the map. See [Follow progress](Follow-progress).
+Seen on the map by a server. A server observes a tile when a painter's browser sends it, and when the server downloads its templates' tiles from Wplace every 6 hours. A change on the map appears in the server's progress only after one of those. See [Follow progress](Follow-progress).
 
 ## Overlay
 
@@ -114,11 +114,11 @@ Sharing where you are on the map with the other painters on your server: your [v
 
 ## Profile menu
 
-The menu Wplace opens from your avatar. Caelestis can put controls such as the level calculator at its foot. See [Arrange your controls](Arrange-your-controls).
+The menu Wplace opens from your avatar. Caelestis can put controls such as the level calculator in it, between its rows or at its foot. See [Arrange your controls](Arrange-your-controls).
 
 ## Publish
 
-Making a server template visible to everyone on the server. A template you upload stays unpublished, and only administrators see it, until you publish it. See [Share and publish artwork](Share-and-publish-artwork).
+Making a server template visible to everyone on the server. A template you upload stays unpublished, and only administrators see it, until you publish it. The exception is a backup ZIP: templates that were published when it was made are published again as soon as they import. See [Share and publish artwork](Share-and-publish-artwork).
 
 ## Rail
 

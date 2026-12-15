@@ -7,9 +7,9 @@ aliases:
 
 Every Caelestis setting and keyboard shortcut, in the order the **Settings** pages list them.
 
-To open Settings on Wplace, click the Caelestis moon beside **Favorite places** to open the panel, then choose **Settings** at the foot of the panel rail. The top level lists these pages: **Servers**, **Features**, **Notifications**, **Other painters**, **Privacy and sharing**, **Painting**, **Keyboard**, **Accessibility**, **Performance** and **About**. Each row shows a short summary, such as how many servers you have or how many features are on. Choose a page to open it, and use the back button in the panel header to return.
+To open Settings on Wplace, click the Caelestis moon beside **Favorite places** to open the panel, then choose **Settings** at the foot of the panel rail. The top level lists these pages: **Servers**, **Features**, **Notifications**, **Other painters**, **Privacy and sharing**, **Painting**, **Keyboard**, **Accessibility**, **Performance** and **About**. Some rows show a short summary, such as how many servers you have or how many features are on. Choose a page to open it, and use the back button in the panel header to return.
 
-<!-- capture: The panel's Settings top level on Wplace, listing all ten pages with their summaries (for example "2 servers", "All on", "7 of 7 fixes" and the version on About). Current pixel UI. Crop to the panel. -->
+<!-- capture: The panel's Settings top level on Wplace, listing all ten pages, with summaries on the rows that have one (for example "2 servers", "All on", "7 of 7 fixes" and the version on About). Current pixel UI. Crop to the panel. -->
 
 The extension's button in the browser toolbar opens a popup with the settings that apply to every Wplace tab. It names some groups differently: **Contribution** and **Painters** hold the switches of **Privacy and sharing** and **Other painters**, **Map** holds **Tile borders**, and **Dangerous settings** is the **Danger zone**. A change in the popup applies to open Wplace tabs straight away.
 
@@ -22,7 +22,7 @@ Each server's row shows its name and backend version. A **token** badge means th
 Click a server's name to open its page:
 
 - The token field and **Connect** save your access token. Once you're connected, the button reads **Update**.
-- The line under the field says what your token allows, such as **Your token can read this server.** or **Your token can change this server.**
+- The line under the field says what your token allows. **Your token can change this server.** means an **Admin** token. **Your token can read this server.** appears for both **Read** and **Report** tokens, so it doesn't tell you whether you can paint with the group.
 - With an administrator token, **Access tokens** lists the server's tokens and lets you create and delete them. See [Invite painters](Invite-painters#create-a-token).
 - **Disconnect** removes this browser's connection to the server.
 
@@ -40,13 +40,13 @@ Switching a feature off stops it, removes its controls from the map and from the
 | Map | **Hide art outside templates** | The button that hides Wplace's art around your templates. |
 | Map | **Other painters** | Other painters' name tags, viewports and drafts on the map. Region claims keep working. |
 | Map | **Claims** | Region claims and the claim editor. |
-| Map | **Capture lobby** | The lobby card for [Territory Weekend](Territory-event-capture-lobbies) captures. |
+| Map | **Capture lobby** | The lobby card for Territory Weekend captures. |
 | Map | **Measure** | The measuring tool. |
 | Map | **Friends** | Your [friends list](Friends) and friends' notes on Wplace's pixel card. |
 | Map | **Finish calendar** | The calendar of when each server template finishes at its pace. |
-| Markers | **Selected colour** | Markers on pixels that need the colour you selected. |
+| Markers | **Selected colour** | **Show only the selected colour** and `S`, which hide every colour but the one selected in Wplace's paint drawer. |
 | Markers | **Mismatch markers** | Markers on pixels painted the wrong colour. |
-| Markers | **Target markers** | Markers on pixels that still need paint. |
+| Markers | **Target markers** | Markers on unfinished pixels that need the colour selected in Wplace's paint drawer. |
 | Markers | **Overflow markers** | Markers on [drafted](Glossary#draft) pixels a template doesn't need. |
 | Painting | **Pick from templates** | Wplace's colour picker and a middle click reading the template's colour. |
 | Painting | **Shift paint** | Holding Shift to paint only the pixels a template still needs. |
