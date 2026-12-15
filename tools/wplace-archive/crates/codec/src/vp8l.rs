@@ -180,7 +180,18 @@ impl<'a> Bits<'a> {
     fn check(&self) -> Option<()> {
         (self.over <= (self.n / 8) as usize).then_some(())
     }
+
+    /// Bits read so far.
+    #[inline(always)]
+    fn consumed(&self) -> usize {
+        self.pos * 8 - self.n as usize
+    }
 }
+
+/// The most bits a backward copy (length and distance) may take. image-webp reads one from
+/// the at least 56 bits it buffers before each code and rejects a longer one, so a longer copy
+/// falls back to it.
+const COPY_BITS: usize = 56;
 
 // ---------- Huffman codes ----------
 
@@ -524,13 +535,16 @@ fn decode_argb(b: &mut Bits, width: usize, height: usize) -> Option<Vec<u32>> {
     let [green, red, blue, alpha, dist] = &group.codes;
     let total = width * height;
     let mut out = Vec::with_capacity(total);
-    let mut cache = vec![0u32; cache_size(cache_bits)];
+    // `None` for a slot nothing has filled: image-webp reads it as 0 but never stores a pixel
+    // read from the cache back into it, which filling from `out` would.
+    let mut cache = vec![None; cache_size(cache_bits)];
     let mut cached = 0; // pixels the cache holds
     while out.len() < total {
         let pos = out.len();
         if b.n < 32 {
             b.refill();
         }
+        let start = b.consumed();
         let code = green.read(b)?;
         if code < 256 {
             let r = red.read(b)? as u32;
@@ -540,7 +554,7 @@ fn decode_argb(b: &mut Bits, width: usize, height: usize) -> Option<Vec<u32>> {
         } else if code < 280 {
             let len = copy_len(b, code - 256);
             let dist = read_distance(b, dist, width)?;
-            if dist > pos || len > total - pos {
+            if dist > pos || len > total - pos || b.consumed() - start > COPY_BITS {
                 return None;
             }
             for i in pos - dist..pos - dist + len {
@@ -549,10 +563,10 @@ fn decode_argb(b: &mut Bits, width: usize, height: usize) -> Option<Vec<u32>> {
         } else {
             // The cache only matters when read, so fill it then.
             for &p in &out[cached..] {
-                cache[cache_key(p, cache_bits)] = p;
+                cache[cache_key(p, cache_bits)] = Some(p);
             }
             cached = pos;
-            out.push(*cache.get(code - 280)?);
+            out.push((*cache.get(code - 280)?)?);
         }
     }
     Some(out)
@@ -580,6 +594,7 @@ fn decode_greens(b: &mut Bits, codes: &Codes, width: usize, literal: u32, map: &
         if b.n < 32 {
             b.refill();
         }
+        let start = b.consumed();
         let code = group.codes[GREEN].read(b)?;
         if code < 256 {
             out[pos] = *map.get(code)?;
@@ -588,7 +603,7 @@ fn decode_greens(b: &mut Bits, codes: &Codes, width: usize, literal: u32, map: &
         } else if code < 280 {
             let len = copy_len(b, code - 256);
             let dist = read_distance(b, &group.codes[DIST], width)?;
-            if dist > pos || len > total - pos {
+            if dist > pos || len > total - pos || b.consumed() - start > COPY_BITS {
                 return None;
             }
             if dist == 1 {
@@ -717,6 +732,19 @@ mod tests {
             }
             if let Some(fast) = decode_indices(&damaged, &palette) {
                 assert!(Some(fast) == decode_general(&damaged, 1, &palette).ok(), "damage {i}");
+            }
+        }
+    }
+
+    /// Streams the fuzz target found where the decoders disagreed: a palette that reads an
+    /// empty colour-cache slot, and a copy longer than image-webp reads at once.
+    #[test]
+    fn streams_the_decoders_once_disagreed_on_fall_back_or_match() {
+        let palette = palette();
+        for name in ["empty-cache-slot.webp", "long-copy.webp"] {
+            let webp = fixture(name);
+            if let Some(fast) = decode_indices(&webp, &palette) {
+                assert!(Some(fast) == decode_general(&webp, 1, &palette).ok(), "{name}");
             }
         }
     }
