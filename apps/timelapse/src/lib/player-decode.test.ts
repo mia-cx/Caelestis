@@ -119,7 +119,9 @@ describe.runIf(build && chromium)('in Chromium', () => {
         if (match) resolve(match[1])
       })
       browser.on('error', reject)
-      browser.on('exit', (code) => reject(new Error(`Chromium exited (${code}) before listening:\n${output}`)))
+      browser.on('exit', (code) =>
+        reject(new Error(`Chromium exited (${code}) before listening:\n${output}`)),
+      )
     })
     socket = new WebSocket(endpoint)
     socket.onmessage = ({ data }) => {
