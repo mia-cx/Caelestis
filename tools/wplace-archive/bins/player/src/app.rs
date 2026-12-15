@@ -28,7 +28,7 @@ use crate::gpu::{Map, MapGpu, Slots};
 use crate::heat::{Heat, Layers, Legend};
 use crate::heatmap::Heatmap;
 use crate::loader::{Fetched, Loader};
-use crate::pages::Pages;
+use crate::pages::{Beyond, Pages};
 use crate::playback::{self, Direction, Playback, SPEEDS};
 use crate::theme::{self, Fade, Palette};
 use crate::timeline::Timeline;
@@ -496,13 +496,26 @@ impl PlayerApp {
         }
         let frame = Frame::new(camera, size);
         let landing = self.flight.as_ref().map(|(flight, _)| Frame::new(&flight.destination().clamped(size), size));
+        // Stand in for where the view is headed, the place a flight lands, else here; load
+        // ahead around where a zoom in lands, a pinch's centre or the pointer, unless flying.
+        let beyond = Beyond {
+            stand_in: landing.as_ref().unwrap_or(&frame).stand_in(),
+            finer: match landing {
+                Some(_) => Vec::new(),
+                None => {
+                    let pinch = ui.input(|i| i.multi_touch()).map(|touch| touch.center_pos);
+                    let at = pinch.or(response.hover_pos()).map(|p| [p.x - rect.left(), p.y - rect.top()].map(|v| f64::from(v) * ppp));
+                    frame.finer(at)
+                }
+            },
+        };
         let Part { loader, pages, heatmap, manifest, .. } = &mut self.parts[now];
         let manifest = manifest.as_ref().expect("a chained part has a manifest");
         let tiles = manifest.tiles;
         let gpu = &*self.gpu;
         let lead = playback.lead(loader.latency());
         let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(page, slot, rows, bytes);
-        let table = pages.table(&frame, landing.as_ref(), tiles, t, lead, loader, &mut write);
+        let table = pages.table(&frame, landing.as_ref(), &beyond, tiles, t, lead, loader, &mut write);
         let (overlay, legend) = heatmap.update(&self.layers, &frame, t, pages, loader, gpu);
         self.legend = legend;
         gpu.set_frame(&frame, &table, overlay);

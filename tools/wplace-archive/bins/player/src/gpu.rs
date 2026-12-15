@@ -52,14 +52,15 @@ impl Slots {
     /// pixels in samples, the coarser up to once. `n` samples and the view's margin either
     /// side touch at most `ceil((n + 2 margin) / PAGE) + 1` pages across, and one more row
     /// and column keep a pan of a page back and forth from refilling slots. Level 0 is at
-    /// most the finer level; the colour levels hold both, and the top page, which stands in
-    /// for every page. The segments fetched ahead, and a paused page's neighbours, are
-    /// decoders on the CPU: a page has one slot whichever segment it shows.
+    /// most the finer level; the colour levels hold both, the stand-in three levels above the
+    /// finer ([`Frame::stand_in`]), and the top page, which stands in for every page. The
+    /// segments fetched ahead, a paused page's neighbours and the levels a zoom in lands on
+    /// are decoders on the CPU: a page has one slot whichever segment it shows.
     pub fn for_screen([width, height]: [f64; 2]) -> Self {
         let across = |samples: f64| ((samples + 2.0 * MARGIN) / f64::from(PAGE)).ceil() as u32 + 2;
         let level = |samples_per_pixel: f64| across(width * samples_per_pixel) * across(height * samples_per_pixel);
-        let (finer, coarser) = (level(2.0), level(1.0));
-        Self { indexed: finer.min(Self::MAX.indexed), color: (finer + coarser + 1).min(Self::MAX.color) }
+        let (finer, coarser, stand_in) = (level(2.0), level(1.0), level(0.25));
+        Self { indexed: finer.min(Self::MAX.indexed), color: (finer + coarser + stand_in + 1).min(Self::MAX.color) }
     }
 }
 

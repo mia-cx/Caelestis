@@ -9,6 +9,12 @@ use crate::camera::Camera;
 
 /// Samples beyond the view each level keeps, for the filter's neighbours at the edges.
 pub(crate) const MARGIN: f64 = 2.0;
+/// Levels above the finest in view of the one loaded first to stand in for it: 8× coarser,
+/// so a page or two covers the view and arrives before the finer pages, and panning within
+/// it shows blurred art rather than the top page's flat colour.
+const STAND_IN: u8 = 3;
+/// Levels below the finest in view loaded ahead, around where a zoom in would land.
+const LOOK_AHEAD: u8 = 3;
 
 pub struct Frame {
     /// The drawing area, in physical pixels.
@@ -64,19 +70,7 @@ impl Frame {
         };
         let (x, y) = camera.visible(size);
         let reference = [x.start.floor(), y.start.floor()];
-        let grids = levels
-            .into_iter()
-            .map(|level| {
-                let margin = MARGIN * f64::from(1u32 << level);
-                let span = f64::from(PAGE << level);
-                let pages = |r: &Range<f64>| {
-                    (((r.start - margin) / span).floor() as i32)..(((r.end + margin) / span).ceil() as i32)
-                };
-                let last = i32::from(pages_per_side(level));
-                let rows = pages(&y);
-                Grid { level, columns: pages(&x), rows: rows.start.clamp(0, last)..rows.end.clamp(0, last) }
-            })
-            .collect();
+        let grids = levels.into_iter().map(|level| grid(level, &x, &y)).collect();
         Self {
             size,
             scale,
@@ -86,6 +80,57 @@ impl Frame {
             grids,
         }
     }
+
+    /// The canvas the drawing area shows, unwrapped: columns, then rows.
+    fn visible(&self) -> (Range<f64>, Range<f64>) {
+        let [left, top] = [0, 1].map(|axis| self.reference[axis] + self.origin[axis]);
+        (left..left + self.size[0] * self.scale, top..top + self.size[1] * self.scale)
+    }
+
+    /// The pages of the level [`STAND_IN`] above the finest in view, if that is above the
+    /// levels in view and below the top page, which is always loaded anyway.
+    pub fn stand_in(&self) -> Option<Grid> {
+        let level = (self.grids.first()?.level + STAND_IN).min(TOP - 1);
+        let (x, y) = self.visible();
+        (level > self.grids.last()?.level).then(|| grid(level, &x, &y))
+    }
+
+    /// The pages a zoom in centred on `at` lands on first, a point of the drawing area in
+    /// physical pixels (its centre if `None`): for each of the [`LOOK_AHEAD`] levels below
+    /// the finest in view, coarsest first, the 2×2 pages nearest `at`. Only those, as the
+    /// view's own pages already fill a phone's decoder budget; the rest of a view zoomed into
+    /// stands in from the levels above meanwhile.
+    pub fn finer(&self, at: Option<[f64; 2]>) -> Vec<Grid> {
+        let Some(finest) = self.grids.first().map(|grid| grid.level) else { return Vec::new() };
+        let (x, y) = self.visible();
+        let at = at.unwrap_or([self.size[0] / 2.0, self.size[1] / 2.0]);
+        let focus = [x.start + at[0] * self.scale, y.start + at[1] * self.scale];
+        (1..=LOOK_AHEAD.min(finest))
+            .map(|down| {
+                let level = finest - down;
+                let span = f64::from(PAGE << level);
+                // The page edge nearest the focus, and the page either side of it.
+                let nearest = |f: f64| {
+                    let edge = (f / span).round() as i32;
+                    edge - 1..edge + 1
+                };
+                let last = i32::from(pages_per_side(level));
+                let rows = nearest(focus[1]);
+                Grid { level, columns: nearest(focus[0]), rows: rows.start.clamp(0, last)..rows.end.clamp(0, last) }
+            })
+            .collect()
+    }
+}
+
+/// The pages of `level` covering canvas columns `x` and rows `y`, with a [`MARGIN`] of
+/// samples around them; rows stay within the canvas.
+fn grid(level: u8, x: &Range<f64>, y: &Range<f64>) -> Grid {
+    let margin = MARGIN * f64::from(1u32 << level);
+    let span = f64::from(PAGE << level);
+    let pages = |r: &Range<f64>| (((r.start - margin) / span).floor() as i32)..(((r.end + margin) / span).ceil() as i32);
+    let last = i32::from(pages_per_side(level));
+    let rows = pages(y);
+    Grid { level, columns: pages(x), rows: rows.start.clamp(0, last)..rows.end.clamp(0, last) }
 }
 
 #[cfg(test)]
@@ -118,6 +163,47 @@ mod tests {
         let frame = Frame::new(&camera, [1600.0, 900.0]);
         let columns: Vec<u16> = frame.grids[0].pages().take(2).map(|page| page.x).collect();
         assert_eq!(columns, [2047, 0]);
+    }
+
+    /// The stand-in is three levels above the finest in view, short of the top page, and
+    /// only when that is above the levels in view.
+    #[test]
+    fn the_stand_in_is_three_levels_up_short_of_the_top() {
+        let stand_in = |lod: f64| {
+            let camera = Camera { center: [1_036_000.0, 704_000.0], zoom: 1.0 / lod.exp2() };
+            Frame::new(&camera, [1600.0, 900.0]).stand_in().map(|grid| grid.level)
+        };
+        assert_eq!(stand_in(-1.0), Some(3), "zoomed in past level 0");
+        assert_eq!(stand_in(2.5), Some(5));
+        assert_eq!(stand_in(8.5), Some(TOP - 1), "short of the top page");
+        assert_eq!(stand_in(f64::from(TOP) - 1.5), None, "the levels in view reach it already");
+        assert_eq!(stand_in(f64::from(TOP)), None);
+    }
+
+    /// Criterion: the look-ahead is the three levels below the finest in view, coarsest
+    /// first, each the 2×2 pages nearest the pointer, where a zoom in centred on it lands.
+    #[test]
+    fn the_look_ahead_closes_in_on_the_pointer_level_by_level() {
+        let camera = Camera { center: [1_036_000.0, 704_000.0], zoom: 1.0 / 16.0 };
+        let frame = Frame::new(&camera, [1600.0, 900.0]);
+        assert_eq!(frame.grids[0].level, 4);
+        // Near the left edge, 700 physical pixels left of the centre: 11,200 canvas pixels.
+        let pointer = [1_036_000.0 - 11_200.0, 704_000.0];
+        let finer = frame.finer(Some([100.0, 450.0]));
+        assert_eq!(finer.iter().map(|grid| grid.level).collect::<Vec<_>>(), [3, 2, 1]);
+        for grid in &finer {
+            let span = f64::from(PAGE << grid.level);
+            let [x, y] = pointer.map(|p| (p / span).floor() as i32);
+            assert!(grid.columns.contains(&x) && grid.rows.contains(&y), "{grid:?} misses the pointer");
+            assert_eq!(grid.cells(), 4, "{grid:?}");
+        }
+        // Without a pointer, around the centre.
+        let centred = frame.finer(None);
+        let span = f64::from(PAGE << 1);
+        assert!(centred[2].columns.contains(&((1_036_000.0 / span).floor() as i32)));
+        // At level 0 there is nothing finer.
+        let camera = Camera { center: [1_036_000.0, 704_000.0], zoom: 2.0 };
+        assert!(Frame::new(&camera, [1600.0, 900.0]).finer(None).is_empty());
     }
 
     /// Zoomed fully out, the world repeats side by side and every copy names the same pages.

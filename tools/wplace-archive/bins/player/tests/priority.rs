@@ -18,7 +18,7 @@ use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_player::camera::Camera;
 use wpa_player::gpu::Slots;
 use wpa_player::loader::{Fetched, Job, Loader};
-use wpa_player::pages::Pages;
+use wpa_player::pages::{Beyond, Pages};
 use wpa_player::playback::{Direction, Lead};
 use wpa_player::view::Frame;
 use wpa_pyramid::{PageId, TOP};
@@ -107,7 +107,7 @@ fn flying(
         x: [0, 2047],
         y: [0, 2047],
     };
-    pages.table(frame, destination, tiles, t, lead, loader, &mut |_, _, _, _| {});
+    pages.table(frame, destination, &Beyond::default(), tiles, t, lead, loader, &mut |_, _, _, _| {});
     dropped
 }
 
