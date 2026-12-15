@@ -3,19 +3,35 @@ title: Charge and level reminders
 order: 6
 ---
 
-<!-- story: As a painter, I want to know when my charges are full and how long my next level takes, so that I come back to paint at the right time. -->
-<!-- findings: F-OP8 -->
+Know when your [charges](Glossary) are full and how long your next Wplace level takes, so you come back to paint at the right time.
 
 ## Set a charges-full reminder
 
-The charge countdown sits above Wplace’s paint button in the Default layout. While it shows a calendar icon, press the countdown and add the downloaded `.ics` event to your calendar. The event uses the full time predicted when you press it. On iPhone and iPad, the Caelestis app, in private beta for now, [can send a notification](#charges-full-notifications) that follows your charge balance.
+The charge countdown sits above Wplace's **Paint** button. It reads **Full in** and the time left, or **Charges full**.
+
+1. While the countdown runs, it shows a calendar icon. Press the countdown.
+2. Your browser downloads a calendar event, `wplace-charges-full.ics`. Open it to add it to your calendar.
+
+The event uses the time predicted when you pressed it. If you paint again before it, your charges fill later, so press the countdown again for a new event.
+
+<!-- capture: The charge countdown above Wplace's Paint button, reading "Full in …" with the calendar icon. Crop to the countdown and the Paint button. -->
 
 ## Charges-full notifications
 
-This needs the Caelestis app, which only TestFlight beta testers have for now. With the Caelestis extension enabled, open the Caelestis app. Under **Notifications**, turn on **Charges full** and allow notifications. If you already declined permission, tap **Allow notifications in Settings**.
+On iPhone and iPad, the Caelestis app can notify you instead. The app is in a private TestFlight beta for now, so this works only for beta testers.
 
-The countdown on Wplace shows a bell while a notification is scheduled. Its time follows your latest charge balance, even if you paint in another tab. The notification arrives with Safari closed. Tap it to open Wplace.
+1. With the Caelestis extension enabled in Safari, open the Caelestis app.
+2. Under **Notifications**, turn on **Charges full** and allow notifications. If you declined before, tap **Allow notifications in Settings**.
+
+The countdown on Wplace then shows a bell instead of the calendar icon. The notification follows your latest charge balance, even if you paint in another tab, and it arrives with Safari closed. Tap it to open Wplace.
 
 ## Estimate the time to a level
 
-Open your Wplace profile. In the Default layout, the level calculator sits at the bottom of the menu. Enter the level you want in **Goal** to see how many pixels you need to paint and how long it will take at your charge rate.
+1. Open your Wplace profile menu. The level calculator sits at the bottom of it.
+2. Enter the level you want in **Goal**.
+
+The calculator shows your current level, the pixels you still need to paint, and how long that takes at your charge rate. If you already have the charges for it, it reads **Ready now**. Signed out, it asks you to sign in.
+
+<!-- capture: Wplace's open profile menu with the level calculator at the bottom: current level, Goal field, pixels left and time. Crop to the menu. -->
+
+If the calculator or the countdown is missing, check that it isn't hidden in [Edit layout](Arrange-your-controls#edit-layout) or switched off in [**Settings → Features**](Settings-and-shortcuts#features).
