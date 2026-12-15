@@ -1,15 +1,24 @@
 # Usage wiki rewrite plan
 
-Sources: [claude-fable-5-2.md](claude-fable-5-2.md) (111 findings: 7 P0, 58 P1, 46 P2) and [gpt-6.3-astra.md](gpt-6.3-astra.md) (102 findings: 28 P0, 61 P1, 13 P2), both reviewing `apps/docs/vault/` at `56ebe365`. A Gemini 4 Neon pass did not run because its provider was unavailable. Finding ids such as F-CS1 refer to the fable report. Astra's findings are cited by page and heading.
+Sources, each an independent review of `apps/docs/vault/` at `56ebe365`:
+
+- [claude-fable-5-2.md](claude-fable-5-2.md): 111 findings (7 P0, 58 P1, 46 P2)
+- [gpt-6.3-astra.md](gpt-6.3-astra.md): 102 findings (28 P0, 61 P1, 13 P2)
+- [gemini-4-neon.md](gemini-4-neon.md): 97 findings (11 P0, 56 P1, 30 P2)
+
+Finding ids such as F-CS1 refer to the fable report, numbers such as N62 to the neon report. Astra's findings are cited by page and heading.
 
 ## What is wrong
 
 1. **Navigation is out of date.** The 10 December release (userscript 1.17.0) turned Settings into nested pages and moved the Caelestis button. Every page that names a Settings path, the server connection flow and the token pages now send readers to controls that aren't there. Both reviewers rate this P0.
 2. **Pages follow the interface, not tasks.** Each real task spans two to four pages, and three pages mix painters, members and admins. "Share a template with my group" never appears as one procedure: no setup flow tells the lead to **Publish**.
 3. **Screenshots are stale.** None is newer than 6 December. About 40 show the October panel, the desktop install step uses an iPhone capture, and nine images are unused.
-4. **Shipped or pending features are missing.** Friends, Finish calendar, folder ZIP export, the world timelapse (archive.caelest.is), Safari on Mac, Android, and how to update.
+4. **Shipped or pending features are missing.** All three reviewers found Friends, Finish calendar, folder ZIP export, the world timelapse (archive.caelest.is), Safari on Mac, and overlapping templates (only the top one draws and counts). Also missing: Android, how to update, the Diamond marker preset, the **Lifecycle** filter name, the panel's Favourites and Painters drawers, and several Settings controls (Visible marker limit, Dark theme, Tile borders, Features).
 5. **The Territory Weekend pages are stale.** They and three cross-references describe an event that ended on 30 November.
-6. **Server guides have unsafe gaps** (astra, verify before fixing). Cloudflare setup omits the required queue. The Helm example enables public ingress. Upgrades from MariaDB give no export step since backend 2.0.0 dropped MariaDB. Several update and backup blocks restart the stack before the backup. An invite created on `localhost` points members at their own machines.
+6. **Server guides have gaps that block or endanger a deploy.**
+   - Confirmed by astra and neon: Cloudflare setup omits the required `SOCIAL_REFRESH` queue. The Helm pages omit the SQLite and filesystem option. The archive CLI build command misses its dependencies.
+   - Astra only, so verify before fixing: the Helm example enables public ingress. Upgrades from MariaDB give no export step since backend 2.0.0 dropped MariaDB. Several update and backup blocks restart the stack before the backup. An invite created on `localhost` points members at their own machines.
+   - **Edit server details** now sits in the server's ⋮ menu, not on its row (neon N62, astra).
 
 ## New structure
 
