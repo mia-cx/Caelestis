@@ -171,7 +171,7 @@ The archive client runs on your computer. It needs Git and [Node.js 24](https://
    node apps/backend/dist/archive/cli.js finish-export "$server"
    ~~~
 
-If an export stops partway, run the same `export` command again in the same shell. It resumes from the `.cursor` file beside the archive, so keep the two together. In a new shell, set `archive` to the existing file's name first. The cursor file is that name followed by `.cursor`, so `ls *.ndjson.cursor` finds it. Use a new file name for every new export. `status` in place of `export` shows what the server is doing.
+If an export stops partway, run only the `node` line again. It resumes from the `.cursor` file beside the archive, so keep the two together. In a new shell, set `server` again, and set `archive` to the existing file's name: `ls *.ndjson.cursor` shows it, with `.cursor` added. Every new export gets a new file name. To see what the server is doing, run `node apps/backend/dist/archive/cli.js status "$server"`.
 
 On Kubernetes with SQLite and a volume, you can also copy the volume instead. Scale the server down and wait for its Pod to stop, then snapshot or copy the volume, then scale back to `1`:
 

@@ -23,7 +23,7 @@ Don't change the database or storage settings during an update. That points the 
 
 Run these from the `Caelestis` folder. If your stack uses extra Compose files, such as a database or S3 overlay, add the same `-f` files to every command, or set `COMPOSE_FILE` once as [Docker Compose stacks](Docker-Compose-stacks#keep-the-same-file-list) shows. Without them, the server starts on the default, empty stores.
 
-1. Back up with the method [Choose a backup method](Back-up-restore-and-move#choose-a-backup-method) gives for your stack. For the default stack, or PostgreSQL with filesystem objects, leave the server stopped at the end. For a server archive, run `finish-export` as the archive steps say, then stop the server straight away:
+1. Back up with the method [Choose a backup method](Back-up-restore-and-move#choose-a-backup-method) gives for your stack. For the default stack, or PostgreSQL with filesystem objects, leave the server stopped at the end. For a server archive, stop the server straight after `finish-export`:
 
    ~~~sh
    docker compose stop backend frontend
@@ -137,7 +137,7 @@ If the server doesn't start, see [Server troubleshooting](Server-troubleshooting
 
 ## Rollback
 
-An older release may not start on a database the new one changed, and a Helm or Worker rollback doesn't undo those changes. To go back, restore the backup you took before the update into a new, empty install, and check it before painters use it. Pick the line for the backup you took:
+An older release may not start on a database the new one changed, and a Helm or Worker rollback doesn't undo those changes. To go back, restore the backup you took before the update, and check it before painters use it. Pick the line for the backup you took:
 
 - **Docker, default stack:** run `docker compose down`, which keeps the updated volumes in case you need them. Then follow [Restore Docker volumes](Back-up-restore-and-move#restore-docker-volumes) with a new project name and your normal port. The two lines from the backup's `images.env` start the release you had.
 - **Docker with PostgreSQL and filesystem objects:** run `docker compose down`, which keeps the updated volumes. Then follow [Restore Docker with PostgreSQL](Back-up-restore-and-move#restore-docker-with-postgresql) with a new project name and your normal port.
