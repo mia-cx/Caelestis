@@ -8,7 +8,7 @@ use wpa_pyramid::{PAGE, PageId, TOP, pages_per_side};
 use crate::camera::Camera;
 
 /// Samples beyond the view each level keeps, for the filter's neighbours at the edges.
-const MARGIN: f64 = 2.0;
+pub(crate) const MARGIN: f64 = 2.0;
 
 pub struct Frame {
     /// The drawing area, in physical pixels.

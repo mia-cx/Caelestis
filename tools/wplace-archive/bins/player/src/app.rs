@@ -25,7 +25,7 @@ use crate::commands::{self, Command, Place, View};
 use crate::export::{Job, Source};
 use crate::fly::Flight;
 use crate::inertia::Inertia;
-use crate::gpu::MapGpu;
+use crate::gpu::{MapGpu, Slots};
 use crate::heat::{Heat, Layers, Legend};
 use crate::heatmap::Heatmap;
 use crate::loader::{Fetched, Loader};
@@ -65,15 +65,15 @@ struct Part {
 }
 
 impl Part {
-    /// The timelapse at `source`, its manifest asked for.
-    fn new(source: &str, ctx: &egui::Context) -> Self {
+    /// The timelapse at `source`, its manifest asked for, drawn into pools of `slots`.
+    fn new(source: &str, ctx: &egui::Context, slots: Slots) -> Self {
         let ctx = ctx.clone();
         let mut loader = Loader::new(source, move || ctx.request_repaint());
         loader.manifest();
         Self {
             source: source.to_owned(),
             loader,
-            pages: Pages::default(),
+            pages: Pages::new(slots),
             heatmap: Heatmap::default(),
             manifest: None,
             missing: false,
@@ -123,10 +123,10 @@ pub struct PlayerApp {
 impl PlayerApp {
     /// A player for the timelapses at `sources`, oldest first: directories, or URLs. One
     /// that holds no timelapse is left out. Those at `later`, built from someone else's
-    /// archive, are fetched once the page shows them.
-    pub fn new(cc: &eframe::CreationContext<'_>, sources: &[String], later: &[String]) -> Self {
+    /// archive, are fetched once the page shows them. Pages draw into pools of `slots`.
+    pub fn new(cc: &eframe::CreationContext<'_>, sources: &[String], later: &[String], slots: Slots) -> Self {
         let render = cc.wgpu_render_state.as_ref().expect("the player draws with wgpu");
-        let gpu = MapGpu::new(&render.device, render.target_format, theme::palette(commands::theme()));
+        let gpu = MapGpu::new(&render.device, render.target_format, theme::palette(commands::theme()), slots);
         render.renderer.write().callback_resources.insert(gpu.clone());
         for look in [egui::Theme::Dark, egui::Theme::Light] {
             cc.egui_ctx.set_visuals_of(look, theme::visuals(look, theme::palette(look)));
@@ -135,7 +135,7 @@ impl PlayerApp {
         cc.egui_ctx.set_theme(commands::theme());
         commands::attach(&cc.egui_ctx);
         Self {
-            parts: sources.iter().map(|source| Part::new(source, &cc.egui_ctx)).collect(),
+            parts: sources.iter().map(|source| Part::new(source, &cc.egui_ctx, slots)).collect(),
             set_aside: Vec::new(),
             later: later.to_vec(),
             archives: later.is_empty(),
@@ -234,8 +234,8 @@ impl PlayerApp {
         }
         self.archives = shown;
         if shown {
-            let later = std::mem::take(&mut self.later);
-            self.parts.extend(later.iter().map(|source| Part::new(source, ctx)));
+            let (later, slots) = (std::mem::take(&mut self.later), self.gpu.slots());
+            self.parts.extend(later.iter().map(|source| Part::new(source, ctx, slots)));
         }
         if self.playback.is_some() {
             self.rechain();
