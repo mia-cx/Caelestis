@@ -23,7 +23,7 @@ If no message appears, Caelestis didn't see the link:
 
 ## I have an address and a token
 
-1. Open the Caelestis panel. Click **Settings** at the foot of the [rail](Glossary#rail), the column of buttons along the panel's edge. Choose **Servers**.
+1. Open the Caelestis panel. Click **Settings** at the foot of the [rail](Glossary), the column of buttons along the panel's edge. Choose **Servers**.
 
    <!-- capture: the panel with Settings outlined at the foot of the rail, and the Settings list with Servers outlined. -->
 

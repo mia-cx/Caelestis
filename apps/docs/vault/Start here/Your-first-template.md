@@ -10,7 +10,7 @@ Turn an image into a template on the Wplace map, then paint your first pixel of 
 You need:
 
 - [Caelestis installed](Install).
-- A Wplace account you are signed in to, with at least one [charge](Glossary#charges) to paint with.
+- A Wplace account you are signed in to, with at least one charge to paint with. A [charge](Glossary) is one pixel's worth of paint; Wplace refills them over time.
 - An image. If you already have a `.wplace` file or a Blue Marble export, which carry their own map position, [bring it in](Bring-templates-in) instead and skip to [Paint a pixel](#paint-a-pixel).
 
 ## Make the template
@@ -30,7 +30,7 @@ The template appears under **Local** and on the map. Its eye button shows or hid
 
 ## Paint a pixel
 
-Wplace keeps the pixels you place as a [draft](Glossary#draft) until you press its **Paint** button, which spends one charge per pixel.
+Wplace keeps the pixels you place as a [draft](Glossary) until you press its **Paint** button, which spends one charge per pixel.
 
 1. Zoom in until you see individual pixels. Caelestis draws the template as a small square of colour inside each map pixel: that square is the colour the pixel should be.
 2. Open Wplace's paint drawer. To pick a colour, use Wplace's colour picker on a template square, or middle-click it. Wplace selects that colour's swatch, and the swatch shows how many pixels still need it.
