@@ -161,7 +161,7 @@ from the edges.
   window). Zooming in moves nothing else. The activity is an area, its edge smoothed over a
   few pixels and fading towards the track's foot: full behind the playhead, fainter ahead
   of it, so what has played reads at a glance. The playhead is a 2 px line down the track
-  with a round knob on its top edge, a little larger under the pointer or held; a thin
+  from a rounded 12 × 14 px handle on the ruler; a thin
   `muted` line follows the pointer over the track. Drag the playhead or tap the ruler to scrub; drag the track to
   pan; the wheel or a pinch zooms around the pointer, down to an hour. Double-click the
   timeline or press the fit button (two arrows pointing apart, enabled while zoomed in) to

@@ -42,11 +42,10 @@ const TRACK: f32 = 28.0;
 const RULER: f32 = 16.0;
 const OVERVIEW: f32 = 6.0;
 const OVERVIEW_GAP: f32 = 3.0;
-/// How far from the playhead a press still takes it, in points.
+/// How far from the playhead's handle a press still takes it, in points.
 const HANDLE_REACH: f32 = 12.0;
-/// The radius of the playhead's knob, on the track's top edge, in points; a little larger
-/// under the pointer or held.
-const KNOB: f32 = 5.0;
+/// The playhead's handle on the ruler, in points across.
+const HANDLE_WIDTH: f32 = 12.0;
 const TRACK_CORNER: CornerRadius = CornerRadius::same(6);
 /// How faint the activity still ahead of the playhead is, beside what has played.
 const AHEAD: f32 = 0.45;
@@ -332,12 +331,9 @@ impl Timeline {
             painter.line_segment([Pos2::new(pointer.x, track.top()), Pos2::new(pointer.x, track.bottom())], Stroke::new(1.0, palette.muted));
         }
         if (left..=rect.right()).contains(&x) {
-            let near = response.hover_pos().is_some_and(|p| (p.x - x).abs() <= HANDLE_REACH);
-            let held = matches!(self.drag, Some(Drag::Scrub));
-            painter.line_segment([Pos2::new(x, track.top()), Pos2::new(x, track.bottom())], Stroke::new(2.0, palette.playhead));
-            let knob = Pos2::new(x, track.top());
-            let radius = if near || held { KNOB + 1.5 } else { KNOB };
-            painter.circle(knob, radius, palette.playhead, Stroke::new(2.0, palette.surface));
+            let playhead = palette.playhead;
+            painter.line_segment([Pos2::new(x, ruler.center().y), Pos2::new(x, track.bottom() - 2.0)], Stroke::new(2.0, playhead));
+            painter.rect_filled(Rect::from_center_size(Pos2::new(x, ruler.center().y), Vec2::new(HANDLE_WIDTH, RULER - 2.0)), CornerRadius::same(3), playhead);
         }
         if response.has_focus() {
             painter.rect_stroke(track, TRACK_CORNER, Stroke::new(1.5, palette.accent), egui::StrokeKind::Outside);
