@@ -1,0 +1,274 @@
+//! The map drawn with WebGL2, for browsers without WebGPU: `map.wgsl` translated to GLSL by
+//! `build.rs`, drawn straight into the canvas from egui's glow painter. wgpu's own WebGL2
+//! back-end renders each frame offscreen and copies it to the canvas, and replays every
+//! command through hundreds of GL calls; this draws in about fifteen.
+
+use std::cell::Cell;
+use std::ops::Range;
+use std::sync::Arc;
+
+use eframe::egui;
+use eframe::egui_glow;
+use eframe::glow::{self, HasContext as _};
+use wpa_pyramid::{PAGE, PageId};
+
+use crate::gpu::{MAX_ENTRIES, Map, Overlay, Slots, Uniforms, View, palette_colours};
+use crate::heat::HEAT_SIDE;
+use crate::theme::Palette;
+use crate::view::Frame;
+
+/// `map.wgsl` in GLSL ES 3.00, and the names its bindings took.
+mod shader {
+    include!(concat!(env!("OUT_DIR"), "/map_glsl.rs"));
+}
+
+/// [`Bindings::buffers`], by what they hold.
+const VIEW: usize = 0;
+const PALETTE: usize = 1;
+const TABLE: usize = 2;
+/// [`Bindings::textures`], by what they hold.
+const LEVEL_0: usize = 0;
+const COLOUR: usize = 1;
+const HEAT: usize = 2;
+const PIXEL_HEAT: usize = 3;
+/// The WGSL binding of the first texture; the uniform buffers come before it.
+const FIRST_TEXTURE: u32 = 3;
+/// The texture unit of the first texture, after unit 0, which egui draws with.
+const FIRST_UNIT: u32 = 1;
+const EXTENSION_PARALLEL_COMPILE: &str = "KHR_parallel_shader_compile";
+
+/// What the draw binds: copied into each frame's paint callback, which egui runs later.
+#[derive(Clone, Copy)]
+struct Bindings {
+    program: glow::Program,
+    /// Empty: the vertex shader makes its triangle from the vertex index.
+    vertex_array: glow::VertexArray,
+    /// At WGSL bindings 0 to 2: view, palette, page table.
+    buffers: [glow::Buffer; 3],
+    /// At WGSL bindings 3 to 6: level 0, colour, heat, pixel heat; tiny stand-ins for the
+    /// heat textures until a heatmap is drawn.
+    textures: [glow::Texture; 4],
+}
+
+impl Bindings {
+    /// Draws the map into the viewport egui set for the callback. egui restores its own state
+    /// after.
+    unsafe fn draw(&self, gl: &glow::Context) {
+        unsafe {
+            gl.use_program(Some(self.program));
+            gl.bind_vertex_array(Some(self.vertex_array));
+            gl.disable(glow::BLEND);
+            for (binding, buffer) in (0..).zip(self.buffers) {
+                gl.bind_buffer_base(glow::UNIFORM_BUFFER, binding, Some(buffer));
+            }
+            for (unit, texture) in (FIRST_UNIT..).zip(self.textures) {
+                gl.active_texture(glow::TEXTURE0 + unit);
+                gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(texture));
+            }
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+        }
+    }
+}
+
+/// The map drawn with WebGL2.
+pub struct MapGl {
+    gl: Arc<glow::Context>,
+    bindings: Cell<Bindings>,
+    slots: Slots,
+    /// Whether the heat textures are made: the first time a heatmap is drawn.
+    has_heat: Cell<bool>,
+    uniforms: Uniforms,
+    /// Whether the program is linked and bound to its buffers and textures ([`MapGl::ready`]).
+    linked: Cell<bool>,
+}
+
+impl MapGl {
+    /// The map's resources on `gl`, in `theme`'s colours, with `pools` of page slots. Its
+    /// shaders compile in the background where the browser can: the map draws from the first
+    /// frame they're ready.
+    pub fn new(gl: Arc<glow::Context>, theme: &Palette, pools: Slots) -> Self {
+        // SAFETY: every call is on the context's own thread, with objects made on it.
+        let bindings = unsafe {
+            let program = gl.create_program().expect("creating the map's program");
+            let shaders = [(glow::VERTEX_SHADER, shader::VERTEX), (glow::FRAGMENT_SHADER, shader::FRAGMENT)].map(|(kind, source)| {
+                let shader = gl.create_shader(kind).expect("creating a map shader");
+                gl.shader_source(shader, source);
+                gl.compile_shader(shader);
+                gl.attach_shader(program, shader);
+                shader
+            });
+            gl.link_program(program);
+            for shader in shaders {
+                gl.delete_shader(shader);
+            }
+            let buffer = |size: usize| {
+                let buffer = gl.create_buffer().expect("creating a map buffer");
+                gl.bind_buffer(glow::UNIFORM_BUFFER, Some(buffer));
+                gl.buffer_data_size(glow::UNIFORM_BUFFER, size as i32, glow::DYNAMIC_DRAW);
+                buffer
+            };
+            let buffers = [buffer(size_of::<View>()), buffer(256 * 16), buffer(MAX_ENTRIES * 4)];
+            gl.bind_buffer(glow::UNIFORM_BUFFER, None);
+            Bindings {
+                program,
+                vertex_array: gl.create_vertex_array().expect("creating the map's vertex array"),
+                buffers,
+                textures: [
+                    slots(&gl, glow::R8UI, PAGE, pools.indexed),
+                    slots(&gl, glow::SRGB8_ALPHA8, PAGE, pools.color),
+                    slots(&gl, glow::RGBA32F, 1, 1),
+                    slots(&gl, glow::R8UI, 1, 1),
+                ],
+            }
+        };
+        Self {
+            gl,
+            bindings: Cell::new(bindings),
+            slots: pools,
+            has_heat: Cell::new(false),
+            // The canvas holds sRGB-encoded bytes; the shader encodes them.
+            uniforms: Uniforms::new(false, theme),
+            linked: Cell::new(false),
+        }
+    }
+
+    /// Whether the program can draw: once it has linked, without waiting for it where the
+    /// browser links in the background. The first time, binds its blocks and textures.
+    fn ready(&self) -> bool {
+        if self.linked.get() {
+            return true;
+        }
+        let gl = &self.gl;
+        let program = self.bindings.get().program;
+        // SAFETY: as in `new`.
+        unsafe {
+            if gl.supported_extensions().contains(EXTENSION_PARALLEL_COMPILE) && !gl.get_program_completion_status(program) {
+                return false;
+            }
+            assert!(gl.get_program_link_status(program), "the map's shaders didn't link: {}", gl.get_program_info_log(program));
+            gl.use_program(Some(program));
+            for &(name, binding) in shader::BLOCKS {
+                if let Some(index) = gl.get_uniform_block_index(program, name) {
+                    gl.uniform_block_binding(program, index, binding);
+                }
+            }
+            for &(name, binding) in shader::TEXTURES {
+                let unit = binding - FIRST_TEXTURE + FIRST_UNIT;
+                gl.uniform_1_i32(gl.get_uniform_location(program, name).as_ref(), unit as i32);
+            }
+        }
+        self.linked.set(true);
+        true
+    }
+
+    /// Makes the heat textures, the first time a heatmap is drawn.
+    fn heat(&self) {
+        if self.has_heat.replace(true) {
+            return;
+        }
+        let mut bindings = self.bindings.get();
+        // SAFETY: as in `new`.
+        unsafe {
+            bindings.textures[HEAT] = slots(&self.gl, glow::RGBA32F, HEAT_SIDE, 2);
+            bindings.textures[PIXEL_HEAT] = slots(&self.gl, glow::R8UI, PAGE, self.slots.indexed);
+        }
+        self.bindings.set(bindings);
+    }
+
+    /// Writes `rows` of layer `layer` of [`Bindings::textures`]`[texture]`, `width` texels wide.
+    fn upload(&self, texture: usize, layer: u32, rows: Range<u32>, width: u32, [format, ty]: [u32; 2], bytes: &[u8]) {
+        let gl = &self.gl;
+        // SAFETY: as in `new`; `bytes` holds the rows whole.
+        unsafe {
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.bindings.get().textures[texture]));
+            let [y, width, height] = [rows.start, width, rows.len() as u32].map(|v| v as i32);
+            gl.tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, 0, y, layer as i32, width, height, 1, format, ty, glow::PixelUnpackData::Slice(Some(bytes)));
+        }
+    }
+
+    /// Writes `bytes` at the start of [`Bindings::buffers`]`[buffer]`.
+    fn write_buffer(&self, buffer: usize, bytes: &[u8]) {
+        let gl = &self.gl;
+        // SAFETY: as in `new`; the buffers are as large as their blocks.
+        unsafe {
+            gl.bind_buffer(glow::UNIFORM_BUFFER, Some(self.bindings.get().buffers[buffer]));
+            gl.buffer_sub_data_u8_slice(glow::UNIFORM_BUFFER, 0, bytes);
+            gl.bind_buffer(glow::UNIFORM_BUFFER, None);
+        }
+    }
+}
+
+/// The formats and types of each texture's texels as uploaded.
+const INDICES: [u32; 2] = [glow::RED_INTEGER, glow::UNSIGNED_BYTE];
+const COLOURS: [u32; 2] = [glow::RGBA, glow::UNSIGNED_BYTE];
+const COUNTS: [u32; 2] = [glow::RGBA, glow::FLOAT];
+
+impl Map for MapGl {
+    fn set_theme(&mut self, palette: &Palette) {
+        self.uniforms.set_theme(palette);
+    }
+
+    fn set_see_through(&mut self, see_through: bool) {
+        self.uniforms.set_see_through(see_through);
+    }
+
+    fn set_palette(&self, palette: &[[u8; 4]]) {
+        self.write_buffer(PALETTE, bytemuck::cast_slice(&palette_colours(palette)));
+    }
+
+    fn write(&self, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]) {
+        let (texture, format) = if page.level == 0 { (LEVEL_0, INDICES) } else { (COLOUR, COLOURS) };
+        self.upload(texture, slot, rows, PAGE, format, bytes);
+    }
+
+    fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]) {
+        self.heat();
+        self.upload(PIXEL_HEAT, slot, rows, PAGE, INDICES, counts);
+    }
+
+    fn set_frame(&self, frame: &Frame, table: &[u32], overlay: Overlay<'_>) {
+        let uniforms = self.uniforms.frame(frame, table, overlay);
+        if uniforms.heat {
+            self.heat();
+        }
+        if let Some(grid) = uniforms.upload {
+            let [width, height] = grid.size();
+            for (layer, texels) in (0..).zip(&grid.texels) {
+                self.upload(HEAT, layer, 0..height, width, COUNTS, bytemuck::cast_slice(texels));
+            }
+        }
+        self.write_buffer(VIEW, bytemuck::bytes_of(&uniforms.view));
+        if !uniforms.table.is_empty() {
+            self.write_buffer(TABLE, bytemuck::cast_slice(&uniforms.table));
+        }
+    }
+
+    fn paint(&self, rect: egui::Rect) -> egui::PaintCallback {
+        let bindings = self.ready().then(|| self.bindings.get());
+        let draw = move |_: egui::PaintCallbackInfo, painter: &egui_glow::Painter| {
+            if let Some(bindings) = bindings {
+                // SAFETY: egui runs the callback on the context's thread.
+                unsafe { bindings.draw(painter.gl()) }
+            }
+        };
+        egui::PaintCallback { rect, callback: Arc::new(egui_glow::CallbackFn::new(draw)) }
+    }
+
+    fn slots(&self) -> Slots {
+        self.slots
+    }
+}
+
+/// A 2D array of `layers` textures `side` texels square in `format`, read texel by texel.
+/// WebGL2 zeroes it.
+unsafe fn slots(gl: &glow::Context, format: u32, side: u32, layers: u32) -> glow::Texture {
+    unsafe {
+        let texture = gl.create_texture().expect("creating a map texture");
+        gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(texture));
+        gl.tex_storage_3d(glow::TEXTURE_2D_ARRAY, 1, format, side as i32, side as i32, layers as i32);
+        // Integer and float textures can't be filtered; unfiltered, they need no mip levels.
+        gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
+        texture
+    }
+}

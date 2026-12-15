@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use wpa_pyramid::PageId;
 
-use crate::gpu::{MapGpu, Overlay};
+use crate::gpu::{Map, Overlay};
 use crate::heat::{Layers, Legend};
 use crate::loader::Loader;
 use crate::pages::Pages;
@@ -32,7 +32,6 @@ impl Heatmap {
     /// Bring the heatmap `layers` asks for up to date for `frame` at time `t`: request what
     /// it lacks from `loader`, and write the pixels whose counts changed into `gpu`'s slots.
     /// Returns what the frame draws over the map, and how to read the heatmap.
-    #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
         layers: &Layers,
@@ -40,8 +39,7 @@ impl Heatmap {
         t: u64,
         pages: &mut Pages,
         loader: &mut Loader,
-        gpu: &MapGpu,
-        queue: &wgpu::Queue,
+        gpu: &dyn Map,
     ) -> (Overlay<'_>, Option<Legend>) {
         let Some(heat) = layers.heat else {
             self.shown.clear();
@@ -56,7 +54,7 @@ impl Heatmap {
             );
         };
         let window = layers.window.duration_ms();
-        let write = &mut |slot, rows, counts: &[u8]| gpu.write_pixel_heat(queue, slot, rows, counts);
+        let write = &mut |slot, rows, counts: &[u8]| gpu.write_pixel_heat(slot, rows, counts);
         (self.shown, self.pixel_top) = self.pixels.update(heat, window, frame, pages, loader, t, write);
         let areas = self.trends.grid(layers, frame, t, loader);
         let legend = match (self.shown.is_empty(), areas) {

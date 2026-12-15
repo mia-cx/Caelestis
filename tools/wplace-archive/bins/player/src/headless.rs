@@ -9,7 +9,7 @@ use anyhow::Context;
 use crate::app::fit_tiles;
 use crate::camera::Camera;
 use crate::chain;
-use crate::gpu::{MapGpu, Slots};
+use crate::gpu::{Map, MapGpu, Slots};
 use crate::heat::Layers;
 use crate::loader::{Fetched, Loader, RETRY};
 use crate::pages::Pages;
@@ -125,7 +125,7 @@ pub fn frame(
     out: &Path,
 ) -> anyhow::Result<()> {
     let headless = Headless::new()?;
-    let gpu = MapGpu::new(&headless.device, FORMAT, &theme::NIGHT, Slots::MAX);
+    let gpu = MapGpu::new(&headless.device, &headless.queue, FORMAT, &theme::NIGHT, Slots::MAX);
     let mut parts = Vec::new();
     for source in sources {
         let mut loader = Loader::new(source, || {});
@@ -151,10 +151,9 @@ pub fn frame(
     let view = Frame::new(&camera, area);
     let playing = chain::playing(&chain, t);
     let (mut loader, manifest) = parts.swap_remove(playing);
-    gpu.set_palette(&headless.queue, &manifest.palette);
+    gpu.set_palette(&manifest.palette);
 
     let (mut resident, mut heatmap) = (Pages::default(), Heatmap::default());
-    let queue = &headless.queue;
     // When something first failed to load, and the last failure.
     let mut failing: Option<(web_time::Instant, String)> = None;
     loop {
@@ -170,17 +169,17 @@ pub fn frame(
             }
         }
         let table = resident.table(&view, None, manifest.tiles, t, Lead::Still, &mut loader, &mut |page, slot, rows, bytes| {
-            gpu.write(queue, page, slot, rows, bytes)
+            gpu.write(page, slot, rows, bytes)
         });
-        heatmap.update(&layers, &view, t, &mut resident, &mut loader, &gpu, queue);
+        heatmap.update(&layers, &view, t, &mut resident, &mut loader, &gpu);
         // What failed to load and waits to be fetched again keeps the render waiting.
         let retrying = resident.next_frame().is_some() || heatmap.trends.next_frame().is_some();
         if resident.settled() && heatmap.trends.settled() && !retrying && !loader.busy() {
-            let (overlay, legend) = heatmap.update(&layers, &view, t, &mut resident, &mut loader, &gpu, queue);
+            let (overlay, legend) = heatmap.update(&layers, &view, t, &mut resident, &mut loader, &gpu);
             if let Some(legend) = legend {
                 eprintln!("{}: {} to {}", legend.title(), legend.label(0.0), legend.label(1.0));
             }
-            gpu.set_frame(queue, &view, &table, overlay);
+            gpu.set_frame(&view, &table, overlay);
             break;
         }
         if let Some((since, error)) = &failing
@@ -224,19 +223,19 @@ mod tests {
             eprintln!("skipped: no GPU adapter");
             return None;
         };
-        let gpu = MapGpu::new(&headless.device, FORMAT, &NIGHT, Slots::MAX);
-        gpu.set_palette(&headless.queue, &PALETTE);
+        let gpu = MapGpu::new(&headless.device, &headless.queue, FORMAT, &NIGHT, Slots::MAX);
+        gpu.set_palette(&PALETTE);
         Some((turn, headless, gpu))
     }
 
     /// A frame of `SIZE` pixels at `zoom` whose top left is `corner`'s canvas pixel, with
     /// `page` (one of the frame's finest pages) drawn from `entry` and nothing else.
-    fn frame_of(gpu: &MapGpu, queue: &wgpu::Queue, corner: (u32, u32), zoom: f64, page: PageId, entry: u32) {
-        frame_with(gpu, queue, corner, zoom, page, entry, Overlay::default());
+    fn frame_of(gpu: &MapGpu, corner: (u32, u32), zoom: f64, page: PageId, entry: u32) {
+        frame_with(gpu, corner, zoom, page, entry, Overlay::default());
     }
 
     /// [`frame_of`] with `overlay`.
-    fn frame_with(gpu: &MapGpu, queue: &wgpu::Queue, corner: (u32, u32), zoom: f64, page: PageId, entry: u32, overlay: Overlay) {
+    fn frame_with(gpu: &MapGpu, corner: (u32, u32), zoom: f64, page: PageId, entry: u32, overlay: Overlay) {
         let span = [0, 1].map(|i| f64::from(SIZE[i]) / zoom);
         let center = [f64::from(corner.0) + span[0] / 2.0, f64::from(corner.1) + span[1] / 2.0];
         let size = SIZE.map(f64::from);
@@ -246,7 +245,7 @@ mod tests {
         let mut table = vec![0; view.grids.iter().map(Grid::cells).sum()];
         let i = fine.pages().position(|p| p == page).expect("the page is in view");
         table[i] = entry;
-        gpu.set_frame(queue, &view, &table, overlay);
+        gpu.set_frame(&view, &table, overlay);
     }
 
     fn assert_pixels(pixels: &[u8], expected: impl Fn(u32, u32) -> [u8; 4]) {
@@ -262,7 +261,6 @@ mod tests {
     #[test]
     fn a_rendered_frame_shows_the_decoded_page() {
         let Some((_turn, headless, gpu)) = gpu() else { return };
-        let queue = &headless.queue;
         let first: Vec<u8> = (0..PAGE_SAMPLES).map(|i| ((i / 7 + i / 1000) % 6) as u8).collect();
         let mut later = first.clone();
         for i in (0..PAGE_SAMPLES).step_by(997) {
@@ -274,7 +272,7 @@ mod tests {
         let mut decoder = Decoder::new(&writer.encode().unwrap(), &PALETTE).unwrap();
 
         let page = PageId::new(0, 1036, 703);
-        frame_of(&gpu, queue, page.origin(), 1.0, page, entry(SLOT, 0));
+        frame_of(&gpu,page.origin(), 1.0, page, entry(SLOT, 0));
         let colour = |state: &[u8], x: u32, y: u32| match state[(y * PAGE + x) as usize] {
             0 => BACKGROUND,
             index => PALETTE[index as usize],
@@ -283,12 +281,12 @@ mod tests {
         decoder.seek(1_000);
         let whole = 0..decoder.state().len() as u32;
         for (rows, bytes) in uploads(std::slice::from_ref(&whole), 0, decoder.state()) {
-            gpu.write(queue, page, SLOT, rows, bytes);
+            gpu.write(page, SLOT, rows, bytes);
         }
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&first, x, y));
 
         for (rows, bytes) in uploads(&decoder.seek(2_000), 0, decoder.state()) {
-            gpu.write(queue, page, SLOT, rows, bytes);
+            gpu.write(page, SLOT, rows, bytes);
         }
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| colour(&later, x, y));
     }
@@ -298,15 +296,14 @@ mod tests {
     #[test]
     fn adjacent_pages_keep_their_own_slots_across_a_table_vector() {
         let Some((_turn, headless, gpu)) = gpu() else { return };
-        let queue = &headless.queue;
         let size = [4 * PAGE + 1, 1];
         let view = Frame::new(&Camera { center: [2500.5, 500.5], zoom: 1.0 }, size.map(f64::from));
         let table: Vec<_> = view.grids[0].pages().enumerate().map(|(i, page)| {
             let slot = SLOT + i as u32;
-            gpu.write(queue, page, slot, 500..501, &[i as u8 + 1; PAGE as usize]);
+            gpu.write(page, slot, 500..501, &[i as u8 + 1; PAGE as usize]);
             entry(slot, 0)
         }).collect();
-        gpu.set_frame(queue, &view, &table, Overlay::default());
+        gpu.set_frame(&view, &table, Overlay::default());
         let pixels = headless.render(&gpu, size);
         for (i, colour) in PALETTE[1..].iter().enumerate() {
             let at = i * PAGE as usize * 4;
@@ -342,11 +339,10 @@ mod tests {
     #[test]
     fn a_coarse_level_renders_its_colours() {
         let Some((_turn, headless, gpu)) = gpu() else { return };
-        let queue = &headless.queue;
         let page = PageId::new(1, 518, 351);
         let samples = colour_page();
-        gpu.write(queue, page, SLOT, 0..PAGE, &samples);
-        frame_of(&gpu, queue, page.origin(), 0.5, page, entry(SLOT, 0));
+        gpu.write(page, SLOT, 0..PAGE, &samples);
+        frame_of(&gpu,page.origin(), 0.5, page, entry(SLOT, 0));
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| sample(&samples, x, y));
     }
 
@@ -355,12 +351,11 @@ mod tests {
     #[test]
     fn a_missing_page_is_drawn_from_its_parent() {
         let Some((_turn, headless, gpu)) = gpu() else { return };
-        let queue = &headless.queue;
         let child = PageId::new(0, 1037, 703);
         let parent = child.parent().unwrap();
         let samples = colour_page();
-        gpu.write(queue, parent, SLOT, 0..PAGE, &samples);
-        frame_of(&gpu, queue, child.origin(), 1.0, child, entry(SLOT, 1));
+        gpu.write(parent, SLOT, 0..PAGE, &samples);
+        frame_of(&gpu,child.origin(), 1.0, child, entry(SLOT, 1));
         let quarter = [(child.x % 2) as u32 * PAGE / 2, (child.y % 2) as u32 * PAGE / 2];
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| sample(&samples, quarter[0] + x / 2, quarter[1] + y / 2));
     }
@@ -371,13 +366,12 @@ mod tests {
     #[test]
     fn the_map_wraps_across_the_antimeridian() {
         let Some((_turn, headless, gpu)) = gpu() else { return };
-        let queue = &headless.queue;
         let (east, west) = (PageId::new(0, 2047, 703), PageId::new(0, 0, 703));
         let parent = east.parent().unwrap();
         let parent_samples = colour_page();
-        gpu.write(queue, parent, SLOT, 0..PAGE, &parent_samples);
+        gpu.write(parent, SLOT, 0..PAGE, &parent_samples);
         let indices: Vec<u8> = (0..PAGE_SAMPLES).map(|i| ((i / 7 + i / 1000) % 6) as u8).collect();
-        gpu.write(queue, west, SLOT + 1, 0..PAGE, &indices);
+        gpu.write(west, SLOT + 1, 0..PAGE, &indices);
 
         let view = Frame::new(&Camera { center: [0.0, 703_500.0], zoom: 1.0 }, SIZE.map(f64::from));
         let table: Vec<u32> = view.grids[0]
@@ -388,7 +382,7 @@ mod tests {
                 _ => 0,
             })
             .collect();
-        gpu.set_frame(queue, &view, &table, Overlay::default());
+        gpu.set_frame(&view, &table, Overlay::default());
 
         let half = PAGE / 2;
         assert_pixels(&headless.render(&gpu, SIZE), |x, y| {
@@ -412,7 +406,6 @@ mod tests {
         use crate::heat::linear_to_srgb;
 
         let Some((_turn, headless, mut gpu)) = gpu() else { return };
-        let queue = &headless.queue;
         let page = PageId::new(1, 518, 351);
         // Columns of white, black, red and blue, covering a sixteenth, a quarter or half of
         // each pixel: premultiplied linear, as the colour slots hold it, sRGB-encoded.
@@ -426,14 +419,14 @@ mod tests {
                 [r, g, b, (a * 255.0).round() as u8]
             })
             .collect();
-        gpu.write(queue, page, SLOT, 0..PAGE, &samples);
+        gpu.write(page, SLOT, 0..PAGE, &samples);
         for palette in [&NIGHT, &DAY] {
             gpu.set_theme(palette);
             gpu.set_see_through(false);
-            frame_of(&gpu, queue, page.origin(), 0.5, page, entry(SLOT, 0));
+            frame_of(&gpu,page.origin(), 0.5, page, entry(SLOT, 0));
             let without = headless.render(&gpu, SIZE);
             gpu.set_see_through(true);
-            frame_of(&gpu, queue, page.origin(), 0.5, page, entry(SLOT, 0));
+            frame_of(&gpu,page.origin(), 0.5, page, entry(SLOT, 0));
             let over = headless.render(&gpu, SIZE);
             // The browser's blend over the map's background: premultiplied, in sRGB bytes.
             let under = palette.background.to_array().map(|c| f32::from(c) / 255.0);
@@ -454,16 +447,15 @@ mod tests {
         use crate::heat::{linear_to_srgb, srgb_to_linear};
 
         let Some((_turn, headless, mut gpu)) = gpu() else { return };
-        let queue = &headless.queue;
         let page = PageId::new(0, 1036, 703);
         let indices: Vec<u8> = (0..PAGE_SAMPLES).map(|i| (i % PALETTE.len()) as u8).collect();
-        gpu.write(queue, page, SLOT, 0..PAGE, &indices);
+        gpu.write(page, SLOT, 0..PAGE, &indices);
         let half = Overlay { art: 0.5, ..Overlay::default() };
         let linear = |c: [u8; 4]| c.map(|v| srgb_to_linear(f32::from(v) / 255.0));
         for palette in [&NIGHT, &DAY] {
             gpu.set_theme(palette);
             gpu.set_see_through(false);
-            frame_with(&gpu, queue, page.origin(), 1.0, page, entry(SLOT, 0), half);
+            frame_with(&gpu,page.origin(), 1.0, page, entry(SLOT, 0), half);
             let without = headless.render(&gpu, SIZE);
             let background = linear(palette.background.to_array());
             for (i, seen) in without.chunks(4).take(PAGE as usize).enumerate() {
@@ -476,7 +468,7 @@ mod tests {
             }
 
             gpu.set_see_through(true);
-            frame_with(&gpu, queue, page.origin(), 1.0, page, entry(SLOT, 0), half);
+            frame_with(&gpu,page.origin(), 1.0, page, entry(SLOT, 0), half);
             let over = headless.render(&gpu, SIZE);
             let under = palette.background.to_array().map(|c| f32::from(c) / 255.0);
             for (i, (seen, want)) in over.chunks(4).zip(without.chunks(4)).take(PAGE as usize).enumerate() {
@@ -499,7 +491,6 @@ mod tests {
         use crate::trends::{CONTESTED_SUPPORT, HeatGrid};
 
         let Some((_turn, headless, mut gpu)) = gpu() else { return };
-        let queue = &headless.queue;
         // Tiles 8 screen pixels wide; the view's top left at tile (1000, 700).
         let zoom = 8.0 / f64::from(TILE);
         let center = [0, 1].map(|i| [1_000.0, 700.0][i] * f64::from(TILE) + f64::from(SIZE[i]) / zoom / 2.0);
@@ -544,7 +535,7 @@ mod tests {
         let activity = (1.0 + counted).ln() / (1.0f32 + top).ln();
         for palette in [&DAY, &NIGHT] {
             gpu.set_theme(palette);
-            gpu.set_frame(queue, &view, &table, Overlay { heat: Some(Heat::Activity), areas: Some(&grid), ..full });
+            gpu.set_frame(&view, &table, Overlay { heat: Some(Heat::Activity), areas: Some(&grid), ..full });
             let pixels = headless.render(&gpu, SIZE);
             let busy = at(&pixels, (1001, 700));
             assert!(near(busy, expected(palette, activity)), "{busy:?} vs {:?}", expected(palette, activity));
@@ -560,7 +551,7 @@ mod tests {
         grid.texels = texels;
         grid.legend.top = 0.5;
         grid.version = 1;
-        gpu.set_frame(queue, &view, &table, Overlay { heat: Some(Heat::Contested), areas: Some(&grid), ..full });
+        gpu.set_frame(&view, &table, Overlay { heat: Some(Heat::Contested), areas: Some(&grid), ..full });
         let pixels = headless.render(&gpu, SIZE);
         assert!(near(at(&pixels, (1001, 700)), expected(&NIGHT, 0.25 / 0.5)));
         assert_eq!(at(&pixels, (1003, 700)), BACKGROUND, "too few pixel changes for a share");
