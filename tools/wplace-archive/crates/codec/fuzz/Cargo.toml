@@ -1,0 +1,26 @@
+[package]
+name = "wpa-codec-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+wpa-codec = { path = ".." }
+
+[[bin]]
+name = "level0_keyframe"
+path = "fuzz_targets/level0_keyframe.rs"
+test = false
+doc = false
+bench = false
+
+# Its own workspace: cargo-fuzz builds it with nightly flags, apart from the archive's.
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
