@@ -25,8 +25,8 @@ curl --fail http://localhost:3000/health/ready
 Use your port if you changed it. A failure here means the frontend can't read from the backend.
 
 - **The backend isn't running or is unhealthy.** See [A container fails to start](#a-container-fails-to-start).
-- **The read token is wrong.** The backend refuses to start when `CAELESTIS_READ_TOKEN` names a revoked token. [Replace the dashboard read token](Set-up-your-server-for-a-group#dashboard-read-token) with an active **Read** token.
-- **A server archive export is running or unfinished.** The server pauses reads while it exports. Finish it with `finish-export`, as in [Back up with a server archive](Back-up-restore-and-move#back-up-with-a-server-archive).
+- **The read token is wrong.** On Docker and Kubernetes, the backend refuses to start when `CAELESTIS_READ_TOKEN` names a revoked token. On Cloudflare, the backend keeps running and only the dashboard fails. Either way, [replace the dashboard read token](Set-up-your-server-for-a-group#dashboard-read-token) with an active **Read** token.
+- **A server archive export is running or unfinished.** The server pauses reads while it exports, and the frontend reports itself not ready until the export finishes. On Kubernetes, that takes the Pod out of service. Finish it with `finish-export`, through the port forward on Kubernetes, as in [Back up with a server archive](Back-up-restore-and-move#back-up-with-a-server-archive).
 
 ## A container fails to start
 
