@@ -196,7 +196,7 @@ Restore into an empty server, never over a running one. Test a restore somewhere
 
    Every restore that extracts a backup needs a new name, including a second attempt. `docker volume ls` shows the names already taken: each volume starts with its project's name.
 
-   To turn a tested restore into your real server, don't restore again. Stop the old server with `docker compose down` in its folder, set `CAELESTIS_HTTP_PORT` back to your normal port in the restored copy's `.env`, and run `docker compose up -d --wait` there.
+   For the real restore, take a final backup of the old server, as in [Back up the default Docker stack](#back-up-the-default-docker-stack) or [Back up Docker with PostgreSQL](#back-up-docker-with-postgresql), but skip the step that starts it again. Then run `docker compose down` in its folder, so nothing changes after that backup, and restore it into a new project on your normal port. A test copy misses everything the server recorded after its backup, so don't put it into service.
 3. Pin the images the backup ran: paste the two lines from `images.env` into `.env`, replacing any `CAELESTIS_*_IMAGE` lines already there. If the backup has `images.tar`, load it first with `docker image load -i /path/to/backup/images.tar`.
 4. Extract both archives into the new, empty volumes, then start the server:
 
