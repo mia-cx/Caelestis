@@ -466,13 +466,19 @@ impl PlayerApp {
             camera.pan(delta, size);
             ui.ctx().request_repaint();
         }
-        if let Some(pointer) = response.hover_pos() {
+        // Where a zoom holds still, in physical pixels of the map: a pinch's centre, else the
+        // pointer over the map. The pages loaded ahead gather there too.
+        let pinch = ui.input(|i| i.multi_touch()).map(|touch| touch.center_pos);
+        let anchor = response.hover_pos().map(|pointer| {
+            let p = pinch.unwrap_or(pointer);
+            [p.x - rect.left(), p.y - rect.top()].map(|v| f64::from(v) * ppp)
+        });
+        if let Some(at) = anchor {
             let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
             let factor = f64::from(pinch * (scroll * SCROLL_ZOOM).exp());
             if factor != 1.0 {
                 self.flight = None;
                 self.inertia.stop();
-                let at = [f64::from(pointer.x - rect.left()) * ppp, f64::from(pointer.y - rect.top()) * ppp];
                 camera.zoom_at(factor, at, size);
             }
         }
@@ -498,17 +504,10 @@ impl PlayerApp {
         let frame = Frame::new(camera, size);
         let landing = self.flight.as_ref().map(|(flight, _)| Frame::new(&flight.destination().clamped(size), size));
         // Stand in for where the view is headed, the place a flight lands, else here; load
-        // ahead around where a zoom in lands, a pinch's centre or the pointer, unless flying.
+        // ahead around the zoom's anchor, unless flying.
         let beyond = Beyond {
             stand_in: landing.as_ref().unwrap_or(&frame).stand_in(),
-            finer: match landing {
-                Some(_) => Vec::new(),
-                None => {
-                    let pinch = ui.input(|i| i.multi_touch()).map(|touch| touch.center_pos);
-                    let at = pinch.or(response.hover_pos()).map(|p| [p.x - rect.left(), p.y - rect.top()].map(|v| f64::from(v) * ppp));
-                    frame.finer(at)
-                }
-            },
+            finer: if landing.is_some() { Vec::new() } else { frame.finer(anchor) },
         };
         let Part { loader, pages, heatmap, manifest, .. } = &mut self.parts[now];
         let manifest = manifest.as_ref().expect("a chained part has a manifest");
@@ -581,9 +580,9 @@ impl eframe::App for PlayerApp {
         if let Some(playback) = &mut self.playback {
             playback.advance(dt);
         }
+        if commands::bar() {
             // Decided once from the window, as the page decides it, for both the panel's
             // height and its layout: inside its margin the bar is narrower.
-        if commands::bar() {
             let stacked = ui.available_width() < STACKED_BELOW;
             egui::Panel::bottom("controls")
                 .exact_size(if stacked { STACKED_BAR_HEIGHT } else { BAR_HEIGHT })
