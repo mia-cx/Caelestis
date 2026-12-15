@@ -116,15 +116,17 @@ impl Session {
         std::thread::sleep(FRAME);
     }
 
-    /// Frames until the pages in view have loaded and nothing is fetching, or [`SETTLE`].
+    /// Frames until the pages in view have loaded and nothing is fetching. Past [`SETTLE`] the
+    /// run stops, since its peak would be from an incomplete session.
     fn settle(&mut self) {
         let began = Instant::now();
         loop {
             self.frame();
             let part = &self.parts[self.drawing];
-            if part.pages.settled() && part.pages.stalled() == 0 && !part.loader.busy() || began.elapsed() > SETTLE {
+            if part.pages.settled() && part.pages.stalled() == 0 && !part.loader.busy() {
                 return;
             }
+            assert!(began.elapsed() <= SETTLE, "the view didn't load within {SETTLE:?}: the run is incomplete");
         }
     }
 

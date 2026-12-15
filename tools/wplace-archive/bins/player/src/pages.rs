@@ -481,7 +481,8 @@ impl Pages {
             }
             let entry = self.entries.get_mut(&page).expect("listed from the entries");
             total -= entry.memory();
-            entry.segments.clear();
+            // A segment still loading holds nothing yet; forgetting it would fetch it again.
+            entry.segments.retain(|_, segment| matches!(segment, Segment::Loading));
         }
     }
 
@@ -757,6 +758,19 @@ mod tests {
         assert_eq!(kept(&pages), [5, 7, 10]);
         pages.keep_decoders_within(0);
         assert_eq!(kept(&pages), [10], "the page drawn this frame stays");
+    }
+
+    /// Criterion: a page giving up its decoders keeps the segments still loading, so coming
+    /// back to it doesn't fetch them again.
+    #[test]
+    fn a_page_giving_up_its_decoders_keeps_what_is_still_loading() {
+        let (mut pages, _) = pages_drawn_in(10, &[3, 10]);
+        let page = PageId::new(0, 3, 0);
+        pages.entries.get_mut(&page).unwrap().segments.insert(1, Segment::Loading);
+
+        pages.keep_decoders_within(0);
+        let segments = &pages.entries[&page].segments;
+        assert!(matches!(segments.get(&1), Some(Segment::Loading)) && !segments.contains_key(&0));
     }
 
     /// Criterion: the timelapses of a chain share one budget. Those not drawing give up
