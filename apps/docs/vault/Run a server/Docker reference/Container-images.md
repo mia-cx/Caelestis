@@ -2,10 +2,7 @@
 title: Container images
 ---
 
-<!-- story: As a self-hoster, I want to pin both server images to one release, so that updates happen only when I choose. -->
-<!-- findings: N88, A68 -->
-
-Compose runs the `latest` backend and frontend images from Docker Hub. Pin both to one server release when you want updates only on your schedule.
+By default, Docker runs the newest published backend and frontend, tagged `latest`. Pin both to one server release when you want updates only when you choose them.
 
 ## Images and architectures
 
@@ -14,42 +11,35 @@ Compose runs the `latest` backend and frontend images from Docker Hub. Pin both 
 | Backend | `miacx/caelestis-backend` | `ghcr.io/mia-cx/caelestis-backend` |
 | Frontend | `miacx/caelestis-frontend` | `ghcr.io/mia-cx/caelestis-frontend` |
 
-The release workflow builds `linux/amd64` and `linux/arm64`. Both images run on Node.
+Every release has images for `linux/amd64` and `linux/arm64`, and both run on Node.js. Older releases also had `-node` and `-bun` tags. Backend 2.0.0 dropped those tags, so switch to the plain release tags.
 
 ## Find a release pair
 
-Open [GitHub releases](https://github.com/mia-cx/Caelestis/releases) and look for a release titled **Caelestis server** followed by the version pair.
+Open [GitHub releases](https://github.com/mia-cx/Caelestis/releases) and pick a release titled **Caelestis server**, followed by its backend and frontend versions.
 
-The `*-dockerhub-image.txt` and `*-ghcr-image.txt` assets contain immutable image references. Use both references from one release and registry. To run your own code instead, [build from a checkout](Update-safely#docker-from-a-checkout).
+Under **Assets**, the files `backend-dockerhub-image.txt` and `frontend-dockerhub-image.txt` each hold one image reference that never changes. For GHCR, use the `-ghcr-image.txt` files instead. Take both references from the same release and the same registry.
 
-Pair tags include both app versions, such as `backend-1.2.3-frontend-4.5.6`. That is a format example, not a version to copy.
+Each release also tags both images with the pair of versions, such as `backend-2.1.0-frontend-1.3.1`.
 
 ## Pin a release
 
-Copy both image references into `.env`.
+Put both references in `.env`. With the files from a release, the lines look like this:
 
 ~~~dotenv
-CAELESTIS_BACKEND_IMAGE=replace-with-the-backend-image-reference
-CAELESTIS_FRONTEND_IMAGE=replace-with-the-frontend-image-reference
+CAELESTIS_BACKEND_IMAGE=docker.io/miacx/caelestis-backend@sha256:<digest from backend-dockerhub-image.txt>
+CAELESTIS_FRONTEND_IMAGE=docker.io/miacx/caelestis-frontend@sha256:<digest from frontend-dockerhub-image.txt>
 ~~~
 
-Pull and start the pair with your usual Compose file list.
+On a new server, set them before the first `docker compose up`. On a running server, set them as part of [Update safely](Update-safely#docker), which backs up first. Remove both lines to go back to `latest`.
 
-~~~sh
-docker compose pull
-docker compose up -d --wait
-~~~
-
-Include your database and storage overlays as described in [Docker Compose stacks](Docker-Compose-stacks). Remove both lines to return to `latest`.
+To run images you built yourself, name their tags here instead. [Docker from a checkout](Update-safely#docker-from-a-checkout) shows the build commands.
 
 ## Container settings
 
 | Setting | Value |
 | --- | --- |
-| Application UID/GID | `1000:1000` |
-| Listener port | `3000` in each Compose container |
-| Backend persistent directory | `/data` |
-| Shared filesystem objects | `/objects` |
-| Health endpoints | `/health/live` and `/health/ready` |
-
-Before changing versions, follow [Deployment and upgrades](Update-safely).
+| User and group ID | `1000:1000` |
+| Port inside each container | `3000` |
+| Backend data folder | `/data` |
+| Shared artwork folder, with filesystem storage | `/objects` |
+| Health checks | `/health/live` and `/health/ready` |

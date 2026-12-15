@@ -2,52 +2,42 @@
 title: Docker Compose stacks
 ---
 
-<!-- story: As a self-hoster, I want to pick the Compose files for my database and storage, so that the stack runs the stores I chose. -->
-<!-- findings: N89, A70 -->
+Pick the Compose files that give your Docker server the database and artwork storage you chose. `compose.yaml` runs the backend and frontend with SQLite and filesystem storage. Each extra file swaps in another store.
 
-Choose a database and object store before starting the stack. Start with `compose.yaml` for the backend and frontend. Additional Compose files replace the database or object-storage settings.
+Choose before the first start. Switching later starts an empty store and doesn't copy your data. To change stores on a running server, [move it with a server archive](Back-up-restore-and-move#move-to-another-deployment).
 
 ## Stack files
 
-| Database | Filesystem objects | Local RustFS objects |
+| Database | Artwork on the filesystem | Artwork in local RustFS (S3) |
 | --- | --- | --- |
-| SQLite | `compose.yaml` | Base + `deploy/compose/s3.yaml` |
-| PostgreSQL | Base + `deploy/compose/postgres.yaml` | Base + PostgreSQL + S3 files |
-| Existing CNPG | Base + `deploy/compose/cnpg.yaml` | Base + CNPG + S3 files |
+| SQLite | `compose.yaml` | `compose.yaml` + `deploy/compose/s3.yaml` |
+| PostgreSQL in a container | `compose.yaml` + `deploy/compose/postgres.yaml` | `compose.yaml` + `deploy/compose/postgres.yaml` + `deploy/compose/s3.yaml` |
+| Existing CloudNativePG (CNPG) | `compose.yaml` + `deploy/compose/cnpg.yaml` | `compose.yaml` + `deploy/compose/cnpg.yaml` + `deploy/compose/s3.yaml` |
 
-For an external S3 provider, configure the bucket in `.env` instead of adding the RustFS file.
+For a bucket at an external S3 provider, leave out `s3.yaml` and set the bucket in `.env` instead.
 
 ## Set up once
 
-Clone the repository and configure the common environment values as shown in [Run with Docker](Run-with-Docker#1-download-caelestis). Choose the guide for your database or object store.
-
-- [PostgreSQL](Docker-Compose-with-PostgreSQL)
-- [Existing CNPG](Docker-Compose-with-CNPG)
-- [Local or external S3](S3-object-storage)
-
-Configure the stack before its first start. Selecting another adapter later does not migrate the existing database or objects.
+1. Download Caelestis and fill in the common settings, as in [Run with Docker](Run-with-Docker#1-download-caelestis) steps 1 and 2.
+2. Add the settings for your stores from their guide:
+   - [PostgreSQL Docker stack](Docker-Compose-with-PostgreSQL)
+   - [CNPG Docker stack](Docker-Compose-with-CNPG)
+   - [S3 object storage](S3-object-storage)
+3. Save your file list in `.env`, as below, then continue with [Run with Docker](Run-with-Docker#3-start-the-server) step 3.
 
 ## Keep the same file list
 
-Every operation must use the same Compose files. Save the list in `.env` to avoid repeating it.
+Every `docker compose` command for this server must use the same files. If one runs without them, the server starts on the default stores, which are empty.
 
-On Linux or macOS, join the PostgreSQL and RustFS paths with colons.
+Save the list once in `.env`, and every command picks it up. On Linux and macOS, separate the files with colons. For PostgreSQL with RustFS:
 
 ~~~dotenv
 COMPOSE_FILE=compose.yaml:deploy/compose/postgres.yaml:deploy/compose/s3.yaml
 ~~~
 
-On Windows, use semicolons instead of colons between paths.
+On Windows, separate them with semicolons instead.
 
-Start the stack and inspect its status and logs.
-
-~~~sh
-docker compose up -d --wait
-docker compose ps
-docker compose logs -f
-~~~
-
-You can also pass the same files on each command line.
+Without `COMPOSE_FILE`, pass the same files with `-f` on every command:
 
 ~~~sh
 docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml up -d --wait
@@ -55,14 +45,6 @@ docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose
 
 ## Common operations
 
-| Task | Command, with your configured file list |
-| --- | --- |
-| Start | `docker compose up -d --wait` |
-| Check health | `docker compose ps` |
-| Follow logs | `docker compose logs -f` |
-| Stop and keep data | `docker compose down` |
-| Update to the configured images | `docker compose pull`, then start |
+The commands in [Run with Docker](Run-with-Docker) work for every stack once `COMPOSE_FILE` is set. To update, always follow [Update safely](Update-safely#docker): it backs up first and restarts only the backend and frontend.
 
-Do not use `down --volumes` unless you want to delete the stack's data.
-
-See [Container images](Container-images) for release references and [Deployment and upgrades](Update-safely) for updates.
+To try the stack from another device over HTTPS, add `deploy/compose/cloudflared.yaml` as in [Test a stack over HTTPS](Let-your-group-reach-it#test-a-stack-over-https).

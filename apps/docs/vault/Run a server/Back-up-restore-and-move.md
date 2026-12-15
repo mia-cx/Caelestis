@@ -5,171 +5,206 @@ aliases:
   - run-a-server/storage-and-backups
 ---
 
-<!-- story: As a self-hoster, I want to back up, restore and move my server, so that I can recover from a failure or change where it runs. -->
-<!-- findings: F-SB1, F-SB2, F-SB3, F-SB4, N84, N85, A66, A67 -->
+Keep a copy of your server you can bring back after a failure or a bad update, and move the server to another machine or deployment type.
 
-Back up the database and application objects together on Docker or Kubernetes. The database stores progress and token records. The object store holds artwork and tile history.
+## What to keep
 
-On Cloudflare, state is split across D1, R2, and Durable Objects. A D1 export plus an R2 copy is not a complete equivalent of the portable backup below.
+A server keeps its data in two stores, and a backup needs both from the same moment.
 
-## Move between deployments
+| Store | Holds |
+| --- | --- |
+| Database | Templates, folders, progress, access tokens and scheduled work. |
+| Objects | Artwork, tile history and share images. |
 
-Use a server archive to move between Cloudflare, Docker and Kubernetes, including across database and object-storage types.
+Also keep your deployment settings, such as `.env`, the Helm values and Secrets, or the Wrangler configs, somewhere private and out of Git. A restore needs the same tokens.
 
-1. Prepare an empty destination database and object store. Configure the destination's server settings and credentials.
-2. Build the archive client in a checkout of the repository. You need Node.js and pnpm (`corepack enable` sets up the pnpm version the repository names).
+## Choose a backup method
+
+| Your server | Back up with |
+| --- | --- |
+| Docker, default stack | [A copy of both Docker volumes](#back-up-the-default-docker-stack) |
+| Docker with PostgreSQL and filesystem objects | [A database dump and the objects volume](#back-up-docker-with-postgresql) |
+| Any server, including S3 storage, CNPG, Kubernetes and Cloudflare | [A server archive](#back-up-with-a-server-archive) |
+
+On Cloudflare, use a server archive. A D1 export and a copy of the R2 bucket miss the state Cloudflare keeps in Durable Objects.
+
+## Back up the default Docker stack
+
+This copies the SQLite database and the artwork while the server is stopped, and records the exact images it ran.
+
+1. In the `Caelestis` folder, stop the applications:
 
    ~~~sh
+   docker compose stop backend frontend
+   ~~~
+
+2. Copy both volumes and record the images:
+
+   ~~~sh
+   umask 077
+   backup_dir="backups/$(date -u +%Y%m%dT%H%M%SZ)"
+   mkdir -p "$backup_dir"
+   docker compose run --rm --no-deps -T --entrypoint tar backend \
+     -C /data -cf - . > "$backup_dir/data.tar" &&
+   docker compose run --rm --no-deps -T --entrypoint tar backend \
+     -C /objects -cf - . > "$backup_dir/objects.tar" &&
+   git rev-parse HEAD > "$backup_dir/source-commit.txt" &&
+   backend_image=$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' \
+     "$(docker compose images -q backend)") &&
+   frontend_image=$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' \
+     "$(docker compose images -q frontend)") &&
+   printf 'CAELESTIS_BACKEND_IMAGE=%s\nCAELESTIS_FRONTEND_IMAGE=%s\n' \
+     "$backend_image" "$frontend_image" > "$backup_dir/images.env" &&
+   case "$backend_image $frontend_image" in
+     sha256:*|*" sha256:"*)
+       docker image save -o "$backup_dir/images.tar" "$backend_image" "$frontend_image" ;;
+   esac &&
+   echo "Backup complete: $backup_dir"
+   ~~~
+
+   Go on only if it printed **Backup complete**. Otherwise a copy failed and the backup may be partial.
+
+3. Check that both archives list files:
+
+   ~~~sh
+   tar -tf "$backup_dir/data.tar"
+   tar -tf "$backup_dir/objects.tar"
+   ~~~
+
+4. If you're [updating](Update-safely), leave the server stopped and go back to the update. Otherwise start it again:
+
+   ~~~sh
+   docker compose start backend frontend
+   ~~~
+
+5. Copy the `backups` folder off the machine, and keep it with a copy of `.env`.
+
+`images.env` names the exact images the server ran, ready to paste into `.env` on a restore. If you built your own images, they exist only on this machine, so the backup also saves them to `images.tar`.
+
+## Back up Docker with PostgreSQL
+
+Use this with the [PostgreSQL Docker stack](Docker-Compose-with-PostgreSQL) and filesystem objects. Add the stack's `-f` files to every command, or set `COMPOSE_FILE` as [Docker Compose stacks](Docker-Compose-stacks#keep-the-same-file-list) shows.
+
+1. Stop the applications. The database keeps running.
+
+   ~~~sh
+   docker compose stop backend frontend
+   ~~~
+
+2. Dump the database and copy the objects volume:
+
+   ~~~sh
+   umask 077
+   backup_dir="backups/$(date -u +%Y%m%dT%H%M%SZ)"
+   mkdir -p "$backup_dir"
+   docker compose exec -T postgres pg_dump -U caelestis -d caelestis -Fc > "$backup_dir/postgres.dump" &&
+   docker compose run --rm --no-deps -T --entrypoint tar backend \
+     -C /objects -cf - . > "$backup_dir/objects.tar" &&
+   echo "Backup complete: $backup_dir"
+   ~~~
+
+3. Write down the image versions the server runs, `docker compose images backend frontend`, beside the backup.
+4. If you're [updating](Update-safely), leave the server stopped and go back to the update. Otherwise run `docker compose start backend frontend`.
+
+To restore the dump, use [PostgreSQL's pg_restore](https://www.postgresql.org/docs/current/app-pgrestore.html) on an empty database, then extract `objects.tar` as in [Restore Docker volumes](#restore-docker-volumes).
+
+## Back up with a server archive
+
+A server archive is one file that holds the whole server: records, progress history and every object. It works the same on every deployment and storage type. It doesn't hold access tokens, so after restoring one you issue new invites.
+
+The archive client runs on your computer. It needs Git and [Node.js 24](https://nodejs.org/), which includes Corepack to install the right pnpm.
+
+1. Build the client in a copy of the repository. The `Caelestis` folder from a Docker install works.
+
+   ~~~sh
+   corepack enable
    pnpm install --frozen-lockfile
    pnpm --filter @caelestis/backend... build
    ~~~
 
-   Then export `ADMIN_TOKEN` in that shell, set to the source server's administrator token.
-3. Export the archive during downtime. The source pauses writes and most reads, and stays paused after the file finishes. Replace the example address with the source API root.
+2. Set the server's administrator token in your shell:
 
    ~~~sh
-   node apps/backend/dist/archive/cli.js export https://source.example.com/backend/v1 server.ndjson
+   export ADMIN_TOKEN=paste-the-administrator-token
    ~~~
 
-4. For a backup, run `finish-export` against the same API root to reopen the source. For a move, keep the source paused. Set `ADMIN_TOKEN` to the destination's administrator token and import into the empty destination.
+3. Export. Use the server's address followed by `/backend/v1`: for Docker on the same machine, `http://localhost:3000/backend/v1`. For Cloudflare, use the backend Worker's address.
 
    ~~~sh
-   node apps/backend/dist/archive/cli.js import https://destination.example.com/backend/v1 server.ndjson
+   node apps/backend/dist/archive/cli.js export https://caelestis.example.com/backend/v1 "server-$(date -u +%Y%m%dT%H%M%SZ).ndjson"
    ~~~
 
-5. Check a template and its history, then issue destination tokens and reconnect clients. Archives include artwork, history and progress. Access tokens and deployment secrets stay with the installation that owns them.
+   The server pauses painting and most reads while it exports, and stays paused afterwards.
 
-See the [server archive reference](https://github.com/mia-cx/Caelestis/blob/main/docs/server-archives.md) for status, interrupted transfers and restore requirements.
+4. Reopen the server:
 
-## What to keep
+   ~~~sh
+   node apps/backend/dist/archive/cli.js finish-export https://caelestis.example.com/backend/v1
+   ~~~
 
-| Store | Contents |
-| --- | --- |
-| Relational database | Templates, folders, progress, tokens, coordinator state, and scheduled work. |
-| Application objects | Artwork, retained tile blobs, and social images. |
-| Deployment configuration | Version references, environment settings, and securely stored credentials. |
+Use a new file name for every export. If an export stops partway, run the same command again with the same file name: it resumes from the `.cursor` file beside it, so keep the two together. `status` instead of `export` shows what the server is doing.
 
-For default Docker, the database is in `data` and objects are in `objects`. PostgreSQL stacks use their own database volume. The local RustFS service stores bucket data in the `rustfs` volume.
-
-Docker prefixes volume names with the Compose project name. Check the actual names before backing up or restoring them.
-
-## Take a consistent backup
-
-Stop both applications to pause writes to the database and object store.
-
-~~~sh
-docker compose stop backend frontend
-~~~
-
-Use the same Compose file list as the running stack.
-
-Back up the database with the tool for that adapter. Copy the matching object directory or bucket while writes remain stopped.
-
-| Adapter | Backup requirements |
-| --- | --- |
-| SQLite | Copy the full data directory while stopped, including any WAL files. |
-| PostgreSQL | Use a consistent database backup including all Caelestis tables. |
-| Filesystem objects | Copy the complete object directory. |
-| S3 or RustFS | Capture the complete application bucket, including object metadata. |
-
-Record the app version beside the backup. Store credentials securely, separate from copies shared for debugging.
-
-Keep the applications stopped until the backup for your stack below is complete and checked. If you are backing up before an update, leave them stopped and continue with [Deployment and upgrades](Update-safely).
-
-For CNPG, database backups do not include the Caelestis object bucket. Back up that bucket separately.
-
-## Default Docker backup
-
-For SQLite and filesystem storage, export both volumes from the checkout while the application containers are stopped.
-
-~~~sh
-umask 077
-backup_dir="backups/$(date -u +%Y%m%dT%H%M%SZ)"
-mkdir -p "$backup_dir"
-docker compose run --rm --no-deps -T --entrypoint tar backend \
-  -C /data -cf - . > "$backup_dir/data.tar" &&
-docker compose run --rm --no-deps -T --entrypoint tar backend \
-  -C /objects -cf - . > "$backup_dir/objects.tar" &&
-git rev-parse HEAD > "$backup_dir/source-commit.txt" &&
-backend_image=$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' \
-  "$(docker compose images -q backend)") &&
-frontend_image=$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' \
-  "$(docker compose images -q frontend)") &&
-printf 'CAELESTIS_BACKEND_IMAGE=%s\nCAELESTIS_FRONTEND_IMAGE=%s\n' \
-  "$backend_image" "$frontend_image" > "$backup_dir/images.env" &&
-case "$backend_image $frontend_image" in
-  sha256:*|*" sha256:"*)
-    docker image save -o "$backup_dir/images.tar" "$backend_image" "$frontend_image" ;;
-esac &&
-echo "Backup complete: $backup_dir"
-~~~
-
-`images.env` names the exact images the stack ran, ready to paste into `.env`. A registry image is a `name@sha256:` digest. A bare `sha256:` ID means that image was built on this host and no registry has it, so the recipe also saves both images to `images.tar` for another host to run.
-
-Continue only if **Backup complete** printed. Otherwise an archive failed and may be partial. Inspect both tar archives.
-
-~~~sh
-tar -tf "$backup_dir/data.tar"
-tar -tf "$backup_dir/objects.tar"
-~~~
-
-For a backup on its own, restart the applications. Before an update, skip this and continue with [Deployment and upgrades](Update-safely).
-
-~~~sh
-docker compose start backend frontend
-~~~
-
-Copy the backup off the Docker host. Keep the matching private `.env` securely with your deployment records, not in Git.
-
-## PostgreSQL
-
-Leave the database container running while the application containers are stopped. With the usual Compose files selected, create a dated backup directory.
-
-~~~sh
-umask 077
-backup_dir="backups/$(date -u +%Y%m%dT%H%M%SZ)"
-mkdir -p "$backup_dir"
-~~~
-
-Write a custom-format dump.
-
-~~~sh
-docker compose exec -T postgres pg_dump -U caelestis -d caelestis -Fc > "$backup_dir/postgres.dump"
-~~~
-
-These files contain private server data. `umask 077` makes the directory and dump readable only by you. Back up the matching object store before restarting the applications.
-
-Use [PostgreSQL's restore procedure](https://www.postgresql.org/docs/current/app-pgrestore.html) for the database. For CNPG, use your operator's backup and recovery process.
+On Kubernetes with SQLite and a volume, you can also copy the volume instead. Scale the server down first, with `kubectl -n caelestis scale deployment/caelestis-caelestis --replicas=0`, then snapshot or copy the volume, then scale back to `1`.
 
 ## Restore
 
-Stop the application. Restore the database and objects from the same backup window, then start the application version recorded with that backup.
+Restore into an empty server, never over a running one. Test a restore somewhere isolated first, and never point a test server at the live database or bucket.
 
-First test the restore in an isolated environment. Do not point a test backend at the live database or bucket.
+### Restore Docker volumes
 
-For SQLite/filesystem, use an isolated checkout with the same application version and **empty destination volumes**, and the backed-up configuration. Before anything runs, load any saved images and set the two `CAELESTIS_*_IMAGE` lines in `.env` to those in the backup's `images.env`, replacing any existing ones; otherwise Compose runs a newer `latest` against the restored data. Then extract both archives before starting the applications.
+1. Clone Caelestis into a new folder, as in [Run with Docker](Run-with-Docker#1-download-caelestis), and copy in the backed-up `.env`. The restored database accepts only the tokens it had.
+2. Give the copy its own Compose project and port, so it can't touch the original's volumes. Add to its `.env`:
 
-~~~sh
-# Only if the backup has images.tar:
-docker image load -i /path/to/backup/images.tar
-# Set CAELESTIS_BACKEND_IMAGE and CAELESTIS_FRONTEND_IMAGE in .env from images.env, then:
-docker compose run --rm --no-deps -T --entrypoint tar backend \
-  -C /data -xf - < /path/to/backup/data.tar
-docker compose run --rm --no-deps -T --entrypoint tar backend \
-  -C /objects -xf - < /path/to/backup/objects.tar
-docker compose up -d --wait
-~~~
+   ~~~dotenv
+   COMPOSE_PROJECT_NAME=caelestis-restore
+   CAELESTIS_HTTP_PORT=3001
+   ~~~
 
-Do not extract over a running server or nonempty volumes. Leftover files may not belong to the backup.
+   For a real restore, keep the new project name and use your normal port, after stopping the old server with `docker compose down` in its folder.
+3. Pin the images the backup ran: paste the two lines from `images.env` into `.env`, replacing any `CAELESTIS_*_IMAGE` lines already there. If the backup has `images.tar`, load it first with `docker image load -i /path/to/backup/images.tar`.
+4. Extract both archives into the new, empty volumes, then start the server:
 
-Open a known template and confirm that its artwork, progress, and history load before reopening writes.
+   ~~~sh
+   docker compose run --rm --no-deps -T --entrypoint tar backend \
+     -C /data -xf - < /path/to/backup/data.tar
+   docker compose run --rm --no-deps -T --entrypoint tar backend \
+     -C /objects -xf - < /path/to/backup/objects.tar
+   docker compose up -d --wait
+   ~~~
+
+5. Open the dashboard on the new port and open a known template. Check that its artwork, progress and history load.
+
+### Restore a server archive
+
+1. Install a new server of the same or a newer release, with an empty database and object store. On Docker, that's a fresh Compose project.
+2. Set `ADMIN_TOKEN` in your shell to the **new** server's administrator token, and import:
+
+   ~~~sh
+   node apps/backend/dist/archive/cli.js import https://new.example.com/backend/v1 server-20261215T090000Z.ndjson
+   ~~~
+
+3. Open a known template and check its artwork and history.
+4. Create new **Report** tokens and send painters new invites. The archive holds no tokens.
+
+## Move to another deployment
+
+A server archive moves a server between Docker, Kubernetes and Cloudflare, and between storage types, such as SQLite to PostgreSQL.
+
+1. Install the destination server and leave it empty. [Set it up](Set-up-your-server-for-a-group) only after the import.
+2. Build the archive client and export the old server, as in [Back up with a server archive](#back-up-with-a-server-archive) steps 1 to 3. Don't run `finish-export`: the old server stays paused, so nothing painted after the export goes missing.
+3. Import into the destination, as in [Restore a server archive](#restore-a-server-archive).
+4. Check a template and its history, then issue new tokens and invites on the destination. Painters connect to the new address.
+
+The [server archive reference](https://github.com/mia-cx/Caelestis/blob/main/docs/server-archives.md) covers interrupted transfers and what an archive holds.
+
+## Back up templates from the panel
+
+Without access to the server machine, an administrator can still save every template on a server from Caelestis on Wplace: open the server's menu in the template list and choose **Back up**. The file holds each template's artwork, placement and settings, and **Restore backup** or **Import template** brings it back on any server or browser. It doesn't hold progress history or tokens, so keep a full backup as well. [Export, back up or move](Export-back-up-or-move) covers the file.
 
 ## Storage constraints
 
-SQLite requires a filesystem with working POSIX locks. Use local or block-backed storage, not a network filesystem.
+SQLite needs a filesystem with working POSIX file locks. Use local or block storage, not a network filesystem.
 
-Keep each Caelestis database paired with its own object directory or bucket. Let the storage adapter manage its object files.
+Give each server its own database and its own object directory or bucket. Let Caelestis manage the files in them.
 
-Changing `DB_ADAPTER` or `OBJECT_STORAGE` selects a different store. It is not a migration command.
-
-For upgrade rollback, see [Deployment and upgrades](Update-safely#rollback).
+Changing `DB_ADAPTER` or `OBJECT_STORAGE` points the server at a different, empty store. It doesn't copy anything. To change stores, [move the server](#move-to-another-deployment).

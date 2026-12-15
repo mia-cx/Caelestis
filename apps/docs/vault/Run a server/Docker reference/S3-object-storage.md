@@ -2,72 +2,79 @@
 title: S3 object storage
 ---
 
-<!-- story: As a self-hoster, I want to store artwork in an S3-compatible bucket, so that objects live in the storage I choose. -->
-<!-- findings: N92, A74 -->
+Store your Docker server's artwork, tile history and share images in an S3-compatible bucket: a local RustFS service on the same host, or a bucket at a provider. S3 works with SQLite, PostgreSQL and CNPG.
 
-Store template artwork, tile history and social images in a local or external S3-compatible bucket.
-
-You can combine S3 with SQLite, PostgreSQL, or CNPG. Choose the store before importing data. Changing the adapter does not copy existing objects.
+Choose before you import any artwork. Switching storage later starts an empty store and doesn't copy your objects.
 
 ## Local RustFS
 
-The supplied S3 Compose file starts RustFS and creates a `caelestis` bucket. Data stays in a Docker volume on this host.
+`deploy/compose/s3.yaml` adds [RustFS](https://github.com/rustfs/rustfs), an S3-compatible store, and creates a `caelestis` bucket in it. Its data stays in a Docker volume on this host.
 
-Set the object-store password in `.env`.
+1. Download Caelestis and fill in the common settings, as in [Run with Docker](Run-with-Docker#1-download-caelestis) steps 1 and 2.
+2. Generate a password for RustFS with `openssl rand -hex 32`.
+3. Add the password and the file list to `.env`. For SQLite with RustFS:
 
-~~~dotenv
-MINIO_ROOT_PASSWORD=replace-with-a-long-private-password
-~~~
+   ~~~dotenv
+   MINIO_ROOT_PASSWORD=paste-the-generated-password
+   COMPOSE_FILE=compose.yaml:deploy/compose/s3.yaml
+   ~~~
 
-Include the S3 overlay to start SQLite with RustFS.
+   For PostgreSQL, use `COMPOSE_FILE=compose.yaml:deploy/compose/postgres.yaml:deploy/compose/s3.yaml` and also set `POSTGRES_PASSWORD`. On Windows, separate the files with semicolons.
 
-~~~sh
-docker compose -f compose.yaml -f deploy/compose/s3.yaml up -d --wait
-~~~
+4. Start the server:
 
-For PostgreSQL, include both overlays.
+   ~~~sh
+   docker compose up -d --wait
+   ~~~
 
-~~~sh
-docker compose -f compose.yaml -f deploy/compose/postgres.yaml -f deploy/compose/s3.yaml up -d --wait
-~~~
-
-| Parameter | Default or purpose |
+| Setting | Default or purpose |
 | --- | --- |
 | `MINIO_ROOT_USER` | `caelestis` |
-| `MINIO_ROOT_PASSWORD` | Required. Used by RustFS and the application containers in this local example. |
-| `rustfs` volume | RustFS's persistent data. |
-| Internal endpoint | `http://s3:9000` on the Compose network. |
+| `MINIO_ROOT_PASSWORD` | Required. RustFS and both application containers use it. |
+| `rustfs` volume | RustFS's data. |
+| Address inside Docker | `http://s3:9000`. RustFS isn't published on the host. |
 
-Both application containers use the same bucket. The overlay keeps the `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` variable names for RustFS.
-
-For an existing MinIO installation, the migration service reads the old `s3` volume and copies its files into `rustfs`. Initialisation checks the migrated objects before the backend starts. Keep a [database and bucket backup](Back-up-restore-and-move) before upgrading.
+The settings keep their `MINIO_` names because this file ran MinIO before RustFS, and existing `.env` files keep working.
 
 ## External S3 provider
 
-Create a dedicated bucket and credentials with your provider. Use the base Compose file and your database overlay.
+1. Create a bucket just for this server, and credentials that can read, write, delete and list its objects. The provider must support conditional writes with `If-None-Match: *`.
+2. Add the bucket to `.env`. Use your provider's endpoint and signing region:
 
-Configure the external bucket and its credentials in `.env`.
+   ~~~dotenv
+   OBJECT_STORAGE=s3
+   S3_BUCKET=caelestis
+   S3_ENDPOINT=https://s3.example.com
+   S3_REGION=us-east-1
+   S3_FORCE_PATH_STYLE=false
+   AWS_ACCESS_KEY_ID=paste-your-access-key
+   AWS_SECRET_ACCESS_KEY=paste-your-secret-key
+   ~~~
 
-~~~dotenv
-OBJECT_STORAGE=s3
-S3_BUCKET=caelestis
-S3_ENDPOINT=https://s3.example.com
-S3_REGION=us-east-1
-S3_FORCE_PATH_STYLE=false
-AWS_ACCESS_KEY_ID=replace-with-your-access-key
-AWS_SECRET_ACCESS_KEY=replace-with-your-secret-key
-~~~
+   Set `S3_FORCE_PATH_STYLE=true` if your provider needs path-style addresses. For temporary credentials, also set `AWS_SESSION_TOKEN`.
 
-Use your provider's endpoint and signing region. Set `S3_FORCE_PATH_STYLE=true` if the provider requires it. Temporary credentials can also use `AWS_SESSION_TOKEN`.
-
-The credentials need object read, write, delete, and bucket-list permissions. The provider must support conditional object creation with `If-None-Match: *`.
-
-Start your chosen database stack with its normal Compose files. Both application containers receive the S3 settings from the base file.
+3. Start the server with your database's usual files, without `s3.yaml`. `compose.yaml` passes these settings to both application containers.
 
 ## Backups
 
-Back up the database and bucket while application writes are stopped. Keep matching copies from the same backup window.
+The database and the bucket belong together: back them up from the same moment. A [server archive](Back-up-restore-and-move#back-up-with-a-server-archive) holds both in one file and works with any provider.
 
-Use one application bucket per Caelestis database. CNPG database backups belong in a separate backup location.
+Use one bucket per Caelestis server. If you run CNPG, keep its database backups in a different bucket.
 
-See [Storage and backups](Back-up-restore-and-move) and [Kubernetes with Helm](Kubernetes-with-Helm) for Kubernetes configuration.
+On Kubernetes, the Helm chart configures S3 itself. See [Kubernetes with Helm](Kubernetes-with-Helm#postgresql-and-s3).
+
+## Upgrading from MinIO
+
+Older releases ran MinIO in `s3.yaml`. On the first start with the new files, Caelestis copies the MinIO volume into RustFS, checks every object and only then starts the backend. The MinIO volume stays untouched, so it remains a complete rollback copy.
+
+1. Follow [Update safely](Update-safely#docker), with one change: in step 4, start with `docker compose up -d --wait`, without service names, so Compose also starts the new RustFS services. The copy needs as much free disk space as the MinIO volume, and checking a large store takes a while.
+2. Confirm the copy was checked:
+
+   ~~~sh
+   docker compose logs s3-migrate s3-init
+   ~~~
+
+   Look for `MinIO migration: verified`.
+3. Open the dashboard and a known template, and check its artwork and history.
+
+If a check fails, the backend doesn't start and the MinIO volume is still intact. The log names the problem. The [source guide](https://github.com/mia-cx/Caelestis/blob/main/docs/self-hosting.md#moving-from-minio-to-rustfs) explains how to copy again, and how to delete the MinIO volume once everything works.

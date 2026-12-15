@@ -2,67 +2,85 @@
 title: CNPG Docker stack
 ---
 
-<!-- story: As a self-hoster, I want to connect the Docker stack to my CloudNativePG database, so that Caelestis uses the PostgreSQL I already run. -->
-<!-- findings: N91, A71, A72 -->
+Connect a Docker server to a PostgreSQL database you already run in Kubernetes with the CloudNativePG (CNPG) operator. Caelestis runs in Docker and uses the cluster's writable primary.
 
-Connect a Docker installation to the writable primary of an existing CloudNativePG cluster.
-
-If Caelestis will run inside Kubernetes too, use [Kubernetes with Helm](Kubernetes-with-Helm).
+If Caelestis will run inside Kubernetes too, use [Kubernetes with Helm](Kubernetes-with-Helm) instead.
 
 ## Requirements
 
-You need a writable PostgreSQL primary reachable from the Docker network, an application database and user, and its CA certificate.
+- The cluster's writable primary, reachable from the Docker host on a hostname its certificate covers. A Kubernetes-only `.svc` address usually doesn't resolve outside the cluster.
+- A database and user for Caelestis that can create and migrate tables.
+- The cluster's CA certificate, saved as a file on the Docker host.
 
-A Kubernetes-only `.svc` address usually is not reachable from a separate Docker host. Use a reachable hostname covered by the database certificate.
+CNPG keeps the credentials in the `<cluster>-app` Secret and the CA in the `<cluster>-ca` Secret. To read them, with `kubectl` pointed at the cluster's namespace:
+
+~~~sh
+kubectl get secret <cluster>-app -o jsonpath='{.data.dbname}' | base64 -d; echo
+kubectl get secret <cluster>-app -o jsonpath='{.data.username}' | base64 -d; echo
+kubectl get secret <cluster>-app -o jsonpath='{.data.password}' | base64 -d; echo
+kubectl get secret <cluster>-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > cnpg-ca.crt
+~~~
 
 ## Setup
 
-Complete the checkout and common settings in [Run with Docker](Run-with-Docker#1-download-caelestis). Enter the CNPG connection settings in `.env`.
+1. Download Caelestis and fill in the common settings, as in [Run with Docker](Run-with-Docker#1-download-caelestis) steps 1 and 2.
+2. Put the CA file somewhere on the Docker host and make it readable by user ID `1000`, which the backend runs as. A CA certificate isn't secret, so `chmod 644 cnpg-ca.crt` is fine. Docker won't start the backend if the file is missing.
+3. Add the connection and the file list to `.env`:
 
-~~~dotenv
-PGHOST=postgres.example.com
-PGPORT=5432
-PGDATABASE=caelestis
-PGUSER=caelestis
-PGPASSWORD=replace-with-the-application-password
-PG_TLS_CA_FILE=/absolute/path/to/cnpg-ca.crt
-~~~
+   ~~~dotenv
+   PGHOST=postgres.example.com
+   PGPORT=5432
+   PGDATABASE=caelestis
+   PGUSER=caelestis
+   PGPASSWORD=paste-the-application-password
+   PG_TLS_CA_FILE=/absolute/path/to/cnpg-ca.crt
+   COMPOSE_FILE=compose.yaml:deploy/compose/cnpg.yaml
+   ~~~
 
-Use the database name, user, and password from your CNPG application Secret. The user must be able to create and migrate tables.
+   On Windows, use a semicolon instead of the colon in `COMPOSE_FILE`.
 
-Start the containers and check their health.
+4. Start the server and check that it's healthy:
 
-~~~sh
-docker compose -f compose.yaml -f deploy/compose/cnpg.yaml up -d --wait
-docker compose -f compose.yaml -f deploy/compose/cnpg.yaml ps
-~~~
+   ~~~sh
+   docker compose up -d --wait
+   docker compose ps
+   ~~~
 
-Open [http://localhost:3000](http://localhost:3000). The [Docker guide](Run-with-Docker#4-open-the-dashboard) shows the dashboard and Wplace connection steps.
+5. Open the dashboard and continue from [Run with Docker](Run-with-Docker#4-open-the-dashboard) step 4.
 
 ## Parameters
 
-| Variable | Purpose |
+| Setting | Purpose |
 | --- | --- |
-| `PGHOST` | Writable-primary hostname, also used for certificate verification. |
-| `PGPORT` | Database port. Defaults to `5432`. |
-| `PGDATABASE`, `PGUSER`, `PGPASSWORD` | Application database credentials. |
-| `PG_TLS_CA_FILE` | Existing CA file on the Docker host. The overlay mounts it read-only. |
+| `PGHOST` | The writable primary's hostname. The backend checks the certificate against it. |
+| `PGPORT` | The database port. Defaults to `5432`. |
+| `PGDATABASE`, `PGUSER`, `PGPASSWORD` | The application database and its credentials, from `<cluster>-app`. |
+| `PG_TLS_CA_FILE` | The CA file on the Docker host. Docker mounts it read-only into the backend. |
 
-Keep the common `ADMIN_TOKEN`, `CAELESTIS_READ_TOKEN`, and `SEASON` settings. The overlay selects PostgreSQL and `verify-full` TLS.
+Keep the common `ADMIN_TOKEN`, `CAELESTIS_READ_TOKEN` and `SEASON` settings. `cnpg.yaml` selects PostgreSQL and verifies the server's certificate and hostname.
 
 ## Storage
 
-The database lives in CNPG. By default, application objects live in the Docker `objects` volume.
+The database lives in CNPG. Artwork stays in the Docker `objects` volume, unless you [use S3 instead](S3-object-storage).
 
-You can instead configure [S3 object storage](S3-object-storage). CNPG's database backup bucket does not contain Caelestis artwork or tile objects. Back up both stores.
+CNPG's own backups cover the database only, not Caelestis artwork or tile history. Back up both, or take a [server archive](Back-up-restore-and-move#back-up-with-a-server-archive), which holds everything.
 
 ## Failover and operations
 
-Use a direct connection or session pooling. Transaction pooling cannot preserve the backend's ownership lock.
+Connect directly or through session pooling. Transaction pooling can't keep the backend's lock on the database.
 
-Run one backend. If it loses its database connection, it stops. The restart policy lets it reconnect when the writable primary becomes available.
+Run one backend. If it loses the database connection, it stops, and Docker restarts it until the writable primary is reachable again, for example after a failover.
+
+Read recent backend logs:
 
 ~~~sh
-docker compose -f compose.yaml -f deploy/compose/cnpg.yaml logs -f backend
-docker compose -f compose.yaml -f deploy/compose/cnpg.yaml down
+docker compose logs --tail=100 backend
 ~~~
+
+Stop the server:
+
+~~~sh
+docker compose down
+~~~
+
+To update, follow [Update safely](Update-safely#docker).
