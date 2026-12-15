@@ -80,7 +80,7 @@ describe('docs worker', () => {
   test('forwards a moved page', async () => {
     expect(await redirect('https://caelest.is/docs/use-caelestis/userscript.md')).toEqual([
       301,
-      'https://caelest.is/docs/use-caelestis/wplace-panel.md',
+      'https://caelest.is/docs/paint/arrange-your-controls.md',
     ])
   })
 

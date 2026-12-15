@@ -19,12 +19,29 @@ const BASE = '/docs'
 
 /**
  * Pages that moved. Old Markdown URLs were shared with agents, and the store listings link the
- * privacy policy, which now lives with the product site's other policies.
+ * privacy policy, which now lives with the product site's other policies. A page's `aliases`
+ * frontmatter redirects its old HTML URL; the Markdown copies need an entry here.
  */
 const MOVED: Record<string, string> = {
   [`${BASE}/start-here/install-the-userscript.md`]: `${BASE}/start-here/install.md`,
-  [`${BASE}/use-caelestis/userscript.md`]: `${BASE}/use-caelestis/wplace-panel.md`,
+  [`${BASE}/start-here/getting-started.md`]: `${BASE}/start-here/your-first-template.md`,
+  [`${BASE}/start-here/connect-to-a-server.md`]: `${BASE}/start-here/join-your-groups-server.md`,
+  [`${BASE}/use-caelestis.md`]: `${BASE}/paint.md`,
+  [`${BASE}/use-caelestis/userscript.md`]: `${BASE}/paint/arrange-your-controls.md`,
+  [`${BASE}/use-caelestis/wplace-panel.md`]: `${BASE}/paint/arrange-your-controls.md`,
+  [`${BASE}/use-caelestis/template-studio.md`]: `${BASE}/paint/prepare-an-image.md`,
+  [`${BASE}/use-caelestis/overlay-and-painting.md`]: `${BASE}/paint/make-the-overlay-readable.md`,
+  [`${BASE}/use-caelestis/alliance-canvases.md`]: `${BASE}/paint/paint-an-alliance-canvas.md`,
+  [`${BASE}/use-caelestis/templates.md`]: `${BASE}/your-templates/organise-your-library.md`,
+  [`${BASE}/use-caelestis/progress-and-collaboration.md`]: `${BASE}/paint-with-a-group/follow-progress.md`,
+  [`${BASE}/use-caelestis/dashboard.md`]: `${BASE}/watch/dashboard.md`,
+  [`${BASE}/use-caelestis/settings-and-shortcuts.md`]: `${BASE}/reference/settings-and-shortcuts.md`,
+  [`${BASE}/use-caelestis/troubleshooting.md`]: `${BASE}/reference/troubleshooting.md`,
   [`${BASE}/use-caelestis/territory-event-capture-lobbies.md`]: `${BASE}/past-events/territory-event-capture-lobbies.md`,
+  [`${BASE}/run-a-server/self-hosting.md`]: `${BASE}/run-a-server/choose-a-deployment.md`,
+  [`${BASE}/run-a-server/authentication-and-tokens.md`]: `${BASE}/lead-a-group/invite-painters.md`,
+  [`${BASE}/run-a-server/deployment-and-upgrades.md`]: `${BASE}/run-a-server/update-safely.md`,
+  [`${BASE}/run-a-server/storage-and-backups.md`]: `${BASE}/run-a-server/back-up-restore-and-move.md`,
   [`${BASE}/run-a-server/event-servers.md`]: `${BASE}/past-events/event-servers.md`,
   [`${BASE}/privacy`]: '/legal/privacy/',
   [`${BASE}/privacy/`]: '/legal/privacy/',
