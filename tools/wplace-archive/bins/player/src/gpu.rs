@@ -6,6 +6,9 @@
 //! Over the map the same draw adds the [`Overlay`]: a heatmap, whose per-area counts sit in
 //! a texture of their own, and the tile grid. The heatmap's textures are made the first
 //! time one is drawn.
+//!
+//! Two renderers draw it ([`Map`]): [`MapGpu`] with wgpu, natively and on WebGPU, and
+//! `gl::MapGl` with WebGL2. Both run `map.wgsl` on the same [`Uniforms`].
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -13,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use bytemuck::{Pod, Zeroable};
+use eframe::{egui, egui_wgpu};
 use wpa_pyramid::{PAGE, PageId, TILE, sample_bytes};
 
 use crate::heat::{HEAT_SIDE, Heat, ramp_stops, srgb_to_linear};
@@ -55,15 +59,8 @@ impl Slots {
         let across = |samples: f64| ((samples + 2.0 * MARGIN) / f64::from(PAGE)).ceil() as u32 + 2;
         let level = |samples_per_pixel: f64| across(width * samples_per_pixel) * across(height * samples_per_pixel);
         let (finer, coarser) = (level(2.0), level(1.0));
-        Self { indexed: layers(finer, Self::MAX.indexed), color: layers(finer + coarser + 1, Self::MAX.color) }
+        Self { indexed: finer.min(Self::MAX.indexed), color: (finer + coarser + 1).min(Self::MAX.color) }
     }
-}
-
-/// `count` layers of a slot pool, at most `max`, and never a multiple of 6: wgpu's GL
-/// back-end takes a square texture with such a layer count for a cube map.
-fn layers(count: u32, max: u32) -> u32 {
-    let count = if count.is_multiple_of(6) { count + 1 } else { count };
-    count.min(max)
 }
 
 /// Page table entries per frame, over both levels.
@@ -111,7 +108,7 @@ struct HeatView {
 /// `View` in `map.wgsl`, field for field with its uniform layout.
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
-struct View {
+pub struct View {
     background: [f32; 4],
     origin: [f32; 2],
     size: [f32; 2],
@@ -154,7 +151,180 @@ impl Default for Overlay<'_> {
     }
 }
 
-/// The map's GPU resources. Every handle is shared, so a clone draws into the same slots.
+/// What draws the map: its slots, its uniforms, and the draw itself.
+pub trait Map {
+    /// Draw in `palette`'s colours: its background behind the map and through unpainted
+    /// canvas, and its heat ramp. Takes effect from the next [`Map::set_frame`].
+    fn set_theme(&mut self, palette: &Palette);
+    /// Leave unpainted canvas transparent, so a map under the drawing area shows through it,
+    /// or paint it the background. Takes effect from the next [`Map::set_frame`].
+    fn set_see_through(&mut self, see_through: bool);
+    /// Set the palette: index → sRGB RGBA with straight alpha, as in the manifest.
+    fn set_palette(&self, palette: &[[u8; 4]]);
+    /// Write `rows` of `page`'s samples (`bytes`, whole rows) into `slot`.
+    fn write(&self, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]);
+    /// Write `rows` of a level-0 slot's per-pixel heat ([`crate::pixels`]): a count per
+    /// sample, whole rows.
+    fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]);
+    /// Set this frame's view and page table (each grid's entries in turn, as `frame.grids`),
+    /// and what it draws over the map. A heat grid's texels are uploaded when they changed.
+    fn set_frame(&self, frame: &Frame, table: &[u32], overlay: Overlay<'_>);
+    /// Draws the frame set by [`Map::set_frame`] into `rect`; `None` while the map can't draw
+    /// yet (its shaders still compiling), when the caller asks for another frame.
+    fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback>;
+    /// How many page slots each pool holds.
+    fn slots(&self) -> Slots;
+}
+
+/// The map's uniforms as either renderer writes them: the theme, and each frame's view and
+/// page table.
+#[derive(Clone)]
+pub struct Uniforms {
+    srgb_target: bool,
+    /// The theme's background, heat ramp and dimming, in linear light.
+    background: [f32; 4],
+    ramp: [[f32; 4]; 5],
+    dim: f32,
+    /// Unpainted canvas is transparent rather than `background`, for a map under it to show.
+    see_through: bool,
+    /// The [`HeatGrid::version`] in the heat texture.
+    heat_version: Arc<AtomicU64>,
+}
+
+/// What a frame draws with ([`Uniforms::frame`]).
+pub struct FrameUniforms<'a> {
+    pub view: View,
+    pub table: Vec<u32>,
+    /// Whether the frame draws a heatmap, whose textures must then exist.
+    pub heat: bool,
+    /// The heat grid to upload: set when its texels aren't in the heat texture yet.
+    pub upload: Option<&'a HeatGrid>,
+}
+
+impl Uniforms {
+    /// Uniforms for a target that encodes sRGB itself (`srgb_target`) or not, in `theme`'s
+    /// colours.
+    pub fn new(srgb_target: bool, theme: &Palette) -> Self {
+        let mut uniforms = Self {
+            srgb_target,
+            background: [0.0; 4],
+            ramp: [[0.0; 4]; 5],
+            dim: 0.0,
+            see_through: false,
+            heat_version: Arc::new(AtomicU64::new(NO_HEAT)),
+        };
+        uniforms.set_theme(theme);
+        uniforms
+    }
+
+    /// See [`Map::set_theme`].
+    pub fn set_theme(&mut self, palette: &Palette) {
+        let [r, g, b, _] = palette.background.to_array().map(|c| srgb_to_linear(f32::from(c) / 255.0));
+        self.background = [r, g, b, 1.0];
+        self.ramp = ramp_stops(&palette.ramp);
+        self.dim = palette.dim;
+    }
+
+    /// See [`Map::set_see_through`].
+    pub fn set_see_through(&mut self, see_through: bool) {
+        self.see_through = see_through;
+    }
+
+    /// The view and page table `frame` draws with, and whether it draws heat (see
+    /// [`Map::set_frame`]). The caller uploads the heat grid it names: later frames take its
+    /// texels as there.
+    pub fn frame<'a>(&self, frame: &Frame, table: &[u32], overlay: Overlay<'a>) -> FrameUniforms<'a> {
+        let tiles = frame.reference.map(|r| r / f64::from(TILE));
+        let tile_pixels = f64::from(TILE) / frame.scale;
+        let fade = ((tile_pixels - GRID_FROM_PIXELS) / (GRID_FULL_PIXELS - GRID_FROM_PIXELS)).clamp(0.0, 1.0);
+        let mut view = View {
+            // Seen through, the background's colour stays but its alpha is 0: the shader then
+            // leaves unpainted canvas transparent and matches its look over that colour.
+            background: if self.see_through { [self.background[0], self.background[1], self.background[2], 0.0] } else { self.background },
+            origin: frame.origin.map(|v| v as f32),
+            size: frame.size.map(|v| v as f32),
+            scale: frame.scale as f32,
+            lod: frame.lod as f32,
+            srgb_target: u32::from(self.srgb_target),
+            grid_alpha: if overlay.grid { (fade * GRID_OPACITY) as f32 } else { 0.0 },
+            tile0: tiles.map(|t| (t - t.floor()) as f32),
+            tile_row0: tiles[1].floor() as f32,
+            art: overlay.art,
+            ramp: self.ramp,
+            ..Default::default()
+        };
+        if let Some(heat) = overlay.heat {
+            view.heat_mode = match heat {
+                Heat::Activity => 1,
+                Heat::Contested => 2,
+            };
+            view.heat_dim = self.dim * overlay.heat_opacity;
+            view.heat_opacity = overlay.heat_opacity;
+        }
+        let mut table = table[..table.len().min(MAX_ENTRIES)].to_vec();
+        if let (Some(_), Some((pages, top))) = (overlay.heat, overlay.pixels) {
+            view.pixel_top = top;
+            let fine = &frame.grids[0];
+            for (entry, page) in table.iter_mut().zip(fine.pages()) {
+                if pages.contains(&page) && *entry & UP_MASK == 0 && *entry & PRESENT != 0 {
+                    *entry |= PIXEL_HEAT;
+                }
+            }
+        }
+        let mut upload = None;
+        if let (Some(_), Some(grid)) = (overlay.heat, overlay.areas) {
+            let [width, height] = grid.size();
+            let fits = width > 0 && height > 0 && width <= HEAT_SIDE && height <= HEAT_SIDE;
+            if self.heat_version.swap(grid.version, Ordering::Relaxed) != grid.version && fits {
+                upload = Some(grid);
+            }
+            let area = grid.area();
+            let first = [grid.columns.start, grid.rows.start];
+            view.heat = HeatView {
+                offset: [0, 1].map(|i| (frame.reference[i] / area - f64::from(first[i])) as f32),
+                size: grid.size(),
+                area: area as f32,
+                tiles: grid.tiles(),
+                end: grid.end,
+                start: grid.start,
+                top: grid.legend.top,
+                support: CONTESTED_SUPPORT,
+                _pad: [0.0; 2],
+            };
+        }
+        let mut base = 0;
+        for (grid, out) in frame.grids.iter().zip(&mut view.grids) {
+            let stride = f64::from(1u32 << grid.level);
+            let first = [grid.columns.start, grid.rows.start];
+            let size = [grid.columns.len() as u32, grid.rows.len() as u32];
+            *out = Grid {
+                page0: first,
+                size,
+                offset: [0, 1].map(|i| (frame.reference[i] / stride - f64::from(first[i]) * f64::from(PAGE)) as f32),
+                level: u32::from(grid.level),
+                base,
+            };
+            base += size[0] * size[1];
+        }
+        FrameUniforms { view, table, heat: overlay.heat.is_some(), upload }
+    }
+}
+
+/// `palette` (index → sRGB RGBA, straight alpha) as the shader reads it: linear light,
+/// premultiplied.
+pub fn palette_colours(palette: &[[u8; 4]]) -> Vec<[f32; 4]> {
+    palette
+        .iter()
+        .take(256)
+        .map(|&[r, g, b, a]| {
+            let a = f32::from(a) / 255.0;
+            let [r, g, b] = [r, g, b].map(|c| srgb_to_linear(f32::from(c) / 255.0) * a);
+            [r, g, b, a]
+        })
+        .collect()
+}
+
+/// The map drawn with wgpu. Every handle is shared, so a clone draws into the same slots.
 #[derive(Clone)]
 pub struct MapGpu {
     pipeline: wgpu::RenderPipeline,
@@ -168,18 +338,11 @@ pub struct MapGpu {
     /// What making them takes.
     device: wgpu::Device,
     layout: wgpu::BindGroupLayout,
-    /// The [`HeatGrid::version`] in the heat texture.
-    heat_version: Arc<AtomicU64>,
+    queue: wgpu::Queue,
     palette: wgpu::Buffer,
     view: wgpu::Buffer,
     table: wgpu::Buffer,
-    srgb_target: bool,
-    /// The theme's background, heat ramp and dimming, in linear light ([`MapGpu::set_theme`]).
-    background: [f32; 4],
-    ramp: [[f32; 4]; 5],
-    dim: f32,
-    /// Unpainted canvas is transparent rather than `background`, for a map under it to show.
-    see_through: bool,
+    uniforms: Uniforms,
 }
 
 /// The heatmap's textures, about 100 MB, and the map's bindings with them in.
@@ -194,10 +357,9 @@ struct HeatTextures {
 /// A 2D array of `layers` textures `side` texels square, which the map samples and the CPU
 /// writes.
 ///
-/// wgpu zeroes a layer before its first use. On WebGL2 it does that with a buffer copy per
-/// layer unless the texture can be rendered to, which for full slot pools is hundreds of MB
-/// in one frame; a renderable texture is cleared with a render pass instead. `Rgba32Float`
-/// isn't renderable on WebGL2 without an extension, so it keeps the copy.
+/// Natively, wgpu zeroes a layer before its first use with a buffer copy per layer unless the
+/// texture can be rendered to, which for full slot pools is hundreds of MB in one frame; a
+/// renderable texture is cleared with a render pass instead. `Rgba32Float` keeps the copy.
 fn slots(device: &wgpu::Device, label: &str, format: wgpu::TextureFormat, side: u32, layers: u32) -> wgpu::Texture {
     let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
     let usage = match format {
@@ -219,7 +381,7 @@ fn slots(device: &wgpu::Device, label: &str, format: wgpu::TextureFormat, side: 
 impl MapGpu {
     /// The map's resources, drawing into `target` in `theme`'s colours, with `pools` of
     /// page slots.
-    pub fn new(device: &wgpu::Device, target: wgpu::TextureFormat, theme: &Palette, pools: Slots) -> Self {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, target: wgpu::TextureFormat, theme: &Palette, pools: Slots) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("map.wgsl"));
         let indexed = slots(device, "level 0 slots", wgpu::TextureFormat::R8Uint, PAGE, pools.indexed);
         let color = slots(device, "colour slots", wgpu::TextureFormat::Rgba8UnormSrgb, PAGE, pools.color);
@@ -263,7 +425,7 @@ impl MapGpu {
                 entry(6, texture_binding(wgpu::TextureSampleType::Uint)),
             ],
         });
-        // wgpu's GL backend binds a single layer as TEXTURE_2D, even for an array view.
+        // Two layers each, the smallest a 2D array takes: their only job is to be bound.
         let stand_ins = [
             slots(device, "no heat", wgpu::TextureFormat::Rgba32Float, 1, 2),
             slots(device, "no pixel heat", wgpu::TextureFormat::R8Uint, 1, 2),
@@ -299,7 +461,7 @@ impl MapGpu {
             multiview_mask: None,
             cache: None,
         });
-        let mut gpu = Self {
+        Self {
             pipeline,
             bind_group,
             indexed,
@@ -308,58 +470,51 @@ impl MapGpu {
             heat: Arc::default(),
             device: device.clone(),
             layout,
-            heat_version: Arc::new(AtomicU64::new(NO_HEAT)),
+            queue: queue.clone(),
             palette,
             view,
             table,
-            srgb_target: target.is_srgb(),
-            background: [0.0; 4],
-            ramp: [[0.0; 4]; 5],
-            dim: 0.0,
-            see_through: false,
-        };
-        gpu.set_theme(theme);
-        gpu
+            uniforms: Uniforms::new(target.is_srgb(), theme),
+        }
     }
 
-    /// How many page slots each pool holds.
-    pub fn slots(&self) -> Slots {
-        self.slots
+    /// The heatmap's textures, made the first time they are asked for.
+    fn heat(&self) -> &HeatTextures {
+        self.heat.get_or_init(|| {
+            let device = &self.device;
+            let heat = slots(device, "heat", wgpu::TextureFormat::Rgba32Float, HEAT_SIDE, 2);
+            let pixel_heat = slots(device, "pixel heat", wgpu::TextureFormat::R8Uint, PAGE, self.slots.indexed);
+            let buffers = [&self.view, &self.palette, &self.table];
+            let bind_group = bind_group(device, &self.layout, buffers, [&self.indexed, &self.color, &heat, &pixel_heat]);
+            HeatTextures { heat, pixel_heat, bind_group }
+        })
     }
 
-    /// Draw in `palette`'s colours: its background behind the map and through unpainted
-    /// canvas, and its heat ramp. Takes effect from the next [`MapGpu::set_frame`].
-    pub fn set_theme(&mut self, palette: &Palette) {
-        let [r, g, b, _] = palette.background.to_array().map(|c| srgb_to_linear(f32::from(c) / 255.0));
-        self.background = [r, g, b, 1.0];
-        self.ramp = ramp_stops(&palette.ramp);
-        self.dim = palette.dim;
+    /// Draw the frame set by [`Map::set_frame`].
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_pipeline(&self.pipeline);
+        let bind_group = self.heat.get().map_or(&self.bind_group, |heat| &heat.bind_group);
+        pass.set_bind_group(0, bind_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+impl Map for MapGpu {
+    fn set_theme(&mut self, palette: &Palette) {
+        self.uniforms.set_theme(palette);
     }
 
-    /// Leave unpainted canvas transparent, so a map under the drawing area shows through it,
-    /// or paint it the background. Takes effect from the next [`MapGpu::set_frame`].
-    pub fn set_see_through(&mut self, see_through: bool) {
-        self.see_through = see_through;
+    fn set_see_through(&mut self, see_through: bool) {
+        self.uniforms.set_see_through(see_through);
     }
 
-    /// Set the palette: index → sRGB RGBA with straight alpha, as in the manifest.
-    pub fn set_palette(&self, queue: &wgpu::Queue, palette: &[[u8; 4]]) {
-        let colours: Vec<[f32; 4]> = palette
-            .iter()
-            .take(256)
-            .map(|&[r, g, b, a]| {
-                let a = f32::from(a) / 255.0;
-                let [r, g, b] = [r, g, b].map(|c| srgb_to_linear(f32::from(c) / 255.0) * a);
-                [r, g, b, a]
-            })
-            .collect();
-        queue.write_buffer(&self.palette, 0, bytemuck::cast_slice(&colours));
+    fn set_palette(&self, palette: &[[u8; 4]]) {
+        self.queue.write_buffer(&self.palette, 0, bytemuck::cast_slice(&palette_colours(palette)));
     }
 
-    /// Write `rows` of `page`'s samples (`bytes`, whole rows) into `slot`.
-    pub fn write(&self, queue: &wgpu::Queue, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]) {
+    fn write(&self, page: PageId, slot: u32, rows: Range<u32>, bytes: &[u8]) {
         let texture = if page.level == 0 { &self.indexed } else { &self.color };
-        queue.write_texture(
+        self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture,
                 mip_level: 0,
@@ -376,87 +531,35 @@ impl MapGpu {
         );
     }
 
-    /// Set this frame's view and page table (each grid's entries in turn, as `frame.grids`),
-    /// and what it draws over the map. A heat grid's texels are uploaded when they changed.
-    pub fn set_frame(&self, queue: &wgpu::Queue, frame: &Frame, table: &[u32], overlay: Overlay<'_>) {
-        let tiles = frame.reference.map(|r| r / f64::from(TILE));
-        let tile_pixels = f64::from(TILE) / frame.scale;
-        let fade = ((tile_pixels - GRID_FROM_PIXELS) / (GRID_FULL_PIXELS - GRID_FROM_PIXELS)).clamp(0.0, 1.0);
-        let mut view = View {
-            // Seen through, the background's colour stays but its alpha is 0: the shader then
-            // leaves unpainted canvas transparent and matches its look over that colour.
-            background: if self.see_through { [self.background[0], self.background[1], self.background[2], 0.0] } else { self.background },
-            origin: frame.origin.map(|v| v as f32),
-            size: frame.size.map(|v| v as f32),
-            scale: frame.scale as f32,
-            lod: frame.lod as f32,
-            srgb_target: u32::from(self.srgb_target),
-            grid_alpha: if overlay.grid { (fade * GRID_OPACITY) as f32 } else { 0.0 },
-            tile0: tiles.map(|t| (t - t.floor()) as f32),
-            tile_row0: tiles[1].floor() as f32,
-            art: overlay.art,
-            ramp: self.ramp,
-            ..Default::default()
-        };
-        if let Some(heat) = overlay.heat {
+    fn set_frame(&self, frame: &Frame, table: &[u32], overlay: Overlay<'_>) {
+        let uniforms = self.uniforms.frame(frame, table, overlay);
+        if uniforms.heat {
             self.heat();
-            view.heat_mode = match heat {
-                Heat::Activity => 1,
-                Heat::Contested => 2,
-            };
-            view.heat_dim = self.dim * overlay.heat_opacity;
-            view.heat_opacity = overlay.heat_opacity;
         }
-        let mut table = table[..table.len().min(MAX_ENTRIES)].to_vec();
-        if let (Some(_), Some((pages, top))) = (overlay.heat, overlay.pixels) {
-            view.pixel_top = top;
-            let fine = &frame.grids[0];
-            for (entry, page) in table.iter_mut().zip(fine.pages()) {
-                if pages.contains(&page) && *entry & UP_MASK == 0 && *entry & PRESENT != 0 {
-                    *entry |= PIXEL_HEAT;
-                }
+        if let Some(grid) = uniforms.upload {
+            let [width, height] = grid.size();
+            for (layer, texels) in grid.texels.iter().enumerate() {
+                self.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &self.heat().heat,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d { x: 0, y: 0, z: layer as u32 },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    bytemuck::cast_slice(texels),
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 16), rows_per_image: None },
+                    wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                );
             }
         }
-        if let (Some(_), Some(grid)) = (overlay.heat, overlay.areas) {
-            self.upload_heat(queue, grid);
-            let area = grid.area();
-            let first = [grid.columns.start, grid.rows.start];
-            view.heat = HeatView {
-                offset: [0, 1].map(|i| (frame.reference[i] / area - f64::from(first[i])) as f32),
-                size: grid.size(),
-                area: area as f32,
-                tiles: grid.tiles(),
-                end: grid.end,
-                start: grid.start,
-                top: grid.legend.top,
-                support: CONTESTED_SUPPORT,
-                _pad: [0.0; 2],
-            };
-        }
-        let mut base = 0;
-        for (grid, out) in frame.grids.iter().zip(&mut view.grids) {
-            let stride = f64::from(1u32 << grid.level);
-            let first = [grid.columns.start, grid.rows.start];
-            let size = [grid.columns.len() as u32, grid.rows.len() as u32];
-            *out = Grid {
-                page0: first,
-                size,
-                offset: [0, 1].map(|i| (frame.reference[i] / stride - f64::from(first[i]) * f64::from(PAGE)) as f32),
-                level: u32::from(grid.level),
-                base,
-            };
-            base += size[0] * size[1];
-        }
-        queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
-        if !table.is_empty() {
-            queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&table));
+        self.queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&uniforms.view));
+        if !uniforms.table.is_empty() {
+            self.queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&uniforms.table));
         }
     }
 
-    /// Write `rows` of a level-0 slot's per-pixel heat ([`crate::pixels`]): a count per
-    /// sample, whole rows.
-    pub fn write_pixel_heat(&self, queue: &wgpu::Queue, slot: u32, rows: Range<u32>, counts: &[u8]) {
-        queue.write_texture(
+    fn write_pixel_heat(&self, slot: u32, rows: Range<u32>, counts: &[u8]) {
+        self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.heat().pixel_heat,
                 mip_level: 0,
@@ -469,49 +572,21 @@ impl MapGpu {
         );
     }
 
-    /// The heatmap's textures, made the first time they are asked for.
-    fn heat(&self) -> &HeatTextures {
-        self.heat.get_or_init(|| {
-            let device = &self.device;
-            let heat = slots(device, "heat", wgpu::TextureFormat::Rgba32Float, HEAT_SIDE, 2);
-            let pixel_heat = slots(device, "pixel heat", wgpu::TextureFormat::R8Uint, PAGE, self.slots.indexed);
-            let buffers = [&self.view, &self.palette, &self.table];
-            let bind_group = bind_group(device, &self.layout, buffers, [&self.indexed, &self.color, &heat, &pixel_heat]);
-            HeatTextures { heat, pixel_heat, bind_group }
-        })
+    fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
+        Some(egui_wgpu::Callback::new_paint_callback(rect, MapPaint(self.clone())))
     }
 
-    /// Write `grid`'s texels into the heat texture, unless they are there already.
-    fn upload_heat(&self, queue: &wgpu::Queue, grid: &HeatGrid) {
-        if self.heat_version.swap(grid.version, Ordering::Relaxed) == grid.version {
-            return;
-        }
-        let [width, height] = grid.size();
-        if width == 0 || height == 0 || width > HEAT_SIDE || height > HEAT_SIDE {
-            return;
-        }
-        let texture = &self.heat().heat;
-        for (layer, texels) in grid.texels.iter().enumerate() {
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d { x: 0, y: 0, z: layer as u32 },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                bytemuck::cast_slice(texels),
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 16), rows_per_image: None },
-                wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-            );
-        }
+    fn slots(&self) -> Slots {
+        self.slots
     }
+}
 
-    /// Draw the frame set by [`MapGpu::set_frame`].
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        pass.set_pipeline(&self.pipeline);
-        let bind_group = self.heat.get().map_or(&self.bind_group, |heat| &heat.bind_group);
-        pass.set_bind_group(0, bind_group, &[]);
-        pass.draw(0..3, 0..1);
+/// Draws the map into egui's render pass.
+struct MapPaint(MapGpu);
+
+impl egui_wgpu::CallbackTrait for MapPaint {
+    fn paint(&self, _info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, _resources: &egui_wgpu::CallbackResources) {
+        self.0.draw(pass);
     }
 }
 
@@ -608,7 +683,6 @@ mod tests {
             let [indexed, color] = most;
             assert!(indexed <= slots.indexed || slots.indexed == Slots::MAX.indexed, "{size:?}: {most:?} in {slots:?}");
             assert!(color <= slots.color || slots.color == Slots::MAX.color, "{size:?}: {most:?} in {slots:?}");
-            assert!(![slots.indexed, slots.color].iter().any(|n| n.is_multiple_of(6)), "{slots:?}: a cube map on WebGL2");
             assert_eq!(slots.indexed < Slots::MAX.indexed && slots.color < Slots::MAX.color, below_max, "{size:?}: {slots:?}");
             eprintln!("{size:?}: most {most:?}, slots {slots:?}");
         }

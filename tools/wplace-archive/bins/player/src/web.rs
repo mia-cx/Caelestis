@@ -373,6 +373,27 @@ async fn webgpu(canvas: &web_sys::HtmlCanvasElement, setup: &WgpuSetupCreateNew)
     Some(WgpuSetupExisting { instance, adapter, device, queue })
 }
 
+/// Makes `canvas`'s WebGL2 context, which eframe then gets back: without the multisampling,
+/// depth and stencil buffers a context has by default, which the player never uses. If the
+/// browser loses it, the map stops ([`crate::gl::LOST`]) and the page says so.
+fn claim_webgl2(canvas: &web_sys::HtmlCanvasElement) {
+    let attributes = web_sys::WebGlContextAttributes::new();
+    attributes.set_antialias(false);
+    attributes.set_depth(false);
+    attributes.set_stencil(false);
+    // Without WebGL2 eframe's own request fails too, and says so.
+    let _ = canvas.get_context_with_context_options("webgl2", &attributes);
+    let lost = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(|| {
+        crate::gl::LOST.set(true);
+        // Playing on would only decode and draw for nothing.
+        set_playing(false);
+        crate::commands::fail("The browser stopped the map's graphics. Reload the page to see it again.");
+    });
+    let _ = canvas.add_event_listener_with_callback("webglcontextlost", lost.as_ref().unchecked_ref());
+    // The listener lives as long as the page.
+    lost.forget();
+}
+
 /// Whether `device` maps a small buffer: a lost device can't, and the mapping completes
 /// only after the GPU process has answered, so a loss it reported first has arrived too.
 async fn round_trip(device: &wgpu::Device) -> bool {
@@ -436,18 +457,14 @@ pub async fn start(
     // The decode workers load their module while the manifests and indexes come in.
     crate::decode::start();
     let mut options = eframe::WebOptions::default();
-    let mut setup = WgpuSetupCreateNew::without_display_handle();
-    options.wgpu_options.wgpu_setup = if let Some(gpu) = webgpu(&canvas, &setup).await {
-        WgpuSetup::Existing(gpu)
+    if let Some(gpu) = webgpu(&canvas, &WgpuSetupCreateNew::without_display_handle()).await {
+        options.renderer = eframe::Renderer::Wgpu;
+        options.wgpu_options.wgpu_setup = WgpuSetup::Existing(gpu);
     } else {
-        setup.instance_descriptor.backends = wgpu::Backends::GL;
-        // eframe requests 8192 for the canvas even on WebGL2, which only guarantees 2048.
-        setup.device_descriptor = std::sync::Arc::new(|adapter| wgpu::DeviceDescriptor {
-            required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
-            ..Default::default()
-        });
-        WgpuSetup::CreateNew(setup)
-    };
+        claim_webgl2(&canvas);
+        options.renderer = eframe::Renderer::Glow;
+        options.webgl_context_option = eframe::WebGlContextOption::WebGl2;
+    }
     let (slots, decoders) = for_screen(&canvas);
     eframe::WebRunner::new()
         .start(

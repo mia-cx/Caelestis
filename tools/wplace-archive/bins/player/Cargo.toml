@@ -35,12 +35,18 @@ eframe = { version = "0.38", default-features = false, features = ["x11"] }
 pollster = "0.4"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# Without WebGPU the player draws with WebGL2 directly (src/gl.rs), through egui's glow
+# painter: wgpu's GL backend costs a third more CPU and GPU time a frame.
+eframe = { version = "0.38", default-features = false, features = ["glow"] }
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Element", "HtmlCanvasElement", "HtmlElement", "Node", "Screen", "Window"] }
-# One wasm build supports WebGPU and WebGL2.
-wgpu = { version = "30.0.2", default-features = false, features = ["webgl", "fragile-send-sync-non-atomic-wasm"] }
+web-sys = { version = "0.3", features = ["Element", "EventTarget", "HtmlCanvasElement", "HtmlElement", "Node", "Screen", "WebGlContextAttributes", "Window"] }
+wgpu = { version = "30.0.2", default-features = false, features = ["fragile-send-sync-non-atomic-wasm"] }
+
+[build-dependencies]
+# Translates map.wgsl into GLSL for the WebGL2 renderer (build.rs).
+naga = { version = "30.0.2", features = ["wgsl-in", "glsl-out"] }
 
 [dev-dependencies]
 tempfile = "3"

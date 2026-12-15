@@ -15,7 +15,6 @@
 //! unpainted canvas.
 
 use eframe::egui::{self, CornerRadius, Id, Key, LayerId, Order, Pos2, Rect, Sense, Stroke, UiBuilder, Vec2};
-use eframe::egui_wgpu;
 use wpa_codec::manifest::{Manifest, TileBounds};
 use wpa_pyramid::TILE;
 
@@ -25,7 +24,7 @@ use crate::commands::{self, Command, Place, View};
 use crate::export::{Job, Source};
 use crate::fly::Flight;
 use crate::inertia::Inertia;
-use crate::gpu::{MapGpu, Slots};
+use crate::gpu::{Map, MapGpu, Slots};
 use crate::heat::{Heat, Layers, Legend};
 use crate::heatmap::Heatmap;
 use crate::loader::{Fetched, Loader};
@@ -99,8 +98,7 @@ pub struct PlayerApp {
     drawing: usize,
     /// Bytes every part's decoders may hold together, unless the pages in view alone hold more.
     decoders: usize,
-    gpu: MapGpu,
-    queue: eframe::wgpu::Queue,
+    gpu: Box<dyn Map>,
     error: Option<String>,
     camera: Option<Camera>,
     /// The camera's flight to a place the page asked for, and when it began (egui time).
@@ -134,9 +132,14 @@ impl PlayerApp {
         slots: Slots,
         decoders: usize,
     ) -> Self {
-        let render = cc.wgpu_render_state.as_ref().expect("the player draws with wgpu");
-        let gpu = MapGpu::new(&render.device, render.target_format, theme::palette(commands::theme()), slots);
-        render.renderer.write().callback_resources.insert(gpu.clone());
+        let palette = theme::palette(commands::theme());
+        let gpu: Box<dyn Map> = match &cc.wgpu_render_state {
+            Some(render) => Box::new(MapGpu::new(&render.device, &render.queue, render.target_format, palette, slots)),
+            #[cfg(target_arch = "wasm32")]
+            None => Box::new(crate::gl::MapGl::new(cc.gl.clone().expect("the player draws with wgpu or WebGL2"), palette, slots)),
+            #[cfg(not(target_arch = "wasm32"))]
+            None => panic!("the player draws with wgpu"),
+        };
         for look in [egui::Theme::Dark, egui::Theme::Light] {
             cc.egui_ctx.set_visuals_of(look, theme::visuals(look, theme::palette(look)));
         }
@@ -153,7 +156,6 @@ impl PlayerApp {
             drawing: 0,
             decoders,
             gpu,
-            queue: render.queue.clone(),
             error: None,
             camera: None,
             flight: None,
@@ -218,7 +220,7 @@ impl PlayerApp {
         let chain = manifests(&self.parts);
         let [start, end] = chain::bounds(&chain);
         self.drawing = chain::playing(&chain, start);
-        self.gpu.set_palette(&self.queue, &chain[self.drawing].palette);
+        self.gpu.set_palette(&chain[self.drawing].palette);
         self.playback = Some(Playback::new(start, end));
     }
 
@@ -266,7 +268,7 @@ impl PlayerApp {
         (playback.start, playback.end) = (start, end);
         playback.seek(playback.t);
         self.drawing = chain::playing(&chain, playback.t as u64);
-        self.gpu.set_palette(&self.queue, &chain[self.drawing].palette);
+        self.gpu.set_palette(&chain[self.drawing].palette);
     }
 
     /// Keyboard control of playback. While snapshots play, the arrows step from one to the
@@ -475,21 +477,25 @@ impl PlayerApp {
             part.heatmap.release_slots();
             self.drawing = now;
             let palette = &self.parts[now].manifest.as_ref().expect("a chained part has a manifest").palette;
-            self.gpu.set_palette(&self.queue, palette);
+            self.gpu.set_palette(palette);
         }
         let frame = Frame::new(camera, size);
         let landing = self.flight.as_ref().map(|(flight, _)| Frame::new(&flight.destination().clamped(size), size));
         let Part { loader, pages, heatmap, manifest, .. } = &mut self.parts[now];
         let manifest = manifest.as_ref().expect("a chained part has a manifest");
         let tiles = manifest.tiles;
-        let (gpu, queue) = (&self.gpu, &self.queue);
+        let gpu = &*self.gpu;
         let lead = playback.lead(loader.latency());
-        let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(queue, page, slot, rows, bytes);
+        let mut write = |page, slot, rows, bytes: &[u8]| gpu.write(page, slot, rows, bytes);
         let table = pages.table(&frame, landing.as_ref(), tiles, t, lead, loader, &mut write);
-        let (overlay, legend) = heatmap.update(&self.layers, &frame, t, pages, loader, gpu, queue);
+        let (overlay, legend) = heatmap.update(&self.layers, &frame, t, pages, loader, gpu);
         self.legend = legend;
-        gpu.set_frame(queue, &frame, &table, overlay);
-        ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, MapPaint));
+        gpu.set_frame(&frame, &table, overlay);
+        match gpu.paint(rect) {
+            Some(paint) => _ = ui.painter().add(paint),
+            // Nothing else may ask for a frame once the timelapse has loaded, paused.
+            None => ui.ctx().request_repaint(),
+        }
 
         self.export = self.export.take().and_then(|job| job.work(EXPORT_BUDGET));
 
@@ -693,22 +699,6 @@ fn speed_button(ui: &mut egui::Ui, palette: &Palette, speed: &mut f64) {
 /// The chain's manifests, oldest first: every part's, once playback has started.
 fn manifests(parts: &[Part]) -> Vec<&Manifest> {
     parts.iter().filter_map(|part| part.manifest.as_ref()).collect()
-}
-
-/// Draws the map into egui's render pass.
-struct MapPaint;
-
-impl egui_wgpu::CallbackTrait for MapPaint {
-    fn paint(
-        &self,
-        _info: egui::PaintCallbackInfo,
-        pass: &mut eframe::wgpu::RenderPass<'static>,
-        resources: &egui_wgpu::CallbackResources,
-    ) {
-        if let Some(gpu) = resources.get::<MapGpu>() {
-            gpu.draw(pass);
-        }
-    }
 }
 
 

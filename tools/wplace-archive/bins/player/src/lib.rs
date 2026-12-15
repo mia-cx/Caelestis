@@ -1,5 +1,6 @@
 //! **wpa-player**: plays a wplace-archive timelapse on a map you can pan and zoom while it
-//! plays. One codebase for desktop (wgpu) and the browser (wasm + WebGPU or WebGL2).
+//! plays. One codebase for desktop (wgpu) and the browser (wasm, on WebGPU through wgpu or
+//! on WebGL2 directly).
 //!
 //! The timelapse is static files written by `wpa-encode` (see `wpa_codec::manifest`). The
 //! player fetches only the pages in view, at the pyramid level that matches the zoom, and
@@ -16,6 +17,8 @@ pub mod commands;
 pub mod decode;
 pub mod export;
 pub mod fly;
+#[cfg(target_arch = "wasm32")]
+pub mod gl;
 pub mod gpu;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod headless;
