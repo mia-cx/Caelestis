@@ -142,7 +142,10 @@ from the edges.
   towards `background`, or towards the street map while it shows.
 - **The control bar** (76 px, so the timeline's ruler and track are easy to hit) runs along the bottom and holds playback only: play backward,
   play forward, the speed, the timeline filling the rest, the fit button, and the time at
-  the playhead on the right, shortened to `MM-DD HH:MM` on a phone. Its buttons are 40 px,
+  the playhead on the right, shortened to `MM-DD HH:MM` where it doesn't fit. Narrower than
+  600 px, as on a phone held upright, the bar stacks to 122 px: the timeline takes a row of
+  its own across the whole width, above the buttons and the time, as phone media players
+  place their scrubber. Its buttons are 40 px,
   the page's icon buttons' size. Play backward and forward are round: forward, the main
   action, is filled in `text` with its icon in `surface`; backward is tinted only on hover.
   The speed is a `raised` square showing its short name, archive time per second in the

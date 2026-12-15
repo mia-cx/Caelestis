@@ -39,9 +39,16 @@ const SCROLL_ZOOM: f32 = 0.0025;
 /// The control bar's height in points; the page keeps clear of it (`BAR` in its
 /// `+page.svelte`).
 const BAR_HEIGHT: f32 = 76.0;
+/// Below this width in points, as on a phone held upright, the bar stacks: the timeline
+/// across the whole width above the buttons and the time, `STACKED_BAR_HEIGHT` tall. The page
+/// matches both (`STACKED_BELOW` and `STACKED_BAR` in its `+page.svelte`).
+const STACKED_BELOW: f32 = 600.0;
+const STACKED_BAR_HEIGHT: f32 = 122.0;
 /// Points left for the timeline and the time below which the time drops its year, seconds
 /// and zone.
 const NARROW_BAR: f32 = 400.0;
+/// Points the full time needs beside the buttons of a stacked bar.
+const FULL_TIME: f32 = 180.0;
 /// Time an export may take of each frame the player draws, so the map stays usable while it
 /// runs; a large frame's encoding can run past it.
 const EXPORT_BUDGET: std::time::Duration = std::time::Duration::from_millis(25);
@@ -325,35 +332,36 @@ impl PlayerApp {
     }
 
     /// The control bar: play backward and forward (each pausing while it plays), the speed,
-    /// the timeline, and the time at the playhead.
+    /// the timeline, and the time at the playhead. Narrower than [`STACKED_BELOW`], the
+    /// timeline gets a row of its own above the rest.
     fn controls(&mut self, ui: &mut egui::Ui, palette: &Palette) {
         let Some(p) = &mut self.playback else { return };
         let chain = manifests(&self.parts);
+        // While snapshots play, the playhead sits on the one the map shows.
+        let shown = chain::shown(&chain, p.t);
+        let full = format_time(shown as u64);
+        // `MM-DD HH:MM`, where the full time doesn't fit.
+        let short = full.get(5..16).unwrap_or(&full);
+        let timeline = &mut self.timeline;
+        if ui.available_width() < STACKED_BELOW {
+            if let Some(t) = timeline.show(ui, palette, &chain, shown, p.playing) {
+                p.seek(chain::snap(&chain, t));
+            }
+            ui.horizontal(|ui| {
+                transport(ui, palette, p);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    time_label(ui, palette, if ui.available_width() < FULL_TIME { short } else { &full });
+                });
+            });
+            return;
+        }
         ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let backward = p.playing && p.direction == Direction::Backward;
-            let icon = if backward { Icon::Pause } else { Icon::Backward };
-            if transport_button(ui, palette, icon, false, if backward { "Pause (K)" } else { "Play backward (J)" }) {
-                if backward { p.playing = false } else { p.play(Direction::Backward) }
-            }
-            let forward = p.playing && p.direction == Direction::Forward;
-            let icon = if forward { Icon::Pause } else { Icon::Forward };
-            if transport_button(ui, palette, icon, true, if forward { "Pause (K)" } else { "Play forward (L)" }) {
-                if forward { p.playing = false } else { p.play(Direction::Forward) }
-            }
-            ui.add_space(4.0);
-            speed_button(ui, palette, &mut p.speed);
+            transport(ui, palette, p);
             ui.add_space(12.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // A phone's bar keeps room for the timeline with the time shortened to
-                // `MM-DD HH:MM`.
-                // While snapshots play, the playhead sits on the one the map shows.
-                let shown = chain::shown(&chain, p.t);
-                let time = format_time(shown as u64);
-                let time = if ui.available_width() < NARROW_BAR { time.get(5..16).unwrap_or(&time) } else { &time };
-                ui.label(egui::RichText::new(time).monospace().size(12.0).color(palette.muted));
+                time_label(ui, palette, if ui.available_width() < NARROW_BAR { short } else { &full });
                 ui.add_space(8.0);
-                if let Some(t) = self.timeline.show(ui, palette, &chain, shown, p.playing) {
+                if let Some(t) = timeline.show(ui, palette, &chain, shown, p.playing) {
                     p.seek(chain::snap(&chain, t));
                 }
             });
@@ -553,8 +561,9 @@ impl eframe::App for PlayerApp {
             playback.advance(dt);
         }
         if commands::bar() {
+            let stacked = ui.available_width() < STACKED_BELOW;
             egui::Panel::bottom("controls")
-                .exact_size(BAR_HEIGHT)
+                .exact_size(if stacked { STACKED_BAR_HEIGHT } else { BAR_HEIGHT })
                 .frame(egui::Frame::NONE.fill(palette.surface).inner_margin(egui::Margin::symmetric(10, 8)))
                 .show(ui, |ui| self.controls(ui, &palette));
         }
@@ -601,6 +610,28 @@ fn focus_ring(ui: &egui::Ui, palette: &Palette, response: &egui::Response, corne
     if response.has_focus() {
         ui.painter().rect_stroke(response.rect.expand(2.0), corner, Stroke::new(2.0, palette.accent), egui::StrokeKind::Outside);
     }
+}
+
+/// Play backward and forward, each pausing while it plays, and the speed.
+fn transport(ui: &mut egui::Ui, palette: &Palette, p: &mut Playback) {
+    ui.spacing_mut().item_spacing.x = 4.0;
+    let backward = p.playing && p.direction == Direction::Backward;
+    let icon = if backward { Icon::Pause } else { Icon::Backward };
+    if transport_button(ui, palette, icon, false, if backward { "Pause (K)" } else { "Play backward (J)" }) {
+        if backward { p.playing = false } else { p.play(Direction::Backward) }
+    }
+    let forward = p.playing && p.direction == Direction::Forward;
+    let icon = if forward { Icon::Pause } else { Icon::Forward };
+    if transport_button(ui, palette, icon, true, if forward { "Pause (K)" } else { "Play forward (L)" }) {
+        if forward { p.playing = false } else { p.play(Direction::Forward) }
+    }
+    ui.add_space(4.0);
+    speed_button(ui, palette, &mut p.speed);
+}
+
+/// The time at the playhead.
+fn time_label(ui: &mut egui::Ui, palette: &Palette, time: &str) {
+    ui.label(egui::RichText::new(time).monospace().size(12.0).color(palette.muted));
 }
 
 /// A round button showing `icon`; true when clicked. The primary one, playing forward, is

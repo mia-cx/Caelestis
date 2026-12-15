@@ -41,8 +41,11 @@
   /** Where the viewer's choice to show the older snapshots is remembered in this browser. */
   const ARCHIVES_STORE = 'timelapse-archives'
   /** The player's control bar height in CSS pixels (`BAR_HEIGHT` in its app.rs): the map is
-   * the canvas above it. */
+   * the canvas above it. Narrower than `STACKED_BELOW`, the bar stacks the timeline above
+   * its buttons and is `STACKED_BAR` tall (the same names in app.rs). */
   const BAR = 76
+  const STACKED_BELOW = 600
+  const STACKED_BAR = 122
 
   /** The web-map zoom a search result opens at, by what kind of place it is. */
   const ZOOM: Record<PlaceKind, number> = {
@@ -86,10 +89,10 @@
   const ramp = $derived(player?.ramp(theme) ?? [])
   /** Only the clean view's toggle and the credits show; the map takes the whole window. */
   let clean = $state(false)
-  const bar = $derived(clean ? 0 : BAR)
   /** The area selected for export, in canvas pixels, while selecting. */
   let selection = $state<Rect>()
   let innerWidth = $state(0)
+  const bar = $derived(clean ? 0 : innerWidth < STACKED_BELOW ? STACKED_BAR : BAR)
   let innerHeight = $state(0)
   const mapSize = $derived({ width: innerWidth, height: innerHeight - bar })
   /** The art's opacity remembered from an earlier visit, until the player takes it. */
@@ -540,6 +543,12 @@
   }
   :global(:root[data-theme='night']) {
     color-scheme: dark;
+  }
+  /* The stacked bar, as STACKED_BELOW and STACKED_BAR. */
+  @media (max-width: 599.98px) {
+    :global(:root) {
+      --bar: 122px;
+    }
   }
   :global(:root.clean) {
     --bar: 0px;
