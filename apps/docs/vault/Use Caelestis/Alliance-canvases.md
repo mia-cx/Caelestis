@@ -17,4 +17,4 @@ Place a template inside your alliance headquarters, avatar or banner. Open the e
 
 The editor keeps navigation and painting shortcuts on the active canvas. It has its own [marker styles and colour settings](Overlay-and-painting#set-up-markers). Use the editor rail to toggle mismatch markers or target markers for that canvas. If the canvas is too small for the controls, enlarge the editor.
 
-You can [export the artwork](Templates#move-replace-or-export-artwork) from the row menu. For the differences between alliance and world painting controls, see [Dangerous settings](Settings-and-shortcuts#dangerous-settings).
+You can [export the artwork](Templates#move-replace-or-export-artwork) from the row menu. For the differences between alliance and world painting controls, see [Danger zone](Settings-and-shortcuts#danger-zone).

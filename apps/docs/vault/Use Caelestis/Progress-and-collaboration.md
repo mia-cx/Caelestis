@@ -24,17 +24,18 @@ As a server administrator, right-click a world-map template or folder and choose
 
 Server administrators can open a template's actions menu and choose **Mark as…**.
 
-| State | Meaning |
+| Mark as | Meaning |
 | --- | --- |
 | Finished | Marks the template as finished and stops ordinary work reporting for it. |
-| Frozen | Keeps its timelapse at the chosen endpoint instead of continuing the recording. |
-| Regression or grief warning | Reports a loss of correct pixels. Sustained-grief alerts track continuing damage. |
+| Frozen | Stops its timelapse at the moment you mark it, instead of continuing the recording. |
 
 ![The server template's Mark as menu with Finished and Frozen options.](images/templates/lifecycle.png)
 
-Marking a template **Finished** also freezes its timelapse. To resume recording, clear **Finished**, then clear **Frozen**. Reopening alone does not thaw it.
+Marking a template **Finished** also freezes its timelapse. To resume recording, clear **Finished**, then clear **Frozen**. Clearing **Finished** alone does not restart the timelapse.
 
-An administrator can use **Dismiss grief alert** when an alert has been dealt with.
+**Progress dates** is separate: it changes the period progress counts over, and keeps the history.
+
+The server also raises warnings on its own. A regression or grief warning reports a loss of correct pixels, and a sustained-grief alert tracks continuing damage. An administrator can use **Dismiss grief alert** when an alert has been dealt with.
 
 ## Backfill a template or folder
 
@@ -57,7 +58,7 @@ Open **Favourites** to return to saved work. Administrators can select **Show ev
 
 ## Nearby painters
 
-Enable **Share where I am** in Settings to share your viewport and draft pixels while the tab is open. Enable **Show other painters** to see other people's shared activity.
+Turn on **Share where I am** in **Settings → Privacy and sharing** to share your viewport and draft pixels while the tab is open. Turn on **Show other painters** in **Settings → Other painters** to see other people's shared activity.
 
 The Painters drawer lists people near your viewport. Its online total can include people elsewhere on the server. Use the flight button beside a painter's name to visit their shared viewport. In the claims list, **Clear claim** removes one of your saved regions.
 
@@ -74,7 +75,20 @@ You can also right-click a painter's viewport on the map. The menu lists every p
 
 Banned painters are listed under **Banned** in the same drawer, each with the kind of ban. **Unban** lets them connect again. An administrator token always connects, so you can lift a ban even from a banned browser.
 
-[Sharing settings](Settings-and-shortcuts#sharing-and-painters) let you control viewports and claims separately.
+### Find linked accounts
+
+As a server administrator, you can check whether one person paints on several Wplace accounts.
+
+1. Connect the dashboard with an administrator token.
+2. Choose **linked accounts** in the footer.
+3. Review the groups under **Shared by several accounts**. **Same browser** is the strongest sign: both accounts reported one browser profile. **Same network** can also be a shared household, school or VPN. **Same machine info** only means the same browser version, platform and language, which many people share. Each browser reports its own Wplace ID, so treat a match as a lead and confirm it before you act on it.
+4. Search **Accounts** by name or Wplace ID to see every device an account used.
+
+Every server keeps these records, whenever a painter's browser opens a live connection to it. For each Wplace account, the server keeps its Wplace ID, its display name and, for each browser and network it connected from, the browser's hashed identifier, a keyed hash of its IP address, and the browser details it sends: `User-Agent`, `Accept-Language`, `Sec-CH-UA`, `Sec-CH-UA-Platform` and `Sec-CH-UA-Mobile`. It also keeps when each was first and last seen and how many times it connected. The IP address itself is never stored. Records are deleted 30 days after their last connection.
+
+On Cloudflare the IP comes from Cloudflare's edge. On Node, set `CLIENT_IP_HEADER`, or `server.clientIpHeader` in [Helm](Kubernetes-with-Helm), to the header your reverse proxy sets, such as `x-forwarded-for`. Until then, every network shows as unknown.
+
+[Privacy and sharing](Settings-and-shortcuts#privacy-and-sharing) and [Other painters](Settings-and-shortcuts#other-painters) let you control viewports and claims separately.
 
 ## Claim an area for this painting session
 

@@ -24,6 +24,8 @@ const BASE = '/docs'
 const MOVED: Record<string, string> = {
   [`${BASE}/start-here/install-the-userscript.md`]: `${BASE}/start-here/install.md`,
   [`${BASE}/use-caelestis/userscript.md`]: `${BASE}/use-caelestis/wplace-panel.md`,
+  [`${BASE}/use-caelestis/territory-event-capture-lobbies.md`]: `${BASE}/past-events/territory-event-capture-lobbies.md`,
+  [`${BASE}/run-a-server/event-servers.md`]: `${BASE}/past-events/event-servers.md`,
   [`${BASE}/privacy`]: '/legal/privacy/',
   [`${BASE}/privacy/`]: '/legal/privacy/',
   [`${BASE}/privacy.md`]: '/legal/privacy/',

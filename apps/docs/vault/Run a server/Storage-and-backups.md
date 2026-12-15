@@ -11,7 +11,14 @@ On Cloudflare, state is split across D1, R2, and Durable Objects. A D1 export pl
 Use a server archive to move between Cloudflare, Docker and Kubernetes, including across database and object-storage types.
 
 1. Prepare an empty destination database and object store. Configure the destination's server settings and credentials.
-2. Build the archive client with `pnpm --filter @caelestis/backend build`. Set `ADMIN_TOKEN` in your shell to the source server's administrator token.
+2. Build the archive client in a checkout of the repository. You need Node.js and pnpm (`corepack enable` sets up the pnpm version the repository names).
+
+   ~~~sh
+   pnpm install --frozen-lockfile
+   pnpm --filter @caelestis/backend... build
+   ~~~
+
+   Then export `ADMIN_TOKEN` in that shell, set to the source server's administrator token.
 3. Export the archive during downtime. The source pauses writes and most reads, and stays paused after the file finishes. Replace the example address with the source API root.
 
    ~~~sh
@@ -61,11 +68,7 @@ Back up the database with the tool for that adapter. Copy the matching object di
 
 Record the app version beside the backup. Store credentials securely, separate from copies shared for debugging.
 
-Restart the applications after both stores are backed up.
-
-~~~sh
-docker compose start backend frontend
-~~~
+Keep the applications stopped until the backup for your stack below is complete and checked. If you are backing up before an update, leave them stopped and continue with [Deployment and upgrades](Deployment-and-upgrades).
 
 For CNPG, database backups do not include the Caelestis object bucket. Back up that bucket separately.
 
@@ -97,11 +100,16 @@ echo "Backup complete: $backup_dir"
 
 `images.env` names the exact images the stack ran, ready to paste into `.env`. A registry image is a `name@sha256:` digest. A bare `sha256:` ID means that image was built on this host and no registry has it, so the recipe also saves both images to `images.tar` for another host to run.
 
-Continue only if **Backup complete** printed. Otherwise an archive failed and may be partial. Inspect both tar archives before restarting the applications.
+Continue only if **Backup complete** printed. Otherwise an archive failed and may be partial. Inspect both tar archives.
 
 ~~~sh
 tar -tf "$backup_dir/data.tar"
 tar -tf "$backup_dir/objects.tar"
+~~~
+
+For a backup on its own, restart the applications. Before an update, skip this and continue with [Deployment and upgrades](Deployment-and-upgrades).
+
+~~~sh
 docker compose start backend frontend
 ~~~
 

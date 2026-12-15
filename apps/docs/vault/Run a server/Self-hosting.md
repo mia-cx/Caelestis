@@ -13,8 +13,8 @@ Run your own Caelestis server to share templates and progress with a group. The 
 | Docker with PostgreSQL | PostgreSQL container and filesystem objects | [PostgreSQL](Docker-Compose-with-PostgreSQL) |
 | Docker with an existing CNPG database | External PostgreSQL primary and filesystem or S3 objects | [CNPG](Docker-Compose-with-CNPG) |
 | Docker with S3 | Any supported database, with RustFS or an external bucket | [S3 storage](S3-object-storage) |
-| Kubernetes | Helm chart with PostgreSQL, such as CNPG, and S3 | [Kubernetes with Helm](Kubernetes-with-Helm) |
-| Cloudflare | Workers, D1, R2, and Durable Objects | [Deploy on Cloudflare](Deploy-on-Cloudflare) |
+| Kubernetes | Helm chart with PostgreSQL, such as CNPG, and S3, or SQLite and files on a persistent volume | [Kubernetes with Helm](Kubernetes-with-Helm) |
+| Cloudflare | Workers, D1, R2, Durable Objects and Queues | [Deploy on Cloudflare](Deploy-on-Cloudflare) |
 
 For a first local installation, start with Docker's default stack. You can choose another database or object store before creating data.
 
@@ -42,9 +42,7 @@ SQLite needs local or block-backed storage with working POSIX locks. Do not put 
 
 ## Set up the dashboard for your group
 
-1. In the Wplace panel, connect as an administrator. On the server row, choose **Edit server details**.
-
-   ![The server row's controls, with Edit server details outlined.](images/self-hosting/edit-server-details-button.png)
+1. In the Wplace panel, connect as an administrator. Open the server row's menu (right-click it, or use its menu button) and choose **Edit server details**.
 
 2. Set **Name**, **Description**, **Home page copy** and **Discord invite**. The invite adds a join button to the dashboard header.
 3. Set **Logo text** or upload a **Logo image**. Use **Link preview image** for the home page's share image. Click **Save details**.

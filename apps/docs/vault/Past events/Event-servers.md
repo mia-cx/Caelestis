@@ -1,6 +1,11 @@
 ---
 title: Event servers
+aliases:
+  - run-a-server/event-servers
 ---
+
+> [!NOTE]
+> This page describes Wplace's Territory Weekend, which ran from 27 November 2026 at 16:00 UTC to 30 November 2026 at 16:00 UTC. The capture lobbies an event server hosts only appear while that event runs, so you can't use them today. The page stays here in case the features return for a later event.
 
 Run an event server to give each team its own capture lobbies during Wplace’s Territory Weekend. Region claims are off in event mode.
 
@@ -12,25 +17,12 @@ Run an event server to give each team its own capture lobbies during Wplace’s 
 
 ## Invite painters
 
-1. In Caelestis **Settings**, expand the event server. Under **Access tokens**, enter a label, select **Report** and choose **Create**.
+1. In Caelestis, open **Settings → Servers** and click the event server's name. Under **Access tokens**, enter a label, select **Report** and choose **Create**.
 
    ![Report selected beside the token label and Create button on the local event server.](images/capture/create-report.png)
 
 2. Choose **Copy invite link** and send it privately to the group. One report token works across teams. See [Authentication and tokens](Authentication-and-tokens) to copy or revoke a credential.
 3. Give painters the [capture lobby guide](Territory-event-capture-lobbies). Anyone with report access can open a lobby.
-
-## Find linked accounts
-
-To check whether one person paints on several Wplace accounts, for example to watch another team:
-
-1. Connect the dashboard with an administrator token.
-2. Choose **linked accounts** in the footer.
-3. Review the groups under **Shared by several accounts**. **Same browser** is the strongest sign: both accounts reported one browser profile. **Same network** can also be a shared household, school or VPN. **Same machine info** only means the same browser version, platform and language, which many people share. Each browser reports its own Wplace ID, so treat a match as a lead and confirm it before you act on it.
-4. Search **Accounts** by name or Wplace ID to see every device an account used.
-
-For each Wplace account, the server keeps its display name and, for each browser and network it connected from, the browser's hashed identifier, a keyed hash of its IP address, and the browser details it sends: `User-Agent`, `Accept-Language`, `Sec-CH-UA`, `Sec-CH-UA-Platform` and `Sec-CH-UA-Mobile`. It also keeps when each was first and last seen and how many times it connected. The IP address itself is never stored. Records are deleted 30 days after their last connection.
-
-On Cloudflare the IP comes from Cloudflare's edge. On Node, set `CLIENT_IP_HEADER`, or `server.clientIpHeader` in [Helm](Kubernetes-with-Helm), to the header your reverse proxy sets, such as `x-forwarded-for`. Until then, every network shows as unknown.
 
 ## Read the countdown log
 
@@ -45,7 +37,7 @@ Each `capture-countdown` line gives a lobby's planned order. `startsAt` is the f
 
 ## Read usage
 
-The server counts each painter who connects once, under a hash of their Wplace ID salted with a value only this server holds, so no Wplace ID is stored. Each time the count changes, it logs the totals:
+The server counts each painter who connects once, under a hash of their Wplace ID salted with a value only this server holds, so the usage count itself keeps no Wplace ID. The server's [linked-account records](Progress-and-collaboration#find-linked-accounts) do keep each account's Wplace ID. Each time the count changes, it logs the totals:
 
 ```sh
 kubectl -n caelestis-event logs -l app.kubernetes.io/name=caelestis,app.kubernetes.io/component=server \

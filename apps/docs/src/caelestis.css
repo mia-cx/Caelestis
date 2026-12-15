@@ -178,3 +178,20 @@ html:root.plain-font {
   font-size: 2.25rem;
   line-height: 1;
 }
+
+/*
+ * Past events (vault/Past events/) keeps archived guides reachable by link and search without listing
+ * them in the navigation. The wiki theme makes every top-level folder a section and has no setting to
+ * leave one out, so these rules hide it in the section bar, its More menu, the bar's width probe (the
+ * folder note's `order: 99` keeps it last), the phone drawer and the main page's recent changes.
+ */
+:root
+  body
+  :is(
+    .wiki-header li:is(.top, .item):has(> a[href$="/past-events/"]),
+    .wiki-header .bar.probe > li.top:last-child,
+    .drawer-menu li:has(> [data-folder="folder:past-events"]),
+    .main-page .recent li:has(> a[href*="/past-events/"])
+  ) {
+  display: none;
+}

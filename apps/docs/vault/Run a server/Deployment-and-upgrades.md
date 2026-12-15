@@ -6,6 +6,8 @@ Update the backend and frontend together. Compose runs the `latest` images unles
 
 ## Before an update
 
+If your server runs on MariaDB, don't update yet. Backend 2.0.0 removed MariaDB support, and the old version is the only one that can export your data. On the version you run now, [export a server archive](Storage-and-backups#move-between-deployments) and import it into a new SQLite or PostgreSQL server. Then update that server.
+
 Stop application writes and take a matching database-and-object backup. The Docker backup records the images the stack runs in `images.env`, since `latest` moves on, and saves images built on this host.
 
 [Storage and backups](Storage-and-backups) explains what each stack needs.
@@ -28,12 +30,12 @@ If `.env` pins a release, put the target release's image references there; see [
 
 ~~~sh
 docker compose pull backend frontend
-docker compose up -d --wait backend frontend
+docker compose up -d --wait --no-deps backend frontend
 docker compose ps
 docker compose logs --tail=100 backend frontend
 ~~~
 
-Naming `backend frontend` leaves the database, object store and any tunnel running as they are; a recreated Quick Tunnel would get a new URL. `docker compose pull` is the update step. Depending on the Compose version, a plain `docker compose up` can also fetch a newer `latest`, so starting the stack may update it. To restart after a configuration change without updating, add `--pull never`, or pin both images in `.env`.
+`--no-deps` leaves the database, object store and any tunnel running as they are, even when `git pull` changed their Compose files. A recreated Quick Tunnel would get a new URL. If a release note asks you to update those services too, run `docker compose up -d --wait` without the service names. `docker compose pull` is the update step. Depending on the Compose version, a plain `docker compose up` can also fetch a newer `latest`, so starting the stack may update it. To restart after a configuration change without updating, add `--pull never`, or pin both images in `.env`.
 
 Do not change database or object-storage adapters as part of a normal version update.
 

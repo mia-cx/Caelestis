@@ -2,7 +2,7 @@
 title: Kubernetes with Helm
 ---
 
-Deploy the backend and frontend in one Pod. The chart creates a Service and can also create an Ingress. Supply a PostgreSQL database, such as a CNPG cluster, and an S3-compatible bucket.
+Deploy the backend and frontend in one Pod. The chart creates a Service and can also create an Ingress. Supply a PostgreSQL database, such as a CNPG cluster, and an S3-compatible bucket, or [keep everything on one volume](#use-sqlite-and-a-volume-instead) with SQLite and filesystem storage.
 
 ## Get the chart
 
@@ -25,6 +25,27 @@ cp deploy/helm/cnpg-s3.example.yaml my-values.yaml
 ~~~
 
 For CNPG, use the writable-primary service. Any other PostgreSQL works the same way: point `database.host` at its writable primary.
+
+The example turns on an nginx Ingress with TLS for `caelestis.example.com`. Set your own host and TLS Secret before you install it. To test with port forwarding first, without a public Ingress, set `ingress.enabled: false`.
+
+### Use SQLite and a volume instead
+
+For a single-volume server, start from these values instead of the example. The chart then stores the database and artwork on a persistent volume, and needs no database or S3 Secrets. The volume must support POSIX locks, such as local or block storage, not a network filesystem.
+
+~~~yaml
+server:
+  existingSecret: caelestis-server
+  origin: https://caelestis.example.com
+database:
+  adapter: sqlite
+storage:
+  adapter: filesystem
+persistence:
+  enabled: true
+  size: 10Gi
+~~~
+
+Set `persistence.storageClass`, or `persistence.existingClaim` for a volume you already have. Either adapter can also use the volume on its own, for example PostgreSQL with filesystem storage.
 
 ## Create the Secrets
 
@@ -63,7 +84,7 @@ Store that file securely and exclude it from Git. It contains the administrator 
 | `database.tls.mode` | `verify-full` for a remote database |
 | `storage.s3` | Your bucket, endpoint, region, and credentials Secret |
 | `ingress` | Your ingress class, hostname, and existing TLS Secret |
-| `server.clientIpHeader` | `x-forwarded-for` behind Traefik or nginx, so [linked accounts](Event-servers#find-linked-accounts) can compare networks |
+| `server.clientIpHeader` | `x-forwarded-for` behind Traefik or nginx, so [linked accounts](Progress-and-collaboration#find-linked-accounts) can compare networks |
 
 ## Install from a checkout
 
@@ -93,7 +114,7 @@ helm upgrade --install caelestis deploy/helm/caelestis \
 kubectl -n caelestis get pods,services
 ~~~
 
-Ingress is disabled by default. Forward the Service to test it locally.
+With `ingress.enabled: false`, forward the Service to test it locally.
 
 ~~~sh
 kubectl -n caelestis port-forward service/caelestis-caelestis 3000:80

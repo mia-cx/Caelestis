@@ -18,7 +18,7 @@ Click the moon on Wplace to open your template library. The extension and usersc
 
 ![The popped-out library in preview grid view, with folder cards and template previews.](images/panel/popout-preview-grid.png)
 
-Press `Shift+/` for the [keyboard reference](Settings-and-shortcuts#keyboard-shortcuts). Hover a key to read its action.
+Press `Shift+/` for the [keyboard reference](Settings-and-shortcuts#keyboard). Hover a key to read its action.
 
 ## Edit layout
 

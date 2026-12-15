@@ -62,4 +62,4 @@ Open **Panels** to show or hide a window. Drag a window by its header to move it
 
 ## Revise server artwork
 
-As a server administrator, right-click a visible server template and choose **Replace from image**. If the server holds the original image and processing settings, the studio opens them. A replacement keeps the template's dimensions. Choose **Replace template**, then confirm the replacement.
+As a server administrator, right-click a visible server template and choose **Replace from image**. If the server holds the original image and processing settings, the studio opens them. A new image starts fitted inside the template's current size, and you can resize or crop it freely. Check its outline and size, then choose **Replace template** and confirm the replacement.
