@@ -333,9 +333,10 @@ impl PlayerApp {
     }
 
     /// The control bar: reverse, play or pause, the speed,
-    /// the timeline and its fit button, and the time at the playhead. Narrower than
-    /// [`STACKED_BELOW`], they stack: the time, the timeline, then the buttons.
-    fn controls(&mut self, ui: &mut egui::Ui, palette: &Palette) {
+    /// the timeline and its fit button, and the time at the playhead. `stacked` as the
+    /// window is narrower than [`STACKED_BELOW`], they stack: the time, the timeline, then
+    /// the buttons.
+    fn controls(&mut self, ui: &mut egui::Ui, palette: &Palette, stacked: bool) {
         let Some(p) = &mut self.playback else { return };
         let chain = manifests(&self.parts);
         // While snapshots play, the playhead sits on the one the map shows.
@@ -344,7 +345,7 @@ impl PlayerApp {
         // `MM-DD HH:MM`, where the full time doesn't fit.
         let short = full.get(5..16).unwrap_or(&full);
         let timeline = &mut self.timeline;
-        if ui.available_width() < STACKED_BELOW {
+        if stacked {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                 time_label(ui, palette, if ui.available_width() < FULL_TIME { short } else { &full });
             });
@@ -580,12 +581,14 @@ impl eframe::App for PlayerApp {
         if let Some(playback) = &mut self.playback {
             playback.advance(dt);
         }
+            // Decided once from the window, as the page decides it, for both the panel's
+            // height and its layout: inside its margin the bar is narrower.
         if commands::bar() {
             let stacked = ui.available_width() < STACKED_BELOW;
             egui::Panel::bottom("controls")
                 .exact_size(if stacked { STACKED_BAR_HEIGHT } else { BAR_HEIGHT })
                 .frame(egui::Frame::NONE.fill(palette.surface).inner_margin(egui::Margin::symmetric(10, 8)))
-                .show(ui, |ui| self.controls(ui, &palette));
+                .show(ui, |ui| self.controls(ui, &palette, stacked));
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.background))
