@@ -3,22 +3,58 @@ title: Export, back up or move
 order: 3
 ---
 
-<!-- story: As a painter, I want to export, back up or move my templates, so that I can keep a copy, send it to someone or use it in another browser. -->
-<!-- findings: F-TE2, N25, N30, A45, A46 -->
+Keep a copy of your templates, send them to someone, or carry your whole library to another browser.
 
-## Back up your library
-
-Right-click **Local** or a server and choose **Back up**. Caelestis downloads one ZIP with every folder and template on the current canvas, including empty folders, positions and pixels, and templates you have not placed yet. A Local backup also keeps each template's visibility and appearance. A server backup keeps which templates are published, and restoring it to a server publishes them again. If a template cannot be backed up, such as a server template whose artwork has not loaded, Caelestis names it and downloads nothing.
-
-To restore it in another browser, or to send it to another painter, right-click **Local** or a server you administer and choose **Restore backup**. Restored templates arrive as new templates beside anything already there, so nothing you have is replaced. Folders with the same name in the same place are reused.
+| You want to | Use |
+| --- | --- |
+| Send one template, or a folder of them, as files | [Export artwork](#export-artwork) |
+| Keep your whole library, or move it to another browser | [Back up your library](#back-up-your-library) |
+| Save a picture of part of the map | [Snapshot from canvas](#save-part-of-the-map-as-an-image) |
 
 ## Export artwork
 
-| Action | When to use it |
+Open the menu on a template, a folder, **Local** or a server, and choose a format:
+
+| Action | What you get |
 | --- | --- |
-| **Export .png** | Download the template pixels as an image. |
-| **Export .wplace** | Keep the world placement with the artwork. Caelestis also includes the source and processing settings when available. |
+| **Export .wplace** | A `.wplace` file that keeps the template's map position, so it opens in the right place. Caelestis also includes the source image and studio settings when it has them. |
+| **Export .png** | The template's pixels as an image, without a position. |
 
-![A template's menu with Export .wplace and Export .png.](images/templates/export-menu.png)
+On a template you get one file. On a folder, **Local** or a server you get one ZIP, with a file for each template and a directory for each subfolder. Caelestis leaves out templates that were never placed on the map, and names them when the export finishes.
 
-To save an image without adding a template, choose **Snapshot from canvas** instead. Select the area, then choose **Export to PNG**.
+<!-- capture: a folder's menu open with Export .wplace and Export .png outlined. -->
+
+To open the files elsewhere, [import them](Bring-templates-in) there.
+
+## Back up your library
+
+A backup is one ZIP with every folder and template in **Local** or a server, including empty folders, positions, pixels and templates you haven't placed yet. A **Local** backup also keeps whether each template is shown and how it looks. A server backup keeps which templates are published.
+
+1. Open the menu on **Local** or a server, and choose **Back up**.
+2. Caelestis downloads the ZIP and says how many templates it holds.
+
+A backup covers the canvas the panel shows: the world map, or the alliance canvas you have open. It holds up to 1,999 folders and templates, 64 megapixels of templates in all, and 256 MB. If a library is larger, or a template can't be backed up, such as a server template whose artwork hasn't loaded, Caelestis names the problem and downloads nothing. Export folders one at a time instead.
+
+An image you are still placing for the first time is left out. Finish placing it before you back up.
+
+<!-- capture: Local's menu open with Back up and Restore backup outlined. -->
+
+## Restore a backup or move to another browser
+
+1. In the browser you're leaving, [back up](#back-up-your-library) **Local**.
+2. In the other browser, [install Caelestis](Install) and open Wplace.
+3. Open the menu on **Local** and choose **Restore backup**. Pick the ZIP.
+
+Restored templates arrive as new templates beside anything already there, so nothing you have is replaced. Folders with the same name in the same place are reused.
+
+You can also restore into a server you administer, or send the backup to another painter to restore. In a server, templates without a map position go to **Local**, for you to place and copy to the server. Templates that were published when you backed them up are published again.
+
+A backup holds templates, not server connections or settings. In the other browser, [join your servers](Join-your-groups-server) again. To move settings between the userscript and the extension in one browser, see [Move from the userscript to the extension](Install#move-from-the-userscript-to-the-extension).
+
+## Save part of the map as an image
+
+To save a picture of painted art without adding a template:
+
+1. Open the menu on **Local** or a folder and choose **Snapshot from canvas**. It works on the world map, not on alliance canvases.
+2. Select the area with the drawing tools at the side of the map.
+3. Choose **Export to PNG**.
