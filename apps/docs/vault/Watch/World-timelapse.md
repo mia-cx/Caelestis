@@ -28,7 +28,7 @@ Click the map before you use these shortcuts.
 
 | Key | Does |
 | --- | --- |
-| `Space` | Play or pause |
+| `Space` / `Shift+Space` | Play forward / backward. Press again to pause. |
 | `L` / `J` | Play forward / backward. Press again to go faster. |
 | `K` | Pause |
 | `←` / `→` | Skip a second of playback |

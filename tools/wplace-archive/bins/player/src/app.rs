@@ -5,8 +5,8 @@
 //! archive is on screen, the timeline tints that span and the view names the archive for the
 //! page to credit.
 //!
-//! Keys: Space pauses or plays on; J plays backward and L forward (again: faster); K
-//! pauses; ← and → skip a second of viewing; [ and ] change the speed; H cycles the heatmap
+//! Keys: Space plays forward and Shift+Space backward (again: pause); J plays backward and
+//! L forward (again: faster); K pauses; ← and → skip a second of viewing; [ and ] change the speed; H cycles the heatmap
 //! (none, activity, contested); G toggles the tile grid.
 //!
 //! The page around it draws the rest of the interface (`apps/timelapse`): it talks to the
@@ -300,7 +300,7 @@ impl PlayerApp {
                 layers.grid = !layers.grid;
             }
             if i.key_pressed(Key::Space) {
-                p.toggle();
+                p.play_or_pause(if i.modifiers.shift { Direction::Backward } else { Direction::Forward });
             }
             if i.key_pressed(Key::J) {
                 p.play(Direction::Backward);
@@ -648,9 +648,10 @@ fn transport(ui: &mut egui::Ui, palette: &Palette, p: &mut Playback) {
         p.direction = if backward { Direction::Forward } else { Direction::Backward };
     }
     let (icon, hint) = match (p.playing, p.direction) {
-        (true, _) => (Icon::Pause, "Pause (Space)"),
+        (true, Direction::Forward) => (Icon::Pause, "Pause (Space)"),
+        (true, Direction::Backward) => (Icon::Pause, "Pause (Shift+Space)"),
         (false, Direction::Forward) => (Icon::Forward, "Play (Space)"),
-        (false, Direction::Backward) => (Icon::Backward, "Play backward (Space)"),
+        (false, Direction::Backward) => (Icon::Backward, "Play backward (Shift+Space)"),
     };
     if transport_button(ui, palette, icon, Weight::Primary, hint) {
         p.toggle();
