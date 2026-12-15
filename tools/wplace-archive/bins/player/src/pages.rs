@@ -44,10 +44,16 @@ pub const MAX_HISTORY: usize = 16;
 /// Segments of a page fetched ahead of the one playing. Each decoder holds a page's samples,
 /// up to 4 MB at the colour levels, so a view of a few dozen pages keeps this few.
 const MAX_AHEAD: usize = 2;
-/// Bytes the decoders of pages out of view may hold before the least recently drawn go:
-/// without a bound a few minutes of browsing grew the wasm heap past 2.5 GB. Each archive
-/// has its own, so the live one and Eralyon's together hold at most twice this.
-const DECODER_BUDGET: usize = 256 << 20;
+/// Bytes the decoders of every timelapse in the chain may hold together on the largest
+/// screens ([`decoder_budget`]): without a bound a few minutes of browsing grew the wasm heap
+/// past 2.5 GB, and wasm memory never shrinks.
+pub const MAX_DECODERS: usize = 512 << 20;
+/// The least any screen gets.
+const MIN_DECODERS: usize = 128 << 20;
+/// Bytes of decoders per square point of screen: a phone's 390×844 gets about 130 MB, a
+/// laptop's 1440×900 and anything larger the most. A phone has as many physical pixels as a
+/// desktop, so as many pages in view, but a tab there is killed at 1–1.5 GB in all.
+const DECODERS_PER_POINT: f64 = 420.0;
 /// The urgency tier of what is fetched ahead, after both levels' pages as they are now.
 const AHEAD: u8 = 2;
 /// The urgency tier of the views a flight passes: last, with nothing fetched ahead.
@@ -133,6 +139,17 @@ struct Entry {
     /// last asked for them ([`Pages::hold_history`]).
     held: Range<usize>,
     held_at: u64,
+}
+
+impl Entry {
+    /// Bytes its decoders hold.
+    fn memory(&self) -> usize {
+        let ready = self.segments.values().filter_map(|segment| match segment {
+            Segment::Ready(decoder) => Some(decoder.memory()),
+            _ => None,
+        });
+        ready.sum()
+    }
 }
 
 #[derive(Default)]
@@ -353,13 +370,16 @@ impl Pages {
     }
 
     /// Give up every GPU slot, for another timelapse to draw into; indexes and decoders stay,
-    /// so coming back only uploads the pages again.
+    /// so coming back only uploads the pages again, though as decoders of pages out of view
+    /// they are the first to go ([`keep_decoders_within`]).
     pub fn release_slots(&mut self) {
         for entry in self.entries.values_mut() {
             entry.slot = None;
         }
         self.pools = self.pools.each_ref().map(|pool| Pool::new(pool.owners.len() as u32));
         self.resolved.clear();
+        // A frame passes with none of its pages drawn: all of them are out of view now.
+        self.frame += 1;
     }
 
     /// Keep loaded every segment holding page `page`'s changes from `from` to `to`, fetching
@@ -409,6 +429,11 @@ impl Pages {
         Some((slot, segments, decoders))
     }
 
+    /// Bytes every page's decoders hold.
+    pub fn memory(&self) -> usize {
+        self.entries.values().map(Entry::memory).sum()
+    }
+
     /// Whether every page asked for last frame was drawn, empty, or crowded out.
     pub fn settled(&self) -> bool {
         !self.resolved.values().any(|r| *r == Ready::Pending)
@@ -433,29 +458,20 @@ impl Pages {
                 }
             }
         }
-        self.keep_decoders_within(DECODER_BUDGET);
     }
 
-    /// Drop the decoders of pages that left the view, least recently drawn first, until
-    /// all of them hold at most `budget` bytes. wasm memory never shrinks, so this bounds
-    /// its peak; what is in view stays whatever it holds.
+    /// Drop the decoders of pages not drawn this frame, least recently drawn first, until
+    /// all of them hold at most `budget` bytes; what is in view stays whatever it holds.
     fn keep_decoders_within(&mut self, budget: usize) {
-        let memory = |entry: &Entry| -> usize {
-            let ready = entry.segments.values().filter_map(|segment| match segment {
-                Segment::Ready(decoder) => Some(decoder.memory()),
-                _ => None,
-            });
-            ready.sum()
-        };
-        let mut total: usize = self.entries.values().map(memory).sum();
+        let mut total = self.memory();
         if total <= budget {
             return;
         }
-        let last_frame = self.frame - 1;
+        let frame = self.frame;
         let mut gone: Vec<(u64, PageId)> = self
             .entries
             .iter()
-            .filter(|(_, entry)| entry.touched < last_frame && memory(entry) > 0)
+            .filter(|(_, entry)| entry.touched < frame && entry.memory() > 0)
             .map(|(&page, entry)| (entry.touched, page))
             .collect();
         gone.sort_unstable();
@@ -464,7 +480,7 @@ impl Pages {
                 break;
             }
             let entry = self.entries.get_mut(&page).expect("listed from the entries");
-            total -= memory(entry);
+            total -= entry.memory();
             entry.segments.clear();
         }
     }
@@ -679,6 +695,26 @@ fn ahead(segments: &[[u64; 2]], n: usize, t: u64, lead: Lead) -> Vec<(usize, u64
         .collect()
 }
 
+/// Bytes of decoders for a screen `points` across (CSS points on the web): [`DECODERS_PER_POINT`]
+/// of its area, from [`MIN_DECODERS`] to [`MAX_DECODERS`].
+pub fn decoder_budget([width, height]: [f64; 2]) -> usize {
+    ((width * height * DECODERS_PER_POINT) as usize).clamp(MIN_DECODERS, MAX_DECODERS)
+}
+
+/// Keep the decoders of every timelapse within `budget` bytes together: `drawing`, whose
+/// table this frame is done, and the `others` (the rest of the chain and those set aside).
+/// The others' go first, then those of `drawing`'s pages out of view, each least recently
+/// drawn first; the pages `drawing` drew this frame keep whatever they hold.
+pub fn keep_decoders_within<'a>(drawing: &mut Pages, others: impl IntoIterator<Item = &'a mut Pages>, budget: usize) {
+    let drawing_holds = drawing.memory();
+    let mut held = 0;
+    for pages in others {
+        pages.keep_decoders_within(budget.saturating_sub(drawing_holds + held));
+        held += pages.memory();
+    }
+    drawing.keep_decoders_within(budget.saturating_sub(held));
+}
+
 /// A grid's pages row by row, `None` where a page lies outside the timelapse's tiles.
 fn in_grid(grid: &Grid, tiles: TileBounds) -> Vec<Option<PageId>> {
     let x = (tiles.x[0] >> grid.level)..=(tiles.x[1] >> grid.level);
@@ -690,35 +726,70 @@ fn in_grid(grid: &Grid, tiles: TileBounds) -> Vec<Option<PageId>> {
 mod tests {
     use super::*;
 
-    /// Criterion: over the budget, the decoders of the pages drawn longest ago go first, and
-    /// a page drawn last frame keeps its decoder whatever it holds.
-    #[test]
-    fn decoders_out_of_view_go_least_recently_drawn_first() {
+    /// Pages at `frame` with a level-0 decoder each, one per frame in `drawn`, and the bytes
+    /// one decoder holds.
+    fn pages_drawn_in(frame: u64, drawn: &[u64]) -> (Pages, usize) {
         let palette = [[0, 0, 0, 0], [255, 0, 0, 255]];
         let bytes = wpa_codec::SegmentWriter::new(0, &vec![1; PAGE_SAMPLES], &palette).unwrap().encode().unwrap();
-        let decoder = || Segment::Ready(Box::new(Decoder::new(&bytes, &palette).unwrap()));
-        let one = match decoder() {
-            Segment::Ready(decoder) => decoder.memory(),
-            _ => unreachable!(),
-        };
-        let mut pages = Pages { frame: 10, ..Pages::default() };
-        // Drawn in frames 3, 5, 7 and 9, the last frame.
-        let drawn = [3, 5, 7, 9].map(|frame| (PageId::new(0, frame as u16, 0), frame));
-        for (page, touched) in drawn {
-            let entry = Entry { touched, segments: HashMap::from([(0, decoder())]), ..Entry::default() };
-            pages.entries.insert(page, entry);
+        let decoder = || Box::new(Decoder::new(&bytes, &palette).unwrap());
+        let mut pages = Pages { frame, ..Pages::default() };
+        for &touched in drawn {
+            let entry = Entry { touched, segments: HashMap::from([(0, Segment::Ready(decoder()))]), ..Entry::default() };
+            pages.entries.insert(PageId::new(0, touched as u16, 0), entry);
         }
-        let kept = |pages: &Pages| -> Vec<u64> {
-            let mut kept: Vec<u64> =
-                pages.entries.values().filter(|e| !e.segments.is_empty()).map(|e| e.touched).collect();
-            kept.sort_unstable();
-            kept
-        };
+        (pages, decoder().memory())
+    }
+
+    /// The frames in which the pages that kept their decoders were drawn.
+    fn kept(pages: &Pages) -> Vec<u64> {
+        let mut kept: Vec<u64> = pages.entries.values().filter(|e| e.memory() > 0).map(|e| e.touched).collect();
+        kept.sort_unstable();
+        kept
+    }
+
+    /// Criterion: over the budget, the decoders of the pages drawn longest ago go first, and
+    /// a page drawn this frame keeps its decoder whatever it holds.
+    #[test]
+    fn decoders_out_of_view_go_least_recently_drawn_first() {
+        let (mut pages, one) = pages_drawn_in(10, &[3, 5, 7, 10]);
 
         pages.keep_decoders_within(3 * one);
-        assert_eq!(kept(&pages), [5, 7, 9]);
+        assert_eq!(kept(&pages), [5, 7, 10]);
         pages.keep_decoders_within(0);
-        assert_eq!(kept(&pages), [9], "the page drawn last frame stays");
+        assert_eq!(kept(&pages), [10], "the page drawn this frame stays");
+    }
+
+    /// Criterion: the timelapses of a chain share one budget. Those not drawing give up
+    /// their decoders first, even the pages they drew last; then the one drawing gives up
+    /// those of its pages out of view; its pages in view stay past the budget.
+    #[test]
+    fn the_chain_shares_one_budget_and_the_timelapses_not_drawing_go_first() {
+        let (mut drawing, one) = pages_drawn_in(20, &[18, 19, 20]);
+        let (mut other, _) = pages_drawn_in(9, &[7, 8, 9]);
+        other.release_slots();
+        let total = |drawing: &Pages, other: &Pages| drawing.memory() + other.memory();
+
+        keep_decoders_within(&mut drawing, [&mut other], 6 * one);
+        assert_eq!((kept(&drawing), kept(&other)), (vec![18, 19, 20], vec![7, 8, 9]), "within budget, all stay");
+        keep_decoders_within(&mut drawing, [&mut other], 4 * one);
+        assert_eq!((kept(&drawing), kept(&other)), (vec![18, 19, 20], vec![9]));
+        assert_eq!(total(&drawing, &other), 4 * one);
+        keep_decoders_within(&mut drawing, [&mut other], 2 * one);
+        assert_eq!((kept(&drawing), kept(&other)), (vec![19, 20], vec![]));
+        keep_decoders_within(&mut drawing, [&mut other], 0);
+        assert_eq!(kept(&drawing), [20], "the page in view stays");
+    }
+
+    /// Criterion: the budget grows with the screen in points, whatever its pixel ratio: a
+    /// phone gets about a quarter of what a laptop or anything larger gets.
+    #[test]
+    fn the_decoder_budget_grows_with_the_screen() {
+        let mb = |points| decoder_budget(points) >> 20;
+        assert_eq!(mb([320.0, 568.0]), MIN_DECODERS >> 20, "a small phone");
+        assert!((120..=160).contains(&mb([390.0, 844.0])), "an iPhone: {} MB", mb([390.0, 844.0]));
+        assert!(mb([390.0, 844.0]) < mb([1024.0, 768.0]) && mb([1024.0, 768.0]) < MAX_DECODERS >> 20, "an iPad");
+        assert_eq!(mb([1440.0, 900.0]), MAX_DECODERS >> 20, "a laptop");
+        assert_eq!(mb([3840.0, 2160.0]), MAX_DECODERS >> 20);
     }
 
     /// Which segments load beside the one playing: both neighbours when still, otherwise

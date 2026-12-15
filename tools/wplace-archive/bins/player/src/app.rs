@@ -97,6 +97,8 @@ pub struct PlayerApp {
     sources: String,
     /// The part whose pages are in the GPU's slots.
     drawing: usize,
+    /// Bytes every part's decoders may hold together, unless the pages in view alone hold more.
+    decoders: usize,
     gpu: MapGpu,
     queue: eframe::wgpu::Queue,
     error: Option<String>,
@@ -123,8 +125,15 @@ pub struct PlayerApp {
 impl PlayerApp {
     /// A player for the timelapses at `sources`, oldest first: directories, or URLs. One
     /// that holds no timelapse is left out. Those at `later`, built from someone else's
-    /// archive, are fetched once the page shows them. Pages draw into pools of `slots`.
-    pub fn new(cc: &eframe::CreationContext<'_>, sources: &[String], later: &[String], slots: Slots) -> Self {
+    /// archive, are fetched once the page shows them. Pages draw into pools of `slots`, and
+    /// their decoders hold `decoders` bytes ([`crate::pages::decoder_budget`]).
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        sources: &[String],
+        later: &[String],
+        slots: Slots,
+        decoders: usize,
+    ) -> Self {
         let render = cc.wgpu_render_state.as_ref().expect("the player draws with wgpu");
         let gpu = MapGpu::new(&render.device, render.target_format, theme::palette(commands::theme()), slots);
         render.renderer.write().callback_resources.insert(gpu.clone());
@@ -142,6 +151,7 @@ impl PlayerApp {
             asked_archives: None,
             sources: sources.join(", "),
             drawing: 0,
+            decoders,
             gpu,
             queue: render.queue.clone(),
             error: None,
@@ -498,6 +508,12 @@ impl PlayerApp {
             credit,
             archived,
         });
+
+        // Every timelapse's decoders share one budget; what this frame drew stays.
+        let (before, rest) = self.parts.split_at_mut(now);
+        let (drawing, after) = rest.split_first_mut().expect("the part playing is in the chain");
+        let others = before.iter_mut().chain(after).chain(&mut self.set_aside).map(|part| &mut part.pages);
+        crate::pages::keep_decoders_within(&mut drawing.pages, others, self.decoders);
     }
 }
 
