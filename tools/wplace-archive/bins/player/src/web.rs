@@ -400,15 +400,18 @@ async fn round_trip(device: &wgpu::Device) -> bool {
 }
 
 /// What the screen leaves the player: slot pools for it in physical pixels, the largest
-/// drawing area the player can get, and the bytes of decoders for its size in points. For a
-/// screen the browser won't name, the most of each.
-fn for_screen() -> (Slots, usize) {
+/// drawing area the player can get, and the bytes of decoders for its size in points. Both
+/// cover at least `canvas`: zooming the page out lowers the pixel ratio but not the screen's
+/// size in CSS pixels. For a screen the browser won't name, the most of each.
+fn for_screen(canvas: &web_sys::HtmlCanvasElement) -> (Slots, usize) {
     let window = web_sys::window().expect("the player runs in a window");
     let ratio = window.device_pixel_ratio();
-    let size = window.screen().and_then(|screen| Ok([f64::from(screen.width()?), f64::from(screen.height()?)]));
-    size.map_or((Slots::MAX, MAX_DECODERS), |points| {
-        (Slots::for_screen(points.map(|points| points * ratio)), decoder_budget(points))
-    })
+    let Ok(screen) = window.screen().and_then(|screen| Ok([screen.width()?, screen.height()?])) else {
+        return (Slots::MAX, MAX_DECODERS);
+    };
+    let shown = [canvas.client_width(), canvas.client_height()];
+    let points = [0, 1].map(|axis| f64::from(screen[axis].max(shown[axis])));
+    (Slots::for_screen(points.map(|points| points * ratio)), decoder_budget(points))
 }
 
 /// Play the timelapses at `sources` (URL paths such as `/data`), oldest first, as one
@@ -445,7 +448,7 @@ pub async fn start(
         });
         WgpuSetup::CreateNew(setup)
     };
-    let (slots, decoders) = for_screen();
+    let (slots, decoders) = for_screen(&canvas);
     eframe::WebRunner::new()
         .start(
             canvas,
