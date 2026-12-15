@@ -176,8 +176,9 @@ pub trait Map {
     /// Set this frame's view and page table (each grid's entries in turn, as `frame.grids`),
     /// and what it draws over the map. A heat grid's texels are uploaded when they changed.
     fn set_frame(&self, frame: &Frame, table: &[u32], overlay: Overlay<'_>);
-    /// Draws the frame set by [`Map::set_frame`] into `rect`.
-    fn paint(&self, rect: egui::Rect) -> egui::PaintCallback;
+    /// Draws the frame set by [`Map::set_frame`] into `rect`; `None` while the map can't draw
+    /// yet (its shaders still compiling), when the caller asks for another frame.
+    fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback>;
     /// How many page slots each pool holds.
     fn slots(&self) -> Slots;
 }
@@ -579,8 +580,8 @@ impl Map for MapGpu {
         );
     }
 
-    fn paint(&self, rect: egui::Rect) -> egui::PaintCallback {
-        egui_wgpu::Callback::new_paint_callback(rect, MapPaint(self.clone()))
+    fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
+        Some(egui_wgpu::Callback::new_paint_callback(rect, MapPaint(self.clone())))
     }
 
     fn slots(&self) -> Slots {

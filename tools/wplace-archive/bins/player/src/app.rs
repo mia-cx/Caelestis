@@ -491,7 +491,11 @@ impl PlayerApp {
         let (overlay, legend) = heatmap.update(&self.layers, &frame, t, pages, loader, gpu);
         self.legend = legend;
         gpu.set_frame(&frame, &table, overlay);
-        ui.painter().add(gpu.paint(rect));
+        match gpu.paint(rect) {
+            Some(paint) => _ = ui.painter().add(paint),
+            // Nothing else may ask for a frame once the timelapse has loaded, paused.
+            None => ui.ctx().request_repaint(),
+        }
 
         self.export = self.export.take().and_then(|job| job.work(EXPORT_BUDGET));
 

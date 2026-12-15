@@ -243,15 +243,16 @@ impl Map for MapGl {
         }
     }
 
-    fn paint(&self, rect: egui::Rect) -> egui::PaintCallback {
-        let bindings = self.ready().then(|| self.bindings.get());
+    fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
+        if !self.ready() {
+            return None;
+        }
+        let bindings = self.bindings.get();
         let draw = move |_: egui::PaintCallbackInfo, painter: &egui_glow::Painter| {
-            if let Some(bindings) = bindings {
-                // SAFETY: egui runs the callback on the context's thread.
-                unsafe { bindings.draw(painter.gl()) }
-            }
+            // SAFETY: egui runs the callback on the context's thread.
+            unsafe { bindings.draw(painter.gl()) }
         };
-        egui::PaintCallback { rect, callback: Arc::new(egui_glow::CallbackFn::new(draw)) }
+        Some(egui::PaintCallback { rect, callback: Arc::new(egui_glow::CallbackFn::new(draw)) })
     }
 
     fn slots(&self) -> Slots {
