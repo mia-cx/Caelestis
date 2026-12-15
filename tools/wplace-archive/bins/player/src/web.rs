@@ -385,6 +385,8 @@ fn claim_webgl2(canvas: &web_sys::HtmlCanvasElement) {
     let _ = canvas.get_context_with_context_options("webgl2", &attributes);
     let lost = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(|| {
         crate::gl::LOST.set(true);
+        // Playing on would only decode and draw for nothing.
+        set_playing(false);
         crate::commands::fail("The browser stopped the map's graphics. Reload the page to see it again.");
     });
     let _ = canvas.add_event_listener_with_callback("webglcontextlost", lost.as_ref().unchecked_ref());

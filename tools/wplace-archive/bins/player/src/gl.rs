@@ -152,13 +152,14 @@ impl MapGl {
     /// background. The first time it has linked, binds its blocks and textures; a program
     /// that won't link, or a context the browser lost, never draws, and the page says why.
     fn program(&self) -> Program {
-        let state = self.program.get();
-        if state != Program::Linking {
-            return state;
-        }
+        // A context lost even after linking draws nothing again.
         if LOST.get() {
             self.program.set(Program::Broken);
             return Program::Broken;
+        }
+        let state = self.program.get();
+        if state != Program::Linking {
+            return state;
         }
         let gl = &self.gl;
         let program = self.bindings.get().program;
