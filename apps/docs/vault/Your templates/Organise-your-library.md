@@ -48,7 +48,6 @@ A server template on the world map keeps the progress the server counts, whichev
 
 <!-- capture: Three crops at the same map patch and panel, current pixel UI, Local demo templates. First, two overlapping templates on the map. Second, their two rows in the list with the sort set to Custom order. Third, the same patch after dragging the other template below, so it now draws on top. -->
 
-
 ## Tag templates
 
 Tags group templates across folders, for example by artist or by priority.

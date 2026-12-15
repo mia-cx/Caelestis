@@ -25,19 +25,19 @@ If no message appears, Caelestis didn't see the link:
 
 1. Open the Caelestis panel. Click **Settings** at the foot of the [rail](Glossary#rail), the column of buttons along the panel's edge. Choose **Servers**.
 
-   <!-- capture: the panel with Settings outlined at the foot of the rail, and the Settings list with Servers outlined. -->
+   ![The Caelestis panel with Settings outlined at the foot of the rail.](images/servers/join-open-settings.png) ![The Settings list with Servers outlined.](images/servers/join-settings-servers.png)
 
 2. Paste the server address into the field at the top, exactly as your lead gave it, and click **Add**.
 
-   <!-- capture: the Servers page with https://templates.example.org typed in the address field and Add outlined. -->
+   ![The Servers page with https://templates.example.org in the address field and Add outlined.](images/servers/join-add-address.png)
 
 3. The server appears in the list below. A **token** badge means it needs your access token. Click the server's name to open its page.
 
-   <!-- capture: the Servers page listing the example server with its token badge and the chevron at the end of the row. -->
+   ![The Servers page listing Moonlit Pixels with its version, a token badge and a chevron.](images/servers/join-server-listed.png)
 
 4. Paste your token into the **Access token** field and click **Connect**. The line below says **Your token can change this server.** for an **Admin** token, or **Your token can read this server.** for both **Read** and **Report** tokens. Some servers let anyone read them; those connect at step 2 without a token.
 
-   <!-- capture: the example server's own page with a masked token in the Access token field and Connect outlined. -->
+   ![The Moonlit Pixels server page with a masked token in the Access token field and Connect outlined.](images/servers/join-connect.png)
 
 5. To get back to your templates, click **Settings** on the rail again. The server's templates appear under its name.
 

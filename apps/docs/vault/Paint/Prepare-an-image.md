@@ -14,15 +14,9 @@ Turn any image into a template in Wplace's colours, at the size and place you wa
 
    ![The studio's empty canvas with Choose file, Paste and the Image address field.](images/studio/picker.png)
 
-   <!-- capture: recapture the studio's empty canvas with Choose file, Paste and the Image address field, under the current toolbar with Opacity. -->
-
-
 3. To use only part of the image, choose **Crop** on the toolbar. Drag the crop handles or type the crop size, then choose **Apply**.
 
    ![A photo of a dog with crop handles drawn below the sky, the crop dimensions and Apply.](images/studio/crop.png)
-
-   <!-- capture: recapture the crop view in the current studio, with the Content control and the current toolbar with Opacity, crop handles below the sky, the crop dimensions and Apply. -->
-
 
 4. Set the size in the **Size** window. The image starts in the middle of your view at one map pixel per image pixel, so a photo starts far too large. Change **Scale**, or type the width and height in map pixels. You can also drag the handles on the map: corner handles keep the proportions, edge handles stretch one side, and Shift swaps the two. Every pixel of the result costs one charge, so a smaller template finishes sooner.
 
@@ -32,7 +26,7 @@ Turn any image into a template in Wplace's colours, at the size and place you wa
 6. Drag the image on the map to where it should go.
 7. Check the name in **Template name**. The studio fills in the file's name. Choose **Save**. The template appears in the folder you chose in step 1.
 
-<!-- capture: The studio toolbar with a name entered and Save outlined, above a finished preview on the map. Show the current toolbar: name, size and colour count, Replace image, Crop, Opacity, undo and redo, Panels, Cancel and Save. Crop to the toolbar and the preview. -->
+![The studio toolbar with Rufus as the name, 72 × 68 · 20 colours, Replace image, Crop, Opacity, undo and redo, Panels, Cancel and Save outlined, above the finished preview on the map.](images/studio/save.png)
 
 Changed your mind about the source? **Replace image** loads another one and keeps your colour and effect settings. **Undo** and **Redo** step through your edits.
 
@@ -68,7 +62,7 @@ Effects apply from top to bottom. Each one has an eye button to switch it off fo
 - Zoom the map in to paint scale. A preview that looks fine zoomed out can hide single stray pixels.
 - To compare the result with the source in numbers, open **Scopes**. Under **Show**, pick **Source**, **Effects** or **Output**. A **Histogram** shows how much of the image is dark or light, so you see whether an effect crushed the shadows.
 
-<!-- capture: The Opacity popover open under its toolbar button, with the preview at about 50% over the map. Crop to the toolbar and part of the preview. -->
+![The Opacity popover open under its toolbar button at 50%, with the canvas showing through the preview.](images/studio/opacity.png)
 
 ![The Scopes window showing red, green and blue histograms for the source and output.](images/studio/scopes.png)
 
@@ -80,7 +74,4 @@ On a phone, the windows become tabs in a sheet at the bottom of the screen. Tap 
 
 ![The Panels menu with every window ticked except Scopes.](images/studio/panels.png)
 
-<!-- capture: recapture the desktop studio workspace with the current toolbar, including Opacity, and the Panels menu open with every window ticked except Scopes. -->
-
-
-<!-- capture: The studio at phone width with the bottom sheet open on the Size tab and the preview above it. Crop to the phone screen. -->
+![The studio on a phone: the toolbar at the top, the preview on the map, and the bottom sheet open on the Size tab.](images/studio/phone-size.png)

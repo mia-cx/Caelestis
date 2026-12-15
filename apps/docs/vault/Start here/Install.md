@@ -27,7 +27,7 @@ Choose the extension where you can: the store keeps it up to date for you. The [
 2. Open or reload [Wplace](https://wplace.live).
 3. Click the Caelestis moon in the bottom-right corner of the map, beside Wplace's **Favorite places**. The panel opens with **Local** at the top of the template list.
 
-   <!-- capture: desktop Wplace in the default layout, cropped to the bottom-right corner of the map: the Caelestis moon outlined beside Favorite places, no alarm badge on the moon. -->
+   ![The bottom-right corner of the Wplace map, with the Caelestis moon outlined below Favorite places.](images/install/moon-desktop.png)
 
 Next, [make your first template](Your-first-template).
 

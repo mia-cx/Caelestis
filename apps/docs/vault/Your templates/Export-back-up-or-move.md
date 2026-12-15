@@ -37,7 +37,7 @@ A backup covers the canvas the panel shows: the world map, or the alliance canva
 
 An image you are still placing for the first time is left out. Finish placing it before you back up.
 
-<!-- capture: Local's menu open with Back up and Restore backup outlined. -->
+![Local's menu open with Back up and Restore backup outlined.](images/templates/local-menu-backup.png)
 
 ## Restore a backup or move to another browser
 

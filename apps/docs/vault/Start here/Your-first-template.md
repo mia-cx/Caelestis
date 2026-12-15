@@ -18,7 +18,7 @@ You need:
 1. Click the Caelestis moon on Wplace to open the panel. **Local** holds the templates kept in this browser.
 2. Open the menu on **Local**: hover it and click its **⋮** button, or right-click it. On a touchscreen, press and hold it. Choose **Create from image**.
 
-   <!-- capture: the panel with Local's menu open and Create from image outlined. -->
+   ![The Caelestis panel with Local's menu open and Create from image outlined.](images/getting-started/local-menu-create.png)
 
 3. The [template studio](Prepare-an-image) opens over the map. Click **Choose file** and pick your image, or drop or paste it. The image starts in the middle of your view at one map pixel per image pixel.
 4. Drag the artwork to where you want it on the map. To make it larger or smaller, set its width and height in map pixels in the **Size** panel.
@@ -26,7 +26,7 @@ You need:
 
 The template appears under **Local** and on the map. Its eye button shows or hides it.
 
-<!-- capture: the current panel with only Local, one new template under it, beside that template on the map. -->
+![The Rufus template on the map beside the Caelestis panel, which lists it under Local.](images/getting-started/first-template-placed.png)
 
 ## Paint a pixel
 
