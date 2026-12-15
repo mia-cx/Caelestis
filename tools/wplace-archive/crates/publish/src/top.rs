@@ -273,12 +273,17 @@ fn bounds(changed: &[Range<u32>], level: u8) -> Option<Rect> {
     })
 }
 
+/// The published manifest's activity in quarter hours: 96 counts a day keep the graph under the
+/// player's timeline detailed while the manifest, which the player fetches every minute, stays
+/// small. The shards keep counting by the minute.
+const PUBLISHED_BUCKET_MS: u64 = 15 * 60_000;
+
 /// The archive's manifest from its shards': one moment for the whole canvas, from the latest
 /// start (the first moment every shard has a state) to `until_ms`, the earliest end; the
 /// shared palette (an error if they differ); the union of their tile bounds; their activity
-/// summed bucket by bucket from the start, up to the end; and every span any shard wasn't
-/// watching, since the canvas is incomplete there. It has no journal of its own, so its
-/// `journal_offset` is 0.
+/// summed bucket by bucket from the start, up to the end, then into [`PUBLISHED_BUCKET_MS`];
+/// and every span any shard wasn't watching, since the canvas is incomplete there. It has no
+/// journal of its own, so its `journal_offset` is 0.
 pub(crate) fn manifest(shards: &[Manifest], until_ms: u64) -> anyhow::Result<Manifest> {
     let first = shards.first().context("an archive has a shard")?;
     let bucket_ms = first.activity.bucket_ms;
@@ -318,6 +323,10 @@ pub(crate) fn manifest(shards: &[Manifest], until_ms: u64) -> anyhow::Result<Man
     while counts.last() == Some(&0) {
         counts.pop();
     }
+    // Summed only now: the shards' buckets start at their own starts, so summing them into
+    // quarter hours before would mix in activity from outside the archive's.
+    let mut activity = Activity { bucket_ms, counts };
+    activity.rebucket(PUBLISHED_BUCKET_MS)?;
 
     let mut spans: Vec<[u64; 2]> = shards
         .iter()
@@ -340,7 +349,7 @@ pub(crate) fn manifest(shards: &[Manifest], until_ms: u64) -> anyhow::Result<Man
         start_ms,
         end_ms: until_ms,
         tiles,
-        activity: Activity { bucket_ms, counts },
+        activity,
         unwatched,
         journal_offset: 0,
         source: None,
@@ -513,5 +522,34 @@ mod tests {
         fs::remove_dir_all(top.path().join(hours[1]).join("0/0")).unwrap();
         sum();
         assert!(!top.path().join("trends/hour").exists());
+    }
+
+    /// The shards' minutes line up from the archive's start before they're summed into the
+    /// quarter hours the manifest publishes, so a shard that started earlier adds nothing from
+    /// before it.
+    #[test]
+    fn the_shards_minutes_sum_into_quarter_hours_from_the_archives_start() {
+        const MINUTE: u64 = 60_000;
+        let shard = |start_ms: u64, counts: Vec<u64>| Manifest {
+            format: FORMAT,
+            palette: vec![[0; 4]],
+            start_ms,
+            end_ms: 40 * MINUTE,
+            tiles: TileBounds { x: [0, 0], y: [0, 0] },
+            activity: Activity { bucket_ms: MINUTE, counts },
+            unwatched: Vec::new(),
+            journal_offset: 0,
+            source: None,
+        };
+        // One shard from minute 0, counting its minute plus one; one from minute 5, 1,000 a minute.
+        let early = shard(0, (1..=40).collect());
+        let late = shard(5 * MINUTE, vec![1_000; 35]);
+
+        let manifest = manifest(&[early, late], 40 * MINUTE - 1).unwrap();
+        let minutes: Vec<u64> = (0..35).map(|minute| minute + 6 + 1_000).collect();
+        let quarters: Vec<u64> = minutes.chunks(15).map(|quarter| quarter.iter().sum()).collect();
+        assert_eq!(manifest.start_ms, 5 * MINUTE);
+        assert_eq!(manifest.activity.bucket_ms, 15 * MINUTE);
+        assert_eq!(manifest.activity.counts, quarters);
     }
 }

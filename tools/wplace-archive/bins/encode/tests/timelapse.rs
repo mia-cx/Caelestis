@@ -260,28 +260,6 @@ fn appending_to_an_encode_with_another_palette_is_refused() {
     assert!(error.contains("another palette"), "{error}");
 }
 
-/// A timelapse encoded with a count a minute keeps that history, summed into quarter hours,
-/// and goes on counting in quarter hours.
-#[test]
-fn a_minute_by_minute_activity_is_summed_into_quarter_hours() {
-    let store = tempdir().unwrap();
-    let out = tempdir().unwrap();
-    let tile = TileId::new(2, 3);
-    let red = object(store.path(), png::BitDepth::Four, &[RED], &[255], [0, 0]);
-    let blue = object(store.path(), png::BitDepth::Four, &[BLUE], &[255], [0, 0]);
-    append(store.path(), &revision(tile, 0, None, Some(&red)));
-    let mut manifest = encode(store.path(), out.path());
-    // As the encoder wrote it before: a count for each of the first 17 minutes.
-    manifest.activity.bucket_ms = 60_000;
-    manifest.activity.counts = (1..=17).collect();
-    fs::write(out.path().join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
-    append(store.path(), &revision(tile, 20 * 60_000, None, Some(&blue)));
-
-    let manifest = encode(store.path(), out.path());
-    assert_eq!(manifest.activity.bucket_ms, 15 * 60_000);
-    assert_eq!(manifest.activity.counts, [(1..=15).sum(), 16 + 17 + 1_000_000]);
-}
-
 /// Every level ≥ 1 page over `tiles` at `at`, reduced from scratch from their level-0 pages.
 fn reduced(out: &Path, palette: &[[u8; 4]], tiles: &[TileId], at: u64) -> Vec<(PageId, Vec<u8>)> {
     let reducer = Reducer::new(palette);
@@ -423,8 +401,8 @@ fn encoding_event_by_event_matches_reducing_the_canvas_from_scratch() {
 #[test]
 fn output_is_byte_identical_to_the_format_3_encoder() {
     const GOLDEN: [&str; 2] = [
-        "12eb2e321515fcd788a253f87a6b9038f510fc613579fb6a44c3cb8e806e54bf",
-        "d5cea551e30d0a2b675c7bd32d24d283cf48b714b3899ec749f9e624db8bad3e",
+        "b821ef5e92194141fbc50094bd411930851dc676a611bf90e8708637cdb82f7e",
+        "e24013372e7eaac419b7c23107d3d187cd6a0448c346ddb4d42332ed4b90f279",
     ];
     // Wplace's first five colours, with transparent.
     const GRAYS: [[u8; 4]; 6] = [
@@ -541,8 +519,10 @@ fn appending_matches_a_full_encode_and_preserves_closed_segments() {
     let appended = encode(store.path(), incremental.path());
     let rebuilt = encode(store.path(), full.path());
     assert_eq!(appended, rebuilt);
-    // Five minutes of changes, all in the first quarter hour.
-    assert_eq!(appended.activity.counts, [5_000_000]);
+    assert_eq!(
+        appended.activity.counts,
+        [0, 1_000_000, 1_000_000, 1_000_000, 1_000_000, 1_000_000]
+    );
     assert_eq!(
         index(incremental.path(), level_zero).segments,
         [[1_000, 121_000], [181_000, 301_000]]
@@ -772,8 +752,8 @@ fn output_hash(out: &Path) -> String {
 #[test]
 fn ties_and_late_changes_replay_as_one_global_order() {
     const GOLDEN: [&str; 2] = [
-        "14768ff5ed7d556f1fa9c0a89fead1db5da1135c7d580841c7186d520fb50458",
-        "77abec6341fb63328683e7a97a75ddc56e2fb081638fc67d8a85ea55925bee82",
+        "3125777ef7f6282cdd5c880f80b1b73af335a6ab9692090d9dd89fac4f2f6f9f",
+        "a2bc1edbfe9eaa243813e08b90c832eafbbef67fc6cd3bf475260cd57714b9a4",
     ];
     let store = tempdir().unwrap();
     let out = tempdir().unwrap();
