@@ -27,7 +27,9 @@ pub use crate::pyramid::{Child, History, Key, Leaf, Pyramid, Rect, Written};
 const WATCHED: &str = "watched.jsonl";
 const TILE_TIMES: &str = ".encode-tile-times.json";
 const TILE_PIXELS: usize = (TILE * TILE) as usize;
-const BUCKET_MS: u64 = 60_000;
+/// The manifest's activity in quarter hours: 96 counts a day keep the graph under the
+/// timeline detailed while the manifest, which the player fetches every minute, stays small.
+const BUCKET_MS: u64 = 15 * 60_000;
 /// What the PNG decoder may allocate for one tile beyond its pixels: just above a decoded
 /// RGBA tile, rather than png's default 64 MiB, which a small chunk can inflate to.
 const PNG_LIMIT_BYTES: usize = TILE_PIXELS * 4 + (1 << 20);
@@ -123,6 +125,8 @@ pub fn encode_up_to(
         out.display(),
         manifest.format
     );
+    // A timelapse encoded with shorter slices of activity keeps its history, summed.
+    manifest.activity.rebucket(BUCKET_MS)?;
     let previous_offset = manifest.journal_offset;
     let mut tile_times = if previous_offset == 0 {
         HashMap::<u32, u64>::new()

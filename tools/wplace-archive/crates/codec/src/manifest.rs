@@ -89,6 +89,25 @@ pub struct Activity {
     pub counts: Vec<u64>,
 }
 
+impl Activity {
+    /// The same counts summed into slices `bucket_ms` long, a whole number of the current
+    /// ones; both start at `start_ms`.
+    pub fn rebucket(&mut self, bucket_ms: u64) -> anyhow::Result<()> {
+        if bucket_ms == self.bucket_ms {
+            return Ok(());
+        }
+        anyhow::ensure!(
+            bucket_ms.is_multiple_of(self.bucket_ms),
+            "can't sum {} ms of activity into {bucket_ms} ms",
+            self.bucket_ms
+        );
+        let per = usize::try_from(bucket_ms / self.bucket_ms)?;
+        self.counts = self.counts.chunks(per).map(|counts| counts.iter().sum()).collect();
+        self.bucket_ms = bucket_ms;
+        Ok(())
+    }
+}
+
 /// One page's segments, oldest first. Segment `n` is `<n>.seg` beside it, and holds the
 /// page from its `start_ms` up to the next segment's.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,5 +155,14 @@ mod tests {
         assert_eq!(index.segment_at(250), Some(1));
         assert_eq!(index.segment_at(299), Some(1));
         assert_eq!(index.segment_at(u64::MAX), Some(2));
+    }
+
+    #[test]
+    fn minutes_of_activity_sum_into_quarter_hours() {
+        let mut activity = Activity { bucket_ms: 60_000, counts: (1..=31).collect() };
+        activity.rebucket(900_000).unwrap();
+        assert_eq!(activity.bucket_ms, 900_000);
+        assert_eq!(activity.counts, [(1..=15).sum(), (16..=30).sum(), 31]);
+        assert!(activity.rebucket(1_000_000).is_err(), "not a whole number of quarter hours");
     }
 }
