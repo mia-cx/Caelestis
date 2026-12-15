@@ -78,8 +78,24 @@ pub struct MapGl {
     /// Whether the heat textures are made: the first time a heatmap is drawn.
     has_heat: Cell<bool>,
     uniforms: Uniforms,
-    /// Whether the program is linked and bound to its buffers and textures ([`MapGl::ready`]).
-    linked: Cell<bool>,
+    /// Whether the program is linked and bound to its buffers and textures ([`MapGl::program`]).
+    program: Cell<Program>,
+}
+
+/// Where the map's program stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Program {
+    /// The browser is still linking it in the background.
+    Linking,
+    /// Linked and bound: it draws.
+    Linked,
+    /// It won't link, or the browser lost the context: it never draws.
+    Broken,
+}
+
+thread_local! {
+    /// Whether the browser lost the canvas's WebGL2 context; `web.rs` sets it.
+    pub(crate) static LOST: Cell<bool> = const { Cell::new(false) };
 }
 
 impl MapGl {
@@ -128,24 +144,34 @@ impl MapGl {
             has_heat: Cell::new(false),
             // The canvas holds sRGB-encoded bytes; the shader encodes them.
             uniforms: Uniforms::new(false, theme),
-            linked: Cell::new(false),
+            program: Cell::new(Program::Linking),
         }
     }
 
-    /// Whether the program can draw: once it has linked, without waiting for it where the
-    /// browser links in the background. The first time, binds its blocks and textures.
-    fn ready(&self) -> bool {
-        if self.linked.get() {
-            return true;
+    /// Whether the program can draw, without waiting for it where the browser links in the
+    /// background. The first time it has linked, binds its blocks and textures; a program
+    /// that won't link, or a context the browser lost, never draws, and the page says why.
+    fn program(&self) -> Program {
+        let state = self.program.get();
+        if state != Program::Linking {
+            return state;
+        }
+        if LOST.get() {
+            self.program.set(Program::Broken);
+            return Program::Broken;
         }
         let gl = &self.gl;
         let program = self.bindings.get().program;
         // SAFETY: as in `new`.
         unsafe {
             if gl.supported_extensions().contains(EXTENSION_PARALLEL_COMPILE) && !gl.get_program_completion_status(program) {
-                return false;
+                return Program::Linking;
             }
-            assert!(gl.get_program_link_status(program), "the map's shaders didn't link: {}", gl.get_program_info_log(program));
+            if !gl.get_program_link_status(program) {
+                crate::commands::fail(&format!("The map can't draw here: {}", gl.get_program_info_log(program)));
+                self.program.set(Program::Broken);
+                return Program::Broken;
+            }
             gl.use_program(Some(program));
             for &(name, binding) in shader::BLOCKS {
                 if let Some(index) = gl.get_uniform_block_index(program, name) {
@@ -157,8 +183,8 @@ impl MapGl {
                 gl.uniform_1_i32(gl.get_uniform_location(program, name).as_ref(), unit as i32);
             }
         }
-        self.linked.set(true);
-        true
+        self.program.set(Program::Linked);
+        Program::Linked
     }
 
     /// Makes the heat textures, the first time a heatmap is drawn.
@@ -244,13 +270,17 @@ impl Map for MapGl {
     }
 
     fn paint(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
-        if !self.ready() {
+        let program = self.program();
+        if program == Program::Linking {
             return None;
         }
         let bindings = self.bindings.get();
         let draw = move |_: egui::PaintCallbackInfo, painter: &egui_glow::Painter| {
-            // SAFETY: egui runs the callback on the context's thread.
-            unsafe { bindings.draw(painter.gl()) }
+            // A broken program has nothing to wait for: it draws nothing, and asks no frames.
+            if program == Program::Linked {
+                // SAFETY: egui runs the callback on the context's thread.
+                unsafe { bindings.draw(painter.gl()) }
+            }
         };
         Some(egui::PaintCallback { rect, callback: Arc::new(egui_glow::CallbackFn::new(draw)) })
     }

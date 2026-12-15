@@ -59,15 +59,8 @@ impl Slots {
         let across = |samples: f64| ((samples + 2.0 * MARGIN) / f64::from(PAGE)).ceil() as u32 + 2;
         let level = |samples_per_pixel: f64| across(width * samples_per_pixel) * across(height * samples_per_pixel);
         let (finer, coarser) = (level(2.0), level(1.0));
-        Self { indexed: layers(finer, Self::MAX.indexed), color: layers(finer + coarser + 1, Self::MAX.color) }
+        Self { indexed: finer.min(Self::MAX.indexed), color: (finer + coarser + 1).min(Self::MAX.color) }
     }
-}
-
-/// `count` layers of a slot pool, at most `max`, and never a multiple of 6: wgpu's GL
-/// back-end takes a square texture with such a layer count for a cube map.
-fn layers(count: u32, max: u32) -> u32 {
-    let count = if count.is_multiple_of(6) { count + 1 } else { count };
-    count.min(max)
 }
 
 /// Page table entries per frame, over both levels.
@@ -364,10 +357,9 @@ struct HeatTextures {
 /// A 2D array of `layers` textures `side` texels square, which the map samples and the CPU
 /// writes.
 ///
-/// wgpu zeroes a layer before its first use. On WebGL2 it does that with a buffer copy per
-/// layer unless the texture can be rendered to, which for full slot pools is hundreds of MB
-/// in one frame; a renderable texture is cleared with a render pass instead. `Rgba32Float`
-/// isn't renderable on WebGL2 without an extension, so it keeps the copy.
+/// Natively, wgpu zeroes a layer before its first use with a buffer copy per layer unless the
+/// texture can be rendered to, which for full slot pools is hundreds of MB in one frame; a
+/// renderable texture is cleared with a render pass instead. `Rgba32Float` keeps the copy.
 fn slots(device: &wgpu::Device, label: &str, format: wgpu::TextureFormat, side: u32, layers: u32) -> wgpu::Texture {
     let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
     let usage = match format {
@@ -691,7 +683,6 @@ mod tests {
             let [indexed, color] = most;
             assert!(indexed <= slots.indexed || slots.indexed == Slots::MAX.indexed, "{size:?}: {most:?} in {slots:?}");
             assert!(color <= slots.color || slots.color == Slots::MAX.color, "{size:?}: {most:?} in {slots:?}");
-            assert!(![slots.indexed, slots.color].iter().any(|n| n.is_multiple_of(6)), "{slots:?}: a cube map on WebGL2");
             assert_eq!(slots.indexed < Slots::MAX.indexed && slots.color < Slots::MAX.color, below_max, "{size:?}: {slots:?}");
             eprintln!("{size:?}: most {most:?}, slots {slots:?}");
         }
