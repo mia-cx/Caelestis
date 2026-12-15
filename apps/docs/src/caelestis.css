@@ -185,11 +185,13 @@ html:root.plain-font {
  * leave one out, so these rules hide it in the section bar, its More menu, the bar's width probe (the
  * folder note's `order: 99` keeps it last), the phone drawer and the main page's recent changes.
  */
-:root body :is(
-  .wiki-header li:is(.top, .item):has(> a[href$="/past-events/"]),
-  .wiki-header .bar.probe > li.top:last-child,
-  .drawer-menu li:has(> [data-folder="folder:past-events"]),
-  .main-page .recent li:has(> a[href*="/past-events/"])
-) {
+:root
+  body
+  :is(
+    .wiki-header li:is(.top, .item):has(> a[href$="/past-events/"]),
+    .wiki-header .bar.probe > li.top:last-child,
+    .drawer-menu li:has(> [data-folder="folder:past-events"]),
+    .main-page .recent li:has(> a[href*="/past-events/"])
+  ) {
   display: none;
 }
