@@ -294,13 +294,18 @@ server means the manifest was replaced and its packs since deleted: the player f
 destination's manifest again, once.
 
 It keeps up to 32 requests in flight, so a few slow cold reads never hold up a whole view.
-Each frame it ranks what it wants: the finer level in view from the centre out, then the
-coarser level it blends towards, then the segments the playhead enters next within a lead of
-two seconds of viewing plus the measured fetch time at the current speed (paused, the
-segments either side of the playhead). Only the finer level is drawn now: the rest starts
-once all of it has, into at most half the slots. Queued fetches no longer wanted, for a page
-panned out of view, a level zoomed past or a lead the speed no longer needs, are dropped
-unstarted, and levels above the view stand in only with what is already loaded.
+Each frame it ranks what it wants: a stand-in level three above the finer level in view
+(below the top page, which is always loaded), whose page or two covering the view arrive
+first and stand in for the finer pages still loading; the finer level in view from the
+centre out; the coarser level it blends towards; the segments the playhead enters next
+within a lead of two seconds of viewing plus the measured fetch time at the current speed
+(paused, the segments either side of the playhead); then the three levels below the view,
+each the 2×2 pages nearest where a zoom in centred on the pointer or a pinch would land,
+decoded but not drawn until in view. The stand-in and the finer level are drawn
+now: the rest starts once all of it has, into at most half the slots. Queued fetches no
+longer wanted, for a page panned out of view, a level zoomed past, a pointer moved or a lead
+the speed no longer needs, are dropped unstarted, and other levels above the view stand in
+only with what is already loaded.
 
 On the web, segments decode in module workers running the same wasm (WebP and zstd), and
 the page's thread only parses the events, 8 MiB of segments a frame at most, and writes

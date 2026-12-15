@@ -1,6 +1,9 @@
 //! What a page draws when its own history can't: the pyramid's top page while its level
 //! loads, and its first keyframe before its first capture; and what it draws once its history
-//! loads again. Against a format-3 directory read from disk.
+//! loads again. Against a format-3 directory read from disk, or served by a test server where
+//! a fetch must wait.
+
+mod common;
 
 use std::collections::HashMap;
 use std::fs;
@@ -12,7 +15,8 @@ use wpa_codec::{PAGE_SAMPLES, SegmentWriter};
 use wpa_player::camera::Camera;
 use wpa_player::gpu::Slots;
 use wpa_player::loader::Loader;
-use wpa_player::pages::Pages;
+use common::{Server, wait_until};
+use wpa_player::pages::{Beyond, Pages};
 use wpa_player::playback::Lead;
 use wpa_player::view::Frame;
 use wpa_pyramid::{PageId, TOP, sample_bytes};
@@ -73,6 +77,8 @@ fn view_of(page: PageId) -> Frame {
 struct Screen {
     pages: HashMap<PageId, Vec<u8>>,
     table: Vec<u32>,
+    /// The levels loaded beside the view's; none unless a test names them.
+    beyond: Beyond,
 }
 
 impl Screen {
@@ -82,7 +88,7 @@ impl Screen {
             assert_eq!(pages.receive(fetched), None);
         }
         let slots = &mut self.pages;
-        self.table = pages.table(frame, None, TILES, t, Lead::Still, loader, &mut |page, _, rows, bytes| {
+        self.table = pages.table(frame, None, &self.beyond, TILES, t, Lead::Still, loader, &mut |page, _, rows, bytes| {
             let state = slots.entry(page).or_insert_with(|| vec![0; PAGE_SAMPLES * sample_bytes(page.level)]);
             let row = bytes.len() / rows.len();
             state[rows.start as usize * row..][..bytes.len()].copy_from_slice(bytes);
@@ -259,4 +265,63 @@ fn a_page_back_in_view_draws_the_playhead_once_its_history_loads_again() {
     screen.settle(&mut pages, &mut loader, &view, 2_000);
     assert_eq!(screen.up(&view, page), Some(0));
     assert_eq!(screen.pages[&page][0], 2, "its state after the event");
+}
+
+/// Criterion: a page whose segment is still loading draws from the stand-in three levels up
+/// once that has loaded, not from the top page's one pixel, and from itself once it lands.
+#[test]
+fn a_page_still_loading_draws_from_the_stand_in_three_levels_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 5, 5);
+    let view = view_of(page);
+    let stand_in = view.stand_in().unwrap();
+    assert_eq!(stand_in.level, 3);
+    for shown in [TOP_PAGE, PageId::new(3, 0, 0), page] {
+        write_page(dir.path(), shown, 1_000);
+    }
+    write_manifest(dir.path(), 1_000);
+    let held = segment_path(page, 0);
+    let server = Server::new(dir.path().to_owned(), move |path| path == held);
+    server.holding(true);
+    let mut loader = Loader::new(&server.url, || {});
+    loader.manifest();
+    let mut pages = Pages::default();
+    let mut screen = Screen { beyond: Beyond { stand_in: Some(stand_in), finer: Vec::new() }, ..Screen::default() };
+
+    wait_until("the stand-in draws", || {
+        screen.draw(&mut pages, &mut loader, &view, 2_000);
+        screen.up(&view, page) == Some(3)
+    });
+    server.holding(false);
+    screen.settle(&mut pages, &mut loader, &view, 2_000);
+    assert_eq!(screen.up(&view, page), Some(0));
+}
+
+/// Criterion: the level below the view loads ahead around where a zoom in lands, so the
+/// first frame zoomed in draws the page there itself; without it, the page stands in from
+/// its parent.
+#[test]
+fn zooming_in_lands_on_pages_loaded_ahead() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = PageId::new(0, 10, 10);
+    for shown in [TOP_PAGE, page.parent().unwrap(), page] {
+        write_page(dir.path(), shown, 1_000);
+    }
+    write_manifest(dir.path(), 1_000);
+    // Levels 1 and 2 over the page, then zoomed in 2× on the centre, level 0 alone.
+    let center = [10_500.0, 10_500.0];
+    let out = Frame::new(&Camera { center, zoom: 0.5 }, [1_000.0, 1_000.0]);
+    let into = Frame::new(&Camera { center, zoom: 1.0 }, [1_000.0, 1_000.0]);
+    assert_eq!(out.grids[0].level, 1);
+
+    for (finer, up) in [(out.finer(None), 0), (Vec::new(), 1)] {
+        let mut loader = Loader::new(dir.path().to_str().unwrap(), || {});
+        loader.manifest();
+        let mut pages = Pages::default();
+        let mut screen = Screen { beyond: Beyond { stand_in: None, finer }, ..Screen::default() };
+        screen.settle(&mut pages, &mut loader, &out, 2_000);
+        screen.beyond = Beyond::default();
+        screen.draw(&mut pages, &mut loader, &into, 2_000);
+        assert_eq!(screen.up(&into, page), Some(up));
+    }
 }

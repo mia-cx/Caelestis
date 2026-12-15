@@ -52,14 +52,19 @@ impl Slots {
     /// pixels in samples, the coarser up to once. `n` samples and the view's margin either
     /// side touch at most `ceil((n + 2 margin) / PAGE) + 1` pages across, and one more row
     /// and column keep a pan of a page back and forth from refilling slots. Level 0 is at
-    /// most the finer level; the colour levels hold both, and the top page, which stands in
-    /// for every page. The segments fetched ahead, and a paused page's neighbours, are
+    /// most the finer level; the colour levels hold both, the stand-in three levels above the
+    /// finer ([`Frame::stand_in`]), and the top page, which stands in for every page. The
+    /// stand-in spans twice the view, a quarter of the finer level's samples, and needs no
+    /// row or column for a pan: it already reaches half a view past each edge. The segments
+    /// fetched ahead, a paused page's neighbours and the levels a zoom in lands on are
     /// decoders on the CPU: a page has one slot whichever segment it shows.
     pub fn for_screen([width, height]: [f64; 2]) -> Self {
-        let across = |samples: f64| ((samples + 2.0 * MARGIN) / f64::from(PAGE)).ceil() as u32 + 2;
-        let level = |samples_per_pixel: f64| across(width * samples_per_pixel) * across(height * samples_per_pixel);
-        let (finer, coarser) = (level(2.0), level(1.0));
-        Self { indexed: finer.min(Self::MAX.indexed), color: (finer + coarser + 1).min(Self::MAX.color) }
+        let touched = |samples: f64| ((samples + 2.0 * MARGIN) / f64::from(PAGE)).ceil() as u32 + 1;
+        let level = |samples_per_pixel: f64, slack: u32| {
+            (touched(width * samples_per_pixel) + slack) * (touched(height * samples_per_pixel) + slack)
+        };
+        let (finer, coarser, stand_in) = (level(2.0, 1), level(1.0, 1), level(0.5, 0));
+        Self { indexed: finer.min(Self::MAX.indexed), color: (finer + coarser + stand_in + 1).min(Self::MAX.color) }
     }
 }
 
@@ -648,7 +653,8 @@ mod tests {
     use crate::camera::Camera;
 
     /// Criterion: at any zoom from level 0 to level 3, wherever the view sits on the pages,
-    /// and panned a page any way and back, what a screen draws fits its slot pools; a phone's
+    /// and panned a page any way and back, what a screen draws and its stand-in fit its slot
+    /// pools; a phone's
     /// and a laptop's pools are no larger than that, and a 4K screen keeps the largest.
     #[test]
     fn the_slot_pools_hold_what_the_screen_draws_at_worst() {
@@ -671,7 +677,7 @@ mod tests {
                             let mut pools = [HashSet::new(), HashSet::from([PageId::new(TOP, 0, 0)])];
                             for center in [center, panned] {
                                 let frame = Frame::new(&Camera { center, zoom: 0.5f64.powf(lod) }, size);
-                                for page in frame.grids.iter().flat_map(|grid| grid.pages()) {
+                                for page in frame.grids.iter().chain(&frame.stand_in()).flat_map(|grid| grid.pages()) {
                                     pools[usize::from(page.level > 0)].insert(page);
                                 }
                             }

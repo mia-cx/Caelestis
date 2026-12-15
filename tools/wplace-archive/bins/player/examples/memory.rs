@@ -19,7 +19,7 @@ use wpa_player::camera::Camera;
 use wpa_player::chain;
 use wpa_player::gpu::Slots;
 use wpa_player::loader::{Fetched, Loader};
-use wpa_player::pages::{self, Pages};
+use wpa_player::pages::{self, Beyond, Pages};
 use wpa_player::playback::{Direction, Playback};
 use wpa_player::view::Frame;
 
@@ -108,7 +108,9 @@ impl Session {
         let frame = Frame::new(&self.camera, PHONE);
         let Part { loader, pages, manifest } = &mut self.parts[now];
         let lead = self.playback.lead(loader.latency());
-        pages.table(&frame, None, manifest.tiles, t, lead, loader, &mut |_, _, _, _| {});
+        // As the app: the stand-in, and the look-ahead around the centre, as a phone has no pointer.
+        let beyond = Beyond { stand_in: frame.stand_in(), finer: frame.finer(None) };
+        pages.table(&frame, None, &beyond, manifest.tiles, t, lead, loader, &mut |_, _, _, _| {});
         let (before, rest) = self.parts.split_at_mut(now);
         let (drawing, after) = rest.split_first_mut().expect("the part playing is in the chain");
         let others = before.iter_mut().chain(after).map(|part| &mut part.pages);

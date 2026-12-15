@@ -12,7 +12,7 @@ use crate::chain;
 use crate::gpu::{Map, MapGpu, Slots};
 use crate::heat::Layers;
 use crate::loader::{Fetched, Loader, RETRY};
-use crate::pages::Pages;
+use crate::pages::{Beyond, Pages};
 use crate::heatmap::Heatmap;
 use crate::playback::Lead;
 use crate::theme;
@@ -168,7 +168,7 @@ pub fn frame(
                 failing = Some((since, error));
             }
         }
-        let table = resident.table(&view, None, manifest.tiles, t, Lead::Still, &mut loader, &mut |page, slot, rows, bytes| {
+        let table = resident.table(&view, None, &Beyond::default(), manifest.tiles, t, Lead::Still, &mut loader, &mut |page, slot, rows, bytes| {
             gpu.write(page, slot, rows, bytes)
         });
         heatmap.update(&layers, &view, t, &mut resident, &mut loader, &gpu);

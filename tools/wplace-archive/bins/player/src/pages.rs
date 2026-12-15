@@ -7,14 +7,19 @@
 //! zooming. Before its first capture, a page draws that capture's keyframe; a page with no
 //! history at all draws nothing.
 //!
-//! Only the pages of the levels in view and the pyramid's top page are fetched. The top page
-//! is always loaded, so any page draws from it until its own level arrives. Each frame tells
-//! the loader what it wants, most urgent first: the top page, the finer level's pages from
-//! the centre out, then the coarser level's, then the segments each will play next
-//! ([`Lead`]), soonest needed first. Only the top page and the finer level are drawn-now; the
-//! rest waits until all of it has started. Fetches for anything else, such as a level the
-//! camera zoomed past, are dropped unstarted, and other coarser levels stand in only with
-//! what is already loaded.
+//! The pages fetched are the levels in view, the pyramid's top page, a stand-in level three
+//! above the finest in view ([`Frame::stand_in`]), and the three levels below it around
+//! where a zoom in would land ([`Frame::finer`]). The top page is always loaded, so any page
+//! draws from it until a nearer level arrives; the stand-in's page or two covering the view
+//! arrive before the finer pages, so the view shows blurred art meanwhile rather than the top
+//! page's flat colour. Each frame tells the loader what it wants, most urgent first: the top
+//! page, the stand-in, the finer level's pages from the centre out, then the coarser level's,
+//! then the segments each will play next ([`Lead`]), soonest needed first, then the levels a
+//! zoom in lands on, coarsest first, loaded and decoded but given no slot until in view.
+//! Only the top page, the stand-in and the finer level are drawn-now; the rest waits until
+//! all of it has started. Fetches for anything else, such as a level the camera zoomed past,
+//! are dropped unstarted, and other coarser levels stand in only with what is already
+//! loaded.
 //!
 //! A page whose index or segment failed to load fetches it again after [`RETRY`] while it is
 //! in view, so a passing failure never leaves it blank or behind.
@@ -56,8 +61,10 @@ const MIN_DECODERS: usize = 128 << 20;
 const DECODERS_PER_POINT: f64 = 420.0;
 /// The urgency tier of what is fetched ahead, after both levels' pages as they are now.
 const AHEAD: u8 = 2;
+/// The urgency tier of the finer levels a zoom in lands on, after everything in view.
+const FINER: u8 = 3;
 /// The urgency tier of the views a flight passes: last, with nothing fetched ahead.
-const PASSING: u8 = 3;
+const PASSING: u8 = 4;
 /// Bytes of whole pages written to the GPU a frame: one colour page or four of level 0. Each
 /// costs a copy here and GPU time, so many landing at once spread over frames: at 8 MiB a
 /// zoom into a busy area still dropped 3–5 frames, at 4 MiB none.
@@ -78,6 +85,16 @@ enum Ready {
     Pending,
     /// Ready, but every slot is drawing something nearer the centre of the view.
     Crowded,
+}
+
+/// Levels loaded beside those in view, for the interactive map; an export renders only what
+/// it shows and names none.
+#[derive(Default)]
+pub struct Beyond {
+    /// Loaded first and drawn wherever a finer page is still loading ([`Frame::stand_in`]).
+    pub stand_in: Option<Grid>,
+    /// Loaded last and decoded, for a zoom in to land on ([`Frame::finer`]).
+    pub finer: Vec<Grid>,
 }
 
 /// Writes whole rows of a page into its GPU slot.
@@ -279,11 +296,13 @@ impl Pages {
     ///
     /// In flight to `destination`, its pages come first and the views passed on the way
     /// load only with what is left over, so the place lands ready rather than after it.
+    /// `beyond` names the levels loaded beside those in view.
     #[allow(clippy::too_many_arguments)]
     pub fn table(
         &mut self,
         frame: &Frame,
         destination: Option<&Frame>,
+        beyond: &Beyond,
         tiles: TileBounds,
         t: u64,
         lead: Lead,
@@ -311,16 +330,26 @@ impl Pages {
             frame.grids.iter().map(|grid| in_grid(grid, tiles)).collect()
         };
         let (shown, landing) = (grids(frame), destination.map(grids));
+        let stand_in = beyond.stand_in.as_ref().map(|grid| in_grid(grid, tiles)).unwrap_or_default();
         // Keep the slots of every page in view, so filling one never evicts another.
-        for page in shown.iter().chain(landing.iter().flatten()).flatten().flatten() {
+        for page in shown.iter().chain(landing.iter().flatten()).flatten().chain(&stand_in).flatten() {
             if let Some(Entry { slot: Some((slot, _)), .. }) = self.entries.get(page) {
                 self.pools[pool(*page)].used[*slot as usize] = self.frame;
             }
+        }
+        // Before the levels in view, which find it as their ancestor once it has loaded.
+        for &page in stand_in.iter().flatten() {
+            self.resolve(page, Some(0), t, loader, write);
         }
         if let (Some(destination), Some(landing)) = (destination, &landing) {
             self.resolve_grids(destination, landing, None, t, loader, write);
         }
         let tables = self.resolve_grids(frame, &shown, destination.map(|_| PASSING), t, loader, write);
+        for grid in &beyond.finer {
+            for page in in_grid(grid, tiles).into_iter().flatten() {
+                self.prefetch(page, t, loader);
+            }
+        }
         self.wanted.sort_by_key(|(urgency, _)| *urgency);
         // The level drawing most of the view first; the other and what plays next can wait.
         let (drawn, later): (Vec<_>, Vec<_>) = self.wanted.drain(..).partition(|((tier, ..), _)| *tier == 0);
@@ -503,6 +532,34 @@ impl Pages {
                 },
             }
         }
+    }
+
+    /// Load `page`'s index and the segment it plays at `t`, at urgency [`FINER`], without
+    /// drawing it: a zoom in finds it decoded and only fills its slot. It keeps no other
+    /// segment, so a page waiting under the pointer while playback runs holds just one.
+    fn prefetch(&mut self, page: PageId, t: u64, loader: &mut Loader) {
+        let seq = self.wanted.len();
+        let entry = self.entries.entry(page).or_default();
+        entry.touched = self.frame;
+        let job = match &entry.index {
+            Index::Unrequested => {
+                loader.index(page);
+                entry.index = Index::Loading;
+                Job::Index(page)
+            }
+            Index::Loading => Job::Index(page),
+            Index::Ready(index) => {
+                let n = index.segment_at(t).unwrap_or(0);
+                entry.segments.retain(|&k, _| k == n);
+                entry.segments.entry(n).or_insert_with(|| {
+                    loader.segment(page, n);
+                    Segment::Loading
+                });
+                Job::Segment(page, n)
+            }
+            Index::Absent | Index::Failed(_) => return,
+        };
+        self.wanted.push(((FINER, 0, seq), job));
     }
 
     fn resolve(&mut self, page: PageId, grid: Option<u8>, t: u64, loader: &mut Loader, write: &mut Write<'_>) -> Ready {
