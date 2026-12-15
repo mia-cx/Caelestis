@@ -45,6 +45,7 @@ One page per user story, grouped by reader. Settings and shortcuts stays as the 
    - The studio replacement size.
    - The connection and token steps.
    - The three-dot display button.
+   - iPhone and iPad, and Safari on Mac: say the app is in TestFlight and not yet public, and remove the join link.
    - The Territory pages: move both under **Past events**, outside the navigation, and drop the three cross-references.
    - The server-guide P0s from item 6, each checked against the code first.
    - The paint-report privacy statement (F-SS5) and the linked-accounts "no Wplace ID is stored" claim. Check both against the code. If the code differs from the UI text, that's a bug to fix, not a docs edit.
@@ -68,4 +69,4 @@ One page per user story, grouped by reader. Settings and shortcuts stays as the 
 
 ## Decisions for the owner
 
-1. **iPhone distribution:** the wiki and Safari README say TestFlight, the 1.15.0 changelog says App Store, and caelest.is says it isn't in the App Store yet. Which is true?
+1. **iPhone distribution:** decided. The Caelestis app for iPhone, iPad and Safari on Mac is in TestFlight, not yet public. The wiki says so and links no join page. The Userscripts route stays the way to paint on iPhone today. The owner adds the public TestFlight link once it opens.
