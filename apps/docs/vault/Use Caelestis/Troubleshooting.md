@@ -13,7 +13,7 @@ On Chromium browsers, check whether your manager requires **Allow user scripts**
 
 ## A menu action is missing
 
-Check your Caelestis version in **Settings**. For server actions, expand the connection to see the backend version and check your token scope. Store approval can put the extension and the GitHub userscript on different versions. **Export .png** and the **Dangerous settings** switches require version 1.1.0 or later.
+First check that the feature is on in **Settings → Features**, and that [Edit layout](Wplace-panel#edit-layout) hasn't moved the control to **Hidden**. Then check your Caelestis version in **Settings → About**. For server actions, open **Settings → Servers** to see the backend version beside the server's name, and check your token scope. Store approval can put the extension and the GitHub userscript on different versions.
 
 ## An invite link does nothing
 
@@ -23,9 +23,9 @@ Every invite link shows a message when Caelestis reads it. With no message, the 
 
 ## A server will not connect
 
-Check the address in **Settings → Servers**. A normal site address gets `/backend` added automatically. If the owner supplied a complete endpoint, use that.
+Check the address in **Settings → Servers**. A normal site address gets `/backend` added automatically. If the address already ends in a path, such as `/backend`, keep it as given.
 
-A **token** status means the server needs a valid credential. Ask its owner for a token, paste it into the expanded connection, and click **Connect**.
+A **token** badge means the server wants an access token. Ask its owner for one, click the server's name, paste the token and click **Connect**.
 
 ![The token field and Connect button for a server requiring authentication.](images/settings/connection-enter-token.png)
 
@@ -86,7 +86,7 @@ If migrations changed the database, an older image alone may not recover it. Fol
 
 [Open a bug report](https://github.com/mia-cx/Caelestis/issues/new/choose) with the version, browser, steps, expected result, and actual result.
 
-For problems on Wplace, enable **Settings → Diagnostics → Debug logging**, reproduce the issue, and collect the relevant console output.
+For problems on Wplace, enable **Settings → About → Diagnostics → Debug logging**, reproduce the issue, and collect the relevant console output.
 
 ![The Debug logging switch.](images/settings/diagnostics.png)
 

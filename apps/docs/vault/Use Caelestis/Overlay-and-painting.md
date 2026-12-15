@@ -28,7 +28,7 @@ Use the switches beside the mismatch, target and overflow groups to show those m
 
 ## Change one template
 
-Open the template’s display menu with its gear on the map. Expand the marker group or **Colours**.
+Open the template’s display menu with the **⋮** button just outside its top-right corner on the map, or press `T`. Expand the marker group or **Colours**.
 
 **Use defaults** keeps a group linked to the default appearance. Turn it off to give this template its own settings.
 
@@ -42,11 +42,11 @@ In **Colours**, toggle palette swatches to show or hide those colours in the ove
 
 1. Open Wplace's paint drawer and select a swatch. You can also use Wplace's picker, or middle-click, on a template pixel. Wplace picks the template colour and selects the swatch itself. On a pixel you drafted, Wplace picks your draft's colour, unless you middle-click with **Keep picking while dragging** on.
 2. Check the remaining count in the palette. Middle-click a swatch to visit remaining pixels of that colour.
-3. Hold Shift while painting to restrict the brush to unfinished pixels that need that colour. With Shift+Space, the brush waits where it would cross a skipped pixel, unless [**Paint past skipped pixels**](Settings-and-shortcuts#dangerous-settings) is on.
+3. Hold Shift while painting to restrict the brush to unfinished pixels that need that colour. With Shift+Space, the brush waits where it would cross a skipped pixel, unless [**Paint past skipped pixels**](Settings-and-shortcuts#danger-zone) is on.
 
 ![Wplace's picker used on a template strawberry, with the template's orange selected in the palette.](images/painting/native-colour-pick.png)
 
-After a flight or jump, Wplace paints where the mouse last moved until you move it again, unless [**Update cursor after flying**](Settings-and-shortcuts#dangerous-settings) is on.
+After a flight or jump, Wplace paints where the mouse last moved until you move it again, unless [**Update cursor after flying**](Settings-and-shortcuts#danger-zone) is on.
 
 The middle-click navigation order is in **Settings → Painting**. It searches the template under the viewport centre, or the nearest template if the centre is empty.
 
@@ -64,8 +64,8 @@ To see where each 1,000 × 1,000 pixel tile ends, turn on **Tile borders** on th
 
 ## Set a charges-full reminder
 
-The charge countdown sits above Wplace’s paint button in the Default layout. While it shows a calendar icon, press the countdown and add the downloaded `.ics` event to your calendar. The event uses the full time predicted when you press it. On iPhone and iPad, the [Caelestis app can send a notification](iPhone-and-iPad#charges-full-notifications) that follows your charge balance.
+The charge countdown sits above Wplace’s paint button in the Default layout. While it shows a calendar icon, press the countdown and add the downloaded `.ics` event to your calendar. The event uses the full time predicted when you press it. On iPhone and iPad, the Caelestis app, in private beta for now, [can send a notification](iPhone-and-iPad#charges-full-notifications) that follows your charge balance.
 
 ## Keyboard controls
 
-To look up or change a key for painting, peeking at the map or hiding an overlay, see [Keyboard shortcuts](Settings-and-shortcuts#keyboard-shortcuts). The colour cycling keys and keyboard draft submission have separate [Dangerous settings](Settings-and-shortcuts#dangerous-settings).
+To look up or change a key for painting, peeking at the map or hiding an overlay, see [Keyboard](Settings-and-shortcuts#keyboard). The colour cycling keys and keyboard draft submission have separate switches in the [Danger zone](Settings-and-shortcuts#danger-zone).
