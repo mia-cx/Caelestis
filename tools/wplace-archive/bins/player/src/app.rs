@@ -332,7 +332,7 @@ impl PlayerApp {
         });
     }
 
-    /// The control bar: play backward and forward (each pausing while it plays), the speed,
+    /// The control bar: reverse, play or pause, the speed,
     /// the timeline and its fit button, and the time at the playhead. Narrower than
     /// [`STACKED_BELOW`], they stack: the time, the timeline, then the buttons.
     fn controls(&mut self, ui: &mut egui::Ui, palette: &Palette) {
@@ -607,6 +607,7 @@ enum Icon {
     Forward,
     Backward,
     Pause,
+    Reverse,
 }
 
 /// The side of the bar's buttons in points: the page's icon buttons' size.
@@ -621,21 +622,33 @@ fn focus_ring(ui: &egui::Ui, palette: &Palette, response: &egui::Response, corne
     }
 }
 
-/// Play backward and forward, each pausing while it plays, and the speed.
+/// Reverse, play or pause, and the speed. Play is the bar's one primary action; its triangle
+/// points the way it plays, which Reverse turns round, playing or not.
 fn transport(ui: &mut egui::Ui, palette: &Palette, p: &mut Playback) {
     ui.spacing_mut().item_spacing.x = 4.0;
-    let backward = p.playing && p.direction == Direction::Backward;
-    let icon = if backward { Icon::Pause } else { Icon::Backward };
-    if transport_button(ui, palette, icon, false, if backward { "Pause (K)" } else { "Play backward (J)" }) {
-        if backward { p.playing = false } else { p.play(Direction::Backward) }
+    let backward = p.direction == Direction::Backward;
+    if transport_button(ui, palette, Icon::Reverse, Weight::Toggle(backward), "Reverse (J and L)") {
+        p.direction = if backward { Direction::Forward } else { Direction::Backward };
     }
-    let forward = p.playing && p.direction == Direction::Forward;
-    let icon = if forward { Icon::Pause } else { Icon::Forward };
-    if transport_button(ui, palette, icon, true, if forward { "Pause (K)" } else { "Play forward (L)" }) {
-        if forward { p.playing = false } else { p.play(Direction::Forward) }
+    let (icon, hint) = match (p.playing, p.direction) {
+        (true, _) => (Icon::Pause, "Pause (Space)"),
+        (false, Direction::Forward) => (Icon::Forward, "Play (Space)"),
+        (false, Direction::Backward) => (Icon::Backward, "Play backward (Space)"),
+    };
+    if transport_button(ui, palette, icon, Weight::Primary, hint) {
+        p.toggle();
     }
     ui.add_space(4.0);
     speed_button(ui, palette, &mut p.speed);
+}
+
+/// How a round transport button rests.
+#[derive(Clone, Copy)]
+enum Weight {
+    /// Filled in the text colour, so it leads the bar.
+    Primary,
+    /// Tinted only on hover while off; raised, its icon in the accent, while on.
+    Toggle(bool),
 }
 
 /// The time at the playhead.
@@ -643,19 +656,24 @@ fn time_label(ui: &mut egui::Ui, palette: &Palette, time: &str) {
     ui.label(egui::RichText::new(time).monospace().size(12.0).color(palette.muted));
 }
 
-/// A round button showing `icon`; true when clicked. The primary one, playing forward, is
-/// filled in the text colour so it leads the bar; the other is tinted only on hover.
-fn transport_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, primary: bool, hint: &str) -> bool {
+/// A round button showing `icon`, resting as `weight` says; true when clicked.
+fn transport_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, weight: Weight, hint: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
     let response = response.on_hover_text(hint);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hint));
+    response.widget_info(|| match weight {
+        Weight::Primary => egui::WidgetInfo::labeled(egui::Role::Button, true, hint),
+        Weight::Toggle(on) => egui::WidgetInfo::selected(egui::Role::Button, true, on, hint),
+    });
     let painter = ui.painter();
     let c = rect.center();
-    let (fill, ink) = match (primary, response.hovered()) {
-        (true, false) => (Some(palette.text), palette.surface),
-        (true, true) => (Some(palette.text.lerp_to_gamma(palette.muted, 0.2)), palette.surface),
-        (false, true) => (Some(palette.hover), palette.text),
-        (false, false) => (None, palette.text),
+    let hovered = response.hovered();
+    let (fill, ink) = match weight {
+        Weight::Primary if hovered => (Some(palette.text.lerp_to_gamma(palette.muted, 0.2)), palette.surface),
+        Weight::Primary => (Some(palette.text), palette.surface),
+        Weight::Toggle(on) => {
+            let fill = if hovered { Some(palette.hover) } else { on.then_some(palette.raised) };
+            (fill, if on { palette.accent } else { palette.text })
+        }
     };
     if let Some(fill) = fill {
         painter.circle_filled(c, BUTTON / 2.0, fill);
@@ -678,6 +696,16 @@ fn transport_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, primary: b
             for x in [c.x - 5.0, c.x + 1.5] {
                 let bar = Rect::from_min_size(Pos2::new(x, c.y - 7.0), Vec2::new(3.5, 14.0));
                 painter.rect_filled(bar, CornerRadius::same(1), ink);
+            }
+        }
+        // Two arrows passing each other: right above, left below.
+        Icon::Reverse => {
+            let stroke = Stroke::new(1.75, ink);
+            for (y, side) in [(c.y - 4.0, 1.0), (c.y + 4.0, -1.0)] {
+                let tip = Pos2::new(c.x + 7.0 * side, y);
+                painter.line_segment([Pos2::new(c.x - 7.0 * side, y), tip], stroke);
+                painter.line_segment([tip, Pos2::new(tip.x - 3.5 * side, y - 3.5)], stroke);
+                painter.line_segment([tip, Pos2::new(tip.x - 3.5 * side, y + 3.5)], stroke);
             }
         }
     }

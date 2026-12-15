@@ -140,14 +140,17 @@ from the edges.
   street map's (OpenFreeMap © OpenMapTiles Data from OpenStreetMap) while it shows. They
   stack, so they never collide. The heat ramp (see Colour) covers the timelapse dimmed
   towards `background`, or towards the street map while it shows.
-- **The control bar** (76 px, so the timeline's ruler and track are easy to hit) runs along the bottom and holds playback only: play backward,
-  play forward, the speed, the timeline filling the rest, the fit button, and the time at
+- **The control bar** (76 px, so the timeline's ruler and track are easy to hit) runs along the bottom and holds playback only: reverse,
+  play, the speed, the timeline filling the rest, the fit button, and the time at
   the playhead on the right, shortened to `MM-DD HH:MM` where it doesn't fit. Narrower than
   600 px, as on a phone held upright, the bar stacks to 140 px: the time at the right, the
   timeline across the whole width, as phone media players place their scrubber, then a row
-  with the fit button at the left and play and the speed centred. Its buttons are 40 px,
-  the page's icon buttons' size. Play backward and forward are round: forward, the main
-  action, is filled in `text` with its icon in `surface`; backward is tinted only on hover.
+  with the fit button at the left and reverse, play and the speed centred. Its buttons are
+  40 px, the page's icon buttons' size. Play, the one main action, is round and filled in
+  `text` with its icon in `surface`; its triangle points the way it plays, and it pauses
+  while playing. Reverse, round beside it, shows two arrows passing each other and turns
+  that way round, playing or not: tinted only on hover while off, `raised` with its arrows
+  in `accent` while on. J and L play backward and forward, K pauses, Space plays or pauses.
   The speed is a `raised` square showing its short name, archive time per second in the
   largest unit it fills (`1s`, `10m`, `1.5h`, `1d`), as links write it. It opens the
   offered speeds by full name above it, fastest first, and under them a field for any other
