@@ -509,6 +509,27 @@ impl Parts {
         Ok(Self::unpack(bytes, palette)?.0)
     }
 
+    /// A segment's keyframe as stored, when it is lossy ([`with_lossy_keyframe`]): a WebP
+    /// image another decoder, such as the browser's, may read for [`Parts::decode_lossy`].
+    /// `None` for a lossless keyframe, which only [`Parts::decode`] reads exactly.
+    pub fn lossy_keyframe(bytes: &[u8]) -> anyhow::Result<Option<&[u8]>> {
+        let (sample, head) = header(bytes)?;
+        let stored = &bytes[HEADER..head];
+        Ok((sample == 4 && keyframe::is_lossy(stored)?).then_some(stored))
+    }
+
+    /// [`Parts::decode`] with the lossy keyframe ([`Parts::lossy_keyframe`]) already read by
+    /// another decoder into `rgba`, `PAGE × PAGE` pixels with straight alpha.
+    pub fn decode_lossy(bytes: &[u8], rgba: Vec<u8>) -> anyhow::Result<Self> {
+        let (sample, head) = header(bytes)?;
+        ensure!(sample == 4, "only RGBA keyframes are lossy");
+        Ok(Self {
+            sample,
+            keyframe: keyframe::from_lossy_rgba(rgba)?.into_vec(),
+            events: decompress_events(&bytes[head..], sample)?,
+        })
+    }
+
     /// The parts, and the keyframe as stored.
     fn unpack<'a>(bytes: &'a [u8], palette: &[[u8; 4]]) -> anyhow::Result<(Self, &'a [u8])> {
         let (sample, head) = header(bytes)?;
@@ -1230,19 +1251,7 @@ mod tests {
     /// keyframe's ringing around sharp edges never reads back as colour on transparent canvas.
     #[test]
     fn a_lossy_mip_keyframe_keeps_events_exact_and_transparent_canvas_clear() {
-        // Stripes of grainy gradients beside transparent columns: the edges lossy coding
-        // smears, in an image lossy coding stores smaller, as it does a busy mip.
-        let page = wpa_pyramid::PAGE as usize;
-        let first: Vec<u8> = (0..PAGE_SAMPLES)
-            .flat_map(|i| match (i % page) / 3 % 4 {
-                0 => [0, 0, 0, 0],
-                _ => {
-                    let grain = ((i as u32).wrapping_mul(2_654_435_761) >> 24) as usize % 17;
-                    let (x, y) = (i % page * 200 / page, i / page * 200 / page);
-                    [x + grain, y + grain, (x + y) / 2 + grain, 255].map(|c| c as u8)
-                }
-            })
-            .collect();
+        let first = grainy_stripes();
         let mut later = first.clone();
         later[..40_000].fill(200);
         let mut writer = SegmentWriter::new(0, &first, &palette()).unwrap();
@@ -1262,6 +1271,44 @@ mod tests {
             decoder.state()[..40_000] == later[..40_000],
             "the event's samples"
         );
+    }
+
+    /// Stripes of grainy gradients beside transparent columns, as RGBA samples: the edges
+    /// lossy coding smears, in an image lossy coding stores smaller, as it does a busy mip.
+    fn grainy_stripes() -> Vec<u8> {
+        let page = wpa_pyramid::PAGE as usize;
+        (0..PAGE_SAMPLES)
+            .flat_map(|i| match (i % page) / 3 % 4 {
+                0 => [0, 0, 0, 0],
+                _ => {
+                    let grain = ((i as u32).wrapping_mul(2_654_435_761) >> 24) as usize % 17;
+                    let (x, y) = (i % page * 200 / page, i / page * 200 / page);
+                    [x + grain, y + grain, (x + y) / 2 + grain, 255].map(|c| c as u8)
+                }
+            })
+            .collect()
+    }
+
+    /// A lossy keyframe another decoder read (the browser's, in the player) opens its segment
+    /// as `Parts::decode` does from the same pixels; a lossless keyframe isn't offered to one.
+    #[test]
+    fn a_lossy_keyframe_read_elsewhere_opens_as_parts_decode_does() {
+        let page = grainy_stripes();
+        let mut later = page.clone();
+        later[..40_000].fill(200);
+        let lossless = write(&[(0, page), (1_000, later)]);
+        assert!(Parts::lossy_keyframe(&lossless).unwrap().is_none());
+
+        let lossy = with_lossy_keyframe(&lossless).unwrap();
+        let webp = Parts::lossy_keyframe(&lossy).unwrap().expect("a lossy keyframe");
+        let mut reader = image_webp::WebPDecoder::new(std::io::Cursor::new(webp)).unwrap();
+        let mut rgba = vec![0; PAGE_SAMPLES * 4];
+        reader.read_image(&mut rgba).unwrap();
+        let elsewhere = Parts::decode_lossy(&lossy, rgba).unwrap();
+        let here = Parts::decode(&lossy, &palette()).unwrap();
+        assert_eq!(elsewhere.sample, here.sample);
+        assert!(elsewhere.keyframe == here.keyframe, "the keyframe's samples");
+        assert!(elsewhere.events == here.events, "the events");
     }
 
     /// A sparse mip page, which lossy coding stores larger than lossless, keeps its lossless

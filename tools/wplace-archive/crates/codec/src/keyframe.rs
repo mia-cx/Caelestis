@@ -59,7 +59,6 @@ pub(crate) fn encode_lossy(rgba: &[u8]) -> anyhow::Result<Vec<u8>> {
 }
 
 /// Whether a keyframe was written by [`encode_lossy`], from its header alone.
-#[cfg(feature = "write")]
 pub(crate) fn is_lossy(bytes: &[u8]) -> anyhow::Result<bool> {
     let mut decoder =
         image_webp::WebPDecoder::new(Cursor::new(bytes)).context("reading the keyframe")?;
@@ -112,6 +111,17 @@ pub(crate) fn decode_general(
         clamp_premultiplied(&mut pixels);
     }
     Ok(pixels.into())
+}
+
+/// A lossy keyframe that another decoder read into `rgba` (straight alpha), as [`decode`]
+/// keeps it: clamped to premultiplied colour.
+pub(crate) fn from_lossy_rgba(mut rgba: Vec<u8>) -> anyhow::Result<Box<[u8]>> {
+    ensure!(
+        rgba.len() == PAGE_SAMPLES * 4,
+        "the keyframe's pixels aren't one {PAGE}×{PAGE} RGBA image"
+    );
+    clamp_premultiplied(&mut rgba);
+    Ok(rgba.into())
 }
 
 /// Palette indices → RGBA.
