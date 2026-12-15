@@ -18,9 +18,10 @@ interface Env {
 const BASE = '/docs'
 
 /**
- * Pages that moved. Old Markdown URLs were shared with agents, and the store listings link the
- * privacy policy, which now lives with the product site's other policies. A page's `aliases`
- * frontmatter redirects its old HTML URL; the Markdown copies need an entry here.
+ * Pages that moved, by their Markdown copy. Old URLs were shared with agents, and the store
+ * listings link the privacy policy, which now lives with the product site's other policies. Each
+ * entry also moves the page URL (`/docs/guide/` with `/docs/guide.md`), with an HTTP redirect so
+ * Markdown clients can follow it; a page's `aliases` frontmatter only writes an HTML stub.
  */
 const MOVED: Record<string, string> = {
   [`${BASE}/start-here/install-the-userscript.md`]: `${BASE}/start-here/install.md`,
@@ -63,6 +64,15 @@ function markdownPath(pathname: string): string | undefined {
   return `${pathname.replace(/\/$/, '')}.md`
 }
 
+/** Where a moved URL now lives: a Markdown copy to its new copy, a page to its new page. */
+function movedTo(pathname: string): string | undefined {
+  const exact = MOVED[pathname]
+  if (exact !== undefined) return exact
+  const markdown = markdownPath(pathname)
+  const target = markdown === undefined ? undefined : MOVED[markdown]
+  return target?.endsWith('.md') ? `${target.slice(0, -'.md'.length)}/` : target
+}
+
 /** A copy of the response with edited headers; asset responses have immutable ones. */
 function withHeaders(response: Response, edit: (headers: Headers) => void): Response {
   const headers = new Headers(response.headers)
@@ -83,7 +93,7 @@ async function serve(request: Request, env: Env): Promise<Response> {
   if (url.origin !== env.SITE_ORIGIN) {
     return Response.redirect(`${env.SITE_ORIGIN}${BASE}${url.pathname}${url.search}`, 301)
   }
-  const moved = MOVED[url.pathname]
+  const moved = movedTo(url.pathname)
   if (moved !== undefined) return Response.redirect(`${url.origin}${moved}${url.search}`, 301)
   const markdown = markdownPath(url.pathname)
   if (markdown === undefined || (request.method !== 'GET' && request.method !== 'HEAD')) {

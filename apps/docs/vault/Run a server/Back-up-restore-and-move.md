@@ -187,14 +187,16 @@ Restore into an empty server, never over a running one. Test a restore somewhere
 ### Restore Docker volumes
 
 1. Clone Caelestis into a new folder, as in [Run with Docker](Run-with-Docker#1-download-caelestis), and copy in the backed-up `.env`. The restored database accepts only the tokens it had.
-2. Give the copy its own Compose project and port, so it can't touch the original's volumes. Add to its `.env`:
+2. Give the copy its own Compose project and port. The project name decides which volumes Docker uses, so pick one no other project on this machine has used, or the restore lands in that project's volumes. Add to its `.env`:
 
    ~~~dotenv
-   COMPOSE_PROJECT_NAME=caelestis-restore
+   COMPOSE_PROJECT_NAME=caelestis-restore-20261215
    CAELESTIS_HTTP_PORT=3001
    ~~~
 
-   For a real restore, keep the new project name and use your normal port, after stopping the old server with `docker compose down` in its folder.
+   Every restore that extracts a backup needs a new name, including a second attempt. `docker volume ls` shows the names already taken: each volume starts with its project's name.
+
+   To turn a tested restore into your real server, don't restore again. Stop the old server with `docker compose down` in its folder, set `CAELESTIS_HTTP_PORT` back to your normal port in the restored copy's `.env`, and run `docker compose up -d --wait` there.
 3. Pin the images the backup ran: paste the two lines from `images.env` into `.env`, replacing any `CAELESTIS_*_IMAGE` lines already there. If the backup has `images.tar`, load it first with `docker image load -i /path/to/backup/images.tar`.
 4. Extract both archives into the new, empty volumes, then start the server:
 
@@ -222,7 +224,7 @@ Restore into an empty server, never over a running one. Test a restore somewhere
    docker compose up -d --wait
    ~~~
 
-   If `pg_restore` reports an error, the database wasn't empty. Remove this project with `docker compose down -v` and start again from step 3.
+   If `pg_restore` reports an error, the database wasn't empty. Remove this project with `docker compose down -v`, give the copy a new project name, and start again from step 3.
 
 4. Open the dashboard on the new port and open a known template. Check that its artwork, progress and history load.
 
