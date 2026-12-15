@@ -110,19 +110,23 @@ describe.runIf(build && chromium)('in Chromium', () => {
       '--no-first-run',
       'about:blank',
     ])
-    const endpoint = await new Promise<string>((resolve) => {
+    // Chromium that can't start fails the suite with its own words, not a timeout.
+    const endpoint = await new Promise<string>((resolve, reject) => {
       let output = ''
       browser.stderr?.on('data', (chunk) => {
         output += chunk
         const match = /DevTools listening on (ws:\S+)/.exec(output)
         if (match) resolve(match[1])
       })
+      browser.on('error', reject)
+      browser.on('exit', (code) => reject(new Error(`Chromium exited (${code}) before listening:\n${output}`)))
     })
     socket = new WebSocket(endpoint)
     socket.onmessage = ({ data }) => {
       const message = JSON.parse(String(data))
       if (message.method === 'Page.loadEventFired') loaded.shift()?.()
-      replies.get(message.id)?.(message)
+      const reply = typeof message.id === 'number' ? replies.get(message.id) : undefined
+      if (typeof reply === 'function') reply(message)
     }
     await new Promise((resolve) => socket.addEventListener('open', resolve, { once: true }))
   }, 30_000)
